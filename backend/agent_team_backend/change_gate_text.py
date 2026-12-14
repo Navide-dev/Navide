@@ -3,6 +3,7 @@ carried out and the confirmation card. Only what the user needs to read."""
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Any, Callable
 
@@ -22,13 +23,15 @@ _AREA_VERBS = {
     "channel.bind_new_chat": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
     "skill.install": {"zh-TW": "已安裝技能", "en": "Installed skill"},
     "skill.delivery": {"zh-TW": "已把技能提供給更多 CLI", "en": "Gave skill to more CLIs"},
-    "plugin.install": {"zh-TW": "已同意安裝外掛", "en": "Approved installing plugin"},
-    "plugin.update": {"zh-TW": "已同意更新外掛", "en": "Approved updating plugin"},
-    "plugin.rollback": {"zh-TW": "已同意把外掛退回舊版", "en": "Approved rolling plugin back"},
-    "plugin.remove": {"zh-TW": "已同意移除外掛，保留資料", "en": "Approved removing plugin, keeping its data"},
-    "plugin.purge": {"zh-TW": "已同意移除外掛，並刪除資料", "en": "Approved removing plugin and deleting its data"},
-    "plugin.enable": {"zh-TW": "已同意啟用外掛", "en": "Approved turning plugin on"},
-    "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
+    # A plugin change is summed up once a main window has carried it out.
+    "plugin.install": {"zh-TW": "已安裝外掛", "en": "Installed plugin"},
+    "plugin.update": {"zh-TW": "已更新外掛", "en": "Updated plugin"},
+    "plugin.rollback": {"zh-TW": "已把外掛退回舊版", "en": "Rolled plugin back"},
+    "plugin.remove": {"zh-TW": "已移除外掛，保留資料", "en": "Removed plugin, keeping its data"},
+    "plugin.purge": {"zh-TW": "已移除外掛，並刪除資料", "en": "Removed plugin and deleted its data"},
+    "plugin.enable": {"zh-TW": "已啟用外掛", "en": "Turned plugin on"},
+    "plugin.disable": {"zh-TW": "已停用外掛", "en": "Turned plugin off"},
+    "plugin.install_file": {"zh-TW": "已從本機檔案安裝外掛", "en": "Installed plugin from a local file"},
     "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
     "device.approve_access": {"zh-TW": "已允許其他裝置操作分格", "en": "Allowed another device to operate a pane"},
     "device.confirm_pairing": {"zh-TW": "已確認配對", "en": "Confirmed a pairing"},
@@ -56,6 +59,7 @@ _AREA_VERBS = {
     "pairing.approve": {"zh-TW": "已加入允許名單", "en": "Added to the allowed list"},
     "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
     "developer_key.register": {"zh-TW": "已登錄發布外掛用的金鑰", "en": "Registered the key for publishing plugins"},
+    "developer.apply": {"zh-TW": "已送出 Navide 市集開發者申請", "en": "Sent the Navide Marketplace developer application"},
     "developer_member.add": {"zh-TW": "已新增發行者成員", "en": "Added publisher member"},
     "developer_member.remove": {"zh-TW": "已移除發行者成員", "en": "Removed publisher member"},
     "plugin_version.yank": {"zh-TW": "已下架外掛版本", "en": "Yanked plugin version"},
@@ -71,6 +75,11 @@ _NOTES = {
     "developer.sign_in": {
         "zh-TW": "會用這台電腦上的 Navide Cloud 帳號完成登入。",
         "en": "Navide signs in with the Navide Cloud account on this computer.",
+    },
+    "developer.apply": {
+        "zh-TW": "這些資料會送到 Navide Cloud 的開發者審核。按「執行」即表示同意 Navide 市集開發者條款。",
+        "en": "These details go to Navide Cloud's developer review. "
+              "Going ahead agrees to the Navide Marketplace developer terms.",
     },
     "developer_key.register": {
         "zh-TW": "這把金鑰能以你的名義發布外掛。",
@@ -184,17 +193,63 @@ _NOTES = {
         "en": "Once it is removed, every chat with this bot is disconnected and gets no more messages.",
     },
     "plugin.install": {
-        "zh-TW": "要在 Navide 確認簽章和權限後才會裝好。",
-        "en": "It is installed once you confirm its signature and permissions in Navide.",
+        "zh-TW": "按「執行」就等於同意上面列出的權限，簽章驗證通過後就會安裝。",
+        "en": "Going ahead agrees to the permissions above; it is installed once its signature checks out.",
     },
     "plugin.update": {
-        "zh-TW": "要在 Navide 確認簽章和權限後才會更新。",
-        "en": "It is updated once you confirm its signature and permissions in Navide.",
+        "zh-TW": "按「執行」就等於同意上面列出的權限，簽章驗證通過後就會更新。",
+        "en": "Going ahead agrees to the permissions above; it is updated once its signature checks out.",
+    },
+    "plugin.purge": {
+        "zh-TW": "按「執行」就會移除外掛並刪除它的資料。外掛的金鑰會保留。",
+        "en": "Going ahead removes the plugin and deletes its data. The plugin's secrets are kept.",
+    },
+    "plugin.rollback": {
+        "zh-TW": "按「執行」就等於同意上面列出的權限，接著就會退回舊版。",
+        "en": "Going ahead agrees to the permissions above and rolls it back.",
     },
     "plugin.install_file": {
-        "zh-TW": "本機檔案，沒有經過市集審查。要在 Navide 確認權限後才會裝好。",
-        "en": "A local file, not reviewed by the Marketplace. It is installed once you confirm its "
-              "permissions in Navide.",
+        "zh-TW": "本機檔案，沒有經過 Navide 市集審查。按「執行」就等於同意上面列出的權限，接著就會安裝。",
+        "en": "A local file, not reviewed by the Navide Marketplace. Going ahead agrees to the permissions above "
+              "and installs it.",
+    },
+}
+
+#: Notes that only hold before the change is made: on the card, never in the summary.
+_CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
+                              "plugin.purge"})
+
+#: A plugin change a main window could not carry out: what the chat is told.
+_AREA_FAILED = {
+    "plugin.install": {"zh-TW": "沒能安裝外掛", "en": "Could not install plugin"},
+    "plugin.update": {"zh-TW": "沒能更新外掛", "en": "Could not update plugin"},
+    "plugin.rollback": {"zh-TW": "沒能把外掛退回舊版", "en": "Could not roll plugin back"},
+    "plugin.remove": {"zh-TW": "沒能移除外掛", "en": "Could not remove plugin"},
+    "plugin.purge": {"zh-TW": "沒能移除外掛", "en": "Could not remove plugin"},
+    "plugin.enable": {"zh-TW": "沒能啟用外掛", "en": "Could not turn plugin on"},
+    "plugin.disable": {"zh-TW": "沒能停用外掛", "en": "Could not turn plugin off"},
+    "plugin.install_file": {"zh-TW": "沒能從本機檔案安裝外掛", "en": "Could not install plugin from a local file"},
+}
+#: Why, in the words the window's own notice uses (plugin-request.auto.reason).
+_FAILURE_REASONS = {
+    "zh-TW": {
+        "cancelled": "你在 Navide 取消了", "interrupted": "Navide 在完成前關閉了",
+        "consent-required": "要退回的舊版需要你在 Navide 重新同意",
+        "version-gone": "保留的舊版已經不是你同意的那一版", "incomplete": "請求缺少必要的資料",
+        "download-failed": "下載失敗，請稍後再試", "signature": "簽章或內容驗證沒有通過",
+        "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
+        "unknown": "發生問題，沒有完成",
+    },
+    "en": {
+        "cancelled": "you cancelled it in Navide",
+        "interrupted": "Navide closed before it finished",
+        "consent-required": "going back to that version needs your consent again in Navide",
+        "version-gone": "the kept version is no longer the one you approved",
+        "incomplete": "the request is missing details it needs",
+        "download-failed": "the download failed, try again later",
+        "signature": "its signature or contents didn’t verify",
+        "disclosure-changed": "it asks for more than the card listed; a new card was sent",
+        "unknown": "something went wrong, so it wasn’t finished",
     },
 }
 
@@ -424,6 +479,9 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
             lines.append(f"\u2022 {_name(item, code)}")
             lines.extend(_gave_lines(item, code))
             lines.extend(_masked_lines(item, code))
+            if isinstance(item.get("granted"), dict):
+                # Approved in the user's own words, never on a card: what it was given.
+                lines.extend(CONTINUED_INDENT + line for line in capability_lines(item["granted"], code))
     if not lines:
         lines.append((_VERBS[code].get(kind) or _STRINGS[code]["fallback"])
                      + (s("by", code, pane=pane) if pane else ""))
@@ -431,7 +489,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.append("\u2022 " + s("more", code, n=len(items) - LIST_MAX))
     if kind == "scheduler.remove":
         lines.append(s("restore", code))
-    if kind in _NOTES:
+    if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
         lines.append(_NOTES[kind][code])
     return "\n".join(lines)
 
@@ -453,6 +511,50 @@ def _masked_lines(item: dict[str, Any], code: str) -> list[str]:
     detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
     n = detail.get("masked_keys")
     return [CONTINUED_INDENT + _FIELDS[code]["masked_keys"].format(v=n)] if isinstance(n, int) and n > 0 else []
+
+
+def failure_reason(error: str) -> str:
+    """The reason key for what a main window finished a plugin request with:
+    the same reading as autoFailureReason in pluginAgentRequestApply.ts. Any
+    other text (a Host or network message) is never shown as is."""
+    known = {"not-applied": "cancelled", "interrupted": "interrupted",
+             "the request names no staged package": "incomplete",
+             "the request names no version": "incomplete",
+             "the file is not the one the request showed": "signature",
+             "disclosure-changed": "disclosure-changed"}
+    error = str(error or "")
+    if error in known:
+        return known[error]
+    if error.startswith("consent-required:"):
+        return "consent-required"
+    if error.startswith("the version kept for rollback is "):
+        return "version-gone"
+    if re.search(r"download failed|fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT", error, re.I):
+        return "download-failed"
+    if re.search(r"PluginVerifyError|RegistryTrustError", error):
+        return "signature"
+    return "unknown"
+
+
+def failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
+    """What the chat is told when a change it approved could not be carried out."""
+    code = _lang(lang)
+    head = (_AREA_FAILED.get(kind) or {}).get(code) or ("沒能完成變更" if code == "zh-TW" else "Could not make the change")
+    why = ("原因：" if code == "zh-TW" else "Reason: ") + _FAILURE_REASONS[code][failure_reason(error)]
+    return f"{head}\n\u2022 {_name(item, code)}\n{why}"
+
+
+#: Before what the chat is told again when the first word on a change was wrong.
+_CORRECTION = {"zh-TW": "更正：", "en": "Correction: "}
+
+
+def correction_text(kind: str, item: dict[str, Any], status: str, error: str = "", lang: str = "") -> str:
+    """What the chat is told when a change it heard the outcome of turned out
+    otherwise (``status``: completed or failed)."""
+    code = _lang(lang)
+    body = (summary_text({"kind": kind, "items": [item]}, code) if status == "completed"
+            else failure_text(kind, item, error, code))
+    return _CORRECTION[code] + body
 
 
 def card_text(request: dict[str, Any], lang: str = "") -> str:
@@ -536,11 +638,17 @@ _LEADS = {
 }
 
 
+def _card_lead(kind: str, request: dict[str, Any], code: str) -> list[str]:
+    """What comes above a card's question: a warning first, above everything
+    else on the card, then the line of a card that takes another's place."""
+    return card_warnings(request.get("items") or [], code) + ([_LEADS[kind][code]] if kind in _LEADS else [])
+
+
 def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
     """The card's lines: its heading, then one block per item, every item and
     every value in full."""
     kind, head, groups = _card_head(request, code)
-    blocks = [[_LEADS[kind][code]] + head] if kind in _LEADS else [head]
+    blocks = [_card_lead(kind, request, code) + head]
     for way, group in groups:
         # Two ways in one card (pin and unpin): each under its own sub-line.
         sub = [_ASKS[way][code][-1]] if len(groups) > 1 else []
@@ -575,15 +683,22 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             if len(groups) > 1:
                 entry["group"] = _ASKS[way][code][-1]
             items.append(entry)
-    return {"lead": [_LEADS[kind][code]] if kind in _LEADS else [],
+    return {"lead": _card_lead(kind, request, code),
             "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
             "notes": _closing(request, kind, code)}
 
 
+#: The Navide Marketplace developer terms, the same page for every language.
+DEVELOPER_TERMS_URL = "https://navide.dev/developer-terms/"
+#: A page a card's note names, on the line after it.
+_NOTE_LINKS = {"developer.apply": DEVELOPER_TERMS_URL}
+
+
 def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
-    """The lines after a card's items: its kind's note, that the deletion cannot
-    be undone, and that only a press confirms it."""
+    """The lines after a card's items: its kind's note and the page it names,
+    that the deletion cannot be undone, and that only a press confirms it."""
     return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
+        [_NOTE_LINKS[kind]] if kind in _NOTE_LINKS else []) + (
         [s("irreversible", code)] if kind in IRREVERSIBLE_DELETES else []) + (
         [s("button_only", code)] if request.get("button_only") else [])
 
@@ -789,6 +904,7 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.purge": {"zh-TW": ("移除", "個", "外掛", "，並刪除資料", ""),
                      "en": ("remove", "a", "plugin", "plugins", " and delete the data", "")},
     "plugin.enable": {"zh-TW": ("啟用", "個", "外掛", "", ""), "en": ("turn on", "a", "plugin", "plugins", "", "")},
+    "plugin.disable": {"zh-TW": ("停用", "個", "外掛", "", ""), "en": ("turn off", "a", "plugin", "plugins", "", "")},
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
@@ -837,6 +953,9 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                        "en": ("remove", "a", "member", "members", " from the allowed list", "")},
     "developer.sign_in": {"zh-TW": ("開始登入", "", " Navide 市集", "", ""),
                           "en": ("start signing in to", "the", "Navide Marketplace", "", "", "")},
+    "developer.apply": {"zh-TW": ("送出", "", " Navide 市集開發者申請", "", ""),
+                        "en": ("submit", "a", "Navide Marketplace developer application",
+                               "Navide Marketplace developer applications", "", "")},
     "developer_key.register": {"zh-TW": ("建立並登錄", "", "發布外掛用的金鑰", "", ""),
                                "en": ("create and register", "a", "key for publishing plugins", "", "", "")},
     "developer_member.add": {"zh-TW": ("新增", "位", "發行者成員", "", ""),
@@ -988,14 +1107,14 @@ _NAMES = {
               "outside": "外部工具", "unnamed": "（未命名）",
               "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦", "same_name": "有同名項目",
               "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}",
-              "developer_account": "開發者帳號", "developer_publish": "發布外掛的權限，命名空間 {id}",
+              "developer_account": "開發者帳號", "developer_application": "開發者申請", "developer_publish": "發布外掛的權限，命名空間 {id}",
               "developer_key_new": "新的金鑰", "developer_key_replace": "取代目前的金鑰，舊金鑰會失效",
               "cloud_account": "Navide Cloud 帳號 {id}"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "outside": "An outside tool", "unnamed": "(untitled)",
            "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name",
            "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}",
-           "developer_account": "Developer account", "developer_publish": "Rights to publish plugins, namespace {id}",
+           "developer_account": "Developer account", "developer_application": "Developer application", "developer_publish": "Rights to publish plugins, namespace {id}",
            "developer_key_new": "A new key", "developer_key_replace": "Replaces the current key; the old key stops working",
            "cloud_account": "Navide Cloud account {id}"},
 }
@@ -1122,6 +1241,14 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
 
 #: The namespace a publisher member would publish under.
 _NAMESPACE_LINE = {"zh-TW": "命名空間：{ns}", "en": "Namespace: {ns}"}
+#: Under a bundled Navide plugin turned off or on: what it is, and how it comes back.
+_BUILTIN_PLUGIN_NOTES = {
+    "plugin.disable": {"zh-TW": "這是 Navide 內建外掛。停用後可以在「設定 → Navide 外掛」重新啟用。",
+                       "en": "This is a plugin built into Navide. It can be turned on again in Settings → Navide Plugins."},
+    "plugin.enable": {"zh-TW": "這是 Navide 內建外掛。", "en": "This is a plugin built into Navide."},
+}
+#: Under a bundled Navide plugin turned off when its secrets were asked to go too.
+_BUILTIN_KEEPS_SECRETS = {"zh-TW": "內建外掛的金鑰會保留", "en": "A plugin built into Navide keeps its secrets"}
 
 #: A pairing card that also binds the person's chat: which pane, and who asked.
 _BIND_ON_APPROVE = {"zh-TW": "允許後也會把對方的聊天室綁到分格「{pane}」（{asker} 的請求）",
@@ -1139,14 +1266,58 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if detail.get("bind_pane"):
         return [_BIND_ON_APPROVE[code].format(pane=clean(detail["bind_pane"]), asker=clean(detail.get("asker") or ""))]
+    if detail.get("builtin") is True and kind in _BUILTIN_PLUGIN_NOTES:
+        # Card-only: a summary never shows an item's detail lines.
+        kept = [_BUILTIN_KEEPS_SECRETS[code]] if kind == "plugin.disable" and detail.get("keepsSecrets") else []
+        return [_BUILTIN_PLUGIN_NOTES[kind][code], *kept]
     if "capabilities" in detail:
-        return capability_lines(detail, code)
+        return capability_lines(detail, code, kind)
+    if set(detail) == {"application"} and isinstance(detail["application"], list):
+        return _application_lines(detail["application"], code)
     if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):
         # What a native dialog showed, line by line, for a consent the Host asks.
         return [line for line in (clean(entry, None) for entry in detail["text_lines"]) if line]
     if set(detail) <= _WORDED_DETAIL:
         return []
     return _detail_lines(detail, code, kind)
+
+
+#: The developer application's fields on its card, in the Developer page's words.
+_APPLICATION_FIELDS = {
+    "zh-TW": {"applicant_type": "申請身分", "legal_name": "法定姓名", "display_name": "顯示名稱",
+              "contact_email": "聯絡 email", "country": "國家", "intended_namespace": "想使用的命名空間",
+              "description": "打算上架的內容", "organization_name": "組織名稱", "organization_id": "組織登記編號",
+              "website": "網站", "source_url": "作品或原始碼連結", "needs_native_backend": "需要原生後端",
+              "domain": "要驗證的網域"},
+    "en": {"applicant_type": "Applying as", "legal_name": "Legal name", "display_name": "Display name",
+           "contact_email": "Contact email", "country": "Country", "intended_namespace": "Namespace you want",
+           "description": "What you plan to publish", "organization_name": "Organization name",
+           "organization_id": "Organization registration number", "website": "Website",
+           "source_url": "Work or source code link", "needs_native_backend": "Needs a native backend",
+           "domain": "Domain to verify"},
+}
+_APPLICATION_VALUES = {"zh-TW": {"individual": "個人", "organization": "組織", True: "是", False: "否"},
+                       "en": {"individual": "Individual", "organization": "Organization", True: "Yes", False: "No"}}
+_APPLICATION_LINE = {"zh-TW": "{label}：{value}", "en": "{label}: {value}"}
+#: A field the agent wrote rather than the user, in the Developer form's words.
+_BY_AGENT = {"zh-TW": "（由 agent 填寫）", "en": " (Written by an agent)"}
+
+
+def _application_lines(entries: list[Any], code: str) -> list[str]:
+    """One line per field of a developer application: its label, its value
+    and, when the agent wrote it, that it did."""
+    lines = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("field") not in _APPLICATION_FIELDS[code]:
+            continue
+        value = entry.get("value")
+        if isinstance(value, bool) or (entry["field"] == "applicant_type" and value in _APPLICATION_VALUES[code]):
+            shown = _APPLICATION_VALUES[code][value]
+        else:
+            shown = clean(value, None)
+        line = _APPLICATION_LINE[code].format(label=_APPLICATION_FIELDS[code][entry["field"]], value=shown)
+        lines.append(line + (_BY_AGENT[code] if entry.get("agent") is True else ""))
+    return lines
 
 
 def _name(item: dict[str, Any], code: str) -> str:
@@ -1665,7 +1836,8 @@ _LOCAL_PATH = {"zh-TW": "檔案：{path}", "en": "File: {path}"}
 
 
 #: Every permission the card has no words for, on one line.
-_OTHER_CAPS = {"zh-TW": "其他權限：請到 Navide 查看", "en": "Other permissions: see Navide"}
+_OTHER_CAPS = {"zh-TW": "其他權限：另有 {n} 項無法辨識，按「執行」也會一併同意",
+               "en": "Other permissions: {n} more that can't be shown here; going ahead agrees to them too"}
 #: A developer folder's reload that loads a changed permission set.
 _NEW_PERMISSIONS = {"zh-TW": "這次重新載入會給它新的權限。", "en": "This reload gives it new permissions."}
 #: The same, said after an instruction of the user's carried it out.
@@ -1675,11 +1847,83 @@ _UNTRUSTED_FOLDER = {"zh-TW": "這個資料夾是其他程式加進來的，Navi
                      "en": "Another program added this folder; Navide has not trusted it yet."}
 #: Which developer folder a reload loads.
 _FOLDER = {"zh-TW": "資料夾：{path}", "en": "Folder: {path}"}
+#: A local file with no signature Navide can check.
+_UNSIGNED = {"zh-TW": "沒有簽章，無法確認是誰發布的", "en": "Not signed: who published it can't be confirmed"}
+#: A version the Marketplace lists no permissions for.
+_UNLISTED = {"zh-TW": "拿不到這一版的權限清單", "en": "This version's permissions couldn't be listed"}
+#: The installed plugin of the same id the change puts another package in place of.
+_REPLACES = {"zh-TW": "會取代目前安裝的 {name}（來源：{source}）", "en": "Replaces the installed {name} (from {source})"}
+_REPLACED_SOURCE = {"zh-TW": {"local": "本機檔案", "marketplace": "Navide 市集"},
+                    "en": {"local": "a local file", "marketplace": "the Navide Marketplace"}}
+#: A local-file version installed but waiting for a restart, which the change takes the place of.
+_REPLACES_STAGED = {"zh-TW": "會取代等待重新啟動才生效的本機檔案版本 {version}",
+                    "en": "Replaces the local-file version {version} waiting for a restart"}
+#: What heads the card, above everything else: going ahead still goes ahead.
+_WARNINGS = {
+    "widened": {"zh-TW": "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單",
+                "en": "\u26a0\ufe0f It asks for more than the last card listed. This is the full list"},
+    "revoked": {"zh-TW": "\u26a0\ufe0f 這個發布者的簽章已被撤銷，無法確認來源",
+                "en": "\u26a0\ufe0f This publisher's signature was revoked: where it comes from can't be confirmed"},
+}
 
 
-def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
-    """A plugin item's disclosure (``{capabilities, risk, path?}``) as card lines."""
+def warning_keys(detail: dict[str, Any]) -> list[str]:
+    """The warnings a plugin card shows for an item's ``detail``, by key: what
+    heads the card (widened, revoked), then the unsigned and unlisted lines.
+    The window's request dialog words them from these."""
+    keys = [w for w in _WARNINGS if (detail.get("widened") if w == "widened" else detail.get("signature") == w)]
+    if detail.get("signature") in ("none", "unverifiable"):
+        keys.append("unsigned")
+    if detail.get("unlisted"):
+        keys.append("unlisted")
+    return keys
+
+
+def card_warnings(items: list[dict[str, Any]], lang: str = "") -> list[str]:
+    """The lines a card shows first, once each, for what its items carry."""
     code = _lang(lang)
+    details = [i["detail"] for i in items if isinstance(i.get("detail"), dict)]
+    found = {str(d.get("signature")) for d in details} | {"widened" for d in details if d.get("widened")}
+    return [_WARNINGS[w][code] for w in _WARNINGS if w in found]
+
+
+#: A permission the listing (the card the user saw first) did not name.
+_ADDED = {"zh-TW": "（新增）", "en": " (new)"}
+
+
+#: A rollback card: how the older version's permissions compare with the installed one's.
+_ROLLBACK = {
+    "zh-TW": {"delisted": "⚠️ 這個舊版已經不在 Navide 市集上了", "unlisted": "拿不到舊版的權限清單，無法比較差異", "uncompared": "拿不到目前版本的權限清單，無法比較差異",
+              "same": "和目前版本的權限相同", "dropped": "（退回後就沒有）"},
+    "en": {"delisted": "⚠️ The Navide Marketplace no longer lists this older version",
+           "unlisted": "The older version's permissions couldn't be listed, so they can't be compared",
+           "uncompared": "The installed version's permissions couldn't be listed, so they can't be compared",
+           "same": "The same permissions as the installed version", "dropped": " (gone after the rollback)"},
+}
+
+
+def _clause_line(clause: dict[str, Any], code: str, mark: str = "") -> str | None:
+    """One permission clause as a card line, or None when the card has no words for it."""
+    key = str(clause.get("key") or "")
+    params = dict(clause.get("params") or {})
+    if key in ("files", "shell"):
+        key = f"{key}.{params.get('access') or params.get('mode') or ''}"
+    text = _CAPS[code].get(key)
+    if text is None:
+        return None
+    # Values from the manifest, safe on one card line.
+    shown = {k: clean(", ".join(map(str, v)) if isinstance(v, list) else v, None) for k, v in params.items()}
+    try:
+        return "· " + text.format(**shown) + mark
+    except (KeyError, IndexError):
+        return "· " + text.split("{")[0].rstrip("：: ") + mark
+
+
+def capability_lines(detail: dict[str, Any], lang: str = "", kind: str = "") -> list[str]:
+    """A plugin item's disclosure (``{capabilities, risk, path?}``) as card lines;
+    a rollback's also say how they differ from the installed version's."""
+    code = _lang(lang)
+    rollback = kind == "plugin.rollback"
     lines: list[str] = [_NEW_PERMISSIONS[code]] if detail.get("new_permissions") else []
     if detail.get("untrusted"):
         lines.append(_UNTRUSTED_FOLDER[code])
@@ -1687,26 +1931,38 @@ def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
         lines.append(_FOLDER[code].format(path=clean(detail["folder"], None)))
     if detail.get("path"):
         lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], None)))
+    replaces = detail.get("replaces") if isinstance(detail.get("replaces"), dict) else {}
+    if replaces.get("source") == "staged":
+        lines.append(_REPLACES_STAGED[code].format(version=clean(replaces.get("version") or "")))
+    elif replaces.get("source") in _REPLACED_SOURCE[code]:
+        lines.append(_REPLACES[code].format(name=clean(replaces.get("name") or ""),
+                                            source=_REPLACED_SOURCE[code][replaces["source"]]))
+    if detail.get("signature") in ("none", "unverifiable"):
+        lines.append(_UNSIGNED[code])
+    if rollback and detail.get("delisted"):
+        lines.append(_ROLLBACK[code]["delisted"])
+    if detail.get("unlisted"):
+        lines.append(_ROLLBACK[code]["unlisted"] if rollback else _UNLISTED[code])
+    elif rollback and detail.get("uncompared"):
+        lines.append(_ROLLBACK[code]["uncompared"])
+    elif rollback and detail.get("compared") and not detail.get("added") and not detail.get("removed"):
+        lines.append(_ROLLBACK[code]["same"])
     level = str(detail.get("risk") or "")
     if level in _RISK[code]:
         lines.append(_RISK[code]["label"].format(level=_RISK[code][level]))
-    other = False
+    other = 0
+    added = [c for c in detail.get("added") or [] if isinstance(c, dict)]
     for clause in detail.get("capabilities") or []:
-        key = str(clause.get("key") or "")
-        params = dict(clause.get("params") or {})
-        if key in ("files", "shell"):
-            key = f"{key}.{params.get('access') or params.get('mode') or ''}"
-        text = _CAPS[code].get(key)
-        if text is None:
-            # No words for it here: still on the card, without its name.
-            other = True
+        line = _clause_line(clause, code, _ADDED[code] if clause in added else "")
+        if line is None:
+            # No words for it here: still on the card, counted, without its name.
+            other += 1
             continue
-        # Values from the manifest, safe on one card line.
-        shown = {k: clean(", ".join(map(str, v)) if isinstance(v, list) else v, None) for k, v in params.items()}
-        try:
-            lines.append("· " + text.format(**shown))
-        except (KeyError, IndexError):
-            lines.append("· " + text.split("{")[0].rstrip("：: "))
+        lines.append(line)
+    for clause in detail.get("removed") or []:
+        line = _clause_line(clause, code, _ROLLBACK[code]["dropped"]) if isinstance(clause, dict) else None
+        if line is not None:
+            lines.append(line)
     if other:
-        lines.append("· " + _OTHER_CAPS[code])
+        lines.append("· " + _OTHER_CAPS[code].format(n=other))
     return lines

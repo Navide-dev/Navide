@@ -9581,15 +9581,27 @@
     "dont-ask": "不要再詢問 {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "實際的權限比剛才多，這是完整清單",
+      "revoked": "這個發布者的簽章已被撤銷，無法確認來源",
+      "unsigned": "沒有簽章，無法確認是誰發布的",
+      "unlisted": "拿不到這一版的權限清單",
+      "unlisted-rollback": "拿不到舊版的權限清單，無法比較差異"
+    },
+    "replaces": {
+      "local": "會取代目前安裝的 {name}（來源：本機檔案）",
+      "marketplace": "會取代目前安裝的 {name}（來源：Navide 市集）",
+      "staged": "會取代等待重新啟動才生效的本機檔案版本 {version}"
+    },
     "file": {
       "path": "檔案",
       "folder": "資料夾",
       "digest": "檔案 SHA-256",
-      "unreviewed": "有 agent 要求安裝這個檔案。Navide 沒有審核過它。核准後會開啟和「從檔案安裝」相同的安裝對話框，裝進去的是 agent 提出要求時 Navide 讀到的那一份，SHA-256 就是上面這一串。",
+      "unreviewed": "有 agent 要求安裝這個檔案。Navide 沒有審核過它。核准後裝進去的，是 agent 提出要求時 Navide 讀到的那一份，SHA-256 就是上面這一串。",
       "unreviewed-folder": "有 agent 要求載入這個開發者資料夾。Navide 沒有審核過它，內容也可能隨時改變。核准後會開啟和你自己載入資料夾時相同的對話框。",
       "digestChanged": "Navide 為這個請求儲存的檔案和請求上顯示的不一樣，所以沒有安裝。請 agent 重新送出。",
-      "card": "這個套件宣告的內容（來自本機檔案，不是 Navide Marketplace）",
-      "no-card": "這個本機套件沒有揭露資料。它來自本機檔案，不是 Navide Marketplace，Navide 也沒有審核過它。"
+      "card": "這個套件宣告的內容（來自本機檔案，不是 Navide 市集）",
+      "no-card": "這個本機套件沒有揭露資料。它來自本機檔案，不是 Navide 市集，Navide 也沒有審核過它。"
     },
     "kicker": "Navide 外掛請求",
     "title": {
@@ -9599,6 +9611,7 @@
       "rollback": "要把 Navide 外掛 {plugin} 從 {from} 回退到 {version} 嗎？",
       "remove": "要移除 Navide 外掛 {plugin} 嗎？",
       "enable": "要重新啟用 Navide 外掛 {plugin} 嗎？",
+      "disable": "要停用 Navide 外掛 {plugin} 嗎？",
       "clear-secrets": "要刪除 Navide 外掛 {plugin} 保存的金鑰嗎？"
     },
     "desc": "有 agent 要求這項變更。你在這裡核准之前，什麼都不會改變；agent 無法代你核准。",
@@ -9614,8 +9627,8 @@
     "not-recorded": "未記錄",
     "reason": "理由（由 agent 撰寫）",
     "diff": "和已安裝版本相比的變化",
-    "card": "這個版本宣告的內容（來自 Navide Marketplace，尚未驗證）",
-    "no-card": "Navide Marketplace 沒有這個版本的揭露資料。套件本身會在下載時、安裝任何東西之前驗證。",
+    "card": "這個版本宣告的內容（來自 Navide 市集，尚未驗證）",
+    "no-card": "Navide 市集沒有這個版本的揭露資料。套件本身會在下載時、安裝任何東西之前驗證。",
     "expired": "這個請求已經過期。",
     "approve": "核准",
     "reject": "拒絕",
@@ -9634,6 +9647,7 @@
         "rollback": "已將 Navide 外掛「{plugin}」退回舊版",
         "remove": "已移除 Navide 外掛「{plugin}」",
         "enable": "已啟用 Navide 外掛「{plugin}」",
+        "disable": "已停用 Navide 外掛「{plugin}」",
         "install-file": "已從本機檔案安裝 Navide 外掛「{plugin}」",
         "clear-secrets": "已刪除 Navide 外掛「{plugin}」保存的金鑰"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "沒能將 Navide 外掛「{plugin}」退回舊版：{reason}",
         "remove": "沒能移除 Navide 外掛「{plugin}」：{reason}",
         "enable": "沒能啟用 Navide 外掛「{plugin}」：{reason}",
+        "disable": "沒能停用 Navide 外掛「{plugin}」：{reason}",
         "install-file": "沒能從本機檔案安裝 Navide 外掛「{plugin}」：{reason}",
         "clear-secrets": "沒能刪除 Navide 外掛「{plugin}」保存的金鑰：{reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "保留的舊版已經不是你同意的那一版",
         "incomplete": "請求缺少必要的資料",
         "download-failed": "下載失敗，請稍後再試",
+        "signature": "簽章或內容驗證沒有通過",
+        "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
         "unknown": "發生問題，沒有完成"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "開發者申請",
+      "terms": "Navide 市集開發者條款",
       "open": "填寫申請",
       "reclaimed": {
         "title": "已被收回的命名空間",
@@ -12673,7 +12691,7 @@
         "country": "國家（ISO 代碼，例如 TW）",
         "intended_namespace": "想使用的命名空間",
         "description": "打算上架的內容",
-        "agreed_terms": "我同意 Navide 市集開發者條款",
+        "agreed_terms": "我同意 {terms}",
         "organization_name": "組織名稱",
         "organization_id": "組織登記編號",
         "website": "網站",

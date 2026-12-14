@@ -1938,6 +1938,11 @@ export function registerPluginIpc(
             ? { source: summary.localSignature === 'verified' ? 'local-signed' : summary.source }
             : {}),
           ...(summary.localSignature === 'revoked' ? { signatureRevoked: true } : {}),
+          // A local file version waiting for a restart, which a Marketplace
+          // update replaces (stagedLocalCandidate): for the approval card.
+          ...(summary.source !== 'local-unsigned' && stagedLocalCandidate(summary.id)
+            ? { stagedLocalVersion: lifecycleSelector.read(summary.id)?.candidate?.packageVersion ?? '' }
+            : {}),
         }))
       },
       // W1 (S1, S1b): plugins_validate_package and plugins_package. The same
@@ -2964,6 +2969,9 @@ export function registerPluginIpc(
 
   type CommitInstallArgs = {
     id: string; publisherConfirmed?: boolean; riskConfirmed?: boolean; replaceConfirmed?: boolean; reattachBackendData?: boolean
+    /** The user agreed to this install only (an agent's request approved in a
+     *  chat): its publisher is not added to the trusted publishers. */
+    publisherTrustOnce?: boolean
   }
   // Bookkeeping only: a failed save means the first start asks instead.
   const noteInstallConsent = (pluginId: string, packageVersion: string): void => {
@@ -2998,6 +3006,7 @@ export function registerPluginIpc(
       if (publisherRequiresTrust && args.publisherConfirmed !== true) {
         throw new Error(`publisher trust confirmation is required for ${pkg.publisherId}`)
       }
+      const rememberPublisher = publisherRequiresTrust && args.publisherTrustOnce !== true
       if (pkg.requiresConfirmation && args.riskConfirmed !== true) {
         throw new Error(`capability and backend risk confirmation is required for ${args.id}`)
       }
@@ -3013,7 +3022,7 @@ export function registerPluginIpc(
         // Manifest v1 packages have no activation to stage, so they keep the
         // mutable install path; v2 installs are staged immutably below.
         if (!isManifestV2(pkg.manifest)) {
-          return await commitLegacyInstall(pkg, publisherRequiresTrust, commitTrust)
+          return await commitLegacyInstall(pkg, rememberPublisher, commitTrust)
         }
         const staged = stageInstallCandidate(pkg, pluginsRoot)
         const scanned = loadPluginDir(staged.candidateDir)
@@ -3081,7 +3090,7 @@ export function registerPluginIpc(
         } catch (error) {
           console.warn(`[plugins] install scan record for ${pkg.id} failed: ${error instanceof Error ? error.message : String(error)}`)
         }
-        if (publisherRequiresTrust) {
+        if (rememberPublisher) {
           publisherTrust.trust(pkg.publisherId, pkg.id)
         }
         return {

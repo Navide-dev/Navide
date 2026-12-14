@@ -9581,11 +9581,23 @@
     "dont-ask": "Ne plus me proposer {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Il demande plus que ce que la carte précédente indiquait. Voici la liste complète",
+      "revoked": "La signature de cet éditeur a été révoquée : sa provenance ne peut pas être confirmée",
+      "unsigned": "Non signé : impossible de confirmer qui l’a publié",
+      "unlisted": "Les autorisations de cette version n’ont pas pu être obtenues",
+      "unlisted-rollback": "Les autorisations de l’ancienne version n’ont pas pu être obtenues, la comparaison est donc impossible"
+    },
+    "replaces": {
+      "local": "Remplace {name} installé (depuis un fichier local)",
+      "marketplace": "Remplace {name} installé (depuis la Navide Marketplace)",
+      "staged": "Remplace la version {version} issue d’un fichier local qui attend un redémarrage"
+    },
     "file": {
       "path": "Fichier",
       "folder": "Dossier",
       "digest": "SHA-256 du fichier",
-      "unreviewed": "Un agent a demandé à installer ce fichier. Navide ne l’a pas examiné. L’approbation ouvre la même boîte de dialogue d’installation que « Installer depuis un fichier », et c’est la copie lue par Navide au moment de la demande, avec le SHA-256 ci-dessus, qui est installée.",
+      "unreviewed": "Un agent a demandé à installer ce fichier. Navide ne l’a pas examiné. L’approbation installe la copie lue par Navide au moment de la demande, avec le SHA-256 ci-dessus.",
       "unreviewed-folder": "Un agent a demandé à charger ce dossier de développement. Navide ne l’a pas examiné et son contenu peut changer à tout moment. L’approbation ouvre la même boîte de dialogue que lorsque vous chargez vous-même un dossier.",
       "digestChanged": "Le fichier que Navide détient pour cette demande n’est pas celui indiqué dans la demande ; rien n’a été installé. Demandez à l’agent de le renvoyer.",
       "card": "Ce que déclare ce paquet (depuis un fichier local, pas depuis la Navide Marketplace)",
@@ -9599,6 +9611,7 @@
       "rollback": "Ramener le plugin Navide {plugin} de {from} à {version} ?",
       "remove": "Supprimer le plugin Navide {plugin} ?",
       "enable": "Réactiver le plugin Navide {plugin} ?",
+      "disable": "Désactiver le plugin Navide {plugin} ?",
       "clear-secrets": "Supprimer les secrets enregistrés par le plugin Navide {plugin} ?"
     },
     "desc": "Un agent a demandé cette modification. Rien ne change tant que vous ne l’approuvez pas ici ; l’agent ne peut pas l’approuver à votre place.",
@@ -9634,6 +9647,7 @@
         "rollback": "Plugin Navide « {plugin} » remis à la version précédente",
         "remove": "Plugin Navide « {plugin} » supprimé",
         "enable": "Plugin Navide « {plugin} » activé",
+        "disable": "Plugin Navide « {plugin} » désactivé",
         "install-file": "Plugin Navide « {plugin} » installé depuis un fichier local",
         "clear-secrets": "Clés enregistrées par le plugin Navide « {plugin} » supprimées"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "Impossible de remettre le plugin Navide « {plugin} » à la version précédente : {reason}",
         "remove": "Impossible de supprimer le plugin Navide « {plugin} » : {reason}",
         "enable": "Impossible d’activer le plugin Navide « {plugin} » : {reason}",
+        "disable": "Impossible de désactiver le plugin Navide « {plugin} » : {reason}",
         "install-file": "Impossible d’installer le plugin Navide « {plugin} » depuis un fichier local : {reason}",
         "clear-secrets": "Impossible de supprimer les clés enregistrées par le plugin Navide « {plugin} » : {reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "la version conservée n’est plus celle que vous avez approuvée",
         "incomplete": "il manque des informations nécessaires à la demande",
         "download-failed": "le téléchargement a échoué, réessayez plus tard",
+        "signature": "la signature ou le contenu n’a pas pu être vérifié",
+        "disclosure-changed": "il demande plus d’autorisations que la carte n’en indiquait ; une nouvelle carte a été envoyée",
         "unknown": "un problème est survenu, l’opération n’a pas abouti"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "Demande de compte développeur",
+      "terms": "conditions développeur de la Navide Marketplace",
       "open": "Remplir la demande",
       "reclaimed": {
         "title": "Espaces de noms retirés à ce compte",
@@ -12673,7 +12691,7 @@
         "country": "Pays (code ISO, par ex. FR)",
         "intended_namespace": "Espace de noms souhaité",
         "description": "Ce que vous prévoyez de publier",
-        "agreed_terms": "J’accepte les conditions développeur de la Navide Marketplace",
+        "agreed_terms": "J’accepte les {terms}",
         "organization_name": "Nom de l’organisation",
         "organization_id": "Numéro d’immatriculation de l’organisation",
         "website": "Site web",

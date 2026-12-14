@@ -9581,11 +9581,23 @@
     "dont-ask": "No volver a preguntar por {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Pide más de lo que indicaba la tarjeta anterior. Esta es la lista completa",
+      "revoked": "La firma de este editor fue revocada: no se puede confirmar su procedencia",
+      "unsigned": "Sin firma: no se puede confirmar quién lo publicó",
+      "unlisted": "No se pudieron obtener los permisos de esta versión",
+      "unlisted-rollback": "No se pudieron obtener los permisos de la versión anterior, así que no se pueden comparar"
+    },
+    "replaces": {
+      "local": "Sustituye al {name} instalado (de un archivo local)",
+      "marketplace": "Sustituye al {name} instalado (del Navide Marketplace)",
+      "staged": "Sustituye la versión {version} de archivo local que espera un reinicio"
+    },
     "file": {
       "path": "Archivo",
       "folder": "Carpeta",
       "digest": "SHA-256 del archivo",
-      "unreviewed": "Un agent ha pedido instalar este archivo. Navide no lo ha revisado. Aprobarlo abre el mismo diálogo de instalación que «Instalar desde archivo», y lo que se instala es la copia que Navide leyó cuando el agent lo pidió, con el SHA-256 de arriba.",
+      "unreviewed": "Un agent ha pedido instalar este archivo. Navide no lo ha revisado. Al aprobarlo se instala la copia que Navide leyó cuando el agent lo pidió, con el SHA-256 de arriba.",
       "unreviewed-folder": "Un agent ha pedido cargar esta carpeta de desarrollo. Navide no la ha revisado y su contenido puede cambiar en cualquier momento. Aprobarlo abre el mismo diálogo que si cargaras tú una carpeta.",
       "digestChanged": "El archivo que tiene Navide para esta solicitud no es el que muestra la solicitud; no se ha instalado nada. Pide al agent que lo vuelva a enviar.",
       "card": "Lo que declara este paquete (de un archivo local, no del Navide Marketplace)",
@@ -9599,6 +9611,7 @@
       "rollback": "¿Revertir el complemento de Navide {plugin} de {from} a {version}?",
       "remove": "¿Quitar el complemento de Navide {plugin}?",
       "enable": "¿Volver a activar el complemento de Navide {plugin}?",
+      "disable": "¿Desactivar el complemento de Navide {plugin}?",
       "clear-secrets": "¿Eliminar los secretos que guardó el complemento de Navide {plugin}?"
     },
     "desc": "Un agent ha pedido este cambio. No cambia nada hasta que lo apruebes aquí; el agent no puede aprobarlo por ti.",
@@ -9634,6 +9647,7 @@
         "rollback": "Complemento de Navide «{plugin}» devuelto a la versión anterior",
         "remove": "Complemento de Navide «{plugin}» eliminado",
         "enable": "Complemento de Navide «{plugin}» activado",
+        "disable": "Complemento de Navide «{plugin}» desactivado",
         "install-file": "Complemento de Navide «{plugin}» instalado desde un archivo local",
         "clear-secrets": "Claves guardadas por el complemento de Navide «{plugin}» eliminadas"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "No se pudo devolver el complemento de Navide «{plugin}» a la versión anterior: {reason}",
         "remove": "No se pudo eliminar el complemento de Navide «{plugin}»: {reason}",
         "enable": "No se pudo activar el complemento de Navide «{plugin}»: {reason}",
+        "disable": "No se pudo desactivar el complemento de Navide «{plugin}»: {reason}",
         "install-file": "No se pudo instalar el complemento de Navide «{plugin}» desde un archivo local: {reason}",
         "clear-secrets": "No se pudieron eliminar las claves guardadas por el complemento de Navide «{plugin}»: {reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "la versión guardada ya no es la que aprobaste",
         "incomplete": "a la solicitud le faltan datos necesarios",
         "download-failed": "la descarga falló, inténtalo más tarde",
+        "signature": "no se pudo verificar la firma o el contenido",
+        "disclosure-changed": "pide más permisos de los que mostraba la tarjeta; se envió una tarjeta nueva",
         "unknown": "algo salió mal y no se completó"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "Solicitud de desarrollador",
+      "terms": "condiciones para desarrolladores del Navide Marketplace",
       "open": "Rellenar la solicitud",
       "reclaimed": {
         "title": "Espacios de nombres retirados a esta cuenta",
@@ -12673,7 +12691,7 @@
         "country": "País (código ISO, p. ej., TW)",
         "intended_namespace": "Espacio de nombres que quieres",
         "description": "Qué piensas publicar",
-        "agreed_terms": "Acepto las condiciones para desarrolladores del Navide Marketplace",
+        "agreed_terms": "Acepto las {terms}",
         "organization_name": "Nombre de la organización",
         "organization_id": "Número de registro de la organización",
         "website": "Sitio web",

@@ -9581,11 +9581,23 @@
     "dont-ask": "Đừng hỏi về {label} nữa"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Yêu cầu nhiều hơn thẻ trước đã liệt kê. Đây là danh sách đầy đủ",
+      "revoked": "Chữ ký của nhà phát hành này đã bị thu hồi: không xác nhận được nguồn gốc",
+      "unsigned": "Không có chữ ký: không xác nhận được ai đã phát hành",
+      "unlisted": "Không lấy được danh sách quyền của phiên bản này",
+      "unlisted-rollback": "Không lấy được danh sách quyền của phiên bản cũ nên không thể so sánh"
+    },
+    "replaces": {
+      "local": "Sẽ thay thế {name} đang cài đặt (từ tệp cục bộ)",
+      "marketplace": "Sẽ thay thế {name} đang cài đặt (từ Navide Marketplace)",
+      "staged": "Sẽ thay thế phiên bản {version} từ tệp cục bộ đang chờ khởi động lại"
+    },
     "file": {
       "path": "Tệp",
       "folder": "Thư mục",
       "digest": "SHA-256 của tệp",
-      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ mở cùng hộp thoại cài đặt như “Cài từ tệp”, và thứ được cài là bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
+      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ cài bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
       "unreviewed-folder": "Một agent đã yêu cầu tải thư mục nhà phát triển này. Navide chưa xem xét nó và nội dung của nó có thể thay đổi bất cứ lúc nào. Phê duyệt sẽ mở cùng hộp thoại như khi bạn tự tải một thư mục.",
       "digestChanged": "Tệp Navide giữ cho yêu cầu này không phải tệp hiển thị trên yêu cầu; không cài gì cả. Hãy nhờ agent gửi lại.",
       "card": "Những gì gói này khai báo (từ tệp cục bộ, không phải từ Navide Marketplace)",
@@ -9599,6 +9611,7 @@
       "rollback": "Đưa plugin Navide {plugin} từ {from} về lại {version}?",
       "remove": "Gỡ plugin Navide {plugin}?",
       "enable": "Bật lại plugin Navide {plugin}?",
+      "disable": "Tắt plugin Navide {plugin}?",
       "clear-secrets": "Xóa các bí mật plugin Navide {plugin} đã lưu?"
     },
     "desc": "Một agent đã yêu cầu thay đổi này. Không có gì thay đổi cho đến khi bạn phê duyệt ở đây; agent không thể phê duyệt thay bạn.",
@@ -9634,6 +9647,7 @@
         "rollback": "Đã đưa plugin Navide “{plugin}” về phiên bản trước",
         "remove": "Đã gỡ plugin Navide “{plugin}”",
         "enable": "Đã bật plugin Navide “{plugin}”",
+        "disable": "Đã tắt plugin Navide “{plugin}”",
         "install-file": "Đã cài plugin Navide “{plugin}” từ tệp cục bộ",
         "clear-secrets": "Đã xóa các khóa plugin Navide “{plugin}” lưu"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "Không đưa được plugin Navide “{plugin}” về phiên bản trước: {reason}",
         "remove": "Không gỡ được plugin Navide “{plugin}”: {reason}",
         "enable": "Không bật được plugin Navide “{plugin}”: {reason}",
+        "disable": "Không tắt được plugin Navide “{plugin}”: {reason}",
         "install-file": "Không cài được plugin Navide “{plugin}” từ tệp cục bộ: {reason}",
         "clear-secrets": "Không xóa được các khóa plugin Navide “{plugin}” lưu: {reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "phiên bản được giữ không còn là phiên bản bạn đã duyệt",
         "incomplete": "yêu cầu thiếu thông tin cần thiết",
         "download-failed": "tải xuống thất bại, hãy thử lại sau",
+        "signature": "không xác minh được chữ ký hoặc nội dung",
+        "disclosure-changed": "yêu cầu nhiều quyền hơn thẻ đã liệt kê; đã gửi thẻ mới",
         "unknown": "đã xảy ra lỗi nên chưa hoàn tất"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "Đơn đăng ký nhà phát triển",
+      "terms": "điều khoản nhà phát triển của Navide Marketplace",
       "open": "Điền đơn đăng ký",
       "reclaimed": {
         "title": "Các không gian tên đã bị thu hồi khỏi tài khoản này",
@@ -12673,7 +12691,7 @@
         "country": "Quốc gia (mã ISO, ví dụ TW)",
         "intended_namespace": "Không gian tên bạn muốn",
         "description": "Bạn định phát hành gì",
-        "agreed_terms": "Tôi đồng ý với điều khoản nhà phát triển của Navide Marketplace",
+        "agreed_terms": "Tôi đồng ý với {terms}",
         "organization_name": "Tên tổ chức",
         "organization_id": "Số đăng ký tổ chức",
         "website": "Trang web",

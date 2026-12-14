@@ -146,6 +146,9 @@ export const PLUGIN_CHECK_COMMAND = 'cd acme-hello && npm install && npm run che
 export const PLUGIN_TEMPLATE_URL = 'https://github.com/Navide-dev/Navide/tree/main/examples/hello-plugin'
 /** The developer console's open page: the publishing steps, before signing in. */
 export const DEVELOPERS_URL = 'https://developers.navide.dev/developer'
+/** The Navide Marketplace developer terms. The change card's DEVELOPER_TERMS_URL
+ *  (backend change_gate_text.py) is the same page; a backend test keeps them equal. */
+export const DEVELOPER_TERMS_URL = 'https://navide.dev/developer-terms/'
 /** The Official Registry's API. It stays under `/registry` on the Navide
  * server host; marketplace.navide.dev and developers.navide.dev serve no API. */
 export const OFFICIAL_REGISTRY_API_URL = 'https://server.navide.dev/registry'

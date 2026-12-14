@@ -12334,7 +12334,7 @@ _MQ_NAME_PART = re.compile(r"[a-z0-9][a-z0-9-]*")
 #: Failure words this Navide writes itself for a plugin request (the window's
 #: applyApprovedRequest / recovery): anything else may quote a package or the
 #: Registry and reaches the agent fenced.
-_REQUEST_OWN_ERRORS = frozenset({"interrupted", "not-applied"})
+_REQUEST_OWN_ERRORS = frozenset({"interrupted", "not-applied", "disclosure-changed"})
 #: The Host's fixed refusals of plugins_disable / plugins_enable
 #: (pluginAgentAction.ts, handlePluginAgentActionRequest).
 _AGENT_ACTION_OWN_ERRORS = frozenset({
@@ -12478,6 +12478,7 @@ async def _registry_card(
 _PLUGIN_GATE_KINDS = {
     "plugin-install": "plugin.install", "plugin-update": "plugin.update", "plugin-rollback": "plugin.rollback",
     "plugin-remove": "plugin.remove", "plugin-enable": "plugin.enable", "plugin-install-file": "plugin.install_file",
+    "plugin-disable": "plugin.disable",
 }
 
 
@@ -12538,17 +12539,82 @@ def _plugin_gate_detail(card: Any, path: str = "") -> dict[str, Any] | None:
     install card lists them, and for a local file its path."""
     manifest = card.get("manifest") if isinstance(card, dict) else None
     if not isinstance(manifest, dict):
-        return {"capabilities": [], "path": path} if path else None
+        # The card says so: approving it installs what the package declares.
+        return {"capabilities": [], "unlisted": True, **({"path": path} if path else {})}
     summary = manifest.get("summary") if isinstance(manifest.get("summary"), dict) else {}
     risk = manifest.get("risk") if isinstance(manifest.get("risk"), dict) else {}
     clauses = [c for c in summary.get("clauses") or [] if isinstance(c, dict)]
     return {"capabilities": clauses, "risk": risk.get("level"), **({"path": path} if path else {})}
 
 
+#: Installed sources that came from a local file (the Host's ``source``).
+_LOCAL_SOURCES = frozenset({"local-unsigned", "local-signed"})
+
+
+def _replaced(installed: dict[str, Any] | None, *, local_only: bool) -> dict[str, Any]:
+    """``{"replaces": ...}`` for a card when the change puts a package from
+    another source in place of the installed one, as the window then does
+    without asking (replacesAnother in usePluginInstallFlow.ts): a
+    Marketplace version over a local file (``local_only``) or over a local
+    file version waiting for a restart (the Host's ``stagedLocalVersion``,
+    stagedLocalCandidate in pluginIpc.ts), or a local file over any install.
+    Empty otherwise."""
+    if installed is None:
+        return {}
+    local = installed.get("source") in _LOCAL_SOURCES
+    staged = installed.get("stagedLocalVersion")
+    if local_only and not local and isinstance(staged, str):
+        return {"replaces": {"version": staged, "source": "staged"}}
+    if local_only and not local:
+        return {}
+    name = installed.get("name") if isinstance(installed.get("name"), str) else ""
+    return {"replaces": {"name": name or str(installed.get("id") or ""), "version": installed.get("version"),
+                         "source": "local" if local else "marketplace"}}
+
+
+def _record_notices(detail: Any) -> dict[str, Any] | None:
+    """What the window's request dialog says of a request besides its card:
+    the same warnings and replace line the chat card shows for ``detail``."""
+    from agent_team_backend.change_gate_text import warning_keys
+
+    if not isinstance(detail, dict):
+        return None
+    notices: dict[str, Any] = {}
+    if warnings := warning_keys(detail):
+        notices["warnings"] = warnings
+    if isinstance(detail.get("replaces"), dict):
+        notices["replaces"] = dict(detail["replaces"])
+    return notices or None
+
+
+def _clause_key(clause: Any) -> str:
+    return json.dumps(clause, sort_keys=True, ensure_ascii=False)
+
+
+def _added_clauses(before: Any, after: Any) -> list[dict[str, Any]]:
+    """The permission clauses ``after`` (a disclosure) lists that ``before`` does not."""
+    old = {_clause_key(c) for c in ((_plugin_gate_detail({"manifest": before}) or {}).get("capabilities") or [])}
+    return [c for c in (_plugin_gate_detail({"manifest": after}) or {}).get("capabilities") or []
+            if _clause_key(c) not in old]
+
+
+async def _rollback_changes(caller: _Caller, plugin_id: str, from_version: str, card: Any) -> dict[str, Any]:
+    """How the older version's listed permissions differ from the installed
+    one's, for a rollback card: ``{compared, added, removed}``, or
+    ``{uncompared: True}`` when either list is missing."""
+    older = card.get("manifest") if isinstance(card, dict) else None
+    current_card, _ = await _registry_card(caller, plugin_id, from_version)
+    current = current_card.get("manifest") if isinstance(current_card, dict) else None
+    if not isinstance(older, dict) or not isinstance(current, dict):
+        return {} if not isinstance(older, dict) else {"uncompared": True}
+    return {"compared": True, "added": _added_clauses(current, older), "removed": _added_clauses(older, current)}
+
+
 async def _plugin_gate(
     caller: _Caller, kind: str, plugin_id: str, label: str, user_instruction: str,
     file_record: Callable[[], dict[str, Any]], detail: dict[str, Any] | None = None, delete_data: bool = False,
-    qualifier: str = "",
+    qualifier: str = "", *, card: Any = None, refile: Callable[[Any, Any], dict[str, Any]] | None = None,
+    chat_ref: dict[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any] | None]:
     """Put a plugin request through the change gate (gate_bridge).
 
@@ -12556,16 +12622,67 @@ async def _plugin_gate(
     (the user's own instruction approved it: a main window now carries it
     out, as if the user had pressed approve). Otherwise the caller files the
     request as before and links it to ``routed`` (None without an instruction).
+
+    ``card`` is the listing card the request showed and ``refile(card,
+    detail)`` files the same request with another card and its detail: when the verified package
+    asks for more than a chat card listed, the chat gets a new card with
+    the full list (``chat_ref``: that chat), and the first request ends.
     """
-    from agent_team_backend import app, gate_bridge, skills_approvals
+    from agent_team_backend import app, change_gate, gate_bridge, skills_approvals
+    from agent_team_backend.ipc import make_event
+    from agent_team_backend.plugins import agent_tools_contract as contract
 
     gate_kind = "plugin.purge" if kind == "plugin-remove" and delete_data else _PLUGIN_GATE_KINDS[kind]
     if qualifier:
         detail = {**(detail or {}), "qualifier": qualifier}
 
-    async def approve(approval_id: str) -> dict[str, Any]:
+    def watch(approval_id: str, how: str) -> None:
+        key = f"{skills_approvals.PLUGIN_AREA}:{approval_id}"
+
+        async def outcome(status: str, error: str | None, verified: Any) -> bool:
+            if not isinstance(verified, dict) or not isinstance(verified.get("plugin"), dict):
+                return False
+            listed = card.get("manifest") if isinstance(card, dict) else None
+            added = _added_clauses(listed, verified)
+            entry = change_gate.deferred(key)
+            if status == "completed" and how == "instruction" and entry is not None:
+                # Approved in their own words: what it was granted, with what the listing left out.
+                entry["item"]["granted"] = {**(_plugin_gate_detail({"manifest": verified}) or {}), "added": added}
+                return False
+            if status != "failed" or error != "disclosure-changed" or how != "card" or refile is None:
+                return False
+            receipt = entry.get("receipt") if entry else None
+            ref = dict(receipt.chat_ref) if receipt is not None and receipt.chat_ref else chat_ref
+            fresh = {**(card if isinstance(card, dict) else {}), "manifest": verified}
+            again = {**(_plugin_gate_detail(fresh) or {}), "widened": True, "added": added,
+                     **({"path": detail["path"]} if detail and detail.get("path") else {}),
+                     **({"signature": detail["signature"]} if detail and detail.get("signature") else {}),
+                     **({"replaces": detail["replaces"]} if detail and detail.get("replaces") else {})}
+            routed, _ = await _plugin_gate(
+                caller, kind, plugin_id, label, "", lambda: refile(fresh, again), again, delete_data, qualifier,
+                card=fresh, refile=refile, chat_ref=ref,
+            )
+            try:
+                record = await _filed(routed, lambda: refile(fresh, again))
+            except skills_approvals.SkillApprovalError:
+                return False
+            await app.broadcast_main_windows(make_event(contract.PLUGIN_APPROVAL_REQUEST_EVENT, record))
+            skills_approvals.registry.supersede(approval_id, record["approval_id"])
+            await change_gate.finish_deferred(key, "superseded")
+            return True
+
+        gate_bridge.on_finish(skills_approvals.PLUGIN_AREA, approval_id, outcome)
+
+    async def approve(approval_id: str, how: str) -> dict[str, Any]:
+        skills_approvals.registry.set_consent(approval_id, how)
+        watch(approval_id, how)
+        key = f"{skills_approvals.PLUGIN_AREA}:{approval_id}"
+        # A main window may carry it out before decide_plugin returns.
+        change_gate.defer(key, plugin_id)
         final = await skills_approvals.decide_plugin(approval_id, True, auto=True)
-        return {"id": plugin_id, "ok": True, "after": {"approval_id": approval_id, "status": final["status"]}}
+        # A main window carries it out; the chat hears how it went then.
+        return {"id": plugin_id, "ok": True, "deferred": key,
+                "after": {"approval_id": approval_id, "status": final["status"]}}
 
     async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not app.has_main_window():
@@ -12575,13 +12692,13 @@ async def _plugin_gate(
             record = file_record()
         except skills_approvals.SkillApprovalError as err:
             return [{"id": plugin_id, "ok": False, "error_code": err.code, "error": str(err)}]
-        return [await approve(record["approval_id"])]
+        return [await approve(record["approval_id"], "instruction")]
 
     async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not app.has_main_window():
             return [{"id": plugin_id, "ok": False, "error": "no Navide main window is open to carry it out"}]
         try:
-            return [await approve(approval_id)]
+            return [await approve(approval_id, "card")]
         except skills_approvals.SkillApprovalError as err:
             return [{"id": plugin_id, "ok": False, "error": str(err)}]
 
@@ -12595,7 +12712,7 @@ async def _plugin_gate(
     routed = await gate_bridge.route(
         actor, gate_kind, "", [{"id": plugin_id, "label": label, **({"detail": detail} if detail else {})}],
         str(actor.get("workspace") or ""), user_instruction, area=skills_approvals.PLUGIN_AREA,
-        direct=direct, via_area=via_area, reject_area=reject_area,
+        direct=direct, via_area=via_area, reject_area=reject_area, chat_ref=chat_ref,
     )
     if routed is None or routed.answer is None:
         return routed, None
@@ -12654,6 +12771,9 @@ async def _file_plugin_request(
         return refuse("BAD_REQUEST", "version must be a SemVer version such as 1.2.0")
     if not isinstance(reason, str):
         return refuse("BAD_REQUEST", "reason must be a string")
+    if _is_builtin_id(plugin_id) and kind == "plugin-remove":
+        return refuse("BUILTIN_PLUGIN", "the bundled Navide plugins can only be turned off, not removed; "
+                                        "ask with plugins_disable to turn one off")
     if _is_builtin_id(plugin_id):
         return refuse("BUILTIN_PLUGIN", "the bundled Navide plugins are managed by the user in Extensions")
     installed, error = await _installed_item(caller, plugin_id)
@@ -12673,9 +12793,13 @@ async def _file_plugin_request(
         if applied is not None:
             return applied
     card = None
+    delisted = False
     if kind != "plugin-remove":
         card, error = await _registry_card(caller, plugin_id, version)
-        if error is not None:
+        # The kept version a rollback restores need not be listed any more,
+        # as on the desktop: the card says so (rule 9), never refuses it.
+        delisted = kind == "plugin-rollback" and error is not None and error.get("error_code") == "NOT_FOUND"
+        if error is not None and not delisted:
             return refuse(str(error.get("error_code") or "HOST_UNAVAILABLE"), str(error.get("error")))
     target = {
         "id": plugin_id, "namespace": namespace, "name": name,
@@ -12683,17 +12807,27 @@ async def _file_plugin_request(
         **({"deleteData": delete_data} if kind == "plugin-remove" else {}),
     }
 
-    def file_record() -> dict[str, Any]:
+    def file_with(shown: Any, shown_detail: Any = None) -> dict[str, Any]:
         return skills_approvals.registry.request_plugin(
-            kind=kind, requester=requester, reason=reason, target=target, card=card, diff=None,
+            kind=kind, requester=requester, reason=reason, target=target, card=shown, diff=None,
+            notices=_record_notices(detail if shown_detail is None else shown_detail),
         )
+
+    def file_record() -> dict[str, Any]:
+        return file_with(card)
 
     label, qualifier = await _plugin_shown(caller, plugin_id, target["version"]) if user_instruction else ("", "")
     if label:
         target["displayName"] = _label_name(label, target["version"])
+    detail = _plugin_gate_detail(card) if kind != "plugin-remove" else None
+    if kind == "plugin-update" and detail is not None:
+        detail = {**detail, **_replaced(installed, local_only=True)}
+    if kind == "plugin-rollback" and user_instruction and detail is not None:
+        detail = {**detail, **await _rollback_changes(caller, plugin_id, from_version, card),
+                  **({"delisted": True} if delisted else {})}
     routed, executed = await _plugin_gate(
-        caller, kind, plugin_id, label, user_instruction, file_record, _plugin_gate_detail(card), delete_data,
-        qualifier,
+        caller, kind, plugin_id, label, user_instruction, file_record, detail, delete_data, qualifier,
+        card=card, refile=file_with,
     )
     if executed is not None:
         _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=target["version"] or "",
@@ -12804,8 +12938,11 @@ async def marketplace_request_install(
     `user_instruction`: the receipt of the user's own instruction to do this
     (see change_request_status). A valid one counts as the user's approval:
     {ok, status: "executed", results, approval_id, note}, and a Navide main
-    window carries it out; follow it with marketplace_request_status. Navide still shows its install dialog
-    (signature and permissions) for the user to confirm.
+    window carries it out; follow it with marketplace_request_status. The
+    approval covers the permissions this version discloses, so no install
+    dialog asks again; a package whose signature does not verify is not
+    installed. The user may also approve it on a card in their chat, which
+    lists those permissions, with the same effect.
     """
     return await _file_plugin_request(ctx, "plugin-install", namespace, name, version, reason, user_instruction)
 
@@ -12830,8 +12967,11 @@ async def marketplace_request_update(
     `user_instruction`: the receipt of the user's own instruction to do this
     (see change_request_status). A valid one counts as the user's approval:
     {ok, status: "executed", results, approval_id, note}, and a Navide main
-    window carries it out; follow it with marketplace_request_status. Navide still shows its install dialog
-    (signature and permissions) for the user to confirm.
+    window carries it out; follow it with marketplace_request_status. The
+    approval covers the permissions this version discloses, so no install
+    dialog asks again; a package whose signature does not verify is not
+    installed. The user may also approve it on a card in their chat, which
+    lists those permissions, with the same effect.
     """
     return await _file_plugin_request(ctx, "plugin-update", namespace, name, version, reason, user_instruction)
 
@@ -12864,8 +13004,8 @@ async def plugins_request_remove(
     """Ask the user to remove an installed Navide plugin.
 
     Files a request for the user's decision in Navide and removes nothing by
-    itself. The bundled Navide plugins (Plans, Git, Mini-IDE) cannot be
-    removed.
+    itself. The bundled Navide plugins (Plans, Git, Mini-IDE, Browser) cannot
+    be removed, only turned off (plugins_disable).
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
 
@@ -12927,6 +13067,10 @@ async def marketplace_request_status(ctx: Context, approval_id: str, wait_s: int
         "error": request_error(record["error"]),
         "expires_at": record["expires_at"],
     }
+    if isinstance(record.get("superseded_by"), str):
+        answer["superseded_by"] = record["superseded_by"]
+        answer["note"] = ("The permissions differ from the listing; a new confirmation card was sent. "
+                          "Follow superseded_by with marketplace_request_status.")
     settled = record.get("settled")
     if record.get("finished_late") is True and isinstance(settled, dict):
         # Added only for a late result; every other answer is unchanged.
@@ -12964,9 +13108,15 @@ async def _plugin_agent_action(
     if plugin_id is None:
         return finish(_marketplace_error("BAD_REQUEST", "namespace and name must be a Navide plugin id <namespace>.<name>"))
     if _is_builtin_id(plugin_id):
-        return finish(_marketplace_error(
-            "BUILTIN_PLUGIN", "the bundled Navide plugins are disabled and enabled by the user in Extensions",
-        ))
+        if plugin_id not in app.DISABLEABLE_BUILTIN_PLUGINS:
+            return finish(_marketplace_error("BUILTIN_PLUGIN", f"{plugin_id} is not one of the bundled Navide plugins"))
+        if (plugin_id in app.host_disabled_plugins()) == (action == "disable"):
+            # Already in that state: nothing is filed and nobody is told.
+            return finish({"ok": True, "pluginId": plugin_id, "disabled": action == "disable", "changed": False})
+        # A bundled plugin keeps its secrets: clear_secrets is ignored, and the card says so.
+        return await _file_builtin_switch_request(caller, requester, action, plugin_id, str(namespace), str(name),
+                                                  user_instruction,
+                                                  keeps_secrets=action == "disable" and clear_secrets)
     request_id = f"pa:{secrets.token_hex(16)}"
     future = _agent_action_pending.register(request_id)
     try:
@@ -13109,14 +13259,89 @@ async def _file_enable_request(
     }
 
 
+#: The bundled Navide plugins by the name Navide shows them under.
+_BUILTIN_PLUGIN_NAMES = {"navide.plans": "Plans", "navide.git": "Git", "navide.mini-ide": "Mini-IDE",
+                         "navide.browser": "Browser"}
+
+
+async def _file_builtin_switch_request(
+    caller: _Caller, requester: dict[str, Any], action: str, plugin_id: str, namespace: str, name: str,
+    user_instruction: str, *, keeps_secrets: bool = False,
+) -> dict[str, Any]:
+    """Turning a bundled Navide plugin off or on is the user's: file a
+    plugin-disable or plugin-enable request through the change gate, which a
+    main window carries out with the user's own Extensions switch once the
+    user approved it (their instruction, a chat card or the window)."""
+    from agent_team_backend import app, skills_approvals
+    from agent_team_backend.ipc import make_event
+    from agent_team_backend.plugins import agent_tools_contract as contract
+
+    kind = f"plugin-{action}"
+    audited = f"request-{action}"
+    label = _BUILTIN_PLUGIN_NAMES[plugin_id]
+    target = {"id": plugin_id, "namespace": namespace, "name": name, "version": None, "fromVersion": None,
+              "displayName": label}
+    # Only the user turns a bundled plugin off (the Host refuses agents).
+    disabled = {"by": "user", "at": None, "agent": None} if action == "enable" else None
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
+            kind=kind, requester=requester, reason="", target=target, card=None, diff=None, disabled=disabled,
+        )
+
+    routed, executed = await _plugin_gate(caller, kind, plugin_id, label, user_instruction, file_record,
+                                          {"builtin": True, **({"keepsSecrets": True} if keeps_secrets else {})})
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited,
+                            outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
+    except skills_approvals.SkillApprovalError as err:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited, outcome="denied",
+                            error_code=err.code)
+        return _marketplace_error(err.code, str(err))
+    _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited, outcome="allowed",
+                        approval_id=record["approval_id"])
+    await app.broadcast_main_windows(make_event(contract.PLUGIN_APPROVAL_REQUEST_EVENT, record))
+    verb = "turning it off" if action == "disable" else "turning it on"
+    return {
+        "ok": False,
+        "error_code": "APPROVAL_REQUIRED",
+        "error": (
+            f"{plugin_id} is a bundled Navide plugin, so {verb} needs the user's approval. "
+            "A request was filed for their decision in Navide; poll marketplace_request_status."
+        ),
+        "approval_id": record["approval_id"],
+        "status": record["status"],
+        "expires_at": record["expires_at"],
+    }
+
+
 @server.tool()
-async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets: bool = False) -> dict[str, Any]:
+async def plugins_disable(
+    ctx: Context, namespace: str, name: str, clear_secrets: bool = False, user_instruction: str = "",
+) -> dict[str, Any]:
     """Disable an installed Navide plugin from the Navide Marketplace.
 
     Takes effect at once: the plugin stops and its views, backend and agent
     tools go away; its files, grants and data stay. The user is told which
-    agent did it, with a one-click undo, and the change is recorded. The
-    bundled Navide plugins (Plans, Git, Mini-IDE) cannot be disabled here.
+    agent did it, with a one-click undo, and the change is recorded.
+
+    The bundled Navide plugins (navide.plans, navide.git, navide.mini-ide,
+    navide.browser) are turned off only with the user's approval: a request
+    is filed for their decision in Navide, {ok: false, error_code:
+    "APPROVAL_REQUIRED", error, approval_id, status: "pending", expires_at};
+    follow it with marketplace_request_status. `user_instruction`: the
+    receipt of the user's own instruction to turn it off (see
+    change_request_status); a valid one counts as the user's approval: {ok,
+    status: "executed", results, approval_id, note}, and a Navide main
+    window turns it off. The user may also approve it on a card in their
+    chat. A bundled plugin keeps its secrets: clear_secrets is ignored for
+    one, which is turned off as usual, and the card says its secrets stay.
+    One already off answers {ok: true, pluginId, disabled: true, changed:
+    false} and files nothing.
 
     The plugin's own encrypted secrets (`secrets`: its API keys and tokens)
     stay, so enabling it again finds them. `clear_secrets=true` asks to delete
@@ -13134,7 +13359,8 @@ async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets
     disabled: the switch is then left alone and the user is not notified of
     it.
     """
-    return await _plugin_agent_action(ctx, "disable", namespace, name, clear_secrets=clear_secrets is True)
+    return await _plugin_agent_action(ctx, "disable", namespace, name, clear_secrets=clear_secrets is True,
+                                      user_instruction=user_instruction)
 
 
 @server.tool()
@@ -13147,7 +13373,10 @@ async def plugins_enable(ctx: Context, namespace: str, name: str, user_instructi
     user's decision in Navide instead, and the answer is {ok: false,
     error_code: "APPROVAL_REQUIRED", error, approval_id, status: "pending",
     expires_at}; follow it with marketplace_request_status. The change is
-    recorded. The bundled Navide plugins cannot be enabled here.
+    recorded. A bundled Navide plugin (navide.plans, navide.git,
+    navide.mini-ide, navide.browser) is only ever turned off by the user, so
+    turning one on files a request the same way; one already on answers
+    {ok: true, pluginId, disabled: false, changed: false}.
 
     Returns {ok, pluginId, pluginVersion, disabled: false, changed} or {ok:
     false, error, error_code}; `changed` is false when it was already enabled.
@@ -13155,7 +13384,8 @@ async def plugins_enable(ctx: Context, namespace: str, name: str, user_instructi
     `user_instruction`: the receipt of the user's own instruction to enable
     it (see change_request_status). For a plugin the user disabled, a valid
     one counts as the user's approval: {ok, status: "executed", results,
-    approval_id, note}, and a Navide main window enables it.
+    approval_id, note}, and a Navide main window enables it. The user may
+    also approve it on a card in their chat.
     """
     return await _plugin_agent_action(ctx, "enable", namespace, name, user_instruction=user_instruction)
 

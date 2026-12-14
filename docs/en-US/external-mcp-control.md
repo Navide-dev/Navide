@@ -671,9 +671,13 @@ These tools ask for a change to a Navide plugin, or disable and enable one.
 Like the read-only ones they work for every caller. None of them takes a
 consent argument: installing, updating, rolling back and removing happen only
 after the user approves the request in a Navide window, and a consent flag
-sent along is ignored. The bundled Navide plugins (Plans, Git, Mini-IDE, the
-`navide.*` namespace) are refused (`BUILTIN_PLUGIN`); the user manages them in
-Extensions.
+sent along is ignored. The bundled Navide plugins (Plans, Git, Mini-IDE,
+Browser, the `navide.*` namespace) cannot be installed or removed
+(`BUILTIN_PLUGIN`). `plugins_disable` and `plugins_enable` turn one off or on
+only with the user's approval: they file a request (`APPROVAL_REQUIRED`) that
+the user approves in a Navide window or on a card in their chat, or a valid
+`user_instruction` receipt approves it; a Navide main window then flips the
+user's own switch on the Navide Plugins page.
 
 | Tool | Parameters | What it does |
 |---|---|---|
@@ -1034,11 +1038,17 @@ as before, and the matching status tool (`channels_request_status`,
 `settings_request_status`) follows it. When the instruction came from a chat,
 the request can also be approved or declined in that chat.
 
-- **Plugins**: an instruction stands for the user's approval, and a Navide
-  main window carries the change out. Its install dialog (signature and
-  permissions) for an install, an update or a file still waits for someone at
-  the desktop to confirm; with no main window open the answer is
-  `error_code: "no-main-window"`. The executed answer adds `approval_id`:
+- **Plugins**: an instruction, or a press on the chat card, stands for the
+  user's approval of the change and of the permissions the card lists, and a
+  Navide main window carries it out with no install dialog. Signatures are
+  still verified: a package that does not verify is not installed. A revoked
+  signature, an unsigned file or a version with no listed permissions is
+  warned about on the card, never refused. When the verified package asks for
+  more than a card listed, nothing is installed and the chat gets a new card
+  with the full list (`marketplace_request_status` answers `superseded_by`);
+  installed on the user's own instruction, the chat is told what it was given.
+  The chat is told once it is done, or why it was not. With no main window open the
+  answer is `error_code: "no-main-window"`. The executed answer adds `approval_id`:
   follow it with `marketplace_request_status`.
 - `plugins_request_remove(delete_data)`: `false` (the default) keeps the
   plugin's data, `true` deletes it. With an instruction, or approved in a chat,

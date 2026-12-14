@@ -548,7 +548,7 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 
 ### Navide 市集的請求、停用與啟用
 
-這幾個工具用來請求變更 Navide 外掛，或停用、啟用外掛。和唯讀工具一樣，所有呼叫端都能用。沒有任何工具有同意參數：安裝、更新、回退和移除，都要使用者在 Navide 視窗核准請求後才會執行，一起送來的同意旗標會被忽略。內建的 Navide 外掛（Plans、Git、Mini-IDE，也就是 `navide.*` 命名空間）一律拒絕（`BUILTIN_PLUGIN`），由使用者在擴充頁管理。
+這幾個工具用來請求變更 Navide 外掛，或停用、啟用外掛。和唯讀工具一樣，所有呼叫端都能用。沒有任何工具有同意參數：安裝、更新、回退和移除，都要使用者在 Navide 視窗核准請求後才會執行，一起送來的同意旗標會被忽略。內建的 Navide 外掛（Plans、Git、Mini-IDE、Browser，也就是 `navide.*` 命名空間）不能安裝或移除（`BUILTIN_PLUGIN`）。`plugins_disable` 和 `plugins_enable` 只有在使用者同意時才能停用或啟用它們：會送出請求（`APPROVAL_REQUIRED`），由使用者在 Navide 視窗或聊天室的確認卡核准，或用有效的 `user_instruction` 收據核准；之後由 Navide 主視窗切換「Navide 外掛」頁上使用者自己的開關。
 
 | 工具 | 參數 | 作用 |
 |---|---|---|
@@ -811,8 +811,11 @@ Navide 裡操作。
 `marketplace_request_status`、`settings_request_status`）也照常可用。指令來自聊天時，使用者也可以
 直接在那個聊天裡核准或拒絕。
 
-- **外掛**：指令等於使用者的核准，由 Navide 主視窗執行變更。安裝、更新、從檔案安裝時，安裝對話框
-  （簽章與權限）仍然要有人在桌面確認；主視窗沒開時回傳 `error_code: "no-main-window"`。執行後的回傳
+- **外掛**：指令或在聊天卡片上按「執行」，等於使用者核准這項變更以及卡片上列出的權限，由 Navide
+  主視窗執行，不再跳安裝對話框。簽章照樣驗證：驗證不過的套件不會安裝。簽章已撤銷、沒有簽章、拿不到
+  權限清單時，只在卡片上提醒，不會拒絕。驗證後實際的權限比卡片列的多時，不會安裝，改在聊天重發一張
+  列出完整清單的新卡（`marketplace_request_status` 會回 `superseded_by`）；使用者親口下指令安裝的，
+  裝完會告訴聊天實際拿到哪些權限。完成或失敗都會回報到那個聊天。主視窗沒開時回傳 `error_code: "no-main-window"`。執行後的回傳
   多一個 `approval_id`，用 `marketplace_request_status` 追蹤。
 - `plugins_request_remove(delete_data)`：`false`（預設）保留外掛的資料，`true` 一併刪除。帶指令或在
   聊天裡核准時，Navide 不會再問資料要不要留；外掛的金鑰一律保留。

@@ -102,6 +102,13 @@ class SkillApprovalError(SkillsStoreError):
         self.code = code
 
 
+#: How long a request another window settled waits for the window that was
+#: carrying it out to report (finish_plugin, ``finished_late``): as long as a
+#: plugin request waits for its decision. A window that has not reported by
+#: then is not waited for.
+LATE_FINISH_TTL_S = PLUGIN_APPROVAL_TTL_S
+
+
 class ApprovalRegistry:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -109,9 +116,10 @@ class ApprovalRegistry:
         # approval_id -> page-load id of the main window that approved a plugin
         # request and is carrying it out (B2-c); not part of the record shape.
         self._applying_by: dict[str, str] = {}
-        # approval_id -> that window, once another window settled the request
-        # (recovery): its own late result is still recorded, once.
-        self._settled_from: dict[str, str] = {}
+        # approval_id -> (that window, until when), once another window settled
+        # the request (recovery): its own late result is still recorded, once,
+        # for LATE_FINISH_TTL_S.
+        self._settled_from: dict[str, tuple[str, float]] = {}
 
     def _expire(self) -> None:
         """Caller holds the lock."""
@@ -119,6 +127,8 @@ class ApprovalRegistry:
         for record in self._records.values():
             if record["status"] == "pending" and record["expires_at"] <= now:
                 record["status"] = "expired"
+        for key in [key for key, (_, until) in self._settled_from.items() if until <= now]:
+            del self._settled_from[key]
         # Only skill records are pruned; plugin requests have no count limit.
         finished = [key for key, value in self._records.items()
                     if value["kind"] == "skill" and value["status"] in TERMINAL]
@@ -226,14 +236,25 @@ class ApprovalRegistry:
         card: dict[str, Any] | None,
         diff: dict[str, Any] | None,
         disabled: dict[str, Any] | None = None,
+        notices: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """File an agent's plugin request; the same `owner` key returns the pending one."""
+        """File an agent's plugin request; the same `owner` key returns the pending one.
+
+        ``notices``: what the window's dialog says besides the card, as the
+        chat card does (``warnings`` keys, ``replaces``); absent when none."""
         if kind not in PLUGIN_KINDS:
             raise SkillApprovalError("BAD_REQUEST", f"unknown plugin request kind: {kind!r}")
+        from .app import DISABLEABLE_BUILTIN_PLUGINS
+
         version = target.get("version") if isinstance(target, dict) else None
+        # A removal names no version, nor does a bundled Navide plugin's switch.
+        versionless = kind == "plugin-remove" or (
+            kind in ("plugin-disable", "plugin-enable") and isinstance(target, dict)
+            and target.get("id") in DISABLEABLE_BUILTIN_PLUGINS and version is None
+        )
         if (not isinstance(target, dict)
                 or not all(isinstance(target.get(key), str) and target[key] for key in ("id", "namespace", "name"))
-                or (kind != "plugin-remove" and not (isinstance(version, str) and version))):
+                or (not versionless and not (isinstance(version, str) and version))):
             raise SkillApprovalError("BAD_REQUEST", "a plugin request needs a target id, namespace, name and version")
         if target["id"] != f"{target['namespace']}.{target['name']}":
             raise SkillApprovalError("BAD_REQUEST", "the target id must be <namespace>.<name>")
@@ -244,7 +265,7 @@ class ApprovalRegistry:
                 "BAD_REQUEST", "a file request needs the staged path, digest, stagingId and package kind",
             )
         requester = _plugin_requester(requester)
-        owner = f"{kind}:{target['id']}@{version if kind != 'plugin-remove' else ''}"
+        owner = f"{kind}:{target['id']}@{version if kind != 'plugin-remove' and version else ''}"
         if kind == "plugin-install-file":
             # Two files of one id and version are two requests.
             owner += f"#{target['digest'] or target['path']}"
@@ -270,6 +291,7 @@ class ApprovalRegistry:
                 "diff": copy.deepcopy(diff),
                 # plugin-enable: who disabled the package; null for every other kind.
                 "disabled": _disabled_by(disabled) if kind == "plugin-enable" else None,
+                **({"notices": copy.deepcopy(notices)} if notices else {}),
                 "status": "pending",
                 "error": None,
                 "created_at": created_at,
@@ -384,6 +406,22 @@ class ApprovalRegistry:
             if record is not None:
                 record.update(status=status, result=copy.deepcopy(result), error=error)
 
+    def set_consent(self, approval_id: str, how: str) -> None:
+        """How the user approved a plugin request (``card``: on a chat card
+        that listed its permissions; ``instruction``: their own words): the
+        window needs it when the package turns out to ask for more."""
+        with self._lock:
+            record = self._records.get(approval_id)
+            if record is not None and record["kind"] in PLUGIN_KINDS:
+                record["consent"] = how
+
+    def supersede(self, approval_id: str, by: str) -> None:
+        """A failed request whose card was sent again as ``by``."""
+        with self._lock:
+            record = self._records.get(approval_id)
+            if record is not None and record["kind"] in PLUGIN_KINDS:
+                record["superseded_by"] = by
+
     def set_applying_by(self, approval_id: str, window_id: str) -> None:
         with self._lock:
             if window_id:
@@ -418,13 +456,14 @@ class ApprovalRegistry:
         and keeps what recovery had said under ``settled``. Once only.
         """
         with self._lock:
+            self._expire()
             record = self._records.get(approval_id)
             if record is None or record["kind"] == "skill":
                 raise SkillApprovalError("PLUGIN_APPROVAL_NOT_FOUND", "approval request not found")
             if (
                 window_id and status in {"completed", "failed"}
                 and record["status"] in {"completed", "failed"}
-                and self._settled_from.get(approval_id) == window_id
+                and self._settled_from.get(approval_id, ("",))[0] == window_id
             ):
                 del self._settled_from[approval_id]
                 record["settled"] = {"status": record["status"], "error": record["error"]}
@@ -440,8 +479,15 @@ class ApprovalRegistry:
             holder = self._applying_by.pop(approval_id, None)
             if holder and window_id != holder:
                 # Settled by another window: the holder may still report what it did.
-                self._settled_from[approval_id] = holder
+                self._settled_from[approval_id] = (holder, time.time() + LATE_FINISH_TTL_S)
             return copy.deepcopy(record)
+
+    def awaits_late_finish(self, approval_id: str) -> bool:
+        """Another window settled this request: the one that was carrying it
+        out may still report what it did (finish_plugin, ``finished_late``)."""
+        with self._lock:
+            self._expire()
+            return approval_id in self._settled_from
 
     def _reset_for_test(self) -> None:
         with self._lock:

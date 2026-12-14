@@ -785,6 +785,9 @@ export interface MarketplaceInstalledItem {
   /** The manifest's own name, for the backend's approval cards only: the
    * backend leaves it out of what plugins_list_installed answers. */
   name?: string
+  /** A local file version installed but waiting for a restart, which a
+   * Marketplace update replaces; for the approval cards only, like `name`. */
+  stagedLocalVersion?: string
   enabled: boolean
   quarantined: boolean
   hasBackend: boolean
@@ -844,10 +847,12 @@ export type ApprovalKind = 'skill' | 'plugin-install' | 'plugin-update' | 'plugi
   | 'plugin-install-file'
   /** plugins_disable with clear_secrets: delete the package's own secrets, only on the user's approval. */
   | 'plugin-clear-secrets'
+  /** plugins_disable of a bundled Navide plugin: turned off only on the user's approval. */
+  | 'plugin-disable'
   | FormApprovalKind
 export const APPROVAL_KINDS: readonly ApprovalKind[] = [
   'skill', 'plugin-install', 'plugin-update', 'plugin-rollback', 'plugin-remove', 'plugin-enable',
-  'plugin-install-file', 'plugin-clear-secrets',
+  'plugin-install-file', 'plugin-clear-secrets', 'plugin-disable',
   'developer-application', 'plugin-publish', 'plugin-yank', 'testplace-invite',
 ]
 /** Requests that are a draft for a main-window form (P4 *_fill), not an approval
@@ -884,6 +889,8 @@ export type MarketplaceDeveloperQuery =
   | { kind: 'developer-key-register'; replace: boolean }
   | { kind: 'developer-member-add'; member_id: string }
   | { kind: 'developer-member-remove'; member_id: string }
+  /** The application the user confirmed on its card; who wrote each field (field_sources). */
+  | { kind: 'developer-application-submit'; fields: Record<string, string | boolean>; field_sources: Record<string, FormFieldSource> }
   | { kind: 'publish-yank'; namespace: string; name: string; version: string }
 export const DEVELOPER_ERROR_CODES = ['NOT_SIGNED_IN', 'QUALIFICATION_REQUIRED'] as const
 /** Which side wrote a form field (the Registry's field_sources spelling). */
@@ -902,6 +909,15 @@ export const DEVELOPER_APPLICATION_FIELDS = [
 ] as const
 
 export type PluginApprovalStatus = 'pending' | 'applying' | 'completed' | 'rejected' | 'failed' | 'expired'
+
+/** A warning a plugin request's card shows (backend change_gate_text.warning_keys). */
+export type PluginRequestWarning = 'widened' | 'revoked' | 'unsigned' | 'unlisted'
+
+export interface PluginRequestNotices {
+  warnings?: PluginRequestWarning[]
+  /** `name` is the installed plugin's own name (package text); `staged` has a version only. */
+  replaces?: { name?: string; version?: string | null; source: 'local' | 'marketplace' | 'staged' }
+}
 
 export interface PluginApprovalRequest {
   approval_id: string
@@ -931,6 +947,10 @@ export interface PluginApprovalRequest {
   draft?: FormDraft | null
   /** plugin-enable: who disabled the package (`at` in Unix seconds, null when not recorded); null for every other kind. */
   disabled: { by: 'user' | 'agent'; at: number | null; agent: PluginDisabledBy['agent'] } | null
+  /** What the dialog says besides the card, as the chat card does: its
+   *  warnings, and the installed plugin (or the local-file version waiting
+   *  for a restart) this request replaces. Absent when there is none. */
+  notices?: PluginRequestNotices
   status: PluginApprovalStatus
   error: string | null
   created_at: number

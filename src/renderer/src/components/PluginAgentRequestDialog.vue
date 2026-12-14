@@ -21,7 +21,9 @@ import { useNotify } from '@navide/plugin-ui/foundation'
 import type { useBackend } from '../composables/useBackend'
 import { usePluginAgentRequests } from '../composables/usePluginAgentRequests'
 import { usePluginInventory } from '../composables/usePluginInventory'
-import { askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow } from '../composables/usePluginInstallFlow'
+import {
+  APPROVED_DISCLOSURE_DIFFERS, askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow, type ApprovedConsent,
+} from '../composables/usePluginInstallFlow'
 import {
   applyApprovedRequest,
   autoFailureReason,
@@ -135,6 +137,33 @@ const disabledAtText = computed(() => {
 const expiresText = computed(() =>
   current.value ? new Date(current.value.expires_at * 1000).toLocaleTimeString() : '',
 )
+/** The warnings and the replace line the chat card shows for this request,
+ *  in the same words (the backend's notices). */
+const noticeLines = computed(() => {
+  const r = current.value
+  const notices = r?.notices
+  if (!r || !notices) return []
+  const lines: Array<{ key: string; text: string; strong: boolean }> = (notices.warnings ?? []).map((key) => ({
+    key,
+    text: t(key === 'unlisted' && r.kind === 'plugin-rollback'
+      ? 'plugin-request.warning.unlisted-rollback'
+      : `plugin-request.warning.${key}`),
+    strong: key === 'widened' || key === 'revoked',
+  }))
+  const replaces = notices.replaces
+  if (replaces) {
+    lines.push({
+      key: 'replaces',
+      text: t(`plugin-request.replaces.${replaces.source}`, {
+        name: revealInvisibleText(replaces.name ?? ''),
+        version: replaces.version ?? '',
+      }),
+      strong: false,
+    })
+  }
+  return lines
+})
+
 // Agent-written text is shown as plain text, with invisible characters spelled out.
 const reasonText = computed(() => (current.value?.reason ? revealInvisibleText(current.value.reason) : ''))
 
@@ -218,6 +247,25 @@ function applyDeps(forRecord?: PluginAgentRequest): PluginRequestApplyDeps {
       await installSettled()
       if (flow.error.value) throw new Error(flow.error.value)
     },
+    // An `auto` request: approving its card was the consent to what it
+    // listed; the signatures are still verified when the package is prepared.
+    installApproved(
+      namespace: string, name: string, version: string, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+    ): Promise<ManifestDisclosure | null> {
+      return flow.installApproved(namespace, name, version, approved, consent)
+    },
+    installStagedApproved(
+      stagingId: string, digest: string | null, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+    ): Promise<ManifestDisclosure | null> {
+      const requester = (forRecord ?? current.value)?.requester
+      return flow.installAgentFileApproved(stagingId, digest, approved, consent, requester ? {
+        callerKind: requester.callerKind ?? 'unknown',
+        ...(requester.paneName ? { paneName: requester.paneName } : {}),
+      } : undefined)
+    },
+    rollbackApproved(pluginId: string, approved: ManifestDisclosure | null, consent: ApprovedConsent): Promise<ManifestDisclosure | null> {
+      return flow.rollbackApproved(pluginId, approved, consent)
+    },
     async rollback(pluginId: string): Promise<void> {
       const row = (await plugins().listInstalled()).find((p) => p.id === pluginId)
       // L4 (review r2): going back to a kept file version is the renewed
@@ -262,6 +310,11 @@ function applyDeps(forRecord?: PluginAgentRequest): PluginRequestApplyDeps {
     // Used for a plugin-enable request (the user's own Disabled switch).
     async enable(pluginId: string): Promise<void> {
       await plugins().setDisabled(pluginId, false)
+      await inventory.refresh()
+    },
+    // Used for a plugin-disable request (a bundled plugin's Disabled switch).
+    async disable(pluginId: string): Promise<void> {
+      await plugins().setDisabled(pluginId, true)
       await inventory.refresh()
     },
     // A plugin-clear-secrets request: the user pressed "Delete secrets".
@@ -313,7 +366,23 @@ async function decide(approve: boolean): Promise<void> {
       return
     }
     const record = (res.payload?.approval ?? request) as unknown as PluginRequestRecord
-    const result = await applyApprovedRequest(record, applyDeps())
+    // Item 14: approving here is the consent to the card above, as pressing
+    // 執行 in a chat is: no second dialog. Only a package that asks for more
+    // than the card listed goes through the dialog, with its full list.
+    const deps = applyDeps()
+    const widened = (r: FinishStatus) => r.status === 'failed' && r.error === APPROVED_DISCLOSURE_DIFFERS
+    // A removal still asks whether the data goes: this card does not say.
+    // With no permission list above, the dialog shows the package's own.
+    const once = record.kind !== 'plugin-remove' && record.kind !== 'plugin-clear-secrets'
+      && Boolean(record.card?.manifest)
+    let result = once
+      ? await applyApprovedRequest({ ...record, auto: true, consent: 'card' }, {
+        ...deps,
+        // Not finished yet: the dialog below asks with the full list.
+        finish: (id, r) => (widened(r) ? Promise.resolve() : deps.finish(id, r)),
+      })
+      : await applyApprovedRequest(record, deps)
+    if (once && widened(result)) result = await applyApprovedRequest(record, deps)
     if (result.status === 'completed') {
       notify.toast(
         t(finishedLate.value ? 'plugin-request.completed-late' : 'plugin-request.completed', { plugin: label.value }),
@@ -336,8 +405,9 @@ async function decide(approve: boolean): Promise<void> {
 
 /** Carry out the approved `auto` requests (the user's own instruction to an
  *  agent, or approved in a chat) no other main window is carrying out: the
- *  same flows as approving here, without asking again whether to; the Host's
- *  own install dialog still shows. One at a time. */
+ *  same flows as approving here, without asking again; an install or update
+ *  shows no install dialog either (the approved card listed its permissions).
+ *  One at a time. */
 let autoRunning = false
 let autoAgain = false
 async function runAuto(): Promise<void> {
@@ -439,6 +509,14 @@ watch(() => props.backend.status.value, (status) => {
           </template>
           <dt>{{ $t('plugin-request.expires') }}</dt><dd>{{ expiresText }}</dd>
         </dl>
+        <ul v-if="noticeLines.length" class="pr-notices" role="note" data-testid="plugin-request-notices">
+          <li
+            v-for="line in noticeLines"
+            :key="line.key"
+            :class="{ 'pr-notice-strong': line.strong }"
+            :data-notice="line.key"
+          >{{ line.text }}</li>
+        </ul>
         <p v-if="current.kind === 'plugin-clear-secrets'" class="pr-note pr-unreviewed" role="note" data-testid="plugin-request-clear-secrets">
           {{ $t('plugin-request.clear-secrets-note', { plugin: label }) }}
         </p>
@@ -560,6 +638,9 @@ h1 { margin: 6px 0 0; color: var(--text-bright); font-size: 20px; overflow-wrap:
 .pr-reason p { margin: 0; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-section { margin: 0 0 14px; }
 .pr-note { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.pr-notices { margin: 0 0 14px; padding: 8px 12px 8px 28px; border-radius: 8px; background: var(--bg-subtle); color: var(--text-primary); font-size: 12px; line-height: 1.5; }
+.pr-notices li { overflow-wrap: anywhere; }
+.pr-notice-strong { color: var(--danger-fg); font-weight: 600; }
 .pr-unreviewed { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; background: var(--bg-subtle); color: var(--danger-fg); }
 .pr-error {
   margin: 8px 0 0; padding: 10px 12px; max-height: 120px; overflow: auto;

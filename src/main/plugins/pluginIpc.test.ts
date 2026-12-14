@@ -1510,6 +1510,29 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
     expect(result.trustTier).toBe('signed-verified')
   })
 
+  it('trusts the publisher for one install only when the approval says so', async () => {
+    const { bytes, digest } = buildPkg()
+    const root = mkdtempSync(join(tmpdir(), 'navide-plugin-ipc-'))
+    try {
+      const prepare = register(root, new FrontendPluginManager())
+      const commit = handlers.get('plugins:commitInstall')!
+      const remove = handlers.get('plugins:remove')!
+      installFetch(signedDetail(digest), bytes, digest)
+      expect(await prepare(null, { namespace: 'acme', name: 'demo' })).toMatchObject({ requiresPublisherTrust: true })
+      await commit(null, { id: 'acme.demo', publisherConfirmed: true, riskConfirmed: true, publisherTrustOnce: true })
+      await remove(null, { id: 'acme.demo' })
+      // Not remembered: the next install of this publisher asks again.
+      installFetch(signedDetail(digest), bytes, digest)
+      expect(await prepare(null, { namespace: 'acme', name: 'demo' })).toMatchObject({ requiresPublisherTrust: true })
+      await commit(null, { id: 'acme.demo', publisherConfirmed: true, riskConfirmed: true })
+      await remove(null, { id: 'acme.demo' })
+      installFetch(signedDetail(digest), bytes, digest)
+      expect(await prepare(null, { namespace: 'acme', name: 'demo' })).toMatchObject({ requiresPublisherTrust: false })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('requires an explicit commit confirmation for a backend package', async () => {
     const { bytes, digest } = buildBackendPkg()
     const detail = signedDetail(digest)

@@ -281,3 +281,37 @@ def test_each_converged_kind_has_its_first_line(kind, zh1, zh3, en1, en3) -> Non
                                           lang).split("\n")[0]
 
     assert (first(1, "zh-TW"), first(3, "zh-TW"), first(1, "en-US"), first(3, "en-US")) == (zh1, zh3, en1, en3)
+
+
+@pytest.mark.parametrize(("error", "reason"), [
+    ("not-applied", "cancelled"), ("interrupted", "interrupted"),
+    ("the request names no version", "incomplete"),
+    ("consent-required: going back to a kept file version needs ...", "consent-required"),
+    ("the version kept for rollback is 1.0.0, not the approved 0.9.0", "version-gone"),
+    ("fetch failed", "download-failed"), ("SIGNATURE_INVALID: ‮anything", "unknown"),
+    ("Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: package digest x", "signature"),
+    ("Error invoking remote method 'plugins:prepareInstall': RegistryTrustError: bad", "signature"),
+    # A revoked file is only warned of on the card: no request finishes with it.
+    ("signature-revoked", "unknown"),
+])
+def test_a_plugin_failure_reads_as_the_windows_own_reason(error: str, reason: str) -> None:
+    assert change_gate_text.failure_reason(error) == reason
+
+
+def test_a_done_plugin_summary_drops_the_note_that_only_held_before() -> None:
+    item = {"id": "acme.notes", "label": "Notes"}
+    for lang in ("zh-TW", "en"):
+        text = change_gate_text.summary_text({"kind": "plugin.install", "items": [item]}, lang)
+        assert text.split("\n") == [change_gate_text._VERBS[lang]["plugin.install"], "• Notes"]
+
+
+def test_a_plugin_failure_reason_reads_as_the_windows_own_notice() -> None:
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    # Whole paths: CI's path filter (scripts/ci-changed-scopes.mjs) reads them.
+    for code, file in (("zh-TW", "src/renderer/src/i18n/locales/zh-TW.json"),
+                       ("en", "src/renderer/src/i18n/locales/en-US.json")):
+        shown = json.loads((root / file).read_text(encoding="utf-8"))["plugin-request"]["auto"]["reason"]
+        assert change_gate_text._FAILURE_REASONS[code] == shown

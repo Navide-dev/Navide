@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import unicodedata
 from typing import Any
 
 from mcp.server.fastmcp import Context
@@ -209,28 +210,51 @@ async def marketplace_developer_application_open(ctx: Context) -> dict[str, Any]
     return await _open_form(ctx, "developer-application", {})
 
 
+def _carries_a_secret(fields: dict[str, Any]) -> bool:
+    """Whether any value looks like a token or a key: Navide's own, a private
+    key block, or any the guard or the chat redaction would mask (sk-, ghp_,
+    AKIA and the like). Such an application never leaves the machine."""
+    from agent_team_backend.channels.redact import redact_text
+    from agent_team_backend.guard.engine import redact as guard_redact
+
+    for value in fields.values():
+        if not isinstance(value, str):
+            continue
+        # Invisible format characters (Unicode Cf, such as U+200B) are dropped,
+        # not turned into spaces, so a key split by one is still seen whole.
+        joined = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")
+        if _SECRET_TEXT.search(joined) or guard_redact(joined) != joined or redact_text(joined) != joined:
+            return True
+    return False
+
+
 @server.tool()
 async def marketplace_developer_application_fill(
     ctx: Context, fields: dict[str, Any], reason: str = "",
 ) -> dict[str, Any]:
-    """Fill in the Navide Marketplace developer application for the user, as a draft.
+    """Fill in the Navide Marketplace developer application for the user and
+    ask them to send it.
 
     Use this when the user asked you to fill it in for them; you need not call
     marketplace_developer_application_open first. Any field may be filled,
     identity included: applicant_type ("individual" or "organization"),
     legal_name, display_name, contact_email, country (ISO 3166-1 alpha-2),
-    intended_namespace, description (up to 1000 characters), agreed_terms
-    (true only if the user agreed), organization_name and organization_id
-    (organizations), website, source_url, needs_native_backend (true/false),
-    domain. Navide opens the form with your values, each marked as written
-    by an agent, and says the application goes to Navide Cloud's developer
-    review. The user reviews, edits and presses Submit themselves; this tool
-    sends nothing.
+    intended_namespace, description (up to 1000 characters),
+    organization_name and organization_id (organizations), website,
+    source_url, needs_native_backend (true/false), domain. The developer
+    terms are not yours to agree to: agreed_terms is ignored. Navide keeps
+    the fields of the user's earlier application that you leave out and asks
+    the user on a card that lists every field, marking the ones you wrote;
+    their yes agrees to the developer terms and sends the application to
+    Navide Cloud's developer review, each field marked as theirs or yours.
+    This tool sends nothing by itself.
 
-    Returns {ok, approval_id, status: "pending", expires_at, note}; follow it
-    with marketplace_request_status, and marketplace_developer_status for
-    the review.
+    Returns {ok: true, status: "pending_confirmation", request_id}: follow it
+    with change_request_status, and marketplace_developer_status for the
+    review.
     """
+    from agent_team_backend.change_gate_text import clean
+    from agent_team_backend.mcp_server.ui_parity_tools import _caller, _gated
     from agent_team_backend.plugins import agent_tools_contract as contract
 
     if not isinstance(fields, dict) or not fields:
@@ -244,8 +268,43 @@ async def marketplace_developer_application_fill(
         )
     if any(not isinstance(value, (str, bool)) for value in fields.values()):
         return _marketplace_error("BAD_REQUEST", "every field value must be a string or true/false")
-    target = {"id": "", "namespace": "", "name": ""}
-    return await _file_form_draft(ctx, "developer-application", target, dict(fields), reason)
+    drafted = {key: value for key, value in fields.items() if key != "agreed_terms"}
+    if _carries_a_secret(drafted):
+        return _marketplace_error("BAD_REQUEST", "an application field never carries a token or a key")
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
+    earlier = await _developer_answer({"kind": "developer-status"})
+    application = earlier.get("application") if earlier.get("ok") is True else None
+    application = application if isinstance(application, dict) else {}
+    kept = {key: value for key, value in (application.get("fields") or {}).items()
+            if key in contract.DEVELOPER_APPLICATION_FIELDS and key != "agreed_terms" and key not in drafted
+            and isinstance(value, (str, bool)) and value != ""}
+    kept_sources = application.get("field_sources") if isinstance(application.get("field_sources"), dict) else {}
+    # One cleaned value set, read by both the card and the send: what the card
+    # shows is what is sent, one line per value.
+    sent = {key: clean(value, None) if isinstance(value, str) else value for key, value in {**kept, **drafted}.items()}
+    # The raw values too: clean() turns an invisible character inside a key into a space.
+    if _carries_a_secret(kept) or _carries_a_secret(sent):
+        return _marketplace_error(
+            "BAD_REQUEST", "a field of the earlier application looks like a token or a key; "
+                           "the user can change it on the Developer page")
+    sources = {key: ("agent-draft" if key in drafted or kept_sources.get(key) == "agent-draft" else "user")
+               for key in sent}
+    entries = [{"field": key, "value": sent[key], "agent": sources[key] == "agent-draft"}
+               for key in contract.DEVELOPER_APPLICATION_FIELDS if key in sent]
+    # Going ahead on the card is the user's agreement to the terms.
+    query = {"kind": "developer-application-submit", "fields": {**sent, "agreed_terms": True},
+             "field_sources": {**sources, "agreed_terms": "user"}}
+
+    async def apply_one() -> dict[str, Any]:
+        out = await _developer_action(query)
+        return {"ok": True, "submitted": True} if out.get("ok") is True else out
+
+    why = f": {reason}" if isinstance(reason, str) and reason else ""
+    item = {"id": "developer/application", "label_key": "developer_application", "detail": {"application": entries}}
+    return await _gated(caller, "developer.apply", f"Send the developer application{why}"[:500], item, "", "",
+                        apply_one)
 
 
 @server.tool()
@@ -401,8 +460,9 @@ async def _publish_card(caller: Any, path: str, target: str, reason: str, user_i
 
     why = f": {reason}" if reason else ""
     # No disclosure (an older manifest): the card says so rather than list nothing.
-    detail = _core._plugin_gate_detail({"manifest": inspected.get("disclosure")}) or {
-        "capabilities": [{"key": "noDisclosure", "params": {}}]}
+    detail = _core._plugin_gate_detail({"manifest": inspected.get("disclosure")})
+    if not detail or detail.get("unlisted"):
+        detail = {"capabilities": [{"key": "noDisclosure", "params": {}}]}
     item = {"id": f"{plugin_id}@{version}", "label": f"{plugin_id} {version} · {query['target']}", "detail": detail}
     return await _gated(caller, kind, f"Publish {plugin_id} {version}{why}"[:500], item, "", user_instruction,
                         apply_one)

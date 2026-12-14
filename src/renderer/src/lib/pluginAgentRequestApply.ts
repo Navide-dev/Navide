@@ -6,18 +6,22 @@
 // `plugins.agent_request.finish`. recoverApplyingRequests settles requests a
 // restart left `applying`.
 
+import type { ManifestDisclosure } from '../../../shared/pluginDisclosure'
+
 export type PluginRequestKind =
   | 'plugin-install' | 'plugin-update' | 'plugin-rollback' | 'plugin-remove' | 'plugin-enable'
   /** W1 (S2): a local file or folder the Host staged for an agent. */
   | 'plugin-install-file'
   /** plugins_disable with clear_secrets: delete the package's own secrets. */
   | 'plugin-clear-secrets'
+  /** plugins_disable of a bundled Navide plugin, approved by the user. */
+  | 'plugin-disable'
 
 /** The kinds applyApprovedRequest carries out. A card must not approve any
  *  other kind: approving moves it to `applying`, and nothing here would apply it. */
 const APPLIABLE_KINDS: ReadonlySet<string> = new Set<PluginRequestKind>([
   'plugin-install', 'plugin-update', 'plugin-rollback', 'plugin-remove', 'plugin-enable', 'plugin-install-file',
-  'plugin-clear-secrets',
+  'plugin-clear-secrets', 'plugin-disable',
 ])
 
 export function isAppliableKind(kind: string): kind is PluginRequestKind {
@@ -45,6 +49,10 @@ export interface PluginRequestRecord {
     /** The plugin's display name, when the user's own instruction came with the request. */
     displayName?: string
   }
+  /** The disclosure card the request showed (unverified listing data). */
+  card?: { manifest?: ManifestDisclosure | null } | null
+  /** An `auto` request: approved on a chat card, or in the user's own words. */
+  consent?: 'card' | 'instruction'
 }
 
 export interface InstalledPackage {
@@ -56,7 +64,10 @@ export interface InstalledPackage {
   disabled?: boolean
 }
 
-export type FinishStatus = { status: 'completed'; error: null } | { status: 'failed'; error: string }
+/** `disclosure`: what the verified package of an `auto` install discloses. */
+export type FinishStatus =
+  | { status: 'completed'; error: null; disclosure?: ManifestDisclosure | null }
+  | { status: 'failed'; error: string; disclosure?: ManifestDisclosure | null }
 
 export interface PluginRequestApplyDeps {
   /** prepareInstall → trust dialog → commitInstall; resolves once the flow has
@@ -67,12 +78,25 @@ export interface PluginRequestApplyDeps {
   installStaged(stagingId: string, digest: string | null): Promise<void>
   /** Extensions' rollback: restores the retained previous version. */
   rollback(pluginId: string): Promise<void>
+  /** An `auto` request: the card the user approved listed the package's
+   *  permissions, so it is prepared and committed with no dialog. */
+  installApproved?(
+    namespace: string, name: string, version: string, approved: ManifestDisclosure | null, consent: 'card' | 'instruction',
+  ): Promise<ManifestDisclosure | null>
+  /** The same for an `auto` file request. */
+  installStagedApproved?(
+    stagingId: string, digest: string | null, approved: ManifestDisclosure | null, consent: 'card' | 'instruction',
+  ): Promise<ManifestDisclosure | null>
+  /** An `auto` rollback: no confirmation, no consent dialog. */
+  rollbackApproved?(pluginId: string, approved: ManifestDisclosure | null, consent: 'card' | 'instruction'): Promise<ManifestDisclosure | null>
   /** The Extensions remove flow (it asks whether to keep native backend data). */
   remove(pluginId: string): Promise<void>
   /** Remove with the data answer already given (an `auto` request): no dialog. */
   removeAnswered?(pluginId: string, deleteData: boolean): Promise<void>
   /** The Extensions Enable switch (the user's own action: plugins.setDisabled(id, false)). */
   enable(pluginId: string): Promise<void>
+  /** The Extensions Disable switch (the user's own action: plugins.setDisabled(id, true)). */
+  disable(pluginId: string): Promise<void>
   /** Delete the package's own secrets (plugins:clearSecrets); the Host tells the user. */
   clearSecrets(pluginId: string): Promise<void>
   listInstalled(): Promise<InstalledPackage[]>
@@ -88,6 +112,7 @@ export function requestApplied(record: PluginRequestRecord, installed: readonly 
   const current = installed.find((pkg) => pkg.id === record.target.id)
   if (record.kind === 'plugin-remove') return current === undefined
   if (record.kind === 'plugin-enable') return current !== undefined && current.disabled === false
+  if (record.kind === 'plugin-disable') return current !== undefined && current.disabled === true
   return current !== undefined && current.packageVersion === record.target.version
 }
 
@@ -108,13 +133,15 @@ async function rollbackToApproved(
   pluginId: string,
   version: string | null,
   deps: Pick<PluginRequestApplyDeps, 'rollback' | 'listInstalled'>,
+  approved?: () => Promise<unknown>,
 ): Promise<string | null> {
   const retained = (await deps.listInstalled()).find((pkg) => pkg.id === pluginId)?.rollbackToVersion
   if (version === null || retained !== version) {
     return `the version kept for rollback is ${retained ?? 'none'}, not the approved ${version ?? 'none'}`
   }
   try {
-    await deps.rollback(pluginId)
+    if (approved) await approved()
+    else await deps.rollback(pluginId)
   } catch (error) {
     // L4 (review r2): the Host's refusal names a consent the agent cannot
     // give; the agent is told that plainly, never the Host's text.
@@ -132,7 +159,11 @@ export const ROLLBACK_CONSENT_REQUIRED_TEXT =
 /** Carry out one approved request in this window and report the result. */
 export async function applyApprovedRequest(record: PluginRequestRecord, deps: PluginRequestApplyDeps): Promise<FinishStatus> {
   const { id, namespace, name, version } = record.target
+  // What the approved card listed: an `auto` install may do no more than that.
+  const approved = record.card?.manifest ?? null
+  const consent = record.consent === 'card' ? 'card' : 'instruction'
   let failure: string | null = null
+  let disclosure: ManifestDisclosure | null | undefined
   try {
     if (record.kind === 'plugin-remove') {
       const deleteData = record.target.deleteData
@@ -140,16 +171,32 @@ export async function applyApprovedRequest(record: PluginRequestRecord, deps: Pl
       else await deps.remove(id)
     }
     else if (record.kind === 'plugin-enable') await deps.enable(id)
+    else if (record.kind === 'plugin-disable') await deps.disable(id)
     else if (record.kind === 'plugin-clear-secrets') await deps.clearSecrets(id)
-    else if (record.kind === 'plugin-rollback') failure = await rollbackToApproved(id, version, deps)
+    else if (record.kind === 'plugin-rollback') {
+      const rollbackApproved = record.auto ? deps.rollbackApproved : undefined
+      failure = await rollbackToApproved(id, version, deps, rollbackApproved && (async () => {
+        disclosure = await rollbackApproved(id, approved, consent)
+      }))
+    }
     else if (record.kind === 'plugin-install-file') {
-      if (record.target.stagingId) await deps.installStaged(record.target.stagingId, record.target.digest ?? null)
-      else failure = 'the request names no staged package'
+      const stagingId = record.target.stagingId
+      if (!stagingId) failure = 'the request names no staged package'
+      else if (record.auto && deps.installStagedApproved) {
+        disclosure = await deps.installStagedApproved(stagingId, record.target.digest ?? null, approved, consent)
+      }
+      else await deps.installStaged(stagingId, record.target.digest ?? null)
+    }
+    else if (version !== null && record.auto && deps.installApproved) {
+      disclosure = await deps.installApproved(namespace, name, version, approved, consent)
     }
     else if (version !== null) await deps.install(namespace, name, version)
     else failure = 'the request names no version'
   } catch (error) {
     failure = errorText(error)
+    // The card listed less than the package asks for: the chat gets the full list.
+    const verified = (error as { verified?: ManifestDisclosure }).verified
+    if (failure === 'disclosure-changed' && verified) disclosure = verified
   }
   let result: FinishStatus
   if (failure !== null) {
@@ -163,6 +210,7 @@ export async function applyApprovedRequest(record: PluginRequestRecord, deps: Pl
       ? { status: 'completed', error: null }
       : { status: 'failed', error: 'not-applied' }
   }
+  if (disclosure) result = { ...result, disclosure }
   await deps.finish(record.approval_id, result)
   return result
 }
@@ -191,7 +239,8 @@ export async function recoverApplyingRequests(
  *  other text (a Host or network message) to the generic one, never shown
  *  as is. Keys are under `plugin-request.auto.reason`. */
 export const AUTO_FAILURE_REASONS = [
-  'cancelled', 'interrupted', 'consent-required', 'version-gone', 'incomplete', 'download-failed', 'unknown',
+  'cancelled', 'interrupted', 'consent-required', 'version-gone', 'incomplete', 'download-failed',
+  'signature', 'disclosure-changed', 'unknown',
 ] as const
 export type AutoFailureReason = (typeof AUTO_FAILURE_REASONS)[number]
 
@@ -201,6 +250,8 @@ export const AUTO_FAILURE_ERRORS: Readonly<Record<string, AutoFailureReason>> = 
   interrupted: 'interrupted',
   'the request names no staged package': 'incomplete',
   'the request names no version': 'incomplete',
+  'the file is not the one the request showed': 'signature',
+  'disclosure-changed': 'disclosure-changed',
 }
 
 export function autoFailureReason(error: string): AutoFailureReason {
@@ -209,6 +260,8 @@ export function autoFailureReason(error: string): AutoFailureReason {
   if (error === ROLLBACK_CONSENT_REQUIRED_TEXT) return 'consent-required'
   if (error.startsWith('the version kept for rollback is ')) return 'version-gone'
   if (/download failed|fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT/i.test(error)) return 'download-failed'
+  // The package's signature or contents did not verify (pluginVerify, pluginRegistryTrust).
+  if (/PluginVerifyError|RegistryTrustError/.test(error)) return 'signature'
   return 'unknown'
 }
 

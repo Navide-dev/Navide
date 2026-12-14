@@ -236,9 +236,11 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     holds that copy; the user then sees in a Navide window who asked, your
     `reason` (shown as written by an agent), the path, the file's SHA-256, its
     disclosure and signature, and that it is not reviewed by Navide. Nothing
-    is installed until the user approves there and confirms the install
-    dialog; you cannot submit it. What gets installed is the held copy, whose
-    digest matches the one shown. A folder needs Developer Mode, which only
+    is installed until the user approves there; that approval is the consent
+    to what it shows, with no further dialog, and you cannot submit it. A
+    file that is not signed or whose signature was revoked is never refused
+    for it: the request says so, as a warning. What gets installed is the
+    held copy, whose digest matches the one shown. A folder needs Developer Mode, which only
     the user turns on (plugins_developer_mode_open shows the switch).
 
     Returns {ok, approval_id, status: "pending", expires_at, id, version,
@@ -248,8 +250,12 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
 
     `user_instruction`: the receipt of the user's own instruction to install
     this file (see change_request_status). A valid one counts as the user's
-    approval of this request: {ok, status: "executed", results, approval_id,
-    note}; Navide still shows its install dialog for the user to confirm.
+    approval of this request and of the permissions it discloses: {ok,
+    status: "executed", results, approval_id, note}, and a main window
+    installs it with no dialog. Otherwise the user may approve it on a card
+    in their chat, which lists those permissions, says which installed
+    plugin it replaces, and warns when the file is not signed or its
+    signature was revoked, with the same effect.
     """
     from agent_team_backend import app, skills_approvals
     from agent_team_backend.ipc import make_event
@@ -294,10 +300,17 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     }
     card = {"manifest": raw["disclosure"], "scan": raw.get("scan"), "registry": None} \
         if isinstance(raw.get("disclosure"), dict) else None
-    def file_record() -> dict[str, Any]:
+    detail = {**(core._plugin_gate_detail(card, target["path"]) or {}), "signature": shown["signature"],  # noqa: SLF001
+              **core._replaced(installed, local_only=False)}  # noqa: SLF001
+
+    def file_with(shown_card: Any, shown_detail: Any = None) -> dict[str, Any]:
         return skills_approvals.registry.request_plugin(
-            kind="plugin-install-file", requester=requester, reason=reason, target=target, card=card, diff=None,
+            kind="plugin-install-file", requester=requester, reason=reason, target=target, card=shown_card,
+            diff=None, notices=core._record_notices(detail if shown_detail is None else shown_detail),  # noqa: SLF001
         )
+
+    def file_record() -> dict[str, Any]:
+        return file_with(card)
 
     # A local file's id is the manifest's own claim: never borrow the name the
     # Registry lists for it. The card shows the manifest's own name, beside the
@@ -308,8 +321,8 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     if label:
         target["displayName"] = core._label_name(label, version)  # noqa: SLF001
     routed, executed = await core._plugin_gate(  # noqa: SLF001
-        caller, "plugin-install-file", plugin_id, label, user_instruction, file_record,
-        core._plugin_gate_detail(card, target["path"]), qualifier=qualifier,  # noqa: SLF001
+        caller, "plugin-install-file", plugin_id, label, user_instruction, file_record, detail,
+        qualifier=qualifier, card=card, refile=file_with,
     )
     if executed is not None:
         core._audit_agent_action(  # noqa: SLF001

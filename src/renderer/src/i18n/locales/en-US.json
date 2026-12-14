@@ -9581,11 +9581,23 @@
     "dont-ask": "Stop asking about {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "It asks for more than the last card listed. This is the full list",
+      "revoked": "This publisher's signature was revoked: where it comes from can't be confirmed",
+      "unsigned": "Not signed: who published it can't be confirmed",
+      "unlisted": "This version's permissions couldn't be listed",
+      "unlisted-rollback": "The older version's permissions couldn't be listed, so they can't be compared"
+    },
+    "replaces": {
+      "local": "Replaces the installed {name} (from a local file)",
+      "marketplace": "Replaces the installed {name} (from the Navide Marketplace)",
+      "staged": "Replaces the local-file version {version} waiting for a restart"
+    },
     "file": {
       "path": "File",
       "folder": "Folder",
       "digest": "File SHA-256",
-      "unreviewed": "An agent asked to install this file. Navide has not reviewed it. Approving opens the same install dialog as \"Install from file\", and what installs is the copy Navide read when the agent asked, with the SHA-256 above.",
+      "unreviewed": "An agent asked to install this file. Navide has not reviewed it. Approving installs the copy Navide read when the agent asked, with the SHA-256 above.",
       "unreviewed-folder": "An agent asked to load this developer folder. Navide has not reviewed it and its contents can change at any time. Approving opens the same dialog as loading a folder yourself.",
       "digestChanged": "The file Navide holds for this request is not the one shown on the request; nothing was installed. Ask the agent to send it again.",
       "card": "What this package declares (from a local file, not the Navide Marketplace)",
@@ -9599,6 +9611,7 @@
       "rollback": "Roll the Navide plugin {plugin} back from {from} to {version}?",
       "remove": "Remove the Navide plugin {plugin}?",
       "enable": "Enable the Navide plugin {plugin} again?",
+      "disable": "Turn off the Navide plugin {plugin}?",
       "clear-secrets": "Delete the secrets the Navide plugin {plugin} saved?"
     },
     "desc": "An agent asked for this change. Nothing changes until you approve it here; the agent cannot approve it for you.",
@@ -9634,6 +9647,7 @@
         "rollback": "Rolled Navide plugin “{plugin}” back",
         "remove": "Removed Navide plugin “{plugin}”",
         "enable": "Turned on Navide plugin “{plugin}”",
+        "disable": "Turned off Navide plugin “{plugin}”",
         "install-file": "Installed Navide plugin “{plugin}” from a local file",
         "clear-secrets": "Deleted the keys Navide plugin “{plugin}” kept"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "Couldn’t roll Navide plugin “{plugin}” back: {reason}",
         "remove": "Couldn’t remove Navide plugin “{plugin}”: {reason}",
         "enable": "Couldn’t turn on Navide plugin “{plugin}”: {reason}",
+        "disable": "Couldn’t turn off Navide plugin “{plugin}”: {reason}",
         "install-file": "Couldn’t install Navide plugin “{plugin}” from a local file: {reason}",
         "clear-secrets": "Couldn’t delete the keys Navide plugin “{plugin}” kept: {reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "the kept version is no longer the one you approved",
         "incomplete": "the request is missing details it needs",
         "download-failed": "the download failed, try again later",
+        "signature": "its signature or contents didn’t verify",
+        "disclosure-changed": "it asks for more than the card listed; a new card was sent",
         "unknown": "something went wrong, so it wasn’t finished"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "Developer application",
+      "terms": "Navide Marketplace developer terms",
       "open": "Fill In the Application",
       "reclaimed": {
         "title": "Namespaces taken back from this account",
@@ -12673,7 +12691,7 @@
         "country": "Country (ISO code, e.g. TW)",
         "intended_namespace": "Namespace you want",
         "description": "What you plan to publish",
-        "agreed_terms": "I agree to the Navide Marketplace developer terms",
+        "agreed_terms": "I agree to the {terms}",
         "organization_name": "Organization name",
         "organization_id": "Organization registration number",
         "website": "Website",

@@ -9581,15 +9581,27 @@
     "dont-ask": "{label} について今後確認しない"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "前のカードより多くの権限を求めています。これが全一覧です",
+      "revoked": "この発行者の署名は取り消されています。出所を確認できません",
+      "unsigned": "署名がありません。誰が公開したか確認できません",
+      "unlisted": "このバージョンの権限一覧を取得できませんでした",
+      "unlisted-rollback": "以前のバージョンの権限一覧を取得できなかったため、比較できません"
+    },
+    "replaces": {
+      "local": "インストール済みの {name} を置き換えます（入手元: ローカルファイル）",
+      "marketplace": "インストール済みの {name} を置き換えます（入手元: Navide マーケットプレイス）",
+      "staged": "再起動待ちのローカルファイル版 {version} を置き換えます"
+    },
     "file": {
       "path": "ファイル",
       "folder": "フォルダー",
       "digest": "ファイルの SHA-256",
-      "unreviewed": "agent がこのファイルのインストールを求めています。Navide はこのファイルを審査していません。承認すると「ファイルからインストール」と同じダイアログが開き、インストールされるのは agent が求めた時点で Navide が読み込んだもの（上の SHA-256）です。",
+      "unreviewed": "agent がこのファイルのインストールを求めています。Navide はこのファイルを審査していません。承認するとインストールされるのは、agent が求めた時点で Navide が読み込んだもの（上の SHA-256）です。",
       "unreviewed-folder": "agent がこの開発者フォルダーの読み込みを求めています。Navide は審査しておらず、内容はいつでも変わる可能性があります。承認すると、自分でフォルダーを読み込むときと同じダイアログが開きます。",
       "digestChanged": "このリクエストのために Navide が保持しているファイルが、リクエストに表示されたものと一致しないため、インストールしませんでした。agent にもう一度送ってもらってください。",
-      "card": "このパッケージの申告内容（ローカルファイルより。Navide Marketplace ではありません）",
-      "no-card": "このローカルパッケージには開示情報がありません。Navide Marketplace ではなくローカルファイルからのもので、Navide は審査していません。"
+      "card": "このパッケージの申告内容（ローカルファイルより。Navide マーケットプレイスではありません）",
+      "no-card": "このローカルパッケージには開示情報がありません。Navide マーケットプレイスではなくローカルファイルからのもので、Navide は審査していません。"
     },
     "kicker": "Navide プラグインのリクエスト",
     "title": {
@@ -9599,6 +9611,7 @@
       "rollback": "Navide プラグイン {plugin} を {from} から {version} に戻しますか？",
       "remove": "Navide プラグイン {plugin} を削除しますか？",
       "enable": "Navide プラグイン {plugin} を再び有効にしますか？",
+      "disable": "Navide プラグイン {plugin} を無効にしますか？",
       "clear-secrets": "Navide プラグイン {plugin} が保存したシークレットを削除しますか？"
     },
     "desc": "agent がこの変更を求めています。ここで承認するまで何も変わりません。agent が代わりに承認することはできません。",
@@ -9614,8 +9627,8 @@
     "not-recorded": "記録なし",
     "reason": "理由（agent が書いたもの）",
     "diff": "インストール済みのバージョンからの変化",
-    "card": "このバージョンの申告内容（Navide Marketplace より。まだ検証されていません）",
-    "no-card": "Navide Marketplace にこのバージョンの開示情報がありません。パッケージ自体は、ダウンロード時、インストールの前に検証されます。",
+    "card": "このバージョンの申告内容（Navide マーケットプレイスより。まだ検証されていません）",
+    "no-card": "Navide マーケットプレイスにこのバージョンの開示情報がありません。パッケージ自体は、ダウンロード時、インストールの前に検証されます。",
     "expired": "このリクエストは期限切れです。",
     "approve": "承認",
     "reject": "拒否",
@@ -9634,6 +9647,7 @@
         "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻しました",
         "remove": "Navide プラグイン「{plugin}」を削除しました",
         "enable": "Navide プラグイン「{plugin}」を有効にしました",
+        "disable": "Navide プラグイン「{plugin}」を無効にしました",
         "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールしました",
         "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除しました"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻せませんでした：{reason}",
         "remove": "Navide プラグイン「{plugin}」を削除できませんでした：{reason}",
         "enable": "Navide プラグイン「{plugin}」を有効にできませんでした：{reason}",
+        "disable": "Navide プラグイン「{plugin}」を無効にできませんでした：{reason}",
         "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールできませんでした：{reason}",
         "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除できませんでした：{reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "保持されているバージョンが承認したものではなくなりました",
         "incomplete": "リクエストに必要な情報がありません",
         "download-failed": "ダウンロードに失敗しました。しばらくしてからもう一度お試しください",
+        "signature": "署名または内容を確認できませんでした",
+        "disclosure-changed": "カードに示した内容より多くの権限を求めているため、新しいカードを送りました",
         "unknown": "問題が発生し、完了しませんでした"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "開発者の申請",
+      "terms": "Navide マーケットプレイスの開発者規約",
       "open": "申請を記入",
       "reclaimed": {
         "title": "このアカウントから回収された名前空間",
@@ -12673,7 +12691,7 @@
         "country": "国（ISO コード、例: TW）",
         "intended_namespace": "希望する名前空間",
         "description": "公開する予定の内容",
-        "agreed_terms": "Navide マーケットプレイスの開発者規約に同意します",
+        "agreed_terms": "{terms}に同意します",
         "organization_name": "組織名",
         "organization_id": "組織の登録番号",
         "website": "ウェブサイト",

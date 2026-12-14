@@ -9581,15 +9581,27 @@
     "dont-ask": "不要再询问 {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "实际的权限比刚才多，这是完整清单",
+      "revoked": "这个发布者的签名已被撤销，无法确认来源",
+      "unsigned": "没有签名，无法确认是谁发布的",
+      "unlisted": "拿不到这一版的权限清单",
+      "unlisted-rollback": "拿不到旧版的权限清单，无法比较差异"
+    },
+    "replaces": {
+      "local": "会取代目前安装的 {name}（来源：本机文件）",
+      "marketplace": "会取代目前安装的 {name}（来源：Navide 市场）",
+      "staged": "会取代等待重新启动才生效的本机文件版本 {version}"
+    },
     "file": {
       "path": "文件",
       "folder": "文件夹",
       "digest": "文件 SHA-256",
-      "unreviewed": "有 agent 要求安装这个文件。Navide 没有审核过它。核准后会打开和“从文件安装”相同的安装对话框，装进去的是 agent 提出要求时 Navide 读到的那一份，SHA-256 就是上面这一串。",
+      "unreviewed": "有 agent 要求安装这个文件。Navide 没有审核过它。核准后装进去的，是 agent 提出要求时 Navide 读到的那一份，SHA-256 就是上面这一串。",
       "unreviewed-folder": "有 agent 要求加载这个开发者文件夹。Navide 没有审核过它，内容也可能随时改变。核准后会打开和你自己加载文件夹时相同的对话框。",
       "digestChanged": "Navide 为这个请求保存的文件和请求上显示的不一样，所以没有安装。请 agent 重新送出。",
-      "card": "这个套件声明的内容（来自本机文件，不是 Navide Marketplace）",
-      "no-card": "这个本机套件没有揭露数据。它来自本机文件，不是 Navide Marketplace，Navide 也没有审核过它。"
+      "card": "这个套件声明的内容（来自本机文件，不是 Navide 市场）",
+      "no-card": "这个本机套件没有揭露数据。它来自本机文件，不是 Navide 市场，Navide 也没有审核过它。"
     },
     "kicker": "Navide 插件请求",
     "title": {
@@ -9599,6 +9611,7 @@
       "rollback": "要把 Navide 插件 {plugin} 从 {from} 回退到 {version} 吗？",
       "remove": "要移除 Navide 插件 {plugin} 吗？",
       "enable": "要重新激活 Navide 插件 {plugin} 吗？",
+      "disable": "要停用 Navide 插件 {plugin} 吗？",
       "clear-secrets": "要删除 Navide 插件 {plugin} 保存的密钥吗？"
     },
     "desc": "有 agent 要求这项变更。你在这里核准之前，什么都不会改变；agent 无法代你核准。",
@@ -9614,8 +9627,8 @@
     "not-recorded": "未记录",
     "reason": "理由（由 agent 撰写）",
     "diff": "和已安装版本相比的变化",
-    "card": "这个版本声明的内容（来自 Navide Marketplace，尚未验证）",
-    "no-card": "Navide Marketplace 没有这个版本的揭露数据。套件本身会在下载时、安装任何东西之前验证。",
+    "card": "这个版本声明的内容（来自 Navide 市场，尚未验证）",
+    "no-card": "Navide 市场没有这个版本的揭露数据。套件本身会在下载时、安装任何东西之前验证。",
     "expired": "这个请求已经过期。",
     "approve": "核准",
     "reject": "拒绝",
@@ -9634,6 +9647,7 @@
         "rollback": "已将 Navide 插件「{plugin}」退回旧版",
         "remove": "已移除 Navide 插件「{plugin}」",
         "enable": "已启用 Navide 插件「{plugin}」",
+        "disable": "已停用 Navide 插件「{plugin}」",
         "install-file": "已从本地文件安装 Navide 插件「{plugin}」",
         "clear-secrets": "已删除 Navide 插件「{plugin}」保存的密钥"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "未能将 Navide 插件「{plugin}」退回旧版：{reason}",
         "remove": "未能移除 Navide 插件「{plugin}」：{reason}",
         "enable": "未能启用 Navide 插件「{plugin}」：{reason}",
+        "disable": "未能停用 Navide 插件「{plugin}」：{reason}",
         "install-file": "未能从本地文件安装 Navide 插件「{plugin}」：{reason}",
         "clear-secrets": "未能删除 Navide 插件「{plugin}」保存的密钥：{reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "保留的旧版已经不是你同意的那一版",
         "incomplete": "请求缺少必要的信息",
         "download-failed": "下载失败，请稍后再试",
+        "signature": "签名或内容验证没有通过",
+        "disclosure-changed": "实际的权限比卡片上多，已重新发送确认卡",
         "unknown": "出现问题，没有完成"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "开发者申请",
+      "terms": "Navide 市场开发者条款",
       "open": "填写申请",
       "reclaimed": {
         "title": "已被收回的命名空间",
@@ -12673,7 +12691,7 @@
         "country": "国家（ISO 代码，例如 TW）",
         "intended_namespace": "想使用的命名空间",
         "description": "打算上架的内容",
-        "agreed_terms": "我同意 Navide 市场开发者条款",
+        "agreed_terms": "我同意 {terms}",
         "organization_name": "组织名称",
         "organization_id": "组织登记编号",
         "website": "网站",

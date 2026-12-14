@@ -25,6 +25,7 @@ Telegram chat it was sent in, or a notice in the window.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import json
 import logging
@@ -65,7 +66,10 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            # what cannot be undone about it. Block, unblock and
                            # "not now" go where they were asked, as other changes.
                            "device.approve_access", "device.confirm_pairing",
-                           "device.unpair", "device.rebuild_trust"})
+                           "device.unpair", "device.rebuild_trust",
+                           # The developer application carries the user's
+                           # legal name and contact email.
+                           "developer.apply"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off
@@ -465,14 +469,15 @@ AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
               workspace: str, user_instruction: str, apply: Apply, *, window: bool = True,
-              on_reject: Callable[[], Awaitable[None]] | None = None, ask_why: str = "") -> dict[str, Any]:
+              on_reject: Callable[[], Awaitable[None]] | None = None, ask_why: str = "",
+              chat_ref: dict[str, Any] | None = None) -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
 
     ``apply(items)`` performs the change for the given items and answers one
     result per item: ``{id, ok, before?, after?, error?}``.
     """
     decision = await authorize(actor, kind, summary, targets, workspace, user_instruction, apply=apply,
-                               window=window, on_reject=on_reject, ask_why=ask_why)
+                               window=window, on_reject=on_reject, ask_why=ask_why, chat_ref=chat_ref)
     if decision.decision != "execute":
         return decision.answer()
     results = await _carry_out(kind, actor, [_item(t) for t in targets], apply, decision.receipt, None)
@@ -489,10 +494,27 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
         if entry and entry["task"] is not None:
             entry["task"].cancel()
         await flush_summary(key)
-    results = await apply(items)
+    instruction = _instruction(receipt, why)
+    # What a change handed elsewhere is summed up with: registered by
+    # defer() before apply hands it on, so an outcome that comes back
+    # before apply returns still finds it.
+    handing = {"entry": {"kind": kind, "actor": dict(actor), "receipt": receipt, "instruction": instruction,
+                         "request_id": request_id},
+               "items": {i["id"]: i for i in items}, "keys": set()}
+    token = _handing.set(handing)
+    try:
+        results = await apply(items)
+    except BaseException:
+        for key in handing["keys"]:
+            _deferred.pop(key, None)
+        raise
+    finally:
+        _handing.reset(token)
+    handed = {str(r["deferred"]) for r in results if r.get("ok") and r.get("deferred")}
+    for key in handing["keys"] - handed:
+        _deferred.pop(key, None)  # deferred, then not handed on after all
     by_id = {r.get("id"): r for r in results}
     labels = {i["id"]: i["label"] for i in items}
-    instruction = _instruction(receipt, why)
     done: list[dict[str, Any]] = []
     from .db_executor import run_in_db_thread
 
@@ -510,6 +532,12 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             after=res.get("after"), actor=actor, instruction=instruction,
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
+        if res.get("deferred"):
+            # Carried out elsewhere (a main window installs a plugin): the
+            # chat hears how it went once that is known (finish_deferred).
+            if str(res["deferred"]) not in handing["keys"]:
+                _deferred[str(res["deferred"])] = {**handing["entry"], "item": _shown(item)}
+            continue
         done.append(_shown(item))
     if done and not first:
         _queue_summary(kind, actor, receipt, done)
@@ -531,6 +559,118 @@ def _shown(item: dict[str, Any]) -> dict[str, Any]:
             **_summary_detail(item)}
 
 _pending_summaries: dict[str, dict[str, Any]] = {}
+
+#: Approved changes another part of Navide still carries out, by the key
+#: their apply answered with (``deferred``): summed up once it is done.
+_deferred: dict[str, dict[str, Any]] = {}
+
+
+#: The change an apply is carrying out right now (_carry_out), for defer().
+_handing: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("change_gate_handing", default=None)
+
+
+def defer(key: str, item_id: str) -> None:
+    """Called by an apply just before it hands item ``item_id`` on to be
+    carried out elsewhere under ``key`` (the ``deferred`` it answers with):
+    its outcome may come back (finish_deferred) before the apply returns."""
+    handing = _handing.get()
+    item = handing["items"].get(item_id) if handing is not None else None
+    if item is None:
+        return
+    _deferred[key] = {**handing["entry"], "item": _shown(item)}
+    handing["keys"].add(key)
+
+
+def deferred(key: str) -> dict[str, Any] | None:
+    """A deferred change still waiting for its outcome: ``kind``, ``item``,
+    ``receipt`` (None for one approved on a card with no usable instruction)."""
+    return _deferred.get(key)
+
+
+#: Deferred changes another window settled for the one carrying them out
+#: (recovery), by key: what the chat was told, until that window reports or
+#: ``until`` passes (skills_approvals.LATE_FINISH_TTL_S, as long as the
+#: registry waits for that report).
+_recovered: dict[str, dict[str, Any]] = {}
+
+
+def _forget_unreported() -> None:
+    now = time.time()
+    for key in [key for key, entry in _recovered.items() if entry["until"] <= now]:
+        del _recovered[key]
+
+
+async def finish_deferred(key: str, status: str, error: str | None = None, *,
+                          recovered: bool = False, late: bool = False) -> None:
+    """A deferred change is done (``completed``) or could not be (``failed``):
+    the summary goes out as for any other change, a failure is told to the
+    chat the instruction or the press came from, and to the audit.
+
+    ``recovered``: another window settled it while the one carrying it out
+    may still report; ``late``: that report, which corrects the chat when
+    it went the other way."""
+    if late:
+        await _correct(key, status, error)
+        return
+    entry = _deferred.pop(key, None)
+    if entry is None or status == "superseded":
+        return  # superseded: a new request carries it on
+    _forget_unreported()
+    if recovered:
+        from .skills_approvals import LATE_FINISH_TTL_S
+
+        _recovered[key] = {**entry, "told": status, "until": time.time() + LATE_FINISH_TTL_S}
+    if status == "completed":
+        _queue_summary(entry["kind"], entry["actor"], entry["receipt"], [entry["item"]])
+        return
+    from .db_executor import run_in_db_thread
+
+    item = entry["item"]
+    await run_in_db_thread(lambda: audit().add(
+        kind=entry["kind"], target_id=item["id"], label=item["label"], before=None,
+        after={"error": str(error or "")}, actor=entry["actor"], instruction=entry["instruction"],
+        status="failed", request_id=entry["request_id"],
+    ))
+    receipt = entry["receipt"]
+    ref = dict(receipt.chat_ref) if receipt else {}
+    if not ref.get("channel") or post_summary_to_chat is None:
+        return  # the window that carried it out already says so
+    from .change_gate_text import failure_text
+
+    try:
+        await post_summary_to_chat(ref, failure_text(entry["kind"], item, str(error or ""), ref.get("lang", "")),
+                                   [item])
+    except Exception as err:  # noqa: BLE001 — only the notice failed
+        log.warning("change_gate: failure notice failed: %s", err)
+
+
+async def _correct(key: str, status: str, error: str | None) -> None:
+    """The window that carried a recovered change out reports how it really
+    went: a chat told otherwise hears it, once."""
+    _forget_unreported()
+    entry = _recovered.pop(key, None)
+    if entry is None or entry["told"] == status:
+        return
+    item = entry["item"]
+    if status == "failed":
+        from .db_executor import run_in_db_thread
+
+        await run_in_db_thread(lambda: audit().add(
+            kind=entry["kind"], target_id=item["id"], label=item["label"], before=None,
+            after={"error": str(error or "")}, actor=entry["actor"], instruction=entry["instruction"],
+            status="failed", request_id=entry["request_id"],
+        ))
+    receipt = entry["receipt"]
+    ref = dict(receipt.chat_ref) if receipt else {}
+    if not ref.get("channel") or post_summary_to_chat is None:
+        return  # the window says so itself
+    from .change_gate_text import correction_text
+
+    try:
+        await post_summary_to_chat(ref, correction_text(entry["kind"], item, status, str(error or ""),
+                                                        ref.get("lang", "")), [item])
+    except Exception as err:  # noqa: BLE001 — only the notice failed
+        log.warning("change_gate: correction failed: %s", err)
 
 
 def _queue_summary(kind: str, actor: dict[str, Any], receipt: user_commands.Receipt | None,
@@ -823,6 +963,8 @@ def _reset_for_test() -> None:
     _expiry_timers.clear()
     _card_sends.clear()
     requests._reset_for_test()
+    _deferred.clear()
+    _recovered.clear()
     for entry in _pending_summaries.values():
         if entry.get("task") is not None:
             entry["task"].cancel()

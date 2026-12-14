@@ -93,6 +93,8 @@ export interface MarketplaceQuerySources {
     hasBackend?: boolean
     source?: string
     signatureRevoked?: boolean
+    /** A local file version installed but waiting for a restart. */
+    stagedLocalVersion?: string
   }>
   /** W1: absent, the local package kinds answer HOST_UNAVAILABLE. */
   localValidate?(path: string): Promise<LocalPackageQueryReport>
@@ -596,6 +598,7 @@ export async function answerMarketplaceQuery(
       ...(summary.source ? { source: summary.source } : {}),
       ...(summary.signatureRevoked ? { signatureRevoked: true } : {}),
       ...(summary.name ? { name: summary.name } : {}),
+      ...(typeof summary.stagedLocalVersion === 'string' ? { stagedLocalVersion: summary.stagedLocalVersion } : {}),
     }))
     return { ok: true, result: { kind: 'installed', items } }
   }

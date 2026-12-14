@@ -9581,11 +9581,23 @@
     "dont-ask": "{label}에 대해 다시 묻지 않기"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "이전 카드보다 더 많은 권한을 요청해요. 전체 목록입니다",
+      "revoked": "이 게시자의 서명이 취소되어 출처를 확인할 수 없어요",
+      "unsigned": "서명이 없어 누가 게시했는지 확인할 수 없어요",
+      "unlisted": "이 버전의 권한 목록을 가져오지 못했어요",
+      "unlisted-rollback": "이전 버전의 권한 목록을 가져오지 못해 비교할 수 없어요"
+    },
+    "replaces": {
+      "local": "설치된 {name}을(를) 대체해요 (출처: 로컬 파일)",
+      "marketplace": "설치된 {name}을(를) 대체해요 (출처: Navide 마켓플레이스)",
+      "staged": "다시 시작을 기다리는 로컬 파일 버전 {version}을(를) 대체해요"
+    },
     "file": {
       "path": "파일",
       "folder": "폴더",
       "digest": "파일 SHA-256",
-      "unreviewed": "agent가 이 파일의 설치를 요청했어요. Navide가 검토하지 않은 파일이에요. 승인하면 \"파일에서 설치\"와 같은 설치 대화 상자가 열리며, agent가 요청할 때 Navide가 읽은 사본(위의 SHA-256)이 설치돼요.",
+      "unreviewed": "agent가 이 파일의 설치를 요청했어요. Navide가 검토하지 않은 파일이에요. 승인하면 agent가 요청할 때 Navide가 읽은 사본(위의 SHA-256)이 설치돼요.",
       "unreviewed-folder": "agent가 이 개발자 폴더를 불러오도록 요청했어요. Navide가 검토하지 않았고 내용은 언제든 바뀔 수 있어요. 승인하면 직접 폴더를 불러올 때와 같은 대화 상자가 열려요.",
       "digestChanged": "이 요청에 대해 Navide가 보관한 파일이 요청에 표시된 파일과 달라 아무것도 설치하지 않았어요. agent에게 다시 보내 달라고 요청하세요.",
       "card": "이 패키지가 선언한 내용(Navide 마켓플레이스가 아닌 로컬 파일 기준)",
@@ -9599,6 +9611,7 @@
       "rollback": "Navide 플러그인 {plugin}을(를) {from}에서 {version}(으)로 되돌릴까요?",
       "remove": "Navide 플러그인 {plugin}을(를) 제거할까요?",
       "enable": "Navide 플러그인 {plugin}을(를) 다시 사용할까요?",
+      "disable": "Navide 플러그인 {plugin}을(를) 끌까요?",
       "clear-secrets": "Navide 플러그인 {plugin}이(가) 저장한 시크릿을 삭제할까요?"
     },
     "desc": "agent가 이 변경을 요청했어요. 여기서 승인하기 전에는 아무것도 바뀌지 않으며, agent가 대신 승인할 수 없어요.",
@@ -9634,6 +9647,7 @@
         "rollback": "Navide 플러그인 “{plugin}”을(를) 이전 버전으로 되돌렸습니다",
         "remove": "Navide 플러그인 “{plugin}”을(를) 제거했습니다",
         "enable": "Navide 플러그인 “{plugin}”을(를) 켰습니다",
+        "disable": "Navide 플러그인 “{plugin}”을(를) 껐습니다",
         "install-file": "Navide 플러그인 “{plugin}”을(를) 로컬 파일에서 설치했습니다",
         "clear-secrets": "Navide 플러그인 “{plugin}”이(가) 저장한 키를 삭제했습니다"
       },
@@ -9643,6 +9657,7 @@
         "rollback": "Navide 플러그인 “{plugin}”을(를) 이전 버전으로 되돌리지 못했습니다: {reason}",
         "remove": "Navide 플러그인 “{plugin}”을(를) 제거하지 못했습니다: {reason}",
         "enable": "Navide 플러그인 “{plugin}”을(를) 켜지 못했습니다: {reason}",
+        "disable": "Navide 플러그인 “{plugin}”을(를) 끄지 못했습니다: {reason}",
         "install-file": "Navide 플러그인 “{plugin}”을(를) 로컬 파일에서 설치하지 못했습니다: {reason}",
         "clear-secrets": "Navide 플러그인 “{plugin}”이(가) 저장한 키를 삭제하지 못했습니다: {reason}"
       },
@@ -9653,6 +9668,8 @@
         "version-gone": "보관된 버전이 더 이상 승인한 버전이 아닙니다",
         "incomplete": "요청에 필요한 정보가 없습니다",
         "download-failed": "다운로드에 실패했습니다. 잠시 후 다시 시도하세요",
+        "signature": "서명 또는 내용을 확인하지 못했습니다",
+        "disclosure-changed": "카드에 표시된 것보다 더 많은 권한을 요구해 새 카드를 보냈습니다",
         "unknown": "문제가 생겨 완료하지 못했습니다"
       }
     }
@@ -12649,6 +12666,7 @@
     },
     "application": {
       "title": "개발자 신청",
+      "terms": "Navide 마켓플레이스 개발자 약관",
       "open": "신청서 작성",
       "reclaimed": {
         "title": "이 계정에서 회수된 네임스페이스",
@@ -12673,7 +12691,7 @@
         "country": "국가(ISO 코드, 예: TW)",
         "intended_namespace": "원하는 네임스페이스",
         "description": "게시할 계획인 것",
-        "agreed_terms": "Navide 마켓플레이스 개발자 약관에 동의해요",
+        "agreed_terms": "{terms}에 동의해요",
         "organization_name": "단체 이름",
         "organization_id": "단체 등록 번호",
         "website": "웹사이트",

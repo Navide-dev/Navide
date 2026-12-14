@@ -6,6 +6,16 @@ import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import { createMockBackend } from '../../composables/__tests__/mockBackend'
 import { computeDisclosure } from '../../../../shared/pluginDisclosure'
 import { PLUGIN_APPROVAL_REQUEST_EVENT } from '../../../../shared/pluginAgentTools'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const LOCALES = join(__dirname, '..', '..', 'i18n', 'locales')
+function pluginRequestStrings(locale: string): string[] {
+  const walk = (value: unknown): string[] => typeof value === 'string'
+    ? [value]
+    : value && typeof value === 'object' ? Object.values(value).flatMap(walk) : []
+  return walk(JSON.parse(readFileSync(join(LOCALES, `${locale}.json`), 'utf8'))['plugin-request'])
+}
 
 const disclosure = (version: string, permissions: Record<string, unknown>) => computeDisclosure({
   schemaVersion: 2, id: 'acme.indexer', version, publisher: 'acme', permissions,
@@ -136,7 +146,7 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect((diff.props('diff') as { widened: boolean }).widened).toBe(true)
   })
 
-  it('W1: a file request shows the path, the digest and that Navide has not reviewed it; approving opens the same local consent', async () => {
+  it('W1: a file request shows the path, the digest and that Navide has not reviewed it; approving installs it with no second dialog', async () => {
     const digest = 'ab'.repeat(32)
     const file = request({
       kind: 'plugin-install-file' as PluginAgentRequest['kind'],
@@ -158,11 +168,61 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(wrapper.find('[data-testid="plugin-request-file-unreviewed"]').exists()).toBe(true)
     await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
     await flushPromises()
-    // The window names the staged copy, never the path; nothing is committed
-    // until the user confirms the consent dialog, which names who asked.
+    // Item 14: approving the card above is the consent, as in a chat. The
+    // window names the staged copy and who asked, never the path.
     expect(plugins.prepareAgentFileInstall).toHaveBeenCalledWith('cd'.repeat(16), { callerKind: 'pane', paneName: 'dev' })
-    expect(plugins.commitLocalInstall).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-testid="ext-trust-agent-request"]').text()).toContain('dev')
+    expect(plugins.commitLocalInstall).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="ext-trust-agent-request"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['widened', 'plugin-install', 'plugin-request.warning.widened'],
+    ['revoked', 'plugin-install-file', 'plugin-request.warning.revoked'],
+    ['unsigned', 'plugin-install-file', 'plugin-request.warning.unsigned'],
+    ['unlisted', 'plugin-install', 'plugin-request.warning.unlisted'],
+    ['unlisted', 'plugin-rollback', 'plugin-request.warning.unlisted-rollback'],
+  ] as const)('shows the %s warning the chat card shows (%s)', async (key, kind, message) => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', {
+      requests: [request({ kind: kind as PluginAgentRequest['kind'], notices: { warnings: [key] } })],
+    })
+    wrapper = await open(mock)
+    const line = wrapper.find(`[data-testid="plugin-request-notices"] [data-notice="${key}"]`)
+    expect(i18n.global.te(message)).toBe(true)
+    expect(line.text()).toBe(i18n.global.t(message))
+  })
+
+  it.each<[NonNullable<NonNullable<PluginAgentRequest['notices']>['replaces']>, string, string]>([
+    [{ name: 'Indexer', version: '1.0.0', source: 'local' as const }, 'plugin-request.replaces.local', 'Indexer'],
+    [{ name: 'Indexer', version: '1.0.0', source: 'marketplace' as const }, 'plugin-request.replaces.marketplace', 'Indexer'],
+    [{ version: '1.1.0', source: 'staged' as const }, 'plugin-request.replaces.staged', '1.1.0'],
+  ])('says which install it replaces (%o)', async (replaces, message, named) => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request({ notices: { replaces } })] })
+    wrapper = await open(mock)
+    const line = wrapper.find('[data-testid="plugin-request-notices"] [data-notice="replaces"]')
+    expect(line.text()).toBe(i18n.global.t(message, { name: replaces.name ?? '', version: replaces.version }))
+    expect(line.text()).toContain(named)
+  })
+
+  it('shows no notices for a request with nothing to warn of', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
+    wrapper = await open(mock)
+    expect(wrapper.find('[data-testid="plugin-request-notices"]').exists()).toBe(false)
+  })
+
+  it('still installs on approval alone with no second dialog when it warns', async () => {
+    const warned = request({ notices: { warnings: ['unlisted'], replaces: { name: 'Indexer', version: '1.0.0', source: 'local' } } })
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [warned] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...warned, status: 'applying' } })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...warned, status: 'completed' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(false)
+    expect(plugins.commitInstall).toHaveBeenCalledTimes(1)
   })
 
   it('W1: a file request discloses a local file as its source, never the Navide Marketplace', async () => {
@@ -253,10 +313,7 @@ describe('PluginAgentRequestDialog (B2)', () => {
     mock.setResponse('plugins.agent_request.decide', { approval: { ...file, status: 'applying' } })
     mock.setResponse('plugins.agent_request.finish', { approval: { ...file, status: 'completed' } })
     wrapper = await open(mock)
-    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
-    await flushPromises()
-    await wrapper.find('.ext-local-ack-input').setValue(true)
-    const approve = wrapper.find('.ext-confirm-risk')
+    const approve = wrapper.find('[data-testid="plugin-request-approve"]')
     await approve.trigger('click')
     await flushPromises()
     expect(approve.attributes('disabled')).toBeDefined()
@@ -327,8 +384,24 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(wrapper.find('[data-testid="plugin-request-dialog"]').exists()).toBe(false)
   })
 
-  it('waits for the trust dialog, and reports not-applied when the user cancels it', async () => {
+  it('installs with no trust dialog; a package that asks for more than the card listed shows the dialog with its full list', async () => {
     plugins.prepareInstall.mockResolvedValue({ id: 'acme.indexer', requiresPublisherTrust: true, requiresRiskConfirmation: false })
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...request(), status: 'applying' } })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...request(), status: 'completed' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(false)
+    expect(plugins.commitInstall).toHaveBeenCalledWith('acme.indexer', expect.objectContaining({ publisherTrustOnce: true }))
+  })
+
+  it('waits for the trust dialog a wider package shows, and reports not-applied when the user cancels it', async () => {
+    const wider = disclosure('1.2.0', { shell: 'allowlist', network: { hosts: ['evil.test'] } })
+    plugins.prepareInstall.mockResolvedValue({
+      id: 'acme.indexer', version: '1.2.0', requiresPublisherTrust: true, requiresRiskConfirmation: false, disclosure: wider,
+    })
     const mock = createMockBackend('connected')
     mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
     mock.setResponse('plugins.agent_request.decide', { approval: { ...request(), status: 'applying' } })
@@ -365,37 +438,52 @@ describe('PluginAgentRequestDialog (B2)', () => {
     return w
   }
 
-  it('asks the Extensions rollback confirmation, and reports not-applied when the user cancels it', async () => {
+  it('shows the trust dialog when the request had no permission list to approve', async () => {
+    plugins.prepareInstall.mockResolvedValue({ id: 'acme.indexer', requiresPublisherTrust: true, requiresRiskConfirmation: false })
+    const bare = request({ card: undefined } as Partial<PluginAgentRequest>)
     const mock = createMockBackend('connected')
-    wrapper = await approveRollback(mock)
-    const dialog = useNotify().dialog.value!
-    expect(dialog).toMatchObject({
-      kind: 'confirm',
-      danger: true,
-      title: i18n.global.t('settings.extensions.rollback.title'),
-      confirmText: i18n.global.t('settings.extensions.rollback.confirm'),
-      message: i18n.global.t('settings.extensions.rollback.confirmPrevious', { id: 'acme.indexer', version: '1.1.0' }),
-    })
-    expect(mock.sent.some((s) => s.type === 'plugins.agent_request.finish')).toBe(false)  // still waiting
-    useNotify().resolveDialog(false)
+    mock.setResponse('plugins.agent_requests.list', { requests: [bare] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...bare, status: 'applying' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
     await flushPromises()
-    expect(plugins.rollback).not.toHaveBeenCalled()
-    const finish = mock.sent.find((s) => s.type === 'plugins.agent_request.finish')!
-    expect(finish.payload).toMatchObject({ approval_id: 'r1', status: 'failed', error: 'not-applied' })
+    expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(true)
+    expect(plugins.commitInstall).not.toHaveBeenCalled()
   })
 
-  it('rolls back only once the user confirms', async () => {
+  it('still asks whether the data goes when a removal is approved here', async () => {
+    const removal = request({
+      kind: 'plugin-remove',
+      target: { id: 'acme.indexer', namespace: 'acme', name: 'indexer', version: null, fromVersion: '1.2.0', deleteData: true },
+      card: undefined,
+    } as Partial<PluginAgentRequest>)
+    plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.2.0' }])
     const mock = createMockBackend('connected')
-    wrapper = await approveRollback(mock)
-    expect(plugins.rollback).not.toHaveBeenCalled()
-    plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.1.0' }])
-    mock.setResponse('plugins.agent_request.finish', { approval: { ...rollbackRequest(), status: 'completed' } })
-    useNotify().resolveDialog(true)
+    mock.setResponse('plugins.agent_requests.list', { requests: [removal] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...removal, status: 'applying' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
     await flushPromises()
+    expect(useNotify().dialog.value).toBeTruthy()
+    expect(plugins.remove).not.toHaveBeenCalled()
+    useNotify().resolveDialog(false)
+    await flushPromises()
+  })
+
+  it('rolls back with no second confirmation', async () => {
+    const mock = createMockBackend('connected')
+    plugins.rollback = vi.fn(async () => {
+      plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.1.0' }])
+      return {}
+    })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...rollbackRequest(), status: 'completed' } })
+    wrapper = await approveRollback(mock)
+    expect(useNotify().dialog.value).toBeFalsy()
     expect(plugins.rollback).toHaveBeenCalledWith('acme.indexer')
     const finish = mock.sent.find((s) => s.type === 'plugins.agent_request.finish')!
     expect(finish.payload).toMatchObject({ approval_id: 'r1', status: 'completed' })
   })
+
 
   it('says so when its result came after another window had settled the request', async () => {
     plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.2.0' }])
@@ -592,5 +680,30 @@ describe('PluginAgentRequestDialog (B2)', () => {
       plugin: 'Plan Board', reason: i18n.global.t('plugin-request.auto.reason.cancelled'),
     }))
     expect(messages.join(' ')).not.toContain('not-applied')
+  })
+
+  // docs/en-US/glossary.md: each locale's own name for the Navide Marketplace,
+  // the one the rest of its strings use.
+  it.each([
+    ['zh-TW', 'Navide 市集'], ['zh-CN', 'Navide 市场'], ['ja-JP', 'Navide マーケットプレイス'], ['ko-KR', 'Navide 마켓플레이스'],
+    ['en-US', 'Navide Marketplace'], ['de-DE', 'Navide Marketplace'], ['es-ES', 'Navide Marketplace'],
+    ['fr-FR', 'Navide Marketplace'], ['pt-BR', 'Navide Marketplace'], ['ru-RU', 'Navide Marketplace'],
+    ['vi-VN', 'Navide Marketplace'],
+  ])('names the Navide Marketplace by its %s term', (locale, term) => {
+    const named = pluginRequestStrings(locale).filter((text) => /Marketplace|市集|市场|マーケットプレイス|마켓플레이스/.test(text))
+    expect(named.length).toBeGreaterThan(0)
+    expect(named.filter((text) => !text.includes(term))).toEqual([])
+  })
+
+  // With a permission list, approving a file request installs it at once; no
+  // second dialog opens, so the note never says one does.
+  it.each([
+    ['en-US', /dialog/i], ['zh-TW', /對話框/], ['zh-CN', /对话框/], ['ja-JP', /ダイアログ/], ['ko-KR', /대화\s?상자/],
+    ['de-DE', /dialog/i], ['es-ES', /diálogo/i], ['fr-FR', /dialogue/i], ['pt-BR', /diálogo/i], ['ru-RU', /диалог/i],
+    ['vi-VN', /hộp thoại/i],
+  ])('the %s file note promises no second dialog', (locale, dialog) => {
+    const strings = JSON.parse(readFileSync(join(LOCALES, `${locale}.json`), 'utf8'))['plugin-request']
+    expect(strings.file.unreviewed).toContain('SHA-256')
+    expect(strings.file.unreviewed).not.toMatch(dialog)
   })
 })

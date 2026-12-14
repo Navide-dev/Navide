@@ -44,6 +44,8 @@ class FakeHost:
     def __init__(self) -> None:
         self.installed: list[dict[str, Any]] = []
         self.versions = ["0.1.0", "0.2.0", "0.3.0"]
+        #: The listing card of one version, when it is not CARD.
+        self.cards: dict[str, Any] = {}
         self.action_answer: dict[str, Any] | None = None
         self.connected = True
         self.events: list[dict[str, Any]] = []
@@ -56,7 +58,7 @@ class FakeHost:
                 result: dict[str, Any] = {"kind": "installed", "items": self.installed}
             else:
                 result = {"kind": "detail", "item": {"id": query["id"], "version": query.get("version")},
-                          "versions": self.versions, "card": CARD}
+                          "versions": self.versions, "card": self.cards.get(query.get("version"), CARD)}
             return mcp.resolve_marketplace_query, {"ok": True, "result": result}
         if event["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT and self.action_answer is not None:
             return mcp.resolve_plugin_agent_action, dict(self.action_answer)
@@ -442,12 +444,180 @@ async def test_the_pane_name_on_the_disable_path_is_neutralized(host, broadcasts
 
 
 @pytest.mark.parametrize("tool", ["plugins_disable", "plugins_enable"])
-async def test_the_bundled_navide_plugins_are_refused_without_asking_the_host(host, broadcasts, audit, caller, tool) -> None:
-    for name in ("plans", "git", "mini-ide"):
-        out = await getattr(mcp, tool)(None, "navide", name)
-        assert out["ok"] is False and out["error_code"] == "BUILTIN_PLUGIN"
-    assert host.events == []
+async def test_a_navide_id_that_is_no_bundled_plugin_is_refused_without_asking_the_host(
+    host, broadcasts, audit, caller, tool,
+) -> None:
+    out = await getattr(mcp, tool)(None, "navide", "notes")
+    assert out["ok"] is False and out["error_code"] == "BUILTIN_PLUGIN"
+    assert host.events == [] and skills_approvals.registry.plugin_requests() == []
     assert {(r["outcome"], r["error_code"]) for r in _actions(audit)} == {("denied", "BUILTIN_PLUGIN")}
+
+
+# ── the bundled Navide plugins: off and on only through the change gate ─────
+
+BUILTIN_DISABLE_NOTE = "這是 Navide 內建外掛。停用後可以在「設定 → Navide 外掛」重新啟用。"
+BUILTIN_ENABLE_NOTE = "這是 Navide 內建外掛。"
+
+
+@pytest.mark.parametrize("name", ["plans", "git", "mini-ide", "browser"])
+async def test_turning_a_bundled_plugin_off_files_a_request_and_never_asks_the_host(
+    host, broadcasts, audit, caller, name,
+) -> None:
+    out = await mcp.plugins_disable(None, "navide", name)
+    assert out["ok"] is False and out["error_code"] == "APPROVAL_REQUIRED" and out["status"] == "pending", out
+    assert set(out) == {"ok", "error_code", "error", "approval_id", "status", "expires_at"}
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-disable" and record["owner"] == f"plugin-disable:navide.{name}@"
+    assert record["target"]["id"] == f"navide.{name}" and record["target"]["version"] is None
+    assert [e for e in host.events if e["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT] == []
+    assert [(e["type"], e.get("to")) for e in broadcasts] == [(contract.PLUGIN_APPROVAL_REQUEST_EVENT, "main-windows")]
+    assert [(r["action"], r["outcome"]) for r in _actions(audit)] == [("request-disable", "allowed")]
+    again = await mcp.plugins_disable(None, "navide", name)
+    assert again["approval_id"] == out["approval_id"]
+
+
+async def test_turning_a_bundled_plugin_on_files_a_plugin_enable_request(
+    host, broadcasts, audit, caller, monkeypatch,
+) -> None:
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset({"navide.plans"}))
+    out = await mcp.plugins_enable(None, "navide", "plans")
+    assert out["ok"] is False and out["error_code"] == "APPROVAL_REQUIRED", out
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-enable" and record["target"]["version"] is None
+    assert record["disabled"] == {"by": "user", "at": None, "agent": None}
+    assert [e for e in host.events if e["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT] == []
+    assert [(r["action"], r["outcome"]) for r in _actions(audit)] == [("request-enable", "allowed")]
+
+
+@pytest.mark.parametrize(("tool", "disabled"), [("plugins_disable", {"navide.git"}), ("plugins_enable", set())])
+async def test_a_bundled_plugin_already_in_that_state_files_nothing(
+    host, broadcasts, audit, caller, monkeypatch, tool, disabled,
+) -> None:
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset(disabled))
+    out = await getattr(mcp, tool)(None, "navide", "git")
+    assert out == {"ok": True, "pluginId": "navide.git", "disabled": tool == "plugins_disable", "changed": False}
+    assert skills_approvals.registry.plugin_requests() == [] and broadcasts == []
+    assert [r["outcome"] for r in _actions(audit)] == ["no-op"]
+
+
+async def test_a_bundled_plugin_asked_to_lose_its_secrets_is_turned_off_and_keeps_them(
+    host, broadcasts, audit, caller,
+) -> None:
+    out = await mcp.plugins_disable(None, "navide", "git", clear_secrets=True)
+    assert out["ok"] is False and out["error_code"] == "APPROVAL_REQUIRED" and out["status"] == "pending", out
+    assert "secretsClear" not in out
+    [record] = skills_approvals.registry.plugin_requests()
+    assert record["kind"] == "plugin-disable" and record["target"]["id"] == "navide.git"
+    assert [e for e in host.events if e["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT] == []
+
+
+async def test_a_bundled_plugins_card_says_its_secrets_stay_when_they_were_asked_to_go(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.plugins_disable(None, "navide", "git", clear_secrets=True, user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    for lang, line in (("zh-TW", "內建外掛的金鑰會保留"), ("en", "A plugin built into Navide keeps its secrets")):
+        chat = [x.strip() for x in change_gate_text.card_text(card, lang).split("\n")]
+        window = [x for item in change_gate_text.window_card(card, lang)["items"] for x in item["lines"]]
+        assert line in chat and line in window
+    # Without clear_secrets the card does not say it.
+    plain = {**card, "items": [{**card["items"][0], "detail": {"builtin": True}}]}
+    assert "內建外掛的金鑰會保留" not in change_gate_text.card_text(plain, "zh-TW")
+
+
+async def test_a_bundled_plugin_turned_off_from_telegram_is_confirmed_on_a_card_that_says_it_is_built_in(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.plugins_disable(None, "navide", "git", user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["kind"] == "plugin.disable"
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert lines[0] == "dev 想停用外掛，要執行嗎？" and "\u2022 Git" in lines
+    assert BUILTIN_DISABLE_NOTE in [line.strip() for line in lines]
+    assert ("This is a plugin built into Navide. It can be turned on again in Settings \u2192 Navide Plugins."
+            in change_gate_text.card_text(card, "en"))
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-disable" and record["status"] == "applying" and record["auto"] is True
+    # Done: the summary says so, without the note that only held before.
+    await _window_finished(out["approval_id"], "completed")
+    await change_gate.flush_all_summaries()
+    [(_, text, _)] = gate_hooks["summary"]
+    assert text.startswith("Turned plugin off") and "built into Navide" not in text
+
+
+async def test_a_bundled_plugin_turned_off_on_the_users_own_instruction_is_carried_out(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    out = await mcp.plugins_disable(None, "navide", "git", user_instruction=receipt("p-41", "local"))
+    assert out["ok"] is True and out["status"] == "executed" and out["approval_id"], out
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-disable" and record["status"] == "applying" and record["auto"] is True
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    [row] = change_gate.audit().recent()
+    assert (row["kind"], row["status"]) == ("plugin.disable", "executed")
+
+
+async def test_a_bundled_plugin_turned_on_from_telegram_says_it_is_built_in(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset({"navide.plans"}))
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.plugins_enable(None, "navide", "plans", user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    assert card["kind"] == "plugin.enable"
+    lines = [line.strip() for line in change_gate_text.card_text(card, "zh-TW").split("\n")]
+    assert BUILTIN_ENABLE_NOTE in lines and BUILTIN_DISABLE_NOTE not in lines
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-enable" and record["status"] == "applying" and record["auto"] is True
+
+
+async def test_a_bundled_plugin_turned_on_on_the_users_own_instruction_is_carried_out(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset({"navide.plans"}))
+    out = await mcp.plugins_enable(None, "navide", "plans", user_instruction=receipt("p-41", "local"))
+    assert out["ok"] is True and out["status"] == "executed", out
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-enable" and record["status"] == "applying" and record["auto"] is True
+    [row] = change_gate.audit().recent()
+    assert (row["kind"], row["status"]) == ("plugin.enable", "executed")
+
+
+async def test_a_bundled_plugin_cannot_be_removed_but_can_be_turned_off(host, broadcasts, audit, caller) -> None:
+    out = await mcp.plugins_request_remove(None, "navide", "git")
+    assert out["ok"] is False and out["error_code"] == "BUILTIN_PLUGIN"
+    assert out["error"] == ("the bundled Navide plugins can only be turned off, not removed; "
+                            "ask with plugins_disable to turn one off")
 
 
 async def test_host_refusals_and_failures(host, broadcasts, audit, caller) -> None:
@@ -965,8 +1135,9 @@ async def test_remove_on_the_users_instruction_names_whether_the_data_goes(
 
 
 async def test_a_purge_the_gate_asks_about_carries_its_kind_to_the_chat(
-    host, broadcasts, audit, caller, gate_hooks, tmp_path,
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
 ) -> None:
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
     host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True}]
     rid = receipt("p-41")
     move_pane("p-41", "dev", tmp_path / "elsewhere")
@@ -978,6 +1149,13 @@ async def test_a_purge_the_gate_asks_about_carries_its_kind_to_the_chat(
     await change_gate.cards_sent()  # the card goes out in the background
     [(_, card)] = gate_hooks["chat"]
     assert card["kind"] == "plugin.purge"
+    from agent_team_backend import change_gate, change_gate_text
+
+    # Pressing 執行 is the last word: the secrets stay, and the card says so.
+    assert "按「執行」就會移除外掛並刪除它的資料。外掛的金鑰會保留。" in change_gate_text.card_text(card, "zh-TW").split("\n")
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True
 
 
 async def test_without_a_main_window_the_users_instruction_carries_nothing_out(
@@ -1020,3 +1198,490 @@ async def test_an_auto_request_is_claimed_by_one_live_main_window(host, broadcas
     assert skills_approvals.registry.applying_by(approval_id) == "win-b"
     with pytest.raises(skills_approvals.SkillApprovalError):
         skills_approvals.registry.claim_auto(approval_id, "", set())
+
+
+# ── how it went, told to the chat once a main window carried it out ─────────
+
+
+async def _pressed_install(gate_hooks, monkeypatch, tmp_path) -> str:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    return out["approval_id"]
+
+
+async def _window_finished(approval_id: str, status: str, error: str | None = None, disclosure: Any = None) -> None:
+    """What plugins.agent_request.finish does once the window reports."""
+    from agent_team_backend import gate_bridge
+
+    record = skills_approvals.registry.finish_plugin(approval_id, status, error=error)
+    await gate_bridge.finished(skills_approvals.PLUGIN_AREA, approval_id, record["status"], record["error"], disclosure)
+
+
+async def test_a_chat_approved_install_is_summed_up_only_once_the_window_installed_it(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    await change_gate.flush_all_summaries()
+    assert gate_hooks["summary"] == []  # approved, not installed yet
+    await _window_finished(approval_id, "completed")
+    await change_gate.flush_all_summaries()
+    [(ref, text, items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and text.startswith("Installed plugin")
+    assert "confirm" not in text and [i["id"] for i in items] == ["nerdtechnic.devmap"]
+
+
+async def test_a_chat_approved_install_that_failed_tells_the_chat_why_in_plain_words(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    await _window_finished(approval_id, "failed", "fetch failed: ENOTFOUND registry.example")
+    await change_gate.flush_all_summaries()
+    [(ref, text, _)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42"
+    assert text.split("\n")[0] == "Could not install plugin"
+    assert text.split("\n")[-1] == "Reason: the download failed, try again later"
+    assert "ENOTFOUND" not in text
+    assert ("plugin.install", "failed") in {(r["kind"], r["status"]) for r in change_gate.audit().recent()}
+    # Told once: a late second report finds nothing left to tell.
+    await _window_finished_late(approval_id)
+    assert len(gate_hooks["summary"]) == 1
+
+
+async def _window_finished_late(approval_id: str) -> None:
+    from agent_team_backend import gate_bridge
+
+    await gate_bridge.finished(skills_approvals.PLUGIN_AREA, approval_id, "completed")
+
+
+async def test_a_request_approved_in_the_window_tells_no_chat_how_it_went(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why", user_instruction=rid)
+    await skills_approvals.decide_plugin(out["approval_id"], True)
+    await _window_finished(out["approval_id"], "failed", "not-applied")
+    await change_gate.flush_all_summaries()
+    assert gate_hooks["summary"] == []
+
+
+
+#: What the verified package discloses: one permission more than CARD listed.
+NETWORK = {"key": "network", "params": {"hosts": ["api.devmap.test"]}}
+VERIFIED = {"plugin": {"id": "nerdtechnic.devmap", "version": "0.2.0"},
+            "summary": {"clauses": [NETWORK]}, "risk": {"level": "medium"}}
+
+
+async def test_a_card_that_listed_less_than_the_package_asks_for_is_sent_again_in_full(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    assert skills_approvals.registry.get(approval_id)["consent"] == "card"
+    await _window_finished(approval_id, "failed", "disclosure-changed", VERIFIED)
+    await change_gate.flush_all_summaries()
+    assert gate_hooks["summary"] == []  # not a failure: asked again
+    await change_gate.cards_sent()
+    assert len(gate_hooks["chat"]) == 2
+    await change_gate.cards_sent()
+    ref, again = gate_hooks["chat"][-1]
+    assert ref["chat_id"] == "42" and again["kind"] == "plugin.install"
+    detail = again["items"][0]["detail"]
+    assert detail["capabilities"] == [NETWORK] and detail["added"] == [NETWORK] and detail["widened"] is True
+    lines = change_gate_text.card_text(again, "zh-TW").split("\n")
+    assert lines[0] == "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單"
+    assert any(line.endswith("（新增）") for line in lines)
+    status = await mcp.marketplace_request_status(None, approval_id)
+    assert status["error"] == "disclosure-changed" and status["superseded_by"]
+    assert "a new confirmation card was sent" in status["note"]
+    fresh = skills_approvals.registry.get(status["superseded_by"])
+    assert fresh["status"] == "pending" and fresh["card"]["manifest"] == VERIFIED
+    # The window's dialog for the new request warns as the new card does.
+    assert fresh["notices"] == {"warnings": ["widened"]}
+    # Pressing the new card approves the new request, with the full list as its card.
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(fresh["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True and record["consent"] == "card"
+
+
+async def test_an_install_in_the_users_own_words_lists_what_it_was_given(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why",
+                                                user_instruction=receipt("p-41"))
+    assert out["status"] == "executed", out
+    assert skills_approvals.registry.get(out["approval_id"])["consent"] == "instruction"
+    # Installed as asked, even though it asks for more than the listing said.
+    await _window_finished(out["approval_id"], "completed", None, VERIFIED)
+    await change_gate.flush_all_summaries()
+    [(_, text, _)] = gate_hooks["summary"]
+    lines = text.split("\n")
+    assert lines[0].startswith("Installed plugin")
+    assert any("api.devmap.test" in line and line.endswith(" (new)") for line in lines), text
+
+
+
+def _listed(*clauses: dict[str, Any]) -> dict[str, Any]:
+    return {"manifest": {"plugin": {"id": "nerdtechnic.devmap"}, "summary": {"clauses": list(clauses)}},
+            "registry": {"signature": None}}
+
+
+SHELL = {"key": "shell", "params": {"mode": "full"}}
+
+
+async def _rollback_card(host, gate_hooks, monkeypatch, tmp_path) -> dict[str, Any]:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_rollback(None, "nerdtechnic", "devmap", "0.1.0", "why", user_instruction=rid)
+    assert out["ok"] is True, out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    assert card["kind"] == "plugin.rollback"
+    return card
+
+
+async def test_a_rollback_card_lists_the_older_versions_permissions_and_how_they_differ(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate_text
+
+    host.cards = {"0.1.0": _listed(NETWORK, SHELL), "0.2.0": _listed(NETWORK, {"key": "clipboard", "params": {}})}
+    card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
+    detail = card["items"][0]["detail"]
+    assert detail["added"] == [SHELL] and detail["removed"] == [{"key": "clipboard", "params": {}}]
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert any("api.devmap.test" in line and not line.endswith("（新增）") for line in lines), lines
+    assert sum(line.endswith("（新增）") for line in lines) == 1
+    assert "按「執行」就等於同意上面列出的權限，接著就會退回舊版。" in lines
+
+
+async def test_a_rollback_with_the_same_permissions_says_so(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate_text
+
+    host.cards = {"0.1.0": _listed(NETWORK), "0.2.0": _listed(NETWORK)}
+    card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
+    assert "  和目前版本的權限相同" in change_gate_text.card_text(card, "zh-TW").split("\n")
+
+
+@pytest.mark.parametrize(("cards", "versions", "line"), [
+    ({"0.2.0": _listed(NETWORK)}, ["0.2.0", "0.3.0"], "拿不到舊版的權限清單，無法比較差異"),
+    ({"0.1.0": {"registry": {}}}, None, "拿不到舊版的權限清單，無法比較差異"),
+    ({"0.1.0": _listed(NETWORK), "0.2.0": {"registry": {}}}, None, "拿不到目前版本的權限清單，無法比較差異"),
+])
+async def test_a_rollback_whose_permissions_cannot_be_compared_says_so_and_still_asks(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, cards, versions, line,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    host.cards = cards
+    if versions is not None:
+        host.versions = versions  # the older version is no longer listed
+    card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert "  " + line in lines
+    assert ("  \u26a0\ufe0f 這個舊版已經不在 Navide 市集上了" in lines) is (versions is not None)
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    [record] = skills_approvals.registry.plugin_requests()
+    assert record["kind"] == "plugin-rollback" and record["status"] == "applying" and record["auto"] is True
+
+
+# ── a card says when it replaces an install from another source ─────────────
+
+
+def _both_cards(card: dict[str, Any], lang: str) -> tuple[list[str], list[str]]:
+    """(the chat card's lines, unindented; the window card's item lines)."""
+    from agent_team_backend import change_gate_text
+
+    window = change_gate_text.window_card(card, lang)
+    return ([line.strip() for line in change_gate_text.card_text(card, lang).split("\n")],
+            [line for item in window["items"] for line in item["lines"]])
+
+
+@pytest.mark.parametrize("source", ["local-unsigned", "local-signed"])
+async def test_an_update_card_says_it_replaces_a_local_file_install(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, source,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       "source": source}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    for lang, line in (("zh-TW", "會取代目前安裝的 DevMap（來源：本機檔案）"),
+                       ("en", "Replaces the installed DevMap (from a local file)")):
+        chat, window = _both_cards(card, lang)
+        assert line in chat and line in window
+
+
+@pytest.mark.parametrize("source", ["marketplace", None])
+async def test_an_update_of_a_marketplace_install_says_nothing_of_replacing(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, source,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       **({"source": source} if source else {})}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    assert "replaces" not in card["items"][0]["detail"]
+    for lang in ("zh-TW", "en"):
+        chat, window = _both_cards(card, lang)
+        assert not any("取代" in line or "Replaces" in line for line in chat + window)
+
+
+# ── a window that finishes before the approval returns (review ④) ─────────
+
+
+@pytest.mark.parametrize(("status", "error", "first"), [
+    ("completed", None, "Installed plugin"), ("failed", "not-applied", "Could not install plugin"),
+])
+async def test_a_window_that_finishes_while_the_approval_is_decided_still_tells_the_chat(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, status, error, first,
+) -> None:
+    from agent_team_backend import change_gate
+
+    decide = skills_approvals.decide_plugin
+
+    async def decide_and_finish(approval_id: str, approve: bool, **kwargs: Any) -> dict[str, Any]:
+        record = await decide(approval_id, approve, **kwargs)
+        if kwargs.get("auto"):
+            # The window carried it out before the approval came back.
+            await _window_finished(approval_id, status, error)
+        return record
+
+    monkeypatch.setattr(skills_approvals, "decide_plugin", decide_and_finish)
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    await change_gate.flush_all_summaries()
+    [(ref, text, _)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and text.split("\n")[0].startswith(first)
+    assert change_gate.deferred(f"{skills_approvals.PLUGIN_AREA}:{approval_id}") is None
+
+
+# ── recovery told the chat one thing, the window did another (review ⑤) ────
+
+
+@pytest.mark.parametrize(("settled", "real", "error", "told", "corrected"), [
+    ("failed", "completed", None, "Could not install plugin",
+     "Correction: Installed plugin\n• devmap 0.2.0"),
+    ("completed", "failed", "download failed", "Installed plugin",
+     "Correction: Could not install plugin\n• devmap 0.2.0\nReason: the download failed, try again later"),
+])
+async def test_a_chat_told_of_a_recovered_request_is_corrected_when_the_window_reports_late(
+    host, broadcasts, audit, caller, confirmable, gate_hooks, monkeypatch, tmp_path,
+    settled, real, error, told, corrected,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    window_a, window_b = _main_window("win-a-00000001"), _main_window("win-b-00000002")
+    skills_approvals.registry.claim_auto(approval_id, "win-a-00000001", {"win-a-00000001"})
+    # Window B started while A was still installing it, and settled it.
+    await _finish_in(window_b, approval_id, settled, "interrupted" if settled == "failed" else None)
+    await change_gate.flush_all_summaries()
+    [(_, first, _)] = gate_hooks["summary"]
+    assert first.split("\n")[0].startswith(told)  # "Installed plugin · dev"
+    late = await _finish_in(window_a, approval_id, real, error)
+    assert late["payload"]["approval"]["finished_late"] is True
+    await change_gate.flush_all_summaries()
+    assert [text for _, text, _ in gate_hooks["summary"]] == [first, corrected]
+    # Once only, and never for an outcome that only says the same again.
+    await _window_finished_late(approval_id)
+    assert len(gate_hooks["summary"]) == 2
+
+
+async def test_a_late_report_that_says_what_recovery_said_tells_the_chat_nothing_more(
+    host, broadcasts, audit, caller, confirmable, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    window_a, window_b = _main_window("win-a-00000001"), _main_window("win-b-00000002")
+    skills_approvals.registry.claim_auto(approval_id, "win-a-00000001", {"win-a-00000001"})
+    await _finish_in(window_b, approval_id, "failed", "interrupted")
+    await _finish_in(window_a, approval_id, "failed", "download failed")
+    await change_gate.flush_all_summaries()
+    assert len(gate_hooks["summary"]) == 1
+
+
+async def test_a_finish_whose_chat_notice_fails_still_finishes_the_request(
+    host, broadcasts, audit, caller, confirmable, monkeypatch,
+) -> None:
+    """Review ⑥(a): gate_bridge.finished failing never breaks the finish handler."""
+    from agent_team_backend import gate_bridge
+
+    async def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("the chat is gone")
+
+    monkeypatch.setattr(gate_bridge, "finished", broken)
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0")
+    window = _main_window()
+    await _approve_in(window, out["approval_id"])
+    done = await _finish_in(window, out["approval_id"], "completed")
+    assert done["payload"]["approval"]["status"] == "completed", done
+    assert broadcasts[-1]["payload"] == {"approval_id": out["approval_id"], "status": "completed", "error": None}
+    assert [r["action"] for r in _actions(audit)][-1] == "finish-completed"
+
+
+# ── the window's request dialog says what the chat card says (notices) ─────
+
+
+async def test_an_update_request_record_names_the_local_file_install_it_replaces(
+    host, broadcasts, audit, caller,
+) -> None:
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       "source": "local-unsigned"}]
+    out = await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why")
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["notices"] == {"replaces": {"name": "DevMap", "version": "0.2.0", "source": "local"}}
+    # Not for the agent: its status answer has no notices.
+    status = await mcp.marketplace_request_status(None, out["approval_id"])
+    assert "notices" not in status
+
+
+async def test_a_request_with_nothing_to_warn_of_has_no_notices(host, broadcasts, audit, caller) -> None:
+    host.cards = {"0.2.0": {"manifest": {"plugin": {"id": "nerdtechnic.devmap"}, "summary": {"clauses": []}},
+                            "registry": {}}}
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0")
+    assert "notices" not in skills_approvals.registry.get(out["approval_id"])
+
+
+async def test_a_version_with_no_permission_list_is_warned_of_in_the_dialog_too(
+    host, broadcasts, audit, caller,
+) -> None:
+    host.cards = {"0.2.0": {"registry": {}}}
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0")
+    assert skills_approvals.registry.get(out["approval_id"])["notices"] == {"warnings": ["unlisted"]}
+
+
+async def test_an_update_over_a_local_file_version_waiting_for_a_restart_says_so(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       "source": "marketplace", "stagedLocalVersion": "0.2.5"}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    for lang, line in (("zh-TW", "會取代等待重新啟動才生效的本機檔案版本 0.2.5"),
+                       ("en", "Replaces the local-file version 0.2.5 waiting for a restart")):
+        chat, window = _both_cards(card, lang)
+        assert line in chat and line in window
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["notices"] == {"replaces": {"version": "0.2.5", "source": "staged"}}
+
+
+async def test_the_staged_version_stays_out_of_the_agents_installed_list(host, broadcasts, audit, caller) -> None:
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "quarantined": False,
+                       "hasBackend": False, "agentTools": [], "source": "marketplace",
+                       "stagedLocalVersion": "0.2.5"}]
+    out = await mcp.plugins_list_installed(None)
+    assert all("stagedLocalVersion" not in item for item in out["items"])
+
+
+# ── what waits for a late report does not wait for ever (review round 2, ③) ─
+
+
+async def test_a_window_that_never_reports_late_is_forgotten_after_a_request_lifetime(
+    host, broadcasts, audit, caller, confirmable, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    import time as real_time
+
+    from agent_team_backend import change_gate
+
+    window_a, window_b = _main_window("win-a-00000001"), _main_window("win-b-00000002")
+    first = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    skills_approvals.registry.claim_auto(first, "win-a-00000001", {"win-a-00000001"})
+    await _finish_in(window_b, first, "failed", "interrupted")
+    first_key = f"{skills_approvals.PLUGIN_AREA}:{first}"
+    assert skills_approvals.registry.awaits_late_finish(first)
+    assert first_key in change_gate._recovered  # noqa: SLF001
+
+    # Window A never reports; one request lifetime later nothing waits for it.
+    later = real_time.time() + contract.PLUGIN_APPROVAL_TTL_S + 1
+    monkeypatch.setattr(real_time, "time", lambda: later)
+    assert not skills_approvals.registry.awaits_late_finish(first)
+    refused = await _finish_in(window_a, first, "completed")
+    assert refused["error"]["code"] == "PLUGIN_APPROVAL_NOT_APPLYING"
+    # Another recovered request clears what had waited, and only that is kept.
+    rid = receipt("p-41")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    second = out["approval_id"]
+    skills_approvals.registry.claim_auto(second, "win-a-00000001", {"win-a-00000001"})
+    await _finish_in(window_b, second, "failed", "interrupted")
+    assert set(skills_approvals.registry._settled_from) == {second}  # noqa: SLF001
+    assert set(change_gate._recovered) == {f"{skills_approvals.PLUGIN_AREA}:{second}"}  # noqa: SLF001
+
+
+def test_a_late_report_is_waited_for_as_long_as_a_plugin_request_lasts() -> None:
+    assert skills_approvals.LATE_FINISH_TTL_S == contract.PLUGIN_APPROVAL_TTL_S
+
+
+def test_plugin_cards_name_the_navide_marketplace_by_the_glossary() -> None:
+    """A plugin card never says a bare 市集 / Marketplace, and each language
+    names it with its glossary term (docs/en-US/glossary.md): 「Navide 市集」,
+    "Navide Marketplace"."""
+    import re
+
+    from agent_team_backend import change_gate_text as text
+
+    def strings(value: object, lang: str = "") -> list[tuple[str, str]]:
+        if isinstance(value, str):
+            return [(lang, value)]
+        if isinstance(value, dict):
+            return [s for k, v in value.items() for s in strings(v, k if k in ("zh-TW", "en") else lang)]
+        if isinstance(value, (list, tuple)):
+            return [s for v in value for s in strings(v, lang)]
+        return []
+
+    plugin_kinds = [k for k in (*text._NOTES, *text._LEADS) if k.startswith("plugin.")]
+    shown = strings([text._NOTES[k] for k in plugin_kinds if k in text._NOTES])
+    shown += strings([text._LEADS[k] for k in plugin_kinds if k in text._LEADS])
+    for table in (text._CAPS, text._RISK, text._OTHER_CAPS, text._UNSIGNED, text._UNLISTED, text._REPLACES,
+                  text._REPLACED_SOURCE, text._REPLACES_STAGED, text._WARNINGS, text._ROLLBACK,
+                  text._BUILTIN_PLUGIN_NOTES, text._BUILTIN_KEEPS_SECRETS):
+        shown += strings(table)
+    assert {lang for lang, _ in shown} >= {"zh-TW", "en"}
+    bare = [s for _, s in shown if re.search(r"(?<!Navide )市集|(?<!Navide )Marketplace", s)]
+    assert bare == []
+    # Chinese says 「Navide 市集」, never the English name.
+    assert [s for lang, s in shown if lang == "zh-TW" and "Marketplace" in s] == []
+    assert any("Navide 市集" in s for lang, s in shown if lang == "zh-TW")

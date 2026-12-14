@@ -23,6 +23,7 @@ from agent_team_backend.db import Database
 # which needs marketplace_forms complete (importing marketplace_forms first is a cycle).
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import marketplace_forms as forms
+from agent_team_backend.mcp_server import testplace_tools as testplace
 from agent_team_backend.plugins import agent_tools_contract as contract
 from agent_team_backend.plugins.audit_log import PluginAuditLog
 
@@ -159,31 +160,6 @@ async def test_open_needs_a_main_window(host, windows, caller, monkeypatch) -> N
 # ── fill ────────────────────────────────────────────────────────────────────
 
 
-async def test_application_fill_files_a_draft_and_sends_nothing(host, windows, audit, caller) -> None:
-    fields = {"applicant_type": "individual", "legal_name": LEGAL_NAME, "contact_email": "ada@example.test",
-              "agreed_terms": True}
-    out = await forms.marketplace_developer_application_fill(None, fields, "The user asked me to apply.")
-    assert set(out) == {"ok", "approval_id", "status", "expires_at", "note"}
-    assert out["status"] == "pending"
-    record = skills_approvals.registry.get(out["approval_id"])
-    assert record["kind"] == "developer-application"
-    assert record["draft"] == {"fields": fields, "field_sources": {k: "agent-draft" for k in fields}}
-    assert record["expires_at"] == pytest.approx(record["created_at"] + contract.FORM_APPROVAL_TTL_S)
-    assert [(e["type"], e["to"]) for e in windows] == [(contract.PLUGIN_APPROVAL_REQUEST_EVENT, "main-windows")]
-    # Nothing reached the Host, so nothing reached the Registry.
-    assert host.events == []
-    status = await mcp.marketplace_request_status(None, out["approval_id"])
-    assert status["status"] == "pending" and status["kind"] == "developer-application"
-
-
-async def test_a_second_draft_replaces_the_pending_one(host, windows, audit, caller) -> None:
-    first = await forms.marketplace_developer_application_fill(None, {"legal_name": "A"}, "")
-    second = await forms.marketplace_developer_application_fill(None, {"legal_name": "B", "country": "TW"}, "again")
-    assert first["approval_id"] == second["approval_id"]
-    record = skills_approvals.registry.get(first["approval_id"])
-    assert record["draft"]["fields"] == {"legal_name": "B", "country": "TW"}
-
-
 async def test_application_fill_checks_field_names_and_types(host, windows, caller) -> None:
     out = await forms.marketplace_developer_application_fill(None, {"password": "x"}, "")
     assert out["error_code"] == "BAD_REQUEST" and "password" in out["error"]
@@ -305,7 +281,7 @@ async def test_nothing_secret_or_personal_is_logged_or_audited(host, windows, au
     assert out["ok"] is True and "token" not in out
     assert LEGAL_NAME not in caplog.text and FAKE_TOKEN not in caplog.text
     rows = audit.recent_agent_actions()
-    assert rows and LEGAL_NAME not in repr(rows) and FAKE_TOKEN not in repr(rows)
+    assert LEGAL_NAME not in repr(rows) and FAKE_TOKEN not in repr(rows)
 
 
 # ── S8-M1: a tainted pane's request says so (disclosure, never a restriction) ──
@@ -315,7 +291,7 @@ async def test_a_tainted_panes_draft_carries_the_flag_and_is_still_filed(host, w
     from agent_team_backend.guard import taint
 
     monkeypatch.setattr(taint, "is_tainted", lambda pane_id: pane_id == "p-7")
-    out = await forms.marketplace_developer_application_fill(None, {"legal_name": "A"}, "")
+    out = await testplace.marketplace_testplace_invite_fill(None, "acme", "todo", ["ada@example.test"])
     assert out["ok"] is True and out["status"] == "pending"
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["requester"]["tainted"] is True
@@ -328,7 +304,7 @@ async def test_a_clean_panes_requester_keeps_its_shape(host, windows, audit, cal
     from agent_team_backend.guard import taint
 
     monkeypatch.setattr(taint, "is_tainted", lambda pane_id: False)
-    out = await forms.marketplace_developer_application_fill(None, {"legal_name": "A"}, "")
+    out = await testplace.marketplace_testplace_invite_fill(None, "acme", "todo", ["ada@example.test"])
     record = skills_approvals.registry.get(out["approval_id"])
     assert set(record["requester"]) == {"paneId", "paneName", "workspace", "callerKind"}
 
