@@ -88,6 +88,14 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   After `accepted` the relay ends the phone's credential (a later `hello`
   gets 4401) and closes the connection with code 1000, reason `unpaired`,
   without `mobile.revoked`.
+  The relay sends `accepted` only after the frame is stored for the
+  computer, so it is the one signal that the unpair arrived: the phone
+  deletes a pending frame only when it receives `mobile.unpair.accepted`
+  with that frame's `reqId` and `deviceId`, or when a later `hello` with
+  that credential is refused with 4401 (the relay already ended it). A
+  closed connection by itself, whatever its code or reason, proves nothing
+  (a network drop or a relay restart look the same): the phone keeps the
+  frame and sends it again on its next connection.
   The phone clears that computer's data right away, whether or not the
   computer is online. If the phone has no connection, it keeps only what it
   needs to send the frame (credential and the signed frame) and sends it on
