@@ -106,4 +106,32 @@ final class AppModelTests: XCTestCase {
             XCTAssertEqual(error as? PairErrorCode, .rateLimited)
         }
     }
+
+    /// A Keychain that cannot be read right now, as when the phone is locked.
+    private struct LockedKeychain: KeychainBackend {
+        func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus { errSecInteractionNotAllowed }
+        func add(_ attributes: [String: Any]) -> OSStatus { errSecInteractionNotAllowed }
+        func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus { errSecInteractionNotAllowed }
+        func delete(_ query: [String: Any]) -> OSStatus { errSecInteractionNotAllowed }
+    }
+
+    func testALockedPhoneSendsNothingAndSaysSo() async {
+        let model = AppModel(transport: MockTransport(), store: SecureStore(service: "s", keychain: LockedKeychain()))
+        do {
+            _ = try await model.startPairing(mockOffer)
+            XCTFail("paired without a key")
+        } catch {
+            XCTAssertEqual(error as? PairErrorCode, .keyUnavailable)
+        }
+
+        let pane = PaneSummary(name: "Docs writer", agentKey: "claude", status: "idle", awaitingKind: nil, workspace: "w")
+        model.send(deviceId: "d", pane: pane, text: "hi", mode: .queue)
+        XCTAssertEqual(model.sent.first?.state, .failed)
+        XCTAssertEqual(model.sent.first?.reason, keyUnavailableReason)
+
+        let prompt = Prompt(deviceId: "d", workspace: "w", paneName: "Docs writer", promptId: "p1", kind: .question, title: "t", body: "", options: [PromptOption(id: "1", label: "Yes")], allowText: false, multiSelect: false, allowKeys: false)
+        model.answer(prompt, .option("1"))
+        XCTAssertEqual(model.answers["p1"]?.state, .failed)
+    }
 }
+

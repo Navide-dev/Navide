@@ -353,6 +353,23 @@
         }
       }
     },
+    "pairing_error_key_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock your phone and try again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請解鎖手機後再試一次。"
+          }
+        }
+      }
+    },
     "pairing_error_network": {
       "extractionState": "manual",
       "localizations": {
@@ -740,6 +757,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "分格正在忙，請稍後再試"
+          }
+        }
+      }
+    },
+    "pane_reason_key_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unlock your phone and try again"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請解鎖手機後再試一次"
           }
         }
       }

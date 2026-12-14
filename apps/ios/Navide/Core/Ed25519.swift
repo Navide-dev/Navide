@@ -162,6 +162,7 @@ enum Ed25519 {
 
     private static func reduce(_ bytes: [UInt8]) -> [UInt8] {
         var x = bytes.map { Int64($0) }
+        defer { wipe(&x) }
         return modL(&x)
     }
 
@@ -187,13 +188,20 @@ enum Ed25519 {
     static func sign(seed: [UInt8], message: [UInt8]) -> [UInt8] {
         var d = expand(seed)
         var a = Array(d[0..<32])
-        var prefixed = Array(d[32..<64]) + message
-        var r = reduce(sha512(prefixed))
+        // Built in place (no temporary slice copy of the key's second half).
+        var prefixed = [UInt8]()
+        prefixed.reserveCapacity(32 + message.count)
+        for i in 32..<64 { prefixed.append(d[i]) }
+        prefixed.append(contentsOf: message)
+        // The nonce before and after reduction: with the signature it reveals the key.
+        var rh = sha512(prefixed)
+        var r = reduce(rh)
         var x = [Int64](repeating: 0, count: 64)
         defer {
             wipe(&d)
             wipe(&a)
             wipe(&prefixed)
+            wipe(&rh)
             wipe(&r)
             wipe(&x)
         }

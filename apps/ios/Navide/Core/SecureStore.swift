@@ -1,43 +1,80 @@
 import Foundation
 import Security
 
+/// The Keychain calls SecureStore makes, so tests can stand in a Keychain that fails.
+protocol KeychainBackend {
+    func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus
+    func add(_ attributes: [String: Any]) -> OSStatus
+    func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus
+    func delete(_ query: [String: Any]) -> OSStatus
+}
+
+struct SystemKeychain: KeychainBackend {
+    func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus { SecItemCopyMatching(query as CFDictionary, &result) }
+    func add(_ attributes: [String: Any]) -> OSStatus { SecItemAdd(attributes as CFDictionary, nil) }
+    func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus { SecItemUpdate(query as CFDictionary, attributes as CFDictionary) }
+    func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
+}
+
+/// The phone key could not be read or stored right now (for example the phone
+/// is locked). Nothing was changed; the user can try again.
+struct KeyUnavailable: Error, Equatable {
+    let status: OSStatus
+}
+
 /// Everything this phone keeps — its private key and the credential a desktop
 /// issued — lives in the Keychain as `WhenUnlockedThisDeviceOnly` items: they
 /// never leave this device, are not in backups and do not move to a new phone.
 struct SecureStore {
     var service = "dev.navide.mobile.secure"
+    var keychain: KeychainBackend = SystemKeychain()
 
     private static let secretKey = "navide.phone.secret"
     private static let credentialKey = "navide.phone.credential"
 
-    func loadOrCreateKeys() -> PhoneKeys {
-        if var secret = read(Self.secretKey) {
+    private enum Read {
+        case found([UInt8])
+        case notFound
+        case failed(OSStatus)
+    }
+
+    /// The phone key, made on first use. A new key is made only when there is
+    /// none (errSecItemNotFound); any other failure, or a damaged item, throws
+    /// and leaves the stored key alone, so a locked phone never loses its pairing.
+    func loadOrCreateKeys() throws -> PhoneKeys {
+        switch read(Self.secretKey) {
+        case .found(var secret):
             defer { wipe(&secret) }
-            if secret.count == 32 { return PhoneKeys(secretKey: secret) }
+            guard secret.count == 32 else { throw KeyUnavailable(status: errSecDecode) }
+            return PhoneKeys(secretKey: secret)
+        case .failed(let status):
+            throw KeyUnavailable(status: status)
+        case .notFound:
+            var secret = randomBytes(32)
+            defer { wipe(&secret) }
+            let status = write(Self.secretKey, secret)
+            guard status == errSecSuccess else { throw KeyUnavailable(status: status) }
+            return PhoneKeys(secretKey: secret)
         }
-        var secret = randomBytes(32)
-        defer { wipe(&secret) }
-        write(Self.secretKey, secret)
-        return PhoneKeys(secretKey: secret)
     }
 
     func loadCredential() -> Credential? {
-        guard let raw = read(Self.credentialKey) else { return nil }
+        guard case .found(let raw) = read(Self.credentialKey) else { return nil }
         return try? JSONDecoder().decode(Credential.self, from: Data(raw))
     }
 
     func saveCredential(_ credential: Credential) {
         guard let data = try? JSONEncoder().encode(credential) else { return }
-        write(Self.credentialKey, [UInt8](data))
+        _ = write(Self.credentialKey, [UInt8](data))
     }
 
     /// Used on unpair and when a desktop removes this phone. The phone key stays.
-    func clearCredential() { delete(Self.credentialKey) }
+    func clearCredential() { _ = keychain.delete(base(Self.credentialKey)) }
 
     /// Removes everything this store holds (tests only).
     func clearAll() {
-        delete(Self.secretKey)
-        delete(Self.credentialKey)
+        _ = keychain.delete(base(Self.secretKey))
+        _ = keychain.delete(base(Self.credentialKey))
     }
 
     private func base(_ account: String) -> [String: Any] {
@@ -48,28 +85,37 @@ struct SecureStore {
         ]
     }
 
-    private func write(_ account: String, _ value: [UInt8]) {
-        delete(account)
-        var q = base(account)
-        q[kSecValueData as String] = Data(value)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        q[kSecAttrSynchronizable as String] = kCFBooleanFalse
-        SecItemAdd(q as CFDictionary, nil)
+    /// Adds the item, or updates it when it already exists. Never deletes first.
+    private func write(_ account: String, _ value: [UInt8]) -> OSStatus {
+        var add = base(account)
+        add[kSecValueData as String] = Data(value)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        add[kSecAttrSynchronizable as String] = kCFBooleanFalse
+        let status = keychain.add(add)
+        guard status == errSecDuplicateItem else { return status }
+        return keychain.update(base(account), [
+            kSecValueData as String: Data(value),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ])
     }
 
-    /// Nil when missing or no longer readable.
-    private func read(_ account: String) -> [UInt8]? {
+    // The Data the Keychain returns cannot be cleared here (the bridged CFData
+    // is immutable); keeping it local keeps its lifetime as short as possible.
+    private func read(_ account: String) -> Read {
         var q = base(account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, var data = out as? Data else { return nil }
-        defer { data.resetBytes(in: 0..<data.count) }
-        return [UInt8](data)
-    }
-
-    private func delete(_ account: String) {
-        SecItemDelete(base(account) as CFDictionary)
+        let status = keychain.copyMatching(q, &out)
+        switch status {
+        case errSecSuccess:
+            guard let data = out as? Data else { return .failed(errSecDecode) }
+            return .found([UInt8](data))
+        case errSecItemNotFound:
+            return .notFound
+        default:
+            return .failed(status)
+        }
     }
 
     /// The accessibility class the item was stored with (tests only).
@@ -78,7 +124,7 @@ struct SecureStore {
         q[kSecReturnAttributes as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let attrs = out as? [String: Any] else { return nil }
+        guard keychain.copyMatching(q, &out) == errSecSuccess, let attrs = out as? [String: Any] else { return nil }
         return attrs[kSecAttrAccessible as String] as? String
     }
 }

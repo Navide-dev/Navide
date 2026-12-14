@@ -48,7 +48,12 @@ enum PairErrorCode: String, Error {
     case rejected
     case badApproval = "bad-approval"
     case network
+    /// The phone key could not be read (for example the phone is locked).
+    case keyUnavailable = "key-unavailable"
 }
+
+/// The phone-side reason when nothing was sent because the key could not be read.
+let keyUnavailableReason = "key_unavailable"
 
 private let pairErrors: [String: PairErrorCode] = [
     "rate_limited": .rateLimited,

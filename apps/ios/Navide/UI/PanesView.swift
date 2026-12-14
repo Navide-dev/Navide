@@ -50,7 +50,8 @@ struct PanesView: View {
             }
             ForEach(sections) { section in
                 Section(section.title) {
-                    ForEach(section.items) { item in
+                    // By position: two panes can share a name in one workspace.
+                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
                         Button { onOpen(item.key) } label: { PaneRow(pane: item.pane, labels: model.statusLabels) }
                             .foregroundStyle(.primary)
                     }

@@ -8,6 +8,7 @@ private let dispatchReasons: [String: String] = [
     "bad_signature": "pane_reason_bad_signature",
     "rate_limited": "pane_reason_rate_limited",
     "busy": "pane_reason_busy",
+    keyUnavailableReason: "pane_reason_key_unavailable",
 ]
 
 func sentStateText(_ m: SentMessage) -> String {

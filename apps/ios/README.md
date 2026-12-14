@@ -57,6 +57,8 @@ deterministic, so it still uses CryptoKit (`Ed25519.verify`).
 - The dispatch signature and the answer (v2) signature from the TypeScript
   client (`SigningTests`), plus the protocol strings and digests around them:
   pairing code, code proof, code hash, prompt digest, `sha256hex`.
+- RFC 8032 §7.1 TEST 1, TEST 2, TEST 3 and TEST SHA(abc) (`RFC8032Tests`):
+  seed to public key and the signature, byte for byte.
 - Cross-checks against CryptoKit (`Ed25519Tests`): for random seeds the public
   key equals CryptoKit's, every signature this code makes verifies with
   CryptoKit, and a changed message or signature does not.
@@ -67,7 +69,15 @@ moved to another phone). The app does not keep it: `AppModel.phoneKeys()`
 reads it for each signature, `PhoneKeys` copies it into memory it allocates
 itself, and its `deinit` overwrites that memory with `memset_s` once the
 transport has signed and let go. Inside `Ed25519.sign` the expanded key, the
-nonce input, the nonce and the scalar accumulator are zeroed before returning,
-and the Keychain read buffer is cleared after copying. This is best effort:
-Swift may still make short-lived copies (for example inside the field
+nonce input, the nonce hash before and after reduction, the reduction buffer
+and the scalar accumulator are zeroed before returning. The buffer the
+Keychain returns cannot be cleared: it is an immutable `CFData`, so the app
+only copies it out and keeps it as short-lived as possible. This is best
+effort: Swift may still make short-lived copies (for example inside the field
 arithmetic or CryptoKit's SHA-512) that it does not let us clear.
+
+**When the Keychain cannot be read** (the phone is locked, or a temporary
+error), nothing is signed and the stored key is left alone; the user sees
+"unlock your phone and try again". A new key is made only when there is none
+yet (`errSecItemNotFound`), and a stored item is written with add-then-update,
+never delete-then-add, so a failure can never replace the key a desktop trusts.

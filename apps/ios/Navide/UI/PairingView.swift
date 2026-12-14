@@ -18,6 +18,7 @@ private func errorKey(_ code: PairErrorCode) -> String {
     case .rejected: return "pairing_error_rejected"
     case .badApproval: return "pairing_error_bad_approval"
     case .network: return "pairing_error_network"
+    case .keyUnavailable: return "pairing_error_key_unavailable"
     }
 }
 

@@ -106,10 +106,14 @@ final class AppModel {
 
     /// Read from the Keychain for each use and not kept: the transport signs
     /// and drops it, and the seed is zeroed when the object is released.
-    private func phoneKeys() -> PhoneKeys { store.loadOrCreateKeys() }
+    /// Throws KeyUnavailable when the Keychain cannot be read now (e.g. locked);
+    /// nothing is signed then and the stored key is left as it is.
+    private func phoneKeys() throws -> PhoneKeys { try store.loadOrCreateKeys() }
 
     func startPairing(_ offer: PairOffer) async throws -> PairSession {
-        try await transport.pair(offer: offer, keys: phoneKeys(), deviceName: UIDevice.current.name)
+        let keys: PhoneKeys
+        do { keys = try phoneKeys() } catch { throw PairErrorCode.keyUnavailable }
+        return try await transport.pair(offer: offer, keys: keys, deviceName: UIDevice.current.name)
     }
 
     func paired(_ c: Credential) {
@@ -142,13 +146,21 @@ final class AppModel {
     func send(deviceId: String, pane: PaneSummary, text: String, mode: DispatchMode) {
         let msgKey = newNonce()
         sent = Array(([SentMessage(msgKey: msgKey, paneKey: paneKey(deviceId, pane), text: text, mode: mode, state: .pending, at: nowMillis())] + sent).prefix(maxSent))
+        guard let keys = try? phoneKeys() else {
+            handle(.dispatch(msgKey: msgKey, state: .failed, reason: keyUnavailableReason))
+            return
+        }
         transport.dispatch(
             DispatchRequest(msgKey: msgKey, deviceId: deviceId, workspace: pane.workspace, paneName: pane.name, text: text, mode: mode),
-            keys: phoneKeys()
+            keys: keys
         )
     }
 
     func answer(_ prompt: Prompt, _ choice: AnswerChoice) {
-        transport.answer(AnswerRequest(deviceId: prompt.deviceId, promptId: prompt.promptId, answer: choice, digest: prompt.digest), keys: phoneKeys())
+        guard let keys = try? phoneKeys() else {
+            answers[prompt.promptId] = AnswerStatus(state: .failed, reason: keyUnavailableReason)
+            return
+        }
+        transport.answer(AnswerRequest(deviceId: prompt.deviceId, promptId: prompt.promptId, answer: choice, digest: prompt.digest), keys: keys)
     }
 }

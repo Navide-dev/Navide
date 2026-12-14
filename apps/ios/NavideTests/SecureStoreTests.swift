@@ -12,14 +12,14 @@ final class SecureStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    func testKeyIsCreatedOnceAndKeptOnThisDeviceOnly() {
-        let first = store.loadOrCreateKeys()
-        XCTAssertEqual(store.loadOrCreateKeys().publicKey, first.publicKey)
+    func testKeyIsCreatedOnceAndKeptOnThisDeviceOnly() throws {
+        let first = try store.loadOrCreateKeys()
+        XCTAssertEqual(try store.loadOrCreateKeys().publicKey, first.publicKey)
         XCTAssertEqual(store.accessibility(ofSecret: true), kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
     }
 
-    func testCredentialRoundTripsAndClearsWithoutLosingTheKey() {
-        let key = store.loadOrCreateKeys().publicKey
+    func testCredentialRoundTripsAndClearsWithoutLosingTheKey() throws {
+        let key = try store.loadOrCreateKeys().publicKey
         // Fake values built at run time.
         let c = Credential(phoneId: "phone-" + "1", token: "fake-" + "token", desktops: [PairedDesktop(deviceId: "d", deviceName: "Desk", signingKey: "k")])
         store.saveCredential(c)
@@ -27,7 +27,7 @@ final class SecureStoreTests: XCTestCase {
         XCTAssertEqual(store.accessibility(ofSecret: false), kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
         store.clearCredential()
         XCTAssertNil(store.loadCredential())
-        XCTAssertEqual(store.loadOrCreateKeys().publicKey, key)
+        XCTAssertEqual(try store.loadOrCreateKeys().publicKey, key)
     }
 
     func testDescriptionsNeverPrintSecrets() {
@@ -35,5 +35,81 @@ final class SecureStoreTests: XCTestCase {
         XCTAssertFalse(String(describing: c).contains("token"))
         let k = PhoneKeys(secretKey: (0..<32).map { UInt8($0) })
         XCTAssertEqual(String(describing: k), "PhoneKeys(\(k.publicKey))")
+    }
+
+    /// A Keychain that records calls and can be told to fail.
+    private final class FakeKeychain: KeychainBackend {
+        var items: [String: Data] = [:]
+        var readStatus: OSStatus?
+        var addStatus: OSStatus?
+        var deletes = 0, adds = 0, updates = 0
+
+        private func account(_ q: [String: Any]) -> String { q[kSecAttrAccount as String] as! String }
+
+        func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus {
+            if let readStatus { return readStatus }
+            guard let data = items[account(query)] else { return errSecItemNotFound }
+            result = data as NSData
+            return errSecSuccess
+        }
+        func add(_ attributes: [String: Any]) -> OSStatus {
+            adds += 1
+            if let addStatus { return addStatus }
+            let a = account(attributes)
+            guard items[a] == nil else { return errSecDuplicateItem }
+            items[a] = attributes[kSecValueData as String] as? Data
+            return errSecSuccess
+        }
+        func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus {
+            updates += 1
+            items[account(query)] = attributes[kSecValueData as String] as? Data
+            return errSecSuccess
+        }
+        func delete(_ query: [String: Any]) -> OSStatus {
+            deletes += 1
+            items[account(query)] = nil
+            return errSecSuccess
+        }
+    }
+
+    func testALockedKeychainNeitherSignsNorTouchesTheStoredKey() {
+        let fake = FakeKeychain()
+        let seed = Data((0..<32).map { UInt8($0) })
+        fake.items["navide.phone.secret"] = seed
+        fake.readStatus = errSecInteractionNotAllowed
+        let locked = SecureStore(service: "s", keychain: fake)
+        XCTAssertThrowsError(try locked.loadOrCreateKeys()) { XCTAssertEqual($0 as? KeyUnavailable, KeyUnavailable(status: errSecInteractionNotAllowed)) }
+        XCTAssertEqual(fake.items["navide.phone.secret"], seed)
+        XCTAssertEqual(fake.deletes + fake.adds + fake.updates, 0)
+    }
+
+    func testADamagedKeyIsNotReplaced() {
+        let fake = FakeKeychain()
+        fake.items["navide.phone.secret"] = Data([1, 2, 3])
+        XCTAssertThrowsError(try SecureStore(service: "s", keychain: fake).loadOrCreateKeys())
+        XCTAssertEqual(fake.items["navide.phone.secret"], Data([1, 2, 3]))
+        XCTAssertEqual(fake.deletes + fake.adds + fake.updates, 0)
+    }
+
+    func testANewKeyIsMadeOnlyWhenThereIsNoneAndAFailedAddThrows() throws {
+        let fake = FakeKeychain()
+        fake.addStatus = errSecInteractionNotAllowed
+        XCTAssertThrowsError(try SecureStore(service: "s", keychain: fake).loadOrCreateKeys())
+        fake.addStatus = nil
+        let store = SecureStore(service: "s", keychain: fake)
+        let key = try store.loadOrCreateKeys().publicKey
+        XCTAssertEqual(try store.loadOrCreateKeys().publicKey, key)
+        XCTAssertEqual(fake.deletes, 0)
+    }
+
+    func testWritingAnExistingItemUpdatesItInPlace() {
+        let fake = FakeKeychain()
+        let store = SecureStore(service: "s", keychain: fake)
+        let c = Credential(phoneId: "p", token: "fake-" + "t", desktops: [])
+        store.saveCredential(c)
+        store.saveCredential(c)
+        XCTAssertEqual(fake.updates, 1)
+        XCTAssertEqual(fake.deletes, 0)
+        XCTAssertEqual(store.loadCredential(), c)
     }
 }

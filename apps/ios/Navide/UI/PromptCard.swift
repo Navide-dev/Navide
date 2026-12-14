@@ -73,7 +73,7 @@ struct PromptCard: View {
 
     @ViewBuilder private var multi: some View {
         Text(L("prompt_pickAny")).font(.footnote).foregroundStyle(.secondary)
-        ForEach(prompt.options, id: \.id) { o in
+        ForEach(Array(prompt.options.enumerated()), id: \.offset) { _, o in
             let on = picked.contains(o.id)
             Button {
                 if on { picked.remove(o.id) } else { picked.insert(o.id) }
@@ -107,7 +107,7 @@ struct PromptCard: View {
     }
 
     @ViewBuilder private var single: some View {
-        ForEach(prompt.options, id: \.id) { o in
+        ForEach(Array(prompt.options.enumerated()), id: \.offset) { _, o in
             Button {
                 if let a = optionAnswer(prompt, o.id) { onAnswer(a) }
             } label: {
