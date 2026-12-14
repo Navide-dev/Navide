@@ -6191,8 +6191,8 @@ class ChannelManager:
                 if limit and result.size > limit:
                     continue
                 try:
-                    with open(result.path, "rb") as fh:
-                        await adapter.send_file(loc, fh, f"{stem}.pdf")
+                    data = await asyncio.to_thread(Path(result.path).read_bytes)
+                    await adapter.send_file(loc, io.BytesIO(data), f"{stem}.pdf")
                 except Exception as exc:  # noqa: BLE001
                     log.warning("channels: a plan PDF to %s failed: %s", loc.platform, exc)
         return sent
