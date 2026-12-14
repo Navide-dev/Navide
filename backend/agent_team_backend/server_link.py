@@ -1606,6 +1606,9 @@ class ServerLink:
         if msg_type == "mobile.dispatch.status":
             self._spawn(self._on_mobile_dispatch_status(message.get("payload")))
             return
+        if msg_type == "mobile.unpair":
+            self._spawn(self._on_mobile_unpair(message.get("payload")))
+            return
         if msg_type == "mobile.phone.locale":
             self._on_mobile_phone_locale(message.get("payload"))
             return
@@ -4981,10 +4984,36 @@ class ServerLink:
         reply = await self._carry("mobile.devices.revoke", {"phoneId": phone_id})
         if not reply.get("ok"):
             return reply
+        await self._forget_mobile_phone(phone_id)
+        return {"ok": True, "payload": {}}
+
+    async def _forget_mobile_phone(self, phone_id: str) -> None:
         await asyncio.to_thread(mobile_pairing.remove_trusted, phone_id)
         self._mobile_senders = None  # its senders went with it; read again
+        self._mobile_settings.drop_phone(phone_id)
         await self._announce_mobile_changed()
-        return {"ok": True, "payload": {}}
+
+    async def _on_mobile_unpair(self, payload: Any) -> None:
+        """A phone removed this computer on its side. Signed by the phone's
+        pairing key; a frame that does not check out changes nothing. The
+        relay already routes nothing between the two, so the phone is removed
+        here even when the server's revoke does not answer ok."""
+        data = payload if isinstance(payload, dict) else {}
+        phone_id = str(data.get("phoneId") or "")
+        req_id = data.get("reqId")
+        if not phone_id or not isinstance(req_id, str) or not 1 <= len(req_id) <= mobile_settings.REQ_ID_MAX:
+            return
+        verdict = await asyncio.to_thread(
+            mobile_pairing.check_unpair, phone_id, str(data.get("deviceId") or ""), self._device_id,
+            req_id, data.get("sentAt"), data.get("sig"),
+        )
+        if verdict:
+            log.info("ignored a phone's unpair: %s", verdict)
+            return
+        reply = await self._carry("mobile.devices.revoke", {"phoneId": phone_id})
+        if not reply.get("ok"):
+            log.info("the server did not confirm revoking an unpaired phone")
+        await self._forget_mobile_phone(phone_id)
 
     # ---- mobile relay ------------------------------------------------------
     #

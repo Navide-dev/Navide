@@ -122,3 +122,16 @@ export function settingsViewMessage(f: SettingsViewFields): Uint8Array {
 export function verifySettingsView(computerKey: string, f: SettingsViewFields, sig: string): boolean {
   return verify(computerKey, settingsViewMessage(f), sig)
 }
+
+export interface UnpairFields {
+  reqId: string
+  phoneId: string
+  /** The computer this phone removes. */
+  deviceId: string
+  sentAt: number
+}
+
+/** The exact bytes the phone signs to remove itself from one computer. */
+export function unpairMessage(f: UnpairFields): Uint8Array {
+  return utf8(['navide/mobile-unpair/v1', f.reqId, f.phoneId, f.deviceId, String(f.sentAt)].join('\n'))
+}

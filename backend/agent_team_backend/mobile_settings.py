@@ -1357,6 +1357,14 @@ class MobileSettings:
             card.timer.cancel()
         await self._send_retrying("mobile.confirm.cleared", {"confirmId": card.confirm_id, "outcome": outcome})
 
+    def drop_phone(self, phone_id: str) -> None:
+        """Forget the cards held for a removed phone alone; nothing is sent, the
+        relay no longer reaches it."""
+        for card in [c for c in self.cards.values() if c.phone_id == phone_id]:
+            del self.cards[card.confirm_id]
+            if card.timer is not None:
+                card.timer.cancel()
+
     async def on_settings_event(self, event: str, record: dict[str, Any]) -> None:
         """settings_changes listener: a request filed or settled, a change applied."""
         from . import settings_changes

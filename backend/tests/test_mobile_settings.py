@@ -55,6 +55,8 @@ def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
             i["reqId"], i["phoneId"], i["deviceId"], i["actionId"], i["rowId"], i["sentAt"], i["argsJson"])
     elif case["kind"] == "shareSeal":
         return  # opened in test_the_sealed_share_vector_opens_with_the_phones_key
+    elif case["kind"] == "unpair":
+        message = mobile_pairing.unpair_message(i["reqId"], i["phoneId"], i["deviceId"], i["sentAt"])
     elif case["kind"] == "view":
         message = mobile_pairing.settings_view_message(i["verb"], i["deviceId"], i["phoneId"], i["reqId"], i["body"])
         assert message.decode("utf-8") == case["message"]
@@ -1180,3 +1182,137 @@ async def test_a_phone_cannot_set_or_decide_the_permission_bypass(link, phone_ke
     await link._mobile_settings.on_set(_set_frame(phone_key, "agentTeam.yolo", "false"))
     assert _results(link)[-1]["reason"] == "read_only"
     assert not mobile_settings.phone_decidable("agentTeam.yolo")
+
+
+# ── unpairing on the phone ────────────────────────────────────────────────
+
+
+def _unpair_frame(key: Ed25519PrivateKey, *, req_id: str = "u-1", phone_id: str = PHONE, device_id: str = DEVICE,
+                  sent_at: int | None = None) -> dict[str, Any]:
+    sent_at = int(time.time() * 1000) if sent_at is None else sent_at
+    message = mobile_pairing.unpair_message(req_id, phone_id, device_id, sent_at)
+    return {"reqId": req_id, "phoneId": phone_id, "deviceId": device_id, "sentAt": sent_at,
+            "sig": mobile_pairing.b64url(key.sign(message))}
+
+
+@pytest.fixture
+def announced(link, monkeypatch) -> list[dict]:
+    events: list[dict] = []
+
+    async def broadcast(event: dict, **_kwargs: Any) -> None:
+        events.append(event)
+
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    return events
+
+
+def _held_card(confirm_id: str, phone_id: str) -> mobile_settings.Card:
+    return mobile_settings.Card(confirm_id=confirm_id, title="t", body="b", items=[],
+                                expires_at=int(time.time() * 1000) + 60_000, phone_id=phone_id)
+
+
+async def test_a_signed_unpair_removes_the_phone_like_the_window_does(link, phone_key, announced) -> None:
+    _trust(OTHER)
+    mobile_pairing._write_senders({"mobile:a": {"phoneId": PHONE, "lastMsgKeys": {}},
+                                   "mobile:b": {"phoneId": OTHER, "lastMsgKeys": {}}})
+    for card in (_held_card("mine", PHONE), _held_card("theirs", OTHER), _held_card("all", "")):
+        link._mobile_settings.cards[card.confirm_id] = card
+    await link._on_mobile_unpair(_unpair_frame(phone_key))
+    assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [OTHER]
+    assert list(mobile_pairing.load_senders()) == ["mobile:b"]
+    assert sorted(link._mobile_settings.cards) == ["all", "theirs"]
+    assert ("mobile.devices.revoke", {"phoneId": PHONE}) in link.sent
+    assert [e.get("type") for e in announced] == ["p2p.mobile.changed"]
+
+
+async def test_an_unpair_held_by_the_relay_for_long_still_removes(link, announced) -> None:
+    month_ago = time.time() - 30 * 86400
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(mobile_pairing.time, "time", lambda: month_ago)
+        key = _trust(PHONE)
+    await link._on_mobile_unpair(_unpair_frame(key, sent_at=int(month_ago * 1000) + 1_000))
+    assert mobile_pairing.load_trusted() == []
+
+
+async def test_the_phone_is_removed_even_when_the_server_does_not_confirm(link, phone_key, announced) -> None:
+    link.replies["mobile.devices.revoke"] = {"ok": False, "error": {"code": "NOT_FOUND", "message": "gone"}}
+    await link._on_mobile_unpair(_unpair_frame(phone_key))
+    assert mobile_pairing.load_trusted() == []
+
+
+def _bad_sig(key: Ed25519PrivateKey) -> dict[str, Any]:
+    frame = _unpair_frame(key)
+    frame["sentAt"] += 1  # signed over another time
+    return frame
+
+
+@pytest.mark.parametrize("make", [
+    pytest.param(_bad_sig, id="bad-signature"),
+    pytest.param(lambda key: _unpair_frame(key, device_id="dev-other"), id="other-device"),
+    pytest.param(lambda key: _unpair_frame(Ed25519PrivateKey.generate()), id="another-key"),
+    pytest.param(lambda key: {**_unpair_frame(key), "sig": "not-a-signature"}, id="malformed-signature"),
+    pytest.param(lambda key: {**_unpair_frame(key), "sentAt": "1"}, id="sent-at-not-a-number"),
+])
+async def test_an_unpair_that_does_not_check_out_changes_nothing(link, phone_key, announced, make) -> None:
+    card = _held_card("mine", PHONE)
+    link._mobile_settings.cards[card.confirm_id] = card
+    mobile_pairing._write_senders({"mobile:a": {"phoneId": PHONE, "lastMsgKeys": {}}})
+    await link._on_mobile_unpair(make(phone_key))
+    assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
+    assert list(mobile_pairing.load_senders()) == ["mobile:a"]
+    assert list(link._mobile_settings.cards) == ["mine"]
+    assert link.sent == [] and announced == []
+
+
+async def test_an_unpair_from_an_untrusted_phone_changes_nothing(link, phone_key, announced) -> None:
+    stranger = Ed25519PrivateKey.generate()
+    await link._on_mobile_unpair(_unpair_frame(stranger, phone_id="ph-stranger"))
+    assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
+    assert link.sent == [] and announced == []
+
+
+async def test_a_replayed_unpair_does_not_remove_the_phone_once_it_paired_again(link, announced) -> None:
+    key = _trust(PHONE)
+    frame = _unpair_frame(key)
+    await link._on_mobile_unpair(frame)
+    assert mobile_pairing.load_trusted() == []
+    # Paired again with the same phoneId and the same key, a moment later.
+    raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(mobile_pairing.time, "time", lambda: frame["sentAt"] / 1000 + 5)
+        mobile_pairing.add_trusted(PHONE, "Pixel", mobile_pairing.b64url(raw))
+    link.sent.clear()
+    await link._on_mobile_unpair(frame)
+    assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
+    assert link.sent == []
+
+
+async def test_the_same_unpair_twice_at_once_is_handled_once(link, phone_key, announced) -> None:
+    frame = _unpair_frame(phone_key)
+    assert mobile_pairing.check_unpair(PHONE, DEVICE, DEVICE, frame["reqId"], frame["sentAt"], frame["sig"]) == ""
+    assert mobile_pairing.check_unpair(
+        PHONE, DEVICE, DEVICE, frame["reqId"], frame["sentAt"], frame["sig"]) == "replay"
+
+
+async def test_an_unpair_signed_before_the_current_pairing_changes_nothing(link, announced) -> None:
+    key = _trust(PHONE)
+    paired_at_ms = int(mobile_pairing.trusted_phone(PHONE)["pairedAt"] * 1000)
+    await link._on_mobile_unpair(_unpair_frame(key, sent_at=paired_at_ms - 60_000))
+    assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
+    assert link.sent == [] and announced == []
+
+
+async def test_an_unpair_frame_reaches_its_handler(link, phone_key, announced) -> None:
+    await link._handle(json.dumps({"type": "mobile.unpair", "payload": _unpair_frame(phone_key)}))
+    for _ in range(100):
+        if not mobile_pairing.load_trusted():
+            break
+        await asyncio.sleep(0.01)
+    assert mobile_pairing.load_trusted() == []
+
+
+async def test_removing_a_phone_in_the_window_drops_its_held_cards(link, phone_key, announced) -> None:
+    for card in (_held_card("mine", PHONE), _held_card("all", "")):
+        link._mobile_settings.cards[card.confirm_id] = card
+    assert (await link.revoke_mobile_device(PHONE))["ok"] is True
+    assert list(link._mobile_settings.cards) == ["all"]

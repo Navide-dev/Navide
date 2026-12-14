@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { settingsViewMessage, verifySettingsView, type SettingsViewFields } from './signing.ts'
+import { verify } from '../../identity/keys.ts'
+import { settingsViewMessage, unpairMessage, verifySettingsView, type SettingsViewFields, type UnpairFields } from './signing.ts'
 
 const vectors = JSON.parse(
   readFileSync(new URL('../../../../android/app/src/test/resources/settings-signing-vectors.json', import.meta.url), 'utf8'),
@@ -29,4 +30,11 @@ test('a view under another reqId does not verify', () => {
 test('a view signed for another phone does not verify', () => {
   const c = views[0]
   assert.equal(verifySettingsView(c.publicKey, { ...c.inputs, phoneId: 'phone-test-2' }, c.signature), false)
+})
+
+test('the unpair vector verifies with the phone key, and only for its own computer', () => {
+  const c = vectors.cases.find((v) => v.kind === 'unpair') as unknown as { inputs: UnpairFields; message: string; signature: string; publicKey: string }
+  assert.equal(new TextDecoder().decode(unpairMessage(c.inputs)), c.message)
+  assert.equal(verify(c.publicKey, unpairMessage(c.inputs), c.signature), true)
+  assert.equal(verify(c.publicKey, unpairMessage({ ...c.inputs, deviceId: 'device-test-2' }), c.signature), false)
 })

@@ -298,6 +298,19 @@
       },
       "url": "https://share.navide.dev/s/test#k=fake",
       "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+    },
+    {
+      "name": "unpair this computer",
+      "kind": "unpair",
+      "inputs": {
+        "reqId": "req-unpair-1",
+        "phoneId": "phone-test-1",
+        "deviceId": "device-test-1",
+        "sentAt": 1700000000900
+      },
+      "message": "navide/mobile-unpair/v1\nreq-unpair-1\nphone-test-1\ndevice-test-1\n1700000000900",
+      "signature": "vHcPBSy3xiFfOimxkJkmRv_8TTziU0Vl25K6EorIeNrhgLX6op6VD4J2zgIQJDCaDWLm2P1tTh3hlHWZ76CqCQ",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
     }
   ]
 }
