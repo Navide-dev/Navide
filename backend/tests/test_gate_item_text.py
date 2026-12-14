@@ -345,3 +345,17 @@ def test_the_summary_after_turning_yolo_on_says_what_it_means(lang: str, line: s
         return change_gate_text.summary_text({"kind": "setting.set", "items": [item]}, lang).splitlines()
     assert line in summary(False, True)
     assert line not in summary(True, False)
+
+
+@pytest.mark.parametrize(("lang", "line"), [
+    ("zh-TW", "已讓 claude 一律略過權限詢問，之後不會再詢問。"),
+    ("en", "claude now skips permission prompts."),
+])
+def test_the_summary_after_one_clis_bypass_is_turned_on_says_what_it_means(lang: str, line: str) -> None:
+    def summary(old: str, new: str) -> list[str]:
+        key = "agentTeam.cliPermission.claude"
+        item = {"id": key, "name": "claude", "detail": {"setting": key, "from": old, "to": new}}
+        return change_gate_text.summary_text({"kind": "setting.set", "items": [item]}, lang).splitlines()
+    assert line in summary("inherit", "force-on")
+    assert line not in summary("force-on", "inherit")
+    assert line not in summary("inherit", "force-off")
