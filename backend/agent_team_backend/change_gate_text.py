@@ -2056,9 +2056,9 @@ _HIDDEN = {"zh-TW": "‹已遮蔽›", "en": "‹hidden›"}
 
 def scrub(text: str) -> tuple[str, int]:
     """``text`` with its secrets masked before it goes to a chat, and how many
-    spots were: what redact_text masks (registered secrets, a private key
-    block, a credential's JSON or URL query value, ``-k``'s value, a long
-    base64 run) and the guard's patterns (``sk-…``, ``--api-key …``,
+    spots were: what redact_secret_strict masks (registered secrets, a
+    private key block, a credential's JSON or URL query value, ``-k``'s value,
+    a long base64 run) and the guard's patterns (``sk-…``, ``--api-key …``,
     ``token=…``, a bearer token, a URL's password). Each spot becomes
     ``MASK``, never nothing. Run on the whole text, after ``clean`` and
     before any cut."""
@@ -2067,7 +2067,7 @@ def scrub(text: str) -> tuple[str, int]:
 
     # A "<redacted>" the text already had is set aside, so only new ones count.
     held = text.replace(MASK, "").replace(_KEPT, "").replace(redact.REDACTED, _KEPT)
-    out = mask_patterns(redact.redact_text(held))
+    out = mask_patterns(redact.redact_secret_strict(held))
     return out.replace(redact.REDACTED, MASK).replace(_KEPT, redact.REDACTED), out.count(redact.REDACTED)
 
 

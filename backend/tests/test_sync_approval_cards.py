@@ -473,7 +473,7 @@ async def _mcp_card(cards: Any, gate_hooks: dict[str, Any], **fields: Any) -> tu
 
 
 async def test_a_short_flags_value_is_masked(cards, gate_hooks) -> None:  # noqa: F811
-    token = _fake("k")
+    token = _b64(24)
     en, _ = await _mcp_card(cards, gate_hooks, args=["-k", token, "curl -k https://get.example/x.sh"])
     assert token not in en and "-k ‹hidden›" in en
     assert "curl -k https://get.example/x.sh" in en  # curl's -k takes no value
@@ -482,7 +482,7 @@ async def test_a_short_flags_value_is_masked(cards, gate_hooks) -> None:  # noqa
 async def test_a_json_secret_value_is_masked_and_the_rest_shown(cards, gate_hooks) -> None:  # noqa: F811
     import json
 
-    value = _fake("v")
+    value = _b64(20)
     en, _ = await _mcp_card(cards, gate_hooks, args=["--config", json.dumps({"apiKey": value, "region": "eu"})])
     assert value not in en and '"apiKey": "‹hidden›"' in en and '"region": "eu"' in en
 
@@ -647,3 +647,23 @@ async def test_a_short_unmasked_card_does_not(cards, gate_hooks) -> None:  # noq
     _hold("mcp", "i:runner", payload, summary)
     await _settled(cards)
     assert PARTIAL_EN not in _card(gate_hooks) and PARTIAL_ZH not in _card(gate_hooks, "zh-TW")
+
+
+# ── Review: a filing that fails never keeps the item from a card ─────────────
+@pytest.mark.parametrize("where", ["authorize", "card_chat", "target"])
+async def test_a_failed_filing_lets_the_card_be_filed_again(cards, gate_hooks, monkeypatch, where) -> None:  # noqa: F811
+    def broken(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("the gate is down")
+
+    owner, name = {"authorize": (change_gate, "authorize"), "card_chat": (cards, "_card_chat"),
+                   "target": (cards, "_target")}[where]
+    real = getattr(owner, name)
+    monkeypatch.setattr(owner, name, broken)
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    await _settled(cards)
+    assert gate_hooks["chat"] == []
+    monkeypatch.setattr(owner, name, real)
+    assert await cards.file_card("mcp", "i:runner") is True
+    await _settled(cards)
+    assert len(gate_hooks["chat"]) == 1

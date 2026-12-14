@@ -389,18 +389,25 @@ async def file_card(scope: str, item_id: str) -> bool:
         # Claimed before anything is awaited: a filing at the same moment (the
         # start's, and the hold's own) sees it and sends nothing.
         _cards[key] = (shown_digest, None)
-    if old is not None and old[1] is not None:
-        _forget(old[1])
-        await change_gate.settle(old[1], "failed", "sync:moved_on")
-    device = _device_name(str(record.get("device") or ""))
-    actor = {"kind": "sync", "pane_id": "", "pane_name": device, "workspace": ""}
-    target, attach = _target(scope, item_id, record, await _card_chat(actor))
-    # No chat_ref: the gate sends a direct-chat-only card to the user's
-    # direct chat itself, and never to a group.
-    decision = await change_gate.authorize(
-        actor, KIND, f"{scope} {target['label']}", [target], apply=_apply_for(scope, item_id, shown_digest),
-        on_reject=_reject_for(scope, item_id, shown_digest),
-    )
+    try:
+        if old is not None and old[1] is not None:
+            _forget(old[1])
+            await change_gate.settle(old[1], "failed", "sync:moved_on")
+        device = _device_name(str(record.get("device") or ""))
+        actor = {"kind": "sync", "pane_id": "", "pane_name": device, "workspace": ""}
+        target, attach = _target(scope, item_id, record, await _card_chat(actor))
+        # No chat_ref: the gate sends a direct-chat-only card to the user's
+        # direct chat itself, and never to a group.
+        decision = await change_gate.authorize(
+            actor, KIND, f"{scope} {target['label']}", [target], apply=_apply_for(scope, item_id, shown_digest),
+            on_reject=_reject_for(scope, item_id, shown_digest),
+        )
+    except BaseException:
+        # A claim left behind would keep the item from ever getting a card.
+        with _lock:
+            if _cards.get(key) == (shown_digest, None):
+                del _cards[key]
+        raise
     with _lock:
         claimed = _cards.get(key) == (shown_digest, None)
         if claimed and decision.decision == "request":

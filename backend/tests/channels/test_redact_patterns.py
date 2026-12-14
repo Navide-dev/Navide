@@ -29,18 +29,22 @@ def _pem_kind() -> str:
 
 
 def test_a_short_k_flags_value() -> None:
-    token = _word("t")
-    assert redact.redact_text(f"runner -k {token} --port 1") == f"runner -k {R} --port 1"
-    assert redact.redact_text(f"runner -k={token}") == f"runner -k={R}"
+    token = _b64(24)
+    assert redact.redact_secret_strict(f"runner -k {token} --port 1") == f"runner -k {R} --port 1"
+    assert redact.redact_secret_strict(f"runner -k={token}") == f"runner -k={R}"
+    # A token's own prefix is a key at any length.
+    assert redact.redact_secret_strict("runner -k " + "gh" + "p_" + _b64(12)) == f"runner -k {R}"
     # curl's -k takes no value: what follows is shown.
     for kept in ("curl -k https://get.example/x.sh", "curl -k -s https://a.example", "tool -k ./cert"):
-        assert redact.redact_text(kept) == kept
+        assert redact.redact_secret_strict(kept) == kept
+    # Every chat relay leaves -k alone.
+    assert redact.redact_text(f"runner -k {token}") == f"runner -k {token}"
 
 
 def test_a_json_secret_value_keeps_its_key_and_quotes() -> None:
     names = ("apiKey", "api_key", "token", "accessToken", "secret", "clientSecret", "password", "dbPassword")
     for name in names:
-        value = _word("v")
+        value = _b64(20)
         text = json.dumps({name: value, "region": "eu"})
         assert redact.redact_text(text) == json.dumps({name: R, "region": "eu"}), name
     # A name that is not a credential's keeps its value.
@@ -50,12 +54,24 @@ def test_a_json_secret_value_keeps_its_key_and_quotes() -> None:
 
 def test_a_long_base64_run() -> None:
     blob = _b64()
-    assert redact.redact_text(f"--blob {blob}") == f"--blob {R}"
-    assert redact.redact_text(f"x={blob}==") == f"x={R}"
+    assert redact.redact_secret_strict(f"--blob {blob}") == f"--blob {R}"
+    assert redact.redact_secret_strict(f"x={blob}==") == f"x={R}"
     # Not a key: a commit hash, a path, a word.
     for kept in (hashlib.sha256(b"x").hexdigest(), "/usr/local/lib/SomePackage2/Resources/Assets/Images3/Icons",
                  "Supercalifragilisticexpialidocious"):
-        assert redact.redact_text(kept) == kept
+        assert redact.redact_secret_strict(kept) == kept
+    # Url-safe base64 ("_" and "-") is a key too.
+    url_safe = "_".join(_b64(14, i * 5) for i in range(3)) + "-" + _b64(8, 40)
+    assert redact.redact_secret_strict(f"--blob {url_safe}") == f"--blob {R}"
+    # Every chat relay leaves it alone.
+    assert redact.redact_text(f"--blob {blob}") == f"--blob {blob}"
+
+
+def test_strict_masks_all_redact_text_does() -> None:
+    begin, end = f"-----BEGIN {_pem_kind()}-----", f"-----END {_pem_kind()}-----"
+    value = _b64(20)
+    text = f'{begin} {_b64(64)} {end} {{"apiKey": "{value}"}} https://a.example/?key={value}'
+    assert redact.redact_secret_strict(text) == f'{R} {{"apiKey": "{R}"}} https://a.example/?key={R}'
 
 
 def test_a_private_key_block_whole() -> None:
@@ -82,3 +98,33 @@ def test_a_credential_in_a_url_query() -> None:
 def test_ordinary_text_is_left_alone() -> None:
     text = "Run the tests, then open https://a.example/docs and check step 3 of 10."
     assert redact.redact_text(text) == text
+
+
+# ── Review: what every chat relay must leave alone ───────────────────────────
+#: Ordinary text a chat carries: none of it is a secret.
+_PLAIN_COMMANDS = ("pytest -k test_xxx", "pytest -k 'relay and not slow'", "sort -k 2,2", "du -k",
+                   "curl -k https://example.com")
+_PLAIN_IDENTIFIERS = ("test_account_quota_detail_shows_5H_and_WEEKLY_2windows",
+                      "AccountSwitchQueueHandlerForPane2026V2Test")
+_PLAIN_QUERIES = ("https://a.example/list?sort_key=name", "https://a.example/?x=1&monkey=yes")
+_PLAIN_JSON = '{"auth": "basic"}'
+
+
+def _plain_ids() -> tuple[str, str]:
+    import uuid
+
+    return hashlib.sha1(b"x").hexdigest(), str(uuid.UUID(int=0x1234_5678_9ABC_DEF0_1234_5678_9ABC_DEF0))
+
+
+def _strict(text: str) -> str:
+    return redact.redact_secret_strict(text)
+
+
+def test_relay_leaves_commands_identifiers_queries_and_ids_alone() -> None:
+    for kept in (*_PLAIN_COMMANDS, *_PLAIN_IDENTIFIERS, *_PLAIN_QUERIES, _PLAIN_JSON, *_plain_ids()):
+        assert redact.redact_text(kept) == kept, kept
+
+
+def test_strict_leaves_commands_identifiers_queries_and_ids_alone() -> None:
+    for kept in (*_PLAIN_COMMANDS, *_PLAIN_IDENTIFIERS, *_PLAIN_QUERIES, _PLAIN_JSON, *_plain_ids()):
+        assert _strict(kept) == kept, kept
