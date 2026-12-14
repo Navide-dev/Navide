@@ -207,7 +207,6 @@ describe('useChangeRequests: carried-out notice', () => {
     kind: 'scheduler.disable',
     pane_id: 'p1',
     text: { 'zh-TW': '已停用排程（lead）\n• nightly', en: 'Disabled a schedule (lead)\n• nightly' },
-    disclose: false,
     ...over,
   })
 
@@ -226,13 +225,6 @@ describe('useChangeRequests: carried-out notice', () => {
     i18n.global.locale.value = 'ja-JP'
     executed(done())
     expect(toast.mock.calls[1][0]).toBe('Disabled a schedule (lead)\n• nightly')
-    api.dispose()
-  })
-
-  it('keeps a disclosed change on screen until it is dismissed', () => {
-    const { api, executed } = harness()
-    executed(done({ disclose: true }))
-    expect(toast.mock.calls[0][1]).toMatchObject({ duration: 0 })
     api.dispose()
   })
 

@@ -52,9 +52,9 @@ def with_card(request: dict[str, Any]) -> dict[str, Any]:
 
 def with_text(payload: dict[str, Any]) -> dict[str, Any]:
     """A summary as a window receives it: in the chat summary's own words, in
-    both languages, and whether its notice stays until dismissed."""
+    both languages."""
     text = {lang: change_gate_text.summary_text(payload, lang) for lang in ("zh-TW", "en")}
-    return {**payload, "text": text, "disclose": payload.get("disclose") is True}
+    return {**payload, "text": text}
 
 
 async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:

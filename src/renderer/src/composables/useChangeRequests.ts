@@ -23,8 +23,6 @@ export interface ChangeExecuted {
   pane_id?: string
   /** The chat summary's own words, in both languages it has. */
   text?: { 'zh-TW'?: string; en?: string }
-  /** A change the user must not miss: its notice stays until dismissed. */
-  disclose?: boolean
 }
 
 /** The card in the chat card's own words (backend change_gate_text.window_card). */
@@ -254,7 +252,7 @@ export function useChangeRequests(
     notify.toast(text, {
       type: 'success',
       key: `gate-done:${done?.pane_id ?? ''}:${done?.kind ?? ''}`,
-      duration: done?.disclose === true ? 0 : EXECUTED_NOTICE_MS,
+      duration: EXECUTED_NOTICE_MS,
     })
   })
   const stopWatch = watch(
