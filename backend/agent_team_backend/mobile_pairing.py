@@ -60,6 +60,7 @@ _SETTINGS_SET_DOMAIN = "navide/mobile-settings-set/v1"
 _SETTINGS_ACTION_DOMAIN = "navide/mobile-settings-action/v1"
 _CONFIRM_DOMAIN = "navide/mobile-confirm/v1"
 _SETTINGS_VIEW_DOMAIN = "navide/mobile-settings-view/v1"
+_SHARE_URL_DOMAIN = "navide/mobile-share-url/v1"
 _SIGNATURE_LEN = 64
 _KEY_LEN = 32
 _MAX_NAME = 80
@@ -588,6 +589,53 @@ def sign_settings_view(verb: str, device_id: str, phone_id: str, req_id: str, bo
     except Exception as exc:  # noqa: BLE001 - never leak the reason
         raise device_signing.SigningError("could not sign") from exc
     return b64url(signature)
+
+
+def share_url_info(req_id: str, phone_id: str, device_id: str) -> bytes:
+    return f"{_SHARE_URL_DOMAIN}\n{req_id}\n{phone_id}\n{device_id}".encode("utf-8")
+
+
+def _share_url_key(shared: bytes, epk: bytes, reply_key: bytes, info: bytes) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=epk + reply_key, info=info).derive(shared)
+
+
+def seal_share_url(url: str, reply_key: str, req_id: str, phone_id: str, device_id: str) -> dict[str, str]:
+    """``url`` sealed to the phone's one-request X25519 key (protocol.md
+    "Creating a share link"): {epk, nonce, ct}, base64url. The one-time
+    private key is dropped on return; ValueError for a bad ``reply_key``."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    try:
+        peer_raw = from_b64url(reply_key)
+        peer = X25519PublicKey.from_public_bytes(peer_raw)
+    except Exception as exc:  # noqa: BLE001 - malformed key
+        raise ValueError("bad reply key") from exc
+    mine = X25519PrivateKey.generate()
+    epk = mine.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    info = share_url_info(req_id, phone_id, device_id)
+    key = _share_url_key(mine.exchange(peer), epk, peer_raw, info)
+    nonce = secrets.token_bytes(12)
+    ct = AESGCM(key).encrypt(nonce, url.encode("utf-8"), info)
+    return {"epk": b64url(epk), "nonce": b64url(nonce), "ct": b64url(ct)}
+
+
+def open_share_url(sealed: dict[str, str], reply_private: bytes, req_id: str, phone_id: str, device_id: str) -> str:
+    """The phone's side, for tests and the reference: raises when anything differs."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    mine = X25519PrivateKey.from_private_bytes(reply_private)
+    epk = from_b64url(sealed["epk"])
+    info = share_url_info(req_id, phone_id, device_id)
+    reply_key = mine.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    key = _share_url_key(mine.exchange(X25519PublicKey.from_public_bytes(epk)), epk, reply_key, info)
+    return AESGCM(key).decrypt(from_b64url(sealed["nonce"]), from_b64url(sealed["ct"]), info).decode("utf-8")
 
 
 def confirm_digest(title: str, body: str, items: list[dict[str, str]], expires_at: int) -> str:

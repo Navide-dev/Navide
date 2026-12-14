@@ -52,8 +52,8 @@ class SettingsSigningTest {
 
     @Test
     fun everyKindIsCovered() {
-        assertEquals(setOf("set", "action", "confirm", "view"), cases.map { it.s("kind") }.toSet())
-        assertEquals(15, cases.size)
+        assertEquals(setOf("set", "action", "confirm", "view", "shareSeal"), cases.map { it.s("kind") }.toSet())
+        assertEquals(16, cases.size)
     }
 
     @Test

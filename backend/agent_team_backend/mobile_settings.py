@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from . import mobile_pairing, prompt_skills
+from . import mobile_settings_lists as L
 from . import settings_registry as reg
 
 log = logging.getLogger(__name__)
@@ -159,6 +160,10 @@ def text(key: str, lang: str, **params: Any) -> str:
         if found:
             break
     if not found:
+        from . import mobile_settings_lists
+
+        if mobile_settings_lists.has_own_text(key):
+            return mobile_settings_lists.own_text(key, lang, **params)
         return key
     found = _plural(found, params.get("count", params.get("n")))
     return re.sub(r"\{(\w+)\}", lambda m: str(params.get(m.group(1), m.group(0))), found)
@@ -210,6 +215,8 @@ class Action:
     card: Callable[["ActionContext"], Awaitable[tuple[str, str, list[dict[str, str]]]]] | None = None
     #: Rows only: whether this action is offered on a row (default: every row).
     on_row: Callable[[dict[str, Any]], bool] | None = None
+    #: lang -> [{value, label, ...}] the phone picks one of (``args.target``).
+    choices: Callable[[str], Awaitable[list[dict[str, Any]]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -226,6 +233,8 @@ class Field:
     options: Any = ()
     max_length: int = 0
     tier: str = "a"
+    #: ``{name}`` values for the label.
+    params: dict[str, Any] = field(default_factory=dict)
     #: (row, new value) -> True when the change is asked on a card (tier b).
     asks: Callable[[dict[str, Any], Any], bool] | None = None
 
@@ -243,6 +252,8 @@ class ListItem:
     #: Asks a new order on a card (tier b).
     reorder_asks: bool = False
     help: str = ""
+    #: Re-read for the change push; False for a list read over the network.
+    pushed: bool = True
 
 
 @dataclass(frozen=True)
@@ -266,6 +277,13 @@ class ActionContext:
     row_id: str
     args: dict[str, Any]
     row: dict[str, Any] = field(default_factory=dict)
+    #: The phone's request id, and the device id it was sent to.
+    req_id: str = ""
+    device_id: str = ""
+    #: Fields the action adds to its result frame (e.g. ``sealed``).
+    extra: dict[str, Any] = field(default_factory=dict)
+    #: What the computer worked out itself (e.g. the file a card names); never from the phone.
+    held: dict[str, Any] = field(default_factory=dict)
 
 
 def _on_off(value: Any, lang: str) -> str:
@@ -433,6 +451,7 @@ CATALOG: tuple[Section, ...] = (
             Setting("agentTeam.resources.idleMinutes"),
             Setting("agentTeam.resources.liveCliCap", options=_CAP_WORDS),
             Setting("agentTeam.resources.alerts"),
+            Action("resources.reclaimNow", "settings.general.idle-reclaim-now", "a", L.reclaim_now),
         )),
         Group("scheduler", "settings.section.scheduler", _scheduler_items()),
         Group("message-log", "settings.section.message-log", (Setting("agent_message_log.retention_days"),)),
@@ -455,9 +474,80 @@ CATALOG: tuple[Section, ...] = (
             State("appLock.onStart", "settings.app-lock.on-start", _lock_flag("lockOnStart")),
         )),
     )),
+    Section("accounts", "settings.nav.accounts", (
+        Group("cli-accounts", "settings.accounts.cli.title", (
+            ListItem("cli_profiles", "settings.accounts.cli.title", "a", L.account_rows,
+                     fields=(Field("label", "settings.accounts.cli.rename", "text", L.rename_account, max_length=64),),
+                     reorder=L.reorder_accounts),
+        )),
+    )),
     Section("cliAgents", "settings.nav.cliAgents", (
         Group("cli-agents-permissions", "settings.nav.cliAgents", (
             State("agentTeam.yolo", "settings.cliPermission.global-label", _yolo_state),
+        )),
+        Group("cli-menu", "settings.cliAgents.title", (
+            ListItem("cliAgents", "settings.cliAgents.title", "a", L.cli_rows, fields=(
+                Field("shown", "settings.cliAgents.enabled", "bool", L.set_shown),
+                Field("model", "settings.cliLaunch.model-label", "text", L.set_model_part("model"), max_length=128),
+                Field("effort", "settings.cliLaunch.effort-label", "text", L.set_model_part("effort"), max_length=32),
+                Field("push", "settings.pushChannels.title", "bool", L.set_push),
+            ), reorder=L.reorder_clis),
+            State("cliAgents.projectsOwn", "projects-own-cli-menu-label", L.projects_own_state),
+        )),
+        Group("task-routing", "taskRouting.nav", (
+            ListItem("taskRouting", "taskRouting.nav", "b", L.routing_rows, fields=tuple(
+                Field(f"pick{n}", "taskRouting.rank", "enum", L.set_pick(n - 1), options=L.routing_clis,
+                      tier="b", asks=L.always, params={"rank": n})
+                for n in (1, 2, 3)
+            ), reorder=L.reorder_routing, reorder_asks=True),
+        )),
+    )),
+    Section("agents", "settings.nav.agents", (
+        Group("agents", "settings.nav.agents", (
+            ListItem("agents", "settings.nav.agents", "a", L.agent_rows, fields=(
+                Field("name", "agentPane.settings.name", "text", L.set_identity("name"), max_length=64),
+                Field("color", "agentPane.settings.color", "color", L.set_identity("color"), options=L.agent_colors),
+            )),
+        )),
+    )),
+    Section("channels", "channels.global.title", (
+        Group("channels", "channels.global.title", (
+            ListItem("channelsGlobal", "channels.global.title", "b", L.channels_global, fields=(
+                Field("enabled", "settings.cliAgents.filter-enabled", "bool", L.set_channels_global,
+                      tier="b", asks=L.turning_on),
+            )),
+            ListItem("chatBots", "channels.bot.list", "b", L.bot_rows, fields=(
+                Field("enabled", "settings.cliAgents.filter-enabled", "bool", L.set_bot_enabled,
+                      tier="b", asks=L.turning_on),
+                Field("name", "channels.bot.name", "text", L.rename_bot, max_length=64),
+            )),
+            ListItem("chatBindings", "channels.bot.section-chats", "a", L.binding_rows, fields=(
+                Field("verbosity", "channels.pane.verbosity-label", "enum", L.set_verbosity, options=L.VERBOSITY),
+            )),
+        )),
+    )),
+    Section("webhooks", "webhooks.triggers", (
+        Group("webhooks", "webhooks.triggers", (
+            ListItem("webhooks", "webhooks.triggers", "b", L.webhook_rows, fields=(
+                Field("enabled", "settings.cliAgents.filter-enabled", "bool", L.set_webhook,
+                      tier="b", asks=L.turning_on),
+            )),
+        )),
+    )),
+    Section("statusBadges", "settings.nav.statusBadges", (
+        Group("statusBadges", "settings.nav.statusBadges", (
+            ListItem("statusBadges", "settings.nav.statusBadges", "a", L.badge_rows, fields=(
+                Field("name", "settings.accounts.cli.rename", "text", L.set_badge("name"), max_length=32),
+                Field("color", "agentPane.settings.color", "color", L.set_badge("color"), options=L.badge_colors),
+            )),
+            Action("statusBadges.resetAll", "statusBadges.reset-all", "a", L.reset_all_badges),
+        )),
+    )),
+    Section("sharing", "settings.nav.sharing", (
+        Group("share-links", "settings.cloud.share.title", (
+            ListItem("share.links", "settings.cloud.share.title", "a", L.share_rows, pushed=False),
+            Action("share.create", "share-create", "b", L.create_share, card=L.share_card,
+                   choices=L.share_choices),
         )),
     )),
     Section("security", "guard.nav", (
@@ -498,14 +588,15 @@ def list_by_id(item_id: str) -> tuple[ListItem, Field | None] | None:
         if item_id.startswith(item.id + "."):
             name = item_id[len(item.id) + 1:]
             found = next((f for f in item.fields if f.id == name), None)
-            return (item, found) if found else None
+            if found:
+                return item, found
     return None
 
 
 def action_by_id(action_id: str) -> Action | None:
     from . import mobile_settings_lists
 
-    return next((i for i in [*_all_items(), *mobile_settings_lists.ROW_ACTIONS]
+    return next((i for i in [*_all_items(), *mobile_settings_lists.row_actions()]
                  if isinstance(i, Action) and i.id == action_id), None)
 
 
@@ -530,7 +621,7 @@ async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
     from . import mobile_settings_lists
 
     rows = await item.rows(lang)
-    actions = {a.id: a for a in mobile_settings_lists.ROW_ACTIONS}
+    actions = {a.id: a for a in mobile_settings_lists.row_actions()}
     shown = []
     for row in rows:
         entry = {k: v for k, v in row.items() if k != "actions" and not k.startswith("_")}
@@ -544,7 +635,7 @@ async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
         shown.append(entry)
     fields = []
     for f in item.fields:
-        out: dict[str, Any] = {"id": f.id, "label": text(f.label, lang), "type": f.type, "value": None,
+        out: dict[str, Any] = {"id": f.id, "label": text(f.label, lang, **f.params), "type": f.type, "value": None,
                                "writable": True, "tier": f.tier}
         if f.type in ("enum", "color"):
             out["options"] = await _options_of(f.options, lang)
@@ -599,8 +690,16 @@ def label_keys() -> list[str]:
                             keys.append(f.label)
                             if not callable(f.options):
                                 keys.extend(o[1] for o in f.options)
+    from . import mobile_settings_lists
+
+    for action in mobile_settings_lists.row_actions():
+        keys.append(action.label)
+        if action.confirm:
+            keys.append(action.confirm)
+    keys.extend(mobile_settings_lists.LABEL_KEYS)
     keys.extend(spec.label_key for spec in reg.specs() if spec.label_key)
-    return list(dict.fromkeys(keys))
+    # Words the window has no key for are kept beside the lists, not in the labels file.
+    return [k for k in dict.fromkeys(keys) if not mobile_settings_lists.has_own_text(k)]
 
 
 def _phone_tier(spec: reg.Spec) -> str:
@@ -658,6 +757,8 @@ async def _describe(item: Any, lang: str) -> dict[str, Any] | None:
                                "writable": True, "tier": item.tier, "actionId": item.id}
         if item.confirm:
             out["confirmText"] = text(item.confirm, lang)
+        if item.choices is not None:
+            out["choices"] = await item.choices(lang)
         return out
     if isinstance(item, State):
         value = await item.read(lang)
@@ -725,6 +826,8 @@ async def read_values(lang: str, ids: list[str] | None = None) -> list[dict[str,
         if isinstance(item, Action):
             continue
         if ids is not None and _item_id(item) not in ids:
+            continue
+        if ids is None and isinstance(item, ListItem) and not item.pushed:
             continue
         described = await _describe_safe(item, lang)
         if described is not None:
@@ -802,6 +905,21 @@ Carry = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
 REV_FILENAME = "mobile-settings-rev.json"
+#: A changed frame's body, leaving room in FRAME_MAX_BYTES for escaping and the envelope.
+CHANGED_BODY_MAX_BYTES = 10 * 1024
+
+
+def _chunks(items: list[dict[str, Any]], cap: int) -> list[list[dict[str, Any]]]:
+    out: list[list[dict[str, Any]]] = [[]]
+    size = 0
+    for item in items:
+        n = len(json.dumps(item, ensure_ascii=False).encode("utf-8"))
+        if out[-1] and size + n > cap:
+            out.append([])
+            size = 0
+        out[-1].append(item)
+        size += n
+    return out
 
 
 def _rev_path() -> Any:
@@ -1147,7 +1265,8 @@ class MobileSettings:
             args = None
         if not isinstance(args, dict):
             return {"state": "refused", "reason": "invalid_value"}
-        ctx = ActionContext(phone_id=phone_id, lang=self._lang(data), row_id=row_id, args=args)
+        ctx = ActionContext(phone_id=phone_id, lang=self._lang(data), row_id=row_id, args=args, req_id=req_id,
+                            device_id=self._device_id())
         if row_id:
             from . import mobile_settings_lists
 
@@ -1157,13 +1276,16 @@ class MobileSettings:
                 return {"state": "refused", "reason": "stale"}
             ctx.row = row
         if action.tier == "b":
-            card = await self._action_card(action, ctx)
+            try:
+                card = await self._action_card(action, ctx)
+            except ValueError:
+                return {"state": "refused", "reason": "invalid_value"}
             if card is None:
                 return {"state": "refused", "reason": "failed"}
             return {"state": "needs_confirm", "confirmId": card.confirm_id}
         state, reason, msg = await self._run(action, ctx)
         self.mark_dirty()
-        return {"state": state, "reason": reason, "message": msg}
+        return {"state": state, "reason": reason, "message": msg, **ctx.extra}
 
     async def _run(self, action: Action, ctx: ActionContext) -> tuple[str, str, str]:
         try:
@@ -1300,10 +1422,13 @@ class MobileSettings:
         confirm_id = data.get("confirmId")
         if _bad_req_id(req_id) or not isinstance(confirm_id, str) or not confirm_id:
             return
+        card = self.cards.get(confirm_id)
         state, reason = await self._answer(data, phone_id, confirm_id)
         out: dict[str, Any] = {"phoneId": phone_id, "reqId": req_id, "confirmId": confirm_id, "state": state}
         if reason:
             out["reason"] = reason
+        if state == "approved" and card is not None and card.context is not None:
+            out.update(card.context.extra)  # e.g. the sealed share link
         await self._send("mobile.confirm.answer.result", out)
 
     async def _answer(self, data: dict[str, Any], phone_id: str, confirm_id: str) -> tuple[str, str]:
@@ -1383,10 +1508,12 @@ class MobileSettings:
             return
         self.rev = _next_rev(self.rev)
         await asyncio.to_thread(_store_rev, self.rev)
-        # One per phone: each is signed for the phone that receives it.
-        for phone in await asyncio.to_thread(mobile_pairing.load_trusted):
-            await self._send_view("mobile.settings.changed", {"phoneId": phone["phoneId"]},
-                                  {"rev": self.rev, "items": changed})
+        # One per phone: each is signed for the phone that receives it; long
+        # lists are split so each frame stays under the relay's limit.
+        for chunk in _chunks(changed, CHANGED_BODY_MAX_BYTES):
+            for phone in await asyncio.to_thread(mobile_pairing.load_trusted):
+                await self._send_view("mobile.settings.changed", {"phoneId": phone["phoneId"]},
+                                      {"rev": self.rev, "items": chunk})
 
     async def run(self) -> None:
         """Push changes until cancelled: on a hint, and every RESCAN_S."""

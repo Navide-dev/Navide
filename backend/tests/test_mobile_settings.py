@@ -53,6 +53,8 @@ def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
     elif case["kind"] == "action":
         message = mobile_pairing.settings_action_message(
             i["reqId"], i["phoneId"], i["deviceId"], i["actionId"], i["rowId"], i["sentAt"], i["argsJson"])
+    elif case["kind"] == "shareSeal":
+        return  # opened in test_the_sealed_share_vector_opens_with_the_phones_key
     elif case["kind"] == "view":
         message = mobile_pairing.settings_view_message(i["verb"], i["deviceId"], i["phoneId"], i["reqId"], i["body"])
         assert message.decode("utf-8") == case["message"]
@@ -787,3 +789,256 @@ def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
     assert second.rev > first.rev
     third = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
     assert third.rev > second.rev
+
+
+# ── lists ─────────────────────────────────────────────────────────────────
+
+
+async def _catalog(link, lang: str = "en-US") -> list[dict]:
+    await link._mobile_settings.on_list({"reqId": "l-9", "phoneId": PHONE, "deviceId": DEVICE, "locale": lang})
+    return _sent(link, "mobile.settings.catalog")[-1]["sections"]
+
+
+def _badges() -> dict:
+    return json.loads(app.ui_settings_store.get().get("agentTeam.statusBadges") or "{}")
+
+
+async def test_a_list_has_rows_fields_and_row_actions(link, phone_key) -> None:
+    app.ui_settings_store.set({"agentTeam.statusBadges": json.dumps({"running": {"color": "red"}})})
+    badges = _find(await _catalog(link), "statusBadges")
+    assert badges["type"] == "list" and badges["value"] is None and badges["reorder"] is False
+    assert [f["id"] for f in badges["fields"]] == ["name", "color"]
+    color = badges["fields"][1]
+    assert color["type"] == "color" and {"value": "red", "label": "Red", "hex": "#c8352f"} in color["options"]
+    running = next(r for r in badges["rows"] if r["rowId"] == "running")
+    assert running["values"] == {"name": "", "color": "red"}
+    assert running["actions"] == [{"actionId": "statusBadges.reset", "label": "Reset"}]
+    idle = next(r for r in badges["rows"] if r["rowId"] == "idle")
+    assert idle["actions"] == [] and idle["label"] == "idle"
+    clis = _find(await _catalog(link), "cliAgents")
+    assert clis["reorder"] is True and {"id": "shown", "label": "Show in menu", "type": "bool", "value": None,
+                                        "writable": True, "tier": "a"} in clis["fields"]
+
+
+async def test_list_labels_follow_the_phones_language(link, phone_key) -> None:
+    zh = _find(await _catalog(link, "zh-Hant-TW"), "cliAgents")
+    en = _find(await _catalog(link, "en-US"), "cliAgents")
+    assert zh["fields"][0]["label"] == mobile_settings.text("settings.cliAgents.enabled", "zh-TW") != en["fields"][0]["label"]
+    # Words the window has no key for come in the phone's language too.
+    assert mobile_settings.text("share-create", "zh-TW") == "建立分享連結"
+    assert mobile_settings.text("share-create", "en-US") == "Create share link"
+
+
+async def test_a_list_field_is_set_by_list_and_row(link, phone_key) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "statusBadges.color", "\"purple\"", row_id="running"))
+    assert _results(link)[-1] == {"phoneId": PHONE, "reqId": "r-1", "state": "applied", "value": "purple"}
+    assert _badges()["running"]["color"] == "purple"
+    await link._mobile_settings.on_set(_set_frame(phone_key, "statusBadges.name", "\"Busy\"", row_id="running",
+                                                  req_id="r-2"))
+    assert _badges()["running"]["labels"] == {"en-US": "Busy"}
+    row = next(r for r in _find(await _catalog(link), "statusBadges")["rows"] if r["rowId"] == "running")
+    assert row["label"] == "Busy"
+
+
+@pytest.mark.parametrize(("item_id", "row_id", "value_json", "reason"), [
+    ("statusBadges.nope", "running", "\"x\"", "unknown"),
+    ("statusBadges.color", "no-such-row", "\"red\"", "stale"),
+    ("statusBadges.color", "running", "\"chartreuse\"", "invalid_value"),
+    ("statusBadges.name", "running", "\"" + "x" * 40 + "\"", "invalid_value"),
+    ("statusBadges", "", "[\"running\"]", "read_only"),
+])
+async def test_a_bad_list_change_is_refused(link, phone_key, item_id, row_id, value_json, reason) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, item_id, value_json, row_id=row_id))
+    assert _results(link)[-1]["reason"] == reason
+    assert _badges() == {}
+
+
+async def test_a_list_is_reordered_with_its_own_id(link, phone_key) -> None:
+    rows = [r["rowId"] for r in _find(await _catalog(link), "cliAgents")["rows"]]
+    wanted = list(reversed(rows))
+    await link._mobile_settings.on_set(_set_frame(phone_key, "cliAgents", json.dumps(wanted)))
+    assert _results(link)[-1]["state"] == "applied"
+    assert json.loads(app.ui_settings_store.get()["agentTeam.cliAgents.order"]) == wanted
+    assert [r["rowId"] for r in _find(await _catalog(link), "cliAgents")["rows"]] == wanted
+    # Not a permutation of the rows: refused, nothing written.
+    await link._mobile_settings.on_set(_set_frame(phone_key, "cliAgents", json.dumps(wanted[:-1]), req_id="r-2"))
+    assert _results(link)[-1]["reason"] == "invalid_value"
+    await link._mobile_settings.on_set(_set_frame(phone_key, "cliAgents", json.dumps(wanted), req_id="r-3",
+                                                  row_id=wanted[0]))
+    assert _results(link)[-1]["reason"] == "invalid_value"
+
+
+async def test_a_tier_b_list_field_asks_on_a_card(link, phone_key) -> None:
+    from agent_team_backend import cli_routing
+
+    cli_routing.save_global({"categories": [{"name": "Images", "hint": "", "picks": [{"cli": "claude"}]}]})
+    routing = _find(await _catalog(link), "taskRouting")
+    assert routing["fields"][0]["tier"] == "b" and routing["fields"][0]["label"] == "Choice 1"
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.pick1", "\"codex\"", row_id="0"))
+    result = _results(link)[-1]
+    assert result["state"] == "needs_confirm"
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["confirmId"] == result["confirmId"] and card["phoneId"] == PHONE
+    assert card["items"][0]["id"] == "taskRouting.pick1" and "Images" in card["items"][0]["label"]
+    assert cli_routing.read_global()["categories"][0]["picks"][0]["cli"] == "claude"
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "approved"
+    assert cli_routing.read_global()["categories"][0]["picks"][0]["cli"] == "codex"
+
+
+async def test_a_row_action_runs_on_its_row(link, phone_key) -> None:
+    app.ui_settings_store.set({"agentTeam.statusBadges": json.dumps({"running": {"color": "red"},
+                                                                     "idle": {"color": "blue"}})})
+    await link._mobile_settings.on_action(_action_frame(phone_key, "statusBadges.reset", row_id="running"))
+    assert _sent(link, "mobile.settings.action.result")[-1]["state"] == "done"
+    assert _badges() == {"idle": {"color": "blue"}}
+    # A row without the action (nothing to reset), or no row at all: stale.
+    await link._mobile_settings.on_action(_action_frame(phone_key, "statusBadges.reset", row_id="running",
+                                                        req_id="a-2"))
+    assert _sent(link, "mobile.settings.action.result")[-1]["reason"] == "stale"
+
+
+async def test_a_row_action_carries_its_confirm_text(link, phone_key, monkeypatch) -> None:
+    store = SimpleNamespace(list=lambda: {
+        "profiles": [{"id": "p1", "agentKey": "claude", "name": "Work"}], "defaults": {"claude": "p1"},
+        "defaultNames": {}, "paneDefaults": {}, "slotOrder": {}, "homeOwners": {}})
+    monkeypatch.setattr(app, "cli_profiles_store", store, raising=False)
+    accounts = _find(await _catalog(link), "cli_profiles")
+    work = next(r for r in accounts["rows"] if r["rowId"] == "claude/p1")
+    delete = next(a for a in work["actions"] if a["actionId"] == "cli_profiles.delete")
+    assert delete["confirmText"] == "Delete this account? Its saved sign-in will also be removed."
+    default = next(r for r in accounts["rows"] if r["rowId"] == "claude/__default__")
+    assert [a["actionId"] for a in default["actions"]] == ["cli_profiles.switch", "cli_profiles.refreshQuota"]
+
+
+# ── share links ───────────────────────────────────────────────────────────
+
+
+def _seal_case() -> dict[str, Any]:
+    return next(c for c in _vector_cases() if c["kind"] == "shareSeal")
+
+
+def test_the_sealed_share_vector_opens_with_the_phones_key() -> None:
+    case = _seal_case()
+    i = case["inputs"]
+    private = bytes(range(i["replyPrivateFirstByte"], i["replyPrivateFirstByte"] + 32))  # fake key, built here
+    assert mobile_pairing.share_url_info(i["reqId"], i["phoneId"], i["deviceId"]).decode() == case["info"]
+    assert mobile_pairing.open_share_url(case["sealed"], private, i["reqId"], i["phoneId"], i["deviceId"]) == case["url"]
+    for wrong in ({"req_id": "other"}, {"phone_id": "phone-test-2"}, {"device_id": "device-test-2"}):
+        args = {"req_id": i["reqId"], "phone_id": i["phoneId"], "device_id": i["deviceId"], **wrong}
+        with pytest.raises(Exception):
+            mobile_pairing.open_share_url(case["sealed"], private, **args)
+
+
+def test_this_computer_seals_what_the_phone_opens() -> None:
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
+
+    phone = X25519PrivateKey.generate()
+    reply = mobile_pairing.b64url(phone.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
+    url = "https://example.test/s/" + "x" * 8 + "#k=" + "y" * 8  # built here, never a real link
+    sealed = mobile_pairing.seal_share_url(url, reply, "a-1", PHONE, DEVICE)
+    assert url not in json.dumps(sealed)
+    raw = phone.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+    assert mobile_pairing.open_share_url(sealed, raw, "a-1", PHONE, DEVICE) == url
+    with pytest.raises(Exception):
+        mobile_pairing.open_share_url(sealed, raw, "a-2", PHONE, DEVICE)
+
+
+@pytest.fixture
+def share_env(env, tmp_path, monkeypatch):
+    """A recent workspace with a plan, Navide Cloud reachable, and a fake link service."""
+    from agent_team_backend import share_links
+
+    plans = tmp_path / "ws" / ".agent-team" / "plans"
+    plans.mkdir(parents=True)
+    (plans / "rollout_abc123.html").write_text(
+        '<script type="application/json" id="plan-meta">{"name":"Rollout plan"}</script><p>body</p>', "utf-8")
+    (plans / "_template.html").write_text("<p>template</p>", "utf-8")
+    monkeypatch.setattr(app, "recent_workspaces_store",
+                        SimpleNamespace(list=lambda: [{"path": str(tmp_path / "ws"), "exists": True}]), raising=False)
+    monkeypatch.setattr(app, "plans_plugin_disabled", lambda: False)
+    monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
+    made: list[tuple] = []
+    url = "https://example.test/s/" + "q" * 6 + "#k=" + "z" * 6
+
+    async def create_share(client, path, kind, **kwargs):
+        made.append((path, kind, kwargs))
+        return SimpleNamespace(link_id="L1", url=url, expires_at=1, findings=[])
+
+    monkeypatch.setattr(share_links, "create_share", create_share)
+    return SimpleNamespace(made=made, url=url, plan=str(plans / "rollout_abc123.html"))
+
+
+def _reply_key():
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+
+    key = X25519PrivateKey.generate()
+    return (mobile_pairing.b64url(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)),
+            key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()))
+
+
+async def test_share_create_offers_recent_files_without_paths(link, phone_key, share_env) -> None:
+    create = _find(await _catalog(link), "share.create")
+    assert create["tier"] == "b"
+    [choice] = create["choices"]
+    assert set(choice) == {"value", "label", "kind", "modifiedAt"}
+    assert choice["label"] == "Rollout plan" and choice["kind"] == "plan"
+    assert "ws" not in choice["value"] and "/" not in json.dumps(create["choices"])
+
+
+async def test_a_share_link_comes_back_sealed_after_its_card(link, phone_key, share_env) -> None:
+    create = _find(await _catalog(link), "share.create")
+    reply, private = _reply_key()
+    args = json.dumps({"target": create["choices"][0]["value"], "replyKey": reply})
+    await link._mobile_settings.on_action(_action_frame(phone_key, "share.create", args_json=args))
+    result = _sent(link, "mobile.settings.action.result")[-1]
+    assert result["state"] == "needs_confirm" and share_env.made == []
+    card = _sent(link, "mobile.confirm")[-1]
+    assert "Rollout plan" in card["items"][0]["label"] and "ws" in card["items"][0]["label"]
+    assert "view it, not change it" in card["body"] and "Expires" in card["body"]
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    answer = _sent(link, "mobile.confirm.answer.result")[-1]
+    assert answer["state"] == "approved" and share_env.made[0][:2] == (share_env.plan, "plan")
+    assert share_env.url not in json.dumps(link.sent)
+    assert mobile_pairing.open_share_url(answer["sealed"], private, "a-1", PHONE, DEVICE) == share_env.url
+
+
+@pytest.mark.parametrize("args", [
+    {"target": "nope", "replyKey": "x"},
+    {"target": "PLACEHOLDER", "replyKey": "short"},
+    {"target": "PLACEHOLDER", "replyKey": "GOOD", "_choice": {"path": "/etc/hosts", "kind": "plan"}},
+])
+async def test_a_bad_share_request_is_refused(link, phone_key, share_env, args) -> None:
+    create = _find(await _catalog(link), "share.create")
+    reply, _private = _reply_key()
+    args = {k: (create["choices"][0]["value"] if v == "PLACEHOLDER" else reply if v == "GOOD" else v)
+            for k, v in args.items()}
+    await link._mobile_settings.on_action(_action_frame(phone_key, "share.create", args_json=json.dumps(args)))
+    result = _sent(link, "mobile.settings.action.result")[-1]
+    if "_choice" in args:
+        # A path the phone slips in is never used: the card names the chosen file.
+        card = _sent(link, "mobile.confirm")[-1]
+        await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+        assert share_env.made[0][0] == share_env.plan
+        return
+    assert result == {"phoneId": PHONE, "reqId": "a-1", "state": "refused", "reason": "invalid_value"}
+    assert share_env.made == []
+
+
+async def test_reclaim_now_runs_the_chat_buttons_call(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend import resource_monitor
+
+    calls: list[str] = []
+
+    async def reclaim(source: str) -> dict:
+        calls.append(source)
+        return {"ok": True, "reclaimed": ["a", "b"]}
+
+    monkeypatch.setattr(resource_monitor, "_reclaim_idle", reclaim)
+    assert _find(await _catalog(link), "resources.reclaimNow")["tier"] == "a"
+    await link._mobile_settings.on_action(_action_frame(phone_key, "resources.reclaimNow"))
+    assert calls == ["phone"]
+    assert _sent(link, "mobile.settings.action.result")[-1] == {
+        "phoneId": PHONE, "reqId": "a-1", "state": "done", "message": "Reclaimed 2 panes"}

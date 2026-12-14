@@ -277,6 +277,24 @@
       "signature": "_mdvnsvyZxSpiHTIuZG-iqp92vChCIQAGtkZGRTSfYrhGRP2WK2WkJplUkMTclBrNGk8FRYycOAc-bZre5LdAA",
       "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
       "valid": false
+    },
+    {
+      "name": "share link sealed to the phone",
+      "kind": "shareSeal",
+      "inputs": {
+        "reqId": "req-share-1",
+        "phoneId": "phone-test-1",
+        "deviceId": "device-test-1",
+        "replyPrivateFirstByte": 33,
+        "replyPublic": "WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns"
+      },
+      "info": "navide/mobile-share-url/v1\nreq-share-1\nphone-test-1\ndevice-test-1",
+      "sealed": {
+        "epk": "ZLEBsdC-WocEvQePmJUAH8A-jp-VIvGI3RKNmEbUhGY",
+        "nonce": "AQIDBAUGBwgJCgsM",
+        "ct": "kCe3x6ZjWwD4_gKIzXH3ztouQfXkWZh__KyT6UVM0Ty_XPpEBZUhrxvO-PTAZX_rzw"
+      },
+      "url": "https://example.test/s/abc#k=fake"
     }
   ]
 }
