@@ -257,9 +257,7 @@ final class ServerTransport: Transport {
     }
 
     private func closed(_ ws: URLSessionWebSocketTask) {
-        // 4401, or the relay closing a session it unpaired (1000 "unpaired"): the credential is void.
-        let unpaired = ws.closeCode == .normalClosure && ws.closeReason.map { String(decoding: $0, as: UTF8.self) } == "unpaired"
-        if ws.closeCode.rawValue == closeRevoked || unpaired { revoked() } else { scheduleReconnect() }
+        if sessionVoided(code: ws.closeCode.rawValue) { revoked() } else { scheduleReconnect() }
     }
 
     private func startHeartbeat(_ ws: URLSessionWebSocketTask) {
@@ -305,6 +303,11 @@ final class ServerTransport: Transport {
         ws?.cancel(with: .normalClosure, reason: nil)
     }
 }
+
+/// Whether a closed session means the credential is void: only 4401. Any other close, whatever its
+/// code or reason (1000 "unpaired" included, which a lost network or a relay restart can look like),
+/// is a lost connection: it reconnects, and unpair notices not yet accepted are sent again.
+func sessionVoided(code: Int) -> Bool { code == closeRevoked }
 
 /// A value guarded by a lock, for flags touched from socket callbacks.
 final class Locked<T>: @unchecked Sendable {

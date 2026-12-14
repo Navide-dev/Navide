@@ -321,8 +321,8 @@ final class MockTransport: Transport {
     func sendSigned(_ frames: [String]) {
         queue.async {
             for f in frames.compactMap(parseFrame) where str(f["type"]) == "mobile.unpair" {
-                guard let reqId = str(f["reqId"]) else { continue }
-                self.after(0.2) { self.emitter.emit(.unpairAccepted(reqId: reqId)) }
+                guard let reqId = str(f["reqId"]), let deviceId = str(f["deviceId"]) else { continue }
+                self.after(0.2) { self.emitter.emit(.unpairAccepted(reqId: reqId, deviceId: deviceId)) }
             }
         }
     }

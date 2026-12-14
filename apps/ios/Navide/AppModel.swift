@@ -52,6 +52,8 @@ final class AppModel {
     private let makeTransport: () -> Transport
     /// One connection per old credential still to send its unpair notices, by phoneId.
     private var unpairSenders: [String: (transport: Transport, unsubscribe: () -> Void)] = [:]
+    /// How long after the relay answers "unavailable" a notice is sent again.
+    var unpairRetrySeconds: Double = 30
     private(set) var settings: [String: SettingsCatalog] = [:]
     /// Computers whose settings failed verification with nothing verified to show.
     private(set) var unconfirmedSettings: Set<String> = []
@@ -351,22 +353,36 @@ final class AppModel {
         let phoneId = pending.credential.phoneId
         stopUnpairSender(phoneId)
         var left = pending
+        var online = false
         let sender = makeTransport()
+        // Signed now, with the time it is sent.
+        func send(_ notices: [UnpairNotice]) {
+            guard !notices.isEmpty, let keys = try? phoneKeys() else { return }
+            sender.sendSigned(notices.map { unpairFrame($0, phoneId: phoneId, keys: keys) })
+        }
         let unsubscribe = sender.subscribe { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, self.unpairSenders[phoneId]?.transport === sender else { return }
                 switch event {
                 case .state(.online):
-                    // Signed now, with the time it is sent.
-                    guard let keys = try? self.phoneKeys() else { return }
-                    sender.sendSigned(left.notices.map { unpairFrame($0, phoneId: phoneId, keys: keys) })
-                case .unpairAccepted(let reqId):
-                    left.notices.removeAll { $0.reqId == reqId }
+                    online = true
+                    send(left.notices)
+                case .state:
+                    online = false
+                case .settingsResult(let r) where r.reason == "unavailable" && left.notices.contains(where: { $0.reqId == r.reqId }):
+                    // The relay could not store it; the session stays: send that one again shortly.
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .seconds(self?.unpairRetrySeconds ?? 30))
+                        guard let self, self.unpairSenders[phoneId]?.transport === sender, online else { return }
+                        send(left.notices.filter { $0.reqId == r.reqId })
+                    }
+                case .unpairAccepted(let reqId, let deviceId):
+                    // Held by the relay: only this notice, matched on both.
+                    left.notices.removeAll { $0.reqId == reqId && $0.deviceId == deviceId }
                     self.keepPendingUnpair(left)
                     if left.notices.isEmpty { self.stopUnpairSender(phoneId) }
                 case .revoked:
-                    // The relay closed the session as unpaired, or the phone was already removed
-                    // there: this credential is void, nothing left to send with it.
+                    // 4401 to this credential's hello: the relay has voided it, nothing left to send with it.
                     left.notices = []
                     self.keepPendingUnpair(left)
                     self.stopUnpairSender(phoneId)

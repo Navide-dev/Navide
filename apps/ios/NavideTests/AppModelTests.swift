@@ -287,7 +287,11 @@ final class AppModelTests: XCTestCase {
         // Sent once the session is ready, signed then; each one the relay accepts is dropped.
         sender.listener?(.state(.online))
         XCTAssertEqual(sender.signedSent.compactMap { str(parseFrame($0)?["reqId"]) }, pending.notices.map(\.reqId))
-        sender.listener?(.unpairAccepted(reqId: pending.notices[0].reqId))
+        // Another computer's or another request's acceptance changes nothing.
+        sender.listener?(.unpairAccepted(reqId: pending.notices[0].reqId, deviceId: "d2"))
+        sender.listener?(.unpairAccepted(reqId: "other", deviceId: "d1"))
+        XCTAssertEqual(store.loadPendingUnpairs().first?.notices.count, 2)
+        sender.listener?(.unpairAccepted(reqId: pending.notices[0].reqId, deviceId: "d1"))
         XCTAssertEqual(store.loadPendingUnpairs().first?.notices.map(\.deviceId), ["d2"])
 
         // A restart sends what is left, then keeps nothing.
@@ -297,10 +301,52 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(again === sender)
         again.listener?(.state(.online))
         XCTAssertEqual(again.signedSent.compactMap { str(parseFrame($0)?["reqId"]) }, [pending.notices[1].reqId])
-        again.listener?(.unpairAccepted(reqId: pending.notices[1].reqId))
+        again.listener?(.unpairAccepted(reqId: pending.notices[1].reqId, deviceId: "d2"))
         XCTAssertTrue(store.loadPendingUnpairs().isEmpty)
         XCTAssertTrue(again.disconnected)
         withExtendedLifetime(restarted) {}
+    }
+
+    func testALostConnectionKeepsTheNoticesToSendAgain() throws {
+        store.saveCredential(Credential(phoneId: "p", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k")]))
+        var senders: [StatusTransport] = []
+        let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                             conversation: conversationStore, makeTransport: { let t = StatusTransport(); senders.append(t); return t })
+        model.unpairFromPhone()
+        let sender = try XCTUnwrap(senders.last)
+        sender.listener?(.state(.online))
+        XCTAssertEqual(sender.signedSent.count, 1)
+        // Dropped before any acceptance (network, timeout, server restart): kept, and sent again once ready.
+        sender.listener?(.state(.reconnecting))
+        sender.listener?(.state(.offline))
+        XCTAssertEqual(store.loadPendingUnpairs().first?.notices.map(\.deviceId), ["d1"])
+        XCTAssertFalse(sender.disconnected)
+        sender.listener?(.state(.online))
+        XCTAssertEqual(sender.signedSent.count, 2)
+        XCTAssertEqual(store.loadPendingUnpairs().first?.notices.map(\.deviceId), ["d1"])
+    }
+
+    func testANoticeTheRelayCouldNotStoreIsKeptAndSentAgain() async throws {
+        store.saveCredential(Credential(phoneId: "p", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k")]))
+        var senders: [StatusTransport] = []
+        let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                             conversation: conversationStore, makeTransport: { let t = StatusTransport(); senders.append(t); return t })
+        model.unpairRetrySeconds = 0.05
+        model.unpairFromPhone()
+        let sender = try XCTUnwrap(senders.last)
+        sender.listener?(.state(.online))
+        let reqId = try XCTUnwrap(store.loadPendingUnpairs().first?.notices.first?.reqId)
+        sender.listener?(sessionEvent(["type": "error", "code": "unavailable", "reqId": reqId])!)
+        XCTAssertEqual(store.loadPendingUnpairs().first?.notices.map(\.reqId), [reqId])
+        await waitUntil { sender.signedSent.count == 2 }
+        XCTAssertEqual(sender.signedSent.compactMap { str(parseFrame($0)?["reqId"]) }, [reqId, reqId])
+        XCTAssertFalse(sender.disconnected)
+    }
+
+    func testOnly4401VoidsTheSession() {
+        XCTAssertTrue(sessionVoided(code: 4401))
+        // Every other close is a lost connection, 1000 (sent with "unpaired" or not) included.
+        for code in [1000, 1001, 1006, 1011, 1012, 4000] { XCTAssertFalse(sessionVoided(code: code), "\(code)") }
     }
 
     func testEachOldCredentialKeepsItsOwnNoticesUntilItsSessionCloses() throws {

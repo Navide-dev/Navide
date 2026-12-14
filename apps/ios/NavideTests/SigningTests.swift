@@ -153,7 +153,7 @@ final class SigningTests: XCTestCase {
         let unnamed = Credential(phoneId: "p1", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k")])
         XCTAssertEqual(PendingUnpair(credential: unnamed).notices.first?.pairingId, "")
         XCTAssertTrue(verifySignature(publicKey: keys.publicKey, message: message, signature: try XCTUnwrap(str(f["sig"]))))
-        XCTAssertEqual(sessionEvent(["type": "mobile.unpair.accepted", "reqId": notice.reqId, "deviceId": "d1"]), .unpairAccepted(reqId: notice.reqId))
+        XCTAssertEqual(sessionEvent(["type": "mobile.unpair.accepted", "reqId": notice.reqId, "deviceId": "d1"]), .unpairAccepted(reqId: notice.reqId, deviceId: "d1"))
     }
 }
 

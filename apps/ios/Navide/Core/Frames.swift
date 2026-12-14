@@ -31,7 +31,7 @@ enum TransportEvent: Equatable {
     /// A desktop removed this phone. The app forgets its credential.
     case revoked
     /// The relay holds this phone's unpair notice for that computer.
-    case unpairAccepted(reqId: String)
+    case unpairAccepted(reqId: String, deviceId: String)
     case dispatch(msgKey: String, state: DispatchState, reason: String?)
     case promptOpened(Prompt)
     case promptCleared(deviceId: String, promptId: String)
@@ -137,7 +137,8 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
     case "mobile.revoked":
         return .revoked
     case "mobile.unpair.accepted":
-        return str(f["reqId"]).map { .unpairAccepted(reqId: $0) }
+        guard let reqId = str(f["reqId"]), let deviceId = str(f["deviceId"]) else { return nil }
+        return .unpairAccepted(reqId: reqId, deviceId: deviceId)
     case "mobile.dispatch.result":
         guard let msgKey = str(f["msgKey"]),
               let state = DispatchState(rawValue: str(f["state"]) ?? ""), state != .offline, state != .unsure else { return nil }
