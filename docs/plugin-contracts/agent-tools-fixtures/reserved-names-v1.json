@@ -98,6 +98,7 @@
     "channels_status",
     "channels_unbind",
     "channels_unbind_many",
+    "commander_create",
     "commander_get",
     "commander_list",
     "commander_memory_append",

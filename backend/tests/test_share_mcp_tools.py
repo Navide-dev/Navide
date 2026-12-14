@@ -126,7 +126,7 @@ CHANGE_GATE_TOOLS = ["change_request_status"]
 #: its skills_* tools are left out with the built-in plugins' below.
 GATED_ADMIN_TOOLS = ["cli_account_add", "cli_account_delete", "mcp_servers_upsert", "mcp_servers_set_enabled",
                      "memory_save", "memory_restore", "group_chat_create", "group_chat_update",
-                     "group_chat_members", "group_chat_delete"]
+                     "group_chat_members", "group_chat_delete", "commander_create"]
 #: Right after them: 0.2.57's gated system tools (mcp_server/gated_system_tools.py).
 GATED_SYSTEM_TOOLS = ["scheduler_system_list", "scheduler_system_set_enabled", "scheduler_system_remove",
                       "pipeline_webhook_list", "pipeline_webhook_create", "pipeline_webhook_set_enabled",

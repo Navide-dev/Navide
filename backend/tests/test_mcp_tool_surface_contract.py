@@ -75,6 +75,7 @@ MCP_TOOLS = [
     "cli_usage",
     "cli_wait_idle",
     "cli_whoami",
+    "commander_create",
     "commander_get",
     "commander_list",
     "commander_memory_append",

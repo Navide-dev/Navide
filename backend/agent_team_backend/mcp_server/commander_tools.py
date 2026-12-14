@@ -2,8 +2,9 @@
 call (0.2.51, plan bot_48c8f6 section C).
 
 Read-only views of commanders, plus one write: a commander's own pane appending
-to its own memory. Creating, upgrading and binding a commander stay in the
-window (the user's to do); none of it is on a tool.
+to its own memory. Creating a commander goes through the change gate with
+commander_create (gated_admin_tools); editing, downgrading, archiving and
+binding one to chats stay in the window (the user's to do).
 
 Registered on the core server from its own module, after cli_set_model, so the
 tools/list before it stays main's.
@@ -261,8 +262,8 @@ async def commander_list(ctx: Context) -> dict[str, Any]:
     A commander is a named, long-lived agent identity the user set up in
     Navide's window: a duty, a memory, the chats and schedules bound to it, and
     the pane it currently runs in (its `body`). Panes come and go; the commander
-    stays. Commanders are created, upgraded from a pane and bound to chats only
-    by the user in the window — no tool does that.
+    stays. commander_create makes one (a new pane, or an existing one, once
+    the user confirms); binding one to chats is the user's in the window.
 
     For a commander whose workspaces include yours you get every field:
     {id, name, icon, color, visibility: "full", duty, workspaces, agent_key,

@@ -844,6 +844,7 @@ Navide 裡操作。
 | `group_chat_update` | `id`、`changes`、`user_instruction` | 變更 `name`、`commander_kind`、`commander_ref`、`budget_per_hour`、`max_rounds`、`offline_policy` 或 `summary_writer` |
 | `group_chat_members` | `id`、`add?`、`remove?`、`modes?`、`user_instruction` | 新增或移除成員，或設定成員的模式（`all` 或 `mention`） |
 | `group_chat_delete` | `id`、`user_instruction` | 刪除群組對話與其中的訊息 |
+| `commander_create` | `name`、`agent=""`、`workspace=""`、`duty=""`、`account_id=""`、`model=""`、`effort=""`、`icon=""`、`color=""`、`pane_id=""`、`user_instruction` | 跟「建立指揮官」對話框一樣建立指揮官。沒給 `pane_id` 就開一個新分格（沒有開著的 Navide 視窗時會先開一個）；這個分格當不成指揮官時會再關掉。給了 `pane_id` 就把那個分格變成指揮官，卡片會寫出有幾個頻道綁定和排程會移過去 |
 
 開啟或關閉技能請用 `skills_set_delivery` 的 `enabled`。
 

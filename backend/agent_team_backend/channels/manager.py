@@ -2491,6 +2491,12 @@ class ChannelManager:
             self._changed_soon()
         return moved
 
+    def commander_upgrade_count(self, pane_id: str) -> int:
+        """How many bindings commander_upgrade would move, changing nothing."""
+        bindings = self.store.bindings()
+        ids = {pane_id} | {b.pane_id for b in bindings if self._seams.resolve_pane(b.pane_id) == pane_id}
+        return sum(1 for b in bindings if b.pane_id in ids and not b.commander_id and not b.paused)
+
     def commander_restore(self, commander_id: str, _ref_id: str, before: dict[str, Any], pane_id: str) -> None:
         if self.store.restore_from_commander(commander_id, before, pane_id):
             self._changed_soon()
@@ -2515,7 +2521,8 @@ class ChannelManager:
 
         commander_service.register_migrator(commander_service.Migrator(
             kind=COMMANDER_MIGRATION_KIND, upgrade=self.commander_upgrade,
-            restore=self.commander_restore, set_paused=self.commander_set_paused))
+            restore=self.commander_restore, set_paused=self.commander_set_paused,
+            count=self.commander_upgrade_count))
         commander_service.register_binding_summary(self.commander_bindings)
 
     def _unregister_commander_hooks(self) -> None:

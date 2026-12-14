@@ -438,7 +438,9 @@ _SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "c
                    # how many keys an exported settings bundle had masked (gated_system_tools)
                    "masked_keys",
                    # group chat panes from another workspace (gated_admin_tools)
-                   "elsewhere")
+                   "elsewhere",
+                   # what making an existing pane a commander moved (gated_admin_tools)
+                   "moves")
 
 
 def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:

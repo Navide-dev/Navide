@@ -95,6 +95,8 @@ class Migrator:
     restore: Callable[[str, str, dict[str, Any], str], None]
     #: (commander_id, paused) -> pause or resume everything bound to it.
     set_paused: Callable[[str, bool], None] | None = None
+    #: pane_id -> how many ``upgrade`` would move, changing nothing.
+    count: Callable[[str], int] | None = None
 
 
 #: {kind, ref_id, label, target, paused}
@@ -422,6 +424,10 @@ class CommanderService:
                 self.store.record_migration(commander.id, kind=migrator.kind, ref_id=ref_id, before=before,
                                             now=self._now())
         return commander
+
+    def upgrade_counts(self, pane_id: str) -> dict[str, int]:
+        """What upgrading ``pane_id`` would move, by migrator kind, changing nothing."""
+        return {m.kind: m.count(pane_id) for m in list(_MIGRATORS.values()) if m.count is not None}
 
     def _undo_upgrade(self, commander_id: str, pane_id: str) -> None:
         self._restore_all(commander_id, pane_id)

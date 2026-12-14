@@ -1087,6 +1087,7 @@ servers are never returned or recorded.
 | `group_chat_update` | `id`, `changes`, `user_instruction` | Change `name`, `commander_kind`, `commander_ref`, `budget_per_hour`, `max_rounds`, `offline_policy` or `summary_writer` |
 | `group_chat_members` | `id`, `add?`, `remove?`, `modes?`, `user_instruction` | Add or remove members, or set a member's mode (`all` or `mention`) |
 | `group_chat_delete` | `id`, `user_instruction` | Delete a group chat with its messages |
+| `commander_create` | `name`, `agent=""`, `workspace=""`, `duty=""`, `account_id=""`, `model=""`, `effort=""`, `icon=""`, `color=""`, `pane_id=""`, `user_instruction` | Create a commander, as the Create commander dialog does. Without `pane_id` a new pane is opened for it (and a Navide window first, when none is open); if that pane cannot become the commander it is closed again. With `pane_id` that pane becomes the commander, and the card says how many of its chat bindings and schedules move to it |
 
 Turning a skill on or off is `skills_set_delivery`'s `enabled`.
 

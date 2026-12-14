@@ -168,11 +168,11 @@ def test_the_tool_is_registered_last() -> None:
     core_names = core_names[:-14]
     # after 0.2.57's gated admin tools (gated_admin_tools.py; its skills_* ones
     # are filtered out above),
-    assert core_names[-10:] == ["cli_account_add", "cli_account_delete", "mcp_servers_upsert",
+    assert core_names[-11:] == ["cli_account_add", "cli_account_delete", "mcp_servers_upsert",
                                 "mcp_servers_set_enabled", "memory_save", "memory_restore",
                                 "group_chat_create", "group_chat_update", "group_chat_members",
-                                "group_chat_delete"]
-    core_names = core_names[:-10]
+                                "group_chat_delete", "commander_create"]
+    core_names = core_names[:-11]
     # after 0.2.57's changes the window already offers (ui_parity_tools.py),
     assert core_names[-7:] == ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
                                "workspace_set_display_name", "cli_reorder_pane",

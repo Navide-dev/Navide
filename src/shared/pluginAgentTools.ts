@@ -90,7 +90,7 @@ export const CORE_TOOL_NAMES = [
   'channels_pairing_approve_request', 'channels_pairing_reject', 'channels_pairing_requests', 'channels_request_status', 'channels_set_verbosity',
   'channels_status', 'channels_unbind',
   'channels_unbind_many',
-  'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
+  'commander_create', 'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
   'credentials_findings', 'credentials_list', 'devices_block', 'devices_defer', 'devices_rebuild_trust', 'devices_unblock', 'devices_unpair',
   'evolve_report', 'evolve_retro',
   'group_chat_create', 'group_chat_delete', 'group_chat_members', 'group_chat_update', 'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',

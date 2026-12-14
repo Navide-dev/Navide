@@ -328,6 +328,7 @@ GATED_ADMIN_CORE_TOOLS = frozenset({
     "cli_account_add", "cli_account_delete", "mcp_servers_upsert", "mcp_servers_set_enabled", "memory_save",
     "memory_restore", "skills_create", "skills_save", "skills_delete", "skills_migrate_native",
     "skills_restore_native", "group_chat_create", "group_chat_update", "group_chat_members", "group_chat_delete",
+    "commander_create",
 })
 #: System scheduled jobs, webhook triggers, chat bindings, the quota account
 #: switch and sharing through the change gate (0.2.57, gated_system_tools.py).

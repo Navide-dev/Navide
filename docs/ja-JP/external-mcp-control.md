@@ -938,6 +938,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `group_chat_update` | `id`、`changes`、`user_instruction` | `name`、`commander_kind`、`commander_ref`、`budget_per_hour`、`max_rounds`、`offline_policy`、`summary_writer` を変更します |
 | `group_chat_members` | `id`、`add?`、`remove?`、`modes?`、`user_instruction` | メンバーを追加・削除するか、メンバーのモード（`all` または `mention`）を設定します |
 | `group_chat_delete` | `id`、`user_instruction` | グループチャットをメッセージごと削除します |
+| `commander_create` | `name`、`agent=""`、`workspace=""`、`duty=""`、`account_id=""`、`model=""`、`effort=""`、`icon=""`、`color=""`、`pane_id=""`、`user_instruction` | 「指揮官を作成」ダイアログと同じように指揮官を作ります。`pane_id` がなければ新しいペインを開き（Navide のウィンドウがなければ先に開きます）、指揮官にできなかった場合はそのペインを閉じます。`pane_id` があればそのペインを指揮官にし、移るチャットのバインドとスケジュールの数をカードに示します |
 
 スキルのオン・オフは `skills_set_delivery` の `enabled` で行います。
 
