@@ -11,7 +11,7 @@ import time
 import pytest
 
 from agent_team_backend.channels import manager as mgr_mod
-from agent_team_backend.channels import relay
+from agent_team_backend.channels import notices, relay
 from agent_team_backend.channels.base import InboundMessage, Location
 from agent_team_backend.db import Database
 from agent_team_backend.guard import policy, runtime
@@ -118,7 +118,7 @@ async def test_group_chat_still_refuses_a_high_prompt(env: Env, guard_store) -> 
     rid = await _request(env, HIGH)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window")
 
 
 async def test_private_chat_on_a_tainted_pane_allows_and_says_so(dm: Env, guard_store, monkeypatch) -> None:
@@ -328,7 +328,7 @@ async def test_a_block_rule_of_your_own_refuses_the_text_you_type(dm: Env, guard
     rid = await _dm_request(dm, "Which?", options=FREE_MENU)
     await dm.inbound(f"3 {rid} rm -rf ~", chat="7", thread="", direct=True)
     assert dm.fake.answers == []
-    assert dm.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_needs_local")
+    assert dm.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_user_deny", rule="rm -rf ~")
 
 
 async def test_with_guard_off_the_text_you_type_goes_through(dm: Env, guard_store) -> None:
