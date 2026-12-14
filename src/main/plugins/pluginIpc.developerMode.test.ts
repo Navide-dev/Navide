@@ -302,6 +302,43 @@ describe('loading a developer folder', () => {
     expect(await call('plugins:reloadDeveloperPlugin', { id: 'acme.devtodo' })).toMatchObject({ requiresConsent: true })
   })
 
+  it("an agent's approved reload consents to changed permissions as the dialog does, and the running one stays until then", async () => {
+    const manager = new FrontendPluginManager()
+    let agentAction: ((request: unknown) => Promise<unknown>) | undefined
+    manager.setPluginAgentActionHandler = (handler) => { agentAction = handler as typeof agentAction }
+    register(() => true, manager)
+    await call('plugins:setDeveloperMode', { enabled: true })
+    await loadFolder()
+    const requester = { paneId: 'p-1', paneName: 'dev', workspace: null, callerKind: 'pane' }
+    const ask = (action: string, args: Record<string, unknown>) =>
+      agentAction!({ request_id: 'pa:1', action, plugin_id: 'acme.devtodo', requester, args }) as Promise<Record<string, any>>
+
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify(manifest('acme.devtodo', { system: ['fs'] })))
+    const preview = await ask('devReloadPreview', {})
+    expect(preview).toMatchObject({ ok: true, result: { changed: true, trusted: true, folder: expect.any(String), risk: expect.any(String) } })
+    const expectedFolder = preview.result.folder as string
+    expect(preview.result.capabilities).toEqual(expect.arrayContaining([{ key: 'files', params: { access: 'readWrite' } }]))
+    // Reading what the card shows unloads nothing.
+    expect(call('plugins:listInstalled')).toMatchObject([{ id: 'acme.devtodo' }])
+
+    // A digest or folder other than the card's is not loaded, and the running one stays.
+    expect(await ask('devReload', { expectedDigest: '0'.repeat(64), expectedFolder })).toMatchObject({ ok: false, error_code: 'ACTION_FAILED' })
+    expect(await ask('devReload', { expectedDigest: preview.result.permissionsDigest, expectedFolder: `${expectedFolder}-moved` }))
+      .toMatchObject({ ok: false, error_code: 'ACTION_FAILED' })
+    expect(call('plugins:listInstalled')).toMatchObject([{ id: 'acme.devtodo' }])
+    expect(call('plugins:developerMode')).toMatchObject({ folders: [{ pluginId: 'acme.devtodo', loadedBy: { kind: 'user' } }] })
+
+    expect(await ask('devReload', { expectedDigest: preview.result.permissionsDigest, expectedFolder }))
+      .toMatchObject({ ok: true, result: { reloaded: true } })
+    expect(call('plugins:listInstalled')).toMatchObject([{ id: 'acme.devtodo' }])
+    expect(call('plugins:developerMode')).toMatchObject({
+      folders: [{ pluginId: 'acme.devtodo', loaded: true, loadedBy: { kind: 'agent', callerKind: 'pane', paneName: 'dev' } }],
+    })
+    const store = JSON.parse(readFileSync(join(pluginsRoot, '.navide-plugin-developer-mode.json'), 'utf8')) as { folders: Array<Record<string, unknown>> }
+    expect(store.folders[0]).toMatchObject({ permissionsDigest: preview.result.permissionsDigest })
+    expect((await ask('devReloadPreview', {})).result).toMatchObject({ changed: false })
+  })
+
   it('loads consented folders on the next start, but not one whose permissions changed meanwhile', async () => {
     register()
     await call('plugins:setDeveloperMode', { enabled: true })

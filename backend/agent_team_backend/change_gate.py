@@ -364,10 +364,12 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
                     workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
                     chat_ref: dict[str, Any] | None = None, window: bool = True,
                     on_reject: Callable[[], Awaitable[None]] | None = None,
-                    ttl_s: float | None = None) -> Decision:
+                    ttl_s: float | None = None, ask_why: str = "") -> Decision:
     """Decide what happens to a change. On "request", the request is filed and
     announced; ``apply`` runs later for the items the user ticks. ``ttl_s``
     is how long it waits for the user before it lapses (None: REQUEST_TTL_S).
+    ``ask_why``: this one change is asked on the card even with an
+    instruction, for that reason.
 
     ``targets`` are ``{id, label, workspace?, before?, after?}``.
     """
@@ -388,6 +390,8 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     elif receipt is not None:
         if kind in ALWAYS_ASK:
             why = "this cannot be undone, so it is asked on the card even with an instruction"
+        elif ask_why:
+            why = ask_why
         elif _cross_workspace(actor, workspace, targets) or (
             receipt.workspace and _normalize_ws(receipt.workspace) != _normalize_ws(str(actor.get("workspace") or ""))
         ):
@@ -419,7 +423,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
 
 
-_SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot")
+_SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot",
+                   # what a developer folder's reload gave it (plugin_admin_tools)
+                   "new_permissions", "capabilities", "untrusted")
 
 
 def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:
@@ -456,14 +462,14 @@ AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
               workspace: str, user_instruction: str, apply: Apply, *, window: bool = True,
-              on_reject: Callable[[], Awaitable[None]] | None = None) -> dict[str, Any]:
+              on_reject: Callable[[], Awaitable[None]] | None = None, ask_why: str = "") -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
 
     ``apply(items)`` performs the change for the given items and answers one
     result per item: ``{id, ok, before?, after?, error?}``.
     """
     decision = await authorize(actor, kind, summary, targets, workspace, user_instruction, apply=apply,
-                               window=window, on_reject=on_reject)
+                               window=window, on_reject=on_reject, ask_why=ask_why)
     if decision.decision != "execute":
         return decision.answer()
     results = await _carry_out(kind, actor, [_item(t) for t in targets], apply, decision.receipt, None)

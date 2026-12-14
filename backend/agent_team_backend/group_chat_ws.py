@@ -2,9 +2,10 @@
 
 Creating, changing and deleting a group chat, and the user's own posts, are
 the user's to do in a Navide main window: those messages are refused from any
-other session (a plugin, editor or other WS client). Members speak through the
-``group_*`` MCP tools instead (mcp_server.server), which act as the calling
-pane only.
+other session (a plugin, editor or other WS client). An agent asks for the
+same changes through the ``group_chat_*`` MCP tools (mcp_server.gated_admin_tools),
+which the user confirms. Members speak through the ``group_*`` MCP tools
+(mcp_server.server), which act as the calling pane only.
 
 Events, sent to every main window:
 
@@ -232,28 +233,30 @@ async def group_chat_create(session: Any, msg_id: str, msg_type: str, payload: d
     if await _refuse_unless_main(session, msg_id, msg_type):
         return
     eng = engine()
-
-    async def run() -> dict[str, Any]:
-        members = _check_members(payload.get("members"))
-        kind = str(payload.get("commander_kind") or "")
-        ref = str(payload.get("commander_ref") or "")
-        if "commander_kind" not in payload and members:
-            # Default: the first member moderates; a commander's body is bound by its commander id.
-            kind, ref = _default_commander(members[0])
-        chat = await asyncio.to_thread(
-            eng.store.create, name=str(payload.get("name") or ""), members=members,
-            workspace=str(payload.get("workspace") or ""), commander_kind=kind, commander_ref=ref,
-            budget_per_hour=payload.get("budget_per_hour", DEFAULT_BUDGET_PER_HOUR),
-            max_rounds=payload.get("max_rounds", DEFAULT_MAX_ROUNDS),
-            offline_policy=str(payload.get("offline_policy") or "free"),
-            summary_writer=str(payload.get("summary_writer") or ""),
-        )
-        return await eng.view(chat.id)
-
-    view = await _guard(session, msg_id, msg_type, run())
+    view = await _guard(session, msg_id, msg_type, create_chat(eng, payload))
     if view is not None:
         await session.send_json(make_response(msg_id, msg_type, {"chat": view}))
         await eng.emit_changed(view["id"])
+
+
+async def create_chat(eng: GroupChatEngine, payload: dict) -> dict[str, Any]:
+    """Create a chat from group_chat.create's payload; its view. The caller
+    emits the change (group_chat.create, group_chat_create)."""
+    members = _check_members(payload.get("members"))
+    kind = str(payload.get("commander_kind") or "")
+    ref = str(payload.get("commander_ref") or "")
+    if "commander_kind" not in payload and members:
+        # Default: the first member moderates; a commander's body is bound by its commander id.
+        kind, ref = _default_commander(members[0])
+    chat = await asyncio.to_thread(
+        eng.store.create, name=str(payload.get("name") or ""), members=members,
+        workspace=str(payload.get("workspace") or ""), commander_kind=kind, commander_ref=ref,
+        budget_per_hour=payload.get("budget_per_hour", DEFAULT_BUDGET_PER_HOUR),
+        max_rounds=payload.get("max_rounds", DEFAULT_MAX_ROUNDS),
+        offline_policy=str(payload.get("offline_policy") or "free"),
+        summary_writer=str(payload.get("summary_writer") or ""),
+    )
+    return await eng.view(chat.id)
 
 
 def _default_commander(pane_id: str) -> tuple[str, str]:
@@ -279,18 +282,20 @@ async def group_chat_update(session: Any, msg_id: str, msg_type: str, payload: d
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "update needs a changes object"))
         return
 
-    async def run() -> dict[str, Any]:
-        if changes.get("commander_kind") == "pane":
-            ids = [m.pane_id for m in await asyncio.to_thread(eng.store.members, chat_id)]
-            if str(changes.get("commander_ref") or "") not in ids:
-                raise GroupChatInvalid("a chat-only commander must be a member")
-        await asyncio.to_thread(eng.store.update, chat_id, changes)
-        return await eng.view(chat_id)
-
-    view = await _guard(session, msg_id, msg_type, run())
+    view = await _guard(session, msg_id, msg_type, update_chat(eng, chat_id, changes))
     if view is not None:
         await session.send_json(make_response(msg_id, msg_type, {"chat": view}))
         await eng.emit_changed(chat_id)
+
+
+async def update_chat(eng: GroupChatEngine, chat_id: str, changes: dict) -> dict[str, Any]:
+    """Apply group_chat.update's changes; the chat's view. The caller emits."""
+    if changes.get("commander_kind") == "pane":
+        ids = [m.pane_id for m in await asyncio.to_thread(eng.store.members, chat_id)]
+        if str(changes.get("commander_ref") or "") not in ids:
+            raise GroupChatInvalid("a chat-only commander must be a member")
+    await asyncio.to_thread(eng.store.update, chat_id, changes)
+    return await eng.view(chat_id)
 
 
 async def group_chat_delete(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
@@ -298,15 +303,17 @@ async def group_chat_delete(session: Any, msg_id: str, msg_type: str, payload: d
         return
     eng = engine()
     chat_id = str(payload.get("id") or "")
-    async def run() -> bool:
-        await asyncio.to_thread(eng.store.delete, chat_id)
-        return True
-
-    if await _guard(session, msg_id, msg_type, run()) is None:
+    if await _guard(session, msg_id, msg_type, delete_chat(eng, chat_id)) is None:
         return
-    eng.forget(chat_id)
     await session.send_json(make_response(msg_id, msg_type, {"id": chat_id}))
     await eng.emit_changed(chat_id)
+
+
+async def delete_chat(eng: GroupChatEngine, chat_id: str) -> bool:
+    """Delete a chat and forget its runtime state. The caller emits."""
+    await asyncio.to_thread(eng.store.delete, chat_id)
+    eng.forget(chat_id)
+    return True
 
 
 async def group_chat_members(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
@@ -315,23 +322,24 @@ async def group_chat_members(session: Any, msg_id: str, msg_type: str, payload: 
         return
     eng = engine()
     chat_id = str(payload.get("id") or "")
-
-    async def run() -> dict[str, Any]:
-        for pane_id in _check_members(payload.get("add")) if payload.get("add") else []:
-            await asyncio.to_thread(eng.store.add_member, chat_id, pane_id)
-        for pane_id in payload.get("remove") or []:
-            await asyncio.to_thread(eng.store.remove_member, chat_id, str(pane_id))
-        modes = payload.get("modes") or {}
-        if not isinstance(modes, dict):
-            raise GroupChatInvalid("modes must be an object")
-        for pane_id, mode in modes.items():
-            await asyncio.to_thread(eng.store.set_member, chat_id, str(pane_id), mode=mode, pass_streak=0)
-        return await eng.view(chat_id)
-
-    view = await _guard(session, msg_id, msg_type, run())
+    view = await _guard(session, msg_id, msg_type, change_members(eng, chat_id, payload))
     if view is not None:
         await session.send_json(make_response(msg_id, msg_type, {"chat": view}))
         await eng.emit_changed(chat_id)
+
+
+async def change_members(eng: GroupChatEngine, chat_id: str, payload: dict) -> dict[str, Any]:
+    """Apply group_chat.members' add / remove / modes; the chat's view. The caller emits."""
+    for pane_id in _check_members(payload.get("add")) if payload.get("add") else []:
+        await asyncio.to_thread(eng.store.add_member, chat_id, pane_id)
+    for pane_id in payload.get("remove") or []:
+        await asyncio.to_thread(eng.store.remove_member, chat_id, str(pane_id))
+    modes = payload.get("modes") or {}
+    if not isinstance(modes, dict):
+        raise GroupChatInvalid("modes must be an object")
+    for pane_id, mode in modes.items():
+        await asyncio.to_thread(eng.store.set_member, chat_id, str(pane_id), mode=mode, pass_streak=0)
+    return await eng.view(chat_id)
 
 
 async def group_chat_post(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:

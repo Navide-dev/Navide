@@ -440,3 +440,17 @@ describe('plan_set_pinned: one plan pin of the Plans list (0.2.58)', () => {
     }))).resolves.toEqual({ ok: false, error: 'disk full', error_code: 'ACTION_FAILED' })
   })
 })
+
+describe('plugins admin actions', () => {
+  it('are dispatched to the admin deps, before the disable/enable/update parser', async () => {
+    const setNetworkStrict = vi.fn(async () => ({ before: false, networkStrict: true }))
+    const d = deps({ admin: { setNetworkStrict } as never })
+    const admin = { request_id: 'pa:30', action: 'networkStrict', plugin_id: 'nerdtechnic.devmap', requester, args: { strict: true } }
+    await expect(answerPluginAgentAction(admin, d)).resolves.toEqual({
+      ok: true, admin: true, action: 'networkStrict', pluginId: 'nerdtechnic.devmap', result: { before: false, networkStrict: true },
+    })
+    expect(setNetworkStrict).toHaveBeenCalledWith('nerdtechnic.devmap', true)
+    expect(d.setDisabled).not.toHaveBeenCalled()
+    await expect(answerPluginAgentAction(admin, deps())).resolves.toEqual({ ok: false, error: 'Navide cannot do this now', error_code: 'ACTION_FAILED' })
+  })
+})

@@ -146,6 +146,33 @@ def test_the_tool_is_registered_last() -> None:
     assert core_names[-5:] == ["devices_block", "devices_unblock", "devices_unpair", "devices_defer",
                                "devices_rebuild_trust"]
     core_names = core_names[:-5]
+    # after 0.2.57's window admin tools (window_admin_tools.py),
+    assert core_names[-12:] == ["settings_app_update_status", "settings_app_update_check", "settings_app_update_download",
+                                "settings_app_update_install", "settings_app_update_set", "workspace_reorder_tabs",
+                                "window_detach_group", "cli_minimize_pane", "cli_collapse_pane", "cli_mute_pane",
+                                "workspace_recent_pin", "workspace_recent_remove"]
+    core_names = core_names[:-12]
+    # after 0.2.57's plugin admin tools (plugin_admin_tools.py),
+    assert core_names[-12:] == ["plugins_enable_all", "plugins_set_network_strict",
+                                "plugins_set_prerelease", "plugins_set_notify_agents", "plugins_restart",
+                                "plugins_pack_list", "plugins_pack_remove", "plugins_dev_reload", "plugins_dev_remove",
+                                "marketplace_testplace_join", "marketplace_testplace_leave",
+                                "marketplace_testplace_manage"]
+    core_names = core_names[:-12]
+    # after 0.2.57's gated system tools (gated_system_tools.py),
+    assert core_names[-14:] == ["scheduler_system_list", "scheduler_system_set_enabled", "scheduler_system_remove",
+                                "pipeline_webhook_list", "pipeline_webhook_create", "pipeline_webhook_set_enabled",
+                                "pipeline_webhook_set_unattended", "pipeline_webhook_rotate", "channels_unbind_many",
+                                "cli_failover_set_policy", "share_rekey", "share_export", "share_import_preview",
+                                "share_import_apply"]
+    core_names = core_names[:-14]
+    # after 0.2.57's gated admin tools (gated_admin_tools.py; its skills_* ones
+    # are filtered out above),
+    assert core_names[-10:] == ["cli_account_add", "cli_account_delete", "mcp_servers_upsert",
+                                "mcp_servers_set_enabled", "memory_save", "memory_restore",
+                                "group_chat_create", "group_chat_update", "group_chat_members",
+                                "group_chat_delete"]
+    core_names = core_names[:-10]
     # after 0.2.57's changes the window already offers (ui_parity_tools.py),
     assert core_names[-7:] == ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
                                "workspace_set_display_name", "cli_reorder_pane",

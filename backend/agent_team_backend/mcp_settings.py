@@ -148,9 +148,10 @@ class MCPStdioServerSetting(_MCPServerBase):
     @classmethod
     def validate_env(cls, value: dict[str, str]) -> dict[str, str]:
         clean: dict[str, str] = {}
-        for key, env_value in value.items():
+        for n, (key, env_value) in enumerate(value.items(), 1):
             if not _ENV_KEY_RE.match(key):
-                raise ValueError(f"invalid env key: {key}")
+                # By position: a key pasted into the name would be quoted.
+                raise ValueError(f"invalid env key at #{n}")
             if not isinstance(env_value, str):
                 raise ValueError("env values must be strings")
             if len(env_value) > 4096 or _CONTROL_CHARS_RE.search(env_value):
@@ -179,9 +180,10 @@ class _MCPRemoteServerSetting(_MCPServerBase):
     @classmethod
     def validate_headers(cls, value: dict[str, str]) -> dict[str, str]:
         clean: dict[str, str] = {}
-        for key, header_value in value.items():
+        for n, (key, header_value) in enumerate(value.items(), 1):
             if not _HEADER_KEY_RE.match(key):
-                raise ValueError(f"invalid header name: {key}")
+                # By position: a key pasted into the name would be quoted.
+                raise ValueError(f"invalid header name at #{n}")
             if not isinstance(header_value, str):
                 raise ValueError("header values must be strings")
             if len(header_value) > 4096 or _CONTROL_CHARS_RE.search(header_value):

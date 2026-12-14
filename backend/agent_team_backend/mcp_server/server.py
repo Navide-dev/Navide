@@ -7047,6 +7047,13 @@ _DEDICATED_CLOSE_ACTIONS = {
     # Types a question into panes for a run cli_multi_ask started; cli_multi_ask is
     # what checks the caller asks as itself, in its own workspace.
     "ui.arena.dispatchAnswerRun": "cli_multi_ask",
+    # Changes the user confirms through the change gate (window_admin_tools);
+    # a raw invoke would skip the confirmation and its record.
+    "ui.tab.reorder": "workspace_reorder_tabs",
+    "ui.tab.detach": "window_detach_group",
+    "ui.pane.minimize": "cli_minimize_pane",
+    "ui.pane.collapse": "cli_collapse_pane",
+    "ui.pane.mute": "cli_mute_pane",
 }
 
 
@@ -9171,8 +9178,8 @@ async def memory_list(
     vendor reads at startup, in this project and in the user's home. Read them
     before writing something that has to live alongside them — a convention the
     project already states, or the reason another vendor behaves differently
-    from you. Read-only: editing an instruction file is the user's decision,
-    made in Settings, and there is no tool here for it.
+    from you. Read-only: memory_save and memory_restore change one, after the
+    user confirms.
 
     Called with no path this lists metadata only — {workspace_path, files,
     agents}. Each file is {scope (user / project), path, relative, readers (the
@@ -9226,9 +9233,9 @@ async def mcp_list(ctx: Context) -> dict[str, Any]:
     keeps in its own config (`~/.claude.json`, `~/.codex/config.toml`, ...)
     are reflected as that file states them. Read it to learn what a server is
     called, whether it is up, and how many tools it exposes before telling the
-    user a capability is missing. Read-only — adding, enabling or editing a
-    server is the user's decision, made in Settings; there is no tool here for
-    it.
+    user a capability is missing. Read-only — mcp_servers_upsert and
+    mcp_servers_set_enabled add, change or turn a server on or off, after the
+    user confirms.
 
     Returns {servers, native, agents}. Each managed server is {name, enabled,
     transport, command, args, env} or {name, enabled, transport, url, headers},
@@ -13162,9 +13169,10 @@ async def plugins_disable_all(ctx: Context) -> dict[str, Any]:
     that every third-party plugin is stopped. The bundled Navide plugins are
     not touched.
 
-    This can only stop. Turning the switches back on ("Resume all") is the
-    user's alone, in Navide's Settings; plugins_enable can enable again only a
-    plugin an agent stopped, and none the user stopped.
+    Turning the switches back on ("Resume all") is plugins_enable_all: an
+    agent cannot decide it by itself; with the user's instruction it runs,
+    without one the user is asked in Navide. plugins_enable can enable again
+    only a plugin an agent stopped, and none the user stopped.
 
     Returns {ok: true, stopped: [plugin ids], failed: [plugin ids]} or {ok:
     false, error, error_code} (HOST_UNAVAILABLE, ACTION_FAILED).
@@ -14269,6 +14277,18 @@ from . import change_tools as _change_tools  # noqa: E402,F401
 # Registered last (0.2.58, plan mcp-agent_fb0090 P3): changes the window
 # already offers, through the change gate.
 from . import ui_parity_tools as _ui_parity_tools  # noqa: E402,F401
+# Registered after those (0.2.57): accounts, MCP servers, instruction files, skills
+# and group chats the window manages, through the change gate.
+from . import gated_admin_tools as _gated_admin_tools  # noqa: E402,F401
+# Right after them: system scheduled jobs, webhook triggers, chat bindings, the
+# quota account switch, share links and settings bundles.
+from . import gated_system_tools as _gated_system_tools  # noqa: E402,F401
+# Right after them: what the user manages about Navide plugins (resume all,
+# a plugin's switches, packs, developer folders, Testplace).
+from . import plugin_admin_tools as _plugin_admin_tools  # noqa: E402,F401
+# Right after them: Navide app updates, a workspace's tabs, a pane's minimize,
+# collapse and mute, the recent workspaces list and detaching a tab group.
+from . import window_admin_tools as _window_admin_tools  # noqa: E402,F401
 # Registered after those (0.2.57 T9): the account window's trust actions on
 # other machines, through the change gate.
 from . import device_tools as _device_tools  # noqa: E402,F401

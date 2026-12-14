@@ -9,6 +9,7 @@ import type { DisableSource } from './pluginDisableSource'
 import { compareSemver, isValidManifestV2PluginId } from './pluginManifestV2'
 import { randomUUID } from 'node:crypto'
 import type { AgentInitiatorCaller, AuthenticatedInitiator } from './pluginCapabilityBroker'
+import { answerPluginAdminAction, isPluginAdminAction, type PluginAdminActionDeps } from './pluginAgentAdminAction'
 
 /** Who asked, as the backend resolved it from the MCP credential. */
 export type PluginAgentRequester = PluginApprovalRequest['requester']
@@ -107,6 +108,8 @@ export interface PluginAgentActionDeps {
   /** plan_set_pinned: pin or unpin one plan of a workspace in the Plans
    *  storage; null while that storage is unavailable. */
   setPlanPinned?(workspacePath: string, relPath: string, pinned: boolean): Promise<{ before: string[]; after: string[] } | null>
+  /** The plugins admin actions (pluginAgentAdminAction.ts). */
+  admin?: PluginAdminActionDeps
 }
 
 const REQUESTER_KEYS = ['paneId', 'paneName', 'workspace', 'callerKind']
@@ -131,7 +134,7 @@ function nullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string'
 }
 
-function parseRequester(value: unknown): PluginAgentRequester | null {
+export function parseRequester(value: unknown): PluginAgentRequester | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
   // S8-M1: `tainted` is optional and only ever true (a pane that read third-party content).
@@ -322,6 +325,7 @@ export async function answerPluginAgentAction(
   value: unknown,
   deps: PluginAgentActionDeps,
 ): Promise<PluginAgentActionAnswer> {
+  if (isPluginAdminAction(value)) return answerPluginAdminAction(value, deps.admin)
   const request = parsePluginAgentActionRequest(value)
   if (!request) return { ok: false, error: 'plugin agent action is malformed', error_code: 'BAD_REQUEST' }
   const { action, pluginId, requester } = request

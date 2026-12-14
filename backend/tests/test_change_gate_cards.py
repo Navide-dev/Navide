@@ -618,7 +618,7 @@ def test_every_gate_kind_has_a_first_line_of_its_own() -> None:
 def test_a_kind_without_wording_keeps_the_generic_question() -> None:
     request = _request("something.else", {"id": "x", "label": "X"})
     assert change_gate_text.card_text(request, "zh-TW").split("\n")[:2] == [
-        "lead 想做這項變更，要執行嗎？", "internal summary"]
+        "lead 想做一項修改，要執行嗎？", "internal summary"]
 
 
 def test_a_one_off_schedule_reads_without_a_double_colon() -> None:
@@ -728,7 +728,7 @@ def test_the_window_card_lists_every_item_the_chat_card_counts_past() -> None:
 
 def test_the_window_card_of_an_unworded_kind_keeps_its_summary_and_names_an_outside_tool() -> None:
     card = change_gate_text.window_card(WINDOW_REQUESTS["a kind without wording"], "zh-TW")
-    assert card["title"] == "外部工具 想做這項變更，要執行嗎？"
+    assert card["title"] == "外部工具 想做一項修改，要執行嗎？"
     assert card["lines"] == ["Remove the phone"]
     assert card["items"] == [{"id": "d1", "lines": ["Phone"]}]
     assert card["notes"] == []
