@@ -889,19 +889,20 @@ def _chat_detail(fields: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _elsewhere(actor: dict[str, Any], pane_ids: list[Any]) -> dict[str, str]:
+def _elsewhere(actor: dict[str, Any], pane_ids: list[Any]) -> list[list[str]]:
     """The panes among ``pane_ids`` outside the caller's workspace, as
-    {name: workspace folder}; "" for a workspace that is not known, which
+    [name, workspace folder] pairs (two of them may share a name); "" for a
+    workspace that is not known, which
     counts as outside. Named on the card, and in the summary of a change the
     user's instruction carried out."""
     from agent_team_backend import agent_messaging, change_gate
 
-    out: dict[str, str] = {}
+    out: list[list[str]] = []
     for pane_id in dict.fromkeys(str(p) for p in pane_ids if p):
         pane = agent_messaging.get(pane_id)
         space = pane.workspace_path if pane else ""
         if change_gate._cross_workspace(actor, space, []):
-            out[_pane_name(pane_id)] = pane.workspace_label if pane and space else ""
+            out.append([_pane_name(pane_id), pane.workspace_label if pane and space else ""])
     return out
 
 
@@ -999,7 +1000,9 @@ async def group_chat_update(id: str, changes: dict[str, Any], ctx: Context, user
         return {"ok": True, "chat": view, "before": before, "after": {key: view.get(key) for key in changes}}
 
     commander_kind = changes.get("commander_kind", chat.commander_kind)
-    commander = [changes.get("commander_ref")] if commander_kind == "pane" else []
+    # Turning the commander into a pane takes in the one already named, too.
+    commander = ([changes.get("commander_ref", chat.commander_ref)]
+                 if commander_kind == "pane" and ({"commander_kind", "commander_ref"} & set(changes)) else [])
     elsewhere = _elsewhere(_actor(caller), [*commander, changes.get("summary_writer")])
     return await _gated(caller, "group_chat.update", f"Change group chat {chat.name!r}",
                         {"id": chat.id, "label": chat.name,

@@ -1616,10 +1616,11 @@ def _field_lines(rest: dict[str, Any], code: str) -> list[str]:
         if field_name == "env_values" and isinstance(value, dict):
             hidden = "（值不顯示）" if code == "zh-TW" else "(value hidden)"
             value = [f"{clean(k)}={hidden if v in (REDACTED, '') else clean(v, None)}" for k, v in value.items()]
-        if field_name == "elsewhere" and isinstance(value, dict):
+        if field_name == "elsewhere" and isinstance(value, list):
             unknown, opening, closing = ("不明的工作區", "（", "）") if code == "zh-TW" else (
                 "an unknown workspace", " (", ")")
-            value = [f"{clean(k)}{opening}{clean(v) if v else unknown}{closing}" for k, v in value.items()]
+            value = [f"{clean(pair[0])}{opening}{clean(pair[1]) if pair[1] else unknown}{closing}"
+                     for pair in value if isinstance(pair, (list, tuple)) and len(pair) == 2]
         if isinstance(value, dict):
             pair = "{}：{}" if code == "zh-TW" else "{}: {}"
             names = _VALUES[code]["update_setting"] if field_name == "update_settings" else {}
