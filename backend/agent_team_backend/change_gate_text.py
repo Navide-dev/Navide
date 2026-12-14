@@ -444,6 +444,9 @@ _STRINGS = {
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
         "decided_failed": "沒有套用：{reason}", "not_applied": "沒有套用。",
+        "elsewhere_completed": "這項變更已經在電腦上核准並套用。",
+        "elsewhere_failed": "這項變更已經在電腦上核准，但沒能套用。",
+        "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -461,6 +464,9 @@ _STRINGS = {
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
         "decided_failed": "Not applied: {reason}", "not_applied": "Not applied.",
+        "elsewhere_completed": "This change was approved and applied on the computer.",
+        "elsewhere_failed": "This change was approved on the computer but could not be applied.",
+        "elsewhere_rejected": "This change was turned down on the computer.",
     },
 }
 
@@ -2322,12 +2328,24 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
     return lines
 
 
+#: The error of an item a chat approved after the computer had turned it down.
+REJECTED_ELSEWHERE = "rejected-elsewhere"
+
+
+def decided_elsewhere_text(status: str, lang: str = "") -> str:
+    """What a chat whose answer came too late is told once the computer's
+    decision is done (``status``: completed, failed or rejected)."""
+    return s(f"elsewhere_{status}", lang)
+
+
 def failure_text(error: Any, lang: str = "") -> str:
     """What a chat is told when an approved change was not carried out. A
     synced record's reason comes as a code (``sync:<why>``) and is worded;
     any other error is told only as not applied, never in its own words."""
     code = _lang(lang)
     text = str(error or "")
+    if text == REJECTED_ELSEWHERE:
+        return decided_elsewhere_text("rejected", code)
     if not text.startswith("sync:"):
         return s("not_applied", code)
     reason = _SYNC_TEXT[code].get(text[len("sync:"):]) or _SYNC_TEXT[code]["not_written"]
