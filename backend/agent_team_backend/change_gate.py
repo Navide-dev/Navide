@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from . import user_commands
-from .change_gate_text import IRREVERSIBLE_DELETES
+from .change_gate_text import IRREVERSIBLE_DELETES, STILL_WORKING
 
 log = logging.getLogger(__name__)
 
@@ -229,6 +229,9 @@ class _Request:
     #: Turned down in its chat while the computer was carrying it out: that
     #: chat hears how it went once it is settled.
     rejected_too_late: bool = False
+    #: Approved in its chat while the computer, deciding it first, was still
+    #: carrying it out: that chat hears how it went once it is settled.
+    awaiting_outcome: bool = False
 
     def public(self) -> dict[str, Any]:
         return {
@@ -533,6 +536,8 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
 
     for item in items:
         res = by_id.get(item["id"]) or {"id": item["id"], "ok": False, "error": "not applied"}
+        if res.get("error") == STILL_WORKING:
+            continue  # its outcome is audited when it is settled
         if not res.get("ok"):
             await run_in_db_thread(lambda item=item, res=res: audit().add(
                 kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
@@ -802,6 +807,11 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         await run_in_db_thread(_audit_items, rec, "failed", chosen)
         await _announce(rec)
         return {"ok": False, "error_code": "apply-failed", "error": str(err)}
+    if any(r.get("error") == STILL_WORKING for r in results):
+        # Still being carried out elsewhere: settled from there, as a request
+        # still pending (its buttons stay spent).
+        rec.status, rec.result, rec.awaiting_outcome = "pending", results, True
+        return {"ok": True, "status": "waiting", "results": results}
     rec.status, rec.result = "completed", results
     await _announce(rec)
     return {"ok": True, "status": "completed", "results": results}
@@ -820,7 +830,7 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
     await run_in_db_thread(_audit_items, rec, "confirmed" if status == "completed" else status)
     await _announce(rec)
     ref = dict(rec.chat_ref or {})
-    if rec.rejected_too_late and status in ("completed", "failed") and ref.get("channel") \
+    if (rec.rejected_too_late or rec.awaiting_outcome) and status in ("completed", "failed") and ref.get("channel") \
             and post_summary_to_chat is not None:
         from .change_gate_text import decided_elsewhere_text
 

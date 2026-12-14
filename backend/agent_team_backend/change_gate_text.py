@@ -447,6 +447,7 @@ _STRINGS = {
         "elsewhere_completed": "這項變更已經在電腦上核准並套用。",
         "elsewhere_failed": "這項變更已經在電腦上核准，但沒能套用。",
         "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
+        "still_working": "電腦還在處理，有結果會再通知你。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -467,6 +468,7 @@ _STRINGS = {
         "elsewhere_completed": "This change was approved and applied on the computer.",
         "elsewhere_failed": "This change was approved on the computer but could not be applied.",
         "elsewhere_rejected": "This change was turned down on the computer.",
+        "still_working": "The computer is still working on this; you'll get the result when it's done.",
     },
 }
 
@@ -2330,6 +2332,9 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
 
 #: The error of an item a chat approved after the computer had turned it down.
 REJECTED_ELSEWHERE = "rejected-elsewhere"
+#: The error of an item a chat approved while the computer, deciding it
+#: first, had not finished yet: the chat hears the result once it has.
+STILL_WORKING = "still-working"
 
 
 def decided_elsewhere_text(status: str, lang: str = "") -> str:
@@ -2359,6 +2364,8 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     code = _lang(lang)
     if out.get("error_code") == "apply-failed":
         return s("not_applied", code)  # it crashed: not "cancelled", and not its error text
+    if out.get("status") == "waiting":
+        return s("still_working", code)
     if out.get("status") != "completed":
         return s("decided_no", code)
     results = [r for r in out.get("results") or [] if isinstance(r, dict)]
