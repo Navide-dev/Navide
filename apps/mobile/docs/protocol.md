@@ -295,6 +295,15 @@ Reply: `{type:"mobile.confirm.answer.result", reqId, confirmId, state, reason?}`
 with `state` `approved`, `rejected`, `gone` (already decided or expired) or
 `refused` (`stale`, `replay`, `changed`, `bad_signature`).
 
+### Errors from the computer
+
+`{type:"error", code, reqId}` comes only from the relay (`desktop_offline`,
+`rate_limited`, `bad_request`, …). An error found by the computer is carried
+in that request's own result frame: `error` with a code, next to the empty or
+partial result, e.g. `{type:"mobile.dispatch.statuses", deviceId, reqId,
+items:[], error:"bad_request"}`. `mobile.settings.values` for unknown ids has
+an empty `items`.
+
 ### Checks on every signed frame
 
 As for dispatch and answers: the signature by the phone's pairing key,
