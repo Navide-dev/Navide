@@ -234,6 +234,23 @@
         }
       }
     },
+    "pairing_codeMismatch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The digits don't match your computer. Pair again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "數字和電腦上的不一樣，請重新配對。"
+          }
+        }
+      }
+    },
     "pairing_connecting": {
       "extractionState": "manual",
       "localizations": {
@@ -281,6 +298,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "已和 %1$@ 配對"
+          }
+        }
+      }
+    },
+    "pairing_enterCode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the six digits shown on your computer"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入電腦上顯示的六位數"
+          }
+        }
+      }
+    },
+    "pairing_enterCodeBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Then choose Trust this phone there."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再在電腦上選「信任這台手機」。"
           }
         }
       }

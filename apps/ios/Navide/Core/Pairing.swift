@@ -153,3 +153,38 @@ func acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, fram
         desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: offer.desktopName ?? cleanDesktopName(str(f["deviceName"])) ?? offer.desktopId, signingKey: offer.desktopKey)]
     )
 }
+
+/// A pairing started from a link opened outside the app: nothing is stored
+/// until the user has typed the digits their computer shows and they match
+/// this phone's. An approval that comes first waits here, in memory.
+struct LinkPairingGate {
+    enum Typed: Equatable { case incomplete, matched, mismatch }
+
+    let code: String
+    private(set) var matched = false
+    private var held: Credential?
+
+    init(code: String) { self.code = code }
+
+    /// The digits typed so far.
+    mutating func type(_ digits: String) -> Typed {
+        guard digits.count >= code.count else { return .incomplete }
+        guard digits == code else { held = nil; return .mismatch }
+        matched = true
+        return .matched
+    }
+
+    /// The approval; returned to store only once the digits matched.
+    mutating func approved(_ credential: Credential) -> Credential? {
+        if matched { return credential }
+        held = credential
+        return nil
+    }
+
+    /// The approval held for the digits, once they matched.
+    mutating func release() -> Credential? {
+        guard matched else { return nil }
+        defer { held = nil }
+        return held
+    }
+}

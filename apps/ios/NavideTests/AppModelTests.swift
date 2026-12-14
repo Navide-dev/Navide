@@ -163,7 +163,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.shareLinks[key])
         model.answerConfirm(try XCTUnwrap(model.confirms.first), .approve)
         await waitUntil { model.shareLinks[key] != nil }
-        XCTAssertTrue(try XCTUnwrap(model.shareLinks[key]).hasPrefix("https://example.com/s/demo-"))
+        XCTAssertTrue(try XCTUnwrap(model.shareLinks[key]).hasPrefix("https://share.navide.dev/s/demo-"))
     }
 
     func testSettingsFromTheDemoComputer() async throws {

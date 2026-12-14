@@ -21,10 +21,24 @@ final class SettingsVectorTests: XCTestCase {
         let seed = bytes(try XCTUnwrap(str(file["seedHex"])))
         XCTAssertEqual(toBase64Url(Ed25519.publicKey(seed: seed)), str(file["publicKey"]))
         let cases = try XCTUnwrap(file["cases"] as? [JSONObject])
-        XCTAssertEqual(cases.count, 15)
+        XCTAssertGreaterThanOrEqual(cases.count, 15)
         for c in cases {
             let name = str(c["name"]) ?? "?"
             let i = try XCTUnwrap(c["inputs"] as? JSONObject, name)
+            if str(c["kind"]) == "shareSeal" {
+                // The phone's reply key is the bytes first, first+1, … (32 of them).
+                let first = try XCTUnwrap((i["replyPrivateFirstByte"] as? NSNumber)?.intValue, name)
+                let key = try ShareReplyKey(raw: (0..<32).map { UInt8(first + $0) })
+                XCTAssertEqual(key.publicKey, str(i["replyPublic"]), name)
+                let sealed = try XCTUnwrap(SealedLink(json: c["sealed"]), name)
+                let (reqId, phoneId, deviceId) = (str(i["reqId"])!, str(i["phoneId"])!, str(i["deviceId"])!)
+                XCTAssertEqual(String(decoding: shareUrlInfo(reqId: reqId, phoneId: phoneId, deviceId: deviceId), as: UTF8.self), str(c["info"]), name)
+                XCTAssertEqual(key.decrypt(sealed, reqId: reqId, phoneId: phoneId, deviceId: deviceId), str(c["url"]), name)
+                if !sealed.sig.isEmpty {
+                    XCTAssertEqual(key.open(sealed, reqId: reqId, phoneId: phoneId, deviceId: deviceId, signingKey: str(file["publicKey"])!), str(c["url"]), name)
+                }
+                continue
+            }
             if str(c["kind"]) == "view" {
                 // Signed by the computer: the phone only checks, with the key from the case.
                 let view = SignedView(verb: str(i["verb"])!, deviceId: str(i["deviceId"])!, reqId: str(i["reqId"])!,

@@ -126,5 +126,26 @@ final class PairingCryptoTests: XCTestCase {
         // A cut that ends on a space drops it.
         XCTAssertEqual(cleanDesktopName(String(repeating: "a", count: 63) + "  b"), String(repeating: "a", count: 63))
     }
+
+    func testALinkPairingStoresNothingUntilTheTypedDigitsMatch() {
+        let credential = Credential(phoneId: "p", token: "fake-" + "t", desktops: [])
+        // Approval first: held, then released by the right digits.
+        var gate = LinkPairingGate(code: "123456")
+        XCTAssertNil(gate.approved(credential))
+        XCTAssertNil(gate.release())
+        XCTAssertEqual(gate.type("123"), .incomplete)
+        XCTAssertEqual(gate.type("123456"), .matched)
+        XCTAssertEqual(gate.release(), credential)
+        XCTAssertNil(gate.release())
+        // Digits first: the approval passes straight through.
+        var early = LinkPairingGate(code: "123456")
+        XCTAssertEqual(early.type("123456"), .matched)
+        XCTAssertEqual(early.approved(credential), credential)
+        // Wrong digits: the held approval is dropped and nothing is ever released.
+        var wrong = LinkPairingGate(code: "123456")
+        XCTAssertNil(wrong.approved(credential))
+        XCTAssertEqual(wrong.type("123450"), .mismatch)
+        XCTAssertNil(wrong.release())
+    }
 }
 

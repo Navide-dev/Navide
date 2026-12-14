@@ -8,6 +8,8 @@ private enum Step: Equatable {
     case error(String)
     /// A navide://pair link waits for the user to choose Connect.
     case confirm(PairOffer)
+    /// A pairing started from a link: the user types the digits their computer shows.
+    case enterCode(String)
 }
 
 private func errorKey(_ code: PairErrorCode) -> String {
@@ -35,6 +37,10 @@ struct PairingView: View {
     @State private var session: PairSession?
     @State private var task: Task<Void, Never>?
     @State private var scanned = false
+    /// Set for a pairing from a link opened outside the app: the user must type the digits.
+    @State private var typed = ""
+    @State private var gate: LinkPairingGate?
+    @FocusState private var typing: Bool
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
@@ -114,6 +120,22 @@ struct PairingView: View {
             para(L("pairing_waitingBody"))
             ProgressView()
             quiet(L("pairing_cancel"), action: cancel)
+        case .enterCode(let code):
+            title(L("pairing_enterCode"))
+            TextField("", text: $typed)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(.system(size: 36, weight: .bold).monospacedDigit())
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 220)
+                .textFieldStyle(.roundedBorder)
+                .disabled(gate?.matched == true)
+                .focused($typing)
+                .onAppear { typing = true }
+                .onChange(of: typed) { _, value in checkTyped(value) }
+            para(L("pairing_enterCodeBody"))
+            if gate?.matched == true { ProgressView() }
+            quiet(L("pairing_cancel"), action: cancel)
         case .error(let message):
             para(message, danger: true)
             primary(L("pairing_tryAgain")) { step = .start }
@@ -125,7 +147,7 @@ struct PairingView: View {
                 .lineLimit(3)
             primary(L("pairing_linkConnect")) {
                 scanned = true
-                begin(offer)
+                begin(offer, fromLink: true)
             }
             quiet(L("pairing_cancel")) { step = .start }
         }
@@ -172,20 +194,30 @@ struct PairingView: View {
         begin(offer)
     }
 
-    private func begin(_ offer: PairOffer) {
+    private func begin(_ offer: PairOffer, fromLink: Bool = false) {
+        typed = ""
+        gate = nil
         task = Task { @MainActor in
             step = .contacting
             do {
                 let s = try await model.startPairing(offer)
                 session = s
-                step = .waiting(s.code)
+                if fromLink { gate = LinkPairingGate(code: s.code) }
+                step = fromLink ? .enterCode(s.code) : .waiting(s.code)
                 let credential = try await s.approved()
                 session = nil
-                model.paired(credential)
+                // From a link the approval waits for the typed digits; it is stored only once they match.
+                if gate == nil {
+                    model.paired(credential)
+                } else if let ready = gate?.approved(credential) {
+                    model.paired(ready)
+                }
             } catch is CancellationError {
                 session = nil
+                gate = nil
             } catch {
                 session = nil
+                gate = nil
                 if Task.isCancelled { return }
                 step = .error(L(errorKey((error as? PairErrorCode) ?? .network)))
             }
@@ -200,11 +232,32 @@ struct PairingView: View {
         case .start, .error: step = .confirm(offer)
         default: break
         }
+        #if DEBUG
+        if LaunchOptions.linkConnect, model.demo != nil, case .confirm(let o) = step { scanned = true; begin(o, fromLink: true) }
+        #endif
     }
 
     private func cancel() {
         session?.cancel()
         task?.cancel()
+        gate = nil
         step = .start
+    }
+
+    /// Six digits typed: the same as this phone's goes on; anything else ends this pairing.
+    private func checkTyped(_ value: String) {
+        let digits = value.filter(\.isNumber)
+        if digits != value { typed = digits; return }
+        switch gate?.type(digits) {
+        case .matched:
+            if let credential = gate?.release() { model.paired(credential) }
+        case .mismatch:
+            session?.cancel()
+            task?.cancel()
+            gate = nil
+            step = .error(L("pairing_codeMismatch"))
+        default:
+            break
+        }
     }
 }

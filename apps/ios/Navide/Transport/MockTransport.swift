@@ -375,9 +375,9 @@ final class MockTransport: Transport {
                 self.after(0.4) {
                     let approved = decision == .approve
                     var f: JSONObject = ["type": "mobile.confirm.answer.result", "reqId": reqId, "confirmId": card.confirmId, "state": approved ? "approved" : "rejected"]
-                    if approved, let sealed = sealShareLink("https://example.com/s/demo-" + newNonce().prefix(8), replyKey: share.replyKey,
-                                                            reqId: share.reqId, phoneId: mockPhone, deviceId: self.deviceId) {
-                        f["sealed"] = ["epk": sealed.epk, "nonce": sealed.nonce, "ct": sealed.ct]
+                    if approved, let sealed = sealShareLink("https://share.navide.dev/s/demo-" + newNonce().prefix(8), replyKey: share.replyKey,
+                                                            reqId: share.reqId, phoneId: mockPhone, deviceId: self.deviceId, signingSeed: demoSeed) {
+                        f["sealed"] = ["epk": sealed.epk, "nonce": sealed.nonce, "ct": sealed.ct, "sig": sealed.sig]
                     }
                     self.emitFrame(f)
                     self.emitter.emit(.confirmCleared(deviceId: card.deviceId, confirmId: card.confirmId, outcome: approved ? "approved" : "rejected"))
