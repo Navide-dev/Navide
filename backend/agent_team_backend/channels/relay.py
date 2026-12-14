@@ -78,6 +78,16 @@ FREE_TEXT_AGENTS = frozenset({"claude", "antigravity", "kimi", "mcode"})
 # Keep in sync with PERMANENT_ALLOW_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
 PERMANENT_ALLOW_AGENTS = frozenset({"grok"})
 
+# Copilot's folder-trust box: its "Yes" trusts the folder, only the user's to
+# give, as Grok's. Keep in sync with COPILOT_FOLDER_TRUST in
+# src/renderer/src/lib/paneAnswerKeys.ts.
+# Read with the box frame and line breaks collapsed to one space: a narrow pane
+# wraps the question across the frame, and the title alone says what it is.
+_COPILOT_FOLDER_TRUST_RE = re.compile(
+    r"do\s+you\s+trust\s+the\s+files\s+in\s+this\s+folder|confirm\s+folder\s+trust", re.IGNORECASE)
+_BOX_RE = re.compile(r"[\u2500-\u257f\u2594]")
+_YES_RE = re.compile(r"^\s*yes\b", re.IGNORECASE)
+
 # Keep in sync with PERMANENT_ALLOW in src/renderer/src/lib/paneAnswerKeys.ts.
 _PERMANENT_ALLOW_RE = re.compile(
     r"\bdon['’]?t ask (?:me )?again\b|\bdo not ask (?:me )?again\b|\balways\b|\b(?:this|the) session\b"
@@ -647,14 +657,23 @@ def refuses_permanent(request: RelayRequest, choice: str, *, permanent_ok: bool 
     return not permanent_ok and presses_permanent(request, choice)
 
 
+def trusts_folder(request: RelayRequest) -> bool:
+    """Its "yes" trusts a folder: Grok's one prompt, Copilot's folder-trust box."""
+    return request.agent_key in PERMANENT_ALLOW_AGENTS or (
+        request.agent_key == "copilot"
+        and bool(_COPILOT_FOLDER_TRUST_RE.search(_BOX_RE.sub(" ", f"{request.prompt}\n{request.command}"))))
+
+
 def presses_permanent(request: RelayRequest, choice: str) -> bool:
-    """``choice`` presses a permanent-allow option (``yes`` presses option 1)."""
+    """``choice`` presses a permanent-allow option (``yes`` presses option 1), or
+    a "yes" that trusts a folder."""
     if request.kind == "permission" and choice in ("y", "n"):
         return choice == "y" and (
-            request.agent_key in PERMANENT_ALLOW_AGENTS
+            trusts_folder(request)
             or (bool(request.options) and permanent_row(request, 1))
         )
-    return any(permanent_row(request, n) for n in choice_numbers(choice) if 1 <= n <= len(request.options))
+    return any(permanent_row(request, n) or (trusts_folder(request) and bool(_YES_RE.match(request.options[n - 1])))
+               for n in choice_numbers(choice) if 1 <= n <= len(request.options))
 
 
 _DENY_OPTION_RE = re.compile(r"^\s*(no|deny|reject|decline|cancel|abort|拒絕|取消|否)\b", re.IGNORECASE)

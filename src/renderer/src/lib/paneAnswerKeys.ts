@@ -161,6 +161,14 @@ const QUESTION_TAB_VENDORS = new Set(['kimi'])
 const SCREEN_PROMPT_VENDORS = new Set(['cursor', 'muse', 'droid', 'kimi', 'mcode', 'pi'])
 // Vendors whose numbered rows carry no dot ("› 1 Allow …"), inside a box.
 const BARE_NUMBER_VENDORS = new Set(['mcode'])
+// Copilot's folder-trust box: its "Yes" trusts the folder, only the user's to
+// give, as Grok's. Keep in sync with _COPILOT_FOLDER_TRUST_RE in
+// backend/agent_team_backend/channels/relay.py.
+// Read with the box frame and line breaks collapsed to one space (as
+// accountMismatch reads its dialog): a narrow pane wraps the question across
+// the frame, and the title alone says what it is.
+const COPILOT_FOLDER_TRUST = /do\s+you\s+trust\s+the\s+files\s+in\s+this\s+folder|confirm\s+folder\s+trust/i
+const BOX_FRAME = /[─-╿▔]/g
 
 const ESC = '\x1b'
 const UP = '\x1b[A'
@@ -1455,6 +1463,12 @@ export function resolveAnswerKeys(input: {
     }
     if (answer.kind === 'multi' || answer.kind === 'clear-draft' || (answer.kind === 'question' && answer.text !== undefined)) {
       return { ok: false, error: `unsupported for ${agentKey}` }
+    }
+    if (agentKey === 'copilot' && !input.allowPermanent && COPILOT_FOLDER_TRUST.test(input.screen.replace(BOX_FRAME, ' ').replace(/\s+/g, ' '))) {
+      const yes = answer.kind === 'permission'
+        ? answer.choice === 'allow'
+        : /^yes\b/i.test(parseMenu(input.screen).options[answer.option - 1] ?? '')
+      if (yes) return { ok: false, error: 'trusting a folder is the user\'s own answer, in their private chat' }
     }
     return cursorMenuKeys(input.screen, answer)
   }
