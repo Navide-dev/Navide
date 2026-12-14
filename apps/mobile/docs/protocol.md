@@ -187,8 +187,10 @@ for every frame); the answer echoes it. Any of them may be answered with
 | `action` | — | `confirmText?` (shown before sending), `actionId` |
 | `list`   | — | `rows:[Row]`, `reorder` (bool), `fields:[Item]` per row |
 
-`Row` is `{rowId, label, detail?, values:{fieldId: value}, actions:[actionId]}`.
-A field of a row is set with its `rowId`. `unit` is one of `minutes`,
+`Row` is `{rowId, label, detail?, values:{fieldId: value}, actions:[{actionId, label, confirmText?}]}`
+(`confirmText` is shown before an action that needs confirming, such as
+deleting an account). A field of a row is set with `id` `"<listId>.<fieldId>"`
+and its `rowId`; the list's own `id` with `rowId` `""` sets the row order. `unit` is one of `minutes`,
 `hours`, `seconds`, `days`, `ms`, `MB`, `GB`; the phone formats it.
 
 `{type:"mobile.settings.get", reqId, deviceId, ids:[id]}` →
@@ -207,6 +209,8 @@ Phone → `{type:"mobile.settings.set", reqId, deviceId, id, rowId, valueJson, s
 
 - `valueJson` is the new value as JSON text (`true`, `30`, `"auto"`,
   `null`, `["r2","r1"]` for a new row order); `rowId` is `""` outside a list.
+  Examples: `{id:"cli_profiles.label", rowId:"r1", valueJson:"\"Work\""}` renames
+  row r1; `{id:"cli_profiles", rowId:"", valueJson:"[\"r2\",\"r1\"]"}` reorders.
 - `sig` is over
   `navide/mobile-settings-set/v1, reqId, phoneId, deviceId, id, rowId, sentAt, sha256hex(valueJson)`.
 
