@@ -147,10 +147,13 @@ own. Settings that only the computer may change arrive read-only.
 
 Phone-local preferences (appearance, app language, notification kinds, sound,
 vibration, text size, reading replies aloud) stay on the phone and have no
-frames. `mobile.hello` carries the app language as `locale` (one of the
-desktop's languages, e.g. `"zh-TW"`, `"en-US"`, `"ja-JP"`); the computer
-words every label in it, falling back to its own display language, then
-`en-US`.
+frames. `mobile.hello` carries the app language as `locale`, a BCP 47 tag of
+at most 35 characters (the system language as the OS reports it, e.g.
+`"zh-Hant-TW"`, or the language picked in the app); a changed language means a
+new `hello`. The computer maps it to one of its languages (`zh-Hant`, `zh-TW`
+and `zh-HK` → `zh-TW`; `zh-Hans` and `zh-CN` → `zh-CN`; otherwise the language
+subtag) and words every label in it, falling back to its own display language,
+then `en-US`.
 
 All frames need a session and name the computer by `deviceId` (from
 `mobile.roster`). Phone → desktop frames carry `reqId` (1–64 characters, new
@@ -250,6 +253,8 @@ Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, 
 with `decision` `"approve"` or `"reject"`, `sig` over
 `navide/mobile-confirm/v1, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest`,
 `confirmDigest = sha256hex(title + "\n" + body + "\n" + items.map(id + "\t" + label).join("\n") + "\n" + expiresAt)`.
+`expiresAt` is written in decimal milliseconds; with no items the joined part
+is empty and both newlines stay (`title\nbody\n\nexpiresAt`).
 The computer rebuilds the digest from the card it sent and refuses any other.
 
 Reply: `{type:"mobile.confirm.answer.result", reqId, confirmId, state, reason?}`
