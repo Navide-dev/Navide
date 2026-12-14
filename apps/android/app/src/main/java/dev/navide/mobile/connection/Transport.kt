@@ -13,6 +13,8 @@ import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.ConfirmDecision
 import dev.navide.mobile.settings.SealedShareUrl
 import dev.navide.mobile.settings.SettingsViewVerb
+import dev.navide.mobile.unpair.PendingUnpair
+import dev.navide.mobile.unpair.UnpairOutcome
 import kotlinx.serialization.json.JsonElement
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.Deferred
@@ -150,6 +152,12 @@ interface Transport : SettingsLink {
 
     /** Tell the relay this reply is kept, so it stops resending it. */
     fun ackReply(replyId: String)
+
+    /**
+     * Opens a session of its own with [pending]'s credential, sends its
+     * `mobile.unpair` frames and waits up to [timeoutMs] for the relay to take them.
+     */
+    suspend fun unpair(pending: PendingUnpair, locale: String, timeoutMs: Long): UnpairOutcome
 }
 
 class Emitter {

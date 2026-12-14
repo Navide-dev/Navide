@@ -90,7 +90,6 @@ fun SettingsScreen(
         computerSettings()
         Text(stringResource(R.string.settings_pairedWith).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
         credential?.desktops?.forEach { row(it.deviceName, c.text, null) }
-        hint(stringResource(R.string.settings_unpairHint))
         row(stringResource(R.string.settings_unpair), c.danger, onUnpair)
         if (demo != null) row(stringResource(R.string.settings_demoRevoke), c.accent) { demo.simulateRevoke() }
         hint(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))

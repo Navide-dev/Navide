@@ -68,6 +68,9 @@ data class SettingsState(
     val cardNotes: Map<String, RowNote> = emptyMap(),
 )
 
+/** Cards still waiting for an answer at [now]: the count on the Settings tab. */
+fun SettingsState.waitingCards(now: Long): Int = cards.count { it.expiresAt > now }
+
 /** Where a note is shown: an item (rowId "") or one row of a list. */
 fun noteKey(id: String, rowId: String = ""): String = "$id\u0000$rowId"
 

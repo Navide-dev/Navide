@@ -27,6 +27,8 @@ import dev.navide.mobile.settings.SettingsActionFields
 import dev.navide.mobile.settings.SettingsSetFields
 import dev.navide.mobile.settings.SettingsViewVerb
 import dev.navide.mobile.settings.confirmAnswerMessage
+import dev.navide.mobile.unpair.PendingUnpair
+import dev.navide.mobile.unpair.UnpairOutcome
 import dev.navide.mobile.settings.settingsActionMessage
 import dev.navide.mobile.settings.settingsSetMessage
 import kotlinx.serialization.json.Json
@@ -540,6 +542,10 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             emitter.emit(TransportEvent.ConfirmCleared(deviceId, request.confirmId, if (approved) "approved" else "rejected"))
         }
     }
+
+    /** The demo relay takes every unpair frame at once. */
+    override suspend fun unpair(pending: PendingUnpair, locale: String, timeoutMs: Long): UnpairOutcome =
+        UnpairOutcome(pending.frames.map { it.reqId }.toSet())
 
     /** Demo only: behave as if the desktop removed this phone. */
     fun simulateRevoke() {

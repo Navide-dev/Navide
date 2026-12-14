@@ -29,7 +29,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +63,6 @@ import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.settings.noteKey
 import java.text.DateFormat
 import java.util.Date
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -126,13 +124,6 @@ private fun NoteLine(note: RowNote?) {
 fun ComputerSettingsList(vm: NavideViewModel) {
     val credential = vm.credential ?: return
     val state = vm.settings
-    val hasCards = state.cards.isNotEmpty()
-    LaunchedEffect(hasCards) {
-        while (hasCards) {
-            delay(1_000)
-            vm.expireCards()
-        }
-    }
     var pending by remember { mutableStateOf<Pending?>(null) }
     for (d in credential.desktops) {
         ComputerBlock(Ctx(vm, d.deviceId, state.computers[d.deviceId] ?: ComputerSettings(), state) { pending = it }, d.deviceName)

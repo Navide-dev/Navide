@@ -47,7 +47,6 @@
     <string name="notifications_openWhileRunning">Notifications appear while the app is open.</string>
     <string name="settings_pairedWith">Paired computers</string>
     <string name="settings_unpair">Unpair this phone</string>
-    <string name="settings_unpairHint">To remove this phone from a computer, use Account → Mobile App on that computer.</string>
     <string name="settings_revoked">This phone was removed on your computer. Pair again to continue.</string>
     <string name="settings_demoRevoke">Simulate removal (demo)</string>
     <string name="settings_demoMode">Demo mode: showing fictional panes, not your computers.</string>

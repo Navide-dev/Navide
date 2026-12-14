@@ -46,7 +46,6 @@
     <string name="notifications_openWhileRunning">App 開著時會顯示通知。</string>
     <string name="settings_pairedWith">已配對的電腦</string>
     <string name="settings_unpair">解除這台手機的配對</string>
-    <string name="settings_unpairHint">要從電腦移除這台手機，請在那台電腦的「帳號 → 行動 App」操作。</string>
     <string name="settings_revoked">這台手機已在電腦上被移除，重新配對後就能繼續使用。</string>
     <string name="settings_demoRevoke">模擬被移除（示範）</string>
     <string name="settings_demoMode">示範模式：顯示的是虛構的分格，不是你的電腦。</string>

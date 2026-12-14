@@ -20,12 +20,17 @@ import dev.navide.mobile.settings.SettingsSetFields
 import dev.navide.mobile.settings.confirmAnswerMessage
 import dev.navide.mobile.settings.settingsActionMessage
 import dev.navide.mobile.settings.settingsSetMessage
+import dev.navide.mobile.unpair.PendingUnpair
+import dev.navide.mobile.unpair.UnpairOutcome
+import dev.navide.mobile.unpair.unpairFrame
+import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
@@ -269,6 +274,50 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
             val sentAt = System.currentTimeMillis()
             val sig = keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, c.phoneId, request.deviceId, request.decision, sentAt, request.digest)))
             ws.send(confirmAnswerFrame(request, sentAt, sig))
+        }
+    }
+
+    override suspend fun unpair(pending: PendingUnpair, locale: String, timeoutMs: Long): UnpairOutcome {
+        val accepted = Collections.synchronizedSet(HashSet<String>())
+        val ours = pending.frames.map { it.reqId }.toSet()
+        val done = CompletableDeferred<Boolean>()
+        val ws = client.newWebSocket(
+            Request.Builder().url(url).build(),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(helloFrame(pending.phoneId, pending.token, locale))
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val f = parseFrame(text) ?: return
+                    when (f["type"].str()) {
+                        "mobile.ready" -> pending.frames.forEach { webSocket.send(unpairFrame(it)) }
+                        "mobile.unpair.accepted" -> {
+                            f["reqId"].str()?.takeIf { it in ours }?.let(accepted::add)
+                            if (accepted.containsAll(ours)) done.complete(false)
+                        }
+                        "mobile.revoked" -> done.complete(true)
+                    }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    done.complete(code == CLOSE_REVOKED)
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    done.complete(code == CLOSE_REVOKED)
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    done.complete(false)
+                }
+            },
+        )
+        try {
+            val revoked = withTimeoutOrNull(timeoutMs) { done.await() } ?: false
+            return UnpairOutcome(synchronized(accepted) { accepted.toSet() }, revoked)
+        } finally {
+            if (!ws.close(1000, null)) ws.cancel()
         }
     }
 

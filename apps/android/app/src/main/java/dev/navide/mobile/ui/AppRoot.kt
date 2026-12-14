@@ -43,6 +43,7 @@ import dev.navide.mobile.R
 import dev.navide.mobile.model.paneKey
 import dev.navide.mobile.model.repliesFor
 import dev.navide.mobile.notifications.PaneEventKind
+import dev.navide.mobile.settings.waitingCards
 import kotlinx.coroutines.delay
 
 private enum class Tab(val label: Int, val icon: ImageVector) {
@@ -80,6 +81,16 @@ private fun Paired(vm: NavideViewModel) {
 
     val locale = LocalConfiguration.current.locales[0]
     LaunchedEffect(locale) { vm.localeChanged(locale) }
+
+    // Cards past their time go on every tab, so the Settings count stays true.
+    val hasCards = vm.settings.cards.isNotEmpty()
+    LaunchedEffect(hasCards) {
+        while (hasCards) {
+            delay(1_000)
+            vm.expireCards()
+        }
+    }
+    val waitingCards = vm.settings.waitingCards(System.currentTimeMillis())
 
     LaunchedEffect(latest) {
         if (latest != null) {
@@ -152,8 +163,13 @@ private fun Paired(vm: NavideViewModel) {
                         selected = selected,
                         onClick = { tab = t },
                         icon = {
-                            if (t == Tab.Notifications && vm.events.isNotEmpty()) {
-                                BadgedBox(badge = { Badge(containerColor = c.accent) { Text(vm.events.size.toString()) } }) {
+                            val count = when (t) {
+                                Tab.Notifications -> vm.events.size
+                                Tab.Settings -> waitingCards
+                                Tab.Panes -> 0
+                            }
+                            if (count > 0) {
+                                BadgedBox(badge = { Badge(containerColor = c.accent) { Text(count.toString()) } }) {
                                     Icon(t.icon, contentDescription = null)
                                 }
                             } else {

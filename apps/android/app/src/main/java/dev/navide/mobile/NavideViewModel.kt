@@ -45,6 +45,7 @@ import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.ConfirmDecision
 import dev.navide.mobile.settings.SettingsController
 import dev.navide.mobile.settings.SettingsState
+import dev.navide.mobile.unpair.Unpairer
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -131,6 +132,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** The app language last sent in `mobile.hello`. */
     private var locale = helloLocale(Locale.getDefault())
 
+    /** Tells each computer this phone unpaired, now or on a later start or connection. */
+    private val unpairer = Unpairer(store) { pending, timeoutMs -> transport.unpair(pending, locale, timeoutMs) }
+
     private var previous: List<DesktopRoster>? = null
     private val unsubscribe = transport.subscribe { event -> main.post { handle(event) } }
 
@@ -149,7 +153,13 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 phase = Phase.Unpaired
             }
+            sendUnpair()
         }
+    }
+
+    /** Frames from an earlier unpair that the relay has not taken yet. */
+    private fun sendUnpair() {
+        viewModelScope.launch(Dispatchers.IO) { unpairer.flush() }
     }
 
     private fun handle(event: TransportEvent) {
@@ -157,6 +167,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             is TransportEvent.State -> {
                 connection = event.state
                 if (event.state == ConnectionState.Online) askStatuses()
+                if (event.state == ConnectionState.Online) sendUnpair()
                 if (event.state == ConnectionState.Online) credential?.let(settingsControl::refresh) else settingsControl.offline()
                 if (event.state != ConnectionState.Online) {
                     // A fresh connection starts a fresh baseline, so a reconnect never
@@ -207,7 +218,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             -> settingsControl.handle(event)
             TransportEvent.Revoked -> {
                 revoked = true
-                unpair()
+                forget { store.clearCredential() }
             }
         }
     }
@@ -262,7 +273,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun paired(c: Credential) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.saveCredential(c) }
+            withContext(Dispatchers.IO) {
+                unpairer.forget(c.desktops.map { it.deviceId })
+                store.saveCredential(c)
+            }
             keepHistory = true
             revoked = false
             credential = c
@@ -271,11 +285,21 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The user unpaired: every computer is told, and nothing of the pairing stays but those frames until sent. */
     fun unpair() {
+        val c = credential ?: return
+        forget {
+            unpairer.begin(c, keys(), System.currentTimeMillis(), ::newNonce)
+            sendUnpair()
+        }
+    }
+
+    /** Clears the pairing on this phone; [wipe] runs after pending history writes. */
+    private fun forget(wipe: suspend () -> Unit) {
         transport.disconnect()
         keepHistory = false
         viewModelScope.launch {
-            withContext(historyIo) { store.clearCredential() }
+            withContext(historyIo) { wipe() }
             previous = null
             statusPending = emptyList()
             statusAsked.clear()
@@ -292,7 +316,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun resume() = transport.resume()
+    fun resume() {
+        transport.resume()
+        sendUnpair()
+    }
 
     fun dismissLatest() {
         latest = null

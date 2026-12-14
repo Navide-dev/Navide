@@ -5,6 +5,10 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
+import dev.navide.mobile.unpair.PendingUnpair
+import dev.navide.mobile.unpair.UnpairStore
+import dev.navide.mobile.unpair.decodePendingUnpair
+import dev.navide.mobile.unpair.encodePendingUnpair
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -18,7 +22,7 @@ import kotlinx.serialization.json.Json
  * issued and its conversations — is encrypted with an AES-GCM key that lives in Android Keystore and
  * never leaves the device. App data is excluded from backup and transfer.
  */
-class SecureStore(context: Context) {
+class SecureStore(context: Context) : UnpairStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val random = SecureRandom()
 
@@ -54,11 +58,27 @@ class SecureStore(context: Context) {
         prefs.edit().remove(CREDENTIAL).remove(HISTORY).commit()
     }
 
+    /** In one write: the pending unpair record in, the credential and the kept conversations out. */
+    override fun replacePairing(pending: PendingUnpair) {
+        prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpair(pending).toByteArray(Charsets.UTF_8)))
+            .remove(CREDENTIAL).remove(HISTORY).commit()
+    }
+
+    override fun loadPendingUnpair(): PendingUnpair? = decodePendingUnpair(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
+
+    override fun savePendingUnpair(pending: PendingUnpair?) {
+        if (pending == null) prefs.edit().remove(PENDING_UNPAIR).commit()
+        else write(PENDING_UNPAIR, encodePendingUnpair(pending).toByteArray(Charsets.UTF_8))
+    }
+
     private fun write(name: String, plain: ByteArray) {
+        prefs.edit().putString(name, seal(plain)).commit()
+    }
+
+    private fun seal(plain: ByteArray): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val sealed = cipher.iv + cipher.doFinal(plain)
-        prefs.edit().putString(name, toBase64Url(sealed)).commit()
+        return toBase64Url(cipher.iv + cipher.doFinal(plain))
     }
 
     /** Null when missing or no longer readable (e.g. the Keystore key was reset). */
@@ -97,5 +117,6 @@ class SecureStore(context: Context) {
         const val SECRET_KEY = "navide.phone.secret"
         const val CREDENTIAL = "navide.phone.credential"
         const val HISTORY = "navide.phone.history"
+        const val PENDING_UNPAIR = "navide.phone.pendingUnpair"
     }
 }
