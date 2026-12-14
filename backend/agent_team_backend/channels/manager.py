@@ -3125,13 +3125,24 @@ class ChannelManager:
         self._wake_scopes[token] = (loc.key(), msg, self._clock(), key_confirmed, elsewhere)
         return True
 
+    async def _card_binding(self, msg: InboundMessage, binding: Binding, lang: str) -> Binding | None:
+        """The chat's binding when a wake card is approved, if it is still on the pane the card
+        was posted for; otherwise None, and the chat is told to wake again."""
+        current = self._binding_for(msg)
+        if current is None or current.pane_id != binding.pane_id:
+            await self._reply(msg, wake.text(lang, "card_pane_changed"))
+            return None
+        return current
+
     async def _ask_wake_elsewhere(self, msg: InboundMessage, binding: Binding, lang: str) -> bool:
         """The conversation is open in another pane that another chat drives: a card asks
         whether to wake it here anyway; approving wakes it past the other pane."""
         from .. import change_gate
 
         async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            current = self._binding_for(msg) or binding
+            current = await self._card_binding(msg, binding, lang)
+            if current is None:
+                return [{"id": i["id"], "ok": False, "error": "the chat is linked to another pane"} for i in items]
             await self._wake(msg, current, lang, elsewhere=True)
             return [{"id": i["id"], "ok": True} for i in items]
 
@@ -3156,7 +3167,9 @@ class ChannelManager:
             return False
 
         async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            current = self._binding_for(msg) or binding
+            current = await self._card_binding(msg, binding, lang)
+            if current is None:
+                return [{"id": i["id"], "ok": False, "error": "the chat is linked to another pane"} for i in items]
             await self._wake(msg, current, lang, fresh=fresh, restore=restore, key_confirmed=True)
             return [{"id": i["id"], "ok": True} for i in items]
 

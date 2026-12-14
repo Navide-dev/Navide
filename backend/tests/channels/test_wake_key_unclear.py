@@ -161,3 +161,15 @@ async def test_a_confirmed_key_carries_over_the_restore_question(env: Env, gate:
     page = next(data for _, data in env.tg.buttons[scope] if data.endswith(":page"))
     await env.inbound("", callback=page, direct=True, chat="7", thread="")
     assert w.calls[-1] == {"pane": "pane-1", "restore": "page", "key_confirmed": True}
+
+
+async def test_approving_after_the_chat_moved_to_another_pane_wakes_nothing(env: Env, gate: None) -> None:
+    w = _install(env)
+    await _press_wake(env)
+    await change_gate.cards_sent()
+    card = _card(env)
+    loc = next(b for b in env.store.bindings() if b.pane_id == "pane-1").location()
+    env.store.bind("pane-9", loc, verbosity="full")
+    await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+    assert w.calls == [{"pane": "pane-1"}] and w.fresh_calls == []
+    assert _zh("card_pane_changed") in env.tg.texts()
