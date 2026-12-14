@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
+import { i18n } from '@navide/plugin-ui/foundation'
+
+const toast = vi.hoisted(() => vi.fn())
+vi.mock('@navide/plugin-ui/foundation', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@navide/plugin-ui/foundation')>()
+  return { ...real, useNotify: () => ({ ...real.useNotify(), toast }) }
+})
+
 import {
+  CHANGE_EXECUTED_EVENT,
   CHANGE_REQUEST_EVENT,
   FAILED_NOTICE_MS,
   cardFor,
@@ -51,7 +60,8 @@ function harness(listed: ChangeRequest[] = [], shown: string[] = ['p1']) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const api = useChangeRequests(backend as any, shownPanes)
   const emit = (r: ChangeRequest) => handlers.get(CHANGE_REQUEST_EVENT)?.(r)
-  return { api, send, emit, shownPanes, backend, decideReplies }
+  const executed = (p: unknown) => handlers.get(CHANGE_EXECUTED_EVENT)?.(p)
+  return { api, send, emit, executed, shownPanes, backend, decideReplies }
 }
 
 const flush = async () => {
@@ -189,5 +199,60 @@ describe('useChangeRequests', () => {
     expect(cardFor(r, 'ja-JP').title).toContain('Go ahead?')
     expect(cardFor({ ...r, card: undefined, summary: 's', items: [{ id: 'a', label: 'Alpha' }] }, 'en-US'))
       .toEqual({ title: 's', lines: [], items: [{ id: 'a', lines: ['Alpha'] }] })
+  })
+})
+
+describe('useChangeRequests: carried-out notice', () => {
+  const done = (over: Record<string, unknown> = {}) => ({
+    kind: 'scheduler.disable',
+    pane_id: 'p1',
+    text: { 'zh-TW': '已停用排程（lead）\n• nightly', en: 'Disabled a schedule (lead)\n• nightly' },
+    disclose: false,
+    ...over,
+  })
+
+  beforeEach(() => toast.mockClear())
+  afterEach(() => {
+    i18n.global.locale.value = 'en-US'
+  })
+
+  it('shows the backend summary once, in the UI language, for 8 seconds', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { api, executed } = harness()
+    executed(done())
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenCalledWith('已停用排程（lead）\n• nightly',
+      { type: 'success', key: 'gate-done:p1:scheduler.disable', duration: 8000 })
+    i18n.global.locale.value = 'ja-JP'
+    executed(done())
+    expect(toast.mock.calls[1][0]).toBe('Disabled a schedule (lead)\n• nightly')
+    api.dispose()
+  })
+
+  it('keeps a disclosed change on screen until it is dismissed', () => {
+    const { api, executed } = harness()
+    executed(done({ disclose: true }))
+    expect(toast.mock.calls[0][1]).toMatchObject({ duration: 0 })
+    api.dispose()
+  })
+
+  it('merges a second summary for the same pane and kind into the same notice', () => {
+    const { api, executed } = harness()
+    executed(done())
+    executed(done())
+    executed(done({ kind: 'scheduler.remove' }))
+    const keys = toast.mock.calls.map(([, opts]) => opts.key)
+    expect(keys).toEqual(['gate-done:p1:scheduler.disable', 'gate-done:p1:scheduler.disable',
+      'gate-done:p1:scheduler.remove'])
+    api.dispose()
+  })
+
+  it('stops after dispose', () => {
+    const { api, executed } = harness()
+    executed(done())
+    expect(toast).toHaveBeenCalledTimes(1)
+    api.dispose()
+    executed(done())
+    expect(toast).toHaveBeenCalledTimes(1)
   })
 })

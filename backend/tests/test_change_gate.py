@@ -312,6 +312,81 @@ async def test_summary_without_a_chat_goes_to_the_window(gate) -> None:
     assert note["instruction"] == "暫停它" and note["source"] == "local"
 
 
+async def test_window_summary_carries_the_chat_summary_text(gate, monkeypatch) -> None:
+    from agent_team_backend import app as app_module
+    from agent_team_backend import change_gate_ws
+    from agent_team_backend.change_gate_text import summary_text
+
+    sent: list[dict] = []
+
+    async def broadcast_main_windows(event: dict) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(app_module, "broadcast_main_windows", broadcast_main_windows)
+    for hook in ("announce_request", "post_request_to_chat", "post_summary_to_chat", "notify_window",
+                 "find_user_chat"):
+        monkeypatch.setattr(change_gate, hook, getattr(change_gate, hook))
+    change_gate_ws.install()
+    rid = user_commands.issue("p-1", "local", "暫停它")
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
+                          gate["ws"], rid, _applier([]))
+    await change_gate.flush_all_summaries()
+    (event,) = [e for e in sent if e.get("type") == change_gate.EXECUTED_EVENT]
+    payload = event["payload"]
+    bare = {k: v for k, v in payload.items() if k not in ("text",)}
+    assert payload["text"] == {"zh-TW": summary_text(bare, "zh-TW"), "en": summary_text(bare, "en")}
+    assert payload["text"]["en"] and payload["disclose"] is False
+
+
+def test_window_text_keeps_the_lines_a_reload_gave() -> None:
+    from agent_team_backend import change_gate_ws
+    from agent_team_backend.change_gate_text import summary_text
+
+    payload = {"kind": "plugin_dev.reload", "pane_name": "lead", "count": 1,
+               "items": [{"id": "dev.tool", "label": "devtool 0.0.1",
+                          "detail": {"new_permissions": True, "capabilities": [], "untrusted": True}}]}
+    text = change_gate_ws.with_text(payload)["text"]
+    assert text == {"zh-TW": summary_text(payload, "zh-TW"), "en": summary_text(payload, "en")}
+    assert "這次重新載入給了它新的權限：" in text["zh-TW"] and "This reload gave it new permissions:" in text["en"]
+    assert "Navide has not trusted it yet." in text["en"]
+
+
+async def test_local_instruction_in_a_chat_bound_pane_reaches_chat_and_window(gate) -> None:
+    rid = user_commands.issue("p-1", "local", "暫停它", TG)
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
+                          gate["ws"], rid, _applier([]))
+    await change_gate.flush_all_summaries()
+    assert [ref for ref, _text, _items in gate["seen"]["summary"]] == [TG]
+    (note,) = gate["seen"]["window"]
+    assert note["source"] == "local" and note["items"] == [{"id": "j", "label": "nightly"}]
+
+
+async def test_chat_instruction_summary_goes_to_the_chat_only(gate) -> None:
+    rid = user_commands.issue("p-1", "telegram", "暫停它", TG)
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
+                          gate["ws"], rid, _applier([]))
+    await change_gate.flush_all_summaries()
+    assert len(gate["seen"]["summary"]) == 1 and gate["seen"]["window"] == []
+
+
+async def test_disclose_reaches_the_window_payload(gate) -> None:
+    rid = user_commands.issue("p-1", "local", "關掉")
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x",
+                          [{"id": "j", "label": "nightly"}, {"id": "k", "label": "guard", "disclose": True}],
+                          gate["ws"], rid, _applier([]))
+    await change_gate.flush_all_summaries()
+    (note,) = gate["seen"]["window"]
+    assert note["disclose"] is True
+
+
+async def test_summary_without_disclose_is_not_marked(gate) -> None:
+    rid = user_commands.issue("p-1", "local", "暫停它")
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
+                          gate["ws"], rid, _applier([]))
+    await change_gate.flush_all_summaries()
+    assert gate["seen"]["window"][-1]["disclose"] is False
+
+
 def test_local_means_the_last_line_typed_into_this_pane() -> None:
     user_commands.issue_local("p-1", "刪掉那些排程")
     got = user_commands.verify("local", "p-1")
