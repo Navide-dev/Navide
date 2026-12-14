@@ -272,6 +272,8 @@ MOBILE_KEYS = {
     "Enter": "\r", "Tab": "\t", "Space": " ", "Escape": "\x1b", "Backspace": "\x7f",
 }
 MOBILE_KEYS_MAX = 32
+#: What one option answer may name: a chat relay button's choice.
+_MOBILE_CHOICE_RE = re.compile(r"y|n|[1-9]")
 #: Between two keystrokes, so a CLI never reads them as one paste.
 MOBILE_KEY_GAP_S = 0.05
 #: What one published prompt may carry, in UTF-16 code units as the server
@@ -770,9 +772,20 @@ class _MobilePrompt:
         return (
             self.payload["workspace"] == entry.workspace_label
             and self.payload["paneName"] == entry.name
-            and relay.same_prompt(str(info.get("prompt") or ""), self.request.prompt)
-            and relay.same_options([str(o) for o in info.get("options") or []], self.request.options)
+            and _same_screen(self.request, info)
         )
+
+
+def _same_screen(request: Any, info: dict[str, Any]) -> bool:
+    """The prompt, box and menu ``request`` was made for are what ``info`` reads,
+    as the chat relay binds an answer to its prompt."""
+    from .channels import relay
+
+    return (
+        relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
+        and relay.same_prompt(str(info.get("command") or ""), request.command)
+        and relay.same_options([str(o) for o in info.get("options") or []], request.options)
+    )
 
 
 def _valid_keys(keys: list[str]) -> bool:
@@ -831,10 +844,16 @@ def _build_mobile_prompt(
         prompt_id, entry.pane_id, kind, options, Location("mobile", "", ""),
         prompt=prompt, agent_key=agent, multi=any(relay.is_multi_select(o) for o in options),
     )
+    # As the chat relay fills a request for the user's own private chat
+    # (channels.manager._relay_awaiting with direct): the whole box, each row's
+    # scope, the "don't ask again" rows offered, and Guard's preview.
+    request.command = str(info.get("command") or "")
+    request.cut = bool(info.get("command_cut"))
+    request.scopes = relay.option_scopes(info.get("option_scopes"), options)
+    request.direct = True
     if kind == "permission":
         request.local_only = (
-            relay.screen_approval(entry.pane_id, prompt, entry.workspace_path, record=False).action
-            != "allow"
+            relay.screen_request(request, entry.workspace_path, record=False, direct=True).action != "allow"
         )
     answerable = bool(info.get("answerable", True))
     free = 0
@@ -5279,8 +5298,7 @@ class ServerLink:
             if prompt.payload["multiSelect"] or prompt.payload["allowKeys"]:
                 return "rejected", "bad_request"
             text = relay.answer_text(raw_text)
-            offered = {o["id"] for o in prompt.payload["options"]}
-            if option_id in offered and not text:
+            if _MOBILE_CHOICE_RE.fullmatch(option_id) and not text:
                 choice = option_id
             elif text and prompt.free_option and option_id in ("", str(prompt.free_option)):
                 choice = str(prompt.free_option)
@@ -5318,7 +5336,9 @@ class ServerLink:
             published = prompt.payload
             offered = [o["id"] for o in published["options"]]
             text = ""
-            if kind == "option" and len(option_ids) == 1 and option_ids[0] in offered \
+            # Any choice a chat button could carry: whether it may be pressed is
+            # relay.decide_answer's to say, as for a private-chat button.
+            if kind == "option" and len(option_ids) == 1 and _MOBILE_CHOICE_RE.fullmatch(option_ids[0]) \
                     and not published["multiSelect"] and not published["allowKeys"]:
                 choice = option_ids[0]
             elif kind == "options" and published["multiSelect"] \
@@ -5339,18 +5359,18 @@ class ServerLink:
             else:
                 return "rejected", "bad_request"
         request = prompt.request
-        if relay.refuses_permanent(request, choice):
-            return "rejected", "permanent_allow"
-        answer = relay.answer_payload(request, choice, text)
+        # The decision a Telegram private chat makes on the user's own answer.
+        answer, refused = relay.decide_answer(
+            request, choice, text, direct=True, plugin_blocked=False,
+            vetoes=lambda typed: self._guard_vetoes(prompt, typed),
+        )
+        if refused == "guard":
+            return "rejected", "needs_computer"
         if answer is None:
             return "rejected", "bad_request"
-        if not relay.is_deny(request, answer) and not await self._guard_allows(prompt):
-            return "rejected", "needs_computer"
         if not await self._prompt_still_shown(prompt):
             return "gone", ""
-        result = await self._seams().answer(
-            request.pane_id, answer, {"prompt": request.prompt, "options": list(request.options)}
-        )
+        result = await self._seams().answer(request.pane_id, answer, relay.expected_screen(request))
         if not result.get("ok"):
             return ("gone", "") if result.get("error_code") == "prompt-changed" else ("rejected", "not_sent")
         return "delivered", ""
@@ -5365,32 +5385,24 @@ class ServerLink:
             message, f"answer:{phone_id}:{hashlib.sha256(message).hexdigest()}",
         )
 
-    async def _guard_allows(self, prompt: "_MobilePrompt") -> bool:
-        """The user's own Navide Guard on a phone approval. The phone is the
-        user's private chat, so with Guard switched off nothing is screened
-        (the chat relay screens a shared chat even then)."""
+    def _guard_vetoes(self, prompt: "_MobilePrompt", typed: str = "") -> bool:
+        """The user's own Navide Guard on a phone approval, screened exactly as
+        a Telegram private chat's (source "relay_dm"), whatever it decides."""
         from .channels import relay
-        from .guard import engine
 
-        if engine.switched_off():
-            return True
-        screened = await asyncio.to_thread(
-            relay.screen_approval, prompt.request.pane_id, prompt.request.prompt, prompt.workspace_path
-        )
-        return screened.action == "allow"
+        return relay.screen_request(
+            prompt.request, prompt.workspace_path, direct=True, typed=typed
+        ).action != "allow"
 
     async def _prompt_still_shown(self, prompt: "_MobilePrompt") -> bool:
         """Bound to the prompt the phone saw: the screen may have moved on."""
         from .channels import relay
 
-        request = prompt.request
         try:
-            info = await self._seams().awaiting_info(request.pane_id)
+            info = await self._seams().awaiting_info(prompt.request.pane_id)
         except Exception:  # noqa: BLE001
             return False
-        return relay.same_prompt(str(info.get("prompt") or ""), request.prompt) and relay.same_options(
-            [str(o) for o in info.get("options") or []], request.options
-        )
+        return _same_screen(prompt.request, info)
 
     async def _type_mobile_keys(self, prompt: "_MobilePrompt", keys: list[str]) -> tuple[str, str]:
         """Raw keystrokes for a prompt Navide has no key mapping for.
@@ -5406,7 +5418,7 @@ class ServerLink:
             return "gone", ""
         if pane.agent_key == "terminal" or mcp._login_pane_input_refusal(pane.pane_id, pane.name):
             return "rejected", "bad_request"
-        if keys != ["Escape"] and not await self._guard_allows(prompt):
+        if keys != ["Escape"] and self._guard_vetoes(prompt):
             return "rejected", "needs_computer"
         terminals = app.get_terminals()
         sessions = terminals.live_session_ids_for_pane(pane.pane_id)

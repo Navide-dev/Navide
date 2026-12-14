@@ -863,17 +863,6 @@ async def test_keys_stop_when_the_prompt_changes(link, phone_key, terminals) -> 
     assert terminals.written == [("t1", "\x1b[B")]
 
 
-async def test_with_guard_off_keys_are_not_screened(link, phone_key, terminals, monkeypatch) -> None:
-    from agent_team_backend.guard import engine
-
-    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: SimpleNamespace(action="deny"))
-    monkeypatch.setattr(engine, "switched_off", lambda: True)
-    published = await _open(link, UNMAPPED, agent_key="gemini")
-    await link._on_mobile_prompt_answer(
-        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Enter"])
-    )
-    assert _answer_results(link)[-1]["state"] == "delivered"
-
 
 def _fake(n: int, alphabet: str = "aB3dE5gH7j") -> str:
     """A made-up run of ``n`` characters (letters and digits both)."""
