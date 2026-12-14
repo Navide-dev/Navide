@@ -9670,6 +9670,7 @@
         "download-failed": "下載失敗，請稍後再試",
         "signature": "簽章或內容驗證沒有通過",
         "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
+        "disclosure-unconfirmed": "這個版本的權限沒辦法確認，已重新送出確認卡",
         "unknown": "發生問題，沒有完成"
       }
     }

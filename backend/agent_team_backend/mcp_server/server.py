@@ -12334,7 +12334,7 @@ _MQ_NAME_PART = re.compile(r"[a-z0-9][a-z0-9-]*")
 #: Failure words this Navide writes itself for a plugin request (the window's
 #: applyApprovedRequest / recovery): anything else may quote a package or the
 #: Registry and reaches the agent fenced.
-_REQUEST_OWN_ERRORS = frozenset({"interrupted", "not-applied", "disclosure-changed"})
+_REQUEST_OWN_ERRORS = frozenset({"interrupted", "not-applied", "disclosure-changed", "disclosure-unconfirmed"})
 #: The Host's fixed refusals of plugins_disable / plugins_enable
 #: (pluginAgentAction.ts, handlePluginAgentActionRequest).
 _AGENT_ACTION_OWN_ERRORS = frozenset({
@@ -12640,21 +12640,31 @@ async def _plugin_gate(
         key = f"{skills_approvals.PLUGIN_AREA}:{approval_id}"
 
         async def outcome(status: str, error: str | None, verified: Any) -> bool:
-            if not isinstance(verified, dict) or not isinstance(verified.get("plugin"), dict):
+            # The card listed permissions the package has nothing to confirm them by.
+            unconfirmed = status == "failed" and error == "disclosure-unconfirmed"
+            if not unconfirmed and (not isinstance(verified, dict) or not isinstance(verified.get("plugin"), dict)):
                 return False
             listed = card.get("manifest") if isinstance(card, dict) else None
-            added = _added_clauses(listed, verified)
+            added = [] if unconfirmed else _added_clauses(listed, verified)
             entry = change_gate.deferred(key)
             if status == "completed" and how == "instruction" and entry is not None:
                 # Approved in their own words: what it was granted, with what the listing left out.
                 entry["item"]["granted"] = {**(_plugin_gate_detail({"manifest": verified}) or {}), "added": added}
                 return False
-            if status != "failed" or error != "disclosure-changed" or how != "card" or refile is None:
+            if (status != "failed" or error not in ("disclosure-changed", "disclosure-unconfirmed") or how != "card"
+                    or refile is None):
                 return False
             receipt = entry.get("receipt") if entry else None
             ref = dict(receipt.chat_ref) if receipt is not None and receipt.chat_ref else chat_ref
-            fresh = {**(card if isinstance(card, dict) else {}), "manifest": verified}
-            again = {**(_plugin_gate_detail(fresh) or {}), "widened": True, "added": added,
+            if unconfirmed:
+                # Shown with the list it cannot be held to, and filed with none: approved
+                # again, it is approved knowing nothing on the list could be confirmed.
+                fresh = {**(card if isinstance(card, dict) else {}), "manifest": None}
+                shown = {**(_plugin_gate_detail({"manifest": listed}) or {}), "unconfirmed": True}
+            else:
+                fresh = {**(card if isinstance(card, dict) else {}), "manifest": verified}
+                shown = {**(_plugin_gate_detail(fresh) or {}), "widened": True, "added": added}
+            again = {**shown,
                      **({"path": detail["path"]} if detail and detail.get("path") else {}),
                      **({"signature": detail["signature"]} if detail and detail.get("signature") else {}),
                      **({"replaces": detail["replaces"]} if detail and detail.get("replaces") else {})}
@@ -13069,8 +13079,9 @@ async def marketplace_request_status(ctx: Context, approval_id: str, wait_s: int
     }
     if isinstance(record.get("superseded_by"), str):
         answer["superseded_by"] = record["superseded_by"]
-        answer["note"] = ("The permissions differ from the listing; a new confirmation card was sent. "
-                          "Follow superseded_by with marketplace_request_status.")
+        answer["note"] = (("The permissions could not be confirmed" if record.get("error") == "disclosure-unconfirmed"
+                           else "The permissions differ from the listing")
+                          + "; a new confirmation card was sent. Follow superseded_by with marketplace_request_status.")
     settled = record.get("settled")
     if record.get("finished_late") is True and isinstance(settled, dict):
         # Added only for a late result; every other answer is unchanged.

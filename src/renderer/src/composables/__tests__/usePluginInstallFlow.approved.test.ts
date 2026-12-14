@@ -10,7 +10,7 @@ import { i18n } from '@navide/plugin-ui/foundation'
 vi.mock('../usePluginInventory', () => ({ usePluginInventory: () => ({ refresh: vi.fn(async () => undefined) }) }))
 vi.mock('../usePluginUpdates', () => ({ usePluginUpdates: () => ({ refresh: vi.fn(async () => undefined) }) }))
 
-import { ApprovedDisclosureWidened, usePluginInstallFlow } from '../usePluginInstallFlow'
+import { ApprovedDisclosureUnconfirmed, ApprovedDisclosureWidened, usePluginInstallFlow } from '../usePluginInstallFlow'
 import { computeDisclosure } from '../../../../shared/pluginDisclosure'
 
 const card = computeDisclosure({ id: 'acme.todo', version: '1.0.0', publisher: 'acme', permissions: { network: { hosts: ['api.acme.test'] } } })
@@ -94,12 +94,38 @@ describe('the consent is to what the card listed', () => {
   it.each([
     ['in the user\'s own words, asking for more', { ...marketplace, disclosure: wider }, card, 'instruction'],
     ['on a card that said its permissions could not be listed', marketplace, null, 'card'],
-    ['with no verified disclosure', { ...marketplace, disclosure: null }, card, 'card'],
     ['asking for less than the card listed', { ...marketplace, disclosure: computeDisclosure({ id: 'acme.todo', version: '1.0.0', publisher: 'acme' }) }, card, 'card'],
   ] as const)('installs one approved %s, and resolves with what it verified', async (_why, prepared, approved, consent) => {
     const commitInstall = vi.fn(async () => ({}))
     const flow = setup({ prepareInstall: vi.fn(async () => prepared), commitInstall })
     await expect(flow.installApproved('acme', 'todo', '1.0.0', approved, consent)).resolves.toEqual(prepared.disclosure ?? null)
+    expect(commitInstall).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a list the card showed that the package cannot confirm', () => {
+  it('installs nothing on the card\'s word, and hands it back to be asked again', async () => {
+    const commitInstall = vi.fn(async () => ({}))
+    const flow = setup({ prepareInstall: vi.fn(async () => ({ ...marketplace, disclosure: null })), commitInstall })
+    await expect(flow.installApproved('acme', 'todo', '1.0.0', card, 'card')).rejects.toBeInstanceOf(ApprovedDisclosureUnconfirmed)
+    expect(commitInstall).not.toHaveBeenCalled()
+  })
+
+  it('goes back to no kept file version on the card\'s word', async () => {
+    const rollback = vi.fn(async () => ({}))
+    const flow = setup({
+      listInstalled: vi.fn(async () => [{ id: 'acme.todo', rollbackNeedsConsent: true }]),
+      prepareLocalRollback: vi.fn(async () => ({ ...file, disclosure: null, rollbackFrom: '2.0.0' })),
+      rollback,
+    })
+    await expect(flow.rollbackApproved('acme.todo', card, 'card')).rejects.toBeInstanceOf(ApprovedDisclosureUnconfirmed)
+    expect(rollback).not.toHaveBeenCalled()
+  })
+
+  it('installs one approved in the user\'s own words', async () => {
+    const commitInstall = vi.fn(async () => ({}))
+    const flow = setup({ prepareInstall: vi.fn(async () => ({ ...marketplace, disclosure: null })), commitInstall })
+    await expect(flow.installApproved('acme', 'todo', '1.0.0', card, 'instruction')).resolves.toBeNull()
     expect(commitInstall).toHaveBeenCalledTimes(1)
   })
 })

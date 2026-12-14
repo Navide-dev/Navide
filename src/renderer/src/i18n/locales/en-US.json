@@ -9670,6 +9670,7 @@
         "download-failed": "the download failed, try again later",
         "signature": "its signature or contents didn’t verify",
         "disclosure-changed": "it asks for more than the card listed; a new card was sent",
+        "disclosure-unconfirmed": "its permissions couldn’t be confirmed; a new card was sent",
         "unknown": "something went wrong, so it wasn’t finished"
       }
     }

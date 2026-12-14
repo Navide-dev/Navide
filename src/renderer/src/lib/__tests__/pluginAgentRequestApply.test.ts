@@ -330,6 +330,7 @@ describe('the notice after an auto request', () => {
     // A revoked file is only warned of on the card: no request finishes with it.
     ['signature-revoked', 'unknown'],
     ['disclosure-changed', 'disclosure-changed'],
+    ['disclosure-unconfirmed', 'disclosure-unconfirmed'],
   ]
 
   it.each(ERRORS)('reads %j as %s', (error, reason) => {
