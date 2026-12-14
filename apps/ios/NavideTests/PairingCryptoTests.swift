@@ -102,13 +102,17 @@ final class PairingCryptoTests: XCTestCase {
         let tricky = "\u{202E}Evil\u{2066} \u{200F}\t\n Mac\u{0007}\u{200E}"
         XCTAssertEqual(cleanDesktopName(tricky), "Evil Mac")
         XCTAssertNil(cleanDesktopName("\u{202A}\u{202B}  \u{2069}"))
+        // Line breaks and tabs are spaces, not dropped.
+        XCTAssertEqual(cleanDesktopName("Studio\nMac"), "Studio Mac")
+        XCTAssertEqual(cleanDesktopName("Studio\t\u{0085}Mac"), "Studio Mac")
         XCTAssertEqual(try XCTUnwrap(parseOffer(base + "&name=%E2%80%AE%20%20")).displayName, "desk-1")
 
         // At most 64 code points, as Android cuts it.
         let long = String(repeating: "工", count: 70)
         XCTAssertEqual(cleanDesktopName(long)?.unicodeScalars.count, 64)
         XCTAssertEqual(cleanDesktopName(String(repeating: "🖥️", count: 40))?.unicodeScalars.count, 64)
-        XCTAssertEqual(cleanDesktopName(String(repeating: "a", count: 63) + "  b"), String(repeating: "a", count: 63) + " ")
+        // A cut that ends on a space drops it.
+        XCTAssertEqual(cleanDesktopName(String(repeating: "a", count: 63) + "  b"), String(repeating: "a", count: 63))
     }
 }
 
