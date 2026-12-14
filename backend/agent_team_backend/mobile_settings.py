@@ -52,6 +52,12 @@ OPEN_CARDS_MAX = 50
 CARD_TTL_MAX_MS = 24 * 3600 * 1000
 #: How long an action card (no settings request behind it) stays open.
 ACTION_CARD_TTL_S = 15 * 60
+#: Cards and cleared notices go out in the background, a few tries apart, so
+#: a slow relay never holds up the window's propose or decide.
+PUSH_TRIES = 3
+PUSH_BACKOFF_S = (0.5, 2.0)
+#: Relay answers worth another try; anything else (NOT_FOUND, too many) is final.
+_PUSH_RETRY_CODES = {"LINK_OFFLINE", "UNAVAILABLE", "TIMEOUT", "INTERNAL"}
 #: Values are re-read this often even without a change hint, to catch writes
 #: that do not pass the settings document (scheduler, quota policy...).
 RESCAN_S = 30.0
@@ -199,6 +205,44 @@ class Action:
     #: computer also asks on a card.
     confirm: str = ""
     help: str = ""
+    #: The card's (title, body, items) for a tier b action; default: its label
+    #: and the row it acts on.
+    card: Callable[["ActionContext"], Awaitable[tuple[str, str, list[dict[str, str]]]]] | None = None
+    #: Rows only: whether this action is offered on a row (default: every row).
+    on_row: Callable[[dict[str, Any]], bool] | None = None
+
+
+@dataclass(frozen=True)
+class Field:
+    """One editable column of a list's rows, set as ``<listId>.<fieldId>``."""
+
+    id: str
+    label: str
+    #: bool, enum, text or color.
+    type: str
+    #: Writes it: (ctx, value) -> "" or a refusal reason; ``ctx.row`` is the row.
+    write: Callable[["ActionContext", Any], Awaitable[str]]
+    #: enum / color choices: (value, label key, params[, hex]) or lang -> [{value, label, hex?}].
+    options: Any = ()
+    max_length: int = 0
+    tier: str = "a"
+    #: (row, new value) -> True when the change is asked on a card (tier b).
+    asks: Callable[[dict[str, Any], Any], bool] | None = None
+
+
+@dataclass(frozen=True)
+class ListItem:
+    id: str
+    label: str
+    tier: str
+    #: lang -> rows: {rowId, label, detail?, values, actions: [actionId]}.
+    rows: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    fields: tuple[Field, ...] = ()
+    #: Writes a new row order: (ctx, row ids) -> "" or a refusal reason.
+    reorder: Callable[["ActionContext", list[str]], Awaitable[str]] | None = None
+    #: Asks a new order on a card (tier b).
+    reorder_asks: bool = False
+    help: str = ""
 
 
 @dataclass(frozen=True)
@@ -221,6 +265,7 @@ class ActionContext:
     lang: str
     row_id: str
     args: dict[str, Any]
+    row: dict[str, Any] = field(default_factory=dict)
 
 
 def _on_off(value: Any, lang: str) -> str:
@@ -443,12 +488,75 @@ def item_by_id(item_id: str) -> Any:
     return next((i for i in _all_items() if isinstance(i, (Setting, State)) and _item_id(i) == item_id), None)
 
 
+def list_by_id(item_id: str) -> tuple[ListItem, Field | None] | None:
+    """The list ``item_id`` names, with the field when it is ``<listId>.<fieldId>``."""
+    for item in _all_items():
+        if not isinstance(item, ListItem):
+            continue
+        if item_id == item.id:
+            return item, None
+        if item_id.startswith(item.id + "."):
+            name = item_id[len(item.id) + 1:]
+            found = next((f for f in item.fields if f.id == name), None)
+            return (item, found) if found else None
+    return None
+
+
 def action_by_id(action_id: str) -> Action | None:
-    return next((i for i in _all_items() if isinstance(i, Action) and i.id == action_id), None)
+    from . import mobile_settings_lists
+
+    return next((i for i in [*_all_items(), *mobile_settings_lists.ROW_ACTIONS]
+                 if isinstance(i, Action) and i.id == action_id), None)
 
 
 def _item_id(item: Any) -> str:
     return item.key if isinstance(item, Setting) else item.id
+
+
+async def _options_of(options: Any, lang: str) -> list[dict[str, Any]]:
+    if callable(options):
+        return await options(lang)
+    out = []
+    for option in options:
+        value, key, params = option[0], option[1], option[2]
+        entry = {"value": value, "label": text(key, lang, **params)}
+        if len(option) > 3:
+            entry["hex"] = option[3]
+        out.append(entry)
+    return out
+
+
+async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
+    from . import mobile_settings_lists
+
+    rows = await item.rows(lang)
+    actions = {a.id: a for a in mobile_settings_lists.ROW_ACTIONS}
+    shown = []
+    for row in rows:
+        entry = {k: v for k, v in row.items() if k != "actions" and not k.startswith("_")}
+        entry["actions"] = []
+        for action_id in row.get("actions", []):
+            action = actions[action_id]
+            described = {"actionId": action_id, "label": text(action.label, lang)}
+            if action.confirm:
+                described["confirmText"] = text(action.confirm, lang)
+            entry["actions"].append(described)
+        shown.append(entry)
+    fields = []
+    for f in item.fields:
+        out: dict[str, Any] = {"id": f.id, "label": text(f.label, lang), "type": f.type, "value": None,
+                               "writable": True, "tier": f.tier}
+        if f.type in ("enum", "color"):
+            out["options"] = await _options_of(f.options, lang)
+        if f.type == "text":
+            out["maxLength"] = f.max_length
+        fields.append(out)
+    described = {"id": item.id, "label": text(item.label, lang), "type": "list", "value": None,
+                 "writable": bool(item.fields or item.reorder), "tier": item.tier, "rows": shown,
+                 "reorder": item.reorder is not None, "fields": fields}
+    if item.help:
+        described["help"] = text(item.help, lang)
+    return described
 
 
 def _label_key(item: Setting) -> str:
@@ -484,12 +592,39 @@ def label_keys() -> list[str]:
                     keys.append(item.label)
                     if isinstance(item, Action) and item.confirm:
                         keys.append(item.confirm)
+                    if isinstance(item, ListItem):
+                        if item.help:
+                            keys.append(item.help)
+                        for f in item.fields:
+                            keys.append(f.label)
+                            if not callable(f.options):
+                                keys.extend(o[1] for o in f.options)
     keys.extend(spec.label_key for spec in reg.specs() if spec.label_key)
     return list(dict.fromkeys(keys))
 
 
 def _phone_tier(spec: reg.Spec) -> str:
     return "c" if spec.key in PHONE_READ_ONLY else spec.tier
+
+
+#: Statuses a request ends in; anything else (pending, being applied) is not yet.
+_SETTLED = ("completed", "rejected", "failed", "expired")
+
+
+def _outcome(record: dict[str, Any], card: "Card") -> str:
+    """What a settled request's card tells the phones: approved / rejected when
+    the decision that won is one a phone was answering, expired, otherwise
+    decided elsewhere. Set from the record, after the decision, never before."""
+    status = record.get("status")
+    if status == "expired":
+        return "expired"
+    if status == "completed" and True in card.answering:
+        card.outcome = "approved"
+    elif status == "rejected" and False in card.answering:
+        card.outcome = "rejected"
+    else:
+        card.outcome = "decided_elsewhere"
+    return card.outcome
 
 
 def phone_decidable(key: str) -> bool:
@@ -516,6 +651,8 @@ def _options(item: Setting, lang: str) -> list[dict[str, Any]]:
 
 
 async def _describe(item: Any, lang: str) -> dict[str, Any] | None:
+    if isinstance(item, ListItem):
+        return await _describe_list(item, lang)
     if isinstance(item, Action):
         out: dict[str, Any] = {"id": item.id, "label": text(item.label, lang), "type": "action", "value": None,
                                "writable": True, "tier": item.tier, "actionId": item.id}
@@ -642,6 +779,8 @@ class Card:
     phone_id: str = ""
     #: Set once a phone decided it: the outcome the other phones are told.
     outcome: str = ""
+    #: The answers from phones still being decided (approve True / reject False).
+    answering: list[bool] = field(default_factory=list)
     #: Why the relay did not take it, when it did not.
     error: str = ""
     timer: asyncio.Task | None = field(default=None, repr=False)
@@ -678,8 +817,11 @@ class MobileSettings:
         self.cards: dict[str, Card] = {}
         self._last_values: dict[str, dict[str, Any]] | None = None
         # approval id -> why the relay refused the card of a phone's own request.
-        self._card_failures: dict[str, str] = {}
         self._dirty = asyncio.Event()
+        # Background pushes, kept so they are not collected mid-flight.
+        self._tasks: set[asyncio.Task] = set()
+        # Requests whose card is on its way out.
+        self._carding: set[str] = set()
 
     # -- relay frames --------------------------------------------------------
 
@@ -693,6 +835,47 @@ class MobileSettings:
             log.debug("navide-server refused %s: %s", verb, reply.get("error"))
         return reply
 
+    def _spawn(self, coro: Awaitable[Any]) -> asyncio.Task:
+        task = asyncio.ensure_future(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _send_retrying(self, verb: str, payload: dict[str, Any]) -> dict[str, Any]:
+        reply: dict[str, Any] = {}
+        for attempt in range(PUSH_TRIES):
+            try:
+                reply = await self._send(verb, payload)
+            except Exception as err:  # noqa: BLE001 - only the kind is logged
+                reply = {"ok": False, "error": {"code": "INTERNAL", "message": type(err).__name__}}
+            if reply.get("ok"):
+                return reply
+            error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+            if str(error.get("code") or "") not in _PUSH_RETRY_CODES or attempt == PUSH_TRIES - 1:
+                break
+            await asyncio.sleep(PUSH_BACKOFF_S[min(attempt, len(PUSH_BACKOFF_S) - 1)])
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        log.warning("%s did not reach the phones: %s", verb, error.get("code") or "refused")
+        return reply
+
+    async def _send_view(self, verb: str, envelope: dict[str, Any], content: dict[str, Any]) -> None:
+        """A settings view the phone shows, signed (protocol.md "Signed views"):
+        ``body`` is the content as JSON text, ``sig`` the pairing key's
+        signature over it. Not sent when this machine cannot sign."""
+        device_id = self._device_id()
+        body = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+        try:
+            sig = mobile_pairing.sign_settings_view(verb, device_id, str(envelope.get("reqId") or ""), body)
+        except Exception:  # noqa: BLE001 - the reason is never logged
+            log.warning("%s not sent: this computer could not sign it", verb)
+            return
+        await self._send(verb, {**envelope, "deviceId": device_id, "body": body, "sig": sig})
+
+    async def drain(self) -> None:
+        """Wait for the background pushes in flight (tests, shutdown)."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
     def _lang(self, data: dict[str, Any]) -> str:
         phone_id = str(data.get("phoneId") or "")
         if "locale" in data:
@@ -705,9 +888,8 @@ class MobileSettings:
             return
         lang = self._lang(data)
         sections = await build_catalog(lang)
-        await self._send("mobile.settings.catalog", {"phoneId": phone_id, "reqId": req_id,
-                                                     "deviceId": self._device_id(), "rev": self.rev,
-                                                     "sections": sections})
+        await self._send_view("mobile.settings.catalog", {"phoneId": phone_id, "reqId": req_id},
+                              {"rev": self.rev, "sections": sections})
 
     async def on_get(self, data: dict[str, Any]) -> None:
         phone_id, req_id = str(data.get("phoneId") or ""), data.get("reqId")
@@ -718,9 +900,8 @@ class MobileSettings:
             ids = []
         # Unknown ids are left out; the relay holds a phone to GET_IDS_MAX.
         items = await read_values(self._lang(data), ids[:GET_IDS_MAX])
-        await self._send("mobile.settings.values", {"phoneId": phone_id, "reqId": req_id,
-                                                    "deviceId": self._device_id(), "rev": self.rev,
-                                                    "items": items})
+        await self._send_view("mobile.settings.values", {"phoneId": phone_id, "reqId": req_id},
+                              {"rev": self.rev, "items": items})
 
     async def _trusted(self, phone_id: str) -> bool:
         return bool(phone_id) and await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id) is not None
@@ -752,6 +933,9 @@ class MobileSettings:
             log.warning("refusing a phone's settings change %s: %s", item_id, verdict)
             return {"state": "refused", "reason": verdict}
         lang = self._lang(data)
+        target = list_by_id(item_id)
+        if target is not None:
+            return await self._set_list(target, phone_id, lang, row_id, value_json)
         item = item_by_id(item_id)
         if item is None:
             return {"state": "refused", "reason": "unknown"}
@@ -774,11 +958,115 @@ class MobileSettings:
         actor = {"kind": settings_changes.PHONE_ACTOR, "phoneId": phone_id,
                  "name": str(phone.get("deviceName") or ""), "lang": lang}
         out = await settings_changes.propose(spec.key, value, actor=actor, reason="phone")
-        result = self._propose_result(out, lang)
-        withdrawn = result.pop("withdraw", "")
-        if withdrawn:
-            await settings_changes.withdraw(withdrawn, "the confirmation card could not reach the phone")
-        return result
+        if out.get("ok") and out.get("approval_id"):
+            # The phone's own request: its card goes out here, after propose
+            # returned, so the window never waits on the relay for it.
+            return await self._own_request_card(str(out["approval_id"]), lang)
+        return self._propose_result(out, lang)
+
+    async def _own_request_card(self, approval_id: str, lang: str) -> dict[str, Any]:
+        from . import settings_changes
+
+        record = settings_changes.requests.get(approval_id)
+        if record is None or record.get("status") != "pending":
+            return {"state": "refused", "reason": "failed"}
+        card = await self._request_card(record)
+        if card is not None and card.error == "":
+            return {"state": "needs_confirm", "confirmId": card.confirm_id}
+        # Without its card the request is withdrawn, not left waiting in the
+        # window for an answer the phone can never give.
+        why = card.error if card is not None else "refused"
+        await settings_changes.withdraw(approval_id, "the confirmation card could not reach the phone")
+        return {"state": "refused", "reason": "failed",
+                "message": text("settings-agent.decide-failed", lang, error=why)}
+
+    async def _set_list(self, target: tuple[ListItem, Field | None], phone_id: str, lang: str, row_id: str,
+                        value_json: str) -> dict[str, Any]:
+        lst, fld = target
+        try:
+            value = json.loads(value_json)
+        except ValueError:
+            return {"state": "refused", "reason": "invalid_value"}
+        rows = await lst.rows(lang)
+        ctx = ActionContext(phone_id=phone_id, lang=lang, row_id=row_id, args={})
+        if fld is None:
+            # The list's own id with no row sets the row order.
+            ids = [r["rowId"] for r in rows]
+            if (lst.reorder is None or row_id or not isinstance(value, list)
+                    or sorted(map(str, value)) != sorted(ids) or len(value) != len(ids)):
+                return {"state": "refused", "reason": "invalid_value" if lst.reorder else "read_only"}
+            if value == ids:
+                return {"state": "unchanged", "value": value}
+            write = lst.reorder
+            if lst.reorder_asks:
+                label = text(lst.label, lang)
+                card = await self._run_card(ctx, text("settings-agent.title", lang), label, [],
+                                            lambda c: write(c, value))
+                return self._card_result(card)
+            reason = await write(ctx, value)
+            if reason:
+                return {"state": "refused", "reason": reason}
+            self.mark_dirty()
+            return {"state": "applied", "value": value}
+        row = next((r for r in rows if r["rowId"] == row_id), None)
+        if row is None:
+            return {"state": "refused", "reason": "stale"}
+        ctx.row = row
+        if not await self._valid_field(fld, value, lang):
+            return {"state": "refused", "reason": "invalid_value"}
+        old = row.get("values", {}).get(fld.id)
+        if old == value and type(old) is type(value):
+            return {"state": "unchanged", "value": value}
+        if fld.asks is not None and fld.asks(row, value):
+            line = (f"{row.get('label', '')} · {text(fld.label, lang)}: "
+                    f"{await self._field_words(fld, old, lang)} → {await self._field_words(fld, value, lang)}")
+            card = await self._run_card(ctx, text("settings-agent.title", lang), text(lst.label, lang),
+                                        [{"id": f"{lst.id}.{fld.id}", "label": line}],
+                                        lambda c: fld.write(c, value))
+            return self._card_result(card)
+        reason = await fld.write(ctx, value)
+        if reason:
+            return {"state": "refused", "reason": reason}
+        self.mark_dirty()
+        return {"state": "applied", "value": value}
+
+    async def _valid_field(self, fld: Field, value: Any, lang: str) -> bool:
+        if fld.type == "bool":
+            return isinstance(value, bool)
+        if fld.type == "text":
+            return isinstance(value, str) and len(value) <= fld.max_length and value == value.strip()
+        if fld.type in ("enum", "color"):
+            return isinstance(value, str) and value in [o["value"] for o in await _options_of(fld.options, lang)]
+        return False
+
+    async def _field_words(self, fld: Field, value: Any, lang: str) -> str:
+        if isinstance(value, bool):
+            return _on_off(value, lang)
+        if fld.type in ("enum", "color"):
+            for option in await _options_of(fld.options, lang):
+                if option["value"] == value:
+                    return option["label"]
+        return str(value) if value not in (None, "") else "—"
+
+    @staticmethod
+    def _card_result(card: "Card | None") -> dict[str, Any]:
+        if card is None:
+            return {"state": "refused", "reason": "failed"}
+        return {"state": "needs_confirm", "confirmId": card.confirm_id}
+
+    async def _run_card(self, ctx: ActionContext, title: str, body: str, items: list[dict[str, str]],
+                        run: Callable[[ActionContext], Awaitable[str]]) -> "Card | None":
+        """A card for this phone alone that runs ``run`` when approved."""
+
+        async def work(c: ActionContext) -> tuple[str, str, str]:
+            reason = await run(c)
+            self.mark_dirty()
+            return ("refused", reason, "") if reason else ("done", "", "")
+
+        card = Card(confirm_id=secrets.token_urlsafe(16), title=title, body=body, items=items,
+                    expires_at=int((time.time() + ACTION_CARD_TTL_S) * 1000),
+                    action=Action("list.change", "", "b", work), context=ctx, phone_id=ctx.phone_id)
+        return card if await self._publish(card) else None
 
     def _propose_result(self, out: dict[str, Any], lang: str) -> dict[str, Any]:
         if out.get("ok"):
@@ -787,15 +1075,7 @@ class MobileSettings:
                 return {"state": "applied", "value": out.get("value")}
             if status == "unchanged":
                 return {"state": "unchanged", "value": out.get("value")}
-            approval_id = str(out.get("approval_id") or "")
-            card = next((c for c in self.cards.values() if c.approval_id == approval_id), None)
-            if card is not None:
-                return {"state": "needs_confirm", "confirmId": card.confirm_id}
-            # The phone's own request without its card: withdrawn, not left
-            # waiting in the window for an answer the phone can never give.
-            why = self._card_failures.pop(approval_id, "refused")
-            return {"state": "refused", "reason": "failed", "withdraw": approval_id,
-                    "message": text("settings-agent.decide-failed", lang, error=why)}
+            return {"state": "refused", "reason": "failed"}
         code = out.get("error_code")
         reason = {"unknown-setting": "unknown", "invalid-value": "invalid_value",
                   "settings_human_only": "read_only", "no-main-window": "no_window"}.get(code, "failed")
@@ -832,12 +1112,21 @@ class MobileSettings:
         if not isinstance(args, dict):
             return {"state": "refused", "reason": "invalid_value"}
         ctx = ActionContext(phone_id=phone_id, lang=self._lang(data), row_id=row_id, args=args)
+        if row_id:
+            from . import mobile_settings_lists
+
+            rows = await mobile_settings_lists.rows_for_action(action.id, ctx.lang)
+            row = next((r for r in rows if r["rowId"] == row_id), None)
+            if row is None or action.id not in row.get("actions", []):
+                return {"state": "refused", "reason": "stale"}
+            ctx.row = row
         if action.tier == "b":
             card = await self._action_card(action, ctx)
             if card is None:
                 return {"state": "refused", "reason": "failed"}
             return {"state": "needs_confirm", "confirmId": card.confirm_id}
         state, reason, msg = await self._run(action, ctx)
+        self.mark_dirty()
         return {"state": state, "reason": reason, "message": msg}
 
     async def _run(self, action: Action, ctx: ActionContext) -> tuple[str, str, str]:
@@ -850,13 +1139,16 @@ class MobileSettings:
     async def _action_card(self, action: Action, ctx: ActionContext) -> Card | None:
         lang = ctx.lang
         title = text(action.confirm or action.label, lang)
-        body = ""
-        if action.id == "updates.install":
+        body = str(ctx.row.get("label") or "")
+        items: list[dict[str, str]] = []
+        if action.card is not None:
+            title, body, items = await action.card(ctx)
+        elif action.id == "updates.install":
             from .channels import app_update
 
             state = app_update.current_state() or {}
             body = text("updater.restart-confirm-body", lang, version=state.get("availableVersion", ""))
-        card = Card(confirm_id=secrets.token_urlsafe(16), title=title, body=body, items=[],
+        card = Card(confirm_id=secrets.token_urlsafe(16), title=title, body=body, items=items,
                     expires_at=int((time.time() + ACTION_CARD_TTL_S) * 1000), action=action, context=ctx,
                     phone_id=ctx.phone_id)
         return card if await self._publish(card) else None
@@ -872,7 +1164,7 @@ class MobileSettings:
         if not self._connected():
             card.error = "offline"
             return False
-        reply = await self._send("mobile.confirm", card.payload())
+        reply = await self._send_retrying("mobile.confirm", card.payload())
         if not reply.get("ok"):
             # NOT_FOUND (no phone) included: never retried.
             error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
@@ -880,6 +1172,13 @@ class MobileSettings:
             return False
         self.cards[card.confirm_id] = card
         card.timer = asyncio.ensure_future(self._expire_later(card))
+        if card.approval_id:
+            from . import settings_changes
+
+            # Decided while the card was on its way: cleared at once.
+            record = settings_changes.requests.get(card.approval_id)
+            if record is None or record.get("status") in _SETTLED:
+                await self.clear(card, _outcome(record or {"status": "expired"}, card))
         return True
 
     async def _expire_later(self, card: Card) -> None:
@@ -898,7 +1197,7 @@ class MobileSettings:
             return
         if card.timer is not None and card.timer is not asyncio.current_task():
             card.timer.cancel()
-        await self._send("mobile.confirm.cleared", {"confirmId": card.confirm_id, "outcome": outcome})
+        await self._send_retrying("mobile.confirm.cleared", {"confirmId": card.confirm_id, "outcome": outcome})
 
     async def on_settings_event(self, event: str, record: dict[str, Any]) -> None:
         """settings_changes listener: a request filed or settled, a change applied."""
@@ -907,25 +1206,38 @@ class MobileSettings:
         if event == settings_changes.CHANGED_EVENT:
             self.mark_dirty()
             return
-        approval_id = record.get("approval_id")
+        # Nothing here waits on the relay: the window's propose / decide is
+        # what called us, and the phones' cards go out in the background.
+        approval_id = str(record.get("approval_id") or "")
         card = next((c for c in self.cards.values() if c.approval_id == approval_id), None)
-        if record.get("status") == "pending":
+        status = record.get("status")
+        requester = record.get("requester") or {}
+        if status == "pending":
             # Only what a phone may decide becomes a card: a request for a
-            # setting the main window alone decides stays in the window.
-            if card is None and phone_decidable(str(record.get("key") or "")):
-                await self._request_card(record)
+            # setting the main window alone decides stays in the window. A
+            # phone's own request gets its card on the phone's own path.
+            if (card is None and approval_id not in self._carding
+                    and requester.get("kind") != settings_changes.PHONE_ACTOR
+                    and phone_decidable(str(record.get("key") or ""))):
+                self._carding.add(approval_id)
+                self._spawn(self._request_card(record))
             return
-        if card is not None:
-            outcome = card.outcome or ("expired" if record.get("status") == "expired" else "decided_elsewhere")
-            await self.clear(card, outcome)
+        if card is not None and status in _SETTLED:
+            self._spawn(self.clear(card, _outcome(record, card)))
 
-    async def _request_card(self, record: dict[str, Any]) -> None:
+    async def _request_card(self, record: dict[str, Any]) -> "Card | None":
+        try:
+            return await self._make_request_card(record)
+        finally:
+            self._carding.discard(str(record.get("approval_id") or ""))
+
+    async def _make_request_card(self, record: dict[str, Any]) -> "Card | None":
         from . import settings_changes
 
         requester = record.get("requester") or {}
         trusted = [p["phoneId"] for p in await asyncio.to_thread(mobile_pairing.load_trusted)]
         if not trusted:
-            return
+            return None
         if requester.get("kind") == settings_changes.PHONE_ACTOR:
             phone_id = str(requester.get("phoneId") or "")
             lang = str(requester.get("lang") or "") or phone_language(phone_id)
@@ -943,8 +1255,9 @@ class MobileSettings:
                     body=text("settings-agent.body", lang, caller=caller), items=[{"id": key, "label": line}],
                     expires_at=int(float(record.get("expires_at") or time.time()) * 1000),
                     approval_id=str(record.get("approval_id") or ""), phone_id=phone_id)
-        if not await self._publish(card) and phone_id:
-            self._card_failures[card.approval_id] = card.error or "refused"
+        if not await self._publish(card) and not card.error:
+            card.error = "refused"
+        return card
 
     async def on_confirm_answer(self, data: dict[str, Any]) -> None:
         phone_id, req_id = str(data.get("phoneId") or ""), data.get("reqId")
@@ -980,17 +1293,19 @@ class MobileSettings:
             record = settings_changes.requests.get(card.approval_id)
             if record is not None and not phone_decidable(str(record.get("key") or "")):
                 return "refused", "changed"
-            card.outcome = "approved" if approve else "rejected"
-            out = await settings_changes.decide(card.approval_id, approve, decider=settings_changes.DECIDER_PHONE)
+            # The outcome comes from the decision that won (the record), never
+            # from this answer: a second answer racing it loses as not-pending.
+            card.answering.append(approve)
+            try:
+                out = await settings_changes.decide(card.approval_id, approve,
+                                                    decider=settings_changes.DECIDER_PHONE)
+            finally:
+                card.answering.remove(approve)
             if not out.get("ok"):
-                card.outcome = ""
-                if out.get("error_code") in ("unknown-request", "not-pending"):
-                    await self.clear(card, "decided_elsewhere")
-                    return "gone", ""
-                await self.clear(card, "rejected")
+                if out.get("error_code") == "main-window-only":
+                    return "refused", "changed"
                 return "gone", ""
-            await self.clear(card, card.outcome)  # no-op when the announcement already did
-            return ("approved", "") if approve else ("rejected", "")
+            return ("approved", "") if out.get("status") == "completed" else ("rejected", "")
         await self.clear(card, "approved" if approve else "rejected")
         if approve and card.action is not None and card.context is not None:
             state, _reason, _msg = await self._run(card.action, card.context)
@@ -1031,8 +1346,7 @@ class MobileSettings:
         if not changed:
             return
         self.rev += 1
-        await self._send("mobile.settings.changed", {"deviceId": self._device_id(), "rev": self.rev,
-                                                     "items": changed})
+        await self._send_view("mobile.settings.changed", {}, {"rev": self.rev, "items": changed})
 
     async def run(self) -> None:
         """Push changes until cancelled: on a hint, and every RESCAN_S."""

@@ -1,4 +1,5 @@
 import { utf8 } from '../../identity/encoding.ts'
+import { verify } from '../../identity/keys.ts'
 import { sha256hex } from '../dispatch/signing.ts'
 
 export interface SettingsSetFields {
@@ -93,4 +94,29 @@ export function confirmAnswerMessage(f: ConfirmAnswerFields): Uint8Array {
       f.digest,
     ].join('\n'),
   )
+}
+
+export type SettingsViewVerb = 'mobile.settings.catalog' | 'mobile.settings.values' | 'mobile.settings.changed'
+
+export interface SettingsViewFields {
+  /** The frame's `type`. */
+  verb: SettingsViewVerb
+  deviceId: string
+  /** The phone's own `reqId`; `""` for `mobile.settings.changed`. */
+  reqId: string
+  /** The frame's `body`, exactly as received. */
+  body: string
+}
+
+/** The exact bytes the computer signs over a settings view it sends. */
+export function settingsViewMessage(f: SettingsViewFields): Uint8Array {
+  return utf8(['navide/mobile-settings-view/v1', f.verb, f.deviceId, f.reqId, sha256hex(f.body)].join('\n'))
+}
+
+/**
+ * Checks a settings view against the computer key the phone pinned when it
+ * paired (never a key sent later). Parse `body` only after this returns true.
+ */
+export function verifySettingsView(computerKey: string, f: SettingsViewFields, sig: string): boolean {
+  return verify(computerKey, settingsViewMessage(f), sig)
 }

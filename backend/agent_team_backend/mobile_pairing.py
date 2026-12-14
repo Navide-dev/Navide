@@ -59,6 +59,7 @@ _ANSWER_V2_DOMAIN = "navide/mobile-answer/v2"
 _SETTINGS_SET_DOMAIN = "navide/mobile-settings-set/v1"
 _SETTINGS_ACTION_DOMAIN = "navide/mobile-settings-action/v1"
 _CONFIRM_DOMAIN = "navide/mobile-confirm/v1"
+_SETTINGS_VIEW_DOMAIN = "navide/mobile-settings-view/v1"
 _SIGNATURE_LEN = 64
 _KEY_LEN = 32
 _MAX_NAME = 80
@@ -280,12 +281,14 @@ OFFER_NAME_MAX = 64
 
 
 def offer_name(name: str) -> str:
-    """The computer's name as the QR code carries it: control, format (bidi)
-    and other invisible characters dropped, whitespace collapsed, at most
-    OFFER_NAME_MAX characters."""
-    # Whitespace controls (tab, newline) become spaces; other C* characters go.
-    kept = "".join(" " if ch.isspace() else ch for ch in name if ch.isspace() or unicodedata.category(ch)[0] != "C")
-    return " ".join(kept.split())[:OFFER_NAME_MAX].strip()
+    """The computer's name as the QR code carries it (protocol.md, Pairing
+    step 1): every whitespace character (newline and tab included) becomes a
+    space, other control (Cc) and format (Cf, bidi) characters are dropped,
+    whitespace is collapsed and trimmed, and the rest is cut to
+    OFFER_NAME_MAX code points and trimmed at the end again."""
+    spaced = "".join(" " if ch.isspace() else ch for ch in name)
+    kept = "".join(ch for ch in spaced if unicodedata.category(ch) not in ("Cc", "Cf"))
+    return " ".join(kept.split())[:OFFER_NAME_MAX].rstrip()
 
 
 def offer_text(device_id: str, offer: Offer, desktop_key: bytes, name: str = "") -> str:
@@ -567,6 +570,22 @@ def settings_action_message(
         [_SETTINGS_ACTION_DOMAIN, req_id, phone_id, device_id, action_id, row_id, str(sent_at),
          sha256hex(args_json)]
     ).encode("utf-8")
+
+
+def settings_view_message(verb: str, device_id: str, req_id: str, body: str) -> bytes:
+    """The exact bytes this computer signs over a settings view it sends a
+    phone; ``req_id`` is "" for ``mobile.settings.changed``."""
+    return "\n".join([_SETTINGS_VIEW_DOMAIN, verb, device_id, req_id, sha256hex(body)]).encode("utf-8")
+
+
+def sign_settings_view(verb: str, device_id: str, req_id: str, body: str) -> str:
+    """This machine's Ed25519 signature over a settings view, base64url: the
+    key the phone pinned from the pairing link."""
+    try:
+        signature = device_signing.private_key().sign(settings_view_message(verb, device_id, req_id, body))
+    except Exception as exc:  # noqa: BLE001 - never leak the reason
+        raise device_signing.SigningError("could not sign") from exc
+    return b64url(signature)
 
 
 def confirm_digest(title: str, body: str, items: list[dict[str, str]], expires_at: int) -> str:

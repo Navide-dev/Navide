@@ -104,6 +104,13 @@ def test_the_qr_carries_the_computers_name() -> None:
 
 def test_a_long_computer_name_is_cut() -> None:
     assert _qr_name("x" * 100) == "x" * mobile_pairing.OFFER_NAME_MAX
+    # Cut at 64 code points, then trimmed at the end again.
+    assert _qr_name("x" * 63 + " y") == "x" * 63
+
+
+def test_a_newline_in_the_name_becomes_a_space() -> None:
+    assert _qr_name("Mac\nmini") == "Mac mini"
+    assert _qr_name("Mac\r\n\tmini\n") == "Mac mini"
 
 
 def test_control_and_bidi_characters_are_dropped_from_the_name() -> None:

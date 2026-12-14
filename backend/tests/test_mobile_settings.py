@@ -9,6 +9,7 @@ seed; nothing here is a real credential.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from pathlib import Path
@@ -16,10 +17,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from agent_team_backend import agent_messaging, app, mobile_pairing, mobile_settings, server_link
+from agent_team_backend import agent_messaging, app, mobile_pairing, mobile_settings, prompt_skills, server_link
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
@@ -51,6 +53,16 @@ def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
     elif case["kind"] == "action":
         message = mobile_pairing.settings_action_message(
             i["reqId"], i["phoneId"], i["deviceId"], i["actionId"], i["rowId"], i["sentAt"], i["argsJson"])
+    elif case["kind"] == "view":
+        message = mobile_pairing.settings_view_message(i["verb"], i["deviceId"], i["reqId"], i["body"])
+        assert message.decode("utf-8") == case["message"]
+        key = Ed25519PublicKey.from_public_bytes(mobile_pairing.from_b64url(case["publicKey"]))
+        if case["valid"]:
+            key.verify(mobile_pairing.from_b64url(case["signature"]), message)
+        else:
+            with pytest.raises(InvalidSignature):
+                key.verify(mobile_pairing.from_b64url(case["signature"]), message)
+        return
     else:
         digest = mobile_pairing.confirm_digest(i["title"], i["body"], i["items"], i["expiresAt"])
         assert digest == case["confirmDigest"]
@@ -136,15 +148,35 @@ def link(env, monkeypatch):
 
     monkeypatch.setattr(link, "_carry", fake_carry)
     monkeypatch.setattr(server_link, "_link", link)
-    monkeypatch.setattr(changes, "listeners", [server_link._on_settings_event])
+    async def settled_listener(event: str, record: dict) -> None:
+        # The phones' pushes run in the background; most tests read what was
+        # sent right after propose / decide, so they wait for them here.
+        await server_link._on_settings_event(event, record)
+        await link._mobile_settings.drain()
+
+    monkeypatch.setattr(changes, "listeners", [settled_listener])
     yield link
     for card in list(link._mobile_settings.cards.values()):
         if card.timer is not None:
             card.timer.cancel()
 
 
+VIEW_VERBS = ("mobile.settings.catalog", "mobile.settings.values", "mobile.settings.changed")
+
+
+def _opened(verb: str, frame: dict) -> dict:
+    """A signed view as the phone shows it: the signature checked against this
+    computer's pairing key first, then the body opened over the envelope."""
+    assert set(frame) == {"body", "sig", "deviceId", *(("phoneId", "reqId") if verb != VIEW_VERBS[2] else ())}
+    message = mobile_pairing.settings_view_message(verb, frame["deviceId"], frame.get("reqId", ""), frame["body"])
+    desktop = Ed25519PublicKey.from_public_bytes(mobile_pairing.desktop_key_raw())
+    desktop.verify(mobile_pairing.from_b64url(frame["sig"]), message)  # raises on mismatch
+    return {**{k: v for k, v in frame.items() if k not in ("body", "sig")}, **json.loads(frame["body"])}
+
+
 def _sent(link, verb: str) -> list[dict]:
-    return [p for t, p in link.sent if t == verb]
+    frames = [p for t, p in link.sent if t == verb]
+    return [_opened(verb, f) for f in frames] if verb in VIEW_VERBS else frames
 
 
 def _set_frame(key: Ed25519PrivateKey, item_id: str, value_json: str, *, req_id: str = "r-1",
@@ -249,7 +281,9 @@ async def test_the_catalog_is_worded_in_the_phones_language(link, phone_key) -> 
                      "writable": False, "tier": "c"}
     cap = _find(en["sections"], "agentTeam.resources.liveCliCap")
     assert cap["type"] == "limit" and cap["value"] == "auto" and [w["value"] for w in cap["words"]] == ["auto", "unlimited"]
-    assert len(json.dumps(en).encode()) < mobile_settings.CATALOG_MAX_BYTES
+    raw = [p for t, p in link.sent if t == "mobile.settings.catalog"][-1]
+    # The frame as it travels, body escaped inside it, in the longest language.
+    assert len(json.dumps(raw).encode()) < mobile_settings.CATALOG_MAX_BYTES
 
 
 async def test_an_unknown_locale_falls_back_to_the_desktop_language(link, phone_key) -> None:
@@ -611,3 +645,118 @@ async def test_only_the_main_window_decides_a_main_window_only_setting(env, deci
     assert out["error_code"] == "main-window-only"
     assert changes.requests.get(approval_id)["status"] == "pending"
     assert (await changes.decide(approval_id, True))["status"] == "completed"
+
+
+async def test_a_refused_card_withdraws_the_phones_own_request(link, phone_key, env) -> None:
+    link.replies["mobile.confirm"] = {"ok": False, "error": {"code": "TOO_MANY", "message": "x"}}
+    await link._mobile_settings.on_set(_set_frame(phone_key, "quota_failover.policy", "\"auto\""))
+    result = _results(link)[-1]
+    assert result["state"] == "refused" and result["reason"] == "failed"
+    assert "too_many" in result["message"]
+    assert changes.requests.pending() == []
+    # The window was told the request is gone.
+    settled = [e for e in env.window_events if e["type"] == changes.REQUEST_EVENT]
+    assert settled[-1]["payload"]["status"] == "failed"
+    assert await _value("quota_failover.policy") == "notify"
+
+
+# ── background pushes ─────────────────────────────────────────────────────
+
+
+async def test_a_hanging_relay_does_not_hold_up_propose_or_decide(link, phone_key, monkeypatch) -> None:
+    monkeypatch.setattr(changes, "listeners", [server_link._on_settings_event])
+    stuck = asyncio.Event()
+    real_carry = link._carry
+
+    async def hanging_carry(msg_type: str, payload: dict) -> dict:
+        if msg_type.startswith("mobile.confirm"):
+            await stuck.wait()
+        return await real_carry(msg_type, payload)
+
+    monkeypatch.setattr(link, "_carry", hanging_carry)
+    out = await asyncio.wait_for(
+        changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r"), 1)
+    assert out["status"] == "needs-user"
+    out = await asyncio.wait_for(changes.decide(out["approval_id"], True), 1)
+    assert out["status"] == "completed"
+    assert await _value("quota_failover.policy") == "auto"
+    # The card still goes out once the relay answers, and is then cleared.
+    stuck.set()
+    await link._mobile_settings.drain()
+    card = _sent(link, "mobile.confirm")[-1]
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"],
+                                                         "outcome": "decided_elsewhere"}
+
+
+async def test_a_card_push_is_retried_after_a_dropped_link(link, phone_key, monkeypatch) -> None:
+    monkeypatch.setattr(mobile_settings, "PUSH_BACKOFF_S", (0.0,))
+    replies = [{"ok": False, "error": {"code": "LINK_OFFLINE", "message": "x"}}]
+    real_carry = link._carry
+
+    async def flaky_carry(msg_type: str, payload: dict) -> dict:
+        if msg_type == "mobile.confirm" and replies:
+            link.sent.append((msg_type, payload))
+            return replies.pop()
+        return await real_carry(msg_type, payload)
+
+    monkeypatch.setattr(link, "_carry", flaky_carry)
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    assert len(_sent(link, "mobile.confirm")) == 2
+    assert len(link._mobile_settings.cards) == 1
+
+
+async def test_a_phone_that_loses_the_race_hears_gone_not_its_own_answer(link, phone_key, monkeypatch) -> None:
+    card = await _needs_confirm(link, phone_key)
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    real_decide = changes.decide
+
+    async def window_first(approval: str, approve: bool, *, decider: str = changes.DECIDER_WINDOW) -> dict:
+        # The window's rejection lands while the phone's approval is on its way.
+        await real_decide(approval, False)
+        return await real_decide(approval, approve, decider=decider)
+
+    monkeypatch.setattr(changes, "decide", window_first)
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "gone"
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"],
+                                                         "outcome": "decided_elsewhere"}
+    assert changes.requests.get(approval_id)["status"] == "rejected"
+    assert await _value("quota_failover.policy") == "notify"
+
+
+# ── signed views ──────────────────────────────────────────────────────────
+
+
+async def test_a_tampered_view_fails_verification(link, phone_key) -> None:
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE})
+    frame = dict([p for t, p in link.sent if t == "mobile.settings.catalog"][-1])
+    frame["body"] = frame["body"].replace('"tier":"c"', '"tier":"a"', 1)
+    with pytest.raises(Exception):
+        _opened("mobile.settings.catalog", frame)
+    # The same body under another verb or request is not the same view either.
+    honest = [p for t, p in link.sent if t == "mobile.settings.catalog"][-1]
+    with pytest.raises(Exception):
+        _opened("mobile.settings.catalog", {**honest, "reqId": "l-2"})
+
+
+@pytest.mark.parametrize("lang", sorted(prompt_skills.LANGUAGES))
+async def test_the_signed_catalog_fits_the_relay(link, phone_key, lang: str) -> None:
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": lang})
+    raw = [p for t, p in link.sent if t == "mobile.settings.catalog"][-1]
+    # Measured with non-ASCII escaped too (\\uXXXX), the larger of the two.
+    assert len(json.dumps(raw).encode()) < mobile_settings.CATALOG_MAX_BYTES
+
+
+def test_this_computer_signs_a_view_as_the_vectors_do(monkeypatch) -> None:
+    """The desktop's own signer, given the vectors' fake seed, produces the
+    vectors' signatures byte for byte (Ed25519 is deterministic)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as Key
+
+    from agent_team_backend import device_signing
+
+    doc = json.loads(VECTORS.read_text("utf-8"))
+    fake = Key.from_private_bytes(bytes(range(1, 33)))  # the vectors' test-only seed, built here
+    monkeypatch.setattr(device_signing, "private_key", lambda: fake)
+    for case in (c for c in doc["cases"] if c["kind"] == "view" and c["valid"]):
+        i = case["inputs"]
+        assert mobile_pairing.sign_settings_view(i["verb"], i["deviceId"], i["reqId"], i["body"]) == case["signature"]

@@ -229,6 +229,51 @@
       "message": "navide/mobile-confirm/v1\nconfirm-3\nphone-test-1\ndevice-test-1\napprove\n1700000000203\n0268e418f8106af3d6e890a13335373704d3a56fa23d0506c47110865fd8ef3d",
       "signature": "xGUBq3kXHvPbov9nV7sVXXc8KEJsybDFh5o-WFusxmLHo-bnnCUusWywmcVNYU8fH92Qx4I8rpoakw0xJr8hDA",
       "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+    },
+    {
+      "name": "view catalog with reqId",
+      "kind": "view",
+      "inputs": {
+        "verb": "mobile.settings.catalog",
+        "deviceId": "device-test-1",
+        "reqId": "req-list-1",
+        "body": "{\"rev\":1700000000500,\"sections\":[{\"id\":\"general\",\"label\":\"一般\",\"groups\":[{\"id\":\"limits\",\"label\":\"資源上限\",\"items\":[{\"id\":\"agentTeam.resources.alerts\",\"label\":\"資源警示\",\"type\":\"bool\",\"value\":true,\"writable\":true,\"tier\":\"a\"},{\"id\":\"guard.enabled\",\"label\":\"Navide Guard\",\"type\":\"state\",\"value\":\"開啟\",\"writable\":false,\"tier\":\"c\"}]}]}]}"
+      },
+      "bodySha256": "0f6cfd3e4bb42f89373d01eedef144a0ce0b6be388f00ccb322fab489d672b98",
+      "message": "navide/mobile-settings-view/v1\nmobile.settings.catalog\ndevice-test-1\nreq-list-1\n0f6cfd3e4bb42f89373d01eedef144a0ce0b6be388f00ccb322fab489d672b98",
+      "signature": "KkiZAsT888YCMPbY2Sn24RrDkal_onMyOJkXG-I7Y0zV0dBkimHECYdDxzwCbIpPvZtmwsTlD1Q7pNp_tk_8DQ",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "valid": true
+    },
+    {
+      "name": "view changed with empty reqId",
+      "kind": "view",
+      "inputs": {
+        "verb": "mobile.settings.changed",
+        "deviceId": "device-test-1",
+        "reqId": "",
+        "body": "{\"rev\":1700000000501,\"items\":[{\"id\":\"agentTeam.resources.alerts\",\"value\":false,\"writable\":true}]}"
+      },
+      "bodySha256": "0ddb1d2239638f7c5738a9c1ac9a4a958ffe530eebbe729f6e044b2081d78ac4",
+      "message": "navide/mobile-settings-view/v1\nmobile.settings.changed\ndevice-test-1\n\n0ddb1d2239638f7c5738a9c1ac9a4a958ffe530eebbe729f6e044b2081d78ac4",
+      "signature": "yOIfG46U1QSJYklsQTYE9ABG3iz6tSQVS-KWzXqY8R9-Lh1tbCFkzHMlL81XjHfVJEFIKVdyCh8bhT6iMTwwDA",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "valid": true
+    },
+    {
+      "name": "view tampered body must fail",
+      "kind": "view",
+      "inputs": {
+        "verb": "mobile.settings.values",
+        "deviceId": "device-test-1",
+        "reqId": "req-get-1",
+        "body": "{\"rev\":1700000000502,\"items\":[{\"id\":\"guard.enabled\",\"value\":\"On\",\"writable\":true}]}"
+      },
+      "bodySha256": "642134bb2847aa7189713972073c97d165959a695aea25fbbd1ee2596d4db4a2",
+      "message": "navide/mobile-settings-view/v1\nmobile.settings.values\ndevice-test-1\nreq-get-1\n642134bb2847aa7189713972073c97d165959a695aea25fbbd1ee2596d4db4a2",
+      "signature": "28fARX5z69V0Ab4gbQ2-85iVaW1JEmAEIiNxHF6uazrow9h-SQ_Qjk61WKu7mNHeFBPEup1hCFxs-QpHtcoABw",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "valid": false
     }
   ]
 }
