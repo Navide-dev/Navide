@@ -91,14 +91,20 @@ export type PaneAnswer =
   | { kind: 'permission'; choice: 'allow' | 'deny' }
   | { kind: 'question'; option: number; text?: string }
   | { kind: 'multi'; options: number[]; text?: string }
+  /** mcode only: clear what was left typed behind its "Other…" row (`option`). */
+  | { kind: 'clear-draft'; option: number }
 
 /** What a step needs on screen before it goes in: `boldRow`, the boxed menu
  *  row drawn bold (droid's cursor), or `ticked`, the boxes ticked on mcode's
  *  multi-select page (0-based, ascending), besides the same menu; or `screen`, the
  *  screen a row opened, in its place: matched (whitespace collapsed) on the
  *  last SCREEN_CHECK_LINES lines, with the menu it came from (`gone`) no
- *  longer there. */
-export type StepCheck = { boldRow: number } | { screen: RegExp; gone: RegExp } | { ticked: number[] }
+ *  longer there, and with `empty` its input row ("> ") empty too: text left
+ *  there stops the answer with 'draft-present' after the `back` key. */
+export type StepCheck =
+  | { boldRow: number }
+  | { screen: RegExp; gone: RegExp; empty?: { back: string } }
+  | { ticked: number[] }
 
 export type AnswerKeys =
   /** `selected`: for opencode/kilo's choice row, the highlighted choice
@@ -451,6 +457,7 @@ function questionTabKeys(agentKey: string, page: QuestionTabs, answer: PaneAnswe
     if (!typed) return { ok: false, error: `option ${n + 1} takes text` }
     return steps([digit(n), typed, '\r'])
   }
+  if (answer.kind !== 'multi') return { ok: false, error: 'this page takes an option' }
   if (!page.multi) return { ok: false, error: 'this page takes one option' }
   const want = new Set(answer.options)
   if (!want.size) return { ok: false, error: 'no option picked' }
@@ -587,6 +594,7 @@ const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp; gone: RegEx
 function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
   if (agentKey === 'mcode') {
     const multi = parseMcodeMulti(screen)
+    if (answer.kind === 'clear-draft') return mcodeClearDraftKeys(screen, multi, answer.option)
     if (multi || answer.kind === 'multi') return mcodeMultiKeys(multi, answer)
     if (answer.kind === 'question') {
       const options = vendorMenu(agentKey, screen)
@@ -669,7 +677,40 @@ function typedOther(key: string, text: string): AnswerKeys {
   if (!line || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(text)) {
     return { ok: false, error: 'the answer must be one line of text' }
   }
-  return steps([key, `\x1b[200~${line}\x1b[201~`, '\r'], [null, MCODE_TYPING, MCODE_TYPING])
+  return steps([key, `\x1b[200~${line}\x1b[201~`, '\r'], [null, { ...MCODE_TYPING, empty: { back: ESC } }, MCODE_TYPING])
+}
+
+/** "/cancel <id>" from a chat: the "Other…" row's key opens the typing
+ *  screen, Ctrl+E and Ctrl+U (mcode's line end and delete to line start)
+ *  clear it, and Esc goes back to the menu only once the input row is seen
+ *  empty. */
+function mcodeClearDraftKeys(
+  screen: string,
+  multi: { options: string[]; other: boolean } | null,
+  option: number,
+): AnswerKeys {
+  let key = ''
+  if (multi) key = multi.other && option === multi.options.length ? 'o' : ''
+  else {
+    const options = vendorMenu('mcode', screen)
+    const n = option - 1
+    key = Number.isInteger(n) && n >= 0 && n < options.length && n <= 8 && FREE_TEXT.test(options[n]) ? String(option) : ''
+  }
+  if (!key) return { ok: false, error: `option ${option} is not the "Other…" row` }
+  return steps([key, '\x05', '\x15', ESC], [null, MCODE_TYPING, MCODE_TYPING, { ...MCODE_TYPING, empty: { back: ESC } }])
+}
+
+/** The text in mcode's typing screen's input row ("> text" above its rule),
+ *  '' when it is empty, null when no such row shows. */
+function mcodeTypedText(screen: string): string | null {
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !/Type your answer · Enter (?:send|next)\b/.test(lines[at])) at--
+  for (let i = at - 1; i >= 0 && !lines[i].trim().startsWith('╭'); i--) {
+    const m = /^>(?:\s(.*))?$/.exec(lines[i].trim().replace(/^│|│$/g, '').trim())
+    if (m) return (m[1] ?? '').trim()
+  }
+  return null
 }
 
 /** A BOXED_ROW_VENDORS menu: the arrows from the bold row (`boldRow`) to the
@@ -897,7 +938,8 @@ const SCREEN_CHECK_LINES = 14
 /** Writes an answer's steps in order, `gapMs` apart. Every step after the first
  *  (each typed text and each Enter included) goes in only while `stillOnMenu`
  *  holds for the screen `read` returns then; otherwise it stops with
- *  'prompt-changed' and nothing more is written. */
+ *  'prompt-changed' and nothing more is written ('draft-present' for text
+ *  left in mcode's typing box, after the step check's `back` key). */
 export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
   steps: string[]
   /** The screen the steps were worked out from. */
@@ -914,7 +956,7 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
   checks?: (StepCheck | null)[]
   /** The bold menu row now, for a `boldRow` check. */
   readBoldRow?: () => number | null
-}): Promise<R | 'prompt-changed'> {
+}): Promise<R | 'prompt-changed' | 'draft-present'> {
   const stillOn = opts.stillOn ?? stillOnMenu
   const [first, ...rest] = opts.steps
   if (opts.checkStep && !opts.checkStep(0)) return 'prompt-changed'
@@ -932,12 +974,21 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
         const tail = text.split('\n').slice(-SCREEN_CHECK_LINES).join(' ').replace(/\s+/g, ' ')
         return check.screen.test(tail) && !check.gone.test(tail)
       }
-      let seen = up(screen)
+      let last = screen
+      let seen = up(last)
       for (let t = 0; !seen && t < SCREEN_CHECK_TRIES; t++) {
         await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
-        seen = up(opts.read().screen)
+        last = opts.read().screen
+        seen = up(last)
       }
       if (!seen) return 'prompt-changed'
+      if (check.empty) {
+        const typed = mcodeTypedText(last)
+        if (typed !== '') {
+          await opts.write(check.empty.back)
+          return typed === null ? 'prompt-changed' : 'draft-present'
+        }
+      }
     } else if (check && 'ticked' in check) {
       // A toggle may take a redraw to show; the page must stay the same one.
       const shows = (r: { displayStatus: string | undefined; screen: string }) => {
@@ -1360,6 +1411,7 @@ export function resolveAnswerKeys(input: {
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
+  if (answer.kind === 'clear-draft' && agentKey !== 'mcode') return { ok: false, error: `unsupported for ${agentKey}` }
   if (input.expected && !samePrompt(input.expected, input.screen, agentKey, input.commandScreen ?? input.screen)) {
     return { ok: false, error: 'the prompt on screen changed since it was checked', errorCode: 'prompt-changed' }
   }

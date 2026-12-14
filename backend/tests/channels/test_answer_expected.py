@@ -85,6 +85,20 @@ async def test_the_window_refusing_other_with_more_rows_says_so_plainly(env: Env
     assert rid in env.m.relay._by_id
 
 
+async def test_a_draft_in_the_typing_box_is_not_mixed_in_and_can_be_cleared(env: Env) -> None:
+    rid = await _question(env, ["Lint", "Tests", "Other…"])
+    env.fake.answer_result = {"ok": False, "error": "a draft is in the typing box", "error_code": "draft-present"}
+    await env.inbound(f"3 {rid} ship it")
+    assert env.tg.texts()[-1] == (f"⚠️ 這一題在分格裡有打到一半的文字，這次沒有送出，以免混在一起；"
+                                  f"回覆 /cancel {rid} 可以清掉後重答")
+    assert rid in env.m.relay._by_id
+    env.fake.answer_result = {"ok": True, "sent": True}
+    await env.inbound(f"/cancel {rid}")
+    assert env.fake.answers[-1][1] == {"kind": "clear-draft", "option": 3}
+    assert env.tg.texts()[-1] == "🧹 已清掉分格裡打到一半的文字，可以重新回答這一題"
+    assert rid in env.m.relay._by_id  # still the same prompt, to answer again
+
+
 async def test_another_send_failure_still_leaves_the_prompt_answerable(env: Env) -> None:
     rid = await _question(env, ["Keep", "Discard"])
     env.fake.answer_result = {"ok": False, "error": "the window did not answer"}

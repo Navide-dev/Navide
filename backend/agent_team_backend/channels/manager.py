@@ -2684,6 +2684,11 @@ class ChannelManager:
                 self._not_to_pane(msg, f"an answer to prompt {answer.request_id}")
                 await self._handle_relay_answer(msg, answer)
                 return
+            draft_of = _clear_draft_request_id(msg.text) if not msg.callback_data else ""
+            if draft_of and self.relay.get(draft_of) is not None:
+                self._not_to_pane(msg, f"a draft clear for prompt {draft_of}")
+                await self._relay_clear_draft(msg, draft_of)
+                return
         if msg.callback_data.startswith(quick_menu.CALLBACK_PREFIX):
             self._not_to_pane(msg, "a quick menu button")
             await self._quick_press(msg)
@@ -3618,6 +3623,10 @@ class ChannelManager:
         if result.get("error_code") == "prompt-changed":
             await self._relay_prompt_changed(msg, request)
             return
+        if result.get("error_code") == "draft-present":
+            # Nothing was typed: the pane went back to the menu, the draft left as it was.
+            await self._reply(msg, notices.text(lang, "relay_draft_present", id=request.id))
+            return
         if result.get("error_code") == "other-alone":
             # Nothing was pressed: the prompt stays answerable with "Other" alone.
             await self._reply(msg, notices.text(lang, "relay_other_alone"))
@@ -3697,6 +3706,40 @@ class ChannelManager:
             card.message_id = ids[-1]
             card.message_text = text if len(ids) == 1 else ""
         await self._reply(msg, notices.text(lang, "relay_sent_to_dm"))
+
+    async def _relay_clear_draft(self, msg: InboundMessage, request_id: str) -> None:
+        """``/cancel <id>``: clear what was left typed behind the prompt's free-text
+        row in the pane, so the chat's answer is not mixed with it."""
+        request = self.relay.get(request_id)
+        lang = await self._lang()
+        if request is None or request.loc.key() != msg.location_key():
+            await self._reply(msg, notices.text(lang, "relay_expired"))
+            return
+        free = relay._free_text_option(request)
+        if not free:
+            await self._reply(msg, relay.invalid_reply(request, lang))
+            return
+        try:
+            info = await self._seams.awaiting_info(request.pane_id)
+        except Exception:  # noqa: BLE001
+            info = {}
+        if not (relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
+                and relay.same_options([str(o) for o in info.get("options") or []], request.options)):
+            await self._relay_prompt_changed(msg, request)
+            return
+        try:
+            result = await self._seams.answer(request.pane_id, {"kind": "clear-draft", "option": free},
+                                              relay.expected_screen(request))
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "error": str(exc)}
+        if result.get("error_code") == "prompt-changed":
+            await self._relay_prompt_changed(msg, request)
+        elif result.get("ok"):
+            await self._reply(msg, notices.text(lang, "relay_draft_cleared"))
+        elif result.get("error_code") == "draft-present":
+            await self._reply(msg, notices.text(lang, "relay_draft_not_cleared"))
+        else:
+            await self._reply(msg, notices.text(lang, "answer_failed", error=result.get("error") or "not sent"))
 
     async def _relay_toggle(self, msg: InboundMessage, request: relay.RelayRequest, n: int) -> None:
         """A box button: tick or untick it and redraw the request's buttons. Nothing
@@ -7479,6 +7522,12 @@ def _offer_buttons(lang: str, binding: Binding) -> list[tuple[str, str]]:
     if binding.workspace_path and binding.agent:
         return fresh_buttons(lang)
     return unlink_buttons(lang)
+
+
+def _clear_draft_request_id(text: str) -> str:
+    """The prompt id in ``/cancel <id>``, or ''."""
+    parts = (text or "").split()
+    return parts[1].lower() if len(parts) == 2 and _command_word(parts[0]) in CANCEL_WORDS else ""
 
 
 def _command_word(text: str) -> str:

@@ -5290,7 +5290,7 @@ async function setModelViaPicker(paneId: string, model: string): Promise<string 
     gapMs: ANSWER_STEP_GAP_MS,
     stillOn: stillOnModelPicker,
   })
-  if (resp === 'prompt-changed') return cancel('picker-changed')
+  if (typeof resp === 'string') return cancel('picker-changed')
   if (!resp.ok) return cancel('keys-failed')
   let done = await waitFor((text) => onModelSwitchConfirm(text) || sawResult())
   if (!done) return cancel('switch-not-confirmed')
@@ -5306,7 +5306,7 @@ async function setModelViaPicker(paneId: string, model: string): Promise<string 
       gapMs: ANSWER_STEP_GAP_MS,
       stillOn: stillOnModelSwitchConfirm,
     })
-    if (sent === 'prompt-changed') return cancel('confirm-changed', 2)
+    if (typeof sent === 'string') return cancel('confirm-changed', 2)
     if (!sent.ok) return cancel('confirm-keys-failed', 2)
     done = await waitFor(sawResult, MODEL_CONFIRM_WAIT_MS)
     if (!done) return cancel('confirm-not-confirmed', 2)
@@ -15777,6 +15777,9 @@ registerCommand('ui.pane.sendKeys', async (args) => {
   })
   if (resp === 'prompt-changed') {
     return { ok: false, sent: false, error: 'the prompt changed while the answer was going in', error_code: 'prompt-changed' }
+  }
+  if (resp === 'draft-present') {
+    return { ok: false, sent: false, error: 'text was left typed in the answer box', error_code: 'draft-present' }
   }
   // This write goes straight to the PTY, not through the terminal's onData, so
   // tell the pane its held permission box was just answered.

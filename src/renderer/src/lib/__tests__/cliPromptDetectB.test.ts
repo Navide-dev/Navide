@@ -576,6 +576,35 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
       })
     })
 
+    // mcode reopens the typing screen with what was typed there before
+    // ("> draft"): text pasted after it would send words the user never said.
+    const draft = typing.replace('│ >      ', '│ > half ')
+
+    it('leaves a half-typed draft alone, back on the menu, and says so', async () => {
+      const answer = keys('mcode', single, other(3, 'ship it'))
+      expect(await run(single, answer, draft)).toEqual({ resp: 'draft-present', sent: ['3', '\x1b'] })
+      const box = keys('mcode', multi, { kind: 'multi', options: [4], text: 'ship it' })
+      expect(await run(multi, box, draft)).toEqual({ resp: 'draft-present', sent: ['o', '\x1b'] })
+    })
+
+    it('types nothing when the input row cannot be read', async () => {
+      const answer = keys('mcode', single, other(3, 'ship it'))
+      const unread = typing.replace(/│ > +│\n/, '')
+      expect(await run(single, answer, unread)).toEqual({ resp: 'prompt-changed', sent: ['3', '\x1b'] })
+    })
+
+    // A chat's "/cancel <id>" clears it: mcode's Ctrl+E then Ctrl+U, the input
+    // seen empty before Esc goes back to the menu.
+    it('clears a draft on request, seeing it gone before going back', async () => {
+      const clear = keys('mcode', single, { kind: 'clear-draft', option: 3 })
+      expect(clear).toMatchObject({ ok: true, steps: ['3', '\x05', '\x15', '\x1b'] })
+      expect(await run(single, clear, typing)).toEqual({ resp: { ok: true }, sent: ['3', '\x05', '\x15', '\x1b'] })
+      expect(await run(single, clear, draft)).toEqual({ resp: 'draft-present', sent: ['3', '\x05', '\x15', '\x1b'] })
+      expect(keys('mcode', multi, { kind: 'clear-draft', option: 4 })).toMatchObject({ ok: true, steps: ['o', '\x05', '\x15', '\x1b'] })
+      expect(keys('mcode', single, { kind: 'clear-draft', option: 1 })).toMatchObject({ ok: false })
+      expect(keys('kimi', single, { kind: 'clear-draft', option: 3 })).toMatchObject({ ok: false })
+    })
+
     it('takes one line of text, on the "Other…" row only', () => {
       expect(keys('mcode', single, other(1, 'ship it'))).toMatchObject({ ok: false })
       for (const text of ['', '   ', 'ship\nit', 'ship\rit', 'ship\x1b[Ait', 'ship\tit']) {
