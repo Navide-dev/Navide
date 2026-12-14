@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import threading
 import time
 import uuid
@@ -28,6 +29,8 @@ from typing import Any
 
 from . import settings_registry as reg
 from .ipc import make_error, make_event, make_response
+
+log = logging.getLogger(__name__)
 
 AUDIT_KEEP = 1000
 REQUEST_TTL_S = 15 * 60
@@ -246,7 +249,8 @@ async def _announce_request(record: dict[str, Any]) -> None:
     if record["status"] in FINAL:
         from . import gate_bridge
 
-        await gate_bridge.settled(AREA, record["approval_id"], record["status"], record.get("error"))
+        await gate_bridge.settled(AREA, record["approval_id"], record["status"], record.get("error"),
+                                  no_record=record.get("no_record") is True)
 
 
 def _refusal(code: str, error: str, **extra: Any) -> dict[str, Any]:
@@ -274,8 +278,9 @@ async def _write(spec: reg.Spec, value: Any, base: Any = reg.MISSING) -> None:
 
 async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[str, Any], reason: str,
                  status: str, request_id: str | None = None, reverts: str | None = None,
-                 base: Any = reg.MISSING, written: dict[str, bool] | None = None) -> dict[str, Any]:
-    """``written["done"]`` is set once the value itself is written."""
+                 base: Any = reg.MISSING, written: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``written["done"]`` is set once the value itself is written, and
+    ``written["change_id"]`` once its audit row is."""
     from .db_executor import run_in_db_thread
 
     await _write(spec, new, base)
@@ -285,6 +290,8 @@ async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[s
         lambda: audit().add(key=spec.key, old=old, new=new, tier=tier, actor=actor, reason=reason,
                             status=status, request_id=request_id, reverts=reverts)
     )
+    if written is not None:
+        written["change_id"] = row["id"]
     await _announce_change(row, spec)
     return row
 
@@ -375,7 +382,8 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
             # Decided elsewhere first: the chat hears how that went, once it has.
             record = await wait(approval_id, REQUEST_WAIT_MAX_S)
             if record is not None and record["status"] == "completed":
-                out = {"ok": True, "status": "completed", "change_id": record["change_id"]}
+                out = {"ok": True, "status": "completed", "change_id": record["change_id"],
+                       **({"no_record": True} if record.get("no_record") is True else {})}
             elif record is not None and record["status"] == "rejected":
                 out = {"ok": False, "error": REJECTED_ELSEWHERE}
             elif record is not None and record["status"] in ("pending", "applying"):
@@ -383,7 +391,8 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
             elif record is not None:
                 out = {"ok": False, "error": f"the request is {record['status']}"}
         if out.get("ok") and out.get("status") == "completed":
-            return [{"id": spec.key, "ok": True, "before": old, "after": new, "change_id": out["change_id"]}]
+            return [{"id": spec.key, "ok": True, "before": old, "after": new, "change_id": out["change_id"],
+                     **({"no_record": True} if out.get("no_record") is True else {})}]
         return [{"id": spec.key, "ok": False, "error": str(out.get("error") or "not applied")}]
 
     async def reject_area(approval_id: str) -> bool:
@@ -475,24 +484,31 @@ async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
         settled = requests.settle(approval_id, "failed", error="setting not available")
         await _announce_request(settled or record)
         return _refusal("unknown-setting", "this setting can no longer be changed here")
-    written: dict[str, bool] = {}
+    written: dict[str, Any] = {}
     try:
         old = await reg.read(spec)
         row = await _apply(spec, old, record["value"], tier="b", actor=record["requester"],
                            reason=record["reason"], status="approved", request_id=approval_id,
                            reverts=record["reverts"], base=record["previous"], written=written)
-    except ValueError as err:
-        settled = requests.settle(approval_id, "failed", error=str(err))
-        await _announce_request(settled or record)
-        return _refusal("invalid-value", str(err))
     except BaseException as err:
-        # Never left applying, and the error goes on up. Cancelled once the
-        # value was written, it is completed: the setting did change.
+        # Never left applying. Once the value is written the setting did
+        # change: completed, whatever came after (the audit failing, a cancel).
         cancelled = isinstance(err, asyncio.CancelledError)
-        if cancelled and written.get("done"):
-            settled = requests.settle(approval_id, "completed")
-        else:
-            settled = requests.settle(approval_id, "failed", error=str(err) or type(err).__name__)
+        if written.get("done") and (cancelled or isinstance(err, Exception)):
+            change_id = written.get("change_id")
+            kept = {"change_id": change_id} if change_id else {"no_record": True}
+            settled = requests.settle(approval_id, "completed", **kept)
+            await _announce_request(settled or record)
+            if cancelled:
+                raise
+            log.warning("settings: %s was written, then %s", spec.key, type(err).__name__)
+            return {"ok": True, "status": "completed", "change_id": change_id, **kept}
+        if isinstance(err, ValueError):
+            settled = requests.settle(approval_id, "failed", error=str(err))
+            await _announce_request(settled or record)
+            return _refusal("invalid-value", str(err))
+        # Never left applying, and the error goes on up.
+        settled = requests.settle(approval_id, "failed", error=str(err) or type(err).__name__)
         if cancelled or isinstance(err, Exception):
             await _announce_request(settled or record)
         raise

@@ -556,7 +556,7 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             if str(res["deferred"]) not in handing["keys"]:
                 _deferred[str(res["deferred"])] = {**handing["entry"], "item": _shown(item)}
             continue
-        done.append(_shown(item))
+        done.append({**_shown(item), **({"no_record": True} if res.get("no_record") is True else {})})
     if done and not first:
         _queue_summary(kind, actor, receipt, done)
     if kind in AUDIT_ONLY_BEFORE:
@@ -817,10 +817,11 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
     return {"ok": True, "status": "completed", "results": results}
 
 
-async def settle(request_id: str, status: str, error: str | None = None) -> bool:
+async def settle(request_id: str, status: str, error: str | None = None, *, no_record: bool = False) -> bool:
     """End a still-pending request that was decided elsewhere (the older
     registry it mirrors): its chat buttons stop working. False when it was
-    not pending (already decided here, or gone)."""
+    not pending (already decided here, or gone). ``no_record``: applied, but
+    no change record was kept."""
     rec = requests.claim(request_id)
     if rec is None:
         return False
@@ -835,7 +836,7 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
         from .change_gate_text import decided_elsewhere_text
 
         try:
-            await post_summary_to_chat(ref, decided_elsewhere_text(status, ref.get("lang", "")),
+            await post_summary_to_chat(ref, decided_elsewhere_text(status, ref.get("lang", ""), no_record),
                                        [_shown(i) for i in rec.items])
         except Exception as err:  # noqa: BLE001 — only the notice failed
             log.warning("change_gate: outcome notice failed: %s", err)
