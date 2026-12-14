@@ -116,9 +116,11 @@ async def test_after_the_switch_a_group_run_hears_it_carries_on(env: Env) -> Non
     pending = env.m._pending["pane-1"]
     assert pending.limit_noticed
     assert await _switched(env, ["pane-1"]) == 1
-    line = am.text("zh-TW", "failover_carry_on", to="som…@example.test")
+    line = am.text("zh-TW", "failover_carry_on")
     assert _said(env, line)
     assert "someone@" not in "".join(env.tg.texts())
+    # The group is not the account's owner: the line names no account, masked or not.
+    assert not any("example.test" in t for loc, t in env.tg.sent if loc.chat_id == "-100")
     sent_to = [loc for loc, t in env.tg.sent if line in t]
     assert [(loc.chat_id, loc.thread_id) for loc in sent_to] == [("-100", "50")]
     # A later real limit on the new account can tell the chat again.
@@ -141,7 +143,7 @@ async def test_a_switch_that_needs_a_login_does_not_say_it_carries_on(env: Env) 
     await _limited_run(env)
     await _until(lambda: _said(env, WAIT))
     await _switched(env, ["pane-1"], needs_login=True)
-    assert not _said(env, am.text("zh-TW", "failover_carry_on", to="som…@example.test"))
+    assert not _said(env, am.text("zh-TW", "failover_carry_on"))
 
 
 # (d) both texts follow the chat language
@@ -155,7 +157,7 @@ async def test_the_notice_and_the_switch_line_follow_the_chat_language(env: Env,
     wait = notices.text(lang, "usage_limit_kept")
     await _until(lambda: _said(env, wait))
     await _switched(env, ["pane-1"])
-    assert _said(env, am.text(lang, "failover_carry_on", to="som…@example.test"))
+    assert _said(env, am.text(lang, "failover_carry_on"))
 
 
 # (e) a settings read that fails is logged, without the settings

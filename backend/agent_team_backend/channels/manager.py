@@ -6610,8 +6610,9 @@ class ChannelManager:
         if needs_login:
             return told
         # Every other chat with an open run on a moved pane (a group, say) hears it carries
-        # on: the correction of a "wait for the reset" it may have been told.
-        line = redact.redact_text(account_menu.text(lang, "failover_carry_on", to=shown_to))
+        # on: the correction of a "wait for the reset" it may have been told. It names no
+        # account: a group's members are not the account's owner.
+        line = account_menu.text(lang, "failover_carry_on")
         for pane_id, pending in list(self._pending.items()):
             if pane_id not in moved:
                 continue
