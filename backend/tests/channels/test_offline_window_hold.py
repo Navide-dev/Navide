@@ -83,14 +83,18 @@ async def test_a_full_hold_answers_the_next_message_as_not_delivered(env: Env, m
     assert len(env.m._offline_held.get("pane-1", [])) == 1
 
 
-async def test_two_ten_photo_albums_sent_while_away_all_go_in(env: Env) -> None:
+async def test_two_ten_photo_albums_sent_while_away_all_go_in(env: Env, monkeypatch) -> None:
     # No rate cap set: only a large memory guard limits the hold.
+    # Taking in 21 messages can outlast the fixture's 0.5 s hold on a slow runner (Windows
+    # sleeps in ~15.6 ms ticks), and the hold would give up on the first ones before the
+    # window is back. This test is about the burst, not the hold running out.
+    monkeypatch.setattr(mgr_mod, "OFFLINE_HOLD_S", 30.0, raising=False)
     state = _offline_window(env)
     texts = [f"photo {i}" for i in range(21)]
     for text in texts:
         await env.inbound(text)
     state["live"] = True
-    await _until(lambda: len(env.fake.delivered) == 21)
+    await _until(lambda: len(env.fake.delivered) == 21, timeout=10.0)
     assert [d[1] for d in env.fake.delivered] == texts
     assert not _said(env, "訊息還沒送到 Navide")
 
