@@ -32,9 +32,10 @@ test('a view signed for another phone does not verify', () => {
   assert.equal(verifySettingsView(c.publicKey, { ...c.inputs, phoneId: 'phone-test-2' }, c.signature), false)
 })
 
-test('the unpair vector verifies with the phone key, and only for its own computer', () => {
+test('the unpair vector verifies with the phone key, only for its own computer and pairing', () => {
   const c = vectors.cases.find((v) => v.kind === 'unpair') as unknown as { inputs: UnpairFields; message: string; signature: string; publicKey: string }
   assert.equal(new TextDecoder().decode(unpairMessage(c.inputs)), c.message)
   assert.equal(verify(c.publicKey, unpairMessage(c.inputs), c.signature), true)
   assert.equal(verify(c.publicKey, unpairMessage({ ...c.inputs, deviceId: 'device-test-2' }), c.signature), false)
+  assert.equal(verify(c.publicKey, unpairMessage({ ...c.inputs, pairingId: 'AAAAAAAAAAAAAAAAAAAAAA' }), c.signature), false)
 })

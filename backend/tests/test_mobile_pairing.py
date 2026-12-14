@@ -289,6 +289,9 @@ async def test_approving_signs_and_records_the_phone(link) -> None:
     )
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == ["ph-1"]
     assert mobile_pairing.pending_requests() == []
+    # A fresh pairing id (16 random bytes) goes with the approval and is kept with the phone.
+    assert len(mobile_pairing.from_b64url(sent["pairingId"])) == 16
+    assert mobile_pairing.trusted_phone("ph-1")["pairingId"] == sent["pairingId"]
 
 
 async def test_removal_keeps_the_phone_until_the_server_agrees(link) -> None:
@@ -387,6 +390,9 @@ async def test_a_failed_save_can_be_retried_without_asking_the_server_again(link
     assert (await link.approve_mobile_pair("req-1"))["ok"] is True
     assert len([m for m, _ in link.sent if m == "mobile.pair.approve"]) == approvals
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == ["ph-1"]
+    # The pairing id stored is the one the phone was sent.
+    sent_id = next(p for m, p in link.sent if m == "mobile.pair.approve")["pairingId"]
+    assert mobile_pairing.trusted_phone("ph-1")["pairingId"] == sent_id
     assert mobile_pairing.pending_requests() == []
 
 

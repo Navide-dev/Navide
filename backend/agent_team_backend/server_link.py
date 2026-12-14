@@ -4919,6 +4919,8 @@ class ServerLink:
             "phoneNonce": request.phone_nonce,
             "signature": signature,
         }
+        request.pairing_id = request.pairing_id or mobile_pairing.new_pairing_id()
+        approval["pairingId"] = request.pairing_id
         if v2:
             approval["signatureVersion"] = 2
             approval["expiresAt"] = request.offered_expires_at
@@ -4944,7 +4946,8 @@ class ServerLink:
         disagree about whether it is trusted."""
         try:
             await asyncio.to_thread(
-                mobile_pairing.add_trusted, phone_id, request.device_name, request.phone_key
+                mobile_pairing.add_trusted, phone_id, request.device_name, request.phone_key,
+                request.pairing_id,
             )
         except OSError as err:
             log.warning("saving a trusted phone failed: %s", err)
@@ -5005,7 +5008,7 @@ class ServerLink:
             return
         verdict = await asyncio.to_thread(
             mobile_pairing.check_unpair, phone_id, str(data.get("deviceId") or ""), self._device_id,
-            req_id, data.get("sentAt"), data.get("sig"),
+            req_id, data.get("pairingId"), data.get("sentAt"), data.get("sig"),
         )
         if verdict:
             log.info("ignored a phone's unpair: %s", verdict)

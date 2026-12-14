@@ -128,10 +128,12 @@ export interface UnpairFields {
   phoneId: string
   /** The computer this phone removes. */
   deviceId: string
+  /** The id that computer gave this pairing in `mobile.pair.approved`. */
+  pairingId: string
   sentAt: number
 }
 
-/** The exact bytes the phone signs to remove itself from one computer. */
+/** The exact bytes the phone signs to end one pairing with a computer. */
 export function unpairMessage(f: UnpairFields): Uint8Array {
-  return utf8(['navide/mobile-unpair/v1', f.reqId, f.phoneId, f.deviceId, String(f.sentAt)].join('\n'))
+  return utf8(['navide/mobile-unpair/v2', f.reqId, f.phoneId, f.deviceId, f.pairingId, String(f.sentAt)].join('\n'))
 }

@@ -62,7 +62,7 @@ _CONFIRM_DOMAIN = "navide/mobile-confirm/v1"
 _SETTINGS_VIEW_DOMAIN = "navide/mobile-settings-view/v1"
 _SHARE_URL_DOMAIN = "navide/mobile-share-url/v1"
 _SHARE_SEALED_DOMAIN = "navide/mobile-share-sealed/v1"
-_UNPAIR_DOMAIN = "navide/mobile-unpair/v1"
+_UNPAIR_DOMAIN = "navide/mobile-unpair/v2"
 _SIGNATURE_LEN = 64
 _KEY_LEN = 32
 _MAX_NAME = 80
@@ -114,6 +114,9 @@ class PairRequest:
     #: present only on a server that asks for a v2 approval signature.
     offered_phone_id: str = ""
     offered_expires_at: int = 0
+    #: What this computer names this pairing (base64url, 16 random bytes),
+    #: sent with the approval; the phone names it again when it unpairs.
+    pairing_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -417,7 +420,11 @@ def _save_trusted(phones: list[dict[str, Any]]) -> None:
     secret_files.write_private(trusted_path(), payload.encode("utf-8"))
 
 
-def add_trusted(phone_id: str, device_name: str, public_key: str) -> dict[str, Any]:
+def new_pairing_id() -> str:
+    return b64url(secrets.token_bytes(16))
+
+
+def add_trusted(phone_id: str, device_name: str, public_key: str, pairing_id: str = "") -> dict[str, Any]:
     with _lock:
         phones = [p for p in load_trusted() if p.get("phoneId") != phone_id]
         entry = {
@@ -425,6 +432,7 @@ def add_trusted(phone_id: str, device_name: str, public_key: str) -> dict[str, A
             "deviceName": device_name,
             "publicKey": public_key,
             "pairedAt": time.time(),
+            "pairingId": pairing_id,
         }
         phones.append(entry)
         _save_trusted(phones)
@@ -575,9 +583,9 @@ def settings_action_message(
     ).encode("utf-8")
 
 
-def unpair_message(req_id: str, phone_id: str, device_id: str, sent_at: int) -> bytes:
-    """The exact bytes a phone signs to remove itself from this computer."""
-    return "\n".join([_UNPAIR_DOMAIN, req_id, phone_id, device_id, str(sent_at)]).encode("utf-8")
+def unpair_message(req_id: str, phone_id: str, device_id: str, pairing_id: str, sent_at: int) -> bytes:
+    """The exact bytes a phone signs to end one pairing with this computer."""
+    return "\n".join([_UNPAIR_DOMAIN, req_id, phone_id, device_id, pairing_id, str(sent_at)]).encode("utf-8")
 
 
 def settings_view_message(verb: str, device_id: str, phone_id: str, req_id: str, body: str) -> bytes:
@@ -756,29 +764,31 @@ def check_signed(
 
 
 def check_unpair(
-    phone_id: str, device_id: str, own_device_id: str, req_id: str, sent_at: Any, sig: Any,
+    phone_id: str, device_id: str, own_device_id: str, req_id: str, pairing_id: Any, sent_at: Any, sig: Any,
 ) -> str:
     """Why a phone's ``mobile.unpair`` is refused, or "" when it is accepted.
 
-    Any age is accepted (the relay holds the frame until this computer
-    connects), so the frame is bound to the pairing instead: one signed before
-    the phone was last paired here cannot remove the newer pairing, even when
-    the phone came back with the same phoneId and key. Blocking; call it off
-    the event loop.
+    No clock is compared (the relay holds the frame until this computer
+    connects): the frame names the pairing it ends, and only the phone's
+    current pairing is ended, so one from an earlier pairing never removes a
+    later one, even under the same phoneId and key. A phone paired before
+    pairing ids existed has none stored and is never matched. Blocking; call
+    it off the event loop.
     """
     phone = trusted_phone(phone_id)
     raw_sig = _strict_signature(sig)
-    if phone is None or device_id != own_device_id or raw_sig is None or not _is_int(sent_at):
+    if (phone is None or device_id != own_device_id or raw_sig is None or not _is_int(sent_at)
+            or not isinstance(pairing_id, str) or not pairing_id):
         return "bad_signature"
     try:
         Ed25519PublicKey.from_public_bytes(from_b64url(str(phone.get("publicKey") or ""))).verify(
-            raw_sig, unpair_message(req_id, phone_id, device_id, sent_at)
+            raw_sig, unpair_message(req_id, phone_id, device_id, pairing_id, sent_at)
         )
     except (InvalidSignature, ValueError, TypeError):
         return "bad_signature"
-    paired_at = phone.get("pairedAt")
-    if not isinstance(paired_at, (int, float)) or sent_at < int(paired_at * 1000):
-        return "stale"
+    stored = phone.get("pairingId")
+    if not isinstance(stored, str) or not stored or not hmac.compare_digest(stored, pairing_id):
+        return "other_pairing"
     replay_key = f"unpair:{phone_id}:{req_id}"
     with _lock:
         if replay_key in _seen:

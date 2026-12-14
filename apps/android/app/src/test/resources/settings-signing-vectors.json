@@ -306,10 +306,11 @@
         "reqId": "req-unpair-1",
         "phoneId": "phone-test-1",
         "deviceId": "device-test-1",
+        "pairingId": "AAECAwQFBgcICQoLDA0ODw",
         "sentAt": 1700000000900
       },
-      "message": "navide/mobile-unpair/v1\nreq-unpair-1\nphone-test-1\ndevice-test-1\n1700000000900",
-      "signature": "vHcPBSy3xiFfOimxkJkmRv_8TTziU0Vl25K6EorIeNrhgLX6op6VD4J2zgIQJDCaDWLm2P1tTh3hlHWZ76CqCQ",
+      "message": "navide/mobile-unpair/v2\nreq-unpair-1\nphone-test-1\ndevice-test-1\nAAECAwQFBgcICQoLDA0ODw\n1700000000900",
+      "signature": "FbEaQ_HZIRRi-afqSnEPOb4WMNpZ_znuU7VkoQdYAuuCcXL7m0XwQWWuxy-36t2us40opOLSQj--7Uzqm0I8Cg",
       "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
     }
   ]
