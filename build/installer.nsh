@@ -20,8 +20,28 @@
 ; the registry, which a silent run keeps (a per-machine one elevates in the
 ; install section); the assisted installer relaunches the app when silent and
 ; --force-run. A first install, started by hand without --updated, is unchanged.
+;
+; A per-machine update needs admin rights, and the install section would ask
+; for them only after the app has quit; when nobody answers the UAC prompt it
+; times out (1223) and the app stays closed. So an updating, unelevated run of
+; a per-machine installation elevates here instead: the elevated inner
+; instance runs this macro again as admin and installs silently, the outer one
+; just quits; on a cancel or any other failure the outer one starts the
+; installed app again from its registered location, so the old version comes
+; back, and quits before anything is touched.
 !macro customInit
   ${if} ${isUpdated}
+    ${if} $hasPerMachineInstallation == "1"
+    ${andIfNot} ${UAC_IsAdmin}
+      !insertmacro UAC_RunElevated
+      ${if} $0 == 0
+      ${andIf} $1 == 1
+        Quit
+      ${endIf}
+      ReadRegStr $INSTDIR HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+      ExecShell "open" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      Quit
+    ${endIf}
     SetSilent silent
   ${endIf}
 !macroend
