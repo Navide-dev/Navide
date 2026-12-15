@@ -20,6 +20,11 @@ or REPORT_WAIT_S after the relaunch, the chat gets the new version, "N/N panes b
 each pane that did not come back with why. An install that did not take the app down (a
 window kept it from closing) comes back as ``app.update_install.abandoned`` with the
 windows' titles, and the chat is told which one.
+
+An update no chat asked for (the app updated itself, or the in-app button) is reported
+from the windows' outcomes alone: a window says when it starts bringing a workspace's
+panes back (``pending``), and once none is still at it for AUTO_REPORT_SETTLE_S, or
+REPORT_WAIT_S after the first, the chat gets which panes came back and which did not.
 """
 
 from __future__ import annotations
@@ -61,6 +66,9 @@ APPROVAL_WINDOW_S = 30 * 60
 REPORT_MAX_AGE_S = 24 * 3600
 #: How long after the relaunch the report waits for every workspace's outcome.
 REPORT_WAIT_S = 15 * 60
+#: An update no chat asked for: how long after the last workspace still restoring has
+#: reported the report waits for another workspace to start.
+AUTO_REPORT_SETTLE_S = 30.0
 
 #: The bare approval word in each Navide language; the zh-TW word is accepted in all.
 APPROVE_WORDS = {
@@ -74,6 +82,9 @@ _state: dict[str, Any] | None = None
 #: When the ready notice for the current download went out (monotonic), or None.
 _notified_at: float | None = None
 _finalize_task: asyncio.Task[None] | None = None
+#: The report of an update no chat asked for, kept in memory: {"outcomes", "pending",
+#: "settle", "deadline"}; None while no window has reported.
+_auto: dict[str, Any] | None = None
 
 
 def _file() -> Path:
@@ -152,6 +163,26 @@ def summarize(report: dict[str, Any]) -> tuple[int, int, list[tuple[str, str, st
     return back, len(expected), problems
 
 
+def resumed_names(report: dict[str, Any]) -> list[str]:
+    """The panes remembered before the restart that came back, in that order."""
+    outcomes = report.get("outcomes") if isinstance(report.get("outcomes"), dict) else {}
+    return [str(p["name"]) for p in report.get("panes") or []
+            if isinstance(p, dict) and p.get("name")
+            and str(p["name"]) in ((outcomes.get(_ws(str(p.get("workspace") or ""))) or {}).get("resumed") or [])]
+
+
+def _merge(outcomes: dict[str, Any], workspace: str, payload: dict[str, Any]) -> None:
+    resumed = [str(n) for n in payload.get("resumed") or [] if isinstance(n, str)]
+    failed = [{"name": str(f.get("name")), "reason": str(f.get("reason") or "failed"),
+               "detail": str(f.get("detail") or "")[:200]}
+              for f in payload.get("failed") or [] if isinstance(f, dict) and f.get("name")]
+    key = _ws(workspace)
+    known = outcomes.get(key) or {"resumed": [], "failed": []}
+    known["resumed"] = sorted(set(known["resumed"]) | set(resumed))
+    known["failed"] = [f for f in known["failed"] if f["name"] not in resumed] + failed
+    outcomes[key] = known
+
+
 def _all_reported(report: dict[str, Any]) -> bool:
     outcomes = report.get("outcomes") if isinstance(report.get("outcomes"), dict) else {}
     wanted = {_ws(str(p.get("workspace") or "")) for p in report.get("panes") or [] if isinstance(p, dict)}
@@ -171,7 +202,8 @@ async def _finalize() -> None:
     back, total, problems = summarize(report)
     manager = get_manager()
     if manager is not None:
-        await manager.notify_update_done(str(report["relaunched_version"]), back, total, problems)
+        await manager.notify_update_done(str(report["relaunched_version"]), back, total, problems,
+                                         resumed_names(report))
 
 
 async def _finalize_later() -> None:
@@ -341,7 +373,8 @@ async def handle_abandoned(session: "Session", msg_id: str, msg_type: str, paylo
 
 async def handle_outcome(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """``app.update_restart.outcome`` from a window: what one workspace brought back
-    after an update restart. Kept only while a chat's request is waiting for it."""
+    after an update restart, or (``pending``) that it has started to. Goes to the report
+    of a chat's request when one is waiting, otherwise to the update's own report."""
     if not isinstance(payload, dict) or not isinstance(payload.get("workspace_path"), str):
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", f"{msg_type} is malformed"))
         return
@@ -349,17 +382,62 @@ async def handle_outcome(session: "Session", msg_id: str, msg_type: str, payload
     data = _read()
     report = data.get("report")
     if not isinstance(report, dict):
+        _note_auto(payload)
         return
-    resumed = [str(n) for n in payload.get("resumed") or [] if isinstance(n, str)]
-    failed = [{"name": str(f.get("name")), "reason": str(f.get("reason") or "failed"),
-               "detail": str(f.get("detail") or "")[:200]}
-              for f in payload.get("failed") or [] if isinstance(f, dict) and f.get("name")]
-    outcomes = report.setdefault("outcomes", {})
-    key = _ws(payload["workspace_path"])
-    known = outcomes.get(key) or {"resumed": [], "failed": []}
-    known["resumed"] = sorted(set(known["resumed"]) | set(resumed))
-    known["failed"] = [f for f in known["failed"] if f["name"] not in resumed] + failed
-    outcomes[key] = known
+    if payload.get("pending") is True:
+        return
+    _merge(report.setdefault("outcomes", {}), payload["workspace_path"], payload)
     _write(data)
     if report.get("relaunched_version"):
         _arm_finalize(report)
+
+
+def _note_auto(payload: dict[str, Any]) -> None:
+    """Fold one window's outcome into the report of an update no chat asked for."""
+    global _auto
+    loop = asyncio.get_running_loop()
+    if _auto is None:
+        _auto = {"outcomes": {}, "pending": set(), "settle": None,
+                 "deadline": loop.create_task(_finalize_auto_later(REPORT_WAIT_S))}
+    key = _ws(payload["workspace_path"])
+    if _auto["settle"] is not None:
+        _auto["settle"].cancel()
+        _auto["settle"] = None
+    if payload.get("pending") is True:
+        _auto["pending"].add(key)
+        return
+    _auto["pending"].discard(key)
+    _merge(_auto["outcomes"], payload["workspace_path"], payload)
+    if not _auto["pending"]:
+        _auto["settle"] = loop.create_task(_finalize_auto_later(AUTO_REPORT_SETTLE_S))
+
+
+async def _finalize_auto_later(delay: float) -> None:
+    await asyncio.sleep(delay)
+    await _finalize_auto()
+
+
+async def _finalize_auto() -> None:
+    """Send the report of an update no chat asked for once, when any pane was in it."""
+    global _auto
+    from . import get_manager
+
+    auto, _auto = _auto, None
+    if auto is None:
+        return
+    for key in ("settle", "deadline"):
+        task = auto.get(key)
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+    resumed: list[str] = []
+    problems: list[tuple[str, str, str]] = []
+    for outcome in auto["outcomes"].values():
+        resumed.extend(outcome["resumed"])
+        for f in outcome["failed"]:
+            reason = f["reason"] if f["reason"] in ("manual", "fresh") else "failed"
+            problems.append((f["name"], reason, f["detail"][:120]))
+    total = len(resumed) + len(problems)
+    manager = get_manager()
+    if total and manager is not None:
+        await manager.notify_update_done(str((_state or {}).get("currentVersion") or ""),
+                                         len(resumed), total, problems, resumed)

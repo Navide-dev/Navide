@@ -6507,13 +6507,17 @@ class ChannelManager:
                                 [notice_actions.download_button(lang, version)], "an update offer")
 
     async def notify_update_done(self, version: str, back: int, total: int,
-                                 problems: list[tuple[str, str, str]]) -> None:
-        """After an update restart asked for from a chat: the new version, how many of
-        the panes open before it came back, and why each of the others did not."""
+                                 problems: list[tuple[str, str, str]],
+                                 resumed: list[str] | None = None) -> None:
+        """After an update restart: the new version, how many of the panes open before
+        it came back and which, and why each of the others did not."""
         lang = await self._lang()
-        lines = [notices.text(lang, "update_done", version=version)]
+        lines = [notices.text(lang, "update_done", version=version)] if version else []
         if total:
             lines.append(notices.text(lang, "update_panes_back", back=back, total=total))
+        if resumed:
+            sep = "、" if lang in ("zh-TW", "zh-CN", "ja-JP") else ", "
+            lines.append(notices.text(lang, "update_panes_resumed", names=sep.join(resumed)))
         for name, reason, detail in problems:
             why = notices.text(lang, f"update_reason_{reason}")
             if detail:
