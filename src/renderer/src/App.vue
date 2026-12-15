@@ -21414,7 +21414,10 @@ async function startChildRun(
     child_pipeline_id: call.pipelineId,
   })
   if (!resp?.frame_id) {
-    await failRunOnCall(call.nodeId, call.label, 'the run could not be suspended for its sub-pipeline — see the line above')
+    const reason = 'the run could not be suspended for its sub-pipeline — see the line above'
+    // This step is what failed, not one cut short by another's failure.
+    pipelineDag.callFinished(call.nodeId, { status: 'failed', error: reason })
+    await failRunOnCall(call.nodeId, call.label, reason)
     return
   }
   pipelineDag.setRunStack(resp.project?.run_stack)
@@ -25104,8 +25107,22 @@ function releaseStageSlot(stageIndex: number, slotKey: string, why: string): voi
     disposeStageRouter(stageIndex)
     stopGlobalManagerRouter()
     stageCompletions.delete(stageIndex)
-    // Close the run's nodes too, or the canvas shows them running forever.
-    void pipelineDag.end('aborted')
+    // Close the run's nodes and its stored record too, or the canvas and
+    // Executions show it running forever and nothing offers to resume it.
+    // Losing the panes pauses a sub-pipeline's run like an abort does, so its
+    // parent is not told it failed.
+    const workspace = pipeline.workspacePath
+    void pipelineDag.end('aborted').then(async (current) => {
+      // A run started meanwhile has replaced this one: the abort would end it.
+      if (!current) return
+      const resp = await sendQuiet<ProjectPayload>('pipeline.abort', { workspace_path: workspace, reason: 'failed' })
+      // The user may have switched workspace meanwhile; do not pull them back.
+      if (!workspace || normWs(currentWorkspace.value) !== normWs(workspace)) return
+      applyProjectPaths(resp ?? undefined)
+      await onWorkspaceCheck(workspace)
+    }).catch((err: unknown) => {
+      pipelineLog(`Stage ${stageLabel} ⚠ could not record the aborted run: ${err instanceof Error ? err.message : String(err)}`)
+    })
     return
   }
   pipelineLog(`Stage ${stageLabel} ✓ every remaining slot finished — advancing`)
@@ -32419,7 +32436,10 @@ function paneIsCommander(p: ActivePane): boolean {
       :expanded="tokenPanelExpanded"
       :views="shellLayout.slots.right.views"
       :cli-profiles="cliProfilesApi"
+      :pipelines="pipelinesApi.pipelines.value"
+      :host-run="pmHostRun"
       @update:expanded="tokenPanelExpanded = $event"
+      @open-pipeline-manager="openPipelineManager"
     />
     <Welcome
       v-if="!workspaceSelected"

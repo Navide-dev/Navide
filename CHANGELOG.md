@@ -2,6 +2,17 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- The right panel has a **Flow** tab: the running pipeline as one column of linked steps, with a headline that says what needs you. A layer of many parallel steps is a block of cells, one per step, with the failed ones and their reasons listed under it. Open a step to read its error and output, retry it or approve it; once the run is over, the tab shows how long each step took.
+
+### Fixed
+
+- A run that has ended no longer shows as running in the Pipeline Manager and in other windows.
+- A run whose current stage lost every pane is now recorded as stopped, so Executions shows it and it can be resumed. It used to stay "running" until the next start.
+
 ## [0.2.57] — 2026-12-15
 
 ### Added

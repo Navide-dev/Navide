@@ -5073,7 +5073,7 @@
           "slots": {
             "main": "<code>main</code> ist immer die CLI-Bühne – sie kann weder verschoben noch eingeklappt werden.",
             "left": "<code>left</code> kann enthalten: Agents, Pipeline, Explorer, Git, Plans.",
-            "right": "<code>right</code> kann enthalten: Verlauf, Zeit, Tokens, Zeitplan, Nachrichten, Vorschau.",
+            "right": "<code>right</code> kann enthalten: Verlauf, Zeit, Tokens, Ablauf, Zeitplan, Nachrichten, Vorschau.",
             "updown": "<code>up</code> und <code>down</code> können Verlauf, Zeitplan und Nachrichten aufnehmen."
           },
           "p5": "Jeder Platz hat eine eigene Tab-Leiste und einen Einklapppfeil; eingeklappt wird er zu einer 36 px breiten Leiste (ein Klick auf ein Symbol der Leiste klappt ihn wieder auf). Die Grenzen zwischen den Plätzen lassen sich zum Ändern der Größe ziehen.",
@@ -6504,7 +6504,7 @@
               },
               "rail": {
                 "label": "Kapitel 7 · Rechte Leiste und Nachrichten",
-                "text": "Das rechte Panel, zu einer Leiste eingeklappt: Verlauf, Tokens, Zeitplan, Nachrichten, Vorschau."
+                "text": "Das rechte Panel, zu einer Leiste eingeklappt: Verlauf, Tokens, Ablauf, Zeitplan, Nachrichten, Vorschau."
               }
             }
           },
@@ -8754,7 +8754,8 @@
     "view-mode-persona": "Persona — jeder Bereich ist eine Person im Büro; ihre Haltung zeigt, was er tut",
     "plugin-backend-crash-loop": "Das Navide-Plugin „{name}“ stürzt immer wieder ab. Navide startet es weiter neu.",
     "all-types": "alle Typen",
-    "confirm-title": "Bestätigen"
+    "confirm-title": "Bestätigen",
+    "flow": "Ablauf"
   },
   "layout": {
     "expand": "Panel aufklappen",
@@ -14229,5 +14230,56 @@
     "error-failed": "Die Änderung wurde nicht ausgeführt.",
     "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
     "open-document": "Dokument öffnen"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} Schritte parallel",
+    "load-failed": "Die Schritte dieser Pipeline konnten nicht geladen werden",
+    "reload": "Erneut versuchen",
+    "empty-starting": "Der Lauf startet",
+    "empty-title": "Hier lief noch keine Pipeline",
+    "empty-hint": "Starten Sie eine im Tab „Pipeline“, dann erscheinen ihre Schritte hier.",
+    "retry": "Schritt wiederholen",
+    "retry-wait": "Wiederholen geht erst, wenn der Lauf angehalten hat.",
+    "open-pane": "Terminal öffnen",
+    "open-graph": "Ganzen Graphen öffnen",
+    "next-failure": "Nächster fehlgeschlagener Schritt",
+    "view": "Ansicht",
+    "view-graph": "Schritte",
+    "view-time": "Zeit",
+    "minutes": "Min.",
+    "headline": {
+      "gate": "{name} braucht Ihre Genehmigung",
+      "failed-one": "{name} ist fehlgeschlagen",
+      "failed-in": "{name}: {count} fehlgeschlagen",
+      "failed-many": "{count} Schritte fehlgeschlagen",
+      "done": "Alles fertig",
+      "stopped": "Der Lauf endete vorzeitig",
+      "finishing": "Wird abgeschlossen",
+      "running": "{name} läuft"
+    },
+    "sub": {
+      "done": "{total} Schritte in {time}.",
+      "longest": "Am längsten dauerte {name}.",
+      "total": "{total} Schritte.",
+      "step": "Schritt {n} von {total}.",
+      "passed": "{ok} von {count} fertig.",
+      "gate-elsewhere": "Genehmigen Sie im Fenster, in dem diese Pipeline läuft."
+    },
+    "count": {
+      "bad": "{n} fehlgeschlagen",
+      "live": "{n} laufen",
+      "await": "{n} warten auf Genehmigung",
+      "todo": "{n} offen",
+      "ok": "{n} fertig",
+      "off": "{n} übersprungen"
+    },
+    "detail": {
+      "status": "Status",
+      "tries": "Versuche",
+      "took": "Dauer",
+      "error": "Vollständiger Fehler",
+      "output": "Ausgabe",
+      "summary": "Zusammenfassung"
+    }
   }
 }

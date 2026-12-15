@@ -5073,7 +5073,7 @@
           "slots": {
             "main": "<code>main</code> is always the CLI stage — it cannot be moved or collapsed.",
             "left": "<code>left</code> can hold: Agents, Pipeline, Explorer, Git, Plans.",
-            "right": "<code>right</code> can hold: History, Time, Tokens, Schedule, Messages, Preview.",
+            "right": "<code>right</code> can hold: History, Time, Tokens, Flow, Schedule, Messages, Preview.",
             "updown": "<code>up</code> and <code>down</code> can take History, Schedule and Messages."
           },
           "p5": "Each slot has its own tab strip and a collapse arrow; collapsed, it becomes a 36px-wide rail (clicking an icon on the rail expands it again). Slot boundaries can be dragged to resize.",
@@ -6504,7 +6504,7 @@
               },
               "rail": {
                 "label": "Chapter 7 · Right rail and Messages",
-                "text": "The right-hand panel collapsed to a rail: History, Tokens, Schedule, Messages, Preview."
+                "text": "The right-hand panel collapsed to a rail: History, Tokens, Flow, Schedule, Messages, Preview."
               }
             }
           },
@@ -8754,7 +8754,8 @@
     "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing",
     "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it.",
     "all-types": "all types",
-    "confirm-title": "Confirm"
+    "confirm-title": "Confirm",
+    "flow": "Flow"
   },
   "layout": {
     "expand": "Expand Panel",
@@ -14229,5 +14230,56 @@
     "error-failed": "This change didn't go through.",
     "error-send": "Couldn't send. Try again.",
     "open-document": "Open document"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} steps in parallel",
+    "load-failed": "Could not load this pipeline's steps",
+    "reload": "Try again",
+    "empty-starting": "The run is starting",
+    "empty-title": "No pipeline has run here yet",
+    "empty-hint": "Start one from the Pipeline tab, and its steps show up here as they run.",
+    "retry": "Retry this step",
+    "retry-wait": "You can retry once the run has stopped.",
+    "open-pane": "Open its pane",
+    "open-graph": "Open full graph",
+    "next-failure": "Next failed step",
+    "view": "View",
+    "view-graph": "Steps",
+    "view-time": "Time",
+    "minutes": "min",
+    "headline": {
+      "gate": "{name} needs your approval",
+      "failed-one": "{name} failed",
+      "failed-in": "{name}: {count} failed",
+      "failed-many": "{count} steps failed",
+      "done": "All done",
+      "stopped": "The run stopped before the end",
+      "finishing": "Finishing up",
+      "running": "{name} is running"
+    },
+    "sub": {
+      "done": "{total} steps in {time}.",
+      "longest": "{name} took the longest.",
+      "total": "{total} steps.",
+      "step": "Step {n} of {total}.",
+      "passed": "{ok} of {count} passed.",
+      "gate-elsewhere": "Approve it in the window that runs this pipeline."
+    },
+    "count": {
+      "bad": "{n} failed",
+      "live": "{n} running",
+      "await": "{n} waiting for approval",
+      "todo": "{n} to do",
+      "ok": "{n} passed",
+      "off": "{n} skipped"
+    },
+    "detail": {
+      "status": "Status",
+      "tries": "Attempts",
+      "took": "Time taken",
+      "error": "Full error",
+      "output": "Output",
+      "summary": "Summary"
+    }
   }
 }

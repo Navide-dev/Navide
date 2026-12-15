@@ -5073,7 +5073,7 @@
           "slots": {
             "main": "<code>main</code> は常に CLI ステージで、移動や折りたたみはできません。",
             "left": "<code>left</code> にはエージェント、パイプライン、エクスプローラー、Git、Plans を配置できます。",
-            "right": "<code>right</code> には履歴、時間、トークン、スケジュール、メッセージ、プレビューを配置できます。",
+            "right": "<code>right</code> には履歴、時間、トークン、フロー、スケジュール、メッセージ、プレビューを配置できます。",
             "updown": "<code>up</code> と <code>down</code> には履歴、スケジュール、メッセージを配置できます。"
           },
           "p5": "各スロットにはタブ列と折りたたみ矢印があります。折りたたむと幅 36px のバーになり、アイコンをクリックすると再び展開します。スロット間の境界をドラッグしてサイズを変更できます。",
@@ -6504,7 +6504,7 @@
               },
               "rail": {
                 "label": "第 7 章 · 右側のレールとメッセージ",
-                "text": "右側のパネルを折りたたんだレールです。履歴、トークン、スケジュール、メッセージ、プレビューがあります。"
+                "text": "右側のパネルを折りたたんだレールです。履歴、トークン、フロー、スケジュール、メッセージ、プレビューがあります。"
               }
             }
           },
@@ -8754,7 +8754,8 @@
     "view-mode-persona": "ペルソナ — 各ペインがオフィスの人物になり、動作で状態がわかります",
     "plugin-backend-crash-loop": "Navide プラグイン「{name}」がクラッシュを繰り返しています。Navide は再起動を続けます。",
     "all-types": "全種類",
-    "confirm-title": "確認"
+    "confirm-title": "確認",
+    "flow": "フロー"
   },
   "layout": {
     "expand": "パネルを展開",
@@ -14229,5 +14230,56 @@
     "error-failed": "実行できませんでした。",
     "error-send": "送信できませんでした。もう一度お試しください。",
     "open-document": "ドキュメントを開く"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} ステップを並行実行",
+    "load-failed": "このパイプラインのステップを読み込めませんでした",
+    "reload": "再試行",
+    "empty-starting": "実行を開始しています",
+    "empty-title": "ここではまだパイプラインを実行していません",
+    "empty-hint": "「パイプライン」タブから開始すると、進み具合がここに表示されます。",
+    "retry": "このステップを再実行",
+    "retry-wait": "再実行できるのは、実行が止まってからです。",
+    "open-pane": "ペインを開く",
+    "open-graph": "全体図を開く",
+    "next-failure": "次の失敗ステップ",
+    "view": "表示",
+    "view-graph": "ステップ",
+    "view-time": "時間",
+    "minutes": "分",
+    "headline": {
+      "gate": "{name}：承認待ちです",
+      "failed-one": "{name}：失敗しました",
+      "failed-in": "{name}：{count} 件失敗",
+      "failed-many": "{count} ステップが失敗しました",
+      "done": "すべて完了しました",
+      "stopped": "途中で止まりました",
+      "finishing": "仕上げ中です",
+      "running": "{name}：実行中です"
+    },
+    "sub": {
+      "done": "全 {total} ステップ、所要時間 {time}。",
+      "longest": "最長は「{name}」。",
+      "total": "全 {total} ステップ。",
+      "step": "{total} ステップ中 {n} 番目。",
+      "passed": "{count} ステップ中 {ok} 件が完了。",
+      "gate-elsewhere": "このパイプラインを実行しているウィンドウで承認してください。"
+    },
+    "count": {
+      "bad": "失敗 {n}",
+      "live": "実行中 {n}",
+      "await": "承認待ち {n}",
+      "todo": "未開始 {n}",
+      "ok": "完了 {n}",
+      "off": "スキップ {n}"
+    },
+    "detail": {
+      "status": "状態",
+      "tries": "試行回数",
+      "took": "所要時間",
+      "error": "エラー全文",
+      "output": "出力",
+      "summary": "要約"
+    }
   }
 }
