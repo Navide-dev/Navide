@@ -7,9 +7,13 @@ change gate card as well (kind ``sync.approve_incoming``), in the user's
 direct chat (never a group) and in the window, so it can be approved or turned
 down from Telegram without opening Navide.
 
-- A card is filed when a record starts waiting (``sync_approvals.hold``), and
-  once per start for every record still waiting without a live card: a card
-  that lapsed must not leave the window as the only place to answer.
+- A card is filed only when the user asks for what is waiting (/pending in
+  their direct chat, ``file_pending``), as Settings > Sync shows the holds only
+  when it is opened: a record arriving, or the app starting, pushes nothing
+  (user decision 2026-12-16). The hold keeps waiting either way. There is no
+  auto-apply: a synced record that would change what runs here always waits.
+- A newer version of an item whose card is live replaces that card, so nobody
+  presses a stale one; one with no live card stays quiet until asked.
 - It names the device the record came from, what it is, and every field that
   decides what runs here in full; env and header names, never their values.
 - Pressing "Go ahead" decides the hold the way the window does
@@ -36,15 +40,12 @@ from .change_gate_text import SYNC_KIND, SYNC_PREVIEW_LINES, scrub
 log = logging.getLogger(__name__)
 
 KIND = SYNC_KIND
-#: How long after start-up the cards still waiting are filed again: the chat
-#: adapters start in the background.
-REPOST_DELAY_S = 20.0
-
 _loop: asyncio.AbstractEventLoop | None = None
 _lock = threading.Lock()
 #: (scope, item_id) -> (the hold's digest, the gate request id of its card;
-#: None while it is being filed, so a second filing at once sends nothing).
-_cards: dict[tuple[str, str], tuple[str, str | None]] = {}
+#: None while it is being filed, so a second filing at once sends nothing;
+#: and the chat the user asked from, where a card filed again goes).
+_cards: dict[tuple[str, str], tuple[str, str | None, dict[str, Any] | None]] = {}
 #: Request id -> the text sent as a file after its card, and its name.
 _attachments: dict[str, tuple[str, str]] = {}
 #: Request id -> the chat that file went to: sent again only where the card moved.
@@ -53,26 +54,17 @@ _attached_to: dict[str, dict[str, Any]] = {}
 #: before it is filed again (rounds of REFILE_STEP_S).
 REFILE_ROUNDS = 500
 REFILE_STEP_S = 0.01
-_reposted = False
 _tasks: set[asyncio.Future[Any]] = set()
-_repost_task: asyncio.Task[None] | None = None
 
 
 def install(loop: asyncio.AbstractEventLoop | None = None) -> None:
-    """Listen for holds, and file the cards of those still waiting once."""
+    """Listen for holds; no card is filed until the user asks."""
     global _loop
     _loop = loop or asyncio.get_running_loop()
     if _on_change not in sync_approvals.listeners:
         sync_approvals.listeners.append(_on_change)
     if _on_card_posted not in change_gate.card_posted:
         change_gate.card_posted.append(_on_card_posted)
-    global _repost_task
-    _repost_task = _loop.create_task(_repost_later())
-
-
-async def _repost_later() -> None:
-    await asyncio.sleep(REPOST_DELAY_S)
-    await repost_pending()
 
 
 def _schedule(coro: Any) -> None:
@@ -97,7 +89,12 @@ def _on_change(event: str, scope: str, item_id: str) -> None:
     if scope in sync_approvals.RETIRED_SCOPES:
         return
     if event == "held":
-        _schedule(file_card(scope, item_id))
+        with _lock:
+            card = _cards.get((scope, item_id))
+        if card is not None and card[1] is not None and _live(card[1]):
+            # A newer version of one the user has in front of them: its card
+            # is replaced. Anything else waits until asked.
+            _schedule(file_card(scope, item_id, card[2]))
     else:
         _schedule(_end_card(scope, item_id, event))
 
@@ -135,19 +132,19 @@ async def _end_card(scope: str, item_id: str, event: str) -> None:
     await change_gate.settle(card[1], status, None if status != "failed" else "sync:moved_on")
 
 
-async def repost_pending() -> int:
-    """File a card for every record still waiting that has none live; once
-    per start. How many were filed."""
-    global _reposted
-    if _reposted:
-        return 0
-    _reposted = True
+async def file_pending(chat_ref: dict[str, Any] | None = None) -> int:
+    """The user asked for what is waiting (/pending in *chat_ref*): file a card
+    for every record still waiting that has none live. How many were filed;
+    one that cannot be filed does not keep the others back."""
     filed = 0
     for row in sync_approvals.listing(brief=True):
         if row.get("status") != sync_approvals.PENDING:
             continue
-        if await file_card(str(row["scope"]), str(row["itemId"])):
-            filed += 1
+        try:
+            if await file_card(str(row["scope"]), str(row["itemId"]), chat_ref):
+                filed += 1
+        except Exception as err:  # noqa: BLE001 - it keeps waiting; the next ask tries again
+            log.warning("a synced record's card was not filed: %s", err)
     return filed
 
 
@@ -166,14 +163,14 @@ def _device_name(device_id: str) -> str:
         return ""
 
 
-async def _card_chat(actor: dict[str, Any]) -> dict[str, Any] | None:
+async def _card_chat(actor: dict[str, Any], prefer: dict[str, Any] | None) -> dict[str, Any] | None:
     """The direct chat the change gate will put the card in (the kind is
     direct-chat only, routed by find_user_chat), asked ahead only to know
     whether the whole text can follow it as a file."""
     if change_gate.find_user_chat is None:
         return None
     try:
-        return await change_gate.find_user_chat(dict(actor), None)
+        return await change_gate.find_user_chat(dict(actor), prefer)
     except Exception:  # noqa: BLE001 - the whole text then goes on the card
         return None
 
@@ -219,7 +216,7 @@ def _refile(scope: str, item_id: str) -> None:
             if request_id is None or not _live(request_id):
                 break
             await asyncio.sleep(REFILE_STEP_S)
-        await file_card(scope, item_id)
+        await file_card(scope, item_id, card[2] if card is not None else None)
 
     _schedule(run())
 
@@ -373,10 +370,11 @@ def _reject_for(scope: str, item_id: str, shown_digest: str):
     return on_reject
 
 
-async def file_card(scope: str, item_id: str) -> bool:
-    """Put the card of the hold of *item_id* in front of the user, unless it
-    is no longer waiting or its card is still live. Ends the card of an
-    earlier version of the same item."""
+async def file_card(scope: str, item_id: str, chat_ref: dict[str, Any] | None = None) -> bool:
+    """Put the card of the hold of *item_id* in front of the user, in the
+    direct chat they asked from (*chat_ref*, offered to the gate) or else
+    theirs, unless it is no longer waiting or its card is still live. Ends the
+    card of an earlier version of the same item."""
     record = sync_approvals.entry(scope, item_id)
     if record is None or record.get("status") != sync_approvals.PENDING:
         return False
@@ -388,30 +386,30 @@ async def file_card(scope: str, item_id: str) -> bool:
             return False
         # Claimed before anything is awaited: a filing at the same moment (the
         # start's, and the hold's own) sees it and sends nothing.
-        _cards[key] = (shown_digest, None)
+        _cards[key] = (shown_digest, None, chat_ref)
     try:
         if old is not None and old[1] is not None:
             _forget(old[1])
             await change_gate.settle(old[1], "failed", "sync:moved_on")
         device = _device_name(str(record.get("device") or ""))
         actor = {"kind": "sync", "pane_id": "", "pane_name": device, "workspace": ""}
-        target, attach = _target(scope, item_id, record, await _card_chat(actor))
-        # No chat_ref: the gate sends a direct-chat-only card to the user's
-        # direct chat itself, and never to a group.
+        target, attach = _target(scope, item_id, record, await _card_chat(actor, chat_ref))
+        # A direct-chat-only kind: the gate takes chat_ref only when it is a
+        # direct chat, else the user's own, and never a group.
         decision = await change_gate.authorize(
             actor, KIND, f"{scope} {target['label']}", [target], apply=_apply_for(scope, item_id, shown_digest),
-            on_reject=_reject_for(scope, item_id, shown_digest),
+            on_reject=_reject_for(scope, item_id, shown_digest), chat_ref=chat_ref,
         )
     except BaseException:
         # A claim left behind would keep the item from ever getting a card.
         with _lock:
-            if _cards.get(key) == (shown_digest, None):
+            if _cards.get(key) == (shown_digest, None, chat_ref):
                 del _cards[key]
         raise
     with _lock:
-        claimed = _cards.get(key) == (shown_digest, None)
+        claimed = _cards.get(key) == (shown_digest, None, chat_ref)
         if claimed and decision.decision == "request":
-            _cards[key] = (shown_digest, decision.request_id)
+            _cards[key] = (shown_digest, decision.request_id, chat_ref)
         elif claimed:
             del _cards[key]
     if decision.decision != "request":
@@ -427,12 +425,8 @@ async def file_card(scope: str, item_id: str) -> bool:
 
 
 def _reset_for_test() -> None:
-    global _loop, _reposted, _repost_task
-    if _repost_task is not None:
-        _repost_task.cancel()
-        _repost_task = None
+    global _loop
     _loop = None
-    _reposted = False
     with _lock:
         _cards.clear()
     _attachments.clear()

@@ -3580,8 +3580,9 @@ class ChannelManager:
 
     async def _list_pending_elsewhere(self, msg: InboundMessage, lang: str) -> int:
         """The global /pending's change cards (sent here again, only where their
-        buttons can be pressed: a card is answered by them alone) and pairing
-        requests (named; answered on their own card). How many it listed."""
+        buttons can be pressed: a card is answered by them alone), a card for
+        each synced item still waiting, and pairing requests (named; answered
+        on their own card). How many it listed."""
         from .. import change_gate
 
         chat_ref = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
@@ -3589,6 +3590,11 @@ class ChannelManager:
         adapter = self._adapters.get((msg.platform, msg.account))
         buttons = adapter is not None and adapter.capabilities.buttons
         cards = await change_gate.resend_all_to(chat_ref) if buttons else 0
+        if buttons:
+            # Synced items waiting get their cards only now, when asked for.
+            from .. import sync_approval_cards
+
+            cards += await sync_approval_cards.file_pending(chat_ref)
         self.gate.prune()
         pairings = self.store.list_pairing(None)
         for r in pairings:
