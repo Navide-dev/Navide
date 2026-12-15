@@ -29,6 +29,7 @@ function fakeGuest(sent: string[]): WebGuestView & { emit(event: string, ...args
     close: () => { destroyed = true; for (const listener of listeners.get('destroyed') ?? []) listener() },
     on: (event: string, listener: Listener) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]) },
     setWindowOpenHandler: () => {},
+    sendInputEvent: () => {},
     capturePage: async () => { throw new Error('unused') },
     navigationHistory: { canGoBack: () => false, canGoForward: () => false, goBack: () => {}, goForward: () => {} },
     debugger: {

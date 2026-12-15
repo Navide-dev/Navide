@@ -73,6 +73,8 @@ class FakeContents extends FakeEmitter {
   reload(): void { this.reloads += 1 }
   close(): void { this.closed += 1; this.destroyed = true; this.emit('destroyed') }
   setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' }): void { this.windowOpenHandler = handler }
+  readonly replayed: unknown[] = []
+  sendInputEvent(event: unknown): void { this.replayed.push(event) }
   async capturePage(): Promise<any> {
     const jpeg = Buffer.from('jpeg')
     return { isEmpty: () => false, getSize: () => ({ width: 1000, height: 800 }), resize: () => ({ toJPEG: () => jpeg }), toJPEG: () => jpeg }
@@ -475,6 +477,8 @@ describe('user in control', () => {
       await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
       expect(contents.attached, `takeover ${index}`).toBe(true)
       takeOver(viewId, contents)
+      // The Host may look where a click lands over its own short session first.
+      await settle()
       expect(contents.attached, `takeover ${index}`).toBe(false)
       if (registry.list('navide.browser').find(view => view.viewId === viewId)?.owner === 'agent') {
         registry.returnControl('navide.browser', viewId)
@@ -556,7 +560,7 @@ describe('agent script since load', () => {
     expect(registry.list('navide.browser')[0]).toMatchObject({ control: 'user', state: 'need-action', agentScriptSinceLoad: false })
   })
 
-  it('reloads the page on every user takeover when the agent ran script in it', async () => {
+  it('never reloads when the user takes over by clicking, typing or the take-over button', async () => {
     const { registry, views, sessions } = setup()
     const takeovers: Array<(viewId: string, contents: (typeof views)[number]['webContents']) => void> = [
       (_viewId, contents) => contents.emit('before-mouse-event', inputEvent(), { type: 'mouseDown' }),
@@ -564,49 +568,17 @@ describe('agent script since load', () => {
       (viewId) => registry.takeControl('navide.browser', viewId),
       (_viewId, contents) => sessions.get('persist:navide-web:navide.browser')!.permissionHandler?.(contents, 'geolocation', () => {}),
       (viewId) => registry.setOwner('navide.browser', viewId, 'user'),
-      (viewId) => registry.navigate('navide.browser', { viewId, action: 'stop' }),
     ]
     for (const [index, takeOver] of takeovers.entries()) {
       const { viewId } = registry.create('navide.browser', { space: `agent-${index}` }, 'agent')
       const contents = views[index].webContents
       await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
       takeOver(viewId, contents)
-      expect(contents.reloads, `takeover ${index}`).toBe(1)
-      expect(contents.stopped, `takeover ${index}`).toBe(0)
+      expect(contents.reloads, `takeover ${index}`).toBe(0)
+      expect(registry.list('navide.browser').find(view => view.viewId === viewId)?.agentScriptSinceLoad, `takeover ${index}`).toBe(true)
     }
   })
 
-  it('keeps the input that takes over out of the page it reloads', async () => {
-    const { registry, views } = setup()
-    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
-    const contents = views[0].webContents
-    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
-    const key = inputEvent()
-    contents.emit('before-input-event', key, { type: 'keyDown' })
-    expect(key.prevented).toBe(true)
-    contents.emit('did-navigate', {}, 'https://example.com/')
-    // The user now drives a clean page: later keys go through.
-    const next = inputEvent()
-    contents.emit('before-input-event', next, { type: 'keyDown' })
-    expect(next.prevented).toBe(false)
-    expect(contents.reloads).toBe(1)
-  })
-
-  it('does not reload a user takeover when the agent ran no script, or when the navigation replaces the page', async () => {
-    const { registry, views } = setup()
-    const first = registry.create('navide.browser', { space: 'a' }, 'agent')
-    await registry.cdp('navide.browser', first.viewId, 'Input.insertText', { text: 'a' })
-    const key = inputEvent()
-    views[0].webContents.emit('before-input-event', key, { type: 'keyDown' })
-    expect(key.prevented).toBe(false)
-    expect(views[0].webContents.reloads).toBe(0)
-
-    const second = registry.create('navide.browser', { space: 'b' }, 'agent')
-    await registry.cdp('navide.browser', second.viewId, 'Runtime.evaluate', { expression: '1' })
-    registry.navigate('navide.browser', { viewId: second.viewId, url: 'https://example.com/' })
-    expect(views[1].webContents.reloads).toBe(0)
-    expect(views[1].webContents.loads.at(-1)).toBe('https://example.com/')
-  })
 })
 
 describe('cdp scope', () => {
@@ -1209,31 +1181,67 @@ describe('PluginWebViewRegistry — the user\'s limits and memory pressure', () 
   })
 })
 
-describe('password fields', () => {
-  /** A page with one frame whose password fields hold `values`; the Host's
-   *  isolated-world reads answer from it, the agent's own calls echo. */
-  function pageWithSecrets(contents: { debugger: { sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown> } }, values: string[]) {
-    const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
-    contents.debugger.sendCommand = async (method, params) => {
-      calls.push({ method, ...(params === undefined ? {} : { params }) })
-      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' }, childFrames: [{ frame: { id: 'child' } }] } }
-      if (method === 'Page.createIsolatedWorld') return { executionContextId: params?.frameId === 'main' ? 11 : 12 }
-      if (method === 'Runtime.evaluate' && typeof params?.contextId === 'number') {
-        const expression = String(params.expression)
-        if (expression.includes('__navideMasked = masked')) return { result: { value: 1 } }
-        if (expression.includes('__navideMasked ??')) return { result: { value: true } }
-        return { result: { value: params.contextId === 11 ? values : [] } }
-      }
-      if (method === 'Runtime.evaluate') return { result: { type: 'string', value: `seen ${values.join(',')}` } }
-      if (method === 'DOMSnapshot.captureSnapshot') return { strings: ['https://example.com/', ...values, 'Sign in'] }
-      if (method === 'Page.captureScreenshot') return { data: 'png' }
-      return { ok: method }
-    }
-    return calls
-  }
 
+/** A page whose host-side reads (DOMSnapshot, hit test, focus) answer from
+ *  `page`; the agent's own calls echo. */
+interface FakePage {
+  /** Password field values (type=password inputs). */
+  passwords: string[]
+  /** A text field holding this value (a password the page now shows). */
+  shown?: string
+  /** What the hit test finds at any point. */
+  pointed: 'password' | 'text'
+  /** Whether the focused element is a password field. */
+  focused: boolean
+}
+
+function fakePage(contents: FakeContents, page: FakePage) {
+  const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
+  contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+    calls.push({ method, ...(params === undefined ? {} : { params }) })
+    if (method === 'DOMSnapshot.captureSnapshot' && params?.includePaintOrder === false) {
+      // strings: 0 INPUT, 1 type, 2 password, 3 text, 4 frame-main, then values
+      const strings = ['INPUT', 'type', 'password', 'text', 'frame-main', ...page.passwords, ...(page.shown ? [page.shown] : [])]
+      const fields = page.passwords.map((_value, index) => ({ type: 2, value: 5 + index }))
+      if (page.shown) fields.push({ type: 3, value: 5 + page.passwords.length })
+      return {
+        strings,
+        documents: [{
+          frameId: 4,
+          nodes: {
+            nodeName: fields.map(() => 0),
+            backendNodeId: fields.map((_field, index) => 100 + index),
+            attributes: fields.map(field => [1, field.type]),
+            inputValue: { index: fields.map((_field, index) => index), value: fields.map(field => field.value) },
+          },
+        }],
+      }
+    }
+    if (method === 'DOMSnapshot.captureSnapshot') return { strings: ['https://example.com/', ...page.passwords, ...(page.shown ? [page.shown] : []), 'Sign in'] }
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-main' } } }
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
+    if (method === 'DOM.resolveNode' && typeof params?.executionContextId === 'number') return { object: { objectId: `obj-${String(params.backendNodeId)}` } }
+    if (method === 'Runtime.callFunctionOn' && typeof params?.objectId === 'string' && String(params.objectId).startsWith('obj-')) {
+      return { result: { value: ['', ''] } }
+    }
+    if (method === 'DOM.getNodeForLocation') return { backendNodeId: 55 }
+    if (method === 'DOM.describeNode') return { node: { nodeName: 'INPUT', attributes: ['type', page.pointed] } }
+    if (method === 'Runtime.evaluate' && typeof params?.contextId === 'number') return { result: { value: page.focused } }
+    if (method === 'Runtime.evaluate') return { result: { type: 'string', value: `seen ${page.passwords.join(',')}` } }
+    if (method === 'Page.captureScreenshot') return { data: 'png' }
+    return { ok: method }
+  }
+  return calls
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve()
+  await new Promise(resolve => setTimeout(resolve, 0))
+}
+
+describe('password fields', () => {
   function userTyped(registry: PluginWebViewRegistry, viewId: string, contents: FakeContents): void {
-    contents.emit('before-input-event', inputEvent(), { type: 'keyDown' })
+    contents.emit('before-input-event', inputEvent(), { type: 'keyDown', key: 'a' })
     registry.returnControl('navide.browser', viewId)
   }
 
@@ -1241,15 +1249,15 @@ describe('password fields', () => {
     const { registry, views } = setup()
     const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
     const contents = views[0].webContents
-    const values = ['hunter2-secret']
-    pageWithSecrets(contents, values)
+    const page: FakePage = { passwords: ['hunter2-secret'], pointed: 'text', focused: false }
+    fakePage(contents, page)
     userTyped(registry, viewId, contents)
     for (const method of ['Runtime.evaluate', 'Runtime.callFunctionOn']) {
       const error = await rejectionOf(registry.cdp('navide.browser', viewId, method, { expression: 'document.forms[0].password.value' }))
       expect(error, method).toMatchObject({ code: 'CAPABILITY_DENIED' })
       expect(error.message, method).toContain('secret-field-filled')
     }
-    values.length = 0
+    page.passwords = []
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })).resolves.toMatchObject({ result: { type: 'string' } })
   })
 
@@ -1257,45 +1265,60 @@ describe('password fields', () => {
     const { registry, views } = setup()
     const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
     const contents = views[0].webContents
-    pageWithSecrets(contents, ['hunter2-secret'])
+    fakePage(contents, { passwords: ['hunter2-secret'], pointed: 'text', focused: false })
     userTyped(registry, viewId, contents)
     const snapshot = await registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {})
     expect(snapshot).toEqual({ strings: ['https://example.com/', '••••••', 'Sign in'] })
-    expect(JSON.stringify(snapshot)).not.toContain('hunter2')
   })
 
-  it('draws password fields as discs while the agent screenshot is taken, then puts them back', async () => {
+  it('keeps guarding a secret after the page shows it in a text field', async () => {
     const { registry, views } = setup()
     const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
     const contents = views[0].webContents
-    const calls = pageWithSecrets(contents, ['hunter2-secret'])
+    const page: FakePage = { passwords: ['hunter2-secret'], pointed: 'text', focused: false }
+    fakePage(contents, page)
+    userTyped(registry, viewId, contents)
+    await registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {})
+    // "Show password": the same value now sits in a plain text field.
+    page.passwords = []
+    page.shown = 'hunter2-secret'
+    expect((await rejectionOf(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'x' }))).message).toContain('secret-field-filled')
+    expect(await registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {}))
+      .toEqual({ strings: ['https://example.com/', '••••••', 'Sign in'] })
+  })
+
+  it('draws secret fields as discs while the agent screenshot is taken, then puts them back', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    const calls = fakePage(contents, { passwords: ['hunter2-secret'], pointed: 'text', focused: false })
     userTyped(registry, viewId, contents)
     await expect(registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', { format: 'png' })).resolves.toEqual({ data: 'png' })
-    const order = calls.map(call => call.method === 'Runtime.evaluate'
-      ? (String(call.params?.expression).includes('__navideMasked = masked') ? 'mask' : 'unmask')
-      : call.method).filter(step => step !== 'Page.enable')
-    const shot = order.indexOf('Page.captureScreenshot')
-    expect(order.slice(0, shot).filter(step => step === 'mask')).toHaveLength(2)
-    expect(order.slice(shot + 1).filter(step => step === 'unmask')).toHaveLength(2)
+    const steps = calls.map(call => call.method === 'Runtime.callFunctionOn'
+      ? (String(call.params?.functionDeclaration).includes("'disc'") ? 'mask' : 'unmask')
+      : call.method)
+    const shot = steps.indexOf('Page.captureScreenshot')
+    expect(steps.slice(0, shot)).toContain('mask')
+    expect(steps.slice(shot + 1)).toContain('unmask')
   })
 
   it('does not scan a page nobody but the agent typed into', async () => {
     const { registry, views } = setup()
     const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
-    const calls = pageWithSecrets(views[0].webContents, ['typed-by-agent'])
+    const calls = fakePage(views[0].webContents, { passwords: ['typed-by-agent'], pointed: 'text', focused: false })
     await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
-    expect(calls.map(call => call.method)).not.toContain('Page.getFrameTree')
+    expect(calls.filter(call => call.method === 'DOMSnapshot.captureSnapshot')).toEqual([])
   })
 
   it('forgets the secret with the document', async () => {
     const { registry, views } = setup()
     const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
     const contents = views[0].webContents
-    const calls = pageWithSecrets(contents, ['hunter2-secret'])
+    const calls = fakePage(contents, { passwords: ['hunter2-secret'], pointed: 'text', focused: false })
     userTyped(registry, viewId, contents)
     contents.emit('did-navigate', {}, 'https://example.com/home')
     await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
-    expect(calls.map(call => call.method)).not.toContain('Page.getFrameTree')
+    expect(calls.filter(call => call.method === 'DOMSnapshot.captureSnapshot')).toEqual([])
   })
 
   it('fails closed when the page cannot be read', async () => {
@@ -1304,7 +1327,7 @@ describe('password fields', () => {
     const contents = views[0].webContents
     userTyped(registry, viewId, contents)
     contents.debugger.sendCommand = async (method: string) => {
-      if (method === 'Page.getFrameTree') return new Promise(() => {})
+      if (method === 'DOMSnapshot.captureSnapshot') return new Promise(() => {})
       return { ok: method }
     }
     vi.useFakeTimers()
@@ -1315,5 +1338,92 @@ describe('password fields', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('typing a secret into a page the agent ran script in', () => {
+  async function scriptedView(page: FakePage) {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = harness.views[0].webContents
+    const calls = fakePage(contents, page)
+    await harness.registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    return { ...harness, viewId, contents, calls }
+  }
+
+  it('takes over an ordinary field without a reload: the click goes through', async () => {
+    const { registry, contents } = await scriptedView({ passwords: [], pointed: 'text', focused: false })
+    const down = inputEvent()
+    contents.emit('before-mouse-event', down, { type: 'mouseDown', x: 40, y: 60, button: 'left', clickCount: 1 })
+    const up = inputEvent()
+    contents.emit('before-mouse-event', up, { type: 'mouseUp', x: 40, y: 60, button: 'left', clickCount: 1 })
+    await settle()
+    expect(contents.reloads).toBe(0)
+    expect(registry.list('navide.browser')[0]).toMatchObject({ control: 'user', agentScriptSinceLoad: true })
+    // Held while the Host looked, then sent again in order.
+    expect(down.prevented && up.prevented).toBe(true)
+    expect(contents.replayed).toEqual([
+      { type: 'mouseDown', x: 40, y: 60, button: 'left', clickCount: 1, modifiers: [] },
+      { type: 'mouseUp', x: 40, y: 60, button: 'left', clickCount: 1, modifiers: [] },
+    ])
+  })
+
+  it('reloads first when the click lands on a password field, and drops that click', async () => {
+    const { registry, contents } = await scriptedView({ passwords: [], pointed: 'password', focused: false })
+    const down = inputEvent()
+    contents.emit('before-mouse-event', down, { type: 'mouseDown', x: 40, y: 60, button: 'left', clickCount: 1 })
+    contents.emit('before-mouse-event', inputEvent(), { type: 'mouseUp', x: 40, y: 60, button: 'left', clickCount: 1 })
+    await settle()
+    expect(down.prevented).toBe(true)
+    expect(contents.reloads).toBe(1)
+    expect(contents.replayed).toEqual([])
+    expect(registry.list('navide.browser')[0]).toMatchObject({ control: 'user' })
+    // After the reload the user types into a clean page: nothing is held.
+    contents.emit('did-navigate', {}, 'https://example.com/login')
+    const key = inputEvent()
+    contents.emit('before-input-event', key, { type: 'keyDown', key: 'h' })
+    expect(key.prevented).toBe(false)
+  })
+
+  it('reloads first when a key goes to a focused password field, and replays keys meant for other fields', async () => {
+    const secret = await scriptedView({ passwords: [], pointed: 'text', focused: true })
+    const key = inputEvent()
+    secret.contents.emit('before-input-event', key, { type: 'keyDown', key: 'h' })
+    await settle()
+    expect(key.prevented).toBe(true)
+    expect(secret.contents.reloads).toBe(1)
+    expect(secret.contents.replayed).toEqual([])
+
+    const plain = await scriptedView({ passwords: [], pointed: 'text', focused: false })
+    plain.contents.emit('before-input-event', inputEvent(), { type: 'keyDown', key: 'h', shift: true })
+    await settle()
+    expect(plain.contents.reloads).toBe(0)
+    expect(plain.contents.replayed).toEqual([
+      { type: 'keyDown', keyCode: 'h', modifiers: ['shift'] },
+      { type: 'char', keyCode: 'h', modifiers: ['shift'] },
+    ])
+    // The focus is known now: later keys pass straight through.
+    const next = inputEvent()
+    plain.contents.emit('before-input-event', next, { type: 'keyDown', key: 'i' })
+    expect(next.prevented).toBe(false)
+  })
+
+  it('holds nothing in a page the agent ran no script in', async () => {
+    const { registry, views } = setup()
+    registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    const down = inputEvent()
+    contents.emit('before-mouse-event', down, { type: 'mouseDown', x: 1, y: 1 })
+    expect(down.prevented).toBe(false)
+    expect(contents.reloads).toBe(0)
+  })
+
+  it('reloads when it cannot tell where the input lands', async () => {
+    const { contents } = await scriptedView({ passwords: [], pointed: 'text', focused: false })
+    contents.debugger.sendCommand = async () => { throw new Error('target closed') }
+    contents.emit('before-mouse-event', inputEvent(), { type: 'mouseDown', x: 1, y: 1 })
+    await settle()
+    expect(contents.reloads).toBe(1)
+    expect(contents.replayed).toEqual([])
   })
 })

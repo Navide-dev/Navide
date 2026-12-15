@@ -9,8 +9,11 @@ import {
   redactSecrets,
   SECRET_READ_METHODS,
   SECRET_SCRIPT_METHODS,
+  focusOnSecretField,
+  pointOnSecretField,
   SecretScanError,
   withFieldsMasked,
+  type SendCommand,
 } from './webSecretGuard'
 import {
   isAllowedWebUrl,
@@ -59,6 +62,66 @@ export class WebViewError extends Error {
 
 type Listener = (...args: any[]) => void
 
+/** Electron's before-input-event input (the fields the Host reads). */
+export interface WebKeyInput {
+  type: string
+  key?: string
+  shift?: boolean
+  control?: boolean
+  alt?: boolean
+  meta?: boolean
+}
+
+/** Electron's before-mouse-event input. */
+export interface WebMouseInput {
+  type: string
+  x: number
+  y: number
+  button?: 'left' | 'middle' | 'right'
+  clickCount?: number
+  modifiers?: string[]
+}
+
+type HeldInput = { kind: 'key'; input: WebKeyInput } | { kind: 'mouse'; input: WebMouseInput }
+type SecretProbe = (send: SendCommand) => Promise<boolean>
+
+/** What Electron's sendInputEvent takes. */
+export type WebReplayEvent =
+  | { type: 'keyDown' | 'keyUp' | 'char'; keyCode: string; modifiers: string[] }
+  | { type: 'mouseDown' | 'mouseUp' | 'mouseWheel'; x: number; y: number; button?: 'left' | 'middle' | 'right'; clickCount?: number; modifiers: string[] }
+
+/** DOM key names Electron's accelerator key codes spell differently. */
+const REPLAY_KEY_CODES: Readonly<Record<string, string>> = {
+  ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space', Escape: 'Esc',
+}
+
+/** The sendInputEvent calls that repeat one held input. A printable key
+ *  needs its char event too: Electron does not derive one from keyDown. */
+export function replayEvents(item: HeldInput): WebReplayEvent[] {
+  if (item.kind === 'mouse') {
+    const mouse = item.input
+    if (mouse.type !== 'mouseDown' && mouse.type !== 'mouseUp' && mouse.type !== 'mouseWheel') return []
+    return [{
+      type: mouse.type, x: mouse.x, y: mouse.y,
+      ...(mouse.button === undefined ? {} : { button: mouse.button }),
+      ...(mouse.clickCount === undefined ? {} : { clickCount: mouse.clickCount }),
+      modifiers: mouse.modifiers ?? [],
+    }]
+  }
+  const key = item.input
+  if (typeof key.key !== 'string' || key.key.length === 0) return []
+  const modifiers = [key.shift && 'shift', key.control && 'control', key.alt && 'alt', key.meta && 'meta']
+    .filter((name): name is string => typeof name === 'string')
+  const keyCode = REPLAY_KEY_CODES[key.key] ?? key.key
+  if (key.type === 'keyUp') return [{ type: 'keyUp', keyCode, modifiers }]
+  if (key.type === 'char') return [{ type: 'char', keyCode, modifiers }]
+  if (key.type !== 'keyDown' && key.type !== 'rawKeyDown') return []
+  const printable = [...key.key].length === 1 && !key.control && !key.meta
+  return printable
+    ? [{ type: 'keyDown', keyCode, modifiers }, { type: 'char', keyCode, modifiers }]
+    : [{ type: 'keyDown', keyCode, modifiers }]
+}
+
 /** The subset of Electron's WebContents the registry uses. */
 export interface WebGuestContents {
   isDestroyed(): boolean
@@ -71,6 +134,7 @@ export interface WebGuestContents {
   close(): void
   on(event: string, listener: Listener): unknown
   setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' }): void
+  sendInputEvent(event: WebReplayEvent): void
   capturePage(): Promise<{ isEmpty(): boolean; getSize(): { width: number; height: number }; resize(options: { width: number }): { toJPEG(quality: number): Buffer } ; toJPEG(quality: number): Buffer }>
   navigationHistory: { canGoBack(): boolean; canGoForward(): boolean; goBack(): void; goForward(): void }
   debugger: {
@@ -246,6 +310,16 @@ interface WebViewEntry {
    *  vault filled it): its password fields may hold a secret the agent must
    *  not read back. Cleared by the next document. */
   secretSinceLoad: boolean
+  /** Secret values seen in this document's fields: still guarded after the
+   *  page turns their field into a text field. Cleared by the next document. */
+  knownSecrets: Set<string>
+  /** In a document the agent ran script in: whether the focused field is a
+   *  password field, null until the Host looked (reset by a click or Tab). */
+  secretFocus: boolean | null
+  /** User input held while the Host looks where it lands (see secretGate). */
+  held: HeldInput[] | null
+  /** The Host is sending held input again: not the user's to gate twice. */
+  replaying: boolean
   /** The view whose window.open created this one. */
   readonly openerViewId: string | undefined
   /** A JS dialog open in the page, seen through the agent's debugger. */
@@ -346,6 +420,10 @@ export class PluginWebViewRegistry {
       agentInput: 0,
       agentScriptSinceLoad: false,
       secretSinceLoad: false,
+      knownSecrets: new Set(),
+      secretFocus: null,
+      held: null,
+      replaying: false,
       openerViewId,
       dialog: null,
       dialogListener: false,
@@ -426,13 +504,7 @@ export class PluginWebViewRegistry {
     const entry = this.entry(pluginId, request.viewId)
     if (request.url !== undefined && !isAllowedWebUrl(request.url)) throw new WebViewError('INVALID_ARGUMENT')
     entry.usedAt = this.now()
-    // A URL, history step or reload replaces the document the agent's script
-    // ran in by itself; a stop does not, so that takeover reloads instead.
-    const replaces = request.url !== undefined || request.action !== 'stop'
-    if (this.takeOver(entry, 'manual_takeover', !replaces)) {
-      this.changed(pluginId)
-      return
-    }
+    this.takeOver(entry, 'manual_takeover')
     const contents = entry.view.webContents
     if (request.url !== undefined) void contents.loadURL(request.url).catch(() => undefined)
     else if (request.action === 'back') { if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack() }
@@ -451,12 +523,7 @@ export class PluginWebViewRegistry {
     entry.control = owner
     entry.reason = owner === 'user' ? 'user-owned' : undefined
     if (owner === 'agent' && entry.state === 'need-action') entry.state = 'running'
-    if (owner === 'user') {
-      this.detachDebugger(entry)
-      // Isolated like any takeover: no script the agent left sees the user.
-      const contents = entry.view.webContents
-      if (entry.agentScriptSinceLoad && !contents.isDestroyed()) contents.reload()
-    }
+    if (owner === 'user') this.detachDebugger(entry)
     this.changed(pluginId)
   }
 
@@ -484,9 +551,12 @@ export class PluginWebViewRegistry {
     entry.state = state
     entry.note = note
     if (state === 'need-action') {
-      // The agent handed the view over; nothing the user did took it. The
-      // page its script ran in is reloaded before the user types anything.
+      // The agent handed the view over; nothing the user did took it.
       this.takeOver(entry, 'agent_handoff')
+      // The agent asked the user in: there is no user input to lose, so the
+      // page its script ran in is reloaded before the user types anything.
+      const contents = entry.view.webContents
+      if (entry.agentScriptSinceLoad && !contents.isDestroyed()) contents.reload()
     }
     this.changed(pluginId)
   }
@@ -535,10 +605,12 @@ export class PluginWebViewRegistry {
         /* Dialog events are a convenience; the agent's command still runs. */
       }
     }
-    const secrets = entry.secretSinceLoad && SECRET_READ_METHODS.has(method)
+    const present = entry.secretSinceLoad && SECRET_READ_METHODS.has(method)
       ? await this.secretsIn(entry)
       : []
-    if (secrets.length > 0 && SECRET_SCRIPT_METHODS.has(method)) {
+    // Values seen earlier in the document stay redacted wherever they show up.
+    const secrets = present.length > 0 || entry.knownSecrets.size > 0 ? [...entry.knownSecrets] : []
+    if (present.length > 0 && SECRET_SCRIPT_METHODS.has(method)) {
       throw new WebViewError('CAPABILITY_DENIED', {
         message: 'secret-field-filled: a password field in this page holds a value the user or the credential vault entered; script cannot run until it is submitted or the page changes',
       })
@@ -550,7 +622,7 @@ export class PluginWebViewRegistry {
     try {
       if (method === 'Page.captureScreenshot') {
         if (!entry.secretSinceLoad) return await this.captureScreenshot(entry, params)
-        return await this.guardScan(() => withFieldsMasked(this.hostSend(entry), () => this.captureScreenshot(entry, params)))
+        return await this.guardScan(() => withFieldsMasked(this.hostSend(entry), () => this.captureScreenshot(entry, params), [...entry.knownSecrets]))
       }
       const result = await contents.debugger.sendCommand(method, params)
       if (secrets.length > 0) return redactSecrets(result, secrets)
@@ -586,7 +658,9 @@ export class PluginWebViewRegistry {
 
   /** Password values in the page now; a page that cannot be read fails closed. */
   private async secretsIn(entry: WebViewEntry): Promise<string[]> {
-    return this.guardScan(() => collectSecrets(this.hostSend(entry)))
+    const found = await this.guardScan(() => collectSecrets(this.hostSend(entry), [...entry.knownSecrets]))
+    for (const value of found) entry.knownSecrets.add(value)
+    return found
   }
 
   private async guardScan<T>(run: () => Promise<T>): Promise<T> {
@@ -664,20 +738,12 @@ export class PluginWebViewRegistry {
     }
   }
 
-  /** Hand the view to the user, isolated from the agent: its debugger goes,
-   *  and a document the agent ran script in is reloaded, so no script it left
-   *  there sees what the user types. `reload: false` when the caller replaces
-   *  the document itself. Returns whether the page was reloaded. */
-  private takeOver(entry: WebViewEntry, reason: WebControlReason, reload = true): boolean {
-    if (entry.owner !== 'agent' || entry.control === 'user') return false
+  private takeOver(entry: WebViewEntry, reason: WebControlReason): void {
+    if (entry.owner !== 'agent' || entry.control === 'user') return
     entry.control = 'user'
     entry.reason = reason
     if (reason === 'permission') entry.state = 'need-action'
     this.detachDebugger(entry)
-    const contents = entry.view.webContents
-    if (!reload || !entry.agentScriptSinceLoad || contents.isDestroyed()) return false
-    contents.reload()
-    return true
   }
 
   /** The user now drives the page: drop the agent's debugger session so
@@ -940,22 +1006,24 @@ export class PluginWebViewRegistry {
       event.preventDefault()
       callback()
     })
-    // An input that makes the takeover reload the page never reaches the
-    // document being replaced, where the agent's script may still listen.
-    contents.on('before-input-event', (event: { preventDefault(): void }, input: { type: string }) => {
-      if (input.type !== 'keyDown' && input.type !== 'rawKeyDown' && input.type !== 'char') return
-      if (this.userInput(entry)) event.preventDefault()
+    contents.on('before-input-event', (event: { preventDefault(): void }, input: WebKeyInput) => {
+      // A held input is still the user's: it takes the view over now.
+      if (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'char') this.userInput(entry)
+      this.secretGate(entry, event, { kind: 'key', input })
     })
-    contents.on('before-mouse-event', (event: { preventDefault(): void }, mouse: { type: string }) => {
+    contents.on('before-mouse-event', (event: { preventDefault(): void }, mouse: WebMouseInput) => {
       // Hovering over a page the agent drives is watching, not taking over.
-      if (mouse.type !== 'mouseDown' && mouse.type !== 'mouseWheel') return
-      if (this.userInput(entry)) event.preventDefault()
+      if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') this.userInput(entry)
+      this.secretGate(entry, event, { kind: 'mouse', input: mouse })
     })
     // A main-frame navigation (a reload included) replaces the document and
     // with it any script the agent left there; in-page navigations do not.
     contents.on('did-navigate', () => {
       entry.agentScriptSinceLoad = false
       entry.secretSinceLoad = false
+      entry.knownSecrets.clear()
+      entry.secretFocus = null
+      entry.held = null
       entry.dialog = null
     })
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {
@@ -970,15 +1038,94 @@ export class PluginWebViewRegistry {
     })
   }
 
-  /** Returns whether the takeover reloaded the page. */
-  private userInput(entry: WebViewEntry): boolean {
+  private userInput(entry: WebViewEntry): void {
     entry.usedAt = this.now()
-    if (entry.agentInput > 0) return false
+    if (entry.agentInput > 0) return
     entry.secretSinceLoad = true
-    if (entry.owner !== 'agent' || entry.control === 'user') return false
-    const reloaded = this.takeOver(entry, 'manual_takeover')
+    if (entry.owner !== 'agent' || entry.control === 'user') return
+    this.takeOver(entry, 'manual_takeover')
     this.changed(entry.pluginId)
-    return reloaded
+  }
+
+  /** The user is about to type a secret into a document the agent ran script
+   *  in: reload it first, so no script the agent left there sees the secret.
+   *  Any other input goes through as before (no reload).
+   *
+   *  Electron hands input over synchronously, but which field it lands on is
+   *  only known asynchronously. So in such a document a click, and a key
+   *  while the focused field is unknown (after a click or Tab), is held while
+   *  the Host looks (an isolated world, a few milliseconds): on a password
+   *  field the held input is dropped and the page reloads; anywhere else it
+   *  is sent again, in order. Input arriving while it looks is held with it. */
+  private secretGate(entry: WebViewEntry, event: { preventDefault(): void }, input: HeldInput): void {
+    if (entry.replaying || entry.agentInput > 0 || !entry.agentScriptSinceLoad) return
+    const type = input.input.type
+    if (entry.held !== null) {
+      if (type === 'mouseMove') return
+      event.preventDefault()
+      entry.held.push(input)
+      return
+    }
+    let probe: SecretProbe | null = null
+    if (input.kind === 'mouse' && type === 'mouseDown') {
+      const { x, y } = input.input as WebMouseInput
+      probe = send => pointOnSecretField(send, x, y)
+    } else if (input.kind === 'key' && (type === 'keyDown' || type === 'rawKeyDown') && entry.secretFocus === null) {
+      probe = send => focusOnSecretField(send)
+    }
+    if (input.kind === 'key' && (input.input as WebKeyInput).key === 'Tab') entry.secretFocus = null
+    if (probe === null) return
+    event.preventDefault()
+    entry.held = [input]
+    void this.resolveHeld(entry, probe)
+  }
+
+  private async resolveHeld(entry: WebViewEntry, probe: SecretProbe): Promise<void> {
+    const contents = entry.view.webContents
+    let secret: boolean
+    try {
+      secret = await this.hostProbe(entry, probe)
+    } catch {
+      // A page that cannot be read is treated as a secret field: fail closed.
+      secret = true
+    }
+    const held = entry.held ?? []
+    entry.held = null
+    if (this.views.get(entry.viewId) !== entry || contents.isDestroyed()) return
+    if (secret) {
+      entry.secretFocus = null
+      this.deps.log?.(`[plugin-web] reloading view ${entry.viewId} before the user types into a password field`)
+      contents.reload()
+      return
+    }
+    entry.secretFocus = held[0]?.kind === 'key' ? false : null
+    entry.replaying = true
+    try {
+      for (const item of held) {
+        for (const replay of replayEvents(item)) contents.sendInputEvent(replay)
+      }
+    } finally {
+      entry.replaying = false
+    }
+  }
+
+  /** Run a probe over the Host's own debugger session, attaching it for the
+   *  look only when nobody holds it (the user drives the page). */
+  private async hostProbe(entry: WebViewEntry, probe: SecretProbe): Promise<boolean> {
+    const contents = entry.view.webContents
+    const attachedHere = !contents.debugger.isAttached()
+    if (attachedHere) contents.debugger.attach(CDP_PROTOCOL_VERSION)
+    try {
+      return await probe(this.hostSend(entry))
+    } finally {
+      if (attachedHere) {
+        try {
+          if (contents.debugger.isAttached()) contents.debugger.detach()
+        } catch {
+          /* The page already dropped it. */
+        }
+      }
+    }
   }
 }
 

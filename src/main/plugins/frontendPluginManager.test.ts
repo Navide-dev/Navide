@@ -356,6 +356,7 @@ vi.mock('./pluginWebViewHost', async () => {
         },
         on: (event: string, listener: Listener) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]) },
         setWindowOpenHandler: () => {},
+        sendInputEvent: () => {},
         capturePage: async () => ({
           isEmpty: () => false,
           getSize: () => ({ width: 100, height: 50 }),

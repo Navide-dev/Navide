@@ -2650,28 +2650,41 @@ someone it is not.
   takeover (input, `web.navigate`, `web.takeControl`, a permission request,
   `need-action`) and `web.setOwner` to `user` also detaches the agent's
   debugger from the view; the agent's next `cdp` after control returns
-  attaches it again. Script the agent already started in the page (for
-  example a timer from `Runtime.evaluate`) survives a detach, so the Host
-  tracks it per view as `agentScriptSinceLoad`: set by every
-  `Runtime.evaluate` or `Runtime.callFunctionOn`, cleared by a main-frame
-  `did-navigate` (a reload or another full navigation; not an in-page one).
-  Every takeover with the flag set reloads the page before the user can type
-  into it: input (the key or click that takes over is cancelled, so it never
-  reaches the old document), `web.takeControl`, a permission request,
-  `need-action`, `web.setOwner` to `user`, and `web.navigate {action:
-  "stop"}`. A `web.navigate` with a URL, a history step or a reload replaces
-  the document by itself.
+  attaches it again. Residual risk: script the agent already started in the
+  page (for example a timer from `Runtime.evaluate`) keeps running after the
+  detach, because the page itself is not reloaded. A new document (a reload
+  or another full navigation; not an in-page one) clears it, and the
+  disclosure says so. The Host tracks it per view as `agentScriptSinceLoad`:
+  set by every `Runtime.evaluate` or `Runtime.callFunctionOn`, cleared by a
+  main-frame `did-navigate`. When the agent hands the view over
+  (`setState` `need-action`) with the flag set, the Host reloads the page
+  first. A takeover by the user (input, `web.takeControl`, a permission
+  request) never reloads, so nothing the user typed is lost; while the user
+  is in control with the flag set, Navide Browser shows a warning with
+  "Reload" (`web.navigate {action: "reload"}`) and "Keep page".
+- **A secret is never typed into the agent's script.** With
+  `agentScriptSinceLoad` set, the Host reloads the page before the user
+  types into a password field, whoever is in control: a click, and a key
+  while the focused field is unknown (after a click or Tab), is held for the
+  few milliseconds the Host takes to look where it lands (Chromium's hit
+  test for a click, the focused element in an isolated world for a key). On
+  a password field the held input is dropped and the page reloads; anywhere
+  else it is sent again in order, so an ordinary field keeps everything the
+  agent filled in. A page that cannot be read is treated as a password
+  field. The credential vault reloads such a page the same way before it
+  fills it.
 - **Password fields stay with the user.** Once the user has typed or clicked
   in a document (or the credential vault filled it), the Host guards its
   password fields (`input[type=password]`, and inputs whose `autocomplete`
-  says `current-password` or `new-password`, which keep that mark when a page
-  shows the password as text) on every agent `cdp` call until the next
-  document. It reads them in an isolated world per frame, where the page
-  cannot replace the DOM getters. While any of them holds a value,
-  `Runtime.evaluate` and `Runtime.callFunctionOn` are `CAPABILITY_DENIED`
-  with a message starting `secret-field-filled`; the results of
-  `DOMSnapshot.captureSnapshot`, `Accessibility.getFullAXTree` and
-  `DOM.resolveNode` have every current value replaced by `••••••`; and
+  says `current-password` or `new-password`) on every agent `cdp` call until
+  the next document. It finds them with its own `DOMSnapshot`, which page
+  script cannot change and which reaches into every shadow root and every
+  frame of the view's process, and remembers each value it sees there, so a
+  field the page later shows as plain text stays guarded. While any field
+  holds such a value, `Runtime.evaluate` and `Runtime.callFunctionOn` are
+  `CAPABILITY_DENIED` with a message starting `secret-field-filled`; the
+  results of `DOMSnapshot.captureSnapshot`, `Accessibility.getFullAXTree` and
+  `DOM.resolveNode` have every remembered value replaced by `••••••`; and
   `Page.captureScreenshot` draws those fields as discs while it captures. A
   page that cannot be read within 1.5 seconds fails closed (`CDP_ERROR`,
   `secret-scan-failed`). Frames in another process are outside the agent's
