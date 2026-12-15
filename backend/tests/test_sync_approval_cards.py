@@ -1,6 +1,8 @@
 """A synced record waiting for approval gets a change gate card
-(sync_approval_cards): in the main bot's direct chat and the window, naming
-the device it came from and what it would run, decidable with no main window.
+(sync_approval_cards) once the user asks for what is waiting (/pending in
+their direct chat): in that chat and the window, naming the device it came
+from and what it would run, decidable with no main window. Arriving alone
+puts nothing in front of the user.
 """
 
 from __future__ import annotations
@@ -35,7 +37,6 @@ async def cards(gate_hooks, account_key, monkeypatch):  # noqa: F811
         mod = None
     if mod is not None:
         mod._reset_for_test()
-        monkeypatch.setattr(mod, "REPOST_DELAY_S", 3600.0)
         async def user_chat(actor: dict[str, Any], prefer: dict[str, Any] | None) -> dict[str, Any]:
             asked.append(prefer)
             return dict(DM)
@@ -59,11 +60,16 @@ class FakeAdapter:
         return True
 
 
-async def _settled(mod: Any) -> None:
+async def _settled(mod: Any, *, ask: bool = True) -> None:
+    """Let what is running finish; then, unless *ask* is False, the user asks
+    for what is waiting (/pending in their direct chat), as every card needs."""
     for _ in range(5):
         await asyncio.sleep(0)
     if mod is not None:
         await mod.drain()
+        if ask:
+            await mod.file_pending(dict(DM))
+            await mod.drain()
     # A card goes to the chat in the background (change_gate._send_card).
     await change_gate.cards_sent()
 
@@ -212,17 +218,62 @@ async def test_a_newer_version_replaces_the_card(cards, gate_hooks) -> None:  # 
     assert (await change_gate.decide_by_button(first, presser_is_allowed=True, pressed_in=dict(DM)))["error_code"] == "spent"
 
 
-async def test_records_still_waiting_are_carded_once_per_start(cards, gate_hooks) -> None:  # noqa: F811
+async def test_a_record_arriving_waits_without_a_card_until_the_user_asks(cards, gate_hooks) -> None:  # noqa: F811
     payload, summary = _runner()
     _hold("mcp", "i:runner", payload, summary)
-    await _settled(cards)
-    assert len(gate_hooks["chat"]) == 1
-    change_gate.requests._reset_for_test()              # the card lapsed (or the app restarted)
-    assert cards is not None, "no sync approval cards"
-    assert await cards.repost_pending() == 1
-    assert await cards.repost_pending() == 0              # once per start
-    await _settled(cards)
+    await _settled(cards, ask=False)
+    assert gate_hooks["chat"] == [] and change_gate.requests.pending() == []
+    assert sync_approvals.entry("mcp", "i:runner")["status"] == sync_approvals.PENDING  # kept, not lost
+    assert await cards.file_pending(dict(DM)) == 1
+    await _settled(cards, ask=False)
+    assert len(gate_hooks["chat"]) == 1 and gate_hooks["chat"][0][0] == DM
+
+
+async def test_a_start_puts_no_card_in_front_of_the_user(cards, gate_hooks) -> None:  # noqa: F811
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    await _settled(cards, ask=False)
+    cards._reset_for_test()
+    cards.install()                                       # the app started again
+    await _settled(cards, ask=False)
+    assert gate_hooks["chat"] == []
+    assert not hasattr(cards, "repost_pending") and not hasattr(cards, "REPOST_DELAY_S")
+
+
+async def test_asking_again_sends_no_second_card_for_one_still_live(cards, gate_hooks) -> None:  # noqa: F811
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    assert await cards.file_pending(dict(DM)) == 1
+    assert await cards.file_pending(dict(DM)) == 0
+    change_gate.requests._reset_for_test()              # the card lapsed
+    assert await cards.file_pending(dict(DM)) == 1
+    await _settled(cards, ask=False)
     assert len(gate_hooks["chat"]) == 2
+
+
+async def test_a_newer_version_of_an_item_nobody_asked_about_stays_quiet(cards, gate_hooks) -> None:  # noqa: F811
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    _hold("mcp", "i:runner", {**payload, "args": ["--port", "5000"]}, {**summary, "args": ["--port", "5000"]})
+    await _settled(cards, ask=False)
+    assert gate_hooks["chat"] == []
+
+
+async def test_one_item_that_cannot_be_carded_does_not_keep_the_others_back(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    _hold("mcp", "i:other", {**payload, "name": "other"}, {**summary, "name": "other"})
+    real = cards._target
+
+    def target(scope: str, item_id: str, *rest: Any) -> Any:
+        if item_id == "i:runner":
+            raise RuntimeError("broken")
+        return real(scope, item_id, *rest)
+
+    monkeypatch.setattr(cards, "_target", target)
+    assert await cards.file_pending(dict(DM)) == 1
+    await _settled(cards, ask=False)
+    assert len(gate_hooks["chat"]) == 1
 
 
 async def test_skills_and_prompts_get_a_card_too(cards, gate_hooks) -> None:  # noqa: F811
@@ -418,9 +469,10 @@ async def test_the_card_goes_to_a_direct_chat_the_gate_picks(cards, gate_hooks, 
     payload, summary = _runner()
     _hold("mcp", "i:runner", payload, summary)
     await _settled(cards)
-    # No chat of its own is offered to the gate, so none can be a group; with
-    # no direct chat the card is in the window only, and still waiting.
-    assert asked and all(prefer is None for prefer in asked)
+    # The chat the user asked from is only offered to the gate, which takes
+    # it when it is direct (never a group); with no direct chat the card is
+    # in the window only, and still waiting.
+    assert asked and all(prefer == DM for prefer in asked)
     assert gate_hooks["chat"] == [] and len(gate_hooks["announced"]) == 1
 
 
@@ -596,7 +648,7 @@ async def test_a_card_filed_twice_at_once_is_sent_once(cards, gate_hooks, monkey
     monkeypatch.setattr(change_gate, "find_user_chat", user_chat)
     payload, summary = _runner()
     _hold("mcp", "i:runner", payload, summary)
-    # The start's re-filing and the hold's own filing, at the same time.
+    # Two asks for what is waiting, at the same time.
     await asyncio.gather(cards.file_card("mcp", "i:runner"), cards.file_card("mcp", "i:runner"))
     await _settled(cards)
     assert len(gate_hooks["chat"]) == 1, gate_hooks["chat"]
@@ -661,7 +713,7 @@ async def test_a_failed_filing_lets_the_card_be_filed_again(cards, gate_hooks, m
     monkeypatch.setattr(owner, name, broken)
     payload, summary = _runner()
     _hold("mcp", "i:runner", payload, summary)
-    await _settled(cards)
+    await _settled(cards)                                  # asked: the filing fails
     assert gate_hooks["chat"] == []
     monkeypatch.setattr(owner, name, real)
     assert await cards.file_card("mcp", "i:runner") is True

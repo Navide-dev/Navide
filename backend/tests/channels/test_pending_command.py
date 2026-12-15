@@ -159,3 +159,32 @@ async def test_a_change_card_moved_again_takes_the_buttons_off_the_one_before(en
         assert env.tg.button_edits[0][0] == str(first + 1)  # FakeAdapter ids count from 1
     finally:
         change_gate._reset_for_test()
+
+
+async def test_pending_in_the_users_dm_brings_the_synced_items_waiting_here(env: Env, monkeypatch) -> None:
+    from agent_team_backend import sync_approval_cards
+
+    asked: list[dict[str, Any]] = []
+
+    async def file_pending(chat_ref: dict[str, Any]) -> int:
+        asked.append(chat_ref)
+        return 1
+
+    monkeypatch.setattr(sync_approval_cards, "file_pending", file_pending)
+    await env.inbound("/pending", chat="7", thread="", direct=True)
+    assert [(r["channel"], r["chat_id"]) for r in asked] == [("telegram", "7")]
+    assert mgr_mod.MSG_PENDING_NONE not in env.tg.texts()
+
+
+async def test_pending_in_a_group_brings_no_synced_item(env: Env, monkeypatch) -> None:
+    from agent_team_backend import sync_approval_cards
+
+    asked: list[dict[str, Any]] = []
+
+    async def file_pending(chat_ref: dict[str, Any]) -> int:
+        asked.append(chat_ref)
+        return 1
+
+    monkeypatch.setattr(sync_approval_cards, "file_pending", file_pending)
+    await env.inbound("/pending")
+    assert asked == []
