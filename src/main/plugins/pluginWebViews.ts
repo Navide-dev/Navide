@@ -10,11 +10,16 @@ import {
   SECRET_READ_METHODS,
   SECRET_SCRIPT_METHODS,
   focusOnSecretField,
+  GUARD_SNAPSHOT_PARAMS,
   pointOnSecretField,
+  signInFields,
+  snapshotFields,
+  typeIntoField,
   SecretScanError,
   withFieldsMasked,
   type SendCommand,
 } from './webSecretGuard'
+import { credentialOrigin } from '../webCredentials/webCredentialStore'
 import {
   isAllowedWebUrl,
   type WebViewUpload,
@@ -83,6 +88,18 @@ export interface WebMouseInput {
   button?: 'left' | 'middle' | 'right'
   clickCount?: number
   modifiers?: string[]
+}
+
+/** What a vault fill did. */
+export type WebFillOutcome = 'filled' | 'no-field' | 'origin-mismatch' | 'not-https'
+
+/** How long a fill waits for the page it reloaded. */
+export const FILL_RELOAD_WAIT_MS = 15_000
+/** How long a fill waits to read the page's fields. */
+const FILL_READ_WAIT_MS = 5_000
+
+async function snapshotFieldsOf(send: SendCommand): Promise<ReturnType<typeof snapshotFields>> {
+  return snapshotFields(await send('DOMSnapshot.captureSnapshot', { ...GUARD_SNAPSHOT_PARAMS }))
 }
 
 type HeldInput = { kind: 'key'; input: WebKeyInput } | { kind: 'mouse'; input: WebMouseInput }
@@ -311,6 +328,8 @@ interface WebViewEntry {
   rect: WebViewRect | null
   /** In-flight CDP Input.* calls: input observed meanwhile is the agent's. */
   agentInput: number
+  /** The credential vault is filling this view: the agent's cdp waits it out. */
+  filling: boolean
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
@@ -423,6 +442,7 @@ export class PluginWebViewRegistry {
       everAttached: false,
       rect: null,
       agentInput: 0,
+      filling: false,
       agentScriptSinceLoad: false,
       secretSinceLoad: false,
       knownSecrets: new Set(),
@@ -583,6 +603,9 @@ export class PluginWebViewRegistry {
   ): Promise<unknown> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
+    // No script, focus change or navigation may slip in between the reload
+    // and the typing of a sign-in.
+    if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: try again once the sign-in is filled' })
     entry.usedAt = this.now()
     if (!CDP_ALLOWED_METHODS.has(method)) throw new WebViewError('CAPABILITY_DENIED')
     if (method === 'Page.navigate' && !isAllowedWebUrl(params?.url)) throw new WebViewError('INVALID_ARGUMENT')
@@ -593,22 +616,7 @@ export class PluginWebViewRegistry {
       uploaded = staged.records
     }
     const contents = entry.view.webContents
-    if (contents.isDestroyed()) throw new WebViewError('INVALID_ARGUMENT')
-    if (!contents.debugger.isAttached()) {
-      try {
-        contents.debugger.attach(CDP_PROTOCOL_VERSION)
-      } catch (error) {
-        throw new WebViewError('CDP_ERROR', { message: cdpMessage(error) })
-      }
-      this.watchDialogs(entry)
-      // Host-internal: dialog events need the Page domain. Not awaited, so a
-      // page blocked on a dialog cannot stall the agent's command behind it.
-      try {
-        contents.debugger.sendCommand('Page.enable').catch(() => undefined)
-      } catch {
-        /* Dialog events are a convenience; the agent's command still runs. */
-      }
-    }
+    this.ensureDebugger(entry)
     const present = entry.secretSinceLoad && SECRET_READ_METHODS.has(method)
       ? await this.secretsIn(entry)
       : []
@@ -653,6 +661,123 @@ export class PluginWebViewRegistry {
       if (script) entry.agentScriptSinceLoad = true
       // The user may have taken over while the command ran; the next one is refused.
     }
+  }
+
+  /** Attach the debugger for the agent's session, once per attach. */
+  private ensureDebugger(entry: WebViewEntry): void {
+    const contents = entry.view.webContents
+    if (contents.isDestroyed()) throw new WebViewError('INVALID_ARGUMENT')
+    if (contents.debugger.isAttached()) return
+    try {
+      contents.debugger.attach(CDP_PROTOCOL_VERSION)
+    } catch (error) {
+      throw new WebViewError('CDP_ERROR', { message: cdpMessage(error) })
+    }
+    this.watchDialogs(entry)
+    // Host-internal: dialog events need the Page domain. Not awaited, so a
+    // page blocked on a dialog cannot stall the agent's command behind it.
+    try {
+      contents.debugger.sendCommand('Page.enable').catch(() => undefined)
+    } catch {
+      /* Dialog events are a convenience; the agent's command still runs. */
+    }
+  }
+
+  /** The https origin of an agent view's page, for the credential vault:
+   *  null when the page is not on https. Only while the agent drives it. */
+  credentialOrigin(pluginId: string, viewId: string, caller: WebAgentCaller | undefined): string | null {
+    const entry = this.entry(pluginId, viewId, caller)
+    this.assertAgentInControl(entry)
+    const contents = entry.view.webContents
+    return contents.isDestroyed() ? null : credentialOrigin(contents.getURL())
+  }
+
+  /** Fill a saved sign-in into an agent view, for the credential vault. The
+   *  page must be on exactly `origin` (https), and only fields in documents of
+   *  that origin are filled; a frame of another origin never is. A page the
+   *  agent ran script in is reloaded first, so no script it left sees the
+   *  secret. Afterwards the document's password fields are guarded like ones
+   *  the user typed into. The secret never leaves the main process except
+   *  into the field itself. */
+  async fillSecret(
+    pluginId: string,
+    viewId: string,
+    caller: WebAgentCaller | undefined,
+    origin: string,
+    secret: { username: string; password: string },
+  ): Promise<WebFillOutcome> {
+    const entry = this.entry(pluginId, viewId, caller)
+    this.assertAgentInControl(entry)
+    const contents = entry.view.webContents
+    if (contents.isDestroyed()) throw new WebViewError('INVALID_ARGUMENT')
+    if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: another sign-in is being filled' })
+    const here = (): WebFillOutcome | null => {
+      const now = credentialOrigin(contents.getURL())
+      if (now === null) return 'not-https'
+      return now === origin ? null : 'origin-mismatch'
+    }
+    const before = here()
+    if (before !== null) return before
+    entry.usedAt = this.now()
+    entry.filling = true
+    try {
+      if (entry.agentScriptSinceLoad) {
+        const loaded = this.nextLoad(entry)
+        contents.reload()
+        await loaded
+        this.assertAgentInControl(entry)
+        if (entry.agentScriptSinceLoad) throw new WebViewError('CDP_ERROR', { message: 'reload-failed: the page did not load again' })
+        const after = here()
+        if (after !== null) return after
+      }
+      this.ensureDebugger(entry)
+      const send = this.hostSend(entry)
+      entry.agentInput += 1
+      try {
+        const fields = await withTimeout(snapshotFieldsOf(send), FILL_READ_WAIT_MS)
+        if (fields === TIMED_OUT) throw new WebViewError('CDP_ERROR', { message: 'fill-failed: the page could not be read' })
+        const target = signInFields(fields, origin)
+        if (target === null) return 'no-field'
+        // Before each field: still the agent's turn, the same site, no script.
+        const unchanged = (): void => {
+          this.assertAgentInControl(entry)
+          if (entry.agentScriptSinceLoad) throw new WebViewError('CDP_ERROR', { message: 'fill-aborted: script ran in the page' })
+          if (here() !== null) throw new WebViewError('CDP_ERROR', { message: 'fill-aborted: the page left the site' })
+        }
+        unchanged()
+        if (target.username !== null && secret.username !== '') {
+          await typeIntoField(send, target.username, secret.username)
+          unchanged()
+        }
+        entry.secretSinceLoad = true
+        entry.knownSecrets.add(secret.password)
+        await typeIntoField(send, target.password, secret.password)
+        return 'filled'
+      } catch (error) {
+        if (error instanceof WebViewError) throw error
+        if (error instanceof SecretScanError) throw new WebViewError('CDP_ERROR', { message: `fill-failed: ${error.message}` })
+        throw new WebViewError('CDP_ERROR', { message: `fill-failed: ${cdpMessage(error)}` })
+      } finally {
+        entry.agentInput -= 1
+      }
+    } finally {
+      entry.filling = false
+    }
+  }
+
+  /** Resolves on the view's next finished load (or after FILL_RELOAD_WAIT_MS). */
+  private nextLoad(entry: WebViewEntry): Promise<void> {
+    return new Promise(resolve => {
+      let done = false
+      const finish = (): void => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(finish, FILL_RELOAD_WAIT_MS)
+      entry.view.webContents.on('did-stop-loading', finish)
+    })
   }
 
   /** The Host's own CDP channel to a view (never the plugin's allowlist). */

@@ -54,6 +54,8 @@ _AREA_VERBS = {
     "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
     "plugin.web_port": {"zh-TW": "已允許外掛操作網頁", "en": "Allowed plugin to operate web pages"},
     "plugin.browser_write": {"zh-TW": "已允許 agent 使用會操作網頁的工具", "en": "Allowed agents to use a tool that operates web pages"},
+    "plugin.web_credential_use": {"zh-TW": "已把存好的帳密填進網站", "en": "Filled in saved sign-in details on a site"},
+    "plugin.web_credential_enter": {"zh-TW": "請到電腦上的視窗輸入帳號密碼", "en": "Enter the sign-in details in the window on the computer"},
     "plugin.git_account_add": {"zh-TW": "已允許外掛新增 Git 帳號", "en": "Allowed plugin to add a Git account"},
     "plugin.git_account_bind": {"zh-TW": "已允許外掛綁定 Git 帳號", "en": "Allowed plugin to bind a Git account"},
     "plugin.git_account_use": {"zh-TW": "已允許外掛使用 Git 帳號", "en": "Allowed plugin to use a Git account"},
@@ -145,6 +147,16 @@ _NOTES = {
               "allowed, this version is not asked again for this workspace; you are asked again after an update "
               "or a new permission. You can take it back in Settings.",
     },
+    "plugin.web_credential_use": {
+        "zh-TW": "這是 agent 自己提出的。允許後會把你存在這台電腦的帳密填進這個網站，密碼不會出現在這裡。",
+        "en": "An agent asked for this. Once allowed, the sign-in details you saved on this computer are "
+              "filled in on this site; the password is never shown here.",
+    },
+    "plugin.web_credential_enter": {
+        "zh-TW": "請到電腦上的視窗輸入帳號密碼，這裡不能輸入。按「執行」表示你會到電腦輸入；按「不要」會關掉那個視窗。",
+        "en": "Enter the sign-in details in the window on the computer; they can't be typed here. Go ahead "
+              "means you'll enter them there; Don't closes that window.",
+    },
     "plugin.web_port": {
         "zh-TW": "你的回答會記下來，之後不會再問；可以在設定裡更改。",
         "en": "Your answer is kept and not asked again; you can change it in Settings.",
@@ -230,7 +242,7 @@ _NOTES = {
 
 #: Notes that only hold before the change is made: on the card, never in the summary.
 _CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
-                              "plugin.purge"})
+                              "plugin.purge", "plugin.web_credential_use", "plugin.web_credential_enter"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
@@ -1063,6 +1075,11 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.browser_write": {"zh-TW": ("讓 agent 使用", "個", "會操作網頁的工具", "", ""),
                              "en": ("let agents use", "a", "tool that operates web pages",
                                     "tools that operate web pages", "", "")},
+    "plugin.web_credential_use": {"zh-TW": ("用存好的帳密登入", "個", "網站", "", ""),
+                                  "en": ("sign in to", "a", "site", "sites", " with saved sign-in details", "")},
+    "plugin.web_credential_enter": {"zh-TW": ("請你到電腦上輸入", "個", "網站", "的帳號密碼", ""),
+                                    "en": ("have you enter the sign-in details for", "a", "site", "sites",
+                                           " on the computer", "")},
     "plugin.web_port": {"zh-TW": ("操作", "個", "網頁", "", ""),
                         "en": ("operate", "signed-in", "web pages", "web pages", "", "")},
     "plugin.backend_run": {"zh-TW": ("執行", "個", "外掛背景程式", "", ""),

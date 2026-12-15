@@ -13,6 +13,18 @@ function agentView(view: WebViewInfo): WebViewInfo {
 
 const NO_PANE: WebAgentCaller = { paneId: null, workspace: null }
 
+/** The credential vault (webCredentialService.ts), as the bridge reaches it. */
+export interface WebCredentialBridge {
+  list(context: { plugin: { id: string; name: string }; viewId: string; caller: WebAgentCaller | undefined }): unknown
+  request(context: { plugin: { id: string; name: string }; viewId: string; caller: WebAgentCaller | undefined }): Promise<unknown>
+  fill(context: { plugin: { id: string; name: string }; viewId: string; caller: WebAgentCaller | undefined }, handle: string): Promise<unknown>
+}
+
+/** The credential vault is Navide Browser's alone: no other package opens
+ *  its dialog or asks to fill a sign-in. */
+export const WEB_CREDENTIAL_PLUGIN = 'navide.browser'
+const CREDENTIAL_OPERATIONS: ReadonlySet<string> = new Set(['credentials', 'requestCredential', 'fillCredential'])
+
 /** The native backend's `web` Bridge port. `pluginId` is the Host-authenticated
  *  backend binding's, never an argument; the registry keeps the backend inside
  *  that plugin's views and refuses `cdp` while the user owns or controls one.
@@ -24,8 +36,12 @@ export async function dispatchWebBridge(
   operation: string,
   args: JsonValue,
   caller: WebAgentCaller = NO_PANE,
+  credentials?: WebCredentialBridge,
 ): Promise<JsonValue> {
   if (!validateWebBridgeRequest(operation, args)) throw new PlansBridgeError('INVALID_ARGUMENT')
+  if (CREDENTIAL_OPERATIONS.has(operation) && (pluginId !== WEB_CREDENTIAL_PLUGIN || credentials === undefined)) {
+    throw new PlansBridgeError('CAPABILITY_DENIED', 'The credential vault is not available to this package.')
+  }
   try {
     switch (operation) {
       case 'list':
@@ -52,6 +68,17 @@ export async function dispatchWebBridge(
           caller,
         )
         return { ok: true }
+      case 'credentials':
+      case 'requestCredential':
+      case 'fillCredential': {
+        const context = { plugin: { id: pluginId, name: pluginId }, viewId: String(args.viewId), caller }
+        const result = operation === 'credentials'
+          ? credentials!.list(context)
+          : operation === 'requestCredential'
+            ? await credentials!.request(context)
+            : await credentials!.fill(context, String(args.handle))
+        return result as JsonValue
+      }
     }
   } catch (error) {
     if (!(error instanceof WebViewError)) throw error

@@ -69,7 +69,10 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            # The developer application carries the user's
                            # legal name and contact email.
                            "developer.apply",
-                           "sync.approve_incoming"})
+                           "sync.approve_incoming",
+                           # A site sign-in with a saved credential, and the
+                           # computer's dialog asking for one: never in a group.
+                           "plugin.web_credential_use", "plugin.web_credential_enter"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off

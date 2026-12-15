@@ -2568,6 +2568,9 @@ belongs to no pane: every pane sees it, and may drive it while `owner` and
 | `close` | `{viewId}` | Only a view whose `owner` is `agent` |
 | `cdp` | `{viewId, method, params?}` → `{result}` | One Chrome DevTools Protocol command (`Domain.method`, at most 128 characters; `params` a plain object) from the Host allowlist (see [Host-enforced boundaries](#host-enforced-boundaries)); any other method is `CAPABILITY_DENIED`. The debugger attaches to that one view only. Refused with `USER_IN_CONTROL` while `owner` or `control` is `user`, with `reason` `user-owned`, `manual_takeover`, `agent_handoff` (the agent's own `setState` `need-action`) or `permission` |
 | `setState` | `{viewId, state, note?}` | `note` at most 500 characters; `need-action` also sets `control` to `user`, and reloads the page first when `agentScriptSinceLoad` is set |
+| `credentials` | `{viewId}` → `{origin, items: [{handle, username, savedAt}]}` | Navide Browser only (any other package: `CAPABILITY_DENIED`). The sign-ins the user saved in the credential vault for the view's exact origin; `username` is masked, passwords are never returned. `origin` is `""` when the page is not on https. See [Credential vault](#credential-vault) |
+| `requestCredential` | `{viewId}` → `{status, handle?, username?, saved?}` | Navide Browser only. Opens the vault's sign-in dialog on this computer; the user types the user name and password there and the Host fills them into the page. `status`: `filled`, `cancelled`, `not-https`, `origin-mismatch`, `no-field`, or `waiting` (the dialog is still open after 100 seconds: call again for the same dialog). `handle` when the user kept "save" checked |
+| `fillCredential` | `{viewId, handle}` → `{status, username?}` | Navide Browser only. Fills a saved sign-in after the user approves this use. `status`: `filled`, `declined`, `not-found`, `origin-mismatch`, `not-https`, `no-field`, `unverified` (no proof of presence), `unavailable` (the system store could not be read), or `waiting` (no answer yet after 100 seconds: call again with the same handle) |
 
 #### Host-enforced boundaries
 
@@ -2696,6 +2699,31 @@ someone it is not.
   page that cannot be read within 1.5 seconds fails closed (`CDP_ERROR`,
   `secret-scan-failed`). Frames in another process are outside the agent's
   debugger already.
+- <a id="credential-vault"></a>**Credential vault.** Sign-ins for agents are
+  typed by the user and kept by the Host, never by a package or an agent.
+  The secret lives in the system store (macOS Keychain as a generic password
+  that does not sync to iCloud, Windows Credential Manager, the Secret
+  Service on Linux) under the service `navide.web-cred`; the Host keeps only
+  an index of handles, origins and masked user names (`web-credentials.json`,
+  mode 0600). Where the only store would keep plain text (Linux without a
+  keyring, or a downgraded one) nothing is saved: the dialog's "save" box is
+  off and the sign-in is filled once. A user name or password never reaches
+  the Python backend, a log, an agent or a chat: a chat sees a card saying
+  to go to the computer (`plugin.web_credential_enter`; "no" closes the
+  dialog) and a card to approve each fill (`plugin.web_credential_use`). The
+  first approved fill, and every fill on a payment, bank or cloud console
+  site, also asks for Touch ID or Windows Hello (a desktop confirmation where
+  neither exists); after that, fills need no new proof for 10 minutes. The
+  Host fills only a page whose origin is exactly the saved one, over https,
+  and only fields in documents of that origin (never a frame of another
+  site); it types with `Input.insertText` through an isolated world, only
+  into a field that holds the focus, reloads the page first when
+  `agentScriptSinceLoad` is set, and then guards the password as one the user
+  typed (see above). While it fills, the agent's `cdp` on that view is
+  `CDP_ERROR` (`credential-fill-in-progress`), and the fill stops if script
+  runs in the page or the page leaves the site. The saved origin is kept in
+  the system store item too, so an edited index cannot send a sign-in to
+  another site.
 - **Views follow the package.** Disabling or removing the package destroys all
   its views. Closing the package's window does not: views keep running in the
   background until the package closes them.

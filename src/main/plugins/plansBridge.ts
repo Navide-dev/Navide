@@ -290,7 +290,7 @@ const PORT_OPERATIONS: PortOperation = {
   // shell broker, under the same allowlist as a view's shell.run.
   shell: ['run'],
   // Section 9.3 of the browser contract; dispatched by the Host's web port.
-  web: ['list', 'create', 'close', 'cdp', 'setState'],
+  web: ['list', 'create', 'close', 'cdp', 'setState', 'credentials', 'requestCredential', 'fillCredential'],
   agents: ['list_panes', 'lineage', 'list_messages', 'list_sessions'],
   'agent-message-bodies': ['read_message'],
   secrets: ['set', 'get', 'delete', 'list'],

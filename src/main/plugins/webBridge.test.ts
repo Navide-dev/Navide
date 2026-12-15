@@ -216,6 +216,30 @@ describe('dispatchWebBridge', () => {
     await expect(dispatchWebBridge(registry, 'acme.other', 'create', { space: 'task' })).resolves.toEqual({ viewId: expect.any(String) })
   })
 
+  it('opens the credential vault to Navide Browser only, and passes the call through', async () => {
+    const { registry } = setup()
+    const calls: string[] = []
+    const vault = {
+      list: (context: { viewId: string }) => { calls.push(`list ${context.viewId}`); return { origin: 'https://example.com', items: [] } },
+      request: async (context: { viewId: string; caller: unknown }) => { calls.push(`request ${context.viewId} ${JSON.stringify(context.caller)}`); return { status: 'cancelled' } },
+      fill: async (_context: unknown, handle: string) => { calls.push(`fill ${handle}`); return { status: 'declined' } },
+    }
+    const handle = '3f2b6c1e-0a4d-4e7f-9b1c-2d3e4f5a6b7c'
+    const caller = { paneId: 'p1', workspace: '/ws' }
+    await expect(dispatchWebBridge(registry, 'navide.browser', 'credentials', { viewId: 'v1' }, caller, vault))
+      .resolves.toEqual({ origin: 'https://example.com', items: [] })
+    await expect(dispatchWebBridge(registry, 'navide.browser', 'requestCredential', { viewId: 'v1' }, caller, vault))
+      .resolves.toEqual({ status: 'cancelled' })
+    await expect(dispatchWebBridge(registry, 'navide.browser', 'fillCredential', { viewId: 'v1', handle }, caller, vault))
+      .resolves.toEqual({ status: 'declined' })
+    expect(calls).toEqual(['list v1', 'request v1 {"paneId":"p1","workspace":"/ws"}', `fill ${handle}`])
+    for (const operation of ['credentials', 'requestCredential']) {
+      expect((await bridgeError(dispatchWebBridge(registry, 'acme.web', operation, { viewId: 'v1' }, caller, vault))).code).toBe('CAPABILITY_DENIED')
+    }
+    expect((await bridgeError(dispatchWebBridge(registry, 'navide.browser', 'credentials', { viewId: 'v1' }, caller))).code).toBe('CAPABILITY_DENIED')
+    expect(calls).toHaveLength(3)
+  })
+
   it('never shows the agent a dialog on a user-owned Space', async () => {
     const { registry } = setup()
     const user = registry.create('acme.web', { space: 'mine' }, 'user')

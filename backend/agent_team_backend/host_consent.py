@@ -40,7 +40,7 @@ KINDS: frozenset[str] = frozenset({
     "plugin.git_account_add", "plugin.git_account_bind", "plugin.git_account_use",
     "plugin.issue_dispatch", "plugin.issue_spawn",
     "plugin.share_publish", "plugin.share_chat", "plugin.keybindings",
-    "plugin.send_to_pane",
+    "plugin.send_to_pane", "plugin.web_credential_use", "plugin.web_credential_enter",
 })
 ITEMS_MAX = 50
 POLL_S = 0.25

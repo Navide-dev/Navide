@@ -201,7 +201,7 @@ describe('web.changed event payload', () => {
 
 describe('web bridge port requests', () => {
   it('lists the bridge operations', () => {
-    expect(WEB_BRIDGE_OPERATIONS).toEqual(['list', 'create', 'close', 'cdp', 'setState'])
+    expect(WEB_BRIDGE_OPERATIONS).toEqual(['list', 'create', 'close', 'cdp', 'setState', 'credentials', 'requestCredential', 'fillCredential'])
   })
 
   it.each([
@@ -213,6 +213,9 @@ describe('web bridge port requests', () => {
     ['cdp', { viewId: 'view-1', method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', x: 1, y: 2 } }],
     ['setState', { viewId: 'view-1', state: 'need-action', note: 'Please sign in' }],
     ['setState', { viewId: 'view-1', state: 'done' }],
+    ['credentials', { viewId: 'view-1' }],
+    ['requestCredential', { viewId: 'view-1' }],
+    ['fillCredential', { viewId: 'view-1', handle: '3f2b6c1e-0a4d-4e7f-9b1c-2d3e4f5a6b7c' }],
   ])('accepts %s %j', (operation, value) => {
     expect(validateWebBridgeRequest(operation, value)).toBe(true)
   })
@@ -234,6 +237,10 @@ describe('web bridge port requests', () => {
     ['setState', { viewId: 'view-1', state: 'paused' }],
     ['setState', { viewId: 'view-1', state: 'done', note: 'x'.repeat(501) }],
     ['setState', { viewId: 'view-1', state: 'done', control: 'user' }],
+    ['credentials', {}],
+    ['requestCredential', { viewId: 'view-1', username: 'a' }],
+    ['fillCredential', { viewId: 'view-1' }],
+    ['fillCredential', { viewId: 'view-1', handle: 'h', password: 'x' }],
   ])('rejects %s %j', (operation, value) => {
     expect(validateWebBridgeRequest(operation, value)).toBe(false)
   })
