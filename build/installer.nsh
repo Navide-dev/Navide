@@ -9,3 +9,19 @@
   ExecShell "" "$INSTDIR\resources\bin\agent_team_backend\agent_team_backend.exe" "--prewarm" SW_HIDE
   ClearErrors
 !macroend
+
+; An update must not stop on a page. electron-updater starts the installer with
+; --updated (and --force-run to relaunch), but an app that asks for a
+; non-silent install leaves it without /S, and this assisted installer then
+; waits on its install-mode page for a click nobody makes when the update was
+; started from a chat. 0.2.56 and the first 0.2.57 build ask for exactly that,
+; so the fix has to live here, in the installer they launch. customInit runs in
+; .onInit after initMultiUser has read the existing installation's mode from
+; the registry, which a silent run keeps (a per-machine one elevates in the
+; install section); the assisted installer relaunches the app when silent and
+; --force-run. A first install, started by hand without --updated, is unchanged.
+!macro customInit
+  ${if} ${isUpdated}
+    SetSilent silent
+  ${endIf}
+!macroend
