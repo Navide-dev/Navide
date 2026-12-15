@@ -2664,17 +2664,22 @@ someone it is not.
   "Reload" (`web.navigate {action: "reload"}`) and "Keep page".
 - **A secret is never typed into the agent's script.** With
   `agentScriptSinceLoad` set, the Host reloads the page before the user
-  types into a password field, whoever is in control: a click, and a key
-  while the focused field is unknown (after a click or Tab), is held for the
-  few milliseconds the Host takes to look where it lands (Chromium's hit
-  test for a click, the focused element in an isolated world for a key). On
-  a password field the held input is dropped and the page reloads; anywhere
-  else it is sent again in order, so an ordinary field keeps everything the
-  agent filled in. Keys an input method is composing (Zhuyin, Cangjie, …)
-  are never held: the browser turns input methods off in password fields,
-  and holding them would break the composition. A page that cannot be read
-  is treated as a password field. The credential vault reloads such a page the same way before it
-  fills it.
+  types into a password field, whoever is in control: every click and every
+  key press is held for the few milliseconds the Host takes to look where it
+  lands (Chromium's hit test for a click, the focused element in an isolated
+  world for a key; never a verdict from an earlier input, since the agent's
+  script may move the focus at any time). On a password field the held input
+  is dropped and the page reloads; anywhere else it is sent again in order,
+  so an ordinary field keeps everything the agent filled in. Keys an input
+  method is composing (Zhuyin, Cangjie, …) are never held: the browser turns
+  input methods off in password fields, and holding them would break the
+  composition. A page that cannot be read is treated as a password field.
+  The credential vault always reloads such a page before it fills it.
+  Residual risk: a password field is recognized by its markup, which the
+  agent's script can change. A script that turns a password field into a
+  plain text field (or draws a fake one) gets what the user types into it by
+  hand. Handing the password to the credential vault is not affected, and is
+  the recommended way to sign in on a page an agent has driven.
 - **Password fields stay with the user.** Once the user has typed or clicked
   in a document (or the credential vault filled it), the Host guards its
   password fields (`input[type=password]`, and inputs whose `autocomplete`

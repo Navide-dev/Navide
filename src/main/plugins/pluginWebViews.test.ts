@@ -1402,10 +1402,31 @@ describe('typing a secret into a page the agent ran script in', () => {
       { type: 'keyDown', keyCode: 'h', modifiers: ['shift'] },
       { type: 'char', keyCode: 'h', modifiers: ['shift'] },
     ])
-    // The focus is known now: later keys pass straight through.
+    // No verdict is kept: the agent's script may move the focus to a password
+    // field between two keys, so the next key is looked at again.
     const next = inputEvent()
     plain.contents.emit('before-input-event', next, { type: 'keyDown', key: 'i' })
-    expect(next.prevented).toBe(false)
+    expect(next.prevented).toBe(true)
+    await settle()
+    expect(plain.contents.replayed).toHaveLength(4)
+  })
+
+  it('reloads when the agent script moves the focus to a password field between two keys', async () => {
+    const page: FakePage = { passwords: [], pointed: 'text', focused: false }
+    const { contents } = await scriptedView(page)
+    contents.emit('before-input-event', inputEvent(), { type: 'keyDown', key: 'u' })
+    await settle()
+    expect(contents.reloads).toBe(0)
+    page.focused = true
+    const key = inputEvent()
+    contents.emit('before-input-event', key, { type: 'keyDown', key: 'p' })
+    await settle()
+    expect(key.prevented).toBe(true)
+    expect(contents.reloads).toBe(1)
+    expect(contents.replayed).toEqual([
+      { type: 'keyDown', keyCode: 'u', modifiers: [] },
+      { type: 'char', keyCode: 'u', modifiers: [] },
+    ])
   })
 
   it('lets IME composing keys through untouched, even when the focus is unknown', async () => {

@@ -321,9 +321,6 @@ interface WebViewEntry {
   /** Secret values seen in this document's fields: still guarded after the
    *  page turns their field into a text field. Cleared by the next document. */
   knownSecrets: Set<string>
-  /** In a document the agent ran script in: whether the focused field is a
-   *  password field, null until the Host looked (reset by a click or Tab). */
-  secretFocus: boolean | null
   /** User input held while the Host looks where it lands (see secretGate). */
   held: HeldInput[] | null
   /** The Host is sending held input again: not the user's to gate twice. */
@@ -429,7 +426,6 @@ export class PluginWebViewRegistry {
       agentScriptSinceLoad: false,
       secretSinceLoad: false,
       knownSecrets: new Set(),
-      secretFocus: null,
       held: null,
       replaying: false,
       openerViewId,
@@ -1030,7 +1026,6 @@ export class PluginWebViewRegistry {
       entry.agentScriptSinceLoad = false
       entry.secretSinceLoad = false
       entry.knownSecrets.clear()
-      entry.secretFocus = null
       entry.held = null
       entry.dialog = null
     })
@@ -1060,11 +1055,12 @@ export class PluginWebViewRegistry {
    *  Any other input goes through as before (no reload).
    *
    *  Electron hands input over synchronously, but which field it lands on is
-   *  only known asynchronously. So in such a document a click, and a key
-   *  while the focused field is unknown (after a click or Tab), is held while
-   *  the Host looks (an isolated world, a few milliseconds): on a password
-   *  field the held input is dropped and the page reloads; anywhere else it
-   *  is sent again, in order. Input arriving while it looks is held with it. */
+   *  only known asynchronously. So in such a document every click and every
+   *  key press is held while the Host looks (a few milliseconds): never a
+   *  verdict from an earlier input, since the agent's script may move the
+   *  focus at any time. On a password field the held input is dropped and
+   *  the page reloads; anywhere else it is sent again, in order. Input
+   *  arriving while it looks is held with it. */
   private secretGate(entry: WebViewEntry, event: { preventDefault(): void }, input: HeldInput): void {
     if (entry.replaying || entry.agentInput > 0 || !entry.agentScriptSinceLoad) return
     // An IME never composes into a password field (the browser turns it off
@@ -1082,10 +1078,9 @@ export class PluginWebViewRegistry {
     if (input.kind === 'mouse' && type === 'mouseDown') {
       const { x, y } = input.input as WebMouseInput
       probe = send => pointOnSecretField(send, x, y)
-    } else if (input.kind === 'key' && (type === 'keyDown' || type === 'rawKeyDown') && entry.secretFocus === null) {
+    } else if (input.kind === 'key' && (type === 'keyDown' || type === 'rawKeyDown')) {
       probe = send => focusOnSecretField(send)
     }
-    if (input.kind === 'key' && (input.input as WebKeyInput).key === 'Tab') entry.secretFocus = null
     if (probe === null) return
     event.preventDefault()
     entry.held = [input]
@@ -1105,12 +1100,10 @@ export class PluginWebViewRegistry {
     entry.held = null
     if (this.views.get(entry.viewId) !== entry || contents.isDestroyed()) return
     if (secret) {
-      entry.secretFocus = null
       this.deps.log?.(`[plugin-web] reloading view ${entry.viewId} before the user types into a password field`)
       contents.reload()
       return
     }
-    entry.secretFocus = held[0]?.kind === 'key' ? false : null
     entry.replaying = true
     try {
       for (const item of held) {
