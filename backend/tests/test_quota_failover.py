@@ -2072,6 +2072,49 @@ async def test_a_repainted_limit_on_an_account_with_quota_does_not_chain(h: Harn
     assert chained.trusted and chained.reason == "chained-exhaustion"
 
 
+async def _ws_call(msg_type: str, **payload: Any) -> dict[str, Any]:
+    session = app.Session(FakeWebSocket())  # type: ignore[arg-type]
+    await app.handle_message(session, {"id": "m1", "type": msg_type, "payload": payload})
+    return session.websocket.sent[-1]["payload"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_repainted_limit_does_not_stamp_the_new_accounts_ledger(h: Harness) -> None:
+    """12-14 03:29:50Z: a pane rebuilt onto Account 5 by an automatic switch
+    resumed a session holding the Default account's "resets Dec 18 at 12pm"
+    message, and tokens.quota_exhausted stamped Account 5's weekly cycle —
+    the two accounts reset at the same moment — while the failover had judged
+    the same text a repaint. The ledger stamp follows the failover's
+    judgement; a really spent account is still stamped."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    assert len(h.vault.switch_calls) == 1
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 60)
+    h.headroom_reading("claude", b, used=62)
+    reading = h.usage.account_snapshots["claude"][b]
+    h.service.observe_usage("claude", b, reading)
+    h.ledger.observe("claude", b, reading, now=h.clock.now())
+    weekly_reset = next(w["resetsAt"] for w in reading["windows"] if w["kind"] == "weekly")
+    h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
+    payload = {"agent_key": "claude", "pane_id": "pane-2", "at": iso(h.clock.now()),
+               "resets_at": weekly_reset, "reset_precision": "minute"}
+    repaint = await _ws_call("tokens.quota_exhausted", **payload)
+    assert repaint["updated"] == []
+    assert not any(c["exhausted_at"] for c in h.ledger.cycles("claude", b, now=h.clock.now()))
+    # The same message with the account's own reading at 100 % is stamped.
+    h.usage.account_snapshots["claude"][b] = snap("claude", [
+        window("session", 40, 3600, now=h.clock.now()), window("weekly", 100, 86400, now=h.clock.now()),
+    ], fetched_at=h.clock.now())
+    real = await _ws_call("tokens.quota_exhausted", **payload)
+    assert real["updated"] == ["weekly"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("claude_hot")
 async def test_limit_text_seen_before_the_last_switch_is_not_trusted(h: Harness) -> None:

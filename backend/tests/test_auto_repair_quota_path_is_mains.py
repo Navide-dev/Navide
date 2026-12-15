@@ -191,12 +191,18 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: then decides, so a reading at 100 % still excludes it). A stamp newer than
 #: the last reading still vetoes. Detection, the ranking order, the budget and
 #: the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (12-14 03:29:50Z stamp on
+#: Account 5, Navide指揮 dispatch fix/failover-stamp-wrong-slot-0258): adds
+#: cli_text_repaint, a read-only wrapper of _cli_text_contradicted that
+#: tokens.quota_exhausted asks before stamping the quota ledger, so a limit
+#: message repainted by a resume onto a new account does not stamp it.
+#: Detection, the ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "46e269c9b88402dfbb2c27df56b8cc180e6c757a601d08effd8f78d98f194762", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "0c89c9c1b8b7d66ce72667e8869cd8effe1bc44b84d48e714a18a87e635897c8", frozenset(),
+        "dda1bd3e58f0933e37a159a8f87868c7ef23fe39635cd417db32c3ea3bbd039f", frozenset(),
     ),
 }
 

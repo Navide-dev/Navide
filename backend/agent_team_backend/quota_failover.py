@@ -1680,6 +1680,13 @@ class QuotaFailoverService:
             return False
         return last_commit is None or fetched_at >= last_commit
 
+    def cli_text_repaint(self, agent_key: str, slot_id: str) -> bool:
+        """Whether a pane's limit message attributed to ``slot_id`` is judged a
+        repaint of another account's (``_cli_text_contradicted``), for the
+        quota ledger's own stamp of the same message (tokens.quota_exhausted)."""
+        auth_scope = auth_scope_for(agent_key, self._profile(agent_key, slot_id))
+        return self._cli_text_contradicted(agent_key, auth_scope, slot_id)
+
     def _verify_structured(self, agent_key: str, pane_id: str, at: float | None) -> tuple[bool, str]:
         from . import app
 
