@@ -10693,6 +10693,14 @@ async def _terminal_create_impl(
             config_dir=Path(config_dir) if config_dir else Path.home() / ".claude",
             cwd=str(payload.get("cwd") or ""),
         )
+        # Last, once every flag is on: Claude Code 2.1.347 will not start when
+        # a value with a space (Application Support) is followed by an option.
+        from . import claude_spaced_args
+        from .applog import app_data_dir
+
+        payload["command"] = await asyncio.to_thread(
+            claude_spaced_args.rewrite, payload["command"], data_dir=app_data_dir(), home=Path.home()
+        )
     # Skills wiring mirrors ~/.codex/hooks.json into the per-pane CODEX_HOME,
     # and codex keys hook trust by that path — without this every spawn stops
     # at "Hooks need review". CODEX_HOME is final only after all wiring above.
