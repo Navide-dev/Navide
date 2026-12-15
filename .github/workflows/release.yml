@@ -160,6 +160,12 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
+
       - name: Verify signature & notarization
         shell: bash
         run: |
@@ -356,6 +362,12 @@ jobs:
           bun run electron-builder --linux --x64 --publish never
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Validate release artifacts
         shell: bash
@@ -565,6 +577,12 @@ jobs:
           bun run electron-builder --linux --arm64 --publish never
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Validate release artifacts
         shell: bash
@@ -817,6 +835,12 @@ jobs:
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
 
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
+
       - name: Validate release artifacts
         run: |
           test -f dist-release/latest.yml
@@ -1006,6 +1030,12 @@ jobs:
           node node_modules/electron-builder/cli.js --win --arm64 --publish never
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Validate release artifacts
         run: |
