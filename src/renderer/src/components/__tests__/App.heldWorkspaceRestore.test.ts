@@ -53,6 +53,21 @@ describe('held workspace restore', () => {
     expect(body).toMatch(/heldColdRestoreChain = heldColdRestoreChain\s*\.then\(\(\) => runHeldColdRestore\(path, batch\)\)/)
   })
 
+  it('brings panes back after an update in staged batches, the working ones first', () => {
+    // 12-16: 64 panes resumed within a minute (load 7 → 26). Each window's
+    // workspaces share one gate, a slot is held until the CLI is up, and the
+    // held-workspace chain does not wait for the batches, so every workspace's
+    // working panes join the queue ahead of the idle ones.
+    const restore = fn('restoreAfterUpdate')
+    expect(restore).toMatch(/void resumeAfterUpdate\(/)
+    expect(restore).not.toContain('runWithConcurrency')
+    const body = fn('resumeAfterUpdate')
+    expect(body).toMatch(/updateRestartSlots\.acquire\(updateRestartPriority\(/)
+    expect(body).toMatch(/waitUntil\(\(\) => updateRestartSettleOf\(newId\) !== 'pending',\s*UPDATE_RESTART_SLOT_HOLD_MS/)
+    expect(body).toMatch(/finally \{\s*release\(\)/)
+    expect(appSource).toMatch(/const updateRestartSlots = createPriorityGate\(\(\) =>\s*updateRestartConcurrency\(navigator\.hardwareConcurrency, getResumeConcurrency\(\)\)\)/)
+  })
+
   it('logs a held restore and an update restore', () => {
     expect(fn('runHeldColdRestore')).toMatch(/diagLog\(terminalPort, 'held-restore'/)
     expect(fn('restoreAfterUpdate')).toMatch(/diagLog\(terminalPort, 'update-restart'/)

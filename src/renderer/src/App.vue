@@ -387,6 +387,12 @@ import {
   type UpdateRestartPane,
   type UpdateRestartSettle,
 } from './lib/updateRestart'
+import {
+  UPDATE_RESTART_SLOT_HOLD_MS,
+  createPriorityGate,
+  updateRestartConcurrency,
+  updateRestartPriority,
+} from './lib/updateRestartQueue'
 import { getResumeConcurrency } from './platform/terminal/lib/resumeConcurrency'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
 import { retryInterruptedResumes, type InterruptedAttempt, type InterruptedFinal } from './lib/interruptedRetry'
@@ -18804,29 +18810,61 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
     }]
   }))
   const ids = [...rows].filter(([, row]) => !row.manual).map(([id]) => id)
-  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${normWs(workspacePath) === normWs(currentWorkspace.value)} pending=${rows.size} resuming=${ids.length}`)
-  const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
+  const onScreen = normWs(workspacePath) === normWs(currentWorkspace.value)
+  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${onScreen} pending=${rows.size} resuming=${ids.length}`)
   for (const id of ids) scheduledRestoreIds.add(id)
+  // Not awaited: the held workspaces are restored one after another, and
+  // waiting here kept a later workspace's working panes behind an earlier
+  // one's idle panes. The window's shared gate paces them all instead.
+  void resumeAfterUpdate(workspacePath, rows, ids, onScreen).catch((err: unknown) => {
+    diagLog(terminalPort, 'update-restart', `restore failed workspace=${workspacePath}: ${err instanceof Error ? err.message : String(err)}`)
+  })
+}
+
+/** CLIs a window starts at once after an update restart, across all its
+ *  workspaces (lib/updateRestartQueue). Never above useTerminal's resume gate,
+ *  so no pane waits in that one as well. */
+const updateRestartSlots = createPriorityGate(() =>
+  updateRestartConcurrency(navigator.hardwareConcurrency, getResumeConcurrency()))
+
+/** restoreAfterUpdate's batch: resume `ids` through the window's gate — the
+ *  panes that were working first, then the workspace on screen, then the rest —
+ *  each holding its slot until its CLI is up, then report what came back. */
+async function resumeAfterUpdate(
+  workspacePath: string,
+  rows: ReadonlyMap<string, { name: string; manual: boolean; interrupted: boolean }>,
+  ids: readonly string[],
+  onScreen: boolean,
+): Promise<void> {
+  const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
   try {
-    // The same limit as useTerminal's resume gate, so no pane waits in it.
-    await runWithConcurrency(ids, getResumeConcurrency(), async (id) => {
-      // requireResume: a pane that cannot reopen its conversation stays a
-      // placeholder and is reported, never started as a new one.
-      const outcome = await realizeRestoredPane(id, true, { requireResume: true })
-      const newId = realizedPaneIds.get(id) ?? null
-      realizedPaneIds.delete(id)
-      if (newId) {
-        await waitForPanePrepSettled(newId)
-        // A resume behind a hidden tab is parked until the tab is shown; this
-        // launch starts it now, inside the same concurrency slot.
-        const ref = paneRefs[newId] as { status?: string; createParkedNow?: () => Promise<void> } | undefined
-        if (ref?.status === 'starting') await ref.createParkedNow?.()
-        // A spawn still being retried (useTerminal) has not settled yet.
-        await waitUntil(() => !(paneRefs[newId] as { spawnRetry?: unknown } | undefined)?.spawnRetry,
-          UPDATE_RESTART_RETRY_WAIT_MS, 1000)
+    await Promise.all(ids.map(async (id) => {
+      const release = await updateRestartSlots.acquire(updateRestartPriority(!!rows.get(id)?.interrupted, onScreen))
+      try {
+        // requireResume: a pane that cannot reopen its conversation stays a
+        // placeholder and is reported, never started as a new one.
+        const outcome = await realizeRestoredPane(id, true, { requireResume: true })
+        const newId = realizedPaneIds.get(id) ?? null
+        realizedPaneIds.delete(id)
+        if (newId) {
+          await waitForPanePrepSettled(newId)
+          // A resume behind a hidden tab is parked until the tab is shown; this
+          // launch starts it now, inside the same slot.
+          const ref = paneRefs[newId] as { status?: string; createParkedNow?: () => Promise<void> } | undefined
+          if (ref?.status === 'starting') await ref.createParkedNow?.()
+          // A spawn still being retried (useTerminal) has not settled yet.
+          await waitUntil(() => !(paneRefs[newId] as { spawnRetry?: unknown } | undefined)?.spawnRetry,
+            UPDATE_RESTART_RETRY_WAIT_MS, 1000)
+          // The CLI's own boot is the heavy part: the slot is held until it is
+          // up, so the next pane does not boot alongside it.
+          await waitUntil(() => updateRestartSettleOf(newId) !== 'pending',
+            UPDATE_RESTART_SLOT_HOLD_MS, 500)
+        }
+        results.set(id, { outcome, newId })
+      } finally {
+        release()
       }
-      results.set(id, { outcome, newId })
-    })
+    }))
   } finally {
     for (const id of ids) scheduledRestoreIds.delete(id)
   }
