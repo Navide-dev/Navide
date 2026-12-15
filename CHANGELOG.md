@@ -64,10 +64,13 @@ All notable released changes to Navide will be documented in this file. The form
 - A Telegram photo or video that timed out is no longer sent again as a document.
 - The Git recovery panel's **Reinstall** works again.
 - An agent's web view keeps running when a page refuses to be attached.
+- On Windows, an update installs on its own and the app opens again, instead of stopping on the installer's options page until someone clicks Next.
 
 ### Known limitations
 
 - Windows installers are still unsigned.
+- If you updated to the first 0.2.57 build (published 2026-12-15 08:46 UTC+8), the fixes for put-away panes after an update, the silent Windows update and background tasks after a reload reach you with the next version: an update does not offer the same version again.
+- On the first 0.2.57 build for Windows, the next update still stops once on the installer's options page; click Next to finish it. Updates after that install on their own.
 
 ## [0.2.56] — 2026-12-11
 
