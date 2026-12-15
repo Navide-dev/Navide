@@ -3165,8 +3165,9 @@ function seedTurnClocks(paneId: string, activity: RegisteredPaneActivity | undef
 }
 
 /** keepPersisted: pane handed off to another window (detach) — it re-registers
- *  there under the same persisted name. */
-function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean } = {}): void {
+ *  there under the same persisted name. replacedBy: the pane that takes this
+ *  id as a former one, so the backend keeps its activity for that pane. */
+function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean; replacedBy?: string } = {}): void {
   messaging.unregisterPane(paneId)
   forgetBackgroundTasks(paneId)
   paneBusyReported.delete(paneId)
@@ -3176,7 +3177,10 @@ function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean
   pushUnclearAt.delete(paneId)
   paneInjectedAt.delete(paneId)
   leftoverStash.clearPane(paneId)
-  backend.send('agent_msg.unregister', { pane_id: paneId }).catch(() => { /* best effort */ })
+  backend.send('agent_msg.unregister', {
+    pane_id: paneId,
+    ...(opts.replacedBy ? { replaced_by: opts.replacedBy } : {}),
+  }).catch(() => { /* best effort */ })
   if (!opts.keepPersisted) dropPersistedMessagingName(paneId)
 }
 
@@ -10006,7 +10010,12 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
     if (opts.replacePaneId !== id) {
       // Queued messages go with the identity (see handOverQueue).
       messaging.handOverQueue(opts.replacePaneId, id)
-      unregisterPaneMessaging(opts.replacePaneId, { keepPersisted: true })
+      // The backend keeps the old id's turn and background tasks for the new
+      // pane only when it registers with the old id as a former one.
+      unregisterPaneMessaging(opts.replacePaneId, {
+        keepPersisted: true,
+        replacedBy: opts.formerPaneIds?.includes(opts.replacePaneId) ? id : undefined,
+      })
       useChannels(backend).paneReplaced(opts.replacePaneId, id)
     }
     const idx = panes.value.findIndex(p => p.id === opts.replacePaneId)
