@@ -20,6 +20,11 @@ import {
 import type { WebViewInfo } from './webCapability'
 
 type Listener = (...args: any[]) => void
+/** An Electron input event: the Host may cancel it. */
+const inputEvent = (): { preventDefault(): void; prevented: boolean } => {
+  const event = { prevented: false, preventDefault(): void { event.prevented = true } }
+  return event
+}
 
 class FakeEmitter {
   readonly listeners = new Map<string, Listener[]>()
@@ -389,14 +394,14 @@ describe('user in control', () => {
     const { registry, views } = setup()
     const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
     const contents = views[0].webContents
-    contents.emit('before-mouse-event', {}, { type: 'mouseMove' })
+    contents.emit('before-mouse-event', inputEvent(), { type: 'mouseMove' })
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', {})).resolves.toEqual({ ok: 'Runtime.evaluate' })
-    contents.emit('before-mouse-event', {}, { type: 'mouseDown' })
+    contents.emit('before-mouse-event', inputEvent(), { type: 'mouseDown' })
     const error = await rejectionOf(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', {}))
     expect(error).toMatchObject({ code: 'USER_IN_CONTROL', reason: 'manual_takeover' })
 
     const second = registry.create('navide.browser', { space: 'agent-2' }, 'agent')
-    views[1].webContents.emit('before-input-event', {}, { type: 'keyDown' })
+    views[1].webContents.emit('before-input-event', inputEvent(), { type: 'keyDown' })
     expect(registry.list('navide.browser').find(view => view.viewId === second.viewId)?.control).toBe('user')
   })
 
@@ -406,7 +411,7 @@ describe('user in control', () => {
     const contents = views[0].webContents
     contents.debugger.sendCommand = async (method: string) => {
       // The Host's own Page.enable on attach is not the agent's input.
-      if (method.startsWith('Input.')) contents.emit('before-mouse-event', {}, { type: 'mouseDown' })
+      if (method.startsWith('Input.')) contents.emit('before-mouse-event', inputEvent(), { type: 'mouseDown' })
       return { ok: method }
     }
     await registry.cdp('navide.browser', viewId, 'Input.dispatchMouseEvent', { type: 'mousePressed' })
@@ -456,8 +461,8 @@ describe('user in control', () => {
   it('detaches the debugger on every takeover and re-attaches on the next agent cdp', async () => {
     const { registry, views, sessions } = setup()
     const takeovers: Array<(viewId: string, contents: (typeof views)[number]['webContents']) => void> = [
-      (_viewId, contents) => contents.emit('before-mouse-event', {}, { type: 'mouseDown' }),
-      (_viewId, contents) => contents.emit('before-input-event', {}, { type: 'keyDown' }),
+      (_viewId, contents) => contents.emit('before-mouse-event', inputEvent(), { type: 'mouseDown' }),
+      (_viewId, contents) => contents.emit('before-input-event', inputEvent(), { type: 'keyDown' }),
       (viewId) => registry.takeControl('navide.browser', viewId),
       (viewId) => registry.navigate('navide.browser', { viewId, action: 'reload' }),
       (viewId) => registry.setState('navide.browser', viewId, 'need-action', 'Sign In'),
@@ -551,23 +556,56 @@ describe('agent script since load', () => {
     expect(registry.list('navide.browser')[0]).toMatchObject({ control: 'user', state: 'need-action', agentScriptSinceLoad: false })
   })
 
-  it('never reloads when the user takes over by clicking, typing or the take-over button', async () => {
+  it('reloads the page on every user takeover when the agent ran script in it', async () => {
     const { registry, views, sessions } = setup()
     const takeovers: Array<(viewId: string, contents: (typeof views)[number]['webContents']) => void> = [
-      (_viewId, contents) => contents.emit('before-mouse-event', {}, { type: 'mouseDown' }),
-      (_viewId, contents) => contents.emit('before-input-event', {}, { type: 'keyDown' }),
+      (_viewId, contents) => contents.emit('before-mouse-event', inputEvent(), { type: 'mouseDown' }),
+      (_viewId, contents) => contents.emit('before-input-event', inputEvent(), { type: 'keyDown' }),
       (viewId) => registry.takeControl('navide.browser', viewId),
       (_viewId, contents) => sessions.get('persist:navide-web:navide.browser')!.permissionHandler?.(contents, 'geolocation', () => {}),
       (viewId) => registry.setOwner('navide.browser', viewId, 'user'),
+      (viewId) => registry.navigate('navide.browser', { viewId, action: 'stop' }),
     ]
     for (const [index, takeOver] of takeovers.entries()) {
       const { viewId } = registry.create('navide.browser', { space: `agent-${index}` }, 'agent')
       const contents = views[index].webContents
       await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
       takeOver(viewId, contents)
-      expect(contents.reloads, `takeover ${index}`).toBe(0)
-      expect(registry.list('navide.browser').find(view => view.viewId === viewId)?.agentScriptSinceLoad, `takeover ${index}`).toBe(true)
+      expect(contents.reloads, `takeover ${index}`).toBe(1)
+      expect(contents.stopped, `takeover ${index}`).toBe(0)
     }
+  })
+
+  it('keeps the input that takes over out of the page it reloads', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    const key = inputEvent()
+    contents.emit('before-input-event', key, { type: 'keyDown' })
+    expect(key.prevented).toBe(true)
+    contents.emit('did-navigate', {}, 'https://example.com/')
+    // The user now drives a clean page: later keys go through.
+    const next = inputEvent()
+    contents.emit('before-input-event', next, { type: 'keyDown' })
+    expect(next.prevented).toBe(false)
+    expect(contents.reloads).toBe(1)
+  })
+
+  it('does not reload a user takeover when the agent ran no script, or when the navigation replaces the page', async () => {
+    const { registry, views } = setup()
+    const first = registry.create('navide.browser', { space: 'a' }, 'agent')
+    await registry.cdp('navide.browser', first.viewId, 'Input.insertText', { text: 'a' })
+    const key = inputEvent()
+    views[0].webContents.emit('before-input-event', key, { type: 'keyDown' })
+    expect(key.prevented).toBe(false)
+    expect(views[0].webContents.reloads).toBe(0)
+
+    const second = registry.create('navide.browser', { space: 'b' }, 'agent')
+    await registry.cdp('navide.browser', second.viewId, 'Runtime.evaluate', { expression: '1' })
+    registry.navigate('navide.browser', { viewId: second.viewId, url: 'https://example.com/' })
+    expect(views[1].webContents.reloads).toBe(0)
+    expect(views[1].webContents.loads.at(-1)).toBe('https://example.com/')
   })
 })
 
@@ -1165,6 +1203,115 @@ describe('PluginWebViewRegistry — the user\'s limits and memory pressure', () 
       const left = registry.list('navide.browser').map(view => view.viewId)
       expect(left).not.toContain(idle)
       expect(left).toEqual(expect.arrayContaining([shown, agent, fresh]))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('password fields', () => {
+  /** A page with one frame whose password fields hold `values`; the Host's
+   *  isolated-world reads answer from it, the agent's own calls echo. */
+  function pageWithSecrets(contents: { debugger: { sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown> } }, values: string[]) {
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
+    contents.debugger.sendCommand = async (method, params) => {
+      calls.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' }, childFrames: [{ frame: { id: 'child' } }] } }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: params?.frameId === 'main' ? 11 : 12 }
+      if (method === 'Runtime.evaluate' && typeof params?.contextId === 'number') {
+        const expression = String(params.expression)
+        if (expression.includes('__navideMasked = masked')) return { result: { value: 1 } }
+        if (expression.includes('__navideMasked ??')) return { result: { value: true } }
+        return { result: { value: params.contextId === 11 ? values : [] } }
+      }
+      if (method === 'Runtime.evaluate') return { result: { type: 'string', value: `seen ${values.join(',')}` } }
+      if (method === 'DOMSnapshot.captureSnapshot') return { strings: ['https://example.com/', ...values, 'Sign in'] }
+      if (method === 'Page.captureScreenshot') return { data: 'png' }
+      return { ok: method }
+    }
+    return calls
+  }
+
+  function userTyped(registry: PluginWebViewRegistry, viewId: string, contents: FakeContents): void {
+    contents.emit('before-input-event', inputEvent(), { type: 'keyDown' })
+    registry.returnControl('navide.browser', viewId)
+  }
+
+  it('refuses script while a password field holds what the user typed, and allows it once the field is empty', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    const values = ['hunter2-secret']
+    pageWithSecrets(contents, values)
+    userTyped(registry, viewId, contents)
+    for (const method of ['Runtime.evaluate', 'Runtime.callFunctionOn']) {
+      const error = await rejectionOf(registry.cdp('navide.browser', viewId, method, { expression: 'document.forms[0].password.value' }))
+      expect(error, method).toMatchObject({ code: 'CAPABILITY_DENIED' })
+      expect(error.message, method).toContain('secret-field-filled')
+    }
+    values.length = 0
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })).resolves.toMatchObject({ result: { type: 'string' } })
+  })
+
+  it('replaces password values in snapshots and reads', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    pageWithSecrets(contents, ['hunter2-secret'])
+    userTyped(registry, viewId, contents)
+    const snapshot = await registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {})
+    expect(snapshot).toEqual({ strings: ['https://example.com/', '••••••', 'Sign in'] })
+    expect(JSON.stringify(snapshot)).not.toContain('hunter2')
+  })
+
+  it('draws password fields as discs while the agent screenshot is taken, then puts them back', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    const calls = pageWithSecrets(contents, ['hunter2-secret'])
+    userTyped(registry, viewId, contents)
+    await expect(registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', { format: 'png' })).resolves.toEqual({ data: 'png' })
+    const order = calls.map(call => call.method === 'Runtime.evaluate'
+      ? (String(call.params?.expression).includes('__navideMasked = masked') ? 'mask' : 'unmask')
+      : call.method).filter(step => step !== 'Page.enable')
+    const shot = order.indexOf('Page.captureScreenshot')
+    expect(order.slice(0, shot).filter(step => step === 'mask')).toHaveLength(2)
+    expect(order.slice(shot + 1).filter(step => step === 'unmask')).toHaveLength(2)
+  })
+
+  it('does not scan a page nobody but the agent typed into', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const calls = pageWithSecrets(views[0].webContents, ['typed-by-agent'])
+    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    expect(calls.map(call => call.method)).not.toContain('Page.getFrameTree')
+  })
+
+  it('forgets the secret with the document', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    const calls = pageWithSecrets(contents, ['hunter2-secret'])
+    userTyped(registry, viewId, contents)
+    contents.emit('did-navigate', {}, 'https://example.com/home')
+    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    expect(calls.map(call => call.method)).not.toContain('Page.getFrameTree')
+  })
+
+  it('fails closed when the page cannot be read', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    userTyped(registry, viewId, contents)
+    contents.debugger.sendCommand = async (method: string) => {
+      if (method === 'Page.getFrameTree') return new Promise(() => {})
+      return { ok: method }
+    }
+    vi.useFakeTimers()
+    try {
+      const pending = rejectionOf(registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {}))
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await pending).toMatchObject({ code: 'CDP_ERROR' })
     } finally {
       vi.useRealTimers()
     }

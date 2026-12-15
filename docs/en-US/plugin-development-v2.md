@@ -2650,18 +2650,32 @@ someone it is not.
   takeover (input, `web.navigate`, `web.takeControl`, a permission request,
   `need-action`) and `web.setOwner` to `user` also detaches the agent's
   debugger from the view; the agent's next `cdp` after control returns
-  attaches it again. Residual risk: script the agent already started in the
-  page (for example a timer from `Runtime.evaluate`) keeps running after the
-  detach, because the page itself is not reloaded. A new document (a reload
-  or another full navigation; not an in-page one) clears it, and the
-  disclosure says so. The Host tracks it per view as `agentScriptSinceLoad`:
-  set by every `Runtime.evaluate` or `Runtime.callFunctionOn`, cleared by a
-  main-frame `did-navigate`. When the agent hands the view over
-  (`setState` `need-action`) with the flag set, the Host reloads the page
-  first. A takeover by the user (input, `web.takeControl`, a permission
-  request) never reloads, so nothing the user typed is lost; while the user
-  is in control with the flag set, Navide Browser shows a warning with
-  "Reload" (`web.navigate {action: "reload"}`) and "Keep page".
+  attaches it again. Script the agent already started in the page (for
+  example a timer from `Runtime.evaluate`) survives a detach, so the Host
+  tracks it per view as `agentScriptSinceLoad`: set by every
+  `Runtime.evaluate` or `Runtime.callFunctionOn`, cleared by a main-frame
+  `did-navigate` (a reload or another full navigation; not an in-page one).
+  Every takeover with the flag set reloads the page before the user can type
+  into it: input (the key or click that takes over is cancelled, so it never
+  reaches the old document), `web.takeControl`, a permission request,
+  `need-action`, `web.setOwner` to `user`, and `web.navigate {action:
+  "stop"}`. A `web.navigate` with a URL, a history step or a reload replaces
+  the document by itself.
+- **Password fields stay with the user.** Once the user has typed or clicked
+  in a document (or the credential vault filled it), the Host guards its
+  password fields (`input[type=password]`, and inputs whose `autocomplete`
+  says `current-password` or `new-password`, which keep that mark when a page
+  shows the password as text) on every agent `cdp` call until the next
+  document. It reads them in an isolated world per frame, where the page
+  cannot replace the DOM getters. While any of them holds a value,
+  `Runtime.evaluate` and `Runtime.callFunctionOn` are `CAPABILITY_DENIED`
+  with a message starting `secret-field-filled`; the results of
+  `DOMSnapshot.captureSnapshot`, `Accessibility.getFullAXTree` and
+  `DOM.resolveNode` have every current value replaced by `••••••`; and
+  `Page.captureScreenshot` draws those fields as discs while it captures. A
+  page that cannot be read within 1.5 seconds fails closed (`CDP_ERROR`,
+  `secret-scan-failed`). Frames in another process are outside the agent's
+  debugger already.
 - **Views follow the package.** Disabling or removing the package destroys all
   its views. Closing the package's window does not: views keep running in the
   background until the package closes them.

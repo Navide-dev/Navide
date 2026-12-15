@@ -5,6 +5,14 @@ import { basename, isAbsolute, join, parse, relative, sep } from 'node:path'
 import { MB } from '../../shared/limitSettings'
 import { pluginLimits } from './pluginLimitSettings'
 import {
+  collectSecrets,
+  redactSecrets,
+  SECRET_READ_METHODS,
+  SECRET_SCRIPT_METHODS,
+  SecretScanError,
+  withFieldsMasked,
+} from './webSecretGuard'
+import {
   isAllowedWebUrl,
   type WebViewUpload,
   type WebAgentCaller,
@@ -234,6 +242,10 @@ interface WebViewEntry {
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
+  /** The user typed or clicked in the current document (or the credential
+   *  vault filled it): its password fields may hold a secret the agent must
+   *  not read back. Cleared by the next document. */
+  secretSinceLoad: boolean
   /** The view whose window.open created this one. */
   readonly openerViewId: string | undefined
   /** A JS dialog open in the page, seen through the agent's debugger. */
@@ -333,6 +345,7 @@ export class PluginWebViewRegistry {
       rect: null,
       agentInput: 0,
       agentScriptSinceLoad: false,
+      secretSinceLoad: false,
       openerViewId,
       dialog: null,
       dialogListener: false,
@@ -413,7 +426,13 @@ export class PluginWebViewRegistry {
     const entry = this.entry(pluginId, request.viewId)
     if (request.url !== undefined && !isAllowedWebUrl(request.url)) throw new WebViewError('INVALID_ARGUMENT')
     entry.usedAt = this.now()
-    this.takeOver(entry, 'manual_takeover')
+    // A URL, history step or reload replaces the document the agent's script
+    // ran in by itself; a stop does not, so that takeover reloads instead.
+    const replaces = request.url !== undefined || request.action !== 'stop'
+    if (this.takeOver(entry, 'manual_takeover', !replaces)) {
+      this.changed(pluginId)
+      return
+    }
     const contents = entry.view.webContents
     if (request.url !== undefined) void contents.loadURL(request.url).catch(() => undefined)
     else if (request.action === 'back') { if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack() }
@@ -432,7 +451,12 @@ export class PluginWebViewRegistry {
     entry.control = owner
     entry.reason = owner === 'user' ? 'user-owned' : undefined
     if (owner === 'agent' && entry.state === 'need-action') entry.state = 'running'
-    if (owner === 'user') this.detachDebugger(entry)
+    if (owner === 'user') {
+      this.detachDebugger(entry)
+      // Isolated like any takeover: no script the agent left sees the user.
+      const contents = entry.view.webContents
+      if (entry.agentScriptSinceLoad && !contents.isDestroyed()) contents.reload()
+    }
     this.changed(pluginId)
   }
 
@@ -460,12 +484,9 @@ export class PluginWebViewRegistry {
     entry.state = state
     entry.note = note
     if (state === 'need-action') {
-      // The agent handed the view over; nothing the user did took it.
-      this.takeOver(entry, 'agent_handoff')
-      // The agent asked the user in: there is no user input to lose, so the
+      // The agent handed the view over; nothing the user did took it. The
       // page its script ran in is reloaded before the user types anything.
-      const contents = entry.view.webContents
-      if (entry.agentScriptSinceLoad && !contents.isDestroyed()) contents.reload()
+      this.takeOver(entry, 'agent_handoff')
     }
     this.changed(pluginId)
   }
@@ -514,13 +535,25 @@ export class PluginWebViewRegistry {
         /* Dialog events are a convenience; the agent's command still runs. */
       }
     }
+    const secrets = entry.secretSinceLoad && SECRET_READ_METHODS.has(method)
+      ? await this.secretsIn(entry)
+      : []
+    if (secrets.length > 0 && SECRET_SCRIPT_METHODS.has(method)) {
+      throw new WebViewError('CAPABILITY_DENIED', {
+        message: 'secret-field-filled: a password field in this page holds a value the user or the credential vault entered; script cannot run until it is submitted or the page changes',
+      })
+    }
     const script = method === 'Runtime.evaluate' || method === 'Runtime.callFunctionOn'
     if (script) entry.agentScriptSinceLoad = true
     const input = method.startsWith('Input.')
     if (input) entry.agentInput += 1
     try {
-      if (method === 'Page.captureScreenshot') return await this.captureScreenshot(entry, params)
+      if (method === 'Page.captureScreenshot') {
+        if (!entry.secretSinceLoad) return await this.captureScreenshot(entry, params)
+        return await this.guardScan(() => withFieldsMasked(this.hostSend(entry), () => this.captureScreenshot(entry, params)))
+      }
       const result = await contents.debugger.sendCommand(method, params)
+      if (secrets.length > 0) return redactSecrets(result, secrets)
       if (uploaded === null) return result
       // Disclose, don't restrict: the view info and the agent's own result
       // both say what went where, and flag names that look like secrets.
@@ -543,6 +576,26 @@ export class PluginWebViewRegistry {
       // A document that committed while the script was in flight may be the one it ran in.
       if (script) entry.agentScriptSinceLoad = true
       // The user may have taken over while the command ran; the next one is refused.
+    }
+  }
+
+  /** The Host's own CDP channel to a view (never the plugin's allowlist). */
+  private hostSend(entry: WebViewEntry): (method: string, params?: Record<string, unknown>) => Promise<unknown> {
+    return (method, params) => entry.view.webContents.debugger.sendCommand(method, params)
+  }
+
+  /** Password values in the page now; a page that cannot be read fails closed. */
+  private async secretsIn(entry: WebViewEntry): Promise<string[]> {
+    return this.guardScan(() => collectSecrets(this.hostSend(entry)))
+  }
+
+  private async guardScan<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run()
+    } catch (error) {
+      if (error instanceof WebViewError) throw error
+      if (error instanceof SecretScanError) throw new WebViewError('CDP_ERROR', { message: `secret-scan-failed: ${error.message}` })
+      throw error
     }
   }
 
@@ -611,12 +664,20 @@ export class PluginWebViewRegistry {
     }
   }
 
-  private takeOver(entry: WebViewEntry, reason: WebControlReason): void {
-    if (entry.owner !== 'agent' || entry.control === 'user') return
+  /** Hand the view to the user, isolated from the agent: its debugger goes,
+   *  and a document the agent ran script in is reloaded, so no script it left
+   *  there sees what the user types. `reload: false` when the caller replaces
+   *  the document itself. Returns whether the page was reloaded. */
+  private takeOver(entry: WebViewEntry, reason: WebControlReason, reload = true): boolean {
+    if (entry.owner !== 'agent' || entry.control === 'user') return false
     entry.control = 'user'
     entry.reason = reason
     if (reason === 'permission') entry.state = 'need-action'
     this.detachDebugger(entry)
+    const contents = entry.view.webContents
+    if (!reload || !entry.agentScriptSinceLoad || contents.isDestroyed()) return false
+    contents.reload()
+    return true
   }
 
   /** The user now drives the page: drop the agent's debugger session so
@@ -879,17 +940,22 @@ export class PluginWebViewRegistry {
       event.preventDefault()
       callback()
     })
-    contents.on('before-input-event', (_event: unknown, input: { type: string }) => {
-      if (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'char') this.userInput(entry)
+    // An input that makes the takeover reload the page never reaches the
+    // document being replaced, where the agent's script may still listen.
+    contents.on('before-input-event', (event: { preventDefault(): void }, input: { type: string }) => {
+      if (input.type !== 'keyDown' && input.type !== 'rawKeyDown' && input.type !== 'char') return
+      if (this.userInput(entry)) event.preventDefault()
     })
-    contents.on('before-mouse-event', (_event: unknown, mouse: { type: string }) => {
+    contents.on('before-mouse-event', (event: { preventDefault(): void }, mouse: { type: string }) => {
       // Hovering over a page the agent drives is watching, not taking over.
-      if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') this.userInput(entry)
+      if (mouse.type !== 'mouseDown' && mouse.type !== 'mouseWheel') return
+      if (this.userInput(entry)) event.preventDefault()
     })
     // A main-frame navigation (a reload included) replaces the document and
     // with it any script the agent left there; in-page navigations do not.
     contents.on('did-navigate', () => {
       entry.agentScriptSinceLoad = false
+      entry.secretSinceLoad = false
       entry.dialog = null
     })
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {
@@ -904,11 +970,15 @@ export class PluginWebViewRegistry {
     })
   }
 
-  private userInput(entry: WebViewEntry): void {
+  /** Returns whether the takeover reloaded the page. */
+  private userInput(entry: WebViewEntry): boolean {
     entry.usedAt = this.now()
-    if (entry.agentInput > 0 || entry.owner !== 'agent' || entry.control === 'user') return
-    this.takeOver(entry, 'manual_takeover')
+    if (entry.agentInput > 0) return false
+    entry.secretSinceLoad = true
+    if (entry.owner !== 'agent' || entry.control === 'user') return false
+    const reloaded = this.takeOver(entry, 'manual_takeover')
     this.changed(entry.pluginId)
+    return reloaded
   }
 }
 
