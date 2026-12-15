@@ -28,7 +28,8 @@ def test_the_pinned_manifest_lists_the_host_cdp_allowlist_and_passes_the_contrac
     assert validate_agent_tools(manifest) == []
     tools = {tool["name"]: tool for tool in manifest["backend"]["agentTools"]}
     assert {"browser_close", "browser_tabs", "browser_evaluate", "browser_wait", "browser_dialog", "browser_upload",
-            "browser_take_over", "browser_cdp"} <= set(tools)
+            "browser_take_over", "browser_cdp", "browser_credentials", "browser_credential_request",
+            "browser_fill_credential"} <= set(tools)
     assert tools["browser_wait"]["risk"] == "read"
     # The backend writes its HOST_CDP_METHODS into this sentence; it must be the
     # Host's allowlist, no more and no less.

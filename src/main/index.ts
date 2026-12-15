@@ -66,6 +66,10 @@ import { currentPluginHostTarget, UNIVERSAL_PLUGIN_TARGET } from './plugins/plug
 import { PluginStorageStore } from './plugins/pluginStorage'
 import { TerminalStorageOwnerService } from './terminalStorageOwner'
 import { FilePickerHostService } from './filePicker'
+import { CredentialPromptOverlay } from './webCredentials/credentialPromptOverlay'
+import { credentialPresenceStrings, credentialPromptStrings } from './webCredentials/credentialPromptStrings'
+import { WebCredentialService } from './webCredentials/webCredentialService'
+import { systemSecretItemStore, WEB_CREDENTIALS_FILE, WebCredentialStore } from './webCredentials/webCredentialStore'
 import { PluginCapabilityGrantStore } from './plugins/pluginCapabilityGrantStore'
 import {
   ExecutionPolicySourceStore,
@@ -2045,6 +2049,78 @@ const refreshWindowsHello = (): void => {
   void windowsHello.refresh().then((changed) => { if (changed) publishAppLockStatus(appLock.status()) })
 }
 app.on('browser-window-created', (_event, win) => appLockOverlay.watch(win))
+// The credential vault: sign-ins the user saved for agents, kept in the
+// system store (Keychain, Credential Manager, Secret Service). Agents get
+// handles; the dialog, the store and the fill stay in this process.
+const credentialPromptOverlay = new CredentialPromptOverlay({
+  preloadPath: join(__dirname, '../preload/credential-prompt-preload.js'),
+  entry: process.env['ELECTRON_RENDERER_URL']
+    ? { url: process.env['ELECTRON_RENDERER_URL'] }
+    : { filePath: join(__dirname, '../renderer/index.html') },
+})
+const webCredentialStore = new WebCredentialStore({
+  filePath: join(app.getPath('userData'), WEB_CREDENTIALS_FILE),
+  secrets: systemSecretItemStore(isLinux()),
+  // Never a store that would keep the secret as plain text.
+  available: () => app.isReady() && !linuxKeyringDowngraded
+    && (!isLinux() || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+})
+function credentialWindow(workspace: string | null | undefined): BrowserWindow | null {
+  const own = workspace ? findMainWindowForWorkspace(workspace) : null
+  return own ?? BrowserWindow.getFocusedWindow() ?? [...mainWindows].find((win) => !win.isDestroyed()) ?? null
+}
+// Only Navide Browser reaches the vault (webBridge.ts WEB_CREDENTIAL_PLUGIN).
+const pluginDisplayName = (pluginId: string): string => (pluginId === 'navide.browser' ? 'Navide Browser' : pluginId)
+const webCredentialService = new WebCredentialService({
+  store: webCredentialStore,
+  views: frontendPluginManager.pluginWebViews(),
+  prompt: (context, origin, canSave) => {
+    const win = credentialWindow(context.caller?.workspace)
+    if (!win) return { done: Promise.resolve(null), close: () => undefined }
+    return credentialPromptOverlay.open({
+      window: win,
+      origin,
+      canSave,
+      dark: currentUiTheme() !== 'light',
+      strings: credentialPromptStrings(currentUiLocale()),
+    })
+  },
+  ask: (request, signal) => frontendPluginManager.askConsentCard(
+    { ...request, plugin: { id: request.plugin.id, name: pluginDisplayName(request.plugin.id) } },
+    signal,
+  ),
+  provePresence: async (origin) => {
+    const strings = credentialPresenceStrings(currentUiLocale(), origin)
+    try {
+      if (isMac() && systemPreferences.canPromptTouchID()) {
+        await systemPreferences.promptTouchID(strings.reason)
+        return true
+      }
+      const win = credentialWindow(null)
+      if (windowsHello.supported() && windowsHello.isAvailable() && win) {
+        await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
+        return true
+      }
+    } catch {
+      return false
+    }
+    // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
+    // a sensor): the user confirms on this computer, never from a chat.
+    const win = credentialWindow(null)
+    const options = {
+      type: 'question' as const,
+      message: strings.confirmMessage,
+      buttons: [strings.cancel, strings.allow],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }
+    const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+    return response === 1
+  },
+  log: logMain,
+})
+frontendPluginManager.setWebCredentials(webCredentialService)
 const filePickerHostService = new FilePickerHostService({
   preloadPath: join(__dirname, '../preload/file-picker-preload.js'),
   entry: process.env['ELECTRON_RENDERER_URL']

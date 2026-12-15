@@ -1468,3 +1468,90 @@ describe('typing a secret into a page the agent ran script in', () => {
     expect(contents.replayed).toEqual([])
   })
 })
+
+describe('filling a sign-in from the credential vault', () => {
+  // Fake values built at run time: nothing here is a real secret.
+  const secret = () => ({ username: 'alice@example.com', password: ['pw', Math.random().toString(36).slice(2)].join('-') })
+
+  /** A sign-in form (email + password) in a document at `documentUrl`. */
+  function signInPage(contents: FakeContents, documentUrl = 'https://example.com/login') {
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
+    contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'DOMSnapshot.captureSnapshot') {
+        // strings: 0 INPUT, 1 type, 2 email, 3 password, 4 frame-main, 5 url
+        return {
+          strings: ['INPUT', 'type', 'email', 'password', 'frame-main', documentUrl],
+          documents: [{
+            frameId: 4,
+            documentURL: 5,
+            nodes: { nodeName: [0, 0], backendNodeId: [201, 202], attributes: [[1, 2], [1, 3]] },
+          }],
+        }
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 9 }
+      if (method === 'DOM.resolveNode') return { object: { objectId: `node-${String(params?.backendNodeId)}` } }
+      return {}
+    }
+    return calls
+  }
+
+  function agentView(url = 'https://example.com/login') {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = harness.views[0].webContents
+    contents.url = url
+    return { ...harness, viewId, contents }
+  }
+
+  const typed = (calls: Array<{ method: string; params?: Record<string, unknown> }>) =>
+    calls.filter(call => call.method === 'Input.insertText' || call.method === 'DOM.resolveNode')
+      .map(call => (call.method === 'DOM.resolveNode' ? `node ${String(call.params?.backendNodeId)}` : `text ${String(call.params?.text)}`))
+
+  it('types the user name and the password into the form on the same origin', async () => {
+    const { registry, viewId, contents } = agentView()
+    const calls = signInPage(contents)
+    const value = secret()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    expect(typed(calls)).toEqual(['node 201', `text ${value.username}`, 'node 202', `text ${value.password}`])
+    expect(contents.reloads).toBe(0)
+    // The filled password is masked from then on, like one the user typed.
+    contents.debugger.sendCommand = async () => ({ strings: [value.password] })
+    await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
+  })
+
+  it('reloads first when the agent ran script in the page since it loaded', async () => {
+    const { registry, viewId, contents } = agentView()
+    const calls = signInPage(contents)
+    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    expect(registry.list('navide.browser')[0]).toMatchObject({ agentScriptSinceLoad: true })
+    contents.reload = () => {
+      contents.reloads += 1
+      contents.emit('did-navigate')
+      contents.emit('did-stop-loading')
+    }
+    const value = secret()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    expect(contents.reloads).toBe(1)
+    expect(typed(calls)).toContain(`text ${value.password}`)
+  })
+
+  it('fills nothing on another origin, off https, or into a frame of another origin', async () => {
+    const other = agentView('https://evil.example/login')
+    expect(await other.registry.fillSecret('navide.browser', other.viewId, undefined, 'https://example.com', secret())).toBe('origin-mismatch')
+    const plain = agentView('http://example.com/login')
+    expect(await plain.registry.fillSecret('navide.browser', plain.viewId, undefined, 'http://example.com', secret())).toBe('not-https')
+    const framed = agentView()
+    const calls = signInPage(framed.contents, 'https://evil.example/frame')
+    expect(await framed.registry.fillSecret('navide.browser', framed.viewId, undefined, 'https://example.com', secret())).toBe('no-field')
+    expect(typed(calls)).toEqual([])
+  })
+
+  it('refuses while the user is in control', async () => {
+    const { registry, viewId, contents } = agentView()
+    signInPage(contents)
+    registry.takeControl('navide.browser', viewId)
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret()))
+      .rejects.toMatchObject({ code: 'USER_IN_CONTROL' })
+  })
+})

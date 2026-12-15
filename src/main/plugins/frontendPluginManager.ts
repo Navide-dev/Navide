@@ -69,7 +69,7 @@ import {
 } from './pluginCapabilityBroker'
 import { WebViewError, type PluginWebViewRegistry, type WebGuestView, type WebHostSurface } from './pluginWebViews'
 import { pluginWebViewRegistry, setPluginWebViewChangedHook } from './pluginWebViewHost'
-import { dispatchWebBridge } from './webBridge'
+import { dispatchWebBridge, type WebCredentialBridge } from './webBridge'
 import { isFirstPartyAgentToolPlugin, isNavideFirstPartyPackage } from './pluginFirstPartyBackends'
 import type { WebViewInfo, WebViewOwner, WebViewRect } from './webCapability'
 import { HOST_AGENT_EVENT_TYPE, parseHostAgentEvent } from './agentsEvents'
@@ -1901,6 +1901,8 @@ export class FrontendPluginManager {
   private wsStatus: WsClientStatus = 'disconnected'
   /** Plugin browser views (`web`); created on first use. */
   private webViewRegistry: PluginWebViewRegistry | null = null
+  /** The credential vault, once the app wired it (index.ts). */
+  private webCredentials: WebCredentialBridge | null = null
   /** The plugins' own encrypted secrets (`secrets`); absent, every call fails. */
   private pluginSecretStore: PluginSecretStore | null = null
   /** Plan P4: the user's per-plugin "Notify agent panes" switch (pluginIpc), and the per-minute limit. */
@@ -7226,7 +7228,8 @@ export class FrontendPluginManager {
           : initiator.kind === 'agent' && initiator.caller
             ? { paneId: initiator.caller.paneId, workspace: initiator.caller.workspace }
             : undefined
-        return dispatchWebBridge(this.pluginWebViews(), context.runtime.pluginId, operation, arguments_, caller)
+        return dispatchWebBridge(this.pluginWebViews(), context.runtime.pluginId, operation, arguments_, caller,
+          this.webCredentials ?? undefined)
       },
     }
   }
@@ -7950,6 +7953,10 @@ export class FrontendPluginManager {
   /** The plugin web view registry, wired to `web.changed` on first use. The
    *  native backend's `web` Bridge port must reach the registry through here
    *  so the change hook is installed before any view exists. */
+  setWebCredentials(service: WebCredentialBridge): void {
+    this.webCredentials = service
+  }
+
   pluginWebViews(): PluginWebViewRegistry {
     if (!this.webViewRegistry) {
       setPluginWebViewChangedHook((pluginId, views) => this.dispatchWebChanged(pluginId, views))
@@ -11483,8 +11490,8 @@ export class FrontendPluginManager {
   /** Ask the user, on the desktop card and in a chat, for a consent a native
    *  dialog used to ask for: true allowed, false the user said no, null no
    *  answer (never to be remembered as the user's "no"). */
-  askConsentCard(request: HostConsentRequest): Promise<HostConsentAnswer> {
-    return this.consentCards.ask(request)
+  askConsentCard(request: HostConsentRequest, signal?: AbortSignal): Promise<HostConsentAnswer> {
+    return this.consentCards.ask(request, signal)
   }
 
   /** 0.2.43 #2b: the Navide Cloud account the backend's server link is signed

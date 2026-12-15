@@ -1,0 +1,105 @@
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  credentialOrigin,
+  maskUsername,
+  WEB_CREDENTIAL_SERVICE,
+  WebCredentialStore,
+  WebCredentialStoreUnavailableError,
+  type SecretItemStore,
+} from './webCredentialStore'
+
+// Fake values built at run time: nothing here is a real secret.
+const fakePassword = (): string => ['pw', Math.random().toString(36).slice(2), 'X9'].join('-')
+
+class FakeSecrets implements SecretItemStore {
+  readonly items = new Map<string, string>()
+  failing = false
+  async set(service: string, account: string, secret: string): Promise<void> {
+    if (this.failing) throw new Error('locked')
+    this.items.set(`${service}/${account}`, secret)
+  }
+  async get(service: string, account: string): Promise<string | null> {
+    if (this.failing) throw new Error('locked')
+    return this.items.get(`${service}/${account}`) ?? null
+  }
+  async delete(service: string, account: string): Promise<boolean> {
+    return this.items.delete(`${service}/${account}`)
+  }
+}
+
+let dir: string
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'web-cred-')) })
+afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+
+function store(available = true) {
+  const secrets = new FakeSecrets()
+  const filePath = join(dir, 'web-credentials.json')
+  return { secrets, filePath, store: new WebCredentialStore({ filePath, secrets, available: () => available, now: () => new Date('2026-12-15T12:00:00Z') }) }
+}
+
+describe('WebCredentialStore', () => {
+  it('keeps the secret in the system store only, and a masked user name in its file', async () => {
+    const { store: vault, secrets, filePath } = store()
+    const password = fakePassword()
+    const record = await vault.save('https://example.com', { username: 'alice@example.com', password })
+    expect(record).toMatchObject({ origin: 'https://example.com', username: 'a•••@example.com', savedAt: '2026-12-15T12:00:00.000Z' })
+    expect([...secrets.items.keys()]).toEqual([`${WEB_CREDENTIAL_SERVICE}/${record.handle}`])
+    const file = readFileSync(filePath, 'utf-8')
+    expect(file).not.toContain(password)
+    expect(file).not.toContain('alice@')
+    if (process.platform !== 'win32') expect(statSync(filePath).mode & 0o777).toBe(0o600)
+    expect(await vault.secret(record.handle)).toEqual({ username: 'alice@example.com', password })
+    expect(vault.list('https://example.com').map(item => item.handle)).toEqual([record.handle])
+    expect(vault.list('https://other.example')).toEqual([])
+  })
+
+  it('refuses to save without a safe store, or when the system store fails', async () => {
+    await expect(store(false).store.save('https://example.com', { username: 'a', password: fakePassword() }))
+      .rejects.toBeInstanceOf(WebCredentialStoreUnavailableError)
+    const { store: vault, secrets } = store()
+    secrets.failing = true
+    await expect(vault.save('https://example.com', { username: 'a', password: fakePassword() }))
+      .rejects.toBeInstanceOf(WebCredentialStoreUnavailableError)
+    expect(vault.list()).toEqual([])
+  })
+
+  it('saves only for an https origin and a password that is there', async () => {
+    const { store: vault } = store()
+    await expect(vault.save('http://example.com', { username: 'a', password: fakePassword() })).rejects.toThrow()
+    await expect(vault.save('https://example.com/login', { username: 'a', password: fakePassword() })).rejects.toThrow()
+    await expect(vault.save('https://example.com', { username: 'a', password: '' })).rejects.toThrow()
+  })
+
+  it('forgets a sign-in in both places, and knows no handle it never issued', async () => {
+    const { store: vault, secrets } = store()
+    const record = await vault.save('https://example.com', { username: 'a', password: fakePassword() })
+    expect(await vault.remove(record.handle)).toBe(true)
+    expect(secrets.items.size).toBe(0)
+    expect(vault.list()).toEqual([])
+    expect(await vault.secret(record.handle)).toBeNull()
+    expect(await vault.secret('not-a-handle')).toBeNull()
+  })
+})
+
+describe('credentialOrigin', () => {
+  it('takes https origins only, without user info', () => {
+    expect(credentialOrigin('https://example.com/login?next=1')).toBe('https://example.com')
+    expect(credentialOrigin('https://example.com:443/')).toBe('https://example.com')
+    expect(credentialOrigin('https://example.com:8443/')).toBe('https://example.com:8443')
+    expect(credentialOrigin('http://example.com/')).toBeNull()
+    expect(credentialOrigin('https://user:pw@example.com/')).toBeNull()
+    expect(credentialOrigin('about:blank')).toBeNull()
+  })
+})
+
+describe('maskUsername', () => {
+  it('shows the first character, and an email domain', () => {
+    expect(maskUsername('alice@example.com')).toBe('a•••@example.com')
+    expect(maskUsername('alice')).toBe('a•••e')
+    expect(maskUsername('al')).toBe('a•••')
+    expect(maskUsername('')).toBe('')
+  })
+})
