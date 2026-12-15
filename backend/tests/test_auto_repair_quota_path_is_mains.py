@@ -184,12 +184,19 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: claude (``agy usage`` starts the CLI) now waits CLI_USAGE_READ_INTERVAL
 #: before the next read, as claude's panel read already does. The poll order,
 #: what is read and the failover notices are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (12-15 incident
+#: 593effc65c1c, Navide指揮 dispatch fix/failover-no-candidate-0258):
+#: _ledger_vetoes takes the candidates' snapshots, and a usage reading taken
+#: after a slot's exhaustion stamp lifts that slot's ledger veto (the reading
+#: then decides, so a reading at 100 % still excludes it). A stamp newer than
+#: the last reading still vetoes. Detection, the ranking order, the budget and
+#: the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "46e269c9b88402dfbb2c27df56b8cc180e6c757a601d08effd8f78d98f194762", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "f767fd3d5ec9073d89ffb75ac0dc3236fe20ba9c82d0ea912059cbd2aff3fc58", frozenset(),
+        "0c89c9c1b8b7d66ce72667e8869cd8effe1bc44b84d48e714a18a87e635897c8", frozenset(),
     ),
 }
 
