@@ -94,8 +94,16 @@ describe('createUpdaterService', () => {
     expect(service.install().ok).toBe(false)
     emit('update-downloaded', { version: '1.1.0' })
     expect(service.install().ok).toBe(true)
-    expect(raw.quitAndInstall).toHaveBeenCalledWith(false, true)
     expect(service.getState().status).toBe('installing')
+  })
+
+  it('installs silently and relaunches, so no installer page waits for a click', () => {
+    const { client, raw, emit } = fakeClient()
+    const service = createUpdaterService(client, '1.0.0', true, vi.fn())
+
+    emit('update-downloaded', { version: '1.1.0' })
+    expect(service.install().ok).toBe(true)
+    expect(raw.quitAndInstall).toHaveBeenCalledWith(true, true)
   })
 
   it('turns provider failures into a retryable error state', async () => {
