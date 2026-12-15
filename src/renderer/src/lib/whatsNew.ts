@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.57',
+    videos: [
+      { url: 'https://youtu.be/sum6hTgP-_s', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/FS3VPNrnFx4', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': '在卡片上確認 AI 的變更、從聊天回答更多 CLI 提問、更多聊天指令',
       'en-US': 'Confirm Agents’ Changes on a Card, Answer More CLI Prompts from a Chat and More Chat Commands',
