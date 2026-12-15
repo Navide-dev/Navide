@@ -8847,7 +8847,11 @@ async def tokens_quota_exhausted(session: "Session", msg_id: str, msg_type: str,
         return
     profile_id = app.pane_account_history.profile_at(pane_id, at)
     updated: list[str] = []
-    if at is not None and profile_id != UNKNOWN_PROFILE_ID:
+    # A pane resumed onto a new account repaints the previous account's limit
+    # message; the failover already declines to believe it, and the stamp must
+    # not land on the new account either (12-14: two accounts sharing a reset).
+    if (at is not None and profile_id != UNKNOWN_PROFILE_ID
+            and not app.quota_failover.cli_text_repaint(agent_key, profile_id)):
         updated = await asyncio.to_thread(
             app.quota_ledger.mark_exhausted, agent_key, profile_id, at, resets_at,
             window_kind=str(payload.get("window_kind") or "") or None,
