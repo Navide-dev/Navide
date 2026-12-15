@@ -8,6 +8,11 @@ import { dispatchWebBridge } from './webBridge'
 import type { WebViewInfo } from './webCapability'
 
 type Listener = (...args: unknown[]) => void
+/** An Electron input event: the Host may cancel it. */
+const inputEvent = (): { preventDefault(): void; prevented: boolean } => {
+  const event = { prevented: false, preventDefault(): void { event.prevented = true } }
+  return event
+}
 
 function fakeGuest(sent: string[]): WebGuestView & { emit(event: string, ...args: unknown[]): void } {
   const listeners = new Map<string, Listener[]>()
@@ -24,6 +29,7 @@ function fakeGuest(sent: string[]): WebGuestView & { emit(event: string, ...args
     close: () => { destroyed = true; for (const listener of listeners.get('destroyed') ?? []) listener() },
     on: (event: string, listener: Listener) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]) },
     setWindowOpenHandler: () => {},
+    sendInputEvent: () => {},
     capturePage: async () => { throw new Error('unused') },
     navigationHistory: { canGoBack: () => false, canGoForward: () => false, goBack: () => {}, goForward: () => {} },
     debugger: {
@@ -138,7 +144,7 @@ describe('dispatchWebBridge', () => {
   it('answers USER_IN_CONTROL with the reason while the user controls or owns the view', async () => {
     const { registry, sent, guests } = setup()
     const { viewId } = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
-    guests[0]!.emit('before-input-event', {}, { type: 'keyDown' })
+    guests[0]!.emit('before-input-event', inputEvent(), { type: 'keyDown' })
     const takeover = await bridgeError(dispatchWebBridge(registry, 'acme.web', 'cdp', { viewId, method: 'Page.getNavigationHistory' }))
     expect(takeover.code).toBe('USER_IN_CONTROL')
     expect(takeover.data).toEqual({ reason: 'manual_takeover' })
