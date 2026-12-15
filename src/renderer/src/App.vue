@@ -18593,7 +18593,6 @@ async function reattachLivePanes(workspacePath: string): Promise<void> {
 async function advanceRestoreSession(
   trigger: RestoreSessionTrigger,
   coldBatch?: ColdRestoreBatch,
-  opts: { liveOnly?: boolean } = {},
 ): Promise<void> {
   // A UI trigger means the workspace on screen — an active tab and a Grid page
   // are properties of what is being looked at. A cold trigger names its own.
@@ -18625,10 +18624,11 @@ async function advanceRestoreSession(
       await reattachLivePanes(session.workspacePath)
       return
     }
-    // The launch after an update restart: every pane comes back, whatever the
-    // restore settings say, and the working ones continue (lib/updateRestart).
+    // The launch after an update restart: every pane live at the last close
+    // comes back, whatever the restore settings say, and the working ones
+    // continue (lib/updateRestart).
     if (firstThisPage && await updateRestartLaunchPromise) {
-      await restoreAfterUpdate(session, { liveOnly: opts.liveOnly === true })
+      await restoreAfterUpdate(session)
       return
     }
   }
@@ -18771,18 +18771,18 @@ function updateRestartSettleOf(paneId: string): UpdateRestartSettle {
   })
 }
 
-/** Bring back every placeholder of a workspace after an update restart, onto
- *  its saved conversation only, and tell the backend what came back. The panes
- *  that were working are told to continue once they can take input. */
-async function restoreAfterUpdate(session: RestoreSession, opts: { liveOnly?: boolean } = {}): Promise<void> {
+/** Bring back every placeholder of a workspace live at the last close after an
+ *  update restart, onto its saved conversation only, and tell the backend what
+ *  came back. The panes that were working are told to continue once they can
+ *  take input. */
+async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   const workspacePath = session.workspacePath
   // For this launch only; the user's restore settings stay as they are.
   if (!session.decision || session.decision === 'cancelled') session.decision = 'resume'
-  // liveOnly (a held workspace): a reclaimed placeholder is not a row at all,
-  // so it is neither started nor reported as one that did not come back.
+  // On screen or held, a reclaimed placeholder is not a row at all, so it is
+  // neither started nor reported as one that did not come back.
   const previousLaunchId = settingsGet<unknown>(PREVIOUS_LAUNCH_ID_SETTING_KEY, '')
   const rows = new Map(updateRestartPendingIds(pendingRestorePaneIds(panes.value, workspacePath), {
-    liveOnly: opts.liveOnly === true,
     liveAtLastLaunchIds: new Set(panes.value
       .filter((pane) => pane.deferredRestore && wasLiveAtLastLaunch(pane.deferredRestore.saved, previousLaunchId))
       .map((pane) => pane.id)),
@@ -18795,7 +18795,7 @@ async function restoreAfterUpdate(session: RestoreSession, opts: { liveOnly?: bo
     }]
   }))
   const ids = [...rows].filter(([, row]) => !row.manual).map(([id]) => id)
-  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${normWs(workspacePath) === normWs(currentWorkspace.value)} live_only=${opts.liveOnly === true} pending=${rows.size} resuming=${ids.length}`)
+  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${normWs(workspacePath) === normWs(currentWorkspace.value)} pending=${rows.size} resuming=${ids.length}`)
   const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
   for (const id of ids) scheduledRestoreIds.add(id)
   try {
@@ -27747,7 +27747,7 @@ async function runHeldColdRestore(path: string, batch: ColdRestoreBatch): Promis
   // After an update restart only the panes live at the last close: the
   // reclaimed ones stay placeholders (all held workspaces together hold far
   // more of those than a machine can run at once).
-  await advanceRestoreSession('cold', batch, { liveOnly: true })
+  await advanceRestoreSession('cold', batch)
   schedulePaneRecoveryCheck('restore')
 }
 
