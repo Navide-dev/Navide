@@ -2019,7 +2019,7 @@ class QuotaFailoverService:
         # the ledger): the ranking is consulted on the hot path of a report.
         def _blocking() -> tuple[dict[str, str | None], set[str]]:
             states = {slot_id: self._login_state(agent_key, slot_id) for slot_id in slot_ids}
-            return states, self._ledger_vetoes(agent_key, slot_ids)
+            return states, self._ledger_vetoes(agent_key, slot_ids, snapshots)
 
         login_states, vetoes = await vault_to_thread(_blocking)
         incident = self._open_incident_for_scope(agent_key, capability(agent_key)["authScope"])
@@ -2046,10 +2046,15 @@ class QuotaFailoverService:
             return False
         return any(c["excluded"] is None for c in ranked)
 
-    def _ledger_vetoes(self, agent_key: str, slot_ids: list[str]) -> set[str]:
+    def _ledger_vetoes(
+        self, agent_key: str, slot_ids: list[str],
+        snapshots: dict[str, dict[str, Any] | None] | None = None,
+    ) -> set[str]:
         """Slots whose quota ledger holds an open cycle that ran out and has
         not reset. The ledger is stamped by the panes' own limit messages, so
-        it can know about an exhaustion newer than the last usage read."""
+        it can know about an exhaustion newer than the last usage read. A
+        usage reading in ``snapshots`` taken after the stamp is newer evidence
+        than the stamp: the reading decides that slot, not the ledger."""
         from . import app
 
         ledger = getattr(app, "quota_ledger", None)
@@ -2063,12 +2068,19 @@ class QuotaFailoverService:
                 continue
             # The ledger keys a window "kind:label". A "-model" one is a single
             # model group's quota, which `_binding_windows` does not count either.
-            if any(
-                not c.get("closed") and c.get("exhausted_at")
+            stamps = [
+                _parse_iso(c.get("exhausted_at")) for c in cycles
+                if not c.get("closed") and c.get("exhausted_at")
                 and not str(c.get("window_kind") or "").split(":", 1)[0].endswith("-model")
-                for c in cycles
-            ):
-                out.add(slot_id)
+            ]
+            if not stamps:
+                continue
+            snap = (snapshots or {}).get(slot_id) or {}
+            read_at = _parse_iso(snap.get("lastSuccessAt") or snap.get("fetchedAt"))
+            if (read_at is not None and read_at <= self._now() + FUTURE_STAMP_TOLERANCE_S
+                    and all(s is not None and read_at > s for s in stamps)):
+                continue
+            out.add(slot_id)
         return out
 
     @staticmethod
