@@ -68,6 +68,16 @@ describe('held workspace restore', () => {
     expect(appSource).toMatch(/const updateRestartSlots = createPriorityGate\(\(\) =>\s*updateRestartConcurrency\(navigator\.hardwareConcurrency, getResumeConcurrency\(\)\)\)/)
   })
 
+  it('shows what came back after an update as progress, not as an error', () => {
+    // 12-16: "Navide was updated: 1/3 panes back" was an error toast, so it
+    // reached the chat as "something went wrong" (app_error_unclear).
+    const body = fn('resumeAfterUpdate')
+    expect(body).toContain("type: outcome.failed.length ? 'info' : 'success'")
+    expect(body).not.toMatch(/type: [^\n]*'error'/)
+    // The chat's report waits for the workspaces still bringing panes back.
+    expect(fn('restoreAfterUpdate')).toMatch(/sendQuiet\('app\.update_restart\.outcome', \{ workspace_path: workspacePath, pending: true \}\)/)
+  })
+
   it('logs a held restore and an update restore', () => {
     expect(fn('runHeldColdRestore')).toMatch(/diagLog\(terminalPort, 'held-restore'/)
     expect(fn('restoreAfterUpdate')).toMatch(/diagLog\(terminalPort, 'update-restart'/)

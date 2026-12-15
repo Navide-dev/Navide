@@ -18813,6 +18813,8 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   const onScreen = normWs(workspacePath) === normWs(currentWorkspace.value)
   diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${onScreen} pending=${rows.size} resuming=${ids.length}`)
   for (const id of ids) scheduledRestoreIds.add(id)
+  // The chat's report waits for every workspace that has started (app_update.py).
+  if (rows.size > 0) void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, pending: true })
   // Not awaited: the held workspaces are restored one after another, and
   // waiting here kept a later workspace's working panes behind an earlier
   // one's idle panes. The window's shared gate paces them all instead.
@@ -18906,7 +18908,9 @@ async function resumeAfterUpdate(
     [t('update-restart.panes-back', { back: outcome.resumed.length, total: report.length }),
       ...outcome.failed.map((f) => `• ${t('update-restart.problem', { name: f.name, reason: reason(f) })}`)].join('\n'),
     {
-      type: outcome.failed.length ? 'error' : 'success',
+      // Restore progress, not an error: an error toast reaches the chat as
+      // "something went wrong", and the chat gets the full report anyway.
+      type: outcome.failed.length ? 'info' : 'success',
       title: t('update-restart.title'),
       // Stays until dismissed when a pane did not come back.
       duration: outcome.failed.length ? 0 : undefined,
