@@ -70,7 +70,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 - Windows installers are still unsigned.
 - If you updated to the first 0.2.57 build (published 2026-12-15 08:46 UTC+8), the fixes for put-away panes after an update and background tasks after a reload reach you with the next version: an update does not offer the same version again.
-- On Windows, an installation for all users asks once for Windows' permission when it updates; if nobody answers, that update is cancelled and the app does not open again on its own.
+- On Windows, an installation for all users asks once for Windows' permission when it updates; if nobody answers, that update is cancelled and the app opens again on the version you had.
 
 ## [0.2.56] — 2026-12-11
 
