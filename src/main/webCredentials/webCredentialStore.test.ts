@@ -56,6 +56,16 @@ describe('WebCredentialStore', () => {
     expect(vault.list('https://other.example')).toEqual([])
   })
 
+  it('gives no secret for a handle whose index entry was moved to another site', async () => {
+    const { store: vault, filePath, secrets } = store()
+    const record = await vault.save('https://example.com', { username: 'a', password: fakePassword() })
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(filePath, readFileSync(filePath, 'utf-8').replace('https://example.com', 'https://evil.example'))
+    const moved = new WebCredentialStore({ filePath, secrets, available: () => true })
+    expect(moved.record(record.handle)?.origin).toBe('https://evil.example')
+    expect(await moved.secret(record.handle)).toBeNull()
+  })
+
   it('refuses to save without a safe store, or when the system store fails', async () => {
     await expect(store(false).store.save('https://example.com', { username: 'a', password: fakePassword() }))
       .rejects.toBeInstanceOf(WebCredentialStoreUnavailableError)

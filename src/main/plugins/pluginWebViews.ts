@@ -328,6 +328,8 @@ interface WebViewEntry {
   rect: WebViewRect | null
   /** In-flight CDP Input.* calls: input observed meanwhile is the agent's. */
   agentInput: number
+  /** The credential vault is filling this view: the agent's cdp waits it out. */
+  filling: boolean
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
@@ -440,6 +442,7 @@ export class PluginWebViewRegistry {
       everAttached: false,
       rect: null,
       agentInput: 0,
+      filling: false,
       agentScriptSinceLoad: false,
       secretSinceLoad: false,
       knownSecrets: new Set(),
@@ -600,6 +603,9 @@ export class PluginWebViewRegistry {
   ): Promise<unknown> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
+    // No script, focus change or navigation may slip in between the reload
+    // and the typing of a sign-in.
+    if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: try again once the sign-in is filled' })
     entry.usedAt = this.now()
     if (!CDP_ALLOWED_METHODS.has(method)) throw new WebViewError('CAPABILITY_DENIED')
     if (method === 'Page.navigate' && !isAllowedWebUrl(params?.url)) throw new WebViewError('INVALID_ARGUMENT')
@@ -704,6 +710,7 @@ export class PluginWebViewRegistry {
     this.assertAgentInControl(entry)
     const contents = entry.view.webContents
     if (contents.isDestroyed()) throw new WebViewError('INVALID_ARGUMENT')
+    if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: another sign-in is being filled' })
     const here = (): WebFillOutcome | null => {
       const now = credentialOrigin(contents.getURL())
       if (now === null) return 'not-https'
@@ -712,35 +719,49 @@ export class PluginWebViewRegistry {
     const before = here()
     if (before !== null) return before
     entry.usedAt = this.now()
-    if (entry.agentScriptSinceLoad) {
-      const loaded = this.nextLoad(entry)
-      contents.reload()
-      await loaded
-      this.assertAgentInControl(entry)
-      if (entry.agentScriptSinceLoad) throw new WebViewError('CDP_ERROR', { message: 'reload-failed: the page did not load again' })
-      const after = here()
-      if (after !== null) return after
-    }
-    this.ensureDebugger(entry)
-    const send = this.hostSend(entry)
-    entry.agentInput += 1
+    entry.filling = true
     try {
-      const fields = await withTimeout(snapshotFieldsOf(send), FILL_READ_WAIT_MS)
-      if (fields === TIMED_OUT) throw new WebViewError('CDP_ERROR', { message: 'fill-failed: the page could not be read' })
-      const target = signInFields(fields, origin)
-      if (target === null) return 'no-field'
-      this.assertAgentInControl(entry)
-      if (target.username !== null && secret.username !== '') await typeIntoField(send, target.username, secret.username)
-      entry.secretSinceLoad = true
-      entry.knownSecrets.add(secret.password)
-      await typeIntoField(send, target.password, secret.password)
-      return 'filled'
-    } catch (error) {
-      if (error instanceof WebViewError) throw error
-      if (error instanceof SecretScanError) throw new WebViewError('CDP_ERROR', { message: `fill-failed: ${error.message}` })
-      throw new WebViewError('CDP_ERROR', { message: `fill-failed: ${cdpMessage(error)}` })
+      if (entry.agentScriptSinceLoad) {
+        const loaded = this.nextLoad(entry)
+        contents.reload()
+        await loaded
+        this.assertAgentInControl(entry)
+        if (entry.agentScriptSinceLoad) throw new WebViewError('CDP_ERROR', { message: 'reload-failed: the page did not load again' })
+        const after = here()
+        if (after !== null) return after
+      }
+      this.ensureDebugger(entry)
+      const send = this.hostSend(entry)
+      entry.agentInput += 1
+      try {
+        const fields = await withTimeout(snapshotFieldsOf(send), FILL_READ_WAIT_MS)
+        if (fields === TIMED_OUT) throw new WebViewError('CDP_ERROR', { message: 'fill-failed: the page could not be read' })
+        const target = signInFields(fields, origin)
+        if (target === null) return 'no-field'
+        // Before each field: still the agent's turn, the same site, no script.
+        const unchanged = (): void => {
+          this.assertAgentInControl(entry)
+          if (entry.agentScriptSinceLoad) throw new WebViewError('CDP_ERROR', { message: 'fill-aborted: script ran in the page' })
+          if (here() !== null) throw new WebViewError('CDP_ERROR', { message: 'fill-aborted: the page left the site' })
+        }
+        unchanged()
+        if (target.username !== null && secret.username !== '') {
+          await typeIntoField(send, target.username, secret.username)
+          unchanged()
+        }
+        entry.secretSinceLoad = true
+        entry.knownSecrets.add(secret.password)
+        await typeIntoField(send, target.password, secret.password)
+        return 'filled'
+      } catch (error) {
+        if (error instanceof WebViewError) throw error
+        if (error instanceof SecretScanError) throw new WebViewError('CDP_ERROR', { message: `fill-failed: ${error.message}` })
+        throw new WebViewError('CDP_ERROR', { message: `fill-failed: ${cdpMessage(error)}` })
+      } finally {
+        entry.agentInput -= 1
+      }
     } finally {
-      entry.agentInput -= 1
+      entry.filling = false
     }
   }
 

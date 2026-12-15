@@ -113,7 +113,9 @@ export class WebCredentialStore {
     if (secret.password === '' || secret.password.length > MAX_FIELD || secret.username.length > MAX_FIELD) {
       throw new Error('invalid sign-in')
     }
-    const payload = JSON.stringify({ u: secret.username, p: secret.password })
+    // The origin goes into the protected item too: an edited index cannot
+    // send a sign-in to another site.
+    const payload = JSON.stringify({ o: origin, u: secret.username, p: secret.password })
     if (Buffer.byteLength(payload, 'utf8') > MAX_SECRET_BYTES) throw new Error('sign-in too long')
     const handle = randomUUID()
     try {
@@ -135,7 +137,8 @@ export class WebCredentialStore {
 
   /** The secret behind a handle, for the Host to fill in; never for display. */
   async secret(handle: string): Promise<WebCredentialSecret | null> {
-    if (!isHandle(handle) || !this.record(handle)) return null
+    const record = isHandle(handle) ? this.record(handle) : null
+    if (!record) return null
     let raw: string | null
     try {
       raw = await this.options.secrets.get(WEB_CREDENTIAL_SERVICE, handle)
@@ -144,8 +147,8 @@ export class WebCredentialStore {
     }
     if (raw === null) return null
     try {
-      const parsed = JSON.parse(raw) as { u?: unknown; p?: unknown }
-      if (typeof parsed.u !== 'string' || typeof parsed.p !== 'string' || parsed.p === '') return null
+      const parsed = JSON.parse(raw) as { o?: unknown; u?: unknown; p?: unknown }
+      if (parsed.o !== record.origin || typeof parsed.u !== 'string' || typeof parsed.p !== 'string' || parsed.p === '') return null
       return { username: parsed.u, password: parsed.p }
     } catch {
       return null

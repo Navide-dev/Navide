@@ -360,11 +360,16 @@ export async function typeIntoField(send: SendCommand, field: SnapshotField, tex
   const objectId = isRecord(resolved) && isRecord(resolved.object) ? resolved.object.objectId : undefined
   if (typeof objectId !== 'string') throw new SecretScanError('fill-no-node')
   try {
-    await send('Runtime.callFunctionOn', {
+    // Input.insertText goes to whatever has focus: type only once the field
+    // itself holds it.
+    const focused = await send('Runtime.callFunctionOn', {
       objectId,
-      functionDeclaration: 'function () { this.focus(); if (typeof this.select === "function") this.select() }',
+      functionDeclaration: 'function () { this.focus(); if (typeof this.select === "function") this.select(); ' +
+        'return this.isConnected && !this.disabled && !this.readOnly && this.getRootNode().activeElement === this }',
+      returnByValue: true,
       silent: true,
     })
+    if (!isRecord(focused) || !isRecord(focused.result) || focused.result.value !== true) throw new SecretScanError('fill-not-focused')
     await send('Input.insertText', { text })
   } finally {
     await send('Runtime.releaseObject', { objectId }).catch(() => undefined)

@@ -1474,7 +1474,7 @@ describe('filling a sign-in from the credential vault', () => {
   const secret = () => ({ username: 'alice@example.com', password: ['pw', Math.random().toString(36).slice(2)].join('-') })
 
   /** A sign-in form (email + password) in a document at `documentUrl`. */
-  function signInPage(contents: FakeContents, documentUrl = 'https://example.com/login') {
+  function signInPage(contents: FakeContents, documentUrl = 'https://example.com/login', focuses = true) {
     const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
     contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
       calls.push({ method, ...(params === undefined ? {} : { params }) })
@@ -1491,6 +1491,7 @@ describe('filling a sign-in from the credential vault', () => {
       }
       if (method === 'Page.createIsolatedWorld') return { executionContextId: 9 }
       if (method === 'DOM.resolveNode') return { object: { objectId: `node-${String(params?.backendNodeId)}` } }
+      if (method === 'Runtime.callFunctionOn') return { result: { value: focuses } }
       return {}
     }
     return calls
@@ -1545,6 +1546,30 @@ describe('filling a sign-in from the credential vault', () => {
     const calls = signInPage(framed.contents, 'https://evil.example/frame')
     expect(await framed.registry.fillSecret('navide.browser', framed.viewId, undefined, 'https://example.com', secret())).toBe('no-field')
     expect(typed(calls)).toEqual([])
+  })
+
+  it('types nothing when the field does not take the focus', async () => {
+    const { registry, viewId, contents } = agentView()
+    const calls = signInPage(contents, 'https://example.com/login', false)
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret()))
+      .rejects.toMatchObject({ code: 'CDP_ERROR', message: expect.stringContaining('fill-not-focused') })
+    expect(calls.filter(call => call.method === 'Input.insertText')).toEqual([])
+  })
+
+  it('refuses the agent cdp while it fills, so no script slips in between the reload and the typing', async () => {
+    const { registry, viewId, contents } = agentView()
+    signInPage(contents)
+    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    let reloaded!: () => void
+    contents.reload = () => { reloaded = () => { contents.emit('did-navigate'); contents.emit('did-stop-loading') } }
+    const fill = registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
+      .rejects.toMatchObject({ code: 'CDP_ERROR', message: expect.stringContaining('credential-fill-in-progress') })
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret()))
+      .rejects.toMatchObject({ code: 'CDP_ERROR' })
+    reloaded()
+    await expect(fill).resolves.toBe('filled')
+    await expect(registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')).resolves.toBeDefined()
   })
 
   it('refuses while the user is in control', async () => {

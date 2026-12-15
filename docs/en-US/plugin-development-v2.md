@@ -2716,9 +2716,14 @@ someone it is not.
   neither exists); after that, fills need no new proof for 10 minutes. The
   Host fills only a page whose origin is exactly the saved one, over https,
   and only fields in documents of that origin (never a frame of another
-  site); it types with `Input.insertText` through an isolated world, reloads
-  the page first when `agentScriptSinceLoad` is set, and then guards the
-  password as one the user typed (see above).
+  site); it types with `Input.insertText` through an isolated world, only
+  into a field that holds the focus, reloads the page first when
+  `agentScriptSinceLoad` is set, and then guards the password as one the user
+  typed (see above). While it fills, the agent's `cdp` on that view is
+  `CDP_ERROR` (`credential-fill-in-progress`), and the fill stops if script
+  runs in the page or the page leaves the site. The saved origin is kept in
+  the system store item too, so an edited index cannot send a sign-in to
+  another site.
 - **Views follow the package.** Disabling or removing the package destroys all
   its views. Closing the package's window does not: views keep running in the
   background until the package closes them.
