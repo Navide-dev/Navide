@@ -14549,9 +14549,13 @@ async def agent_msg_unregister(session: "Session", msg_id: str, msg_type: str, p
     removed = bool(pane_id) and agent_messaging.unregister(pane_id, owner=session)
     if removed:
         # The pane is gone for good (a detach keeps the entry, see unregister),
-        # so drop its cached activity instead of leaking one entry per pane.
-        from . import app
-        app.forget_pane_activity(pane_id)
+        # so drop its cached activity instead of leaking one entry per pane —
+        # unless a replacement around the same CLI is about to register with
+        # this id as its former one (`replaced_by`): adopt_pane_activity moves
+        # it there, so the turn and the background tasks are not lost.
+        if not payload.get("replaced_by"):
+            from . import app
+            app.forget_pane_activity(pane_id)
         server_link.roster_changed()
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "removed": removed}))
 
