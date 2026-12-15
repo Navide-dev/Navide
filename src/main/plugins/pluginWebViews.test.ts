@@ -1408,6 +1408,26 @@ describe('typing a secret into a page the agent ran script in', () => {
     expect(next.prevented).toBe(false)
   })
 
+  it('lets IME composing keys through untouched, even when the focus is unknown', async () => {
+    const { contents, calls } = await scriptedView({ passwords: [], pointed: 'text', focused: true })
+    const before = calls.length
+    for (const input of [
+      { type: 'keyDown', key: 'Process' },
+      { type: 'keyDown', key: 'Process', keyCode: 229 },
+      { type: 'keyDown', key: 'j', isComposing: true },
+      { type: 'keyUp', key: 'j', isComposing: true },
+    ]) {
+      const key = inputEvent()
+      contents.emit('before-input-event', key, input)
+      expect(key.prevented, JSON.stringify(input)).toBe(false)
+    }
+    await settle()
+    expect(contents.replayed).toEqual([])
+    expect(contents.reloads).toBe(0)
+    // Nothing was looked at either.
+    expect(calls.slice(before).map(call => call.method)).not.toContain('Page.getFrameTree')
+  })
+
   it('holds nothing in a page the agent ran no script in', async () => {
     const { registry, views } = setup()
     registry.create('navide.browser', { space: 'agent' }, 'agent')

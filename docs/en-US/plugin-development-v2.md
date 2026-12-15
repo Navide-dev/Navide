@@ -2670,8 +2670,10 @@ someone it is not.
   test for a click, the focused element in an isolated world for a key). On
   a password field the held input is dropped and the page reloads; anywhere
   else it is sent again in order, so an ordinary field keeps everything the
-  agent filled in. A page that cannot be read is treated as a password
-  field. The credential vault reloads such a page the same way before it
+  agent filled in. Keys an input method is composing (Zhuyin, Cangjie, …)
+  are never held: the browser turns input methods off in password fields,
+  and holding them would break the composition. A page that cannot be read
+  is treated as a password field. The credential vault reloads such a page the same way before it
   fills it.
 - **Password fields stay with the user.** Once the user has typed or clicked
   in a document (or the credential vault filled it), the Host guards its

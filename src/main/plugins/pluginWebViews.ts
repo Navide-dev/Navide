@@ -66,6 +66,9 @@ type Listener = (...args: any[]) => void
 export interface WebKeyInput {
   type: string
   key?: string
+  /** An IME is composing (Zhuyin, Cangjie, ...). */
+  isComposing?: boolean
+  keyCode?: number
   shift?: boolean
   control?: boolean
   alt?: boolean
@@ -89,6 +92,11 @@ type SecretProbe = (send: SendCommand) => Promise<boolean>
 export type WebReplayEvent =
   | { type: 'keyDown' | 'keyUp' | 'char'; keyCode: string; modifiers: string[] }
   | { type: 'mouseDown' | 'mouseUp' | 'mouseWheel'; x: number; y: number; button?: 'left' | 'middle' | 'right'; clickCount?: number; modifiers: string[] }
+
+/** A key the IME is handling: composing, or Chromium's 229 "Process" key. */
+export function isImeKey(input: WebKeyInput): boolean {
+  return input.isComposing === true || input.key === 'Process' || input.keyCode === 229
+}
 
 /** DOM key names Electron's accelerator key codes spell differently. */
 const REPLAY_KEY_CODES: Readonly<Record<string, string>> = {
@@ -1059,6 +1067,10 @@ export class PluginWebViewRegistry {
    *  is sent again, in order. Input arriving while it looks is held with it. */
   private secretGate(entry: WebViewEntry, event: { preventDefault(): void }, input: HeldInput): void {
     if (entry.replaying || entry.agentInput > 0 || !entry.agentScriptSinceLoad) return
+    // An IME never composes into a password field (the browser turns it off
+    // there), so composing keys pass untouched: holding and replaying them
+    // would break the composition.
+    if (input.kind === 'key' && isImeKey(input.input)) return
     const type = input.input.type
     if (entry.held !== null) {
       if (type === 'mouseMove') return
