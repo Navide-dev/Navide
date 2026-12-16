@@ -220,12 +220,18 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: (figures, reset times, plan name; never errors or tokens), and _load_cache
 #: restores every vendor's accounts instead of only Claude's. What is read,
 #: when, switch decisions, credentials and failover are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (user, 12-16 a, Navide指揮
+#: dispatch fix/failover-same-account-0258): candidates() reads each slot's
+#: account identity and marks a slot holding the account already in use
+#: excluded "same-account", so an automatic switch never targets the same
+#: login under another slot. A manual switch, detection, the budget and the
+#: restart/resume transaction are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "9778e83c681c8dfd2f776660e64d4acf7bcce50981f0224f5c7b2b769dac8606", frozenset(),
+        "421aeb5d85d84043dd853b5406718520d2d29ad2acb594fdc97b778045692c58", frozenset(),
     ),
 }
 
