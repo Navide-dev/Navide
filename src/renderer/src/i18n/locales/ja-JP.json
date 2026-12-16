@@ -888,7 +888,9 @@
         },
         "full-output": "出力をすべて表示",
         "full-output-loading": "出力全体を読み込んでいます…",
-        "full-output-failed": "出力全体を読み込めませんでした。もう一度クリックして再試行してください。"
+        "full-output-failed": "出力全体を読み込めませんでした。もう一度クリックして再試行してください。",
+        "thinking": "思考",
+        "thinking-redacted": "ログではこの部分が暗号化されているため、表示できません。"
       },
       "your-prompt": {
         "show-all": "全文を表示",

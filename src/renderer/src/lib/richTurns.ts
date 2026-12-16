@@ -56,6 +56,9 @@ const USER_PROMPT_DETAILS = new Set(['user', 'prompt', 'user_message'])
  *  backend's log readers record it (log_readers/base.py *_entry). */
 export type RichStep =
   | { kind: 'text'; text: string; truncated?: boolean }
+  /** What the agent was thinking, as its log keeps it; `redacted`: kept
+   *  only encrypted, no text. */
+  | { kind: 'thinking'; text: string; redacted?: boolean; truncated?: boolean }
   | { kind: 'tool_call'; id: string; name: string; input: string; truncated?: boolean }
   | { kind: 'tool_result'; id: string; output: string; is_error?: boolean; truncated?: boolean }
   /** `path`: the local file the image is in, when the log names or carries it. */
@@ -120,7 +123,7 @@ export function acceptsRichTurns(pane: { isLogin?: boolean } | undefined): boole
   return !!pane && !pane.isLogin
 }
 
-const STEP_KINDS = new Set(['text', 'tool_call', 'tool_result', 'image'])
+const STEP_KINDS = new Set(['text', 'thinking', 'tool_call', 'tool_result', 'image'])
 
 /** The steps an event carries, keeping only well-formed known kinds. */
 function stepsOf(entries: unknown): RichStep[] {

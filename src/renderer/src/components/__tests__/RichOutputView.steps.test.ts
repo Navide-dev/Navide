@@ -161,6 +161,23 @@ describe('RichOutputView steps', () => {
     expect(wrapper.find('[data-testid="rich-tool-live"]').exists()).toBe(false)
   })
 
+  it('shows what the agent was thinking as one line, the whole on a click, and says when the log keeps it encrypted', async () => {
+    const w = view([{ id: 1, prompt: 'go', reply: '', steps: [
+      { kind: 'thinking', text: '**Reading the cart**\n\nThen the tests.' },
+      { kind: 'thinking', text: '', redacted: true },
+      { kind: 'text', text: 'Checking.' },
+    ] } as RichTurn])
+    const rows = w.findAll('[data-testid="rich-step-thinking"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('Reading the cart')
+    expect(rows[0].text()).not.toContain('Then the tests.')
+    await rows[0].find('[data-testid="rich-step-thinking-toggle"]').trigger('click')
+    expect(w.findAll('[data-testid="rich-step-thinking"]')[0].find('strong').text()).toBe('Reading the cart')
+    expect(w.findAll('[data-testid="rich-step-thinking"]')[0].text()).toContain('Then the tests.')
+    expect(rows[1].find('[data-testid="rich-step-thinking-toggle"]').exists()).toBe(false)
+    expect(rows[1].text()).toContain(i18n.global.t('pane.rich.steps.thinking-redacted'))
+  })
+
   it('reads a cut output whole on request and shows it all', async () => {
     const whole = 'x'.repeat(120_000)
     const send = vi.fn().mockResolvedValue({ ok: true, payload: { ok: true, reply: whole, offset: 0, total: whole.length } })

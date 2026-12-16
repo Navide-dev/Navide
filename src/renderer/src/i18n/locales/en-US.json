@@ -888,7 +888,9 @@
         },
         "full-output": "Show full output",
         "full-output-loading": "Reading the full output…",
-        "full-output-failed": "Couldn't read the full output; click to try again."
+        "full-output-failed": "Couldn't read the full output; click to try again.",
+        "thinking": "Thinking",
+        "thinking-redacted": "The log keeps this part encrypted, so it can't be shown."
       },
       "your-prompt": {
         "show-all": "Show all",

@@ -199,6 +199,30 @@ function toggle(set: Set<string>, key: string): void {
         <slot name="text" :out="markdown(item.step.text)" :at="item.at" />
         <p v-if="item.step.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
       </div>
+      <!-- What the agent was thinking: one line, the whole on a click. -->
+      <div v-else-if="item.kind === 'thinking'" class="rich-step rich-thinking" data-testid="rich-step-thinking">
+        <span v-if="item.step.redacted" class="rich-thinking-head is-redacted">
+          <span class="rich-thinking-label">{{ t('pane.rich.steps.thinking') }}</span>
+          <span v-truncate class="rich-tool-summary">{{ t('pane.rich.steps.thinking-redacted') }}</span>
+        </span>
+        <template v-else>
+          <button
+            type="button"
+            class="rich-thinking-head"
+            data-testid="rich-step-thinking-toggle"
+            :aria-expanded="openInput.has(item.key)"
+            @click="toggle(openInput, item.key)"
+          >
+            <span class="rich-tool-caret" :class="{ open: openInput.has(item.key) }" aria-hidden="true">›</span>
+            <span class="rich-thinking-label">{{ t('pane.rich.steps.thinking') }}</span>
+            <span v-if="!openInput.has(item.key)" v-truncate class="rich-tool-summary">{{ firstLine(item.step.text).replace(/\*\*/g, '') }}</span>
+          </button>
+          <div v-if="openInput.has(item.key)" class="rich-thinking-body">
+            <slot name="text" :out="markdown(item.step.text)" :at="item.at" />
+            <p v-if="item.step.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
+          </div>
+        </template>
+      </div>
       <div v-else-if="item.kind === 'image'" class="rich-step rich-step-image" data-testid="rich-step-image">
         <img
           v-if="item.path && thumbs.get(item.path)"
@@ -519,6 +543,31 @@ function toggle(set: Set<string>, key: string): void {
   padding: 4px 10px 8px;
   border-top: 1px solid var(--border-muted);
 }
+/* Thinking: quieter than the agent's words. */
+.rich-thinking-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.rich-thinking-head.is-redacted { cursor: default; }
+.rich-thinking-label { flex: none; font-style: italic; }
+.rich-thinking-body {
+  margin: 2px 0 4px 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-muted);
+  color: var(--text-secondary);
+}
+
 /* A whole output: pieces laid out only when in view. */
 .rich-tool-piece {
   display: block;

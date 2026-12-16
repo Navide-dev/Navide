@@ -153,6 +153,16 @@ def text_entry(text: str) -> dict[str, Any]:
     return {"kind": "text", "text": body, **({"truncated": True} if cut else {})}
 
 
+def thinking_entry(text: str, *, redacted: bool = False) -> dict[str, Any]:
+    """What the agent was thinking mid-turn, exactly as its log keeps it (a
+    summary, for most models). ``redacted``: the log keeps this part only
+    encrypted, so there is no text to show."""
+    if redacted:
+        return {"kind": "thinking", "text": "", "redacted": True}
+    body, cut = _capped(text, ENTRY_TEXT_MAX_CHARS)
+    return {"kind": "thinking", "text": body, **({"truncated": True} if cut else {})}
+
+
 def tool_call_entry(call_id: str, name: str, tool_input: Any) -> dict[str, Any]:
     """A tool the agent called; its input as the log records it, capped."""
     if isinstance(tool_input, str):

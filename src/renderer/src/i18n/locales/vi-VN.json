@@ -888,7 +888,9 @@
         },
         "full-output": "Hiện toàn bộ đầu ra",
         "full-output-loading": "Đang đọc toàn bộ đầu ra…",
-        "full-output-failed": "Không đọc được toàn bộ đầu ra; bấm để thử lại."
+        "full-output-failed": "Không đọc được toàn bộ đầu ra; bấm để thử lại.",
+        "thinking": "Suy nghĩ",
+        "thinking-redacted": "Nhật ký chỉ lưu phần này ở dạng mã hóa nên không thể hiển thị."
       },
       "your-prompt": {
         "show-all": "Hiện toàn bộ",

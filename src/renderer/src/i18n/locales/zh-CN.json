@@ -888,7 +888,9 @@
         },
         "full-output": "显示完整输出",
         "full-output-loading": "正在读取完整输出…",
-        "full-output-failed": "读不到完整输出；可再点一次重试。"
+        "full-output-failed": "读不到完整输出；可再点一次重试。",
+        "thinking": "想法",
+        "thinking-redacted": "记录里这段只有加密内容，无法显示。"
       },
       "your-prompt": {
         "show-all": "显示全文",

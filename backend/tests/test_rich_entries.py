@@ -56,7 +56,9 @@ def test_claude_records_the_steps_of_a_turn(tmp_path: Path, monkeypatch: pytest.
     prompt = by_detail[0]
     assert prompt[2] == [{"kind": "prompt", "text": "Fix " + "x" * 600}]
     assert events[0].text == ("Fix " + "x" * 600)[:500]  # every other consumer still reads 500
+    # Thinking is a step too, as the log keeps it.
     assert by_detail[1][2] == [
+        {"kind": "thinking", "text": "hmm"},
         {"kind": "text", "text": "Let me look."},
         tool_call_entry("tu1", "Bash", {"command": "ls"}),
     ]

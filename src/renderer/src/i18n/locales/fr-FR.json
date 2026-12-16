@@ -888,7 +888,9 @@
         },
         "full-output": "Afficher toute la sortie",
         "full-output-loading": "Lecture de toute la sortie…",
-        "full-output-failed": "Impossible de lire toute la sortie ; cliquez pour réessayer."
+        "full-output-failed": "Impossible de lire toute la sortie ; cliquez pour réessayer.",
+        "thinking": "Réflexion",
+        "thinking-redacted": "Le journal conserve cette partie chiffrée ; elle ne peut pas être affichée."
       },
       "your-prompt": {
         "show-all": "Tout afficher",

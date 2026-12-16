@@ -228,7 +228,7 @@ function rawFor(node: HTMLElement): string | null {
     if (node.dataset.full !== undefined) return fullText(turn) || turn.reply
     if (node.dataset.step === undefined) return turn.reply
     const s = step(node.dataset.step)
-    return s?.kind === 'text' ? s.text : null
+    return s?.kind === 'text' || s?.kind === 'thinking' ? s.text : null
   }
   const card = node.closest<HTMLElement>('.rich-tool')
   if (!card) return null

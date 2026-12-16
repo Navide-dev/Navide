@@ -888,7 +888,9 @@
         },
         "full-output": "Mostrar la salida completa",
         "full-output-loading": "Leyendo la salida completa…",
-        "full-output-failed": "No se pudo leer la salida completa; haz clic para reintentar."
+        "full-output-failed": "No se pudo leer la salida completa; haz clic para reintentar.",
+        "thinking": "Razonamiento",
+        "thinking-redacted": "El registro guarda esta parte cifrada, así que no se puede mostrar."
       },
       "your-prompt": {
         "show-all": "Mostrar todo",

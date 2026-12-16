@@ -888,7 +888,9 @@
         },
         "full-output": "Ganze Ausgabe anzeigen",
         "full-output-loading": "Ganze Ausgabe wird gelesen…",
-        "full-output-failed": "Die ganze Ausgabe ließ sich nicht lesen; zum erneuten Versuch klicken."
+        "full-output-failed": "Die ganze Ausgabe ließ sich nicht lesen; zum erneuten Versuch klicken.",
+        "thinking": "Überlegung",
+        "thinking-redacted": "Das Protokoll speichert diesen Teil verschlüsselt, daher lässt er sich nicht anzeigen."
       },
       "your-prompt": {
         "show-all": "Alles anzeigen",
