@@ -1517,6 +1517,24 @@ describe('filling a sign-in from the credential vault', () => {
     await expect(image).resolves.toEqual({ dataUrl: '' })
   })
 
+  it('throws away the pane\'s live thumbnail when a fill and a new page both landed while it was taken', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let painted!: () => void
+    let asked = false
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = async () => { asked = true; await new Promise<void>(resolve => { painted = resolve }); return capturePage() }
+    const image = harness.registry.paneShot('p-a')
+    while (!asked) await new Promise(resolve => setTimeout(resolve, 0))
+    await harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())
+    contents.emit('did-navigate')
+    painted()
+    await expect(image).resolves.toEqual({ dataUrl: '' })
+  })
+
   it('throws away a screenshot or a card image taken while a fill landed', async () => {
     const { registry, viewId, contents } = agentView()
     const page = signInPage(contents)
