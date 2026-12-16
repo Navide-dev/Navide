@@ -118,6 +118,19 @@ describe('dispatchWebBridge', () => {
     expect(registry.list('acme.web')[0]).toMatchObject({ url: 'https://mail.example.com/inbox/secret-thread', title: 'Secret thread - Mail' })
   })
 
+  it('lists a Space the user took over without where the user went', async () => {
+    const { registry, guests } = setup()
+    const agent = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
+    guests[0]!.webContents.getURL = () => 'https://bank.example.com/account'
+    guests[0]!.webContents.getTitle = () => 'My account'
+    registry.takeControl('acme.web', agent.viewId)
+    const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(listed.views[0]).toMatchObject({ viewId: agent.viewId, control: 'user', url: '', title: '' })
+    registry.returnControl('acme.web', agent.viewId)
+    const back = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(back.views[0]).toMatchObject({ control: 'agent', url: 'https://bank.example.com/account', title: 'My account' })
+  })
+
   it('refuses invalid requests and another plugin\'s views', async () => {
     const { registry } = setup()
     const { viewId } = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
@@ -186,7 +199,8 @@ describe('dispatchWebBridge', () => {
     for (const viewId of [handed.viewId, taken.viewId]) {
       await dispatchWebBridge(registry, 'acme.web', 'cdp', { viewId, method: 'Page.getNavigationHistory' }, paneB)
     }
-    expect(sent).toEqual(['Page.enable', 'Page.getNavigationHistory', 'Page.enable', 'Page.getNavigationHistory'])
+    // Each hand-over first has the Host read the page to empty its password fields.
+    expect(sent).toEqual(['DOMSnapshot.captureSnapshot', 'DOMSnapshot.captureSnapshot', 'Page.enable', 'Page.getNavigationHistory', 'Page.enable', 'Page.getNavigationHistory'])
     const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}, paneB) as unknown as { views: WebViewInfo[] }
     expect(listed.views.map(view => view.viewId)).toEqual([handed.viewId, taken.viewId])
   })

@@ -10,6 +10,10 @@ import {
   snapshotFields,
   typeIntoField,
   SecretScanError,
+  SECRET_SCRIPT_METHODS,
+  clearSecretFields,
+  holdsAny,
+  redactSecrets,
   type SendCommand,
 } from './webSecretGuard'
 import { credentialOrigin } from '../webCredentials/webCredentialStore'
@@ -67,6 +71,8 @@ export type WebFillOutcome = 'filled' | 'no-field' | 'origin-mismatch' | 'not-ht
 export const FILL_RELOAD_WAIT_MS = 15_000
 /** How long a fill waits to read the page's fields. */
 const FILL_READ_WAIT_MS = 5_000
+/** How long returning control waits to empty the page's password fields. */
+const CLEAR_WAIT_MS = 5_000
 
 async function snapshotFieldsOf(send: SendCommand): Promise<ReturnType<typeof snapshotFields>> {
   return snapshotFields(await send('DOMSnapshot.captureSnapshot', { ...GUARD_SNAPSHOT_PARAMS }))
@@ -254,6 +260,13 @@ interface WebViewEntry {
   agentInput: number
   /** The credential vault is filling this view: the agent's cdp waits it out. */
   filling: boolean
+  /** Passwords the credential vault filled into the current document: the
+   *  agent reads none of them back, and runs no script while a field holds
+   *  one. Cleared by the next document. */
+  filledSecrets: Set<string>
+  /** Set while the Host empties password fields before handing the page back:
+   *  the agent's next `cdp` or fill waits for it. */
+  clearing: Promise<void> | null
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
@@ -356,6 +369,8 @@ export class PluginWebViewRegistry {
       rect: null,
       agentInput: 0,
       filling: false,
+      filledSecrets: new Set(),
+      clearing: null,
       agentScriptSinceLoad: false,
       openerViewId,
       dialog: null,
@@ -447,9 +462,11 @@ export class PluginWebViewRegistry {
     this.changed(pluginId)
   }
 
-  /** `web.setOwner` (user gesture): hand a Space to the agent or take it back. */
+  /** `web.setOwner` (user gesture): hand a Space to the agent or take it back.
+   *  A Space the user drove goes to agents with its password fields empty. */
   setOwner(pluginId: string, viewId: string, owner: WebViewOwner): void {
     const entry = this.entry(pluginId, viewId)
+    if (owner === 'agent' && entry.control !== 'agent') this.startClearing(entry)
     entry.owner = owner
     // A Space the user hands to agents has no pane: any pane may use it.
     entry.agentPane = null
@@ -467,10 +484,12 @@ export class PluginWebViewRegistry {
     this.changed(pluginId)
   }
 
-  /** `web.returnControl` (user gesture): the agent may drive its view again. */
+  /** `web.returnControl` (user gesture): the agent may drive its view again,
+   *  once the page's password fields are empty (see clearSecretsForAgent). */
   returnControl(pluginId: string, viewId: string): void {
     const entry = this.entry(pluginId, viewId)
     if (entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
+    if (entry.control !== 'agent') this.startClearing(entry)
     entry.control = 'agent'
     entry.reason = undefined
     if (entry.state === 'need-action') entry.state = 'running'
@@ -497,7 +516,8 @@ export class PluginWebViewRegistry {
   /** `byAgent`: the bridge may only close the agent's own views. */
   close(pluginId: string, viewId: string, byAgent: boolean, caller?: WebAgentCaller): void {
     const entry = this.entry(pluginId, viewId, caller)
-    if (byAgent && entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
+    // The agent closes neither the user's Space nor one the user is driving.
+    if (byAgent) this.assertAgentInControl(entry)
     this.destroyEntry(entry)
     this.changed(pluginId)
   }
@@ -512,6 +532,10 @@ export class PluginWebViewRegistry {
   ): Promise<unknown> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
+    if (entry.clearing !== null) {
+      await entry.clearing
+      this.assertAgentInControl(entry)
+    }
     // No script, focus change or navigation may slip in between the reload
     // and the typing of a sign-in.
     if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: try again once the sign-in is filled' })
@@ -526,13 +550,21 @@ export class PluginWebViewRegistry {
     }
     const contents = entry.view.webContents
     this.ensureDebugger(entry)
+    if (entry.filledSecrets.size > 0 && SECRET_SCRIPT_METHODS.has(method)) await this.refuseScriptOverFill(entry)
     const script = method === 'Runtime.evaluate' || method === 'Runtime.callFunctionOn'
     if (script) entry.agentScriptSinceLoad = true
     const input = method.startsWith('Input.')
     if (input) entry.agentInput += 1
     try {
-      if (method === 'Page.captureScreenshot') return await this.captureScreenshot(entry, params)
-      const result = await contents.debugger.sendCommand(method, params)
+      if (method === 'Page.captureScreenshot') {
+        const shot = await this.captureScreenshot(entry, params)
+        // Taken over while the frame was read: what the user did is not the agent's.
+        this.assertAgentInControl(entry)
+        return shot
+      }
+      const raw = await contents.debugger.sendCommand(method, params)
+      this.assertAgentInControl(entry)
+      const result = entry.filledSecrets.size > 0 ? redactSecrets(raw, [...entry.filledSecrets]) : raw
       if (uploaded === null) return result
       // Disclose, don't restrict: the view info and the agent's own result
       // both say what went where, and flag names that look like secrets.
@@ -549,6 +581,8 @@ export class PluginWebViewRegistry {
       }
     } catch (error) {
       if (error instanceof WebViewError) throw error
+      // A takeover detaches the debugger under a command in flight: say why.
+      if (entry.owner !== 'agent' || entry.control !== 'agent') this.assertAgentInControl(entry)
       throw new WebViewError('CDP_ERROR', { message: cdpMessage(error) })
     } finally {
       if (input) entry.agentInput -= 1
@@ -602,6 +636,10 @@ export class PluginWebViewRegistry {
   ): Promise<WebFillOutcome> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
+    if (entry.clearing !== null) {
+      await entry.clearing
+      this.assertAgentInControl(entry)
+    }
     const contents = entry.view.webContents
     if (contents.isDestroyed()) throw new WebViewError('INVALID_ARGUMENT')
     if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: another sign-in is being filled' })
@@ -643,6 +681,8 @@ export class PluginWebViewRegistry {
           await typeIntoField(send, target.username, secret.username)
           unchanged()
         }
+        // Guarded before the first character lands: no read can race the typing.
+        entry.filledSecrets.add(secret.password)
         await typeIntoField(send, target.password, secret.password)
         return 'filled'
       } catch (error) {
@@ -675,6 +715,57 @@ export class PluginWebViewRegistry {
   /** The Host's own CDP channel to a view (never the plugin's allowlist). */
   private hostSend(entry: WebViewEntry): (method: string, params?: Record<string, unknown>) => Promise<unknown> {
     return (method, params) => entry.view.webContents.debugger.sendCommand(method, params)
+  }
+
+  /** Script while a vault-filled password is still in a field could read it:
+   *  refused until the field changes or the page is replaced. A page that
+   *  cannot be read is refused too. */
+  private async refuseScriptOverFill(entry: WebViewEntry): Promise<void> {
+    const fields = await withTimeout(snapshotFieldsOf(this.hostSend(entry)), FILL_READ_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT)
+    if (fields === TIMED_OUT) {
+      throw new WebViewError('CDP_ERROR', { message: 'credential-filled: the page could not be read, so script stays refused' })
+    }
+    if (holdsAny(fields, entry.filledSecrets)) {
+      throw new WebViewError('CAPABILITY_DENIED', {
+        message: 'credential-filled: a password the credential vault filled is still in this page; script runs once it is submitted or the page changes',
+      })
+    }
+    entry.filledSecrets.clear()
+  }
+
+  /** Before the agent gets a page the user drove back: empty every password
+   *  field holding a value, so nothing the user typed is left for the agent
+   *  to read. Over the Host's own debugger session, attached for this only.
+   *  A page that cannot be read or emptied in time is reloaded instead. */
+  private startClearing(entry: WebViewEntry): void {
+    const run: Promise<void> = (entry.clearing ?? Promise.resolve())
+      .then(() => this.clearSecretsForAgent(entry))
+      .finally(() => { if (entry.clearing === run) entry.clearing = null })
+    entry.clearing = run
+  }
+
+  private async clearSecretsForAgent(entry: WebViewEntry): Promise<void> {
+    const contents = entry.view.webContents
+    if (contents.isDestroyed()) return
+    const attachedHere = !contents.debugger.isAttached()
+    try {
+      if (attachedHere) contents.debugger.attach(CDP_PROTOCOL_VERSION)
+      const send = this.hostSend(entry)
+      const cleared = await withTimeout((async () => clearSecretFields(send, await snapshotFieldsOf(send)))(), CLEAR_WAIT_MS)
+      if (cleared === TIMED_OUT) throw new SecretScanError('clear-timeout')
+      if (cleared > 0) this.deps.log?.(`[plugin-web] emptied ${cleared} password field(s) in view ${entry.viewId} before returning it to the agent`)
+    } catch (error) {
+      this.deps.log?.(`[plugin-web] reloading view ${entry.viewId}: its password fields could not be emptied (${cdpMessage(error)})`)
+      if (!contents.isDestroyed()) contents.reload()
+    } finally {
+      if (attachedHere) {
+        try {
+          if (!contents.isDestroyed() && contents.debugger.isAttached()) contents.debugger.detach()
+        } catch {
+          /* The page already dropped it. */
+        }
+      }
+    }
   }
 
   /** Page.captureScreenshot that cannot hang: when no frame comes in time,
@@ -738,7 +829,10 @@ export class PluginWebViewRegistry {
   private assertAgentInControl(entry: WebViewEntry): void {
     if (entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
     if (entry.control !== 'agent') {
-      throw new WebViewError('USER_IN_CONTROL', { reason: entry.reason ?? 'manual_takeover' })
+      throw new WebViewError('USER_IN_CONTROL', {
+        reason: entry.reason ?? 'manual_takeover',
+        message: 'USER_IN_CONTROL: the user has taken over this view; nothing the agent sends runs, reads or captures it until the user hands it back',
+      })
     }
   }
 
@@ -1021,6 +1115,7 @@ export class PluginWebViewRegistry {
     // with it any script the agent left there; in-page navigations do not.
     contents.on('did-navigate', () => {
       entry.agentScriptSinceLoad = false
+      entry.filledSecrets.clear()
       entry.dialog = null
     })
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {

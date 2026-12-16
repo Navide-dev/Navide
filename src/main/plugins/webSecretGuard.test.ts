@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSecretField, signInFields, snapshotFields } from './webSecretGuard'
+import { SECRET_MASK, clearSecretFields, isSecretField, redactSecrets, signInFields, snapshotFields } from './webSecretGuard'
 
 describe('snapshotFields', () => {
   it('reads inputs and textareas with their attributes, values and frame', () => {
@@ -67,5 +67,46 @@ describe('signInFields', () => {
   it('skips disabled and read-only fields', () => {
     const fields = [field(1, { type: 'text' }), field(2, { type: 'password', disabled: '' }), field(3, { type: 'password' })]
     expect(signInFields(fields, 'https://example.com')?.password.backendNodeId).toBe(3)
+  })
+})
+
+describe('redactSecrets', () => {
+  // Fake values built at run time: nothing here is a real secret.
+  const long = ['pw', Math.random().toString(36).slice(2, 10)].join('-')
+
+  it('masks a secret wherever it appears, keys included, and a short one only as a whole string', () => {
+    const value = { a: `before ${long} after`, list: [long, 'ab', 'xaby'], [long]: 1, n: 3, nil: null }
+    expect(redactSecrets(value, [long, 'ab'])).toEqual({
+      a: `before ${SECRET_MASK} after`, list: [SECRET_MASK, SECRET_MASK, 'xaby'], [SECRET_MASK]: 1, n: 3, nil: null,
+    })
+  })
+
+  it('returns the value untouched with no secrets, and escapes regex characters', () => {
+    const value = { a: 'x' }
+    expect(redactSecrets(value, [])).toBe(value)
+    expect(redactSecrets('a.b*c+d and axbbc', ['.b*c+'])).toBe(`a${SECRET_MASK}d and axbbc`)
+  })
+})
+
+describe('clearSecretFields', () => {
+  it('empties only password fields holding a value, one isolated world per frame', async () => {
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
+    const send = async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 4 }
+      if (method === 'DOM.resolveNode') return { object: { objectId: `o-${String(params?.backendNodeId)}` } }
+      return {}
+    }
+    const base = { frameId: 'f', documentUrl: '', nodeName: 'INPUT', attributes: {} }
+    const cleared = await clearSecretFields(send, [
+      { ...base, backendNodeId: 1, secret: true, value: 'typed' },
+      { ...base, backendNodeId: 2, secret: true, value: '' },
+      { ...base, backendNodeId: 3, secret: false, value: 'alice' },
+      { ...base, backendNodeId: 4, secret: true, value: 'again' },
+    ])
+    expect(cleared).toBe(2)
+    expect(calls.filter(call => call.method === 'Page.createIsolatedWorld')).toHaveLength(1)
+    expect(calls.filter(call => call.method === 'Runtime.callFunctionOn').map(call => call.params?.objectId)).toEqual(['o-1', 'o-4'])
+    expect(calls.filter(call => call.method === 'Runtime.releaseObject')).toHaveLength(2)
   })
 })
