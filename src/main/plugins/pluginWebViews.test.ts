@@ -580,10 +580,35 @@ describe('the user takes over: the agent waits', () => {
       if (method === 'DOM.resolveNode') throw new Error('No node with given id')
       return send(method, params)
     }
+    contents.reload = () => {
+      contents.reloads += 1
+      contents.emit('did-navigate')
+      contents.emit('did-stop-loading')
+    }
     registry.takeControl('navide.browser', viewId)
     registry.returnControl('navide.browser', viewId)
     await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
     expect(contents.reloads).toBe(1)
+  })
+
+  it('keeps the user in control when that reload does not bring a new page', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    passwordPage(contents, typedPassword)
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOM.resolveNode') throw new Error('No node with given id')
+      return send(method, params)
+    }
+    // Loading stops, but no new document committed: the typed page is still there.
+    contents.reload = () => { contents.reloads += 1; contents.emit('did-stop-loading') }
+    registry.takeControl('navide.browser', viewId)
+    registry.returnControl('navide.browser', viewId)
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'read()' }))
+      .rejects.toMatchObject({ code: 'USER_IN_CONTROL' })
+    expect(registry.list('navide.browser')[0].control).toBe('user')
+    expect(contents.sent.filter(call => call.params?.expression === 'read()')).toEqual([])
   })
 
   it('also empties them when the user hands a Space they drove to agents', async () => {
@@ -1396,6 +1421,11 @@ describe('filling a sign-in from the credential vault', () => {
     const read = await registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {}) as { strings: string[] }
     expect(JSON.stringify(read)).not.toContain(value.password)
     expect(read.strings[5]).toBe('••••••')
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    // The agent's own typing alters the field; script still waits for a new page.
+    await registry.cdp('navide.browser', viewId, 'Input.insertText', { text: 'x' })
+    filled = false
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
       .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
     expect(page.filter(call => call.params?.expression === 'steal()')).toEqual([])

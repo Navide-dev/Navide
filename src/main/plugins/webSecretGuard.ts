@@ -187,11 +187,6 @@ export function redactSecrets<T>(value: T, secrets: readonly string[]): T {
   return walk(value) as T
 }
 
-/** Whether any field still holds one of `values`. */
-export function holdsAny(fields: readonly SnapshotField[], values: ReadonlySet<string>): boolean {
-  return fields.some(field => field.value !== '' && values.has(field.value))
-}
-
 const CLEAR_FUNCTION = 'function () { this.value = ""; ' +
   'this.dispatchEvent(new Event("input", { bubbles: true })); ' +
   'this.dispatchEvent(new Event("change", { bubbles: true })) }'

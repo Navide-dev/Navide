@@ -2666,7 +2666,8 @@ someone it is not.
   debugger session in an isolated world (input and change events tell the
   page), so the agent cannot read what the user typed; the agent's next `cdp`
   or fill waits for that. A page that cannot be read or emptied within 5
-  seconds is reloaded instead. Residual risk: script the agent already started in the
+  seconds is reloaded instead, and the agent waits for the new document; if
+  none commits, the view stays with the user. Residual risk: script the agent already started in the
   page (for example a timer from `Runtime.evaluate`) keeps running after the
   detach, because the page itself is not reloaded. A new document (a reload
   or another full navigation; not an in-page one) clears it, and the
@@ -2711,8 +2712,9 @@ someone it is not.
   new document, a reload), every `cdp` result has the filled password
   replaced by `••••••`, and script (`Runtime.evaluate`,
   `Runtime.callFunctionOn`) is `CAPABILITY_DENIED` (`credential-filled`)
-  while a field still holds it. A form that signs in without loading a new
-  document keeps script refused until the field changes. Screenshots show
+  until a new document loads, whatever the fields hold then (the agent's own
+  input could alter the value). A form that signs in without loading a new
+  document keeps script refused until the agent or the user reloads. Screenshots show
   the field masked, as the page draws it. The saved origin is kept in
   the system store item too, so an edited index cannot send a sign-in to
   another site.
