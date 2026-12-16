@@ -996,6 +996,20 @@ describe('attach and lifecycle', () => {
     expect(registry.paneView('p-a')).toMatchObject({ control: 'agent' })
     expect(registry.paneEmbed('p-a', rect, panel)).toBe(false)
     expect(registry.paneEmbed('p-none', rect, panel)).toBe(false)
+    // A newer view of the pane takes the panel's place: the earlier one leaves.
+    registry.paneControl('p-a', true)
+    registry.paneEmbed('p-a', rect, panel)
+    const second = registry.create('navide.browser', { space: 'agent2' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    registry.paneControl('p-a', true)
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+    expect(panel.children).toEqual([views[1]])
+    registry.paneEmbed('p-a', rect, panel)
+    expect(registry.paneEmbed('p-a', null, panel)).toBe(true)
+    expect(panel.children).toHaveLength(0)
+    // Handing the view to the user's own Space takes it off the panel too.
+    registry.paneEmbed('p-a', rect, panel)
+    registry.setOwner('navide.browser', second.viewId, 'user')
+    expect(panel.children).toHaveLength(0)
     expect(registry.paneView('p-none')).toBeNull()
     expect(() => registry.paneControl('p-none', true)).toThrow(WebViewError)
     void viewId

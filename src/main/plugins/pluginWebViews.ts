@@ -561,6 +561,8 @@ export class PluginWebViewRegistry {
     const entry = this.entry(pluginId, viewId)
     if (owner === 'agent' && entry.control !== 'agent') this.startClearing(entry)
     entry.owner = owner
+    // The browser panel shows a pane's view; one with no pane leaves it.
+    if (entry.host?.key.startsWith(PANE_PANEL_HOST)) this.detachEntry(entry)
     // A Space the user hands to agents has no pane: any pane may use it.
     entry.agentPane = null
     entry.control = owner
@@ -981,15 +983,15 @@ export class PluginWebViewRegistry {
    *  removed with a null rect, and refused (false) while the agent drives. */
   paneEmbed(paneId: string, rect: WebViewRect | null, surface: WebHostSurface): boolean {
     const entry = this.paneEntry(paneId)
-    if (!entry) return false
-    if (!rect) {
-      if (entry.host?.key === surface.key) {
-        this.detachEntry(entry)
-        this.changed(entry.pluginId)
-      }
-      return true
+    // Whatever else the panel shows goes: an earlier view of this pane, or
+    // every view on it when the panel lets go.
+    for (const other of this.views.values()) {
+      if (other.host?.key !== surface.key || (rect && other === entry)) continue
+      this.detachEntry(other)
+      this.changed(other.pluginId)
     }
-    if (entry.control !== 'user') return false
+    if (!rect) return true
+    if (!entry || entry.control !== 'user') return false
     if (entry.host && entry.host.key !== surface.key) this.detachEntry(entry)
     if (!entry.host) {
       surface.addChildView(entry.view)
