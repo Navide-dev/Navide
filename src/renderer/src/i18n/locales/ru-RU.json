@@ -9242,6 +9242,7 @@
       },
       "excluded": {
         "current": "текущий аккаунт",
+        "same-account": "тот же аккаунт, что и текущий",
         "signed-out": "вход не выполнен",
         "expired": "срок входа истёк",
         "login-pending": "выполняется вход",
@@ -9999,6 +10000,7 @@
     "auto-switch-cancel": "Отменить",
     "auto-switch-tag-queued": "В очереди → {to}",
     "auto-switch-tag-next": "Следующий",
+    "auto-switch-tag-same": "Тот же аккаунт",
     "auto-switch-goto-accounts": "Состояние и журнал переключений — в разделе «Аккаунты» ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Переключение",

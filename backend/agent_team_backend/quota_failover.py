@@ -583,6 +583,25 @@ def _jwt_claims(token: object) -> dict[str, Any]:
     return decoded if isinstance(decoded, dict) else {}
 
 
+def claude_account_identity(account: dict[str, Any]) -> dict[str, str | None]:
+    """``{"id", "email"}`` of a claude ``oauthAccount`` record."""
+    uuid_ = str(account.get("accountUuid") or "").strip()
+    org = str(account.get("organizationUuid") or "").strip()
+    email = str(account.get("emailAddress") or "").strip().lower()
+    return {"id": f"{uuid_}|{org}" if uuid_ else None, "email": email or None}
+
+
+def same_account(a: dict[str, str | None], b: dict[str, str | None]) -> bool:
+    """Whether two ``account_identity`` results name one account: by the
+    stable id when both carry one (one email can hold a personal and a team
+    account), else by email. Nothing comparable is not a match."""
+    if a.get("id") and b.get("id"):
+        return a["id"] == b["id"]
+    if a.get("email") and b.get("email"):
+        return a["email"] == b["email"]
+    return False
+
+
 def account_identity(
     vault: Any, agent_key: str, slot_id: str | None, scope: str | None, *, creds: Any = None,
 ) -> dict[str, str | None]:
@@ -607,12 +626,7 @@ def account_identity(
     try:
         if agent_key == "claude":
             account = creds.account if isinstance(getattr(creds, "account", None), dict) else {}
-            uuid_ = str(account.get("accountUuid") or "").strip()
-            org = str(account.get("organizationUuid") or "").strip()
-            out["id"] = f"{uuid_}|{org}" if uuid_ else None
-            email = str(account.get("emailAddress") or "").strip().lower()
-            out["email"] = email or None
-            return out
+            return claude_account_identity(account)
         if agent_key == "codex":
             import json
 
@@ -829,6 +843,7 @@ def rank_candidates(
     now: float,
     ledger_vetoes: set[str] | None = None,
     slot_order: list[str] | None = None,
+    same_account_slots: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Order the accounts a switch may target. Excluded rows stay in the
     result with ``excluded`` set so the UI can say *why* nobody is eligible
@@ -843,7 +858,9 @@ def rank_candidates(
     are never compared across vendors — the caller passes one vendor's
     slots. ``slot_order`` is the user's own ranking: an eligible account is
     placed by its position there first, accounts it does not list after
-    every listed one, and the quota ranking only breaks the rest."""
+    every listed one, and the quota ranking only breaks the rest.
+    ``same_account_slots`` are other slots holding the account already in
+    use: switching to one changes nothing, so none is a target."""
     rows: list[dict[str, Any]] = []
     for slot_id in slot_ids:
         snap = snapshots.get(slot_id)
@@ -852,6 +869,8 @@ def rank_candidates(
         excluded: str | None = None
         if slot_id == current_slot_id:
             excluded = "current"
+        elif slot_id in (same_account_slots or ()):
+            excluded = "same-account"
         elif slot_id in tried:
             excluded = "tried"
         elif login != "ok":
@@ -2036,18 +2055,64 @@ class QuotaFailoverService:
             snapshots[current] = service.snapshots[agent_key]
         # One thread hop for every blocking read (Keychain-backed slot reads,
         # the ledger): the ranking is consulted on the hot path of a report.
-        def _blocking() -> tuple[dict[str, str | None], set[str]]:
+        def _blocking() -> tuple[dict[str, str | None], set[str], set[str]]:
             states = {slot_id: self._login_state(agent_key, slot_id) for slot_id in slot_ids}
-            return states, self._ledger_vetoes(agent_key, slot_ids, snapshots)
+            return states, self._ledger_vetoes(agent_key, slot_ids, snapshots), \
+                self._same_account_slots(agent_key, slot_ids, current)
 
-        login_states, vetoes = await vault_to_thread(_blocking)
+        login_states, vetoes, same = await vault_to_thread(_blocking)
         incident = self._open_incident_for_scope(agent_key, capability(agent_key)["authScope"])
         tried = set(incident.tried) if incident is not None else set()
         return rank_candidates(
             slot_ids=slot_ids, current_slot_id=current, snapshots=snapshots,
             login_states=login_states, tried=tried, now=self._now(), ledger_vetoes=vetoes,
             slot_order=doc.get("slotOrder", {}).get(agent_key),
+            same_account_slots=same,
         )
+
+    def _slot_identity(self, agent_key: str, slot_id: str) -> dict[str, str | None]:
+        """Whose login a slot's panes run on: a claude account signed in
+        inside its own config dir runs on that login, any other slot on its
+        stored credential. Blocking (Keychain) — thread it."""
+        from . import app
+
+        vault = app.credential_vault
+        if agent_key == "claude" and slot_id != DEFAULT_SLOT_ID and self._runs_in_own_dir(slot_id):
+            return claude_account_identity(vault.account_dir_identity(slot_id) or {})
+        return account_identity(vault, agent_key, slot_id, scope_of(agent_key, self._profile(agent_key, slot_id)))
+
+    @staticmethod
+    def _runs_in_own_dir(slot_id: str) -> bool:
+        from . import app, claude_switch_dirs
+
+        vault = app.credential_vault
+        return claude_switch_dirs.signed_in(vault, slot_id) and not claude_switch_dirs.is_home(vault, slot_id)
+
+    def _same_account_slots(self, agent_key: str, slot_ids: list[str], current: str) -> set[str]:
+        """Slots other than ``current`` that hold the account ``current``
+        runs on: its own identity, and the live login when its panes run on
+        that. Unreadable identities match nothing. Blocking — thread it."""
+        from . import app
+
+        try:
+            in_use = [self._slot_identity(agent_key, current)]
+            if not (agent_key == "claude" and current != DEFAULT_SLOT_ID and self._runs_in_own_dir(current)):
+                scope = scope_of(agent_key, self._profile(agent_key, current))
+                in_use.append(account_identity(app.credential_vault, agent_key, None, scope))
+        except Exception:  # noqa: BLE001
+            log.exception("quota_failover: reading the account in use failed")
+            return set()
+        same: set[str] = set()
+        for slot_id in slot_ids:
+            if slot_id == current:
+                continue
+            try:
+                identity = self._slot_identity(agent_key, slot_id)
+            except Exception:  # noqa: BLE001
+                continue
+            if any(same_account(identity, used) for used in in_use):
+                same.add(slot_id)
+        return same
 
     async def holds_limit_notice(self, agent_key: str) -> bool:
         """Whether a chat should hold its "wait for the reset" notice for a pane of

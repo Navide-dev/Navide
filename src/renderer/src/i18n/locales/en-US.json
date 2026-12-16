@@ -9242,6 +9242,7 @@
       },
       "excluded": {
         "current": "current account",
+        "same-account": "same account as the current one",
         "signed-out": "not signed in",
         "expired": "sign-in expired",
         "login-pending": "signing in",
@@ -9999,6 +10000,7 @@
     "auto-switch-cancel": "Cancel",
     "auto-switch-tag-queued": "Queued → {to}",
     "auto-switch-tag-next": "Next",
+    "auto-switch-tag-same": "Same account",
     "auto-switch-goto-accounts": "See its status and the switch log under Accounts ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Switch",

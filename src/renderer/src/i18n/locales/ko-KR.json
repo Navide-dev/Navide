@@ -9242,6 +9242,7 @@
       },
       "excluded": {
         "current": "현재 계정",
+        "same-account": "현재 계정과 같은 계정",
         "signed-out": "로그인 안 됨",
         "expired": "로그인 만료",
         "login-pending": "로그인 중",
@@ -9999,6 +10000,7 @@
     "auto-switch-cancel": "대기 취소",
     "auto-switch-tag-queued": "대기 → {to}",
     "auto-switch-tag-next": "다음",
+    "auto-switch-tag-same": "같은 계정",
     "auto-switch-goto-accounts": "'계정' 페이지에서 상태와 전환 기록 보기 ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "전환",

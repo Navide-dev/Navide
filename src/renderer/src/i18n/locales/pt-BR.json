@@ -9242,6 +9242,7 @@
       },
       "excluded": {
         "current": "conta atual",
+        "same-account": "mesma conta que a atual",
         "signed-out": "sem login",
         "expired": "login expirado",
         "login-pending": "login em andamento",
@@ -9999,6 +10000,7 @@
     "auto-switch-cancel": "Cancelar",
     "auto-switch-tag-queued": "Na fila → {to}",
     "auto-switch-tag-next": "Próxima",
+    "auto-switch-tag-same": "Mesma conta",
     "auto-switch-goto-accounts": "Ver o status e o registro de trocas em Contas ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Troca",
