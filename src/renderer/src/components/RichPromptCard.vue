@@ -407,8 +407,8 @@ function onKeydown(e: KeyboardEvent): void {
 .rpc-text {
   unicode-bidi: isolate;
   margin: 0 0 8px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--font-xs);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text-primary);

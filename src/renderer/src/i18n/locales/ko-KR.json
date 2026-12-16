@@ -1531,6 +1531,10 @@
         },
         "task-routing": {
           "summary": "작업 종류마다 사용할 CLI, 모델, 계정을 순서대로 정합니다."
+        },
+        "appearance-pane-text": {
+          "title": "창 텍스트",
+          "summary": "대화 텍스트와 코드·터미널의 크기, 글꼴, 색상."
         }
       },
       "no-results": "일치하는 설정이 없어요",
@@ -2462,6 +2466,33 @@
         "dark-forest": "포레스트",
         "light": "라이트",
         "high-contrast": "고대비"
+      },
+      "pane-text-hint": "서식 보기에서는 ⌘= / ⌘- 로 대화 텍스트를, 터미널 탭에서는 코드와 터미널 텍스트를 조절합니다. ⌘0 은 기본값으로 되돌립니다.",
+      "pane-text-chat": "대화 텍스트",
+      "pane-text-chat-hint": "서식 보기의 대화와 실시간 화면.",
+      "pane-text-code": "코드와 터미널",
+      "pane-text-code-hint": "터미널 탭과 대화 속 코드.",
+      "pane-text-size": "크기",
+      "pane-text-smaller": "작게",
+      "pane-text-larger": "크게",
+      "pane-text-font": "글꼴",
+      "pane-text-font-default": "시스템 기본값",
+      "pane-text-font-other": "다른 글꼴…",
+      "pane-text-font-placeholder": "글꼴 이름 입력",
+      "pane-text-color": "글자 색",
+      "pane-text-code-color-hint": "CLI 자체의 색상 글자는 그대로 유지됩니다.",
+      "pane-text-background": "배경색",
+      "pane-text-follow-theme": "테마 따르기",
+      "pane-text-chat-sample": "네, 장바구니 페이지도 함께 확인할게요.",
+      "pane-text-label": {
+        "chat-size": "대화 글자 크기",
+        "chat-font": "대화 글꼴",
+        "chat-color": "대화 글자 색",
+        "chat-background": "대화 배경색",
+        "code-size": "코드·터미널 글자 크기",
+        "code-font": "코드·터미널 글꼴",
+        "code-color": "코드·터미널 글자 색",
+        "code-background": "코드·터미널 배경색"
       }
     },
     "roles": {
@@ -7569,7 +7600,8 @@
       "other": "기타",
       "scheduler": "예약",
       "message-log": "메시지 기록",
-      "pipelines": "파이프라인"
+      "pipelines": "파이프라인",
+      "pane-text": "창 텍스트"
     },
     "p2p": {
       "title": "연결",

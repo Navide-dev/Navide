@@ -25,6 +25,7 @@ import RichProgressCard from './RichProgressCard.vue'
 import RichModelChip from './RichModelChip.vue'
 import ComposerMeta from './ComposerMeta.vue'
 import ComposerChip from './ComposerChip.vue'
+import { DEFAULT_CHAT_FONT_SIZE, DEFAULT_FONT_SIZE, chatFontSize, chatFontStack, codeFontStack, paneText, terminalFontSize } from '@navide/terminal'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -34,6 +35,25 @@ const props = defineProps<{
 }>()
 const { t, locale } = useI18n()
 const store = inject(richTurnsKey, null)
+
+// Pane text (Settings ▸ Appearance): conversation text and code text. An
+// unset value adds nothing here, so the view keeps the theme's look.
+const paneTextClass = computed(() => ({
+  'pt-chat-size': chatFontSize.value !== DEFAULT_CHAT_FONT_SIZE,
+  'pt-chat-font': !!paneText.chatFontFamily.value,
+  'pt-chat-color': !!paneText.chatColor.value,
+  'pt-chat-bg': !!paneText.chatBackground.value,
+}))
+const paneTextStyle = computed(() => ({
+  '--pane-chat-scale': chatFontSize.value !== DEFAULT_CHAT_FONT_SIZE ? String(chatFontSize.value / DEFAULT_CHAT_FONT_SIZE) : undefined,
+  '--pane-chat-font-family': chatFontStack(paneText.chatFontFamily.value) || undefined,
+  '--pane-chat-color': paneText.chatColor.value || undefined,
+  '--pane-chat-bg': paneText.chatBackground.value || undefined,
+  '--pane-code-scale': terminalFontSize.value !== DEFAULT_FONT_SIZE ? String(terminalFontSize.value / DEFAULT_FONT_SIZE) : undefined,
+  '--pane-code-font-family': paneText.codeFontFamily.value ? codeFontStack(paneText.codeFontFamily.value) : undefined,
+  '--pane-code-color': paneText.codeColor.value || undefined,
+  '--pane-code-bg': paneText.codeBackground.value || undefined,
+}))
 
 // Per turn, the reply it was last rendered from: a turn's reply is filled in
 // place when its turn ends, so the cache is checked against the text itself.
@@ -412,7 +432,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 <template>
   <div
     class="rich-view"
-    :class="{ 'drag-over': dragOver }"
+    :class="[{ 'drag-over': dragOver }, paneTextClass]"
+    :style="paneTextStyle"
     data-testid="rich-view"
     tabindex="-1"
     @keydown="onKeydown"
@@ -602,6 +623,26 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   line-height: 1.6;
 }
 .rich-view.drag-over { box-shadow: inset 0 0 0 2px var(--accent-focus); }
+/* Pane text (Settings ▸ Appearance). Conversation text scales the type
+   tokens (semantic.css values) in the transcript and the prompt card;
+   monospace text takes the code size instead (--pane-code-scale). */
+.rich-view.pt-chat-size .rich-output,
+.rich-view.pt-chat-size .rich-prompt-card {
+  --font-3xs: calc(10px * var(--pane-chat-scale));
+  --font-2xs: calc(11px * var(--pane-chat-scale));
+  --font-xs: calc(12px * var(--pane-chat-scale));
+  --font-sm: calc(13px * var(--pane-chat-scale));
+  --font-md: calc(14px * var(--pane-chat-scale));
+  --font-lg: calc(16px * var(--pane-chat-scale));
+}
+.rich-view.pt-chat-font .rich-output,
+.rich-view.pt-chat-font .rich-prompt-card { font-family: var(--pane-chat-font-family); }
+.rich-view.pt-chat-color .rich-output,
+.rich-view.pt-chat-color .rich-prompt-card {
+  --text-primary: var(--pane-chat-color);
+  --text-bright: var(--pane-chat-color);
+}
+.rich-view.pt-chat-bg { --bg-base: var(--pane-chat-bg); }
 .rich-output {
   position: relative;
   flex: 1 1 auto;
@@ -900,8 +941,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
   line-height: 1.45;
 }
 .rich-reply :deep(h1),
@@ -932,12 +973,13 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   color: var(--text-secondary);
 }
 .rich-reply :deep(code) {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.9em;
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  /* Follows the code size, not the conversation size around it. */
+  font-size: calc(0.9em * var(--pane-code-scale, 1) / var(--pane-chat-scale, 1));
   padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--text-primary) 6%, var(--bg-base));
-  color: var(--text-primary);
+  background: var(--pane-code-bg, color-mix(in srgb, var(--text-primary) 6%, var(--bg-base)));
+  color: var(--pane-code-color, var(--text-primary));
 }
 /* As wide as its content, never the whole column. */
 .rich-reply :deep(table) {
@@ -967,7 +1009,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   margin: 0 0 12px;
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-sm);
-  background: var(--bg-inset, var(--bg-subtle));
+  background: var(--pane-code-bg, var(--bg-inset, var(--bg-subtle)));
   overflow: hidden;
 }
 .rich-reply :deep(.rich-code-bar) {
@@ -995,7 +1037,11 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   padding: 8px 10px;
   overflow-x: auto;
 }
-.rich-reply :deep(pre code) { padding: 0; background: none; font-size: var(--font-xs); }
+.rich-reply :deep(pre code) {
+  padding: 0;
+  background: none;
+  font-size: calc(12px * var(--pane-code-scale, 1));
+}
 .rich-reply :deep(.hljs-comment),
 .rich-reply :deep(.hljs-quote) { color: var(--syntax-comment); font-style: italic; }
 .rich-reply :deep(.hljs-keyword),

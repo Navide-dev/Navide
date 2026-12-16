@@ -1531,6 +1531,10 @@
         },
         "task-routing": {
           "summary": "Choose which CLI, model and account each kind of task opens on, in order."
+        },
+        "appearance-pane-text": {
+          "title": "Pane text",
+          "summary": "Size, font and colors of conversation text, and of code and the terminal."
         }
       },
       "no-results": "No matching settings",
@@ -2462,6 +2466,33 @@
         "dark-forest": "Forest",
         "light": "Light",
         "high-contrast": "High contrast"
+      },
+      "pane-text-hint": "In the Formatted view, ⌘= / ⌘- resize conversation text; in the Terminal tab, code and terminal text. ⌘0 restores the default.",
+      "pane-text-chat": "Conversation text",
+      "pane-text-chat-hint": "Conversations and live screens in the Formatted view.",
+      "pane-text-code": "Code & terminal",
+      "pane-text-code-hint": "The Terminal tab, and code in conversations.",
+      "pane-text-size": "Size",
+      "pane-text-smaller": "Smaller",
+      "pane-text-larger": "Larger",
+      "pane-text-font": "Font",
+      "pane-text-font-default": "System default",
+      "pane-text-font-other": "Other font…",
+      "pane-text-font-placeholder": "Type a font name",
+      "pane-text-color": "Text color",
+      "pane-text-code-color-hint": "A CLI's own colored text stays as it is.",
+      "pane-text-background": "Background",
+      "pane-text-follow-theme": "Follow theme",
+      "pane-text-chat-sample": "OK, I'll check the cart page too.",
+      "pane-text-label": {
+        "chat-size": "Conversation text size",
+        "chat-font": "Conversation font",
+        "chat-color": "Conversation text color",
+        "chat-background": "Conversation background",
+        "code-size": "Code and terminal text size",
+        "code-font": "Code and terminal font",
+        "code-color": "Code and terminal text color",
+        "code-background": "Code and terminal background"
       }
     },
     "roles": {
@@ -7569,7 +7600,8 @@
       "other": "Other",
       "scheduler": "Scheduler",
       "message-log": "Message log",
-      "pipelines": "Pipelines"
+      "pipelines": "Pipelines",
+      "pane-text": "Pane text"
     },
     "p2p": {
       "title": "Connection",

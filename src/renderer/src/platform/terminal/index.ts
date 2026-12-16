@@ -21,12 +21,28 @@ export { collapseHomePath } from './lib/paths'
 
 export {
   DEFAULT_FONT_SIZE,
+  installTerminalFontSizeSync,
   installTerminalZoomShortcuts,
+  setTerminalFontSize,
   terminalFontSize,
   zoomIn,
   zoomOut,
   zoomReset,
 } from './composables/useTerminalFontSize'
+
+export {
+  DEFAULT_CHAT_FONT_SIZE,
+  PANE_TEXT_KEYS,
+  TERMINAL_FONT_STACK,
+  chatFontSize,
+  chatFontStack,
+  cleanFontName,
+  cleanHexColor,
+  codeFontStack,
+  paneText,
+  setChatFontSize,
+  setPaneText,
+} from './composables/paneText'
 
 export { createResizeController } from './composables/useTerminalResize'
 export type { ResizeController } from './composables/useTerminalResize'

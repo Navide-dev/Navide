@@ -1531,6 +1531,10 @@
         },
         "task-routing": {
           "summary": "作業の種類ごとに、使う CLI・モデル・アカウントを順番に選びます。"
+        },
+        "appearance-pane-text": {
+          "title": "ペインの文字",
+          "summary": "会話の文字と、コードとターミナルのサイズ・フォント・色。"
         }
       },
       "no-results": "一致する設定はありません",
@@ -2462,6 +2466,33 @@
         "dark-forest": "フォレスト",
         "light": "ライト",
         "high-contrast": "ハイコントラスト"
+      },
+      "pane-text-hint": "整形ビューでは ⌘= / ⌘- で会話の文字、ターミナルタブではコードとターミナルの文字を拡大・縮小します。⌘0 で元に戻ります。",
+      "pane-text-chat": "会話の文字",
+      "pane-text-chat-hint": "整形ビューの会話とライブ画面。",
+      "pane-text-code": "コードとターミナル",
+      "pane-text-code-hint": "ターミナルタブと、会話内のコード。",
+      "pane-text-size": "サイズ",
+      "pane-text-smaller": "小さく",
+      "pane-text-larger": "大きく",
+      "pane-text-font": "フォント",
+      "pane-text-font-default": "システム標準",
+      "pane-text-font-other": "その他のフォント…",
+      "pane-text-font-placeholder": "フォント名を入力",
+      "pane-text-color": "文字色",
+      "pane-text-code-color-hint": "CLI 自身の色付き文字はそのままです。",
+      "pane-text-background": "背景色",
+      "pane-text-follow-theme": "テーマに合わせる",
+      "pane-text-chat-sample": "はい、カートページも一緒に確認します。",
+      "pane-text-label": {
+        "chat-size": "会話の文字サイズ",
+        "chat-font": "会話のフォント",
+        "chat-color": "会話の文字色",
+        "chat-background": "会話の背景色",
+        "code-size": "コードとターミナルの文字サイズ",
+        "code-font": "コードとターミナルのフォント",
+        "code-color": "コードとターミナルの文字色",
+        "code-background": "コードとターミナルの背景色"
       }
     },
     "roles": {
@@ -7569,7 +7600,8 @@
       "other": "その他",
       "scheduler": "スケジュール",
       "message-log": "メッセージ履歴",
-      "pipelines": "パイプライン"
+      "pipelines": "パイプライン",
+      "pane-text": "ペインの文字"
     },
     "p2p": {
       "title": "接続",
