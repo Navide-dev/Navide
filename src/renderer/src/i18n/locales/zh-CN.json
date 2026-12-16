@@ -1506,6 +1506,10 @@
           "title": "本机账号",
           "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、Navide 插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
         },
+        "web-credentials": {
+          "title": "已存账号密码",
+          "summary": "Navide Browser 保存的网站账号密码：查看哪些网站已保存、删除不需要的。不会显示密码。"
+        },
         "general-pipeline-limits": {
           "title": "流程上限",
           "summary": "循环、重试、重试等待与子流程层数"
@@ -2523,7 +2527,8 @@
       "keybindings": "快捷键",
       "updates": "更新",
       "help": "说明",
-      "localAccounts": "本机账号"
+      "localAccounts": "本机账号",
+      "webCredentials": "已存账号密码"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "一页列出这台电脑保管的凭据：CLI 账号、Git、聊天 bot、Navide 插件 secrets、Webhook 密钥；只显示名称、状态与存放位置",
               "more": "各项旁的按钮直接前往原本的管理页"
+            },
+            "webCredentials": {
+              "what": "Navide Browser 为网站保存的账号密码：网站、遮罩后的账号与日期，不会显示密码",
+              "more": "删除时先在这里确认，再到这台电脑上确认（Touch ID、Windows Hello 或系统对话框）"
             }
           },
           "note": "说明标签页自己没有任何设置项：它只有一排<strong>主题页签</strong>，一个主题一页，你现在看的就是其中的“设置与系统”。<strong>不是每个设置标签页各自有说明</strong>——全部集中在这里。设置搜索命中说明类条目时，会切到说明标签页<strong>并自动跳到对应主题</strong>；反过来，主窗口与原生菜单都<strong>没有</strong>直达说明标签页的入口，只能从设置进来。至于把整包设置搬到另一台机器，入口在 <strong>一般 ▸ 设置管理</strong>（见第 2 章），不在窗口底部。"
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · 不上云",
         "file": "本机文件（仅本人可读）· 不上云",
         "safeStorage": "加密文件 · 不上云"
+      }
+    },
+    "webCredentials": {
+      "intro": "你在 Navide Browser 保存的账号密码，只存在这台电脑的钥匙串里。",
+      "loading": "加载中…",
+      "empty": "还没有保存的账号密码。",
+      "unavailable": "这台电脑的钥匙串目前不可用，暂时不能删除。",
+      "loadFailed": "无法加载已保存的账号密码。",
+      "saved": "{date} 保存",
+      "used": "{date} 使用过",
+      "delete": "删除",
+      "confirm": {
+        "title": "删除这组账号密码？",
+        "subtitle": "删除后，下次需要重新输入。",
+        "site": "网站",
+        "username": "账号",
+        "cancel": "取消",
+        "delete": "删除",
+        "verifying": "请在电脑上确认…",
+        "close": "关闭"
+      },
+      "error": {
+        "notVerified": "没有通过确认，账号密码没有删除。",
+        "unavailable": "钥匙串目前不可用，账号密码没有删除。",
+        "busy": "请先完成已打开的确认。",
+        "failed": "无法删除这组账号密码，请再试一次。"
       }
     },
     "pipelineLimits": {

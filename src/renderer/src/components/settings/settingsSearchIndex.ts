@@ -12,7 +12,7 @@ export interface SettingsRowEntry {
   description?: string
 }
 
-export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'cross-device' | 'extensions'
+export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'webCredentials' | 'cross-device' | 'extensions'
 
 export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'confirm-close.setting-title', description: 'confirm-close.setting-hint' },

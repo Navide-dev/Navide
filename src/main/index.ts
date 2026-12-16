@@ -67,7 +67,13 @@ import { PluginStorageStore } from './plugins/pluginStorage'
 import { TerminalStorageOwnerService } from './terminalStorageOwner'
 import { FilePickerHostService } from './filePicker'
 import { CredentialPromptOverlay } from './webCredentials/credentialPromptOverlay'
-import { credentialPresenceStrings, credentialPromptStrings } from './webCredentials/credentialPromptStrings'
+import {
+  credentialPresenceStrings,
+  credentialPromptStrings,
+  credentialRemovePresenceStrings,
+  type CredentialPresenceStrings,
+} from './webCredentials/credentialPromptStrings'
+import { registerWebCredentialSettingsIpc } from './webCredentials/webCredentialSettingsIpc'
 import { WebCredentialService } from './webCredentials/webCredentialService'
 import { systemSecretItemStore, WEB_CREDENTIALS_FILE, WebCredentialStore } from './webCredentials/webCredentialStore'
 import { PluginCapabilityGrantStore } from './plugins/pluginCapabilityGrantStore'
@@ -2071,6 +2077,36 @@ function credentialWindow(workspace: string | null | undefined): BrowserWindow |
 }
 // Only Navide Browser reaches the vault (webBridge.ts WEB_CREDENTIAL_PLUGIN).
 const pluginDisplayName = (pluginId: string): string => (pluginId === 'navide.browser' ? 'Navide Browser' : pluginId)
+/** The person at this computer confirms a use or a removal of a saved sign-in:
+ *  Touch ID, Windows Hello, or a system dialog — never a chat. */
+async function verifyCredentialPresence(strings: CredentialPresenceStrings): Promise<boolean> {
+  try {
+    if (isMac() && systemPreferences.canPromptTouchID()) {
+      await systemPreferences.promptTouchID(strings.reason)
+      return true
+    }
+    const win = credentialWindow(null)
+    if (windowsHello.supported() && windowsHello.isAvailable() && win) {
+      await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
+      return true
+    }
+  } catch {
+    return false
+  }
+  // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
+  // a sensor): the user confirms on this computer, never from a chat.
+  const win = credentialWindow(null)
+  const options = {
+    type: 'question' as const,
+    message: strings.confirmMessage,
+    buttons: [strings.cancel, strings.allow],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+  return response === 1
+}
 const webCredentialService = new WebCredentialService({
   store: webCredentialStore,
   views: frontendPluginManager.pluginWebViews(),
@@ -2089,35 +2125,7 @@ const webCredentialService = new WebCredentialService({
     { ...request, plugin: { id: request.plugin.id, name: pluginDisplayName(request.plugin.id) } },
     signal,
   ),
-  provePresence: async (origin) => {
-    const strings = credentialPresenceStrings(currentUiLocale(), origin)
-    try {
-      if (isMac() && systemPreferences.canPromptTouchID()) {
-        await systemPreferences.promptTouchID(strings.reason)
-        return true
-      }
-      const win = credentialWindow(null)
-      if (windowsHello.supported() && windowsHello.isAvailable() && win) {
-        await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
-        return true
-      }
-    } catch {
-      return false
-    }
-    // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
-    // a sensor): the user confirms on this computer, never from a chat.
-    const win = credentialWindow(null)
-    const options = {
-      type: 'question' as const,
-      message: strings.confirmMessage,
-      buttons: [strings.cancel, strings.allow],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-    }
-    const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
-    return response === 1
-  },
+  provePresence: (origin) => verifyCredentialPresence(credentialPresenceStrings(currentUiLocale(), origin)),
   log: logMain,
 })
 frontendPluginManager.setWebCredentials(webCredentialService)
@@ -6887,6 +6895,13 @@ app.whenReady().then(async () => {
     openExternal: (url) => shell.openExternal(url),
     isTrusted: (event) => isAppWindowSender(event),
     isMac,
+  })
+  // Settings → Saved sign-ins (see webCredentialSettingsIpc.ts).
+  registerWebCredentialSettingsIpc(ipcMain, {
+    store: webCredentialStore,
+    isAppWindow: (event) => isAppWindowSender(event),
+    provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
+    log: logMain,
   })
   // Settings → App Lock, plus the lock screens themselves (see app-lock-ipc.ts).
   registerAppLockIpc(ipcMain, {

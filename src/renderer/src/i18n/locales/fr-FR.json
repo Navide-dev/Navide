@@ -1506,6 +1506,10 @@
           "title": "Comptes locaux",
           "summary": "Comptes CLI, Git, bots de discussion, clés des plugins Navide et des webhooks de cet ordinateur dans une liste : état et emplacement. Les clés ne vont jamais dans le cloud."
         },
+        "web-credentials": {
+          "title": "Identifiants enregistrés",
+          "summary": "Identifiants enregistrés dans Navide Browser : voir les sites concernés et les supprimer. Les mots de passe ne sont jamais affichés."
+        },
         "general-pipeline-limits": {
           "title": "Limites des pipelines",
           "summary": "Boucles, relances, attente entre relances et imbrication des sous-pipelines"
@@ -2523,7 +2527,8 @@
       "keybindings": "Raccourcis",
       "updates": "Mises à jour",
       "help": "Aide",
-      "localAccounts": "Comptes locaux"
+      "localAccounts": "Comptes locaux",
+      "webCredentials": "Identifiants enregistrés"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "Une liste des identifiants gardés par cet ordinateur : comptes CLI, Git, bots de discussion, secrets des plugins Navide, clés de webhooks. Noms, états et emplacement seulement",
               "more": "le bouton de chaque groupe, qui ouvre la page qui le gère"
+            },
+            "webCredentials": {
+              "what": "Les identifiants que Navide Browser a enregistrés pour des sites web : site, nom d’utilisateur masqué et date. Les mots de passe ne sont jamais affichés",
+              "more": "La suppression se confirme ici, puis sur cet ordinateur (Touch ID, Windows Hello ou une boîte de dialogue système)"
             }
           },
           "note": "L’onglet Aide ne contient aucun paramètre : c’est une rangée d’<strong>onglets de rubriques</strong>, une page par rubrique, et celle que vous lisez est « Paramètres et système ». <strong>Les onglets de paramètres n’ont pas d’aide propre</strong> : tout se trouve ici. Lorsque la recherche des paramètres trouve une entrée de l’aide, elle bascule sur l’onglet Aide <strong>et ouvre la rubrique correspondante</strong> ; dans l’autre sens, ni la fenêtre principale ni les menus natifs n’y donnent un accès direct, les paramètres sont donc le seul point d’entrée. Le transfert de l’ensemble des paramètres vers une autre machine se trouve dans <strong>Général ▸ Gestion des paramètres</strong> (section 2), et non en bas de la fenêtre."
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · pas dans le cloud",
         "file": "Fichier réservé au propriétaire · pas dans le cloud",
         "safeStorage": "Fichier chiffré · pas dans le cloud"
+      }
+    },
+    "webCredentials": {
+      "intro": "Les identifiants enregistrés dans Navide Browser. Ils restent dans le trousseau de cet ordinateur.",
+      "loading": "Chargement…",
+      "empty": "Aucun identifiant enregistré pour le moment.",
+      "unavailable": "Le trousseau de cet ordinateur est indisponible pour le moment, la suppression est donc impossible.",
+      "loadFailed": "Impossible de charger les identifiants enregistrés.",
+      "saved": "Enregistré le {date}",
+      "used": "Utilisé le {date}",
+      "delete": "Supprimer",
+      "confirm": {
+        "title": "Supprimer cet identifiant ?",
+        "subtitle": "Il faudra le saisir à nouveau la prochaine fois.",
+        "site": "Site web",
+        "username": "Nom d’utilisateur",
+        "cancel": "Annuler",
+        "delete": "Supprimer",
+        "verifying": "Confirmez sur votre ordinateur…",
+        "close": "Fermer"
+      },
+      "error": {
+        "notVerified": "Non confirmé. Rien n’a été supprimé.",
+        "unavailable": "Le trousseau est indisponible pour le moment. Rien n’a été supprimé.",
+        "busy": "Terminez d’abord la confirmation déjà ouverte.",
+        "failed": "Impossible de supprimer cet identifiant. Réessayez."
       }
     },
     "pipelineLimits": {

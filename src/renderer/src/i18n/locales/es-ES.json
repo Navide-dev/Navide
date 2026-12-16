@@ -1506,6 +1506,10 @@
           "title": "Cuentas locales",
           "summary": "Cuentas de CLI, Git, bots de chat y claves de plugins y webhooks de este equipo en una lista: estado y dónde se guarda cada una. Las claves nunca van a la nube."
         },
+        "web-credentials": {
+          "title": "Inicios de sesión guardados",
+          "summary": "Inicios de sesión guardados en Navide Browser: mira qué sitios tienen uno y elimínalos. Las contraseñas nunca se muestran."
+        },
         "general-pipeline-limits": {
           "title": "Límites de pipelines",
           "summary": "Bucles, reintentos, espera entre reintentos y anidación de sub-pipelines"
@@ -2523,7 +2527,8 @@
       "keybindings": "Atajos",
       "updates": "Actualizaciones",
       "help": "Ayuda",
-      "localAccounts": "Cuentas locales"
+      "localAccounts": "Cuentas locales",
+      "webCredentials": "Inicios de sesión guardados"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "Una lista de las credenciales que guarda este equipo: cuentas de CLI, Git, bots de chat, secrets de plugins, claves de webhooks. Solo nombres, estados y ubicación",
               "more": "el botón de cada grupo, que abre la página que lo gestiona"
+            },
+            "webCredentials": {
+              "what": "Los inicios de sesión que Navide Browser guardó para sitios web: sitio, usuario enmascarado y fecha. Las contraseñas nunca se muestran",
+              "more": "Para eliminar se confirma aquí y luego en este ordenador (Touch ID, Windows Hello o un diálogo del sistema)"
             }
           },
           "note": "La pestaña Ayuda no contiene ningún ajuste: es una fila de <strong>pestañas de temas</strong>, una página por tema, y la que estás leyendo es «Ajustes y sistema». <strong>Las pestañas de ajustes no tienen ayuda propia</strong>: toda está aquí. Cuando la búsqueda de ajustes encuentra una entrada de la ayuda, cambia a la pestaña Ayuda <strong>y salta al tema correspondiente</strong>; en sentido contrario, ni la ventana principal ni los menús nativos tienen un acceso directo, así que los ajustes son la única entrada. Trasladar todos los ajustes a otra máquina está en <strong>General ▸ Gestión de ajustes</strong> (sección 2), no en la parte inferior de la ventana."
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · no va a la nube",
         "file": "Archivo solo del propietario · no va a la nube",
         "safeStorage": "Archivo cifrado · no va a la nube"
+      }
+    },
+    "webCredentials": {
+      "intro": "Los inicios de sesión que guardaste en Navide Browser. Se quedan en el llavero de este ordenador.",
+      "loading": "Cargando…",
+      "empty": "Aún no hay inicios de sesión guardados.",
+      "unavailable": "El llavero de este ordenador no está disponible ahora, así que no se puede eliminar nada.",
+      "loadFailed": "No se pudieron cargar los inicios de sesión guardados.",
+      "saved": "Guardado el {date}",
+      "used": "Usado el {date}",
+      "delete": "Eliminar",
+      "confirm": {
+        "title": "¿Eliminar este inicio de sesión?",
+        "subtitle": "La próxima vez tendrás que introducirlo de nuevo.",
+        "site": "Sitio web",
+        "username": "Usuario",
+        "cancel": "Cancelar",
+        "delete": "Eliminar",
+        "verifying": "Confirma en tu ordenador…",
+        "close": "Cerrar"
+      },
+      "error": {
+        "notVerified": "No se confirmó. No se eliminó nada.",
+        "unavailable": "El llavero no está disponible ahora. No se eliminó nada.",
+        "busy": "Termina primero la confirmación que ya está abierta.",
+        "failed": "No se pudo eliminar este inicio de sesión. Inténtalo de nuevo."
       }
     },
     "pipelineLimits": {

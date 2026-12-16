@@ -202,3 +202,23 @@ export function credentialPresenceStrings(locale: string, origin: string): Crede
   const s = hostStrings(CREDENTIAL_PRESENCE_STRINGS, locale)
   return { ...s, reason: s.reason.replace('{origin}', origin), confirmMessage: s.confirmMessage.replace('{origin}', origin) }
 }
+
+/** Proving presence before Settings deletes a saved sign-in. */
+export const CREDENTIAL_REMOVE_PRESENCE_STRINGS: HostStringTable<CredentialPresenceStrings> & Record<SupportedLocale, CredentialPresenceStrings> = {
+  'en-US': { reason: 'delete your saved sign-in for {origin}', confirmMessage: 'Delete your saved sign-in for {origin}?', allow: 'Delete', cancel: 'Cancel' },
+  'zh-TW': { reason: '刪除你為 {origin} 儲存的帳密', confirmMessage: '要刪除你為 {origin} 儲存的帳密嗎？', allow: '刪除', cancel: '取消' },
+  'zh-CN': { reason: '删除你为 {origin} 保存的账号密码', confirmMessage: '要删除你为 {origin} 保存的账号密码吗？', allow: '删除', cancel: '取消' },
+  'ja-JP': { reason: '{origin} 用に保存したログイン情報を削除', confirmMessage: '{origin} 用に保存したログイン情報を削除しますか？', allow: '削除', cancel: 'キャンセル' },
+  'ko-KR': { reason: '{origin}에 저장한 로그인 정보 삭제', confirmMessage: '{origin}에 저장한 로그인 정보를 삭제할까요?', allow: '삭제', cancel: '취소' },
+  'de-DE': { reason: 'deine für {origin} gesicherte Anmeldung löschen', confirmMessage: 'Deine für {origin} gesicherte Anmeldung löschen?', allow: 'Löschen', cancel: 'Abbrechen' },
+  'fr-FR': { reason: 'supprimer l’identifiant enregistré pour {origin}', confirmMessage: 'Supprimer l’identifiant enregistré pour {origin} ?', allow: 'Supprimer', cancel: 'Annuler' },
+  'es-ES': { reason: 'eliminar el inicio de sesión guardado para {origin}', confirmMessage: '¿Eliminar el inicio de sesión guardado para {origin}?', allow: 'Eliminar', cancel: 'Cancelar' },
+  'pt-BR': { reason: 'excluir o login salvo para {origin}', confirmMessage: 'Excluir o login salvo para {origin}?', allow: 'Excluir', cancel: 'Cancelar' },
+  'ru-RU': { reason: 'удалить сохранённые данные входа для {origin}', confirmMessage: 'Удалить сохранённые данные входа для {origin}?', allow: 'Удалить', cancel: 'Отмена' },
+  'vi-VN': { reason: 'xóa thông tin đăng nhập đã lưu cho {origin}', confirmMessage: 'Xóa thông tin đăng nhập đã lưu cho {origin}?', allow: 'Xóa', cancel: 'Hủy' },
+}
+
+export function credentialRemovePresenceStrings(locale: string, origin: string): CredentialPresenceStrings {
+  const s = hostStrings(CREDENTIAL_REMOVE_PRESENCE_STRINGS, locale)
+  return { ...s, reason: s.reason.replace('{origin}', origin), confirmMessage: s.confirmMessage.replace('{origin}', origin) }
+}

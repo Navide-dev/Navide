@@ -1506,6 +1506,10 @@
           "title": "Tài khoản cục bộ",
           "summary": "Tài khoản CLI, Git, bot chat, khóa plugin Navide và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
         },
+        "web-credentials": {
+          "title": "Thông tin đăng nhập đã lưu",
+          "summary": "Thông tin đăng nhập đã lưu trong Navide Browser: xem trang nào đã lưu và xóa đi. Mật khẩu không bao giờ được hiển thị."
+        },
         "general-pipeline-limits": {
           "title": "Giới hạn pipeline",
           "summary": "Vòng lặp, thử lại, thời gian chờ và độ lồng pipeline con"
@@ -2523,7 +2527,8 @@
       "keybindings": "Phím tắt",
       "updates": "Cập nhật",
       "help": "Trợ giúp",
-      "localAccounts": "Tài khoản cục bộ"
+      "localAccounts": "Tài khoản cục bộ",
+      "webCredentials": "Thông tin đăng nhập đã lưu"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "Danh sách thông tin xác thực máy này giữ: tài khoản CLI, Git, bot chat, secrets plugin Navide, khóa webhook. Chỉ tên, trạng thái và nơi lưu",
               "more": "nút của mỗi nhóm mở trang quản lý nhóm đó"
+            },
+            "webCredentials": {
+              "what": "Thông tin đăng nhập Navide Browser đã lưu cho các trang web: trang, tên người dùng đã che và ngày. Mật khẩu không bao giờ được hiển thị",
+              "more": "Khi xóa, xác nhận ở đây rồi xác nhận trên máy tính này (Touch ID, Windows Hello hoặc hộp thoại hệ thống)"
             }
           },
           "note": "Tab Trợ giúp không chứa cài đặt nào: đó là một dãy <strong>tab chủ đề</strong>, mỗi chủ đề một trang, và trang bạn đang đọc là “Cài đặt và hệ thống”. <strong>Từng tab cài đặt không có phần trợ giúp riêng</strong> — tất cả đều nằm ở đây. Khi ô tìm kiếm cài đặt khớp với một mục trợ giúp, nó sẽ chuyển sang tab Trợ giúp <strong>và nhảy tới chủ đề tương ứng</strong>; theo chiều ngược lại, cả cửa sổ chính lẫn menu hệ thống đều không có lối vào trực tiếp, nên cài đặt là đường duy nhất để vào. Việc chuyển toàn bộ cài đặt sang máy khác nằm ở <strong>Chung ▸ Quản lý cài đặt</strong> (mục 2), không phải ở cuối cửa sổ."
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · không lên đám mây",
         "file": "Tệp chỉ chủ sở hữu đọc · không lên đám mây",
         "safeStorage": "Tệp mã hóa · không lên đám mây"
+      }
+    },
+    "webCredentials": {
+      "intro": "Thông tin đăng nhập bạn đã lưu trong Navide Browser. Chúng chỉ nằm trong chuỗi khóa của máy tính này.",
+      "loading": "Đang tải…",
+      "empty": "Chưa có thông tin đăng nhập nào được lưu.",
+      "unavailable": "Chuỗi khóa của máy tính này hiện không dùng được nên chưa thể xóa.",
+      "loadFailed": "Không tải được thông tin đăng nhập đã lưu.",
+      "saved": "Đã lưu {date}",
+      "used": "Dùng lần cuối {date}",
+      "delete": "Xóa",
+      "confirm": {
+        "title": "Xóa thông tin đăng nhập này?",
+        "subtitle": "Lần sau bạn sẽ cần nhập lại.",
+        "site": "Trang web",
+        "username": "Tên người dùng",
+        "cancel": "Hủy",
+        "delete": "Xóa",
+        "verifying": "Hãy xác nhận trên máy tính…",
+        "close": "Đóng"
+      },
+      "error": {
+        "notVerified": "Chưa được xác nhận. Không có gì bị xóa.",
+        "unavailable": "Chuỗi khóa hiện không dùng được. Không có gì bị xóa.",
+        "busy": "Hãy hoàn tất bước xác nhận đang mở trước.",
+        "failed": "Không xóa được thông tin đăng nhập này. Hãy thử lại."
       }
     },
     "pipelineLimits": {

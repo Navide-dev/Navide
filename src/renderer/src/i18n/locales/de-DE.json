@@ -1506,6 +1506,10 @@
           "title": "Lokale Konten",
           "summary": "CLI-Konten, Git, Chat-Bots, Schlüssel der Navide-Plug-ins und Webhooks auf diesem Computer in einer Liste: Status und Speicherort. Schlüssel gehen nie in die Cloud."
         },
+        "web-credentials": {
+          "title": "Gesicherte Anmeldungen",
+          "summary": "In Navide Browser gesicherte Anmeldungen: sehen, für welche Websites eine existiert, und sie löschen. Passwörter werden nie angezeigt."
+        },
         "general-pipeline-limits": {
           "title": "Pipeline-Grenzen",
           "summary": "Schleifen, Wiederholungen, Wartezeit und Verschachtelung von Unter-Pipelines"
@@ -2523,7 +2527,8 @@
       "keybindings": "Tastenkombinationen",
       "updates": "Aktualisierungen",
       "help": "Hilfe",
-      "localAccounts": "Lokale Konten"
+      "localAccounts": "Lokale Konten",
+      "webCredentials": "Gesicherte Anmeldungen"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "Eine Liste der Zugangsdaten auf diesem Computer: CLI-Konten, Git, Chat-Bots, Secrets der Navide-Plug-ins, Webhook-Schlüssel. Nur Namen, Status und Speicherort",
               "more": "die Schaltfläche jeder Gruppe, die zur verwaltenden Seite führt"
+            },
+            "webCredentials": {
+              "what": "Die von Navide Browser für Websites gesicherten Anmeldungen: Website, maskierter Benutzername und Datum. Passwörter werden nie angezeigt",
+              "more": "Beim Löschen erst hier bestätigen, dann auf diesem Computer (Touch ID, Windows Hello oder ein Systemdialog)"
             }
           },
           "note": "Der Tab „Hilfe“ enthält überhaupt keine Einstellungen: Er ist eine Reihe von <strong>Themen-Tabs</strong>, eine Seite pro Thema, und das Thema, das Sie gerade lesen, heißt „Einstellungen und System“. <strong>Die einzelnen Einstellungs-Tabs haben keine eigene Hilfe</strong> – alles steht hier. Wenn die Einstellungssuche einen Hilfeeintrag findet, wechselt sie zum Tab „Hilfe“ <strong>und springt zum passenden Thema</strong>; umgekehrt bieten weder das Hauptfenster noch die nativen Menüs einen direkten Zugang, die Einstellungen sind also der einzige Weg hinein. Das Übertragen aller Einstellungen auf einen anderen Rechner finden Sie unter <strong>Allgemein ▸ Einstellungsverwaltung</strong> (Abschnitt 2), nicht unten im Fenster."
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · nicht in der Cloud",
         "file": "Nur für dich lesbare Datei · nicht in der Cloud",
         "safeStorage": "Verschlüsselte Datei · nicht in der Cloud"
+      }
+    },
+    "webCredentials": {
+      "intro": "Anmeldungen, die du in Navide Browser gesichert hast. Sie bleiben im Schlüsselbund dieses Computers.",
+      "loading": "Wird geladen…",
+      "empty": "Noch keine gesicherten Anmeldungen.",
+      "unavailable": "Der Schlüsselbund dieses Computers ist gerade nicht verfügbar, daher kann nichts gelöscht werden.",
+      "loadFailed": "Gesicherte Anmeldungen konnten nicht geladen werden.",
+      "saved": "Gesichert am {date}",
+      "used": "Zuletzt verwendet am {date}",
+      "delete": "Löschen",
+      "confirm": {
+        "title": "Diese Anmeldung löschen?",
+        "subtitle": "Beim nächsten Mal musst du sie neu eingeben.",
+        "site": "Website",
+        "username": "Benutzername",
+        "cancel": "Abbrechen",
+        "delete": "Löschen",
+        "verifying": "Auf dem Computer bestätigen…",
+        "close": "Schließen"
+      },
+      "error": {
+        "notVerified": "Nicht bestätigt. Es wurde nichts gelöscht.",
+        "unavailable": "Der Schlüsselbund ist gerade nicht verfügbar. Es wurde nichts gelöscht.",
+        "busy": "Schließe zuerst die bereits offene Bestätigung ab.",
+        "failed": "Die Anmeldung konnte nicht gelöscht werden. Versuche es erneut."
       }
     },
     "pipelineLimits": {

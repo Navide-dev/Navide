@@ -1506,6 +1506,10 @@
           "title": "로컬 계정",
           "summary": "이 컴퓨터의 CLI 계정, Git, 채팅 bot, Navide 플러그인과 Webhook 키를 한 목록으로: 상태와 보관 위치. 키는 클라우드로 가지 않습니다."
         },
+        "web-credentials": {
+          "title": "저장된 로그인 정보",
+          "summary": "Navide Browser에 저장된 로그인 정보: 저장된 사이트를 확인하고 삭제합니다. 비밀번호는 표시되지 않습니다."
+        },
         "general-pipeline-limits": {
           "title": "파이프라인 한도",
           "summary": "루프, 재시도, 재시도 대기, 하위 파이프라인 깊이"
@@ -2523,7 +2527,8 @@
       "keybindings": "단축키",
       "updates": "업데이트",
       "help": "도움말",
-      "localAccounts": "로컬 계정"
+      "localAccounts": "로컬 계정",
+      "webCredentials": "저장된 로그인 정보"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "이 컴퓨터가 보관하는 자격 증명 목록: CLI 계정, Git, 채팅 bot, Navide 플러그인 secrets, Webhook 키. 이름, 상태, 보관 위치만",
               "more": "각 그룹의 버튼으로 관리 페이지 이동"
+            },
+            "webCredentials": {
+              "what": "Navide Browser가 웹사이트용으로 저장한 로그인 정보: 사이트, 가려진 사용자 이름, 날짜. 비밀번호는 표시되지 않습니다",
+              "more": "삭제할 때는 여기서 확인한 뒤 이 컴퓨터에서도 확인합니다(Touch ID, Windows Hello 또는 시스템 대화상자)"
             }
           },
           "note": "도움말 탭에는 설정이 전혀 없어요. 주제마다 한 페이지씩 있는 <strong>주제 탭</strong> 줄이며, 지금 읽고 있는 것은 \"설정 &amp; 시스템\"이에요. <strong>각 설정 탭에는 자체 도움말이 없고</strong> 모든 도움말이 여기에 있어요. 설정 검색이 도움말 항목과 일치하면 도움말 탭으로 전환하고 <strong>해당 주제로 이동해요</strong>. 반대로 메인 창이나 기본 메뉴에는 여기로 바로 오는 입구가 없어서 설정을 통해서만 들어올 수 있어요. 전체 설정을 다른 컴퓨터로 옮기는 기능은 창 아래쪽이 아니라 <strong>일반 ▸ 설정 관리</strong>(2절)에 있어요."
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · 클라우드로 보내지 않음",
         "file": "본인만 읽는 파일 · 클라우드로 보내지 않음",
         "safeStorage": "암호화 파일 · 클라우드로 보내지 않음"
+      }
+    },
+    "webCredentials": {
+      "intro": "Navide Browser에서 저장한 로그인 정보입니다. 이 컴퓨터의 키체인에만 보관됩니다.",
+      "loading": "불러오는 중…",
+      "empty": "저장된 로그인 정보가 없습니다.",
+      "unavailable": "이 컴퓨터의 키체인을 지금 사용할 수 없어 삭제할 수 없습니다.",
+      "loadFailed": "저장된 로그인 정보를 불러오지 못했습니다.",
+      "saved": "{date} 저장",
+      "used": "{date} 사용",
+      "delete": "삭제",
+      "confirm": {
+        "title": "이 로그인 정보를 삭제할까요?",
+        "subtitle": "다음에는 다시 입력해야 합니다.",
+        "site": "웹사이트",
+        "username": "사용자 이름",
+        "cancel": "취소",
+        "delete": "삭제",
+        "verifying": "컴퓨터에서 확인하세요…",
+        "close": "닫기"
+      },
+      "error": {
+        "notVerified": "확인되지 않아 삭제하지 않았습니다.",
+        "unavailable": "키체인을 지금 사용할 수 없어 삭제하지 않았습니다.",
+        "busy": "이미 열린 확인을 먼저 완료하세요.",
+        "failed": "삭제하지 못했습니다. 다시 시도하세요."
       }
     },
     "pipelineLimits": {

@@ -1506,6 +1506,10 @@
           "title": "Local accounts",
           "summary": "CLI accounts, Git, chat bots, Navide plugin and webhook keys on this computer in one list: state and where each is kept. Keys never go to the cloud."
         },
+        "web-credentials": {
+          "title": "Saved sign-ins",
+          "summary": "Sign-ins saved in Navide Browser: see which sites have one and delete them. Passwords are never shown."
+        },
         "general-pipeline-limits": {
           "title": "Pipeline limits",
           "summary": "Loops, retries, retry wait and sub-pipeline nesting"
@@ -2523,7 +2527,8 @@
       "keybindings": "Shortcuts",
       "updates": "Updates",
       "help": "Help",
-      "localAccounts": "Local accounts"
+      "localAccounts": "Local accounts",
+      "webCredentials": "Saved sign-ins"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "One list of the credentials this computer keeps: CLI accounts, Git, chat bots, Navide plugin secrets, webhook keys. Names, states and storage only",
               "more": "the button by each group, which opens the page that manages it"
+            },
+            "webCredentials": {
+              "what": "The sign-ins Navide Browser saved for websites: site, masked user name and date. Passwords are never shown",
+              "more": "Deleting asks here first, then on this computer (Touch ID, Windows Hello or a system dialog)"
             }
           },
           "note": "The Help tab holds no settings at all: it is a row of <strong>topic tabs</strong>, one page per topic, and the one you are reading is \"Settings &amp; System\". <strong>Individual settings tabs do not carry help of their own</strong> — all of it lives here. When settings search matches a help entry it switches to the Help tab <strong>and jumps to the matching topic</strong>; in the other direction, neither the main window nor the native menus has an entry point straight to it, so settings is the only way in. Moving the whole set of settings to another machine lives in <strong>General ▸ Settings management</strong> (section 2), not at the bottom of the window."
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · not in the cloud",
         "file": "Owner-only file · not in the cloud",
         "safeStorage": "Encrypted file · not in the cloud"
+      }
+    },
+    "webCredentials": {
+      "intro": "Sign-ins you saved in Navide Browser. They stay in this computer's keychain.",
+      "loading": "Loading…",
+      "empty": "No saved sign-ins yet.",
+      "unavailable": "This computer's keychain isn't available right now, so sign-ins can't be deleted.",
+      "loadFailed": "Couldn't load your saved sign-ins.",
+      "saved": "Saved {date}",
+      "used": "Last used {date}",
+      "delete": "Delete",
+      "confirm": {
+        "title": "Delete this sign-in?",
+        "subtitle": "You'll need to enter it again next time.",
+        "site": "Website",
+        "username": "Username",
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "verifying": "Confirm on your computer…",
+        "close": "Close"
+      },
+      "error": {
+        "notVerified": "Not confirmed. Nothing was deleted.",
+        "unavailable": "The keychain isn't available right now. Nothing was deleted.",
+        "busy": "Finish the confirmation that's already open.",
+        "failed": "Couldn't delete this sign-in. Try again."
       }
     },
     "pipelineLimits": {
