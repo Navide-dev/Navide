@@ -2815,7 +2815,7 @@ def _codex_account_for_spawn(
     account has its own CODEX_HOME (account_homes). The auth path is None
     for an API key account (its key goes into the pane by itself). A resume
     of a session kept in the real ~/.codex can only run on the login there,
-    its owner's. Blocking."""
+    the active account's (the real auth.json links to it). Blocking."""
     from . import api_key_accounts, app
 
     vault = app.credential_vault
@@ -2825,12 +2825,11 @@ def _codex_account_for_spawn(
         slot, fixed = account_homes.spawn_slot(
             vault, app.cli_profiles_store, "codex", payload_profile_id, pane_key,
         )
-    if in_real_home and not vault.owns_account_home("codex", slot):
+    if in_real_home and slot != _active_slot("codex"):
         app.log.warning(
-            "codex session lives in ~/.codex; it resumes on that login, not account %s", slot,
+            "codex session lives in ~/.codex; it resumes on the active login, not account %s", slot,
         )
-        slot = vault.account_home_owner("codex")
-        fixed = slot != _active_slot("codex")
+        slot, fixed = _active_slot("codex"), False
     if api_key_accounts.is_api_key(app.cli_profiles_store.get(slot)):
         return slot, None, fixed
     return slot, vault.prepare_account_home("codex", slot) / "auth.json", fixed
@@ -3233,29 +3232,12 @@ async def delete_cli_profile(profile_id: str, agent_key: str = "") -> dict:
                 "account's own config dir; close them before deleting it",
                 {"count": len(dir_panes), "agent_key": agent_key},
             )
-        release_home = getattr(app.credential_vault, "release_account_home", None)
-        homes = callable(release_home) and await vault_to_thread(
-            app.credential_vault.account_home_single_login, agent_key
-        )
+        single = getattr(app.credential_vault, "account_home_single_login", None)
+        homes = callable(single) and await vault_to_thread(single, agent_key)
         # codex / kimi with a config home per account: deleting never waits
         # for a pane (as before account homes). A pane still on this account
         # follows the active account once it is gone (below).
         home_panes = _running_profile_terminals(agent_key, profile_id) if homes else []
-        if homes and await vault_to_thread(app.credential_vault.owns_account_home, agent_key, profile_id):
-            # This account's login IS the CLI's real home: hand it to
-            # Default first, as for claude below.
-            try:
-                await vault_to_thread(release_home, agent_key, profile_id, app.cli_profiles_store)
-            except Exception as err:  # noqa: BLE001 — nothing is deleted then
-                app.log.warning(
-                    "moving the %s home login away from %s failed: %s",
-                    agent_key, profile_id, type(err).__name__,
-                )
-                raise ProfileDeleteRefused(
-                    "HOME_OWNER_MOVE_FAILED",
-                    "this account's login could not be handed to Default; "
-                    "the account was not deleted",
-                ) from err
         owns_home = getattr(app.credential_vault, "claude_owns_home", None)
         if agent_key == "claude" and callable(owns_home) and await vault_to_thread(
             owns_home, profile_id
@@ -3360,10 +3342,9 @@ def _follow_active_after_delete(agent_key: str, profile_id: str, terminal_ids: l
 
     vault, store = app.credential_vault, app.cli_profiles_store
     try:
-        if not vault.owns_account_home(agent_key, profile_id):
-            vault.redirect_account_home(
-                agent_key, profile_id, vault.active_account_home(agent_key, store)
-            )
+        vault.redirect_account_home(
+            agent_key, profile_id, vault.active_account_home(agent_key, store)
+        )
     except Exception as err:  # noqa: BLE001 — the delete itself is done
         app.log.warning(
             "linking the deleted %s account's home to the active one failed: %s",
@@ -4209,6 +4190,19 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
             login_reason = None if await vault_to_thread(
                 account_homes.signed_in, app.credential_vault, agent_key, profile_id or DEFAULT_SLOT_ID,
             ) else "signed-out"
+            try:
+                # codex / kimi outside Navide follow the switch: the real
+                # home's login link now names the new active account.
+                if agent_key in ("codex", "kimi"):
+                    await vault_to_thread(
+                        account_homes.point_real_home, app.credential_vault, app.cli_profiles_store,
+                        agent_key, profile_id or DEFAULT_SLOT_ID, current_id or DEFAULT_SLOT_ID,
+                    )
+            except Exception as err:  # noqa: BLE001 — nothing switched
+                await session.send_json(
+                    make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
+                )
+                return
         else:
             # A started, unharvested sign-in for the target must land in its slot
             # BEFORE restore() — restoring the still-empty slot would sign the
@@ -10619,7 +10613,7 @@ async def _terminal_create_impl(
         account_homes.config_dir_switch, app.credential_vault, "kimi"
     ):
         # One config home per kimi account: KIMI_CODE_HOME names the home of
-        # the account this pane runs on (removed for the real home's owner).
+        # the account this pane runs on.
         kimi_set, kimi_remove, kimi_slot, account_dir_fixed = await vault_to_thread(functools.partial(
             _kimi_account_for_spawn, metadata.get("profile_id"),
             app._resume_id_for_agent("kimi", payload.get("command")), login=is_login,

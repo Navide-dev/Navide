@@ -2856,6 +2856,15 @@ class QuotaFailoverService:
                             vault.switch, tx.agent_key, tx.from_slot_id, tx.to_slot_id, **switch_kwargs
                         )
                     )
+                elif tx.agent_key in ("codex", "kimi"):
+                    # codex / kimi outside Navide follow the switch: the real
+                    # home's login link now names the incoming account.
+                    from . import account_homes, app
+
+                    await vault_to_thread(
+                        account_homes.point_real_home, vault, app.cli_profiles_store,
+                        tx.agent_key, tx.to_slot_id, tx.from_slot_id,
+                    )
             except Exception as err:  # noqa: BLE001 — switch() rolled the live state back
                 # The vault refuses a credential store it cannot account for
                 # (copilot storeTokenPlaintext) before any write — name that

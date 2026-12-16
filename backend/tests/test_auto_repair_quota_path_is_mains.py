@@ -205,14 +205,17 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: usage_service reads the active codex / kimi account's quota from that
 #: account's own home, in memory only (_active_account_home,
 #: _fetch_account_home), and a sign-in into an account home is watched by its
-#: login file (start_account_home_login_watch). Detection, ranking, the
+#: login file (start_account_home_login_watch). A committed codex / kimi
+#: switch also repoints the real home's login link to the incoming account
+#: (account_homes.point_real_home), so the CLI run outside Navide follows it
+#: as it did when the switch rewrote the live file. Detection, ranking, the
 #: budget, the restart/resume transaction and every other vendor are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "50b80d93ef50c4d12feef0104c50768334e35525f3880e20ebe1a84edc51edbb", D7_LOGIN_FUNCTIONS,
+        "6d9952753e9ee2bc703f98146d3fabc24e6805d5fdf5297555db2937332001a9", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "bfab04775c236e73624ca9d5d8ed81faea724bc9acd202a0bd2f523d4676f9e9", frozenset(),
+        "9778e83c681c8dfd2f776660e64d4acf7bcce50981f0224f5c7b2b769dac8606", frozenset(),
     ),
 }
 

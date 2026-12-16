@@ -197,6 +197,12 @@ ACCOUNT_DIR_DIRNAME = "config-dir"
 # (the owner of the real home excepted). See ``account_home_path``.
 ACCOUNT_HOME_AGENTS = frozenset({"codex", "kimi"})
 ACCOUNT_HOME_DIRNAME = "account-home"
+#: Where kimi's login folder entries other than the login live once every
+#: account has its own login folder.
+KIMI_SHARED_CREDENTIALS_DIRNAME = "shared-credentials"
+#: Beside a codex API key account's slot: its key, shown by the real
+#: ~/.codex/auth.json link while that account is the active one.
+API_KEY_LIVE_DIRNAME = "api-key-live"
 
 # Beside the config dir, in the slot dir: the change stamp of a config-dir
 # login a pane reported expired (``mark_account_dir_expired``). Not a secret.
@@ -2663,12 +2669,17 @@ class CredentialVault:
     # ---- one config home per account (codex, kimi) ----
     #
     # The claude model above, for a CLI that relocates its config home with
-    # one variable (CODEX_HOME, KIMI_CODE_HOME). One account owns the real
-    # home (``~/.codex`` / ``~/.kimi-code``), recorded in the profiles store;
-    # every other login account keeps its login in ``<slot>/account-home``.
-    # The CLI signs in and refreshes the token there itself; Navide points
-    # panes at the home and never copies the token. API key accounts keep
-    # their key in the slot and never get an account home.
+    # one variable (CODEX_HOME, KIMI_CODE_HOME): every login account keeps
+    # its one login in ``<slot>/account-home``, where the CLI signs in and
+    # refreshes it, and Navide points each pane at the home of the account it
+    # runs on. The CLI's real home stays the active account's for codex / kimi
+    # run outside Navide: its login entry (``~/.codex/auth.json``, kimi's
+    # ``~/.kimi-code/credentials`` folder) is a link to the ACTIVE account's,
+    # swapped in one rename on each switch. Codex 0.172 writes auth.json in
+    # place, through the link; kimi-code 0.39 writes its login as a temp file
+    # renamed inside the credentials folder, which the folder link carries
+    # into the account's home. Navide never copies a login. API key accounts
+    # keep their key in the slot and get no account home.
 
     def account_home_single_login_marker(self, agent_key: str) -> Path:
         return self._root / agent_key / ".single-login"
@@ -2694,39 +2705,28 @@ class CredentialVault:
             and self.account_homes_allowed()
         )
 
-    def account_home_owner(self, agent_key: str) -> str:
-        """The slot whose login lives in the real home."""
-        if self.home_owner is None:
-            return DEFAULT_SLOT_ID
-        return self.home_owner(agent_key) or DEFAULT_SLOT_ID
-
-    def owns_account_home(self, agent_key: str, slot_id: str | None) -> bool:
-        return (slot_id or DEFAULT_SLOT_ID) == self.account_home_owner(agent_key)
-
     def real_account_home(self, agent_key: str) -> Path:
         """The CLI's own config home in the real home."""
         segments = _LIVE_FILES[agent_key]
         return self._real_home / segments[0]
 
+    def real_login_entry(self, agent_key: str) -> Path:
+        """The entry of the real home that holds the login: codex's
+        ``auth.json``, kimi's ``credentials`` folder."""
+        return self.real_account_home(agent_key) / _LOGIN_HOME_SECRET_FILES[agent_key][0]
+
     def account_home_path(self, agent_key: str, slot_id: str | None) -> Path:
-        """The one config home an account's login lives in: the real home for
-        its owner, ``<slot>/account-home`` for every other account."""
+        """The one config home an account's login lives in."""
         slot = slot_id or DEFAULT_SLOT_ID
-        if self.owns_account_home(agent_key, slot):
-            return self.real_account_home(agent_key)
         return Path(canonical_path_str(self.slot_dir(agent_key, slot) / ACCOUNT_HOME_DIRNAME))
 
     def account_home_secret_path(self, agent_key: str, slot_id: str | None) -> Path:
         return self.account_home_path(agent_key, slot_id).joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
 
     def has_account_home(self, agent_key: str, slot_id: str | None) -> bool:
-        """Whether the slot is a login account with a home of its own (the
-        owner always is). An API key account never gets one, so its key stays
-        in the slot."""
-        slot = slot_id or DEFAULT_SLOT_ID
-        if self.owns_account_home(agent_key, slot):
-            return True
-        return (self.slot_dir(agent_key, slot) / ACCOUNT_HOME_DIRNAME).is_dir()
+        """Whether the slot is a login account with a home of its own. An API
+        key account never gets one, so its key stays in the slot."""
+        return self.account_home_path(agent_key, slot_id).is_dir()
 
     def _account_home_routes(self, agent_key: str, slot_id: str) -> bool:
         """Does a slot read or write go to the account home instead of the
@@ -2762,21 +2762,24 @@ class CredentialVault:
         return (st.st_ino, st.st_mtime_ns, st.st_size)
 
     def prepare_account_home(self, agent_key: str, slot_id: str | None) -> Path:
-        """Create or refresh the account's home and return it. Owner-only;
-        for kimi every entry of the real ``~/.kimi-code`` is linked in except
-        the login itself, so sessions, settings and MCP servers follow the
-        user, not the account (codex panes take those from the real home
-        through their pane home, so a codex account home holds only its
-        login). The owner's home is the real one and is left as it is.
+        """Create or refresh the account's home (0700) and return it. For kimi every entry of the real ``~/.kimi-code`` is linked in except
+        the login folder, so sessions, settings and MCP servers follow the
+        user, not the account, and the login folder's other entries come from
+        one shared folder (codex panes take those from the real home through
+        their pane home, so a codex account home holds only its login).
         Credentials are never touched. Blocking."""
-        slot = slot_id or DEFAULT_SLOT_ID
-        home = self.account_home_path(agent_key, slot)
-        if self.owns_account_home(agent_key, slot):
-            return home
+        home = self.account_home_path(agent_key, slot_id)
+        if home.is_symlink():
+            return home  # a deleted account's home, linked to the active one
         secret_files.make_private_dir(home)
         if agent_key == "kimi":
             self._link_kimi_shared(home)
         return home
+
+    def kimi_shared_credentials(self) -> Path:
+        """The entries of kimi's login folder other than the login (MCP
+        sign-ins and the like), shared by every account's login folder."""
+        return self._root / "kimi" / KIMI_SHARED_CREDENTIALS_DIRNAME
 
     def _link_kimi_shared(self, home: Path) -> None:
         real = self.real_account_home("kimi")
@@ -2788,14 +2791,14 @@ class CredentialVault:
         except OSError:
             pass
         for name in sorted(names):
-            if name == login_dir:
+            if name == login_dir or name.startswith(".credentials.navide-"):
                 continue
             target = real / name
             self._link_shared(home / name, target, is_dir=name == "sessions" or target.is_dir())
         own = home / login_dir
         secret_files.make_private_dir(own)
         try:
-            siblings = list((real / login_dir).iterdir())
+            siblings = list(self.kimi_shared_credentials().iterdir())
         except OSError:
             siblings = []
         for entry in siblings:
@@ -2806,23 +2809,19 @@ class CredentialVault:
         self, agent_key: str, slot_id: str | None
     ) -> tuple[dict[str, str], list[str]]:
         """``(env_set, env_remove)`` running the CLI on the account's home,
-        prepared first. The owner runs with the variable removed."""
+        prepared first."""
         spec = _cli_vendor_spec(agent_key)
         var = spec.login_home_env if spec is not None else None
         if not var:
             raise CredentialVaultError(f"{agent_key} has no config home variable")
-        if self.owns_account_home(agent_key, slot_id):
-            return {}, [var]
         home = self.prepare_account_home(agent_key, slot_id)
         return {var: canonical_path_str(home)}, []
 
     def write_account_home(self, agent_key: str, slot_id: str, secret: str) -> None:
-        """Put a login into a NON-owner account's home (the startup migration
-        only: afterwards the CLI writes its own logins). The home appears
-        complete or not at all: it is built beside the slot and renamed into
-        place, so a crash never leaves a home that hides the slot's copy."""
-        if self.owns_account_home(agent_key, slot_id):
-            raise CredentialVaultError("the real home's login is never written by the migration")
+        """Put a login into an account's home (the startup migration only:
+        afterwards the CLI writes its own logins). The home appears complete
+        or not at all: it is built beside the slot and renamed into place, so
+        a crash never leaves a home that hides the slot's copy."""
         final = self.account_home_path(agent_key, slot_id)
         if final.exists():
             raise CredentialVaultError(f"{agent_key} account home of {slot_id} already exists")
@@ -2837,57 +2836,165 @@ class CredentialVault:
             raise CredentialVaultError(f"{agent_key} login did not read back from the account home")
         os.replace(staging, final)
 
-    def release_account_home(self, agent_key: str, slot_id: str, store) -> bool:
-        """Before ``slot_id`` is deleted: if its login is the real home's,
-        hand the real home to the active account (or, when that has no home
-        of its own, the built-in Default) so it never belongs to no account.
-        The leaving login goes to the Trash; the heir's login moves into the
-        real home, or with none the real home is left signed out. The heir's
-        old home becomes a link to the real home, so a pane running on it
-        keeps working. Raises on failure — the caller then does not delete
-        the account. Returns True when ownership moved. Blocking; call inside
-        ``switch_lock(agent_key)``."""
-        if slot_id == DEFAULT_SLOT_ID or not self.owns_account_home(agent_key, slot_id):
+    def real_entry_is_navide_link(self, agent_key: str) -> bool:
+        """The real login entry is a link Navide made (a symlink or junction;
+        on Windows without symlinks, codex's is a hardlink to an account's
+        file, told by its link count)."""
+        entry = self.real_login_entry(agent_key)
+        if _is_link(entry):
+            return True
+        if agent_key == "codex" and os.name == "nt":
+            try:
+                return entry.stat().st_nlink > 1
+            except OSError:
+                return False
+        return False
+
+    def adopt_real_login(self, agent_key: str, slot_id: str) -> bool:
+        """Where the real login entry is not Navide's link — before the
+        migration, or after an older Navide, a sign-out or a sign-in outside
+        Navide replaced it — the login in it belongs to ``slot_id``, the
+        account active when it was written: it moves into that account's
+        home (the home's older login goes to the Trash) and the entry becomes
+        the link. Nothing is copied: codex's file is hardlinked into the home,
+        kimi's login folder is moved, each step one rename, so codex / kimi
+        outside Navide never find the entry missing. Returns True when it
+        adopted. Blocking; call inside ``switch_lock(agent_key)``."""
+        entry = self.real_login_entry(agent_key)
+        if not os.path.lexists(entry) or self.real_entry_is_navide_link(agent_key):
             return False
-        active = str(store.list()["defaults"].get(agent_key) or DEFAULT_SLOT_ID)
-        heir = active if active != slot_id and self._own_account_home_dir(agent_key, active) else DEFAULT_SLOT_ID
-        live = self.real_account_home(agent_key).joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
-        heir_home = self._slot_account_home(agent_key, heir)
-        heir_login = heir_home.joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
-        own_home = self._own_account_home_dir(agent_key, heir)
-        if live.exists() or live.is_symlink():
-            osplat.move_to_trash(os.fspath(live))
-        if own_home and heir_login.is_file() and not heir_login.is_symlink():
-            live.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(heir_login, live)
-        store.set_home_owner(agent_key, heir)
-        if own_home:
-            # The heir's own home is the real one now; its leftover links go.
-            osplat.move_to_trash(os.fspath(heir_home))
-            self.redirect_account_home(agent_key, heir, self.real_account_home(agent_key))
+        home = self.prepare_account_home(agent_key, slot_id)
+        if agent_key == "codex":
+            own = home / "auth.json"
+            if not (own.exists() and os.path.samefile(own, entry)):
+                staging = home / ".auth.json.navide-new"
+                staging.unlink(missing_ok=True)
+                os.link(entry, staging)
+                if own.exists():
+                    osplat.move_to_trash(os.fspath(own))
+                os.replace(staging, own)
+            self._swap_real_link(agent_key, own, is_dir=False)
+            return True
+        self._adopt_kimi_folder(entry, home)
         return True
 
-    def _own_account_home_dir(self, agent_key: str, slot_id: str) -> bool:
-        """A real account-home folder (not a redirect left by a delete)."""
-        home = self._slot_account_home(agent_key, slot_id)
-        return home.is_dir() and not home.is_symlink()
+    def _adopt_kimi_folder(self, entry: Path, home: Path) -> None:
+        login_file = _LOGIN_HOME_SECRET_FILES["kimi"][-1]
+        shared = self.kimi_shared_credentials()
+        secret_files.make_private_dir(shared)
+        own = home / _LOGIN_HOME_SECRET_FILES["kimi"][0]
+        secret_files.make_private_dir(own)
+        for item in sorted(entry.iterdir()):
+            if item.name == login_file or item.name.startswith("."):
+                continue
+            dest = shared / item.name
+            if os.path.lexists(dest):
+                osplat.move_to_trash(os.fspath(item))
+            else:
+                os.replace(item, dest)
+            self._link_shared(own / item.name, dest, is_dir=dest.is_dir())
+        self._hardlink_login(entry / login_file, own / login_file)
+        aside = entry.with_name(f".credentials.navide-{os.urandom(4).hex()}")
+        os.rename(entry, aside)
+        try:
+            self._place_real_link(entry, own, is_dir=True)
+        except Exception:
+            os.rename(aside, entry)
+            raise
+        # A login kimi wrote in the instant between is newer: it is the one.
+        self._hardlink_login(aside / login_file, own / login_file)
+        (aside / login_file).unlink(missing_ok=True)  # the home keeps its inode
+        try:
+            aside.rmdir()
+        except OSError:
+            osplat.move_to_trash(os.fspath(aside))
 
-    def _slot_account_home(self, agent_key: str, slot_id: str) -> Path:
-        return Path(canonical_path_str(self.slot_dir(agent_key, slot_id) / ACCOUNT_HOME_DIRNAME))
+    def _hardlink_login(self, src: Path, own: Path) -> None:
+        if not src.is_file() or (own.exists() and os.path.samefile(own, src)):
+            return
+        staging = own.with_name(f".{own.name}.navide-new")
+        staging.unlink(missing_ok=True)
+        os.link(src, staging)
+        if own.exists():
+            osplat.move_to_trash(os.fspath(own))
+        os.replace(staging, own)
+
+    def _place_real_link(self, entry: Path, target: Path, *, is_dir: bool) -> None:
+        methods = osplat.paths.shared_link_methods(is_dir=is_dir)
+        method = methods[0] if methods else "symlink"
+        if method in ("hardlink", "copy"):
+            os.link(target, entry)
+        else:
+            _make_link(entry, target, is_dir=is_dir, method=method)
+
+    def _swap_real_link(self, agent_key: str, target: Path, *, is_dir: bool) -> None:
+        """Replace the real login entry with a link to ``target`` in one
+        rename (Windows cannot rename over a junction: there the old one is
+        removed first)."""
+        entry = self.real_login_entry(agent_key)
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        tmp = entry.with_name(f".{entry.name}.navide-link-{os.urandom(4).hex()}")
+        self._place_real_link(tmp, target, is_dir=is_dir)
+        try:
+            if is_dir and os.name == "nt" and os.path.lexists(entry):
+                os.rmdir(entry)
+            os.replace(tmp, entry)
+        except Exception:
+            if is_dir and _is_link(tmp):
+                os.rmdir(tmp) if os.name == "nt" else tmp.unlink()
+            else:
+                tmp.unlink(missing_ok=True)
+            raise
+
+    def _api_key_live_file(self, agent_key: str, slot_id: str) -> Path:
+        return self.slot_dir(agent_key, slot_id) / API_KEY_LIVE_DIRNAME / _LOGIN_HOME_SECRET_FILES[agent_key][0]
+
+    def point_real_login(self, agent_key: str, slot_id: str, *, api_key: bool = False) -> None:
+        """Make the real login entry a link to ``slot_id``'s, the account
+        just made active, in one rename. A codex API key account has no home:
+        its key (read through the vault) is written beside its slot for the
+        link to show, as the switch used to write it into the live file, and
+        removed again when another account becomes active. Refuses while the
+        entry is not Navide's link (``adopt_real_login`` first). Blocking;
+        call inside ``switch_lock(agent_key)``."""
+        entry = self.real_login_entry(agent_key)
+        if os.path.lexists(entry) and not self.real_entry_is_navide_link(agent_key):
+            raise CredentialVaultError(f"the real {agent_key} login is not Navide's link; adopt it first")
+        previous = os.readlink(entry) if entry.is_symlink() else None
+        if api_key:
+            target = self._api_key_live_file(agent_key, slot_id)
+            secret = self.read_slot(agent_key, slot_id).secret
+            if not secret:
+                raise CredentialVaultError(f"{agent_key} API key account {slot_id} holds no key")
+            secret_files.make_private_dir(target.parent)
+            _write_live_file(target, secret)
+            is_dir = False
+        else:
+            home = self.prepare_account_home(agent_key, slot_id)
+            target = home / _LOGIN_HOME_SECRET_FILES[agent_key][0]
+            is_dir = agent_key == "kimi"
+            if is_dir:
+                secret_files.make_private_dir(target)
+        self._swap_real_link(agent_key, target, is_dir=is_dir)
+        if previous is not None:
+            old = Path(_link_target(previous))
+            if old.parent.name == API_KEY_LIVE_DIRNAME and old != target:
+                old.unlink(missing_ok=True)
 
     def active_account_home(self, agent_key: str, store) -> Path:
-        """The home the active account's login is in: its own, or the real
-        one (the owner's, and the fallback for an API key account)."""
+        """The home the active account's login is in: its own, or for an
+        API key account the real one (which shows its key)."""
         active = str(store.list()["defaults"].get(agent_key) or DEFAULT_SLOT_ID)
-        if not self.owns_account_home(agent_key, active) and self._own_account_home_dir(agent_key, active):
-            return self._slot_account_home(agent_key, active)
+        home = self.account_home_path(agent_key, active)
+        if home.is_dir() and not home.is_symlink():
+            return home
         return self.real_account_home(agent_key)
 
     def redirect_account_home(self, agent_key: str, slot_id: str, target: Path) -> None:
         """Leave a link where ``slot_id``'s home was, to ``target``: a pane
         still running on that home (its CODEX_HOME link or KIMI_CODE_HOME)
         then reads ``target``'s login instead of losing its own."""
-        link = self._slot_account_home(agent_key, slot_id)
+        link = self.account_home_path(agent_key, slot_id)
         link.parent.mkdir(parents=True, exist_ok=True)
         if link.is_symlink():
             link.unlink()
@@ -2896,9 +3003,8 @@ class CredentialVault:
 
     def make_account_home(self, agent_key: str, slot_id: str) -> None:
         """An empty home for a login account with no login yet (migration:
-        it signs in there later). No-op for the owner or an existing home."""
-        if not self.owns_account_home(agent_key, slot_id):
-            secret_files.make_private_dir(self.account_home_path(agent_key, slot_id))
+        it signs in there later). No-op for an existing home."""
+        self.prepare_account_home(agent_key, slot_id)
 
     # ---- legacy persistent isolated homes ----
 

@@ -355,8 +355,8 @@ async def _dead_dir_snapshot() -> dict:
 
 def _active_account_home(vault, agent_key: str) -> Path | None:
     """The active account's own config home (codex / kimi after
-    ``account_home_migration``; the real one for its owner), else None: the
-    poll then reads the real home as it always did. Blocking."""
+    ``account_home_migration``), else None: the poll then reads the real home
+    as it always did. Blocking."""
     single = getattr(vault, "account_home_single_login", None)
     if not callable(single) or not single(agent_key):
         return None

@@ -25,7 +25,7 @@ from agent_team_backend import (
     ws_handlers,
 )
 from agent_team_backend.cli_vendors.codex import CodexHomeManager
-from agent_team_backend.credential_vault import CredentialVault, LiveCredentials
+from agent_team_backend.credential_vault import CredentialVault, CredentialVaultError, LiveCredentials
 from agent_team_backend.profiles_store import CliProfilesStore
 
 DEFAULT = "__default__"
@@ -83,19 +83,20 @@ def test_migration_moves_every_login_into_its_own_home_without_a_new_sign_in(lay
     vault, store, home = layout
     a, b = _codex_accounts(vault, store, home)
     live = _live(home, "codex")
-    before = (live.read_bytes(), live.stat().st_ino, live.stat().st_mtime_ns)
+    before = (live.read_bytes(), live.stat().st_ino)
 
     results = migration.migrate(vault, store, "codex")
 
     assert {r.slot_id: r.action for r in results} == {
-        DEFAULT: migration.MIGRATED, a: migration.OWNER, b: migration.MIGRATED,
+        DEFAULT: migration.MIGRATED, a: migration.ACTIVE, b: migration.MIGRATED,
     }
-    assert store.get_home_owner("codex") == a
     assert vault.account_home_single_login("codex")
-    # The live login is the owner's own home: untouched, so codex run
-    # outside Navide keeps working on it.
-    assert (live.read_bytes(), live.stat().st_ino, live.stat().st_mtime_ns) == before
-    assert vault.account_home_path("codex", a) == home / ".codex"
+    # The active account's login moved into its home, not copied (same
+    # inode), and ~/.codex/auth.json is a link to it: codex run outside
+    # Navide keeps running on the active account.
+    own = vault.account_home_secret_path("codex", a)
+    assert (own.read_bytes(), own.stat().st_ino) == before
+    assert live.is_symlink() and live.resolve() == own.resolve()
     assert vault.account_home_secret_path("codex", b).read_text() == _codex_auth("b")
     assert vault.account_home_secret_path("codex", DEFAULT).read_text() == _codex_auth("d")
     assert oct(vault.account_home_path("codex", b).stat().st_mode & 0o777) == oct(0o700)
@@ -107,6 +108,7 @@ def test_migration_moves_every_login_into_its_own_home_without_a_new_sign_in(lay
     assert vault.harvest("codex", b) is False
     vault.restore("codex", b)
     assert live.read_text() == _codex_auth("a")
+    assert store.list()["homeOwners"].get("codex") is None
 
 
 def test_migration_is_idempotent(layout) -> None:
@@ -121,10 +123,10 @@ def test_migration_is_idempotent(layout) -> None:
     vault.account_home_single_login_marker("codex").unlink()
     again = migration.migrate(vault, store, "codex")
     assert {r.slot_id: r.action for r in again} == {
-        DEFAULT: migration.EXISTING, a: migration.OWNER, b: migration.EXISTING,
+        DEFAULT: migration.EXISTING, a: migration.ACTIVE, b: migration.EXISTING,
     }
     assert vault.account_home_secret_path("codex", b).read_text() == _codex_auth("b2")
-    assert store.get_home_owner("codex") == a
+    assert _live(home, "codex").read_text() == _codex_auth("a")
 
 
 def test_migration_folds_in_an_unharvested_sign_in(layout) -> None:
@@ -151,7 +153,9 @@ def test_an_account_without_a_login_gets_an_empty_home_to_sign_in_to(layout) -> 
     assert vault.read_slot("codex", c).secret is None
     env_set, env_remove = vault.login_spawn_env("codex", c)
     assert env_set == {"CODEX_HOME": str(vault.account_home_path("codex", c))} and env_remove == []
-    assert vault.login_spawn_env("codex", a) == ({}, ["CODEX_HOME"])
+    assert vault.login_spawn_env("codex", a) == (
+        {"CODEX_HOME": str(vault.account_home_path("codex", a))}, [],
+    )
     assert not vault.login_home_path("codex", c).exists()
 
 
@@ -195,7 +199,10 @@ def test_kimi_account_homes_share_everything_but_the_login(layout) -> None:
     assert (kimi_home / "config.toml").is_symlink()
     assert (kimi_home / "sessions").resolve() == (home / ".kimi-code" / "sessions").resolve()
     assert not (kimi_home / "credentials" / "kimi-code.json").is_symlink()
-    assert vault.account_home_spawn_env("kimi", a) == ({}, ["KIMI_CODE_HOME"])
+    # The real login folder is a link to the active account's.
+    real_credentials = home / ".kimi-code" / "credentials"
+    assert real_credentials.is_symlink()
+    assert real_credentials.resolve() == (vault.account_home_path("kimi", a) / "credentials").resolve()
     assert _live(home, "kimi").read_text() == _kimi_auth("a")
 
 
@@ -304,7 +311,7 @@ def test_an_active_api_key_account_reaches_a_following_pane_as_its_key(layout) -
 def test_a_session_kept_in_the_real_home_resumes_on_its_login(layout) -> None:
     vault, store, a, b, c = _signed_in_layout(layout)
     slot, auth, fixed = ws_handlers._codex_account_for_spawn(b, "", login=False, in_real_home=True)
-    assert slot == a and auth == vault.real_account_home("codex") / "auth.json"
+    assert slot == a and auth == vault.account_home_secret_path("codex", a)
 
 
 def test_a_switch_moves_no_credential_once_accounts_have_homes(layout) -> None:
@@ -410,10 +417,10 @@ async def test_a_restart_on_another_account_resumes_the_same_session(
     assert first["env"]["CODEX_HOME"] == moved["env"]["CODEX_HOME"] == str(homes / "home-1")
     assert "codex resume sess-1" in json.dumps(moved["command"])
     assert manager.linked == [
-        (homes / "home-1", vault.real_account_home("codex") / "auth.json"),
+        (homes / "home-1", vault.account_home_secret_path("codex", a)),
         (homes / "home-1", vault.account_home_secret_path("codex", b)),
     ]
-    assert manager.prepared == [("home-2", vault.real_account_home("codex") / "auth.json")]
+    assert manager.prepared == [("home-2", vault.account_home_secret_path("codex", a))]
     assert first["metadata"]["profile_id"] == a
     assert moved["metadata"]["profile_id"] == b
     assert other["metadata"]["profile_id"] == a
@@ -425,7 +432,7 @@ async def test_a_restart_on_another_account_resumes_the_same_session(
 
 def test_usage_reads_the_active_accounts_own_home(layout, monkeypatch: pytest.MonkeyPatch) -> None:
     vault, store, a, b, c = _signed_in_layout(layout)
-    assert usage_service._active_account_home(vault, "codex") == vault.real_account_home("codex")
+    assert usage_service._active_account_home(vault, "codex") == vault.account_home_path("codex", a)
     store.set_default("codex", b)
     account_home = usage_service._active_account_home(vault, "codex")
     assert account_home == vault.account_home_path("codex", b)
@@ -460,29 +467,6 @@ def test_kimi_usage_points_the_reader_at_the_account_home(layout, monkeypatch: p
     assert seen[0]["KIMI_CODE_HOME"] == "/acct"
 
 
-# ---- deleting the account that owns the real home ------------------------
-
-def test_deleting_the_home_owner_hands_the_home_to_default(layout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    vault, store, a, b, c = _signed_in_layout(layout)
-    trash = tmp_path / "trash"
-    trash.mkdir()
-    trashed: list[str] = []
-
-    def fake_trash(path: str) -> None:
-        trashed.append(path)
-        os.replace(path, trash / f"{len(trashed)}-{Path(path).name}")
-
-    monkeypatch.setattr("agent_team_backend.osplat.move_to_trash", fake_trash)
-
-    assert vault.release_account_home("codex", a, store) is True
-
-    assert store.get_home_owner("codex") == DEFAULT
-    assert _live(vault.real_account_home("codex").parent, "codex").read_text() == _codex_auth("d")
-    assert (trash / "1-auth.json").read_text() == _codex_auth("a")
-    assert vault.read_slot("codex", DEFAULT).secret == _codex_auth("d")
-    assert vault.release_account_home("codex", b, store) is False
-
-
 def test_kimi_panes_run_on_their_accounts_home(layout) -> None:
     vault, store, home = layout
     a = store.create(agent_key="kimi", name="A")["id"]
@@ -493,7 +477,8 @@ def test_kimi_panes_run_on_their_accounts_home(layout) -> None:
     migration.migrate(vault, store, "kimi")
 
     env_set, env_remove, slot, fixed = ws_handlers._kimi_account_for_spawn(a, "session_1", login=False)
-    assert (env_set, env_remove, slot, fixed) == ({}, ["KIMI_CODE_HOME"], a, False)
+    assert env_set == {"KIMI_CODE_HOME": str(vault.account_home_path("kimi", a))}
+    assert (env_remove, slot, fixed) == ([], a, False)
     env_set, env_remove, slot, fixed = ws_handlers._kimi_account_for_spawn(b, "session_2", login=False)
     assert env_set == {"KIMI_CODE_HOME": str(vault.account_home_path("kimi", b))}
     assert (slot, fixed) == (b, True)
@@ -599,45 +584,106 @@ async def test_deleting_an_account_a_pane_runs_on_moves_that_pane_to_the_active_
     assert account_homes.spawn_slot(vault, store, "codex", c, "pane-c") == (a, False)
 
 
+# ---- codex / kimi outside Navide follow the active account ---------------
+
+async def _switch(agent: str, to_slot: str) -> dict:
+    """The manual switch handler, as the window calls it."""
+    sent: list[dict] = []
+
+    class _Session:
+        async def send_json(self, message: dict) -> None:
+            sent.append(message)
+
+    await ws_handlers.cli_profiles_set_default(
+        _Session(), "m1", "cli_profiles.set_default", {"agent_key": agent, "profile_id": to_slot},
+    )
+    return sent[-1]
+
+
 @pytest.mark.asyncio
-async def test_deleting_the_home_owner_hands_the_home_to_the_active_account(
-    layout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-) -> None:
+async def test_a_switch_moves_the_outside_codex_to_the_new_active_account(layout) -> None:
+    vault, store, a, b, c = _signed_in_layout(layout)
+    live = _live(vault.real_account_home("codex").parent, "codex")
+    assert live.read_text() == _codex_auth("a")
+
+    reply = await _switch("codex", b)
+
+    assert reply.get("ok", True) is not False, reply
+    assert store.list()["defaults"]["codex"] == b
+    assert live.is_symlink() and live.resolve() == vault.account_home_secret_path("codex", b).resolve()
+    assert live.read_text() == _codex_auth("b")
+    # codex writes auth.json in place (open + truncate, through the link):
+    # a refresh by codex outside Navide lands in the active account's file.
+    with open(live, "r+", encoding="utf-8") as handle:
+        handle.truncate(0)
+        handle.write(_codex_auth("b-refreshed"))
+    assert vault.read_slot("codex", b).secret == _codex_auth("b-refreshed")
+    assert vault.read_slot("codex", a).secret == _codex_auth("a")
+
+
+@pytest.mark.asyncio
+async def test_a_switch_moves_the_outside_kimi_to_the_new_active_account(layout) -> None:
+    vault, store, home = layout
+    a = store.create(agent_key="kimi", name="A")["id"]
+    b = store.create(agent_key="kimi", name="B")["id"]
+    (home / ".kimi-code" / "credentials" / "mcp").mkdir(parents=True)
+    (home / ".kimi-code" / "credentials" / "mcp" / "server.json").write_text("{}")
+    vault.write_live("kimi", LiveCredentials(secret=_kimi_auth("a")))
+    vault.write_slot("kimi", b, LiveCredentials(secret=_kimi_auth("b")))
+    store.set_default("kimi", a)
+    migration.migrate(vault, store, "kimi")
+    real = home / ".kimi-code" / "credentials"
+
+    await _switch("kimi", b)
+
+    assert real.is_symlink()
+    assert (real / "kimi-code.json").read_text() == _kimi_auth("b")
+    # MCP sign-ins are shared by every account's login folder.
+    assert (real / "mcp" / "server.json").read_text() == "{}"
+    # kimi-code writes its login as a temp file renamed inside the folder:
+    # through the folder link that lands in the active account's home.
+    tmp = real / "kimi-code.json.tmp.1.abcd"
+    tmp.write_text(_kimi_auth("b-refreshed"))
+    os.replace(tmp, real / "kimi-code.json")
+    assert real.is_symlink()
+    assert vault.read_slot("kimi", b).secret == _kimi_auth("b-refreshed")
+    assert vault.read_slot("kimi", a).secret == _kimi_auth("a")
+
+
+def test_a_replaced_codex_link_is_adopted_by_the_active_account(layout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """An older Navide's switch or a sign-in outside Navide puts a regular
+    file where the link was: on the next start (or switch) that login is the
+    active account's, its older one goes to the Trash, and the link returns."""
     vault, store, a, b, c = _signed_in_layout(layout)
     trash = tmp_path / "trash"
     trash.mkdir()
-    trashed: list[str] = []
-
-    def fake_trash(path: str) -> None:
-        trashed.append(path)
-        os.replace(path, trash / f"{len(trashed)}-{Path(path).name}")
-
-    monkeypatch.setattr("agent_team_backend.osplat.move_to_trash", fake_trash)
-    manager = CodexHomeManager(
-        real_home=vault.real_account_home("codex"), panes_root=tmp_path / "panes",
-        managed_skills_root=tmp_path / "skills",
+    monkeypatch.setattr(
+        "agent_team_backend.osplat.move_to_trash",
+        lambda path: os.replace(path, trash / Path(path).name),
     )
-    on_b = manager.prepare("pane-b", auth_source=vault.account_home_secret_path("codex", b))
-    on_a = manager.prepare("pane-a", auth_source=vault.real_account_home("codex") / "auth.json")
-    term = _fake_pane(monkeypatch, "t-a", a)
-    store.set_default("codex", b)
+    live = _live(vault.real_account_home("codex").parent, "codex")
+    live.unlink()
+    live.write_text(_codex_auth("a-new"))
 
-    await ws_handlers.delete_cli_profile(a, "codex")
+    migration.relink_active(vault, store, "codex")
 
-    assert store.get(a) is None
-    assert store.get_home_owner("codex") == b
-    live = vault.real_account_home("codex") / "auth.json"
-    assert live.read_text() == _codex_auth("b")
-    assert (trash / "1-auth.json").read_text() == _codex_auth("a")
-    # Both panes now read B's one login, and B's reads and writes are the real home's.
-    assert (on_b / "auth.json").read_text() == _codex_auth("b")
-    assert (on_a / "auth.json").read_text() == _codex_auth("b")
+    assert live.is_symlink()
+    assert vault.read_slot("codex", a).secret == _codex_auth("a-new")
+    assert (trash / "auth.json").read_text() == _codex_auth("a")
     assert vault.read_slot("codex", b).secret == _codex_auth("b")
-    assert vault.account_home_spawn_env("codex", b) == ({}, ["CODEX_HOME"])
-    assert term.metadata["profile_id"] == b
-    # Deleting the next owner hands the home on again, not through the link.
-    store.set_default("codex", c)
-    await ws_handlers.delete_cli_profile(b, "codex")
-    assert store.get_home_owner("codex") == c
-    assert live.read_text() == _codex_auth("c")
-    assert (on_a / "auth.json").read_text() == _codex_auth("c")
+
+
+def test_an_active_api_key_account_shows_its_key_outside_navide(layout) -> None:
+    vault, store, a, b, c = _signed_in_layout(layout)
+    key = "sk-" + "proj-" + "fakefakefake" + "9C1B"
+    key_id = ak.create("codex", "Key", key)["id"]
+    live = _live(vault.real_account_home("codex").parent, "codex")
+
+    account_homes.point_real_home(vault, store, "codex", key_id, a)
+    assert json.loads(live.read_text())["OPENAI_API_KEY"] == key
+    key_file = live.resolve()
+
+    account_homes.point_real_home(vault, store, "codex", b, key_id)
+    assert live.read_text() == _codex_auth("b")
+    assert not key_file.exists()
+    assert not vault.has_account_home("codex", key_id)

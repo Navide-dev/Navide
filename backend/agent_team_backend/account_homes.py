@@ -19,7 +19,9 @@ account, a fixed one stays — and a pin naming another account moves the pane
 there. A pane with no record yet and the pin of the account that was active
 before the latest switch is taken as following (it is that switch's restart).
 
-Nothing here reads, copies or writes a credential. Blocking (small files).
+A switch also repoints the real home's login link to the new active account
+(``point_real_home``, through the vault), so codex / kimi run outside Navide
+follow it. Nothing here copies a login. Blocking (small files).
 """
 
 from __future__ import annotations
@@ -133,3 +135,30 @@ def spawn_slot(vault: Any, store: Any, agent_key: str, pin: object, pane_key: st
     _save(vault, agent_key, state)
     return slot, fixed
 
+
+
+def point_real_home(vault: Any, store: Any, agent_key: str, to_slot: str, from_slot: str) -> None:
+    """A switch from ``from_slot`` to ``to_slot`` once every account has its
+    own home: the real login entry (what codex / kimi outside Navide read)
+    becomes the link to ``to_slot``'s login. If something replaced the link
+    since the last switch, the login it left is the outgoing account's and is
+    adopted into its home first — or, for an outgoing API key account, it is
+    that key's copy and goes to the Trash. No-op before the migration.
+    Blocking; call inside ``switch_lock(agent_key)``."""
+    import os
+
+    from . import osplat
+    from .api_key_accounts import is_api_key
+
+    if not vault.account_home_single_login(agent_key):
+        return
+    from_slot = from_slot or DEFAULT_SLOT_ID
+    to_slot = to_slot or DEFAULT_SLOT_ID
+    if from_slot != DEFAULT_SLOT_ID and is_api_key(store.get(from_slot)):
+        entry = vault.real_login_entry(agent_key)
+        if os.path.lexists(entry) and not vault.real_entry_is_navide_link(agent_key):
+            osplat.move_to_trash(os.fspath(entry))
+    else:
+        vault.adopt_real_login(agent_key, from_slot)
+    to_key = to_slot != DEFAULT_SLOT_ID and is_api_key(store.get(to_slot))
+    vault.point_real_login(agent_key, to_slot, api_key=to_key)
