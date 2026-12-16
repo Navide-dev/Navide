@@ -890,7 +890,13 @@
         "full-output-loading": "Đang đọc toàn bộ đầu ra…",
         "full-output-failed": "Không đọc được toàn bộ đầu ra; bấm để thử lại.",
         "thinking": "Suy nghĩ",
-        "thinking-redacted": "Nhật ký chỉ lưu phần này ở dạng mã hóa nên không thể hiển thị."
+        "thinking-redacted": "Nhật ký chỉ lưu phần này ở dạng mã hóa nên không thể hiển thị.",
+        "take-over": "Tiếp quản",
+        "take-over-title": "Thao tác lệnh này ngay tại đây",
+        "give-back": "Trả lại",
+        "take-over-hint": "Phím được gửi thẳng tới CLI, như trong terminal. Bấm vào chỗ khác để trả lại.",
+        "key-esc": "Ngắt",
+        "key-ctrl-b": "Chuyển sang nền"
       },
       "your-prompt": {
         "show-all": "Hiện toàn bộ",

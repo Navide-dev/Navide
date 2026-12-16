@@ -890,7 +890,13 @@
         "full-output-loading": "出力全体を読み込んでいます…",
         "full-output-failed": "出力全体を読み込めませんでした。もう一度クリックして再試行してください。",
         "thinking": "思考",
-        "thinking-redacted": "ログではこの部分が暗号化されているため、表示できません。"
+        "thinking-redacted": "ログではこの部分が暗号化されているため、表示できません。",
+        "take-over": "引き継ぐ",
+        "take-over-title": "このコマンドをここで操作",
+        "give-back": "戻す",
+        "take-over-hint": "キー入力はターミナルと同じように CLI へ直接送られます。ほかの場所をクリックすると戻します。",
+        "key-esc": "中断",
+        "key-ctrl-b": "バックグラウンドへ"
       },
       "your-prompt": {
         "show-all": "全文を表示",

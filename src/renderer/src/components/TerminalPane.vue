@@ -761,6 +761,7 @@ provide(paneInputKey, {
   onScreenChange: (listener) => terminal.onScreenChange(listener),
   cursorKeysApplication: () => terminal.cursorKeysApplication(),
   clickCell: (row: number, col: number) => terminal.clickCell(row, col),
+  cursorCell: () => terminal.cursorCell(),
   fontSize: terminalFontSize,
   saveClipboardImage: async (image) => (await props.terminalPort.saveClipboardImage?.(image)) ?? null,
   drop: (e) => onTerminalDrop(e),

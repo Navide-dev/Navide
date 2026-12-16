@@ -890,7 +890,13 @@
         "full-output-loading": "Leyendo la salida completa…",
         "full-output-failed": "No se pudo leer la salida completa; haz clic para reintentar.",
         "thinking": "Razonamiento",
-        "thinking-redacted": "El registro guarda esta parte cifrada, así que no se puede mostrar."
+        "thinking-redacted": "El registro guarda esta parte cifrada, así que no se puede mostrar.",
+        "take-over": "Tomar el control",
+        "take-over-title": "Manejar este comando desde aquí",
+        "give-back": "Devolver",
+        "take-over-hint": "Las teclas van directamente a la CLI, como en la terminal. Haz clic en otro lugar para devolver el control.",
+        "key-esc": "Interrumpir",
+        "key-ctrl-b": "Pasar a segundo plano"
       },
       "your-prompt": {
         "show-all": "Mostrar todo",

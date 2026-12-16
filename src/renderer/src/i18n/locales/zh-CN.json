@@ -890,7 +890,13 @@
         "full-output-loading": "正在读取完整输出…",
         "full-output-failed": "读不到完整输出；可再点一次重试。",
         "thinking": "想法",
-        "thinking-redacted": "记录里这段只有加密内容，无法显示。"
+        "thinking-redacted": "记录里这段只有加密内容，无法显示。",
+        "take-over": "接管",
+        "take-over-title": "直接操作这个命令",
+        "give-back": "交还",
+        "take-over-hint": "按键会直接发送给 CLI，和在终端操作一样。点击别处即可交还。",
+        "key-esc": "中断",
+        "key-ctrl-b": "移到后台"
       },
       "your-prompt": {
         "show-all": "显示全文",

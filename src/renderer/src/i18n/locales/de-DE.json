@@ -890,7 +890,13 @@
         "full-output-loading": "Ganze Ausgabe wird gelesen…",
         "full-output-failed": "Die ganze Ausgabe ließ sich nicht lesen; zum erneuten Versuch klicken.",
         "thinking": "Überlegung",
-        "thinking-redacted": "Das Protokoll speichert diesen Teil verschlüsselt, daher lässt er sich nicht anzeigen."
+        "thinking-redacted": "Das Protokoll speichert diesen Teil verschlüsselt, daher lässt er sich nicht anzeigen.",
+        "take-over": "Übernehmen",
+        "take-over-title": "Diesen Befehl direkt hier bedienen",
+        "give-back": "Zurückgeben",
+        "take-over-hint": "Tasten gehen direkt an die CLI, wie im Terminal. Klicke woanders hin, um zurückzugeben.",
+        "key-esc": "Unterbrechen",
+        "key-ctrl-b": "In den Hintergrund"
       },
       "your-prompt": {
         "show-all": "Alles anzeigen",

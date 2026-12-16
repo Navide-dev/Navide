@@ -47,6 +47,8 @@ export interface PaneInputBridge {
   /** A left click on a cell of the visible screen (0-based), sent to the CLI
    *  as the terminal sends one; false when the CLI does not take the mouse. */
   clickCell?(row: number, col: number): boolean
+  /** The cursor's cell on the styled screen, or null while the CLI hides it. */
+  cursorCell?(): { row: number; col: number } | null
   /** The terminal's font size in px. */
   readonly fontSize: Readonly<Ref<number>>
   /** A pasted screenshot written out the way the terminal's ⌘V writes it;

@@ -16,6 +16,7 @@ import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { renderMarkdown, type RenderedMarkdown, type RichStep, type RichTurn } from '../lib/richTurns'
 import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, stepsSummary, toolSummary } from '../lib/richSteps'
+import RichScreenCard from './RichScreenCard.vue'
 import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
@@ -128,6 +129,21 @@ onBeforeUnmount(() => {
   unsubscribe?.()
   if (frame) cancelAnimationFrame(frame)
 })
+
+// The running step the person took over: its keys go straight to the CLI.
+const takenOver = ref('')
+watch(() => running.value?.key ?? '', (key) => {
+  if (takenOver.value !== key) takenOver.value = ''
+})
+function toggleTakeOver(key: string): void {
+  takenOver.value = takenOver.value === key ? '' : key
+}
+/** A click in the running output takes the command over, unless it selected text. */
+function takeOverByClick(key: string): void {
+  const sel = window.getSelection()
+  if (sel && !sel.isCollapsed && sel.toString() !== '') return
+  takenOver.value = key
+}
 
 // A cut output read whole on request ("show full output"), shown in pieces
 // the browser lays out only when scrolled into view, with no link scan: an
@@ -269,12 +285,32 @@ function toggle(set: Set<string>, key: string): void {
           <span class="rich-tool-name">{{ item.call.name || t('pane.rich.steps.tool') }}</span>
           <span v-truncate class="rich-tool-summary"><RichLinkText :text="toolSummary(item.call.input)" /></span>
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
+          <span v-if="running?.key === item.key" class="rich-tool-take-room" aria-hidden="true"></span>
         </button>
+        <button
+          v-if="running?.key === item.key"
+          type="button"
+          class="rich-tool-take"
+          :class="{ on: takenOver === item.key }"
+          data-testid="rich-tool-take"
+          data-copy-skip
+          :title="takenOver === item.key ? undefined : t('pane.rich.steps.take-over-title')"
+          @mousedown.prevent
+          @click="toggleTakeOver(item.key)"
+        >{{ takenOver === item.key ? t('pane.rich.steps.give-back') : t('pane.rich.steps.take-over') }}</button>
+        <RichScreenCard
+          v-if="running?.key === item.key && takenOver === item.key"
+          :command="running.command"
+          data-copy-skip
+          @release="takenOver = ''"
+        />
         <div
-          v-if="live && !item.result && running?.key === item.key && runningLines.length"
+          v-else-if="live && !item.result && running?.key === item.key && runningLines.length"
           class="rich-tool-live"
           data-testid="rich-tool-live"
           data-copy-skip
+          :title="t('pane.rich.steps.take-over-title')"
+          @click="takeOverByClick(item.key)"
         ><div v-for="(line, n) in runningLines" :key="n"><RichLinkText :text="line" /></div></div>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
           <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
@@ -531,6 +567,7 @@ function toggle(set: Set<string>, key: string): void {
 .rich-tool.is-error .rich-tool-result-head .rich-tool-label,
 .rich-tool.is-error .rich-tool-result-head .rich-tool-summary { color: var(--danger-fg); }
 .rich-tool-live {
+  cursor: text;
   margin: 2px 0 4px 22px;
   padding: 6px 10px;
   border-left: 2px solid color-mix(in srgb, var(--accent-fg) 40%, var(--border-muted));
@@ -542,6 +579,24 @@ function toggle(set: Set<string>, key: string): void {
   overflow-wrap: anywhere;
   user-select: text;
 }
+/* Take over / give back, at the right end of the running step's header. */
+.rich-tool-take-room { flex: none; width: 44px; }
+.rich-tool-take {
+  position: absolute;
+  top: 5px;
+  right: 10px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-fg);
+  border-radius: 999px;
+  background: var(--bg-base);
+  color: var(--accent-fg);
+  font: inherit;
+  font-size: var(--font-2xs);
+  line-height: 1.7;
+  cursor: pointer;
+}
+.rich-tool-take:hover { background: color-mix(in srgb, var(--accent-fg) 10%, var(--bg-base)); }
+.rich-tool-take.on { background: var(--accent-fg); color: var(--bg-base); }
 .rich-tool-running {
   flex: none;
   font-size: var(--font-2xs);

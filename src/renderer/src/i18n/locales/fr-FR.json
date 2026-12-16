@@ -890,7 +890,13 @@
         "full-output-loading": "Lecture de toute la sortie…",
         "full-output-failed": "Impossible de lire toute la sortie ; cliquez pour réessayer.",
         "thinking": "Réflexion",
-        "thinking-redacted": "Le journal conserve cette partie chiffrée ; elle ne peut pas être affichée."
+        "thinking-redacted": "Le journal conserve cette partie chiffrée ; elle ne peut pas être affichée.",
+        "take-over": "Prendre la main",
+        "take-over-title": "Piloter cette commande d’ici",
+        "give-back": "Rendre la main",
+        "take-over-hint": "Les touches vont directement à la CLI, comme dans le terminal. Cliquez ailleurs pour rendre la main.",
+        "key-esc": "Interrompre",
+        "key-ctrl-b": "Passer en arrière-plan"
       },
       "your-prompt": {
         "show-all": "Tout afficher",

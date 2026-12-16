@@ -7,13 +7,26 @@
 // click on the same screen cell when the CLI takes the mouse; otherwise a
 // click on an option row moves the CLI's cursor there. Read from xterm's buffer on each parsed write (one
 // read per frame).
+// Given a command, it is a running step taken over: only that command's rows,
+// the keyboard taken at once, the CLI's hint keys as buttons, and given back
+// when focus leaves it.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
-import { cardColumn, cursorMoveKeys, screenCardRows, type CardRow } from '../lib/richLiveScreen'
+import {
+  cardColumn,
+  commandCardRows,
+  commandHintKeys,
+  cursorMoveKeys,
+  cursorRuns,
+  screenCardRows,
+  type CardRow,
+} from '../lib/richLiveScreen'
 import { stripKeyAction } from '../lib/liveScreenKeys'
 import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
 import RichLinkText from './RichLinkText.vue'
 
+const props = withDefaults(defineProps<{ command?: string }>(), { command: '' })
+const emit = defineEmits<{ release: [] }>()
 const bridge = inject(paneInputKey, null)
 const agentKey = computed(() => bridge?.agentKey.value ?? '')
 const rows = shallowRef<CardRow[]>([])
@@ -25,8 +38,21 @@ const asking = ref(false)
 function read(): void {
   if (!bridge) return
   // Untrimmed, so each row keeps its place on the screen for a click.
-  rows.value = screenCardRows(bridge.readStyledScreen())
+  if (!props.command) {
+    rows.value = screenCardRows(bridge.readStyledScreen())
+    return
+  }
+  // Taken over: like a small terminal, what is typed into the CLI's input
+  // line shows, with the cursor where the terminal's is.
+  rows.value = commandCardRows(screenCardRows(bridge.readStyledScreen(), { keepInput: true }), props.command)
+  cursor.value = bridge.cursorCell?.() ?? null
 }
+const cursor = shallowRef<{ row: number; col: number } | null>(null)
+function runsOf(row: CardRow) {
+  const at = cursor.value
+  return props.command && at && at.row === row.screenRow ? cursorRuns(row, at.col) : row.runs
+}
+const hintKeys = computed(() => (props.command ? commandHintKeys(rows.value) : []))
 
 let frame = 0
 function schedule(): void {
@@ -56,8 +82,10 @@ let unsubscribe: (() => void) | null = null
 onMounted(() => {
   unsubscribe = bridge?.onScreenChange(schedule) ?? null
   read()
-  // After the input box's own focus on mount (a macrotask, after every nextTick).
-  setTimeout(takeKeyboard, 0)
+  // Taken over: the person asked for the keyboard. Otherwise after the input
+  // box's own focus on mount (a macrotask, after every nextTick).
+  if (props.command) void nextTick(() => root.value?.focus({ preventScroll: true }))
+  else setTimeout(takeKeyboard, 0)
 })
 onBeforeUnmount(() => {
   unsubscribe?.()
@@ -108,6 +136,30 @@ function onFocus(): void {
   asking.value = false
 }
 
+/** Taken over, focus leaving for anything outside the card gives it back; the
+ *  window losing focus does not. */
+function onFocusOut(e: FocusEvent): void {
+  if (!props.command) return
+  const next = e.relatedTarget as Node | null
+  if (next && root.value?.contains(next)) return
+  setTimeout(() => {
+    if (!document.hasFocus()) return
+    if (root.value?.contains(document.activeElement)) return
+    emit('release')
+  }, 0)
+}
+
+/** A key as the keyboard shows it. */
+function keyGlyph(key: string): string {
+  if (key === 'esc') return 'Esc'
+  const letter = key === 'ctrl-b' ? 'B' : 'C'
+  return isMac ? `⌃${letter}` : `Ctrl+${letter}`
+}
+
+function sendKey(data: string): void {
+  bridge?.typeKeys(data)
+}
+
 /** Where in the row's text a click landed, in characters. */
 function clickOffset(e: MouseEvent, rowEl: HTMLElement): number {
   type CaretDoc = Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null }
@@ -145,7 +197,7 @@ function onRowClick(i: number, e: MouseEvent): void {
     v-if="bridge && rows.length"
     ref="root"
     class="rich-screen-card"
-    :class="{ asking }"
+    :class="{ asking, 'is-taken': !!command }"
     data-testid="rich-screen-card"
     tabindex="0"
     role="group"
@@ -153,6 +205,7 @@ function onRowClick(i: number, e: MouseEvent): void {
     @keydown="onKeydown"
     @paste="onPaste"
     @focus="onFocus"
+    @focusout="onFocusOut"
   >
     <div
       v-for="(row, i) in rows"
@@ -161,8 +214,26 @@ function onRowClick(i: number, e: MouseEvent): void {
       :class="{ aligned: row.aligned }"
       data-testid="rich-screen-row"
       @click="onRowClick(i, $event)"
-    ><span v-for="(run, j) in row.runs" :key="j" :style="run.style"><RichLinkText :text="run.text" /></span><template v-if="!row.runs.length">&#8203;</template></div>
-    <p class="rsc-hint">{{ $t('pane.rich.live.keys-hint') }}</p>
+    ><span
+      v-for="(run, j) in runsOf(row)"
+      :key="j"
+      :style="run.style"
+      :class="{ 'rsc-cursor': 'cursor' in run }"
+      :data-testid="'cursor' in run ? 'rich-screen-cursor' : undefined"
+    ><RichLinkText :text="run.text" /></span><template v-if="!runsOf(row).length">&#8203;</template></div>
+    <div v-if="command" class="rsc-hint rsc-take-bar">
+      <span class="rsc-take-hint">{{ $t('pane.rich.steps.take-over-hint') }}</span>
+      <button
+        v-for="k in hintKeys"
+        :key="k.key"
+        type="button"
+        class="rsc-key"
+        :data-testid="`rich-take-key-${k.key}`"
+        @mousedown.prevent
+        @click="sendKey(k.data)"
+      ><kbd :class="{ solo: k.key === 'ctrl-c' }">{{ keyGlyph(k.key) }}</kbd><template v-if="k.key !== 'ctrl-c'">{{ $t(`pane.rich.steps.key-${k.key}`) }}</template></button>
+    </div>
+    <p v-else class="rsc-hint">{{ $t('pane.rich.live.keys-hint') }}</p>
   </div>
 </template>
 
@@ -202,6 +273,48 @@ function onRowClick(i: number, e: MouseEvent): void {
   white-space: pre;
   overflow-x: auto;
 }
+/* A running step taken over: inside the step's card, under its header. */
+.rich-screen-card.is-taken {
+  max-width: none;
+  margin: 2px 12px 10px 22px;
+  padding: 8px 10px 6px;
+  border-color: var(--accent-fg);
+}
+.rich-screen-card.is-taken .rsc-row {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-xs);
+  white-space: pre;
+  overflow-x: auto;
+}
+/* The terminal's cursor, blinking as the terminal's does. */
+.rsc-cursor {
+  background: var(--text-primary);
+  color: var(--bg-base);
+  animation: rsc-blink 1s steps(1) infinite;
+}
+@keyframes rsc-blink { 50% { background: transparent; color: inherit; } }
+@media (prefers-reduced-motion: reduce) { .rsc-cursor { animation: none; } }
+.rsc-take-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rsc-take-hint { flex: 1 1 auto; min-width: 0; }
+.rsc-key {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rsc-key:hover { background: var(--bg-hover, var(--bg-subtle)); }
+.rsc-key kbd { font-family: inherit; font-weight: 600; margin-right: 4px; }
+.rsc-key kbd.solo { margin-right: 0; }
 .rsc-hint {
   margin: 8px 0 0;
   padding-top: 8px;
