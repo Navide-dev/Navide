@@ -472,16 +472,16 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       <p v-for="(label, j) in picked(NO_TURN)" :key="`picked-none-${j}`" class="rich-picked" data-testid="rich-picked" data-copy-skip>
         {{ $t('pane.rich.prompt.picked', { label }) }}
       </p>
+      <RichLiveStrip />
       <RichProgressCard v-if="progressShown" />
     </div>
     <!-- The pane's interactive part, under the transcript and never scrolled
-         away with it. Top to bottom: the prompt the CLI is waiting on, its
-         screen while it needs the person (what the log does not carry), the
-         input box; under it the model chip and STOP. Each reaches the CLI
-         only through paneInputKey. -->
+         away with it. Top to bottom: the prompt the CLI is waiting on, the
+         input box; under it the model chip and STOP. The CLI's live screen is
+         in the transcript, under the latest reply. Each reaches the CLI only
+         through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
       <RichPromptCard @picked="onPicked" />
-      <RichLiveStrip />
       <RichComposer ref="composer" />
     </div>
     <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
