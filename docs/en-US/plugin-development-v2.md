@@ -2665,40 +2665,6 @@ someone it is not.
   request) never reloads, so nothing the user typed is lost; while the user
   is in control with the flag set, Navide Browser shows a warning with
   "Reload" (`web.navigate {action: "reload"}`) and "Keep page".
-- **A secret is never typed into the agent's script.** With
-  `agentScriptSinceLoad` set, the Host reloads the page before the user
-  types into a password field, whoever is in control: every click and every
-  key press is held for the few milliseconds the Host takes to look where it
-  lands (Chromium's hit test for a click, the focused element in an isolated
-  world for a key; never a verdict from an earlier input, since the agent's
-  script may move the focus at any time). On a password field the held input
-  is dropped and the page reloads; anywhere else it is sent again in order,
-  so an ordinary field keeps everything the agent filled in. Keys an input
-  method is composing (Zhuyin, Cangjie, …) are never held: the browser turns
-  input methods off in password fields, and holding them would break the
-  composition. A page that cannot be read is treated as a password field.
-  The credential vault always reloads such a page before it fills it.
-  Residual risk: a password field is recognized by its markup, which the
-  agent's script can change. A script that turns a password field into a
-  plain text field (or draws a fake one) gets what the user types into it by
-  hand. Handing the password to the credential vault is not affected, and is
-  the recommended way to sign in on a page an agent has driven.
-- **Password fields stay with the user.** Once the user has typed or clicked
-  in a document (or the credential vault filled it), the Host guards its
-  password fields (`input[type=password]`, and inputs whose `autocomplete`
-  says `current-password` or `new-password`) on every agent `cdp` call until
-  the next document. It finds them with its own `DOMSnapshot`, which page
-  script cannot change and which reaches into every shadow root and every
-  frame of the view's process, and remembers each value it sees there, so a
-  field the page later shows as plain text stays guarded. While any field
-  holds such a value, `Runtime.evaluate` and `Runtime.callFunctionOn` are
-  `CAPABILITY_DENIED` with a message starting `secret-field-filled`; the
-  results of `DOMSnapshot.captureSnapshot`, `Accessibility.getFullAXTree` and
-  `DOM.resolveNode` have every remembered value replaced by `••••••`; and
-  `Page.captureScreenshot` draws those fields as discs while it captures. A
-  page that cannot be read within 1.5 seconds fails closed (`CDP_ERROR`,
-  `secret-scan-failed`). Frames in another process are outside the agent's
-  debugger already.
 - <a id="credential-vault"></a>**Credential vault.** Sign-ins for agents are
   typed by the user and kept by the Host, never by a package or an agent.
   The secret lives in the system store (macOS Keychain as a generic password
@@ -2717,9 +2683,8 @@ someone it is not.
   Host fills only a page whose origin is exactly the saved one, over https,
   and only fields in documents of that origin (never a frame of another
   site); it types with `Input.insertText` through an isolated world, only
-  into a field that holds the focus, reloads the page first when
-  `agentScriptSinceLoad` is set, and then guards the password as one the user
-  typed (see above). While it fills, the agent's `cdp` on that view is
+  into a field that holds the focus, and reloads the page first when
+  `agentScriptSinceLoad` is set. While it fills, the agent's `cdp` on that view is
   `CDP_ERROR` (`credential-fill-in-progress`), and the fill stops if script
   runs in the page or the page leaves the site. The saved origin is kept in
   the system store item too, so an edited index cannot send a sign-in to
