@@ -537,3 +537,8 @@ async function removeChat(): Promise<void> {
 .gcp-btn--danger { color: var(--danger-fg); }
 .gcp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>
+
+<style>
+/* The chat picker's popover is teleported to <body>: above this dialog while it is open. */
+body:has(.gcp-backdrop) > .pch-pop { z-index: calc(var(--z-modal) + 130); }
+</style>
