@@ -527,6 +527,8 @@ describe('UsageBadge – popover account list', () => {
 
     const rows = wrapper.findAll('.usage-acct')
     expect(rows[0].find('.usage-acct-out').exists()).toBe(true)
+    // Under the name, not beside it, so it never squeezes the name.
+    expect(rows[0].find('.usage-acct-text .usage-acct-out').exists()).toBe(true)
     expect(rows[0].find('.usage-acct-pct').exists()).toBe(false)
     // The signed-in row is untouched.
     expect(rows[1].find('.usage-acct-out').exists()).toBe(false)

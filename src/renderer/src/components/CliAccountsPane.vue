@@ -223,7 +223,13 @@ function cardAlias(agentKey: string, profile: CliProfile | null): string {
 }
 
 function cardTitle(agentKey: string, profile: CliProfile | null): string {
-  return cardAlias(agentKey, profile) || rowName(agentKey, profile)
+  return cardAlias(agentKey, profile) || signedOutName(agentKey, profile) || rowName(agentKey, profile)
+}
+
+// A signed-out account keeps the name it was saved under as its headline, so
+// the row still says which account it is; "Not signed in" goes on the line below.
+function signedOutName(agentKey: string, profile: CliProfile | null): string {
+  return profile && cardSaysSignedOut(agentKey, profile) ? profile.name : ''
 }
 
 function cardSubtitle(agentKey: string, profile: CliProfile | null): string {
@@ -1144,6 +1150,9 @@ onMounted(() => refreshUsage())
           <!-- With an alias on top, the signed-in identity moves here. -->
           <span v-if="cardSubtitle(spec.agentKey, p)" class="cli-card-meta">{{
             cardSubtitle(spec.agentKey, p)
+          }}</span>
+          <span v-else-if="signedOutName(spec.agentKey, p)" class="cli-card-meta">{{
+            $t('settings.accounts.cli.not-signed-in')
           }}</span>
           <span v-if="!p" class="cli-card-meta">{{
             rowIdentity(spec.agentKey, null)?.signedIn

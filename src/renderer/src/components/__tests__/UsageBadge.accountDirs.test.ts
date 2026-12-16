@@ -242,9 +242,27 @@ describe('UsageBadge – per-pane continue and sign-in', () => {
     await open(w)
     const signIn = row(w, 'c@x.com').find('.usage-acct-signin')
     expect(signIn.exists()).toBe(true)
+    // A signed-in account keeps the button beside its name.
+    expect(signIn.classes()).not.toContain('own-line')
     expect(row(w, 'c@x.com').find('.usage-acct-continue').exists()).toBe(false)
     await signIn.trigger('click')
     expect(act.signIn).toHaveBeenCalledWith('claude', 'cccc')
+  })
+
+  it("puts a signed-out account's dir sign-in on its own line, under its name and state", async () => {
+    const { fake } = makeProfiles({
+      liveDefault: 'aaaa',
+      dirs: { bbbb: { signedIn: true, email: 'b@x.com' }, cccc: { signedIn: false, email: null } },
+    })
+    const base = fake.identityFor
+    Object.assign(fake, {
+      identityFor: (a: string, id: string | null) => (id === 'cccc' ? { email: 'c@x.com', signedIn: false } : base(a, id)),
+    })
+    const w = mountBadge(fake, { paneId: 'p1', paneProfileId: 'bbbb' }, { actions: actions() })
+    await open(w)
+    const r = row(w, 'c@x.com')
+    expect(r.find('.usage-acct-text .usage-acct-out').exists()).toBe(true)
+    expect(r.find('.usage-acct-signin').classes()).toContain('own-line')
   })
 
   it('offers neither without the main window actions', async () => {
