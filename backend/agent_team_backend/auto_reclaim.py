@@ -369,6 +369,22 @@ class AutoReclaimer:
             return None
         return await self.run(need, reason, cfg.idle_minutes)
 
+    async def _choose(self, need: int | None, idle_minutes: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The candidates, and the ones a round for ``need`` would take."""
+        candidates = await self.windows.candidates(idle_minutes)
+        protected = await self._scheduled()
+        open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
+        window_ids = {
+            str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in candidates
+        }
+        protected |= await self._live_work(open_ids, windows=window_ids)
+        return candidates, pick(candidates, protected, need)
+
+    async def count_now(self) -> dict[str, Any]:
+        """How many panes reclaim_now would take: its confirmation names it."""
+        _candidates, chosen = await self._choose(None, config_of(self._settings()).idle_minutes)
+        return {"ok": True, "count": len(chosen), "skipped": []}
+
     async def reclaim_now(self, source: str) -> dict[str, Any]:
         """Every idle, done pane, now: the chat notice's button."""
         cfg = config_of(self._settings())
@@ -378,14 +394,7 @@ class AutoReclaimer:
         if self._busy.locked():
             return {"ok": False, "reclaimed": [], "error": "busy"}
         async with self._busy:
-            candidates = await self.windows.candidates(idle_minutes)
-            protected = await self._scheduled()
-            open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
-            window_ids = {
-                str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in candidates
-            }
-            protected |= await self._live_work(open_ids, windows=window_ids)
-            chosen = pick(candidates, protected, need)
+            candidates, chosen = await self._choose(need, idle_minutes)
             self._last = pick(candidates, set(), None)
             by_window: dict[int, tuple[Any, list[str]]] = {}
             for row in chosen:
@@ -433,4 +442,5 @@ def start() -> "asyncio.Task[None]":
     resource_monitor.add_listener(_reclaimer.on_level)
     resource_monitor.set_reclaim_idle(_reclaimer.reclaim_now)
     resource_monitor.set_reclaimable(_reclaimer.reclaimable)
+    resource_monitor.set_reclaim_now_count(_reclaimer.count_now)
     return asyncio.create_task(_reclaimer.loop())

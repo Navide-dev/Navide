@@ -10549,6 +10549,9 @@
     "disk-scanning": "Проверка…",
     "disk-failed": "Не удалось выполнить проверку.",
     "reclaimable-hint": "Можно освободить: {count}",
+    "reclaim-confirm": "Закрыть {count} простаивающую панель сейчас? | Закрыть {count} простаивающие панели сейчас? | Закрыть {count} простаивающих панелей сейчас?",
+    "reclaim-confirm-ok": "Подтвердить",
+    "reclaim-confirm-cancel": "Отмена",
     "unnamed-pane": "Терминал",
     "storage": {
       "title": "Хранилище",

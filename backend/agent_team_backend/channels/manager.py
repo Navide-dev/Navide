@@ -83,6 +83,9 @@ UNLINK_KEEP_CALLBACK = "nv4:unlink-keep"
 # The critical-memory notice's button (resource_monitor, S5): reclaim the idle panes. Pressed
 # only; nothing is reclaimed unless the user presses it.
 RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
+# Pressing it first asks in place, "close N idle panes now?"; only OK reclaims.
+RESOURCE_RECLAIM_YES_CALLBACK = "nv4:res-reclaim-yes"
+RESOURCE_RECLAIM_NO_CALLBACK = "nv4:res-reclaim-no"
 # A CLI account's sign-in notice's button (identity_notice): ask the Navide window to open that
 # account's sign-in. Pressed only; "<prefix><agent>:<profile id>".
 RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
@@ -775,6 +778,9 @@ class ChannelManager:
         self._card_buttons_at: dict[str, tuple[Location, str]] = {}
         # The panes /reconnect last listed in each chat, in order: a typed number is one of these.
         self._reconnect_lists: dict[str, list[str]] = {}
+        # The last critical-memory notice in each chat (location key -> its message id and
+        # text), so pressing its button can turn that message into the question in place.
+        self._reclaim_notices: dict[str, tuple[str, str]] = {}
         self._started_at = clock()
         self._adapters: dict[BotKey, ChannelAdapter] = {}
         self._lease: dict[str, BotKey] = {}  # token fingerprint -> bot
@@ -2754,11 +2760,15 @@ class ChannelManager:
             elif not msg.is_direct and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
                 await notice_buttons.press_in_group(self, msg)
             return
-        if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
+        if msg.callback_data in (RESOURCE_RECLAIM_CALLBACK, RESOURCE_RECLAIM_YES_CALLBACK,
+                                 RESOURCE_RECLAIM_NO_CALLBACK):
             self._not_to_pane(msg, "a reclaim-idle-panes button")
             # Any allowed sender's direct message may press it; a group press reclaims nothing.
             if self._from_allowed_dm(msg):
-                await self._resource_reclaim_press(msg)
+                if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
+                    await self._resource_reclaim_ask(msg)
+                else:
+                    await self._resource_reclaim_answer(msg, msg.callback_data == RESOURCE_RECLAIM_YES_CALLBACK)
             return
         if msg.callback_data.startswith(RELOGIN_CALLBACK_PREFIX):
             self._not_to_pane(msg, "a sign-in-again button")
@@ -6447,7 +6457,10 @@ class ChannelManager:
         buttons = [(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
+                loc = b.location()
+                ids = await self.mirror.send(loc, redact.redact_text(text), buttons=buttons)
+                if ids:
+                    self._reclaim_notices[loc.key()] = (ids[-1], redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a critical-memory notice to %s failed: %s", b.platform, exc)
 
@@ -6578,6 +6591,58 @@ class ChannelManager:
             await self._reply(msg, notices.text(lang, "update_installing"))
         else:
             await self._reply(msg, notices.text(lang, "update_error"), [notice_actions.retry_button(lang)])
+
+    async def _resource_reclaim_edit(self, msg: InboundMessage, question: str, rows: list) -> bool:
+        """Show this chat's critical-memory notice with ``question`` under it and ``rows`` as
+        its buttons ("" and the notice's own button put it back). False when there is no
+        such notice to edit, or the edit failed."""
+        loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
+        notice = self._reclaim_notices.get(loc.key())
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if notice is None or adapter is None or not hasattr(adapter, "edit_menu"):
+            return False
+        message_id, text = notice
+        body = f"{text}\n\n{question}" if question else text
+        try:
+            await adapter.edit_menu(loc, message_id, redact.redact_text(self._for_chat(loc, body)), rows)
+        except Exception as exc:  # noqa: BLE001 — asked in a new message instead
+            log.warning("channels: editing the critical-memory notice on %s failed: %s", msg.platform, exc)
+            return False
+        return True
+
+    async def _resource_reclaim_ask(self, msg: InboundMessage) -> None:
+        """The notice's button: ask "close N idle panes now?" in place; nothing is reclaimed."""
+        from .. import resource_monitor
+
+        lang = await self._lang()
+        out = await resource_monitor.reclaim_now_count()
+        if not out.get("ok"):
+            if out.get("error") == "unavailable":
+                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_unavailable"))
+            else:
+                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_failed",
+                                                       error=str(out.get("error") or "?")))
+            return
+        count = int(out.get("count") or 0)
+        if count == 0:
+            await self._reply(msg, quick_menu.text(lang, "resource_reclaim_none"))
+            return
+        question = quick_menu.text(lang, "resource_reclaim_confirm_one" if count == 1 else "resource_reclaim_confirm",
+                                   count=count)
+        buttons = [(quick_menu.text(lang, "resource_reclaim_yes"), RESOURCE_RECLAIM_YES_CALLBACK),
+                   (quick_menu.text(lang, "resource_reclaim_no"), RESOURCE_RECLAIM_NO_CALLBACK)]
+        if not await self._resource_reclaim_edit(msg, question, [buttons]):
+            await self._reply(msg, question, buttons)
+
+    async def _resource_reclaim_answer(self, msg: InboundMessage, ok: bool) -> None:
+        """OK or Cancel on the question: the notice gets its button back; only OK reclaims."""
+        lang = await self._lang()
+        restored = await self._resource_reclaim_edit(
+            msg, "", [[(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]])
+        if ok:
+            await self._resource_reclaim_press(msg)
+        elif not restored:
+            await self._reply(msg, quick_menu.text(lang, "resource_reclaim_cancelled"))
 
     async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
         from .. import resource_monitor

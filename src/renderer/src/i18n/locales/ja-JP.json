@@ -10549,6 +10549,9 @@
     "disk-scanning": "スキャン中…",
     "disk-failed": "スキャンを実行できませんでした。",
     "reclaimable-hint": "{count} 個を休止可能",
+    "reclaim-confirm": "待機中のペイン {count} 個を今すぐ閉じますか？",
+    "reclaim-confirm-ok": "はい",
+    "reclaim-confirm-cancel": "キャンセル",
     "unnamed-pane": "ターミナル",
     "storage": {
       "title": "ストレージ",
