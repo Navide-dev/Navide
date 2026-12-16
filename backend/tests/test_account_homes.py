@@ -8,6 +8,7 @@ import asyncio
 import base64
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,8 @@ def layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(app, "credential_vault", vault)
     monkeypatch.setattr(app, "cli_profiles_store", store)
     monkeypatch.setattr(ak, "_codex_system_config", lambda: tmp_path / "system-config.toml")
+    # The installed app's backend: the only one allowed to migrate.
+    monkeypatch.setattr("agent_team_backend.credential_vault.is_packaged_production_app", lambda: True)
     return vault, store, tmp_path / "home"
 
 
@@ -515,13 +518,18 @@ def real_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return vault, store, tmp_path / "home"
 
 
-@pytest.mark.parametrize("env", [
-    {"AGENT_TEAM_DATA_DIR": "/tmp/dev-data"},
-    {"NAVIDE_DEV_WEB": "1"},
+@pytest.mark.parametrize("frozen,env", [
+    (False, {}),
+    (True, {"AGENT_TEAM_DATA_DIR": "/tmp/dev-data"}),
+    (True, {"NAVIDE_DEV_WEB": "1"}),
 ])
-def test_a_dev_backend_keeps_the_old_swap_flow(real_root, monkeypatch: pytest.MonkeyPatch, env: dict) -> None:
+def test_a_dev_backend_keeps_the_old_swap_flow(
+    real_root, monkeypatch: pytest.MonkeyPatch, frozen: bool, env: dict,
+) -> None:
     vault, store, home = real_root
     monkeypatch.delenv("AGENT_TEAM_DATA_DIR", raising=False)
+    monkeypatch.delenv("NAVIDE_DEV_WEB", raising=False)
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     a, b = _codex_accounts(vault, store, home)
@@ -547,8 +555,7 @@ def test_the_installed_backend_migrates(real_root, monkeypatch: pytest.MonkeyPat
     vault, store, home = real_root
     monkeypatch.delenv("AGENT_TEAM_DATA_DIR", raising=False)
     monkeypatch.delenv("NAVIDE_DEV_WEB", raising=False)
-    monkeypatch.setattr("agent_team_backend.credential_vault.app_data_dir", lambda: home / "state")
-    monkeypatch.setattr("agent_team_backend.credential_vault.default_app_data_dir", lambda: home / "state")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
     a, b = _codex_accounts(vault, store, home)
 
     assert vault.account_homes_allowed() is True

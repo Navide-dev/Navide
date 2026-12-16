@@ -2668,21 +2668,14 @@ class CredentialVault:
         return self._root / agent_key / ".single-login"
 
     def account_homes_allowed(self) -> bool:
-        """Whether this backend may move codex / kimi to account homes.
-
-        Not a backend beside the installed app (the dev launcher, dev web, a
-        packaged build under test: ``AGENT_TEAM_DATA_DIR`` or
-        ``NAVIDE_DEV_WEB`` set, or any non-default data dir — the signal
-        ``_app_secret_suffix`` keys on) while it works on the real
-        ``~/.navide/cli-profiles``: that folder and ``~/.codex`` /
-        ``~/.kimi-code`` are not isolated per data dir, so such a backend
-        would migrate the installed app's accounts. It keeps the old swap
-        flow. A vault on any other root (tests) is its own world."""
-        if canonical_path_str(self._root) != canonical_path_str(default_profiles_root()):
-            return True
-        if os.environ.get("AGENT_TEAM_DATA_DIR") or os.environ.get("NAVIDE_DEV_WEB"):
-            return False
-        return canonical_path_str(app_data_dir()) == canonical_path_str(default_app_data_dir())
+        """Whether this backend may move codex / kimi to account homes: only
+        the packaged app on its own data dir (``is_packaged_production_app``,
+        the gate the slot secret store uses). The profiles folder and
+        ``~/.codex`` / ``~/.kimi-code`` are shared by every backend on the
+        machine, so a source checkout, dev web or isolated backend would
+        otherwise migrate the installed app's accounts; it keeps the old swap
+        flow instead."""
+        return is_packaged_production_app()
 
     def account_home_single_login(self, agent_key: str) -> bool:
         """Set by ``account_home_migration`` once every login of
