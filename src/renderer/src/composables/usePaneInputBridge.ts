@@ -17,6 +17,9 @@ export interface PaneInputBridge {
   readonly displayStatus: Readonly<Ref<string>>
   /** Keys as if typed in the terminal (Enter is '\r', Esc '\x1b', arrows '\x1b[A'…). */
   typeKeys(data: string): void
+  /** Keys answering the prompt the CLI is waiting on: typeKeys, but not kept
+   *  as the unsent line (draftText). */
+  answerKeys(data: string): void
   /** The newline chord (⇧↩) exactly as the terminal sends it for this CLI. */
   typeNewline(): void
   /** Text through the paste path (⌘V, dictation); `submit` presses Enter after

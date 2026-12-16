@@ -2477,6 +2477,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // because the manual-paste path bypasses term.onData and has to feed it too —
   // otherwise pasting "/clear" and pressing Enter stops triggering onClear.
   let inputBuffer = ''
+  /** Set while answerKeys feeds a prompt answer through term.onData: the keys
+   *  take every step of that path except landing in inputBuffer, since they
+   *  answer a menu rather than write a line. */
+  let answeringPrompt = false
 
   /** When a real keystroke last reached this pane (mouse reports excluded).
    *  Zero until the user types. */
@@ -2780,7 +2784,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         promptBuffer = promptBuffer.replace(/\s*\S+\s*$/, '')
       } else if (data.length === 1 && data.charCodeAt(0) >= 32) {
         resumeFromStop()
-        inputBuffer += data
+        if (!answeringPrompt) inputBuffer += data
         appendPrompt(data)
       } else if (data.length > 1) {
         resumeFromStop()
@@ -2789,7 +2793,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         // encodes the button and coordinates as three PRINTABLE bytes after
         // `ESC[M`, which would land in the buffer as a draft that never clears.
         if (!isTerminalReport(data)) {
-          inputBuffer += stripInputSequences(data)
+          if (!answeringPrompt) inputBuffer += stripInputSequences(data)
           appendPrompt(promptChars(data))
         }
       }
@@ -4249,6 +4253,18 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
      *  view), fed through xterm as user input: they take term.onData's exact
      *  path — draft tracking, the stdin gate, the transport guard. */
     typeKeys: (data: string) => term.input(data, true),
+    /** Keys answering the prompt the CLI is waiting on (the Formatted view's
+     *  prompt card): typeKeys exactly, except that they are not kept as the
+     *  unsent line, so no draft shows in the view's input box or holds
+     *  delivery. */
+    answerKeys: (data: string) => {
+      answeringPrompt = true
+      try {
+        term.input(data, true)
+      } finally {
+        answeringPrompt = false
+      }
+    },
     /** The newline chord (⇧↩) as the key handler sends it for this CLI. */
     typeNewline: () => {
       appendPrompt('\n')

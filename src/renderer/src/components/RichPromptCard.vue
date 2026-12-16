@@ -180,7 +180,7 @@ watch(
 )
 
 function type(data: string): void {
-  bridge?.typeKeys(data)
+  bridge?.answerKeys(data)
   setTimeout(read, STEP_GAP_MS)
 }
 
@@ -213,7 +213,7 @@ async function typeSteps(steps: string[], label = ''): Promise<void> {
     menu: screen.value,
     read: () => ({ displayStatus: bridge.displayStatus.value, screen: readTail() }),
     write: async (data) => {
-      bridge.typeKeys(data)
+      bridge.answerKeys(data)
       return { ok: true }
     },
     gapMs: STEP_GAP_MS,
