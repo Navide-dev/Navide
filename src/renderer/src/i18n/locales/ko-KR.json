@@ -10938,8 +10938,11 @@
       "search-placeholder": "이름, {'@'}핸들, id, pane, 작업 영역 검색",
       "search-empty": "일치하는 bot이 없어요",
       "search-clear": "지우기",
-      "bound-none": "연결된 pane이 없어요",
+      "bound-none": "연결된 pane이나 그룹 채팅이 없어요",
       "bound-many": "pane {n}개 ({workspaces})",
+      "bound-group": "그룹 채팅: {name}",
+      "bound-groups": "그룹 채팅 {n}개",
+      "bound-mixed": "pane {panes}개, 그룹 채팅 {groups}개",
       "flag-running": "작동 중",
       "flag-unbound": "연결 안 됨",
       "flag-pane-closed": "pane 닫힘",
@@ -10962,7 +10965,9 @@
       "section-chats": "채팅과 pane",
       "chats-empty": "아직 채팅이 없어요. bot이 연결되면 여기서 연결할 수 있어요.",
       "choose-platform": "새 bot의 플랫폼을 선택하세요.",
-      "remove-ask": "이 bot을 제거할까요? 이 bot으로 연결된 pane {n}개의 연결이 끊겨요."
+      "remove-ask": "이 bot을 제거할까요? 이 bot으로 연결된 pane {n}개의 연결이 끊겨요.",
+      "remove-ask-groups": "이 bot을 제거할까요? 이 bot으로 연결된 그룹 채팅 {n}개의 연결이 끊겨요.",
+      "remove-ask-mixed": "이 bot을 제거할까요? 이 bot으로 연결된 pane {panes}개와 그룹 채팅 {groups}개의 연결이 끊겨요."
     },
     "platform-summary": "bot {bots}개 · 채팅 {chats}개 · pane {panes}개 연결됨",
     "menu": {
@@ -11096,6 +11101,10 @@
       "verbosity-minimal-hint": "이 컴퓨터에서 시작한 턴을 포함해 모든 턴의 결과와 확인 프롬프트도 보내요",
       "verbosity-standard-hint": "로컬에서 입력할 때 알리고, 진행 상황과 하위 pane의 전체 결과도 보내요",
       "verbosity-full-hint": "이 컴퓨터에서 입력한 내용, 모든 결과와 위임 텍스트까지 전부 채팅으로 보내요",
+      "group-verbosity-replies-hint": "결론과, 내가 말한 뒤 각 멤버의 첫 답변만 보내요.",
+      "group-verbosity-minimal-hint": "결론과 요약만 보내요. 멤버의 발언은 보내지 않아요.",
+      "group-verbosity-standard-hint": "각 멤버의 발언, Navide에서 입력한 메시지, 결론과 요약을 보내요.",
+      "group-verbosity-full-hint": "모두 보내요. 발언하지 않은 멤버, 시스템 메시지, 진행 구간 안내도 포함해요.",
       "redact-note": "미러링된 텍스트는 그대로 전송돼요. 가리기는 이 채널 bot의 자격 증명만 숨기며, 프롬프트나 결과에 있는 API 키 등 다른 비밀 정보는 숨기지 않아요.",
       "children": "하위 agent",
       "child-topic": "하위 agent 토픽"

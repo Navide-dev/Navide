@@ -10938,8 +10938,11 @@
       "search-placeholder": "Search name, {'@'}handle, id, pane or workspace",
       "search-empty": "No bots match",
       "search-clear": "Clear",
-      "bound-none": "Not linked to any pane",
+      "bound-none": "Not linked to any pane or group chat",
       "bound-many": "{n} panes ({workspaces})",
+      "bound-group": "Group chat: {name}",
+      "bound-groups": "{n} group chats",
+      "bound-mixed": "Panes: {panes}, group chats: {groups}",
       "flag-running": "Running",
       "flag-unbound": "Not linked",
       "flag-pane-closed": "Pane closed",
@@ -10962,7 +10965,9 @@
       "section-chats": "Chats and panes",
       "chats-empty": "No chats yet. Link one here once the bot is connected.",
       "choose-platform": "Choose a platform for the new bot.",
-      "remove-ask": "Remove this bot? {n} pane connected through it will be disconnected. | Remove this bot? {n} panes connected through it will be disconnected."
+      "remove-ask": "Remove this bot? {n} pane connected through it will be disconnected. | Remove this bot? {n} panes connected through it will be disconnected.",
+      "remove-ask-groups": "Remove this bot? {n} group chat connected through it will be disconnected. | Remove this bot? {n} group chats connected through it will be disconnected.",
+      "remove-ask-mixed": "Remove this bot? Everything connected through it will be disconnected (panes: {panes}, group chats: {groups})."
     },
     "platform-summary": "Bots: {bots} · Chats: {chats} · Bound panes: {panes}",
     "menu": {
@@ -11096,6 +11101,10 @@
       "verbosity-minimal-hint": "Also sends every turn's result and confirmation prompts, including turns you start on this machine",
       "verbosity-standard-hint": "Also says when you type locally, plus progress and the full results of child panes",
       "verbosity-full-hint": "Sends everything to the chat: what you type on this machine, every result and delegation text",
+      "group-verbosity-replies-hint": "Only conclusions, and each member's first reply after you speak",
+      "group-verbosity-minimal-hint": "Only conclusions and summaries; members' messages are not sent",
+      "group-verbosity-standard-hint": "Every member's message, what you type in Navide, conclusions and summaries",
+      "group-verbosity-full-hint": "Everything, including members who pass, system messages and segment notices",
       "redact-note": "Mirrored text is sent as is: redaction only masks this channel's own bot credentials, not API keys or other secrets in prompts or results.",
       "children": "Sub-agents",
       "child-topic": "Sub-agent topic"

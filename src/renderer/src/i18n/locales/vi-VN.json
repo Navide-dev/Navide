@@ -10938,8 +10938,11 @@
       "search-placeholder": "Tìm tên, {'@'}tài khoản, id, pane hoặc workspace",
       "search-empty": "Không có bot phù hợp",
       "search-clear": "Xóa",
-      "bound-none": "Chưa liên kết pane nào",
+      "bound-none": "Chưa liên kết pane hay trò chuyện nhóm nào",
       "bound-many": "{n} pane ({workspaces})",
+      "bound-group": "Trò chuyện nhóm: {name}",
+      "bound-groups": "{n} trò chuyện nhóm",
+      "bound-mixed": "{panes} pane, {groups} trò chuyện nhóm",
       "flag-running": "Đang chạy",
       "flag-unbound": "Chưa liên kết",
       "flag-pane-closed": "Pane đã đóng",
@@ -10962,7 +10965,9 @@
       "section-chats": "Cuộc trò chuyện và pane",
       "chats-empty": "Chưa có cuộc trò chuyện. Liên kết một cuộc ở đây sau khi bot kết nối.",
       "choose-platform": "Chọn nền tảng cho bot mới.",
-      "remove-ask": "Gỡ bot này? {n} pane kết nối qua nó sẽ bị ngắt kết nối."
+      "remove-ask": "Gỡ bot này? {n} pane kết nối qua nó sẽ bị ngắt kết nối.",
+      "remove-ask-groups": "Gỡ bot này? {n} trò chuyện nhóm kết nối qua nó sẽ bị ngắt kết nối.",
+      "remove-ask-mixed": "Gỡ bot này? Mọi thứ kết nối qua nó sẽ bị ngắt kết nối ({panes} pane, {groups} trò chuyện nhóm)."
     },
     "platform-summary": "Bot: {bots} · Cuộc trò chuyện: {chats} · Pane đã gắn: {panes}",
     "menu": {
@@ -11096,6 +11101,10 @@
       "verbosity-minimal-hint": "Gửi thêm kết quả của mỗi lượt và các lời nhắc xác nhận, kể cả lượt bạn bắt đầu trên máy này",
       "verbosity-standard-hint": "Báo thêm khi bạn gõ tại máy, cùng tiến độ và toàn bộ kết quả của khung con",
       "verbosity-full-hint": "Gửi mọi thứ vào cuộc trò chuyện: những gì bạn gõ trên máy này, mọi kết quả và nội dung giao việc",
+      "group-verbosity-replies-hint": "Chỉ gửi kết luận và câu trả lời đầu tiên của mỗi thành viên sau khi bạn nhắn",
+      "group-verbosity-minimal-hint": "Chỉ gửi kết luận và tóm tắt; không gửi tin nhắn của thành viên",
+      "group-verbosity-standard-hint": "Gửi mọi tin nhắn của thành viên, nội dung bạn nhập trong Navide, kết luận và tóm tắt",
+      "group-verbosity-full-hint": "Gửi tất cả, kể cả khi thành viên không có gì thêm, tin nhắn hệ thống và thông báo của các đoạn điều phối",
       "redact-note": "Văn bản phản chiếu được gửi nguyên trạng: việc che chỉ che thông tin xác thực bot của chính kênh này, không che khóa API hay bí mật khác trong prompt hoặc kết quả.",
       "children": "Sub-agent",
       "child-topic": "Chủ đề sub-agent"

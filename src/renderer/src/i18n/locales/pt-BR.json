@@ -10938,8 +10938,11 @@
       "search-placeholder": "Pesquisar nome, {'@'}usuário, id, pane ou workspace",
       "search-empty": "Nenhum bot corresponde",
       "search-clear": "Limpar",
-      "bound-none": "Nenhum pane vinculado",
+      "bound-none": "Nenhum pane ou chat em grupo vinculado",
       "bound-many": "{n} panes ({workspaces})",
+      "bound-group": "Chat em grupo: {name}",
+      "bound-groups": "{n} chats em grupo",
+      "bound-mixed": "Panes: {panes}, chats em grupo: {groups}",
       "flag-running": "Ativo",
       "flag-unbound": "Não vinculado",
       "flag-pane-closed": "Pane fechado",
@@ -10962,7 +10965,9 @@
       "section-chats": "Chats e panes",
       "chats-empty": "Ainda não há chats. Vincule um aqui quando o bot estiver conectado.",
       "choose-platform": "Escolha uma plataforma para o novo bot.",
-      "remove-ask": "Remover este bot? {n} pane conectado por meio dele será desconectado. | Remover este bot? {n} panes conectados por meio dele serão desconectados."
+      "remove-ask": "Remover este bot? {n} pane conectado por meio dele será desconectado. | Remover este bot? {n} panes conectados por meio dele serão desconectados.",
+      "remove-ask-groups": "Remover este bot? {n} chat em grupo conectado por meio dele será desconectado. | Remover este bot? {n} chats em grupo conectados por meio dele serão desconectados.",
+      "remove-ask-mixed": "Remover este bot? Tudo o que está conectado por meio dele será desconectado (panes: {panes}, chats em grupo: {groups})."
     },
     "platform-summary": "Bots: {bots} · Chats: {chats} · Panes vinculados: {panes}",
     "menu": {
@@ -11096,6 +11101,10 @@
       "verbosity-minimal-hint": "Também envia o resultado de cada turno e os pedidos de confirmação, inclusive dos turnos que você inicia nesta máquina",
       "verbosity-standard-hint": "Também avisa quando você digita localmente, além do progresso e dos resultados completos dos subpanes",
       "verbosity-full-hint": "Envia tudo para o chat: o que você digita nesta máquina, cada resultado e cada texto de delegação",
+      "group-verbosity-replies-hint": "Somente as conclusões e a primeira resposta de cada membro depois que você fala",
+      "group-verbosity-minimal-hint": "Somente conclusões e resumos; as mensagens dos membros não são enviadas",
+      "group-verbosity-standard-hint": "Cada mensagem dos membros, o que você digita no Navide, conclusões e resumos",
+      "group-verbosity-full-hint": "Tudo, inclusive membros que não têm nada a acrescentar, mensagens do sistema e avisos dos trechos",
       "redact-note": "O texto espelhado é enviado como está: a ocultação só mascara as credenciais do próprio bot deste canal, não chaves de API ou outros segredos nos prompts ou resultados.",
       "children": "Subagents",
       "child-topic": "Tópico de subagent"

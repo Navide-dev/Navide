@@ -390,6 +390,9 @@ const chipLabel = computed(() => chipIdentity('short'))
 const chipTip = computed(() => chipIdentity('full'))
 
 const VERBOSITIES: ChannelVerbosity[] = ['replies', 'minimal', 'standard', 'full']
+// A group chat forwards members' messages, conclusions and summaries, not a pane's turns, so its levels say so.
+const levelHint = (v: ChannelVerbosity) =>
+  t(props.groupChatId ? `channels.pane.group-verbosity-${v}-hint` : `channels.pane.verbosity-${v}-hint`)
 const menuOpen = ref(false)
 // Shown in the menu the bind that needs approval opened, until that menu closes.
 const needsApproval = ref(false)
@@ -546,12 +549,12 @@ function openSettings(): void {
           :aria-checked="v === verbosity"
           :data-testid="`channel-verbosity-${v}`"
           :disabled="busy"
-          :title="t(`channels.pane.verbosity-${v}-hint`)"
+          :title="levelHint(v)"
           @click="pickVerbosity(v)"
         >
           <span class="pch-level-dot" aria-hidden="true"></span>
           <span class="pch-level-name">{{ t(`channels.pane.verbosity-${v}`) }}</span>
-          <span class="pch-level-hint">{{ t(`channels.pane.verbosity-${v}-hint`) }}</span>
+          <span class="pch-level-hint">{{ levelHint(v) }}</span>
         </button>
         <p class="pch-sub pch-note" data-testid="channel-redact-note">{{ t('channels.pane.redact-note') }}</p>
         <template v-if="children.length">
@@ -654,7 +657,7 @@ function openSettings(): void {
             >
               <span class="pch-level-dot" aria-hidden="true"></span>
               <span class="pch-level-name">{{ t(`channels.pane.verbosity-${v}`) }}</span>
-              <span class="pch-level-hint">{{ t(`channels.pane.verbosity-${v}-hint`) }}</span>
+              <span class="pch-level-hint">{{ levelHint(v) }}</span>
             </button>
           </div>
           <p class="pch-sub pch-note" data-testid="channel-redact-note">{{ t('channels.pane.redact-note') }}</p>

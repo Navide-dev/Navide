@@ -10938,8 +10938,11 @@
       "search-placeholder": "Name, {'@'}Handle, ID, Bereich oder Arbeitsbereich suchen",
       "search-empty": "Kein Bot gefunden",
       "search-clear": "Leeren",
-      "bound-none": "Mit keinem Bereich verbunden",
+      "bound-none": "Mit keinem Bereich und keinem Gruppenchat verbunden",
       "bound-many": "{n} Bereiche ({workspaces})",
+      "bound-group": "Gruppenchat: {name}",
+      "bound-groups": "{n} Gruppenchats",
+      "bound-mixed": "Bereiche: {panes}, Gruppenchats: {groups}",
       "flag-running": "Aktiv",
       "flag-unbound": "Nicht verbunden",
       "flag-pane-closed": "Bereich geschlossen",
@@ -10962,7 +10965,9 @@
       "section-chats": "Chats und Bereiche",
       "chats-empty": "Noch keine Chats. Sobald der Bot verbunden ist, kannst du hier einen verknüpfen.",
       "choose-platform": "Wähle eine Plattform für den neuen Bot.",
-      "remove-ask": "Diesen Bot entfernen? {n} darüber verbundener Bereich wird getrennt. | Diesen Bot entfernen? {n} darüber verbundene Bereiche werden getrennt."
+      "remove-ask": "Diesen Bot entfernen? {n} darüber verbundener Bereich wird getrennt. | Diesen Bot entfernen? {n} darüber verbundene Bereiche werden getrennt.",
+      "remove-ask-groups": "Diesen Bot entfernen? {n} darüber verbundener Gruppenchat wird getrennt. | Diesen Bot entfernen? {n} darüber verbundene Gruppenchats werden getrennt.",
+      "remove-ask-mixed": "Diesen Bot entfernen? Alles, was darüber verbunden ist, wird getrennt (Bereiche: {panes}, Gruppenchats: {groups})."
     },
     "platform-summary": "Bots: {bots} · Chats: {chats} · Gebundene Bereiche: {panes}",
     "menu": {
@@ -11096,6 +11101,10 @@
       "verbosity-minimal-hint": "Sendet außerdem das Ergebnis jeder Runde und Bestätigungsabfragen, auch für Runden, die Sie auf diesem Computer starten",
       "verbosity-standard-hint": "Meldet außerdem, wenn Sie lokal tippen, sowie Fortschritt und die vollständigen Ergebnisse von Unterbereichen",
       "verbosity-full-hint": "Sendet alles an den Chat: was Sie auf diesem Computer eingeben, jedes Ergebnis und jeden Delegationstext",
+      "group-verbosity-replies-hint": "Nur das Fazit und die erste Antwort jedes Mitglieds, nachdem Sie geschrieben haben",
+      "group-verbosity-minimal-hint": "Nur Fazit und Zusammenfassungen; Nachrichten der Mitglieder werden nicht gesendet",
+      "group-verbosity-standard-hint": "Jede Nachricht der Mitglieder, was Sie in Navide schreiben, Fazit und Zusammenfassungen",
+      "group-verbosity-full-hint": "Alles, auch Mitglieder ohne Beitrag, Systemhinweise und Hinweise zu Abschnitten",
       "redact-note": "Gespiegelter Text wird unverändert gesendet: Die Schwärzung maskiert nur die eigenen Bot-Anmeldeinformationen dieses Kanals, nicht API-Schlüssel oder andere Geheimnisse in Prompts oder Ergebnissen.",
       "children": "Sub-Agents",
       "child-topic": "Sub-Agent-Thema"

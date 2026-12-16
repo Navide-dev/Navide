@@ -115,6 +115,7 @@ const PLURAL_KEYS = [
   'usage.follow-hint',
   'usage.pinned-hint',
   'channels.bot.remove-ask',
+  'channels.bot.remove-ask-groups',
   'channels.bindings.children',
   'channels.bindings.selected',
   'channels.bindings.batch-ask',

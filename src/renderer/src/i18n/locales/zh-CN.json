@@ -10938,8 +10938,11 @@
       "search-placeholder": "搜索名称、{'@'}账号、id、分格或工作区",
       "search-empty": "没有符合的 bot",
       "search-clear": "清除",
-      "bound-none": "尚未绑定任何分格",
+      "bound-none": "尚未绑定任何分格或群组频道",
       "bound-many": "{n} 个分格（{workspaces}）",
+      "bound-group": "群组频道：{name}",
+      "bound-groups": "{n} 个群组频道",
+      "bound-mixed": "{panes} 个分格、{groups} 个群组频道",
       "flag-running": "运行中",
       "flag-unbound": "未绑定",
       "flag-pane-closed": "分格已关闭",
@@ -10962,7 +10965,9 @@
       "section-chats": "聊天室与分格",
       "chats-empty": "还没有聊天室。bot 连接后就能在这里关联。",
       "choose-platform": "选择新 bot 要用的平台。",
-      "remove-ask": "要移除这个 bot 吗？通过它连接的 {n} 个分格会中断连接。"
+      "remove-ask": "要移除这个 bot 吗？通过它连接的 {n} 个分格会中断连接。",
+      "remove-ask-groups": "要移除这个 bot 吗？通过它连接的 {n} 个群组频道会中断连接。",
+      "remove-ask-mixed": "要移除这个 bot 吗？通过它连接的 {panes} 个分格和 {groups} 个群组频道会中断连接。"
     },
     "platform-summary": "{bots} 个 bot · {chats} 个聊天室 · {panes} 个分格绑定中",
     "menu": {
@@ -11096,6 +11101,10 @@
       "verbosity-minimal-hint": "另外送出每一回合的结果与确认提示，包括你在本机下的指令",
       "verbosity-standard-hint": "另外通知你在本机下了指令，并附上进度与子分格的完整结果",
       "verbosity-full-hint": "全部送到聊天室：你在本机打的内容、每次结果与委派内容",
+      "group-verbosity-replies-hint": "只发送结论，以及你发言后每位成员的第一条回复",
+      "group-verbosity-minimal-hint": "只发送结论与摘要，成员的发言不会发送",
+      "group-verbosity-standard-hint": "发送每位成员的发言、你在 Navide 输入的消息、结论与摘要",
+      "group-verbosity-full-hint": "全部发送，也包括成员选择不发言、系统消息与主持段的提示",
       "redact-note": "镜像内容原样送出：屏蔽只涵盖这个频道自己的机器人凭据，指令或结果中的 API 密钥等其他机密不会被屏蔽。",
       "children": "子代理",
       "child-topic": "子代理话题"

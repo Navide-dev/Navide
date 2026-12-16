@@ -1073,6 +1073,20 @@ describe('PaneChannelButton for a group chat', () => {
     expect(mock.sent.find((s) => s.type === 'channels.unbind')!.payload).toEqual({ group_chat_id: 'g1' })
   })
 
+  it("describes each level by what a group chat forwards, not by a pane's turns", async () => {
+    seed({ configured: true })
+    const w = await renderGroup([{
+      pane_id: 'groupchat:g1', group_chat_id: 'g1', platform: 'telegram', account: 'default', chat_id: '-300',
+      thread_id: '9', title: 'team', verbosity: 'standard',
+    }])
+    await w.get('[data-testid="channel-chip-menu"]').trigger('click')
+    await flushPromises()
+    const hints = [...document.querySelectorAll('.pch-level-hint')].map((e) => e.textContent?.trim())
+    const want = (['replies', 'minimal', 'standard', 'full'] as const).map((v) => i18n.global.t(`channels.pane.group-verbosity-${v}-hint`))
+    expect(hints).toEqual(want)
+    expect(hints).not.toContain(i18n.global.t('channels.pane.verbosity-standard-hint'))
+  })
+
   it('marks a chat a group chat holds as taken in a pane picker', async () => {
     seed({ configured: true, bindings: [] })
     mock.setResponse('channels.bindings', {
