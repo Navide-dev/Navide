@@ -226,12 +226,24 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: excluded "same-account", so an automatic switch never targets the same
 #: login under another slot. A manual switch, detection, the budget and the
 #: restart/resume transaction are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (12-17, Navide指揮 dispatch
+#: feat/failover-earliest-reset-0258): after the user's own account order,
+#: accounts with quota rank by the soonest quota reset, then by headroom, and
+#: candidate rows carry resetsAt; with every account spent the stopped run
+#: arms a timer for the first reset and takes that account up then (auto
+#: policy only). Spent accounts stay excluded.
+#: quota_failover was updated deliberately in 0.2.58 (12-17, Navide指揮 dispatch
+#: fix/failover-reset-timer-persist-0258): that wait (account, the account it
+#: left, reset time) is kept in navide.db and armed again at startup, so a
+#: restart no longer drops it; it is dropped once taken or when the pool moved.
+#: Detection, the budget, manual switches and the restart/resume transaction
+#: are unchanged by both.
 MAIN_DIGESTS = {
     "usage_service": (
         "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "421aeb5d85d84043dd853b5406718520d2d29ad2acb594fdc97b778045692c58", frozenset(),
+        "a87784532823e1175e912ff25ca26fa286d83616b4775c53ed258ff1959b464e", frozenset(),
     ),
 }
 
