@@ -138,6 +138,12 @@ watch(() => running.value?.key ?? '', (key) => {
 function toggleTakeOver(key: string): void {
   takenOver.value = takenOver.value === key ? '' : key
 }
+/** A click in the running output takes the command over, unless it selected text. */
+function takeOverByClick(key: string): void {
+  const sel = window.getSelection()
+  if (sel && !sel.isCollapsed && sel.toString() !== '') return
+  takenOver.value = key
+}
 
 // A cut output read whole on request ("show full output"), shown in pieces
 // the browser lays out only when scrolled into view, with no link scan: an
@@ -303,6 +309,8 @@ function toggle(set: Set<string>, key: string): void {
           class="rich-tool-live"
           data-testid="rich-tool-live"
           data-copy-skip
+          :title="t('pane.rich.steps.take-over-title')"
+          @click="takeOverByClick(item.key)"
         ><div v-for="(line, n) in runningLines" :key="n"><RichLinkText :text="line" /></div></div>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
           <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
@@ -559,6 +567,7 @@ function toggle(set: Set<string>, key: string): void {
 .rich-tool.is-error .rich-tool-result-head .rich-tool-label,
 .rich-tool.is-error .rich-tool-result-head .rich-tool-summary { color: var(--danger-fg); }
 .rich-tool-live {
+  cursor: text;
   margin: 2px 0 4px 22px;
   padding: 6px 10px;
   border-left: 2px solid color-mix(in srgb, var(--accent-fg) 40%, var(--border-muted));

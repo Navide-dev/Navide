@@ -210,6 +210,32 @@ describe('RichOutputView steps', () => {
     other.remove()
   })
 
+  it('takes a running command over on a click in its output, showing what is typed with the cursor', async () => {
+    const rule = '─'.repeat(30)
+    const lines = ['⏺ Bash(pnpm test)', '  ⎿  ✓ a.test.ts', '', rule, '> y', rule]
+    const styled = lines.map((text) => ({ runs: text ? [{ text, style: '' }] : [] }))
+    const bridge = {
+      paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('running'),
+      readVisibleScreen: () => lines.join('\n'), readScreenTail: () => lines.join('\n'), readStyledScreen: () => styled,
+      onScreenChange: () => () => {}, cursorKeysApplication: () => false, fontSize: ref(13), draftText: () => '',
+      typeKeys: vi.fn(), typeNewline: vi.fn(), insertText: vi.fn(), cursorCell: () => ({ row: 4, col: 3 }),
+    }
+    wrapper = mount(RichOutputView, {
+      props: { turns: [{ id: 1, prompt: 'go', reply: '', steps: [{ kind: 'tool_call', id: 'a', name: 'Bash', input: '{"command":"pnpm test"}' }] }] },
+      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } },
+      attachTo: document.body,
+    })
+    await nextTick()
+    await wrapper.find('[data-testid="rich-tool-live"]').trigger('click')
+    await nextTick()
+    await nextTick()
+    const card = wrapper.find('[data-testid="rich-screen-card"]')
+    expect(card.exists()).toBe(true)
+    const rows = card.findAll('[data-testid="rich-screen-row"]')
+    expect(rows[rows.length - 1].text()).toBe('> y')
+    expect(card.find('[data-testid="rich-screen-cursor"]').exists()).toBe(true)
+  })
+
   it('offers no take over once the command is done', async () => {
     const w = view([{ id: 1, prompt: 'go', reply: 'ok', steps: [
       { kind: 'tool_call', id: 'a', name: 'Bash', input: '{"command":"pnpm test"}' },

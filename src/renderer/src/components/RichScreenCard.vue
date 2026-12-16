@@ -17,6 +17,7 @@ import {
   commandCardRows,
   commandHintKeys,
   cursorMoveKeys,
+  cursorRuns,
   screenCardRows,
   type CardRow,
 } from '../lib/richLiveScreen'
@@ -37,8 +38,19 @@ const asking = ref(false)
 function read(): void {
   if (!bridge) return
   // Untrimmed, so each row keeps its place on the screen for a click.
-  const all = screenCardRows(bridge.readStyledScreen())
-  rows.value = props.command ? commandCardRows(all, props.command) : all
+  if (!props.command) {
+    rows.value = screenCardRows(bridge.readStyledScreen())
+    return
+  }
+  // Taken over: like a small terminal, what is typed into the CLI's input
+  // line shows, with the cursor where the terminal's is.
+  rows.value = commandCardRows(screenCardRows(bridge.readStyledScreen(), { keepInput: true }), props.command)
+  cursor.value = bridge.cursorCell?.() ?? null
+}
+const cursor = shallowRef<{ row: number; col: number } | null>(null)
+function runsOf(row: CardRow) {
+  const at = cursor.value
+  return props.command && at && at.row === row.screenRow ? cursorRuns(row, at.col) : row.runs
 }
 const hintKeys = computed(() => (props.command ? commandHintKeys(rows.value) : []))
 
@@ -202,7 +214,13 @@ function onRowClick(i: number, e: MouseEvent): void {
       :class="{ aligned: row.aligned }"
       data-testid="rich-screen-row"
       @click="onRowClick(i, $event)"
-    ><span v-for="(run, j) in row.runs" :key="j" :style="run.style"><RichLinkText :text="run.text" /></span><template v-if="!row.runs.length">&#8203;</template></div>
+    ><span
+      v-for="(run, j) in runsOf(row)"
+      :key="j"
+      :style="run.style"
+      :class="{ 'rsc-cursor': 'cursor' in run }"
+      :data-testid="'cursor' in run ? 'rich-screen-cursor' : undefined"
+    ><RichLinkText :text="run.text" /></span><template v-if="!runsOf(row).length">&#8203;</template></div>
     <div v-if="command" class="rsc-hint rsc-take-bar">
       <span class="rsc-take-hint">{{ $t('pane.rich.steps.take-over-hint') }}</span>
       <button
@@ -268,6 +286,14 @@ function onRowClick(i: number, e: MouseEvent): void {
   white-space: pre;
   overflow-x: auto;
 }
+/* The terminal's cursor, blinking as the terminal's does. */
+.rsc-cursor {
+  background: var(--text-primary);
+  color: var(--bg-base);
+  animation: rsc-blink 1s steps(1) infinite;
+}
+@keyframes rsc-blink { 50% { background: transparent; color: inherit; } }
+@media (prefers-reduced-motion: reduce) { .rsc-cursor { animation: none; } }
 .rsc-take-bar {
   display: flex;
   align-items: center;
