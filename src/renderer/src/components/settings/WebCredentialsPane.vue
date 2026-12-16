@@ -216,7 +216,8 @@ async function remove(): Promise<void> {
 .wc-scrim {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  /* Above the Settings dialog, like its own confirmations; below the window controls. */
+  z-index: calc(var(--z-modal) + 130);
   display: flex;
   align-items: center;
   justify-content: center;
