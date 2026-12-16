@@ -153,13 +153,6 @@ def test_antigravity_refresh_token_malformed():
     assert antigravity_vendor._antigravity_refresh_token(json.dumps(["token"])) is None
 
 
-def test_antigravity_credentials_file_and_missing(tmp_path):
-    _write(tmp_path / ".gemini" / "antigravity-cli" / "antigravity-oauth-token",
-           {"token": {"refresh_token": "1//rt", "expiry": "2026-07-28T00:00:00Z"}})
-    assert us.read_antigravity_credentials_file(tmp_path) == "1//rt"
-    assert us.read_antigravity_credentials_file(tmp_path / "nope") is None
-
-
 # ── opencode credentials ────────────────────────────────────────────────────
 
 def test_opencode_credentials_map_and_missing(tmp_path):
@@ -812,16 +805,7 @@ def test_normalize_antigravity_malformed():
         ("other", "b2"), ("daily", "b1")]
 
 
-def test_antigravity_plan_and_project_extraction():
-    load = {"currentTier": {"id": "free-tier", "name": "Antigravity"},
-            "cloudaicompanionProject": "proj-1"}
-    assert us.antigravity_plan(load) == "Antigravity"
-    assert us.antigravity_project(load) == "proj-1"
-    assert us.antigravity_plan({"currentTier": {"id": "free-tier"}}) == "free-tier"
-    assert us.antigravity_plan({}) is None
-    assert us.antigravity_project({"cloudaicompanionProject": {"id": "p2"}}) == "p2"
-    assert us.antigravity_project({"cloudaicompanionProject": {}}) is None
-    assert us.antigravity_project({}) is None
+
 
 
 def test_normalize_opencode_minimax_general_model():
@@ -1118,27 +1102,13 @@ def _fake_httpx(monkeypatch, responses: dict) -> list:
     return calls
 
 
-def _with_antigravity_refresh_token(monkeypatch, token="1//rt"):
-    async def fake_read(home):
-        return token
-
-    monkeypatch.setattr(antigravity_vendor, "read_antigravity_credentials", fake_read)
-
-
-async def test_fetch_antigravity_no_credentials(monkeypatch):
-    _with_antigravity_refresh_token(monkeypatch, token=None)
-    _with_antigravity_oauth_config(monkeypatch)
-    snap = await us.fetch_antigravity(Path("/nonexistent"))
-    assert snap["status"] == "no-credentials"
-
-
 def _fake_agy_usage(monkeypatch, output: bytes | Exception, returncode: int = 0) -> list:
     """Stand in for `agy usage --json`; returns the recorded argv tuples. The
     stored credential must stay unread on this path."""
     argvs: list = []
 
-    async def refuse_read(home):
-        raise AssertionError("the CLI path must not read the CLI's credentials")
+    def refuse_parse(raw):
+        raise AssertionError("antigravity usage must not read the CLI's sign-in")
 
     async def fake_exec(*argv, **kwargs):
         assert kwargs["stdin"] == asyncio.subprocess.DEVNULL  # never wait for input
@@ -1150,15 +1120,29 @@ def _fake_agy_usage(monkeypatch, output: bytes | Exception, returncode: int = 0)
             raise output
         return output
 
-    monkeypatch.setattr(antigravity_vendor, "read_antigravity_credentials", refuse_read)
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_ID", "")
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_SECRET", "")
     monkeypatch.setattr(antigravity_vendor.osplat.paths, "resolve_program", lambda name: name)
     monkeypatch.setattr(
         antigravity_vendor.osplat.paths, "launch_argv", lambda binary, args: [binary, *args])
     monkeypatch.setattr(antigravity_vendor.asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setattr(antigravity_vendor, "_communicate_or_kill", fake_communicate)
+    monkeypatch.setattr(antigravity_vendor, "_antigravity_refresh_token", refuse_parse)
     return argvs
+
+
+async def test_fetch_antigravity_ignores_oauth_client_env(monkeypatch):
+    """The optional self-refresh mode is gone: setting the old client
+    variables still sends usage through `agy usage`, with no token request."""
+    monkeypatch.setenv("NAVIDE_ANTIGRAVITY_CLIENT_ID", "cid")
+    monkeypatch.setenv("NAVIDE_ANTIGRAVITY_CLIENT_SECRET", "csec")
+    calls = _fake_httpx(monkeypatch, {})
+    argvs = _fake_agy_usage(monkeypatch, b"Error: Please sign in to view account usage.\n", returncode=1)
+    snap = await us.fetch_antigravity(Path("/x"))
+    assert argvs == [("agy", "usage", "--json")]
+    assert calls == []
+    assert snap["status"] == "no-credentials"
+    for name in ("read_antigravity_credentials", "refresh_antigravity_token",
+                 "ANTIGRAVITY_CLIENT_ID", "ANTIGRAVITY_TOKEN_URL"):
+        assert not hasattr(antigravity_vendor, name)
 
 
 async def test_fetch_antigravity_asks_the_cli_without_oauth_config(monkeypatch):
@@ -1272,78 +1256,6 @@ async def test_poll_once_waits_the_cli_read_interval_after_agy_usage(tmp_path, m
     svc.request_refresh("antigravity")
     await svc.poll_once(tmp_path)
     assert calls["antigravity"] == 2
-
-
-def _with_antigravity_oauth_config(monkeypatch):
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_ID", "cid")
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_SECRET", "csec")
-
-
-async def test_fetch_antigravity_reads_the_quota_when_configured(monkeypatch):
-    _with_antigravity_refresh_token(monkeypatch)
-    _with_antigravity_oauth_config(monkeypatch)
-    calls = _fake_httpx(monkeypatch, {
-        antigravity_vendor.ANTIGRAVITY_TOKEN_URL: _FakeResponse(200, {"access_token": "ya29.new"}),
-        antigravity_vendor.ANTIGRAVITY_LOAD_URL: _FakeResponse(200, {
-            "currentTier": {"id": "free-tier", "name": "Antigravity"},
-            "cloudaicompanionProject": "proj-1",
-        }),
-        antigravity_vendor.ANTIGRAVITY_QUOTA_URL: _FakeResponse(200, {
-            "groups": [{"displayName": "Gemini Models", "buckets": [
-                {"bucketId": "gemini-weekly", "displayName": "Weekly Limit",
-                 "window": "weekly", "resetTime": "2026-07-30T06:18:23Z",
-                 "remainingFraction": 0.22621265},
-            ]}],
-        }),
-    })
-
-    snap = await us.fetch_antigravity(Path("/x"))
-
-    assert snap["status"] == "ok"
-    assert snap["planType"] == "Antigravity"
-    assert snap["windows"] == [{
-        "kind": "weekly-model", "label": "Gemini Models — Weekly Limit",
-        "usedPercent": 77.4, "resetsAt": "2026-07-30T06:18:23Z",
-    }]
-    quota_kwargs = next(kw for url, kw in calls if url == antigravity_vendor.ANTIGRAVITY_QUOTA_URL)
-    assert quota_kwargs["json"] == {"project": "proj-1"}
-    assert quota_kwargs["headers"]["Authorization"] == "Bearer ya29.new"
-    # The quota call no longer claims to be the vendor's own client.
-    assert quota_kwargs["headers"]["User-Agent"] == "Navide"
-
-
-async def test_fetch_antigravity_never_writes_the_minted_token_back(monkeypatch):
-    """The access token lives in memory for one call. Google's grant returns no
-    new refresh token, so nothing the CLI owns rotates — the failure mode that
-    killed Claude accounts cannot happen here."""
-    _with_antigravity_refresh_token(monkeypatch)
-    _with_antigravity_oauth_config(monkeypatch)
-    calls = _fake_httpx(monkeypatch, {
-        antigravity_vendor.ANTIGRAVITY_TOKEN_URL: _FakeResponse(200, {"access_token": "ya29.x"}),
-        antigravity_vendor.ANTIGRAVITY_LOAD_URL: _FakeResponse(403, {}),
-        antigravity_vendor.ANTIGRAVITY_QUOTA_URL: _FakeResponse(200, {"groups": []}),
-    })
-
-    await us.fetch_antigravity(Path("/x"))
-
-    token_kwargs = next(kw for url, kw in calls if url == antigravity_vendor.ANTIGRAVITY_TOKEN_URL)
-    assert token_kwargs["data"]["grant_type"] == "refresh_token"
-    assert token_kwargs["data"]["refresh_token"] == "1//rt"
-    # Nothing in the response is persisted; only the request carried a secret.
-    assert all(url != antigravity_vendor.ANTIGRAVITY_TOKEN_URL or "json" not in kw
-               for url, kw in calls)
-
-
-async def test_fetch_antigravity_expired_grant_reads_as_expired(monkeypatch):
-    _with_antigravity_refresh_token(monkeypatch)
-    _with_antigravity_oauth_config(monkeypatch)
-    _fake_httpx(monkeypatch, {
-        antigravity_vendor.ANTIGRAVITY_TOKEN_URL: _FakeResponse(400, {"error": "invalid_grant"}),
-    })
-
-    snap = await us.fetch_antigravity(Path("/x"))
-
-    assert snap["status"] == "expired"
 
 
 # ── opencode fetch (aggregator over auth.json entries) ──────────────────────

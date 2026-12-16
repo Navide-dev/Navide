@@ -15,13 +15,7 @@ provider's own usage surface — no login flow, no credential writes:
 - grok:   ``~/.grok/auth.json`` + ``grok agent stdio`` JSON-RPC
   method ``x.ai/billing``
 - antigravity: ``agy usage --json`` (agy 1.5.22+) — the CLI asks under its own
-  identity. With NAVIDE_ANTIGRAVITY_CLIENT_ID/_SECRET set (Antigravity's OAuth
-  client credentials, which this app neither ships nor stores) the quota is
-  read directly instead: refresh token from macOS Keychain
-  ``gemini``/``antigravity`` (stale-file fallback
-  ``~/.gemini/antigravity-cli/antigravity-oauth-token``) -> in-memory Google
-  OAuth refresh ->
-  ``POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary``.
+  identity; no credential is read.
 - opencode: ``~/.local/share/opencode/auth.json`` is an aggregator (a map of
   providerID -> credential); each supported entry is mapped to that
   provider's own usage endpoint: ``minimax-coding-plan`` ->
@@ -230,21 +224,11 @@ from .cli_vendors._protocols import (  # noqa: E402,F401
 )
 from .cli_vendors.antigravity import (  # noqa: E402,F401
     _antigravity_refresh_token,
-    ANTIGRAVITY_CLIENT_ID,
-    ANTIGRAVITY_CLIENT_SECRET,
     ANTIGRAVITY_KEYCHAIN_ACCOUNT,
     ANTIGRAVITY_KEYCHAIN_SERVICE,
-    ANTIGRAVITY_LOAD_URL,
-    ANTIGRAVITY_QUOTA_URL,
     ANTIGRAVITY_TOKEN_FILE_REL,
-    ANTIGRAVITY_TOKEN_URL,
-    antigravity_plan,
-    antigravity_project,
     fetch_antigravity,
     normalize_antigravity,
-    read_antigravity_credentials,
-    read_antigravity_credentials_file,
-    refresh_antigravity_token,
 )
 from .cli_vendors.copilot import (  # noqa: E402,F401
     COPILOT_CONFIG_FILE_REL,
