@@ -21,6 +21,7 @@ import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { callCommand, runningOutputLines } from '../lib/richLiveScreen'
+import { usePreview } from '../preview/usePreview'
 
 const props = defineProps<{
   steps: readonly RichStep[]
@@ -82,14 +83,33 @@ const shown = computed(() => {
 // on this machine through the backend; the label alone otherwise, as before.
 const store = inject(richTurnsKey, null)
 const thumbs = reactive(new Map<string, string>())
+/** The screenshot a step shows: what its tool returned, else the file its
+ *  call wrote (a browser step's); "" for none. */
+function stepImage(item: (typeof shown.value)[number]): string {
+  return item.kind === 'tool' ? item.result?.image || item.call?.image || '' : ''
+}
 watchEffect(() => {
   for (const item of shown.value) {
-    const path = item.kind === 'image' ? item.path : undefined
+    const path = item.kind === 'image' ? item.path : stepImage(item) || undefined
     if (!path || !store || thumbs.has(path)) continue
     thumbs.set(path, '')
     void store.imageUrl(path).then((url) => thumbs.set(path, url))
   }
 })
+
+// A step's screenshot opens in the preview panel, with the turn's others to page through.
+const preview = usePreview()
+function openShot(key: string): void {
+  const shots = shown.value.filter((item) => thumbs.get(stepImage(item)))
+  const index = shots.findIndex((item) => item.key === key)
+  if (index < 0) return
+  const items = shots.map((item) => {
+    const call = item.kind === 'tool' ? item.call : undefined
+    const what = call ? firstLine(toolSummary(call.input)) : ''
+    return { src: thumbs.get(stepImage(item)) ?? '', caption: [call?.name, what].filter(Boolean).join(' · ') }
+  })
+  preview.show({ kind: 'image', source: 'user', title: t('pane.rich.steps.shots-title'), items, index })
+}
 
 // The running shell call's latest output, from the screen, while the turn runs.
 const RUNNING_LINES = 5
@@ -286,6 +306,16 @@ function toggle(set: Set<string>, key: string): void {
           <span v-truncate class="rich-tool-summary"><RichLinkText :text="toolSummary(item.call.input)" /></span>
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
           <span v-if="running?.key === item.key" class="rich-tool-take-room" aria-hidden="true"></span>
+          <img
+            v-if="thumbs.get(stepImage(item))"
+            class="rich-tool-thumb"
+            :src="thumbs.get(stepImage(item))"
+            alt=""
+            data-testid="rich-tool-thumb"
+            data-copy-skip
+            :title="t('pane.rich.steps.shot-open')"
+            @click.stop="openShot(item.key)"
+          />
         </button>
         <button
           v-if="running?.key === item.key"
@@ -579,6 +609,21 @@ function toggle(set: Set<string>, key: string): void {
   overflow-wrap: anywhere;
   user-select: text;
 }
+/* A step's screenshot, 96×60 at the right end of its header; a click opens it
+   in the preview panel. */
+.rich-tool-thumb {
+  flex: none;
+  align-self: center;
+  width: 96px;
+  height: 60px;
+  object-fit: cover;
+  object-position: top left;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  cursor: zoom-in;
+}
+.rich-tool-thumb:hover { border-color: var(--accent-fg); }
 /* Take over / give back, at the right end of the running step's header. */
 .rich-tool-take-room { flex: none; width: 44px; }
 .rich-tool-take {

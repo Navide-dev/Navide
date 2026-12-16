@@ -138,6 +138,40 @@ describe('RichOutputView steps', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
 
+  it('shows a step\'s screenshot as a thumbnail that opens the turn\'s screens in the preview panel', async () => {
+    const { usePreview } = await import('../../preview/usePreview')
+    const send = vi.fn(async (_type: string, payload: Record<string, unknown>) =>
+      ({ ok: true, payload: { ok: true, data_url: `data:image/png;base64,${String(payload.path).slice(-5)}` } }))
+    const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+    wrapper = mount(RichOutputView, {
+      props: { turns: [{ id: 1, prompt: 'look', reply: 'ok', steps: [
+        { kind: 'tool_call', id: 'a', name: 'browser_open', input: '{"url":"http://localhost/checkout"}' },
+        { kind: 'tool_result', id: 'a', output: 'opened' },
+        { kind: 'tool_call', id: 'b', name: 'browser_screenshot', input: '{}' },
+        { kind: 'tool_result', id: 'b', output: '[Image]', image: '/c/1.png' },
+        { kind: 'tool_call', id: 'c', name: 'Bash', input: '{"command":"ego-browser shot"}', image: '/c/2.png' },
+        { kind: 'tool_result', id: 'c', output: 'ok' },
+      ] } as RichTurn] },
+      global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="rich-steps-summary"]').trigger('click')
+    await flushPromises()
+    const thumbs = wrapper.findAll('[data-testid="rich-tool-thumb"]')
+    expect(thumbs).toHaveLength(2)
+    expect(thumbs[0].attributes('src')).toBe('data:image/png;base64,1.png')
+    await thumbs[1].trigger('click')
+    const shown = usePreview().current.value
+    expect(shown?.kind).toBe('image')
+    if (shown?.kind !== 'image') return
+    expect(shown.index).toBe(1)
+    expect(shown.items.map((i) => i.caption)).toEqual(['browser_screenshot · {}', 'Bash · ego-browser shot'])
+    // The click opens the preview, not the call's input.
+    expect(wrapper.findAll('[data-testid="rich-tool-input"]')).toHaveLength(0)
+    usePreview().reset()
+  })
+
   it('shows a running command\'s latest output from the screen under its step, and nothing it cannot tell apart', async () => {
     let screen = ['⏺ Bash(pnpm test)', '  ⎿  ✓ a.test.ts', '     ✓ b.test.ts', '', '✻ Testing… (3s · esc to interrupt)'].join('\n')
     const listeners: Array<() => void> = []

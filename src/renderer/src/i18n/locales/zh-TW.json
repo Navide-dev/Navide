@@ -896,7 +896,9 @@
         "give-back": "交還",
         "take-over-hint": "按鍵會直接送給 CLI，跟在終端操作一樣。點旁邊任何地方就交還。",
         "key-esc": "中斷",
-        "key-ctrl-b": "移到背景"
+        "key-ctrl-b": "移到背景",
+        "shot-open": "在右側預覽",
+        "shots-title": "這一回合的畫面"
       },
       "your-prompt": {
         "show-all": "顯示全文",
@@ -9414,7 +9416,9 @@
     "age-minutes": "{n} 分",
     "age-hours": "{n} 時",
     "age-days": "{n} 天",
-    "foreign-workspace": "其他工作區"
+    "foreign-workspace": "其他工作區",
+    "image-prev": "上一張",
+    "image-next": "下一張"
   },
   "restore": {
     "dialog-title": "恢復上次的工作階段？",

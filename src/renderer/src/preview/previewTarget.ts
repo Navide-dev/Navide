@@ -28,6 +28,8 @@ export type PreviewTarget = PreviewCommon &
     | { kind: 'snippet'; content: string; lang?: string; title?: string }
     | { kind: 'html'; content: string; title?: string }
     | { kind: 'markdown'; content: string; title?: string }
+    /** Pictures from a step (a browser step's screenshot), shown from `index`. */
+    | { kind: 'image'; items: { src: string; caption: string }[]; index: number; title?: string }
   )
 
 // Upper bound on agent-pushed inline content. Large payloads belong in

@@ -896,7 +896,9 @@
         "give-back": "돌려주기",
         "take-over-hint": "키 입력은 터미널에서처럼 CLI로 바로 전달됩니다. 다른 곳을 클릭하면 돌려줍니다.",
         "key-esc": "중단",
-        "key-ctrl-b": "백그라운드로"
+        "key-ctrl-b": "백그라운드로",
+        "shot-open": "오른쪽에서 미리 보기",
+        "shots-title": "이번 차례의 화면"
       },
       "your-prompt": {
         "show-all": "전체 보기",
@@ -9414,7 +9416,9 @@
     "age-minutes": "{n}분",
     "age-hours": "{n}시간",
     "age-days": "{n}일",
-    "foreign-workspace": "다른 작업 영역"
+    "foreign-workspace": "다른 작업 영역",
+    "image-prev": "이전",
+    "image-next": "다음"
   },
   "restore": {
     "dialog-title": "이전 session을 복원할까요?",

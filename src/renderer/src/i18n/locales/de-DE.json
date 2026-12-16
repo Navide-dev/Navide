@@ -896,7 +896,9 @@
         "give-back": "Zurückgeben",
         "take-over-hint": "Tasten gehen direkt an die CLI, wie im Terminal. Klicke woanders hin, um zurückzugeben.",
         "key-esc": "Unterbrechen",
-        "key-ctrl-b": "In den Hintergrund"
+        "key-ctrl-b": "In den Hintergrund",
+        "shot-open": "In der Vorschau rechts zeigen",
+        "shots-title": "Bildschirme dieser Runde"
       },
       "your-prompt": {
         "show-all": "Alles anzeigen",
@@ -9414,7 +9416,9 @@
     "age-minutes": "{n} Min.",
     "age-hours": "{n} Std.",
     "age-days": "{n} T.",
-    "foreign-workspace": "anderer Arbeitsbereich"
+    "foreign-workspace": "anderer Arbeitsbereich",
+    "image-prev": "Zurück",
+    "image-next": "Weiter"
   },
   "restore": {
     "dialog-title": "Vorherige Session wiederherstellen?",

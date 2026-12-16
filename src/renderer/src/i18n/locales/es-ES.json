@@ -896,7 +896,9 @@
         "give-back": "Devolver",
         "take-over-hint": "Las teclas van directamente a la CLI, como en la terminal. Haz clic en otro lugar para devolver el control.",
         "key-esc": "Interrumpir",
-        "key-ctrl-b": "Pasar a segundo plano"
+        "key-ctrl-b": "Pasar a segundo plano",
+        "shot-open": "Ver en la vista previa",
+        "shots-title": "Pantallas de este turno"
       },
       "your-prompt": {
         "show-all": "Mostrar todo",
@@ -9414,7 +9416,9 @@
     "age-minutes": "{n} min",
     "age-hours": "{n} h",
     "age-days": "{n} d",
-    "foreign-workspace": "otra área de trabajo"
+    "foreign-workspace": "otra área de trabajo",
+    "image-prev": "Anterior",
+    "image-next": "Siguiente"
   },
   "restore": {
     "dialog-title": "¿Restaurar la sesión anterior?",

@@ -16,6 +16,7 @@ import { createHostFileAccessPort } from '../composables/hostFileAccess'
 import { createHostGitTransport } from '../composables/hostGitTransport'
 import DiffPane from '../editor/DiffPane.vue'
 import FilePreviewPane from '../editor/FilePreviewPane.vue'
+import ImagePreview from './ImagePreview.vue'
 import InlineHtmlPreview from './InlineHtmlPreview.vue'
 import MarkdownPreview from './MarkdownPreview.vue'
 import SnippetPreview from './SnippetPreview.vue'
@@ -263,6 +264,11 @@ function clearTrack(): void {
           v-else-if="target.kind === 'html'"
           :content="target.content"
           :title="title"
+        />
+        <ImagePreview
+          v-else-if="target.kind === 'image'"
+          :items="target.items"
+          :index="target.index"
         />
         <SnippetPreview v-else :content="target.content" :lang="target.lang" />
       </div>

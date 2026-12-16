@@ -896,7 +896,9 @@
         "give-back": "Trả lại",
         "take-over-hint": "Phím được gửi thẳng tới CLI, như trong terminal. Bấm vào chỗ khác để trả lại.",
         "key-esc": "Ngắt",
-        "key-ctrl-b": "Chuyển sang nền"
+        "key-ctrl-b": "Chuyển sang nền",
+        "shot-open": "Xem ở khung xem trước",
+        "shots-title": "Màn hình của lượt này"
       },
       "your-prompt": {
         "show-all": "Hiện toàn bộ",
@@ -9414,7 +9416,9 @@
     "age-minutes": "{n} phút",
     "age-hours": "{n} giờ",
     "age-days": "{n} ngày",
-    "foreign-workspace": "workspace khác"
+    "foreign-workspace": "workspace khác",
+    "image-prev": "Trước",
+    "image-next": "Sau"
   },
   "restore": {
     "dialog-title": "Khôi phục phiên trước?",

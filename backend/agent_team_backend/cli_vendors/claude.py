@@ -240,6 +240,16 @@ def _tool_result_text(content: object) -> str:
     return ""
 
 
+def _tool_result_image(content: object) -> str:
+    """The last image a tool returned (a screenshot), cached as a file."""
+    if not isinstance(content, list):
+        return ""
+    for block in reversed(content):
+        if isinstance(block, dict) and block.get("type") == "image":
+            return _image_path(block.get("source"))
+    return ""
+
+
 def _image_path(source: object) -> str:
     """The local file of a pasted image block: its inline base64, cached."""
     if isinstance(source, dict) and source.get("type") == "base64":
@@ -263,6 +273,7 @@ def _user_entries(content: object, prompt: str) -> list[dict]:
                     str(block.get("tool_use_id") or ""),
                     _tool_result_text(block.get("content")),
                     is_error=bool(block.get("is_error")),
+                    image=_tool_result_image(block.get("content")),
                 ))
             elif block.get("type") == "image" and prompt:
                 images += 1

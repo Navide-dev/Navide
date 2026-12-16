@@ -896,7 +896,9 @@
         "give-back": "交还",
         "take-over-hint": "按键会直接发送给 CLI，和在终端操作一样。点击别处即可交还。",
         "key-esc": "中断",
-        "key-ctrl-b": "移到后台"
+        "key-ctrl-b": "移到后台",
+        "shot-open": "在右侧预览",
+        "shots-title": "这一轮的画面"
       },
       "your-prompt": {
         "show-all": "显示全文",
@@ -9414,7 +9416,9 @@
     "age-minutes": "{n} 分",
     "age-hours": "{n} 时",
     "age-days": "{n} 天",
-    "foreign-workspace": "其他工作区"
+    "foreign-workspace": "其他工作区",
+    "image-prev": "上一张",
+    "image-next": "下一张"
   },
   "restore": {
     "dialog-title": "恢复上次的工作阶段？",
