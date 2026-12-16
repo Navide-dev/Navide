@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// `ENTRY_TEXT_MAX_CHARS`, `ENTRY_INPUT_MAX_CHARS`, `ENTRY_OUTPUT_MAX_CHARS`.
 pub const TEXT_MAX_CHARS: usize = 20_000;
 pub const INPUT_MAX_CHARS: usize = 2_000;
-pub const OUTPUT_MAX_CHARS: usize = 8_000;
+pub const OUTPUT_MAX_CHARS: usize = 32_000;
 /// `rich_images.IMAGE_MAX_BYTES`: a larger image is shown by its label only.
 pub const IMAGE_MAX_BYTES: usize = 10 * 1024 * 1024;
 
