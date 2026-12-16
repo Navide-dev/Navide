@@ -209,7 +209,7 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: budget, the restart/resume transaction and every other vendor are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "7ecf7fca5e5ae8f27e266c9c22a52dbcdc2c8aa58dc1d89c143800bbf8e1cbb3", D7_LOGIN_FUNCTIONS,
+        "50b80d93ef50c4d12feef0104c50768334e35525f3880e20ebe1a84edc51edbb", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
         "bfab04775c236e73624ca9d5d8ed81faea724bc9acd202a0bd2f523d4676f9e9", frozenset(),
