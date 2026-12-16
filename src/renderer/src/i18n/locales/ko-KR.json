@@ -890,7 +890,13 @@
         "full-output-loading": "전체 출력을 읽는 중…",
         "full-output-failed": "전체 출력을 읽지 못했습니다. 다시 클릭해 재시도하세요.",
         "thinking": "생각",
-        "thinking-redacted": "기록에 이 부분은 암호화되어 있어 표시할 수 없습니다."
+        "thinking-redacted": "기록에 이 부분은 암호화되어 있어 표시할 수 없습니다.",
+        "take-over": "넘겨받기",
+        "take-over-title": "이 명령을 여기서 직접 조작",
+        "give-back": "돌려주기",
+        "take-over-hint": "키 입력은 터미널에서처럼 CLI로 바로 전달됩니다. 다른 곳을 클릭하면 돌려줍니다.",
+        "key-esc": "중단",
+        "key-ctrl-b": "백그라운드로"
       },
       "your-prompt": {
         "show-all": "전체 보기",
@@ -10051,7 +10057,40 @@
     "api-key-chip": "API 키",
     "api-key-chip-tooltip": "이 패널은 API 키로 실행됩니다. 요금은 이 키로 청구됩니다.",
     "key-reopen": "다시 열기 ›",
-    "key-reopen-tooltip": "{account}(으)로 이 패널을 다시 열고 대화를 이어 갑니다"
+    "key-reopen-tooltip": "{account}(으)로 이 패널을 다시 열고 대화를 이어 갑니다",
+    "reset-at-weekday": "{date}({weekday}) {time} 초기화 ({city})",
+    "window-unlimited-note": "이 계정에는 5시간 한도가 없습니다",
+    "duration-hours": "{n}시간",
+    "duration-minutes": "{n}분",
+    "acct-resets-in": "{time} 후 초기화",
+    "acct-resets-at": "{date} {time} 초기화 ({city})",
+    "acct-recovers-in": "소진 · {time} 후 회복",
+    "acct-recovers-at": "소진 · {date} {time} ({city}) 회복",
+    "acct-used-up": "소진",
+    "acct-reset-passed": "초기화 시간이 지났습니다 · 회복되었을 것입니다",
+    "acct-reset-signed-out": "로그인하면 초기화 시간을 볼 수 있습니다",
+    "tz-city": {
+      "Asia-Taipei": "타이베이",
+      "Asia-Tokyo": "도쿄",
+      "Asia-Seoul": "서울",
+      "Asia-Shanghai": "상하이",
+      "Asia-Hong_Kong": "홍콩",
+      "Asia-Singapore": "싱가포르",
+      "Asia-Bangkok": "방콕",
+      "Asia-Ho_Chi_Minh": "호찌민",
+      "Asia-Kolkata": "콜카타",
+      "Asia-Dubai": "두바이",
+      "Europe-London": "런던",
+      "Europe-Paris": "파리",
+      "Europe-Berlin": "베를린",
+      "Europe-Madrid": "마드리드",
+      "Europe-Moscow": "모스크바",
+      "America-New_York": "뉴욕",
+      "America-Chicago": "시카고",
+      "America-Los_Angeles": "로스앤젤레스",
+      "America-Sao_Paulo": "상파울루",
+      "Australia-Sydney": "시드니"
+    }
   },
   "onboard": {
     "step": {

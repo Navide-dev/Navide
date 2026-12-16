@@ -890,7 +890,13 @@
         "full-output-loading": "Читаем весь вывод…",
         "full-output-failed": "Не удалось прочитать весь вывод; нажмите, чтобы повторить.",
         "thinking": "Размышление",
-        "thinking-redacted": "В журнале эта часть зашифрована, поэтому её нельзя показать."
+        "thinking-redacted": "В журнале эта часть зашифрована, поэтому её нельзя показать.",
+        "take-over": "Перехватить",
+        "take-over-title": "Управлять этой командой отсюда",
+        "give-back": "Вернуть",
+        "take-over-hint": "Клавиши идут прямо в CLI, как в терминале. Щёлкните в другом месте, чтобы вернуть управление.",
+        "key-esc": "Прервать",
+        "key-ctrl-b": "В фоновый режим"
       },
       "your-prompt": {
         "show-all": "Показать всё",
@@ -10051,7 +10057,40 @@
     "api-key-chip": "API-ключ",
     "api-key-chip-tooltip": "Эта панель работает на API-ключе. Использование оплачивается по ключу.",
     "key-reopen": "Открыть заново ›",
-    "key-reopen-tooltip": "Открыть эту панель заново с {account} и продолжить разговор"
+    "key-reopen-tooltip": "Открыть эту панель заново с {account} и продолжить разговор",
+    "reset-at-weekday": "Сброс {weekday} {date} в {time} ({city})",
+    "window-unlimited-note": "У этого аккаунта нет 5-часового лимита",
+    "duration-hours": "{n} ч",
+    "duration-minutes": "{n} мин",
+    "acct-resets-in": "Сброс через {time}",
+    "acct-resets-at": "Сброс {date} в {time} ({city})",
+    "acct-recovers-in": "Исчерпано · снова доступно через {time}",
+    "acct-recovers-at": "Исчерпано · снова доступно {date} в {time} ({city})",
+    "acct-used-up": "Исчерпано",
+    "acct-reset-passed": "Время сброса прошло · должно быть снова доступно",
+    "acct-reset-signed-out": "Войдите, чтобы увидеть время сброса",
+    "tz-city": {
+      "Asia-Taipei": "Тайбэй",
+      "Asia-Tokyo": "Токио",
+      "Asia-Seoul": "Сеул",
+      "Asia-Shanghai": "Шанхай",
+      "Asia-Hong_Kong": "Гонконг",
+      "Asia-Singapore": "Сингапур",
+      "Asia-Bangkok": "Бангкок",
+      "Asia-Ho_Chi_Minh": "Хошимин",
+      "Asia-Kolkata": "Калькутта",
+      "Asia-Dubai": "Дубай",
+      "Europe-London": "Лондон",
+      "Europe-Paris": "Париж",
+      "Europe-Berlin": "Берлин",
+      "Europe-Madrid": "Мадрид",
+      "Europe-Moscow": "Москва",
+      "America-New_York": "Нью-Йорк",
+      "America-Chicago": "Чикаго",
+      "America-Los_Angeles": "Лос-Анджелес",
+      "America-Sao_Paulo": "Сан-Паулу",
+      "Australia-Sydney": "Сидней"
+    }
   },
   "onboard": {
     "step": {

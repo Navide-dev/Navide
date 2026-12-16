@@ -4306,6 +4306,14 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       if (down) mouse.triggerMouseEvent({ ...at, action: 0 })
       return down
     },
+    /** The cursor's cell on the screen readStyledScreen reads (0-based), or
+     *  null while the CLI hides it (it then draws its own). */
+    cursorCell: (): { row: number; col: number } | null => {
+      type Core = { coreService?: { isCursorHidden?: boolean } }
+      if ((term as unknown as { _core?: Core })._core?.coreService?.isCursorHidden) return null
+      const buffer = term.buffer.active
+      return { row: buffer.cursorY, col: buffer.cursorX }
+    },
     setDisableStdin: (disabled: boolean) => {
       if (_stdinGated === disabled) return
       _stdinGated = disabled

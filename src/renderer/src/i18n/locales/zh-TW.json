@@ -890,7 +890,13 @@
         "full-output-loading": "正在讀取完整輸出…",
         "full-output-failed": "讀不到完整輸出；可再按一次重試。",
         "thinking": "想法",
-        "thinking-redacted": "紀錄裡這段只有加密內容，無法顯示。"
+        "thinking-redacted": "紀錄裡這段只有加密內容，無法顯示。",
+        "take-over": "接手",
+        "take-over-title": "直接操作這個指令",
+        "give-back": "交還",
+        "take-over-hint": "按鍵會直接送給 CLI，跟在終端操作一樣。點旁邊任何地方就交還。",
+        "key-esc": "中斷",
+        "key-ctrl-b": "移到背景"
       },
       "your-prompt": {
         "show-all": "顯示全文",
@@ -10051,7 +10057,40 @@
     "api-key-chip": "API 金鑰",
     "api-key-chip-tooltip": "這個分格使用 API 金鑰，費用算在這把金鑰。",
     "key-reopen": "重開 ›",
-    "key-reopen-tooltip": "用 {account} 重開這個分格並接續對話"
+    "key-reopen-tooltip": "用 {account} 重開這個分格並接續對話",
+    "reset-at-weekday": "{date}（{weekday}）{time} 重置（{city}）",
+    "window-unlimited-note": "這個帳號沒有 5 小時限制",
+    "duration-hours": "{n} 小時",
+    "duration-minutes": "{n} 分鐘",
+    "acct-resets-in": "{time}後重置",
+    "acct-resets-at": "{date} {time} 重置（{city}）",
+    "acct-recovers-in": "已用完・{time}後恢復",
+    "acct-recovers-at": "已用完・{date} {time}（{city}）恢復",
+    "acct-used-up": "已用完",
+    "acct-reset-passed": "已過重置時間・應已恢復",
+    "acct-reset-signed-out": "登入後才看得到重置時間",
+    "tz-city": {
+      "Asia-Taipei": "台北",
+      "Asia-Tokyo": "東京",
+      "Asia-Seoul": "首爾",
+      "Asia-Shanghai": "上海",
+      "Asia-Hong_Kong": "香港",
+      "Asia-Singapore": "新加坡",
+      "Asia-Bangkok": "曼谷",
+      "Asia-Ho_Chi_Minh": "胡志明市",
+      "Asia-Kolkata": "加爾各答",
+      "Asia-Dubai": "杜拜",
+      "Europe-London": "倫敦",
+      "Europe-Paris": "巴黎",
+      "Europe-Berlin": "柏林",
+      "Europe-Madrid": "馬德里",
+      "Europe-Moscow": "莫斯科",
+      "America-New_York": "紐約",
+      "America-Chicago": "芝加哥",
+      "America-Los_Angeles": "洛杉磯",
+      "America-Sao_Paulo": "聖保羅",
+      "Australia-Sydney": "雪梨"
+    }
   },
   "onboard": {
     "step": {

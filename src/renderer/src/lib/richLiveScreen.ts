@@ -202,12 +202,17 @@ const COLUMNS = /\S {2,}\S/
  *  input box left out (the view has its own), rows drawn only with frame
  *  characters dropped, a panel's side edges cut off each row, and runs of
  *  blank rows kept to one. Blank rows at either end go too. */
-export function screenCardRows(rows: readonly { runs: readonly { text: string; style: string }[] }[]): CardRow[] {
+export function screenCardRows(
+  rows: readonly { runs: readonly { text: string; style: string }[] }[],
+  opts: { keepInput?: boolean } = {}
+): CardRow[] {
   const texts = rows.map((row) => row.runs.map((run) => run.text).join(''))
   const box = inputBoxRows(texts)
   const out: CardRow[] = []
   rows.forEach((row, i) => {
-    if (box.has(i)) return
+    // keepInput: the input box's own text rows stay (what is typed shows), its
+    // frame and the key hints under it still go.
+    if (box.has(i) && !(opts.keepInput && texts[i].trim() && !frameOnly(texts[i]) && !HINT_ROW.test(texts[i].trim()))) return
     const text = texts[i]
     // Only side edges (a blank row inside a panel): a blank row. Any other
     // row drawn only with frame characters is the frame itself.
@@ -308,4 +313,74 @@ export function runningOutputLines(screen: string, command: string, max: number)
     out.push(line)
   }
   return out.slice(-max)
+}
+
+/** A running command's part of the card's rows: from the last row that shows
+ *  the command to the end. All the rows when the command is not on screen. */
+export function commandCardRows(rows: CardRow[], command: string): CardRow[] {
+  const needle = command.split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 32)
+  if (needle.length >= 2) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].text.replace(/\s+/g, ' ').includes(needle)) return rows.slice(i)
+    }
+  }
+  return rows
+}
+
+export interface HintKey {
+  key: 'esc' | 'ctrl-b' | 'ctrl-c'
+  data: string
+}
+
+/** The keys a running command's rows say the CLI takes, as buttons: Esc and
+ *  ⌃B when the CLI's hint names them, ⌃C always. */
+export function commandHintKeys(rows: readonly CardRow[]): HintKey[] {
+  const text = rows.map((row) => row.text).join('\n')
+  const keys: HintKey[] = []
+  if (/\besc to (interrupt|cancel|stop)\b/i.test(text)) keys.push({ key: 'esc', data: '\x1b' })
+  if (/\bctrl\+b to (run in )?background\b/i.test(text)) keys.push({ key: 'ctrl-b', data: '\x02' })
+  keys.push({ key: 'ctrl-c', data: '\x03' })
+  return keys
+}
+
+export interface CursorRun {
+  text: string
+  style: string
+  cursor?: true
+}
+
+/** A card row's runs with the cell at screen column `col` split out as the
+ *  cursor (a space past the row's end). */
+export function cursorRuns(row: CardRow, col: number): CursorRun[] {
+  const at = col - row.cut
+  const out: CursorRun[] = []
+  let x = 0
+  let placed = false
+  for (const run of row.runs) {
+    if (placed) {
+      out.push(run)
+      continue
+    }
+    let before = ''
+    let i = 0
+    const chars = Array.from(run.text)
+    for (; i < chars.length && x + cells(chars[i]) <= at; i++) {
+      before += chars[i]
+      x += cells(chars[i])
+    }
+    if (i >= chars.length) {
+      out.push(run)
+      continue
+    }
+    if (before) out.push({ text: before, style: run.style })
+    out.push({ text: chars[i], style: run.style, cursor: true })
+    const rest = chars.slice(i + 1).join('')
+    if (rest) out.push({ text: rest, style: run.style })
+    placed = true
+  }
+  if (!placed && at >= 0) {
+    if (at > x) out.push({ text: ' '.repeat(at - x), style: '' })
+    out.push({ text: ' ', style: '', cursor: true })
+  }
+  return out
 }
