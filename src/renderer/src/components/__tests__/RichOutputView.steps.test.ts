@@ -161,6 +161,63 @@ describe('RichOutputView steps', () => {
     expect(wrapper.find('[data-testid="rich-tool-live"]').exists()).toBe(false)
   })
 
+  it('lets a running command be taken over: its rows as a card with the keyboard, keys and hint keys to the CLI, given back on a click elsewhere', async () => {
+    const lines = ['older output', '⏺ Bash(pnpm test)', '  ⎿  ✓ a.test.ts', '', '✻ Testing… (3s · esc to interrupt)', '  ⎿  ctrl+b to run in background']
+    const styled = lines.map((text) => ({ runs: [{ text, style: '' }] }))
+    const typeKeys = vi.fn()
+    const bridge = {
+      paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('running'),
+      readVisibleScreen: () => lines.join('\n'), readScreenTail: () => lines.join('\n'), readStyledScreen: () => styled,
+      onScreenChange: () => () => {}, cursorKeysApplication: () => false, fontSize: ref(13), draftText: () => '',
+      typeKeys, typeNewline: vi.fn(), insertText: vi.fn(),
+    }
+    wrapper = mount(RichOutputView, {
+      props: { turns: [{ id: 1, prompt: 'go', reply: '', steps: [{ kind: 'tool_call', id: 'a', name: 'Bash', input: '{"command":"pnpm test"}' }] }] },
+      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } },
+      attachTo: document.body,
+    })
+    await nextTick()
+    const take = wrapper.find('[data-testid="rich-tool-take"]')
+    expect(take.text()).toBe(i18n.global.t('pane.rich.steps.take-over'))
+    await take.trigger('click')
+    await nextTick()
+    await nextTick()
+    const card = wrapper.find('[data-testid="rich-screen-card"]')
+    expect(card.exists()).toBe(true)
+    expect(wrapper.find('[data-testid="rich-tool-live"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(card.element)
+    // Only the command's rows, from the row that shows it.
+    expect(card.findAll('[data-testid="rich-screen-row"]')[0].text()).toContain('Bash(pnpm test)')
+    expect(card.text()).not.toContain('older output')
+    expect(wrapper.find('[data-testid="rich-tool-take"]').text()).toBe(i18n.global.t('pane.rich.steps.give-back'))
+    await card.trigger('keydown', { key: 'y' })
+    expect(typeKeys).toHaveBeenLastCalledWith('y')
+    await wrapper.find('[data-testid="rich-take-key-esc"]').trigger('click')
+    expect(typeKeys).toHaveBeenLastCalledWith('\x1b')
+    await wrapper.find('[data-testid="rich-take-key-ctrl-b"]').trigger('click')
+    expect(typeKeys).toHaveBeenLastCalledWith('\x02')
+    await wrapper.find('[data-testid="rich-take-key-ctrl-c"]').trigger('click')
+    expect(typeKeys).toHaveBeenLastCalledWith('\x03')
+    // Focus leaving for something else gives it back.
+    const other = document.createElement('button')
+    document.body.appendChild(other)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    other.focus()
+    await new Promise((r) => setTimeout(r, 0))
+    await nextTick()
+    expect(wrapper.find('[data-testid="rich-screen-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="rich-tool-take"]').text()).toBe(i18n.global.t('pane.rich.steps.take-over'))
+    other.remove()
+  })
+
+  it('offers no take over once the command is done', async () => {
+    const w = view([{ id: 1, prompt: 'go', reply: 'ok', steps: [
+      { kind: 'tool_call', id: 'a', name: 'Bash', input: '{"command":"pnpm test"}' },
+      { kind: 'tool_result', id: 'a', output: 'passed' },
+    ] }])
+    expect(w.find('[data-testid="rich-tool-take"]').exists()).toBe(false)
+  })
+
   it('shows what the agent was thinking as one line, the whole on a click, and says when the log keeps it encrypted', async () => {
     const w = view([{ id: 1, prompt: 'go', reply: '', steps: [
       { kind: 'thinking', text: '**Reading the cart**\n\nThen the tests.' },

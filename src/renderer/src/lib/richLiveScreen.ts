@@ -309,3 +309,31 @@ export function runningOutputLines(screen: string, command: string, max: number)
   }
   return out.slice(-max)
 }
+
+/** A running command's part of the card's rows: from the last row that shows
+ *  the command to the end. All the rows when the command is not on screen. */
+export function commandCardRows(rows: CardRow[], command: string): CardRow[] {
+  const needle = command.split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 32)
+  if (needle.length >= 2) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].text.replace(/\s+/g, ' ').includes(needle)) return rows.slice(i)
+    }
+  }
+  return rows
+}
+
+export interface HintKey {
+  key: 'esc' | 'ctrl-b' | 'ctrl-c'
+  data: string
+}
+
+/** The keys a running command's rows say the CLI takes, as buttons: Esc and
+ *  ⌃B when the CLI's hint names them, ⌃C always. */
+export function commandHintKeys(rows: readonly CardRow[]): HintKey[] {
+  const text = rows.map((row) => row.text).join('\n')
+  const keys: HintKey[] = []
+  if (/\besc to (interrupt|cancel|stop)\b/i.test(text)) keys.push({ key: 'esc', data: '\x1b' })
+  if (/\bctrl\+b to (run in )?background\b/i.test(text)) keys.push({ key: 'ctrl-b', data: '\x02' })
+  keys.push({ key: 'ctrl-c', data: '\x03' })
+  return keys
+}
