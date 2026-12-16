@@ -210,9 +210,13 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: (account_homes.point_real_home), so the CLI run outside Navide follows it
 #: as it did when the switch rewrote the live file. Detection, ranking, the
 #: budget, the restart/resume transaction and every other vendor are unchanged.
+#: usage_service was updated deliberately in 0.2.58 (user, 12-16 16:06, Navide指揮
+#: dispatch fix/agy-usage-interval-30m-0258): CLI_USAGE_READ_INTERVAL, the wait
+#: after an ``agy usage`` read, goes from 15 to 30 minutes. Claude's panel read
+#: interval, the poll order, what is read and the failover notices are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "6d9952753e9ee2bc703f98146d3fabc24e6805d5fdf5297555db2937332001a9", D7_LOGIN_FUNCTIONS,
+        "ea0264d394ded2c5645a21beb91f8f5f47a994bf062c4072a8c5b50d7b97a7c4", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
         "9778e83c681c8dfd2f776660e64d4acf7bcce50981f0224f5c7b2b769dac8606", frozenset(),

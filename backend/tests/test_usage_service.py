@@ -1258,6 +1258,13 @@ async def test_poll_once_waits_the_cli_read_interval_after_agy_usage(tmp_path, m
     assert calls["antigravity"] == 2
 
 
+def test_agy_usage_read_waits_30_minutes_and_claude_15():
+    """``agy usage`` is read at most every 30 minutes; claude's ``/usage``
+    panel read keeps its own 15."""
+    assert us.CLI_USAGE_READ_INTERVAL == 1800.0
+    assert us.CLAUDE_CLI_READ_INTERVAL == 900.0
+
+
 # ── opencode fetch (aggregator over auth.json entries) ──────────────────────
 
 def _with_opencode_auth(monkeypatch, auth: dict | None):
