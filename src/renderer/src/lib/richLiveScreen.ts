@@ -107,6 +107,58 @@ export function unframeScreen(screen: string): string {
     .join('\n')
 }
 
+/** A row drawn only with frame characters: a box's edge or a rule. */
+function frameOnly(row: string): boolean {
+  return !!row.trim() && !row.replace(FRAME, '').trim()
+}
+/** A menu option on the CLI's cursor ("❯ 1. Yes"): never an input line. */
+const MENU_ROW = /^[>❯›]\s*\d+[.)]/
+/** A typed input that wraps continues on indented rows (or inside the box edge). */
+const CONTINUATION_ROW = /^[\s│┃║]/
+/** The most rows a typed input is taken to span before the box is given up on. */
+const MAX_INPUT_ROWS = 8
+
+/** The rows of the CLI's own input box at the bottom of its screen, for the
+ *  live screen to leave out (the view has its own input box): the rule or
+ *  frame above the input line, the line and its wrapped rows, the rule or
+ *  frame under them, and the key-hint rows right below ("? for shortcuts").
+ *  Only a box recognised for certain is left out; anything else — a menu, a
+ *  permission question, an input line with no frame around it — returns an
+ *  empty set and the screen shows whole. */
+export function inputBoxRows(rows: readonly string[]): Set<number> {
+  const hide = new Set<number>()
+  const unframed = (i: number) => rows[i].replace(/^\s*[│┃║]\s?/, '').replace(/\s?[│┃║]\s*$/, '').trim()
+  let input = -1
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const text = unframed(i)
+    if (INPUT_ROW.test(text)) {
+      input = MENU_ROW.test(text) ? -1 : i
+      break
+    }
+  }
+  if (input < 1 || !frameOnly(rows[input - 1])) return hide
+  let bottom = input + 1
+  while (bottom < rows.length && bottom - input <= MAX_INPUT_ROWS && !frameOnly(rows[bottom])) {
+    if (!CONTINUATION_ROW.test(rows[bottom]) && rows[bottom].trim()) return hide
+    bottom++
+  }
+  if (bottom >= rows.length || !frameOnly(rows[bottom])) return hide
+  for (let k = input - 1; k <= bottom; k++) hide.add(k)
+  let last = bottom
+  for (let k = bottom + 1; k < rows.length; k++) {
+    const text = unframed(k)
+    if (!text) continue
+    if (!HINT_ROW.test(text)) break
+    hide.add(k)
+    last = k
+  }
+  // Blank rows the box sat between would leave a double gap: keep one.
+  if (input < 2 || !rows[input - 2].trim()) {
+    for (let k = last + 1; k < rows.length && !rows[k].trim(); k++) hide.add(k)
+  }
+  return hide
+}
+
 /** The CLI's own empty input line ("> " with nothing typed). */
 export const EMPTY_INPUT_ROW = /^\s*[>❯›]\s*$/
 
