@@ -27,6 +27,8 @@ from agent_team_backend import app
 from agent_team_backend import guard_hooks, ws_handlers
 from agent_team_backend.credential_vault import CredentialVault
 from agent_team_backend.profiles_store import CliProfilesStore
+from agent_team_backend.db import Database
+from agent_team_backend.quota_failover import QuotaFailoverService
 from tests.claude_legacy_hot import claude_hot  # noqa: F401 — fixture
 
 
@@ -518,8 +520,12 @@ async def test_cli_profiles_create_rejects_unsupported_agent(
 
 
 async def test_cli_profiles_rename_delete_set_default_flow(
-    store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
+    store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The epochs asserted below start from a failover authority of its own,
+    # not from whatever an earlier test left in the process-wide one.
+    monkeypatch.setattr(app, "quota_failover", QuotaFailoverService(db=Database(tmp_path / "navide.db")))
     session = _session()
     profile = store.create(agent_key="kimi", name="Old")
 
