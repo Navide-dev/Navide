@@ -904,13 +904,13 @@ export class PluginWebViewRegistry {
     // No picture while a sign-in is filled or the page holds a vault-filled password.
     if (!latest || latest.filling || latest.filledSecrets.size > 0) return { dataUrl: '' }
     const entry = latest
-    const document = entry.documents
+    const fillsBefore = entry.fills
     this.ensureDebugger(entry)
     const image = await withThumbnailFieldsMasked(this.hostSend(entry),
       () => withTimeout(entry.view.webContents.capturePage(), SCREENSHOT_CAPTURE_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT))
     // A fill that landed while the picture was taken (even one a new page
     // has since cleared): drop it.
-    if (image === TIMED_OUT || image.isEmpty() || entry.filling || entry.filledSecrets.size > 0 || entry.documents !== document) return { dataUrl: '' }
+    if (image === TIMED_OUT || image.isEmpty() || entry.filling || entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) return { dataUrl: '' }
     const { width } = image.getSize()
     const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
     return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
