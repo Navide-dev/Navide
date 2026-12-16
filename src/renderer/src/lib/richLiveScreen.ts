@@ -169,6 +169,28 @@ export interface CardRow {
   aligned: boolean
   /** The text of the row, for a click and for tests. */
   text: string
+  /** The screen row it came from (0 = the top of the visible screen). */
+  screenRow: number
+  /** Screen cells cut off the row's left edge (a panel's frame). */
+  cut: number
+}
+
+/** Cells a character takes on the terminal grid: two for wide (CJK,
+ *  full-width, most emoji), one for the rest. */
+function cells(ch: string): number {
+  const c = ch.codePointAt(0) ?? 0
+  return (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+    (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+    (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd)
+    ? 2
+    : 1
+}
+
+/** The screen column of the character at `offset` in a card row's text. */
+export function cardColumn(row: CardRow, offset: number): number {
+  let col = row.cut
+  for (const ch of Array.from(row.text.slice(0, Math.max(0, offset)))) col += cells(ch)
+  return col
 }
 
 /** Box-drawing characters inside a row (not only at its edges). */
@@ -193,12 +215,14 @@ export function screenCardRows(rows: readonly { runs: readonly { text: string; s
     if (!edgesOnly && text.trim() && !text.replace(FRAME, '').trim()) return
     const runs = row.runs.map((run) => ({ ...run }))
     // The panel's left and right edges, with the one space beside each.
+    const before = runs.length ? runs[0].text : ''
     if (runs.length) runs[0].text = runs[0].text.replace(/^\s*[│┃║]\s?/, '')
+    const cut = Array.from(before.slice(0, before.length - (runs.length ? runs[0].text.length : 0))).reduce((n, ch) => n + cells(ch), 0)
     if (runs.length) runs[runs.length - 1].text = runs[runs.length - 1].text.replace(/\s?[│┃║]\s*$/, '').replace(/\s+$/, '')
     const kept = runs.filter((run) => run.text !== '')
     const plain = kept.map((run) => run.text).join('')
     if (!plain.trim() && (!out.length || !out[out.length - 1].text.trim())) return
-    out.push({ runs: kept, aligned: INNER_FRAME.test(plain) || COLUMNS.test(plain.trim()), text: plain })
+    out.push({ runs: kept, aligned: INNER_FRAME.test(plain) || COLUMNS.test(plain.trim()), text: plain, screenRow: i, cut })
   })
   while (out.length && !out[out.length - 1].text.trim()) out.pop()
   return out
@@ -225,4 +249,63 @@ export function cursorMoveKeys(rows: readonly CardRow[], to: number): string | n
   const [lo, hi] = at < to ? [at, to] : [to, at]
   for (let i = lo; i <= hi; i++) if (!option(rows[i].text)) return null
   return (to > at ? '\x1b[B' : '\x1b[A').repeat(hi - lo)
+}
+
+/** The command a running call was given, for a shell call: its `command`
+ *  (or `cmd`) argument, as a string or an argv list. The input is the call's
+ *  logged JSON text (RichStep tool_call input) or that object parsed. */
+export function callCommand(input: unknown): string {
+  if (typeof input === 'string') {
+    try {
+      input = JSON.parse(input)
+    } catch {
+      return ''
+    }
+  }
+  if (!input || typeof input !== 'object') return ''
+  const args = input as Record<string, unknown>
+  const raw = args.command ?? args.cmd
+  if (typeof raw === 'string') return raw
+  if (Array.isArray(raw) && raw.every((part) => typeof part === 'string')) return raw.join(' ')
+  return ''
+}
+
+/** A row that starts the CLI's next block: a step mark ("⏺", "•", "●"). */
+const STEP_ROW = /^\s*[⏺•●◆▶]\s/
+/** The CLI's own word that the command is still going ("Running…"). */
+const RUNNING_ROW = /^\s*(running|executing|in progress)\b[\s.…]*(\(.*\))?\s*$/i
+/** The marks a CLI puts in front of a command's output ("⎿", "└", "│"). */
+const OUTPUT_MARK = /^\s*[⎿└│┃]\s?/
+
+/** The latest lines a running shell command printed, read off the screen for
+ *  the step that runs it: the rows under the row that shows the command, up
+ *  to the CLI's next block, spinner or input area. Nothing (an empty list)
+ *  when the command is not on the screen or nothing under it reads as its
+ *  output: lines are never guessed. */
+export function runningOutputLines(screen: string, command: string, max: number): string[] {
+  const first = command.split('\n')[0].replace(/\s+/g, ' ').trim()
+  if (first.length < 2) return []
+  const needle = first.slice(0, 32)
+  const rows = unframeScreen(screen).split('\n')
+  const box = inputBoxRows(rows)
+  let at = -1
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (!box.has(i) && rows[i].replace(/\s+/g, ' ').includes(needle)) {
+      at = i
+      break
+    }
+  }
+  if (at < 0) return []
+  const out: string[] = []
+  for (let i = at + 1; i < rows.length; i++) {
+    if (box.has(i)) break
+    const text = rows[i]
+    const trimmed = text.trim()
+    if (STEP_ROW.test(text) || SPINNER_ROW.test(trimmed) || HINT_ROW.test(trimmed) || EMPTY_INPUT_ROW.test(text)) break
+    if (INPUT_ROW.test(trimmed)) break
+    const line = text.replace(OUTPUT_MARK, '').replace(/\s+$/, '')
+    if (!line.trim() || RUNNING_ROW.test(line)) continue
+    out.push(line)
+  }
+  return out.slice(-max)
 }

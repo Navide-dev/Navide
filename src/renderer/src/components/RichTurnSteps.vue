@@ -7,15 +7,19 @@
 // latest STEPS_WINDOW items first, and folded bodies are not rendered at all.
 // Once the turn has ended its steps fold into one line that counts them, a
 // failed call left out in the open; a click shows the list again.
+// A shell command still running shows the latest lines it printed, read off
+// the pane's screen (nothing when they cannot be told apart from the rest).
 // Mid-turn words go back to the parent through the #text slot, so they share
 // the reply's styles, link handling and copy buttons.
-import { computed, inject, reactive, ref, watchEffect } from 'vue'
+import { computed, inject, onBeforeUnmount, reactive, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
 import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, stepsSummary, toolSummary } from '../lib/richSteps'
 import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { callCommand, runningOutputLines } from '../lib/richLiveScreen'
 
 const props = defineProps<{
   steps: readonly RichStep[]
@@ -82,6 +86,45 @@ watchEffect(() => {
     thumbs.set(path, '')
     void store.imageUrl(path).then((url) => thumbs.set(path, url))
   }
+})
+
+// The running shell call's latest output, from the screen, while the turn runs.
+const RUNNING_LINES = 5
+const bridge = inject(paneInputKey, null)
+const running = computed(() => {
+  if (!props.live || !bridge) return null
+  const last = items.value[items.value.length - 1]
+  if (last?.kind !== 'tool' || !last.call || last.result) return null
+  const command = callCommand(last.call.input)
+  return command ? { key: last.key, command } : null
+})
+const runningLines = ref<string[]>([])
+let frame = 0
+let unsubscribe: (() => void) | null = null
+function readRunning(): void {
+  const now = running.value
+  if (!now || !bridge) {
+    runningLines.value = []
+    return
+  }
+  const screen = bridge.readVisibleLines?.().join('\n') ?? bridge.readVisibleScreen()
+  runningLines.value = runningOutputLines(screen, now.command, RUNNING_LINES)
+}
+function scheduleRunning(): void {
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; readRunning() })
+}
+watch(
+  () => running.value?.key ?? '',
+  (key) => {
+    unsubscribe?.()
+    unsubscribe = key && bridge ? bridge.onScreenChange(scheduleRunning) : null
+    readRunning()
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => {
+  unsubscribe?.()
+  if (frame) cancelAnimationFrame(frame)
 })
 
 // What the user opened, by item key: a call's input, a result, its full text.
@@ -170,6 +213,12 @@ function toggle(set: Set<string>, key: string): void {
           <span v-truncate class="rich-tool-summary"><RichLinkText :text="toolSummary(item.call.input)" /></span>
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
         </button>
+        <div
+          v-if="live && !item.result && running?.key === item.key && runningLines.length"
+          class="rich-tool-live"
+          data-testid="rich-tool-live"
+          data-copy-skip
+        ><div v-for="(line, n) in runningLines" :key="n"><RichLinkText :text="line" /></div></div>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
           <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
           <pre class="rich-tool-pre" data-step-raw="input"><RichLinkText :text="inputText(item.call.input)" /></pre>
@@ -414,6 +463,18 @@ function toggle(set: Set<string>, key: string): void {
 }
 .rich-tool.is-error .rich-tool-result-head .rich-tool-label,
 .rich-tool.is-error .rich-tool-result-head .rich-tool-summary { color: var(--danger-fg); }
+.rich-tool-live {
+  margin: 2px 0 4px 22px;
+  padding: 6px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-fg) 40%, var(--border-muted));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .rich-tool-running {
   flex: none;
   font-size: var(--font-2xs);

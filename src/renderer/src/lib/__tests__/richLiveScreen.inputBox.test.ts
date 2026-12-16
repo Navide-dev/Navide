@@ -42,7 +42,7 @@ describe('inputBoxRows', () => {
   })
 })
 
-import { cursorMoveKeys, screenCardRows } from '../richLiveScreen'
+import { cardColumn, cursorMoveKeys, screenCardRows } from '../richLiveScreen'
 
 const rowsOf = (lines: string[]) => lines.map((t) => ({ runs: t ? [{ text: t, style: '' }] : [] }))
 
@@ -50,6 +50,14 @@ describe('screenCardRows', () => {
   it('drops the input box, frame-only rows and a panel\'s edges, keeping one blank between blocks', () => {
     const rows = screenCardRows(rowsOf(['╭────╮', '│ Bash command │', '│ │', '│ │', '│ Do you want to proceed? │', '╰────╯', '', RULE, '> ', RULE, '  ? for shortcuts']))
     expect(rows.map((r) => r.text)).toEqual(['Bash command', '', 'Do you want to proceed?'])
+  })
+
+  it('keeps each row\'s place on the screen and the cells cut off its left edge, for a click', () => {
+    const rows = screenCardRows(rowsOf(['', '╭────╮', '│ 選項 Theme │', '╰────╯']))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ text: '選項 Theme', screenRow: 2, cut: 2 })
+    // "選項 " is five cells wide: T sits at column 2 + 5.
+    expect(cardColumn(rows[0], 3)).toBe(7)
   })
 
   it('marks rows with columns or inner drawings as aligned', () => {

@@ -176,6 +176,17 @@ describe('RichScreenStatus', () => {
     expect(typed(bridge)).toEqual(['\x1b[B', '\x1b[A'])
   })
 
+  it('sends a click to the CLI as a click on the same screen cell when the CLI takes the mouse', async () => {
+    const { w, bridge } = await openPanel()
+    const clickCell = vi.fn(() => true)
+    ;(bridge as unknown as { clickCell: unknown }).clickCell = clickCell
+    const rows = card(w).findAll('[data-testid="rich-screen-row"]')
+    await rows.find((r) => r.text().includes('Output style'))!.trigger('click')
+    // Row 5 of the screen; the click landed at the row's start.
+    expect(clickCell).toHaveBeenCalledWith(5, 0)
+    expect(typed(bridge)).toEqual([])
+  })
+
   it('pastes text and screenshots through the terminal paste path', async () => {
     const { w, bridge } = await openPanel()
     ;(bridge as unknown as { saveClipboardImage: unknown }).saveClipboardImage = vi.fn(async () => '/data/clip-1.png')

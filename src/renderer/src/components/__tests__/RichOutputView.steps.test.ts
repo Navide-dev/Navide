@@ -4,7 +4,7 @@
 // steps growing live on the running turn.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 
 // happy-dom's DOM breaks DOMPurify, so the view is tested on markdownToHtml.
@@ -17,6 +17,7 @@ import RichOutputView from '../RichOutputView.vue'
 import { STEPS_WINDOW } from '../../lib/richSteps'
 import type { RichStep, RichTurn } from '../../lib/richTurns'
 import { createRichTurns, richTurnsKey } from '../../composables/useRichTurns'
+import { paneInputKey } from '../../composables/usePaneInputBridge'
 
 let wrapper: VueWrapper | undefined
 afterEach(() => {
@@ -135,6 +136,29 @@ describe('RichOutputView steps', () => {
     expect(images[0].find('img').attributes('src')).toBe('data:image/png;base64,iVBO')
     expect(images.map((i) => i.text())).toEqual(expect.arrayContaining([expect.stringContaining('[Image #2]')]))
     expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a running command\'s latest output from the screen under its step, and nothing it cannot tell apart', async () => {
+    let screen = ['⏺ Bash(pnpm test)', '  ⎿  ✓ a.test.ts', '     ✓ b.test.ts', '', '✻ Testing… (3s · esc to interrupt)'].join('\n')
+    const listeners: Array<() => void> = []
+    const bridge = {
+      paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('running'),
+      readVisibleScreen: () => screen, readScreenTail: () => screen, readStyledScreen: () => [],
+      onScreenChange: (l: () => void) => { listeners.push(l); return () => listeners.splice(listeners.indexOf(l), 1) },
+      cursorKeysApplication: () => false, fontSize: ref(13), draftText: () => '',
+    }
+    wrapper = mount(RichOutputView, {
+      props: { turns: [{ id: 1, prompt: 'go', reply: '', steps: [{ kind: 'tool_call', id: 'a', name: 'Bash', input: '{"command":"pnpm test"}' }] }] },
+      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } },
+      attachTo: document.body,
+    })
+    await nextTick()
+    expect(wrapper.find('[data-testid="rich-tool-live"]').text()).toContain('✓ b.test.ts')
+    screen = '✻ Thinking… (4s · esc to interrupt)'
+    listeners.forEach((l) => l())
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+    await nextTick()
+    expect(wrapper.find('[data-testid="rich-tool-live"]').exists()).toBe(false)
   })
 
   it('grows steps live on the running turn and marks a call with no output yet', async () => {

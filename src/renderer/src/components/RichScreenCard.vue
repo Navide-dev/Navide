@@ -3,13 +3,13 @@
 // /config, a picker no reader knows, a question with no options to read — as a
 // card in the conversation's style: the CLI's text and colours with its frames
 // and its own input box left out. Keys typed on the card, paste included, go
-// to the CLI exactly as typed in the terminal; a click on an option row moves
-// the CLI's cursor there. Read from xterm's buffer on each parsed write (one
+// to the CLI exactly as typed in the terminal. A click goes to the CLI as a
+// click on the same screen cell when the CLI takes the mouse; otherwise a
+// click on an option row moves the CLI's cursor there. Read from xterm's buffer on each parsed write (one
 // read per frame).
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { trimScreenRows } from '@navide/terminal'
 import { paneInputKey } from '../composables/usePaneInputBridge'
-import { cursorMoveKeys, screenCardRows, type CardRow } from '../lib/richLiveScreen'
+import { cardColumn, cursorMoveKeys, screenCardRows, type CardRow } from '../lib/richLiveScreen'
 import { stripKeyAction } from '../lib/liveScreenKeys'
 import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
 import RichLinkText from './RichLinkText.vue'
@@ -24,7 +24,8 @@ const asking = ref(false)
 
 function read(): void {
   if (!bridge) return
-  rows.value = screenCardRows(trimScreenRows(bridge.readStyledScreen()))
+  // Untrimmed, so each row keeps its place on the screen for a click.
+  rows.value = screenCardRows(bridge.readStyledScreen())
 }
 
 let frame = 0
@@ -107,14 +108,35 @@ function onFocus(): void {
   asking.value = false
 }
 
-/** A click on an option row moves the CLI's cursor there; any other row only
- *  gives the card the keyboard. A drag that selects text sends nothing. */
-function onRowClick(i: number): void {
+/** Where in the row's text a click landed, in characters. */
+function clickOffset(e: MouseEvent, rowEl: HTMLElement): number {
+  type CaretDoc = Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null }
+  const doc = document as CaretDoc
+  const pos = doc.caretPositionFromPoint?.(e.clientX, e.clientY)
+  const range = pos ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY)
+  const node = pos?.offsetNode ?? range?.startContainer
+  const offset = pos?.offset ?? range?.startOffset ?? 0
+  if (!node || !rowEl.contains(node)) return 0
+  const before = document.createRange()
+  before.setStart(rowEl, 0)
+  before.setEnd(node, offset)
+  return before.toString().length
+}
+
+/** A click goes to the CLI as a click on the same screen cell when the CLI
+ *  takes the mouse. Otherwise a click on an option row moves the CLI's cursor
+ *  there, and any other row only gives the card the keyboard. A drag that
+ *  selects text sends nothing. */
+function onRowClick(i: number, e: MouseEvent): void {
   const sel = window.getSelection()
   if (sel && !sel.isCollapsed && sel.toString() !== '') return
   root.value?.focus({ preventScroll: true })
+  if (!bridge) return
+  const row = rows.value[i]
+  const el = e.currentTarget as HTMLElement | null
+  if (row && el && bridge.clickCell?.(row.screenRow, cardColumn(row, clickOffset(e, el)))) return
   const keys = cursorMoveKeys(rows.value, i)
-  if (keys && bridge) bridge.typeKeys(keys)
+  if (keys) bridge.typeKeys(keys)
 }
 </script>
 
@@ -138,7 +160,7 @@ function onRowClick(i: number): void {
       class="rsc-row"
       :class="{ aligned: row.aligned }"
       data-testid="rich-screen-row"
-      @click="onRowClick(i)"
+      @click="onRowClick(i, $event)"
     ><span v-for="(run, j) in row.runs" :key="j" :style="run.style"><RichLinkText :text="run.text" /></span><template v-if="!row.runs.length">&#8203;</template></div>
     <p class="rsc-hint">{{ $t('pane.rich.live.keys-hint') }}</p>
   </div>

@@ -44,6 +44,9 @@ export interface PaneInputBridge {
   onScreenChange(listener: () => void): () => void
   /** Whether arrows go as ESC O A (application cursor keys) instead of ESC [ A. */
   cursorKeysApplication(): boolean
+  /** A left click on a cell of the visible screen (0-based), sent to the CLI
+   *  as the terminal sends one; false when the CLI does not take the mouse. */
+  clickCell?(row: number, col: number): boolean
   /** The terminal's font size in px. */
   readonly fontSize: Readonly<Ref<number>>
   /** A pasted screenshot written out the way the terminal's ⌘V writes it;
