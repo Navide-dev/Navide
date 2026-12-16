@@ -190,3 +190,39 @@ describe('masking what a secret field draws', () => {
     ])
   })
 })
+
+describe('masking what a secret field draws, in layout and at depth', () => {
+  it('masks the layout text of nodes under a secret field', () => {
+    // strings: 0 INPUT, 1 type, 2 password, 3 #text, 4 drawn, 5 P, 6 visible
+    const snapshot = {
+      strings: ['INPUT', 'type', 'password', '#text', 'drawn', 'P', 'visible'],
+      documents: [{
+        nodes: { nodeName: [0, 3, 5, 3], parentIndex: [-1, 0, -1, 2], nodeValue: [-1, 4, -1, 6], backendNodeId: [1, 2, 3, 4], attributes: [[1, 2], [], [], []] },
+        layout: { nodeIndex: [0, 1, 3], text: [-1, 4, 6], bounds: [[], [], []] },
+        textBoxes: { layoutIndex: [1, 2], start: [0, 0], length: [5, 7], bounds: [[], []] },
+      }],
+    }
+    const masked = maskSnapshotSecrets(snapshot, new Set()) as typeof snapshot
+    expect(masked.documents[0].layout.text.map(index => (index < 0 ? null : masked.strings[index]))).toEqual([null, SECRET_MASK, 'visible'])
+  })
+
+  it('handles nesting far deeper than the call stack', () => {
+    const depth = 200_000
+    const parentIndex = Array.from({ length: depth }, (_, i) => i - 1)
+    const nodeName = Array.from({ length: depth }, (_, i) => (i === 0 ? 0 : i === depth - 1 ? 2 : 1))
+    const nodeValue = Array.from({ length: depth }, (_, i) => (i === depth - 1 ? 4 : -1))
+    const snapshot = {
+      strings: ['INPUT', 'DIV', '#text', 'type', 'drawn', 'password'],
+      documents: [{ nodes: { nodeName, parentIndex, nodeValue, backendNodeId: parentIndex.map((_, i) => i + 1), attributes: nodeName.map((_, i) => (i === 0 ? [3, 5] : [])) } }],
+    }
+    const masked = maskSnapshotSecrets(snapshot, new Set()) as typeof snapshot
+    expect(masked.strings[masked.documents[0].nodes.nodeValue[depth - 1]]).toBe(SECRET_MASK)
+
+    const nodes = Array.from({ length: depth }, (_, i) => ({
+      nodeId: String(i), ...(i === 0 ? { backendDOMNodeId: 1 } : {}),
+      ...(i < depth - 1 ? { childIds: [String(i + 1)] } : {}), name: { type: 'computedString', value: 'drawn' },
+    }))
+    const tree = maskAxSecrets({ nodes }, new Set([1])) as { nodes: Array<{ name: { value: string } }> }
+    expect(tree.nodes[depth - 1].name.value).toBe(SECRET_MASK)
+  })
+})

@@ -251,13 +251,22 @@ export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<
     if (secret.size === 0) return document
     const parents = numbers(nodes.parentIndex)
     const under = new Map<number, boolean>()
-    const inSecret = (node: number): boolean => {
-      const known = under.get(node)
-      if (known !== undefined) return known
-      under.set(node, false)
-      const parent = parents[node] ?? -1
-      const result = secret.has(node) || (parent >= 0 && parent !== node && inSecret(parent))
-      under.set(node, result)
+    // A loop, not recursion: a page can nest nodes deeper than the stack.
+    const inSecret = (start: number): boolean => {
+      const chain: number[] = []
+      const seen = new Set<number>()
+      let node = start
+      let result = false
+      while (node >= 0) {
+        const known = under.get(node)
+        if (known !== undefined) { result = known; break }
+        if (secret.has(node)) { result = true; break }
+        if (seen.has(node)) break
+        seen.add(node)
+        chain.push(node)
+        node = parents[node] ?? -1
+      }
+      for (const visited of chain) under.set(visited, result)
       return result
     }
     const masked: Record<string, unknown> = { ...nodes }
@@ -271,6 +280,18 @@ export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<
       masked.nodeValue = nodes.nodeValue.map((value: unknown, node: number) =>
         (!secret.has(node) && inSecret(node) && typeof value === 'number' && value >= 0 ? mask() : value))
     }
+    // The layout tree draws the same text again: layout.text per layout node,
+    // and text boxes cut from it (their offsets point into the masked text).
+    const layout = document.layout
+    let maskedLayout: Record<string, unknown> | null = null
+    if (isRecord(layout) && Array.isArray(layout.text)) {
+      const owners = numbers(layout.nodeIndex)
+      maskedLayout = {
+        ...layout,
+        text: layout.text.map((value: unknown, i: number) =>
+          (typeof value === 'number' && value >= 0 && inSecret(owners[i] ?? -1) ? mask() : value)),
+      }
+    }
     if (Array.isArray(nodes.attributes)) {
       masked.attributes = nodes.attributes.map((pairs: unknown, node: number) => {
         if (!secret.has(node) || !Array.isArray(pairs)) return pairs
@@ -278,7 +299,7 @@ export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<
         return pairs.map((value, i) => (i % 2 === 1 && str(indexes[i - 1] ?? -1).toLowerCase() === 'value' ? mask() : value))
       })
     }
-    return { ...document, nodes: masked }
+    return { ...document, nodes: masked, ...(maskedLayout === null ? {} : { layout: maskedLayout }) }
   })
   return { ...snapshot, strings, documents }
 }
@@ -298,13 +319,18 @@ export function maskAxSecrets(tree: unknown, nodeIds: ReadonlySet<number>): unkn
   for (const node of nodes) if (isRecord(node) && typeof node.nodeId === 'string') byId.set(node.nodeId, node)
   const field = new Set<unknown>()
   const below = new Set<unknown>()
-  const visit = (node: Record<string, unknown>): void => {
-    if (!Array.isArray(node.childIds)) return
-    for (const id of node.childIds) {
-      const child = typeof id === 'string' ? byId.get(id) : undefined
-      if (child === undefined || below.has(child)) continue
-      below.add(child)
-      visit(child)
+  // A loop, not recursion: a page can nest nodes deeper than the stack.
+  const visit = (start: Record<string, unknown>): void => {
+    const stack = [start]
+    while (stack.length > 0) {
+      const node = stack.pop()!
+      if (!Array.isArray(node.childIds)) continue
+      for (const id of node.childIds) {
+        const child = typeof id === 'string' ? byId.get(id) : undefined
+        if (child === undefined || below.has(child)) continue
+        below.add(child)
+        stack.push(child)
+      }
     }
   }
   for (const node of nodes) {
