@@ -2437,7 +2437,7 @@
       "language-display": "Idioma de la interfaz",
       "language-system": "Según el sistema",
       "ui-scale": "Escala de la interfaz",
-      "ui-scale-hint": "Escala toda la interfaz —texto, iconos y espaciado— en todas las ventanas. Es independiente de los tamaños de letra del terminal y del editor, que mantienen sus propios atajos ⌘= / ⌘-.",
+      "ui-scale-hint": "Escala toda la interfaz —texto, iconos y espaciado— en todas las ventanas. Es independiente de los tamaños de letra de los paneles y del editor: {keys} cambia el texto de la conversación en la vista formateada, y en el terminal y el editor, su propio tamaño.",
       "restore-windows": "Restaurar ventanas",
       "restore-windows-hint": "Vuelve a abrir las ventanas de área de trabajo que tenías abiertas al salir por última vez.",
       "restore-windows-label": "Volver a abrir las ventanas en el próximo inicio",
@@ -2473,7 +2473,7 @@
         "light": "Claro",
         "high-contrast": "Alto contraste"
       },
-      "pane-text-hint": "En la vista formateada, ⌘= / ⌘- cambian el texto de la conversación; en la pestaña Terminal, el del código y el terminal. ⌘0 restablece el valor predeterminado.",
+      "pane-text-hint": "En la vista formateada, {keys} cambian el texto de la conversación; en la pestaña Terminal, el del código y el terminal. {reset} restablece el valor predeterminado.",
       "pane-text-chat": "Texto de la conversación",
       "pane-text-chat-hint": "Conversaciones y pantallas en vivo de la vista formateada.",
       "pane-text-code": "Código y terminal",

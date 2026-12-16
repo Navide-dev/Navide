@@ -2437,7 +2437,7 @@
       "language-display": "Langue de l’interface",
       "language-system": "Selon le système",
       "ui-scale": "Échelle de l’interface",
-      "ui-scale-hint": "Mettre à l’échelle toute l’interface – texte, icônes et espacements – dans chaque fenêtre. Indépendant de la taille de police du terminal et de l’éditeur, qui gardent leurs propres raccourcis ⌘= / ⌘-.",
+      "ui-scale-hint": "Mettre à l’échelle toute l’interface – texte, icônes et espacements – dans chaque fenêtre. Indépendant de la taille de police des volets et de l’éditeur : {keys} règle le texte de la conversation dans la vue mise en forme, et la taille propre au terminal et à l’éditeur.",
       "restore-windows": "Restaurer les fenêtres",
       "restore-windows-hint": "Rouvrir les fenêtres d’espace de travail ouvertes lors de votre dernière fermeture.",
       "restore-windows-label": "Rouvrir les fenêtres au prochain lancement",
@@ -2473,7 +2473,7 @@
         "light": "Clair",
         "high-contrast": "Contraste élevé"
       },
-      "pane-text-hint": "Dans la vue mise en forme, ⌘= / ⌘- modifient le texte de la conversation ; dans l’onglet Terminal, celui du code et du terminal. ⌘0 rétablit la valeur par défaut.",
+      "pane-text-hint": "Dans la vue mise en forme, {keys} modifient le texte de la conversation ; dans l’onglet Terminal, celui du code et du terminal. {reset} rétablit la valeur par défaut.",
       "pane-text-chat": "Texte de la conversation",
       "pane-text-chat-hint": "Conversations et écrans en direct de la vue mise en forme.",
       "pane-text-code": "Code et terminal",
