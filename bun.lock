@@ -51,11 +51,11 @@
     },
     "packages/plugin-contracts": {
       "name": "@navide/plugin-contracts",
-      "version": "1.0.3",
+      "version": "1.0.4",
     },
     "packages/plugin-sdk": {
       "name": "@navide/plugin-sdk",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "bin": {
         "navide-plugin": "bin/navide-plugin.mjs",
       },
@@ -68,7 +68,7 @@
     },
     "packages/plugin-ui": {
       "name": "@navide/plugin-ui",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "devDependencies": {
         "@navide/plugin-sdk": "^1.0.0",
         "@xterm/addon-fit": "^0.11.0",
