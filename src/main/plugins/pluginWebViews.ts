@@ -318,6 +318,9 @@ interface WebViewEntry {
    *  agent reads none of them back, and runs no script while a field holds
    *  one. Cleared by the next document. */
   filledSecrets: Set<string>
+  /** Passwords the vault has typed into this view, ever: a capture compares
+   *  it before and after, since a new document empties filledSecrets. */
+  fills: number
   /** Set while the Host empties password fields before handing the page back:
    *  the agent's next `cdp` or fill waits for it. */
   clearing: Promise<void> | null
@@ -426,6 +429,7 @@ export class PluginWebViewRegistry {
       agentInput: 0,
       filling: false,
       filledSecrets: new Set(),
+      fills: 0,
       clearing: null,
       documents: 0,
       agentScriptSinceLoad: false,
@@ -627,11 +631,13 @@ export class PluginWebViewRegistry {
     if (input) entry.agentInput += 1
     try {
       if (method === 'Page.captureScreenshot') {
+        const fillsBefore = entry.fills
         const shot = await this.captureScreenshot(entry, params)
         // Taken over while the frame was read: what the user did is not the agent's.
         this.assertAgentInControl(entry)
-        // A fill that landed while the frame was read: the picture may hold it.
-        if (entry.filledSecrets.size > 0) {
+        // A fill that landed while the frame was read (even on a page since
+        // replaced): the picture may hold it.
+        if (entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) {
           throw new WebViewError('CAPABILITY_DENIED', {
             message: 'credential-filled: the credential vault filled a password into this page; screenshots resume once a new page loads (submit or reload)',
           })
@@ -759,6 +765,7 @@ export class PluginWebViewRegistry {
         }
         // Guarded before the first character lands: no read can race the typing.
         entry.filledSecrets.add(secret.password)
+        entry.fills += 1
         await typeIntoField(send, target.password, secret.password)
         return 'filled'
       } catch (error) {
@@ -876,9 +883,10 @@ export class PluginWebViewRegistry {
   async capture(pluginId: string, viewId: string, maxWidth = DEFAULT_CAPTURE_WIDTH): Promise<{ dataUrl: string }> {
     const entry = this.entry(pluginId, viewId)
     // A package gets no picture of a page holding a vault-filled password.
-    if (entry.filledSecrets.size > 0) return { dataUrl: '' }
+    if (entry.filling || entry.filledSecrets.size > 0) return { dataUrl: '' }
+    const fillsBefore = entry.fills
     const image = await entry.view.webContents.capturePage()
-    if (image.isEmpty() || entry.filledSecrets.size > 0) return { dataUrl: '' }
+    if (image.isEmpty() || entry.filling || entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) return { dataUrl: '' }
     const { width } = image.getSize()
     const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
     return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
