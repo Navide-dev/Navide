@@ -111,7 +111,35 @@ describe('ChannelsPane two columns', () => {
     expect(flag('telegram:bot-c2')).toBe('Pane closed')
     expect(flag('telegram:bot-d3')).toBe('Token invalid')
     expect(flag('telegram:bot-e4')).toBe('Connection failed')
-    expect(navItem(w, 'telegram:bot-b1').get('[data-testid="channel-nav-binding"]').text()).toBe('Not linked to any pane')
+    expect(navItem(w, 'telegram:bot-b1').get('[data-testid="channel-nav-binding"]').text()).toBe('Not linked to any pane or group chat')
+  })
+
+  it('counts group chats a bot is bound to, naming a lone one, and keeps such a bot running', async () => {
+    const pane = [{ pane_id: 'p', pane_name: 'api', pane_exists: true, workspace_path: '/w/A', workspace_name: 'A', chat_title: '', created_at: 1 }]
+    seed({ platforms: [platform('telegram', [
+      account('default', 'One', { bindings: [] }),
+      account('bot-b1', 'Two', { bindings: [] }),
+      account('bot-c2', 'Mixed', { bindings: pane }),
+      account('bot-d3', 'Panes', { bindings: pane }),
+    ])] })
+    const group = (id: string, acct: string, title: string) => ({
+      pane_id: `groupchat:${id}`, group_chat_id: id, platform: 'telegram', account: acct, chat_id: `-${id}`, thread_id: '', title, verbosity: 'standard',
+    })
+    mock.setResponse('channels.bindings', {
+      ok: true, bindings: [],
+      group_chat_bindings: [group('g1', 'default', 'tg title'), group('g2', 'bot-b1', 'x'), group('g3', 'bot-b1', 'y'), group('g4', 'bot-c2', 'z')],
+    })
+    mock.setResponse('channels.overview', { ok: true, bots: [{ platform: 'telegram', account: 'default', orphans: [], chats: [{
+      ...chat('-g1'), bindings: [{ ...group('g1', 'default', 'tg title'), created_at: 1,
+        pane: { exists: true, name: 'Release talk', qualified_name: '', workspace_path: '', display_status: '', agent_key: '' } }],
+    }] }] })
+    const w = await render()
+    const binding = (key: string) => navItem(w, key).get('[data-testid="channel-nav-binding"]').text()
+    expect(binding('telegram:default')).toBe('Group chat: Release talk')
+    expect(binding('telegram:bot-b1')).toBe('2 group chats')
+    expect(binding('telegram:bot-c2')).toBe('Panes: 1, group chats: 1')
+    expect(binding('telegram:bot-d3')).toBe('A / api')
+    expect(navItem(w, 'telegram:default').get('[data-testid="channel-nav-flag"]').text()).toBe('Running')
   })
 
   describe('search', () => {

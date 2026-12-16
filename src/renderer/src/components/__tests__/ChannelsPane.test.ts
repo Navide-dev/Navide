@@ -449,6 +449,25 @@ describe('ChannelsPane', () => {
       expect(mock.sent.find((s) => s.type === 'channels.confirm_plugin_hosts')?.payload).toEqual({ platform, account: 'default' })
     })
 
+    it('names the group chats removing a bot disconnects, alone or beside its panes', async () => {
+      seedTwoBots()
+      const group = (id: string, acct: string) => ({
+        pane_id: `groupchat:${id}`, group_chat_id: id, platform: 'telegram', account: acct, chat_id: `-${id}`, thread_id: '', title: id, verbosity: 'standard',
+      })
+      mock.setResponse('channels.bindings', {
+        ok: true,
+        bindings: [{ pane_id: 'p1', platform: 'telegram', account: 'bot-b1', chat_id: '-1', thread_id: '', title: 'a' }],
+        group_chat_bindings: [group('g1', 'bot-b1'), group('g2', 'default')],
+      })
+      const w = await render()
+      await bot(w, 'bot-b1').get('[data-testid="channel-manage"]').trigger('click')
+      await bot(w, 'bot-b1').get('[data-testid="channel-remove"]').trigger('click')
+      expect(bot(w, 'bot-b1').get('[data-testid="channel-remove-ask"]').text()).toContain('(panes: 1, group chats: 1)')
+      await bot(w, 'default').get('[data-testid="channel-manage"]').trigger('click')
+      await bot(w, 'default').get('[data-testid="channel-remove"]').trigger('click')
+      expect(bot(w, 'default').get('[data-testid="channel-remove-ask"]').text()).toContain('1 group chat connected through it')
+    })
+
     it('removes one bot only after confirming, naming how many panes it disconnects', async () => {
       seedTwoBots()
       const w = await render()

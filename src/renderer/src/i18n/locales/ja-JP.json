@@ -10938,8 +10938,11 @@
       "search-placeholder": "名前、{'@'}ハンドル、id、pane、ワークスペースで検索",
       "search-empty": "一致する bot はありません",
       "search-clear": "クリア",
-      "bound-none": "どの pane にも接続されていません",
+      "bound-none": "どの pane にもグループチャットにも接続されていません",
       "bound-many": "{n} 個の pane（{workspaces}）",
+      "bound-group": "グループチャット：{name}",
+      "bound-groups": "{n} 個のグループチャット",
+      "bound-mixed": "{panes} 個の pane、{groups} 個のグループチャット",
       "flag-running": "稼働中",
       "flag-unbound": "未接続",
       "flag-pane-closed": "pane が閉じています",
@@ -10962,7 +10965,9 @@
       "section-chats": "チャットと pane",
       "chats-empty": "チャットはまだありません。bot の接続後にここからリンクできます。",
       "choose-platform": "新しい bot のプラットフォームを選択してください。",
-      "remove-ask": "この bot を削除しますか？この bot 経由で接続している {n} 個の pane は切断されます。"
+      "remove-ask": "この bot を削除しますか？この bot 経由で接続している {n} 個の pane は切断されます。",
+      "remove-ask-groups": "この bot を削除しますか？この bot 経由で接続している {n} 個のグループチャットは切断されます。",
+      "remove-ask-mixed": "この bot を削除しますか？この bot 経由で接続している {panes} 個の pane と {groups} 個のグループチャットは切断されます。"
     },
     "platform-summary": "bot {bots} 個 · チャット {chats} 件 · 接続中の pane {panes} 個",
     "menu": {
@@ -11096,6 +11101,10 @@
       "verbosity-minimal-hint": "さらに各ターンの結果と確認プロンプトも送る（このマシンで始めたターンを含む）",
       "verbosity-standard-hint": "さらにローカルで入力があったことを知らせ、進捗と子ペインの結果全文も送る",
       "verbosity-full-hint": "すべてチャットに送る：このマシンで入力した内容、各結果、委任内容",
+      "group-verbosity-replies-hint": "結論と、あなたの発言後の各メンバーの最初の返信のみ送る",
+      "group-verbosity-minimal-hint": "結論と要約のみ送る。メンバーの発言は送らない",
+      "group-verbosity-standard-hint": "各メンバーの発言、Navide で入力したメッセージ、結論と要約を送る",
+      "group-verbosity-full-hint": "すべて送る。発言の見送り、システムメッセージ、司会区間の通知も含む",
       "redact-note": "ミラーの内容はそのまま送信されます。マスクされるのはこのチャンネル自身のボット認証情報だけで、プロンプトや結果に含まれる API キーなどの秘密情報はマスクされません。",
       "children": "サブエージェント",
       "child-topic": "サブエージェントのトピック"
