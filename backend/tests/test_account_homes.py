@@ -27,6 +27,8 @@ from agent_team_backend import (
 from agent_team_backend.cli_vendors.codex import CodexHomeManager
 from agent_team_backend.credential_vault import CredentialVault, CredentialVaultError, LiveCredentials
 from agent_team_backend.profiles_store import CliProfilesStore
+from agent_team_backend.db import Database
+from agent_team_backend.quota_failover import QuotaFailoverService
 
 DEFAULT = "__default__"
 
@@ -53,6 +55,9 @@ def layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     monkeypatch.setattr(app, "credential_vault", vault)
     monkeypatch.setattr(app, "cli_profiles_store", store)
+    # A manual switch moves the failover authority's epoch: a throwaway one,
+    # so the process-wide service carries nothing into the next test.
+    monkeypatch.setattr(app, "quota_failover", QuotaFailoverService(db=Database(tmp_path / "navide.db")))
     monkeypatch.setattr(ak, "_codex_system_config", lambda: tmp_path / "system-config.toml")
     # The installed app's backend: the only one allowed to migrate.
     monkeypatch.setattr("agent_team_backend.credential_vault.is_packaged_production_app", lambda: True)
