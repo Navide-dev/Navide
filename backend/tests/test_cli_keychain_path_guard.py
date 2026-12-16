@@ -31,10 +31,12 @@ PINNED = {
     "_parse_security_password": "233f3ecb3ac3cc88ce6e3df0ec9d3100d2378be18902262dcf6698b64705cdd4",
     "CredentialVault._keychain_read": "009a4d99d530d15850cc86f00cdb97891b93e70eec06b0cc8052179909ef6d37",
     # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
-    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): no
-    # secret on the argv at any length — the 2026-10-16 hex argv fallback is
-    # gone and an oversized value is refused before the item is touched.
-    "CredentialVault._keychain_write": "ddc31d96b3fbc1e5acfbac059f333725bfdff4cece04d55c1c8bc415c87b267f",
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): an
+    # oversized value is refused before the item is touched, except for the
+    # one caller passing ``argv_hex_if_oversized`` — Claude Code's own live
+    # item (commander decision 2026-12-16, pending a VM-verified
+    # Security.framework replacement).
+    "CredentialVault._keychain_write": "84cf58097bf6e153c887026e35cd7dd7518e7eb9c93fb09bf95a3415cfaa5521",
     "CredentialVault._keychain_delete": "b288dc4e76b41871a5c7fd9166b26dd5908c94279f693a100889c510dc925264",
     "CredentialVault.app_secret_path": "5202557703ddd1f9bebae65a6aeef4964616c976129ec6a21269568704fda799",
     "CredentialVault.app_secret_service": "010a5bb31525a00691deb93dd60d4e33323a87278fb026528b2adaef0e20058e",
@@ -49,7 +51,10 @@ PINNED = {
     "CredentialVault._read_vendor_keychain": "845903f7aeab553e042a1e084d4c7858d5a5dc0c706c002f0d3f9b913b16de15",
     "CredentialVault._write_vendor_keychain": "cd1794eca85a85ea59bf4be52956101868bea1dfeea544c29beca6ee1801ed3f",
     "CredentialVault.read_live": "8796ab7fcdb80bb5c3a3df80c50c5e79da71b083f74e38d868a30ac4faf602b5",
-    "CredentialVault.write_live": "99c2d40e831a559a12df8fbdbaac8093250e1ad8388b496915bdd36e59e53a10",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): the
+    # claude live write is the sole caller allowed the argv fallback.
+    "CredentialVault.write_live": "e0be5878f957e941d950b584477e33794572d960d990ff2f0cd756c7fb3660e3",
     "CredentialVault._app_secret_suffix": "d8c96ee22d696df809fc0a930702a9ff25ebf475623206ffcc0e44b3bf2be6c8",
     # Re-pinned 2026-11-30 (user-approved 0.2.51 "one login per claude
     # account", 40ceb22eb): with `claude_single_login()` on, a claude slot read

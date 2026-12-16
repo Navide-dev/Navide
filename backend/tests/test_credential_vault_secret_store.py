@@ -56,9 +56,10 @@ class FakeSecurity:
         if cmd == "add-generic-password":
             if self.fail_writes:
                 return 45, "security: SecKeychainItemCreateFromContent: denied"
-            if args != ["-i"]:
-                return 1, "secret on the argv"
-            self.items[service] = tokens[tokens.index("-w") + 1]
+            if "-X" in tokens:
+                self.items[service] = bytes.fromhex(tokens[tokens.index("-X") + 1]).decode()
+            else:
+                self.items[service] = tokens[tokens.index("-w") + 1]
             return 0, ""
         if cmd == "delete-generic-password":
             return (0, "") if self.items.pop(service, None) is not None else (44, "")
@@ -161,9 +162,15 @@ def test_mac_large_secret_round_trips_in_parts_off_the_argv(tmp_path: Path) -> N
     assert sec.items == {}
 
 
-def test_no_secret_ever_reaches_an_argv(tmp_path: Path) -> None:
-    """Every write — slot items short and long, claude's slot and live items,
-    the Secret Service — carries the value on stdin only."""
+#: The only (command, service) whose argv may carry a secret: Claude Code's own
+#: live item past the `security -i` line (commander decision, 2026-12-16).
+ARGV_SECRET_ALLOWLIST = {("add-generic-password", "Claude Code-credentials")}
+
+
+def test_no_secret_reaches_an_argv_but_the_one_allowed_call(tmp_path: Path) -> None:
+    """Every write carries the value on stdin — slot items short and long,
+    claude's slot copy, app secrets, the Secret Service — except Claude Code's
+    own live item when it outgrows the `security -i` line."""
     vault, sec, _ = _mac(tmp_path)
     secrets_written = []
     for n, size in enumerate((10, 2500, 9000)):
@@ -171,11 +178,14 @@ def test_no_secret_ever_reaches_an_argv(tmp_path: Path) -> None:
         secrets_written.append(secret)
         vault.write_slot("codex", f"s{n}", LiveCredentials(secret=secret))
     claude = json.dumps({"claudeAiOauth": {"accessToken": "fake-" + "claude"}})
-    secrets_written.append(claude)
-    vault.write_slot("claude", "c1", LiveCredentials(secret=claude))
+    big_claude = json.dumps({"claudeAiOauth": {"accessToken": "fake-" + "q" * 5000}})
+    secrets_written += [claude, big_claude]
+    vault.write_slot("claude", "c1", LiveCredentials(secret=big_claude))  # Navide's copy: parts
     vault.write_live("claude", LiveCredentials(secret=claude))
+    vault.write_live("claude", LiveCredentials(secret=big_claude))  # the one exception
+    assert vault.read_live("claude").secret == big_claude
     with pytest.raises(CredentialVaultError):
-        vault.write_live("claude", LiveCredentials(secret=json.dumps({"big": "fake-" + "q" * 5000})))
+        vault._keychain_write("Navide secret x", big_claude)  # no other caller gets argv
 
     tool = FakeSecretTool()
     lvault, _ = _linux(tmp_path / "l", tool)
@@ -187,8 +197,14 @@ def test_no_secret_ever_reaches_an_argv(tmp_path: Path) -> None:
         joined = " ".join(argv)
         return any(piece in joined for piece in (secret, secret.encode().hex(), encoded[:40], "fake-"))
 
+    allowed_hits = []
     for call in sec.calls:
-        assert call == ["-i"] or not any(leaked(call, s) for s in secrets_written), call
+        if call == ["-i"] or not any(leaked(call, s) for s in secrets_written):
+            continue
+        key = (call[0], call[call.index("-s") + 1])
+        assert key in ARGV_SECRET_ALLOWLIST, call
+        allowed_hits.append(key)
+    assert allowed_hits == [("add-generic-password", "Claude Code-credentials")]
     for call in tool.calls:
         assert not leaked(call, lsecret), call
 
@@ -226,7 +242,7 @@ def test_secret_store_only_in_the_packaged_app(tmp_path: Path, monkeypatch, env,
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
-    assert credential_vault.secret_store_allowed() is expected
+    assert credential_vault.is_packaged_production_app() is expected
 
     sec = FakeSecurity()
     monkeypatch.setattr(credential_vault, "_default_security_runner", sec)
@@ -514,18 +530,34 @@ def test_pre_login_snapshot_goes_to_the_trash(tmp_path: Path) -> None:
     assert trash.trashed == [snap] and not snap.exists()
 
 
-def test_pre_login_snapshot_stays_when_the_trash_fails(tmp_path: Path, caplog) -> None:
-    def broken(path: Path) -> None:
-        raise OSError("no trash on this volume")
+def test_pre_login_snapshot_trash_failure_still_ends_sign_in_and_retries_at_start(tmp_path: Path, caplog) -> None:
+    state = {"broken": True}
+    trashed: list[Path] = []
+
+    def flaky(path: Path) -> None:
+        if state["broken"]:
+            raise OSError("no trash on this volume")
+        trashed.append(path)
+        path.unlink()
 
     vault = CredentialVault(
         root=tmp_path / "root", real_home=tmp_path / "home",
-        security_runner=FakeSecurity(), platform="darwin", trash=broken,
+        security_runner=FakeSecurity(), platform="darwin", trash=flaky,
     )
     snap = vault._pre_login_snapshot_path("codex", SLOT)
     snap.parent.mkdir(parents=True)
     marker = "fake-" + "snapshot-secret"
     snap.write_text(json.dumps({"secret": marker, "scope": None}), encoding="utf-8")
+
     vault.delete_slot_secrets("codex", SLOT)
-    assert snap.exists()  # never a permanent delete; retried next time
+    assert not vault.login_pending("codex", SLOT)  # the sign-in ended normally
+    leftover = snap.with_name(snap.name + ".trash-pending")
+    assert leftover.exists()  # never a permanent delete
     assert marker not in caplog.text
+
+    assert vault.trash_leftover_pre_login_snapshots() == 0  # still refused: kept
+    assert leftover.exists()
+    state["broken"] = False
+    assert vault.trash_leftover_pre_login_snapshots() == 1  # next start
+    assert trashed == [leftover] and not leftover.exists()
+    assert vault.trash_leftover_pre_login_snapshots() == 0

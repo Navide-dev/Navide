@@ -180,6 +180,9 @@ LOGIN_HOME_DIRNAME = "login-home"
 # account that was signed in. Private file (a secret); JSON {secret, scope}.
 # ``login_pending`` is the one predicate covering both kinds of login.
 _PRE_LOGIN_SNAPSHOT_FILE = ".pre-login-live.json"
+# A finished sign-in's snapshot the Trash refused, set aside for a retry at
+# the next start (never deleted permanently).
+_TRASH_PENDING_SUFFIX = ".trash-pending"
 
 # A claude account's own CLAUDE_CONFIG_DIR, inside the profile's slot dir.
 # The account signs in there once and Claude Code keeps, refreshes and locks
@@ -471,9 +474,10 @@ def _secret_tool_runner_for(path: str) -> SecretToolRunner:
     return run
 
 
-def secret_store_allowed() -> bool:
-    """Navide's slot copies go to the OS secret store only in the packaged app
-    on its own data directory. A source checkout (``sys.frozen`` unset — the
+def is_packaged_production_app() -> bool:
+    """True only in the packaged app on its own data directory — the one gate
+    for touching state shared with the installed app (here: slot copies go to
+    the OS secret store, and the one-time move runs, only when this is True). A source checkout (``sys.frozen`` unset — the
     signal ``claude_login_expiry`` and the frozen-env code already use), the
     dev web mode and any isolated backend (``AGENT_TEAM_DATA_DIR``) keep the
     files exactly as before: the slot root is shared by every backend on the
@@ -752,10 +756,10 @@ class CredentialVault:
         self._real_home = Path(real_home or Path.home())
         self._security = security_runner or _default_security_runner
         # Slot copies in the OS store: the packaged app only (see
-        # ``secret_store_allowed``). A vault given a platform (tests, tools)
+        # ``is_packaged_production_app``). A vault given a platform (tests, tools)
         # is told explicitly or keeps the store on.
         if secret_store is None:
-            secret_store = secret_store_allowed() if platform is None else True
+            secret_store = is_packaged_production_app() if platform is None else True
         self._secret_store_enabled = secret_store
         # Only a vault on the real platform looks for ``secret-tool`` itself:
         # one given a platform (tests, tools) uses the runner it was handed,
@@ -1142,7 +1146,8 @@ class CredentialVault:
         return secret or None
 
     def _keychain_write(
-        self, service: str, secret: str, *, account: str | None = None
+        self, service: str, secret: str, *, account: str | None = None,
+        argv_hex_if_oversized: bool = False,
     ) -> None:
         # Refuse a multi-line payload BEFORE touching the item: `security -i`
         # parses one command per line, so it would store everything up to the
@@ -1167,7 +1172,9 @@ class CredentialVault:
                 "-w", _kc_quote(secret),
             ]
         )
-        if len(command.encode("utf-8")) > SECURITY_LINE_MAX_BYTES:
+        if len(command.encode("utf-8")) <= SECURITY_LINE_MAX_BYTES:
+            rc, out = self._security(["-i"], command + "\n")
+        elif not argv_hex_if_oversized:
             # `security -i` reads 4096-byte lines: a longer command runs its
             # first 4095 bytes as a whole one, storing a TRUNCATED secret, and
             # only then fails. The value never goes on the argv instead (any
@@ -1178,7 +1185,34 @@ class CredentialVault:
                 f"keychain write refused for {service!r}: "
                 f"{len(command.encode('utf-8'))}-byte value exceeds the security -i line limit"
             )
-        rc, out = self._security(["-i"], command + "\n")
+        else:
+            # The one exception (commander decision, 2026-12-16, pending a
+            # VM-verified Security.framework replacement): Claude Code's own
+            # live item, which it reads verbatim and so cannot be split. Past
+            # the `security -i` line the value goes on the argv, hex-encoded,
+            # as Claude Code itself does for the same item. Only write_live's
+            # claude branch passes ``argv_hex_if_oversized``.
+            log.warning(
+                "keychain write %s: %d-byte command exceeds the security -i "
+                "line limit; using argv",
+                service, len(command.encode("utf-8")),
+            )
+            try:
+                rc, out = self._security(
+                    [
+                        "add-generic-password", "-U", "-a", account, "-s", service,
+                        "-X", secret.encode("utf-8").hex(),
+                    ],
+                    None,
+                )
+            except Exception as err:  # noqa: BLE001
+                # A TimeoutExpired carries the full argv, hex secret included:
+                # never let it propagate, and `from None` keeps it out of any
+                # logged traceback.
+                raise CredentialVaultError(
+                    f"keychain write failed for {service!r} "
+                    f"({type(err).__name__})"
+                ) from None
         if rc != 0:
             # Only `security`'s own error line ("security: ..."): on a failed
             # command it also echoes the command, and with it the secret.
@@ -1317,7 +1351,10 @@ class CredentialVault:
                     self._keychain_delete(CLAUDE_LIVE_KEYCHAIN_SERVICE)
                 self._live_file("claude").unlink(missing_ok=True)
             elif self._is_macos:
-                self._keychain_write(CLAUDE_LIVE_KEYCHAIN_SERVICE, creds.secret)
+                # Sole caller allowed the argv fallback (see _keychain_write).
+                self._keychain_write(
+                    CLAUDE_LIVE_KEYCHAIN_SERVICE, creds.secret, argv_hex_if_oversized=True
+                )
                 # Stale file credentials would shadow-report the old account.
                 self._live_file("claude").unlink(missing_ok=True)
             else:
@@ -1959,12 +1996,27 @@ class CredentialVault:
 
     def _drop_pre_login_snapshot(self, agent_key: str, slot_id: str) -> None:
         """The sign-in finished or was cancelled: the snapshot goes to the
-        Trash, never a permanent delete. Where the Trash refuses it, it stays
-        (``_trash_file`` logs the path only) and the next finish or cancel of
-        this account's sign-in tries again."""
+        Trash, never a permanent delete. Where the Trash refuses it, the
+        sign-in still ends — the file is renamed out of the "pending" name —
+        and ``trash_leftover_pre_login_snapshots`` retries at the next start."""
         path = self._pre_login_snapshot_path(agent_key, slot_id)
-        if path.is_file():
-            self._trash_file(path)
+        if not path.is_file() or self._trash_file(path):
+            return
+        try:
+            os.replace(path, path.with_name(path.name + _TRASH_PENDING_SUFFIX))
+        except OSError as err:
+            log.warning("could not set aside %s (%s)", path, type(err).__name__)
+
+    def trash_leftover_pre_login_snapshots(self) -> int:
+        """Startup retry: pre-login snapshots set aside because the Trash
+        refused them go to the Trash now. Returns how many went."""
+        moved = 0
+        if not self._root.is_dir():
+            return moved
+        for path in sorted(self._root.glob("*/*/" + _PRE_LOGIN_SNAPSHOT_FILE + _TRASH_PENDING_SUFFIX)):
+            if path.is_file() and self._trash_file(path):
+                moved += 1
+        return moved
 
     def login_pending(self, agent_key: str, slot_id: str) -> bool:
         """Is a sign-in for this profile started and not yet harvested? True

@@ -3750,6 +3750,10 @@ async def _start_log_watcher() -> None:
     # Trash). Never raises.
     async def _promote_then_single_login() -> None:
         try:
+            await asyncio.to_thread(credential_vault.trash_leftover_pre_login_snapshots)
+        except Exception as err:  # noqa: BLE001
+            log.warning("retrying the sign-in snapshot cleanup failed: %s", err)
+        try:
             if await credential_vault.migrate_slot_secrets():
                 from .credential_vault import record_slot_trash_notice
 

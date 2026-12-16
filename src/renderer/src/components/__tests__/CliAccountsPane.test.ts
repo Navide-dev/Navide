@@ -221,7 +221,7 @@ describe('CliAccountsPane', () => {
     const w2 = mount(CliAccountsPane, { props: { api, workspaceOpen: true }, global: { plugins: [i18n] } })
     const notice = w2.find('[data-testid="cli-plain-file-notice"]')
     expect(notice.exists()).toBe(true)
-    expect(notice.text()).toContain('secret-tool')
+    expect(notice.text()).toContain('local files only')
     w2.unmount()
   })
 

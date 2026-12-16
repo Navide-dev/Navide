@@ -8145,7 +8145,7 @@
         "title": "Contas de CLI",
         "hint": "Clique em “Entrar” ou “+ Nova conta” para abrir um pane de login temporário; ele fecha assim que você autoriza no navegador. “Trocar para esta conta” troca o login ativo desta CLI para essa conta, e os novos panes passam a usá-la. Os panes em execução terminam o turno atual e depois reiniciam na nova conta, retomando as conversas.",
         "hint-detail": "Todas as contas compartilham seu diretório pessoal, então as sessions e o histórico continuam; trocar de conta substitui as credenciais armazenadas no mesmo lugar, e entrar em uma conta nunca mexe na conta ativa.",
-        "plain-file-notice": "Este computador não tem um cofre de senhas do sistema, então seus logins salvos ficam em um arquivo que só a sua conta de usuário pode abrir. Para protegê-los melhor, instale um chaveiro como o GNOME Keyring e o comando secret-tool e depois reinicie o Navide.",
+        "plain-file-notice": "Este computador não tem um cofre de senhas do sistema, então os dados da conta são salvos apenas como arquivos locais.",
         "sign-ins-trashed": "As cópias antigas dos seus logins foram movidas para a lixeira. Esvazie a lixeira para removê-las por completo.",
         "hint-more": "Detalhes",
         "login-no-workspace": "Abra um workspace primeiro: entrar abre um pane de login temporário.",

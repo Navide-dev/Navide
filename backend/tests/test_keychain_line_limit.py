@@ -8,9 +8,10 @@ locked cross-device traffic on the next restart (2026-10-11).
 
 The guards live in `cloud_secrets.write`, the writer for Navide Cloud's own
 items. The CLI account path (`CredentialVault._keychain_write`) refuses an
-oversized value too: a secret never goes on the argv, at any length (0.2.58
-credential standard). Navide's own slot items split a long value over several
-items instead (see test_credential_vault_secret_store.py).
+oversized value too: a secret goes on the argv only for Claude Code's own live
+item, which it reads verbatim (commander decision, 2026-12-16; see
+test_cli_account_switch_keychain_regression.py). Navide's own slot items split
+a long value over several items instead (test_credential_vault_secret_store.py).
 
 Every Keychain here is the fake below: nothing in this file runs `security`.
 """
