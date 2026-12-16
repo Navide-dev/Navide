@@ -5967,7 +5967,9 @@ class ChannelManager:
         with no card waiting)."""
         from .. import change_gate, change_gate_text
 
-        if msg.text.strip().casefold() not in change_gate_text.RESEND_WORDS or not self.counts_as_user(msg):
+        # NFC: a resend word with diacritics ("gửi lại") typed in decomposed form still counts.
+        said = unicodedata.normalize("NFC", msg.text.strip()).casefold()
+        if said not in change_gate_text.RESEND_WORDS or not self.counts_as_user(msg):
             return False
 
         def here(ref: dict[str, Any]) -> bool:

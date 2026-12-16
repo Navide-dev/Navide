@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, change_gate, user_commands
+from agent_team_backend import agent_messaging, change_gate, prompt_skills, user_commands
 from agent_team_backend.db import Database
 
 
@@ -353,7 +353,9 @@ async def test_window_summary_carries_the_chat_summary_text(gate, monkeypatch) -
     (event,) = [e for e in sent if e.get("type") == change_gate.EXECUTED_EVENT]
     payload = event["payload"]
     bare = {k: v for k, v in payload.items() if k not in ("text",)}
-    assert payload["text"] == {"zh-TW": summary_text(bare, "zh-TW"), "en": summary_text(bare, "en")}
+    every = {lang: summary_text(bare, lang) for lang in prompt_skills.LANGUAGES}
+    assert payload["text"] == {**every, "en": every["en-US"]}
+    assert payload["text"]["zh-TW"] == summary_text(bare, "zh-TW") and payload["text"]["en"] == summary_text(bare, "en")
     assert payload["text"]["en"] and "disclose" not in payload
 
 
@@ -365,7 +367,9 @@ def test_window_text_keeps_the_lines_a_reload_gave() -> None:
                "items": [{"id": "dev.tool", "label": "devtool 0.0.1",
                           "detail": {"new_permissions": True, "capabilities": [], "untrusted": True}}]}
     text = change_gate_ws.with_text(payload)["text"]
-    assert text == {"zh-TW": summary_text(payload, "zh-TW"), "en": summary_text(payload, "en")}
+    every = {lang: summary_text(payload, lang) for lang in prompt_skills.LANGUAGES}
+    assert text == {**every, "en": every["en-US"]}
+    assert text["zh-TW"] == summary_text(payload, "zh-TW") and text["en"] == summary_text(payload, "en")
     assert "這次重新載入給了它新的權限：" in text["zh-TW"] and "This reload gave it new permissions:" in text["en"]
     assert "Navide has not trusted it yet." in text["en"]
 

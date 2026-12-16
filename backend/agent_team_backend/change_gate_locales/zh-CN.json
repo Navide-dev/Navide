@@ -1,0 +1,1348 @@
+{
+ "_ASKS": {
+  "guard_allow.rules.add": [
+   "新增 Guard 允许规则",
+   "新增{n}条 Guard 允许规则"
+  ],
+  "guard_allow.rules.remove": [
+   "移除 Guard 封锁规则",
+   "移除{n}条 Guard 封锁规则"
+  ],
+  "guard_allow.terminal.set_category": [
+   "关闭终端指令检查",
+   "关闭{n}项终端指令检查"
+  ],
+  "guard_allow.add_pattern": [
+   "新增终端允许指令",
+   "新增{n}条终端允许指令"
+  ],
+  "guard_allow.remove_pattern": [
+   "移除终端封锁指令",
+   "移除{n}条终端封锁指令"
+  ],
+  "guard_allow.add_exemption": [
+   "新增终端例外",
+   "新增{n}条终端例外"
+  ],
+  "guard_allow.builtin.set_level": [
+   "调低 Guard 内置规则的等级",
+   "调低{n}条 Guard 内置规则的等级"
+  ],
+  "guard_allow.branches.remove": [
+   "移除受保护分支",
+   "移除{n}个受保护分支"
+  ],
+  "share.extend": [
+   "延长分享链接的期限",
+   "延长{n}个分享链接的期限"
+  ],
+  "share.purge": [
+   "撤销分享链接",
+   "撤销{n}个分享链接"
+  ],
+  "account.rename": [
+   "重命名账号",
+   "重命名{n}个账号"
+  ],
+  "pane.wake_elsewhere": [
+   "唤醒这个分格",
+   "唤醒这个分格"
+  ],
+  "pane.wake_key_unclear": [
+   "唤醒这个分格",
+   "唤醒这个分格"
+  ],
+  "pane.new_conversation": [
+   "改用新对话继续，并切换到下面这个账号",
+   "改用新对话继续，并切换到下面这个账号"
+  ],
+  "account.switch": [
+   "切换到下面这个账号",
+   "切换到下面这个账号"
+  ],
+  "account.reorder": [
+   "调整{of}账号顺序",
+   "调整{of}账号顺序"
+  ],
+  "workspace.rename": [
+   "修改工作区的名称",
+   "修改{n}个工作区的名称"
+  ],
+  "pane.reorder": [
+   "移动分格",
+   "移动{n}个分格"
+  ],
+  "plugin.setting": [
+   "修改插件设置",
+   "修改{n}个插件设置"
+  ],
+  "plan.pin": [
+   "钉选计划",
+   "钉选{n}个计划",
+   "钉选："
+  ],
+  "plan.unpin": [
+   "取消钉选计划",
+   "取消钉选{n}个计划",
+   "取消钉选："
+  ],
+  "plan.archive": [
+   "归档计划",
+   "归档{n}个计划",
+   "归档："
+  ],
+  "plan.unarchive": [
+   "取消归档计划",
+   "取消归档{n}个计划",
+   "取消归档："
+  ],
+  "plan.delete": [
+   "把计划移至垃圾桶",
+   "把{n}个计划移至垃圾桶"
+  ],
+  "plan.rename": [
+   "重命名计划",
+   "重命名{n}个计划"
+  ],
+  "plan.approve": [
+   "批准计划",
+   "批准{n}个计划"
+  ],
+  "plan_note.edit": [
+   "修改审查留言",
+   "修改{n}条审查留言"
+  ],
+  "plan_note.delete": [
+   "删除审查留言",
+   "删除{n}条审查留言"
+  ],
+  "plan_todo.edit": [
+   "修改待办",
+   "修改{n}个待办"
+  ],
+  "plan_todo.delete": [
+   "删除待办",
+   "删除{n}个待办"
+  ],
+  "scheduler.remove": [
+   "删除计划任务",
+   "删除{n}个计划任务"
+  ],
+  "scheduler.update": [
+   "修改计划任务",
+   "修改{n}个计划任务"
+  ],
+  "scheduler.enable": [
+   "启用计划任务",
+   "启用{n}个计划任务"
+  ],
+  "scheduler.disable": [
+   "禁用计划任务",
+   "禁用{n}个计划任务"
+  ],
+  "scheduler.run_now": [
+   "立即执行计划任务",
+   "立即执行{n}个计划任务"
+  ],
+  "channel_bot.remove": [
+   "删除 bot",
+   "删除{n}个 bot"
+  ],
+  "channel.bind": [
+   "绑定聊天室",
+   "绑定{n}个聊天室"
+  ],
+  "channel.bind_group": [
+   "绑定群组聊天室",
+   "绑定{n}个群组聊天室"
+  ],
+  "channel.bind_new_chat": [
+   "绑定聊天室",
+   "绑定{n}个聊天室"
+  ],
+  "skill.install": [
+   "安装技能",
+   "安装{n}个技能"
+  ],
+  "skill.delivery": [
+   "把技能提供给更多 CLI",
+   "把{n}个技能提供给更多 CLI"
+  ],
+  "plugin.install": [
+   "安装插件",
+   "安装{n}个插件"
+  ],
+  "plugin.update": [
+   "更新插件",
+   "更新{n}个插件"
+  ],
+  "plugin.rollback": [
+   "把插件退回旧版",
+   "把{n}个插件退回旧版"
+  ],
+  "plugin.remove": [
+   "移除插件，保留数据",
+   "移除{n}个插件，保留数据"
+  ],
+  "plugin.purge": [
+   "移除插件，并删除数据",
+   "移除{n}个插件，并删除数据"
+  ],
+  "plugin.enable": [
+   "启用插件",
+   "启用{n}个插件"
+  ],
+  "plugin.disable": [
+   "禁用插件",
+   "禁用{n}个插件"
+  ],
+  "plugin.install_file": [
+   "从本机文件安装插件",
+   "从本机文件安装{n}个插件"
+  ],
+  "setting.set": [
+   "修改设置",
+   "修改{n}项设置"
+  ],
+  "plugin.git_account_add": [
+   "新增 Git 账号",
+   "新增{n}个 Git 账号"
+  ],
+  "plugin.git_account_bind": [
+   "绑定 Git 账号到工作区",
+   "绑定{n}个 Git 账号到工作区"
+  ],
+  "plugin.git_account_use": [
+   "使用 Git 账号",
+   "使用{n}个 Git 账号"
+  ],
+  "plugin.issue_dispatch": [
+   "把 issue 交给 agent 分格",
+   "把{n}个 issue 交给 agent 分格"
+  ],
+  "plugin.issue_spawn": [
+   "为 issue 开新的 agent 分格",
+   "为{n}个 issue 开新的 agent 分格"
+  ],
+  "plugin.send_to_pane": [
+   "把文字发送到分格",
+   "把文字发送到{n}个分格"
+  ],
+  "plugin.share_publish": [
+   "发布文件到 Navide Cloud",
+   "发布{n}份文件到 Navide Cloud"
+  ],
+  "plugin.share_chat": [
+   "把链接发到聊天",
+   "把{n}个链接发到聊天"
+  ],
+  "plugin.keybindings": [
+   "新增快捷键",
+   "新增{n}组快捷键"
+  ],
+  "plugin.browser_write": [
+   "让 agent 使用会操作网页的工具",
+   "让 agent 使用{n}个会操作网页的工具"
+  ],
+  "plugin.web_credential_use": [
+   "用保存的账号密码登录网站",
+   "用保存的账号密码登录{n}个网站"
+  ],
+  "plugin.web_credential_enter": [
+   "请你到电脑上输入网站的账号密码",
+   "请你到电脑上输入{n}个网站的账号密码"
+  ],
+  "plugin.web_port": [
+   "操作网页",
+   "操作{n}个网页"
+  ],
+  "plugin.backend_run": [
+   "运行插件后台程序",
+   "运行{n}个插件后台程序"
+  ],
+  "device.approve_access": [
+   "操作分格",
+   "操作{n}个分格"
+  ],
+  "device.confirm_pairing": [
+   "配对设备",
+   "配对{n}台设备"
+  ],
+  "device.block": [
+   "封锁设备",
+   "封锁{n}台设备"
+  ],
+  "device.unblock": [
+   "解除封锁设备",
+   "解除封锁{n}台设备"
+  ],
+  "device.unpair": [
+   "取消配对设备",
+   "取消配对{n}台设备"
+  ],
+  "device.defer": [
+   "暂不处理设备",
+   "暂不处理{n}台设备"
+  ],
+  "device.rebuild_trust": [
+   "重建信任记录",
+   "重建{n}份信任记录"
+  ],
+  "account.sign_in": [
+   "登录账号",
+   "登录{n}个账号"
+  ],
+  "plugin.workspace_write": [
+   "修改工作区里的文件",
+   "修改{n}个工作区里的文件"
+  ],
+  "plugin.agent_write": [
+   "让 agent 使用会修改文件的工具",
+   "让 agent 使用{n}个会修改文件的工具"
+  ],
+  "pairing.approve": [
+   "通过 bot 下指令",
+   "通过 bot 下指令"
+  ],
+  "pairing.remove": [
+   "从允许名单移除成员",
+   "从允许名单移除{n}个成员"
+  ],
+  "developer.sign_in": [
+   "开始登录 Navide 市场",
+   "开始登录 Navide 市场"
+  ],
+  "developer.apply": [
+   "提交 Navide 市场开发者申请",
+   "提交 Navide 市场开发者申请"
+  ],
+  "developer_key.register": [
+   "创建并注册发布插件用的密钥",
+   "创建并注册发布插件用的密钥"
+  ],
+  "developer_member.add": [
+   "新增发行者成员",
+   "新增{n}位发行者成员"
+  ],
+  "developer_member.remove": [
+   "移除发行者成员",
+   "移除{n}位发行者成员"
+  ],
+  "plugin_version.publish": [
+   "发布插件版本",
+   "发布{n}个插件版本"
+  ],
+  "plugin_version.publish_changed": [
+   "发布插件版本",
+   "发布{n}个插件版本"
+  ],
+  "plugin_version.yank": [
+   "下架插件版本",
+   "下架{n}个插件版本"
+  ],
+  "account.add": [
+   "新增 CLI 账号",
+   "新增{n}个 CLI 账号"
+  ],
+  "account.delete": [
+   "删除 CLI 账号",
+   "删除{n}个 CLI 账号"
+  ],
+  "mcp_server.add": [
+   "新增 MCP 服务器",
+   "新增{n}个 MCP 服务器"
+  ],
+  "mcp_server.update": [
+   "修改 MCP 服务器",
+   "修改{n}个 MCP 服务器"
+  ],
+  "mcp_server.command": [
+   "设置 MCP 服务器在这台电脑执行的指令",
+   "设置{n}个 MCP 服务器在这台电脑执行的指令"
+  ],
+  "mcp_server.enable": [
+   "启用 MCP 服务器",
+   "启用{n}个 MCP 服务器"
+  ],
+  "mcp_server.disable": [
+   "禁用 MCP 服务器",
+   "禁用{n}个 MCP 服务器"
+  ],
+  "memory.update": [
+   "修改指示档",
+   "修改{n}个指示档"
+  ],
+  "memory.restore": [
+   "把指示档还原成上一版",
+   "把{n}个指示档还原成上一版"
+  ],
+  "skill.create": [
+   "在技能库新增技能",
+   "在技能库新增{n}个技能"
+  ],
+  "skill.update": [
+   "修改技能",
+   "修改{n}个技能"
+  ],
+  "skill.delete": [
+   "把技能移至垃圾桶",
+   "把{n}个技能移至垃圾桶"
+  ],
+  "skill.migrate": [
+   "把技能移入共用库",
+   "把{n}个技能移入共用库"
+  ],
+  "skill.restore": [
+   "把技能移回原本的 CLI 文件夹",
+   "把{n}个技能移回原本的 CLI 文件夹"
+  ],
+  "group_chat.create": [
+   "新增群组频道",
+   "新增{n}个群组频道"
+  ],
+  "commander.create": [
+   "创建指挥",
+   "创建{n}位指挥"
+  ],
+  "ship_log.detection_confirm": [
+   "把检测到的部署指令记入上线记录",
+   "把{n}条检测到的部署指令记入上线记录"
+  ],
+  "ship_log.detection_dismiss": [
+   "忽略检测到的部署指令",
+   "忽略{n}条检测到的部署指令"
+  ],
+  "group_chat.update": [
+   "修改群组频道的设置",
+   "修改{n}个群组频道的设置"
+  ],
+  "group_chat.members": [
+   "调整群组频道的成员",
+   "调整{n}个群组频道的成员"
+  ],
+  "group_chat.delete": [
+   "删除群组频道",
+   "删除{n}个群组频道"
+  ],
+  "execution.enable": [
+   "启用系统计划任务",
+   "启用{n}个系统计划任务"
+  ],
+  "execution.disable": [
+   "禁用系统计划任务",
+   "禁用{n}个系统计划任务"
+  ],
+  "execution.remove": [
+   "删除系统计划任务",
+   "删除{n}个系统计划任务"
+  ],
+  "webhook.create": [
+   "创建 Webhook 触发",
+   "创建{n}个 Webhook 触发"
+  ],
+  "webhook.create_unguarded": [
+   "创建 Webhook 触发，并开放给其他人触发",
+   "创建{n}个 Webhook 触发，并开放给其他人触发"
+  ],
+  "webhook.enable": [
+   "开启 Webhook 触发",
+   "开启{n}个 Webhook 触发"
+  ],
+  "webhook.disable": [
+   "关闭 Webhook 触发",
+   "关闭{n}个 Webhook 触发"
+  ],
+  "webhook.attended": [
+   "关闭 Webhook 触发的无人值守",
+   "关闭{n}个 Webhook 触发的无人值守"
+  ],
+  "webhook.unattended_on": [
+   "开启 Webhook 触发的无人值守",
+   "开启{n}个 Webhook 触发的无人值守"
+  ],
+  "webhook.rotate": [
+   "更换 Webhook 触发的密钥",
+   "更换{n}个 Webhook 触发的密钥"
+  ],
+  "channel.remove": [
+   "解除分格的聊天室绑定",
+   "解除{n}个分格的聊天室绑定"
+  ],
+  "failover.policy": [
+   "修改额度耗尽时的账号切换",
+   "修改额度耗尽时的账号切换"
+  ],
+  "share.rekey": [
+   "换新分享链接（旧链接将无法打开）",
+   "换新{n}个分享链接（旧链接将无法打开）"
+  ],
+  "share.export": [
+   "导出设置包",
+   "导出设置包"
+  ],
+  "share.import": [
+   "从设置包导入项目",
+   "从设置包导入{n}个项目"
+  ],
+  "share.import_command": [
+   "从设置包导入项目，其中有会在这台电脑执行指令的 MCP 服务器",
+   "从设置包导入{n}个项目，其中有会在这台电脑执行指令的 MCP 服务器"
+  ],
+  "plugin.resume_all": [
+   "全部恢复第三方 Navide 插件",
+   "全部恢复第三方 Navide 插件"
+  ],
+  "plugin.network_on": [
+   "为 Navide 插件开启“只允许已声明的网络主机”",
+   "为{n}个 Navide 插件开启“只允许已声明的网络主机”"
+  ],
+  "plugin.network_off": [
+   "为 Navide 插件关闭“只允许已声明的网络主机”",
+   "为{n}个 Navide 插件关闭“只允许已声明的网络主机”"
+  ],
+  "plugin.prerelease": [
+   "修改 Navide 插件的“接收预览版”",
+   "修改{n}个 Navide 插件的“接收预览版”"
+  ],
+  "plugin.notify_agents_on": [
+   "为 Navide 插件开启“通知 agent 分格”",
+   "为{n}个 Navide 插件开启“通知 agent 分格”"
+  ],
+  "plugin.notify_agents_off": [
+   "为 Navide 插件关闭“通知 agent 分格”",
+   "为{n}个 Navide 插件关闭“通知 agent 分格”"
+  ],
+  "plugin.restart": [
+   "重新启动 Navide 插件",
+   "重新启动{n}个 Navide 插件"
+  ],
+  "plugin_pack.remove": [
+   "卸载 Navide 插件组合",
+   "卸载{n}个 Navide 插件组合"
+  ],
+  "plugin_dev.reload": [
+   "重新加载开发中的 Navide 插件",
+   "重新加载{n}个开发中的 Navide 插件"
+  ],
+  "plugin_dev.remove": [
+   "从 Navide 移除开发中的 Navide 插件文件夹",
+   "从 Navide 移除{n}个开发中的 Navide 插件文件夹"
+  ],
+  "testplace.join": [
+   "用你提供的邀请码加入测试",
+   "用你提供的邀请码加入测试"
+  ],
+  "testplace.leave": [
+   "退出测试",
+   "退出{n}个测试"
+  ],
+  "testplace.code_revoke": [
+   "撤销公开测试码",
+   "撤销{n}个公开测试码"
+  ],
+  "testplace.promote": [
+   "把测试版提交到 Navide 市场审核",
+   "把{n}个测试版提交到 Navide 市场审核"
+  ],
+  "app_update.download": [
+   "下载 Navide 新版本",
+   "下载 Navide 新版本"
+  ],
+  "app_update.install": [
+   "重启 Navide 以安装新版本",
+   "重启 Navide 以安装新版本"
+  ],
+  "app_update.settings": [
+   "修改 Navide 的更新设置",
+   "修改 Navide 的更新设置"
+  ],
+  "app_update.channel_beta": [
+   "把 Navide 更新频道改成测试版",
+   "把 Navide 更新频道改成测试版"
+  ],
+  "tab.reorder": [
+   "重新排列标签页",
+   "重新排列标签页"
+  ],
+  "window.detach_group": [
+   "把标签页移到单独的窗口",
+   "把{n}个标签页移到单独的窗口"
+  ],
+  "pane.minimize": [
+   "把分格缩到侧边栏",
+   "把{n}个分格缩到侧边栏"
+  ],
+  "pane.restore": [
+   "从侧边栏还原分格",
+   "从侧边栏还原{n}个分格"
+  ],
+  "pane.collapse": [
+   "收合分格",
+   "收合{n}个分格"
+  ],
+  "pane.expand": [
+   "展开分格",
+   "展开{n}个分格"
+  ],
+  "pane.mute": [
+   "把分格的通知静音",
+   "把{n}个分格的通知静音"
+  ],
+  "pane.unmute": [
+   "取消分格的通知静音",
+   "取消{n}个分格的通知静音"
+  ],
+  "workspace.pin": [
+   "在最近的工作区中固定工作区",
+   "在最近的工作区中固定{n}个工作区"
+  ],
+  "workspace.unpin": [
+   "在最近的工作区中取消固定工作区",
+   "在最近的工作区中取消固定{n}个工作区"
+  ],
+  "workspace.remove": [
+   "从最近的工作区中移除工作区",
+   "从最近的工作区中移除{n}个工作区"
+  ]
+ },
+ "_AREA_VERBS": {
+  "guard_allow.rules.add": "已新增 Guard 允许规则",
+  "guard_allow.rules.remove": "已移除 Guard 封锁规则",
+  "guard_allow.terminal.set_category": "已关闭终端指令检查",
+  "guard_allow.add_pattern": "已新增终端允许指令",
+  "guard_allow.remove_pattern": "已移除终端封锁指令",
+  "guard_allow.add_exemption": "已新增终端例外",
+  "guard_allow.builtin.set_level": "已调低 Guard 内置规则等级",
+  "guard_allow.branches.remove": "已移除受保护分支",
+  "channel_bot.remove": "即将删除 bot",
+  "channel.bind": "已绑定聊天室",
+  "channel.bind_group": "已绑定群组聊天室",
+  "channel.bind_new_chat": "已绑定聊天室",
+  "skill.install": "已安装技能",
+  "skill.delivery": "已把技能提供给更多 CLI",
+  "plugin.install": "已安装插件",
+  "plugin.update": "已更新插件",
+  "plugin.rollback": "已把插件退回旧版",
+  "plugin.remove": "已移除插件，保留数据",
+  "plugin.purge": "已移除插件，并删除数据",
+  "plugin.enable": "已启用插件",
+  "plugin.disable": "已禁用插件",
+  "plugin.install_file": "已从本机文件安装插件",
+  "plugin.workspace_write": "已允许插件修改工作区的文件",
+  "device.approve_access": "已允许其他设备操作分格",
+  "device.confirm_pairing": "已确认配对",
+  "device.block": "已封锁设备",
+  "device.unblock": "已解除封锁设备",
+  "device.unpair": "已取消配对设备",
+  "device.defer": "已暂不处理设备",
+  "device.rebuild_trust": "已重建信任记录",
+  "account.sign_in": "已打开账号登录",
+  "plugin.agent_write": "已允许 agent 使用会修改文件的工具",
+  "plugin.backend_run": "已允许插件运行后台程序",
+  "plugin.web_port": "已允许插件操作网页",
+  "plugin.browser_write": "已允许 agent 使用会操作网页的工具",
+  "plugin.web_credential_use": "已把保存的账号密码填入网站",
+  "plugin.web_credential_enter": "请到电脑上的窗口输入账号密码",
+  "plugin.git_account_add": "已允许插件新增 Git 账号",
+  "plugin.git_account_bind": "已允许插件绑定 Git 账号",
+  "plugin.git_account_use": "已允许插件使用 Git 账号",
+  "plugin.issue_dispatch": "已允许插件把 issue 交给 agent",
+  "plugin.issue_spawn": "已允许插件为 issue 开新的 agent 分格",
+  "plugin.share_publish": "已允许插件发布文件到 Navide Cloud",
+  "plugin.share_chat": "已允许插件把链接发到聊天",
+  "plugin.keybindings": "已允许插件新增快捷键",
+  "plugin.send_to_pane": "已允许插件把文字发送到分格",
+  "setting.set": "已修改设置",
+  "pairing.remove": "即将从允许名单移除",
+  "pairing.approve": "已加入允许名单",
+  "developer.sign_in": "已开始登录 Navide 市场",
+  "developer_key.register": "已注册发布插件用的密钥",
+  "developer.apply": "已提交 Navide 市场开发者申请",
+  "developer_member.add": "已新增发行者成员",
+  "developer_member.remove": "已移除发行者成员",
+  "plugin_version.yank": "已下架插件版本",
+  "plugin_version.publish": "已提交插件版本审核",
+  "plugin_version.publish_changed": "已提交插件版本审核"
+ },
+ "_NOTES": {
+  "developer.sign_in": "会用这台电脑上的 Navide Cloud 账号完成登录。",
+  "developer.apply": "这些资料会提交给 Navide Cloud 做开发者审核。点“执行”即表示同意 Navide 市场开发者条款。",
+  "developer_key.register": "这把密钥能以你的名义发布插件。",
+  "developer_member.add": "对方可以用这个发行者身份发布插件。",
+  "developer_member.remove": "移除后，对方的发布权限立即失效。",
+  "plugin_version.publish": "会在这台电脑上签名后上传，通过 Navide 市场审核后才会公开。",
+  "plugin_version.publish_changed": "会在这台电脑上签名后上传，通过 Navide 市场审核后才会公开。",
+  "plugin_version.yank": "下架后，新安装都不会再获取到这个版本。",
+  "device.unpair": "取消后，这台设备要重新配对才能再连接；封锁不受影响。此操作无法撤销。",
+  "device.block": "封锁后，这台设备的所有请求都会被拒绝，等待中的请求也会被清除。",
+  "device.unblock": "解除封锁不会给它任何权限，它的请求按规则判断，默认拒绝。",
+  "device.defer": "这台设备可使用的范围不变，只是它下次连接前不会再问你。",
+  "device.rebuild_trust": "这台电脑上的配对会全部清除，每台设备都要重新配对。此操作无法撤销。",
+  "account.sign_in": "允许后会在电脑上打开登录分格，登录需要在电脑的浏览器中完成。",
+  "plugin.browser_write": "这是 agent 自己提出的，不是你下的指令。这个工具会操作网页（点击、输入、提交）。允许后，这个版本在这个工作区不会再问；插件更新或申请新权限时会再问。可以在设置里撤销。",
+  "plugin.web_credential_use": "这是 agent 自己提出的。允许后会把你保存在这台电脑上的账号密码填入这个网站，密码不会显示在这里。",
+  "plugin.web_credential_enter": "请到电脑上的窗口输入账号密码，这里无法输入。点“执行”表示你会到电脑上输入；点“不要”会关闭那个窗口。",
+  "plugin.web_port": "你的选择会被记住，之后不会再问；可以在设置里更改。",
+  "plugin.backend_run": "点“不要”之后，这个版本不会再问；如需更改，可以到设置里允许。",
+  "plugin.workspace_write": "允许后，这个插件在这个工作区修改文件时不会再问。可以在设置里撤销。",
+  "plugin.agent_write": "这是 agent 自己提出的，不是你下的指令。允许后，这个版本在这个工作区不会再问；插件更新或申请新权限时会再问。可以在设置里撤销。",
+  "webhook.create": "密钥不会显示在这里，请到 Webhook 设置页更换密钥后查看。",
+  "webhook.create_unguarded": "密钥不会显示在这里，请到 Webhook 设置页更换密钥后查看。",
+  "webhook.rotate": "密钥不会显示在这里，请到 Webhook 设置页更换密钥后查看。",
+  "app_update.install": "安装后 Navide 会重新启动，所有分格都会中断。",
+  "channel.bind_group": "绑定后，群组里的每个人都能看到这个分格的回复。",
+  "channel.bind_new_chat": "这个聊天室还没有任何人被允许；绑定后，在这里发言的人都能看到分格的回复。",
+  "pairing.approve": "允许后，对方可以通过这个 bot 对你绑定的分格下指令。",
+  "pane.wake_elsewhere": "这段对话已经在另一个窗口中打开，唤醒后两边会接着同一段对话。",
+  "pane.wake_key_unclear": "无法确认这把密钥是否属于这个分格。",
+  "pane.new_conversation": "会开启新对话，原来的对话上下文不会带过去。",
+  "account.switch": "这台电脑上的登录在上次保存后有变化，Navide 无法确认是否为同一个账号。确定没有改登录其他账号后再执行。",
+  "pairing.remove": "移除后，这个人无法再通过 bot 下指令。",
+  "channel_bot.remove": "删除后，这个 bot 所在的聊天室都会断开连接，之后不会再收到消息。",
+  "plugin.install": "点“执行”即表示同意上面列出的权限，签名验证通过后就会安装。",
+  "plugin.update": "点“执行”即表示同意上面列出的权限，签名验证通过后就会更新。",
+  "plugin.purge": "点“执行”就会移除插件并删除它的数据。插件的密钥会保留。",
+  "plugin.rollback": "点“执行”即表示同意上面列出的权限，随后就会退回旧版。",
+  "plugin.install_file": "本机文件，未经 Navide 市场审核。点“执行”即表示同意上面列出的权限，随后就会安装。"
+ },
+ "_AREA_FAILED": {
+  "plugin.install": "未能安装插件",
+  "plugin.update": "未能更新插件",
+  "plugin.rollback": "未能把插件退回旧版",
+  "plugin.remove": "未能移除插件",
+  "plugin.purge": "未能移除插件",
+  "plugin.enable": "未能启用插件",
+  "plugin.disable": "未能禁用插件",
+  "plugin.install_file": "未能从本机文件安装插件"
+ },
+ "_SETTING_DONE": {
+  "guard.enabled=false": "Guard 已关闭，之后 agent 执行的指令不再经过 Guard 检查。",
+  "agentTeam.yolo=true": "已开启 YOLO，所有 CLI 之后都不会再询问权限。"
+ },
+ "_LEADS": {
+  "plugin_version.publish_changed": "插件包在询问之后有改动，这是新的内容。"
+ },
+ "_BUILTIN_PLUGIN_NOTES": {
+  "plugin.disable": "这是 Navide 内置插件。禁用后可以在“设置 → Navide 插件”中重新启用。",
+  "plugin.enable": "这是 Navide 内置插件。"
+ },
+ "_SETTING_NOTES": {
+  "agentTeam.yolo=true": "开启后，所有 CLI 都不再询问权限。",
+  "agentTeam.cliPermission=force-on": "开启后，这个 CLI 不再询问权限。"
+ },
+ "_WARNINGS": {
+  "widened": "⚠️ 实际的权限比刚才多，这是完整清单",
+  "unconfirmed": "⚠️ 这个版本的权限无法确认，实际能做的事可能与清单不同",
+  "revoked": "⚠️ 这个发布者的签名已被撤销，无法确认来源"
+ },
+ "_FAILURE_REASONS": {
+  "cancelled": "你在 Navide 中取消了",
+  "interrupted": "Navide 在完成前关闭了",
+  "consent-required": "要退回的旧版需要你在 Navide 中重新同意",
+  "version-gone": "保留的旧版已不是你同意的那一版",
+  "incomplete": "请求缺少必要的信息",
+  "download-failed": "下载失败，请稍后再试",
+  "signature": "签名或内容验证没有通过",
+  "disclosure-changed": "实际的权限比卡片上多，已重新发送确认卡",
+  "disclosure-unconfirmed": "这个版本的权限无法确认，已重新发送确认卡",
+  "unknown": "出了问题，未完成"
+ },
+ "_VERBS": {
+  "scheduler.remove": "已删除计划任务",
+  "scheduler.update": "已修改计划任务",
+  "scheduler.enable": "已启用计划任务",
+  "scheduler.disable": "已禁用计划任务",
+  "scheduler.run_now": "已立即执行计划任务",
+  "plan.approve": "已批准计划",
+  "share.extend": "已延长分享链接",
+  "share.purge": "已撤销分享链接",
+  "account.rename": "已重命名账号",
+  "account.reorder": "已调整账号顺序",
+  "workspace.rename": "已修改工作区名称",
+  "pane.reorder": "已移动分格",
+  "plugin.setting": "已修改插件设置",
+  "plan.pin": "已更改计划钉选",
+  "plan.delete": "已将计划移至垃圾桶",
+  "plan.archive": "已更改计划归档",
+  "plan.rename": "已重命名计划",
+  "plan_note.edit": "已修改审查留言",
+  "plan_note.delete": "已删除审查留言",
+  "plan_todo.edit": "已修改待办",
+  "plan_todo.delete": "已删除待办",
+  "account.add": "已新增 CLI 账号",
+  "account.delete": "已删除 CLI 账号",
+  "mcp_server.add": "已新增 MCP 服务器",
+  "mcp_server.update": "已修改 MCP 服务器",
+  "mcp_server.command": "已设置 MCP 服务器的指令",
+  "mcp_server.enable": "已启用 MCP 服务器",
+  "mcp_server.disable": "已禁用 MCP 服务器",
+  "memory.update": "已修改指示档",
+  "memory.restore": "已还原指示档",
+  "skill.create": "已新增技能",
+  "skill.update": "已修改技能",
+  "skill.delete": "已将技能移至垃圾桶",
+  "skill.migrate": "已移入共用库",
+  "skill.restore": "已将技能移回原本的 CLI 文件夹",
+  "group_chat.create": "已创建群组频道",
+  "commander.create": "已创建指挥",
+  "ship_log.detection_confirm": "AI 已按你的回复记入上线记录",
+  "ship_log.detection_dismiss": "已忽略检测到的部署指令",
+  "group_chat.update": "已修改群组频道",
+  "group_chat.members": "已调整群组频道成员",
+  "group_chat.delete": "已删除群组频道",
+  "execution.enable": "已启用系统计划任务",
+  "execution.disable": "已禁用系统计划任务",
+  "execution.remove": "已删除系统计划任务",
+  "webhook.create": "已创建 Webhook 触发",
+  "webhook.enable": "已开启 Webhook 触发",
+  "webhook.disable": "已关闭 Webhook 触发",
+  "webhook.attended": "已关闭 Webhook 触发的无人值守",
+  "webhook.rotate": "已更换 Webhook 触发的密钥",
+  "channel.remove": "已解除聊天室绑定",
+  "failover.policy": "已修改额度耗尽时的账号切换",
+  "share.rekey": "已换新分享链接",
+  "share.export": "已导出设置包",
+  "share.import": "已导入设置包",
+  "share.import_command": "已导入设置包",
+  "webhook.create_unguarded": "已创建 Webhook 触发",
+  "webhook.unattended_on": "已开启 Webhook 触发的无人值守",
+  "plugin.resume_all": "已全部恢复第三方 Navide 插件",
+  "plugin.network_on": "已开启“只允许已声明的网络主机”",
+  "plugin.network_off": "已关闭“只允许已声明的网络主机”",
+  "plugin.prerelease": "已修改“接收预览版”",
+  "plugin.notify_agents_on": "已开启“通知 agent 分格”",
+  "plugin.notify_agents_off": "已关闭“通知 agent 分格”",
+  "plugin.restart": "已重新启动 Navide 插件",
+  "plugin_pack.remove": "已卸载 Navide 插件组合",
+  "plugin_dev.reload": "已重新加载开发中的 Navide 插件",
+  "plugin_dev.remove": "已移除开发中的 Navide 插件文件夹",
+  "testplace.join": "已加入测试",
+  "testplace.leave": "已退出测试",
+  "testplace.code_revoke": "已撤销公开测试码",
+  "testplace.promote": "已把测试版提交到 Navide 市场审核",
+  "app_update.download": "已开始下载 Navide 新版本",
+  "app_update.install": "即将重新启动 Navide 以安装新版本",
+  "app_update.settings": "已修改 Navide 的更新设置",
+  "app_update.channel_beta": "已把 Navide 更新频道改成测试版",
+  "tab.reorder": "已重新排列标签页",
+  "window.detach_group": "已把标签页移到单独的窗口",
+  "pane.minimize": "已把分格缩到侧边栏",
+  "pane.restore": "已还原分格",
+  "pane.collapse": "已收合分格",
+  "pane.expand": "已展开分格",
+  "pane.mute": "已把分格的通知静音",
+  "pane.unmute": "已取消分格的通知静音",
+  "workspace.pin": "已在最近的工作区固定",
+  "workspace.unpin": "已在最近的工作区取消固定",
+  "workspace.remove": "已从最近的工作区移除"
+ },
+ "_STRINGS": {
+  "fallback": "已完成修改",
+  "count": "（{n} 项）",
+  "more": "另外 {n} 项",
+  "by": " · {pane}",
+  "restore": "删除的计划任务 24 小时内可以在计划任务面板的“已删除”标签页恢复。",
+  "unasked": "这不是你下的指令，是 {pane} 自己提出的。",
+  "unasked_outside": "这不是你下的指令，是外部工具自己提出的。",
+  "button_only": "这一项只能由你亲自确认。",
+  "irreversible": "删除后无法恢复。",
+  "card_title": "{pane} 想做一项修改，要执行吗？",
+  "approve": "执行",
+  "reject": "不要",
+  "decided_ok": "已执行。",
+  "decided_no": "已取消。",
+  "spent": "这个按钮已经用过或已过期。",
+  "press_in_dm": "这张卡片要在和 bot 的私聊里点。",
+  "press_not_listed": "只有允许名单上的人可以点这张卡片。",
+  "wrong_chat": "这张卡片不属于这个聊天。",
+  "part": "（{i}/{n}）",
+  "continued": "（续上条）",
+  "resend_hint": "卡片没有发完整，回复“重发”即可重新发送。",
+  "not_applied": "未应用。",
+  "not_applied_why": "未应用：{reason}。",
+  "elsewhere_completed": "这项变更已在电脑上批准并应用。",
+  "elsewhere_failed": "这项变更已在电脑上批准，但未能应用。",
+  "elsewhere_rejected": "这项变更已在电脑上被拒绝。",
+  "still_working": "电脑还在处理，有结果会再通知你。",
+  "no_record": "已应用，但没有留下变更记录。",
+  "resend_word": "重发"
+ },
+ "_GRAMMAR": {
+  "colon": "：",
+  "list_sep": "、",
+  "value_hidden": "（值不显示）",
+  "unknown_workspace": "未知的工作区",
+  "workspace_pair": "{pane}（{workspace}）",
+  "pair": "{key}：{value}",
+  "could_not": "未能完成变更",
+  "reason": "原因：{reason}",
+  "hidden_args_one": "第 {v} 个参数的值不显示",
+  "hidden_args_many": "第 {first}、{last} 个参数的值不显示",
+  "cjk_spacing": true,
+  "of": "{of}"
+ },
+ "_ASK_WRAP": {
+  "title": "{subject}想{phrases}，要执行吗？",
+  "sep": "、",
+  "last": "、"
+ },
+ "_SPEAKER_REFUSAL": "不能移除你正在用来下指令的这个账号。",
+ "_CLI_FORCE_ON": "已让 {cli} 一律略过权限询问，之后不会再问。",
+ "_CORRECTION": "更正：",
+ "_MOVES": [
+  "会把这个分格的 {b} 个频道绑定和 {s} 个计划任务移到指挥名下。",
+  "已把这个分格的 {b} 个频道绑定和 {s} 个计划任务移到指挥名下。"
+ ],
+ "_GROUP_CHAT_BIND_NOTE": "绑定后，群组里的人都能看到这个群组频道的讨论，允许名单上的人也能插话。",
+ "_VERBS_WAY": {
+  "plan.pin=true": "已钉选计划",
+  "plan.pin=false": "已取消钉选计划",
+  "plan.archive=true": "已归档计划",
+  "plan.archive=false": "已取消归档计划"
+ },
+ "_NAMES": {
+  "default_account": "默认账号",
+  "untitled_link": "未命名的分享链接",
+  "outside": "外部工具",
+  "unnamed": "（未命名）",
+  "note_pos": "第 {n} 条留言",
+  "todo_pos": "第 {n} 个待办",
+  "same_name": "有同名项目",
+  "pane_hint": "分格“{name}”",
+  "next_run_hint": "下次执行：{time}",
+  "developer_account": "开发者账号",
+  "developer_application": "开发者申请",
+  "developer_publish": "发布插件的权限，命名空间 {id}",
+  "developer_key_new": "新的密钥",
+  "developer_key_replace": "取代目前的密钥，旧密钥会失效",
+  "cloud_account": "Navide Cloud 账号 {id}",
+  "detected_deploy": "检测到的部署指令"
+ },
+ "_DETAIL": {
+  "new_name": "新名称：{v}",
+  "clear_name": "清除名称",
+  "new_value": "新的值：{v}",
+  "on": "开启",
+  "off": "关闭",
+  "new_text": "新内容：{v}",
+  "current_text": "内容：{v}",
+  "new_order": "新顺序：{v}",
+  "by_quota": "按剩余额度",
+  "days": "延长 {v} 天",
+  "place_of": "移到“{v}”的位置",
+  "with_hint": "{v}（{h}）",
+  "action_message": "新的动作：发送指令给分格“{v}”",
+  "action_message_any": "新的动作：发送指令给分格",
+  "action_pipeline": "新的动作：启动 Pipeline“{v}”",
+  "action_pipeline_any": "新的动作：启动 Pipeline",
+  "action_text": "新的指令内容：{v}",
+  "when": "新的时间：{v}",
+  "until": "结束时间：{v}",
+  "enable": "启用这个计划任务",
+  "disable": "禁用这个计划任务",
+  "max_runs": "每日上限：{v} 次",
+  "every_minutes": "每 {n} 分钟",
+  "every_hours": "每 {n} 小时",
+  "daily_at": "每天 {time}",
+  "weekly_at": "每{days} {time}",
+  "day_separator": "、",
+  "once_at": "只运行一次，{time}",
+  "days_of_week": [
+   "周一",
+   "周二",
+   "周三",
+   "周四",
+   "周五",
+   "周六",
+   "周日"
+  ],
+  "action_commander": "新的动作：发送指令给指挥",
+  "action_evolve": "新的动作：自我优化",
+  "action_ship_digest": "新的动作：上线记录摘要",
+  "action_task": "新的任务：{v}",
+  "catch_up": "错过时：{v}",
+  "catch_up_once": "补一次",
+  "catch_up_skip": "跳过",
+  "max_runs_default": "每日上限：按设置",
+  "timeout": "每次最长执行 {v} 分钟",
+  "heavy_on": "标为重型任务",
+  "heavy_off": "不标为重型任务",
+  "until_clear": "不设结束时间",
+  "anchor": "从 {time} 起算",
+  "remote_workspace": "工作区：{v}",
+  "remote_org": "来自其他组织：{v}",
+  "block_hint": "要封锁这台设备，请回复“封锁 {v}”。",
+  "pair_code": "配对码：{v}（两台设备显示的数字相同才允许）",
+  "fingerprint": "密钥指纹：{v}",
+  "device_ref": "设备 ID：{v}"
+ },
+ "_TELL_APART": {
+  "group": "群组",
+  "direct": "私聊",
+  "chat": "聊天室",
+  "open": "（",
+  "close": "）"
+ },
+ "_NAMESPACE_LINE": "命名空间：{ns}",
+ "_BUILTIN_KEEPS_SECRETS": "内置插件的密钥会保留",
+ "_BIND_ON_APPROVE": "允许后也会把对方的聊天室绑定到分格“{pane}”（{asker} 的请求）",
+ "_RESTART_NOTE": "已打开的分格要重新打开才会生效。",
+ "_SETTING_ADDED": "新增：",
+ "_APPLICATION_FIELDS": {
+  "applicant_type": "申请身份",
+  "legal_name": "法定姓名",
+  "display_name": "显示名称",
+  "contact_email": "联系邮箱",
+  "country": "国家",
+  "intended_namespace": "想使用的命名空间",
+  "description": "打算上架的内容",
+  "organization_name": "组织名称",
+  "organization_id": "组织注册编号",
+  "website": "网站",
+  "source_url": "作品或源代码链接",
+  "needs_native_backend": "需要原生后端",
+  "domain": "要验证的域名"
+ },
+ "_APPLICATION_VALUES": {
+  "individual": "个人",
+  "organization": "组织",
+  "true": "是",
+  "false": "否"
+ },
+ "_APPLICATION_LINE": "{label}：{value}",
+ "_BY_AGENT": "（由 agent 填写）",
+ "_FIELDS": {
+  "type": "类型：{v}",
+  "action": "导入后：{v}",
+  "cli": "CLI：{v}",
+  "provider": "供应商：{v}",
+  "command": "指令：{v}",
+  "url": "地址：{v}",
+  "env": "环境变量：{v}（值不显示）",
+  "headers": "请求头：{v}（值不显示）",
+  "schedule": "计划任务：{v}",
+  "location": "位置：{v}",
+  "workspace": "工作区：{v}",
+  "description": "说明：{v}",
+  "content": "内容：{v}",
+  "members": "成员：{v}",
+  "add": "加入：{v}",
+  "remove": "移出：{v}",
+  "receive": "成员接收方式：{v}",
+  "commander": "指挥：{v}",
+  "budget": "每小时预算（tokens）：{v}",
+  "rounds": "主持轮数上限：{v}",
+  "offline": "指挥离线时：{v}",
+  "summary_writer": "摘要：{v}",
+  "elsewhere": "其他工作区的分格：{v}",
+  "source": "来源：{v}",
+  "pipeline": "Pipeline：{v}",
+  "chat": "聊天室：{v}",
+  "mode": "改成：{v}",
+  "prompts": "Prompt 技能：{v}",
+  "mcp": "MCP 服务器：{v}",
+  "skills": "技能：{v}",
+  "memory": "指示档：{v}",
+  "env_values": "环境变量：{v}",
+  "keys_dropped_program": "要执行的程序改了，原来保存的 {v} 项密钥不会带过去；如需使用，请在这台电脑的 Navide 中重新填写。",
+  "keys_dropped_destination": "连接地址改了，原来保存的 {v} 项密钥不会带过去；如需使用，请在这台电脑的 Navide 中重新填写。",
+  "keys_dropped_neighbours": "相关设置改了，原来保存的 {v} 项密钥不会带过去；如需使用，请在这台电脑的 Navide 中重新填写。",
+  "keys_dropped_unstored": "有 {v} 项密钥从未保存过，不会保存；如需使用，请在这台电脑的 Navide 中填写。",
+  "publisher": "发布者：{v}",
+  "version": "版本：{v}",
+  "folder": "文件夹：{v}",
+  "plugin_source": "来源：{v}",
+  "turn": "改成：{v}",
+  "uninstall_members": "一并卸载：{v}",
+  "keep_members": "保留：{v}",
+  "code_id": "公开测试码：#{v}",
+  "duty": "职责：{v}",
+  "account": "账号：{v}",
+  "model": "模型：{v}",
+  "effort": "推理强度：{v}",
+  "body_pane": "作为指挥的分格：{v}",
+  "shipped_line": "上线说明：{v}",
+  "detected_at": "时间：{v}",
+  "masked_keys": "已隐去 {v} 项密钥，导入的人需要自己补上。",
+  "unattended_warning": "外部发来的消息会直接让 agent 开始工作，不会先问你。",
+  "public_warning": "任何拿到网址的人都能填写并触发。",
+  "network_warning": "这个插件可以连到任何网站。",
+  "notify_warning": "这个插件可以把消息发送给 agent。",
+  "resume": "会恢复：{v}",
+  "also_resume": "也会恢复你自己停用的：{v}",
+  "current_version": "当前版本：{v}",
+  "update_settings": "{v}",
+  "old_order": "原来：{v}",
+  "beta_warning": "beta 版没有经过完整验证，可能不太稳定。",
+  "recent_note": "只会从最近的工作区列表中移除，文件夹和其中的文件都不会改动。",
+  "resume_note": "把各开关恢复成停用前的状态，并重新启用这次停用的 Navide 插件。",
+  "reload_note": "如果在你批准前权限或后台程序有变动，就不会重新加载。",
+  "folder_note": "只从 Navide 中移除，文件夹和其中的文件都会留在电脑上。",
+  "leave_note": "已安装的版本会保留，但不会再收到新的测试版。",
+  "revoke_note": "之后没有人能再用它加入；已加入的测试者保留访问权限。",
+  "promote_note": "会把这个版本提交到 Navide 市场审核；通过后所有人都能从市场安装。"
+ },
+ "_VALUES": {
+  "mode": {
+   "off": "关闭",
+   "notify": "通知我",
+   "auto": "自动切换"
+  },
+  "offline": {
+   "free": "回到自由讨论",
+   "ask": "请我另选指挥"
+  },
+  "receive": {
+   "all": "收所有消息",
+   "mention": "只收 @ 提及"
+  },
+  "source": {
+   "webhook": "Webhook",
+   "github": "GitHub",
+   "form": "表单"
+  },
+  "type": {
+   "prompts": "Prompt 技能",
+   "mcp": "MCP 服务器",
+   "skills": "技能",
+   "memory": "指示档"
+  },
+  "action": {
+   "create": "新增",
+   "overwrite": "会覆盖现有的",
+   "skip": "无法导入"
+  },
+  "label": {
+   "bundle": "设置包",
+   "resume_all": "所有第三方 Navide 插件",
+   "code": "邀请码或公开测试码（不显示）",
+   "app_update_settings": "Navide 的更新设置"
+  },
+  "update_setting": {
+   "autoCheck": "自动检查更新",
+   "autoDownload": "自动下载更新",
+   "autoInstallOnQuit": "退出 App 时安装更新",
+   "notifyOnCheckFailure": "检查更新持续失败时提醒我",
+   "retryDownload": "下载失败时自动重试",
+   "channel": "更新频道",
+   "checkFailureThreshold": "提醒前的连续失败次数",
+   "downloadRetryCount": "下载重试次数",
+   "installTimeoutSeconds": "安装超时（秒）"
+  },
+  "update_settings": {
+   "True": "开启",
+   "False": "关闭",
+   "stable": "稳定版",
+   "beta": "测试版"
+  },
+  "turn": {
+   "True": "开启",
+   "False": "关闭"
+  },
+  "plugin_source": {
+   "marketplace": "已审核",
+   "prerelease": "预览版（已审核）",
+   "testplace": "测试版，没有人工审核",
+   "local-signed": "本机文件，发布者已签名，这个版本未经 Navide 审核",
+   "local-unsigned": "本机文件，未经 Navide 审核，未签名",
+   "developer-unpacked": "本机文件夹"
+  }
+ },
+ "_CAPS": {
+  "nativeBackend": "附带原生程序（在沙箱中运行）",
+  "files.read": "读取你项目里的文件，并在项目打开时收到通知",
+  "files.readWrite": "读写你项目里的文件，并在项目打开时收到通知",
+  "shell.allowlist": "执行指令：{executables}",
+  "shell.full": "执行任何指令",
+  "networkViaShell": "可以通过这些指令连接到远程",
+  "agentEvents": "接收 Host 的分格、Plan、pipeline 与计划任务事件（只有名称与状态）：{events}",
+  "pluginCalls": "调用这些 Navide 插件：{plugins}",
+  "api": "让其他 Navide 插件调用它的 {count} 个方法",
+  "pipelineNodes": "新增 {count} 个 pipeline 步骤；由 agent、计划任务或 webhook 启动的 pipeline 也会执行这些步骤",
+  "aiCli": "启动 AI CLI 会话并读取其输出",
+  "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身份（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面里正在运行的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
+  "agents": "可看到这个项目里的 agent 分格、哪个分格开了哪个、消息的送达记录（不含内容）与 session 列表（不含对话内容）",
+  "agentMessages": "可读取这个项目里 agent 之间消息的完整正文，正文可能包含代码、文件内容或机密信息",
+  "agentNotify": "在你于设置中开启后，可以通知这个项目的 agent 分格；通知只是数据，不会被当作指令",
+  "gitAccounts": "在你逐一允许每个账号后，可以用你在 Navide 保存的 Git 账号推送与拉取；请求由 Navide 代发，看不到 token",
+  "share": "可以通过你的 Navide Cloud 账号发布这个项目的计划文件，并把链接发到你的聊天；每次发布前 Navide 都会先问你，并显示凭据扫描的结果",
+  "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息发送到你绑定的 agent 分格，也会读到这些分格回复的内容。这些聊天里由它判断是谁在发言，所以权限请求不能在这些聊天里批准。bot 的 token 会发送到：{hosts}",
+  "secrets": "Navide 插件会在本机加密保存它自己的密钥，Navide 不会上传，也不会显示",
+  "ui": "显示自己的界面",
+  "agentTools": "提供 agent 可调用的工具（只读 {read} 个、写入 {write} 个）",
+  "network": "它的界面（view）可以连接到：{hosts}",
+  "networkBackend": "它的后端可以通过 Navide 连接到：{hosts}",
+  "noPermissions": "没有声明任何权限",
+  "noDisclosure": "这个插件包没有权限说明，无法列出它能做什么"
+ },
+ "_RISK": {
+  "label": "风险：{level}",
+  "low": "低",
+  "medium": "中",
+  "high": "高",
+  "highest": "最高"
+ },
+ "_LOCAL_PATH": "文件：{path}",
+ "_OTHER_CAPS": "其他权限：另有 {n} 项无法识别，点“执行”也会一并同意",
+ "_NEW_PERMISSIONS": "这次重新加载会给它新的权限。",
+ "_GAVE_PERMISSIONS": "这次重新加载给了它新的权限：",
+ "_UNTRUSTED_FOLDER": "这个文件夹是其他程序添加的，Navide 尚未信任它。",
+ "_FOLDER": "文件夹：{path}",
+ "_UNSIGNED": "没有签名，无法确认是谁发布的",
+ "_UNLISTED": "无法获取这一版的权限清单",
+ "_REPLACES": "会取代目前安装的 {name}（来源：{source}）",
+ "_REPLACED_SOURCE": {
+  "local": "本机文件",
+  "marketplace": "Navide 市场"
+ },
+ "_REPLACES_STAGED": "会取代等待重启后生效的本机文件版本 {version}",
+ "_ADDED": "（新增）",
+ "_ROLLBACK": {
+  "delisted": "⚠️ 这个旧版已经不在 Navide 市场上了",
+  "unlisted": "无法获取旧版的权限清单，无法比较差异",
+  "uncompared": "无法获取当前版本的权限清单，无法比较差异",
+  "same": "和当前版本的权限相同",
+  "dropped": "（退回后就没有了）"
+ },
+ "_SYNC_WHAT": {
+  "mcp": "MCP 服务器",
+  "skills": "技能",
+  "skill-files": "技能",
+  "prompts": "提示词"
+ },
+ "_SYNC_TEXT": {
+  "from": "另一台设备“{device}”",
+  "from_unknown": "另一台设备",
+  "new": "{who}同步了一个{what}“{name}”，要在这台设备上启用吗？",
+  "changed": "{who}同步了{what}“{name}”的变更，要在这台设备上应用吗？",
+  "delete": "{who}要删除{what}“{name}”，要在这台设备上也删除吗？",
+  "not_displayable": "这一项的内容无法完整显示。",
+  "command": "指令：{v}",
+  "args": "参数：{v}",
+  "env": "环境变量（只列名称）：{v}",
+  "headers": "请求头（只列名称）：{v}",
+  "transport": "连接方式：{v}",
+  "url": "网址：{v}",
+  "cwd": "工作目录：{v}",
+  "changes": "这次改了：{v}",
+  "files": "文件：{v} 个",
+  "targets": "应用到：{v}",
+  "all_targets": "应用到：所有 CLI",
+  "enabled": "启用：{v}",
+  "skill_md": "SKILL.md 开头：",
+  "prompt": "内容开头：",
+  "yes": "是",
+  "no": "否",
+  "skill_full": "SKILL.md：",
+  "prompt_full": "内容：",
+  "only_first": "只显示开头 {n} 行，全文共 {m} 行，完整内容在附件",
+  "hidden": "有 {n} 处疑似密钥的内容已隐去，完整内容在这台电脑的设置页。",
+  "hidden_one": "有 1 处疑似密钥的内容已隐去，完整内容在这台电脑的设置页。",
+  "partial": "部分内容未显示，批准后会应用完整内容。",
+  "runs": "提醒：批准后会在这台电脑执行这个指令。",
+  "executable": "提醒：含可执行文件：{v}",
+  "fields": {
+   "command": "指令",
+   "args": "参数",
+   "env": "环境变量",
+   "headers": "请求头",
+   "transport": "连接方式",
+   "url": "网址",
+   "cwd": "工作目录",
+   "enabled": "启用"
+  }
+ },
+ "_HIDDEN": "‹已隐藏›",
+ "_FAILURE_CODES": {
+  "PLUGIN_UPDATE_REQUIRED": "需要先更新 Navide 插件“Plans”，请到“Navide 插件”页更新后再试一次",
+  "PLUGIN_TOOL_UNAVAILABLE": "Navide 插件“Plans”已禁用，请到“Navide 插件”页启用后再试一次"
+ },
+ "settings_registry": {
+  "NAMES": {
+   "guard.enabled": "Guard",
+   "agentTeam.yolo": "默认略过权限提示",
+   "agentTeam.cliPermission": "权限略过",
+   "guard.allow_prefixes": "Guard 允许例外",
+   "agentTeam.limits.arenaMaxCandidates": "模型擂台最多几个模型",
+   "agentTeam.resources.autoReclaim": "内存紧张时回收闲置分格",
+   "agentTeam.resources.idleMinutes": "闲置多久才回收",
+   "agentTeam.resources.maxLiveClisMode": "同时执行的 CLI 上限方式",
+   "agentTeam.resources.maxLiveClis": "同时执行的 CLI 上限",
+   "agentTeam.limits.evolveTimeoutReclaimMinutes": "回收超时的自我进化分格",
+   "agentTeam.limits.focusedReclaimHours": "聚焦中的分格长时间未活动也一并回收",
+   "agentTeam.plugins.webViewsPerPlugin": "每个 Navide 插件的网页数",
+   "agentTeam.plugins.webViewsAttached": "每个 Navide 插件同时显示的网页数",
+   "agentTeam.plugins.uploadFiles": "Navide 插件每次上传的文件数",
+   "agentTeam.plugins.uploadTotalMb": "Navide 插件每次上传的大小",
+   "agentTeam.plugins.backendRestarts": "Navide 插件后端崩溃时的重启次数（每 10 分钟）",
+   "agentTeam.plugins.networkResponseMb": "Navide 插件下载的大小",
+   "agentTeam.plugins.networkTimeoutSeconds": "Navide 插件请求等待时间",
+   "agentTeam.plugins.networkRequests": "Navide 插件同时发出的请求数",
+   "agentTeam.plugins.networkWebSockets": "Navide 插件同时开启的实时连接数",
+   "scheduler.settings.max_runs_per_day": "每个计划任务每天最多几次",
+   "scheduler.settings.agent_max_runs_per_day": "分格创建的计划任务每天最多几次",
+   "scheduler.settings.agent_min_every_ms": "分格创建的计划任务最短间隔",
+   "scheduler.settings.max_every_ms": "计划任务周期最长",
+   "channels.chat_rate_max": "每分钟消息上限",
+   "pipeline.limits.max_loops": "退回循环最多几次",
+   "pipeline.limits.max_tries": "每个步骤最多试几次",
+   "pipeline.limits.max_retry_wait_ms": "重试前最长等待",
+   "pipeline.limits.max_subpipeline_depth": "子流程最多几层",
+   "agent_message_log.retention_days": "消息保留",
+   "agentTeam.resources.diskFreeGb": "磁盘空间不足提醒",
+   "agentTeam.systemNotifyEnabled": "系统通知",
+   "agentTeam.voiceReadbackEnabled": "朗读回复",
+   "agentTeam.resources.autoReclaimIdlePanes": "自动回收闲置分格",
+   "agentTeam.idleReclaim": "回收闲置的 CLI",
+   "agentTeam.idleReclaimMinutes": "闲置多久后回收",
+   "agentTeam.resumeBehavior": "打开工作区时恢复对话",
+   "agentTeam.restoreScope": "恢复范围",
+   "agentTeam.resumeInterruptedOnLaunch": "重开 Navide 后自动接回工作中的分格",
+   "agentTeam.resumeConcurrency": "同时恢复上限",
+   "agentTeam.quotaResetResume": "额度恢复后自动继续",
+   "agentTeam.paneRescue.auto": "自动接回卡住的分格",
+   "channels.share_open_notify": "分享链接被打开时通知"
+  },
+  "ENUM_WORDS": {
+   "agentTeam.idleReclaimMinutes": {
+    "never": "永不回收"
+   },
+   "agentTeam.resumeBehavior": {
+    "always": "总是恢复",
+    "never": "一律开新对话",
+    "ask": "每次询问"
+   },
+   "agentTeam.restoreScope": {
+    "single": "单一 CLI",
+    "page": "当前 Grid 页面",
+    "tab": "当前标签页",
+    "all": "全部 CLI",
+    "auto": "自动"
+   }
+  },
+  "WORDS": {
+   "true": "开启",
+   "false": "关闭",
+   "null": "不限",
+   "unlimited": "不限",
+   "auto": "自动",
+   "manual": "手动",
+   "inherit": "跟随全局",
+   "force-on": "一律略过",
+   "force-off": "一律不略过"
+  },
+  "UNITS": {
+   "minutes": "{n} 分钟",
+   "hours": "{n} 小时",
+   "seconds": "{n} 秒",
+   "days": "{n} 天",
+   "MB": "{n} MB",
+   "ms": "{n} 毫秒"
+  },
+  "GRAMMAR": {
+   "cli_pair": "{base}（{cli}）",
+   "list_sep": "、",
+   "none": "（无）"
+  }
+ }
+}

@@ -2439,7 +2439,7 @@
       "language-display": "Ngôn ngữ hiển thị",
       "language-system": "Theo hệ thống",
       "ui-scale": "Tỷ lệ giao diện",
-      "ui-scale-hint": "Thu phóng toàn bộ giao diện — chữ, biểu tượng và khoảng cách — trong mọi cửa sổ. Tách biệt với cỡ chữ của terminal và trình soạn thảo, vốn có phím tắt ⌘= / ⌘- riêng.",
+      "ui-scale-hint": "Thu phóng toàn bộ giao diện — chữ, biểu tượng và khoảng cách — trong mọi cửa sổ. Tách biệt với cỡ chữ của khung và trình soạn thảo: {keys} chỉnh chữ hội thoại ở chế độ định dạng, còn trong terminal và trình soạn thảo thì chỉnh cỡ chữ riêng của từng nơi.",
       "restore-windows": "Khôi phục cửa sổ",
       "restore-windows-hint": "Mở lại các cửa sổ workspace bạn đang mở khi thoát lần trước.",
       "restore-windows-label": "Mở lại cửa sổ ở lần khởi chạy tới",
@@ -2475,7 +2475,7 @@
         "light": "Sáng",
         "high-contrast": "Tương phản cao"
       },
-      "pane-text-hint": "Ở chế độ định dạng, ⌘= / ⌘- đổi cỡ chữ hội thoại; ở thẻ Terminal, đổi cỡ chữ mã và terminal. ⌘0 trả về mặc định.",
+      "pane-text-hint": "Ở chế độ định dạng, {keys} đổi cỡ chữ hội thoại; ở thẻ Terminal, đổi cỡ chữ mã và terminal. {reset} trả về mặc định.",
       "pane-text-chat": "Chữ hội thoại",
       "pane-text-chat-hint": "Hội thoại và màn hình trực tiếp ở chế độ định dạng.",
       "pane-text-code": "Mã và terminal",
@@ -9276,6 +9276,7 @@
       },
       "excluded": {
         "current": "tài khoản hiện tại",
+        "same-account": "cùng tài khoản với tài khoản hiện tại",
         "signed-out": "chưa đăng nhập",
         "expired": "phiên đăng nhập đã hết hạn",
         "login-pending": "đang đăng nhập",
@@ -10035,6 +10036,7 @@
     "auto-switch-cancel": "Hủy chờ",
     "auto-switch-tag-queued": "Đang chờ → {to}",
     "auto-switch-tag-next": "Tiếp theo",
+    "auto-switch-tag-same": "Cùng tài khoản",
     "auto-switch-goto-accounts": "Xem trạng thái và nhật ký chuyển ở trang Tài khoản ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Chuyển",

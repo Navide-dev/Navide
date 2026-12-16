@@ -2439,7 +2439,7 @@
       "language-display": "表示言語",
       "language-system": "システムに従う",
       "ui-scale": "表示倍率",
-      "ui-scale-hint": "すべてのウィンドウで、文字、アイコン、余白を含むインターフェース全体の倍率を変更します。ターミナルとエディターのフォントサイズは個別の設定で、従来どおり ⌘= / ⌘- のショートカットで調整できます。",
+      "ui-scale-hint": "すべてのウィンドウで、文字、アイコン、余白を含むインターフェース全体の倍率を変更します。ペインとエディターのフォントサイズとは別で、整形ビューでは {keys} で会話の文字を、ターミナルとエディターではそれぞれの文字サイズを調整します。",
       "restore-windows": "ウィンドウの復元",
       "restore-windows-hint": "前回の終了時に開いていたワークスペースのウィンドウを再び開きます。",
       "restore-windows-label": "次回起動時にウィンドウを再度開く",
@@ -2475,7 +2475,7 @@
         "light": "ライト",
         "high-contrast": "ハイコントラスト"
       },
-      "pane-text-hint": "整形ビューでは ⌘= / ⌘- で会話の文字、ターミナルタブではコードとターミナルの文字を拡大・縮小します。⌘0 で元に戻ります。",
+      "pane-text-hint": "整形ビューでは {keys} で会話の文字、ターミナルタブではコードとターミナルの文字を拡大・縮小します。{reset} で元に戻ります。",
       "pane-text-chat": "会話の文字",
       "pane-text-chat-hint": "整形ビューの会話とライブ画面。",
       "pane-text-code": "コードとターミナル",
@@ -9276,6 +9276,7 @@
       },
       "excluded": {
         "current": "現在のアカウント",
+        "same-account": "現在と同じアカウント",
         "signed-out": "未サインイン",
         "expired": "サインイン期限切れ",
         "login-pending": "サインイン中",
@@ -10042,6 +10043,7 @@
     "auto-switch-cancel": "待機を取り消す",
     "auto-switch-tag-queued": "待機中→{to}",
     "auto-switch-tag-next": "次",
+    "auto-switch-tag-same": "同じアカウント",
     "auto-switch-goto-accounts": "「アカウント」ページで状態と切り替え履歴を見る ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "切り替え",

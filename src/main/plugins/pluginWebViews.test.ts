@@ -1458,9 +1458,14 @@ describe('filling a sign-in from the credential vault', () => {
       return send(method, params)
     }
     await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
-    const read = await registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {}) as { strings: string[] }
-    expect(JSON.stringify(read)).not.toContain(value.password)
-    expect(read.strings[5]).toBe('••••••')
+    // No read that carries text runs: snapshot, accessibility tree, script, screenshot.
+    for (const method of ['DOMSnapshot.captureSnapshot', 'Accessibility.getFullAXTree']) {
+      await expect(registry.cdp('navide.browser', viewId, method, {}), method)
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    }
+    expect(page.filter(call => call.method === 'Accessibility.getFullAXTree')).toEqual([])
+    // Driving the page goes on.
+    await expect(registry.cdp('navide.browser', viewId, 'DOM.getBoxModel', { backendNodeId: 202 })).resolves.toBeDefined()
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
       .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
     // The agent's own typing alters the field; script still waits for a new page.
@@ -1533,6 +1538,30 @@ describe('filling a sign-in from the credential vault', () => {
     contents.emit('did-navigate')
     painted()
     await expect(image).resolves.toEqual({ dataUrl: '' })
+  })
+
+  it('throws away a read in flight when a fill landed, and reads again on the next page', async () => {
+    const { registry, viewId, contents } = agentView()
+    signInPage(contents)
+    const send = contents.debugger.sendCommand
+    let release!: () => void
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'Accessibility.getFullAXTree') {
+        await new Promise<void>(resolve => { release = resolve })
+        return { nodes: [{ nodeId: '1', backendDOMNodeId: 202, value: { type: 'string', value: 'drawn' } }] }
+      }
+      return send(method, params)
+    }
+    const tree = registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {})
+    await nextTick()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    contents.emit('did-navigate')
+    release()
+    await expect(tree).rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    const fresh = registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {})
+    await nextTick()
+    release()
+    await expect(fresh).resolves.toMatchObject({ nodes: [{ value: { value: 'drawn' } }] })
   })
 
   it('throws away a screenshot or a card image taken while a fill landed', async () => {

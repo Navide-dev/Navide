@@ -2439,7 +2439,7 @@
       "language-display": "표시 언어",
       "language-system": "시스템 따르기",
       "ui-scale": "인터페이스 크기",
-      "ui-scale-hint": "모든 창에서 텍스트, 아이콘, 간격 등 인터페이스 전체의 크기를 조정해요. 터미널과 편집기 글꼴 크기와는 별개이며, 그쪽은 자체 ⌘= / ⌘- 단축키를 써요.",
+      "ui-scale-hint": "모든 창에서 텍스트, 아이콘, 간격 등 인터페이스 전체의 크기를 조정해요. 패널과 편집기 글꼴 크기와는 별개이며, 서식 보기에서는 {keys}로 대화 글자를, 터미널과 편집기에서는 각자의 글꼴 크기를 조정해요.",
       "restore-windows": "창 복원",
       "restore-windows-hint": "마지막으로 종료할 때 열려 있던 작업 영역 창을 다시 열어요.",
       "restore-windows-label": "다음 실행 시 창 다시 열기",
@@ -2475,7 +2475,7 @@
         "light": "라이트",
         "high-contrast": "고대비"
       },
-      "pane-text-hint": "서식 보기에서는 ⌘= / ⌘- 로 대화 텍스트를, 터미널 탭에서는 코드와 터미널 텍스트를 조절합니다. ⌘0 은 기본값으로 되돌립니다.",
+      "pane-text-hint": "서식 보기에서는 {keys} 로 대화 텍스트를, 터미널 탭에서는 코드와 터미널 텍스트를 조절합니다. {reset} 은 기본값으로 되돌립니다.",
       "pane-text-chat": "대화 텍스트",
       "pane-text-chat-hint": "서식 보기의 대화와 실시간 화면.",
       "pane-text-code": "코드와 터미널",
@@ -9276,6 +9276,7 @@
       },
       "excluded": {
         "current": "현재 계정",
+        "same-account": "현재 계정과 같은 계정",
         "signed-out": "로그인 안 됨",
         "expired": "로그인 만료",
         "login-pending": "로그인 중",
@@ -10035,6 +10036,7 @@
     "auto-switch-cancel": "대기 취소",
     "auto-switch-tag-queued": "대기 → {to}",
     "auto-switch-tag-next": "다음",
+    "auto-switch-tag-same": "같은 계정",
     "auto-switch-goto-accounts": "'계정' 페이지에서 상태와 전환 기록 보기 ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "전환",

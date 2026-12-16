@@ -11,12 +11,6 @@ export const SECRET_MASK = '••••••'
  *  replacing every "ab" inside other text would wreck the result. */
 const MIN_SUBSTRING_SECRET = 4
 
-/** Methods that run script in the page. */
-export const SECRET_SCRIPT_METHODS: ReadonlySet<string> = new Set([
-  'Runtime.evaluate',
-  'Runtime.callFunctionOn',
-])
-
 /** The Host's DOMSnapshot params (no styles: only nodes, attributes, values). */
 export const GUARD_SNAPSHOT_PARAMS: Readonly<Record<string, unknown>> = Object.freeze({
   computedStyles: [],
@@ -217,4 +211,136 @@ export async function clearSecretFields(send: SendCommand, fields: readonly Snap
     }
   }
   return filled.length
+}
+
+/** The value attribute, inputValue and textValue of every password-like
+ *  field, and of every node in `filledNodes`, in a DOMSnapshot, replaced by
+ *  SECRET_MASK, and the node value, input value and text value of every node
+ *  under one (the text a field draws lives in its shadow tree). Chosen by
+ *  field, not by comparing text, so a value the page rewrote is masked too. */
+export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<number>): unknown {
+  if (!isRecord(snapshot) || !Array.isArray(snapshot.documents) || !Array.isArray(snapshot.strings)) return snapshot
+  const strings: unknown[] = [...snapshot.strings]
+  const str = (index: number): string => (typeof strings[index] === 'string' ? strings[index] as string : '')
+  let maskIndex = -1
+  const mask = (): number => {
+    if (maskIndex < 0) {
+      maskIndex = strings.length
+      strings.push(SECRET_MASK)
+    }
+    return maskIndex
+  }
+  const documents = snapshot.documents.map((document: unknown) => {
+    if (!isRecord(document) || !isRecord(document.nodes)) return document
+    const nodes = document.nodes
+    const ids = numbers(nodes.backendNodeId)
+    const attributes = Array.isArray(nodes.attributes) ? nodes.attributes : []
+    const secret = new Set<number>()
+    numbers(nodes.nodeName).forEach((nameIndex, node) => {
+      const pairs = numbers(attributes[node])
+      const attrs: Record<string, string> = {}
+      for (let i = 0; i + 1 < pairs.length; i += 2) attrs[str(pairs[i]).toLowerCase()] = str(pairs[i + 1])
+      if (filledNodes.has(ids[node] ?? -1) || isSecretField(str(nameIndex), attrs)) secret.add(node)
+    })
+    if (secret.size === 0) return document
+    const parents = numbers(nodes.parentIndex)
+    const under = new Map<number, boolean>()
+    // A loop, not recursion: a page can nest nodes deeper than the stack.
+    const inSecret = (start: number): boolean => {
+      const chain: number[] = []
+      const seen = new Set<number>()
+      let node = start
+      let result = false
+      while (node >= 0) {
+        const known = under.get(node)
+        if (known !== undefined) { result = known; break }
+        if (secret.has(node)) { result = true; break }
+        if (seen.has(node)) break
+        seen.add(node)
+        chain.push(node)
+        node = parents[node] ?? -1
+      }
+      for (const visited of chain) under.set(visited, result)
+      return result
+    }
+    const masked: Record<string, unknown> = { ...nodes }
+    for (const key of ['inputValue', 'textValue']) {
+      const rare = nodes[key]
+      if (!isRecord(rare) || !Array.isArray(rare.value)) continue
+      const at = numbers(rare.index)
+      masked[key] = { ...rare, value: rare.value.map((value, i) => (inSecret(at[i] ?? -1) ? mask() : value)) }
+    }
+    if (Array.isArray(nodes.nodeValue)) {
+      masked.nodeValue = nodes.nodeValue.map((value: unknown, node: number) =>
+        (!secret.has(node) && inSecret(node) && typeof value === 'number' && value >= 0 ? mask() : value))
+    }
+    // The layout tree draws the same text again: layout.text per layout node,
+    // and text boxes cut from it (their offsets point into the masked text).
+    const layout = document.layout
+    let maskedLayout: Record<string, unknown> | null = null
+    if (isRecord(layout) && Array.isArray(layout.text)) {
+      const owners = numbers(layout.nodeIndex)
+      maskedLayout = {
+        ...layout,
+        text: layout.text.map((value: unknown, i: number) =>
+          (typeof value === 'number' && value >= 0 && inSecret(owners[i] ?? -1) ? mask() : value)),
+      }
+    }
+    if (Array.isArray(nodes.attributes)) {
+      masked.attributes = nodes.attributes.map((pairs: unknown, node: number) => {
+        if (!secret.has(node) || !Array.isArray(pairs)) return pairs
+        const indexes = numbers(pairs)
+        return pairs.map((value, i) => (i % 2 === 1 && str(indexes[i - 1] ?? -1).toLowerCase() === 'value' ? mask() : value))
+      })
+    }
+    return { ...document, nodes: masked, ...(maskedLayout === null ? {} : { layout: maskedLayout }) }
+  })
+  return { ...snapshot, strings, documents }
+}
+
+/** The backend node ids of every password-like field and filled node. */
+export function secretNodeIds(fields: readonly SnapshotField[], filledNodes: ReadonlySet<number>): Set<number> {
+  return new Set(fields.filter(field => field.secret || filledNodes.has(field.backendNodeId)).map(field => field.backendNodeId))
+}
+
+/** An accessibility tree with the value of every node in `nodeIds` replaced
+ *  by SECRET_MASK, and the name and value of every node under one (a text
+ *  field's static text child carries its value as a name). */
+export function maskAxSecrets(tree: unknown, nodeIds: ReadonlySet<number>): unknown {
+  if (!isRecord(tree) || !Array.isArray(tree.nodes)) return tree
+  const nodes = tree.nodes
+  const byId = new Map<string, Record<string, unknown>>()
+  for (const node of nodes) if (isRecord(node) && typeof node.nodeId === 'string') byId.set(node.nodeId, node)
+  const field = new Set<unknown>()
+  const below = new Set<unknown>()
+  // A loop, not recursion: a page can nest nodes deeper than the stack.
+  const visit = (start: Record<string, unknown>): void => {
+    const stack = [start]
+    while (stack.length > 0) {
+      const node = stack.pop()!
+      if (!Array.isArray(node.childIds)) continue
+      for (const id of node.childIds) {
+        const child = typeof id === 'string' ? byId.get(id) : undefined
+        if (child === undefined || below.has(child)) continue
+        below.add(child)
+        stack.push(child)
+      }
+    }
+  }
+  for (const node of nodes) {
+    if (!isRecord(node) || typeof node.backendDOMNodeId !== 'number' || !nodeIds.has(node.backendDOMNodeId)) continue
+    field.add(node)
+    visit(node)
+  }
+  const masked = (property: unknown): unknown => (isRecord(property) ? { ...property, value: SECRET_MASK } : property)
+  return {
+    ...tree,
+    nodes: nodes.map((node: unknown) => {
+      if (!isRecord(node)) return node
+      if (below.has(node)) {
+        return { ...node, ...('name' in node ? { name: masked(node.name) } : {}), ...('value' in node ? { value: masked(node.value) } : {}) }
+      }
+      return field.has(node) && isRecord(node.value) ? { ...node, value: masked(node.value) } : node
+    }),
+  }
 }

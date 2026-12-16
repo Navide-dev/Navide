@@ -2439,7 +2439,7 @@
       "language-display": "Idioma da interface",
       "language-system": "Seguir o sistema",
       "ui-scale": "Escala da interface",
-      "ui-scale-hint": "Ajusta a escala de toda a interface — texto, ícones e espaçamento — em todas as janelas. É independente dos tamanhos de fonte do terminal e do editor, que mantêm os próprios atalhos ⌘= / ⌘-.",
+      "ui-scale-hint": "Ajusta a escala de toda a interface — texto, ícones e espaçamento — em todas as janelas. É independente dos tamanhos de fonte dos painéis e do editor: {keys} ajusta o texto da conversa na visualização formatada e, no terminal e no editor, o tamanho de cada um.",
       "restore-windows": "Restaurar janelas",
       "restore-windows-hint": "Reabre as janelas de workspace que estavam abertas quando você saiu pela última vez.",
       "restore-windows-label": "Reabrir as janelas na próxima inicialização",
@@ -2475,7 +2475,7 @@
         "light": "Claro",
         "high-contrast": "Alto contraste"
       },
-      "pane-text-hint": "Na visualização formatada, ⌘= / ⌘- ajustam o texto da conversa; na aba Terminal, o do código e do terminal. ⌘0 restaura o padrão.",
+      "pane-text-hint": "Na visualização formatada, {keys} ajustam o texto da conversa; na aba Terminal, o do código e do terminal. {reset} restaura o padrão.",
       "pane-text-chat": "Texto da conversa",
       "pane-text-chat-hint": "Conversas e telas ao vivo da visualização formatada.",
       "pane-text-code": "Código e terminal",
@@ -9276,6 +9276,7 @@
       },
       "excluded": {
         "current": "conta atual",
+        "same-account": "mesma conta que a atual",
         "signed-out": "sem login",
         "expired": "login expirado",
         "login-pending": "login em andamento",
@@ -10035,6 +10036,7 @@
     "auto-switch-cancel": "Cancelar",
     "auto-switch-tag-queued": "Na fila → {to}",
     "auto-switch-tag-next": "Próxima",
+    "auto-switch-tag-same": "Mesma conta",
     "auto-switch-goto-accounts": "Ver o status e o registro de trocas em Contas ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Troca",

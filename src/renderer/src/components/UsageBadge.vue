@@ -370,11 +370,15 @@ const showFailover = computed(() => {
 })
 /** Profile id of the next account ('' = the built-in Default), or null. */
 const failoverNextId = ref<string | null>(null)
+/** Profile ids of rows holding the account already in use ('' = Default). */
+const failoverSameIds = ref<ReadonlySet<string>>(new Set())
 const failoverBusy = ref(false)
+const rowIdOf = (slotId: string): string => (slotId === DEFAULT_SLOT_ID ? '' : slotId)
 async function loadFailoverNext(): Promise<void> {
   const list = await quotaFailover.previewCandidates(props.agentKey)
   const next = list?.find((c) => c.excluded === null)
-  failoverNextId.value = next ? (next.slotId === DEFAULT_SLOT_ID ? '' : next.slotId) : null
+  failoverNextId.value = next ? rowIdOf(next.slotId) : null
+  failoverSameIds.value = new Set((list ?? []).filter((c) => c.excluded === 'same-account').map((c) => rowIdOf(c.slotId)))
 }
 const failoverModeTitle = computed(() => {
   if (failoverMode.value === 'notify') return t('usage.auto-switch-notify-only')
@@ -383,6 +387,9 @@ const failoverModeTitle = computed(() => {
 })
 function isFailoverNext(profileId: string): boolean {
   return showFailover.value && failoverMode.value !== 'off' && failoverNextId.value === profileId && activeProfileId.value !== profileId
+}
+function isFailoverSame(profileId: string): boolean {
+  return showFailover.value && failoverMode.value !== 'off' && failoverSameIds.value.has(profileId) && activeProfileId.value !== profileId
 }
 // A switch parked behind busy panes: the CLI-wide one, or this pane's own.
 const queuedSwitches = useQueuedAccountSwitches()
@@ -1035,6 +1042,7 @@ function acctTitle(profileId: string | null): string {
               </span>
               <span v-if="queuedHere && activeProfileId === ''" class="usage-acct-tag queued" data-testid="pop-tag-queued">{{ $t('usage.auto-switch-tag-queued', { to: queuedHere.to }) }}</span>
               <span v-else-if="isFailoverNext('')" class="usage-acct-tag" data-testid="pop-tag-next">{{ $t('usage.auto-switch-tag-next') }}</span>
+              <span v-else-if="isFailoverSame('')" class="usage-acct-tag" data-testid="pop-tag-same">{{ $t('usage.auto-switch-tag-same') }}</span>
               <span v-if="needText('')" class="usage-acct-need">{{ needText('') }}</span>
               <span v-else-if="acctSignedOut(null)" class="usage-acct-out">{{
                 $t('settings.accounts.cli.not-signed-in')
@@ -1099,6 +1107,7 @@ function acctTitle(profileId: string | null): string {
               </span>
               <span v-if="queuedHere && activeProfileId === p.id" class="usage-acct-tag queued" data-testid="pop-tag-queued">{{ $t('usage.auto-switch-tag-queued', { to: queuedHere.to }) }}</span>
               <span v-else-if="isFailoverNext(p.id)" class="usage-acct-tag" data-testid="pop-tag-next">{{ $t('usage.auto-switch-tag-next') }}</span>
+              <span v-else-if="isFailoverSame(p.id)" class="usage-acct-tag" data-testid="pop-tag-same">{{ $t('usage.auto-switch-tag-same') }}</span>
               <span v-if="needText(p.id)" class="usage-acct-need">{{ needText(p.id) }}</span>
               <span v-else-if="acctSignedOut(p.id)" class="usage-acct-out">{{
                 $t('settings.accounts.cli.not-signed-in')

@@ -21,8 +21,8 @@ export const EXECUTED_NOTICE_MS = 8_000
 export interface ChangeExecuted {
   kind?: string
   pane_id?: string
-  /** The chat summary's own words, in both languages it has. */
-  text?: { 'zh-TW'?: string; en?: string }
+  /** The chat summary's own words, by UI locale ("en" for a backend from before every locale). */
+  text?: Record<string, string | undefined>
 }
 
 /** The card in the chat card's own words (backend change_gate_text.window_card). */
@@ -59,7 +59,8 @@ export interface ChangeRequest {
   result?: { ok?: boolean; error_code?: string }[] | null
   created_at: number
   expires_at: number
-  card?: { 'zh-TW'?: ChangeCard; en?: ChangeCard }
+  /** The card by UI locale ("en" for a backend from before every locale). */
+  card?: Record<string, ChangeCard | undefined>
 }
 
 export type ChangeRequestError = '' | 'failed' | 'send'
@@ -103,11 +104,10 @@ export const FAILED_NOTICE_MS = 10_000
 
 const OPEN = new Set(['pending', 'deciding'])
 
-/** The card in the UI language: Traditional Chinese for any zh locale, else
- *  English (the two languages the chat card has). Without a card (an older
+/** The card in the UI language, else English. Without a card (an older
  *  backend) the request's own summary and item names stand in. */
 export function cardFor(request: ChangeRequest, locale: string): ChangeCard {
-  const card = request.card?.[locale.startsWith('zh') ? 'zh-TW' : 'en'] ?? request.card?.en
+  const card = request.card?.[locale] ?? request.card?.['en-US'] ?? request.card?.en
   if (card) return card
   return {
     title: request.summary ?? '',
@@ -286,7 +286,7 @@ export function useChangeRequests(
   const notify = useNotify()
   const offExecuted = backend.on(CHANGE_EXECUTED_EVENT, (raw) => {
     const done = raw as ChangeExecuted | null
-    const text = done?.text?.[String(i18n.global.locale.value).startsWith('zh') ? 'zh-TW' : 'en'] ?? done?.text?.en
+    const text = done?.text?.[String(i18n.global.locale.value)] ?? done?.text?.['en-US'] ?? done?.text?.en
     if (!text) return
     notify.toast(text, {
       type: 'success',

@@ -455,6 +455,43 @@ async def test_candidates_follow_the_stored_account_order(h: Harness) -> None:
     assert ordered[:3] == [b, a, c]
 
 
+def test_same_account_compares_ids_first_then_emails() -> None:
+    assert qf.same_account({"id": "u|org", "email": "a@x"}, {"id": "u|org", "email": "b@x"})
+    # One email, a personal and a team account: two accounts.
+    assert not qf.same_account({"id": "u|personal", "email": "a@x"}, {"id": "u|team", "email": "a@x"})
+    assert qf.same_account({"id": None, "email": "a@x"}, {"id": "u|org", "email": "a@x"})
+    assert not qf.same_account({"id": None, "email": None}, {"id": None, "email": None})
+
+
+def test_ranking_never_targets_a_slot_holding_the_account_in_use() -> None:
+    snapshots = {slot: snap("codex", [window("session", 10, 3600)]) for slot in ("cur", "twin", "other")}
+    rows = qf.rank_candidates(
+        slot_ids=list(snapshots), current_slot_id="cur", snapshots=snapshots,
+        login_states={}, tried=set(), now=NOW, slot_order=["twin", "other"], same_account_slots={"twin"},
+    )
+    assert [r["slotId"] for r in rows if r["excluded"] is None] == ["other"]
+    assert {r["slotId"]: r["excluded"] for r in rows if r["excluded"]} == {"cur": "current", "twin": "same-account"}
+
+
+@pytest.mark.asyncio
+async def test_candidates_skip_slots_holding_the_account_in_use(h: Harness) -> None:
+    twin = h.profile("codex", "Twin", secret=_codex_secret("me@example.com", "acct-me", 1))
+    live_twin = h.profile("codex", "Live", secret=_codex_secret("live@example.com", "acct-live", 1))
+    other = h.profile("codex", "Other", secret=_codex_secret("me@example.com", "acct-team", 1))
+    # The current (built-in Default) slot stores acct-me; the live login is acct-live.
+    h.vault.slot_secrets[("codex", "__default__")] = _codex_secret("me@example.com", "acct-me", 2)
+    h.vault.live_secrets = {"codex": _codex_secret("live@example.com", "acct-live", 2)}
+    for slot in (twin, live_twin, other):
+        h.headroom_reading("codex", slot, used=20)
+    h.store.set_slot_order("codex", [twin, live_twin, other])
+    rows = {r["slotId"]: r["excluded"] for r in await h.service.candidates("codex")}
+    assert rows[twin] == "same-account"
+    assert rows[live_twin] == "same-account"
+    # Same email, another account id: a different account, still a target.
+    assert rows[other] is None
+    assert rows["__default__"] == "current"
+
+
 # ── policy / budget persistence ─────────────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -1822,6 +1859,7 @@ async def test_scope_unknown_panes_stop_a_provider_bound_switch(h: Harness) -> N
     # A default-launched pane of a multi-provider store may use any provider
     # in the file; nothing observes which, so the run stops rather than guess.
     await h.service.set_policy("auto")
+    h.vault.emails = {}  # no account identity: none of these slots names the same account
     a = h.profile("opencode", "A", scope="anthropic")
     b = h.profile("opencode", "B", scope="anthropic")
     h.vault.slot_secrets[("opencode", a)] = "sa"
@@ -1879,6 +1917,7 @@ async def test_compound_default_round_trip_keeps_other_providers_and_one_budget(
 @pytest.mark.asyncio
 async def test_kilo_legacy_and_explicit_profiles_share_one_pool_and_one_budget(h: Harness) -> None:
     await h.service.set_policy("auto")
+    h.vault.emails = {}  # no account identity: none of these slots names the same account
     h.vault.slot_secrets[("kilo", "__default__")] = "sd"
     b = h.profile("kilo", "B")  # scope defaulted to the single declared one
     s = h.session()

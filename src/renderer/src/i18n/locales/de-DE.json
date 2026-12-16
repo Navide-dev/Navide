@@ -2439,7 +2439,7 @@
       "language-display": "Anzeigesprache",
       "language-system": "Wie System",
       "ui-scale": "Oberflächenskalierung",
-      "ui-scale-hint": "Die gesamte Oberfläche – Text, Symbole und Abstände – in jedem Fenster skalieren. Unabhängig von den Schriftgrößen in Terminal und Editor, die ihre eigenen Tastenkombinationen ⌘= / ⌘- behalten.",
+      "ui-scale-hint": "Die gesamte Oberfläche – Text, Symbole und Abstände – in jedem Fenster skalieren. Unabhängig von den Schriftgrößen in Bereichen und Editor: {keys} ändert in der formatierten Ansicht den Gesprächstext, im Terminal und Editor jeweils deren eigene Größe.",
       "restore-windows": "Fenster wiederherstellen",
       "restore-windows-hint": "Die Arbeitsbereichsfenster wieder öffnen, die beim letzten Beenden geöffnet waren.",
       "restore-windows-label": "Fenster beim nächsten Start wieder öffnen",
@@ -2475,7 +2475,7 @@
         "light": "Hell",
         "high-contrast": "Hoher Kontrast"
       },
-      "pane-text-hint": "In der formatierten Ansicht ändern ⌘= / ⌘- den Gesprächstext, im Terminal-Tab den Code- und Terminaltext. ⌘0 stellt den Standard wieder her.",
+      "pane-text-hint": "In der formatierten Ansicht ändern {keys} den Gesprächstext, im Terminal-Tab den Code- und Terminaltext. {reset} stellt den Standard wieder her.",
       "pane-text-chat": "Gesprächstext",
       "pane-text-chat-hint": "Gespräche und Live-Bildschirme in der formatierten Ansicht.",
       "pane-text-code": "Code und Terminal",
@@ -9276,6 +9276,7 @@
       },
       "excluded": {
         "current": "aktuelles Konto",
+        "same-account": "gleiches Konto wie das aktuelle",
         "signed-out": "nicht angemeldet",
         "expired": "Anmeldung abgelaufen",
         "login-pending": "wird angemeldet",
@@ -10035,6 +10036,7 @@
     "auto-switch-cancel": "Abbrechen",
     "auto-switch-tag-queued": "Wartet → {to}",
     "auto-switch-tag-next": "Nächstes",
+    "auto-switch-tag-same": "Gleiches Konto",
     "auto-switch-goto-accounts": "Status und Wechselprotokoll unter Konten ansehen ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Wechsel",

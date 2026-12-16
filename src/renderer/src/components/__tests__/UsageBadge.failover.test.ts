@@ -170,6 +170,22 @@ describe('UsageBadge ▸ when quota runs out', () => {
     expect(w.find('[data-testid="pop-tag-next"]').exists()).toBe(false)
   })
 
+  it('says a row holds the account in use instead of marking it next, and keeps it switchable', async () => {
+    fo.state.value = state('auto')
+    fo.previewCandidates.mockResolvedValue([current, { ...candB, slotId: '__default__', excluded: 'same-account' }, candB])
+    const w = mountBadge()
+    await open(w)
+    const same = w.findAll('[data-testid="pop-tag-same"]')
+    expect(same).toHaveLength(1)
+    expect(same[0].text()).toBe(i18n.global.t('usage.auto-switch-tag-same'))
+    const row = same[0].element.closest('.usage-acct') as HTMLButtonElement
+    expect(row.querySelector('.usage-acct-av.default')).not.toBeNull()
+    expect(row.disabled).toBe(false)
+    const next = w.findAll('[data-testid="pop-tag-next"]')
+    expect(next).toHaveLength(1)
+    expect(next[0].element.closest('.usage-acct')!.textContent).toContain('Account B')
+  })
+
   it('writes a mode change through the shared failover policy', async () => {
     fo.state.value = state('notify')
     const w = mountBadge()
