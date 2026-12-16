@@ -50,6 +50,12 @@ import {
   MIN_RESUME_CONCURRENCY,
   MAX_RESUME_CONCURRENCY,
   clampResumeConcurrency,
+  chatFontSize,
+  paneText,
+  setChatFontSize,
+  setPaneText,
+  setTerminalFontSize,
+  terminalFontSize,
 } from '@navide/terminal'
 import {
   DEFAULT_EDITOR_SETTING_KEY,
@@ -188,6 +194,7 @@ import SchedulerRunsSection from './settings/SchedulerRunsSection.vue'
 import MessageLogRetentionSection from './settings/MessageLogRetentionSection.vue'
 import PipelineLimitsSection from './settings/PipelineLimitsSection.vue'
 import VoiceSettingsSection from './settings/VoiceSettingsSection.vue'
+import PaneTextSettings from './settings/PaneTextSettings.vue'
 import { formatBytes } from '../lib/formatBytes'
 import { UI_SCALE_STEPS, formatUiScale, getUiScale, setUiScale } from '../lib/uiScale'
 import {
@@ -1230,6 +1237,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     group: t('settings.nav.language'),
     summary: t('settings.search.item.appearance-language.summary'),
     keywords: 'language locale 語言 繁體中文 english 日本語 japanese en-us zh-tw ja-jp 简体中文 한국어 español français deutsch português русский tiếng việt zh-cn ko-kr es-es fr-fr de-de pt-br ru-ru vi-vn',
+  },
+  {
+    id: 'appearance-pane-text',
+    tab: 'appearance',
+    section: 'appearance-pane-text',
+    title: t('settings.search.item.appearance-pane-text.title'),
+    group: t('settings.nav.appearance'),
+    summary: t('settings.search.item.appearance-pane-text.summary'),
+    keywords: 'pane text font size family color background conversation rich view code terminal monospace zoom 分格 文字 字型 字體 大小 顏色 背景 對話 美化 程式碼 終端 等寬',
   },
   {
     id: 'appearance-ui-scale',
@@ -2292,6 +2308,11 @@ async function exportSettingsBundle(): Promise<void> {
         language: currentLanguage.value,
         health_check_timeout_sec: healthCheckTimeoutSec.value,
         auto_restore_windows: autoRestoreWindows.value,
+        pane_text: {
+          chatFontSize: chatFontSize.value,
+          codeFontSize: terminalFontSize.value,
+          ...Object.fromEntries(Object.entries(paneText).map(([key, value]) => [key, value.value])),
+        },
       },
     }
     const result = await window.agentTeam.saveJson({
@@ -2331,6 +2352,15 @@ async function importSettingsBundle(): Promise<void> {
       if (typeof appearance.auto_restore_windows === 'boolean') {
         autoRestoreWindows.value = appearance.auto_restore_windows
         await onAutoRestoreChange()
+      }
+      const paneTextBundle = appearance.pane_text as Record<string, unknown> | undefined
+      if (paneTextBundle && typeof paneTextBundle === 'object') {
+        if (typeof paneTextBundle.chatFontSize === 'number') setChatFontSize(paneTextBundle.chatFontSize)
+        if (typeof paneTextBundle.codeFontSize === 'number') setTerminalFontSize(paneTextBundle.codeFontSize)
+        for (const key of Object.keys(paneText) as (keyof typeof paneText)[]) {
+          const value = paneTextBundle[key]
+          if (typeof value === 'string') setPaneText(key, value)
+        }
       }
     }
     if (resp.payload?.paths) settingsPaths.value = resp.payload.paths
@@ -5333,6 +5363,8 @@ watch(activeTab, (tab) => {
               </div>
             </div>
           </SettingsSection>
+
+          <PaneTextSettings />
 
           <SettingsSection :label="$t('settings.section.other')">
             <SettingsCard>

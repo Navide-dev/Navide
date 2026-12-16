@@ -1537,6 +1537,10 @@
         },
         "task-routing": {
           "summary": "設定每類工作照順序用哪個 CLI、模型和帳號。"
+        },
+        "appearance-pane-text": {
+          "title": "分格文字",
+          "summary": "對話文字，以及程式碼與終端的大小、字型和顏色。"
         }
       },
       "no-results": "找不到相符設定",
@@ -2468,6 +2472,33 @@
         "dark-forest": "森林",
         "light": "淺色",
         "high-contrast": "高對比"
+      },
+      "pane-text-hint": "在美化檢視按 ⌘= / ⌘- 調整對話文字，在終端分頁調整程式碼與終端；⌘0 恢復預設。",
+      "pane-text-chat": "對話文字",
+      "pane-text-chat-hint": "美化檢視的對話和即時畫面。",
+      "pane-text-code": "程式碼與終端",
+      "pane-text-code-hint": "終端分頁，以及對話裡的程式碼。",
+      "pane-text-size": "大小",
+      "pane-text-smaller": "縮小",
+      "pane-text-larger": "放大",
+      "pane-text-font": "字型",
+      "pane-text-font-default": "系統預設",
+      "pane-text-font-other": "其他字型…",
+      "pane-text-font-placeholder": "輸入字型名稱",
+      "pane-text-color": "文字顏色",
+      "pane-text-code-color-hint": "CLI 自己的彩色字照原樣。",
+      "pane-text-background": "背景色",
+      "pane-text-follow-theme": "跟隨主題",
+      "pane-text-chat-sample": "好，購物車頁也一起檢查。",
+      "pane-text-label": {
+        "chat-size": "對話文字大小",
+        "chat-font": "對話文字字型",
+        "chat-color": "對話文字顏色",
+        "chat-background": "對話背景色",
+        "code-size": "程式碼與終端文字大小",
+        "code-font": "程式碼與終端字型",
+        "code-color": "程式碼與終端文字顏色",
+        "code-background": "程式碼與終端背景色"
       }
     },
     "roles": {
@@ -7575,7 +7606,8 @@
       "other": "其他",
       "scheduler": "排程",
       "message-log": "訊息紀錄",
-      "pipelines": "流程"
+      "pipelines": "流程",
+      "pane-text": "分格文字"
     },
     "p2p": {
       "title": "連線",

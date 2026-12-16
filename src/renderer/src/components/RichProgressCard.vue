@@ -112,8 +112,8 @@ onBeforeUnmount(() => {
 }
 /* Columns and drawings line up only in a fixed-width font. */
 .rich-progress-line.aligned {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--font-sm);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(13px * var(--pane-code-scale, 1));
   white-space: pre;
   overflow-x: auto;
 }

@@ -1537,6 +1537,10 @@
         },
         "task-routing": {
           "summary": "Escolha, em ordem, com qual CLI, modelo e conta cada tipo de tarefa começa."
+        },
+        "appearance-pane-text": {
+          "title": "Texto do painel",
+          "summary": "Tamanho, fonte e cores do texto da conversa, do código e do terminal."
         }
       },
       "no-results": "Nenhuma configuração correspondente",
@@ -2468,6 +2472,33 @@
         "dark-forest": "Floresta",
         "light": "Claro",
         "high-contrast": "Alto contraste"
+      },
+      "pane-text-hint": "Na visualização formatada, ⌘= / ⌘- ajustam o texto da conversa; na aba Terminal, o do código e do terminal. ⌘0 restaura o padrão.",
+      "pane-text-chat": "Texto da conversa",
+      "pane-text-chat-hint": "Conversas e telas ao vivo da visualização formatada.",
+      "pane-text-code": "Código e terminal",
+      "pane-text-code-hint": "A aba Terminal e o código nas conversas.",
+      "pane-text-size": "Tamanho",
+      "pane-text-smaller": "Menor",
+      "pane-text-larger": "Maior",
+      "pane-text-font": "Fonte",
+      "pane-text-font-default": "Padrão do sistema",
+      "pane-text-font-other": "Outra fonte…",
+      "pane-text-font-placeholder": "Digite o nome de uma fonte",
+      "pane-text-color": "Cor do texto",
+      "pane-text-code-color-hint": "As cores próprias de cada CLI continuam iguais.",
+      "pane-text-background": "Fundo",
+      "pane-text-follow-theme": "Seguir o tema",
+      "pane-text-chat-sample": "Certo, também vou verificar a página do carrinho.",
+      "pane-text-label": {
+        "chat-size": "Tamanho do texto da conversa",
+        "chat-font": "Fonte da conversa",
+        "chat-color": "Cor do texto da conversa",
+        "chat-background": "Fundo da conversa",
+        "code-size": "Tamanho do texto do código e do terminal",
+        "code-font": "Fonte do código e do terminal",
+        "code-color": "Cor do texto do código e do terminal",
+        "code-background": "Fundo do código e do terminal"
       }
     },
     "roles": {
@@ -7575,7 +7606,8 @@
       "other": "Outros",
       "scheduler": "Agendador",
       "message-log": "Histórico de mensagens",
-      "pipelines": "Limites de pipelines"
+      "pipelines": "Limites de pipelines",
+      "pane-text": "Texto do painel"
     },
     "p2p": {
       "title": "Conexão",

@@ -1537,6 +1537,10 @@
         },
         "task-routing": {
           "summary": "Elige, por orden, con qué CLI, modelo y cuenta empieza cada tipo de tarea."
+        },
+        "appearance-pane-text": {
+          "title": "Texto del panel",
+          "summary": "Tamaño, fuente y colores del texto de la conversación, y del código y el terminal."
         }
       },
       "no-results": "No hay ajustes que coincidan",
@@ -2468,6 +2472,33 @@
         "dark-forest": "Bosque",
         "light": "Claro",
         "high-contrast": "Alto contraste"
+      },
+      "pane-text-hint": "En la vista formateada, ⌘= / ⌘- cambian el texto de la conversación; en la pestaña Terminal, el del código y el terminal. ⌘0 restablece el valor predeterminado.",
+      "pane-text-chat": "Texto de la conversación",
+      "pane-text-chat-hint": "Conversaciones y pantallas en vivo de la vista formateada.",
+      "pane-text-code": "Código y terminal",
+      "pane-text-code-hint": "La pestaña Terminal y el código de las conversaciones.",
+      "pane-text-size": "Tamaño",
+      "pane-text-smaller": "Más pequeño",
+      "pane-text-larger": "Más grande",
+      "pane-text-font": "Fuente",
+      "pane-text-font-default": "Predeterminada del sistema",
+      "pane-text-font-other": "Otra fuente…",
+      "pane-text-font-placeholder": "Escribe el nombre de una fuente",
+      "pane-text-color": "Color del texto",
+      "pane-text-code-color-hint": "Los colores propios de cada CLI no cambian.",
+      "pane-text-background": "Fondo",
+      "pane-text-follow-theme": "Seguir el tema",
+      "pane-text-chat-sample": "Vale, también reviso la página del carrito.",
+      "pane-text-label": {
+        "chat-size": "Tamaño del texto de la conversación",
+        "chat-font": "Fuente de la conversación",
+        "chat-color": "Color del texto de la conversación",
+        "chat-background": "Fondo de la conversación",
+        "code-size": "Tamaño del texto del código y el terminal",
+        "code-font": "Fuente del código y el terminal",
+        "code-color": "Color del texto del código y el terminal",
+        "code-background": "Fondo del código y el terminal"
       }
     },
     "roles": {
@@ -7575,7 +7606,8 @@
       "other": "Otros",
       "scheduler": "Programador",
       "message-log": "Historial de mensajes",
-      "pipelines": "Límites de pipelines"
+      "pipelines": "Límites de pipelines",
+      "pane-text": "Texto del panel"
     },
     "p2p": {
       "title": "Conexión",

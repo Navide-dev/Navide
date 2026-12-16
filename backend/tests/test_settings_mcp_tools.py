@@ -388,6 +388,8 @@ def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
     ("agent_message_log.retention_days", "b"),
     ("guard.enabled", "b"),
     ("agent-team:language", "a"),
+    ("paneText.chat.fontSize", "a"),
+    ("paneText.code.color", "a"),
     ("agentTeam.resources.diskFreeGb", "b"),
     ("agentTeam.systemNotifyEnabled", "b"),
     ("agentTeam.voiceInputEnabled", "a"),
@@ -429,6 +431,24 @@ async def test_the_ui_language_is_read_set_and_cleared_to_follow_the_system(env:
     assert (cleared["status"], cleared["value"]) == ("applied", None)
     assert key not in env.ui.get()
     assert env.broadcasts[-1]["payload"]["settings"] == {key: None}
+
+
+async def test_pane_text_is_set_by_an_agent_and_cleared_to_follow_the_theme(env: Env) -> None:
+    size, font, color = "paneText.chat.fontSize", "paneText.code.fontFamily", "paneText.code.background"
+    assert (await tools.settings_get(size, None))["setting"]["value"] == 14
+    assert (await tools.settings_get("paneText.code.fontSize", None))["setting"]["value"] == 12
+    out = await tools.settings_set(size, 16, "the user wants bigger text", None)
+    assert (out["status"], out["value"]) == ("applied", 16)
+    out = await tools.settings_set(font, " JetBrains Mono ", "r", None)
+    assert (out["status"], out["value"]) == ("applied", "JetBrains Mono")
+    out = await tools.settings_set(color, "#F6F8FA", "r", None)
+    assert (out["status"], out["value"]) == ("applied", "#f6f8fa")
+    assert {k: env.ui.get()[k] for k in (size, font, color)} == {size: 16, font: "JetBrains Mono", color: "#f6f8fa"}
+    for key, bad in ((color, "red"), (color, "#fff"), (font, 'Evil"; }'), (font, ""), (size, 0)):
+        assert (await tools.settings_set(key, bad, "x", None))["error_code"] == "invalid-value", (key, bad)
+    cleared = await tools.settings_set(color, None, "the user wants the theme colour back", None)
+    assert (cleared["status"], cleared["value"]) == ("applied", None)
+    assert color not in env.ui.get()
 
 
 async def test_list_filters_and_get_shows_recent_changes(env: Env) -> None:
