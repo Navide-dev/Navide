@@ -2833,29 +2833,60 @@ class CredentialVault:
 
     def release_account_home(self, agent_key: str, slot_id: str, store) -> bool:
         """Before ``slot_id`` is deleted: if its login is the real home's,
-        hand the real home to the built-in Default so it never belongs to no
-        account. The leaving login goes to the Trash; Default's own login (in
-        its account home) moves into the real home, or with none the real
-        home is left signed out. Raises on failure — the caller then does not
-        delete the account. Returns True when ownership moved. Blocking; call
-        inside ``switch_lock(agent_key)``."""
+        hand the real home to the active account (or, when that has no home
+        of its own, the built-in Default) so it never belongs to no account.
+        The leaving login goes to the Trash; the heir's login moves into the
+        real home, or with none the real home is left signed out. The heir's
+        old home becomes a link to the real home, so a pane running on it
+        keeps working. Raises on failure — the caller then does not delete
+        the account. Returns True when ownership moved. Blocking; call inside
+        ``switch_lock(agent_key)``."""
         if slot_id == DEFAULT_SLOT_ID or not self.owns_account_home(agent_key, slot_id):
             return False
+        active = str(store.list()["defaults"].get(agent_key) or DEFAULT_SLOT_ID)
+        heir = active if active != slot_id and self._own_account_home_dir(agent_key, active) else DEFAULT_SLOT_ID
         live = self.real_account_home(agent_key).joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
-        default_home = Path(canonical_path_str(
-            self.slot_dir(agent_key, DEFAULT_SLOT_ID) / ACCOUNT_HOME_DIRNAME
-        ))
-        default_login = default_home.joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
+        heir_home = self._slot_account_home(agent_key, heir)
+        heir_login = heir_home.joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
+        own_home = self._own_account_home_dir(agent_key, heir)
         if live.exists() or live.is_symlink():
             osplat.move_to_trash(os.fspath(live))
-        if default_login.is_file():
+        if own_home and heir_login.is_file() and not heir_login.is_symlink():
             live.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(default_login, live)
-        store.set_home_owner(agent_key, DEFAULT_SLOT_ID)
-        if default_home.is_dir():
-            # Default's own home is the real one now; its leftover links go.
-            osplat.move_to_trash(os.fspath(default_home))
+            os.replace(heir_login, live)
+        store.set_home_owner(agent_key, heir)
+        if own_home:
+            # The heir's own home is the real one now; its leftover links go.
+            osplat.move_to_trash(os.fspath(heir_home))
+            self.redirect_account_home(agent_key, heir, self.real_account_home(agent_key))
         return True
+
+    def _own_account_home_dir(self, agent_key: str, slot_id: str) -> bool:
+        """A real account-home folder (not a redirect left by a delete)."""
+        home = self._slot_account_home(agent_key, slot_id)
+        return home.is_dir() and not home.is_symlink()
+
+    def _slot_account_home(self, agent_key: str, slot_id: str) -> Path:
+        return Path(canonical_path_str(self.slot_dir(agent_key, slot_id) / ACCOUNT_HOME_DIRNAME))
+
+    def active_account_home(self, agent_key: str, store) -> Path:
+        """The home the active account's login is in: its own, or the real
+        one (the owner's, and the fallback for an API key account)."""
+        active = str(store.list()["defaults"].get(agent_key) or DEFAULT_SLOT_ID)
+        if not self.owns_account_home(agent_key, active) and self._own_account_home_dir(agent_key, active):
+            return self._slot_account_home(agent_key, active)
+        return self.real_account_home(agent_key)
+
+    def redirect_account_home(self, agent_key: str, slot_id: str, target: Path) -> None:
+        """Leave a link where ``slot_id``'s home was, to ``target``: a pane
+        still running on that home (its CODEX_HOME link or KIMI_CODE_HOME)
+        then reads ``target``'s login instead of losing its own."""
+        link = self._slot_account_home(agent_key, slot_id)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if link.is_symlink():
+            link.unlink()
+        if not link.exists():
+            os.symlink(os.fspath(target), os.fspath(link), target_is_directory=True)
 
     def make_account_home(self, agent_key: str, slot_id: str) -> None:
         """An empty home for a login account with no login yet (migration:

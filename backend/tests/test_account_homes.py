@@ -5,6 +5,7 @@ their own account side by side, and a switch moves no credential."""
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 import base64
 import json
 import os
@@ -561,3 +562,82 @@ def test_the_installed_backend_migrates(real_root, monkeypatch: pytest.MonkeyPat
     assert vault.account_homes_allowed() is True
     assert {r.slot_id: r.action for r in migration.migrate(vault, store, "codex")}[b] == migration.MIGRATED
     assert vault.account_home_single_login("codex") is True
+
+
+# ---- deleting never waits for a pane (as in v0.2.57) ---------------------
+
+def _fake_pane(monkeypatch: pytest.MonkeyPatch, tid: str, profile_id: str) -> SimpleNamespace:
+    term = SimpleNamespace(
+        id=tid, pane_id="pane-" + tid, agent_key="codex", closed=False,
+        metadata={"profile_id": profile_id, "credential_source": "account-dir"},
+    )
+    owner = SimpleNamespace(terminals={tid: term})
+    monkeypatch.setitem(app._PTY_OWNERS, tid, owner)
+    return term
+
+
+@pytest.mark.asyncio
+async def test_deleting_an_account_a_pane_runs_on_moves_that_pane_to_the_active_one(
+    layout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    vault, store, a, b, c = _signed_in_layout(layout)
+    manager = CodexHomeManager(
+        real_home=vault.real_account_home("codex"), panes_root=tmp_path / "panes",
+        managed_skills_root=tmp_path / "skills",
+    )
+    pane = manager.prepare("pane-c", auth_source=vault.account_home_secret_path("codex", c))
+    term = _fake_pane(monkeypatch, "t-c", c)
+
+    await ws_handlers.delete_cli_profile(c, "codex")
+
+    assert store.get(c) is None
+    # The running pane keeps a login: the active account's (A, in ~/.codex).
+    assert (pane / "auth.json").read_text() == _codex_auth("a")
+    assert term.metadata["profile_id"] == a
+    assert term.metadata["credential_source"] == "vault"
+    # A restart with the deleted account as its pin follows the active one.
+    assert account_homes.spawn_slot(vault, store, "codex", c, "pane-c") == (a, False)
+
+
+@pytest.mark.asyncio
+async def test_deleting_the_home_owner_hands_the_home_to_the_active_account(
+    layout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    vault, store, a, b, c = _signed_in_layout(layout)
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    trashed: list[str] = []
+
+    def fake_trash(path: str) -> None:
+        trashed.append(path)
+        os.replace(path, trash / f"{len(trashed)}-{Path(path).name}")
+
+    monkeypatch.setattr("agent_team_backend.osplat.move_to_trash", fake_trash)
+    manager = CodexHomeManager(
+        real_home=vault.real_account_home("codex"), panes_root=tmp_path / "panes",
+        managed_skills_root=tmp_path / "skills",
+    )
+    on_b = manager.prepare("pane-b", auth_source=vault.account_home_secret_path("codex", b))
+    on_a = manager.prepare("pane-a", auth_source=vault.real_account_home("codex") / "auth.json")
+    term = _fake_pane(monkeypatch, "t-a", a)
+    store.set_default("codex", b)
+
+    await ws_handlers.delete_cli_profile(a, "codex")
+
+    assert store.get(a) is None
+    assert store.get_home_owner("codex") == b
+    live = vault.real_account_home("codex") / "auth.json"
+    assert live.read_text() == _codex_auth("b")
+    assert (trash / "1-auth.json").read_text() == _codex_auth("a")
+    # Both panes now read B's one login, and B's reads and writes are the real home's.
+    assert (on_b / "auth.json").read_text() == _codex_auth("b")
+    assert (on_a / "auth.json").read_text() == _codex_auth("b")
+    assert vault.read_slot("codex", b).secret == _codex_auth("b")
+    assert vault.account_home_spawn_env("codex", b) == ({}, ["CODEX_HOME"])
+    assert term.metadata["profile_id"] == b
+    # Deleting the next owner hands the home on again, not through the link.
+    store.set_default("codex", c)
+    await ws_handlers.delete_cli_profile(b, "codex")
+    assert store.get_home_owner("codex") == c
+    assert live.read_text() == _codex_auth("c")
+    assert (on_a / "auth.json").read_text() == _codex_auth("c")

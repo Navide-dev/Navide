@@ -3237,17 +3237,10 @@ async def delete_cli_profile(profile_id: str, agent_key: str = "") -> dict:
         homes = callable(release_home) and await vault_to_thread(
             app.credential_vault.account_home_single_login, agent_key
         )
-        if homes:
-            # codex / kimi with a config home per account: a pane on this
-            # account's home would lose its login with it.
-            home_panes = _running_profile_terminals(agent_key, profile_id)
-            if home_panes:
-                raise ProfileDeleteRefused(
-                    "ACCOUNT_DIR_IN_USE",
-                    f"{len(home_panes)} running {agent_key} pane(s) use this "
-                    "account's own config dir; close them before deleting it",
-                    {"count": len(home_panes), "agent_key": agent_key},
-                )
+        # codex / kimi with a config home per account: deleting never waits
+        # for a pane (as before account homes). A pane still on this account
+        # follows the active account once it is gone (below).
+        home_panes = _running_profile_terminals(agent_key, profile_id) if homes else []
         if homes and await vault_to_thread(app.credential_vault.owns_account_home, agent_key, profile_id):
             # This account's login IS the CLI's real home: hand it to
             # Default first, as for claude below.
@@ -3311,6 +3304,10 @@ async def delete_cli_profile(profile_id: str, agent_key: str = "") -> dict:
             raise ProfileDeleteRefused("BAD_REQUEST", _profile_error(err)) from err
         except HomeOwnerError as err:
             raise ProfileDeleteRefused("HOME_OWNER", _profile_error(err)) from err
+        if home_panes:
+            await vault_to_thread(
+                _follow_active_after_delete, agent_key, profile_id, home_panes
+            )
     await _broadcast_profiles_changed("delete")
     return doc
 
@@ -3352,6 +3349,37 @@ def _running_home_terminals(profile_id: str) -> list[str]:
         if metadata.get("profile_id") == profile_id or not metadata.get(ACCOUNT_DIR_METADATA_KEY):
             running.append(tid)
     return running
+
+
+def _follow_active_after_delete(agent_key: str, profile_id: str, terminal_ids: list[str]) -> None:
+    """Panes still running on a deleted codex / kimi account follow the
+    active account: where its home was, a link to the active account's home
+    (the pane keeps its CODEX_HOME link or KIMI_CODE_HOME), and the panes
+    are filed under the active account again. Never raises."""
+    from . import app
+
+    vault, store = app.credential_vault, app.cli_profiles_store
+    try:
+        if not vault.owns_account_home(agent_key, profile_id):
+            vault.redirect_account_home(
+                agent_key, profile_id, vault.active_account_home(agent_key, store)
+            )
+    except Exception as err:  # noqa: BLE001 — the delete itself is done
+        app.log.warning(
+            "linking the deleted %s account's home to the active one failed: %s",
+            agent_key, type(err).__name__,
+        )
+    active = str(store.list()["defaults"].get(agent_key) or DEFAULT_SLOT_ID)
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        if tid not in terminal_ids:
+            continue
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if term is None:
+            continue
+        term.metadata["profile_id"] = active
+        if term.metadata.get("credential_source") == "account-dir":
+            term.metadata["credential_source"] = "vault"
 
 
 def _running_profile_terminals(agent_key: str, profile_id: str) -> list[str]:
