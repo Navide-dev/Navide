@@ -326,3 +326,78 @@ def test_linux_secret_service_failure_falls_back_to_the_file(tmp_path: Path) -> 
     assert _slot_file(vault).exists()
     assert vault.read_slot("codex", SLOT).secret == secret
     assert vault.slot_secrets_in_plain_file() is True
+
+
+# ── store-then-file read for retired slots (line C's qwen migration) ────────
+
+
+def test_read_and_discard_slot_document_reach_both_places(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    # In the store (a copy this branch already moved) ...
+    stored = _fake_secret("q1")
+    vault._write_slot_document("qwen", "s1", stored)
+    assert vault.read_slot_document("qwen", "s1", "credential.json") == stored
+    # ... or still a file, named explicitly once the vendor stops declaring one.
+    legacy = vault.slot_dir("qwen", "s2") / "credential.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(_fake_secret("q2"), encoding="utf-8")
+    assert vault.read_slot_document("qwen", "s2", "credential.json") == _fake_secret("q2")
+
+    assert vault.discard_slot_document("qwen", "s1", "credential.json") is True
+    assert vault.discard_slot_document("qwen", "s2", "credential.json") is True
+    assert trash.trashed == [legacy]
+    assert sec.items == {}
+    assert vault.read_slot_document("qwen", "s1", "credential.json") is None
+    assert vault.discard_slot_document("qwen", "s1", "credential.json") is False
+
+
+# ── one-time Trash notice ───────────────────────────────────────────────────
+
+
+class _Kv:
+    def __init__(self) -> None:
+        self.data: dict = {}
+
+    def kv_get(self, key):
+        return self.data.get(key)
+
+    def kv_set(self, key, value, *, now):
+        self.data[key] = value
+
+
+async def test_migrate_slot_secrets_counts_trashed_files(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    assert await vault.migrate_slot_secrets() == 0
+    path = _slot_file(vault)
+    path.parent.mkdir(parents=True)
+    path.write_text(_fake_secret("a"), encoding="utf-8")
+    assert await vault.migrate_slot_secrets() == 1
+    assert await vault.migrate_slot_secrets() == 0
+
+
+def test_trash_notice_shows_exactly_once() -> None:
+    from agent_team_backend.credential_vault import record_slot_trash_notice, take_slot_trash_notice
+
+    db = _Kv()
+    assert take_slot_trash_notice(db, now=1) is False
+    record_slot_trash_notice(db, now=2)
+    assert take_slot_trash_notice(db, now=3) is True
+    assert take_slot_trash_notice(db, now=4) is False
+
+
+async def test_trash_notice_handler_answers_once_after_the_move(monkeypatch) -> None:
+    from agent_team_backend import app, ws_handlers
+    from agent_team_backend.credential_vault import record_slot_trash_notice
+
+    sent: list = []
+
+    class _Session:
+        async def send_json(self, data):
+            sent.append(data)
+
+    app.slot_migration_finished.set()
+    record_slot_trash_notice(app.database, now=1)
+    handler = ws_handlers.cli_profiles_sign_in_trash_notice
+    await handler(_Session(), "m1", "cli_profiles.sign_in_trash_notice", {})
+    await handler(_Session(), "m2", "cli_profiles.sign_in_trash_notice", {})
+    assert [m["payload"]["show"] for m in sent] == [True, False]

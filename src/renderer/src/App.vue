@@ -417,6 +417,7 @@ const SlotTasker = defineAsyncComponent(() => import('./components/TaskerPanel.v
 const SlotMessages = defineAsyncComponent(() => import('./components/AgentMessagesPanel.vue'))
 import { pickWhatsNew, pickWhatsNewOnDemand, type WhatsNewEntry } from './lib/whatsNew'
 import { showPortableRemovalNotice } from './lib/portableRemovalNotice'
+import { showSignInTrashNotice } from './lib/signInTrashNotice'
 import type { TourPrepare } from './lib/tours'
 import { useReleaseTour } from './composables/useReleaseTour'
 import { useWelcomeTour, welcomeActionTimes } from './composables/useWelcomeTour'
@@ -956,6 +957,7 @@ async function checkOnboarding(): Promise<void> {
     }
     cliHealthGuide.value = cliHealthGuideForLaunch(resp.payload)
     void showPortableRemovalNotice(backend, notifyRestore.toast, (key) => i18n.global.t(key))
+    void showSignInTrashNotice(backend, notifyRestore.toast, (key) => i18n.global.t(key))
   } catch (e) {
     console.warn('[onboarding] status check failed; failing open and retrying:', e)
     // If the check fails, don't lock the user out — fail open.

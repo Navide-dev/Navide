@@ -100,7 +100,7 @@ class CredentialStores:
         if scope is not None:
             secret = vault._extract(agent_key, secret, scope)
         if scope is None and len(spec.account_switch.scopes) > 1 and slot_id == "__default__":
-            current = LiveCredentials(vault._read_slot_document(agent_key, slot_id))
+            current = LiveCredentials(vault.read_slot_document(agent_key, slot_id))
         else:
             current = vault.read_slot(agent_key, slot_id, scope=scope)
         vendor_root = vault._root / agent_key

@@ -280,6 +280,10 @@ codex_home_manager = CodexHomeManager()
 cli_profiles_store = CliProfilesStore(db=database)
 from .credential_store import CredentialStores, active_store_metadata, managed_watch_path
 
+# Set once the startup move of sign-in copies into the OS secret store has
+# finished (whatever its outcome); the main window's one-time Trash notice
+# waits for it.
+slot_migration_finished = asyncio.Event()
 credential_vault = CredentialVault(
     stores=CredentialStores(database, active_store_metadata),
     home_owner=cli_profiles_store.get_home_owner,
@@ -3745,7 +3749,15 @@ async def _start_log_watcher() -> None:
     # plain slot files into the OS secret store (verified, old file to the
     # Trash). Never raises.
     async def _promote_then_single_login() -> None:
-        await credential_vault.migrate_slot_secrets()
+        try:
+            if await credential_vault.migrate_slot_secrets():
+                from .credential_vault import record_slot_trash_notice
+
+                await asyncio.to_thread(record_slot_trash_notice, database, now=int(time.time()))
+        except Exception as err:  # noqa: BLE001
+            log.warning("recording the sign-in copy notice failed: %s", err)
+        finally:
+            slot_migration_finished.set()
         await credential_vault.promote_profile_home_secrets(cli_profiles_store)
         from .claude_login_migration import run_at_startup
 

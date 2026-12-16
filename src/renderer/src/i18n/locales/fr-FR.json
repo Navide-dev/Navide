@@ -8146,6 +8146,7 @@
         "hint": "Cliquez sur « Se connecter » ou « + Nouveau compte » pour ouvrir un pane de connexion temporaire ; il se ferme une fois l’autorisation donnée dans le navigateur. « Passer à ce compte » bascule la connexion active de ce CLI sur ce compte, que les nouveaux panes utilisent. Les panes en cours terminent leur tour, puis redémarrent sur le nouveau compte en reprenant leurs conversations.",
         "hint-detail": "Tous les comptes partagent votre dossier personnel ; les sessions et l’historique sont donc conservés. Changer de compte échange les identifiants stockés sur place, et une connexion ne touche jamais le compte actif.",
         "plain-file-notice": "Cet ordinateur ne dispose pas de trousseau de mots de passe système. Vos connexions enregistrées sont donc conservées dans un fichier que seul votre compte utilisateur peut ouvrir. Pour mieux les protéger, installez un trousseau comme GNOME Keyring et la commande secret-tool, puis redémarrez Navide.",
+        "sign-ins-trashed": "Les anciennes copies de vos connexions ont été placées dans la corbeille. Videz la corbeille pour les supprimer définitivement.",
         "hint-more": "Détails",
         "login-no-workspace": "Ouvrez d’abord un espace de travail – la connexion lance un pane de connexion temporaire.",
         "login-spawn-failed": "Impossible de démarrer le pane de connexion.",

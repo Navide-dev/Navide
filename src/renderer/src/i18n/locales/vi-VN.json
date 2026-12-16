@@ -8146,6 +8146,7 @@
         "hint": "Nhấp “Đăng nhập” hoặc “+ Tài khoản mới” để mở một pane đăng nhập tạm thời; pane sẽ đóng khi bạn ủy quyền trong trình duyệt. “Chuyển sang tài khoản này” chuyển đăng nhập hiện tại của CLI này sang tài khoản đó, và các pane mới sẽ dùng nó. Các pane đang chạy sẽ làm xong lượt hiện tại, rồi khởi động lại bằng tài khoản mới và tiếp tục các cuộc trò chuyện.",
         "hint-detail": "Mọi tài khoản dùng chung thư mục home của bạn, nên session và lịch sử được giữ nguyên; khi chuyển tài khoản, thông tin xác thực đã lưu được hoán đổi tại chỗ và việc đăng nhập không bao giờ đụng tới tài khoản đang hoạt động.",
         "plain-file-notice": "Máy tính này không có kho mật khẩu hệ thống, nên các lần đăng nhập đã lưu được giữ trong một tệp chỉ tài khoản người dùng của bạn mở được. Để bảo vệ chúng tốt hơn, hãy cài một trình quản lý khóa như GNOME Keyring và lệnh secret-tool, rồi khởi động lại Navide.",
+        "sign-ins-trashed": "Các bản sao đăng nhập cũ đã được chuyển vào thùng rác. Hãy dọn sạch thùng rác để xóa hẳn chúng.",
         "hint-more": "Chi tiết",
         "login-no-workspace": "Hãy mở một workspace trước — đăng nhập sẽ khởi chạy một pane đăng nhập tạm thời.",
         "login-spawn-failed": "Không khởi động được pane đăng nhập.",

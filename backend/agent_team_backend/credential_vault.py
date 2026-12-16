@@ -683,6 +683,25 @@ def legacy_claude_keychain_service(config_dir: Path | str) -> str:
     return f"{CLAUDE_LIVE_KEYCHAIN_SERVICE}-{digest[:8]}"
 
 
+#: navide.db key: the slot migration moved old copies to the Trash and the
+#: main window has not said so yet.
+SLOT_TRASH_NOTICE_KV_KEY = "credential-vault:slot-trash-notice"
+
+
+def record_slot_trash_notice(db, *, now: int) -> None:
+    db.kv_set(SLOT_TRASH_NOTICE_KV_KEY, {"pending": True}, now=now)
+
+
+def take_slot_trash_notice(db, *, now: int) -> bool:
+    """True exactly once after a migration trashed something; marked shown in
+    the same call."""
+    state = db.kv_get(SLOT_TRASH_NOTICE_KV_KEY)
+    if not isinstance(state, dict) or not state.get("pending"):
+        return False
+    db.kv_set(SLOT_TRASH_NOTICE_KV_KEY, {"pending": False}, now=now)
+    return True
+
+
 @dataclass
 class LiveCredentials:
     """A point-in-time credential snapshot for one agent.
@@ -773,8 +792,8 @@ class CredentialVault:
             return False
         return self._secret_tool is None or self._secret_service_failed
 
-    def _slot_secret_path(self, agent_key: str, slot_id: str) -> Path:
-        return self.slot_dir(agent_key, slot_id) / _SLOT_FILES[agent_key]
+    def _slot_secret_path(self, agent_key: str, slot_id: str, slot_file: str | None = None) -> Path:
+        return self.slot_dir(agent_key, slot_id) / (slot_file or _SLOT_FILES[agent_key])
 
     def _slot_store_marker(self, agent_key: str, slot_id: str) -> Path:
         path = self._slot_secret_path(agent_key, slot_id)
@@ -843,14 +862,36 @@ class CredentialVault:
             return False
         return True
 
-    def _read_slot_document(self, agent_key: str, slot_id: str) -> str | None:
+    def read_slot_document(
+        self, agent_key: str, slot_id: str, slot_file: str | None = None
+    ) -> str | None:
         """A non-claude slot's whole stored document: the OS store first, then
-        a file not yet migrated (or written where no store exists)."""
+        a file not yet migrated (or written where no store exists). The one
+        store-then-file slot read; ``slot_file`` names the file for a vendor
+        that no longer declares one (a retired slot read once by a migration)."""
         if self._slot_store() != "file":
             value = self._store_read(agent_key, slot_id)
             if value is not None:
                 return value
-        return _read_private_text(self._slot_secret_path(agent_key, slot_id))
+        return _read_private_text(self._slot_secret_path(agent_key, slot_id, slot_file))
+
+
+    def discard_slot_document(
+        self, agent_key: str, slot_id: str, slot_file: str | None = None
+    ) -> bool:
+        """Remove a slot's stored copy wherever it is: the OS store item is
+        deleted and a file goes to the Trash (raises when the volume has no
+        usable Trash; the file then stays). False when there was neither."""
+        found = False
+        if self._slot_store() != "file" and self._store_read(agent_key, slot_id) is not None:
+            self._store_delete(agent_key, slot_id)
+            found = True
+        path = self._slot_secret_path(agent_key, slot_id, slot_file)
+        path.with_name(path.name + SLOT_STORE_MARKER_SUFFIX).unlink(missing_ok=True)
+        if path.is_file():
+            self._trash(path)
+            found = True
+        return found
 
     def _write_slot_document(self, agent_key: str, slot_id: str, secret: str | None) -> None:
         path = self._slot_secret_path(agent_key, slot_id)
@@ -920,11 +961,13 @@ class CredentialVault:
         _write_private(self._slot_store_marker(agent_key, slot_id), self._slot_service(agent_key, slot_id))
         return self._trash_file(path)
 
-    async def migrate_slot_secrets(self) -> None:
+    async def migrate_slot_secrets(self) -> int:
         """Startup wrapper: ``migrate_slot_files_to_secret_store`` per agent,
-        under that agent's ``switch_lock``. Never raises."""
+        under that agent's ``switch_lock``. Never raises. Returns how many
+        files went to the Trash."""
+        total = 0
         if self._slot_store() == "file":
-            return
+            return total
         for agent_key in list(_SLOT_FILES):
             if agent_key == "claude":
                 continue
@@ -934,9 +977,11 @@ class CredentialVault:
                         self.migrate_slot_files_to_secret_store, [agent_key]
                     )
                 if moved:
+                    total += moved
                     log.info("moved %d %s sign-in copies into the secret store", moved, agent_key)
             except Exception as err:  # noqa: BLE001
                 log.warning("slot migration for %s failed: %s", agent_key, err)
+        return total
 
     def require_store_mutation(self, agent_key: str) -> None:
         if self.stores is not None:
@@ -1417,7 +1462,7 @@ class CredentialVault:
                     account = None
             return LiveCredentials(secret=secret, account=account)
         scope = self._require_scope(agent_key, scope)
-        stored = self._read_slot_document(agent_key, slot_id)
+        stored = self.read_slot_document(agent_key, slot_id)
         if scope is not None:
             # A per-provider slot document has the vendor's own shape, one
             # key per scope, so the reserved ``__default__`` slot can park
@@ -1497,7 +1542,7 @@ class CredentialVault:
         scope = self._require_scope(agent_key, scope)
         if scope is not None:
             merged = self._merge(
-                agent_key, self._read_slot_document(agent_key, slot_id), scope, creds.secret
+                agent_key, self.read_slot_document(agent_key, slot_id), scope, creds.secret
             )
             self._write_slot_document(agent_key, slot_id, merged)
             return
@@ -1978,7 +2023,7 @@ class CredentialVault:
             if agent_key == "claude":
                 if self.read_slot("claude", slot_id).secret is None:
                     return False
-            elif self._read_slot_document(agent_key, slot_id) is None:
+            elif self.read_slot_document(agent_key, slot_id) is None:
                 return False
             slot = self.slot_dir(agent_key, slot_id)
             if agent_key == "claude":

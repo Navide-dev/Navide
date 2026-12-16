@@ -56,10 +56,10 @@ PINNED = {
     # other vendor, and claude with single login off, take the old code.
     # Re-pinned 2026-12-16 (user-approved CLI credential standard, 0.2.58
     # line A): a non-claude slot's copy moves from a 0600 file into the OS
-    # secret store (``_read_slot_document`` / ``_write_slot_document``), same
+    # secret store (``read_slot_document`` / ``_write_slot_document``), same
     # item naming as claude's slot. The claude branches are unchanged.
-    "CredentialVault.read_slot": "66eddc47d04616f9a0c6422f5e717d5964e772ce6d703fd4f53f416f199312e9",
-    "CredentialVault.write_slot": "474c34bfc2ae6397bb7bbf19a47fdede602d3c206f260236b41ab3c29cdf6897",
+    "CredentialVault.read_slot": "bad42dcdc8f3544a0f504e6a19ee9025881e73308fb6261c8c5ac60d9be8385b",
+    "CredentialVault.write_slot": "4115442be3bef5514e3a1b9ee619c337cf1102d42dd40402b845c4a913abdb30",
 }
 
 #: The owner-only file writer slots use off macOS (and on macOS for files), as

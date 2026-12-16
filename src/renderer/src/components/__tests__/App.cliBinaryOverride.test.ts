@@ -68,6 +68,7 @@ function harness(
     // checkOnboarding calls this module-level import last; without it the
     // eval'd copy threw a ReferenceError into its own fail-open catch.
     showPortableRemovalNotice: vi.fn(async () => {}),
+    showSignInTrashNotice: vi.fn(async () => {}),
     i18n: { global: { t: (key: string, params?: Record<string, unknown>) => `${key} ${JSON.stringify(params ?? {})}` } },
   }
   const checkOnboarding = new Function(...Object.keys(deps), `${javascript}; return checkOnboarding`)(
@@ -76,6 +77,7 @@ function harness(
   return {
     checkOnboarding, send, settings, cliHealthGuide, toast: deps.notifyRestore.toast,
     retry: deps.scheduleOnboardingRetry, portableNotice: deps.showPortableRemovalNotice,
+    trashNotice: deps.showSignInTrashNotice,
   }
 }
 
@@ -104,11 +106,12 @@ describe('legacy agentTeam.cliBinary.<key> values move to the backend', () => {
   })
 
   it('finishes without falling into the fail-open path', async () => {
-    const { checkOnboarding, retry, portableNotice } = harness(statusWith(noFindings), statusWith(noFindings), {})
+    const { checkOnboarding, retry, portableNotice, trashNotice } = harness(statusWith(noFindings), statusWith(noFindings), {})
 
     await checkOnboarding()
 
     expect(portableNotice).toHaveBeenCalledTimes(1)
+    expect(trashNotice).toHaveBeenCalledTimes(1)
     expect(retry).not.toHaveBeenCalled()
   })
 

@@ -2976,6 +2976,24 @@ async def cli_profiles_portable_removal_notice(session: "Session", msg_id: str, 
     await session.send_json(make_response(msg_id, msg_type, {"show": show}))
 
 
+@handler("cli_profiles.sign_in_trash_notice")
+async def cli_profiles_sign_in_trash_notice(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """``{"show": true}`` exactly once after the startup move of sign-in copies
+    into the OS secret store sent old files to the Trash. Waits briefly for
+    that move; one still running answers false and the notice waits for the
+    next launch."""
+    from . import app, credential_vault as vault_module
+
+    try:
+        await asyncio.wait_for(app.slot_migration_finished.wait(), timeout=20)
+    except asyncio.TimeoutError:
+        await session.send_json(make_response(msg_id, msg_type, {"show": False}))
+        return
+    show = await asyncio.to_thread(
+        vault_module.take_slot_trash_notice, app.database, now=int(time.time()))
+    await session.send_json(make_response(msg_id, msg_type, {"show": show}))
+
+
 @handler("cli_profiles.create")
 async def cli_profiles_create(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
