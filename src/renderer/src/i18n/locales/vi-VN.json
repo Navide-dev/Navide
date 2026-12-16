@@ -14427,5 +14427,31 @@
       "output": "Đầu ra",
       "summary": "Tóm tắt"
     }
+  },
+  "progressIsland": {
+    "heading": "Tiến độ",
+    "running": "{count} việc đang chạy",
+    "failedCount": "{count} việc chưa xong",
+    "view": "Xem",
+    "dismiss": "Bỏ qua",
+    "close": "Đóng",
+    "job": {
+      "updateRestart": "Đang mở lại các khung · {workspace}",
+      "backendRestart": "Đang mở lại các khung",
+      "rebuild": "Đang dựng lại các khung",
+      "rebuildDone": "Đã dựng lại {count} khung",
+      "rebuildFailed": "Không dựng lại được {count} khung",
+      "pluginInstall": "Đang cài {name}",
+      "pluginInstalled": "Đã cài {name}",
+      "pluginInstallFailed": "Không cài được {name}",
+      "skillUpload": "Đang tải lên skill {name}",
+      "skillDownload": "Đang tải xuống skill {name}",
+      "voiceModel": "Đang tải mô hình giọng nói",
+      "voiceModelDone": "Đã tải xong mô hình giọng nói",
+      "voiceModelFailed": "Không tải được mô hình giọng nói",
+      "ollamaModel": "Đang tải {name}",
+      "ollamaModelDone": "Đã tải xong {name}",
+      "ollamaModelFailed": "Không tải được {name}"
+    }
   }
 }

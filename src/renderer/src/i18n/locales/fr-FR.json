@@ -14427,5 +14427,31 @@
       "output": "Sortie",
       "summary": "Résumé"
     }
+  },
+  "progressIsland": {
+    "heading": "Progression",
+    "running": "{count} en cours",
+    "failedCount": "{count} en échec",
+    "view": "Voir",
+    "dismiss": "Masquer",
+    "close": "Fermer",
+    "job": {
+      "updateRestart": "Réouverture des volets · {workspace}",
+      "backendRestart": "Réouverture des volets",
+      "rebuild": "Reconstruction des volets",
+      "rebuildDone": "{count} volet reconstruit | {count} volets reconstruits",
+      "rebuildFailed": "{count} volet n’a pas été reconstruit | {count} volets n’ont pas été reconstruits",
+      "pluginInstall": "Installation de {name}",
+      "pluginInstalled": "{name} installé",
+      "pluginInstallFailed": "Impossible d’installer {name}",
+      "skillUpload": "Téléversement du skill {name}",
+      "skillDownload": "Téléchargement du skill {name}",
+      "voiceModel": "Téléchargement du modèle vocal",
+      "voiceModelDone": "Modèle vocal téléchargé",
+      "voiceModelFailed": "Échec du téléchargement du modèle vocal",
+      "ollamaModel": "Téléchargement de {name}",
+      "ollamaModelDone": "{name} téléchargé",
+      "ollamaModelFailed": "Impossible de télécharger {name}"
+    }
   }
 }

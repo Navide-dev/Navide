@@ -14427,5 +14427,31 @@
       "output": "產出",
       "summary": "摘要"
     }
+  },
+  "progressIsland": {
+    "heading": "進度",
+    "running": "{count} 件進行中",
+    "failedCount": "{count} 件沒有完成",
+    "view": "查看",
+    "dismiss": "知道了",
+    "close": "關閉",
+    "job": {
+      "updateRestart": "正在接回分格 · {workspace}",
+      "backendRestart": "正在接回分格",
+      "rebuild": "正在重建分格",
+      "rebuildDone": "已重建 {count} 個分格",
+      "rebuildFailed": "{count} 個分格沒有重建",
+      "pluginInstall": "正在安裝 {name}",
+      "pluginInstalled": "已安裝 {name}",
+      "pluginInstallFailed": "{name} 沒有安裝成功",
+      "skillUpload": "正在上傳 Skill {name}",
+      "skillDownload": "正在下載 Skill {name}",
+      "voiceModel": "正在下載語音模型",
+      "voiceModelDone": "語音模型下載完成",
+      "voiceModelFailed": "語音模型下載失敗",
+      "ollamaModel": "正在下載 {name}",
+      "ollamaModelDone": "{name} 下載完成",
+      "ollamaModelFailed": "{name} 沒有下載成功"
+    }
   }
 }
