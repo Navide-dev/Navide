@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Gewählt: {label}",
       "unconfirmed": "Nicht bestätigt",
       "unsent": "Nicht gesendet",
       "mark-tooltip": "Dieser Bereich führt seinen Agent über das Agent Client Protocol (ACP) aus: Navide zeichnet die Unterhaltung statt des eigenen Bildschirms der CLI.",
@@ -857,7 +858,8 @@
         "text-placeholder": "Antwort eingeben",
         "send-text": "Senden",
         "yes": "Ja",
-        "no": "Nein"
+        "no": "Nein",
+        "picked": "Gewählt: {label}"
       },
       "live": {
         "title": "Live-Bildschirm",

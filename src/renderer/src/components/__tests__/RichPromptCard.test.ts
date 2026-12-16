@@ -268,4 +268,55 @@ describe('RichPromptCard', () => {
     wrapper = undefined
     expect(liveScreenShownElsewhere('p1')).toBe(false)
   })
+  describe('what it picked', () => {
+    const picked = (w: VueWrapper) => (w.findComponent(RichPromptCard).emitted('picked') ?? []).map((e) => e[0])
+
+    it('tells the view the option it picked once its keys went in', async () => {
+      const { w, typed } = card('claude', PERMISSION)
+      await nextTick()
+      await w.findAll('[data-testid="rich-prompt-option"]')[1].trigger('click')
+      await settle()
+      expect(typed).toEqual(['2'])
+      expect(picked(w)).toEqual(["Yes, and don't ask again for rm commands in this project"])
+    })
+
+    it('tells the free text typed into the "Other" row', async () => {
+      const { w } = card('claude', SINGLE_OTHER)
+      await nextTick()
+      await w.findAll('[data-testid="rich-prompt-option"]')[2].trigger('click')
+      await nextTick()
+      const input = w.find('[data-testid="rich-prompt-text"]')
+      await input.setValue('Gamma')
+      await input.trigger('keydown', { key: 'Enter' })
+      await settle()
+      expect(picked(w)).toEqual(['Gamma'])
+    })
+
+    it('tells a multi-select only when it is submitted, with the ticked boxes', async () => {
+      const { w } = card('claude', MULTI)
+      await nextTick()
+      await w.findAll('[data-testid="rich-prompt-option"]')[0].trigger('click')
+      await settle()
+      expect(picked(w)).toEqual([])
+      await w.find('[data-testid="rich-prompt-submit"]').trigger('click')
+      await settle()
+      expect(picked(w)).toEqual(['Tests'])
+    })
+
+    it('tells nothing when another prompt replaced the one on the card', async () => {
+      const { w, state } = card('claude', PERMISSION)
+      await nextTick()
+      state.screen = PERMISSION.replace('rm -rf build', 'git push --force')
+      await w.findAll('[data-testid="rich-prompt-option"]')[0].trigger('click')
+      await settle()
+      expect(picked(w)).toEqual([])
+    })
+
+    it('tells yes or no for a yes/no line', async () => {
+      const { w } = card('aider', 'Add file to the chat? (Y)es/(N)o [Yes]:')
+      await nextTick()
+      await w.find('[data-testid="rich-prompt-yes"]').trigger('click')
+      expect(picked(w)).toEqual([i18n.global.t('pane.rich.prompt.yes')])
+    })
+  })
 })

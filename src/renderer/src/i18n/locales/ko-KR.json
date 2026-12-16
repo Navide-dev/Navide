@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "선택함: {label}",
       "unconfirmed": "확인되지 않음",
       "unsent": "보내지 못함",
       "mark-tooltip": "이 pane은 Agent Client Protocol(ACP)로 agent를 실행합니다. 대화는 CLI 자체 화면이 아니라 Navide가 그립니다.",
@@ -857,7 +858,8 @@
         "text-placeholder": "답변 입력",
         "send-text": "보내기",
         "yes": "예",
-        "no": "아니요"
+        "no": "아니요",
+        "picked": "선택함: {label}"
       },
       "live": {
         "title": "실시간 화면",

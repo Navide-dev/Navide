@@ -97,6 +97,7 @@ const fileVerb = computed(() => {
         </div>
       </div>
     </template>
+    <span v-else-if="entry.role === 'picked'" data-testid="acp-picked">{{ $t('pane.acp.picked', { label: entry.parts.join('') }) }}</span>
     <template v-else-if="entry.role === 'tool'">
       <span class="acp-tool">{{ entryText(entry) }}</span>
       <AcpStatusIcon v-if="entry.status" :status="entry.status" class="acp-tool-status" />
@@ -114,6 +115,7 @@ const fileVerb = computed(() => {
 .acp-entry[data-role='user'] { color: var(--text-secondary); border-left: 2px solid var(--border-default); padding-left: 6px; }
 .acp-entry[data-role='thought'] { color: var(--text-secondary); font-style: italic; }
 .acp-entry[data-role='notice'] { color: var(--danger-fg); }
+.acp-entry[data-role='picked'] { color: var(--text-secondary); }
 .acp-entry[data-role='plan'],
 .acp-entry[data-role='mode'] { white-space: normal; }
 .acp-tool { font-size: var(--font-xs); }

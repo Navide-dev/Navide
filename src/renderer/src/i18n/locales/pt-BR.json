@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Escolhido: {label}",
       "unconfirmed": "Não confirmado",
       "unsent": "Não enviado",
       "mark-tooltip": "Este pane executa o agent pelo Agent Client Protocol (ACP): o Navide desenha a conversa em vez da tela própria da CLI.",
@@ -857,7 +858,8 @@
         "text-placeholder": "Digite sua resposta",
         "send-text": "Enviar",
         "yes": "Sim",
-        "no": "Não"
+        "no": "Não",
+        "picked": "Escolhido: {label}"
       },
       "live": {
         "title": "Tela ao vivo",

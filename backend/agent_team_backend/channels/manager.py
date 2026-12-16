@@ -3869,7 +3869,7 @@ class ChannelManager:
                 shown.request_id = ""  # answered: only a different prompt is relayed next
             route = self.mirror.route(request.pane_id)
             self._spawn(self._follow_up(request.pane_id, request.loc, route.child if route else ""))
-            await self._reply(msg, notices.text(lang, "answer_sent", answer=relay.describe_answer(payload, lang)))
+            await self._reply(msg, notices.text(lang, "answer_sent", answer=relay.describe_answer(payload, lang, request.options)))
         else:
             await self._reply(msg, notices.text(lang, "answer_failed", error=result.get("error") or "not sent"))
 
@@ -7512,7 +7512,7 @@ class ChannelManager:
         if not request.message_id or adapter is None or not adapter.capabilities.edit:
             return
         lang = await self._lang()
-        note = notices.text(lang, note, **(fields or {})) + (relay.describe_answer(answer, lang) if answer is not None else "")
+        note = notices.text(lang, note, **(fields or {})) + (relay.describe_answer(answer, lang, request.options) if answer is not None else "")
         for message_id, message_text in [(request.message_id, request.message_text), *request.held]:
             text = f"{message_text}\n\n{note}" if message_text else note
             try:

@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Choisi : {label}",
       "unconfirmed": "Non confirmé",
       "unsent": "Non envoyé",
       "mark-tooltip": "Ce pane exécute son agent via l’Agent Client Protocol (ACP) : Navide dessine la conversation au lieu de l’écran propre à la CLI.",
@@ -857,7 +858,8 @@
         "text-placeholder": "Saisissez votre réponse",
         "send-text": "Envoyer",
         "yes": "Oui",
-        "no": "Non"
+        "no": "Non",
+        "picked": "Choisi : {label}"
       },
       "live": {
         "title": "Écran en direct",

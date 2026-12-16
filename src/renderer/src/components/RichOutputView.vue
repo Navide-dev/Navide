@@ -13,6 +13,7 @@ import { richCopyText } from '../lib/richCopyText'
 import { linkTarget } from '../lib/richLinks'
 import { inputText, toolCopyText } from '../lib/richSteps'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
+import { addPick, NO_TURN, picksFor } from '../lib/richPicks'
 import RichLiveStrip from './RichLiveStrip.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
@@ -56,6 +57,13 @@ const rendered = computed(() => {
     return { turn, out: hit.out }
   })
 })
+
+// What the prompt card picked stays under the turn it was picked in.
+const picked = (turnId: number): string[] => (props.paneId ? picksFor(props.paneId, turnId) : [])
+
+function onPicked(label: string): void {
+  if (props.paneId) addPick(props.paneId, props.turns.length ? props.turns[props.turns.length - 1].id : NO_TURN, label)
+}
 
 const history = computed(() => (props.paneId && store ? store.historyFor(props.paneId) : null))
 const hasOlder = computed(() => !!props.paneId && !!store?.hasOlder(props.paneId))
@@ -444,6 +452,9 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             </template>
             <template v-else>{{ $t('pane.rich.truncated') }}</template>
           </p>
+          <p v-for="(label, j) in picked(item.turn.id)" :key="`picked-${j}`" class="rich-picked" data-testid="rich-picked" data-copy-skip>
+            {{ $t('pane.rich.prompt.picked', { label }) }}
+          </p>
           <div v-if="relaunch && item.turn.id === relaunchTurnId" class="rich-relaunch" data-testid="rich-relaunch" data-copy-skip>
             <span class="rich-relaunch-text">{{ $t('pane.rich.relaunch.note') }}</span>
             <span class="rich-relaunch-time">{{ $t('pane.rich.relaunch.resumed-at', { time: relaunchTime }) }}</span>
@@ -458,6 +469,9 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
           </div>
         </section>
       </template>
+      <p v-for="(label, j) in picked(NO_TURN)" :key="`picked-none-${j}`" class="rich-picked" data-testid="rich-picked" data-copy-skip>
+        {{ $t('pane.rich.prompt.picked', { label }) }}
+      </p>
       <RichProgressCard v-if="progressShown" />
     </div>
     <!-- The pane's interactive part, under the transcript and never scrolled
@@ -466,7 +480,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
          input box; under it the model chip and STOP. Each reaches the CLI
          only through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
-      <RichPromptCard />
+      <RichPromptCard @picked="onPicked" />
       <RichLiveStrip />
       <RichComposer ref="composer" />
     </div>
@@ -667,6 +681,12 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-reload.spinning { animation: rich-spin 0.9s linear infinite; }
 @keyframes rich-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rich-reload.spinning { animation: none; } }
+.rich-picked {
+  margin: 6px 0 0;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
 .rich-truncated {
   display: flex;
   align-items: center;

@@ -7,6 +7,7 @@
 // allows included, exactly as at the terminal. A prompt it cannot read shows
 // as the screen's own text, and the keyboard still reaches the CLI.
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
@@ -33,6 +34,10 @@ const KEYS: Record<string, string> = {
 }
 
 const bridge = inject(paneInputKey, null)
+const { t } = useI18n()
+// What an answer picked, once its keys went in: the view keeps it in the turn
+// after the card goes away.
+const emit = defineEmits<{ picked: [label: string] }>()
 const screen = ref('')
 const root = ref<HTMLElement | null>(null)
 const textInput = ref<HTMLInputElement | null>(null)
@@ -194,14 +199,16 @@ function sameAsShown(): boolean {
   return same
 }
 
-function answer(data: string): void {
-  if (sameAsShown()) type(data)
+function answer(data: string, label: string): void {
+  if (!sameAsShown()) return
+  type(data)
+  emit('picked', label)
 }
 
 /** Keys one at a time, each after the first only while the same menu is up. */
-async function typeSteps(steps: string[]): Promise<void> {
+async function typeSteps(steps: string[], label = ''): Promise<void> {
   if (!bridge || !steps.length || !sameAsShown()) return
-  await writeAnswerSteps({
+  const result = await writeAnswerSteps({
     steps,
     menu: screen.value,
     read: () => ({ displayStatus: bridge.displayStatus.value, screen: readTail() }),
@@ -212,6 +219,7 @@ async function typeSteps(steps: string[]): Promise<void> {
     gapMs: STEP_GAP_MS,
   })
   read()
+  if (label && typeof result === 'object' && result.ok) emit('picked', label)
 }
 
 function pick(i: number): void {
@@ -224,12 +232,13 @@ function pick(i: number): void {
   }
   if (!p.numbered) {
     // Unnumbered rows: the arrows to the row, then Enter.
-    void typeSteps([...moves(Math.max(p.cursor, 0), i), '\r'])
+    void typeSteps([...moves(Math.max(p.cursor, 0), i), '\r'], p.rows[i].label)
     return
   }
   // On the text row a digit would be typed into it, so step off it first.
   const off = p.multi && p.cursor >= 0 && p.rows[p.cursor].freeText ? [UP] : []
-  void typeSteps([...off, String(i + 1)])
+  // A multi-select's digit ticks a box; only Submit answers it.
+  void typeSteps([...off, String(i + 1)], p.multi ? '' : p.rows[i].label)
 }
 
 function sendText(): void {
@@ -242,14 +251,15 @@ function sendText(): void {
   text.value = ''
   editing.value = -1
   root.value?.focus({ preventScroll: true })
-  void typeSteps(steps)
+  void typeSteps(steps, p.multi ? '' : typed)
 }
 
 function submitBoxes(): void {
   const p = prompt.value
   if (p?.kind !== 'menu' || !p.multi || p.cursor < 0) return
   const last = p.rows.reduce((at, r, i) => (r.box ? i : at), -1)
-  void typeSteps([...moves(p.cursor, last), DOWN, '\r'])
+  const ticked = p.rows.filter((r) => r.box && r.checked).map((r) => r.label)
+  void typeSteps([...moves(p.cursor, last), DOWN, '\r'], ticked.join(', '))
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -326,8 +336,8 @@ function onKeydown(e: KeyboardEvent): void {
     <template v-else-if="prompt.kind === 'yes-no'">
       <pre class="rpc-text">{{ prompt.text }}</pre>
       <div class="rpc-actions">
-        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-yes" @click="answer(prompt.yes)">{{ $t('pane.rich.prompt.yes') }}</button>
-        <button type="button" class="rpc-btn" data-testid="rich-prompt-no" @click="answer(prompt.no)">{{ $t('pane.rich.prompt.no') }}</button>
+        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-yes" @click="answer(prompt.yes, t('pane.rich.prompt.yes'))">{{ $t('pane.rich.prompt.yes') }}</button>
+        <button type="button" class="rpc-btn" data-testid="rich-prompt-no" @click="answer(prompt.no, t('pane.rich.prompt.no'))">{{ $t('pane.rich.prompt.no') }}</button>
       </div>
     </template>
     <template v-else>
