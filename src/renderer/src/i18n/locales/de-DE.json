@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Beim Schließen wird diese CLI beendet und ihr Terminalverlauf verworfen. Schließen?",
       "minimize-tooltip": "In Seitenleiste minimieren",
       "more-menu": {
-        "label": "Weitere Bereichssteuerungen"
+        "label": "Weitere Bereichssteuerungen",
+        "mute": "Benachrichtigungen stummschalten"
       },
       "muted-tooltip": "Benachrichtigungen für diesen Bereich stummgeschaltet – zum Aufheben klicken",
       "drag-to-tab-tooltip": "Auf einen Tab oben ziehen, um diesen Bereich in einen anderen Tab zu verschieben",
@@ -799,8 +800,7 @@
         "unlimited": "Unbegrenzte Runden",
         "is-default": "★ Standard-Skill",
         "send-once": "Wird einmal gesendet"
-      },
-      "role-picker-tooltip": "Rolle dieses Bereichs – eine Auswahl fügt ihren Prompt in die laufende CLI ein"
+      }
     },
     "prep": {
       "starting": "CLI wird gestartet",

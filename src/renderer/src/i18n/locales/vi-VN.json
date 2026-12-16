@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Đóng sẽ kết thúc CLI này và bỏ lịch sử terminal của nó. Đóng chứ?",
       "minimize-tooltip": "Thu nhỏ vào thanh bên",
       "more-menu": {
-        "label": "Thêm điều khiển của pane"
+        "label": "Thêm điều khiển của pane",
+        "mute": "Tắt thông báo"
       },
       "muted-tooltip": "Thông báo của pane này đang tắt — nhấp để bật",
       "drag-to-tab-tooltip": "Kéo vào một tab phía trên để chuyển pane này sang tab khác",
@@ -799,8 +800,7 @@
         "unlimited": "Không giới hạn lượt",
         "is-default": "★ Skill mặc định",
         "send-once": "Gửi một lần"
-      },
-      "role-picker-tooltip": "Vai trò của pane này — chọn một vai trò để chèn prompt của nó vào CLI đang chạy"
+      }
     },
     "prep": {
       "starting": "đang khởi động CLI",

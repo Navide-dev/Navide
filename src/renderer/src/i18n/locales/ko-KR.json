@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "닫으면 이 CLI가 종료되고 터미널 기록이 사라져요. 닫을까요?",
       "minimize-tooltip": "사이드바로 최소화",
       "more-menu": {
-        "label": "pane 추가 제어"
+        "label": "pane 추가 제어",
+        "mute": "알림 끄기"
       },
       "muted-tooltip": "이 pane의 알림이 꺼져 있어요 — 클릭해서 켜기",
       "drag-to-tab-tooltip": "위의 탭으로 드래그하면 이 pane을 다른 탭으로 옮겨요",
@@ -799,8 +800,7 @@
         "unlimited": "턴 제한 없음",
         "is-default": "★ 기본 스킬",
         "send-once": "한 번 보내기"
-      },
-      "role-picker-tooltip": "이 pane의 역할 — 고르면 그 프롬프트를 실행 중인 CLI에 주입해요"
+      }
     },
     "prep": {
       "starting": "CLI 시작 중",

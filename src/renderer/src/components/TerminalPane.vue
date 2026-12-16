@@ -26,7 +26,6 @@ import { i18n } from '@navide/plugin-ui/foundation'
 import { windowOutputLostNotice } from '../lib/windowOutputLostNotice'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { vIconTip } from '../lib/iconTip'
-import { helpKeysAll } from '../lib/helpKeys'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
@@ -42,6 +41,7 @@ import CliRiskPill from './CliRiskPill.vue'
 import { dispatchedNodes, useCommanders } from '../composables/useCommanders'
 import { commanderStateClass } from '../lib/commanderView'
 import { cliRiskKey } from '../composables/useResourceUsage'
+import { guardKey } from '../composables/useGuard'
 import type { CliRiskAnalysisSpawn } from '../lib/cliRiskAnalysisPrompt'
 import RestoredPanePlaceholder from './RestoredPanePlaceholder.vue'
 import AgentControlPanel from './agent/AgentControlPanel.vue'
@@ -794,8 +794,9 @@ const roleLabel = computed(() => {
   return role ? roleDisplayLabel(role, (k) => i18n.global.t(k)) : props.roleKey
 })
 
-const roleChipRef = ref<HTMLElement | null>(null)
-const roleMenuPos = ref<{ left: number; top: number } | null>(null)
+// Opened from the header's "⋯": the menu drops from that button, its right
+// edge on the button's, where the "⋯" menu itself was.
+const roleMenuPos = ref<{ right: number; top: number } | null>(null)
 function onRoleMenuOutside(): void { closeRoleMenu() }
 function onRoleMenuKey(e: KeyboardEvent): void { if (e.key === 'Escape') closeRoleMenu() }
 function closeRoleMenu(): void {
@@ -805,10 +806,12 @@ function closeRoleMenu(): void {
 }
 function toggleRoleMenu(): void {
   if (roleMenuPos.value) { closeRoleMenu(); return }
-  const r = roleChipRef.value?.getBoundingClientRect()
-  roleMenuPos.value = { left: r?.left ?? 0, top: (r?.bottom ?? 0) + 4 }
+  const r = moreBtnRef.value?.getBoundingClientRect()
+  roleMenuPos.value = { right: Math.max(4, window.innerWidth - (r?.right ?? 0)), top: (r?.bottom ?? 0) + 4 }
   document.addEventListener('mousedown', onRoleMenuOutside)
   document.addEventListener('keydown', onRoleMenuKey)
+  // Reached from a menu item, so a keyboard user lands on the current role.
+  void nextTick(() => document.querySelector<HTMLElement>(`#${roleMenuId} [aria-checked="true"]`)?.focus())
 }
 function pickRole(key: string): void {
   closeRoleMenu()
@@ -892,13 +895,11 @@ onBeforeUnmount(() => {
   if (agentTick !== null) clearInterval(agentTick)
 })
 
-// ── Narrow CLI header ───────────────────────────────────────────────────────
-/** A CLI pane narrower than this folds five controls into the header's "⋯":
- *  ask several, connect a chat channel, reload the Formatted view, rebuild
- *  and minimize. Every other control stays in view at every width. Measured
- *  on the pane itself, as the agent panel fold is. Its own width, not the
- *  agent panel's 720: the full CLI row measured about 553px, so it folds only
- *  once that row no longer fits. */
+// ── CLI header "⋯" ──────────────────────────────────────────────────────────
+/** Every CLI pane has a "⋯" holding role, ask several and notification mute.
+ *  A CLI pane narrower than this also moves the Formatted view's reload
+ *  there; nothing else folds: the header row wraps instead. Measured on the
+ *  pane itself, as the agent panel fold is. */
 const HEADER_FOLD_BELOW_PX = 560
 const paneNarrow = ref(false)
 let foldObserver: ResizeObserver | null = null
@@ -918,14 +919,13 @@ onMounted(() => {
 onBeforeUnmount(() => foldObserver?.disconnect())
 const headerFolded = computed(() => paneNarrow.value && !agentView.value)
 
-const channelRef = ref<{ openFrom(anchor: HTMLElement | null): void; connectShown: boolean } | null>(null)
 const moreBtnRef = ref<HTMLElement | null>(null)
 const moreMenuRef = ref<HTMLElement | null>(null)
 const moreMenuPos = ref<{ right: number; top: number } | null>(null)
 const moreMenuId = `pane-more-menu-${props.paneId}`
-const rebuildKeys = computed(() => helpKeysAll('workbench.action.rebuildFocusedPane').join(' / '))
+const roleMenuId = `pane-role-menu-${props.paneId}`
 function moreMenuItems(): HTMLElement[] {
-  return [...(moreMenuRef.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])]
+  return [...(moreMenuRef.value?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [])]
 }
 function onMoreMenuOutside(e: MouseEvent): void {
   const t = e.target as Node | null
@@ -965,8 +965,31 @@ function fromMoreMenu(action: () => void): void {
   closeMoreMenu()
   action()
 }
-watch(headerFolded, (folded) => { if (!folded) closeMoreMenu() })
 onBeforeUnmount(() => closeMoreMenu())
+
+/** The hint row under a CLI pane's first row shows only when one of its
+ *  chips does; each condition is the one its chip renders under. */
+const guard = inject(guardKey, null)
+const hasHints = computed(() => {
+  const ended = displayStatus.value === 'exited' || displayStatus.value === 'error'
+  return !!props.routing
+    || !!commanderBody.value
+    || !!commanderMark.value
+    || !!props.isCommander
+    || !!props.queuedMessages
+    || !!props.muted
+    || !!props.loginExpired
+    || !!switchInterrupted.value
+    || !!accountCopied.value
+    || !!props.mcpNeverConnected
+    || (props.exitCode != null && ended)
+    || (props.stuckSince != null && !ended)
+    || (!!props.staleConfig?.length && !ended)
+    || !!props.updateAvailable
+    || !!props.usageLimitHit
+    || (!!cliRisk && !!cliRiskState.value?.signals.length && !props.restoring && props.onScreen !== false)
+    || (!!guard?.available.value && !!guard.taintFor(props.paneId))
+})
 
 /** The enabled schedule that wakes this agent next, for the header chip. */
 const agentNextRun = computed(() => {
@@ -1341,7 +1364,7 @@ onMounted(() => {
     :style="agentView ? { '--agent-color': agentView.color } : undefined"
   >
     <button
-      v-if="rebuildVisible"
+      v-if="agentView && rebuildVisible"
       class="rebuild-btn"
       :disabled="rebuilding || !canRebuild"
       @click.stop="emit('rebuild')"
@@ -1352,7 +1375,7 @@ onMounted(() => {
       }"
       :aria-label="canRebuild ? $t('pane.terminal.rebuild-tooltip') : $t('pane.terminal.rebuild-tooltip-disabled')"
     ><RebuildIcon /></button>
-    <button class="minimize-btn" @click.stop="emit('minimize')" v-icon-tip="$t('pane.terminal.minimize-tooltip')">⊟</button>
+    <button v-if="agentView" class="minimize-btn" @click.stop="emit('minimize')" v-icon-tip="$t('pane.terminal.minimize-tooltip')">⊟</button>
     <header
       ref="headerRef"
       :class="['pane-header', { 'drag-over': isReorderDragOver }]"
@@ -1398,28 +1421,14 @@ onMounted(() => {
           class="auto-name-mark"
           :title="$t('pane.terminal.auto-named-tooltip')"
         >◦</span>
-        <span
-          v-if="rolePickerShown"
-          ref="roleChipRef"
-          v-truncate
-          class="role-chip"
-          :class="{ 'role-chip--empty': !roleKey }"
-          role="button"
-          aria-haspopup="menu"
-          :aria-expanded="roleMenuPos ? 'true' : 'false'"
-          data-testid="role-chip"
-          :title="$t('pane.terminal.role-picker-tooltip')"
-          @click.stop="toggleRoleMenu"
-          @dblclick.stop
-        >{{ roleKey ? roleLabel : $t('pipelineEditor.inspector.role') }} ▾</span>
-        <RoutingChip v-if="routing" :routing="routing" />
         <Teleport to="body">
           <div
             v-if="roleMenuPos"
+            :id="roleMenuId"
             class="role-menu"
             role="menu"
             data-testid="role-menu"
-            :style="{ left: `${roleMenuPos.left}px`, top: `${roleMenuPos.top}px` }"
+            :style="{ right: `${roleMenuPos.right}px`, top: `${roleMenuPos.top}px` }"
             @mousedown.stop
           >
             <button
@@ -1435,6 +1444,16 @@ onMounted(() => {
             >{{ opt.label }}</button>
           </div>
         </Teleport>
+        <span
+          v-if="remote && !agentView"
+          class="remote-badge"
+          role="button"
+          data-testid="remote-badge"
+          :title="$t('remoteDevcontainer.login-help')"
+          @click.stop="openLoginCard(true)"
+        >{{ $t('remoteDevcontainer.badge', { host: remote.host, container: remote.container }) }}</span>
+        <div v-if="agentView || hasHints" class="header-hints" data-testid="pane-header-hints">
+        <RoutingChip v-if="routing" :routing="routing" />
         <span
           v-if="commanderBody && !commanderMark"
           v-truncate
@@ -1468,7 +1487,7 @@ onMounted(() => {
         </template>
         <span v-if="agentView" class="agent-vendor" data-testid="agent-vendor" v-truncate>{{ agentVendorLine }}</span>
         <span
-          v-if="remote"
+          v-if="remote && agentView"
           class="remote-badge"
           role="button"
           data-testid="remote-badge"
@@ -1484,29 +1503,6 @@ onMounted(() => {
           :data-n="queuedMessages"
           :title="$t('pane.terminal.queued-messages-title')"
         >{{ $t('pane.terminal.queued-messages', { n: queuedMessages }) }}</span>
-        <template v-if="!agentView">
-        <span
-          v-if="loopActive"
-          v-truncate
-          class="loop-inline"
-          :class="{ waiting: loopWaitUntil != null }"
-          role="button"
-          :title="$t(loopBadge.titleKey, { time: loopBadge.time })"
-          @click="onLoopBadgeClick"
-        >{{ loopBadge.textKey ? $t(loopBadge.textKey, { time: loopBadge.time }) : '∞ Loop' }}</span>
-        <PromptSkillPicker
-          v-if="displayStatus !== 'exited' && displayStatus !== 'error' && (!loopActive || castableSkills.length > 0)"
-          :skills="castableSkills"
-          @cast="(id: string) => emit('toggle-loop', id)"
-          @active="(v: boolean) => (skillMenuActive = v)"
-        >
-          <button
-            class="loop-btn"
-            @click.stop="!loopActive && emit('toggle-loop')"
-            :aria-label="$t('pane.terminal.loop-tooltip')"
-          >∞</button>
-        </PromptSkillPicker>
-        </template>
         <span
           v-if="muted"
           class="muted-inline"
@@ -1515,7 +1511,7 @@ onMounted(() => {
           @click.stop="emit('toggle-mute')"
         ><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"></path><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path><line x1="2" y1="2" x2="22" y2="22"></line></svg></span>
         <button
-          v-if="askSeveral && displayStatus !== 'exited' && displayStatus !== 'error'"
+          v-if="agentView && askSeveral && displayStatus !== 'exited' && displayStatus !== 'error'"
           class="multi-answer-btn"
           data-testid="pane-multi-answer"
           :title="$t('arena.answer.header-tooltip')"
@@ -1523,7 +1519,7 @@ onMounted(() => {
           @click.stop="askSeveral?.()"
         >{{ $t('arena.answer.header-button') }}</button>
         <button
-          v-if="readbackAvailable"
+          v-if="agentView && readbackAvailable"
           class="readback-toggle"
           :class="{ on: readback }"
           :aria-pressed="readback ? 'true' : 'false'"
@@ -1633,6 +1629,7 @@ onMounted(() => {
           :spawn="spawnCliRiskAnalysis"
         />
         <PaneGuardBadge :pane-id="paneId" :compact="loginExpired && usageLimitHit" />
+        </div>
         <span
           v-truncate
           class="status"
@@ -1685,6 +1682,15 @@ onMounted(() => {
           :pane-follow="accountFollow"
           @toggle-pane-follow="emit('toggle-account-follow')"
         />
+        <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
+        <span
+          v-if="accountFollow === 'fixed'"
+          class="account-pin-indicator"
+          data-testid="account-pin-indicator"
+          role="img"
+          :title="$t('account-follow.pinned-indicator-tooltip')"
+          :aria-label="$t('account-follow.pinned-indicator-label')"
+        >📌</span>
         <ComposerChip
           v-if="switchCli"
           :label="$t('paneCliSwitch.button')"
@@ -1695,17 +1701,40 @@ onMounted(() => {
           @dblclick.stop
         />
         <RichModelChip v-if="agentKey && switchCli" in-title-bar @click.stop @dblclick.stop />
-        <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
+        </template>
+        </template>
+        <template v-if="!agentView">
         <span
-          v-if="accountFollow === 'fixed'"
-          class="account-pin-indicator"
-          data-testid="account-pin-indicator"
-          role="img"
-          :title="$t('account-follow.pinned-indicator-tooltip')"
-          :aria-label="$t('account-follow.pinned-indicator-label')"
-        >📌</span>
+          v-if="loopActive"
+          v-truncate
+          class="loop-inline"
+          :class="{ waiting: loopWaitUntil != null }"
+          role="button"
+          :title="$t(loopBadge.titleKey, { time: loopBadge.time })"
+          @click="onLoopBadgeClick"
+        >{{ loopBadge.textKey ? $t(loopBadge.textKey, { time: loopBadge.time }) : '∞ Loop' }}</span>
+        <PromptSkillPicker
+          v-if="displayStatus !== 'exited' && displayStatus !== 'error' && (!loopActive || castableSkills.length > 0)"
+          :skills="castableSkills"
+          @cast="(id: string) => emit('toggle-loop', id)"
+          @active="(v: boolean) => (skillMenuActive = v)"
+        >
+          <button
+            class="loop-btn"
+            @click.stop="!loopActive && emit('toggle-loop')"
+            :aria-label="$t('pane.terminal.loop-tooltip')"
+          >∞</button>
+        </PromptSkillPicker>
         </template>
-        </template>
+        <button
+          v-if="!agentView && readbackAvailable"
+          class="readback-toggle"
+          :class="{ on: readback }"
+          :aria-pressed="readback ? 'true' : 'false'"
+          :title="$t(readback ? 'pane.terminal.readback-on-tooltip' : 'pane.terminal.readback-off-tooltip')"
+          @click.stop="emit('toggle-readback')"
+        >🔊<span v-if="readbackSpeaking" class="readback-speaking">{{ $t('pane.terminal.readback-speaking') }}</span></button>
+        <div class="header-actions">
         <div
           v-if="agentKey && agentKey !== 'terminal'"
           class="rich-toggle"
@@ -1733,8 +1762,24 @@ onMounted(() => {
             @click.stop="richMode = true"
           >{{ $t('pane.rich.rich') }}</button>
         </div>
+        <PaneChannelButton :pane-id="paneId" :pane-name="title" :agent-key="agentKey" />
+        <template v-if="!agentView">
         <button
-          v-if="headerFolded"
+          v-if="rebuildVisible"
+          class="rebuild-btn"
+          :disabled="rebuilding || !canRebuild"
+          @click.stop="emit('rebuild')"
+          v-icon-tip="{
+            label: $t('iconTip.rebuild'),
+            command: 'workbench.action.rebuildFocusedPane',
+            desc: canRebuild ? $t('iconTip.rebuild-desc') : $t('pane.terminal.rebuild-tooltip-disabled'),
+          }"
+          :aria-label="canRebuild ? $t('pane.terminal.rebuild-tooltip') : $t('pane.terminal.rebuild-tooltip-disabled')"
+        ><RebuildIcon /></button>
+        <button class="minimize-btn" @click.stop="emit('minimize')" v-icon-tip="$t('pane.terminal.minimize-tooltip')">⊟</button>
+        </template>
+        <button
+          v-if="!agentView"
           ref="moreBtnRef"
           type="button"
           class="header-more"
@@ -1762,6 +1807,15 @@ onMounted(() => {
             @click.stop
           >
             <button
+              v-if="rolePickerShown"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              aria-haspopup="menu"
+              data-testid="more-menu-role"
+              @click="fromMoreMenu(toggleRoleMenu)"
+            ><span class="more-menu-text">{{ $t('pipelineEditor.inspector.role') }}</span><span v-if="roleKey" v-truncate class="more-menu-key more-menu-role">{{ roleLabel }}</span></button>
+            <button
               v-if="askSeveral && displayStatus !== 'exited' && displayStatus !== 'error'"
               type="button"
               class="more-menu-item"
@@ -1770,45 +1824,24 @@ onMounted(() => {
               @click="fromMoreMenu(() => askSeveral?.())"
             >{{ $t('arena.answer.header-button') }}</button>
             <button
-              v-if="channelRef?.connectShown"
-              type="button"
-              class="more-menu-item"
-              role="menuitem"
-              data-testid="more-menu-channel"
-              @click="fromMoreMenu(() => channelRef?.openFrom(moreBtnRef))"
-            >{{ $t('channels.pane.connect') }}</button>
-            <button
-              v-if="richMode && richSupported"
+              v-if="headerFolded && richMode && richSupported"
               type="button"
               class="more-menu-item"
               role="menuitem"
               data-testid="more-menu-reload"
               @click="fromMoreMenu(() => richViewRef?.reload())"
             >{{ $t('pane.rich.reload') }}</button>
-            <div
-              v-if="(askSeveral && displayStatus !== 'exited' && displayStatus !== 'error') || channelRef?.connectShown || (richMode && richSupported)"
-              class="more-menu-sep"
-              role="separator"
-            />
-            <button
-              v-if="rebuildVisible"
-              type="button"
-              class="more-menu-item"
-              role="menuitem"
-              data-testid="more-menu-rebuild"
-              :disabled="rebuilding || !canRebuild"
-              @click="fromMoreMenu(() => emit('rebuild'))"
-            ><span class="more-menu-text">{{ $t('iconTip.rebuild') }}</span><span v-if="rebuildKeys" class="more-menu-key">{{ rebuildKeys }}</span></button>
             <button
               type="button"
               class="more-menu-item"
-              role="menuitem"
-              data-testid="more-menu-minimize"
-              @click="fromMoreMenu(() => emit('minimize'))"
-            >{{ $t('pane.terminal.minimize-tooltip') }}</button>
+              role="menuitemcheckbox"
+              :aria-checked="muted ? 'true' : 'false'"
+              data-testid="more-menu-mute"
+              @click="fromMoreMenu(() => emit('toggle-mute'))"
+            ><span class="more-menu-text">{{ $t('pane.terminal.more-menu.mute') }}</span><span class="more-menu-key" aria-hidden="true">{{ muted ? '✓' : '' }}</span></button>
           </div>
         </Teleport>
-        <PaneChannelButton ref="channelRef" :pane-id="paneId" :pane-name="title" :agent-key="agentKey" />
+        </div>
         <template v-if="agentView">
         <span
           v-if="agentNextRun"
@@ -2211,23 +2244,6 @@ onMounted(() => {
   padding: 1px 7px;
   cursor: pointer;
 }
-.role-chip {
-  /* Gives way like the commander chip: the title and buttons keep their room. */
-  min-width: 26px;
-  max-width: 120px;
-  flex-shrink: 1000;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-3xs);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: 999px;
-  padding: 1px 7px;
-  cursor: pointer;
-}
-.role-chip:hover { color: var(--text-primary); background: var(--bg-muted); }
-.role-chip--empty { color: var(--text-tertiary, var(--text-secondary)); border-style: dashed; }
 .role-menu {
   position: fixed;
   z-index: var(--z-popover);
@@ -2266,14 +2282,15 @@ onMounted(() => {
   line-height: normal;
   cursor: pointer;
 }
-/* The chips are extra: a header with no room for them drops them rather than
-   squeeze the title or the buttons. The state goes first, then the commander;
-   both stay in the sidebar row and the commander's detail. */
+/* On an agent pane the chips are extra: a header with no room for them drops
+   them rather than squeeze the title or the buttons. The state goes first,
+   then the commander; both stay in the sidebar row and the commander's
+   detail. A CLI pane shows them in its hint row, which wraps. */
 @container cli-pane-header (max-width: 640px) {
-  .commander-state-chip { display: none; }
+  .pane-agent .commander-state-chip { display: none; }
 }
 @container cli-pane-header (max-width: 520px) {
-  .commander-chip { display: none; }
+  .pane-agent .commander-chip { display: none; }
 }
 .commander-identity {
   display: flex;
@@ -2725,48 +2742,72 @@ onMounted(() => {
    behind "…" until it is opened. */
 .pane.pane-agent-narrow .header-main { min-width: 0; }
 .pane.pane-agent-narrow .header-main > .status,
-.pane.pane-agent-narrow .header-main > .exit-fault-inline,
-.pane.pane-agent-narrow .header-main > .stuck-inline,
+.pane.pane-agent-narrow .header-main .exit-fault-inline,
+.pane.pane-agent-narrow .header-main .stuck-inline,
 .pane.pane-agent-narrow .header-main > .stop-ineffective,
 .pane.pane-agent-narrow .header-main > .bypass-off { order: 1; flex: none; }
 .pane.pane-agent-narrow .header-main :deep(.pane-channel) { order: 2; flex: none; }
 .pane.pane-agent-narrow .header-main > .agent-sched-inline { order: 3; }
-.pane.pane-agent-narrow .header-main > .commander-inline,
-.pane.pane-agent-narrow .header-main > .muted-inline,
-.pane.pane-agent-narrow .header-main > .readback-toggle,
-.pane.pane-agent-narrow .header-main > .stale-config-inline,
+.pane.pane-agent-narrow .header-main .commander-inline,
+.pane.pane-agent-narrow .header-main .muted-inline,
+.pane.pane-agent-narrow .header-main .readback-toggle,
+.pane.pane-agent-narrow .header-main .stale-config-inline,
 .pane.pane-agent-narrow .header-main :deep(.cli-risk-inline),
 .pane.pane-agent-narrow .header-main :deep(.pane-guard) { order: 4; }
-.pane.pane-agent-narrow:not(.agent-badges-open) .header-main > .commander-inline,
-.pane.pane-agent-narrow:not(.agent-badges-open) .header-main > .muted-inline,
-.pane.pane-agent-narrow:not(.agent-badges-open) .header-main > .readback-toggle,
-.pane.pane-agent-narrow:not(.agent-badges-open) .header-main > .stale-config-inline,
+.pane.pane-agent-narrow:not(.agent-badges-open) .header-main .commander-inline,
+.pane.pane-agent-narrow:not(.agent-badges-open) .header-main .muted-inline,
+.pane.pane-agent-narrow:not(.agent-badges-open) .header-main .readback-toggle,
+.pane.pane-agent-narrow:not(.agent-badges-open) .header-main .stale-config-inline,
 .pane.pane-agent-narrow:not(.agent-badges-open) .header-main :deep(.cli-risk-inline),
 .pane.pane-agent-narrow:not(.agent-badges-open) .header-main :deep(.pane-guard) { display: none; }
 .pane.pane-agent-narrow .header-main > .agent-more-badges { order: 5; }
 .pane.pane-agent-narrow.agent-badges-open .header-main { flex-wrap: wrap; }
-/* CLI pane header: one layout at every width. Every badge and control keeps
-   its place in the row; what does not fit wraps onto the next line, so nothing
-   is folded away or cut. Only text longer than a whole line ends in an
-   ellipsis, its full text in the tooltip. */
+/* Agent panes lay these two groups out inline, exactly as before. */
+.pane.pane-agent .header-hints,
+.pane.pane-agent .header-actions { display: contents; }
+/* CLI pane header: one layout at every width. The first row holds the name,
+   status, account and controls, the view switch and the buttons on its right;
+   the hint row under it shows only when it has something. What does not fit
+   wraps onto the next line, so nothing is folded away or cut. Only text
+   longer than a whole line ends in an ellipsis, its full text in the tooltip. */
 .pane:not(.pane-agent) .header-main { min-width: 0; flex-wrap: wrap; row-gap: 3px; }
 .pane:not(.pane-agent) .header-main > * { max-width: 100%; }
+/* The status follows the name; only the buttons on the right are pushed over. */
+.pane:not(.pane-agent) .header-main > .status { margin-left: 0; }
+.pane:not(.pane-agent) .header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.pane:not(.pane-agent) .header-hints {
+  order: 1;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  min-width: 0;
+}
+.pane:not(.pane-agent) .header-hints > * { max-width: 100%; }
 .pane:not(.pane-agent) .header-main > .loop-inline,
-.pane:not(.pane-agent) .header-main > .login-expired-inline,
-.pane:not(.pane-agent) .header-main > .switch-interrupted-inline,
-.pane:not(.pane-agent) .header-main > .account-copied-inline,
-.pane:not(.pane-agent) .header-main > .mcp-never-connected-inline,
-.pane:not(.pane-agent) .header-main > .exit-fault-inline,
-.pane:not(.pane-agent) .header-main > .stuck-inline,
-.pane:not(.pane-agent) .header-main > .stale-config-inline,
-.pane:not(.pane-agent) .header-main > .update-available-inline,
-.pane:not(.pane-agent) .header-main > .usage-limit-inline,
-.pane:not(.pane-agent) .header-main > .usage-limit-switch {
+.pane:not(.pane-agent) .header-hints > .login-expired-inline,
+.pane:not(.pane-agent) .header-hints > .switch-interrupted-inline,
+.pane:not(.pane-agent) .header-hints > .account-copied-inline,
+.pane:not(.pane-agent) .header-hints > .mcp-never-connected-inline,
+.pane:not(.pane-agent) .header-hints > .exit-fault-inline,
+.pane:not(.pane-agent) .header-hints > .stuck-inline,
+.pane:not(.pane-agent) .header-hints > .stale-config-inline,
+.pane:not(.pane-agent) .header-hints > .update-available-inline,
+.pane:not(.pane-agent) .header-hints > .usage-limit-inline,
+.pane:not(.pane-agent) .header-hints > .usage-limit-switch {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 /* CLI pane header and frame (0.2.57). Agent panes keep their own look.
-   Chips 20px high with a 6px radius; the corner buttons 24px squares with
+   Chips 20px high with a 6px radius; the row's icon buttons 24px squares with
    16px line icons drawn as masks, so their text and labels stay as they are. */
 .pane.pane-focus:not(.pane-agent) { border-radius: var(--radius-md); }
 /* Multi-select keeps its own stronger frame. */
@@ -2774,13 +2815,11 @@ onMounted(() => {
   border-color: color-mix(in srgb, var(--accent-fg) 50%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-fg) 8%, transparent);
 }
-.pane:not(.pane-agent) .pane-header { padding: 8px 72px 8px 16px; }
+.pane:not(.pane-agent) .pane-header { padding: 8px 16px; }
 .pane:not(.pane-agent) .header-main { gap: 6px; }
 .pane:not(.pane-agent) .title { flex: 0 1 auto; font-size: var(--font-sm); color: var(--text-primary); }
 .pane:not(.pane-agent) .header-sub { margin-top: 2px; font-size: var(--font-2xs); color: var(--text-muted); }
-.pane:not(.pane-agent) .role-chip,
-.pane:not(.pane-agent) .loop-btn,
-.pane:not(.pane-agent) .multi-answer-btn {
+.pane:not(.pane-agent) .loop-btn {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -2794,21 +2833,8 @@ onMounted(() => {
   font-size: var(--font-2xs);
   line-height: 1;
 }
-.pane:not(.pane-agent) .role-chip--empty { border-style: solid; }
 /* ∞ keeps its glyph; only its frame matches the chips beside it. */
 .pane:not(.pane-agent) .loop-btn { justify-content: center; min-width: 28px; padding: 0 7px; font-size: 15px; }
-.pane:not(.pane-agent) .role-chip::before,
-.pane:not(.pane-agent) .multi-answer-btn::before {
-  content: '';
-  flex: none;
-  width: 12px;
-  height: 12px;
-  background: currentColor;
-  -webkit-mask: var(--chip-icon) center / contain no-repeat;
-  mask: var(--chip-icon) center / contain no-repeat;
-}
-.pane:not(.pane-agent) .role-chip { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21a8 8 0 0 1 16 0'/%3E%3C/svg%3E"); }
-.pane:not(.pane-agent) .multi-answer-btn { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='7' height='16' rx='2'/%3E%3Crect x='14' y='4' width='7' height='16' rx='2'/%3E%3C/svg%3E"); }
 .pane:not(.pane-agent) .status {
   display: inline-flex;
   align-items: center;
@@ -2847,8 +2873,8 @@ onMounted(() => {
   border-radius: var(--radius-sm);
   font-size: 0;
 }
-.pane:not(.pane-agent) .minimize-btn { top: 9px; right: 8px; }
-.pane:not(.pane-agent) .rebuild-btn { top: 9px; right: 38px; }
+.pane:not(.pane-agent) .minimize-btn,
+.pane:not(.pane-agent) .rebuild-btn { position: static; flex: none; }
 .pane:not(.pane-agent) .header-main :deep(.pch-btn) { margin: -4px 0; }
 .pane:not(.pane-agent) .header-main :deep(.pane-channel) { margin-left: 2px; }
 .pane:not(.pane-agent) .minimize-btn:hover,
@@ -2869,7 +2895,7 @@ onMounted(() => {
 .pane:not(.pane-agent) .header-main :deep(.pch-btn) { --btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z'/%3E%3C/svg%3E"); }
 .pane:not(.pane-agent) .rebuild-btn { --btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-2.6-6.4'/%3E%3Cpath d='M21 3v6h-6'/%3E%3C/svg%3E"); }
 .pane:not(.pane-agent) .minimize-btn { --btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Cpath d='M9 3v18'/%3E%3Cpath d='m16 9-3 3 3 3'/%3E%3C/svg%3E"); }
-/* One keyboard focus ring for the header and its corner buttons. */
+/* One keyboard focus ring for the header and its buttons. */
 .pane:not(.pane-agent) .pane-header button:focus-visible,
 .pane:not(.pane-agent) .pane-header [role='button']:focus-visible,
 .pane:not(.pane-agent) .minimize-btn:focus-visible,
@@ -2879,9 +2905,7 @@ onMounted(() => {
   outline-offset: 2px;
   box-shadow: none;
 }
-/* A CLI pane narrower than HEADER_FOLD_BELOW_PX: ask several, connect a
-   channel, rebuild, minimize and reload go into "⋯" at the end of the first
-   row; role and ∞ move to a second row. The DOM order stays as it is. */
+/* The CLI header's "⋯", last in the first row. */
 .header-more {
   flex: none;
   display: inline-flex;
@@ -2901,21 +2925,9 @@ onMounted(() => {
 }
 .header-more:hover,
 .header-more[aria-expanded='true'] { background: var(--bg-subtle); color: var(--text-primary); }
-.pane.pane-folded .multi-answer-btn,
-.pane.pane-folded .rebuild-btn,
-.pane.pane-folded .minimize-btn,
-.pane.pane-folded .header-main :deep(.pch-btn),
+/* A CLI pane narrower than HEADER_FOLD_BELOW_PX: the Formatted view's reload
+   moves into "⋯". */
 .pane.pane-folded :deep(.rich-reload) { display: none; }
-.pane.pane-folded .pane-header { padding-right: 16px; }
-.pane.pane-folded .header-main::after { content: ''; order: 50; flex-basis: 100%; height: 0; }
-.pane.pane-folded .header-main :deep(.pane-channel) { order: 48; }
-.pane.pane-folded .header-main > .header-more { order: 49; }
-.pane.pane-folded .header-main > .role-chip,
-.pane.pane-folded .header-main > :deep(.ps-anchor) { order: 60; }
-/* A long name ends in an ellipsis so the status, the view switch and "⋯" stay
-   on the first row. A zero basis keeps the title from claiming a row of its
-   own; max-content stops it at its text, so the auto-name mark stays right after it. */
-.pane.pane-folded .header-main > .title { flex: 1 1 0; max-width: max-content; }
 .more-menu {
   position: fixed;
   z-index: var(--z-popover);
@@ -2947,7 +2959,7 @@ onMounted(() => {
 .more-menu-item:disabled { opacity: 0.5; cursor: default; }
 .more-menu-text { flex: 1 1 auto; }
 .more-menu-key { flex: none; color: var(--text-muted); font-size: var(--font-2xs); }
-.more-menu-sep { height: 1px; margin: 4px 2px; background: var(--border-muted); }
+.more-menu-role { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }
 .xterm-host.drag-over,

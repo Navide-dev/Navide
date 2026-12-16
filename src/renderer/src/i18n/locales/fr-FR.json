@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "La fermeture arrête cette CLI et abandonne l’historique de son terminal. La fermer ?",
       "minimize-tooltip": "Réduire dans la barre latérale",
       "more-menu": {
-        "label": "Autres commandes du pane"
+        "label": "Autres commandes du pane",
+        "mute": "Couper les notifications"
       },
       "muted-tooltip": "Notifications coupées pour ce pane – cliquer pour les réactiver",
       "drag-to-tab-tooltip": "Faire glisser sur un onglet ci-dessus pour déplacer ce pane vers un autre onglet",
@@ -799,8 +800,7 @@
         "unlimited": "Pas de limite de tours",
         "is-default": "★ Skill par défaut",
         "send-once": "Envoyé une fois"
-      },
-      "role-picker-tooltip": "Rôle de ce pane : choisissez-en un pour injecter son prompt dans la CLI en cours"
+      }
     },
     "prep": {
       "starting": "démarrage de la CLI",

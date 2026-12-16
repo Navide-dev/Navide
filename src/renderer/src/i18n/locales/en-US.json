@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Closing ends this CLI and discards its terminal history. Close it?",
       "minimize-tooltip": "Minimize to Sidebar",
       "more-menu": {
-        "label": "More pane controls"
+        "label": "More pane controls",
+        "mute": "Mute notifications"
       },
       "muted-tooltip": "Notifications muted for this pane — click to unmute",
       "drag-to-tab-tooltip": "Drag onto a tab above to move this pane to another tab",
@@ -799,8 +800,7 @@
         "unlimited": "No turn cap",
         "is-default": "★ Default skill",
         "send-once": "Sends once"
-      },
-      "role-picker-tooltip": "Role of this pane — pick one to inject its prompt into the running CLI"
+      }
     },
     "prep": {
       "starting": "starting CLI",

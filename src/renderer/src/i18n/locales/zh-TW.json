@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "關閉後這個 CLI 會結束，終端機內容也會消失。確定要關閉嗎？",
       "minimize-tooltip": "縮到側邊欄",
       "more-menu": {
-        "label": "更多分格控制項"
+        "label": "更多分格控制項",
+        "mute": "通知靜音"
       },
       "muted-tooltip": "此分格的通知已靜音——點一下取消",
       "drag-to-tab-tooltip": "拖曳到上方分頁可移動到其他分頁",
@@ -799,8 +800,7 @@
         "unlimited": "無輪次上限",
         "is-default": "★ 預設技能",
         "send-once": "單次送出"
-      },
-      "role-picker-tooltip": "這個分格的角色——選一個就把它的提示詞注入正在執行的 CLI"
+      }
     },
     "prep": {
       "starting": "啟動 CLI 中",

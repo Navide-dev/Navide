@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "关闭后这个 CLI 会结束，终端内容也会消失。确定要关闭吗？",
       "minimize-tooltip": "缩到侧边栏",
       "more-menu": {
-        "label": "更多分格控件"
+        "label": "更多分格控件",
+        "mute": "通知静音"
       },
       "muted-tooltip": "此分格的通知已静音——点一下取消",
       "drag-to-tab-tooltip": "拖曳到上方标签页可移动到其他标签页",
@@ -799,8 +800,7 @@
         "unlimited": "无轮次上限",
         "is-default": "★ 默认技能",
         "send-once": "单次送出"
-      },
-      "role-picker-tooltip": "这个分格的角色——选一个就把它的提示词注入正在运行的 CLI"
+      }
     },
     "prep": {
       "starting": "启动 CLI 中",
