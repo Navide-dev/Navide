@@ -1506,6 +1506,10 @@
           "title": "本機帳號",
           "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、Navide 外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
         },
+        "web-credentials": {
+          "title": "已存帳密",
+          "summary": "Navide Browser 儲存的網站帳密：查看哪些網站有存、刪除不要的。不會顯示密碼。"
+        },
         "general-pipeline-limits": {
           "title": "流程上限",
           "summary": "迴圈、重試、重試等待與子流程層數"
@@ -2523,7 +2527,8 @@
       "keybindings": "快捷鍵",
       "updates": "更新",
       "help": "說明",
-      "localAccounts": "本機帳號"
+      "localAccounts": "本機帳號",
+      "webCredentials": "已存帳密"
     },
     "help": {
       "settingsSystem": {
@@ -2717,6 +2722,10 @@
             "localAccounts": {
               "what": "一頁列出這台電腦保管的憑證：CLI 帳號、Git、聊天室 bot、Navide 外掛 secrets、Webhook 金鑰；只顯示名稱、狀態與存放位置",
               "more": "各項旁的按鈕直接前往原本的管理頁"
+            },
+            "webCredentials": {
+              "what": "Navide Browser 為網站儲存的帳密：網站、遮罩後的帳號與日期，不會顯示密碼",
+              "more": "刪除時先在這裡確認，再到這台電腦上確認（Touch ID、Windows Hello 或系統對話框）"
             }
           },
           "note": "說明分頁自己沒有任何設定項：它只有一排<strong>主題頁籤</strong>，一個主題一頁，你現在看的就是其中的「設定與系統」。<strong>不是每個設定分頁各自有說明</strong>——全部集中在這裡。設定搜尋命中說明類條目時，會切到說明分頁<strong>並自動跳到對應主題</strong>；反過來，主視窗與原生選單都<strong>沒有</strong>直達說明分頁的入口，只能從設定進來。至於把整包設定搬到另一台機器，入口在 <strong>一般 ▸ 設定管理</strong>（見第 2 章），不在視窗底部。"
@@ -8378,6 +8387,32 @@
         "dpapi": "Windows DPAPI · 不上雲",
         "file": "本機檔（僅本人可讀）· 不上雲",
         "safeStorage": "加密檔 · 不上雲"
+      }
+    },
+    "webCredentials": {
+      "intro": "你在 Navide Browser 儲存的帳密，只存在這台電腦的鑰匙圈。",
+      "loading": "載入中…",
+      "empty": "還沒有儲存的帳密。",
+      "unavailable": "這台電腦的鑰匙圈目前無法使用，暫時不能刪除。",
+      "loadFailed": "無法載入已存的帳密。",
+      "saved": "{date} 儲存",
+      "used": "{date} 使用過",
+      "delete": "刪除",
+      "confirm": {
+        "title": "刪除這組帳密？",
+        "subtitle": "刪除後，下次要重新輸入。",
+        "site": "網站",
+        "username": "帳號",
+        "cancel": "取消",
+        "delete": "刪除",
+        "verifying": "請在電腦上確認…",
+        "close": "關閉"
+      },
+      "error": {
+        "notVerified": "沒有通過確認，帳密沒有刪除。",
+        "unavailable": "鑰匙圈目前無法使用，帳密沒有刪除。",
+        "busy": "請先完成已開啟的確認。",
+        "failed": "無法刪除這組帳密，請再試一次。"
       }
     },
     "pipelineLimits": {

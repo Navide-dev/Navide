@@ -171,6 +171,7 @@ import AppLockPane from './settings/AppLockPane.vue'
 import WebhooksPane from './settings/WebhooksPane.vue'
 import TaskRoutingTable from './settings/TaskRoutingTable.vue'
 import LocalAccountsPane, { type LocalAccountsTarget } from './settings/LocalAccountsPane.vue'
+import WebCredentialsPane from './settings/WebCredentialsPane.vue'
 import NavideCloudMark from './NavideCloudMark.vue'
 import SettingsNavItem from './settings/SettingsNavItem.vue'
 import SettingsNavSubItem from './settings/SettingsNavSubItem.vue'
@@ -287,7 +288,7 @@ const reclaimNowSize = computed(() => formatBytes(props.reclaimableNowBytes ?? 0
 /** Active high-risk credential findings, shown as the nav badge. */
 const credentialsHighCount = ref(0)
 
-type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
+type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
 
 /** Topics inside the Help tab — read-only reference material, no settings. */
 type HelpTopic =
@@ -1285,6 +1286,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'local accounts credentials keychain secrets tokens bot git cli webhook plugin 本機 帳號 憑證 鑰匙圈 金鑰 不上雲',
   },
   {
+    id: 'web-credentials',
+    tab: 'webCredentials',
+    section: 'webCredentials',
+    title: t('settings.search.item.web-credentials.title'),
+    group: t('settings.nav.group.accountsAgents'),
+    summary: t('settings.search.item.web-credentials.summary'),
+    keywords: 'saved sign-ins passwords logins websites browser keychain delete 已存 帳密 密碼 登入 網站 瀏覽器 鑰匙圈 刪除',
+  },
+  {
     id: 'app-lock',
     tab: 'appLock',
     section: 'appLock',
@@ -1594,6 +1604,7 @@ const SETTINGS_TAB_NAV: Partial<Record<Tab, { group: string; label: string }>> =
   appLock: { group: 'settings.nav.group.general', label: 'settings.nav.appLock' },
   accounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.accounts' },
   localAccounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.localAccounts' },
+  webCredentials: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.webCredentials' },
   cliAgents: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.cliAgents' },
   agents: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.agents' },
   analyzer: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.analyzer' },
@@ -2191,6 +2202,7 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   // A read-only summary of the pages that keep local credentials; every
   // secret stays in the Keychain or an encrypted / owner-only file here.
   localAccounts: { scope: 'user', storage: 'safeStorage' },
+  webCredentials: { scope: 'user', storage: 'safeStorage' },
   extensions: { scope: 'user', storage: 'mainProcess' },
   // Browsing the registry reads nothing of the user's, so this page has no
   // scope badge; the entry exists because the map covers every nav page.
@@ -3320,6 +3332,11 @@ watch(activeTab, (tab) => {
               <SettingsNavItem :label="$t('settings.nav.localAccounts')" :active="activeTab === 'localAccounts'" data-testid="settings-nav-local-accounts" @select="activeTab = 'localAccounts'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3" width="11.6" height="7.6" rx="1.4"/><path d="M5.6 13.2h4.8M8 10.6v2.6"/><circle cx="6.6" cy="6.8" r="1.3"/><path d="M7.8 6.8h2.8M9.8 6.8v1"/></svg>
+                </template>
+              </SettingsNavItem>
+              <SettingsNavItem :label="$t('settings.nav.webCredentials')" :active="activeTab === 'webCredentials'" data-testid="settings-nav-web-credentials" @select="activeTab = 'webCredentials'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.4" cy="10.6" r="2.6"/><path d="M7.3 8.7 13.2 2.8M11.2 4.8l1.6 1.6M9.6 6.4l1.2 1.2"/></svg>
                 </template>
               </SettingsNavItem>
               <SettingsNavItem :label="$t('settings.nav.cliAgents')" :active="activeTab === 'cliAgents'" @select="activeTab = 'cliAgents'">
@@ -5413,6 +5430,10 @@ watch(activeTab, (tab) => {
           <h1 class="s-page-title">{{ $t('settings.nav.localAccounts') }}</h1>
           <LocalAccountsPane v-if="activeTab === 'localAccounts'" :backend="props.backend" @open="openLocalAccountsTarget" />
         </div>
+        <div v-show="activeTab === 'webCredentials'" class="s-body web-credentials-body" data-settings-section="webCredentials">
+          <h1 class="s-page-title">{{ $t('settings.nav.webCredentials') }}</h1>
+          <WebCredentialsPane v-if="activeTab === 'webCredentials'" />
+        </div>
 
         <!-- ── KEYBOARD SHORTCUTS TAB ────────────────────────────────────── -->
         <!-- ── HELP TAB (read-only reference: messaging + shortcuts) ─────── -->
@@ -6396,6 +6417,7 @@ watch(activeTab, (tab) => {
 .status-badges-body { overflow-y: auto; padding: 18px 22px; }
 .app-lock-body { overflow-y: auto; padding: 18px 22px; }
 .local-accounts-body { overflow-y: auto; padding: 18px 22px; }
+.web-credentials-body { overflow-y: auto; padding: 18px 22px; }
 /* Same as the other padded tabs: without a modifier the bare .s-body is
    overflow:hidden with no gutter, which clips the shortcut list instead of
    scrolling it. */

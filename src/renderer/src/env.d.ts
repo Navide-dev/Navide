@@ -8,6 +8,7 @@ type VersionsBridge = import('../../shared/releaseCatalog').VersionsBridge
 type ExecutionPolicyApi = import('../../shared/executionPolicy').ExecutionPolicyApi
 type FnKeyApi = import('../../shared/fnKey').FnKeyApi
 type AppLockApi = import('../../shared/appLock').AppLockApi
+type WebCredentialSettingsApi = import('../../shared/webCredentialSettings').WebCredentialSettingsApi
 type DeepLinkApi = import('../../shared/deepLink').DeepLinkApi
 type DeveloperApi = import('../../shared/marketplaceDeveloper').DeveloperApi
 type ManifestPermissionsSummary = import('../../shared/executionPolicy').ManifestPermissionsSummary
@@ -429,6 +430,7 @@ declare global {
         askMicrophone: () => Promise<{ granted: boolean; status: string; prompted?: boolean }>
       }
       appLock?: AppLockApi
+      webCredentials?: WebCredentialSettingsApi
       fnKey?: FnKeyApi
       deepLink?: DeepLinkApi
       developer?: DeveloperApi

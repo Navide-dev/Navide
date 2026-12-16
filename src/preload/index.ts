@@ -38,6 +38,7 @@ import { LEGAL_LINKS, type LegalRoute } from '../shared/legalLinks'
 import type { NewWorkspaceResult } from '../shared/workspaceCreate'
 import { FN_KEY_EVENT_CHANNEL, FN_KEY_STATUS_CHANNEL, type FnKeyApi } from '../shared/fnKey'
 import type { AppLockApi, AppLockStatus } from '../shared/appLock'
+import type { WebCredentialSettingsApi } from '../shared/webCredentialSettings'
 import { DEEP_LINK_DEV_FOLDER_CHANNEL, DEEP_LINK_OPEN_CHANNEL, DEEP_LINK_PUBLISH_CHANNEL, DEEP_LINK_READY_CHANNEL, type DeepLinkApi } from '../shared/deepLink'
 import type { LocalInstallDetails, PluginSource } from '../shared/pluginSource'
 import type { ResolvedPluginLauncher, ResolvedPluginSidebar } from '../shared/legacyViewDeclarations'
@@ -1486,6 +1487,11 @@ contextBridge.exposeInMainWorld('agentTeam', {
     askMicrophone: (): Promise<{ granted: boolean; status: string; prompted?: boolean }> =>
       ipcRenderer.invoke('media:ask-microphone'),
   },
+  /** Settings → Saved sign-ins; no password ever comes back. */
+  webCredentials: {
+    list: () => ipcRenderer.invoke('web-credentials:list'),
+    remove: (handle) => ipcRenderer.invoke('web-credentials:remove', handle),
+  } satisfies WebCredentialSettingsApi,
   /** Settings → App Lock; main owns the lock state and the PIN. */
   appLock: {
     status: () => ipcRenderer.invoke('app-lock:status'),
