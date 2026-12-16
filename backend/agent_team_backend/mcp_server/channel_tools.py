@@ -272,7 +272,9 @@ async def channels_bind(
     instead of a pane: the chat sees the group chat's messages at
     `verbosity` (standard when omitted for a new binding), and what an
     allowed sender writes there is the user speaking in the group chat.
-    `pane` and `pane_id` are then ignored; the same confirmation rules apply.
+    `pane` and `pane_id` are then ignored; the same confirmation rules apply,
+    and a group chat you are not in, with members in another workspace, is
+    the user's to bind on a card.
     """
     if group_chat_id:
         return await _bind_group_chat(ctx, group_chat_id, platform, account or DEFAULT_ACCOUNT, chat_id, mode,
@@ -314,6 +316,51 @@ async def channels_bind(
                       caller=caller)
 
 
+_GROUP_CHAT_ELSEWHERE = {
+    "ok": False,
+    "error": "that group chat is not yours: you are not a member and its members are in another workspace; "
+             'changing its chat is the user\'s call — open the group chat\'s settings and ask them',
+    "error_code": "cross-workspace",
+}
+
+
+async def _group_chat_elsewhere(caller: Any, group_chat_id: str) -> bool:
+    """Whether ``group_chat_id`` is outside the calling pane's reach, as another workspace's
+    pane is: the caller is not a member and not every member is in its workspace."""
+    import asyncio
+
+    from agent_team_backend import agent_messaging, group_chat_ws
+
+    try:
+        members = [m.pane_id for m in await asyncio.to_thread(group_chat_ws.engine().store.members, group_chat_id)]
+    except LookupError:
+        return False  # the manager answers "no such group chat"
+    if caller.pane_id in members:
+        return False
+    me = agent_messaging.current(caller.pane_id)
+    mine = me.workspace_path if me is not None else ""
+    if not mine or not members:
+        return True
+    for pane_id in members:
+        pane = agent_messaging.current(pane_id)
+        if pane is None or pane.workspace_path != mine:
+            return True
+    return False
+
+
+async def _group_chat_caller(ctx: Context, group_chat_id: str) -> tuple[Any, dict[str, Any] | None]:
+    """(caller, failure) for channels_unbind / channels_set_verbosity on a group chat."""
+    try:
+        caller = core._resolve_caller(ctx)
+    except core.CallerUnknown as err:
+        return None, {"ok": False, "error": str(err), "error_code": "caller-unknown"}
+    if caller.kind != "pane":
+        return caller, dict(_PANE_CALLER_REQUIRED)
+    if await _group_chat_elsewhere(caller, group_chat_id):
+        return caller, dict(_GROUP_CHAT_ELSEWHERE)
+    return caller, None
+
+
 async def _bind_group_chat(ctx: Context, group_chat_id: str, platform: str, account: str, chat_id: str,
                            mode: str, thread_id: str, title: str, verbosity: str, reason: str) -> dict[str, Any]:
     """channels_bind with a group chat as the target: at once on a let-in DM, otherwise
@@ -330,7 +377,9 @@ async def _bind_group_chat(ctx: Context, group_chat_id: str, platform: str, acco
     name = await manager.group_chats.chat_name(group_chat_id)
     if not name:
         return {"ok": False, "error": "no such group chat", "error_code": "channels-refused"}
-    why = _bind_needs_user(manager, platform, account, chat_id, False)
+    elsewhere = await _group_chat_elsewhere(caller, group_chat_id)
+    why = _bind_needs_user(manager, platform, account, chat_id, False) or (
+        "The group chat is in another workspace." if elsewhere else "")
     if why:
         request_target = {
             "platform": platform, "account": account, "chat_id": chat_id, "thread_id": thread_id,
@@ -358,11 +407,15 @@ async def channels_unbind(ctx: Context, pane: str = "", pane_id: str = "", group
     user's to unbind ("cross-workspace"). The chat is told it is no longer
     connected. Recorded with the caller and shown in Navide. Returns {ok,
     removed} — `removed` false when the pane had no chat. With
-    `group_chat_id` it unbinds that group chat's chat instead.
+    `group_chat_id` it unbinds that group chat's chat instead: one you are
+    a member of, or whose members are all in your workspace.
     """
     if group_chat_id:
+        caller, failure = await _group_chat_caller(ctx, group_chat_id)
+        if failure is not None:
+            return failure
         return await _act(ctx, "channels_unbind", {"group_chat_id": group_chat_id},
-                          lambda m: m.group_chats.unbind(group_chat_id))
+                          lambda m: m.group_chats.unbind(group_chat_id), caller=caller)
     caller, target, failure = _own_pane(ctx, pane, pane_id)
     if failure is not None:
         return failure
@@ -381,11 +434,15 @@ async def channels_set_verbosity(verbosity: str, ctx: Context, pane: str = "", p
     A higher level lets the chat's members read more of the pane, so every
     change is recorded with the caller and shown in Navide. Returns {ok,
     binding} or {ok: false, error, error_code}. With `group_chat_id` it sets
-    how much of that group chat its chat receives.
+    how much of that group chat its chat receives (a group chat you are a
+    member of, or whose members are all in your workspace).
     """
     if group_chat_id:
+        caller, failure = await _group_chat_caller(ctx, group_chat_id)
+        if failure is not None:
+            return failure
         return await _act(ctx, "channels_set_verbosity", {"group_chat_id": group_chat_id, "verbosity": verbosity},
-                          lambda m: m.group_chats.set_verbosity(group_chat_id, verbosity))
+                          lambda m: m.group_chats.set_verbosity(group_chat_id, verbosity), caller=caller)
     caller, target, failure = _own_pane(ctx, pane, pane_id)
     if failure is not None:
         return failure

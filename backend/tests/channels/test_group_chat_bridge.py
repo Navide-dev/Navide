@@ -312,3 +312,33 @@ async def test_a_stored_pane_binding_reads_after_the_migration(genv):
     loc = Location("telegram", "default", "-500", "", "x")
     genv.store.bind("pane-5", loc)
     assert genv.store.holder_at(loc).pane_id == "pane-5"
+
+
+# --- MCP: a group chat outside the caller's reach is the user's ---------------------
+
+
+class _Pane:
+    def __init__(self, workspace: str) -> None:
+        self.workspace_path = workspace
+
+
+class _Caller:
+    kind = "pane"
+
+    def __init__(self, pane_id: str) -> None:
+        self.pane_id = pane_id
+
+
+@pytest.mark.parametrize(("caller", "panes", "elsewhere"), [
+    ("p1", {"p1": "/a", "p2": "/b"}, False),  # a member, whatever the others' workspace
+    ("x", {"x": "/a", "p1": "/a", "p2": "/a"}, False),  # every member in the caller's workspace
+    ("x", {"x": "/a", "p1": "/a", "p2": "/b"}, True),  # one member elsewhere
+    ("x", {"x": "/a", "p1": "/a"}, True),  # a member the registry does not know
+])
+async def test_a_group_chat_elsewhere_is_judged_like_another_workspaces_pane(genv, monkeypatch, caller, panes,
+                                                                              elsewhere):
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.mcp_server import channel_tools
+
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: _Pane(panes[pid]) if pid in panes else None)
+    assert await channel_tools._group_chat_elsewhere(_Caller(caller), genv.gid) is elsewhere  # noqa: SLF001
