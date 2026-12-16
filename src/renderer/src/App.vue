@@ -26394,7 +26394,10 @@ async function onReclaimWorkspacePanes(path: string): Promise<void> {
   const ids = reclaimableNowIds.value.filter(
     (id) => normWs(panes.value.find((p) => p.id === id)?.workspacePath ?? '') === key
   )
-  if (ids.length && (await reclaimPanesNow(ids))) return
+  if (ids.length) {
+    if (!(await confirmReclaim(ids.length))) return
+    if (await reclaimPanesNow(ids)) return
+  }
   notifyRestore.toast(i18n.global.t('resource.reclaim-blocked'), { type: 'info' })
 }
 
@@ -27324,6 +27327,7 @@ async function runRunGroupCtxAction(
   }
   if (action === 'reclaim') {
     const ids = runGroupReclaimableIds(m.workspacePath, m.key)
+    if (ids.length && !(await confirmReclaim(ids.length))) return
     if (normWs(m.workspacePath) === normWs(currentWorkspace.value)) {
       const reclaimable = new Set(reclaimableNowIds.value)
       noteOtherWorkspacesUntouched((p) => inRunGroup(p, m.key) && reclaimable.has(p.id))
@@ -28872,6 +28876,13 @@ function onResourceJump(paneId: string): void {
   closePopover()
   if (minimizedPanes.value.has(paneId)) restorePane(paneId)
   onSidebarFocusPane(paneId)
+}
+
+/** A user's reclaim of several idle panes at once (the project menu, a run
+ *  group's menu) asks first, in the words of "Reclaim now". */
+async function confirmReclaim(count: number): Promise<boolean> {
+  const dialog = reclaimNowConfirmDialog(i18n.global.t, count)
+  return notifyRestore.confirm(dialog.message, dialog)
 }
 
 /** "Reclaim now" pressed in the status bar's resource panel or in Settings: it
