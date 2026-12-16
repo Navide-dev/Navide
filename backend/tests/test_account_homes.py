@@ -509,7 +509,7 @@ def real_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     (True, {"AGENT_TEAM_DATA_DIR": "/tmp/dev-data"}),
     (True, {"NAVIDE_DEV_WEB": "1"}),
 ])
-def test_a_dev_backend_keeps_the_old_swap_flow(
+def test_a_dev_backend_never_migrates_nor_rewrites_the_real_login(
     real_root, monkeypatch: pytest.MonkeyPatch, frozen: bool, env: dict,
 ) -> None:
     vault, store, home = real_root
@@ -531,10 +531,28 @@ def test_a_dev_backend_keeps_the_old_swap_flow(
     assert vault.account_home_single_login("codex") is False
     assert quota_failover.config_dir_switch("codex") is False
     assert vault.read_slot("codex", b).secret == _codex_auth("b")
-    vault.switch("codex", a, b)
-    assert _live(home, "codex").read_text() == _codex_auth("b")
+    # Switching would rewrite the real ~/.codex/auth.json: refused, nothing
+    # read or written (the live login and both slots are as they were).
+    live_before = (_live(home, "codex").read_bytes(), _live(home, "codex").stat().st_mtime_ns)
+    slots_before = {p: p.read_bytes() for p in profiles.rglob("*") if p.is_file()}
+    with pytest.raises(CredentialVaultError, match="development or isolated backend"):
+        vault.switch("codex", a, b)
+    with pytest.raises(CredentialVaultError, match="development or isolated backend"):
+        vault.restore("kimi", DEFAULT)
+    assert (_live(home, "codex").read_bytes(), _live(home, "codex").stat().st_mtime_ns) == live_before
+    assert {p: p.read_bytes() for p in profiles.rglob("*") if p.is_file()} == slots_before
     assert not (profiles / ".pane-accounts.json").exists()
     assert not list(profiles.glob("*/account-home"))
+
+
+def test_a_dev_backend_still_switches_an_isolated_home(layout, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refusal is about the user's real files only: a dev backend whose
+    vault runs on a home of its own (tests, a sandbox) switches as before."""
+    vault, store, home = layout
+    monkeypatch.setattr("agent_team_backend.credential_vault.is_packaged_production_app", lambda: False)
+    a, b = _codex_accounts(vault, store, home)
+    vault.switch("codex", a, b)
+    assert _live(home, "codex").read_text() == _codex_auth("b")
 
 
 def test_the_installed_backend_migrates(real_root, monkeypatch: pytest.MonkeyPatch) -> None:

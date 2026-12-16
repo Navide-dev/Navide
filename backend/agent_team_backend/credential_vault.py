@@ -1799,6 +1799,7 @@ class CredentialVault:
         if self.account_home_single_login(agent_key):
             log.info("%s login of %s not restored to live: one login per account", agent_key, slot_id)
             return
+        self.refuse_dev_live_switch(agent_key)
         self.write_live(agent_key, self.read_slot(agent_key, slot_id, scope=scope), scope=scope)
         self._sign_in_pending_live_marker(agent_key, slot_id).unlink(missing_ok=True)
 
@@ -1849,6 +1850,8 @@ class CredentialVault:
         stores) names the one provider entry both sides of the swap touch."""
         if self.is_api_key_slot(agent_key, from_slot_id) or self.is_api_key_slot(agent_key, to_slot_id):
             raise CredentialVaultError("a claude API key account is never swapped into the live login")
+        if not (agent_key == "claude" and self.claude_single_login()):
+            self.refuse_dev_live_switch(agent_key)
         outgoing = self.capture(agent_key, from_slot_id, scope=scope)
         try:
             self.restore(agent_key, to_slot_id, scope=scope)
@@ -1863,6 +1866,27 @@ class CredentialVault:
             raise CredentialVaultError(
                 f"switching {agent_key} credentials failed: {err}"
             ) from err
+
+    def refuse_dev_live_switch(self, agent_key: str) -> None:
+        """A source checkout, dev web or isolated backend never rewrites the
+        user's real live login (``~/.codex/auth.json``, ``~/.kimi-code``, …):
+        the installed app and the CLI itself run on it, and the slot copies a
+        dev backend would swap in can be stale (the installed app keeps them
+        in the OS secret store, which a dev backend does not read). Raises
+        before anything is read or written; the packaged app is unaffected."""
+        if is_packaged_production_app():
+            return
+        try:
+            live = Path(canonical_path_str(self._live_file(agent_key)))
+        except CredentialVaultError:
+            return
+        home = Path(canonical_path_str(Path.home()))
+        if live == home or home in live.parents:
+            raise CredentialVaultError(
+                f"a development or isolated backend does not switch {agent_key} accounts: "
+                f"it would rewrite {live}, the login the installed app and the CLI use; "
+                "switch accounts in the installed app"
+            )
 
     def harvest(self, agent_key: str, slot_id: str, *, scope: str | None = None) -> bool:
         """Opportunistically fill an EMPTY slot from the live credentials the
