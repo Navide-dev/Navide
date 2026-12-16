@@ -67,8 +67,16 @@ PINNED = {
     # secret store (``read_slot_document`` / ``_write_slot_document``), same
     # item naming as claude's slot; claude's own slot item splits a login too
     # long for one `security -i` line over part items instead of the argv.
-    "CredentialVault.read_slot": "c6f99a2cacd7dc25d152835ee25a2edfdcaf08295a5f4a1b27e6c9f8c8ffe4e7",
-    "CredentialVault.write_slot": "80b59a1cd969b8f5d0be1dd8b370c99ba57eef0be3866902d18155d88941c1e6",
+    # Re-pinned 2026-12-16 per the same plan cli-token_629f43 (approved
+    # 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg; 0.2.58 line B,
+    # standard 1 "one config folder per account"): once codex / kimi accounts
+    # have their own config homes (``account_home_single_login``, packaged
+    # app only), a login account's slot read returns its home's login and its
+    # slot write is a no-op — early returns ahead of the unchanged store /
+    # file paths, as for claude above. API key accounts and every other
+    # vendor take the old code.
+    "CredentialVault.read_slot": "ccf405e479bfc0fa26b05d889968919afb7befb12805230c018834a3d16e2ce8",
+    "CredentialVault.write_slot": "21e39a427ed546862656f33049870f21b4429a8cfb30f526dc6f20b46cfb1035",
 }
 
 #: The owner-only file writer slots use off macOS (and on macOS for files), as
