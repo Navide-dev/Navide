@@ -10585,6 +10585,9 @@
     "disk-scanning": "Đang quét…",
     "disk-failed": "Không chạy được việc quét.",
     "reclaimable-hint": "{count} có thể thu hồi",
+    "reclaim-confirm": "Đóng {count} pane nhàn rỗi ngay bây giờ?",
+    "reclaim-confirm-ok": "Đồng ý",
+    "reclaim-confirm-cancel": "Hủy",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Lưu trữ",

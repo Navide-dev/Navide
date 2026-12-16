@@ -148,6 +148,7 @@ import { signalsAfterKickoff } from './lib/pipelineDagRun'
 import type { NodeRunState } from './lib/pipelineGraph'
 import { detailsAction, startRefusalText, type StartRefusal } from './lib/pipelineErrors'
 import { resetConfirmDialog } from './lib/pipelineResetConfirm'
+import { reclaimNowConfirmDialog } from './lib/reclaimNowConfirm'
 import { pipelineAbortLogLine, pipelineAbortReason, type PipelineAbortReason } from './lib/pipelineAbortReason'
 import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
@@ -28871,8 +28872,18 @@ function onResourceJump(paneId: string): void {
   onSidebarFocusPane(paneId)
 }
 
+/** "Reclaim now" pressed in the status bar's resource panel or in Settings: it
+ *  ends every idle pane at once, so it asks first and says how many. */
+async function reclaimNowAfterConfirm(): Promise<number> {
+  const count = reclaimableNowIds.value.length
+  if (count === 0) return 0
+  const dialog = reclaimNowConfirmDialog(i18n.global.t, count)
+  if (!(await notifyRestore.confirm(dialog.message, dialog))) return 0
+  return reclaimPanesNow()
+}
+
 async function onResourceReclaim(): Promise<void> {
-  const reclaimed = await reclaimPanesNow()
+  const reclaimed = await reclaimNowAfterConfirm()
   // Re-measured rather than closed: the point of the panel is to show the
   // machine getting its resources back, and the rows that are left are the
   // answer to "what is still holding them".
@@ -31668,7 +31679,7 @@ function paneIsCommander(p: ActivePane): boolean {
       v-model:idle-reclaim-minutes="idleReclaimMinutes"
       :reclaimable-now-count="reclaimableNowIds.length"
       :reclaimable-now-bytes="reclaimableNowIds.length * RECLAIM_ESTIMATE_BYTES_PER_CLI"
-      @reclaim-now="() => void reclaimPanesNow()"
+      @reclaim-now="() => void reclaimNowAfterConfirm()"
       @close="showSettings = false; settingsInitialTab = 'general'"
       @open-resource-manager="showSettings = false; settingsInitialTab = 'general'; openResourceManager()"
       @open-account="openAccountModal"

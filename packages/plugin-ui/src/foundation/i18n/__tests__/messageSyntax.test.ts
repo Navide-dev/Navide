@@ -131,6 +131,7 @@ const PLURAL_KEYS = [
   'pluginDisclosure.scan.code.eval.backend',
   'pluginDisclosure.registry.secretFindings',
   'resource.auto-reclaimed',
+  'resource.reclaim-confirm',
   'install-terminal.show-output'
 ]
 

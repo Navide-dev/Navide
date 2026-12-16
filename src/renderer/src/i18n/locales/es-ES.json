@@ -10585,6 +10585,9 @@
     "disk-scanning": "Escaneando…",
     "disk-failed": "No se pudo ejecutar el escaneo.",
     "reclaimable-hint": "{count} liberables",
+    "reclaim-confirm": "¿Cerrar ahora {count} pane inactivo? | ¿Cerrar ahora {count} panes inactivos?",
+    "reclaim-confirm-ok": "Aceptar",
+    "reclaim-confirm-cancel": "Cancelar",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Almacenamiento",

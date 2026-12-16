@@ -10585,6 +10585,9 @@
     "disk-scanning": "Analyse…",
     "disk-failed": "L’analyse n’a pas pu s’exécuter.",
     "reclaimable-hint": "{count} libérables",
+    "reclaim-confirm": "Fermer maintenant {count} pane inactif ? | Fermer maintenant {count} panes inactifs ?",
+    "reclaim-confirm-ok": "Confirmer",
+    "reclaim-confirm-cancel": "Annuler",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Stockage",

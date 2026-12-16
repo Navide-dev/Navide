@@ -10585,6 +10585,9 @@
     "disk-scanning": "Verificando…",
     "disk-failed": "Não foi possível executar a verificação.",
     "reclaimable-hint": "{count} liberáveis",
+    "reclaim-confirm": "Fechar agora {count} pane ocioso? | Fechar agora {count} panes ociosos?",
+    "reclaim-confirm-ok": "Confirmar",
+    "reclaim-confirm-cancel": "Cancelar",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Armazenamento",

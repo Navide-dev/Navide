@@ -28,6 +28,9 @@ Interface for the other 0.2.51 branches (R2, R3):
   "reclaim idle panes" button, ``async fn(source: str) -> {ok, reclaimed:
   [names], error?}``. ``reclaim_idle(source)`` calls it; until R2 registers
   one it answers ``{ok: False, error: "unavailable"}``.
+- ``set_reclaim_now_count(fn)``: R2 registers how many panes that button
+  would take, ``async fn() -> {ok, count, skipped}``; ``reclaim_now_count()``
+  calls it (the chat's confirmation names the count).
 - ``set_reclaimable(fn)``: R2 registers which panes it would reclaim,
   ``fn() -> [{pane_id, name, bytes}]``; ``reclaimable_panes()`` lists them
   (heaviest first) for the chat notices; [] until R2 registers one.
@@ -189,6 +192,26 @@ async def reclaim_idle(source: str) -> dict[str, Any]:
     except Exception as err:  # noqa: BLE001 — a button press must get an answer
         log.warning("resource monitor: reclaim idle failed: %s", err)
         return {"ok": False, "reclaimed": [], "error": str(err)}
+
+
+_reclaim_now_count: Callable[[], Awaitable[dict[str, Any]]] | None = None
+
+
+def set_reclaim_now_count(fn: Callable[[], Awaitable[dict[str, Any]]] | None) -> None:
+    global _reclaim_now_count
+    _reclaim_now_count = fn
+
+
+async def reclaim_now_count() -> dict[str, Any]:
+    """How many panes the chat's "reclaim idle panes" button (reclaim_idle)
+    would take right now: {ok, count, skipped}. Its confirmation names it."""
+    if _reclaim_now_count is None:
+        return {"ok": False, "count": 0, "skipped": [], "error": "unavailable"}
+    try:
+        return await _reclaim_now_count()
+    except Exception as err:  # noqa: BLE001 — a count must get an answer
+        log.warning("resource monitor: reclaim-now count failed: %s", err)
+        return {"ok": False, "count": 0, "skipped": [], "error": str(err)}
 
 
 def set_reclaimable(fn: Callable[[], list[dict[str, Any]]] | None) -> None:
@@ -481,15 +504,17 @@ HANDLERS = {"resource.current": handle_current}
 
 
 def _reset_for_tests() -> None:
-    global _level, _since, _sample, _enabled, _reclaim_idle, _reclaimable, _lower_streak, _alerted_at, _snapshot_at
+    global _level, _since, _sample, _enabled, _reclaim_idle, _reclaimable, _reclaim_now_count
+    global _lower_streak, _alerted_at, _snapshot_at
     _listeners.clear()
     _level, _since, _sample, _enabled = NORMAL, 0.0, None, True
-    _reclaim_idle = _reclaimable = None
+    _reclaim_idle = _reclaimable = _reclaim_now_count = None
     _lower_streak = 0
     _alerted_at = _snapshot_at = None
 
 
 __all__ = [
     "CRITICAL", "LEVELS", "NORMAL", "WARNING", "Sample", "add_listener", "classify", "current", "current_level",
-    "pane_usage", "reclaim_idle", "reclaimable_panes", "set_reclaim_idle", "set_reclaimable", "start", "stop",
+    "pane_usage", "reclaim_idle", "reclaim_now_count", "reclaimable_panes", "set_reclaim_idle", "set_reclaim_now_count",
+    "set_reclaimable", "start", "stop",
 ]

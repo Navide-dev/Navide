@@ -291,6 +291,147 @@ def test_the_button_reclaims_only_when_pressed_and_says_what_happened() -> None:
     assert pressed == ["chat:telegram"] and "2" in replies[-1] and "甲, 乙" in replies[-1]
 
 
+class _MenuAdapter:
+    """A chat that can edit a message in place (Telegram's editMessageText)."""
+
+    def __init__(self) -> None:
+        from types import SimpleNamespace
+
+        self.capabilities = SimpleNamespace(buttons=True)
+        self.edits: list[tuple[str, str, list]] = []
+
+    async def edit_menu(self, loc: Any, message_id: str, text: str, rows: list) -> None:
+        self.edits.append((message_id, text, rows))
+
+
+def _confirm_manager(replies: list, adapter: Any = None, notice: bool = True):
+    """A manager whose critical notice went out as message 41 in the owner's chat."""
+    from types import SimpleNamespace
+
+    from agent_team_backend.channels import manager as manager_mod
+    from agent_team_backend.channels.base import Location
+
+    fake = _fake_manager([], replies)
+    loc = Location("telegram", "default", "7", "")
+    fake._reclaim_notices = {loc.key(): ("41", "記憶體快用完了")} if notice else {}
+    fake._adapters = {("telegram", "default"): adapter} if adapter is not None else {}
+    fake._for_chat = lambda _loc, text: text
+    for name in ("_resource_reclaim_edit", "_resource_reclaim_press"):
+        setattr(fake, name, getattr(manager_mod.ChannelManager, name).__get__(fake))
+    msg = SimpleNamespace(platform="telegram", account="default", chat_id="7", thread_id="")
+    return fake, msg
+
+
+def _counting(count: int) -> list[str]:
+    pressed: list[str] = []
+
+    async def reclaim(source: str) -> dict[str, Any]:
+        pressed.append(source)
+        return {"ok": True, "reclaimed": ["甲"] * count}
+
+    async def count_now() -> dict[str, Any]:
+        return {"ok": True, "count": count, "skipped": []}
+
+    rm.set_reclaim_idle(reclaim)
+    rm.set_reclaim_now_count(count_now)
+    return pressed
+
+
+def test_the_critical_notice_is_remembered_per_chat_so_the_question_can_replace_its_button() -> None:
+    from types import SimpleNamespace
+
+    from agent_team_backend.channels import manager as manager_mod
+    from agent_team_backend.channels.base import Location
+
+    fake = _fake_manager([])
+    loc = Location("telegram", "default", "7", "")
+
+    async def send(_loc: Any, text: str, **kw: Any) -> list[str]:
+        return ["40", "41"]
+
+    fake.mirror = SimpleNamespace(send=send)
+    fake._main_bot_chats = lambda: [SimpleNamespace(location=lambda: loc, platform="telegram")]
+    fake._reclaim_notices = {}
+    fake._for_chat = lambda _loc, text: text
+    asyncio.run(manager_mod.ChannelManager.notify_resource_critical(
+        fake, {"available_bytes": 1, "total_bytes": 2, "swap_used_bytes": 3, "load1": 4.0}, []))
+    message_id, text = fake._reclaim_notices[loc.key()]
+    assert message_id == "41" and "🚨" in text
+
+
+def test_pressing_the_reclaim_button_asks_in_place_first_and_reclaims_nothing() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    pressed = _counting(3)
+    adapter = _MenuAdapter()
+    replies: list = []
+    fake, msg = _confirm_manager(replies, adapter)
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_ask(fake, msg))
+    assert pressed == [] and replies == []
+    (message_id, text, rows), = adapter.edits
+    assert message_id == "41"
+    assert text.startswith("記憶體快用完了") and text.endswith("現在關閉 3 個閒置的分格？")
+    assert rows == [[("確定", manager_mod.RESOURCE_RECLAIM_YES_CALLBACK),
+                     ("取消", manager_mod.RESOURCE_RECLAIM_NO_CALLBACK)]]
+
+
+def test_ok_puts_the_notice_back_and_reclaims() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    pressed = _counting(1)
+    adapter = _MenuAdapter()
+    replies: list = []
+    fake, msg = _confirm_manager(replies, adapter)
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_answer(fake, msg, True))
+    assert pressed == ["chat:telegram"] and "甲" in replies[-1]
+    assert adapter.edits == [("41", "記憶體快用完了", [[("回收閒置分格", manager_mod.RESOURCE_RECLAIM_CALLBACK)]])]
+
+
+def test_cancel_puts_the_notice_back_and_reclaims_nothing() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    pressed = _counting(2)
+    adapter = _MenuAdapter()
+    replies: list = []
+    fake, msg = _confirm_manager(replies, adapter)
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_answer(fake, msg, False))
+    assert pressed == [] and replies == []
+    assert adapter.edits == [("41", "記憶體快用完了", [[("回收閒置分格", manager_mod.RESOURCE_RECLAIM_CALLBACK)]])]
+
+
+def test_without_the_notice_to_edit_the_question_is_a_new_message() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    pressed = _counting(2)
+    buttons_seen: list = []
+    replies: list = []
+    fake, msg = _confirm_manager(replies, _MenuAdapter(), notice=False)
+
+    async def reply(_msg: Any, text: str, buttons: Any = None, *a: Any, **kw: Any) -> str:
+        replies.append(text)
+        buttons_seen.append(buttons)
+        return ""
+
+    fake._reply = reply
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_ask(fake, msg))
+    assert pressed == [] and replies == ["現在關閉 2 個閒置的分格？"]
+    assert buttons_seen == [[("確定", manager_mod.RESOURCE_RECLAIM_YES_CALLBACK),
+                             ("取消", manager_mod.RESOURCE_RECLAIM_NO_CALLBACK)]]
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_answer(fake, msg, False))
+    assert pressed == [] and "沒有回收" in replies[-1]
+
+
+def test_nothing_to_reclaim_says_so_without_asking() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    pressed = _counting(0)
+    adapter = _MenuAdapter()
+    replies: list = []
+    fake, msg = _confirm_manager(replies, adapter)
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_ask(fake, msg))
+    assert pressed == [] and adapter.edits == [] and "沒有可以回收" in replies[-1]
+
+
 def test_the_unresponsive_notice_lists_reclaimable_panes() -> None:
     from agent_team_backend.channels import manager as manager_mod
 
@@ -315,6 +456,10 @@ def test_the_resource_strings_exist_in_every_language(lang: str) -> None:
     assert "N" in quick_menu.text(lang, "resource_reclaimed", count=2, names="N")
     assert "E" in quick_menu.text(lang, "resource_reclaim_failed", error="E")
     assert "P" in quick_menu.text(lang, "app_unresponsive_reclaimable", panes="P")
+    assert "7" in quick_menu.text(lang, "resource_reclaim_confirm", count=7)
+    assert "1" in quick_menu.text(lang, "resource_reclaim_confirm_one", count=1)
+    for key in ("resource_reclaim_yes", "resource_reclaim_no", "resource_reclaim_cancelled"):
+        assert quick_menu.text(lang, key)
 
 
 def test_the_reclaim_button_counts_from_any_allowed_senders_direct_message() -> None:

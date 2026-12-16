@@ -10585,6 +10585,9 @@
     "disk-scanning": "扫描中…",
     "disk-failed": "扫描没有成功。",
     "reclaimable-hint": "{count} 个可回收",
+    "reclaim-confirm": "现在关闭 {count} 个闲置的分格？",
+    "reclaim-confirm-ok": "确定",
+    "reclaim-confirm-cancel": "取消",
     "unnamed-pane": "终端",
     "storage": {
       "title": "保存空间",

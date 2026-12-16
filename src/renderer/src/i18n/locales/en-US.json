@@ -10585,6 +10585,9 @@
     "disk-scanning": "Scanning…",
     "disk-failed": "The scan could not run.",
     "reclaimable-hint": "{count} reclaimable",
+    "reclaim-confirm": "Close {count} idle pane now? | Close {count} idle panes now?",
+    "reclaim-confirm-ok": "OK",
+    "reclaim-confirm-cancel": "Cancel",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Storage",

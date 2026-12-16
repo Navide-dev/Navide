@@ -10585,6 +10585,9 @@
     "disk-scanning": "Wird gescannt …",
     "disk-failed": "Der Scan konnte nicht ausgeführt werden.",
     "reclaimable-hint": "{count} freigebbar",
+    "reclaim-confirm": "{count} inaktiven Bereich jetzt schließen? | {count} inaktive Bereiche jetzt schließen?",
+    "reclaim-confirm-ok": "Bestätigen",
+    "reclaim-confirm-cancel": "Abbrechen",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Speicher",

@@ -10585,6 +10585,9 @@
     "disk-scanning": "掃描中…",
     "disk-failed": "掃描沒有成功。",
     "reclaimable-hint": "{count} 個可回收",
+    "reclaim-confirm": "現在關閉 {count} 個閒置的分格？",
+    "reclaim-confirm-ok": "確定",
+    "reclaim-confirm-cancel": "取消",
     "unnamed-pane": "終端機",
     "storage": {
       "title": "儲存空間",
