@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "Всё ещё занят — освобождение пропущено.",
     "pane-gone": "Эта панель больше не открыта.",
     "disk-free": "Свободно {free} из {total}",
+    "reclaim-confirm-title": "Закрыть простаивающие панели сейчас?",
     "disk-scanning": "Проверка…",
     "disk-failed": "Не удалось выполнить проверку.",
     "reclaimable-hint": "Можно освободить: {count}",

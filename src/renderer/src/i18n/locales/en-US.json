@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "Still busy — reclaim skipped.",
     "pane-gone": "That pane is no longer open.",
     "disk-free": "{free} free of {total}",
+    "reclaim-confirm-title": "Close idle panes now?",
     "disk-scanning": "Scanning…",
     "disk-failed": "The scan could not run.",
     "reclaimable-hint": "{count} reclaimable",

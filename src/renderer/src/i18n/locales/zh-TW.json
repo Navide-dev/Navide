@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "還在忙，這次略過回收。",
     "pane-gone": "這個分格已經不在了。",
     "disk-free": "剩餘 {free}，共 {total}",
+    "reclaim-confirm-title": "現在關閉閒置的分格？",
     "disk-scanning": "掃描中…",
     "disk-failed": "掃描沒有成功。",
     "reclaimable-hint": "{count} 個可回收",

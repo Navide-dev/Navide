@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "还在忙，这次略过回收。",
     "pane-gone": "这个分格已经不在了。",
     "disk-free": "剩余 {free}，共 {total}",
+    "reclaim-confirm-title": "现在关闭闲置的分格？",
     "disk-scanning": "扫描中…",
     "disk-failed": "扫描没有成功。",
     "reclaimable-hint": "{count} 个可回收",

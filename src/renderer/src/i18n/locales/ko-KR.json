@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "아직 작업 중이라 회수를 건너뛰었어요.",
     "pane-gone": "해당 pane이 더 이상 열려 있지 않아요.",
     "disk-free": "{total} 중 {free} 사용 가능",
+    "reclaim-confirm-title": "유휴 pane을 지금 닫을까요?",
     "disk-scanning": "검색하는 중…",
     "disk-failed": "검색을 실행하지 못했어요.",
     "reclaimable-hint": "{count}개 회수 가능",

@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "Vẫn đang bận — bỏ qua thu hồi.",
     "pane-gone": "Pane đó không còn mở.",
     "disk-free": "Còn trống {free} trên {total}",
+    "reclaim-confirm-title": "Đóng các ô rảnh ngay bây giờ?",
     "disk-scanning": "Đang quét…",
     "disk-failed": "Không chạy được việc quét.",
     "reclaimable-hint": "{count} có thể thu hồi",

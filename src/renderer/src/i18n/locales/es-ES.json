@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "Sigue ocupado: se omite la liberación.",
     "pane-gone": "Ese pane ya no está abierto.",
     "disk-free": "{free} libres de {total}",
+    "reclaim-confirm-title": "¿Cerrar ahora los paneles inactivos?",
     "disk-scanning": "Escaneando…",
     "disk-failed": "No se pudo ejecutar el escaneo.",
     "reclaimable-hint": "{count} liberables",

@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "まだ処理中のため、休止をスキップしました。",
     "pane-gone": "そのペインはすでに閉じられています。",
     "disk-free": "{total} 中 {free} の空き",
+    "reclaim-confirm-title": "アイドル中のペインを今すぐ閉じますか？",
     "disk-scanning": "スキャン中…",
     "disk-failed": "スキャンを実行できませんでした。",
     "reclaimable-hint": "{count} 個を休止可能",

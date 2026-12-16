@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "Toujours occupé : libération ignorée.",
     "pane-gone": "Ce pane n’est plus ouvert.",
     "disk-free": "{free} libres sur {total}",
+    "reclaim-confirm-title": "Fermer les volets inactifs maintenant ?",
     "disk-scanning": "Analyse…",
     "disk-failed": "L’analyse n’a pas pu s’exécuter.",
     "reclaimable-hint": "{count} libérables",

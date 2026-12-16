@@ -10575,6 +10575,7 @@
     "reclaim-blocked": "Noch beschäftigt – Freigabe übersprungen.",
     "pane-gone": "Dieser Bereich ist nicht mehr geöffnet.",
     "disk-free": "{free} von {total} frei",
+    "reclaim-confirm-title": "Bereiche im Leerlauf jetzt schließen?",
     "disk-scanning": "Wird gescannt …",
     "disk-failed": "Der Scan konnte nicht ausgeführt werden.",
     "reclaimable-hint": "{count} freigebbar",
