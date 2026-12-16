@@ -33,7 +33,7 @@ def host(env: Env, tmp_path, monkeypatch) -> list[str]:
     monkeypatch.setattr(app_update, "_notified_at", None)
     monkeypatch.setattr(app_update, "_auto", None)
     monkeypatch.setattr(channels_pkg, "get_manager", lambda: env.m)
-    monkeypatch.setattr(agent_messaging, "list_panes", lambda: [
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: [
         SimpleNamespace(name="build", qualified_name="", busy=True, workspace_path="/ws/a"),
         SimpleNamespace(name="idle-one", qualified_name="", busy=False, workspace_path="/ws/a"),
         SimpleNamespace(name="docs", qualified_name="", busy=False, workspace_path="/ws/b"),
@@ -248,6 +248,21 @@ async def test_an_update_no_chat_asked_for_names_the_panes_back_and_the_rest(
                         reason=notices.text("zh-TW", "update_reason_fresh")) in report
     assert len(env.tg.sent) == before + 1
     assert app_update._read() == {}
+
+
+async def test_an_update_no_chat_asked_for_names_only_panes_that_are_registered(
+        env: Env, host: list[str], monkeypatch) -> None:
+    # No remembered pane list to check against: a name no pane of that workspace has
+    # is not reported as back, and the failed list is bounded.
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 0.01)
+    app_update._state = {"status": "not-available", "currentVersion": "0.2.56"}
+    await _outcome("/ws/a", ["build", "made-up"],
+                   [{"name": "x" * 500, "reason": "failed"}] * (app_update.AUTO_NAMES_MAX + 5))
+    report = await _report(env)
+    assert notices.text("zh-TW", "update_panes_resumed", names="build") in report
+    assert "made-up" not in report
+    assert "x" * (app_update.AUTO_NAME_LEN_MAX + 1) not in report
+    assert notices.text("zh-TW", "update_panes_back", back=1, total=1 + app_update.AUTO_NAMES_MAX) in report
 
 
 async def test_an_update_no_chat_asked_for_with_no_panes_stays_quiet(
