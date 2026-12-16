@@ -15,6 +15,16 @@ All notable released changes to Navide will be documented in this file. The form
 - A run that has ended no longer shows as running in the Pipeline Manager and in other windows.
 - A run whose current stage lost every pane is now recorded as stopped, so Executions shows it and it can be resumed. It used to stay "running" until the next start.
 
+### Changed
+
+- Navide plugin developers: the public packages are now `plugin-packages-1.0.4`, which makes public what Navide 0.2.53 and later already run (plugin API 1.5.0):
+  - The validator and schemas know the API 1.5.0 manifest fields: `backend.channelAdapters` (a plugin that provides a chat platform), `permissions.network.backend`, `backend.sandbox`, `agentInstructions`, the `share` system permission, and `sidebar` / `launcher` placement for views. The capability catalog adds the public `aiCli.dispatch`, the Git sidebar capabilities and Host-reviewed keybinding writes.
+  - `navide.plans` may declare its seven newer core tools (`plan_delete`, `plan_set_archived`, `plan_rename`, `plan_edit_note`, `plan_delete_note`, `plan_edit_todo`, `plan_delete_todo`), so the Plans package passes `navide-plugin check` again.
+  - Agent tool names now also reserve the `change_`, `devices_`, `guard_` and `settings_` prefixes and the core tool names added since 1.0.3; a package that used one of them must rename that tool.
+  - plugin-sdk adds `navide-plugin dev <folder>`, which loads a plugin folder into the running Navide through its Developer Mode consent dialog, without packaging or installing it.
+  - plugin-ui keeps a terminal view at least 24 columns by 12 rows, keeps the truncation tooltip below the window controls, and adds the `--commander-accent` token.
+  - The Developer page's command, the guides, `examples/hello-plugin`, the bundled `plugin-authoring` skill and the Navide Marketplace website's commands name 1.0.4 and its SHA-256 sums. The Python SDK wheel stays at `plugin-packages-1.0.0`.
+
 ## [0.2.57] — 2026-12-15
 
 ### Added
