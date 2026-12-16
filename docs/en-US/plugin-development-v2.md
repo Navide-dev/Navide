@@ -2709,8 +2709,13 @@ someone it is not.
   `CDP_ERROR` (`credential-fill-in-progress`), and the fill stops if script
   runs in the page or the page leaves the site. Once filled, the agent reads the
   password back nowhere: until the page is replaced (a submit that loads a
-  new document, a reload), every `cdp` result has the filled password
-  replaced by `••••••`, and script (`Runtime.evaluate`,
+  new document, a reload), reads are masked in two layers: by field first
+  (in a `DOMSnapshot.captureSnapshot` the value, input value and text value
+  of every `type=password` field, every field with `autocomplete`
+  `current-password` or `new-password`, and the field the vault filled; in
+  an `Accessibility.getFullAXTree` the value of those same nodes), so a
+  value the page rewrote is masked too; then every `cdp` result has the
+  filled password text replaced by `••••••`. Script (`Runtime.evaluate`,
   `Runtime.callFunctionOn`) is `CAPABILITY_DENIED` (`credential-filled`)
   until a new document loads, whatever the fields hold then (the agent's own
   input could alter the value). A form that signs in without loading a new

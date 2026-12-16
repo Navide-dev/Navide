@@ -1442,6 +1442,52 @@ describe('filling a sign-in from the credential vault', () => {
     await expect(registry.capture('navide.browser', viewId)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
   })
 
+  it('masks the filled field and every password field by node, whatever the page turned the value into', async () => {
+    const { registry, viewId, contents } = agentView()
+    signInPage(contents)
+    const value = secret()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    // The page rewrote the value and its "show password" made the field plain text.
+    const rewritten = ` ${value.password.toUpperCase()} `
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOMSnapshot.captureSnapshot') {
+        // strings: 0 INPUT, 1 type, 2 text, 3 password, 4 frame, 5 url, 6 rewritten, 7 other, 8 alice, 9 value
+        return {
+          strings: ['INPUT', 'type', 'text', 'password', 'frame-main', 'https://example.com/login', rewritten, 'other-secret', 'alice', 'value'],
+          documents: [{
+            frameId: 4, documentURL: 5,
+            nodes: {
+              nodeName: [0, 0, 0], backendNodeId: [201, 202, 203],
+              attributes: [[1, 2], [1, 2, 9, 6], [1, 3]],
+              inputValue: { index: [0, 1, 2], value: [8, 6, 7] },
+            },
+          }],
+        }
+      }
+      if (method === 'Accessibility.getFullAXTree') {
+        return { nodes: [
+          { nodeId: '1', backendDOMNodeId: 201, value: { type: 'string', value: 'alice' } },
+          { nodeId: '2', backendDOMNodeId: 202, value: { type: 'string', value: rewritten } },
+        ] }
+      }
+      return send(method, params)
+    }
+    const snap = await registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {}) as {
+      strings: string[]; documents: Array<{ nodes: { inputValue: { value: number[] }; attributes: number[][] } }>
+    }
+    const values = snap.documents[0].nodes.inputValue.value.map(index => snap.strings[index])
+    expect(values).toEqual(['alice', '••••••', '••••••'])
+    expect(snap.strings[snap.documents[0].nodes.attributes[1][3]]).toBe('••••••')
+    expect(JSON.stringify(snap.documents)).not.toContain(rewritten)
+    const tree = await registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {}) as { nodes: Array<{ value: { value: string } }> }
+    expect(tree.nodes.map(node => node.value.value)).toEqual(['alice', '••••••'])
+    // A new page: nothing is masked by node any more.
+    contents.emit('did-navigate')
+    const fresh = await registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {}) as { nodes: Array<{ value: { value: string } }> }
+    expect(fresh.nodes[1].value.value).toBe(rewritten)
+  })
+
   it('throws away a screenshot or a card image taken while a fill landed', async () => {
     const { registry, viewId, contents } = agentView()
     const page = signInPage(contents)

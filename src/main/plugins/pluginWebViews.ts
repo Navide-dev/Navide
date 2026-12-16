@@ -13,6 +13,9 @@ import {
   SECRET_SCRIPT_METHODS,
   clearSecretFields,
   redactSecrets,
+  maskAxSecrets,
+  maskSnapshotSecrets,
+  secretNodeIds,
   type SendCommand,
 } from './webSecretGuard'
 import { credentialOrigin } from '../webCredentials/webCredentialStore'
@@ -271,6 +274,9 @@ interface WebViewEntry {
   clearing: Promise<void> | null
   /** Main-frame documents committed so far (each did-navigate). */
   documents: number
+  /** Fields the vault typed a password into in the current document: their
+   *  value is masked in every read, whatever it has become. */
+  filledNodes: Set<number>
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
@@ -377,6 +383,7 @@ export class PluginWebViewRegistry {
       fills: 0,
       clearing: null,
       documents: 0,
+      filledNodes: new Set(),
       agentScriptSinceLoad: false,
       openerViewId,
       dialog: null,
@@ -589,7 +596,8 @@ export class PluginWebViewRegistry {
         }
         return shot
       }
-      const raw = await contents.debugger.sendCommand(method, params)
+      const read = await contents.debugger.sendCommand(method, params)
+      const raw = entry.filledSecrets.size > 0 ? await this.maskSecretFields(entry, method, read) : read
       this.assertAgentInControl(entry)
       const result = entry.filledSecrets.size > 0 ? redactSecrets(raw, [...entry.filledSecrets]) : raw
       if (uploaded === null) return result
@@ -708,6 +716,7 @@ export class PluginWebViewRegistry {
           await typeIntoField(send, target.username, secret.username)
           unchanged()
         }
+        entry.filledNodes.add(target.password.backendNodeId)
         // Guarded before the first character lands: no read can race the typing.
         entry.filledSecrets.add(secret.password)
         entry.fills += 1
@@ -743,6 +752,20 @@ export class PluginWebViewRegistry {
   /** The Host's own CDP channel to a view (never the plugin's allowlist). */
   private hostSend(entry: WebViewEntry): (method: string, params?: Record<string, unknown>) => Promise<unknown> {
     return (method, params) => entry.view.webContents.debugger.sendCommand(method, params)
+  }
+
+  /** After a fill, the first layer of read masking: password-like and filled
+   *  fields are masked by node, not by text (redactSecrets is the second).
+   *  An accessibility tree is matched to fields through a Host snapshot; a
+   *  page that cannot be read then gives no tree. */
+  private async maskSecretFields(entry: WebViewEntry, method: string, read: unknown): Promise<unknown> {
+    if (method === 'DOMSnapshot.captureSnapshot') return maskSnapshotSecrets(read, entry.filledNodes)
+    if (method !== 'Accessibility.getFullAXTree') return read
+    const fields = await withTimeout(snapshotFieldsOf(this.hostSend(entry)), FILL_READ_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT)
+    if (fields === TIMED_OUT) {
+      throw new WebViewError('CDP_ERROR', { message: 'credential-filled: the page could not be read to mask its password fields' })
+    }
+    return maskAxSecrets(read, secretNodeIds(fields, entry.filledNodes))
   }
 
   /** Before the agent gets a page the user drove back: empty every password
@@ -1147,6 +1170,7 @@ export class PluginWebViewRegistry {
     // with it any script the agent left there; in-page navigations do not.
     contents.on('did-navigate', () => {
       entry.documents += 1
+      entry.filledNodes.clear()
       entry.agentScriptSinceLoad = false
       // Safe only because Electron keeps no back/forward cache (checked on
       // Electron 45): going back loads the page again, with no field values.

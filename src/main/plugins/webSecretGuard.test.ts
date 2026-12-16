@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SECRET_MASK, clearSecretFields, isSecretField, redactSecrets, signInFields, snapshotFields } from './webSecretGuard'
+import { SECRET_MASK, clearSecretFields, isSecretField, maskAxSecrets, maskSnapshotSecrets, redactSecrets, secretNodeIds, signInFields, snapshotFields } from './webSecretGuard'
 
 describe('snapshotFields', () => {
   it('reads inputs and textareas with their attributes, values and frame', () => {
@@ -108,5 +108,51 @@ describe('clearSecretFields', () => {
     expect(calls.filter(call => call.method === 'Page.createIsolatedWorld')).toHaveLength(1)
     expect(calls.filter(call => call.method === 'Runtime.callFunctionOn').map(call => call.params?.objectId)).toEqual(['o-1', 'o-4'])
     expect(calls.filter(call => call.method === 'Runtime.releaseObject')).toHaveLength(2)
+  })
+})
+
+describe('maskSnapshotSecrets', () => {
+  it('masks password, secret-autocomplete and filled nodes without touching a shared string', () => {
+    // strings: 0 INPUT, 1 type, 2 password, 3 shared, 4 autocomplete, 5 new-password, 6 TEXTAREA, 7 value
+    const snapshot = {
+      strings: ['INPUT', 'type', 'password', 'shared', 'autocomplete', 'new-password', 'TEXTAREA', 'value'],
+      documents: [{
+        nodes: {
+          nodeName: [0, 0, 0, 6],
+          backendNodeId: [1, 2, 3, 4],
+          attributes: [[1, 2, 7, 3], [4, 5], [], []],
+          inputValue: { index: [0, 1, 2], value: [3, 3, 3] },
+          textValue: { index: [3], value: [3] },
+        },
+      }],
+    }
+    const masked = maskSnapshotSecrets(snapshot, new Set([4])) as typeof snapshot
+    const at = (index: number) => masked.strings[index]
+    expect(masked.documents[0].nodes.inputValue.value.map(at)).toEqual([SECRET_MASK, SECRET_MASK, 'shared'])
+    expect(masked.documents[0].nodes.textValue.value.map(at)).toEqual([SECRET_MASK])
+    expect(at(masked.documents[0].nodes.attributes[0][3])).toBe(SECRET_MASK)
+    expect(masked.strings.slice(0, 8)).toEqual(snapshot.strings)
+    expect(snapshot.documents[0].nodes.inputValue.value).toEqual([3, 3, 3])
+  })
+
+  it('leaves a snapshot with no secret field as it is', () => {
+    const snapshot = { strings: ['INPUT', 'v'], documents: [{ nodes: { nodeName: [0], backendNodeId: [1], attributes: [[]], inputValue: { index: [0], value: [1] } } }] }
+    expect(maskSnapshotSecrets(snapshot, new Set())).toEqual(snapshot)
+  })
+})
+
+describe('maskAxSecrets', () => {
+  it('masks the value of the nodes given, from the fields that are secret or filled', () => {
+    const base = { frameId: 'f', documentUrl: '', nodeName: 'INPUT', attributes: {}, value: '' }
+    const ids = secretNodeIds([{ ...base, backendNodeId: 1, secret: true }, { ...base, backendNodeId: 2, secret: false }, { ...base, backendNodeId: 3, secret: false }], new Set([3]))
+    expect([...ids]).toEqual([1, 3])
+    const tree = { nodes: [
+      { backendDOMNodeId: 1, value: { type: 'string', value: 'a' } },
+      { backendDOMNodeId: 2, value: { type: 'string', value: 'b' } },
+      { backendDOMNodeId: 3, value: { type: 'string', value: 'c' } },
+      { nodeId: 'root' },
+    ] }
+    const masked = maskAxSecrets(tree, ids) as typeof tree
+    expect(masked.nodes.map(node => node.value?.value)).toEqual([SECRET_MASK, 'b', SECRET_MASK, undefined])
   })
 })

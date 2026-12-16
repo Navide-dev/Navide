@@ -218,3 +218,69 @@ export async function clearSecretFields(send: SendCommand, fields: readonly Snap
   }
   return filled.length
 }
+
+/** The value attribute, inputValue and textValue of every password-like
+ *  field, and of every node in `filledNodes`, in a DOMSnapshot, replaced by
+ *  SECRET_MASK. Chosen by field, not by comparing text, so a value the page
+ *  rewrote is masked too. */
+export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<number>): unknown {
+  if (!isRecord(snapshot) || !Array.isArray(snapshot.documents) || !Array.isArray(snapshot.strings)) return snapshot
+  const strings: unknown[] = [...snapshot.strings]
+  const str = (index: number): string => (typeof strings[index] === 'string' ? strings[index] as string : '')
+  let maskIndex = -1
+  const mask = (): number => {
+    if (maskIndex < 0) {
+      maskIndex = strings.length
+      strings.push(SECRET_MASK)
+    }
+    return maskIndex
+  }
+  const documents = snapshot.documents.map((document: unknown) => {
+    if (!isRecord(document) || !isRecord(document.nodes)) return document
+    const nodes = document.nodes
+    const ids = numbers(nodes.backendNodeId)
+    const attributes = Array.isArray(nodes.attributes) ? nodes.attributes : []
+    const secret = new Set<number>()
+    numbers(nodes.nodeName).forEach((nameIndex, node) => {
+      const pairs = numbers(attributes[node])
+      const attrs: Record<string, string> = {}
+      for (let i = 0; i + 1 < pairs.length; i += 2) attrs[str(pairs[i]).toLowerCase()] = str(pairs[i + 1])
+      if (filledNodes.has(ids[node] ?? -1) || isSecretField(str(nameIndex), attrs)) secret.add(node)
+    })
+    if (secret.size === 0) return document
+    const masked: Record<string, unknown> = { ...nodes }
+    for (const key of ['inputValue', 'textValue']) {
+      const rare = nodes[key]
+      if (!isRecord(rare) || !Array.isArray(rare.value)) continue
+      const at = numbers(rare.index)
+      masked[key] = { ...rare, value: rare.value.map((value, i) => (secret.has(at[i] ?? -1) ? mask() : value)) }
+    }
+    if (Array.isArray(nodes.attributes)) {
+      masked.attributes = nodes.attributes.map((pairs: unknown, node: number) => {
+        if (!secret.has(node) || !Array.isArray(pairs)) return pairs
+        const indexes = numbers(pairs)
+        return pairs.map((value, i) => (i % 2 === 1 && str(indexes[i - 1] ?? -1).toLowerCase() === 'value' ? mask() : value))
+      })
+    }
+    return { ...document, nodes: masked }
+  })
+  return { ...snapshot, strings, documents }
+}
+
+/** The backend node ids of every password-like field and filled node. */
+export function secretNodeIds(fields: readonly SnapshotField[], filledNodes: ReadonlySet<number>): Set<number> {
+  return new Set(fields.filter(field => field.secret || filledNodes.has(field.backendNodeId)).map(field => field.backendNodeId))
+}
+
+/** An accessibility tree with the value of every node in `nodeIds` replaced
+ *  by SECRET_MASK. */
+export function maskAxSecrets(tree: unknown, nodeIds: ReadonlySet<number>): unknown {
+  if (!isRecord(tree) || !Array.isArray(tree.nodes)) return tree
+  return {
+    ...tree,
+    nodes: tree.nodes.map((node: unknown) => {
+      if (!isRecord(node) || typeof node.backendDOMNodeId !== 'number' || !nodeIds.has(node.backendDOMNodeId)) return node
+      return isRecord(node.value) ? { ...node, value: { ...node.value, value: SECRET_MASK } } : node
+    }),
+  }
+}
