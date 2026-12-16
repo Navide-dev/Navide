@@ -859,14 +859,11 @@
         "send-text": "Envoyer",
         "yes": "Oui",
         "no": "Non",
-        "picked": "Choisi : {label}"
+        "picked": "Choisi : {label}",
+        "hint-menu": "Cliquez sur une option, ou utilisez ↑ ↓ pour choisir, Entrée pour valider et Échap pour annuler."
       },
       "live": {
-        "title": "Écran en direct",
-        "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal",
-        "expand": "Afficher tout l’écran",
-        "collapse": "Réduire",
-        "dismiss": "Masquer jusqu’au prochain changement d’écran"
+        "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal"
       },
       "steps": {
         "dropped": "Les étapes précédentes de ce tour sont omises ici pour alléger la vue.",
@@ -888,7 +885,12 @@
           "read": "{count} fichier lu | {count} fichiers lus",
           "changed": "{count} fichier modifié | {count} fichiers modifiés",
           "commands": "{count} commande exécutée | {count} commandes exécutées"
-        }
+        },
+        "full-output": "Afficher toute la sortie",
+        "full-output-loading": "Lecture de toute la sortie…",
+        "full-output-failed": "Impossible de lire toute la sortie ; cliquez pour réessayer.",
+        "thinking": "Réflexion",
+        "thinking-redacted": "Le journal conserve cette partie chiffrée ; elle ne peut pas être affichée."
       },
       "your-prompt": {
         "show-all": "Tout afficher",
@@ -902,7 +904,7 @@
         "continued": "Poursuivi"
       },
       "progress": {
-        "title": "En cours"
+        "screen-only": "Cette CLI ne tient pas de journal lisible, voici donc le plus récent de son écran."
       },
       "model": {
         "default": "Modèle par défaut",
@@ -920,6 +922,13 @@
         "error": "Pas de passage à {model}",
         "error-busy": "Le panneau est occupé ; changez après ce tour",
         "error-unsupported": "Cette CLI ne peut pas utiliser {model}"
+      },
+      "process": {
+        "title": "Déroulement",
+        "working": "En cours",
+        "awaiting": "En attente de vous",
+        "error": "Erreur",
+        "stopped": "Arrêté"
       }
     },
     "routing": {

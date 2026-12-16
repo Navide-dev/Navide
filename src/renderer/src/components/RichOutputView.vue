@@ -4,8 +4,9 @@
 // the terminal is never resized, redrawn or cleared by switching views.
 // Opening it reads the turns from before this window opened back from the
 // CLI's own log; what it already holds shows at once while that runs.
-import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { vTruncate } from '@navide/plugin-ui/foundation'
 import { renderMarkdown, renderScreenText, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
@@ -14,7 +15,7 @@ import { linkTarget } from '../lib/richLinks'
 import { inputText, toolCopyText } from '../lib/richSteps'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import { addPick, NO_TURN, picksFor } from '../lib/richPicks'
-import RichLiveStrip from './RichLiveStrip.vue'
+import RichScreenStatus from './RichScreenStatus.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 import RichTurnSteps from './RichTurnSteps.vue'
@@ -227,7 +228,7 @@ function rawFor(node: HTMLElement): string | null {
     if (node.dataset.full !== undefined) return fullText(turn) || turn.reply
     if (node.dataset.step === undefined) return turn.reply
     const s = step(node.dataset.step)
-    return s?.kind === 'text' ? s.text : null
+    return s?.kind === 'text' || s?.kind === 'thinking' ? s.text : null
   }
   const card = node.closest<HTMLElement>('.rich-tool')
   if (!card) return null
@@ -237,7 +238,11 @@ function rawFor(node: HTMLElement): string | null {
   const r = result?.kind === 'tool_result' ? result : undefined
   if (node === card) return toolCopyText(c, r)
   if (node.dataset.stepRaw === 'input') return c ? inputText(c.input) : null
-  if (node.dataset.stepRaw === 'output') return r?.output ?? null
+  if (node.dataset.stepRaw === 'output') {
+    // Shown whole after "show full output": a whole copy is the whole output.
+    const whole = node.dataset.full !== undefined && r ? store?.fullOutputFor(turn.id, r.id) : null
+    return whole?.status === 'ready' ? whole.text : (r?.output ?? null)
+  }
   return null
 }
 
@@ -273,6 +278,56 @@ const progressShown = computed(() => {
 watch(progressShown, (on) => {
   if (on && pinnedToBottom) void nextTick(() => { if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight })
 })
+// The latest turn while it has no reply: its steps are the CLI's process, in a
+// card under the prompt that says where the CLI is and for how long. The
+// person may fold it; it opens again for the next turn.
+const DEAD_STATUSES = new Set(['error', 'exited', 'stopped'])
+const processTurnId = computed<number | null>(() => {
+  const last = props.turns[props.turns.length - 1]
+  if (!last || last.reply || last.id === relaunchTurnId.value) return null
+  return last.steps?.length || last.stepsDropped ? last.id : null
+})
+const processFolded = ref(false)
+watch(processTurnId, () => (processFolded.value = false))
+const processState = computed(() => {
+  const status = input?.displayStatus.value ?? ''
+  if (status === 'awaiting') return 'awaiting'
+  if (status === 'error') return 'error'
+  if (DEAD_STATUSES.has(status)) return 'stopped'
+  return working.value ? 'working' : 'idle'
+})
+/** When the process card first showed for a turn with no start time. */
+const processSeenAt = new Map<number, number>()
+const now = ref(Date.now())
+let tick: ReturnType<typeof setInterval> | null = null
+watch(
+  () => processState.value === 'working' && processTurnId.value !== null,
+  (on) => {
+    if (tick) clearInterval(tick)
+    tick = on ? setInterval(() => (now.value = Date.now()), 1000) : null
+    now.value = Date.now()
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => { if (tick) clearInterval(tick) })
+const processElapsed = computed(() => {
+  const id = processTurnId.value
+  if (id === null || processState.value !== 'working') return ''
+  const turn = props.turns[props.turns.length - 1]
+  let start = Date.parse(turn.startedAt ?? '')
+  if (Number.isNaN(start)) {
+    if (!processSeenAt.has(id)) processSeenAt.set(id, Date.now())
+    start = processSeenAt.get(id) as number
+  }
+  const s = Math.max(0, Math.floor((now.value - start) / 1000))
+  const mmss = `${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mmss}` : mmss
+})
+const processStatusText = computed(() => {
+  const state = processState.value
+  return state === 'idle' ? '' : t(`pane.rich.process.${state}`)
+})
+
 function onKeydown(e: KeyboardEvent): void {
   const bytes = interruptKeyBytes(e)
   if (!bytes || !input) return
@@ -413,19 +468,42 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
             <RichPromptText :text="item.turn.promptFull || item.turn.prompt" />
           </div>
-          <!-- Live steps grow on the latest turn until its reply lands. -->
-          <RichTurnSteps
+          <!-- Live steps grow on the latest turn until its reply lands, in the
+               process card: a row to fold it, then where the CLI is. -->
+          <div
             v-if="item.turn.steps?.length || item.turn.stepsDropped"
-            :steps="item.turn.steps ?? []"
-            :dropped="item.turn.stepsDropped"
-            :live="i === rendered.length - 1 && !item.turn.reply && item.turn.id !== relaunchTurnId"
-            :cut-off="item.turn.id === relaunchTurnId"
+            :class="{ 'rich-process': item.turn.id === processTurnId }"
+            :data-state="item.turn.id === processTurnId ? processState : undefined"
+            :data-testid="item.turn.id === processTurnId ? 'rich-process' : undefined"
           >
-            <template #text="{ out, at }">
-              <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
-              <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" v-html="out.html"></div>
-            </template>
-          </RichTurnSteps>
+            <button
+              v-if="item.turn.id === processTurnId"
+              type="button"
+              class="rich-process-toggle"
+              data-testid="rich-process-toggle"
+              data-copy-skip
+              :aria-expanded="!processFolded"
+              @click="processFolded = !processFolded"
+            >
+              <span class="rich-process-caret" :class="{ open: !processFolded }" aria-hidden="true">›</span>
+              <span class="rich-process-dot" aria-hidden="true"></span>
+              <span v-truncate class="rich-process-label">{{ $t('pane.rich.process.title') }}<template v-if="processStatusText"> · {{ processStatusText }}</template><template v-if="processElapsed"> · {{ processElapsed }}</template></span>
+            </button>
+            <div v-show="item.turn.id !== processTurnId || !processFolded" :class="{ 'rich-process-card': item.turn.id === processTurnId }">
+              <RichTurnSteps
+                :steps="item.turn.steps ?? []"
+                :dropped="item.turn.stepsDropped"
+                :live="i === rendered.length - 1 && !item.turn.reply && item.turn.id !== relaunchTurnId"
+                :cut-off="item.turn.id === relaunchTurnId"
+                :turn="item.turn"
+              >
+                <template #text="{ out, at }">
+                  <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
+                  <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" v-html="out.html"></div>
+                </template>
+              </RichTurnSteps>
+            </div>
+          </div>
           <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
           <RichFullReply
             v-if="item.turn.truncated && fullText(item.turn)"
@@ -472,13 +550,14 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       <p v-for="(label, j) in picked(NO_TURN)" :key="`picked-none-${j}`" class="rich-picked" data-testid="rich-picked" data-copy-skip>
         {{ $t('pane.rich.prompt.picked', { label }) }}
       </p>
-      <RichLiveStrip />
+      <RichScreenStatus />
       <RichProgressCard v-if="progressShown" />
     </div>
     <!-- The pane's interactive part, under the transcript and never scrolled
          away with it. Top to bottom: the prompt the CLI is waiting on, the
-         input box; under it the model chip and STOP. The CLI's live screen is
-         in the transcript, under the latest reply. Each reaches the CLI only
+         input box; under it the model chip and STOP. What the screen holds that
+         the log does not (an exit message, a panel the CLI opened) is in the
+         transcript, under the latest reply. Each reaches the CLI only
          through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
       <RichPromptCard @picked="onPicked" />
@@ -729,6 +808,56 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-turn {
   max-width: 880px;
   margin: 0 auto 20px;
+}
+/* The latest turn's process: a row to fold it, the steps in a card under it. */
+.rich-process {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 4px 0 12px;
+}
+.rich-process-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 12px 4px 8px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.rich-process-toggle:hover { color: var(--text-primary); }
+.rich-process-caret { transition: transform 0.15s ease; }
+.rich-process-caret.open { transform: rotate(90deg); }
+.rich-process-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+.rich-process[data-state='working'] .rich-process-dot {
+  background: var(--accent-fg);
+  animation: rich-process-pulse 1.2s ease-in-out infinite;
+}
+.rich-process[data-state='awaiting'] .rich-process-dot { background: var(--accent-fg); }
+@keyframes rich-process-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .rich-process-dot { animation: none !important; } }
+.rich-process-label { min-width: 0; }
+.rich-process-card {
+  align-self: stretch;
+  margin-top: 8px;
+  padding: 8px 12px 4px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+}
+.rich-process[data-state='awaiting'] .rich-process-card {
+  border-color: color-mix(in srgb, var(--accent-fg) 45%, var(--border-muted));
 }
 .rich-turn + .rich-turn {
   padding-top: 20px;

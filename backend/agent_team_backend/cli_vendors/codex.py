@@ -53,6 +53,7 @@ from ..log_readers.base import (
     prompt_entry,
     set_activity_high_water,
     text_entry,
+    thinking_entry,
     tool_call_entry,
     tool_result_entry,
     turn_excerpt,
@@ -68,9 +69,31 @@ _TOOL_CALL_ITEMS = ("function_call", "custom_tool_call", "local_shell_call")
 _TOOL_OUTPUT_ITEMS = ("function_call_output", "custom_tool_call_output")
 
 
+def _reasoning_entry(payload: dict) -> dict | None:
+    """A rollout reasoning item as a Formatted-view step: its summary as
+    logged, else its reasoning text; with only encrypted content, a step that
+    says so; nothing for an empty one. (The event_msg agent_reasoning lines
+    repeat the summary and are not used.)"""
+    def texts(items: object, kinds: tuple[str, ...]) -> str:
+        if not isinstance(items, list):
+            return ""
+        return "\n\n".join(str(i.get("text") or "").strip() for i in items
+                             if isinstance(i, dict) and i.get("type") in kinds and str(i.get("text") or "").strip())
+
+    text = texts(payload.get("summary"), ("summary_text",)) or texts(payload.get("content"), ("reasoning_text", "text"))
+    if text:
+        return thinking_entry(text)
+    if payload.get("encrypted_content"):
+        return thinking_entry("", redacted=True)
+    return None
+
+
 def _tool_item_entry(payload: dict) -> dict | None:
-    """A rollout tool call or its output as a Formatted-view step."""
+    """A rollout tool call or its output (or its reasoning) as a
+    Formatted-view step."""
     ptype = str(payload.get("type") or "")
+    if ptype == "reasoning":
+        return _reasoning_entry(payload)
     call_id = str(payload.get("call_id") or payload.get("id") or "")
     if ptype in _TOOL_CALL_ITEMS:
         name = str(payload.get("name") or ("shell" if ptype == "local_shell_call" else ""))

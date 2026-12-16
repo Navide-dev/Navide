@@ -6,6 +6,7 @@
 import type { RichStep } from './richTurns'
 
 type TextStep = Extract<RichStep, { kind: 'text' }>
+type ThinkingStep = Extract<RichStep, { kind: 'thinking' }>
 type CallStep = Extract<RichStep, { kind: 'tool_call' }>
 type ResultStep = Extract<RichStep, { kind: 'tool_result' }>
 
@@ -13,6 +14,7 @@ type ResultStep = Extract<RichStep, { kind: 'tool_result' }>
  *  view can find a step's original text again (copying, see richCopyText). */
 export type StepItem =
   | { key: string; kind: 'text'; step: TextStep; at: number }
+  | { key: string; kind: 'thinking'; step: ThinkingStep; at: number }
   | { key: string; kind: 'tool'; call?: CallStep; callAt?: number; result?: ResultStep; resultAt?: number }
   | { key: string; kind: 'image'; label: string; path?: string }
 
@@ -23,6 +25,7 @@ export function groupSteps(steps: readonly RichStep[]): StepItem[] {
   const open = new Map<string, Extract<StepItem, { kind: 'tool' }>>()
   steps.forEach((step, i) => {
     if (step.kind === 'text') items.push({ key: `x${i}`, kind: 'text', step, at: i })
+    else if (step.kind === 'thinking') items.push({ key: `h${i}`, kind: 'thinking', step, at: i })
     else if (step.kind === 'image') items.push({ key: `i${i}`, kind: 'image', label: step.label, ...(step.path ? { path: step.path } : {}) })
     else if (step.kind === 'tool_call') {
       const item: Extract<StepItem, { kind: 'tool' }> = { key: step.id ? `t:${step.id}` : `t${i}`, kind: 'tool', call: step, callAt: i }

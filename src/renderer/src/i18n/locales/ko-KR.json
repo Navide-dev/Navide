@@ -859,14 +859,11 @@
         "send-text": "보내기",
         "yes": "예",
         "no": "아니요",
-        "picked": "선택함: {label}"
+        "picked": "선택함: {label}",
+        "hint-menu": "옵션을 클릭하거나 ↑ ↓로 고르고 Enter로 확인, Esc로 취소합니다."
       },
       "live": {
-        "title": "실시간 화면",
-        "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다",
-        "expand": "화면 전체 보기",
-        "collapse": "줄이기",
-        "dismiss": "숨기기(화면이 바뀌면 다시 표시)"
+        "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다"
       },
       "steps": {
         "dropped": "화면을 가볍게 유지하려고 이 턴의 이전 단계는 생략했습니다.",
@@ -888,7 +885,12 @@
           "read": "파일 {count}개 읽음",
           "changed": "파일 {count}개 수정",
           "commands": "명령 {count}개 실행"
-        }
+        },
+        "full-output": "전체 출력 보기",
+        "full-output-loading": "전체 출력을 읽는 중…",
+        "full-output-failed": "전체 출력을 읽지 못했습니다. 다시 클릭해 재시도하세요.",
+        "thinking": "생각",
+        "thinking-redacted": "기록에 이 부분은 암호화되어 있어 표시할 수 없습니다."
       },
       "your-prompt": {
         "show-all": "전체 보기",
@@ -902,7 +904,7 @@
         "continued": "계속함"
       },
       "progress": {
-        "title": "작업 중"
+        "screen-only": "이 CLI에는 읽을 수 있는 처리 기록이 없어 화면의 최신 내용을 보여 줍니다."
       },
       "model": {
         "default": "기본 모델",
@@ -920,6 +922,13 @@
         "error": "{model}(으)로 전환하지 못했습니다",
         "error-busy": "패널이 작업 중입니다. 이번 턴이 끝난 뒤 전환하세요",
         "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다"
+      },
+      "process": {
+        "title": "처리 과정",
+        "working": "처리 중",
+        "awaiting": "확인 대기",
+        "error": "오류",
+        "stopped": "중지됨"
       }
     },
     "routing": {

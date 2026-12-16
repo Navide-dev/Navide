@@ -4272,6 +4272,19 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     },
     /** True while the CLI has mouse reporting on, so xterm forwards clicks to it. */
     isMouseTracking: () => term.modes.mouseTrackingMode !== 'none',
+    /** A left click on a cell of the visible screen (0-based), reported to the
+     *  CLI exactly as xterm reports one made on the terminal; false when the
+     *  CLI has mouse reporting off. */
+    clickCell: (row: number, col: number): boolean => {
+      if (term.modes.mouseTrackingMode === 'none') return false
+      type Mouse = { triggerMouseEvent(e: Record<string, number | boolean>): boolean }
+      const mouse = (term as unknown as { _core?: { coreMouseService?: Mouse } })._core?.coreMouseService
+      if (!mouse) return false
+      const at = { col, row, x: 0, y: 0, button: 0, ctrl: false, alt: false, shift: false }
+      const down = mouse.triggerMouseEvent({ ...at, action: 1 })
+      if (down) mouse.triggerMouseEvent({ ...at, action: 0 })
+      return down
+    },
     setDisableStdin: (disabled: boolean) => {
       if (_stdinGated === disabled) return
       _stdinGated = disabled
