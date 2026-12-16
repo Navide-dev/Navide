@@ -887,7 +887,8 @@ export class PluginWebViewRegistry {
       if (entry.agentPane?.paneId !== paneId) continue
       if (!latest || entry.usedAt > latest.usedAt) latest = entry
     }
-    if (!latest || latest.filling) return { dataUrl: '' }
+    // No picture while a sign-in is filled or the page holds a vault-filled password.
+    if (!latest || latest.filling || latest.filledSecrets.size > 0) return { dataUrl: '' }
     const entry = latest
     this.ensureDebugger(entry)
     const image = await withThumbnailFieldsMasked(this.hostSend(entry),

@@ -1482,6 +1482,24 @@ describe('filling a sign-in from the credential vault', () => {
     await expect(registry.capture('navide.browser', viewId)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
   })
 
+  it('gives the pane\'s live thumbnail no picture of a page holding a vault-filled password', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let captured = 0
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = () => { captured += 1; return capturePage() }
+    await expect(harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    await expect(harness.registry.paneShot('p-a')).resolves.toEqual({ dataUrl: '' })
+    expect(captured).toBe(0)
+    // Submitted: a new document holds none of it.
+    contents.emit('did-navigate')
+    await expect(harness.registry.paneShot('p-a')).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
+    expect(captured).toBe(1)
+  })
+
   it('refuses while the user is in control', async () => {
     const { registry, viewId, contents } = agentView()
     signInPage(contents)
