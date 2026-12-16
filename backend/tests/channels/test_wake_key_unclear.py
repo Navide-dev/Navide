@@ -117,7 +117,8 @@ async def test_without_a_card_the_refusal_stays(env: Env) -> None:
 
 
 def test_the_card_note_reads_for_users() -> None:
-    assert change_gate_text._NOTES[KIND] == {
+    note = change_gate_text._NOTES[KIND]
+    assert {"zh-TW": note["zh-TW"], "en": note["en"]} == {
         "zh-TW": "無法確認這把金鑰是否屬於這個分格。",
         "en": "Navide cannot confirm this key belongs to this pane.",
     }

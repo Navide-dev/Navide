@@ -1,0 +1,1348 @@
+{
+ "_ASKS": {
+  "guard_allow.rules.add": [
+   "Guard 許可ルールの追加",
+   "Guard 許可ルール {n} 件の追加"
+  ],
+  "guard_allow.rules.remove": [
+   "Guard 禁止ルールの削除",
+   "Guard 禁止ルール {n} 件の削除"
+  ],
+  "guard_allow.terminal.set_category": [
+   "ターミナルのコマンドチェックの無効化",
+   "ターミナルのコマンドチェック {n} 件の無効化"
+  ],
+  "guard_allow.add_pattern": [
+   "ターミナルの許可パターンの追加",
+   "ターミナルの許可パターン {n} 件の追加"
+  ],
+  "guard_allow.remove_pattern": [
+   "ターミナルのブロックパターンの削除",
+   "ターミナルのブロックパターン {n} 件の削除"
+  ],
+  "guard_allow.add_exemption": [
+   "ターミナルの例外の追加",
+   "ターミナルの例外 {n} 件の追加"
+  ],
+  "guard_allow.builtin.set_level": [
+   "Guard 組み込みルールのレベルの引き下げ",
+   "Guard 組み込みルール {n} 件のレベルの引き下げ"
+  ],
+  "guard_allow.branches.remove": [
+   "保護ブランチの削除",
+   "保護ブランチ {n} 件の削除"
+  ],
+  "share.extend": [
+   "共有リンクの期限の延長",
+   "共有リンク {n} 件の期限の延長"
+  ],
+  "share.purge": [
+   "共有リンクの取り消し",
+   "共有リンク {n} 件の取り消し"
+  ],
+  "account.rename": [
+   "アカウント名の変更",
+   "アカウント {n} 件の名前の変更"
+  ],
+  "pane.wake_elsewhere": [
+   "このペインの再開",
+   "このペインの再開"
+  ],
+  "pane.wake_key_unclear": [
+   "このペインの再開",
+   "このペインの再開"
+  ],
+  "pane.new_conversation": [
+   "下のアカウントに切り替えて新しい会話で続けること",
+   "下のアカウントに切り替えて新しい会話で続けること"
+  ],
+  "account.switch": [
+   "下のアカウントへの切り替え",
+   "下のアカウントへの切り替え"
+  ],
+  "account.reorder": [
+   "{of}アカウントの並べ替え",
+   "{of}アカウントの並べ替え"
+  ],
+  "workspace.rename": [
+   "ワークスペース名の変更",
+   "ワークスペース {n} 個の名前の変更"
+  ],
+  "pane.reorder": [
+   "ペインの移動",
+   "ペイン {n} 個の移動"
+  ],
+  "plugin.setting": [
+   "プラグイン設定の変更",
+   "プラグイン設定 {n} 件の変更"
+  ],
+  "plan.pin": [
+   "プランのピン留め",
+   "プラン {n} 件のピン留め",
+   "ピン留め："
+  ],
+  "plan.unpin": [
+   "プランのピン留め解除",
+   "プラン {n} 件のピン留め解除",
+   "ピン留め解除："
+  ],
+  "plan.archive": [
+   "プランのアーカイブ",
+   "プラン {n} 件のアーカイブ",
+   "アーカイブ："
+  ],
+  "plan.unarchive": [
+   "プランのアーカイブ解除",
+   "プラン {n} 件のアーカイブ解除",
+   "アーカイブ解除："
+  ],
+  "plan.delete": [
+   "プランのゴミ箱への移動",
+   "プラン {n} 件のゴミ箱への移動"
+  ],
+  "plan.rename": [
+   "プラン名の変更",
+   "プラン {n} 件の名前の変更"
+  ],
+  "plan.approve": [
+   "プランの承認",
+   "プラン {n} 件の承認"
+  ],
+  "plan_note.edit": [
+   "レビューノートの編集",
+   "レビューノート {n} 件の編集"
+  ],
+  "plan_note.delete": [
+   "レビューノートの削除",
+   "レビューノート {n} 件の削除"
+  ],
+  "plan_todo.edit": [
+   "ToDo の編集",
+   "ToDo {n} 件の編集"
+  ],
+  "plan_todo.delete": [
+   "ToDo の削除",
+   "ToDo {n} 件の削除"
+  ],
+  "scheduler.remove": [
+   "スケジュールの削除",
+   "スケジュール {n} 件の削除"
+  ],
+  "scheduler.update": [
+   "スケジュールの変更",
+   "スケジュール {n} 件の変更"
+  ],
+  "scheduler.enable": [
+   "スケジュールの有効化",
+   "スケジュール {n} 件の有効化"
+  ],
+  "scheduler.disable": [
+   "スケジュールの無効化",
+   "スケジュール {n} 件の無効化"
+  ],
+  "scheduler.run_now": [
+   "スケジュールの今すぐ実行",
+   "スケジュール {n} 件の今すぐ実行"
+  ],
+  "channel_bot.remove": [
+   "bot の削除",
+   "bot {n} 個の削除"
+  ],
+  "channel.bind": [
+   "チャットの紐付け",
+   "チャット {n} 件の紐付け"
+  ],
+  "channel.bind_group": [
+   "グループチャットの紐付け",
+   "グループチャット {n} 件の紐付け"
+  ],
+  "channel.bind_new_chat": [
+   "チャットの紐付け",
+   "チャット {n} 件の紐付け"
+  ],
+  "skill.install": [
+   "スキルのインストール",
+   "スキル {n} 件のインストール"
+  ],
+  "skill.delivery": [
+   "スキルをほかの CLI にも配信すること",
+   "スキル {n} 件をほかの CLI にも配信すること"
+  ],
+  "plugin.install": [
+   "プラグインのインストール",
+   "プラグイン {n} 個のインストール"
+  ],
+  "plugin.update": [
+   "プラグインの更新",
+   "プラグイン {n} 個の更新"
+  ],
+  "plugin.rollback": [
+   "プラグインを以前のバージョンに戻すこと",
+   "プラグイン {n} 個を以前のバージョンに戻すこと"
+  ],
+  "plugin.remove": [
+   "プラグインの削除（データは残す）",
+   "プラグイン {n} 個の削除（データは残す）"
+  ],
+  "plugin.purge": [
+   "プラグインの削除とデータの消去",
+   "プラグイン {n} 個の削除とデータの消去"
+  ],
+  "plugin.enable": [
+   "プラグインの有効化",
+   "プラグイン {n} 個の有効化"
+  ],
+  "plugin.disable": [
+   "プラグインの無効化",
+   "プラグイン {n} 個の無効化"
+  ],
+  "plugin.install_file": [
+   "ローカルファイルからのプラグインのインストール",
+   "ローカルファイルからのプラグイン {n} 個のインストール"
+  ],
+  "setting.set": [
+   "設定の変更",
+   "設定 {n} 件の変更"
+  ],
+  "plugin.git_account_add": [
+   "Git アカウントの追加",
+   "Git アカウント {n} 件の追加"
+  ],
+  "plugin.git_account_bind": [
+   "Git アカウントとワークスペースの紐付け",
+   "Git アカウント {n} 件とワークスペースの紐付け"
+  ],
+  "plugin.git_account_use": [
+   "Git アカウントの使用",
+   "Git アカウント {n} 件の使用"
+  ],
+  "plugin.issue_dispatch": [
+   "issue をエージェントペインに渡すこと",
+   "issue {n} 件をエージェントペインに渡すこと"
+  ],
+  "plugin.issue_spawn": [
+   "issue のためにエージェントペインを開くこと",
+   "issue {n} 件のためにエージェントペインを開くこと"
+  ],
+  "plugin.send_to_pane": [
+   "ペインへのテキストの送信",
+   "ペイン {n} 個へのテキストの送信"
+  ],
+  "plugin.share_publish": [
+   "Navide Cloud へのドキュメントの公開",
+   "Navide Cloud へのドキュメント {n} 件の公開"
+  ],
+  "plugin.share_chat": [
+   "チャットへのリンクの投稿",
+   "チャットへのリンク {n} 件の投稿"
+  ],
+  "plugin.keybindings": [
+   "新しいショートカットの追加",
+   "ショートカット {n} 件の追加"
+  ],
+  "plugin.browser_write": [
+   "Web ページを操作するツールをエージェントに使わせること",
+   "Web ページを操作するツール {n} 件をエージェントに使わせること"
+  ],
+  "plugin.web_credential_use": [
+   "保存済みのサインイン情報によるサイトへのサインイン",
+   "保存済みのサインイン情報によるサイト {n} 件へのサインイン"
+  ],
+  "plugin.web_credential_enter": [
+   "サイトのサインイン情報をコンピューターであなたに入力してもらうこと",
+   "サイト {n} 件のサインイン情報をコンピューターであなたに入力してもらうこと"
+  ],
+  "plugin.web_port": [
+   "サインイン済みの Web ページの操作",
+   "Web ページ {n} 件の操作"
+  ],
+  "plugin.backend_run": [
+   "バックエンドの実行",
+   "バックエンド {n} 件の実行"
+  ],
+  "device.approve_access": [
+   "ペインの操作",
+   "ペイン {n} 個の操作"
+  ],
+  "device.confirm_pairing": [
+   "デバイスとのペアリング",
+   "デバイス {n} 台とのペアリング"
+  ],
+  "device.block": [
+   "デバイスのブロック",
+   "デバイス {n} 台のブロック"
+  ],
+  "device.unblock": [
+   "デバイスのブロック解除",
+   "デバイス {n} 台のブロック解除"
+  ],
+  "device.unpair": [
+   "デバイスのペアリング解除",
+   "デバイス {n} 台のペアリング解除"
+  ],
+  "device.defer": [
+   "デバイスの保留",
+   "デバイス {n} 台の保留"
+  ],
+  "device.rebuild_trust": [
+   "信頼記録の再構築",
+   "信頼記録 {n} 件の再構築"
+  ],
+  "account.sign_in": [
+   "アカウントへのサインイン",
+   "アカウント {n} 件へのサインイン"
+  ],
+  "plugin.workspace_write": [
+   "ワークスペース内のファイルの変更",
+   "ワークスペース {n} 個のファイルの変更"
+  ],
+  "plugin.agent_write": [
+   "ファイルを変更するツールをエージェントに使わせること",
+   "ファイルを変更するツール {n} 件をエージェントに使わせること"
+  ],
+  "pairing.approve": [
+   "bot 経由で指示を出すこと",
+   "bot 経由で指示を出すこと"
+  ],
+  "pairing.remove": [
+   "許可リストからのメンバーの削除",
+   "許可リストからのメンバー {n} 人の削除"
+  ],
+  "developer.sign_in": [
+   "Navide マーケットプレイスへのサインインの開始",
+   "Navide マーケットプレイスへのサインインの開始"
+  ],
+  "developer.apply": [
+   "Navide マーケットプレイスの開発者申請の送信",
+   "Navide マーケットプレイスの開発者申請の送信"
+  ],
+  "developer_key.register": [
+   "プラグイン公開用の鍵の作成と登録",
+   "プラグイン公開用の鍵の作成と登録"
+  ],
+  "developer_member.add": [
+   "パブリッシャーメンバーの追加",
+   "パブリッシャーメンバー {n} 人の追加"
+  ],
+  "developer_member.remove": [
+   "パブリッシャーメンバーの削除",
+   "パブリッシャーメンバー {n} 人の削除"
+  ],
+  "plugin_version.publish": [
+   "プラグインのバージョンの公開",
+   "プラグインのバージョン {n} 件の公開"
+  ],
+  "plugin_version.publish_changed": [
+   "プラグインのバージョンの公開",
+   "プラグインのバージョン {n} 件の公開"
+  ],
+  "plugin_version.yank": [
+   "プラグインのバージョンの取り下げ",
+   "プラグインのバージョン {n} 件の取り下げ"
+  ],
+  "account.add": [
+   "CLI アカウントの追加",
+   "CLI アカウント {n} 件の追加"
+  ],
+  "account.delete": [
+   "CLI アカウントの削除",
+   "CLI アカウント {n} 件の削除"
+  ],
+  "mcp_server.add": [
+   "MCP サーバーの追加",
+   "MCP サーバー {n} 個の追加"
+  ],
+  "mcp_server.update": [
+   "MCP サーバーの変更",
+   "MCP サーバー {n} 個の変更"
+  ],
+  "mcp_server.command": [
+   "MCP サーバーがこのコンピューターで実行するコマンドの設定",
+   "MCP サーバー {n} 個がこのコンピューターで実行するコマンドの設定"
+  ],
+  "mcp_server.enable": [
+   "MCP サーバーの有効化",
+   "MCP サーバー {n} 個の有効化"
+  ],
+  "mcp_server.disable": [
+   "MCP サーバーの無効化",
+   "MCP サーバー {n} 個の無効化"
+  ],
+  "memory.update": [
+   "指示ファイルの編集",
+   "指示ファイル {n} 件の編集"
+  ],
+  "memory.restore": [
+   "指示ファイルの前のバージョンへの復元",
+   "指示ファイル {n} 件の前のバージョンへの復元"
+  ],
+  "skill.create": [
+   "スキルライブラリへのスキルの追加",
+   "スキルライブラリへのスキル {n} 件の追加"
+  ],
+  "skill.update": [
+   "スキルの編集",
+   "スキル {n} 件の編集"
+  ],
+  "skill.delete": [
+   "スキルのゴミ箱への移動",
+   "スキル {n} 件のゴミ箱への移動"
+  ],
+  "skill.migrate": [
+   "スキルの共有ライブラリへの移動",
+   "スキル {n} 件の共有ライブラリへの移動"
+  ],
+  "skill.restore": [
+   "スキルを共有ライブラリから元の場所に戻すこと",
+   "スキル {n} 件を共有ライブラリから元の場所に戻すこと"
+  ],
+  "group_chat.create": [
+   "グループチャットの作成",
+   "グループチャット {n} 件の作成"
+  ],
+  "commander.create": [
+   "コマンダーの作成",
+   "コマンダー {n} 人の作成"
+  ],
+  "ship_log.detection_confirm": [
+   "検出したデプロイコマンドのリリース記録への追加",
+   "検出したデプロイコマンド {n} 件のリリース記録への追加"
+  ],
+  "ship_log.detection_dismiss": [
+   "検出したデプロイコマンドの無視",
+   "検出したデプロイコマンド {n} 件の無視"
+  ],
+  "group_chat.update": [
+   "グループチャットの変更",
+   "グループチャット {n} 件の変更"
+  ],
+  "group_chat.members": [
+   "グループチャットのメンバーの変更",
+   "グループチャット {n} 件のメンバーの変更"
+  ],
+  "group_chat.delete": [
+   "グループチャットの削除",
+   "グループチャット {n} 件の削除"
+  ],
+  "execution.enable": [
+   "システムジョブの有効化",
+   "システムジョブ {n} 件の有効化"
+  ],
+  "execution.disable": [
+   "システムジョブの無効化",
+   "システムジョブ {n} 件の無効化"
+  ],
+  "execution.remove": [
+   "システムジョブの削除",
+   "システムジョブ {n} 件の削除"
+  ],
+  "webhook.create": [
+   "Webhook トリガーの作成",
+   "Webhook トリガー {n} 件の作成"
+  ],
+  "webhook.create_unguarded": [
+   "ほかの人も起動できる Webhook トリガーの作成",
+   "ほかの人も起動できる Webhook トリガー {n} 件の作成"
+  ],
+  "webhook.enable": [
+   "Webhook トリガーの有効化",
+   "Webhook トリガー {n} 件の有効化"
+  ],
+  "webhook.disable": [
+   "Webhook トリガーの無効化",
+   "Webhook トリガー {n} 件の無効化"
+  ],
+  "webhook.attended": [
+   "Webhook トリガーの無人実行の停止",
+   "Webhook トリガー {n} 件の無人実行の停止"
+  ],
+  "webhook.unattended_on": [
+   "Webhook トリガーの無人実行の許可",
+   "Webhook トリガー {n} 件の無人実行の許可"
+  ],
+  "webhook.rotate": [
+   "Webhook トリガーのキーの交換",
+   "Webhook トリガー {n} 件のキーの交換"
+  ],
+  "channel.remove": [
+   "ペインとチャットの紐付けの解除",
+   "ペイン {n} 個とチャットの紐付けの解除"
+  ],
+  "failover.policy": [
+   "クォータ切れ時のアカウント切り替えの変更",
+   "クォータ切れ時のアカウント切り替えの変更"
+  ],
+  "share.rekey": [
+   "共有リンクの再発行（古いリンクは開けなくなります）",
+   "共有リンク {n} 件の再発行（古いリンクは開けなくなります）"
+  ],
+  "share.export": [
+   "設定バンドルのエクスポート",
+   "設定バンドルのエクスポート"
+  ],
+  "share.import": [
+   "設定バンドルからの項目のインポート",
+   "設定バンドルからの項目 {n} 件のインポート"
+  ],
+  "share.import_command": [
+   "設定バンドルからの項目のインポート（このコンピューターでコマンドを実行する MCP サーバーを含む）",
+   "設定バンドルからの項目 {n} 件のインポート（このコンピューターでコマンドを実行する MCP サーバーを含む）"
+  ],
+  "plugin.resume_all": [
+   "サードパーティの Navide プラグインすべての再開",
+   "サードパーティの Navide プラグインすべての再開"
+  ],
+  "plugin.network_on": [
+   "Navide プラグインで「宣言済みのネットワークホストのみ許可」をオンにすること",
+   "Navide プラグイン {n} 個で「宣言済みのネットワークホストのみ許可」をオンにすること"
+  ],
+  "plugin.network_off": [
+   "Navide プラグインで「宣言済みのネットワークホストのみ許可」をオフにすること",
+   "Navide プラグイン {n} 個で「宣言済みのネットワークホストのみ許可」をオフにすること"
+  ],
+  "plugin.prerelease": [
+   "Navide プラグインの「プレリリースを受け取る」の変更",
+   "Navide プラグイン {n} 個の「プレリリースを受け取る」の変更"
+  ],
+  "plugin.notify_agents_on": [
+   "Navide プラグインで「エージェントペインに通知」をオンにすること",
+   "Navide プラグイン {n} 個で「エージェントペインに通知」をオンにすること"
+  ],
+  "plugin.notify_agents_off": [
+   "Navide プラグインで「エージェントペインに通知」をオフにすること",
+   "Navide プラグイン {n} 個で「エージェントペインに通知」をオフにすること"
+  ],
+  "plugin.restart": [
+   "Navide プラグインの再起動",
+   "Navide プラグイン {n} 個の再起動"
+  ],
+  "plugin_pack.remove": [
+   "Navide プラグインパックのアンインストール",
+   "Navide プラグインパック {n} 個のアンインストール"
+  ],
+  "plugin_dev.reload": [
+   "開発中の Navide プラグインの再読み込み",
+   "開発中の Navide プラグイン {n} 個の再読み込み"
+  ],
+  "plugin_dev.remove": [
+   "開発中の Navide プラグインフォルダーの Navide からの削除",
+   "開発中の Navide プラグインフォルダー {n} 件の Navide からの削除"
+  ],
+  "testplace.join": [
+   "あなたが渡したコードでのテストへの参加",
+   "あなたが渡したコードでのテストへの参加"
+  ],
+  "testplace.leave": [
+   "テストからの退出",
+   "テスト {n} 件からの退出"
+  ],
+  "testplace.code_revoke": [
+   "公開テストコードの取り消し",
+   "公開テストコード {n} 件の取り消し"
+  ],
+  "testplace.promote": [
+   "テスト版の Navide マーケットプレイス審査への提出",
+   "テスト版 {n} 件の Navide マーケットプレイス審査への提出"
+  ],
+  "app_update.download": [
+   "Navide の新しいバージョンのダウンロード",
+   "Navide の新しいバージョンのダウンロード"
+  ],
+  "app_update.install": [
+   "新しいバージョンをインストールするための Navide の再起動",
+   "新しいバージョンをインストールするための Navide の再起動"
+  ],
+  "app_update.settings": [
+   "Navide の更新設定の変更",
+   "Navide の更新設定の変更"
+  ],
+  "app_update.channel_beta": [
+   "Navide の更新チャンネルのベータ版への切り替え",
+   "Navide の更新チャンネルのベータ版への切り替え"
+  ],
+  "tab.reorder": [
+   "タブの並べ替え",
+   "タブの並べ替え"
+  ],
+  "window.detach_group": [
+   "タブを新しいウィンドウで開くこと",
+   "タブ {n} 個を新しいウィンドウで開くこと"
+  ],
+  "pane.minimize": [
+   "ペインのサイドバーへの最小化",
+   "ペイン {n} 個のサイドバーへの最小化"
+  ],
+  "pane.restore": [
+   "サイドバーからのペインの復元",
+   "サイドバーからのペイン {n} 個の復元"
+  ],
+  "pane.collapse": [
+   "ペインの折りたたみ",
+   "ペイン {n} 個の折りたたみ"
+  ],
+  "pane.expand": [
+   "ペインの展開",
+   "ペイン {n} 個の展開"
+  ],
+  "pane.mute": [
+   "ペインの通知のミュート",
+   "ペイン {n} 個の通知のミュート"
+  ],
+  "pane.unmute": [
+   "ペインの通知のミュート解除",
+   "ペイン {n} 個の通知のミュート解除"
+  ],
+  "workspace.pin": [
+   "最近の一覧でのワークスペースの固定",
+   "最近の一覧でのワークスペース {n} 個の固定"
+  ],
+  "workspace.unpin": [
+   "最近の一覧でのワークスペースの固定解除",
+   "最近の一覧でのワークスペース {n} 個の固定解除"
+  ],
+  "workspace.remove": [
+   "最近の一覧からのワークスペースの削除",
+   "最近の一覧からのワークスペース {n} 個の削除"
+  ]
+ },
+ "_AREA_VERBS": {
+  "guard_allow.rules.add": "Guard 許可ルールを追加しました",
+  "guard_allow.rules.remove": "Guard 禁止ルールを削除しました",
+  "guard_allow.terminal.set_category": "ターミナルのコマンドチェックを無効にしました",
+  "guard_allow.add_pattern": "ターミナルの許可パターンを追加しました",
+  "guard_allow.remove_pattern": "ターミナルのブロックパターンを削除しました",
+  "guard_allow.add_exemption": "ターミナルの例外を追加しました",
+  "guard_allow.builtin.set_level": "Guard 組み込みルールのレベルを下げました",
+  "guard_allow.branches.remove": "保護ブランチを削除しました",
+  "channel_bot.remove": "bot を削除します",
+  "channel.bind": "チャットを紐付けました",
+  "channel.bind_group": "グループチャットを紐付けました",
+  "channel.bind_new_chat": "チャットを紐付けました",
+  "skill.install": "スキルをインストールしました",
+  "skill.delivery": "スキルをほかの CLI にも配信しました",
+  "plugin.install": "プラグインをインストールしました",
+  "plugin.update": "プラグインを更新しました",
+  "plugin.rollback": "プラグインを以前のバージョンに戻しました",
+  "plugin.remove": "プラグインを削除しました（データは残しています）",
+  "plugin.purge": "プラグインを削除し、データを消去しました",
+  "plugin.enable": "プラグインを有効にしました",
+  "plugin.disable": "プラグインを無効にしました",
+  "plugin.install_file": "ローカルファイルからプラグインをインストールしました",
+  "plugin.workspace_write": "ワークスペース内のファイルの変更をプラグインに許可しました",
+  "device.approve_access": "ほかのデバイスにペインの操作を許可しました",
+  "device.confirm_pairing": "ペアリングを確認しました",
+  "device.block": "デバイスをブロックしました",
+  "device.unblock": "デバイスのブロックを解除しました",
+  "device.unpair": "デバイスのペアリングを解除しました",
+  "device.defer": "デバイスを保留にしました",
+  "device.rebuild_trust": "信頼記録を再構築しました",
+  "account.sign_in": "アカウントのサインインを開きました",
+  "plugin.agent_write": "ファイルを変更するツールの使用をエージェントに許可しました",
+  "plugin.backend_run": "バックエンドの実行をプラグインに許可しました",
+  "plugin.web_port": "Web ページの操作をプラグインに許可しました",
+  "plugin.browser_write": "Web ページを操作するツールの使用をエージェントに許可しました",
+  "plugin.web_credential_use": "保存済みのサインイン情報をサイトに入力しました",
+  "plugin.web_credential_enter": "コンピューターのウィンドウでサインイン情報を入力してください",
+  "plugin.git_account_add": "Git アカウントの追加をプラグインに許可しました",
+  "plugin.git_account_bind": "Git アカウントの紐付けをプラグインに許可しました",
+  "plugin.git_account_use": "Git アカウントの使用をプラグインに許可しました",
+  "plugin.issue_dispatch": "issue をエージェントに渡すことをプラグインに許可しました",
+  "plugin.issue_spawn": "issue のためにエージェントペインを開くことをプラグインに許可しました",
+  "plugin.share_publish": "Navide Cloud へのドキュメントの公開をプラグインに許可しました",
+  "plugin.share_chat": "チャットへのリンクの投稿をプラグインに許可しました",
+  "plugin.keybindings": "ショートカットの追加をプラグインに許可しました",
+  "plugin.send_to_pane": "ペインへのテキストの送信をプラグインに許可しました",
+  "setting.set": "設定を変更しました",
+  "pairing.remove": "許可リストから削除します",
+  "pairing.approve": "許可リストに追加しました",
+  "developer.sign_in": "Navide マーケットプレイスへのサインインを開始しました",
+  "developer_key.register": "プラグイン公開用の鍵を登録しました",
+  "developer.apply": "Navide マーケットプレイスの開発者申請を送信しました",
+  "developer_member.add": "パブリッシャーメンバーを追加しました",
+  "developer_member.remove": "パブリッシャーメンバーを削除しました",
+  "plugin_version.yank": "プラグインのバージョンを取り下げました",
+  "plugin_version.publish": "プラグインのバージョンを審査に提出しました",
+  "plugin_version.publish_changed": "プラグインのバージョンを審査に提出しました"
+ },
+ "_NOTES": {
+  "developer.sign_in": "このコンピューターの Navide Cloud アカウントでサインインします。",
+  "developer.apply": "入力した内容は Navide Cloud の開発者審査に送られます。「実行」を押すと、Navide マーケットプレイスの開発者規約に同意したことになります。",
+  "developer_key.register": "この鍵を使うと、あなたの名前でプラグインを公開できます。",
+  "developer_member.add": "このパブリッシャーとしてプラグインを公開できるようになります。",
+  "developer_member.remove": "削除すると、公開の権限はすぐに失われます。",
+  "plugin_version.publish": "このコンピューターで署名してからアップロードします。Navide マーケットプレイスの審査に通ると公開されます。",
+  "plugin_version.publish_changed": "このコンピューターで署名してからアップロードします。Navide マーケットプレイスの審査に通ると公開されます。",
+  "plugin_version.yank": "取り下げると、新しくインストールする人はこのバージョンを入手できなくなります。",
+  "device.unpair": "解除すると、このデバイスは再びペアリングしないと接続できません。ブロックはそのまま残ります。元に戻すことはできません。",
+  "device.block": "ブロックすると、このデバイスからの要求はすべて拒否され、待機中の要求も消去されます。",
+  "device.unblock": "ブロックを解除しても権限は与えられません。要求はルールに従って判断され、既定では拒否されます。",
+  "device.defer": "このデバイスが使える範囲は変わりません。次に接続してくるまで、確認されることはありません。",
+  "device.rebuild_trust": "このコンピューターのペアリングはすべて消去され、各デバイスを再度ペアリングする必要があります。元に戻すことはできません。",
+  "account.sign_in": "許可すると、コンピューターにサインイン用のペインが開きます。サインインはそのブラウザーで完了してください。",
+  "plugin.browser_write": "これはあなたではなく、エージェントからの要求です。このツールは Web ページを操作します（クリック、入力、送信）。許可すると、このワークスペースではこのバージョンについて再び確認しません。更新や新しい権限の追加があると再度確認します。許可は設定で取り消せます。",
+  "plugin.web_credential_use": "これはエージェントからの要求です。許可すると、このコンピューターに保存したサインイン情報がこのサイトに入力されます。パスワードはここには表示されません。",
+  "plugin.web_credential_enter": "サインイン情報はコンピューターのウィンドウで入力してください。ここでは入力できません。「実行」はそちらで入力することを意味し、「キャンセル」を押すとそのウィンドウが閉じます。",
+  "plugin.web_port": "回答は保存され、再び確認されることはありません。設定で変更できます。",
+  "plugin.backend_run": "拒否すると、このバージョンについて再び確認しません。設定で許可できます。",
+  "plugin.workspace_write": "許可すると、このワークスペースでは再び確認しません。許可は設定で取り消せます。",
+  "plugin.agent_write": "これはあなたではなく、エージェントからの要求です。許可すると、このワークスペースではこのバージョンについて再び確認しません。更新や新しい権限の追加があると再度確認します。許可は設定で取り消せます。",
+  "webhook.create": "キーはここには表示されません。確認するには、Webhook の設定ページでキーを交換してください。",
+  "webhook.create_unguarded": "キーはここには表示されません。確認するには、Webhook の設定ページでキーを交換してください。",
+  "webhook.rotate": "キーはここには表示されません。確認するには、Webhook の設定ページでキーを交換してください。",
+  "app_update.install": "インストールのために Navide が再起動し、すべてのペインが中断されます。",
+  "channel.bind_group": "紐付けると、グループの全員がこのペインの返信を読めるようになります。",
+  "channel.bind_new_chat": "このチャットではまだ誰も許可されていません。紐付けると、ここで発言する人は誰でもペインの返信を読めるようになります。",
+  "pairing.approve": "許可すると、この人はこの bot を通じて、あなたが紐付けたペインに指示を出せるようになります。",
+  "pane.wake_elsewhere": "この会話はすでに別のウィンドウで開いています。再開すると、両方で同じ会話が続きます。",
+  "pane.wake_key_unclear": "このキーがこのペインのものか、Navide では確認できません。",
+  "pane.new_conversation": "新しい会話を始めます。今の会話の文脈は引き継がれません。",
+  "account.switch": "前回の保存以降、このコンピューターのサインインが変わっており、同じアカウントかどうか Navide では判断できません。ほかのアカウントにサインインしていない場合のみ実行してください。",
+  "pairing.remove": "削除すると、この人は bot を通じて指示を出せなくなります。",
+  "channel_bot.remove": "削除すると、この bot のチャットはすべて切断され、以後メッセージは届きません。",
+  "plugin.install": "「実行」を押すと上記の権限に同意したことになります。署名の確認が済むとインストールされます。",
+  "plugin.update": "「実行」を押すと上記の権限に同意したことになります。署名の確認が済むと更新されます。",
+  "plugin.purge": "「実行」を押すとプラグインを削除し、そのデータを消去します。プラグインのシークレットは残ります。",
+  "plugin.rollback": "「実行」を押すと上記の権限に同意したことになり、以前のバージョンに戻します。",
+  "plugin.install_file": "Navide マーケットプレイスの審査を受けていないローカルファイルです。「実行」を押すと上記の権限に同意したことになり、インストールします。"
+ },
+ "_AREA_FAILED": {
+  "plugin.install": "プラグインをインストールできませんでした",
+  "plugin.update": "プラグインを更新できませんでした",
+  "plugin.rollback": "プラグインを以前のバージョンに戻せませんでした",
+  "plugin.remove": "プラグインを削除できませんでした",
+  "plugin.purge": "プラグインを削除できませんでした",
+  "plugin.enable": "プラグインを有効にできませんでした",
+  "plugin.disable": "プラグインを無効にできませんでした",
+  "plugin.install_file": "ローカルファイルからプラグインをインストールできませんでした"
+ },
+ "_SETTING_DONE": {
+  "guard.enabled=false": "Guard をオフにしました。エージェントが実行するコマンドは Guard で確認されなくなります。",
+  "agentTeam.yolo=true": "YOLO をオンにしました。今後、どの CLI も権限の確認を求めません。"
+ },
+ "_LEADS": {
+  "plugin_version.publish_changed": "確認を求めたあとでパッケージが変更されました。こちらが新しい内容です。"
+ },
+ "_BUILTIN_PLUGIN_NOTES": {
+  "plugin.disable": "Navide に組み込まれたプラグインです。「設定 → Navide プラグイン」で再び有効にできます。",
+  "plugin.enable": "Navide に組み込まれたプラグインです。"
+ },
+ "_SETTING_NOTES": {
+  "agentTeam.yolo=true": "オンにすると、どの CLI も権限の確認を求めなくなります。",
+  "agentTeam.cliPermission=force-on": "オンにすると、この CLI は権限の確認を求めなくなります。"
+ },
+ "_WARNINGS": {
+  "widened": "⚠️ 前回のカードに記載された以上の権限を求めています。こちらが完全な一覧です",
+  "unconfirmed": "⚠️ このバージョンの権限を確認できません。実際にできることは一覧と異なる場合があります",
+  "revoked": "⚠️ このパブリッシャーの署名は取り消されています。提供元を確認できません"
+ },
+ "_FAILURE_REASONS": {
+  "cancelled": "Navide でキャンセルされました",
+  "interrupted": "完了前に Navide が終了しました",
+  "consent-required": "そのバージョンに戻すには、Navide で改めて同意が必要です",
+  "version-gone": "保存されているバージョンが、承認したものと異なります",
+  "incomplete": "リクエストに必要な情報が不足しています",
+  "download-failed": "ダウンロードに失敗しました。しばらくしてから再度お試しください",
+  "signature": "署名または内容を検証できませんでした",
+  "disclosure-changed": "カードに記載された以上の権限を求めているため、新しいカードを送りました",
+  "disclosure-unconfirmed": "権限を確認できなかったため、新しいカードを送りました",
+  "unknown": "問題が発生したため、完了できませんでした"
+ },
+ "_VERBS": {
+  "scheduler.remove": "スケジュールを削除しました",
+  "scheduler.update": "スケジュールを変更しました",
+  "scheduler.enable": "スケジュールを有効にしました",
+  "scheduler.disable": "スケジュールを無効にしました",
+  "scheduler.run_now": "スケジュールを今すぐ実行しました",
+  "plan.approve": "プランを承認しました",
+  "share.extend": "共有リンクの期限を延長しました",
+  "share.purge": "共有リンクを取り消しました",
+  "account.rename": "アカウント名を変更しました",
+  "account.reorder": "アカウントを並べ替えました",
+  "workspace.rename": "ワークスペース名を変更しました",
+  "pane.reorder": "ペインを移動しました",
+  "plugin.setting": "プラグイン設定を変更しました",
+  "plan.pin": "プランのピン留めを変更しました",
+  "plan.delete": "プランをゴミ箱に移動しました",
+  "plan.archive": "プランのアーカイブを変更しました",
+  "plan.rename": "プラン名を変更しました",
+  "plan_note.edit": "レビューノートを編集しました",
+  "plan_note.delete": "レビューノートを削除しました",
+  "plan_todo.edit": "ToDo を編集しました",
+  "plan_todo.delete": "ToDo を削除しました",
+  "account.add": "CLI アカウントを追加しました",
+  "account.delete": "CLI アカウントを削除しました",
+  "mcp_server.add": "MCP サーバーを追加しました",
+  "mcp_server.update": "MCP サーバーを変更しました",
+  "mcp_server.command": "MCP サーバーのコマンドを設定しました",
+  "mcp_server.enable": "MCP サーバーを有効にしました",
+  "mcp_server.disable": "MCP サーバーを無効にしました",
+  "memory.update": "指示ファイルを編集しました",
+  "memory.restore": "指示ファイルを復元しました",
+  "skill.create": "スキルを作成しました",
+  "skill.update": "スキルを編集しました",
+  "skill.delete": "スキルをゴミ箱に移動しました",
+  "skill.migrate": "スキルを共有ライブラリに移動しました",
+  "skill.restore": "スキルを元の CLI フォルダーに戻しました",
+  "group_chat.create": "グループチャットを作成しました",
+  "commander.create": "コマンダーを作成しました",
+  "ship_log.detection_confirm": "あなたの返信をもとに AI がリリース記録に追加しました",
+  "ship_log.detection_dismiss": "検出したデプロイコマンドを無視しました",
+  "group_chat.update": "グループチャットを変更しました",
+  "group_chat.members": "グループチャットのメンバーを変更しました",
+  "group_chat.delete": "グループチャットを削除しました",
+  "execution.enable": "システムジョブを有効にしました",
+  "execution.disable": "システムジョブを無効にしました",
+  "execution.remove": "システムジョブを削除しました",
+  "webhook.create": "Webhook トリガーを作成しました",
+  "webhook.enable": "Webhook トリガーを有効にしました",
+  "webhook.disable": "Webhook トリガーを無効にしました",
+  "webhook.attended": "Webhook トリガーの無人実行を停止しました",
+  "webhook.rotate": "Webhook トリガーのキーを交換しました",
+  "channel.remove": "ペインとチャットの紐付けを解除しました",
+  "failover.policy": "クォータ切れ時のアカウント切り替えを変更しました",
+  "share.rekey": "共有リンクを再発行しました",
+  "share.export": "設定バンドルをエクスポートしました",
+  "share.import": "設定バンドルをインポートしました",
+  "share.import_command": "設定バンドルをインポートしました",
+  "webhook.create_unguarded": "Webhook トリガーを作成しました",
+  "webhook.unattended_on": "Webhook トリガーの無人実行を許可しました",
+  "plugin.resume_all": "サードパーティの Navide プラグインをすべて再開しました",
+  "plugin.network_on": "「宣言済みのネットワークホストのみ許可」をオンにしました",
+  "plugin.network_off": "「宣言済みのネットワークホストのみ許可」をオフにしました",
+  "plugin.prerelease": "「プレリリースを受け取る」を変更しました",
+  "plugin.notify_agents_on": "「エージェントペインに通知」をオンにしました",
+  "plugin.notify_agents_off": "「エージェントペインに通知」をオフにしました",
+  "plugin.restart": "Navide プラグインを再起動しました",
+  "plugin_pack.remove": "Navide プラグインパックをアンインストールしました",
+  "plugin_dev.reload": "開発中の Navide プラグインを再読み込みしました",
+  "plugin_dev.remove": "開発中の Navide プラグインフォルダーを削除しました",
+  "testplace.join": "テストに参加しました",
+  "testplace.leave": "テストから退出しました",
+  "testplace.code_revoke": "公開テストコードを取り消しました",
+  "testplace.promote": "テスト版を Navide マーケットプレイスの審査に提出しました",
+  "app_update.download": "Navide の新しいバージョンのダウンロードを開始しました",
+  "app_update.install": "新しいバージョンをインストールするため、まもなく Navide が再起動します",
+  "app_update.settings": "Navide の更新設定を変更しました",
+  "app_update.channel_beta": "Navide の更新チャンネルをベータ版に切り替えました",
+  "tab.reorder": "タブを並べ替えました",
+  "window.detach_group": "タブを専用のウィンドウで開きました",
+  "pane.minimize": "ペインをサイドバーに最小化しました",
+  "pane.restore": "ペインを復元しました",
+  "pane.collapse": "ペインを折りたたみました",
+  "pane.expand": "ペインを展開しました",
+  "pane.mute": "ペインの通知をミュートしました",
+  "pane.unmute": "ペインの通知のミュートを解除しました",
+  "workspace.pin": "最近のワークスペースを固定しました",
+  "workspace.unpin": "最近のワークスペースの固定を解除しました",
+  "workspace.remove": "最近の一覧からワークスペースを削除しました"
+ },
+ "_STRINGS": {
+  "fallback": "完了しました",
+  "count": "（{n} 件）",
+  "more": "ほか {n} 件",
+  "by": " · {pane}",
+  "restore": "削除したスケジュールは、24 時間以内ならスケジュールパネルの「削除済み」タブから復元できます。",
+  "unasked": "これはあなたの指示ではなく、{pane} からの要求です。",
+  "unasked_outside": "これはあなたの指示ではなく、外部ツールからの要求です。",
+  "button_only": "これはあなた自身がタップして確認する必要があります。",
+  "irreversible": "削除すると元に戻せません。",
+  "card_title": "{pane} がこの変更を求めています。実行しますか？",
+  "approve": "実行",
+  "reject": "キャンセル",
+  "decided_ok": "実行しました。",
+  "decided_no": "キャンセルしました。",
+  "spent": "このボタンは使用済みか、期限が切れています。",
+  "press_in_dm": "このカードは bot との個別チャットで押してください。",
+  "press_not_listed": "このカードを押せるのは許可リストに登録された人だけです。",
+  "wrong_chat": "このカードはこのチャットのものではありません。",
+  "part": "（{i}/{n}）",
+  "continued": "（続き）",
+  "resend_hint": "カードがすべて送信されませんでした。「再送信」と返信すると、もう一度送信します。",
+  "not_applied": "適用されませんでした。",
+  "not_applied_why": "適用されませんでした：{reason}。",
+  "elsewhere_completed": "この変更はコンピューターで承認され、適用されました。",
+  "elsewhere_failed": "この変更はコンピューターで承認されましたが、適用できませんでした。",
+  "elsewhere_rejected": "この変更はコンピューターで拒否されました。",
+  "still_working": "コンピューターで処理中です。完了したら結果をお知らせします。",
+  "no_record": "適用しましたが、変更の記録は残っていません。",
+  "resend_word": "再送信"
+ },
+ "_GRAMMAR": {
+  "colon": "：",
+  "list_sep": "、",
+  "value_hidden": "（値は非表示）",
+  "unknown_workspace": "不明なワークスペース",
+  "workspace_pair": "{pane}（{workspace}）",
+  "pair": "{key}：{value}",
+  "could_not": "変更できませんでした",
+  "reason": "理由：{reason}",
+  "hidden_args_one": "{v} 番目の引数の値は非表示です",
+  "hidden_args_many": "{first} 番目と {last} 番目の引数の値は非表示です",
+  "cjk_spacing": true,
+  "of": "{of}"
+ },
+ "_ASK_WRAP": {
+  "title": "{subject}が{phrases}を求めています。実行しますか？",
+  "sep": "、",
+  "last": "、"
+ },
+ "_SPEAKER_REFUSAL": "いま指示を出しているアカウントは削除できません。",
+ "_CLI_FORCE_ON": "{cli} は今後、権限の確認を省略します。",
+ "_CORRECTION": "訂正：",
+ "_MOVES": [
+  "このペインのチャットの紐付け {b} 件とスケジュール {s} 件をコマンダーに移します。",
+  "このペインのチャットの紐付け {b} 件とスケジュール {s} 件をコマンダーに移しました。"
+ ],
+ "_GROUP_CHAT_BIND_NOTE": "紐付けると、そのチャットの全員がこのグループチャットの議論を読めるようになり、許可リストの人は発言にも参加できます。",
+ "_VERBS_WAY": {
+  "plan.pin=true": "プランをピン留めしました",
+  "plan.pin=false": "プランのピン留めを解除しました",
+  "plan.archive=true": "プランをアーカイブしました",
+  "plan.archive=false": "プランのアーカイブを解除しました"
+ },
+ "_NAMES": {
+  "default_account": "既定のアカウント",
+  "untitled_link": "無題の共有リンク",
+  "outside": "外部ツール",
+  "unnamed": "（無題）",
+  "note_pos": "{n} 番目のノート",
+  "todo_pos": "{n} 番目の ToDo",
+  "same_name": "同じ名前の項目があります",
+  "pane_hint": "ペイン「{name}」",
+  "next_run_hint": "次回の実行：{time}",
+  "developer_account": "開発者アカウント",
+  "developer_application": "開発者申請",
+  "developer_publish": "プラグインの公開権限（ネームスペース {id}）",
+  "developer_key_new": "新しい鍵",
+  "developer_key_replace": "現在の鍵を置き換えます。古い鍵は使えなくなります",
+  "cloud_account": "Navide Cloud アカウント {id}",
+  "detected_deploy": "検出したデプロイコマンド"
+ },
+ "_DETAIL": {
+  "new_name": "新しい名前：{v}",
+  "clear_name": "名前を消去",
+  "new_value": "新しい値：{v}",
+  "on": "オン",
+  "off": "オフ",
+  "new_text": "新しい内容：{v}",
+  "current_text": "内容：{v}",
+  "new_order": "新しい順序：{v}",
+  "by_quota": "クォータの残量順",
+  "days": "{v} 日延長",
+  "place_of": "「{v}」の位置に移動",
+  "with_hint": "{v}（{h}）",
+  "action_message": "新しい動作：ペイン「{v}」に指示を送信",
+  "action_message_any": "新しい動作：ペインに指示を送信",
+  "action_pipeline": "新しい動作：パイプライン「{v}」を開始",
+  "action_pipeline_any": "新しい動作：パイプラインを開始",
+  "action_text": "新しい指示：{v}",
+  "when": "新しい時刻：{v}",
+  "until": "終了時刻：{v}",
+  "enable": "このスケジュールを有効にする",
+  "disable": "このスケジュールを無効にする",
+  "max_runs": "1 日の上限：{v} 回",
+  "every_minutes": "{n} 分ごと",
+  "every_hours": "{n} 時間ごと",
+  "daily_at": "毎日 {time}",
+  "weekly_at": "毎週{days}曜 {time}",
+  "day_separator": "・",
+  "once_at": "1 回のみ、{time}",
+  "days_of_week": [
+   "月",
+   "火",
+   "水",
+   "木",
+   "金",
+   "土",
+   "日"
+  ],
+  "action_commander": "新しい動作：コマンダーに指示を送信",
+  "action_evolve": "新しい動作：自己改善",
+  "action_ship_digest": "新しい動作：リリース記録ダイジェスト",
+  "action_task": "新しいタスク：{v}",
+  "catch_up": "実行し損ねた場合：{v}",
+  "catch_up_once": "1 回だけ実行",
+  "catch_up_skip": "スキップ",
+  "max_runs_default": "1 日の上限：設定に従う",
+  "timeout": "1 回の実行は最長 {v} 分",
+  "heavy_on": "重いジョブとしてマーク",
+  "heavy_off": "重いジョブとしてマークしない",
+  "until_clear": "終了時刻なし",
+  "anchor": "{time} から数える",
+  "remote_workspace": "ワークスペース：{v}",
+  "remote_org": "ほかの組織から：{v}",
+  "block_hint": "このデバイスをブロックするには「ブロック {v}」と返信してください。",
+  "pair_code": "ペアリングコード：{v}（両方のデバイスに同じ数字が表示されている場合のみ許可してください）",
+  "fingerprint": "鍵のフィンガープリント：{v}",
+  "device_ref": "デバイス ID：{v}"
+ },
+ "_TELL_APART": {
+  "group": "グループ",
+  "direct": "個別チャット",
+  "chat": "チャット",
+  "open": "（",
+  "close": "）"
+ },
+ "_NAMESPACE_LINE": "ネームスペース：{ns}",
+ "_BUILTIN_KEEPS_SECRETS": "Navide に組み込まれたプラグインのシークレットは残ります",
+ "_BIND_ON_APPROVE": "許可すると、この人のチャットもペイン「{pane}」に紐付けられます（{asker} からの要求）",
+ "_RESTART_NOTE": "すでに開いているペインには、再起動したときに反映されます。",
+ "_SETTING_ADDED": "追加：",
+ "_APPLICATION_FIELDS": {
+  "applicant_type": "申請区分",
+  "legal_name": "正式名称",
+  "display_name": "表示名",
+  "contact_email": "連絡先メールアドレス",
+  "country": "国",
+  "intended_namespace": "希望するネームスペース",
+  "description": "公開予定の内容",
+  "organization_name": "組織名",
+  "organization_id": "組織の登録番号",
+  "website": "Web サイト",
+  "source_url": "作品またはソースコードのリンク",
+  "needs_native_backend": "ネイティブバックエンドが必要",
+  "domain": "検証するドメイン"
+ },
+ "_APPLICATION_VALUES": {
+  "individual": "個人",
+  "organization": "組織",
+  "true": "はい",
+  "false": "いいえ"
+ },
+ "_APPLICATION_LINE": "{label}：{value}",
+ "_BY_AGENT": "（エージェントが記入）",
+ "_FIELDS": {
+  "type": "種類：{v}",
+  "action": "インポート時：{v}",
+  "cli": "CLI：{v}",
+  "provider": "プロバイダー：{v}",
+  "command": "コマンド：{v}",
+  "url": "URL：{v}",
+  "env": "環境変数：{v}（値は非表示）",
+  "headers": "ヘッダー：{v}（値は非表示）",
+  "schedule": "スケジュール：{v}",
+  "location": "場所：{v}",
+  "workspace": "ワークスペース：{v}",
+  "description": "説明：{v}",
+  "content": "内容：{v}",
+  "members": "メンバー：{v}",
+  "add": "追加：{v}",
+  "remove": "削除：{v}",
+  "receive": "各メンバーが受け取るもの：{v}",
+  "commander": "コマンダー：{v}",
+  "budget": "1 時間あたりの予算（トークン）：{v}",
+  "rounds": "司会 1 区切りあたりのラウンド数：{v}",
+  "offline": "コマンダーがオフラインのとき：{v}",
+  "summary_writer": "要約：{v}",
+  "elsewhere": "ほかのワークスペースのペイン：{v}",
+  "source": "ソース：{v}",
+  "pipeline": "パイプライン：{v}",
+  "chat": "チャット：{v}",
+  "mode": "変更後：{v}",
+  "prompts": "プロンプトスキル：{v}",
+  "mcp": "MCP サーバー：{v}",
+  "skills": "スキル：{v}",
+  "memory": "指示ファイル：{v}",
+  "env_values": "環境変数：{v}",
+  "keys_dropped_program": "実行するプログラムが変わったため、保存されていたキー {v} 件は引き継がれませんでした。使う場合は、このコンピューターの Navide で入力し直してください。",
+  "keys_dropped_destination": "接続先のアドレスが変わったため、保存されていたキー {v} 件は引き継がれませんでした。使う場合は、このコンピューターの Navide で入力し直してください。",
+  "keys_dropped_neighbours": "一緒に設定されていたほかの項目が変わったため、保存されていたキー {v} 件は引き継がれませんでした。使う場合は、このコンピューターの Navide で入力し直してください。",
+  "keys_dropped_unstored": "キー {v} 件は値が保存されていなかったため、保存されませんでした。使う場合は、このコンピューターの Navide で入力してください。",
+  "publisher": "パブリッシャー：{v}",
+  "version": "バージョン：{v}",
+  "folder": "フォルダー：{v}",
+  "plugin_source": "提供元：{v}",
+  "turn": "変更後：{v}",
+  "uninstall_members": "あわせてアンインストール：{v}",
+  "keep_members": "残すもの：{v}",
+  "code_id": "公開テストコード：#{v}",
+  "duty": "役割：{v}",
+  "account": "アカウント：{v}",
+  "model": "モデル：{v}",
+  "effort": "推論の強度：{v}",
+  "body_pane": "コマンダーになるペイン：{v}",
+  "shipped_line": "リリース内容：{v}",
+  "detected_at": "時刻：{v}",
+  "masked_keys": "キー {v} 件を伏せました。インポートする人が入力し直します。",
+  "unattended_warning": "外部から送られたメッセージで、確認なしにすぐエージェントが動き出します。",
+  "public_warning": "URL を知っている人は誰でもフォームに入力して起動できます。",
+  "network_warning": "このプラグインはどの Web サイトにも接続できます。",
+  "notify_warning": "このプラグインはエージェントにメッセージを送れます。",
+  "resume": "再開するもの：{v}",
+  "also_resume": "自分で停止したものも再開します：{v}",
+  "current_version": "現在のバージョン：{v}",
+  "update_settings": "{v}",
+  "old_order": "変更前：{v}",
+  "beta_warning": "ベータ版は十分にテストされておらず、動作が不安定な場合があります。",
+  "recent_note": "最近の一覧から項目が消えるだけで、フォルダーとその中のファイルには影響しません。",
+  "resume_note": "各スイッチを元の状態に戻し、今回の停止で無効になった Navide プラグインを再び有効にします。",
+  "reload_note": "承認する前に権限やバックグラウンドプログラムが変わった場合は、再読み込みしません。",
+  "folder_note": "Navide から外すだけで、フォルダーとその中のファイルはこのコンピューターに残ります。",
+  "leave_note": "インストール済みのビルドは残りますが、新しいテスト版は届かなくなります。",
+  "revoke_note": "このコードで新たに参加することはできなくなります。参加済みのテスターは引き続き利用できます。",
+  "promote_note": "このバージョンを Navide マーケットプレイスの審査に提出します。承認されると、誰でもマーケットプレイスからインストールできるようになります。"
+ },
+ "_VALUES": {
+  "mode": {
+   "off": "オフ",
+   "notify": "通知する",
+   "auto": "自動で切り替える"
+  },
+  "offline": {
+   "free": "自由討論に戻る",
+   "ask": "別のコマンダーを選ぶよう確認する"
+  },
+  "receive": {
+   "all": "すべてのメッセージ",
+   "mention": "@メンションのみ"
+  },
+  "source": {
+   "webhook": "Webhook",
+   "github": "GitHub",
+   "form": "フォーム"
+  },
+  "type": {
+   "prompts": "プロンプトスキル",
+   "mcp": "MCP サーバー",
+   "skills": "スキル",
+   "memory": "指示ファイル"
+  },
+  "action": {
+   "create": "新規",
+   "overwrite": "既存のものを上書き",
+   "skip": "インポートできません"
+  },
+  "label": {
+   "bundle": "設定バンドル",
+   "resume_all": "すべてのサードパーティ Navide プラグイン",
+   "code": "招待コードまたは公開テストコード（非表示）",
+   "app_update_settings": "Navide の更新設定"
+  },
+  "update_setting": {
+   "autoCheck": "更新を自動で確認",
+   "autoDownload": "更新を自動でダウンロード",
+   "autoInstallOnQuit": "終了時に更新をインストール",
+   "notifyOnCheckFailure": "更新の確認が続けて失敗したら通知",
+   "retryDownload": "失敗したダウンロードを再試行",
+   "channel": "更新チャンネル",
+   "checkFailureThreshold": "通知するまでの連続失敗回数",
+   "downloadRetryCount": "ダウンロードの再試行回数",
+   "installTimeoutSeconds": "インストールのタイムアウト（秒）"
+  },
+  "update_settings": {
+   "True": "オン",
+   "False": "オフ",
+   "stable": "安定版",
+   "beta": "ベータ版"
+  },
+  "turn": {
+   "True": "オン",
+   "False": "オフ"
+  },
+  "plugin_source": {
+   "marketplace": "審査済み",
+   "prerelease": "プレリリース（審査済み）",
+   "testplace": "テスト版（人による審査なし）",
+   "local-signed": "ローカルファイル。パブリッシャーの署名あり、このバージョンは Navide の審査なし",
+   "local-unsigned": "ローカルファイル。Navide の審査なし、署名なし",
+   "developer-unpacked": "ローカルフォルダー"
+  }
+ },
+ "_CAPS": {
+  "nativeBackend": "ネイティブコードを含む（サンドボックス内で実行）",
+  "files.read": "プロジェクト内のファイルを読み取り、プロジェクトが開かれると通知を受け取る",
+  "files.readWrite": "プロジェクト内のファイルを読み書きし、プロジェクトが開かれると通知を受け取る",
+  "shell.allowlist": "コマンドを実行：{executables}",
+  "shell.full": "任意のコマンドを実行",
+  "networkViaShell": "それらのコマンドを通じてリモートホストに接続できる",
+  "agentEvents": "ペイン、プラン、パイプライン、スケジュールに関する Host のイベントを受け取る（名前と状態のみ）：{events}",
+  "pluginCalls": "次の Navide プラグインを呼び出す：{plugins}",
+  "api": "ほかの Navide プラグインに、自身のメソッド {count} 個の呼び出しを許可する",
+  "pipelineNodes": "パイプラインのステップを {count} 個追加する。エージェント、スケジュール、Webhook が開始したパイプラインでも実行される",
+  "aiCli": "AI CLI のセッションを開始し、その出力を読み取る",
+  "web": "任意の Web サイトを開いて閲覧できる。サイトのサインイン情報はこのコンピューターに保存される。エージェントはこの Navide プラグインでのあなたのサインインを使い（あなたに代わって Web サイトにリクエストを送れる）、プラグインが開いたすべてのページとそのサインイン状態を読み取れる。あなたが操作を引き継いだあとも、ページ内ですでに動いているエージェントのスクリプトは再読み込みするまで止まらない。エージェントにページの操作を任せている間は、この Navide プラグイン自体もそのページでスクリプトを実行し、ページとサインイン状態を読み取れる。多数の Web ページを同時に開くことができ、ページごとにメモリを使用する。",
+  "agents": "このプロジェクトのエージェントペイン、どのペインがどれを開いたか、メッセージの配信記録（内容は含まない）、セッション一覧（会話の内容は含まない）を見られる",
+  "agentMessages": "このプロジェクトのエージェント間のメッセージ全文を読み取る。コード、ファイルの内容、シークレットが含まれる場合がある",
+  "agentNotify": "設定でオンにすると、このプロジェクトのエージェントペインに通知を送れる。通知はデータとして届き、指示としては扱われない",
+  "gitAccounts": "アカウントごとに許可すると、Navide に保存した Git アカウントで push と pull ができる。リクエストは Navide が送信するため、トークンは見えない",
+  "share": "このプロジェクトのプランドキュメントをあなたの Navide Cloud アカウントで公開し、そのリンクをチャットに投稿できる。Navide は公開のたびに確認し、認証情報スキャンの結果を表示する",
+  "channelAdapters": "あなたに代わって {platforms} のメッセージを送受信できる。チャットのメッセージをあなたが紐付けたエージェントペインに届け、それらのペインの返信を読み取る。これらのチャットで誰が発言しているかはこのプラグインが判断するため、権限リクエストをこれらのチャットから承認することはできない。bot のトークンの送信先：{hosts}",
+  "secrets": "自身の API キーとトークンをこのコンピューターに暗号化して保存する。Navide がアップロードしたり表示したりすることはない",
+  "ui": "独自の画面を表示する",
+  "agentTools": "エージェントが呼び出せるツールを提供する（読み取り専用 {read} 個、書き込み {write} 個）",
+  "network": "画面の接続先：{hosts}",
+  "networkBackend": "バックエンドが Navide を通じて接続する先：{hosts}",
+  "noPermissions": "権限を宣言していません",
+  "noDisclosure": "このパッケージには権限の一覧がないため、できることを表示できません"
+ },
+ "_RISK": {
+  "label": "リスク：{level}",
+  "low": "低",
+  "medium": "中",
+  "high": "高",
+  "highest": "最高"
+ },
+ "_LOCAL_PATH": "ファイル：{path}",
+ "_OTHER_CAPS": "その他の権限：ここに表示できないものがほかに {n} 件あります。「実行」を押すとそれらにも同意したことになります",
+ "_NEW_PERMISSIONS": "今回の再読み込みで新しい権限が与えられます。",
+ "_GAVE_PERMISSIONS": "今回の再読み込みで与えられた新しい権限：",
+ "_UNTRUSTED_FOLDER": "このフォルダーはほかのプログラムが追加したもので、Navide はまだ信頼していません。",
+ "_FOLDER": "フォルダー：{path}",
+ "_UNSIGNED": "署名なし：公開者を確認できません",
+ "_UNLISTED": "このバージョンの権限を一覧にできませんでした",
+ "_REPLACES": "インストール済みの {name}（{source}）を置き換えます",
+ "_REPLACED_SOURCE": {
+  "local": "ローカルファイル",
+  "marketplace": "Navide マーケットプレイス"
+ },
+ "_REPLACES_STAGED": "再起動待ちのローカルファイル版 {version} を置き換えます",
+ "_ADDED": "（新規）",
+ "_ROLLBACK": {
+  "delisted": "⚠️ この以前のバージョンは Navide マーケットプレイスに掲載されなくなっています",
+  "unlisted": "以前のバージョンの権限を一覧にできなかったため、比較できません",
+  "uncompared": "インストール済みのバージョンの権限を一覧にできなかったため、比較できません",
+  "same": "インストール済みのバージョンと同じ権限です",
+  "dropped": "（戻したあとはなくなります）"
+ },
+ "_SYNC_WHAT": {
+  "mcp": "MCP サーバー",
+  "skills": "スキル",
+  "skill-files": "スキル",
+  "prompts": "プロンプト"
+ },
+ "_SYNC_TEXT": {
+  "from": "あなたのデバイス「{device}」",
+  "from_unknown": "ほかのデバイス",
+  "new": "{who}から、{what}「{name}」が新しく同期されました。このデバイスでオンにしますか？",
+  "changed": "{who}から、{what}「{name}」の変更が同期されました。このデバイスに適用しますか？",
+  "delete": "{who}で、{what}「{name}」が削除されました。このデバイスでも削除しますか？",
+  "not_displayable": "この項目はすべてを表示できません。",
+  "command": "コマンド：{v}",
+  "args": "引数：{v}",
+  "env": "環境変数（名前のみ）：{v}",
+  "headers": "ヘッダー（名前のみ）：{v}",
+  "transport": "接続方式：{v}",
+  "url": "URL：{v}",
+  "cwd": "作業フォルダー：{v}",
+  "changes": "変更点：{v}",
+  "files": "ファイル：{v}",
+  "targets": "対象：{v}",
+  "all_targets": "対象：すべての CLI",
+  "enabled": "オン：{v}",
+  "skill_md": "SKILL.md の冒頭：",
+  "prompt": "冒頭：",
+  "yes": "はい",
+  "no": "いいえ",
+  "skill_full": "SKILL.md：",
+  "prompt_full": "内容：",
+  "only_first": "全 {m} 行のうち最初の {n} 行のみ表示しています。全文は添付ファイルにあります。",
+  "hidden": "キーのように見える {n} か所を伏せています。このコンピューターの設定ページではすべて表示されます。",
+  "hidden_one": "キーのように見える 1 か所を伏せています。このコンピューターの設定ページではすべて表示されます。",
+  "partial": "この項目の一部は表示されていません。承認するとすべてが適用されます。",
+  "runs": "注意：承認すると、このコマンドがこのコンピューターで実行されます。",
+  "executable": "注意：実行ファイルを含みます：{v}",
+  "fields": {
+   "command": "コマンド",
+   "args": "引数",
+   "env": "環境変数",
+   "headers": "ヘッダー",
+   "transport": "接続方式",
+   "url": "URL",
+   "cwd": "作業フォルダー",
+   "enabled": "オン／オフ"
+  }
+ },
+ "_HIDDEN": "‹非表示›",
+ "_FAILURE_CODES": {
+  "PLUGIN_UPDATE_REQUIRED": "Navide プラグイン Plans の更新が必要です。「Navide プラグイン」ページで更新してから、もう一度お試しください",
+  "PLUGIN_TOOL_UNAVAILABLE": "Navide プラグイン Plans がオフになっています。「Navide プラグイン」ページでオンにしてから、もう一度お試しください"
+ },
+ "settings_registry": {
+  "NAMES": {
+   "guard.enabled": "Guard",
+   "agentTeam.yolo": "既定で権限確認をスキップ",
+   "agentTeam.cliPermission": "権限確認のスキップ",
+   "guard.allow_prefixes": "Guard の許可の例外",
+   "agentTeam.limits.arenaMaxCandidates": "アリーナあたりの最大モデル数",
+   "agentTeam.resources.autoReclaim": "メモリ不足時にアイドル状態のペインを回収",
+   "agentTeam.resources.idleMinutes": "回収までのアイドル時間",
+   "agentTeam.resources.maxLiveClisMode": "同時実行 CLI の上限の決め方",
+   "agentTeam.resources.maxLiveClis": "同時に実行する CLI の上限",
+   "agentTeam.limits.evolveTimeoutReclaimMinutes": "タイムアウトした自己進化ペインを回収",
+   "agentTeam.limits.focusedReclaimHours": "フォーカス中のペインも操作がなければ回収",
+   "agentTeam.plugins.webViewsPerPlugin": "Navide プラグインあたりの Web ページ数",
+   "agentTeam.plugins.webViewsAttached": "Navide プラグインが同時に表示する Web ページ数",
+   "agentTeam.plugins.uploadFiles": "Navide プラグインの 1 回のアップロードのファイル数",
+   "agentTeam.plugins.uploadTotalMb": "Navide プラグインの 1 回のアップロードのサイズ",
+   "agentTeam.plugins.backendRestarts": "クラッシュした Navide プラグインのバックエンドの再起動回数（10 分あたり）",
+   "agentTeam.plugins.networkResponseMb": "Navide プラグインのダウンロードサイズ",
+   "agentTeam.plugins.networkTimeoutSeconds": "Navide プラグインのリクエストの待ち時間",
+   "agentTeam.plugins.networkRequests": "Navide プラグインの同時リクエスト数",
+   "agentTeam.plugins.networkWebSockets": "Navide プラグインの同時ライブ接続数",
+   "scheduler.settings.max_runs_per_day": "ジョブごとの 1 日の実行回数",
+   "scheduler.settings.agent_max_runs_per_day": "ペインが作成したジョブごとの 1 日の実行回数",
+   "scheduler.settings.agent_min_every_ms": "ペインが作成したジョブの最短間隔",
+   "scheduler.settings.max_every_ms": "最長間隔",
+   "channels.chat_rate_max": "1 分あたりのメッセージ数",
+   "pipeline.limits.max_loops": "ループあたりの最大差し戻し回数",
+   "pipeline.limits.max_tries": "ステップあたりの最大試行回数",
+   "pipeline.limits.max_retry_wait_ms": "再試行までの最長待ち時間",
+   "pipeline.limits.max_subpipeline_depth": "サブパイプラインの最大階層",
+   "agent_message_log.retention_days": "メッセージの保存期間",
+   "agentTeam.resources.diskFreeGb": "ディスク容量不足の警告",
+   "agentTeam.systemNotifyEnabled": "システム通知",
+   "agentTeam.voiceReadbackEnabled": "返信の読み上げ",
+   "agentTeam.resources.autoReclaimIdlePanes": "アイドル状態のペインを自動で回収",
+   "agentTeam.idleReclaim": "アイドル状態の CLI を回収",
+   "agentTeam.idleReclaimMinutes": "回収までの時間",
+   "agentTeam.resumeBehavior": "開いたときに会話を再開",
+   "agentTeam.restoreScope": "再開する範囲",
+   "agentTeam.resumeInterruptedOnLaunch": "Navide の再起動後に作業中のペインを再開",
+   "agentTeam.resumeConcurrency": "同時に再開する数の上限",
+   "agentTeam.quotaResetResume": "クォータが戻ったら続行",
+   "agentTeam.paneRescue.auto": "停止したペインを自動で復帰",
+   "channels.share_open_notify": "共有リンクが開かれたときの通知"
+  },
+  "ENUM_WORDS": {
+   "agentTeam.idleReclaimMinutes": {
+    "never": "回収しない"
+   },
+   "agentTeam.resumeBehavior": {
+    "always": "常に再開",
+    "never": "常に新しく開始",
+    "ask": "毎回確認"
+   },
+   "agentTeam.restoreScope": {
+    "single": "1 つの CLI",
+    "page": "現在のグリッドページ",
+    "tab": "選択中のタブ",
+    "all": "すべての CLI",
+    "auto": "自動"
+   }
+  },
+  "WORDS": {
+   "true": "オン",
+   "false": "オフ",
+   "null": "制限なし",
+   "unlimited": "制限なし",
+   "auto": "自動",
+   "manual": "手動",
+   "inherit": "全体設定に従う",
+   "force-on": "常にスキップ",
+   "force-off": "スキップしない"
+  },
+  "UNITS": {
+   "minutes": "{n} 分",
+   "hours": "{n} 時間",
+   "seconds": "{n} 秒",
+   "days": "{n} 日",
+   "MB": "{n} MB",
+   "ms": "{n} ミリ秒"
+  },
+  "GRAMMAR": {
+   "cli_pair": "{base}（{cli}）",
+   "list_sep": "、",
+   "none": "（なし）"
+  }
+ }
+}

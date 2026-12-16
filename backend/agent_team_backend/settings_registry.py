@@ -850,6 +850,7 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
 #: zh-TW and en names of the tier b settings an instruction may change, as
 #: the Settings page labels them (without the unit, which the value carries).
 #: A tier b setting added later needs its names here (test_settings_names).
+#: The other card languages name them in change_gate_locales/<code>.json.
 NAMES: dict[str, tuple[str, str]] = {
     "guard.enabled": ("Guard", "Guard"),
     "agentTeam.yolo": ("預設略過權限提示", "Skip permission prompts by default"),
@@ -917,31 +918,64 @@ _UNITS = {
               "ms": "{n} 毫秒"},
     "en": {"minutes": "{n} min", "hours": "{n} h", "seconds": "{n} s", "days": "{n} days", "MB": "{n} MB", "ms": "{n} ms"},
 }
+#: What goes around a setting's name and its values.
+_GRAMMAR = {
+    "zh-TW": {"cli_pair": "{base}（{cli}）", "list_sep": "、", "none": "（無）"},
+    "en": {"cli_pair": "{base} ({cli})", "list_sep": ", ", "none": "(none)"},
+}
+
+
+def locale_reference() -> dict[str, Any]:
+    """The "settings_registry" section of a change_gate_locales file, in
+    English: NAMES {key: name}, ENUM_WORDS {key: {value: word}}, WORDS
+    {value: word} (True/False/None written "true"/"false"/"null"), UNITS
+    {unit: "{n} …"} and GRAMMAR."""
+    from .change_gate_text import _export
+
+    return _export(_text("en"))
+
+
+def _text(lang: str) -> dict[str, Any]:
+    """How a card words settings in ``lang`` (a change_gate_text card
+    language): zh-TW and en from here, the others from their locale file,
+    English where it has nothing."""
+    side = 0 if lang == "zh-TW" else 1
+    text = {"NAMES": {key: names[side] for key, names in NAMES.items()},
+            "ENUM_WORDS": {key: {value: words[side] for value, words in values.items()}
+                           for key, values in _ENUM_WORDS.items()},
+            "WORDS": _WORDS["zh-TW" if side == 0 else "en"], "UNITS": _UNITS["zh-TW" if side == 0 else "en"],
+            "GRAMMAR": _GRAMMAR["zh-TW" if side == 0 else "en"]}
+    if lang in ("zh-TW", "en"):
+        return text
+    from .change_gate_text import LOCALE_FILES, _merge
+
+    return _merge(text, LOCALE_FILES.get(lang, {}).get("settings_registry"))
 
 
 def display_name(key: str, lang: str) -> str:
+    text = _text(lang)
     if key.startswith("agentTeam.cliPermission."):
         cli = key.removeprefix("agentTeam.cliPermission.")
         base = display_name("agentTeam.cliPermission", lang)
-        return f"{base}（{cli}）" if lang == "zh-TW" else f"{base} ({cli})"
-    names = NAMES.get(key)
-    if names is None:
+        return text["GRAMMAR"]["cli_pair"].format(base=base, cli=cli)
+    if key not in NAMES:
         spec = lookup(key)
         return spec.title if spec else key
-    return names[0] if lang == "zh-TW" else names[1]
+    return text["NAMES"][key]
 
 
 def display_value(key: str, value: Any, lang: str) -> str:
     """A setting's value as a person reads it: On/Off, No limit, with its unit."""
-    words = _WORDS["zh-TW" if lang == "zh-TW" else "en"]
+    text = _text(lang)
+    words = text["WORDS"]
     spec = lookup(key)
     if isinstance(value, bool) or value is None:
         return words[value]
     if isinstance(value, list):
-        return ("、" if lang == "zh-TW" else ", ").join(str(v) for v in value) or ("（無）" if lang == "zh-TW" else "(none)")
-    enum_words = _ENUM_WORDS.get(key, {}).get(value) if isinstance(value, str) else None
-    if enum_words:
-        return enum_words[0] if lang == "zh-TW" else enum_words[1]
+        return text["GRAMMAR"]["list_sep"].join(str(v) for v in value) or text["GRAMMAR"]["none"]
+    enum_word = text["ENUM_WORDS"].get(key, {}).get(value) if isinstance(value, str) else None
+    if enum_word:
+        return enum_word
     if isinstance(value, str) and value.isdigit() and spec is not None and spec.type == "enum" and spec.unit:
         value = int(value)
     elif isinstance(value, str):
@@ -958,5 +992,5 @@ def display_value(key: str, value: Any, lang: str) -> str:
             if n and n % size == 0:
                 unit, n = name, n // size
                 break
-    units = _UNITS["zh-TW" if lang == "zh-TW" else "en"]
+    units = text["UNITS"]
     return units.get(unit, "{n} " + unit).format(n=n)
