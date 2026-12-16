@@ -156,3 +156,37 @@ describe('maskAxSecrets', () => {
     expect(masked.nodes.map(node => node.value?.value)).toEqual([SECRET_MASK, 'b', SECRET_MASK, undefined])
   })
 })
+
+describe('masking what a secret field draws', () => {
+  it('masks the shadow text under a secret field in a snapshot, not text elsewhere', () => {
+    // strings: 0 INPUT, 1 type, 2 password, 3 #shadow-root, 4 DIV, 5 #text, 6 drawn, 7 P, 8 visible
+    const snapshot = {
+      strings: ['INPUT', 'type', 'password', '#shadow-root', 'DIV', '#text', 'drawn', 'P', 'visible'],
+      documents: [{
+        nodes: {
+          nodeName: [7, 5, 0, 3, 4, 5],
+          parentIndex: [-1, 0, -1, 2, 3, 4],
+          nodeValue: [-1, 8, -1, -1, -1, 6],
+          backendNodeId: [1, 2, 3, 4, 5, 6],
+          attributes: [[], [], [1, 2], [], [], []],
+        },
+      }],
+    }
+    const masked = maskSnapshotSecrets(snapshot, new Set()) as typeof snapshot
+    expect(masked.documents[0].nodes.nodeValue.map(index => (index < 0 ? null : masked.strings[index])))
+      .toEqual([null, 'visible', null, null, null, SECRET_MASK])
+  })
+
+  it('masks the name and value of every accessibility node under a secret field', () => {
+    const tree = { nodes: [
+      { nodeId: '1', backendDOMNodeId: 10, childIds: ['2'], value: { type: 'string', value: 'v' }, name: { type: 'computedString', value: 'Password' } },
+      { nodeId: '2', childIds: ['3'], name: { type: 'computedString', value: 'drawn' } },
+      { nodeId: '3', name: { type: 'computedString', value: 'drawn' }, value: { type: 'string', value: 'drawn' } },
+      { nodeId: '4', name: { type: 'computedString', value: 'Sign in' } },
+    ] }
+    const masked = maskAxSecrets(tree, new Set([10])) as { nodes: Array<{ name?: { value: string }; value?: { value: string } }> }
+    expect(masked.nodes.map(node => [node.name?.value, node.value?.value])).toEqual([
+      ['Password', SECRET_MASK], [SECRET_MASK, undefined], [SECRET_MASK, SECRET_MASK], ['Sign in', undefined],
+    ])
+  })
+})

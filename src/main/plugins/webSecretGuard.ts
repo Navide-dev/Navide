@@ -221,8 +221,9 @@ export async function clearSecretFields(send: SendCommand, fields: readonly Snap
 
 /** The value attribute, inputValue and textValue of every password-like
  *  field, and of every node in `filledNodes`, in a DOMSnapshot, replaced by
- *  SECRET_MASK. Chosen by field, not by comparing text, so a value the page
- *  rewrote is masked too. */
+ *  SECRET_MASK, and the node value, input value and text value of every node
+ *  under one (the text a field draws lives in its shadow tree). Chosen by
+ *  field, not by comparing text, so a value the page rewrote is masked too. */
 export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<number>): unknown {
   if (!isRecord(snapshot) || !Array.isArray(snapshot.documents) || !Array.isArray(snapshot.strings)) return snapshot
   const strings: unknown[] = [...snapshot.strings]
@@ -248,12 +249,27 @@ export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<
       if (filledNodes.has(ids[node] ?? -1) || isSecretField(str(nameIndex), attrs)) secret.add(node)
     })
     if (secret.size === 0) return document
+    const parents = numbers(nodes.parentIndex)
+    const under = new Map<number, boolean>()
+    const inSecret = (node: number): boolean => {
+      const known = under.get(node)
+      if (known !== undefined) return known
+      under.set(node, false)
+      const parent = parents[node] ?? -1
+      const result = secret.has(node) || (parent >= 0 && parent !== node && inSecret(parent))
+      under.set(node, result)
+      return result
+    }
     const masked: Record<string, unknown> = { ...nodes }
     for (const key of ['inputValue', 'textValue']) {
       const rare = nodes[key]
       if (!isRecord(rare) || !Array.isArray(rare.value)) continue
       const at = numbers(rare.index)
-      masked[key] = { ...rare, value: rare.value.map((value, i) => (secret.has(at[i] ?? -1) ? mask() : value)) }
+      masked[key] = { ...rare, value: rare.value.map((value, i) => (inSecret(at[i] ?? -1) ? mask() : value)) }
+    }
+    if (Array.isArray(nodes.nodeValue)) {
+      masked.nodeValue = nodes.nodeValue.map((value: unknown, node: number) =>
+        (!secret.has(node) && inSecret(node) && typeof value === 'number' && value >= 0 ? mask() : value))
     }
     if (Array.isArray(nodes.attributes)) {
       masked.attributes = nodes.attributes.map((pairs: unknown, node: number) => {
@@ -273,14 +289,38 @@ export function secretNodeIds(fields: readonly SnapshotField[], filledNodes: Rea
 }
 
 /** An accessibility tree with the value of every node in `nodeIds` replaced
- *  by SECRET_MASK. */
+ *  by SECRET_MASK, and the name and value of every node under one (a text
+ *  field's static text child carries its value as a name). */
 export function maskAxSecrets(tree: unknown, nodeIds: ReadonlySet<number>): unknown {
   if (!isRecord(tree) || !Array.isArray(tree.nodes)) return tree
+  const nodes = tree.nodes
+  const byId = new Map<string, Record<string, unknown>>()
+  for (const node of nodes) if (isRecord(node) && typeof node.nodeId === 'string') byId.set(node.nodeId, node)
+  const field = new Set<unknown>()
+  const below = new Set<unknown>()
+  const visit = (node: Record<string, unknown>): void => {
+    if (!Array.isArray(node.childIds)) return
+    for (const id of node.childIds) {
+      const child = typeof id === 'string' ? byId.get(id) : undefined
+      if (child === undefined || below.has(child)) continue
+      below.add(child)
+      visit(child)
+    }
+  }
+  for (const node of nodes) {
+    if (!isRecord(node) || typeof node.backendDOMNodeId !== 'number' || !nodeIds.has(node.backendDOMNodeId)) continue
+    field.add(node)
+    visit(node)
+  }
+  const masked = (property: unknown): unknown => (isRecord(property) ? { ...property, value: SECRET_MASK } : property)
   return {
     ...tree,
-    nodes: tree.nodes.map((node: unknown) => {
-      if (!isRecord(node) || typeof node.backendDOMNodeId !== 'number' || !nodeIds.has(node.backendDOMNodeId)) return node
-      return isRecord(node.value) ? { ...node, value: { ...node.value, value: SECRET_MASK } } : node
+    nodes: nodes.map((node: unknown) => {
+      if (!isRecord(node)) return node
+      if (below.has(node)) {
+        return { ...node, ...('name' in node ? { name: masked(node.name) } : {}), ...('value' in node ? { value: masked(node.value) } : {}) }
+      }
+      return field.has(node) && isRecord(node.value) ? { ...node, value: masked(node.value) } : node
     }),
   }
 }
