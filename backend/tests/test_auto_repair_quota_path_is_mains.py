@@ -197,12 +197,22 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: tokens.quota_exhausted asks before stamping the quota ledger, so a limit
 #: message repainted by a resume onto a new account does not stamp it.
 #: Detection, the ranking, the budget and the swap are unchanged.
+#: Both modules were updated deliberately in 0.2.58 for one config home per
+#: codex / kimi account (CLI credential standard, line B, user-approved
+#: 12-16): quota_failover.config_dir_switch adds codex / kimi to the agents
+#: whose switch moves no credential once account_home_migration has run, and
+#: _login_state reads the target account's own home (account_homes.signed_in).
+#: usage_service reads the active codex / kimi account's quota from that
+#: account's own home, in memory only (_active_account_home,
+#: _fetch_account_home), and a sign-in into an account home is watched by its
+#: login file (start_account_home_login_watch). Detection, ranking, the
+#: budget, the restart/resume transaction and every other vendor are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "46e269c9b88402dfbb2c27df56b8cc180e6c757a601d08effd8f78d98f194762", D7_LOGIN_FUNCTIONS,
+        "7ecf7fca5e5ae8f27e266c9c22a52dbcdc2c8aa58dc1d89c143800bbf8e1cbb3", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "dda1bd3e58f0933e37a159a8f87868c7ef23fe39635cd417db32c3ea3bbd039f", frozenset(),
+        "bfab04775c236e73624ca9d5d8ed81faea724bc9acd202a0bd2f523d4676f9e9", frozenset(),
     ),
 }
 

@@ -192,6 +192,12 @@ _TRASH_PENDING_SUFFIX = ".trash-pending"
 # login harvest read that home and may delete its Keychain item.
 ACCOUNT_DIR_DIRNAME = "config-dir"
 
+# The same for a CLI that relocates its config home with one variable: the
+# account's own CODEX_HOME / KIMI_CODE_HOME, inside the profile's slot dir
+# (the owner of the real home excepted). See ``account_home_path``.
+ACCOUNT_HOME_AGENTS = frozenset({"codex", "kimi"})
+ACCOUNT_HOME_DIRNAME = "account-home"
+
 # Beside the config dir, in the slot dir: the change stamp of a config-dir
 # login a pane reported expired (``mark_account_dir_expired``). Not a secret.
 _ACCOUNT_DIR_EXPIRED_FILE = ".config-dir-expired"
@@ -1546,6 +1552,9 @@ class CredentialVault:
             # One login per account: the "slot" is that login, wherever the
             # account's CLI keeps it. Navide holds no copy of its own.
             return self.read_claude_login(slot_id)
+        if agent_key in ACCOUNT_HOME_AGENTS and self._account_home_routes(agent_key, slot_id):
+            # Same for codex / kimi: the account's own config home.
+            return self.read_account_home(agent_key, slot_id)
         if agent_key == "claude":
             if self._is_macos:
                 secret = self._read_split_item(self._slot_service(agent_key, slot_id))
@@ -1605,6 +1614,10 @@ class CredentialVault:
             # keeps the account's one login in its own dir. A caller still
             # mirroring into a slot (switch capture, harvests) changes nothing.
             log.info("claude slot %s is not written: one login per account", slot_id)
+            return
+        if agent_key in ACCOUNT_HOME_AGENTS and self._account_home_routes(agent_key, slot_id):
+            # The account's CLI keeps its one login in the account home.
+            log.info("%s slot %s is not written: one login per account", agent_key, slot_id)
             return
         if agent_key == "claude":
             # A wiped credential holds no token to store, and writing it would
@@ -1775,6 +1788,9 @@ class CredentialVault:
         if agent_key == "claude" and self.claude_single_login():
             log.info("claude login of %s not restored to live: one login per account", slot_id)
             return
+        if self.account_home_single_login(agent_key):
+            log.info("%s login of %s not restored to live: one login per account", agent_key, slot_id)
+            return
         self.write_live(agent_key, self.read_slot(agent_key, slot_id, scope=scope), scope=scope)
         self._sign_in_pending_live_marker(agent_key, slot_id).unlink(missing_ok=True)
 
@@ -1848,6 +1864,8 @@ class CredentialVault:
         Returns True when something was harvested."""
         self.require_store_mutation(agent_key)
         if agent_key == "claude" and self.claude_single_login():
+            return False
+        if self.account_home_single_login(agent_key):
             return False
         if not self.slot_is_empty(agent_key, slot_id, scope=scope):
             return False
@@ -2093,6 +2111,10 @@ class CredentialVault:
             # (``claude_config_dir``) and Claude Code keeps it there — no
             # login home, nothing for Navide to harvest, copy or put live.
             return self.claude_spawn_env(slot_id, login=True)
+        if self.account_home_single_login(agent_key):
+            # One login per account: the sign-in lands in the account's own
+            # home and the CLI keeps it there — nothing to harvest or copy.
+            return self.account_home_spawn_env(agent_key, slot_id)
         home = self.login_home_path(agent_key, slot_id)
         secret_files.make_private_dir(home)  # the home will hold fresh secrets
         home_str = canonical_path_str(home)
@@ -2631,6 +2653,203 @@ class CredentialVault:
             data = _parse_json_dict(_read_text(path)) or {}
             data["oauthAccount"] = creds.account
             _write_live_file(path, json.dumps(data, indent=2))
+
+    # ---- one config home per account (codex, kimi) ----
+    #
+    # The claude model above, for a CLI that relocates its config home with
+    # one variable (CODEX_HOME, KIMI_CODE_HOME). One account owns the real
+    # home (``~/.codex`` / ``~/.kimi-code``), recorded in the profiles store;
+    # every other login account keeps its login in ``<slot>/account-home``.
+    # The CLI signs in and refreshes the token there itself; Navide points
+    # panes at the home and never copies the token. API key accounts keep
+    # their key in the slot and never get an account home.
+
+    def account_home_single_login_marker(self, agent_key: str) -> Path:
+        return self._root / agent_key / ".single-login"
+
+    def account_home_single_login(self, agent_key: str) -> bool:
+        """Set by ``account_home_migration`` once every login of
+        ``agent_key`` moved into its account's own home: from then on a
+        switch moves no credential and the vault keeps no token copy."""
+        return (
+            agent_key in ACCOUNT_HOME_AGENTS
+            and self.account_home_single_login_marker(agent_key).exists()
+        )
+
+    def account_home_owner(self, agent_key: str) -> str:
+        """The slot whose login lives in the real home."""
+        if self.home_owner is None:
+            return DEFAULT_SLOT_ID
+        return self.home_owner(agent_key) or DEFAULT_SLOT_ID
+
+    def owns_account_home(self, agent_key: str, slot_id: str | None) -> bool:
+        return (slot_id or DEFAULT_SLOT_ID) == self.account_home_owner(agent_key)
+
+    def real_account_home(self, agent_key: str) -> Path:
+        """The CLI's own config home in the real home."""
+        segments = _LIVE_FILES[agent_key]
+        return self._real_home / segments[0]
+
+    def account_home_path(self, agent_key: str, slot_id: str | None) -> Path:
+        """The one config home an account's login lives in: the real home for
+        its owner, ``<slot>/account-home`` for every other account."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if self.owns_account_home(agent_key, slot):
+            return self.real_account_home(agent_key)
+        return Path(canonical_path_str(self.slot_dir(agent_key, slot) / ACCOUNT_HOME_DIRNAME))
+
+    def account_home_secret_path(self, agent_key: str, slot_id: str | None) -> Path:
+        return self.account_home_path(agent_key, slot_id).joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
+
+    def has_account_home(self, agent_key: str, slot_id: str | None) -> bool:
+        """Whether the slot is a login account with a home of its own (the
+        owner always is). An API key account never gets one, so its key stays
+        in the slot."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if self.owns_account_home(agent_key, slot):
+            return True
+        return (self.slot_dir(agent_key, slot) / ACCOUNT_HOME_DIRNAME).is_dir()
+
+    def _account_home_routes(self, agent_key: str, slot_id: str) -> bool:
+        """Does a slot read or write go to the account home instead of the
+        slot? Only after the migration, and only for a login account."""
+        return self.account_home_single_login(agent_key) and self.has_account_home(agent_key, slot_id)
+
+    def read_account_home(self, agent_key: str, slot_id: str | None) -> LiveCredentials:
+        """The account's own login, read where its CLI keeps it. In memory
+        only: callers never store it anywhere else."""
+        return LiveCredentials(secret=_read_text(self.account_home_secret_path(agent_key, slot_id)))
+
+    def account_home_signed_in(self, agent_key: str, slot_id: str | None) -> bool:
+        """Whether the account's home holds a login the CLI can start on."""
+        if not self.has_account_home(agent_key, slot_id):
+            return False
+        secret = self.read_account_home(agent_key, slot_id).secret
+        spec = _cli_vendor_spec(agent_key)
+        if spec is not None and spec.identity_from_secret is not None:
+            try:
+                return bool(spec.identity_from_secret(secret).get("signedIn"))
+            except Exception:  # noqa: BLE001 — unreadable is not signed in
+                return False
+        data = _parse_json_dict(secret)
+        return bool(data and data.get("access_token"))
+
+    def account_home_stamp(self, agent_key: str, slot_id: str | None) -> tuple[int, int, int] | None:
+        """``(inode, mtime_ns, size)`` of the account's login file, None when
+        absent. Tells a new sign-in from the old one without reading it."""
+        try:
+            st = self.account_home_secret_path(agent_key, slot_id).stat()
+        except OSError:
+            return None
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+    def prepare_account_home(self, agent_key: str, slot_id: str | None) -> Path:
+        """Create or refresh the account's home and return it. Owner-only;
+        for kimi every entry of the real ``~/.kimi-code`` is linked in except
+        the login itself, so sessions, settings and MCP servers follow the
+        user, not the account (codex panes take those from the real home
+        through their pane home, so a codex account home holds only its
+        login). The owner's home is the real one and is left as it is.
+        Credentials are never touched. Blocking."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        home = self.account_home_path(agent_key, slot)
+        if self.owns_account_home(agent_key, slot):
+            return home
+        secret_files.make_private_dir(home)
+        if agent_key == "kimi":
+            self._link_kimi_shared(home)
+        return home
+
+    def _link_kimi_shared(self, home: Path) -> None:
+        real = self.real_account_home("kimi")
+        credentials = _LOGIN_HOME_SECRET_FILES["kimi"]
+        login_dir, login_file = credentials[0], credentials[-1]
+        names = {"sessions"}
+        try:
+            names.update(entry.name for entry in real.iterdir())
+        except OSError:
+            pass
+        for name in sorted(names):
+            if name == login_dir:
+                continue
+            target = real / name
+            self._link_shared(home / name, target, is_dir=name == "sessions" or target.is_dir())
+        own = home / login_dir
+        secret_files.make_private_dir(own)
+        try:
+            siblings = list((real / login_dir).iterdir())
+        except OSError:
+            siblings = []
+        for entry in siblings:
+            if entry.name != login_file:
+                self._link_shared(own / entry.name, entry, is_dir=entry.is_dir())
+
+    def account_home_spawn_env(
+        self, agent_key: str, slot_id: str | None
+    ) -> tuple[dict[str, str], list[str]]:
+        """``(env_set, env_remove)`` running the CLI on the account's home,
+        prepared first. The owner runs with the variable removed."""
+        spec = _cli_vendor_spec(agent_key)
+        var = spec.login_home_env if spec is not None else None
+        if not var:
+            raise CredentialVaultError(f"{agent_key} has no config home variable")
+        if self.owns_account_home(agent_key, slot_id):
+            return {}, [var]
+        home = self.prepare_account_home(agent_key, slot_id)
+        return {var: canonical_path_str(home)}, []
+
+    def write_account_home(self, agent_key: str, slot_id: str, secret: str) -> None:
+        """Put a login into a NON-owner account's home (the startup migration
+        only: afterwards the CLI writes its own logins). The home appears
+        complete or not at all: it is built beside the slot and renamed into
+        place, so a crash never leaves a home that hides the slot's copy."""
+        if self.owns_account_home(agent_key, slot_id):
+            raise CredentialVaultError("the real home's login is never written by the migration")
+        final = self.account_home_path(agent_key, slot_id)
+        if final.exists():
+            raise CredentialVaultError(f"{agent_key} account home of {slot_id} already exists")
+        staging = final.with_name(f".{ACCOUNT_HOME_DIRNAME}.new")
+        shutil.rmtree(staging, ignore_errors=True)
+        secret_files.make_private_dir(staging)
+        target = staging.joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
+        secret_files.make_private_dir(target.parent)
+        _write_live_file(target, secret)
+        if _read_text(target) != secret:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise CredentialVaultError(f"{agent_key} login did not read back from the account home")
+        os.replace(staging, final)
+
+    def release_account_home(self, agent_key: str, slot_id: str, store) -> bool:
+        """Before ``slot_id`` is deleted: if its login is the real home's,
+        hand the real home to the built-in Default so it never belongs to no
+        account. The leaving login goes to the Trash; Default's own login (in
+        its account home) moves into the real home, or with none the real
+        home is left signed out. Raises on failure — the caller then does not
+        delete the account. Returns True when ownership moved. Blocking; call
+        inside ``switch_lock(agent_key)``."""
+        if slot_id == DEFAULT_SLOT_ID or not self.owns_account_home(agent_key, slot_id):
+            return False
+        live = self.real_account_home(agent_key).joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
+        default_home = Path(canonical_path_str(
+            self.slot_dir(agent_key, DEFAULT_SLOT_ID) / ACCOUNT_HOME_DIRNAME
+        ))
+        default_login = default_home.joinpath(*_LOGIN_HOME_SECRET_FILES[agent_key])
+        if live.exists() or live.is_symlink():
+            osplat.move_to_trash(os.fspath(live))
+        if default_login.is_file():
+            live.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(default_login, live)
+        store.set_home_owner(agent_key, DEFAULT_SLOT_ID)
+        if default_home.is_dir():
+            # Default's own home is the real one now; its leftover links go.
+            osplat.move_to_trash(os.fspath(default_home))
+        return True
+
+    def make_account_home(self, agent_key: str, slot_id: str) -> None:
+        """An empty home for a login account with no login yet (migration:
+        it signs in there later). No-op for the owner or an existing home."""
+        if not self.owns_account_home(agent_key, slot_id):
+            secret_files.make_private_dir(self.account_home_path(agent_key, slot_id))
 
     # ---- legacy persistent isolated homes ----
 

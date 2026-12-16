@@ -3766,6 +3766,10 @@ async def _start_log_watcher() -> None:
         from .claude_login_migration import run_at_startup
 
         await run_at_startup(credential_vault, cli_profiles_store)
+        # The same for codex and kimi: one config home per account.
+        from . import account_home_migration
+
+        await account_home_migration.run_at_startup(credential_vault, cli_profiles_store)
 
     asyncio.create_task(_promote_then_single_login())
 
