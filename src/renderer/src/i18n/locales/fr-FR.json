@@ -1539,6 +1539,10 @@
         },
         "task-routing": {
           "summary": "Choisissez dans l’ordre la CLI, le modèle et le compte de chaque type de tâche."
+        },
+        "appearance-pane-text": {
+          "title": "Texte des volets",
+          "summary": "Taille, police et couleurs du texte de la conversation, du code et du terminal."
         }
       },
       "no-results": "Aucun paramètre correspondant",
@@ -2470,6 +2474,33 @@
         "dark-forest": "Forêt",
         "light": "Clair",
         "high-contrast": "Contraste élevé"
+      },
+      "pane-text-hint": "Dans la vue mise en forme, ⌘= / ⌘- modifient le texte de la conversation ; dans l’onglet Terminal, celui du code et du terminal. ⌘0 rétablit la valeur par défaut.",
+      "pane-text-chat": "Texte de la conversation",
+      "pane-text-chat-hint": "Conversations et écrans en direct de la vue mise en forme.",
+      "pane-text-code": "Code et terminal",
+      "pane-text-code-hint": "L’onglet Terminal et le code des conversations.",
+      "pane-text-size": "Taille",
+      "pane-text-smaller": "Plus petit",
+      "pane-text-larger": "Plus grand",
+      "pane-text-font": "Police",
+      "pane-text-font-default": "Police du système",
+      "pane-text-font-other": "Autre police…",
+      "pane-text-font-placeholder": "Saisissez un nom de police",
+      "pane-text-color": "Couleur du texte",
+      "pane-text-code-color-hint": "Les couleurs propres à chaque CLI restent inchangées.",
+      "pane-text-background": "Arrière-plan",
+      "pane-text-follow-theme": "Suivre le thème",
+      "pane-text-chat-sample": "D’accord, je vérifie aussi la page du panier.",
+      "pane-text-label": {
+        "chat-size": "Taille du texte de la conversation",
+        "chat-font": "Police de la conversation",
+        "chat-color": "Couleur du texte de la conversation",
+        "chat-background": "Arrière-plan de la conversation",
+        "code-size": "Taille du texte du code et du terminal",
+        "code-font": "Police du code et du terminal",
+        "code-color": "Couleur du texte du code et du terminal",
+        "code-background": "Arrière-plan du code et du terminal"
       }
     },
     "roles": {
@@ -7577,7 +7608,8 @@
       "other": "Autres",
       "scheduler": "Planificateur",
       "message-log": "Historique des messages",
-      "pipelines": "Limites des pipelines"
+      "pipelines": "Limites des pipelines",
+      "pane-text": "Texte des volets"
     },
     "p2p": {
       "title": "Connexion",

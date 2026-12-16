@@ -1539,6 +1539,10 @@
         },
         "task-routing": {
           "summary": "Lege der Reihe nach fest, mit welcher CLI, welchem Modell und Konto jede Art von Aufgabe startet."
+        },
+        "appearance-pane-text": {
+          "title": "Bereichstext",
+          "summary": "Größe, Schrift und Farben von Gesprächstext sowie von Code und Terminal."
         }
       },
       "no-results": "Keine passenden Einstellungen",
@@ -2470,6 +2474,33 @@
         "dark-forest": "Wald",
         "light": "Hell",
         "high-contrast": "Hoher Kontrast"
+      },
+      "pane-text-hint": "In der formatierten Ansicht ändern ⌘= / ⌘- den Gesprächstext, im Terminal-Tab den Code- und Terminaltext. ⌘0 stellt den Standard wieder her.",
+      "pane-text-chat": "Gesprächstext",
+      "pane-text-chat-hint": "Gespräche und Live-Bildschirme in der formatierten Ansicht.",
+      "pane-text-code": "Code und Terminal",
+      "pane-text-code-hint": "Der Terminal-Tab und Code in Gesprächen.",
+      "pane-text-size": "Größe",
+      "pane-text-smaller": "Kleiner",
+      "pane-text-larger": "Größer",
+      "pane-text-font": "Schrift",
+      "pane-text-font-default": "Systemstandard",
+      "pane-text-font-other": "Andere Schrift…",
+      "pane-text-font-placeholder": "Schriftnamen eingeben",
+      "pane-text-color": "Textfarbe",
+      "pane-text-code-color-hint": "Die eigenen Farben einer CLI bleiben unverändert.",
+      "pane-text-background": "Hintergrund",
+      "pane-text-follow-theme": "Design folgen",
+      "pane-text-chat-sample": "Gut, ich prüfe die Warenkorbseite auch.",
+      "pane-text-label": {
+        "chat-size": "Größe des Gesprächstexts",
+        "chat-font": "Schrift des Gesprächstexts",
+        "chat-color": "Farbe des Gesprächstexts",
+        "chat-background": "Hintergrund des Gesprächs",
+        "code-size": "Größe von Code- und Terminaltext",
+        "code-font": "Schrift für Code und Terminal",
+        "code-color": "Farbe von Code- und Terminaltext",
+        "code-background": "Hintergrund von Code und Terminal"
       }
     },
     "roles": {
@@ -7577,7 +7608,8 @@
       "other": "Sonstiges",
       "scheduler": "Zeitplan",
       "message-log": "Nachrichtenverlauf",
-      "pipelines": "Pipeline-Grenzen"
+      "pipelines": "Pipeline-Grenzen",
+      "pane-text": "Bereichstext"
     },
     "p2p": {
       "title": "Verbindung",

@@ -493,6 +493,134 @@ describe('user in control', () => {
   })
 })
 
+describe('the user takes over: the agent waits', () => {
+  // Fake values built at run time: nothing here is a real secret.
+  const typedPassword = () => ['typed', Math.random().toString(36).slice(2)].join('-')
+
+  /** A page with one password field holding `value()` (empty for none). */
+  function passwordPage(contents: FakeContents, value: () => string) {
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
+    contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'DOMSnapshot.captureSnapshot') {
+        const current = value()
+        // strings: 0 INPUT, 1 type, 2 password, 3 frame-main, 4 url, 5 the value
+        return {
+          strings: ['INPUT', 'type', 'password', 'frame-main', 'https://example.com/login', current],
+          documents: [{
+            frameId: 3,
+            documentURL: 4,
+            nodes: {
+              nodeName: [0], backendNodeId: [301], attributes: [[1, 2]],
+              ...(current === '' ? {} : { inputValue: { index: [0], value: [5] } }),
+            },
+          }],
+        }
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
+      if (method === 'DOM.resolveNode') return { object: { objectId: 'node-301' } }
+      return { ok: method }
+    }
+    return calls
+  }
+
+  it('refuses every agent call while the user drives the view, with a clear answer and no reload', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    registry.takeControl('navide.browser', viewId)
+    for (const method of ['Runtime.evaluate', 'Page.captureScreenshot', 'DOMSnapshot.captureSnapshot', 'Input.dispatchKeyEvent', 'Page.navigate']) {
+      const error = await rejectionOf(registry.cdp('navide.browser', viewId, method, { url: 'https://example.com' }))
+      expect(error, method).toMatchObject({ code: 'USER_IN_CONTROL', reason: 'manual_takeover' })
+      expect(error.message).toContain('until the user hands it back')
+    }
+    expect(errorOf(() => registry.close('navide.browser', viewId, true))).toMatchObject({ code: 'USER_IN_CONTROL' })
+    expect(contents.sent).toEqual([])
+    expect(contents.reloads).toBe(0)
+  })
+
+  it('answers a command in flight when the user takes over with USER_IN_CONTROL, not what it read', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    contents.debugger.sendCommand = async (method: string) => {
+      if (method === 'DOMSnapshot.captureSnapshot') contents.emit('before-input-event', {}, { type: 'keyDown' })
+      return { ok: method }
+    }
+    await expect(registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {}))
+      .rejects.toMatchObject({ code: 'USER_IN_CONTROL', reason: 'manual_takeover' })
+  })
+
+  it('empties the password fields the user typed in before the agent gets the page back', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    let field = ''
+    const calls = passwordPage(contents, () => field)
+    registry.takeControl('navide.browser', viewId)
+    field = typedPassword()
+    registry.returnControl('navide.browser', viewId)
+    expect(registry.list('navide.browser')[0].control).toBe('agent')
+    await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
+    const order = calls.map(call => call.method)
+    const cleared = calls.findIndex(call => call.method === 'Runtime.callFunctionOn')
+    expect(cleared).toBeGreaterThan(-1)
+    expect(calls[cleared].params).toMatchObject({ objectId: 'node-301', functionDeclaration: expect.stringContaining('this.value = ""') })
+    expect(order.indexOf('Page.getNavigationHistory')).toBeGreaterThan(cleared)
+    expect(contents.reloads).toBe(0)
+  })
+
+  it('reloads the page instead when its password fields cannot be emptied', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    passwordPage(contents, typedPassword)
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOM.resolveNode') throw new Error('No node with given id')
+      return send(method, params)
+    }
+    contents.reload = () => {
+      contents.reloads += 1
+      contents.emit('did-navigate')
+      contents.emit('did-stop-loading')
+    }
+    registry.takeControl('navide.browser', viewId)
+    registry.returnControl('navide.browser', viewId)
+    await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
+    expect(contents.reloads).toBe(1)
+  })
+
+  it('keeps the user in control when that reload does not bring a new page', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    passwordPage(contents, typedPassword)
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOM.resolveNode') throw new Error('No node with given id')
+      return send(method, params)
+    }
+    // Loading stops, but no new document committed: the typed page is still there.
+    contents.reload = () => { contents.reloads += 1; contents.emit('did-stop-loading') }
+    registry.takeControl('navide.browser', viewId)
+    registry.returnControl('navide.browser', viewId)
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'read()' }))
+      .rejects.toMatchObject({ code: 'USER_IN_CONTROL' })
+    expect(registry.list('navide.browser')[0].control).toBe('user')
+    expect(contents.sent.filter(call => call.params?.expression === 'read()')).toEqual([])
+  })
+
+  it('also empties them when the user hands a Space they drove to agents', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'mine' }, 'user')
+    const calls = passwordPage(views[0].webContents, typedPassword)
+    registry.setOwner('navide.browser', viewId, 'agent')
+    await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
+    expect(calls.some(call => call.method === 'Runtime.callFunctionOn')).toBe(true)
+  })
+})
+
 describe('agent script since load', () => {
   it('is set by Runtime.evaluate and callFunctionOn and cleared when the main frame loads a new document', async () => {
     const { registry, views } = setup()
@@ -1176,7 +1304,8 @@ describe('file upload', () => {
       const error = await rejectionOf(registry.cdp('navide.browser', shared.viewId, 'DOM.setFileInputFiles', files, caller))
       expect(error.code, JSON.stringify(caller)).toBe('CAPABILITY_DENIED')
     }
-    expect(views[1].webContents.sent).toEqual([])
+    // Only the Host's own read that empties password fields on the hand-over.
+    expect(views[1].webContents.sent.filter(call => call.method !== 'DOMSnapshot.captureSnapshot')).toEqual([])
   })
 })
 
@@ -1309,6 +1438,48 @@ describe('filling a sign-in from the credential vault', () => {
     reloaded()
     await expect(fill).resolves.toBe('filled')
     await expect(registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')).resolves.toBeDefined()
+  })
+
+  it('the agent reads back no password it filled, and runs no script while one is in a field', async () => {
+    const { registry, viewId, contents } = agentView()
+    const value = secret()
+    let filled = false
+    const page = signInPage(contents)
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'Input.insertText' && params?.text === value.password) filled = true
+      if (method === 'DOMSnapshot.captureSnapshot' && filled) {
+        // The form as it now stands: the password field holds the value.
+        return {
+          strings: ['INPUT', 'type', 'password', 'frame-main', 'https://example.com/login', value.password],
+          documents: [{ frameId: 3, documentURL: 4, nodes: { nodeName: [0], backendNodeId: [202], attributes: [[1, 2]], inputValue: { index: [0], value: [5] } } }],
+        }
+      }
+      return send(method, params)
+    }
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    const read = await registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {}) as { strings: string[] }
+    expect(JSON.stringify(read)).not.toContain(value.password)
+    expect(read.strings[5]).toBe('••••••')
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    // The agent's own typing alters the field; script still waits for a new page.
+    await registry.cdp('navide.browser', viewId, 'Input.insertText', { text: 'x' })
+    filled = false
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    expect(page.filter(call => call.params?.expression === 'steal()')).toEqual([])
+    // A "show password" click then a screenshot would show it in clear: no picture.
+    await registry.cdp('navide.browser', viewId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: 1, y: 1 })
+    await expect(registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', {}))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('screenshots resume') })
+    expect(page.filter(call => call.method === 'Page.captureScreenshot')).toEqual([])
+    await expect(registry.capture('navide.browser', viewId)).resolves.toEqual({ dataUrl: '' })
+    // Submitted: a new document holds none of it.
+    contents.emit('did-navigate')
+    filled = false
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })).resolves.toBeDefined()
+    await expect(registry.capture('navide.browser', viewId)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
   })
 
   it('refuses while the user is in control', async () => {

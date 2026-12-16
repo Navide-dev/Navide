@@ -8,6 +8,7 @@ import '@xterm/xterm/css/xterm.css'
 import { bufferTail, createRedrawGuard, dropNoiseRows, dropTuiNoise, isSpinnerFragment, stripAnsi } from '../lib/buffer'
 import { createResizeController, type ResizeController } from './useTerminalResize'
 import { installTerminalZoomShortcuts, terminalFontSize } from './useTerminalFontSize'
+import { codeFontStack, paneText } from './paneText'
 import { getResumeConcurrency } from '../lib/resumeConcurrency'
 import {
   applyMentionPickToInput,
@@ -716,6 +717,15 @@ function releaseResumeSpawnSlot(): void {
   _resumeSpawnActive--
 }
 
+/** The theme's terminal colours with the user's code text colours on top.
+ *  Only the default foreground and background change; ANSI colours stay. */
+function themeWithPaneText(): ReturnType<typeof readXtermTheme> {
+  const theme = { ...readXtermTheme() }
+  if (paneText.codeColor.value) theme.foreground = paneText.codeColor.value
+  if (paneText.codeBackground.value) theme.background = paneText.codeBackground.value
+  return theme
+}
+
 export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts?: UseTerminalOptions) {
   installTerminalZoomShortcuts()
   installTerminalSelectionGlobal()
@@ -737,7 +747,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // column selection on macOS (xterm binds both to the same gesture and
     // makes them mutually exclusive); Navide never surfaced column select.
     macOptionClickForcesSelection: true,
-    fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+    fontFamily: codeFontStack(paneText.codeFontFamily.value),
     // Seeded from the shared size so a pane spawned after a zoom matches the rest.
     fontSize: terminalFontSize.value,
     cursorBlink: true,
@@ -748,7 +758,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // recolor a CLI's alt-buffer output directly, but this WCAG-AAA ratio forces
     // xterm to nudge unreadable fg/bg pairs into legibility across all panes.
     minimumContrastRatio: 7,
-    theme: readXtermTheme(),
+    theme: themeWithPaneText(),
     // Required for `term.unicode` below — the unicode API is still a proposed
     // API in xterm 6; without this flag its getter throws at setup time and
     // the whole pane renders blank.
@@ -3633,6 +3643,17 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // changes, so ResizeObserver may stay silent. Redraw after settlement.
     resizeCtrl.requestResizeRedraw()
   })
+  // A new code font changes the cell size the same way a new size does.
+  watch(paneText.codeFontFamily, (name) => {
+    term.options.fontFamily = codeFontStack(name)
+    resizeCtrl.applyFit()
+    resizeCtrl.requestResizeRedraw()
+  })
+  watch([paneText.codeColor, paneText.codeBackground], () => updateXtermTheme())
+  // The host's padding around the grid shows its own background: match it.
+  watch([containerRef, paneText.codeBackground], ([el, bg]) => {
+    if (el) el.style.background = bg
+  }, { immediate: true })
 
   async function spawn(opts: SpawnOptions): Promise<void> {
     if (status.value === 'starting' || status.value === 'running') {
@@ -4039,7 +4060,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   }
 
   function updateXtermTheme(): void {
-    term.options.theme = readXtermTheme()
+    term.options.theme = themeWithPaneText()
   }
 
   function cleanupSession(): void {

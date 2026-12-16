@@ -1539,6 +1539,10 @@
         },
         "task-routing": {
           "summary": "Chọn theo thứ tự CLI, mô hình và tài khoản cho từng loại tác vụ."
+        },
+        "appearance-pane-text": {
+          "title": "Chữ trong khung",
+          "summary": "Cỡ chữ, phông và màu của chữ hội thoại, mã và terminal."
         }
       },
       "no-results": "Không có cài đặt phù hợp",
@@ -2470,6 +2474,33 @@
         "dark-forest": "Rừng",
         "light": "Sáng",
         "high-contrast": "Tương phản cao"
+      },
+      "pane-text-hint": "Ở chế độ định dạng, ⌘= / ⌘- đổi cỡ chữ hội thoại; ở thẻ Terminal, đổi cỡ chữ mã và terminal. ⌘0 trả về mặc định.",
+      "pane-text-chat": "Chữ hội thoại",
+      "pane-text-chat-hint": "Hội thoại và màn hình trực tiếp ở chế độ định dạng.",
+      "pane-text-code": "Mã và terminal",
+      "pane-text-code-hint": "Thẻ Terminal và mã trong hội thoại.",
+      "pane-text-size": "Cỡ chữ",
+      "pane-text-smaller": "Nhỏ hơn",
+      "pane-text-larger": "Lớn hơn",
+      "pane-text-font": "Phông chữ",
+      "pane-text-font-default": "Mặc định hệ thống",
+      "pane-text-font-other": "Phông khác…",
+      "pane-text-font-placeholder": "Nhập tên phông chữ",
+      "pane-text-color": "Màu chữ",
+      "pane-text-code-color-hint": "Màu riêng của CLI vẫn giữ nguyên.",
+      "pane-text-background": "Màu nền",
+      "pane-text-follow-theme": "Theo chủ đề",
+      "pane-text-chat-sample": "Được, mình kiểm tra cả trang giỏ hàng.",
+      "pane-text-label": {
+        "chat-size": "Cỡ chữ hội thoại",
+        "chat-font": "Phông chữ hội thoại",
+        "chat-color": "Màu chữ hội thoại",
+        "chat-background": "Màu nền hội thoại",
+        "code-size": "Cỡ chữ mã và terminal",
+        "code-font": "Phông chữ mã và terminal",
+        "code-color": "Màu chữ mã và terminal",
+        "code-background": "Màu nền mã và terminal"
       }
     },
     "roles": {
@@ -7577,7 +7608,8 @@
       "other": "Khác",
       "scheduler": "Lịch chạy",
       "message-log": "Nhật ký tin nhắn",
-      "pipelines": "Pipeline"
+      "pipelines": "Pipeline",
+      "pane-text": "Chữ trong khung"
     },
     "p2p": {
       "title": "Kết nối",

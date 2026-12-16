@@ -6,6 +6,17 @@
 const WORLD_NAME = 'navide-secret-guard'
 const SECRET_AUTOCOMPLETE = ['current-password', 'new-password']
 
+export const SECRET_MASK = '••••••'
+/** Values shorter than this are replaced only where they are a whole string:
+ *  replacing every "ab" inside other text would wreck the result. */
+const MIN_SUBSTRING_SECRET = 4
+
+/** Methods that run script in the page. */
+export const SECRET_SCRIPT_METHODS: ReadonlySet<string> = new Set([
+  'Runtime.evaluate',
+  'Runtime.callFunctionOn',
+])
+
 /** The Host's DOMSnapshot params (no styles: only nodes, attributes, values). */
 export const GUARD_SNAPSHOT_PARAMS: Readonly<Record<string, unknown>> = Object.freeze({
   computedStyles: [],
@@ -144,4 +155,66 @@ export async function typeIntoField(send: SendCommand, field: SnapshotField, tex
   } finally {
     await send('Runtime.releaseObject', { objectId }).catch(() => undefined)
   }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** `value` with every secret replaced by SECRET_MASK, deep through arrays and
+ *  objects (keys included). */
+export function redactSecrets<T>(value: T, secrets: readonly string[]): T {
+  if (secrets.length === 0) return value
+  const whole = new Set(secrets)
+  const long = secrets.filter(secret => secret.length >= MIN_SUBSTRING_SECRET)
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+  const pattern = long.length === 0 ? null : new RegExp(long.join('|'), 'g')
+  const text = (input: string): string => {
+    if (whole.has(input)) return SECRET_MASK
+    return pattern === null ? input : input.replace(pattern, SECRET_MASK)
+  }
+  const walk = (node: unknown): unknown => {
+    if (typeof node === 'string') return text(node)
+    if (Array.isArray(node)) return node.map(walk)
+    if (typeof node === 'object' && node !== null) {
+      const out: Record<string, unknown> = {}
+      for (const [key, child] of Object.entries(node)) out[text(key)] = walk(child)
+      return out
+    }
+    return node
+  }
+  return walk(value) as T
+}
+
+const CLEAR_FUNCTION = 'function () { this.value = ""; ' +
+  'this.dispatchEvent(new Event("input", { bubbles: true })); ' +
+  'this.dispatchEvent(new Event("change", { bubbles: true })) }'
+
+/** Empty every password-like field that holds a value, over the Host's own
+ *  CDP session: each field is reached in an isolated world of its frame, and
+ *  input/change events tell the page its value changed. Returns how many
+ *  fields were emptied; throws SecretScanError when one cannot be reached. */
+export async function clearSecretFields(send: SendCommand, fields: readonly SnapshotField[]): Promise<number> {
+  const filled = fields.filter(field => field.secret && field.value !== '')
+  const worlds = new Map<string, number>()
+  for (const field of filled) {
+    let executionContextId = worlds.get(field.frameId)
+    if (executionContextId === undefined) {
+      const world = await send('Page.createIsolatedWorld', { frameId: field.frameId, worldName: WORLD_NAME, grantUniveralAccess: false })
+      const id = isRecord(world) ? world.executionContextId : undefined
+      if (typeof id !== 'number') throw new SecretScanError('clear-no-world')
+      executionContextId = id
+      worlds.set(field.frameId, id)
+    }
+    const resolved = await send('DOM.resolveNode', { backendNodeId: field.backendNodeId, executionContextId })
+    const objectId = isRecord(resolved) && isRecord(resolved.object) ? resolved.object.objectId : undefined
+    if (typeof objectId !== 'string') throw new SecretScanError('clear-no-node')
+    try {
+      await send('Runtime.callFunctionOn', { objectId, functionDeclaration: CLEAR_FUNCTION, silent: true })
+    } finally {
+      await send('Runtime.releaseObject', { objectId }).catch(() => undefined)
+    }
+  }
+  return filled.length
 }

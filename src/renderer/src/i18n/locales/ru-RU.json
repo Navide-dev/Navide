@@ -1539,6 +1539,10 @@
         },
         "task-routing": {
           "summary": "Выберите по порядку CLI, модель и аккаунт для каждого типа задач."
+        },
+        "appearance-pane-text": {
+          "title": "Текст панелей",
+          "summary": "Размер, шрифт и цвета текста беседы, кода и терминала."
         }
       },
       "no-results": "Нет подходящих настроек",
@@ -2470,6 +2474,33 @@
         "dark-forest": "Лес",
         "light": "Светлая",
         "high-contrast": "Высокая контрастность"
+      },
+      "pane-text-hint": "В оформленном виде ⌘= / ⌘- меняют текст беседы, во вкладке «Терминал» — текст кода и терминала. ⌘0 возвращает значение по умолчанию.",
+      "pane-text-chat": "Текст беседы",
+      "pane-text-chat-hint": "Беседы и живые экраны в оформленном виде.",
+      "pane-text-code": "Код и терминал",
+      "pane-text-code-hint": "Вкладка «Терминал» и код в беседах.",
+      "pane-text-size": "Размер",
+      "pane-text-smaller": "Меньше",
+      "pane-text-larger": "Больше",
+      "pane-text-font": "Шрифт",
+      "pane-text-font-default": "Системный",
+      "pane-text-font-other": "Другой шрифт…",
+      "pane-text-font-placeholder": "Введите название шрифта",
+      "pane-text-color": "Цвет текста",
+      "pane-text-code-color-hint": "Собственные цвета CLI не меняются.",
+      "pane-text-background": "Фон",
+      "pane-text-follow-theme": "Как в теме",
+      "pane-text-chat-sample": "Хорошо, страницу корзины тоже проверю.",
+      "pane-text-label": {
+        "chat-size": "Размер текста беседы",
+        "chat-font": "Шрифт беседы",
+        "chat-color": "Цвет текста беседы",
+        "chat-background": "Фон беседы",
+        "code-size": "Размер текста кода и терминала",
+        "code-font": "Шрифт кода и терминала",
+        "code-color": "Цвет текста кода и терминала",
+        "code-background": "Фон кода и терминала"
       }
     },
     "roles": {
@@ -7577,7 +7608,8 @@
       "other": "Другое",
       "scheduler": "Планировщик",
       "message-log": "Журнал сообщений",
-      "pipelines": "Конвейеры"
+      "pipelines": "Конвейеры",
+      "pane-text": "Текст панелей"
     },
     "p2p": {
       "title": "Подключение",

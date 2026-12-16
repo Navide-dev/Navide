@@ -1539,6 +1539,10 @@
         },
         "task-routing": {
           "summary": "设置每类工作按顺序使用哪个 CLI、模型和账号。"
+        },
+        "appearance-pane-text": {
+          "title": "分格文字",
+          "summary": "对话文字，以及代码与终端的大小、字体和颜色。"
         }
       },
       "no-results": "找不到相符设置",
@@ -2470,6 +2474,33 @@
         "dark-forest": "森林",
         "light": "浅色",
         "high-contrast": "高对比度"
+      },
+      "pane-text-hint": "在美化视图按 ⌘= / ⌘- 调整对话文字，在终端标签页调整代码与终端；⌘0 恢复默认。",
+      "pane-text-chat": "对话文字",
+      "pane-text-chat-hint": "美化视图的对话和实时画面。",
+      "pane-text-code": "代码与终端",
+      "pane-text-code-hint": "终端标签页，以及对话里的代码。",
+      "pane-text-size": "大小",
+      "pane-text-smaller": "缩小",
+      "pane-text-larger": "放大",
+      "pane-text-font": "字体",
+      "pane-text-font-default": "系统默认",
+      "pane-text-font-other": "其他字体…",
+      "pane-text-font-placeholder": "输入字体名称",
+      "pane-text-color": "文字颜色",
+      "pane-text-code-color-hint": "CLI 自己的彩色文字保持原样。",
+      "pane-text-background": "背景色",
+      "pane-text-follow-theme": "跟随主题",
+      "pane-text-chat-sample": "好，购物车页也一起检查。",
+      "pane-text-label": {
+        "chat-size": "对话文字大小",
+        "chat-font": "对话文字字体",
+        "chat-color": "对话文字颜色",
+        "chat-background": "对话背景色",
+        "code-size": "代码与终端文字大小",
+        "code-font": "代码与终端字体",
+        "code-color": "代码与终端文字颜色",
+        "code-background": "代码与终端背景色"
       }
     },
     "roles": {
@@ -7577,7 +7608,8 @@
       "other": "其他",
       "scheduler": "调度",
       "message-log": "消息记录",
-      "pipelines": "流程"
+      "pipelines": "流程",
+      "pane-text": "分格文字"
     },
     "p2p": {
       "title": "连接",

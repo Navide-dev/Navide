@@ -592,7 +592,7 @@ function toggle(set: Set<string>, key: string): void {
   background: none;
   color: var(--text-primary);
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--pane-chat-scale, 1));
   line-height: 1.5;
   text-align: left;
   cursor: pointer;
@@ -620,7 +620,7 @@ function toggle(set: Set<string>, key: string): void {
 @media (prefers-reduced-motion: reduce) { .rich-tool-caret { transition: none; } }
 .rich-tool-name {
   flex: none;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -648,7 +648,7 @@ function toggle(set: Set<string>, key: string): void {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
   color: var(--text-secondary);
 }
 .rich-tool-label {
@@ -666,8 +666,8 @@ function toggle(set: Set<string>, key: string): void {
   margin: 2px 0 4px 22px;
   padding: 6px 10px;
   border-left: 2px solid color-mix(in srgb, var(--accent-fg) 40%, var(--border-muted));
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--font-xs);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
   line-height: 1.5;
   color: var(--text-secondary);
   white-space: pre-wrap;
@@ -756,9 +756,10 @@ function toggle(set: Set<string>, key: string): void {
   overflow: auto;
   padding: 6px 8px;
   border-radius: var(--radius-xs);
-  background: var(--bg-inset, var(--bg-base));
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--font-xs);
+  background: var(--pane-code-bg, var(--bg-inset, var(--bg-base)));
+  color: var(--pane-code-color, currentColor);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;

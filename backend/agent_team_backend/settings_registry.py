@@ -37,7 +37,7 @@ from . import prompt_skills
 MISSING = object()
 
 TIERS = ("a", "b", "c")
-TYPES = ("int", "bool", "enum", "limit", "list", "hidden")
+TYPES = ("int", "bool", "enum", "limit", "list", "color", "font", "hidden")
 
 #: Where each Settings page is, for the agent to point the user at.
 _RESOURCES = "Settings → General → Resource limits"
@@ -54,6 +54,7 @@ _LANGUAGE = "Settings → Language"
 _BEHAVIOR = "Settings → General → General behavior"
 _NOTIFICATIONS = "Settings → Notifications"
 _VOICE = "Settings → Voice Input"
+_PANE_TEXT = "Settings → Appearance → Pane text"
 
 
 @dataclass(frozen=True)
@@ -386,6 +387,33 @@ def _plugin_limit(name: str, title: str, default: Any, low: int, high: int, *,
     )
 
 
+def _pane_text_specs() -> list[Spec]:
+    """Pane text: conversation text (the rich view) and code & terminal text.
+    The window reads the same keys; unset follows the theme."""
+    specs = []
+    for group, title, size, where in (
+        ("chat", "Conversation text", 14, "the conversation in a pane's Formatted view"),
+        ("code", "Code and terminal text", 12, "the Terminal tab and code in the Formatted view"),
+    ):
+        specs += [
+            Spec(f"paneText.{group}.fontSize", f"{title} size", "appearance", "a", "int", size,
+                 f"Font size in pixels of {where}.", _PANE_TEXT, _ui(f"paneText.{group}.fontSize"),
+                 low=1, high=200),
+            Spec(f"paneText.{group}.fontFamily", f"{title} font", "appearance", "a", "font", None,
+                 f"Font family name of {where}. null uses the default font.",
+                 _PANE_TEXT, _ui(f"paneText.{group}.fontFamily"), nullable=True),
+            Spec(f"paneText.{group}.color", f"{title} color", "appearance", "a", "color", None,
+                 f"Text colour of {where}"
+                 + (" (a CLI's own coloured text keeps its colours)" if group == "code" else "")
+                 + ". null follows the theme.",
+                 _PANE_TEXT, _ui(f"paneText.{group}.color"), nullable=True),
+            Spec(f"paneText.{group}.background", f"{title} background", "appearance", "a", "color", None,
+                 f"Background colour of {where}. null follows the theme.",
+                 _PANE_TEXT, _ui(f"paneText.{group}.background"), nullable=True),
+        ]
+    return specs
+
+
 def _build() -> list[Spec]:
     from . import pipeline_graph, scheduler
     from .agent_message_log import DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS
@@ -570,6 +598,7 @@ def _build() -> list[Spec]:
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
              _LANGUAGE, _ui(prompt_skills.LANGUAGE_KEY), nullable=True, enum=prompt_skills.LANGUAGES),
+        *_pane_text_specs(),
         Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "b", "bool", True,
              "Whether the CLIs Navide starts skip their permission prompts. Turning it on waits for the "
              "user's confirmation; turning it off is written at once. A pane takes it when it starts.",
@@ -661,6 +690,12 @@ _LABELS = {
     "agentTeam.cliPermission": "settings.cliPermission.title",
     "guard.allow_prefixes": "guard.terminal.allow.title",
     "agent-team:language": "settings.appearance.language-display",
+    **{
+        f"paneText.{group}.{field}": f"settings.appearance.pane-text-label.{group}-{label}"
+        for group in ("chat", "code")
+        for field, label in (("fontSize", "size"), ("fontFamily", "font"), ("color", "color"),
+                             ("background", "background"))
+    },
 }
 
 
@@ -705,6 +740,10 @@ class InvalidValue(ValueError):
     pass
 
 
+_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+_FONT_REFUSED = re.compile(r"[\"'\\;{}<>\x00-\x1f\x7f]")
+
+
 def _range_text(spec: Spec) -> str:
     parts = []
     if spec.type == "bool":
@@ -713,6 +752,10 @@ def _range_text(spec: Spec) -> str:
         return " | ".join(spec.enum)
     if spec.type == "list":
         return "a list of command prefixes"
+    if spec.type == "color":
+        return '"#rrggbb", null'
+    if spec.type == "font":
+        return "a font family name, null"
     if spec.low is not None:
         parts.append(f"a whole number {spec.low}–{spec.high}")
     parts.extend(f'"{word}"' for word in spec.words)
@@ -735,6 +778,16 @@ def coerce(spec: Spec, value: Any) -> Any:
         if isinstance(value, str) and value in spec.enum:
             return value
         raise InvalidValue(f"must be one of {_range_text(spec)}")
+    if spec.type == "color":
+        if isinstance(value, str) and _HEX_COLOR.fullmatch(value.strip()):
+            return value.strip().lower()
+        raise InvalidValue(f"must be {_range_text(spec)}")
+    if spec.type == "font":
+        # The window puts the name into a CSS value: no quotes, braces or the like.
+        name = value.strip() if isinstance(value, str) else ""
+        if name and len(name) <= 100 and not _FONT_REFUSED.search(name):
+            return name
+        raise InvalidValue(f"must be {_range_text(spec)} (no quotes or punctuation)")
     if spec.type == "list":
         from .guard import terminal_policy
 

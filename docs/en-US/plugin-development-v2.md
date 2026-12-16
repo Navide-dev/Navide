@@ -2649,11 +2649,25 @@ someone it is not.
   first certificate in the store, the first device found).
 - **The user always wins.** Any keyboard or mouse input from the user on an
   agent-controlled view sets `control` to `user` (reason `manual_takeover`);
-  the agent cannot drive the view again until the user returns control. Every
+  the agent cannot drive the view again until the user returns control. While
+  the user is in control the agent is paused, not queued: every bridge `cdp`
+  (input, navigation, script, snapshots, screenshots) and the agent's `close`
+  answer `USER_IN_CONTROL` at once with the reason, and nothing reaches the
+  page; a command already in flight when the user takes over answers
+  `USER_IN_CONTROL` instead of what it read. The agent's `list` shows the view
+  with `control: "user"` but no URL, title or dialog. Taking over never
+  reloads the page and does not depend on what any field holds. Every
   takeover (input, `web.navigate`, `web.takeControl`, a permission request,
   `need-action`) and `web.setOwner` to `user` also detaches the agent's
   debugger from the view; the agent's next `cdp` after control returns
-  attaches it again. Residual risk: script the agent already started in the
+  attaches it again. When the user hands the view back (`web.returnControl`,
+  or `web.setOwner` to `agent` on a Space the user drove), the Host first
+  empties every password-like field that holds a value, over its own
+  debugger session in an isolated world (input and change events tell the
+  page), so the agent cannot read what the user typed; the agent's next `cdp`
+  or fill waits for that. A page that cannot be read or emptied within 5
+  seconds is reloaded instead, and the agent waits for the new document; if
+  none commits, the view stays with the user. Residual risk: script the agent already started in the
   page (for example a timer from `Runtime.evaluate`) keeps running after the
   detach, because the page itself is not reloaded. A new document (a reload
   or another full navigation; not an in-page one) clears it, and the
@@ -2665,6 +2679,13 @@ someone it is not.
   request) never reloads, so nothing the user typed is lost; while the user
   is in control with the flag set, Navide Browser shows a warning with
   "Reload" (`web.navigate {action: "reload"}`) and "Keep page".
+  That script is the one way left for an agent to see what the user types
+  while in control: a key or input listener it added before the takeover
+  keeps running and can record keystrokes, and a value it copied before the
+  return survives the emptying. The Host cannot remove such a listener
+  without a reload (script the agent ran with `Runtime.evaluate` lives in
+  the page's own world, not in a world the Host can drop), so the warning and
+  its "Reload" are the protection, and the disclosure says so.
 - <a id="credential-vault"></a>**Credential vault.** Sign-ins for agents are
   typed by the user and kept by the Host, never by a package or an agent.
   The secret lives in the system store (macOS Keychain as a generic password
@@ -2686,7 +2707,18 @@ someone it is not.
   into a field that holds the focus, and reloads the page first when
   `agentScriptSinceLoad` is set. While it fills, the agent's `cdp` on that view is
   `CDP_ERROR` (`credential-fill-in-progress`), and the fill stops if script
-  runs in the page or the page leaves the site. The saved origin is kept in
+  runs in the page or the page leaves the site. Once filled, the agent reads the
+  password back nowhere: until the page is replaced (a submit that loads a
+  new document, a reload), every `cdp` result has the filled password
+  replaced by `••••••`, and script (`Runtime.evaluate`,
+  `Runtime.callFunctionOn`) is `CAPABILITY_DENIED` (`credential-filled`)
+  until a new document loads, whatever the fields hold then (the agent's own
+  input could alter the value). A form that signs in without loading a new
+  document keeps script refused until the agent or the user reloads. Until
+  then screenshots are refused too (`Page.captureScreenshot` is
+  `CAPABILITY_DENIED`, `credential-filled`) and `web.capture` returns an
+  empty image: pixels cannot be masked reliably, and a page's "show
+  password" button would draw the value in clear. The saved origin is kept in
   the system store item too, so an edited index cannot send a sign-in to
   another site.
 - **Views follow the package.** Disabling or removing the package destroys all
