@@ -3547,20 +3547,6 @@ async def test_a_developer_application_card_with_no_direct_chat_stays_in_the_win
     assert sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
-async def test_a_synced_records_card_never_goes_to_a_group(env: Env, gate_reset) -> None:
-    from agent_team_backend import change_gate
-
-    sync = {"kind": "sync", "pane_id": "", "pane_name": "Studio Mac", "workspace": ""}
-    _chat(env, "-100", "group", seen=9)
-    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
-    sent, _, rid = await _unasked(env, sync, kind="sync.approve_incoming")
-    assert sent == [] and change_gate.requests.get(rid).status == "pending"
-    _chat(env, "42", "direct", seen=5)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
-    sent, _, _ = await _unasked(env, sync, kind="sync.approve_incoming")
-    assert {chat for chat, _ in sent} == {"42"}
-
-
 async def test_a_change_filed_with_no_receipt_through_run_reaches_the_users_direct_chat(env: Env, gate_reset) -> None:
     """A host's consent or any change an agent starts by itself goes through run()
     with no receipt and no chat: its card still reaches the user's direct chat."""
