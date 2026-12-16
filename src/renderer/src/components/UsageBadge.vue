@@ -35,6 +35,7 @@ import { useNotify } from '@navide/plugin-ui/foundation'
 import { executeCommand } from '@navide/plugin-ui/shared'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { accountResetLine, windowResetLine } from '../lib/usageResetText'
 
 // Compact remaining-quota badge for a CLI pane header. Renders nothing when
 // the agent has no usage provider or nothing was fetched yet; shows ⚠ when
@@ -737,6 +738,21 @@ function rowReset(w: UsageWindow): string {
   return `${countdown} · ${formatResetAbsolute(w.resetsAt)}`
 }
 
+const tr = (key: string, params?: Record<string, unknown>): string => t(key, params ?? {})
+const te = (key: string): boolean => i18n.global.te(key)
+const uiLocale = (): string => String(i18n.global.locale.value)
+
+// The row's reset in words: date, weekday, time and city. The countdown the
+// row used to print stays on hover.
+function rowResetLine(w: UsageWindow): string {
+  return windowResetLine(w, tr, te, uiLocale())
+}
+
+// When each account in the switch list resets, or comes back once used up.
+function acctReset(profileId: string | null): ReturnType<typeof accountResetLine> {
+  return accountResetLine(accountUsageFor(props.agentKey, profileId), acctSignedOut(profileId), tr, te, uiLocale())
+}
+
 function refreshStatusLabel(status: string | undefined): string {
   if (!status) return ''
   return TRANSLATED_REFRESH_STATUSES.has(status) ? t(`usage.refresh-status-${status}`) : status
@@ -934,6 +950,9 @@ function acctTitle(profileId: string | null): string {
             {{ $t(`usage.window-${sessionNote}`) }}
           </span>
         </div>
+        <div v-if="sessionNote === 'unlimited'" class="usage-row-reset">
+          {{ $t('usage.window-unlimited-note') }}
+        </div>
       </div>
       <div v-for="w in snap.windows" :key="w.kind + w.label" class="usage-row">
         <div class="usage-row-top">
@@ -948,8 +967,12 @@ function acctTitle(profileId: string | null): string {
         <div v-if="!w.expired" class="usage-bar">
           <div class="usage-bar-fill" :class="rowTier(w)" :style="{ width: rowBarWidth(w) }" />
         </div>
-        <div v-if="!w.expired && rowReset(w)" class="usage-row-reset">
-          {{ $t('usage.resets-in', { time: rowReset(w) }) }}
+        <div
+          v-if="!w.expired && rowResetLine(w)"
+          class="usage-row-reset"
+          :title="rowReset(w) ? $t('usage.resets-in', { time: rowReset(w) }) : ''"
+        >
+          {{ rowResetLine(w) }}
         </div>
       </div>
       <div class="usage-pop-switch">
@@ -1041,6 +1064,8 @@ function acctTitle(profileId: string | null): string {
             >
               ✎
             </button>
+            <!-- Its own line under the row, so buttons beside the account never cut it short. -->
+            <span v-if="acctReset(null)" class="usage-acct-reset" :class="acctReset(null)?.tone" data-testid="acct-reset" v-truncate>{{ acctReset(null)?.text }}</span>
           </div>
           <div v-for="p in switchProfiles" :key="p.id" class="usage-acct-row">
             <input
@@ -1128,6 +1153,7 @@ function acctTitle(profileId: string | null): string {
             >
               ✎
             </button>
+            <span v-if="acctReset(p.id)" class="usage-acct-reset" :class="acctReset(p.id)?.tone" data-testid="acct-reset" v-truncate>{{ acctReset(p.id)?.text }}</span>
           </div>
         </div>
         <button class="usage-acct-manage" @click="openAccountSettings">
@@ -1484,6 +1510,7 @@ function acctTitle(profileId: string | null): string {
    switcher first and a rename surface second. */
 .usage-acct-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   border-radius: 6px;
 }
@@ -1632,6 +1659,24 @@ function acctTitle(profileId: string | null): string {
 .usage-acct-email {
   font-size: var(--font-3xs);
   color: var(--text-secondary);
+}
+/* A full line wide under the row, indented to the account name. */
+.usage-acct-reset {
+  flex-basis: 100%;
+  min-width: 0;
+  margin-top: -4px;
+  padding: 0 6px 4px 34px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-3xs);
+  color: var(--text-secondary);
+}
+.usage-acct-reset.crit {
+  color: var(--danger-fg);
+}
+.usage-acct-reset.ok {
+  color: var(--success-fg);
 }
 .usage-acct-tick {
   flex-shrink: 0;
