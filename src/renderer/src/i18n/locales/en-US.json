@@ -859,14 +859,11 @@
         "send-text": "Send",
         "yes": "Yes",
         "no": "No",
-        "picked": "Picked: {label}"
+        "picked": "Picked: {label}",
+        "hint-menu": "Click an option, or use ↑ ↓ to move, Enter to confirm, Esc to cancel."
       },
       "live": {
-        "title": "Live screen",
-        "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",
-        "expand": "Show the whole screen",
-        "collapse": "Show less",
-        "dismiss": "Hide until the screen changes"
+        "keys-hint": "Click it to use arrow keys and Enter, as in the terminal"
       },
       "steps": {
         "dropped": "Earlier steps of this turn were left out here to keep it light.",
@@ -902,7 +899,8 @@
         "continued": "Continued"
       },
       "progress": {
-        "title": "Working"
+        "title": "Working",
+        "screen-only": "This CLI keeps no log Navide can read, so this is the latest on its screen."
       },
       "model": {
         "default": "Default model",
@@ -920,6 +918,9 @@
         "error": "Didn't switch to {model}",
         "error-busy": "The pane is busy; switch after this turn",
         "error-unsupported": "This CLI can't use {model}"
+      },
+      "process": {
+        "title": "Process"
       }
     },
     "routing": {

@@ -859,14 +859,11 @@
         "send-text": "送出",
         "yes": "是",
         "no": "否",
-        "picked": "已選：{label}"
+        "picked": "已選：{label}",
+        "hint-menu": "點選項，或用 ↑ ↓ 選、Enter 確認、Esc 取消。"
       },
       "live": {
-        "title": "即時畫面",
-        "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作",
-        "expand": "顯示整個畫面",
-        "collapse": "縮小",
-        "dismiss": "收起，畫面有變化時再顯示"
+        "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作"
       },
       "steps": {
         "dropped": "這個回合較早的步驟已省略，以免畫面過重。",
@@ -902,7 +899,8 @@
         "continued": "已繼續"
       },
       "progress": {
-        "title": "進行中"
+        "title": "進行中",
+        "screen-only": "這個 CLI 沒有可讀的處理紀錄，以下是畫面上最新的內容。"
       },
       "model": {
         "default": "預設模型",
@@ -920,6 +918,9 @@
         "error": "沒有換成 {model}",
         "error-busy": "分格正在忙，等這一輪結束再換",
         "error-unsupported": "這個 CLI 不能用 {model}"
+      },
+      "process": {
+        "title": "處理過程"
       }
     },
     "routing": {

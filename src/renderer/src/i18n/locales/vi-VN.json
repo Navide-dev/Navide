@@ -859,14 +859,11 @@
         "send-text": "Gửi",
         "yes": "Có",
         "no": "Không",
-        "picked": "Đã chọn: {label}"
+        "picked": "Đã chọn: {label}",
+        "hint-menu": "Bấm vào một lựa chọn, hoặc dùng ↑ ↓ để chọn, Enter để xác nhận, Esc để hủy."
       },
       "live": {
-        "title": "Màn hình trực tiếp",
-        "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",
-        "expand": "Hiện toàn bộ màn hình",
-        "collapse": "Thu gọn",
-        "dismiss": "Ẩn cho đến khi màn hình thay đổi"
+        "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal"
       },
       "steps": {
         "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ.",
@@ -902,7 +899,8 @@
         "continued": "Đã tiếp tục"
       },
       "progress": {
-        "title": "Đang làm việc"
+        "title": "Đang làm việc",
+        "screen-only": "CLI này không có nhật ký đọc được, nên đây là nội dung mới nhất trên màn hình."
       },
       "model": {
         "default": "Mô hình mặc định",
@@ -920,6 +918,9 @@
         "error": "Chưa đổi sang {model}",
         "error-busy": "Pane đang bận; đổi sau lượt này",
         "error-unsupported": "CLI này không dùng được {model}"
+      },
+      "process": {
+        "title": "Quá trình xử lý"
       }
     },
     "routing": {

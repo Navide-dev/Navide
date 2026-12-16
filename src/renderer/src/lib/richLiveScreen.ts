@@ -10,8 +10,6 @@
  * always the floor and nothing on screen is ever hidden.
  */
 
-import { reactive } from 'vue'
-
 export interface RawScreenView {
   kind: 'raw'
   text: string
@@ -61,29 +59,6 @@ export function presentLiveScreen(screen: string, agentKey: string): LiveScreenV
     }
   }
   return { kind: 'raw', text }
-}
-
-// Panes whose screen another part of the dock already shows raw (the prompt
-// card, when it cannot read a prompt's options), with how many claims each.
-const shownElsewhere = reactive(new Map<string, number>())
-
-/** Another dock part shows this pane's screen raw: the strip folds to its bar
- *  so the same text is not shown twice. Returns the release; call it once. */
-export function claimLiveScreen(paneId: string): () => void {
-  shownElsewhere.set(paneId, (shownElsewhere.get(paneId) ?? 0) + 1)
-  let released = false
-  return () => {
-    if (released) return
-    released = true
-    const left = (shownElsewhere.get(paneId) ?? 1) - 1
-    if (left > 0) shownElsewhere.set(paneId, left)
-    else shownElsewhere.delete(paneId)
-  }
-}
-
-/** Whether a claimLiveScreen for this pane is held (reactive). */
-export function liveScreenShownElsewhere(paneId: string): boolean {
-  return (shownElsewhere.get(paneId) ?? 0) > 0
 }
 
 /** Box-drawing frame characters, as CLIs draw their input box and panels. */
@@ -183,4 +158,71 @@ export function progressLines(screen: string, max: number): string[] {
     .filter(content)
     .map((text) => text.replace(/(\S) {3,}(?=\S)/g, '$1  '))
     .slice(-max)
+}
+
+/** A screen row as the Formatted view's screen card draws it: the row's runs
+ *  with the frame a CLI draws around a panel cut off its edges, and whether it
+ *  holds columns or a drawing that only line up in a fixed-width font. */
+export interface CardRow {
+  runs: { text: string; style: string }[]
+  /** Columns (two or more spaces inside the text) or box drawing: fixed width. */
+  aligned: boolean
+  /** The text of the row, for a click and for tests. */
+  text: string
+}
+
+/** Box-drawing characters inside a row (not only at its edges). */
+const INNER_FRAME = /[─-╿]/
+/** Columns: two or more spaces between words. */
+const COLUMNS = /\S {2,}\S/
+
+/** The rows of the screen for the Formatted view's screen card: the CLI's own
+ *  input box left out (the view has its own), rows drawn only with frame
+ *  characters dropped, a panel's side edges cut off each row, and runs of
+ *  blank rows kept to one. Blank rows at either end go too. */
+export function screenCardRows(rows: readonly { runs: readonly { text: string; style: string }[] }[]): CardRow[] {
+  const texts = rows.map((row) => row.runs.map((run) => run.text).join(''))
+  const box = inputBoxRows(texts)
+  const out: CardRow[] = []
+  rows.forEach((row, i) => {
+    if (box.has(i)) return
+    const text = texts[i]
+    // Only side edges (a blank row inside a panel): a blank row. Any other
+    // row drawn only with frame characters is the frame itself.
+    const edgesOnly = !!text.trim() && !text.replace(/[│┃║\s]/g, '')
+    if (!edgesOnly && text.trim() && !text.replace(FRAME, '').trim()) return
+    const runs = row.runs.map((run) => ({ ...run }))
+    // The panel's left and right edges, with the one space beside each.
+    if (runs.length) runs[0].text = runs[0].text.replace(/^\s*[│┃║]\s?/, '')
+    if (runs.length) runs[runs.length - 1].text = runs[runs.length - 1].text.replace(/\s?[│┃║]\s*$/, '').replace(/\s+$/, '')
+    const kept = runs.filter((run) => run.text !== '')
+    const plain = kept.map((run) => run.text).join('')
+    if (!plain.trim() && (!out.length || !out[out.length - 1].text.trim())) return
+    out.push({ runs: kept, aligned: INNER_FRAME.test(plain) || COLUMNS.test(plain.trim()), text: plain })
+  })
+  while (out.length && !out[out.length - 1].text.trim()) out.pop()
+  return out
+}
+
+/** A row the CLI's cursor marks as the current option ("❯ Theme", "> 2. No"). */
+const CURSOR_ROW = /^\s*[❯›>▶➤→]\s*\S/
+/** A row that reads as an option: the cursor's own, a numbered row, or one
+ *  indented as the cursor's row is. */
+const NUMBERED_ROW = /^\s*\d+[.)]\s+\S/
+
+/** The arrow keys that move a CLI's menu cursor from its row to `to`, or null
+ *  when the rows do not read as one list of options (the click then only
+ *  focuses the card): the cursor row and the target must both be options, with
+ *  only option rows between them. */
+export function cursorMoveKeys(rows: readonly CardRow[], to: number): string | null {
+  const at = rows.findIndex((row) => CURSOR_ROW.test(row.text))
+  if (at < 0 || to < 0 || to >= rows.length || to === at) return null
+  const indent = (text: string) => text.length - text.trimStart().length
+  // The cursor row's text starts after its marker: the column options line up on.
+  const column = rows[at].text.search(/[❯›>▶➤→]/) + 2
+  const option = (text: string) =>
+    !!text.trim() && (NUMBERED_ROW.test(text) || CURSOR_ROW.test(text) || Math.abs(indent(text) - column) <= 1)
+  const [lo, hi] = at < to ? [at, to] : [to, at]
+  for (let i = lo; i <= hi; i++) if (!option(rows[i].text)) return null
+  return (to > at ? '\x1b[B' : '\x1b[A').repeat(hi - lo)
 }

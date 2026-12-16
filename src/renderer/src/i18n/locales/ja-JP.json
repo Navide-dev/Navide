@@ -859,14 +859,11 @@
         "send-text": "送信",
         "yes": "はい",
         "no": "いいえ",
-        "picked": "選択済み：{label}"
+        "picked": "選択済み：{label}",
+        "hint-menu": "選択肢をクリックするか、↑ ↓ で選んで Enter で確定、Esc でキャンセルします。"
       },
       "live": {
-        "title": "ライブ画面",
-        "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます",
-        "expand": "画面全体を表示",
-        "collapse": "縮小",
-        "dismiss": "閉じる（画面が変わると再表示）"
+        "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます"
       },
       "steps": {
         "dropped": "このターンの前半のステップは表示を軽くするため省略しました。",
@@ -902,7 +899,8 @@
         "continued": "続行済み"
       },
       "progress": {
-        "title": "作業中"
+        "title": "作業中",
+        "screen-only": "この CLI には読める処理ログがないため、画面の最新の内容を表示しています。"
       },
       "model": {
         "default": "デフォルトのモデル",
@@ -920,6 +918,9 @@
         "error": "{model} に切り替えられませんでした",
         "error-busy": "ペインが作業中です。このターンの後に切り替えてください",
         "error-unsupported": "この CLI では {model} を使えません"
+      },
+      "process": {
+        "title": "処理の流れ"
       }
     },
     "routing": {

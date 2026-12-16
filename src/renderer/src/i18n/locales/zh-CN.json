@@ -859,14 +859,11 @@
         "send-text": "发送",
         "yes": "是",
         "no": "否",
-        "picked": "已选：{label}"
+        "picked": "已选：{label}",
+        "hint-menu": "点选项，或用 ↑ ↓ 选择、Enter 确认、Esc 取消。"
       },
       "live": {
-        "title": "实时画面",
-        "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
-        "expand": "显示整个画面",
-        "collapse": "缩小",
-        "dismiss": "收起，画面有变化时再显示"
+        "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作"
       },
       "steps": {
         "dropped": "这个回合较早的步骤已省略，以免画面过重。",
@@ -902,7 +899,8 @@
         "continued": "已继续"
       },
       "progress": {
-        "title": "进行中"
+        "title": "进行中",
+        "screen-only": "这个 CLI 没有可读的处理记录，以下是屏幕上最新的内容。"
       },
       "model": {
         "default": "默认模型",
@@ -920,6 +918,9 @@
         "error": "没有切换到 {model}",
         "error-busy": "分格正在忙，等这一轮结束再切换",
         "error-unsupported": "这个 CLI 不能用 {model}"
+      },
+      "process": {
+        "title": "处理过程"
       }
     },
     "routing": {

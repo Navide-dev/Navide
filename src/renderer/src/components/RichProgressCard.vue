@@ -1,17 +1,28 @@
 <script setup lang="ts">
 // The last item of the Formatted transcript while the CLI works and no live
 // step shows it: the latest lines of what it wrote (its own input area,
-// spinner, tips and key hints left out), with how long it has been at it. Read from the terminal's buffer once per frame while mounted; it is
-// mounted only while it shows.
+// spinner, tips and key hints left out), with how long it has been at it, in
+// the conversation's style: rows holding columns or a drawing stay fixed-width
+// so they still line up. For a CLI whose log Navide cannot read this is its
+// whole process, and the card says so. Read from the terminal's buffer once
+// per frame while mounted; it is mounted only while it shows.
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { progressLines } from '../lib/richLiveScreen'
+import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
 import RichLinkText from './RichLinkText.vue'
 
 const LINES = 6
 
 const bridge = inject(paneInputKey, null)
 const lines = ref<string[]>([])
+/** Columns (two or more spaces inside the text) or box drawing: fixed width. */
+const aligned = (line: string) => /[\u2500-\u257f]/.test(line) || /\S {2,}\S/.test(line.trim())
+/** A CLI with no log to read steps from (Cursor's log holds only prompts). */
+const screenOnly = computed(() => {
+  const key = bridge?.agentKey.value ?? ''
+  return !!key && key !== 'terminal' && (!RICH_OUTPUT_VENDORS.has(key) || key === 'cursor')
+})
 const startedAt = Date.now()
 const now = ref(startedAt)
 
@@ -52,8 +63,9 @@ onBeforeUnmount(() => {
       <span class="rich-progress-title">{{ $t('pane.rich.progress.title') }}</span>
       <span class="rich-progress-time" data-testid="rich-progress-time">{{ elapsed }}</span>
     </div>
+    <p v-if="screenOnly" class="rich-progress-note" data-testid="rich-progress-note">{{ $t('pane.rich.progress.screen-only') }}</p>
     <div v-if="lines.length" class="rich-progress-screen" data-testid="rich-progress-screen"><div
-      v-for="(line, i) in lines" :key="i" class="rich-progress-line"><RichLinkText :text="line" /></div></div>
+      v-for="(line, i) in lines" :key="i" class="rich-progress-line" :class="{ aligned: aligned(line) }"><RichLinkText :text="line" /></div></div>
   </div>
 </template>
 
@@ -85,14 +97,24 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) { .rich-progress-dot { animation: none; } }
 .rich-progress-title { font-weight: 600; color: var(--text-primary); }
 .rich-progress-time { font-variant-numeric: tabular-nums; }
+.rich-progress-note {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}
 .rich-progress-screen {
   margin-top: 6px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-secondary);
+  line-height: 1.6;
+  color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+/* Columns and drawings line up only in a fixed-width font. */
+.rich-progress-line.aligned {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-sm);
+  white-space: pre;
+  overflow-x: auto;
 }
 </style>

@@ -859,14 +859,11 @@
         "send-text": "Senden",
         "yes": "Ja",
         "no": "Nein",
-        "picked": "Gewählt: {label}"
+        "picked": "Gewählt: {label}",
+        "hint-menu": "Option anklicken oder mit ↑ ↓ wählen, Enter bestätigt, Esc bricht ab."
       },
       "live": {
-        "title": "Live-Bildschirm",
-        "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
-        "expand": "Ganzen Bildschirm zeigen",
-        "collapse": "Weniger zeigen",
-        "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
+        "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden"
       },
       "steps": {
         "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt.",
@@ -902,7 +899,8 @@
         "continued": "Weitergeführt"
       },
       "progress": {
-        "title": "In Arbeit"
+        "title": "In Arbeit",
+        "screen-only": "Diese CLI führt kein lesbares Protokoll, daher steht hier das Neueste von ihrem Bildschirm."
       },
       "model": {
         "default": "Standardmodell",
@@ -920,6 +918,9 @@
         "error": "Nicht zu {model} gewechselt",
         "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
         "error-unsupported": "Diese CLI kann {model} nicht verwenden"
+      },
+      "process": {
+        "title": "Ablauf"
       }
     },
     "routing": {

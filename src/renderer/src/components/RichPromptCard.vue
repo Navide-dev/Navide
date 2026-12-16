@@ -4,14 +4,16 @@
 // and cli_answer_prompt do (lib/paneAnswerKeys) and answers only with the keys
 // a person would press in Terminal, through the pane's own input
 // (paneInputKey). The person at the computer may pick any option, permanent
-// allows included, exactly as at the terminal. A prompt it cannot read shows
-// as the screen's own text, and the keyboard still reaches the CLI.
+// allows included, exactly as at the terminal. A menu on the idle screen (the
+// picker a slash command such as /model opens) gets the same card. A prompt it
+// cannot read shows as the screen card (RichScreenCard), keys going to the CLI.
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
-import { claimLiveScreen, EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
+import { EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
+import RichScreenCard from './RichScreenCard.vue'
 
 // The awaiting-prompt watcher's window and step gap (App.vue).
 const SCREEN_LINES = 25
@@ -50,33 +52,49 @@ function setTextInput(el: unknown): void {
 }
 
 const awaiting = computed(() => bridge?.displayStatus.value === 'awaiting')
+const idle = computed(() => bridge?.displayStatus.value === 'idle')
 
 // The screen's tail without the frame the CLI draws around its prompt, so a
 // boxed menu reads as the options it is.
 const readTail = (): string => (bridge ? unframeScreen(bridge.readScreenTail(SCREEN_LINES)) : '')
 
 function read(): void {
-  if (!bridge || !awaiting.value) {
+  if (!bridge || !(awaiting.value || idle.value)) {
     screen.value = ''
     return
   }
-  const now = readTail()
+  let now = readTail()
+  // Idle, only a menu is a prompt: the rest of the screen is the CLI at rest.
+  if (!awaiting.value && !readMenu(now).options.length) now = ''
   if (now !== screen.value) screen.value = now
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
+let unsubscribe: (() => void) | null = null
 watch(
-  awaiting,
-  (on) => {
+  () => (awaiting.value ? 'awaiting' : idle.value ? 'idle' : ''),
+  (mode) => {
     if (timer) clearInterval(timer)
-    timer = on ? setInterval(read, POLL_MS) : null
+    timer = mode === 'awaiting' ? setInterval(read, POLL_MS) : null
+    // Idle, the screen is read as it is painted rather than polled.
+    unsubscribe?.()
+    unsubscribe = mode === 'idle' && bridge ? bridge.onScreenChange(read) : null
     read()
   },
   { immediate: true }
 )
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
+  unsubscribe?.()
 })
+
+/** The idle menu the card shows is still up: the same options, still idle. */
+function sameIdleMenu(before: string, displayStatus: string | undefined, now: string): boolean {
+  if (displayStatus !== 'idle') return false
+  const labels = (text: string) => readMenu(text).options.map((o) => o.label).join('\n')
+  const was = labels(before)
+  return !!was && was === labels(now)
+}
 
 type Row = { label: string; box: boolean; checked: boolean; freeText: boolean }
 type Prompt =
@@ -93,6 +111,7 @@ const prompt = computed<Prompt | null>(() => {
     .filter((l) => !EMPTY_INPUT_ROW.test(l))
     .join('\n')
   const menu = readMenu(screen.value)
+  if (!awaiting.value && !menu.options.length) return null
   if (menu.options.length) {
     return {
       kind: 'menu',
@@ -120,23 +139,6 @@ const prompt = computed<Prompt | null>(() => {
   if (agent === 'grok') return { kind: 'yes-no', text: tail, yes: 'y', no: 'n' }
   return { kind: 'raw', text: tail }
 })
-
-// Shown raw, the prompt is the screen's own text: the live screen strip below
-// folds rather than show the same text twice, until the card shows something
-// else or goes away.
-let releaseScreen: (() => void) | null = null
-watch(
-  () => prompt.value?.kind === 'raw',
-  (raw) => {
-    if (raw && !releaseScreen && bridge) releaseScreen = claimLiveScreen(bridge.paneId)
-    else if (!raw && releaseScreen) {
-      releaseScreen()
-      releaseScreen = null
-    }
-  },
-  { immediate: true }
-)
-onBeforeUnmount(() => releaseScreen?.())
 
 // A new prompt takes the keyboard, as the terminal's menu had it — but only
 // from this pane (its input box, its terminal, its header) or from nowhere,
@@ -192,7 +194,9 @@ function sameAsShown(): boolean {
   const now = readTail()
   const shown = screen.value
   const same =
-    prompt.value?.kind === 'menu'
+    !awaiting.value
+      ? sameIdleMenu(shown, bridge.displayStatus.value, now)
+      : prompt.value?.kind === 'menu'
       ? stillOnMenu(shown, bridge.displayStatus.value, now)
       : bridge.displayStatus.value === 'awaiting' && awaitingPromptText(now) === awaitingPromptText(shown)
   if (!same) read()
@@ -217,6 +221,7 @@ async function typeSteps(steps: string[], label = ''): Promise<void> {
       return { ok: true }
     },
     gapMs: STEP_GAP_MS,
+    stillOn: awaiting.value ? undefined : sameIdleMenu,
   })
   read()
   if (label && typeof result === 'object' && result.ok) emit('picked', label)
@@ -341,16 +346,17 @@ function onKeydown(e: KeyboardEvent): void {
       </div>
     </template>
     <template v-else>
-      <pre class="rpc-text raw" data-testid="rich-prompt-raw">{{ prompt.text }}</pre>
+      <RichScreenCard class="rpc-screen" data-testid="rich-prompt-raw" />
     </template>
-    <p class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
+    <p v-if="prompt.kind !== 'raw'" class="rpc-hint">{{ $t(awaiting ? 'pane.rich.prompt.hint' : 'pane.rich.prompt.hint-menu') }}</p>
   </div>
 </template>
 
 <style scoped>
 .rich-prompt-card {
   position: relative;
-  margin: 8px 0;
+  max-width: 880px;
+  margin: 8px auto;
   padding: 12px 14px 12px 18px;
   border: 1px solid color-mix(in srgb, var(--accent-fg) 22%, var(--bg-base));
   border-radius: var(--radius-tile);
@@ -407,15 +413,14 @@ function onKeydown(e: KeyboardEvent): void {
   word-break: break-word;
   color: var(--text-primary);
 }
-.rpc-text.raw {
-  max-height: 220px;
+/* The screen card inside the prompt card: the prompt card is its frame. */
+.rpc-screen {
+  max-height: 320px;
   overflow-y: auto;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent-fg) 10%, var(--border-muted));
-  border-radius: var(--radius-md);
-  background: var(--bg-base);
-  font-size: 12.5px;
-  line-height: 1.7;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 .rpc-options { display: flex; flex-direction: column; gap: 4px; }
 .rpc-option {

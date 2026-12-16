@@ -859,14 +859,11 @@
         "send-text": "Enviar",
         "yes": "Sim",
         "no": "Não",
-        "picked": "Escolhido: {label}"
+        "picked": "Escolhido: {label}",
+        "hint-menu": "Clique em uma opção ou use ↑ ↓ para escolher, Enter para confirmar e Esc para cancelar."
       },
       "live": {
-        "title": "Tela ao vivo",
-        "keys-hint": "Clique para usar as setas e Enter como no terminal",
-        "expand": "Mostrar a tela inteira",
-        "collapse": "Mostrar menos",
-        "dismiss": "Ocultar até a tela mudar"
+        "keys-hint": "Clique para usar as setas e Enter como no terminal"
       },
       "steps": {
         "dropped": "As etapas anteriores deste turno foram omitidas aqui para deixar a visualização leve.",
@@ -902,7 +899,8 @@
         "continued": "Continuado"
       },
       "progress": {
-        "title": "Trabalhando"
+        "title": "Trabalhando",
+        "screen-only": "Esta CLI não mantém um registro legível, então isto é o mais recente na tela dela."
       },
       "model": {
         "default": "Modelo padrão",
@@ -920,6 +918,9 @@
         "error": "Não trocou para {model}",
         "error-busy": "O painel está ocupado; troque depois deste turno",
         "error-unsupported": "Esta CLI não pode usar {model}"
+      },
+      "process": {
+        "title": "Processo"
       }
     },
     "routing": {
