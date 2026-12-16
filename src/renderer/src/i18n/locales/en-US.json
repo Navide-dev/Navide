@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "A sign-in for this account is still running. Finish or close its login pane first.",
         "account-dir-in-use-error": "{count} running pane uses this account's own folder. Close it before deleting the account. | {count} running panes use this account's own folder. Close them before deleting the account.",
         "portable-removed-title": "“Paste Credential” has been removed",
-        "portable-removed-text": "Navide no longer hands pasted credentials to new panes, and the ones stored on this device were erased during the update. New Claude panes now use Claude’s own sign-in, which may be a different account and draws on that account’s quota."
+        "portable-removed-text": "Navide no longer hands pasted credentials to new panes, and the ones stored on this device were erased during the update. New Claude panes now use Claude’s own sign-in, which may be a different account and draws on that account’s quota.",
+        "login-ends": "Sign-in ends in {days} day | Sign-in ends in {days} days"
       }
     },
     "color": {
@@ -10092,7 +10093,8 @@
       "America-Los_Angeles": "Los Angeles",
       "America-Sao_Paulo": "São Paulo",
       "Australia-Sydney": "Sydney"
-    }
+    },
+    "login-ends": "Sign-in ends in {days} day | Sign-in ends in {days} days"
   },
   "onboard": {
     "step": {

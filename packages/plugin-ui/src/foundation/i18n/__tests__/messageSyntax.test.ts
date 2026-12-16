@@ -29,6 +29,8 @@ const PLURAL_KEYS = [
   'settings.localAccounts.plugins.count',
   'settings.localAccounts.webhooks.count',
   'settings.skills.delivery-auto',
+  'settings.accounts.cli.login-ends',
+  'usage.login-ends',
   'time.ago-minutes',
   'time.ago-hours',
   'time.ago-days',

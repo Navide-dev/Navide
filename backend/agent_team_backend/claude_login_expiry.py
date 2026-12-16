@@ -110,10 +110,26 @@ async def check(*, now_ms: float | None = None, force: bool = False) -> None:
             else:
                 await identity_notice.report(
                     "cli", notice_subject(slot_id), identity_notice.EXPIRING, name,
-                    days=stage[1], stage=stage[0],
+                    days=stage[1], stage=stage[0], ends_at=end,
                 )
         except Exception as err:  # noqa: BLE001
             log.warning("claude login end notice for %s failed: %s", slot_id, err)
+
+
+def recheck() -> None:
+    """A sign-in just landed: look again now rather than at the next half
+    hour, so a renewed login's reminder clears at once. Never raises."""
+    global _last_check
+    _last_check = None
+    try:
+        task = asyncio.get_running_loop().create_task(check())
+    except RuntimeError:
+        return
+    _RECHECKS.add(task)
+    task.add_done_callback(_RECHECKS.discard)
+
+
+_RECHECKS: set[asyncio.Task] = set()
 
 
 def _reset_for_tests() -> None:

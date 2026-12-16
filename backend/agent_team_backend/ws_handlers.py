@@ -2939,6 +2939,11 @@ async def _broadcast_profiles_changed(
     ))
     _PROFILE_BROADCASTS.add(task)
     task.add_done_callback(_PROFILE_BROADCASTS.discard)
+    if reason in ("login-harvest", "live_credentials"):
+        # A new sign-in: a reminder that its login is about to end clears now.
+        from . import claude_login_expiry
+
+        claude_login_expiry.recheck()
     await asyncio.shield(task)
 
 

@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "Aún hay un inicio de sesión en curso para esta cuenta. Termínalo o cierra primero su pane de inicio de sesión.",
         "account-dir-in-use-error": "{count} pane en ejecución usa la carpeta propia de esta cuenta. Ciérralo antes de eliminar la cuenta. | {count} panes en ejecución usan la carpeta propia de esta cuenta. Ciérralos antes de eliminar la cuenta.",
         "portable-removed-title": "Se ha eliminado «Pegar credencial»",
-        "portable-removed-text": "Navide ya no entrega credenciales pegadas a los panes nuevos, y las que había guardadas en este dispositivo se borraron durante la actualización. Los panes nuevos de Claude usan ahora el inicio de sesión propio de Claude, que puede ser otra cuenta y consumir la cuota de esa cuenta."
+        "portable-removed-text": "Navide ya no entrega credenciales pegadas a los panes nuevos, y las que había guardadas en este dispositivo se borraron durante la actualización. Los panes nuevos de Claude usan ahora el inicio de sesión propio de Claude, que puede ser otra cuenta y consumir la cuota de esa cuenta.",
+        "login-ends": "El inicio de sesión vence en {days} día | El inicio de sesión vence en {days} días"
       }
     },
     "color": {
@@ -10092,7 +10093,8 @@
       "America-Los_Angeles": "Los Ángeles",
       "America-Sao_Paulo": "São Paulo",
       "Australia-Sydney": "Sídney"
-    }
+    },
+    "login-ends": "El inicio de sesión vence en {days} día | El inicio de sesión vence en {days} días"
   },
   "onboard": {
     "step": {

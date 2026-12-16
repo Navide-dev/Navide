@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "Um login desta conta ainda está em andamento. Conclua-o ou feche o pane de login dele primeiro.",
         "account-dir-in-use-error": "{count} pane em execução usa a pasta própria desta conta. Feche-o antes de excluir a conta. | {count} panes em execução usam a pasta própria desta conta. Feche-os antes de excluir a conta.",
         "portable-removed-title": "“Colar credencial” foi removido",
-        "portable-removed-text": "O Navide não entrega mais credenciais coladas aos novos panes, e as que estavam salvas neste dispositivo foram apagadas durante a atualização. Os novos panes do Claude agora usam o login do próprio Claude, que pode ser outra conta e consumir a cota dessa conta."
+        "portable-removed-text": "O Navide não entrega mais credenciais coladas aos novos panes, e as que estavam salvas neste dispositivo foram apagadas durante a atualização. Os novos panes do Claude agora usam o login do próprio Claude, que pode ser outra conta e consumir a cota dessa conta.",
+        "login-ends": "O login expira em {days} dia | O login expira em {days} dias"
       }
     },
     "color": {
@@ -10092,7 +10093,8 @@
       "America-Los_Angeles": "Los Angeles",
       "America-Sao_Paulo": "São Paulo",
       "Australia-Sydney": "Sydney"
-    }
+    },
+    "login-ends": "O login expira em {days} dia | O login expira em {days} dias"
   },
   "onboard": {
     "step": {

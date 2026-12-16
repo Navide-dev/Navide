@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "此帳號的登入程序仍在進行中，請先完成或關閉其登入分格。",
         "account-dir-in-use-error": "有 {count} 個執行中的分格正在使用這個帳號自己的資料夾，請先關閉它們再刪除帳號。",
         "portable-removed-title": "「貼入憑證」已移除",
-        "portable-removed-text": "Navide 不再把貼入的憑證交給新開的分格，這台裝置上存著的憑證也已在更新時清除。新的 Claude 分格改用 Claude 自己的登入，可能是另一個帳號，並扣用那個帳號的額度。"
+        "portable-removed-text": "Navide 不再把貼入的憑證交給新開的分格，這台裝置上存著的憑證也已在更新時清除。新的 Claude 分格改用 Claude 自己的登入，可能是另一個帳號，並扣用那個帳號的額度。",
+        "login-ends": "{days} 天後到期"
       }
     },
     "color": {
@@ -10092,7 +10093,8 @@
       "America-Los_Angeles": "洛杉磯",
       "America-Sao_Paulo": "聖保羅",
       "Australia-Sydney": "雪梨"
-    }
+    },
+    "login-ends": "登入 {days} 天後到期"
   },
   "onboard": {
     "step": {

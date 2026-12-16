@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "Une connexion pour ce compte est toujours en cours. Terminez ou fermez d’abord son pane de connexion.",
         "account-dir-in-use-error": "{count} pane en cours utilise le dossier propre de ce compte. Fermez-le avant de supprimer le compte. | {count} panes en cours utilisent le dossier propre de ce compte. Fermez-les avant de supprimer le compte.",
         "portable-removed-title": "« Coller l’identifiant » a été supprimé",
-        "portable-removed-text": "Navide ne transmet plus les identifiants collés aux nouveaux panes, et ceux enregistrés sur cet appareil ont été effacés pendant la mise à jour. Les nouveaux panes Claude utilisent désormais la connexion propre à Claude, qui peut correspondre à un autre compte et consommer le quota de ce compte."
+        "portable-removed-text": "Navide ne transmet plus les identifiants collés aux nouveaux panes, et ceux enregistrés sur cet appareil ont été effacés pendant la mise à jour. Les nouveaux panes Claude utilisent désormais la connexion propre à Claude, qui peut correspondre à un autre compte et consommer le quota de ce compte.",
+        "login-ends": "La connexion expire dans {days} jour | La connexion expire dans {days} jours"
       }
     },
     "color": {
@@ -10092,7 +10093,8 @@
       "America-Los_Angeles": "Los Angeles",
       "America-Sao_Paulo": "São Paulo",
       "Australia-Sydney": "Sydney"
-    }
+    },
+    "login-ends": "La connexion expire dans {days} jour | La connexion expire dans {days} jours"
   },
   "onboard": {
     "step": {

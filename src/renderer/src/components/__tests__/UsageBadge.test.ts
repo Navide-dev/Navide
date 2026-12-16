@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import UsageBadge from '../UsageBadge.vue'
+import { expiringLogins } from '../../lib/identityNotices'
 import { i18n } from '@navide/plugin-ui/foundation'
 import type { UsageSnapshot } from '../../composables/useUsage'
 import {
@@ -1446,5 +1447,34 @@ describe('UsageBadge – reset times', () => {
     expect(rows[2].get('[data-testid="acct-reset"]').text()).toBe('Sign in to see when it resets')
     // The percentage on the right is unchanged.
     expect(rows[1].get('.usage-acct-pct').text()).toBe('0%')
+  })
+})
+
+describe('UsageBadge – a sign-in nearing its end', () => {
+  afterEach(() => expiringLogins.clear())
+
+  it('adds a small dot to the current account and says when in the popover', async () => {
+    expiringLogins.set('claude:__default__', { days: 2 })
+    usage.usageFor.mockReturnValue(snapshot())
+    wrapper = mountBadge(makeCliProfiles().fake)
+    const dot = wrapper.get('[data-testid="usage-login-expiry"]')
+    expect(dot.attributes('aria-label')).toBe('Sign-in ends in 2 days')
+    expect(wrapper.get('.usage-badge').text()).toBe('70%')
+    await openPopover(wrapper)
+    expect(wrapper.get('[data-testid="pop-login-expiry"]').text()).toBe('Sign-in ends in 2 days')
+  })
+
+  it('says one day in the singular', () => {
+    expiringLogins.set('claude:__default__', { days: 1 })
+    usage.usageFor.mockReturnValue(snapshot())
+    wrapper = mountBadge(makeCliProfiles().fake)
+    expect(wrapper.get('[data-testid="usage-login-expiry"]').attributes('aria-label')).toBe('Sign-in ends in 1 day')
+  })
+
+  it('shows nothing when another account is the one ending', () => {
+    expiringLogins.set('claude:p-9', { days: 2 })
+    usage.usageFor.mockReturnValue(snapshot())
+    wrapper = mountBadge(makeCliProfiles().fake)
+    expect(wrapper.find('[data-testid="usage-login-expiry"]').exists()).toBe(false)
   })
 })

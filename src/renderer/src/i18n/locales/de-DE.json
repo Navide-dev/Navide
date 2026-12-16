@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "Eine Anmeldung für dieses Konto läuft noch. Schließen Sie zuerst die Anmeldung in ihrem Anmeldebereich ab oder schließen Sie diesen.",
         "account-dir-in-use-error": "{count} laufender Bereich verwendet den eigenen Ordner dieses Kontos. Schließen Sie ihn, bevor Sie das Konto löschen. | {count} laufende Bereiche verwenden den eigenen Ordner dieses Kontos. Schließen Sie sie, bevor Sie das Konto löschen.",
         "portable-removed-title": "„Anmeldeinformation einfügen“ wurde entfernt",
-        "portable-removed-text": "Navide übergibt eingefügte Anmeldeinformationen nicht mehr an neue Bereiche, und die auf diesem Gerät gespeicherten wurden beim Update gelöscht. Neue Claude-Bereiche verwenden jetzt die eigene Anmeldung von Claude – das kann ein anderes Konto sein, dessen Kontingent dann belastet wird."
+        "portable-removed-text": "Navide übergibt eingefügte Anmeldeinformationen nicht mehr an neue Bereiche, und die auf diesem Gerät gespeicherten wurden beim Update gelöscht. Neue Claude-Bereiche verwenden jetzt die eigene Anmeldung von Claude – das kann ein anderes Konto sein, dessen Kontingent dann belastet wird.",
+        "login-ends": "Anmeldung endet in {days} Tag | Anmeldung endet in {days} Tagen"
       }
     },
     "color": {
@@ -10092,7 +10093,8 @@
       "America-Los_Angeles": "Los Angeles",
       "America-Sao_Paulo": "São Paulo",
       "Australia-Sydney": "Sydney"
-    }
+    },
+    "login-ends": "Anmeldung endet in {days} Tag | Anmeldung endet in {days} Tagen"
   },
   "onboard": {
     "step": {

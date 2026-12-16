@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "Một lần đăng nhập cho tài khoản này vẫn đang chạy. Hãy hoàn tất hoặc đóng pane đăng nhập của nó trước.",
         "account-dir-in-use-error": "{count} pane đang chạy dùng thư mục riêng của tài khoản này. Hãy đóng chúng trước khi xóa tài khoản.",
         "portable-removed-title": "Đã gỡ bỏ “Dán thông tin xác thực”",
-        "portable-removed-text": "Navide không còn truyền thông tin xác thực đã dán cho các pane mới, và những gì đã lưu trên thiết bị này đã bị xóa khi cập nhật. Các pane Claude mới giờ dùng đăng nhập riêng của Claude, có thể là một tài khoản khác và sẽ trừ hạn mức của tài khoản đó."
+        "portable-removed-text": "Navide không còn truyền thông tin xác thực đã dán cho các pane mới, và những gì đã lưu trên thiết bị này đã bị xóa khi cập nhật. Các pane Claude mới giờ dùng đăng nhập riêng của Claude, có thể là một tài khoản khác và sẽ trừ hạn mức của tài khoản đó.",
+        "login-ends": "Hết hạn sau {days} ngày"
       }
     },
     "color": {
@@ -10092,7 +10093,8 @@
       "America-Los_Angeles": "Los Angeles",
       "America-Sao_Paulo": "São Paulo",
       "Australia-Sydney": "Sydney"
-    }
+    },
+    "login-ends": "Đăng nhập hết hạn sau {days} ngày"
   },
   "onboard": {
     "step": {
