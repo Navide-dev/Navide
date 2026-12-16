@@ -1052,14 +1052,16 @@ function acctTitle(profileId: string | null): string {
               <span class="usage-acct-text">
                 <span class="usage-acct-name" v-truncate>{{ rowLabel(null, $t('usage.switch-default')) }}</span>
                 <span v-if="rowEmail(null)" class="usage-acct-email" v-truncate>{{ rowEmail(null) }}</span>
+                <span v-if="!needText('') && acctSignedOut(null)" class="usage-acct-out">{{
+                  $t('settings.accounts.cli.not-signed-in')
+                }}</span>
               </span>
               <span v-if="queuedHere && activeProfileId === ''" class="usage-acct-tag queued" data-testid="pop-tag-queued">{{ $t('usage.auto-switch-tag-queued', { to: queuedHere.to }) }}</span>
               <span v-else-if="isFailoverNext('')" class="usage-acct-tag" data-testid="pop-tag-next">{{ $t('usage.auto-switch-tag-next') }}</span>
               <span v-else-if="isFailoverSame('')" class="usage-acct-tag" data-testid="pop-tag-same">{{ $t('usage.auto-switch-tag-same') }}</span>
               <span v-if="needText('')" class="usage-acct-need">{{ needText('') }}</span>
-              <span v-else-if="acctSignedOut(null)" class="usage-acct-out">{{
-                $t('settings.accounts.cli.not-signed-in')
-              }}</span>
+              <!-- Signed out: the state sits under the name (in .usage-acct-text), not beside it. -->
+              <template v-else-if="acctSignedOut(null)" />
               <span
                 v-else-if="acctPct(null)"
                 class="usage-acct-pct"
@@ -1117,14 +1119,16 @@ function acctTitle(profileId: string | null): string {
               <span class="usage-acct-text">
                 <span class="usage-acct-name" v-truncate>{{ rowLabel(p.id) }}</span>
                 <span v-if="rowEmail(p.id)" class="usage-acct-email" v-truncate>{{ rowEmail(p.id) }}</span>
+                <span v-if="!needText(p.id) && acctSignedOut(p.id)" class="usage-acct-out">{{
+                  $t('settings.accounts.cli.not-signed-in')
+                }}</span>
               </span>
               <span v-if="queuedHere && activeProfileId === p.id" class="usage-acct-tag queued" data-testid="pop-tag-queued">{{ $t('usage.auto-switch-tag-queued', { to: queuedHere.to }) }}</span>
               <span v-else-if="isFailoverNext(p.id)" class="usage-acct-tag" data-testid="pop-tag-next">{{ $t('usage.auto-switch-tag-next') }}</span>
               <span v-else-if="isFailoverSame(p.id)" class="usage-acct-tag" data-testid="pop-tag-same">{{ $t('usage.auto-switch-tag-same') }}</span>
               <span v-if="needText(p.id)" class="usage-acct-need">{{ needText(p.id) }}</span>
-              <span v-else-if="acctSignedOut(p.id)" class="usage-acct-out">{{
-                $t('settings.accounts.cli.not-signed-in')
-              }}</span>
+              <!-- Signed out: the state sits under the name (in .usage-acct-text), not beside it. -->
+              <template v-else-if="acctSignedOut(p.id)" />
               <span
                 v-else-if="acctPct(p.id)"
                 class="usage-acct-pct"
@@ -1161,6 +1165,7 @@ function acctTitle(profileId: string | null): string {
             <button
               v-else-if="!followMode && !liveMode && renamingId !== p.id && !isPaneKey(p.id) && needsDirSignIn(p.id)"
               class="usage-acct-signin"
+              :class="{ 'own-line': acctSignedOut(p.id) }"
               :title="$t('usage.dir-sign-in-tooltip')"
               @click.stop="signInDir(p.id)"
             >
@@ -1588,6 +1593,14 @@ function acctTitle(profileId: string | null): string {
 .usage-acct-signin {
   color: var(--attention-fg);
 }
+/* A signed-out row: the button takes its own line under the name, so it never squeezes the name. */
+.usage-acct-signin.own-line {
+  /* After the rename pencil, which stays on the name's line, and before the reset line. */
+  order: 1;
+  flex-basis: 100%;
+  margin: -4px 0 2px 28px;
+  text-align: left;
+}
 .usage-acct-continue:hover,
 .usage-acct-signin:hover {
   background: var(--bg-hover);
@@ -1695,6 +1708,7 @@ function acctTitle(profileId: string | null): string {
 }
 /* A full line wide under the row, indented to the account name. */
 .usage-acct-reset {
+  order: 2;
   flex-basis: 100%;
   min-width: 0;
   margin-top: -4px;

@@ -326,7 +326,9 @@ describe('CliAccountsPane', () => {
       .findAll('.cli-card-id')
       .map((n) => n.text())
     // Row 0 is the built-in Default (no identity -> "Original login" label).
-    expect(names).toEqual(['Original login', 'me@example.com', 'Account 3', 'Not signed in'])
+    // A signed-out account keeps its saved name; "Not signed in" is the line below.
+    expect(names).toEqual(['Original login', 'me@example.com', 'Account 3', 'Account 4'])
+    expect(section(w, 0).findAll('.cli-card-meta').map((n) => n.text())).toContain('Not signed in')
   })
 
   // ── renaming a card ────────────────────────────────────────────────────────
