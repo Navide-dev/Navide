@@ -2667,13 +2667,32 @@ class CredentialVault:
     def account_home_single_login_marker(self, agent_key: str) -> Path:
         return self._root / agent_key / ".single-login"
 
+    def account_homes_allowed(self) -> bool:
+        """Whether this backend may move codex / kimi to account homes.
+
+        Not a backend beside the installed app (the dev launcher, dev web, a
+        packaged build under test: ``AGENT_TEAM_DATA_DIR`` or
+        ``NAVIDE_DEV_WEB`` set, or any non-default data dir — the signal
+        ``_app_secret_suffix`` keys on) while it works on the real
+        ``~/.navide/cli-profiles``: that folder and ``~/.codex`` /
+        ``~/.kimi-code`` are not isolated per data dir, so such a backend
+        would migrate the installed app's accounts. It keeps the old swap
+        flow. A vault on any other root (tests) is its own world."""
+        if canonical_path_str(self._root) != canonical_path_str(default_profiles_root()):
+            return True
+        if os.environ.get("AGENT_TEAM_DATA_DIR") or os.environ.get("NAVIDE_DEV_WEB"):
+            return False
+        return canonical_path_str(app_data_dir()) == canonical_path_str(default_app_data_dir())
+
     def account_home_single_login(self, agent_key: str) -> bool:
         """Set by ``account_home_migration`` once every login of
         ``agent_key`` moved into its account's own home: from then on a
-        switch moves no credential and the vault keeps no token copy."""
+        switch moves no credential and the vault keeps no token copy.
+        Always False where ``account_homes_allowed`` says no."""
         return (
             agent_key in ACCOUNT_HOME_AGENTS
             and self.account_home_single_login_marker(agent_key).exists()
+            and self.account_homes_allowed()
         )
 
     def account_home_owner(self, agent_key: str) -> str:

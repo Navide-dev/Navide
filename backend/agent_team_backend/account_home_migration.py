@@ -22,6 +22,11 @@ API key accounts keep their key in the slot and get no home. The slot copies
 are left where they are (nothing removes or rewrites them); once the home
 exists no read reaches them.
 
+Only the installed app's backend migrates: a dev, dev-web or other isolated
+backend (``CredentialVault.account_homes_allowed``) shares the real profiles
+folder and ``~/.codex`` / ``~/.kimi-code`` with it, so it neither migrates nor
+honours a migration and keeps the old swap flow.
+
 Idempotent: a home that exists is never written again, and the vault's
 ``.single-login`` marker ends the migration for good. A failure is logged;
 the next startup retries what is left. While an account with the live login
@@ -94,7 +99,10 @@ def _migrate_slot(vault: CredentialVault, agent_key: str, slot_id: str) -> Accou
 
 def migrate(vault: CredentialVault, store, agent_key: str) -> list[AccountResult]:
     """Blocking; call inside ``switch_lock(agent_key)``, off the event loop."""
-    if agent_key not in ACCOUNT_HOME_AGENTS or vault.account_home_single_login(agent_key):
+    if agent_key not in ACCOUNT_HOME_AGENTS or not vault.account_homes_allowed():
+        # A dev / isolated backend never migrates the installed app's accounts.
+        return []
+    if vault.account_home_single_login(agent_key):
         return []
     slot_ids, key_slots = _login_slot_ids(store, agent_key)
     doc = store.list()

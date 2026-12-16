@@ -495,3 +495,62 @@ def test_kimi_panes_run_on_their_accounts_home(layout) -> None:
     assert (slot, fixed) == (b, True)
     # The other pane restarting keeps its account.
     assert ws_handlers._kimi_account_for_spawn(a, "session_1", login=False)[2:] == (a, False)
+
+
+# ---- a dev / isolated backend never touches the installed app's accounts --
+
+@pytest.fixture
+def real_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A vault on the default profiles root (~/.navide/cli-profiles), with the
+    home itself moved into tmp."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    store = CliProfilesStore(path=tmp_path / "cli-profiles.json")
+    vault = CredentialVault(
+        real_home=tmp_path / "home", security_runner=lambda args, input_text=None: (44, ""),
+        platform="linux", home_owner=store.get_home_owner,
+    )
+    assert vault.slot_dir("codex", "x").parent == tmp_path / "home" / ".navide" / "cli-profiles" / "codex"
+    monkeypatch.setattr(app, "credential_vault", vault)
+    monkeypatch.setattr(app, "cli_profiles_store", store)
+    return vault, store, tmp_path / "home"
+
+
+@pytest.mark.parametrize("env", [
+    {"AGENT_TEAM_DATA_DIR": "/tmp/dev-data"},
+    {"NAVIDE_DEV_WEB": "1"},
+])
+def test_a_dev_backend_keeps_the_old_swap_flow(real_root, monkeypatch: pytest.MonkeyPatch, env: dict) -> None:
+    vault, store, home = real_root
+    monkeypatch.delenv("AGENT_TEAM_DATA_DIR", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    a, b = _codex_accounts(vault, store, home)
+    profiles = home / ".navide" / "cli-profiles" / "codex"
+    before = sorted(str(p.relative_to(profiles)) for p in profiles.rglob("*"))
+
+    assert vault.account_homes_allowed() is False
+    assert migration.migrate(vault, store, "codex") == []
+    assert sorted(str(p.relative_to(profiles)) for p in profiles.rglob("*")) == before
+    assert store.get_home_owner("codex") == DEFAULT
+    # Even a marker the installed app wrote is not taken up here.
+    vault.account_home_single_login_marker("codex").touch()
+    assert vault.account_home_single_login("codex") is False
+    assert quota_failover.config_dir_switch("codex") is False
+    assert vault.read_slot("codex", b).secret == _codex_auth("b")
+    vault.switch("codex", a, b)
+    assert _live(home, "codex").read_text() == _codex_auth("b")
+    assert not (profiles / ".pane-accounts.json").exists()
+    assert not list(profiles.glob("*/account-home"))
+
+
+def test_the_installed_backend_migrates(real_root, monkeypatch: pytest.MonkeyPatch) -> None:
+    vault, store, home = real_root
+    monkeypatch.delenv("AGENT_TEAM_DATA_DIR", raising=False)
+    monkeypatch.delenv("NAVIDE_DEV_WEB", raising=False)
+    monkeypatch.setattr("agent_team_backend.credential_vault.app_data_dir", lambda: home / "state")
+    monkeypatch.setattr("agent_team_backend.credential_vault.default_app_data_dir", lambda: home / "state")
+    a, b = _codex_accounts(vault, store, home)
+
+    assert vault.account_homes_allowed() is True
+    assert {r.slot_id: r.action for r in migration.migrate(vault, store, "codex")}[b] == migration.MIGRATED
+    assert vault.account_home_single_login("codex") is True
