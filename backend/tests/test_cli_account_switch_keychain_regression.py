@@ -1,5 +1,7 @@
-"""CLI account switching: what fits `security -i` is written as at v0.2.19;
-what does not goes through a hex-encoded argv write instead.
+"""CLI account switching: what fits `security -i` is written as at v0.2.19.
+A secret never goes on the argv (0.2.58 credential standard): Navide's own
+slot item splits a longer login over part items, and a live item past the line
+is refused, the switch rolled back.
 
 Sizes measured on the reporting machine (2026-10-11, lengths only): Claude
 slots 504-2361 B of secret (624-2624 B of command); the larger ones carry
@@ -22,6 +24,7 @@ from agent_team_backend.cloud_secrets import SECURITY_LINE_MAX_BYTES
 from agent_team_backend.credential_vault import (
     DEFAULT_SLOT_ID,
     CredentialVault,
+    CredentialVaultError,
     LiveCredentials,
     _kc_quote,
 )
@@ -161,20 +164,24 @@ def _argv_hex_writes(sec: RecordingSecurity, service: str) -> list[str]:
             if c and c[0] == "add-generic-password" and c[c.index("-s") + 1] == service]
 
 
-def test_a_credential_past_the_line_switches_through_argv(tmp_path):
-    """Past the 4095-byte line `security -i` would store a truncated head, so
-    the write moves to argv, hex-encoded — what Claude Code itself does."""
+def test_a_credential_past_the_line_is_refused_not_put_on_the_argv(tmp_path):
+    """Past the 4095-byte line `security -i` would store a truncated head and
+    the argv is closed to secrets: the live write is refused, nothing reaches
+    the argv, and the switch leaves the active login as it was."""
     vault, sec = _vault(tmp_path)
     huge = _claude_secret(14)
     assert len(_pre_change_command(CLAUDE_LIVE_KEYCHAIN_SERVICE, huge).encode()) > SECURITY_LINE_MAX_BYTES
     vault.write_slot("claude", "huge", LiveCredentials(secret=huge))
+    assert vault.read_slot("claude", "huge").secret == huge  # the slot holds it whole
+    before = sec.items.get((CLAUDE_LIVE_KEYCHAIN_SERVICE, getpass.getuser()))
     sec.commands.clear()
 
-    vault.switch("claude", DEFAULT_SLOT_ID, "huge")
+    with pytest.raises(CredentialVaultError):
+        vault.switch("claude", DEFAULT_SLOT_ID, "huge")
 
-    assert _pre_change_command(CLAUDE_LIVE_KEYCHAIN_SERVICE, huge) not in sec.commands
-    assert _argv_hex_writes(sec, CLAUDE_LIVE_KEYCHAIN_SERVICE) == [huge.encode().hex()]
-    assert sec.items[(CLAUDE_LIVE_KEYCHAIN_SERVICE, getpass.getuser())] == huge
+    assert _argv_hex_writes(sec, CLAUDE_LIVE_KEYCHAIN_SERVICE) == []
+    assert sec.items.get((CLAUDE_LIVE_KEYCHAIN_SERVICE, getpass.getuser())) == before
+    assert vault.read_slot("claude", "huge").secret == huge
 
 
 def test_a_very_long_claude_credential_is_written_whole(tmp_path):
@@ -184,5 +191,5 @@ def test_a_very_long_claude_credential_is_written_whole(tmp_path):
     huge = _claude_secret(40)
     assert 10_000 <= len(huge.encode()) <= 20_000
     vault.write_slot("claude", "huge", LiveCredentials(secret=huge))
-    assert sec.commands == []
+    assert not any("-X" in call for call in sec.calls)  # stdin only, split into parts
     assert vault.read_slot("claude", "huge").secret == huge

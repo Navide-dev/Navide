@@ -112,6 +112,12 @@ _SLOT_SERVICE_PREFIX = "Navide CLI account "
 # pretty-printed, and ``security -i`` reads one command per line), and exactly
 # the same bytes back. A value without the prefix is returned as it is.
 _SLOT_STORE_PREFIX = "navide-b64:"
+# A value too long for one ``security -i`` line is split over part items
+# ``<service> part <gen>.<i>``; the main item then holds this prefix +
+# ``<gen>:<count>``. A new generation is written before the main item points
+# at it, so an interrupted write leaves the previous value whole.
+_SLOT_PARTS_PREFIX = "navide-parts:"
+_SLOT_PART_CHARS = 3000
 # Beside a slot whose secret is in the OS store: a non-secret file holding the
 # item name. Its mtime stands in for the secret's (stale login-home check) and
 # its presence tells the credential-store adoption that the slot is in use.
@@ -465,6 +471,20 @@ def _secret_tool_runner_for(path: str) -> SecretToolRunner:
     return run
 
 
+def secret_store_allowed() -> bool:
+    """Navide's slot copies go to the OS secret store only in the packaged app
+    on its own data directory. A source checkout (``sys.frozen`` unset — the
+    signal ``claude_login_expiry`` and the frozen-env code already use), the
+    dev web mode and any isolated backend (``AGENT_TEAM_DATA_DIR``) keep the
+    files exactly as before: the slot root is shared by every backend on the
+    machine, so a dev run must never move the installed app's sign-ins."""
+    return (
+        bool(getattr(sys, "frozen", False))
+        and not os.environ.get("AGENT_TEAM_DATA_DIR")
+        and not os.environ.get("NAVIDE_DEV_WEB")
+    )
+
+
 def _find_secret_tool() -> str | None:
     return shutil.which("secret-tool")
 
@@ -726,14 +746,22 @@ class CredentialVault:
         home_owner: Callable[[str], str] | None = None,
         secret_tool_runner: SecretToolRunner | None = None,
         trash: Callable[[Path], None] | None = None,
+        secret_store: bool | None = None,
     ) -> None:
         self._root = Path(canonical_path_str(root or default_profiles_root()))
         self._real_home = Path(real_home or Path.home())
         self._security = security_runner or _default_security_runner
+        # Slot copies in the OS store: the packaged app only (see
+        # ``secret_store_allowed``). A vault given a platform (tests, tools)
+        # is told explicitly or keeps the store on.
+        if secret_store is None:
+            secret_store = secret_store_allowed() if platform is None else True
+        self._secret_store_enabled = secret_store
         # Only a vault on the real platform looks for ``secret-tool`` itself:
         # one given a platform (tests, tools) uses the runner it was handed,
         # so no test can reach a real Secret Service.
-        if secret_tool_runner is None and platform is None and sys.platform.startswith("linux"):
+        if (secret_store and secret_tool_runner is None and platform is None
+                and sys.platform.startswith("linux")):
             found = _find_secret_tool()
             secret_tool_runner = _secret_tool_runner_for(found) if found else None
         self._secret_tool = secret_tool_runner
@@ -777,7 +805,10 @@ class CredentialVault:
 
     def _slot_store(self) -> str:
         """Where a non-claude slot secret is kept: ``keychain`` (macOS),
-        ``secret-service`` (Linux with ``secret-tool``) or ``file``."""
+        ``secret-service`` (Linux with ``secret-tool``) or ``file``. Always
+        ``file`` outside the packaged app."""
+        if not self._secret_store_enabled:
+            return "file"
         if self._is_macos:
             return "keychain"
         if self._platform.startswith("linux") and self._secret_tool is not None:
@@ -788,7 +819,7 @@ class CredentialVault:
         """True where saved sign-ins are protected only by file permissions:
         Linux without a Secret Service, or one that refused a write. Windows
         files are DPAPI-encrypted and macOS uses the Keychain."""
-        if not self._platform.startswith("linux"):
+        if not self._secret_store_enabled or not self._platform.startswith("linux"):
             return False
         return self._secret_tool is None or self._secret_service_failed
 
@@ -807,7 +838,7 @@ class CredentialVault:
         (the caller then falls back to the file)."""
         service = self._slot_service(agent_key, slot_id)
         if self._slot_store() == "keychain":
-            value = self._keychain_read(service)
+            value = self._read_split_item(service)
         else:
             try:
                 rc, out = self._secret_tool(["lookup", *self._secret_tool_attrs(service)], None)
@@ -829,7 +860,7 @@ class CredentialVault:
         service = self._slot_service(agent_key, slot_id)
         value = _encode_slot_secret(secret)
         if self._slot_store() == "keychain":
-            self._keychain_write(service, value)
+            self._write_keychain_parts(service, value)
             return True
         try:
             rc, _ = self._secret_tool(
@@ -844,10 +875,62 @@ class CredentialVault:
             return False
         return True
 
+    @staticmethod
+    def _parts_header(value: str | None) -> tuple[str, int] | None:
+        if not value or not value.startswith(_SLOT_PARTS_PREFIX):
+            return None
+        gen, _, count = value[len(_SLOT_PARTS_PREFIX):].partition(":")
+        return (gen, int(count)) if gen and count.isdigit() else None
+
+    def _read_keychain_parts(self, service: str, header: str, *, strict: bool = False) -> str | None:
+        parsed = self._parts_header(header)
+        if parsed is None:
+            return None
+        gen, count = parsed
+        parts = []
+        for i in range(count):
+            part = self._keychain_read(f"{service} part {gen}.{i}", strict=strict)
+            if part is None:
+                return None
+            parts.append(part)
+        return "".join(parts)
+
+    def _delete_keychain_parts(self, service: str, header: str | None) -> None:
+        parsed = self._parts_header(header)
+        if parsed is not None:
+            gen, count = parsed
+            for i in range(count):
+                self._keychain_delete(f"{service} part {gen}.{i}")
+
+    def _read_split_item(self, service: str, *, strict: bool = False) -> str | None:
+        """A Navide-owned Keychain item that may be split into parts."""
+        value = self._keychain_read(service, strict=strict)
+        if value is not None and value.startswith(_SLOT_PARTS_PREFIX):
+            return self._read_keychain_parts(service, value, strict=strict)
+        return value
+
+    def _delete_split_item(self, service: str) -> None:
+        self._delete_keychain_parts(service, self._keychain_read(service))
+        self._keychain_delete(service)
+
+    def _write_keychain_parts(self, service: str, value: str) -> None:
+        """Write a slot value to its Keychain item, through ``security -i``
+        only: a value too long for one line goes into part items first."""
+        old = self._keychain_read(service)
+        if len(value) <= _SLOT_PART_CHARS:
+            self._keychain_write(service, value)
+        else:
+            gen = os.urandom(4).hex()
+            chunks = [value[i:i + _SLOT_PART_CHARS] for i in range(0, len(value), _SLOT_PART_CHARS)]
+            for i, chunk in enumerate(chunks):
+                self._keychain_write(f"{service} part {gen}.{i}", chunk)
+            self._keychain_write(service, f"{_SLOT_PARTS_PREFIX}{gen}:{len(chunks)}")
+        self._delete_keychain_parts(service, old)
+
     def _store_delete(self, agent_key: str, slot_id: str) -> None:
         service = self._slot_service(agent_key, slot_id)
         if self._slot_store() == "keychain":
-            self._keychain_delete(service)
+            self._delete_split_item(service)
             return
         try:
             self._secret_tool(["clear", *self._secret_tool_attrs(service)], None)
@@ -1084,39 +1167,18 @@ class CredentialVault:
                 "-w", _kc_quote(secret),
             ]
         )
-        if len(command.encode("utf-8")) <= SECURITY_LINE_MAX_BYTES:
-            rc, out = self._security(["-i"], command + "\n")
-        else:
+        if len(command.encode("utf-8")) > SECURITY_LINE_MAX_BYTES:
             # `security -i` reads 4096-byte lines: a longer command runs its
             # first 4095 bytes as a whole one, storing a TRUNCATED secret, and
-            # only then fails. Claude Code's own credentials outgrow that once
-            # a few MCP logins sit in them (4.3 KB observed), so every switch
-            # away from such an account failed and left a broken slot behind.
-            # Claude Code itself takes the same way out for the same item: the
-            # value goes on the argv, hex-encoded, only when stdin cannot
-            # carry it.
-            log.warning(
-                "keychain write %s: %d-byte command exceeds the security -i "
-                "line limit; using argv",
-                service, len(command.encode("utf-8")),
+            # only then fails. The value never goes on the argv instead (any
+            # local process can read the process table), so an oversized
+            # write is refused before the item is touched. Navide's own slot
+            # items split a long value over several items (``_store_write``).
+            raise CredentialVaultError(
+                f"keychain write refused for {service!r}: "
+                f"{len(command.encode('utf-8'))}-byte value exceeds the security -i line limit"
             )
-            try:
-                rc, out = self._security(
-                    [
-                        "add-generic-password", "-U", "-a", account, "-s", service,
-                        "-X", secret.encode("utf-8").hex(),
-                    ],
-                    None,
-                )
-            except Exception as err:  # noqa: BLE001
-                # Never let it propagate as is: a TimeoutExpired (locked
-                # keychain, an open access prompt) carries the full argv,
-                # hex secret included, and the swap error quotes err.args[0].
-                # `from None` keeps it out of any logged traceback too.
-                raise CredentialVaultError(
-                    f"keychain write failed for {service!r} "
-                    f"({type(err).__name__})"
-                ) from None
+        rc, out = self._security(["-i"], command + "\n")
         if rc != 0:
             # Only `security`'s own error line ("security: ..."): on a failed
             # command it also echoes the command, and with it the secret.
@@ -1449,7 +1511,7 @@ class CredentialVault:
             return self.read_claude_login(slot_id)
         if agent_key == "claude":
             if self._is_macos:
-                secret = self._keychain_read(self._slot_service(agent_key, slot_id))
+                secret = self._read_split_item(self._slot_service(agent_key, slot_id))
             else:
                 secret = _read_private_text(slot / _SLOT_FILES["claude"])
             account_raw = _read_private_text(slot / _OAUTH_ACCOUNT_SLOT_FILE)
@@ -1526,9 +1588,11 @@ class CredentialVault:
             if self._is_macos:
                 service = self._slot_service(agent_key, slot_id)
                 if creds.secret is None:
-                    self._keychain_delete(service)
+                    self._delete_split_item(service)
                 elif not wiped:
-                    self._keychain_write(service, creds.secret)
+                    # Navide's own item: a long login is split over parts,
+                    # never put on the argv.
+                    self._write_keychain_parts(service, creds.secret)
             elif creds.secret is None:
                 (slot / _SLOT_FILES["claude"]).unlink(missing_ok=True)
             elif not wiped:
@@ -1779,13 +1843,13 @@ class CredentialVault:
                 self.discard_pending_login(agent_key, slot_id)
             except CredentialVaultError as err:
                 log.warning("restoring the pre-login %s credential failed: %s", agent_key, err)
-        self._pre_login_snapshot_path(agent_key, slot_id).unlink(missing_ok=True)
+        self._drop_pre_login_snapshot(agent_key, slot_id)
         if agent_key != "claude" and agent_key in _SLOT_FILES and self._slot_store() != "file":
             # The archived slot dir cannot carry a secret-store item.
             self._store_delete(agent_key, slot_id)
         if agent_key == "claude":
             if self._is_macos:
-                self._keychain_delete(self._slot_service(agent_key, slot_id))
+                self._delete_split_item(self._slot_service(agent_key, slot_id))
                 if slot_id != DEFAULT_SLOT_ID:
                     # The account's own config-dir login is a Keychain item
                     # named after the dir; once the slot dir is archived by
@@ -1893,6 +1957,16 @@ class CredentialVault:
     def _pre_login_snapshot_path(self, agent_key: str, slot_id: str) -> Path:
         return self.slot_dir(agent_key, slot_id) / _PRE_LOGIN_SNAPSHOT_FILE
 
+    def _drop_pre_login_snapshot(self, agent_key: str, slot_id: str) -> None:
+        """The sign-in finished or was cancelled: the snapshot goes to the
+        Trash. Where the Trash is unusable it is removed anyway — its presence
+        is what marks a sign-in as pending."""
+        path = self._pre_login_snapshot_path(agent_key, slot_id)
+        if not path.is_file():
+            return
+        if not self._trash_file(path):
+            path.unlink(missing_ok=True)
+
     def login_pending(self, agent_key: str, slot_id: str) -> bool:
         """Is a sign-in for this profile started and not yet harvested? True
         for an isolated login home that still exists, and for a non-isolated
@@ -1914,7 +1988,7 @@ class CredentialVault:
         if self._login_isolated(agent_key):
             return False
         parked = self.harvest_login_home(agent_key, slot_id, scope=scope)
-        self._pre_login_snapshot_path(agent_key, slot_id).unlink(missing_ok=True)
+        self._drop_pre_login_snapshot(agent_key, slot_id)
         return parked
 
     def _pre_login_snapshot(self, agent_key: str, slot_id: str) -> tuple[bool, str | None, str | None]:
@@ -2069,7 +2143,7 @@ class CredentialVault:
                 return False
             self.write_slot(agent_key, slot_id, live, scope=scope)
             self.write_live(agent_key, LiveCredentials(secret=before), scope=scope)
-            self._pre_login_snapshot_path(agent_key, slot_id).unlink(missing_ok=True)
+            self._drop_pre_login_snapshot(agent_key, slot_id)
             return True
         home = self.login_home_path(agent_key, slot_id)
         if not home.is_dir():
@@ -2368,7 +2442,7 @@ class CredentialVault:
         whatever ``claude_single_login`` says."""
         slot = self.slot_dir("claude", slot_id)
         if self._is_macos:
-            secret = self._keychain_read(self._slot_service("claude", slot_id), strict=strict)
+            secret = self._read_split_item(self._slot_service("claude", slot_id), strict=strict)
         else:
             secret = _read_private_text(slot / _SLOT_FILES["claude"])
         parsed = _parse_json_dict(_read_private_text(slot / _OAUTH_ACCOUNT_SLOT_FILE))
@@ -2378,7 +2452,7 @@ class CredentialVault:
         """Delete the Navide slot copy of a claude login (its display
         account file stays: it names the account, it holds no secret)."""
         if self._is_macos:
-            self._keychain_delete(self._slot_service("claude", slot_id))
+            self._delete_split_item(self._slot_service("claude", slot_id))
         (self.slot_dir("claude", slot_id) / _SLOT_FILES["claude"]).unlink(missing_ok=True)
         self._sign_in_pending_live_marker("claude", slot_id).unlink(missing_ok=True)
 

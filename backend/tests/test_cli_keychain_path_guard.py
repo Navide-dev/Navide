@@ -30,9 +30,11 @@ PINNED = {
     "_kc_quote": "623b7e1cc205f16d2b33f83d5e298eb9fd035037a238f23910da9e1d5654b829",
     "_parse_security_password": "233f3ecb3ac3cc88ce6e3df0ec9d3100d2378be18902262dcf6698b64705cdd4",
     "CredentialVault._keychain_read": "009a4d99d530d15850cc86f00cdb97891b93e70eec06b0cc8052179909ef6d37",
-    # Re-pinned 2026-10-16: oversized writes fall back to a hex argv write
-    # (Claude Code credentials with MCP logins exceed the security -i line).
-    "CredentialVault._keychain_write": "fcf29ef287e652fa4eaef9a0bdc89ffe9cc636a6ad5709f7372ccb722da59fb8",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): no
+    # secret on the argv at any length — the 2026-10-16 hex argv fallback is
+    # gone and an oversized value is refused before the item is touched.
+    "CredentialVault._keychain_write": "ddc31d96b3fbc1e5acfbac059f333725bfdff4cece04d55c1c8bc415c87b267f",
     "CredentialVault._keychain_delete": "b288dc4e76b41871a5c7fd9166b26dd5908c94279f693a100889c510dc925264",
     "CredentialVault.app_secret_path": "5202557703ddd1f9bebae65a6aeef4964616c976129ec6a21269568704fda799",
     "CredentialVault.app_secret_service": "010a5bb31525a00691deb93dd60d4e33323a87278fb026528b2adaef0e20058e",
@@ -54,12 +56,14 @@ PINNED = {
     # returns the account's own CLI login and a claude slot write is a no-op.
     # Both are early returns ahead of the unchanged Keychain/file paths; every
     # other vendor, and claude with single login off, take the old code.
-    # Re-pinned 2026-12-16 (user-approved CLI credential standard, 0.2.58
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg; 0.2.58
     # line A): a non-claude slot's copy moves from a 0600 file into the OS
     # secret store (``read_slot_document`` / ``_write_slot_document``), same
-    # item naming as claude's slot. The claude branches are unchanged.
-    "CredentialVault.read_slot": "bad42dcdc8f3544a0f504e6a19ee9025881e73308fb6261c8c5ac60d9be8385b",
-    "CredentialVault.write_slot": "4115442be3bef5514e3a1b9ee619c337cf1102d42dd40402b845c4a913abdb30",
+    # item naming as claude's slot; claude's own slot item splits a login too
+    # long for one `security -i` line over part items instead of the argv.
+    "CredentialVault.read_slot": "c6f99a2cacd7dc25d152835ee25a2edfdcaf08295a5f4a1b27e6c9f8c8ffe4e7",
+    "CredentialVault.write_slot": "80b59a1cd969b8f5d0be1dd8b370c99ba57eef0be3866902d18155d88941c1e6",
 }
 
 #: The owner-only file writer slots use off macOS (and on macOS for files), as

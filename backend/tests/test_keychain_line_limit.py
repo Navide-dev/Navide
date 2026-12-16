@@ -7,9 +7,10 @@ returns 1 *after* the damage is done. The device trust record outgrew this and
 locked cross-device traffic on the next restart (2026-10-11).
 
 The guards live in `cloud_secrets.write`, the writer for Navide Cloud's own
-items. The CLI account path (`CredentialVault._keychain_write`) cannot refuse
-instead: Claude Code's own credentials outgrow the line once a few MCP logins
-sit in them, so it falls back to a hex-encoded argv write, as Claude Code does.
+items. The CLI account path (`CredentialVault._keychain_write`) refuses an
+oversized value too: a secret never goes on the argv, at any length (0.2.58
+credential standard). Navide's own slot items split a long value over several
+items instead (see test_credential_vault_secret_store.py).
 
 Every Keychain here is the fake below: nothing in this file runs `security`.
 """
@@ -19,7 +20,6 @@ from __future__ import annotations
 import json
 import logging
 import shlex
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -166,16 +166,21 @@ def test_a_failed_write_does_not_echo_security_output(tmp_path, monkeypatch, cap
         assert MARKER not in text
 
 
-def test_an_oversized_cli_account_write_lands_whole_through_argv(tmp_path, monkeypatch):
-    """Claude Code credentials carrying several MCP logins are 4.3 KB: the
-    account switch must store them whole, never a 4095-byte head of them."""
+def test_an_oversized_cli_account_write_is_refused_and_stays_off_the_argv(tmp_path, monkeypatch, caplog):
+    """A value too long for one `security -i` line is neither cut short nor
+    put on the argv: the write is refused before the item is touched, and the
+    error names no part of it."""
     monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "dd"))
     vault, sec = _vault(tmp_path)
+    caplog.set_level(logging.DEBUG)
     big = _doc(5000)
-    vault._keychain_write("Claude Code-credentials", big, account="me")
-    assert sec.interactive_lines == [], "the oversized command reached security -i"
-    assert sec.items["Claude Code-credentials"] == big
-    assert big not in " ".join(sec.argv_writes[0]), "the secret went on the argv unencoded"
+    with pytest.raises(CredentialVaultError) as failed:
+        vault._keychain_write("Claude Code-credentials", big, account="me")
+    assert sec.interactive_lines == [] and sec.argv_writes == []
+    assert "Claude Code-credentials" not in sec.items
+    for text in (str(failed.value), caplog.text):
+        assert MARKER not in text
+        assert MARKER.encode().hex() not in text
 
 
 def test_a_cli_account_write_that_fits_stays_off_the_argv(tmp_path, monkeypatch):
@@ -200,33 +205,6 @@ def test_a_failed_cli_account_write_does_not_echo_security_output(tmp_path, monk
             vault._keychain_write("Claude Code-credentials", secret, account="me")
         assert MARKER not in str(failed.value)
         assert MARKER.encode().hex() not in str(failed.value)
-
-
-@pytest.mark.parametrize("exc", [
-    lambda args: subprocess.TimeoutExpired(["/usr/bin/security", *args], 10),
-    lambda args: OSError(f"spawn failed: {args}"),
-])
-def test_an_argv_write_that_raises_names_no_part_of_the_secret(tmp_path, monkeypatch, caplog, exc):
-    """Review (PR #330): a timeout on the argv path carries the whole argv,
-    hex secret included, and the swap error quotes err.args[0]."""
-    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "dd"))
-
-    def raising(args, input_text=None):
-        raise exc(args)
-
-    vault = CredentialVault(root=tmp_path / "r", real_home=tmp_path / "h",
-                            security_runner=raising, platform="darwin")
-    caplog.set_level(logging.DEBUG)
-    big = _doc(5000)
-    with pytest.raises(CredentialVaultError) as failed:
-        vault._keychain_write("Claude Code-credentials", big, account="me")
-
-    shown = str(failed.value.args[0])
-    for text in (shown, str(failed.value), caplog.text):
-        assert MARKER not in text
-        assert MARKER.encode().hex() not in text
-        assert big.encode().hex()[:64] not in text
-    assert failed.value.__cause__ is None and failed.value.__suppress_context__
 
 
 @pytest.mark.parametrize("write", [

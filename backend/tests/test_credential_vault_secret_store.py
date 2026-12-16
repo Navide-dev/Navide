@@ -56,10 +56,9 @@ class FakeSecurity:
         if cmd == "add-generic-password":
             if self.fail_writes:
                 return 45, "security: SecKeychainItemCreateFromContent: denied"
-            if "-w" in tokens:
-                self.items[service] = tokens[tokens.index("-w") + 1]
-            else:
-                self.items[service] = bytes.fromhex(tokens[tokens.index("-X") + 1]).decode()
+            if args != ["-i"]:
+                return 1, "secret on the argv"
+            self.items[service] = tokens[tokens.index("-w") + 1]
             return 0, ""
         if cmd == "delete-generic-password":
             return (0, "") if self.items.pop(service, None) is not None else (44, "")
@@ -142,12 +141,112 @@ def test_mac_write_slot_goes_to_keychain_not_a_file(tmp_path: Path) -> None:
     assert vault.read_slot("codex", SLOT).secret == secret
 
 
-def test_mac_large_secret_round_trips(tmp_path: Path) -> None:
+def test_mac_large_secret_round_trips_in_parts_off_the_argv(tmp_path: Path) -> None:
     vault, sec, _ = _mac(tmp_path)
     secret = json.dumps({"blob": "x" * 9000, "token": "fake-" + "big"}, indent=2)
     vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
-    assert any("-X" in call for call in sec.calls)  # past the -i line limit
+    service = "Navide CLI account codex-" + SLOT
+    assert sec.items[service].startswith("navide-parts:")
+    assert len(sec.items) > 2
     assert vault.read_slot("codex", SLOT).secret == secret
+
+    # A shorter value replaces it whole and leaves no stale parts behind.
+    small = _fake_secret("small")
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=small))
+    assert set(sec.items) == {service}
+    assert vault.read_slot("codex", SLOT).secret == small
+
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=None))
+    assert sec.items == {}
+
+
+def test_no_secret_ever_reaches_an_argv(tmp_path: Path) -> None:
+    """Every write — slot items short and long, claude's slot and live items,
+    the Secret Service — carries the value on stdin only."""
+    vault, sec, _ = _mac(tmp_path)
+    secrets_written = []
+    for n, size in enumerate((10, 2500, 9000)):
+        secret = json.dumps({"k": "fake-" + str(n) + "-" + "z" * size})
+        secrets_written.append(secret)
+        vault.write_slot("codex", f"s{n}", LiveCredentials(secret=secret))
+    claude = json.dumps({"claudeAiOauth": {"accessToken": "fake-" + "claude"}})
+    secrets_written.append(claude)
+    vault.write_slot("claude", "c1", LiveCredentials(secret=claude))
+    vault.write_live("claude", LiveCredentials(secret=claude))
+    with pytest.raises(CredentialVaultError):
+        vault.write_live("claude", LiveCredentials(secret=json.dumps({"big": "fake-" + "q" * 5000})))
+
+    tool = FakeSecretTool()
+    lvault, _ = _linux(tmp_path / "l", tool)
+    lsecret = json.dumps({"k": "fake-" + "linux" * 2000})
+    lvault.write_slot("codex", SLOT, LiveCredentials(secret=lsecret))
+
+    def leaked(argv: list[str], secret: str) -> bool:
+        encoded = base64.b64encode(secret.encode()).decode()
+        joined = " ".join(argv)
+        return any(piece in joined for piece in (secret, secret.encode().hex(), encoded[:40], "fake-"))
+
+    for call in sec.calls:
+        assert call == ["-i"] or not any(leaked(call, s) for s in secrets_written), call
+    for call in tool.calls:
+        assert not leaked(call, lsecret), call
+
+
+def test_secret_tool_runner_passes_the_value_on_stdin(monkeypatch) -> None:
+    import subprocess
+
+    from agent_team_backend import credential_vault
+
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["argv"], seen["input"] = argv, kwargs.get("input")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(credential_vault.subprocess, "run", fake_run)
+    value = "navide-b64:" + "fake-" + "value"
+    credential_vault._secret_tool_runner_for("/usr/bin/secret-tool")(["store", "--label=x", "service", "x"], value)
+    assert value not in " ".join(seen["argv"]) and seen["input"] == value
+
+
+@pytest.mark.parametrize("env,frozen,expected", [
+    ({}, False, False),                                   # source checkout / dev
+    ({}, True, True),                                     # the packaged app
+    ({"AGENT_TEAM_DATA_DIR": "/tmp/x"}, True, False),     # isolated backend
+    ({"NAVIDE_DEV_WEB": "1"}, True, False),               # dev web mode
+])
+def test_secret_store_only_in_the_packaged_app(tmp_path: Path, monkeypatch, env, frozen, expected) -> None:
+    import sys
+
+    from agent_team_backend import credential_vault
+
+    for name in ("AGENT_TEAM_DATA_DIR", "NAVIDE_DEV_WEB"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    assert credential_vault.secret_store_allowed() is expected
+
+    sec = FakeSecurity()
+    monkeypatch.setattr(credential_vault, "_default_security_runner", sec)
+    monkeypatch.setattr(credential_vault.sys, "platform", "darwin")
+    trash = Trash()
+    vault = CredentialVault(root=tmp_path / "root", real_home=tmp_path / "home", trash=trash)
+    legacy = _slot_file(vault)
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(_fake_secret("old"), encoding="utf-8")
+
+    assert (vault.migrate_slot_files_to_secret_store() == 1) is expected
+    vault.write_slot("codex", "other", LiveCredentials(secret=_fake_secret("n")))
+    if expected:
+        assert set(sec.items) == {"Navide CLI account codex-" + SLOT, "Navide CLI account codex-other"}
+    else:
+        # Files exactly as before: nothing moved, nothing in the Keychain.
+        assert sec.calls == [] and trash.trashed == []
+        assert legacy.exists() and _slot_file(vault).exists()
+        assert (vault.slot_dir("codex", "other") / "auth.json").exists()
+        assert vault.slot_secrets_in_plain_file() is False
 
 
 def test_mac_read_falls_back_to_legacy_file(tmp_path: Path) -> None:
@@ -401,3 +500,30 @@ async def test_trash_notice_handler_answers_once_after_the_move(monkeypatch) -> 
     await handler(_Session(), "m1", "cli_profiles.sign_in_trash_notice", {})
     await handler(_Session(), "m2", "cli_profiles.sign_in_trash_notice", {})
     assert [m["payload"]["show"] for m in sent] == [True, False]
+
+
+# ── pre-login snapshot ──────────────────────────────────────────────────────
+
+
+def test_pre_login_snapshot_goes_to_the_trash(tmp_path: Path) -> None:
+    vault, _, trash = _mac(tmp_path)
+    snap = vault._pre_login_snapshot_path("codex", SLOT)
+    snap.parent.mkdir(parents=True)
+    snap.write_text(json.dumps({"secret": "fake-" + "snap", "scope": None}), encoding="utf-8")
+    vault.delete_slot_secrets("codex", SLOT)
+    assert trash.trashed == [snap] and not snap.exists()
+
+
+def test_pre_login_snapshot_is_removed_when_the_trash_fails(tmp_path: Path) -> None:
+    def broken(path: Path) -> None:
+        raise OSError("no trash on this volume")
+
+    vault = CredentialVault(
+        root=tmp_path / "root", real_home=tmp_path / "home",
+        security_runner=FakeSecurity(), platform="darwin", trash=broken,
+    )
+    snap = vault._pre_login_snapshot_path("codex", SLOT)
+    snap.parent.mkdir(parents=True)
+    snap.write_text("{}", encoding="utf-8")
+    vault.delete_slot_secrets("codex", SLOT)
+    assert not snap.exists()  # a leftover would keep the sign-in "pending"

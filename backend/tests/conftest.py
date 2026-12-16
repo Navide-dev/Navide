@@ -306,10 +306,7 @@ def _isolated_credential_vault(tmp_path):
             command = argv[0]
             service = argv[argv.index("-s") + 1] if "-s" in argv else ""
             if command == "add-generic-password":
-                if "-X" in argv:  # past the `security -i` line limit
-                    items[service] = bytes.fromhex(argv[argv.index("-X") + 1]).decode("utf-8")
-                else:
-                    items[service] = argv[argv.index("-w") + 1] if "-w" in argv else ""
+                items[service] = argv[argv.index("-w") + 1] if "-w" in argv else ""
                 return 0, ""
             if command == "find-generic-password":
                 if service not in items:
