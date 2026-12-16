@@ -12,7 +12,6 @@ import {
   SecretScanError,
   SECRET_SCRIPT_METHODS,
   clearSecretFields,
-  holdsAny,
   redactSecrets,
   type SendCommand,
 } from './webSecretGuard'
@@ -267,6 +266,8 @@ interface WebViewEntry {
   /** Set while the Host empties password fields before handing the page back:
    *  the agent's next `cdp` or fill waits for it. */
   clearing: Promise<void> | null
+  /** Main-frame documents committed so far (each did-navigate). */
+  documents: number
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
@@ -371,6 +372,7 @@ export class PluginWebViewRegistry {
       filling: false,
       filledSecrets: new Set(),
       clearing: null,
+      documents: 0,
       agentScriptSinceLoad: false,
       openerViewId,
       dialog: null,
@@ -550,7 +552,13 @@ export class PluginWebViewRegistry {
     }
     const contents = entry.view.webContents
     this.ensureDebugger(entry)
-    if (entry.filledSecrets.size > 0 && SECRET_SCRIPT_METHODS.has(method)) await this.refuseScriptOverFill(entry)
+    if (entry.filledSecrets.size > 0 && SECRET_SCRIPT_METHODS.has(method)) {
+      // Edited fields prove nothing (the agent's own input can alter the
+      // value), so script waits for a new document after a fill.
+      throw new WebViewError('CAPABILITY_DENIED', {
+        message: 'credential-filled: the credential vault filled a password into this page; script runs once a new page loads (submit or reload)',
+      })
+    }
     const script = method === 'Runtime.evaluate' || method === 'Runtime.callFunctionOn'
     if (script) entry.agentScriptSinceLoad = true
     const input = method.startsWith('Input.')
@@ -717,26 +725,27 @@ export class PluginWebViewRegistry {
     return (method, params) => entry.view.webContents.debugger.sendCommand(method, params)
   }
 
-  /** Script while a vault-filled password is still in a field could read it:
-   *  refused until the field changes or the page is replaced. A page that
-   *  cannot be read is refused too. */
-  private async refuseScriptOverFill(entry: WebViewEntry): Promise<void> {
-    const fields = await withTimeout(snapshotFieldsOf(this.hostSend(entry)), FILL_READ_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT)
-    if (fields === TIMED_OUT) {
-      throw new WebViewError('CDP_ERROR', { message: 'credential-filled: the page could not be read, so script stays refused' })
-    }
-    if (holdsAny(fields, entry.filledSecrets)) {
-      throw new WebViewError('CAPABILITY_DENIED', {
-        message: 'credential-filled: a password the credential vault filled is still in this page; script runs once it is submitted or the page changes',
-      })
-    }
-    entry.filledSecrets.clear()
-  }
-
   /** Before the agent gets a page the user drove back: empty every password
    *  field holding a value, so nothing the user typed is left for the agent
    *  to read. Over the Host's own debugger session, attached for this only.
-   *  A page that cannot be read or emptied in time is reloaded instead. */
+   *  A page that cannot be read or emptied in time is reloaded instead, and
+   *  the agent waits for the new document; one that does not commit leaves
+   *  the user in control. */
+  /** Reload and wait for the new document to commit; if it does not, the
+   *  old page (and what was typed in it) stays the user's. */
+  private async reloadOrKeepUser(entry: WebViewEntry): Promise<void> {
+    const contents = entry.view.webContents
+    const before = entry.documents
+    const loaded = this.nextLoad(entry)
+    contents.reload()
+    await loaded
+    if (entry.documents !== before) return
+    this.deps.log?.(`[plugin-web] view ${entry.viewId} did not load again: it stays with the user`)
+    entry.control = 'user'
+    entry.reason = 'manual_takeover'
+    this.changed(entry.pluginId)
+  }
+
   private startClearing(entry: WebViewEntry): void {
     const run: Promise<void> = (entry.clearing ?? Promise.resolve())
       .then(() => this.clearSecretsForAgent(entry))
@@ -756,7 +765,7 @@ export class PluginWebViewRegistry {
       if (cleared > 0) this.deps.log?.(`[plugin-web] emptied ${cleared} password field(s) in view ${entry.viewId} before returning it to the agent`)
     } catch (error) {
       this.deps.log?.(`[plugin-web] reloading view ${entry.viewId}: its password fields could not be emptied (${cdpMessage(error)})`)
-      if (!contents.isDestroyed()) contents.reload()
+      if (!contents.isDestroyed()) await this.reloadOrKeepUser(entry)
     } finally {
       if (attachedHere) {
         try {
@@ -1114,6 +1123,7 @@ export class PluginWebViewRegistry {
     // A main-frame navigation (a reload included) replaces the document and
     // with it any script the agent left there; in-page navigations do not.
     contents.on('did-navigate', () => {
+      entry.documents += 1
       entry.agentScriptSinceLoad = false
       entry.filledSecrets.clear()
       entry.dialog = null
