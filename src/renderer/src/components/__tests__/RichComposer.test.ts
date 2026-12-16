@@ -20,6 +20,7 @@ function fakeBridge(over: Partial<PaneInputBridge> & { agent?: string; status?: 
     agentKey: ref(over.agent ?? 'claude'),
     displayStatus: ref(over.status ?? 'idle'),
     typeKeys: vi.fn((d: string) => void sent.push(d)),
+    answerKeys: vi.fn((d: string) => void sent.push(d)),
     typeNewline: vi.fn(() => void sent.push('<NL>')),
     insertText: vi.fn((t: string) => (sent.push(`<PASTE:${t}>`), true)),
     interrupt: vi.fn(async () => true),

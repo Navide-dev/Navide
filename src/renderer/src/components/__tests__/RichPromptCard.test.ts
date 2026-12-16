@@ -32,13 +32,16 @@ let wrapper: VueWrapper | undefined
 
 function card(agent: string, screen: string, status = 'awaiting') {
   const typed: string[] = []
+  // Keys sent as typing a line: the card never uses that path.
+  const typedAsLine: string[] = []
   const state = { screen }
   const displayStatus = ref(status)
   const bridge = {
     paneId: 'p1',
     agentKey: ref(agent),
     displayStatus,
-    typeKeys: (data: string) => typed.push(data),
+    typeKeys: (data: string) => typedAsLine.push(data),
+    answerKeys: (data: string) => typed.push(data),
     readScreenTail: () => state.screen,
   } as unknown as PaneInputBridge
   // The card as RichOutputView docks it: inside one pane's .rich-view, above
@@ -51,7 +54,7 @@ function card(agent: string, screen: string, status = 'awaiting') {
     },
     { global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } }, attachTo: document.body }
   )
-  return { w: wrapper, typed, state, displayStatus }
+  return { w: wrapper, typed, typedAsLine, state, displayStatus }
 }
 
 async function settle(): Promise<void> {
@@ -268,6 +271,18 @@ describe('RichPromptCard', () => {
     wrapper = undefined
     expect(liveScreenShownElsewhere('p1')).toBe(false)
   })
+  it('answers with prompt keys, never as a line being typed, so no draft is left in the input box', async () => {
+    const { w, typed, typedAsLine } = card('claude', MULTI)
+    await nextTick()
+    await w.findAll('[data-testid="rich-prompt-option"]')[0].trigger('click')
+    await settle()
+    await w.find('[data-testid="rich-prompt-submit"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="rich-prompt-card"]').trigger('keydown', { key: 'ArrowDown' })
+    expect(typed.length).toBeGreaterThan(0)
+    expect(typedAsLine).toEqual([])
+  })
+
   describe('what it picked', () => {
     const picked = (w: VueWrapper) => (w.findComponent(RichPromptCard).emitted('picked') ?? []).map((e) => e[0])
 

@@ -21,7 +21,7 @@ function view(status: string, turns: RichTurn[]) {
   const displayStatus = ref(status)
   const b = {
     paneId: 'p1', agentKey: ref('antigravity'), displayStatus,
-    typeKeys: vi.fn(), typeNewline: vi.fn(), insertText: vi.fn(() => true), interrupt: vi.fn(async () => true), stop: vi.fn(),
+    typeKeys: vi.fn(), answerKeys: vi.fn(), typeNewline: vi.fn(), insertText: vi.fn(() => true), interrupt: vi.fn(async () => true), stop: vi.fn(),
     draftText: () => '', readScreenTail: () => SCREEN, readVisibleScreen: () => SCREEN, readStyledScreen: () => [],
     onScreenChange: () => () => {}, cursorKeysApplication: () => false, fontSize: ref(13),
     saveClipboardImage: vi.fn(async () => null), drop: vi.fn(async () => {}), contextMenu: vi.fn(), openPath: vi.fn(), focusTerminal: vi.fn(),

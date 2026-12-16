@@ -742,6 +742,7 @@ provide(paneInputKey, {
   agentKey: computed(() => props.agentKey ?? ''),
   displayStatus: computed(() => String(displayStatus.value ?? '')),
   typeKeys: (data) => terminal.typeKeys(data),
+  answerKeys: (data) => terminal.answerKeys(data),
   typeNewline: () => terminal.typeNewline(),
   insertText: (text, opts) => terminal.insertText(text, opts),
   interrupt: () => terminal.interrupt(),
