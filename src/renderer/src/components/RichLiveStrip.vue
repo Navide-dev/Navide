@@ -12,7 +12,7 @@ import { readXtermTheme } from '@navide/plugin-ui'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { trimScreenRows, type ScreenRow } from '@navide/terminal'
 import { paneInputKey } from '../composables/usePaneInputBridge'
-import { liveScreenShownElsewhere, presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
+import { inputBoxRows, liveScreenShownElsewhere, presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
 import { stripKeyAction } from '../lib/liveScreenKeys'
 import { readMenu } from '../lib/paneAnswerKeys'
 import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
@@ -76,7 +76,10 @@ function read(): void {
   // Styled rows only while shown: a folded row pays for one text read.
   if (!shown.value) return
   theme.value = readXtermTheme()
-  rows.value = trimScreenRows(bridge.readStyledScreen())
+  // The CLI's own input box is left out: the view has its own input box.
+  const screen = trimScreenRows(bridge.readStyledScreen())
+  const box = inputBoxRows(screen.map((row) => row.runs.map((run) => run.text).join('')))
+  rows.value = box.size ? trimScreenRows(screen.filter((_, i) => !box.has(i))) : screen
   void nextTick(() => {
     const el = scroller.value
     if (el && pinnedToBottom) el.scrollTop = el.scrollHeight
