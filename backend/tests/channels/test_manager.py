@@ -1520,7 +1520,7 @@ async def test_relay_buttons_via_callback_and_question_option(env: Env) -> None:
         callback_data=f"nv1:{rid}:2"))
     await env.m.wait_idle()
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 2"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 2「Discard」"
 
 
 async def test_relay_rejects_stranger_and_reports_seam_error(env: Env) -> None:

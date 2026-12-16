@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Выбрано: {label}",
       "unconfirmed": "Не подтверждено",
       "unsent": "Не отправлено",
       "mark-tooltip": "Эта панель запускает агента через Agent Client Protocol (ACP): Navide рисует разговор вместо собственного экрана CLI.",
@@ -857,7 +858,8 @@
         "text-placeholder": "Введите ответ",
         "send-text": "Отправить",
         "yes": "Да",
-        "no": "Нет"
+        "no": "Нет",
+        "picked": "Выбрано: {label}"
       },
       "live": {
         "title": "Экран в реальном времени",

@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Đã chọn: {label}",
       "unconfirmed": "Chưa xác nhận",
       "unsent": "Chưa gửi",
       "mark-tooltip": "Pane này chạy agent qua Agent Client Protocol (ACP): Navide tự vẽ cuộc trò chuyện thay vì màn hình riêng của CLI.",
@@ -857,7 +858,8 @@
         "text-placeholder": "Nhập câu trả lời",
         "send-text": "Gửi",
         "yes": "Có",
-        "no": "Không"
+        "no": "Không",
+        "picked": "Đã chọn: {label}"
       },
       "live": {
         "title": "Màn hình trực tiếp",

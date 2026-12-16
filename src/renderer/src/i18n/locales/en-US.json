@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Picked: {label}",
       "unconfirmed": "Not confirmed",
       "unsent": "Not sent",
       "mark-tooltip": "This pane runs its agent over the Agent Client Protocol (ACP): Navide draws the conversation instead of the CLI's own screen.",
@@ -857,7 +858,8 @@
         "text-placeholder": "Type your answer",
         "send-text": "Send",
         "yes": "Yes",
-        "no": "No"
+        "no": "No",
+        "picked": "Picked: {label}"
       },
       "live": {
         "title": "Live screen",

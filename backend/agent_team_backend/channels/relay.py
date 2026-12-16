@@ -113,7 +113,7 @@ COMPUTER_ONLY = "這題需要在電腦上操作（多選／自由輸入）"
 # "yes" / "no" stay as typed: they are what parse_answer reads.
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
-        "allow": "允許", "deny": "拒絕", "option": "選項 {n}", "sep": "、",
+        "allow": "允許", "deny": "拒絕", "option": "選項 {n}", "labeled": "{option}「{label}」", "sep": "、",
         "with_free": "（含自由輸入）", "free": "（自由輸入）",
         "invalid_hint": "⚠️ 請回覆有效的選項編號：{hint}", "invalid": "⚠️ 請回覆有效的選項編號",
         "prompt_head": "⏸ 分格需要確認（{kind}）",
@@ -148,7 +148,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "第 {n}／{m} 題",
     },
     "en-US": {
-        "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
+        "allow": "Allow", "deny": "Deny", "option": "Option {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
         "with_free": " (with free text)", "free": " (free text)",
         "invalid_hint": "⚠️ Reply with a valid option number: {hint}", "invalid": "⚠️ Reply with a valid option number",
         "prompt_head": "⏸ The pane needs a confirmation ({kind})",
@@ -183,7 +183,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "Question {n} of {m}",
     },
     "ja-JP": {
-        "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
+        "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "labeled": "{option}「{label}」", "sep": "、",
         "with_free": "（自由入力あり）", "free": "（自由入力）",
         "invalid_hint": "⚠️ 有効な選択肢の番号で返信してください：{hint}", "invalid": "⚠️ 有効な選択肢の番号で返信してください",
         "prompt_head": "⏸ pane が確認を求めています（{kind}）",
@@ -218,7 +218,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "{m} 問中 {n} 問目",
     },
     "zh-CN": {
-        "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
+        "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "labeled": "{option}“{label}”", "sep": "、",
         "with_free": "（含自由输入）", "free": "（自由输入）",
         "invalid_hint": "⚠️ 请回复有效的选项编号：{hint}", "invalid": "⚠️ 请回复有效的选项编号",
         "prompt_head": "⏸ 分格需要确认（{kind}）",
@@ -253,7 +253,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "第 {n}／{m} 题",
     },
     "ko-KR": {
-        "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
+        "allow": "허용", "deny": "거부", "option": "옵션 {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
         "with_free": " (직접 입력 포함)", "free": " (직접 입력)",
         "invalid_hint": "⚠️ 유효한 옵션 번호로 답해 주세요: {hint}", "invalid": "⚠️ 유효한 옵션 번호로 답해 주세요",
         "prompt_head": "⏸ pane이 확인을 기다려요 ({kind})",
@@ -288,7 +288,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "{m}문항 중 {n}번째",
     },
     "es-ES": {
-        "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
+        "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "labeled": "{option} «{label}»", "sep": ", ",
         "with_free": " (con texto libre)", "free": " (texto libre)",
         "invalid_hint": "⚠️ Responde con un número de opción válido: {hint}", "invalid": "⚠️ Responde con un número de opción válido",
         "prompt_head": "⏸ El pane necesita una confirmación ({kind})",
@@ -323,7 +323,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "Pregunta {n} de {m}",
     },
     "fr-FR": {
-        "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
+        "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "labeled": "{option} « {label} »", "sep": ", ",
         "with_free": " (avec texte libre)", "free": " (texte libre)",
         "invalid_hint": "⚠️ Répondez avec un numéro d’option valide\u00a0: {hint}", "invalid": "⚠️ Répondez avec un numéro d’option valide",
         "prompt_head": "⏸ Le pane demande une confirmation ({kind})",
@@ -358,7 +358,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "Question {n} sur {m}",
     },
     "de-DE": {
-        "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
+        "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "labeled": "{option} „{label}“", "sep": ", ",
         "with_free": " (mit Freitext)", "free": " (Freitext)",
         "invalid_hint": "⚠️ Antworte mit einer gültigen Optionsnummer: {hint}", "invalid": "⚠️ Antworte mit einer gültigen Optionsnummer",
         "prompt_head": "⏸ Das pane braucht eine Bestätigung ({kind})",
@@ -393,7 +393,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "Frage {n} von {m}",
     },
     "pt-BR": {
-        "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
+        "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
         "with_free": " (com texto livre)", "free": " (texto livre)",
         "invalid_hint": "⚠️ Responda com um número de opção válido: {hint}", "invalid": "⚠️ Responda com um número de opção válido",
         "prompt_head": "⏸ O pane precisa de uma confirmação ({kind})",
@@ -428,7 +428,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "Pergunta {n} de {m}",
     },
     "ru-RU": {
-        "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
+        "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "labeled": "{option} «{label}»", "sep": ", ",
         "with_free": " (со свободным вводом)", "free": " (свободный ввод)",
         "invalid_hint": "⚠️ Ответьте допустимым номером варианта: {hint}", "invalid": "⚠️ Ответьте допустимым номером варианта",
         "prompt_head": "⏸ Pane ждёт подтверждения ({kind})",
@@ -463,7 +463,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "question_step": "Вопрос {n} из {m}",
     },
     "vi-VN": {
-        "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
+        "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
         "with_free": " (kèm nhập tự do)", "free": " (nhập tự do)",
         "invalid_hint": "⚠️ Hãy trả lời bằng số lựa chọn hợp lệ: {hint}", "invalid": "⚠️ Hãy trả lời bằng số lựa chọn hợp lệ",
         "prompt_head": "⏸ Pane cần xác nhận ({kind})",
@@ -857,13 +857,36 @@ def answer_payload(request: RelayRequest, choice: str, text: str = "") -> dict[s
     return {"kind": "question", "option": numbers[0], **({"text": text} if text else {})}
 
 
-def describe_answer(answer: dict[str, Any], lang: str = DEFAULT_LANGUAGE) -> str:
+#: The longest option text an answer note quotes.
+_LABEL_MAX = 80
+
+
+def _picked_label(options: list[str] | None, n: int) -> str:
+    """Row ``n`` of ``options`` as the note quotes it, or "" for a row it does not
+    quote (out of range, or a free-text row: its text is the answer)."""
+    if not options or not 1 <= n <= len(options) or is_free_text(options[n - 1]):
+        return ""
+    label = option_text(_MULTI_SELECT_RE.sub("", options[n - 1]).strip())
+    return label if len(label) <= _LABEL_MAX else label[:_LABEL_MAX - 1] + "…"
+
+
+def describe_answer(answer: dict[str, Any], lang: str = DEFAULT_LANGUAGE, options: list[str] | None = None) -> str:
+    """What an answer says on its card and in its reply. Given the menu's
+    ``options``, a picked row is quoted after its number."""
     if answer["kind"] == "permission":
         return text(lang, "allow" if answer["choice"] == "allow" else "deny")
     if answer["kind"] == "multi":
-        picked = text(lang, "sep").join(str(n) for n in answer["options"])
-        return text(lang, "option", n=picked) + (text(lang, "with_free") if answer.get("text") else "")
-    return text(lang, "option", n=answer["option"]) + (text(lang, "free") if answer.get("text") else "")
+        sep = text(lang, "sep")
+        picked = text(lang, "option", n=sep.join(str(n) for n in answer["options"]))
+        labels = sep.join(label for label in (_picked_label(options, n) for n in answer["options"]) if label)
+        if labels:
+            picked = text(lang, "labeled", option=picked, label=labels)
+        return picked + (text(lang, "with_free") if answer.get("text") else "")
+    picked = text(lang, "option", n=answer["option"])
+    label = _picked_label(options, answer["option"])
+    if label:
+        picked = text(lang, "labeled", option=picked, label=label)
+    return picked + (text(lang, "free") if answer.get("text") else "")
 
 
 def invalid_reply(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:

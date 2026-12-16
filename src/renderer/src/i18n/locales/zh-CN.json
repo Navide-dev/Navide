@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "已选：{label}",
       "unconfirmed": "未确认",
       "unsent": "未发送",
       "mark-tooltip": "这个分格通过 Agent Client Protocol（ACP）运行 agent：对话由 Navide 绘制，而不是 CLI 自己的界面。",
@@ -857,7 +858,8 @@
         "text-placeholder": "输入你的回答",
         "send-text": "发送",
         "yes": "是",
-        "no": "否"
+        "no": "否",
+        "picked": "已选：{label}"
       },
       "live": {
         "title": "实时画面",
