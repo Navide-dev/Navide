@@ -28879,7 +28879,7 @@ function onResourceJump(paneId: string): void {
 }
 
 /** A user's reclaim of several idle panes at once (the project menu, a run
- *  group's menu) asks first, in the words of "Reclaim now". */
+ *  group's menu, "Reclaim Selected") asks first, in the words of "Reclaim now". */
 async function confirmReclaim(count: number): Promise<boolean> {
   const dialog = reclaimNowConfirmDialog(i18n.global.t, count)
   return notifyRestore.confirm(dialog.message, dialog)
@@ -29738,7 +29738,10 @@ async function reclaimPaneFromMenu(paneId: string): Promise<void> {
 
 async function reclaimSelectedFromMenu(): Promise<void> {
   const ids = [...ctxTargetIds.value]
+  // Read before the menu closes: the count is the one the item showed.
+  const count = ctxReclaimableIds.value.length
   closePaneCtxMenu()
+  if (count && !(await confirmReclaim(count))) return
   if (await reclaimPanesNow(ids, true)) return
   notifyRestore.toast(i18n.global.t('resource.reclaim-blocked'), { type: 'info' })
 }
