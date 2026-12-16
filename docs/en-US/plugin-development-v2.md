@@ -2709,21 +2709,22 @@ someone it is not.
   `CDP_ERROR` (`credential-fill-in-progress`), and the fill stops if script
   runs in the page or the page leaves the site. Once filled, the agent reads the
   password back nowhere: until the page is replaced (a submit that loads a
-  new document, a reload), reads are masked in two layers: by field first
-  (in a `DOMSnapshot.captureSnapshot` the value, input value and text value
-  of every `type=password` field, every field with `autocomplete`
-  `current-password` or `new-password`, and the field the vault filled; in
-  an `Accessibility.getFullAXTree` the value of those same nodes), so a
-  value the page rewrote is masked too; then every `cdp` result has the
-  filled password text replaced by `••••••`. Script (`Runtime.evaluate`,
-  `Runtime.callFunctionOn`) is `CAPABILITY_DENIED` (`credential-filled`)
-  until a new document loads, whatever the fields hold then (the agent's own
-  input could alter the value). A form that signs in without loading a new
-  document keeps script refused until the agent or the user reloads. Until
-  then screenshots are refused too (`Page.captureScreenshot` is
-  `CAPABILITY_DENIED`, `credential-filled`) and `web.capture` returns an
-  empty image: pixels cannot be masked reliably, and a page's "show
-  password" button would draw the value in clear. The saved origin is kept in
+  new document, a reload), only commands that drive the page run (`Input.*`,
+  `DOM.focus`, `DOM.getBoxModel`, `DOM.resolveNode`,
+  `DOM.scrollIntoViewIfNeeded`, `DOM.setFileInputFiles` and `Page.navigate`,
+  `Page.navigateToHistoryEntry`, `Page.getNavigationHistory`,
+  `Page.handleJavaScriptDialog`). Everything that can carry the page's text
+  back (`DOMSnapshot.captureSnapshot`, `Accessibility.getFullAXTree`,
+  script, `Page.captureScreenshot`, and any read method added later) is
+  `CAPABILITY_DENIED` (`credential-filled`), and so is a read already in
+  flight when the fill landed; `web.capture` returns an empty image. This is
+  an allowlist on purpose: masking reads field by field kept missing places
+  a page draws the value (a "show password" button, shadow text, layout
+  text, pixels), and the agent's own input can alter the value past any text
+  match. The masking stays as a second layer: password-like and filled
+  fields by node, then the filled password text replaced by `••••••` in
+  every result. A form that signs in without loading a new document keeps
+  these refused until the agent or the user reloads. The saved origin is kept in
   the system store item too, so an edited index cannot send a sign-in to
   another site.
 - **Views follow the package.** Disabling or removing the package destroys all
