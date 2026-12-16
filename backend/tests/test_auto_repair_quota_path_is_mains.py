@@ -214,9 +214,15 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: dispatch fix/agy-usage-interval-30m-0258): CLI_USAGE_READ_INTERVAL, the wait
 #: after an ``agy usage`` read, goes from 15 to 30 minutes. Claude's panel read
 #: interval, the poll order, what is read and the failover notices are unchanged.
+#: usage_service was updated deliberately in 0.2.58 (user, 12-16 21:02, Navide指揮
+#: R7 a, feat/quota-reset-persist-0258): a successful read of another vendor's
+#: active account is saved to usage-cache.json through _cache_safe_snapshot
+#: (figures, reset times, plan name; never errors or tokens), and _load_cache
+#: restores every vendor's accounts instead of only Claude's. What is read,
+#: when, switch decisions, credentials and failover are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "ea0264d394ded2c5645a21beb91f8f5f47a994bf062c4072a8c5b50d7b97a7c4", D7_LOGIN_FUNCTIONS,
+        "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
         "9778e83c681c8dfd2f776660e64d4acf7bcce50981f0224f5c7b2b769dac8606", frozenset(),
