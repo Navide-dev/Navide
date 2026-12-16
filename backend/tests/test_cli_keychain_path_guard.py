@@ -36,7 +36,12 @@ PINNED = {
     # one caller passing ``argv_hex_if_oversized`` — Claude Code's own live
     # item (commander decision 2026-12-16, pending a VM-verified
     # Security.framework replacement).
-    "CredentialVault._keychain_write": "84cf58097bf6e153c887026e35cd7dd7518e7eb9c93fb09bf95a3415cfaa5521",
+    # Re-pinned again 2026-12-16 per the same plan (receipt
+    # uc_sOAYvpv4KOeT4jMfq9eCCg): the comment now names the second caller
+    # allowed the argv fallback, write_claude_login (Claude Code's account-dir
+    # item, read verbatim; commander decision 2026-12-16, pending a
+    # VM-verified Security.framework replacement). Code unchanged.
+    "CredentialVault._keychain_write": "fa208665369696c7d1a0192f0a477ca833eebdaab8c4674072d2098143feeee3",
     "CredentialVault._keychain_delete": "b288dc4e76b41871a5c7fd9166b26dd5908c94279f693a100889c510dc925264",
     "CredentialVault.app_secret_path": "5202557703ddd1f9bebae65a6aeef4964616c976129ec6a21269568704fda799",
     "CredentialVault.app_secret_service": "010a5bb31525a00691deb93dd60d4e33323a87278fb026528b2adaef0e20058e",
@@ -67,8 +72,16 @@ PINNED = {
     # secret store (``read_slot_document`` / ``_write_slot_document``), same
     # item naming as claude's slot; claude's own slot item splits a login too
     # long for one `security -i` line over part items instead of the argv.
-    "CredentialVault.read_slot": "c6f99a2cacd7dc25d152835ee25a2edfdcaf08295a5f4a1b27e6c9f8c8ffe4e7",
-    "CredentialVault.write_slot": "80b59a1cd969b8f5d0be1dd8b370c99ba57eef0be3866902d18155d88941c1e6",
+    # Re-pinned 2026-12-16 per the same plan cli-token_629f43 (approved
+    # 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg; 0.2.58 line B,
+    # standard 1 "one config folder per account"): once codex / kimi accounts
+    # have their own config homes (``account_home_single_login``, packaged
+    # app only), a login account's slot read returns its home's login and its
+    # slot write is a no-op — early returns ahead of the unchanged store /
+    # file paths, as for claude above. API key accounts and every other
+    # vendor take the old code.
+    "CredentialVault.read_slot": "ccf405e479bfc0fa26b05d889968919afb7befb12805230c018834a3d16e2ce8",
+    "CredentialVault.write_slot": "21e39a427ed546862656f33049870f21b4429a8cfb30f526dc6f20b46cfb1035",
 }
 
 #: The owner-only file writer slots use off macOS (and on macOS for files), as
@@ -103,6 +116,28 @@ def _fingerprints() -> dict[str, str]:
 
 def test_the_cli_credential_keychain_functions_are_unchanged():
     assert _fingerprints() == PINNED
+
+
+def test_only_claude_codes_own_items_may_go_on_the_argv():
+    """``argv_hex_if_oversized=True`` puts an oversized secret on the argv.
+    Exactly two callers may pass it: Claude Code's live item (write_live) and
+    an account dir's item (write_claude_login), both read verbatim by Claude
+    Code and so impossible to split (commander decision 2026-12-16)."""
+    source = Path(inspect.getsourcefile(credential_vault)).read_text(encoding="utf-8")
+    callers: list[str] = []
+    for node in ast.parse(source).body:
+        members = node.body if isinstance(node, ast.ClassDef) else [node]
+        for member in members:
+            if not isinstance(member, ast.FunctionDef):
+                continue
+            for call in ast.walk(member):
+                if isinstance(call, ast.Call) and any(
+                    kw.arg == "argv_hex_if_oversized"
+                    and not (isinstance(kw.value, ast.Constant) and kw.value.value is False)
+                    for kw in call.keywords
+                ):
+                    callers.append(member.name)
+    assert sorted(callers) == ["write_claude_login", "write_live"]
 
 
 def test_the_owner_only_file_writer_is_unchanged():
