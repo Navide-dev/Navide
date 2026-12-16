@@ -98,7 +98,9 @@ DELETE_VERBS = ("remove", "delete", "purge")
 #: Changes that cannot be undone: asked on the card even with the user's own
 #: instruction, so the person sees that before it happens.
 #: A yanked plugin version is not brought back: new installs never get it again.
-ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", "plugin_version.yank", *sorted(IRREVERSIBLE_DELETES))
+#: Deleting a plan moves it to the Trash, but is asked on the card all the same.
+ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", "plugin_version.yank", "plan.delete",
+              *sorted(IRREVERSIBLE_DELETES))
 NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
@@ -402,7 +404,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     if receipt is not None and kind in BUTTON_ONLY_KINDS:
         why = "only the user's press on the card confirms this"
     elif receipt is not None:
-        if kind in ALWAYS_ASK:
+        if kind == "plan.delete":
+            why = "deleting a plan is asked on the card even with an instruction"
+        elif kind in ALWAYS_ASK:
             why = "this cannot be undone, so it is asked on the card even with an instruction"
         elif ask_why:
             why = ask_why
@@ -805,7 +809,9 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         rec.status, rec.error = "failed", str(err)
         await run_in_db_thread(_audit_items, rec, "failed", chosen)
         await _announce(rec)
-        return {"ok": False, "error_code": "apply-failed", "error": str(err)}
+        reason = getattr(err, "code", "")
+        return {"ok": False, "error_code": "apply-failed", "error": str(err),
+                **({"reason_code": reason} if isinstance(reason, str) and reason else {})}
     if any(r.get("error") == STILL_WORKING for r in results):
         # Still being carried out elsewhere: settled from there, as a request
         # still pending (its buttons stay spent).

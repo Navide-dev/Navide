@@ -145,7 +145,7 @@ async def test_one_instruction_deletes_any_number_of_schedules(gate) -> None:
 
 
 IRREVERSIBLE_DELETES = ["channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove",
-                    "plugin.purge", "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete"]
+                    "plugin.purge", "share.purge", "plan_note.delete", "plan_todo.delete"]
 
 
 @pytest.mark.parametrize("kind", IRREVERSIBLE_DELETES)
@@ -166,6 +166,23 @@ async def test_a_delete_that_cannot_be_undone_asks_even_with_a_receipt(gate, kin
     assert "刪了就不能復原。" in zh and "thing one" in zh
     assert "Once deleted, this can't be undone." in en
     assert "刪了就不能復原。" in change_gate_text.window_card(req, "zh-TW")["notes"]
+
+
+async def test_a_plan_delete_says_the_trash_and_still_asks_with_a_receipt(gate) -> None:
+    from agent_team_backend import change_gate_text
+
+    assert "plan.delete" not in change_gate_text.IRREVERSIBLE_DELETES
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "刪掉", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.delete", "x", [{"id": "t1", "label": "Plan A"}],
+                                gate["ws"], rid, _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == [], out
+    req = gate["seen"]["announced"][-1]
+    zh, en = change_gate_text.card_text(req, "zh-TW"), change_gate_text.card_text(req, "en")
+    assert "移至垃圾桶" in zh and "不能復原" not in zh
+    assert "to the Trash" in en and "can't be undone" not in en
+    assert change_gate_text.summary_text({"kind": "plan.delete", "items": [{"id": "t1", "label": "Plan A"}]},
+                                         "zh-TW").startswith("已將計畫移至垃圾桶")
 
 
 async def test_a_schedule_delete_tells_it_can_be_restored_not_that_it_cannot(gate) -> None:
@@ -630,3 +647,63 @@ def test_the_permission_bypass_and_guard_loosening_are_ordinary_kinds() -> None:
     assert not change_gate.is_trust_kind("guard_allow.add_pattern")
     for kind in ("credential.update", "password.set", "key.rotate", "app_lock.disable", "bot_credential.set"):
         assert change_gate.is_trust_kind(kind)
+
+
+# ── what a press is answered with when the change did not go through ─────────
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_a_failure_the_user_can_act_on_says_why(lang) -> None:
+    from agent_team_backend import change_gate_text
+
+    update = change_gate_text.failure_text("PLUGIN_UPDATE_REQUIRED: raw text", lang, "PLUGIN_UPDATE_REQUIRED")
+    off = change_gate_text.failure_text("x", lang, "PLUGIN_TOOL_UNAVAILABLE")
+    assert update != change_gate_text.s("not_applied", lang) and "raw text" not in update
+    assert ("Navide 外掛「Plans」" if lang == "zh-TW" else "Navide plugin Plans") in update
+    assert off != update and off != change_gate_text.s("not_applied", lang)
+    # Any other error is still told only as not applied, never in its own words.
+    assert change_gate_text.failure_text("boom", lang, "SOMETHING_ELSE") == change_gate_text.s("not_applied", lang)
+    assert change_gate_text.failure_text("boom", lang) == change_gate_text.s("not_applied", lang)
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_a_press_is_answered_with_the_reason(lang) -> None:
+    from agent_team_backend import change_gate_text
+
+    why = change_gate_text.failure_text("", lang, "PLUGIN_UPDATE_REQUIRED")
+    failed = {"ok": True, "status": "completed",
+              "results": [{"id": "a", "ok": False, "error": "PLUGIN_UPDATE_REQUIRED: x",
+                           "error_code": "PLUGIN_UPDATE_REQUIRED"}]}
+    assert change_gate_text.result_text(failed, lang) == why
+    crashed = {"ok": False, "error_code": "apply-failed", "error": "x", "reason_code": "PLUGIN_UPDATE_REQUIRED"}
+    assert change_gate_text.result_text(crashed, lang) == why
+    assert change_gate_text.result_text({"ok": False, "error_code": "apply-failed", "error": "x"}, lang) == \
+        change_gate_text.s("not_applied", lang)
+
+
+async def test_a_crashed_change_hands_back_its_error_code(gate) -> None:
+    from agent_team_backend.fs_service import FsError
+
+    async def crash(_items: list) -> list:
+        raise FsError("nope", code="PLUGIN_UPDATE_REQUIRED")
+
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.rename", "x", [{"id": "t1", "label": "A"}],
+                                gate["ws"], "", crash)
+    decided = await change_gate.decide(out["request_id"], True)
+    assert decided["error_code"] == "apply-failed" and decided["reason_code"] == "PLUGIN_UPDATE_REQUIRED", decided
+
+
+def test_the_chat_and_the_desktop_card_say_the_same() -> None:
+    import json
+    from pathlib import Path
+
+    from agent_team_backend import change_gate_text
+
+    locales = Path(__file__).resolve().parents[2] / "src/renderer/src/i18n/locales"
+    keys = {"PLUGIN_UPDATE_REQUIRED": "reason-plugin-update-required",
+            "PLUGIN_TOOL_UNAVAILABLE": "reason-plugin-tool-unavailable"}
+    assert set(keys) == change_gate_text.FAILURE_CODES
+    for lang, file in (("zh-TW", "zh-TW.json"), ("en", "en-US.json")):
+        card = json.loads((locales / file).read_text(encoding="utf-8"))["change-card"]
+        for code, key in keys.items():
+            assert card[key] == change_gate_text.failure_text("", lang, code)

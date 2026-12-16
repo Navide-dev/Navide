@@ -14274,6 +14274,8 @@
     "minutes-ago": "{n} phút trước",
     "error-failed": "Thay đổi chưa được thực hiện.",
     "error-send": "Không gửi được. Hãy thử lại.",
+    "reason-plugin-update-required": "Chưa áp dụng: cần cập nhật plugin Navide “Plans”. Hãy cập nhật trên trang Plugin Navide rồi thử lại.",
+    "reason-plugin-tool-unavailable": "Chưa áp dụng: plugin Navide “Plans” đang tắt. Hãy bật trên trang Plugin Navide rồi thử lại.",
     "open-document": "Mở tài liệu"
   },
   "pipelineFlow": {

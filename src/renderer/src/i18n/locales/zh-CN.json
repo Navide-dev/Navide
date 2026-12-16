@@ -14274,6 +14274,8 @@
     "minutes-ago": "{n} 分钟前",
     "error-failed": "没有执行成功。",
     "error-send": "没有发送出去，请再试一次。",
+    "reason-plugin-update-required": "未应用：需要先更新 Navide 插件“Plans”，请到“Navide 插件”页面更新后再试一次。",
+    "reason-plugin-tool-unavailable": "未应用：Navide 插件“Plans”已停用，请到“Navide 插件”页面启用后再试一次。",
     "open-document": "打开文档"
   },
   "pipelineFlow": {

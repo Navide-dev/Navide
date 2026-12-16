@@ -799,6 +799,20 @@ def plans_handoff_claimed(duty: str) -> bool:
     )
 
 
+def plans_agent_method_offered(method: str) -> bool | None:
+    """Whether the running Plans package offers ``method`` to agents, as an
+    authenticated Host session registered it. None when no Host session says
+    (none registered, or its Plans backend is not up): the call itself then
+    finds out, as it always has."""
+    said = [
+        session.plans_agent_methods for session in list(_SESSIONS)
+        if not session.dead and session.host_authenticated and session.plans_agent_methods is not None
+    ]
+    if not said:
+        return None
+    return any(method in methods for methods in said)
+
+
 def navide_window_proof_matches(challenge: str, proof: Any) -> bool:
     """Whether `proof` answers this connection's window challenge: main
     returns HMAC-SHA256(host token, "navide-window/v2\\0" + challenge) to its
@@ -893,6 +907,9 @@ class Session:
         self.disabled_plugins: frozenset[str] = frozenset()
         # Plans duties a first-party Plans package took over (plans_handoff).
         self.plans_handoff: frozenset[str] = frozenset()
+        # The agent methods the running Plans package offers, as the Host
+        # registered them (plans_agent_methods); None: the Host did not say.
+        self.plans_agent_methods: frozenset[str] | None = None
         # Set by `ui.invoke.ready`: only a main window runs the UI action bus,
         # while plugin, editor and manager windows share this server and never
         # answer a ui.invoke.request. unicast_any picks among these alone, the

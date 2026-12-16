@@ -215,6 +215,19 @@ def _valid_plans_handoff(value: object) -> bool:
     )
 
 
+#: A Plans agent method name, as the Host registers what the running Plans
+#: package offers agents (plans_agent_methods).
+_PLANS_METHOD_RE = re.compile(r"^plans\.[a-z][a-z0-9_]{0,63}$")
+
+
+def _valid_plans_agent_methods(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) <= 128
+        and all(isinstance(item, str) and _PLANS_METHOD_RE.fullmatch(item) for item in value)
+    )
+
+
 @handler("host.register")
 async def host_register(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Authenticate Electron's private Host WebSocket session."""
@@ -228,10 +241,12 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
             "features" in payload
             and (
                 not isinstance(payload["features"], dict)
-                or set(payload["features"]) - {"plans_backend_v2", "disabled_plugins", "plans_handoff"}
+                or set(payload["features"]) - {
+                    "plans_backend_v2", "disabled_plugins", "plans_handoff", "plans_agent_methods"}
                 or not isinstance(payload["features"].get("plans_backend_v2", False), bool)
                 or not _valid_disabled_plugins(payload["features"].get("disabled_plugins", []))
                 or not _valid_plans_handoff(payload["features"].get("plans_handoff", []))
+                or not _valid_plans_agent_methods(payload["features"].get("plans_agent_methods", []))
             )
         )
     ):
@@ -239,6 +254,7 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
         session.plans_backend_v2 = False
         session.disabled_plugins = frozenset()
         session.plans_handoff = frozenset()
+        session.plans_agent_methods = None
         await session.send_json(
             make_error(msg_id, msg_type, "UNAUTHORIZED", "Host session authentication failed")
         )
@@ -250,6 +266,8 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
     session.disabled_plugins = frozenset(features.get("disabled_plugins", []) if isinstance(features, dict) else [])
     app.note_host_disabled_plugins(session.disabled_plugins)
     session.plans_handoff = frozenset(features.get("plans_handoff", []) if isinstance(features, dict) else [])
+    methods = features.get("plans_agent_methods") if isinstance(features, dict) else None
+    session.plans_agent_methods = frozenset(methods) if isinstance(methods, list) else None
     # A built-in plugin turned on or off changes tools/list: tell the panes
     # whose CLI acts on tools/list_changed (no one else is told anything).
     from .mcp_server import tools_list_changed

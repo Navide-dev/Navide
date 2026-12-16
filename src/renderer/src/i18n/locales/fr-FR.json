@@ -14274,6 +14274,8 @@
     "minutes-ago": "il y a {n} min",
     "error-failed": "La modification n’a pas abouti.",
     "error-send": "Envoi impossible. Réessayez.",
+    "reason-plugin-update-required": "Non appliqué : le plugin Navide « Plans » doit être mis à jour. Mettez-le à jour sur la page Plugins Navide, puis réessayez.",
+    "reason-plugin-tool-unavailable": "Non appliqué : le plugin Navide « Plans » est désactivé. Activez-le sur la page Plugins Navide, puis réessayez.",
     "open-document": "Ouvrir le document"
   },
   "pipelineFlow": {

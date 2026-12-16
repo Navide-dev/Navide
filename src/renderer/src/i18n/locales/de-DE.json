@@ -14274,6 +14274,8 @@
     "minutes-ago": "vor {n} Min.",
     "error-failed": "Die Änderung wurde nicht ausgeführt.",
     "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
+    "reason-plugin-update-required": "Nicht angewendet: Das Navide-Plug-in „Plans“ muss aktualisiert werden. Bitte auf der Seite „Navide-Plug-ins“ aktualisieren und erneut versuchen.",
+    "reason-plugin-tool-unavailable": "Nicht angewendet: Das Navide-Plug-in „Plans“ ist deaktiviert. Bitte auf der Seite „Navide-Plug-ins“ aktivieren und erneut versuchen.",
     "open-document": "Dokument öffnen"
   },
   "pipelineFlow": {
