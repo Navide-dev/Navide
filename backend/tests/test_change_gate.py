@@ -711,3 +711,16 @@ def test_the_chat_and_the_desktop_card_say_the_same() -> None:
         card = json.loads((locales / file).read_text(encoding="utf-8"))["change-card"]
         for code, key in keys.items():
             assert card[key] == change_gate_text.failure_text("", lang, code)
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en", "ja-JP"])
+def test_a_setting_set_to_a_list_still_gets_its_summary(lang: str) -> None:
+    """A list value has no carried-out note to look up; the summary is still
+    written and the change is not shown as a disclosure."""
+    from agent_team_backend import change_gate_text
+
+    payload = {"kind": "setting.set",
+               "items": [{"id": "k", "label": "k", "detail": {"setting": "agentTeam.someList", "to": ["a", "b"]}}]}
+    assert change_gate_text.summary_text(payload, lang)
+    assert change_gate_text.discloses("agentTeam.someList", ["a", "b"]) is False
+    assert change_gate_text.discloses("agentTeam.someMap", {"a": 1}) is False

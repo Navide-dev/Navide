@@ -574,7 +574,15 @@ def discloses(key: str, value: Any) -> bool:
     on is disclosed as YOLO is."""
     if key.startswith(_CLI_PERMISSION) and value == "force-on":
         return True
-    return (key, value) in _SETTING_DONE
+    return _setting_done(key, value) is not None
+
+
+def _setting_done(key: str, value: Any) -> dict[str, str] | None:
+    """The carried-out note for ``key`` set to ``value``; notes are keyed by
+    plain values, so a list or a mapping has none (and cannot be looked up)."""
+    if not isinstance(value, (bool, int, float, str, type(None))):
+        return None
+    return _SETTING_DONE.get((key, value))
 
 
 def _setting_done_lines(items: list[Any], code: str) -> list[str]:
@@ -584,7 +592,7 @@ def _setting_done_lines(items: list[Any], code: str) -> list[str]:
         if not isinstance(detail, dict) or not detail.get("setting"):
             continue
         key = str(detail["setting"])
-        done = _SETTING_DONE.get((key, detail.get("to")))
+        done = _setting_done(key, detail.get("to"))
         line = done[code] if done else ""
         if key.startswith(_CLI_PERMISSION) and detail.get("to") == "force-on":
             line = _CLI_FORCE_ON[code].format(cli=clean(key.removeprefix(_CLI_PERMISSION)))
