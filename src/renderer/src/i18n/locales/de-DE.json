@@ -10904,6 +10904,7 @@
       "batch-note": "Der {n} Chat wird benachrichtigt, dass er getrennt wurde. | Jeder der {n} Chats wird benachrichtigt, dass er getrennt wurde.",
       "partial": "{n} konnten nicht gelöst werden:",
       "bound-at": "gebunden {at}",
+      "group-chat": "Gruppenchat",
       "focus-no-window": "„{name}“ ist in keinem Fenster geöffnet.",
       "focus-failed": "Sprung zum Bereich fehlgeschlagen: {error}"
     },
@@ -14013,6 +14014,8 @@
       "budget": "Budget pro Stunde (Tokens)",
       "offline": "Wenn die Leitung offline ist",
       "modes": "Was jedes Mitglied empfängt",
+      "channel": "Messenger",
+      "channel-hint": "Nach dem Verbinden erscheinen die Nachrichten von hier in diesem Chat, und was du dort sendest, landet hier.",
       "delete": "Chat löschen",
       "delete-confirm": "Die Nachrichten des Chats werden entfernt. Die Bereiche der Mitglieder bleiben unberührt.",
       "cancel": "Abbrechen",

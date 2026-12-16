@@ -10904,6 +10904,7 @@
       "batch-note": "The {n} chat will be told it was disconnected. | Each of the {n} chats will be told it was disconnected.",
       "partial": "{n} could not be unbound:",
       "bound-at": "bound {at}",
+      "group-chat": "Group chat",
       "focus-no-window": "“{name}” is not open in any window.",
       "focus-failed": "Could not jump to the pane: {error}"
     },
@@ -14013,6 +14014,8 @@
       "budget": "Hourly budget (tokens)",
       "offline": "When the commander is offline",
       "modes": "What each member receives",
+      "channel": "Messaging app",
+      "channel-hint": "Once connected, messages here appear in that chat, and what you send there is posted here.",
       "delete": "Delete chat",
       "delete-confirm": "This removes the chat's messages. The member panes are not affected.",
       "cancel": "Cancel",

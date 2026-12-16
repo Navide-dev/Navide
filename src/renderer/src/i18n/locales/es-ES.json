@@ -10904,6 +10904,7 @@
       "batch-note": "Se avisará al chat de que se ha desconectado. | Se avisará a cada uno de los {n} chats de que se ha desconectado.",
       "partial": "No se pudieron desvincular {n}:",
       "bound-at": "vinculado {at}",
+      "group-chat": "Chat de grupo",
       "focus-no-window": "«{name}» no está abierto en ninguna ventana.",
       "focus-failed": "No se pudo saltar al pane: {error}"
     },
@@ -14013,6 +14014,8 @@
       "budget": "Presupuesto por hora (tokens)",
       "offline": "Cuando el coordinador está sin conexión",
       "modes": "Qué recibe cada miembro",
+      "channel": "App de mensajería",
+      "channel-hint": "Al conectarla, los mensajes de aquí aparecen en ese chat, y lo que envíes allí se publica aquí.",
       "delete": "Eliminar chat",
       "delete-confirm": "Se eliminan los mensajes del chat. Los paneles de los miembros no cambian.",
       "cancel": "Cancelar",

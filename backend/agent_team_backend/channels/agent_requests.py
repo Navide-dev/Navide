@@ -199,6 +199,10 @@ async def _apply(manager: Any, record: dict[str, Any]) -> dict[str, Any]:
     kind = record["kind"]
     if kind == "bot-remove":
         return await manager.remove(t["platform"], t["account"])
+    if kind == "bind" and t.get("group_chat_id"):
+        # A group chat's level is not on the card either: a new binding gets its default.
+        return await manager.group_chats.bind(t["group_chat_id"], t["platform"], t["mode"], t["chat_id"],
+                                              t["thread_id"], t["title"], account=t["account"] or DEFAULT_ACCOUNT)
     if kind == "bind":
         # The card does not show a verbosity, so the agent's choice is not taken:
         # a new binding gets the default, a re-bind keeps the pane's level.

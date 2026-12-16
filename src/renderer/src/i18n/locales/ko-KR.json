@@ -10904,6 +10904,7 @@
       "batch-note": "채팅 {n}개에 각각 연결이 끊겼다고 알려요.",
       "partial": "{n}개를 해제하지 못했어요:",
       "bound-at": "{at}에 연결됨",
+      "group-chat": "그룹 채팅",
       "focus-no-window": "“{name}”이(가) 어떤 창에도 열려 있지 않아요.",
       "focus-failed": "pane으로 이동하지 못했어요: {error}"
     },
@@ -14013,6 +14014,8 @@
       "budget": "시간당 예산 (tokens)",
       "offline": "지휘가 오프라인일 때",
       "modes": "멤버별 수신 방식",
+      "channel": "메신저",
+      "channel-hint": "연결하면 여기의 발언이 그 채팅방에 표시되고, 거기서 보낸 메시지도 여기에 올라옵니다.",
       "delete": "채팅 삭제",
       "delete-confirm": "메시지 기록도 함께 삭제됩니다. 멤버 패널에는 영향이 없습니다.",
       "cancel": "취소",

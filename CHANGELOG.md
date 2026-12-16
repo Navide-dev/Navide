@@ -6,6 +6,8 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Added
 
+- Connect a group chat to a Telegram topic (or a whole group) from the group chat's settings. Its messages appear there, each headed by who said it, at one of the same four levels as a pane's chat (standard by default: every member's message, no PASS or system lines); you can change the level later from the same place or with **/verbosity** in the topic. What someone you let in writes there is posted as you, sent on by @-mention like a message typed in the window.
+
 - The right panel has a **Flow** tab: the running pipeline as one column of linked steps, with a headline that says what needs you. A layer of many parallel steps is a block of cells, one per step, with the failed ones and their reasons listed under it. Open a step to read its error and output, retry it or approve it; once the run is over, the tab shows how long each step took.
 
 ### Fixed

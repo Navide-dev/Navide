@@ -10904,6 +10904,7 @@
       "batch-note": "Mỗi cuộc trò chuyện trong {n} cuộc sẽ được báo là đã bị ngắt kết nối.",
       "partial": "{n} không gỡ gắn được:",
       "bound-at": "gắn lúc {at}",
+      "group-chat": "Trò chuyện nhóm",
       "focus-no-window": "“{name}” không mở trong cửa sổ nào.",
       "focus-failed": "Không đi tới pane được: {error}"
     },
@@ -14013,6 +14014,8 @@
       "budget": "Ngân sách mỗi giờ (token)",
       "offline": "Khi người điều phối ngoại tuyến",
       "modes": "Mỗi thành viên nhận gì",
+      "channel": "Ứng dụng nhắn tin",
+      "channel-hint": "Sau khi kết nối, tin nhắn ở đây sẽ hiện trong cuộc trò chuyện đó, và tin bạn gửi ở đó sẽ được đăng vào đây.",
       "delete": "Xóa cuộc trò chuyện",
       "delete-confirm": "Tin nhắn của cuộc trò chuyện sẽ bị xóa. Các khung thành viên không bị ảnh hưởng.",
       "cancel": "Hủy",

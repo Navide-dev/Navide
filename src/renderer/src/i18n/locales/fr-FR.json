@@ -10904,6 +10904,7 @@
       "batch-note": "Le chat ({n}) sera informé de sa déconnexion. | Chacun des {n} chats sera informé de sa déconnexion.",
       "partial": "{n} n’ont pas pu être déliés :",
       "bound-at": "lié {at}",
+      "group-chat": "Discussion de groupe",
       "focus-no-window": "« {name} » n’est ouvert dans aucune fenêtre.",
       "focus-failed": "Impossible d’aller au pane : {error}"
     },
@@ -14013,6 +14014,8 @@
       "budget": "Budget par heure (tokens)",
       "offline": "Quand l'animateur est hors ligne",
       "modes": "Ce que reçoit chaque membre",
+      "channel": "Messagerie",
+      "channel-hint": "Une fois connectée, les messages d’ici apparaissent dans cette discussion, et ce que vous y envoyez est publié ici.",
       "delete": "Supprimer la discussion",
       "delete-confirm": "Les messages de la discussion sont supprimés. Les panneaux des membres ne changent pas.",
       "cancel": "Annuler",

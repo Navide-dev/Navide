@@ -36,11 +36,12 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
+from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from . import outbound
 from .outbound import OutboundRetry
+from .group_chat_bridge import GroupChatBridge
 from .mirror import (
     Mirror, chat_text, normalize_verbosity, result_text, source_chat, source_pane, status_word,
 )
@@ -48,7 +49,10 @@ from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundM
                    is_shared_sender)
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
 from .registry import PLATFORMS, all_platforms, is_plugin_platform, load_module, plugin_platform
-from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore, PairingRequest
+from .store import (
+    DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, GROUP_CHAT_PANE_PREFIX, VERBOSITIES, Binding, ChannelStore, LocationTaken,
+    PairingRequest,
+)
 from .text import chunk_for, msg_blocks, strip_msg_markers
 
 log = logging.getLogger(__name__)
@@ -865,6 +869,7 @@ class ChannelManager:
         self._last_turn_text: dict[str, str] = {}  # pane_id -> its last turn's text, for /status
         self.mirror = Mirror(self)
         self.outbound = OutboundRetry(self)
+        self.group_chats = GroupChatBridge(self)
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -883,6 +888,7 @@ class ChannelManager:
         self._adopt_lost_kept()
         self._adopt_lost_replies()
         self._register_commander_hooks()
+        self.group_chats.start()
         if self.store.global_enabled():
             for (platform, account), acct in self.store.accounts().items():
                 if acct["enabled"]:
@@ -892,6 +898,7 @@ class ChannelManager:
 
     async def stop(self) -> None:
         self._unregister_commander_hooks()
+        self.group_chats.stop()
         from .. import sync_approvals
 
         if self._on_sync_hold in sync_approvals.listeners:
@@ -1606,6 +1613,7 @@ class ChannelManager:
             known |= {a for (p, a) in self._adapters if p == platform}
             accounts = [account] if account is not None else sorted(known | {DEFAULT_ACCOUNT})
             for acc in accounts:
+                await self.group_chats.bot_going(platform, acc)
                 await self._stop_bot(platform, acc)
                 await self._seams.write_secret(_secret_name(platform, acc), None)
                 if acc == DEFAULT_ACCOUNT:
@@ -1785,11 +1793,21 @@ class ChannelManager:
                            and self._seams.resolve_pane(b.pane_id) not in ("", pane_id)), None)
             if holder is not None:
                 return {"ok": False, "error": notices.text(await self._lang(), "chat_taken"), "holder_pane_id": holder.pane_id}
+            group_holder = self.group_chats.binding_at(loc.key())
+            if group_holder is not None:
+                group_name = await self.group_chats.chat_name(group_holder.group_chat_id) or group_holder.title
+                return {"ok": False, "error": group_chat_bridge.text(await self._lang(), "taken_by_group",
+                                                                     name=group_name)}
         else:
             return {"ok": False, "error": f"unknown mode {mode!r}"}
         previous = next((b for b in self.store.bindings() if b.pane_id == pane_id), None)
         level = level or (previous.verbosity if previous else DEFAULT_VERBOSITY)
-        binding = await run_in_db_thread(self.store.bind, pane_id, loc, verbosity=level)
+        try:
+            binding = await run_in_db_thread(self.store.bind, pane_id, loc, verbosity=level)
+        except LocationTaken as taken:  # a group chat bound it since the check above
+            group_name = await self.group_chats.chat_name(taken.holder.group_chat_id) or taken.holder.title
+            return {"ok": False, "error": group_chat_bridge.text(await self._lang(), "taken_by_group",
+                                                                 name=group_name)}
         await self._remember_wake_target(binding, pane_id)
         if previous is not None and previous.location().key() != loc.key():
             # Moved to another chat: child topics left in the old one would keep
@@ -1985,7 +2003,8 @@ class ChannelManager:
 
     def bindings(self) -> dict[str, Any]:
         self._sync_bindings()
-        return {"ok": True, "bindings": [b.public() for b in self.store.bindings()]}
+        return {"ok": True, "bindings": [b.public() for b in self.store.bindings()],
+                "group_chat_bindings": [b.public() for b in self.store.group_chat_bindings()]}
 
     # --- pane activity (app.pane_activity_listeners) --------------------------------
 
@@ -2872,6 +2891,8 @@ class ChannelManager:
         if shipped_arg is not None and await self._shipped_command(msg, shipped_arg):
             return
         binding = self._binding_for(msg)
+        if binding is None and await self.group_chats.handle_inbound(msg):
+            return
         if binding is None:
             # One bot answers for its unbound chats and topics, as it always has; with
             # several, a bot in a group the user drives through another stays quiet.
@@ -7622,6 +7643,18 @@ class ChannelManager:
                                      **({} if usable else {"needs_approval": True})})
             if not pane["exists"]:
                 entry["orphans"].append(b.pane_id)
+        for b in self.store.group_chat_bindings():
+            entry = bot(b.platform, b.account)
+            chat = entry["chats"].setdefault(b.chat_id, {
+                "chat_id": b.chat_id, "title": "", "kind": "",
+                "supports_topics": bool(b.thread_id), "bindings": []})
+            group = self.group_chats.chat_now(b.group_chat_id)
+            usable = self._chat_usable(b.platform, b.account, b.chat_id, chat["kind"])
+            # A group chat's row: unbound from here like a pane's (unbind_many takes its id).
+            chat["bindings"].append({**b.public(), "created_at": b.created_at, "pane": {
+                "exists": True, "name": group.name if group is not None else b.title, "qualified_name": "",
+                "workspace_path": group.workspace if group is not None else "", "display_status": "",
+                "agent_key": ""}, **({} if usable else {"needs_approval": True})})
         return {"ok": True, "bots": [{**v, "chats": list(v["chats"].values())} for v in bots.values()]}
 
     async def unbind_many(self, pane_ids: list[str]) -> dict[str, Any]:
@@ -7633,6 +7666,10 @@ class ChannelManager:
         try:
             for pane_id in pane_ids:
                 try:
+                    if pane_id.startswith(GROUP_CHAT_PANE_PREFIX):
+                        res = await self.group_chats.unbind(pane_id.removeprefix(GROUP_CHAT_PANE_PREFIX))
+                        results.append({"pane_id": pane_id, "ok": True, "removed": bool(res.get("removed"))})
+                        continue
                     res = await self.unbind(pane_id, pane_name=names.get(self._seams.resolve_pane(pane_id), ""))
                     results.append({"pane_id": pane_id, "ok": True, "removed": bool(res.get("removed"))})
                 except Exception as exc:  # noqa: BLE001 — one bad row must not stop the rest
