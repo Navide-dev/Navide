@@ -885,7 +885,10 @@
           "read": "파일 {count}개 읽음",
           "changed": "파일 {count}개 수정",
           "commands": "명령 {count}개 실행"
-        }
+        },
+        "full-output": "전체 출력 보기",
+        "full-output-loading": "전체 출력을 읽는 중…",
+        "full-output-failed": "전체 출력을 읽지 못했습니다. 다시 클릭해 재시도하세요."
       },
       "your-prompt": {
         "show-all": "전체 보기",

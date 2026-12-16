@@ -490,6 +490,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
                 :dropped="item.turn.stepsDropped"
                 :live="i === rendered.length - 1 && !item.turn.reply && item.turn.id !== relaunchTurnId"
                 :cut-off="item.turn.id === relaunchTurnId"
+                :turn="item.turn"
               >
                 <template #text="{ out, at }">
                   <!-- v-html: same renderMarkdown output and guarantees as the reply below -->

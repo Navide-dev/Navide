@@ -161,6 +161,31 @@ describe('RichOutputView steps', () => {
     expect(wrapper.find('[data-testid="rich-tool-live"]').exists()).toBe(false)
   })
 
+  it('reads a cut output whole on request and shows it all', async () => {
+    const whole = 'x'.repeat(120_000)
+    const send = vi.fn().mockResolvedValue({ ok: true, payload: { ok: true, reply: whole, offset: 0, total: whole.length } })
+    const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+    const bridge = { paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('idle'), readVisibleScreen: () => '', readScreenTail: () => '',
+      readStyledScreen: () => [], onScreenChange: () => () => {}, cursorKeysApplication: () => false, fontSize: ref(13), draftText: () => '' }
+    const turn = { id: 1, seq: 4, prompt: 'go', reply: 'done', steps: [
+      { kind: 'tool_call', id: 'a', name: 'Bash', input: '{"command":"make"}' },
+      { kind: 'tool_result', id: 'a', output: 'short', truncated: true },
+    ] } as RichTurn
+    wrapper = mount(RichOutputView, {
+      props: { turns: [turn] },
+      global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store, [paneInputKey as symbol]: bridge } },
+      attachTo: document.body,
+    })
+    await expand(wrapper)
+    await wrapper.find('[data-testid="rich-tool-result"]').trigger('click')
+    await wrapper.find('[data-testid="rich-tool-output-whole"]').trigger('click')
+    await flushPromises()
+    expect(send.mock.calls[0][1]).toMatchObject({ full: true, index: 4, tool_id: 'a' })
+    expect(wrapper.find('[data-testid="rich-tool-output-full"]').text().length).toBe(whole.length)
+    // In pieces, each laid out only when in view.
+    expect(wrapper.findAll('.rich-tool-piece').length).toBe(3)
+  })
+
   it('grows steps live on the running turn and marks a call with no output yet', async () => {
     const w = view([{ id: 1, prompt: 'go', reply: '', steps: [{ kind: 'tool_call', id: 'a', name: 'Bash', input: '{}' }] }])
     expect(w.find('[data-testid="rich-tool-running"]').exists()).toBe(true)

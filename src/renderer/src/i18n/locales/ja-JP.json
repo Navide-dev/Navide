@@ -885,7 +885,10 @@
           "read": "{count} ファイルを読み取り",
           "changed": "{count} ファイルを変更",
           "commands": "{count} コマンドを実行"
-        }
+        },
+        "full-output": "出力をすべて表示",
+        "full-output-loading": "出力全体を読み込んでいます…",
+        "full-output-failed": "出力全体を読み込めませんでした。もう一度クリックして再試行してください。"
       },
       "your-prompt": {
         "show-all": "全文を表示",

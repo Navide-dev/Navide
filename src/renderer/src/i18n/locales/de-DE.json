@@ -885,7 +885,10 @@
           "read": "{count} Datei gelesen | {count} Dateien gelesen",
           "changed": "{count} Datei geändert | {count} Dateien geändert",
           "commands": "{count} Befehl ausgeführt | {count} Befehle ausgeführt"
-        }
+        },
+        "full-output": "Ganze Ausgabe anzeigen",
+        "full-output-loading": "Ganze Ausgabe wird gelesen…",
+        "full-output-failed": "Die ganze Ausgabe ließ sich nicht lesen; zum erneuten Versuch klicken."
       },
       "your-prompt": {
         "show-all": "Alles anzeigen",

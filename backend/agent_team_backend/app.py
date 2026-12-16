@@ -82,6 +82,7 @@ from .log_readers import (
     TokenUsage,
 )
 from .log_readers.attribution import Attribution
+from .log_readers.base import FULL_OUTPUT
 from .log_readers.claude import encode_claude_cwd
 from .credential_vault import CredentialVault
 from .db_executor import run_in_db_thread
@@ -2846,7 +2847,8 @@ def _fold_history(
             kept = []
             for step in reversed(steps):
                 size += sum(len(str(v)) for v in step.values())
-                if size > _HISTORY_STEPS_MAX_CHARS and kept:
+                # One step read whole (FULL_OUTPUT) may be among the earliest.
+                if size > _HISTORY_STEPS_MAX_CHARS and kept and not FULL_OUTPUT.get():
                     turn["steps_dropped"] = len(steps) - len(kept)
                     break
                 kept.append(step)
@@ -2983,7 +2985,7 @@ async def record_rich_turn(
 async def scan_session_history(
     *, pane_id: str, before: int | None = None, limit: int = 50,
     full: bool = False, index: int | None = None, started_at: str = "", prompt: str = "",
-    record: bool = False, workspace_path: str = "", offset: int | None = None,
+    record: bool = False, workspace_path: str = "", offset: int | None = None, tool_id: str = "",
 ) -> dict[str, Any]:
     """A pane's recent turns read back from its CLI's own conversation log,
     for `rich.history` (the rich output view's backfill after a window opens).
@@ -3110,6 +3112,14 @@ async def scan_session_history(
     def _matches(turn: dict[str, Any]) -> bool:
         return (not started_at or turn["started_at"] == started_at) and (not prompt or turn["prompt"] == prompt)
 
+    def _pick(turn: dict[str, Any]) -> str | None:
+        """What a full read returns of the turn: its reply, or with
+        ``tool_id`` the output of that call (None: no such call in it)."""
+        if not tool_id:
+            return turn["reply"]
+        return next((str(s.get("output") or "") for s in turn.get("steps") or []
+                     if s.get("kind") == "tool_result" and s.get("id") == tool_id), None)
+
     def _span_full(path: Path) -> dict[str, Any] | None:
         """_find_history_turn's choice, read from the log's end: the turn
         that opens at byte ``index`` when it is the one named, else the
@@ -3124,7 +3134,7 @@ async def scan_session_history(
                     # A later turn has opened (or the log ends): this one is whole.
                     if len(turns) > 1 or end >= size:
                         if turns and turns[0]["index"] == index and _matches(turns[0]):
-                            return {"index": index, "reply": turns[0]["reply"]}
+                            return {"index": index, "reply": _pick(turns[0])}
                         break
                     width *= _HISTORY_TAIL_GROWTH
             if not started_at:
@@ -3135,17 +3145,22 @@ async def scan_session_history(
 
             turns, _start = _tail(path, fh, size, reply_max=None, enough=lambda ts: latest(ts) is not None)
             hit = latest(turns)
-            return None if hit is None else {"index": hit["index"], "reply": hit["reply"]}
+            return None if hit is None else {"index": hit["index"], "reply": _pick(hit)}
 
     def _scan_full() -> dict[str, Any] | None:
         path = _resolve_session_log(reader, workspace_path, session_id, session_file)
         if path is None:
             raise FileNotFoundError(session_id)
-        if spans:
-            return _span_full(path)
-        turns = _fold_history(_events(path), reply_max=None)
-        at = _find_history_turn(turns, index, started_at, prompt)
-        return None if at is None else {"index": at, "reply": turns[at]["reply"]}
+        # Set on this worker thread: the parse below runs here.
+        whole = FULL_OUTPUT.set(bool(tool_id))
+        try:
+            if spans:
+                return _span_full(path)
+            turns = _fold_history(_events(path), reply_max=None)
+            at = _find_history_turn(turns, index, started_at, prompt)
+            return None if at is None else {"index": at, "reply": _pick(turns[at])}
+        finally:
+            FULL_OUTPUT.reset(whole)
 
     if full:
         try:
@@ -3157,6 +3172,8 @@ async def scan_session_history(
             return {"ok": False, "error": "scan-failed", "detail": str(err)}
         if found_turn is None:
             return {"ok": False, "error": "turn-missing"}
+        if found_turn["reply"] is None:
+            return {"ok": False, "error": "step-missing"}
         return {"ok": True, "pane_id": pane_id, "session_id": session_id, **_full_segment(found_turn, offset)}
 
     def _cached(key: tuple, make: Callable[[], Any]) -> Any:

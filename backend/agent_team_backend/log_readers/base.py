@@ -9,6 +9,7 @@ import os
 import re
 import time
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from datetime import datetime, timezone
@@ -125,9 +126,15 @@ class ActivityEvent:
 
 
 #: Caps for an entry's text: a step's own words, a tool's input, its output.
+#: A longer output is read whole on request (FULL_OUTPUT).
 ENTRY_TEXT_MAX_CHARS = 20_000
 ENTRY_INPUT_MAX_CHARS = 2_000
-ENTRY_OUTPUT_MAX_CHARS = 8_000
+ENTRY_OUTPUT_MAX_CHARS = 32_000
+
+#: Set (on the thread that parses) while one step's output is read whole for
+#: the Formatted view's "show full output" (rich.history full with tool_id):
+#: tool_result_entry then keeps the output uncut.
+FULL_OUTPUT: ContextVar[bool] = ContextVar("full_output", default=False)
 
 
 def _capped(text: str, cap: int) -> tuple[str, bool]:
@@ -162,7 +169,7 @@ def tool_call_entry(call_id: str, name: str, tool_input: Any) -> dict[str, Any]:
 
 def tool_result_entry(call_id: str, output: str, *, is_error: bool = False) -> dict[str, Any]:
     """What a tool call returned, capped; `id` pairs it with its call."""
-    body, cut = _capped(output, ENTRY_OUTPUT_MAX_CHARS)
+    body, cut = (output, False) if FULL_OUTPUT.get() else _capped(output, ENTRY_OUTPUT_MAX_CHARS)
     return {"kind": "tool_result", "id": str(call_id or ""), "output": body,
             **({"is_error": True} if is_error else {}), **({"truncated": True} if cut else {})}
 

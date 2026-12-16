@@ -885,7 +885,10 @@
           "read": "Read {count} file | Read {count} files",
           "changed": "Changed {count} file | Changed {count} files",
           "commands": "Ran {count} command | Ran {count} commands"
-        }
+        },
+        "full-output": "Show full output",
+        "full-output-loading": "Reading the full output…",
+        "full-output-failed": "Couldn't read the full output; click to try again."
       },
       "your-prompt": {
         "show-all": "Show all",

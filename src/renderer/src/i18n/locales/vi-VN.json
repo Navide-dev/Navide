@@ -885,7 +885,10 @@
           "read": "Đọc {count} tệp",
           "changed": "Sửa {count} tệp",
           "commands": "Chạy {count} lệnh"
-        }
+        },
+        "full-output": "Hiện toàn bộ đầu ra",
+        "full-output-loading": "Đang đọc toàn bộ đầu ra…",
+        "full-output-failed": "Không đọc được toàn bộ đầu ra; bấm để thử lại."
       },
       "your-prompt": {
         "show-all": "Hiện toàn bộ",

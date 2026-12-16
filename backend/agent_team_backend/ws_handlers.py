@@ -8888,7 +8888,8 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
     # output view (contract: pane_id; before = the start of the page already
     # shown, absent for the newest; full: true + index and/or started_at and
     # prompt = one turn's reply whole, or with offset its segment from there
-    # and its total length; errors are ok:false + error code).
+    # and its total length; with tool_id too, that call's output instead of
+    # the reply; errors are ok:false + error code).
     before = payload.get("before")
     index = payload.get("index")
     offset = payload.get("offset")
@@ -8903,6 +8904,7 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
         record=payload.get("record") is True,
         offset=offset if isinstance(offset, int) and not isinstance(offset, bool) else None,
         workspace_path=str(payload.get("workspace_path") or ""),
+        tool_id=str(payload.get("tool_id") or ""),
     )
     await session.send_json(make_response(msg_id, msg_type, result))
 

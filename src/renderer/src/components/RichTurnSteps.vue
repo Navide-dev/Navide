@@ -14,7 +14,7 @@
 import { computed, inject, onBeforeUnmount, reactive, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
-import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
+import { renderMarkdown, type RenderedMarkdown, type RichStep, type RichTurn } from '../lib/richTurns'
 import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, stepsSummary, toolSummary } from '../lib/richSteps'
 import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
@@ -30,6 +30,8 @@ const props = defineProps<{
   /** A quit cut the turn off: folded, its last call with no output stays in
    *  view, where it stopped. */
   cutOff?: boolean
+  /** The turn the steps belong to, for reading a cut output whole. */
+  turn?: RichTurn
 }>()
 defineSlots<{ text(props: { out: RenderedMarkdown; at: number }): unknown }>()
 const { t } = useI18n()
@@ -126,6 +128,26 @@ onBeforeUnmount(() => {
   unsubscribe?.()
   if (frame) cancelAnimationFrame(frame)
 })
+
+// A cut output read whole on request ("show full output"), shown in pieces
+// the browser lays out only when scrolled into view, with no link scan: an
+// output of megabytes never stalls the view.
+const FULL_PIECE_CHARS = 50_000
+function wholeOutput(id: string | undefined) {
+  return props.turn && id && store ? store.fullOutputFor(props.turn.id, id) : null
+}
+function canLoadOutput(id: string | undefined): boolean {
+  const turn = props.turn
+  return !!(turn && id && store && bridge && (turn.seq !== undefined || (turn.startedAt && turn.prompt)))
+}
+function loadOutput(id: string | undefined): void {
+  if (props.turn && id && store && bridge) void store.loadOutput(bridge.paneId, props.turn, id)
+}
+function pieces(text: string): string[] {
+  const out: string[] = []
+  for (let i = 0; i < text.length; i += FULL_PIECE_CHARS) out.push(text.slice(i, i + FULL_PIECE_CHARS))
+  return out
+}
 
 // What the user opened, by item key: a call's input, a result, its full text.
 const openInput = reactive(new Set<string>())
@@ -245,7 +267,11 @@ function toggle(set: Set<string>, key: string): void {
             <span class="rich-tool-label">{{ item.result.is_error ? t('pane.rich.steps.error') : t('pane.rich.steps.output') }}</span>
             <span v-truncate class="rich-tool-summary">{{ firstLine(item.result.output) || t('pane.rich.steps.no-output') }}</span>
           </button>
-          <div v-if="openOutput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-output">
+          <div v-if="openOutput.has(item.key) && wholeOutput(item.result.id)?.status === 'ready'" class="rich-tool-body" data-testid="rich-tool-output">
+            <pre class="rich-tool-pre is-full" data-step-raw="output" data-testid="rich-tool-output-full"><span
+              v-for="(piece, n) in pieces(wholeOutput(item.result.id)!.text)" :key="n" class="rich-tool-piece">{{ piece }}</span></pre>
+          </div>
+          <div v-else-if="openOutput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-output">
             <pre class="rich-tool-pre" data-step-raw="output"><RichLinkText :text="fullOutput.has(item.key) ? item.result.output : clipOutput(item.result.output).text" /></pre>
             <button
               v-if="clipOutput(item.result.output).clipped"
@@ -254,11 +280,17 @@ function toggle(set: Set<string>, key: string): void {
               data-testid="rich-tool-output-all"
               @click="toggle(fullOutput, item.key)"
             >{{ fullOutput.has(item.key) ? t('pane.rich.steps.show-less') : t('pane.rich.steps.show-all') }}</button>
-            <p
-              v-if="item.result.truncated && (fullOutput.has(item.key) || !clipOutput(item.result.output).clipped)"
-              class="rich-step-cut"
-              data-copy-skip
-            >{{ t('pane.rich.steps.cut') }}</p>
+            <template v-if="item.result.truncated && (fullOutput.has(item.key) || !clipOutput(item.result.output).clipped)">
+              <p v-if="wholeOutput(item.result.id)?.status === 'loading'" class="rich-step-cut" role="status" data-copy-skip>{{ t('pane.rich.steps.full-output-loading') }}</p>
+              <button
+                v-else-if="canLoadOutput(item.result.id)"
+                type="button"
+                class="rich-steps-more"
+                data-testid="rich-tool-output-whole"
+                @click="loadOutput(item.result.id)"
+              >{{ wholeOutput(item.result.id)?.status === 'error' ? t('pane.rich.steps.full-output-failed') : t('pane.rich.steps.full-output') }}</button>
+              <p v-else class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
+            </template>
           </div>
         </template>
       </div>
@@ -486,6 +518,12 @@ function toggle(set: Set<string>, key: string): void {
 .rich-tool-body {
   padding: 4px 10px 8px;
   border-top: 1px solid var(--border-muted);
+}
+/* A whole output: pieces laid out only when in view. */
+.rich-tool-piece {
+  display: block;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
 }
 .rich-tool-pre {
   margin: 4px 0 0;
