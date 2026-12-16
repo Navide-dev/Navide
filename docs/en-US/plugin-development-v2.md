@@ -2712,12 +2712,17 @@ someone it is not.
   new document, a reload), only commands that drive the page run (`Input.*`,
   `DOM.focus`, `DOM.getBoxModel`, `DOM.resolveNode`,
   `DOM.scrollIntoViewIfNeeded`, `DOM.setFileInputFiles` and `Page.navigate`,
-  `Page.navigateToHistoryEntry`, `Page.getNavigationHistory`,
-  `Page.handleJavaScriptDialog`). Everything that can carry the page's text
-  back (`DOMSnapshot.captureSnapshot`, `Accessibility.getFullAXTree`,
-  script, `Page.captureScreenshot`, and any read method added later) is
+  `Page.navigateToHistoryEntry`, `Page.handleJavaScriptDialog`), none of
+  which answers with a string the page controls. Everything that can carry
+  the page's text back (`DOMSnapshot.captureSnapshot`,
+  `Accessibility.getFullAXTree`, script, `Page.captureScreenshot`,
+  `Page.getNavigationHistory` with its URLs and titles, and any read method
+  added later) is
   `CAPABILITY_DENIED` (`credential-filled`), and so is a read already in
-  flight when the fill landed; `web.capture` returns an empty image. This is
+  flight when the fill landed; `web.capture` returns an empty image, and
+  the agent's `list` shows the view without its URL or title and a dialog
+  without its text (a revealed value pasted where the page reflects it
+  would otherwise come back). This is
   an allowlist on purpose: masking reads field by field kept missing places
   a page draws the value (a "show password" button, shadow text, layout
   text, pixels), and the agent's own input can alter the value past any text

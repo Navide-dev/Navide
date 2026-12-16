@@ -18,6 +18,14 @@ function agentView(view: WebViewInfo): WebViewInfo {
   return view
 }
 
+/** After a vault fill the page's own strings (URL, title, dialog text) could
+ *  carry the password back: the agent sees that a dialog is open, not what
+ *  it says. */
+function filledView(view: WebViewInfo): WebViewInfo {
+  const { dialog, ...rest } = view
+  return { ...rest, url: '', title: '', ...(dialog === undefined ? {} : { dialog: { type: dialog.type, message: '' } }) }
+}
+
 const NO_PANE: WebAgentCaller = { paneId: null, workspace: null }
 
 /** The credential vault (webCredentialService.ts), as the bridge reaches it. */
@@ -52,7 +60,10 @@ export async function dispatchWebBridge(
   try {
     switch (operation) {
       case 'list':
-        return { views: registry.list(pluginId, caller).map(agentView) } as unknown as JsonValue
+        return {
+          views: registry.list(pluginId, caller)
+            .map(view => (registry.credentialFilled(pluginId, view.viewId) ? filledView(agentView(view)) : agentView(view))),
+        } as unknown as JsonValue
       case 'create':
         return registry.create(pluginId, {
           space: String(args.space),

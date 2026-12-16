@@ -222,7 +222,10 @@ const CDP_ALLOWED_METHODS: ReadonlySet<string> = new Set([
 ])
 
 /** What the agent may still send between a vault fill and the next document:
- *  driving the page (input, focus, scrolling, geometry, navigation, dialogs).
+ *  driving the page (input, focus, scrolling, geometry, navigation, dialogs),
+ *  and only methods whose answer holds no string the page controls (the
+ *  agent could paste a revealed value where the page reflects it, such as a
+ *  URL or a title, so the history is not here).
  *  Anything that can carry the page's text back (snapshots, the accessibility
  *  tree, script, screenshots) waits. An allowlist, so a read method added
  *  to CDP_ALLOWED_METHODS later is refused here until it is judged safe. */
@@ -235,7 +238,6 @@ const CDP_AFTER_FILL_METHODS: ReadonlySet<string> = new Set([
   'Input.dispatchKeyEvent',
   'Input.dispatchMouseEvent',
   'Input.insertText',
-  'Page.getNavigationHistory',
   'Page.handleJavaScriptDialog',
   'Page.navigate',
   'Page.navigateToHistoryEntry',
@@ -356,6 +358,13 @@ export class PluginWebViewRegistry {
     return [...this.views.values()]
       .filter(entry => entry.pluginId === pluginId && (caller === undefined || mayUse(entry, caller)))
       .map(entry => this.info(entry))
+  }
+
+  /** Whether a vault-filled password is in the view's current document: the
+   *  bridge then lists it without its URL, title or dialog text. */
+  credentialFilled(pluginId: string, viewId: string): boolean {
+    const entry = this.views.get(viewId)
+    return entry !== undefined && entry.pluginId === pluginId && entry.filledSecrets.size > 0
   }
 
   /** `web.create` (owner user) or bridge `create` (owner agent, for `caller`). */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PlansBridgeError } from './plansBridge'
 import { PluginWebViewRegistry, type WebGuestSession, type WebGuestView } from './pluginWebViews'
 
@@ -129,6 +129,19 @@ describe('dispatchWebBridge', () => {
     registry.returnControl('acme.web', agent.viewId)
     const back = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
     expect(back.views[0]).toMatchObject({ control: 'agent', url: 'https://bank.example.com/account', title: 'My account' })
+  })
+
+  it('lists a Space holding a vault-filled password without its URL or title', async () => {
+    const { registry, guests } = setup()
+    const agent = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
+    guests[0]!.webContents.getURL = () => 'https://example.com/search?q=reflected'
+    guests[0]!.webContents.getTitle = () => 'reflected'
+    const filled = vi.spyOn(registry, 'credentialFilled').mockReturnValue(true)
+    const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(listed.views[0]).toMatchObject({ viewId: agent.viewId, url: '', title: '' })
+    filled.mockReturnValue(false)
+    const later = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(later.views[0]).toMatchObject({ url: 'https://example.com/search?q=reflected', title: 'reflected' })
   })
 
   it('refuses invalid requests and another plugin\'s views', async () => {

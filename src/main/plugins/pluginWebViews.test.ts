@@ -1397,7 +1397,7 @@ describe('filling a sign-in from the credential vault', () => {
       .rejects.toMatchObject({ code: 'CDP_ERROR' })
     reloaded()
     await expect(fill).resolves.toBe('filled')
-    await expect(registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')).resolves.toBeDefined()
+    await expect(registry.cdp('navide.browser', viewId, 'DOM.getBoxModel', { backendNodeId: 202 })).resolves.toBeDefined()
   })
 
   it('the agent reads back no password it filled, and runs no script while one is in a field', async () => {
@@ -1426,6 +1426,11 @@ describe('filling a sign-in from the credential vault', () => {
     expect(page.filter(call => call.method === 'Accessibility.getFullAXTree')).toEqual([])
     // Driving the page goes on.
     await expect(registry.cdp('navide.browser', viewId, 'DOM.getBoxModel', { backendNodeId: 202 })).resolves.toBeDefined()
+    // The history holds URLs and titles the page sets: refused too.
+    await expect(registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory'))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    expect(registry.credentialFilled('navide.browser', viewId)).toBe(true)
+    expect(registry.credentialFilled('other.plugin', viewId)).toBe(false)
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
       .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
     // The agent's own typing alters the field; script still waits for a new page.
