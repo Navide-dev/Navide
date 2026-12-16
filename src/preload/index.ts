@@ -890,6 +890,9 @@ contextBridge.exposeInMainWorld('agentTeam', {
   getTotalMemory: (): Promise<number> => ipcRenderer.invoke('app:total-memory'),
   reclaimIdlePluginWebViews: (idleMinutes: number): Promise<number> => ipcRenderer.invoke('plugins:web-reclaim-idle', idleMinutes),
   paneBrowserShot: (paneId: string): Promise<{ dataUrl: string }> => ipcRenderer.invoke('plugins:web-pane-shot', paneId),
+  paneBrowserView: (paneId: string): Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string } | null> => ipcRenderer.invoke('plugins:web-pane-view', paneId),
+  paneBrowserControl: (paneId: string, take: boolean): Promise<boolean> => ipcRenderer.invoke('plugins:web-pane-control', paneId, take),
+  paneBrowserEmbed: (paneId: string, rect: { x: number; y: number; width: number; height: number } | null): Promise<boolean> => ipcRenderer.invoke('plugins:web-pane-embed', paneId, rect),
   dockSurfaceProvided: (surface: string): Promise<boolean> => ipcRenderer.invoke('plugins:dockSurfaceProvided', surface),
   listOpenWorkspaces: (): Promise<string[]> => ipcRenderer.invoke('workspace:listOpen'),
   focusWorkspaceWindow: (workspacePath: string): Promise<boolean> =>

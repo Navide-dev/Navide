@@ -51,6 +51,9 @@ export type WebViewErrorCode =
   | 'CDP_ERROR'
   | 'LIMIT_REACHED'
 
+/** Host key prefix of the main window's browser panel surface. */
+export const PANE_PANEL_HOST = 'pane-panel:'
+
 export class WebViewError extends Error {
   readonly code: WebViewErrorCode
   readonly reason: WebControlReason | undefined
@@ -580,6 +583,8 @@ export class PluginWebViewRegistry {
     const entry = this.entry(pluginId, viewId)
     if (entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
     if (entry.control !== 'agent') this.startClearing(entry)
+    // The browser panel shows the real page only while the person drives it.
+    if (entry.host?.key.startsWith(PANE_PANEL_HOST)) this.detachEntry(entry)
     entry.control = 'agent'
     entry.reason = undefined
     if (entry.state === 'need-action') entry.state = 'running'
@@ -936,11 +941,7 @@ export class PluginWebViewRegistry {
    *  view that pane used last, password fields drawn as discs. '' when the
    *  pane has no view or the page gives no frame. */
   async paneShot(paneId: string, maxWidth = DEFAULT_CAPTURE_WIDTH): Promise<{ dataUrl: string }> {
-    let latest: WebViewEntry | null = null
-    for (const entry of this.views.values()) {
-      if (entry.agentPane?.paneId !== paneId) continue
-      if (!latest || entry.usedAt > latest.usedAt) latest = entry
-    }
+    const latest = this.paneEntry(paneId)
     // No picture while a sign-in is filled or the page holds a vault-filled password.
     if (!latest || latest.filling || latest.filledSecrets.size > 0) return { dataUrl: '' }
     const entry = latest
@@ -954,6 +955,60 @@ export class PluginWebViewRegistry {
     const { width } = image.getSize()
     const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
     return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
+  }
+
+  /** The view an agent pane used last, or null. */
+  private paneEntry(paneId: string): WebViewEntry | null {
+    let latest: WebViewEntry | null = null
+    for (const entry of this.views.values()) {
+      if (entry.agentPane?.paneId !== paneId) continue
+      if (!latest || entry.usedAt > latest.usedAt) latest = entry
+    }
+    return latest
+  }
+
+  /** The rich view's browser panel: what the pane's latest view shows and
+   *  who drives it. Null when the pane has no view. */
+  paneView(paneId: string): { url: string; title: string; control: WebViewInfo['control']; state: WebViewState } | null {
+    const entry = this.paneEntry(paneId)
+    if (!entry) return null
+    const { url, title, control, state } = this.info(entry)
+    return { url, title, control, state }
+  }
+
+  /** The browser panel shows the real page only while the person drives it:
+   *  placed at `rect` on the main window's surface once they took over,
+   *  removed with a null rect, and refused (false) while the agent drives. */
+  paneEmbed(paneId: string, rect: WebViewRect | null, surface: WebHostSurface): boolean {
+    const entry = this.paneEntry(paneId)
+    if (!entry) return false
+    if (!rect) {
+      if (entry.host?.key === surface.key) {
+        this.detachEntry(entry)
+        this.changed(entry.pluginId)
+      }
+      return true
+    }
+    if (entry.control !== 'user') return false
+    if (entry.host && entry.host.key !== surface.key) this.detachEntry(entry)
+    if (!entry.host) {
+      surface.addChildView(entry.view)
+      entry.host = surface
+      entry.everAttached = true
+    }
+    entry.rect = { ...rect }
+    this.layout(entry)
+    this.changed(entry.pluginId)
+    return true
+  }
+
+  /** The browser panel's take over / give back (a user gesture): the same as
+   *  `web.takeControl` / `web.returnControl` on the pane's latest view. */
+  paneControl(paneId: string, take: boolean): void {
+    const entry = this.paneEntry(paneId)
+    if (!entry) throw new WebViewError('INVALID_ARGUMENT')
+    if (take) this.takeControl(entry.pluginId, entry.viewId)
+    else this.returnControl(entry.pluginId, entry.viewId)
   }
 
   /** `web.clearData` (user gesture) and plugin removal: wipe the partition. */

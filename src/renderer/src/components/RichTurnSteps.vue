@@ -99,17 +99,44 @@ watchEffect(() => {
 
 // A step's screenshot opens in the preview panel, with the turn's others to page through.
 const preview = usePreview()
-function openShot(key: string): void {
+function shotList() {
   const shots = shown.value.filter((item) => shotSrc(item))
-  const index = shots.findIndex((item) => item.key === key)
-  if (index < 0) return
   const items = shots.map((item) => {
     const call = item.kind === 'tool' ? item.call : undefined
     const what = call ? firstLine(toolSummary(call.input)) : ''
     return { src: shotSrc(item), caption: [call?.name, what].filter(Boolean).join(' · ') }
   })
+  return { shots, items }
+}
+/** A step that drives a browser: a browser tool, or a command naming one. */
+function isBrowserStep(item: (typeof shown.value)[number]): boolean {
+  if (item.kind !== 'tool' || !item.call) return false
+  return /browser/i.test(item.call.name) || /browser/i.test(inputText(item.call.input))
+}
+// The browser panel this turn opened, kept in step with the turn.
+let opened: object | null = null
+function openShot(key: string): void {
+  const { shots, items } = shotList()
+  const index = shots.findIndex((item) => item.key === key)
+  if (index < 0) return
+  if (bridge && isBrowserStep(shots[index])) {
+    const stop = bridge.stop ? () => bridge.stop() : undefined
+    preview.show({ kind: 'browser', source: 'user', paneId: bridge.paneId, items, index, live: !!props.live, stop })
+    opened = preview.current.value
+    return
+  }
   preview.show({ kind: 'image', source: 'user', title: t('pane.rich.steps.shots-title'), items, index })
 }
+// The turn's last browser step with a picture shows as a card with a large
+// thumbnail and a button to open the browser panel; earlier ones keep the
+// small thumbnail in their header.
+const cardKey = computed(() => {
+  for (let i = shown.value.length - 1; i >= 0; i--) {
+    const item = shown.value[i]
+    if (isBrowserStep(item) && shotSrc(item)) return item.key
+  }
+  return ''
+})
 
 // The latest browser step with no screenshot of its own shows what the
 // pane's browser shows now (password fields masked), captured every few
@@ -132,7 +159,7 @@ async function captureLive(): Promise<void> {
   const capture = window.agentTeam?.paneBrowserShot
   if (!capture || !bridge || !liveShotKey.value || !liveSeen || !windowShown || bridge.onScreen?.() === false) return
   const key = liveShotKey.value
-  const { dataUrl } = await capture(bridge.paneId).catch(() => ({ dataUrl: '' }))
+  const dataUrl = (await capture(bridge.paneId).catch(() => null))?.dataUrl
   if (dataUrl && key === liveShotKey.value) liveShot.value = { key, src: dataUrl }
 }
 let capturing = false
@@ -174,6 +201,13 @@ function liveShotRef(key: string) {
     if (key === liveShotKey.value) liveShotEl.value = (el as HTMLElement | null) ?? null
   }
 }
+
+watch([() => props.live, () => shotList().items], ([live, items]) => {
+  const now = preview.current.value
+  if (!opened || now !== opened || now?.kind !== 'browser') return
+  now.live = !!live
+  now.items = items
+})
 
 // The running shell call's latest output, from the screen, while the turn runs.
 const RUNNING_LINES = 5
@@ -372,7 +406,7 @@ function toggle(set: Set<string>, key: string): void {
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
           <span v-if="running?.key === item.key" class="rich-tool-take-room" aria-hidden="true"></span>
           <img
-            v-if="shotSrc(item)"
+            v-if="shotSrc(item) && cardKey !== item.key"
             class="rich-tool-thumb"
             :src="shotSrc(item)"
             alt=""
@@ -382,6 +416,17 @@ function toggle(set: Set<string>, key: string): void {
             @click.stop="openShot(item.key)"
           />
         </button>
+        <div v-if="cardKey === item.key" class="rich-browser-card" data-testid="rich-browser-card" data-copy-skip>
+          <div class="rich-browser-card-head">
+            <span class="rich-browser-card-icon" aria-hidden="true">◎</span>
+            <span class="rich-browser-card-text">
+              <b>{{ t('pane.rich.steps.browser-card') }}</b>
+              <span v-truncate>{{ live ? t('pane.rich.steps.browser-working') : t('pane.rich.steps.browser-done') }} · {{ firstLine(toolSummary(item.call?.input ?? '')) }}</span>
+            </span>
+          </div>
+          <img class="rich-browser-card-shot" :src="shotSrc(item)" alt="" @click="openShot(item.key)" />
+          <button type="button" class="rich-browser-card-open" data-testid="rich-browser-card-open" @click="openShot(item.key)">{{ t('pane.rich.steps.browser-open') }}</button>
+        </div>
         <button
           v-if="running?.key === item.key"
           type="button"
@@ -689,6 +734,53 @@ function toggle(set: Set<string>, key: string): void {
   cursor: zoom-in;
 }
 .rich-tool-thumb:hover { border-color: var(--accent-fg); }
+.rich-browser-card {
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100% - 24px);
+  margin: 2px 12px 10px;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-subtle);
+}
+.rich-browser-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.rich-browser-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-fg) 12%, transparent);
+  color: var(--accent-fg);
+}
+.rich-browser-card-text { display: flex; flex-direction: column; min-width: 0; }
+.rich-browser-card-text b { font-size: var(--font-sm, 13px); color: var(--text-bright); }
+.rich-browser-card-text span { font-size: var(--font-xs); color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rich-browser-card-shot {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top left;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+  background: var(--bg-base);
+  cursor: zoom-in;
+}
+.rich-browser-card-open {
+  width: 100%;
+  height: 32px;
+  margin-top: 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.rich-browser-card-open:hover { border-color: var(--accent-fg); }
 /* Take over / give back, at the right end of the running step's header. */
 .rich-tool-take-room { flex: none; width: 44px; }
 .rich-tool-take {

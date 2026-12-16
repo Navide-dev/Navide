@@ -975,6 +975,32 @@ describe('attach and lifecycle', () => {
     })
   })
 
+  it('puts a pane\'s view in the browser panel only while the person drives it, and takes it out on give back', () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const panel = host('pane-panel:1', { x: 0, y: 0, width: 1400, height: 900 })
+    const rect = { x: 700, y: 100, width: 600, height: 700 }
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'agent' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(false)
+    expect(panel.children).toHaveLength(0)
+    registry.paneControl('p-a', true)
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'user' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+    expect(panel.children).toEqual([views[0]])
+    expect(views[0].bounds).toEqual(rect)
+    expect(registry.paneEmbed('p-a', null, panel)).toBe(true)
+    expect(panel.children).toHaveLength(0)
+    registry.paneEmbed('p-a', rect, panel)
+    registry.paneControl('p-a', false)
+    expect(panel.children).toHaveLength(0)
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'agent' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(false)
+    expect(registry.paneEmbed('p-none', rect, panel)).toBe(false)
+    expect(registry.paneView('p-none')).toBeNull()
+    expect(() => registry.paneControl('p-none', true)).toThrow(WebViewError)
+    void viewId
+  })
+
   it('captures the view a pane used last for its live thumbnail, password fields drawn as discs in every frame', async () => {
     const { registry, views } = setup()
     registry.create('navide.browser', { space: 'other' }, 'agent', { paneId: 'p-b', workspace: '/w' })

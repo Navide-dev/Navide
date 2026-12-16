@@ -158,10 +158,13 @@ describe('RichOutputView steps', () => {
     await flushPromises()
     await wrapper.find('[data-testid="rich-steps-summary"]').trigger('click')
     await flushPromises()
+    // The last browser step is a card with a large picture; earlier ones keep the thumbnail.
     const thumbs = wrapper.findAll('[data-testid="rich-tool-thumb"]')
-    expect(thumbs).toHaveLength(2)
+    expect(thumbs).toHaveLength(1)
     expect(thumbs[0].attributes('src')).toBe('data:image/png;base64,1.png')
-    await thumbs[1].trigger('click')
+    const card = wrapper.find('[data-testid="rich-browser-card"]')
+    expect(card.find('img').attributes('src')).toBe('data:image/png;base64,2.png')
+    await card.find('[data-testid="rich-browser-card-open"]').trigger('click')
     const shown = usePreview().current.value
     expect(shown?.kind).toBe('image')
     if (shown?.kind !== 'image') return
@@ -203,7 +206,7 @@ describe('RichOutputView steps', () => {
       seen([{ isIntersecting: true }])
       await flushPromises()
       expect(paneBrowserShot).toHaveBeenCalledWith('p1')
-      expect(wrapper.find('[data-testid="rich-tool-thumb"]').attributes('src')).toBe('data:image/jpeg;base64,live')
+      expect(wrapper.find('[data-testid="rich-browser-card"] img').attributes('src')).toBe('data:image/jpeg;base64,live')
       await vi.advanceTimersByTimeAsync(2000)
       expect(paneBrowserShot).toHaveBeenCalledTimes(2)
       // Paged out or scrolled away: no more captures.
@@ -219,6 +222,41 @@ describe('RichOutputView steps', () => {
       vi.unstubAllGlobals()
       vi.useRealTimers()
     }
+  })
+
+  it('opens a browser step in the browser panel, kept in step with the turn, with stop for the pane', async () => {
+    const { usePreview } = await import('../../preview/usePreview')
+    const send = vi.fn(async (_type: string, payload: Record<string, unknown>) =>
+      ({ ok: true, payload: { ok: true, data_url: `data:image/png;base64,${String(payload.path).slice(-5)}` } }))
+    const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+    const stop = vi.fn()
+    const bridge = {
+      paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('running'),
+      readVisibleScreen: () => '', readScreenTail: () => '', readStyledScreen: () => [],
+      onScreenChange: () => () => {}, cursorKeysApplication: () => false, fontSize: ref(13), draftText: () => '',
+      stop,
+    }
+    const turn = (reply: string) => ({ id: 1, prompt: 'look', reply, steps: [
+      { kind: 'tool_call', id: 'b', name: 'mcp__navide__browser_screenshot', input: '{}' },
+      { kind: 'tool_result', id: 'b', output: '[Image]', image: '/c/1.png' },
+    ] }) as RichTurn
+    wrapper = mount(RichOutputView, {
+      props: { turns: [turn('')] },
+      global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store, [paneInputKey as symbol]: bridge } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="rich-browser-card-open"]').trigger('click')
+    const shown = usePreview().current.value
+    expect(shown?.kind).toBe('browser')
+    if (shown?.kind !== 'browser') return
+    expect(shown).toMatchObject({ paneId: 'p1', index: 0, live: true })
+    shown.stop?.()
+    expect(stop).toHaveBeenCalled()
+    await wrapper.setProps({ turns: [turn('done')] })
+    await flushPromises()
+    expect(usePreview().current.value).toMatchObject({ kind: 'browser', live: false })
+    usePreview().reset()
   })
 
   it('shows a running command\'s latest output from the screen under its step, and nothing it cannot tell apart', async () => {

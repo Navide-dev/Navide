@@ -898,7 +898,11 @@
         "key-esc": "Interrumpir",
         "key-ctrl-b": "Pasar a segundo plano",
         "shot-open": "Ver en la vista previa",
-        "shots-title": "Pantallas de este turno"
+        "shots-title": "Pantallas de este turno",
+        "browser-card": "Navegador",
+        "browser-working": "En curso",
+        "browser-done": "Terminado",
+        "browser-open": "Abrir navegador"
       },
       "your-prompt": {
         "show-all": "Mostrar todo",
@@ -9451,7 +9455,18 @@
     "age-days": "{n} d",
     "foreign-workspace": "otra área de trabajo",
     "image-prev": "Anterior",
-    "image-next": "Siguiente"
+    "image-next": "Siguiente",
+    "browser": {
+      "title": "Navegador",
+      "working": "En curso",
+      "done": "Terminado",
+      "taken": "Tienes el control",
+      "stop": "Detener",
+      "take-over": "Tomar el control",
+      "give-back": "Devolver",
+      "live": "En directo · se actualiza cada segundo",
+      "taken-hint": "Estás usando esta página; pulsa Devolver para que el agente continúe"
+    }
   },
   "restore": {
     "dialog-title": "¿Restaurar la sesión anterior?",

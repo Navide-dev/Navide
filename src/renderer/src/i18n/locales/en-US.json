@@ -898,7 +898,11 @@
         "key-esc": "Interrupt",
         "key-ctrl-b": "Move to background",
         "shot-open": "Show in the preview panel",
-        "shots-title": "This turn's screens"
+        "shots-title": "This turn's screens",
+        "browser-card": "Browser",
+        "browser-working": "Working",
+        "browser-done": "Done",
+        "browser-open": "Open browser"
       },
       "your-prompt": {
         "show-all": "Show all",
@@ -9451,7 +9455,18 @@
     "age-days": "{n}d",
     "foreign-workspace": "other workspace",
     "image-prev": "Previous",
-    "image-next": "Next"
+    "image-next": "Next",
+    "browser": {
+      "title": "Browser",
+      "working": "Working",
+      "done": "Done",
+      "taken": "You are in control",
+      "stop": "Stop",
+      "take-over": "Take over",
+      "give-back": "Give back",
+      "live": "Live · updates every second",
+      "taken-hint": "You are using this page; choose Give back to let the agent continue"
+    }
   },
   "restore": {
     "dialog-title": "Restore previous session?",
