@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "此账号的登录进程仍在进行中，请先完成或关闭其登录分格。",
         "account-dir-in-use-error": "有 {count} 个运行中的分格正在使用这个账号自己的文件夹，请先关闭它们再删除账号。",
         "portable-removed-title": "“贴入凭据”已移除",
-        "portable-removed-text": "Navide 不再把贴入的凭据交给新开的分格，这台设备上存着的凭据也已在更新时清除。新的 Claude 分格改用 Claude 自己的登录，可能是另一个账号，并扣用那个账号的额度。"
+        "portable-removed-text": "Navide 不再把贴入的凭据交给新开的分格，这台设备上存着的凭据也已在更新时清除。新的 Claude 分格改用 Claude 自己的登录，可能是另一个账号，并扣用那个账号的额度。",
+        "login-ends": "{days} 天后到期"
       }
     },
     "color": {
@@ -10090,7 +10091,8 @@
       "America-Los_Angeles": "洛杉矶",
       "America-Sao_Paulo": "圣保罗",
       "Australia-Sydney": "悉尼"
-    }
+    },
+    "login-ends": "登录 {days} 天后到期"
   },
   "onboard": {
     "step": {

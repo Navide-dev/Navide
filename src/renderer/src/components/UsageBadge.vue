@@ -36,6 +36,7 @@ import { executeCommand } from '@navide/plugin-ui/shared'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { accountResetLine, windowResetLine } from '../lib/usageResetText'
+import { loginDaysLeft } from '../lib/identityNotices'
 
 // Compact remaining-quota badge for a CLI pane header. Renders nothing when
 // the agent has no usage provider or nothing was fetched yet; shows ⚠ when
@@ -155,6 +156,8 @@ const chipProfileId = computed(
     (props.cliProfiles.defaultProfileId(props.agentKey) ?? DEFAULT_PROFILE_ID)
 )
 const chipSlot = computed(() => (chipProfileId.value === DEFAULT_PROFILE_ID ? null : chipProfileId.value))
+// This account's sign-in ends soon (identity notice): a dot on the badge and a line in the popover.
+const loginEndsDays = computed(() => loginDaysLeft(props.agentKey, chipProfileId.value))
 const chipAlias = computed(() => props.cliProfiles.aliasFor?.(props.agentKey, chipSlot.value) ?? '')
 const chipEmail = computed(
   () => props.cliProfiles.identityFor(props.agentKey, chipSlot.value)?.email ?? ''
@@ -873,6 +876,13 @@ function acctTitle(profileId: string | null): string {
          the PREVIOUS account, and ⚠ wins over a wait the user cannot act on
          (see badgeText / badgeSmall). -->
     <template v-else>{{ badgeText }}<small v-if="badgeSmall">{{ badgeSmall }}</small></template>
+    <span
+      v-if="loginEndsDays !== null"
+      class="usage-badge-expiry"
+      data-testid="usage-login-expiry"
+      role="img"
+      :aria-label="$t('usage.login-ends', { days: loginEndsDays }, loginEndsDays)"
+    ></span>
   </span>
   <Teleport to="body">
     <div
@@ -904,6 +914,9 @@ function acctTitle(profileId: string | null): string {
       <!-- The whole account the badge may have cut short or reduced to its
            initial, next to the figures below. -->
       <div v-if="showName" class="usage-pop-account">{{ chipTooltip }}</div>
+      <div v-if="loginEndsDays !== null" class="usage-pop-missing" data-testid="pop-login-expiry">
+        {{ $t('usage.login-ends', { days: loginEndsDays }, loginEndsDays) }}
+      </div>
       <div v-if="paneFollow !== undefined" class="usage-pane-follow">
         <div class="usage-pane-follow-top">
           <span class="usage-pane-follow-label">
@@ -1333,6 +1346,17 @@ function acctTitle(profileId: string | null): string {
   font-size: var(--font-3xs);
   text-transform: capitalize;
   color: var(--text-secondary);
+}
+.usage-badge-expiry {
+  flex: none;
+  align-self: center;
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 4px 0 3px;
+  border-radius: 50%;
+  background: var(--attention-fg);
+  vertical-align: middle;
 }
 .usage-pop-expired {
   color: var(--danger-fg);

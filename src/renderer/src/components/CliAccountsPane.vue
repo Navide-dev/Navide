@@ -27,6 +27,7 @@ import {
 import { i18n } from '@navide/plugin-ui/foundation'
 import { relativeTime } from '../lib/relativeTime'
 import { FOLLOW_SWITCH_AGENT } from '../lib/accountFollowSwitch'
+import { loginDaysLeft } from '../lib/identityNotices'
 import SettingsNotice from './settings/SettingsNotice.vue'
 import AddAccountPanel from './accounts/AddAccountPanel.vue'
 import ApiKeyDetail from './accounts/ApiKeyDetail.vue'
@@ -480,6 +481,22 @@ async function signIn(agentKey: string, profileId: string | null): Promise<void>
     if (!(await requestSetDefault(agentKey, profileId))) return
   }
   emit('login', agentKey)
+}
+
+// ── A sign-in nearing its end (identity notice): days left and a re-sign-in ──
+function cardLoginDays(agentKey: string, p: { id: string } | null | undefined): number | null {
+  return loginDaysLeft(agentKey, p?.id ?? '__default__')
+}
+
+/** The sign-in the notice's "Sign in again" opens: a managed account's own
+ *  sign-in pane; the built-in Default signs in as its card always has. */
+function signInBeforeEnd(agentKey: string, profileId: string | null): void {
+  if (profileId === null) {
+    void signIn(agentKey, null)
+    return
+  }
+  if (!requireWorkspace()) return
+  emit('login', agentKey, profileId)
 }
 
 // ── Sign in inside the account's own folder (Claude) ────────────────────────
@@ -1171,6 +1188,23 @@ onMounted(() => refreshUsage())
             </div>
           </template>
 
+          <!-- This sign-in ends soon and cannot be renewed: say when, and sign in again. -->
+          <template
+            v-for="days in [cardLoginDays(spec.agentKey, p)]"
+            :key="'expiry'"
+          >
+            <div v-if="days !== null" class="cli-card-expiry" data-testid="account-login-expiry">
+              <span class="cli-card-expiry-text">{{ $t('settings.accounts.cli.login-ends', { days }, days) }}</span>
+              <button
+                class="cli-btn ghost sm"
+                :disabled="switching !== null"
+                @click="signInBeforeEnd(spec.agentKey, p?.id ?? null)"
+              >
+                {{ $t('identity.notice.sign-in-again') }}
+              </button>
+            </div>
+          </template>
+
           <!-- Quota area (single-element v-for = local display-model alias). -->
           <template
             v-for="u in [cardUsage(spec.agentKey, p?.id ?? null)]"
@@ -1587,6 +1621,15 @@ onMounted(() => refreshUsage())
   align-items: baseline;
   flex-wrap: wrap;
   gap: 3px 6px;
+  font-size: var(--font-xs);
+  line-height: 1.4;
+  color: var(--attention-fg);
+}
+.cli-card-expiry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: var(--font-xs);
   line-height: 1.4;
   color: var(--attention-fg);

@@ -8292,7 +8292,8 @@
         "global-login-title": "有効な認証情報でログインしますか？",
         "global-login-body": "{agent} には分離されたログインがありません。ログイン中は有効な認証情報が一時的に新しいアカウントに置き換わり、完了すると現在のアカウント（{current}）が復元されます。新しいアカウントは切り替えたときにだけ使われます。実行中の {agent} ペインがあると実行できないため、先に閉じるか完了させてください。",
         "global-login-confirm": "ログイン",
-        "global-login-cancel": "キャンセル"
+        "global-login-cancel": "キャンセル",
+        "login-ends": "{days} 日後に期限切れ"
       }
     },
     "color": {
@@ -10090,7 +10091,8 @@
       "America-Los_Angeles": "ロサンゼルス",
       "America-Sao_Paulo": "サンパウロ",
       "Australia-Sydney": "シドニー"
-    }
+    },
+    "login-ends": "ログインは {days} 日後に期限切れ"
   },
   "onboard": {
     "step": {

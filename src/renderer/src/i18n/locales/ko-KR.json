@@ -8292,7 +8292,8 @@
         "login-in-progress-error": "이 계정의 로그인이 아직 진행 중이에요. 먼저 로그인 pane을 완료하거나 닫으세요.",
         "account-dir-in-use-error": "실행 중인 pane {count}개가 이 계정의 전용 폴더를 사용하고 있어요. 계정을 삭제하기 전에 닫으세요.",
         "portable-removed-title": "‘자격 증명 붙여넣기’가 제거되었어요",
-        "portable-removed-text": "Navide는 더 이상 붙여넣은 자격 증명을 새 pane에 전달하지 않으며, 이 기기에 저장돼 있던 것도 업데이트 중에 지웠어요. 새 Claude pane은 이제 Claude 자체 로그인을 사용해요. 다른 계정일 수 있고, 그 계정의 사용량이 차감돼요."
+        "portable-removed-text": "Navide는 더 이상 붙여넣은 자격 증명을 새 pane에 전달하지 않으며, 이 기기에 저장돼 있던 것도 업데이트 중에 지웠어요. 새 Claude pane은 이제 Claude 자체 로그인을 사용해요. 다른 계정일 수 있고, 그 계정의 사용량이 차감돼요.",
+        "login-ends": "{days}일 후 만료"
       }
     },
     "color": {
@@ -10090,7 +10091,8 @@
       "America-Los_Angeles": "로스앤젤레스",
       "America-Sao_Paulo": "상파울루",
       "Australia-Sydney": "시드니"
-    }
+    },
+    "login-ends": "로그인이 {days}일 후 만료"
   },
   "onboard": {
     "step": {
