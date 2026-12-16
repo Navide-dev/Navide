@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
+from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from . import outbound
@@ -816,6 +816,7 @@ class ChannelManager:
         self.relay = relay.RelayTable(clock=clock, on_expired=self._relay_expired)
         self.quick = quick_menu.QuickMenus(clock=clock)
         self.models = model_menu.ModelMenus(clock=clock)
+        self.sync_menus = sync_menu.SyncMenus(clock=clock)
         self.accounts = account_menu.AccountMenus(clock=clock)
         self.cli_menus = cli_menu.CliMenus(clock=clock)
         # pane id -> (its wait task, the message that asked, pane name, model shown, lang)
@@ -863,6 +864,10 @@ class ChannelManager:
 
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
+        from .. import sync_approvals
+
+        if self._on_sync_hold not in sync_approvals.listeners:
+            sync_approvals.listeners.append(self._on_sync_hold)
         self._started_at = self._clock()
         # No conversion outlives a backend: whatever is there was left by a crash.
         await asyncio.to_thread(pdf.clear, self._seams.pdf_root())
@@ -881,6 +886,10 @@ class ChannelManager:
 
     async def stop(self) -> None:
         self._unregister_commander_hooks()
+        from .. import sync_approvals
+
+        if self._on_sync_hold in sync_approvals.listeners:
+            sync_approvals.listeners.remove(self._on_sync_hold)
         if self._status_task:
             self._status_task.cancel()
             self._status_task = None
@@ -2718,6 +2727,10 @@ class ChannelManager:
             self._not_to_pane(msg, "a model menu button")
             await self._model_press(msg)
             return
+        if sync_menu.parse_callback(msg.callback_data) is not None:
+            self._not_to_pane(msg, "a /sync button")
+            await self._sync_press(msg)
+            return
         if account_menu.parse_callback(msg.callback_data) is not None:
             self._not_to_pane(msg, "an account menu button")
             await self._account_press(msg)
@@ -2811,6 +2824,10 @@ class ChannelManager:
         if relay.is_pending_command(msg.text, self._identity(msg)):
             self._not_to_pane(msg, "/pending")
             await self._list_pending(msg)
+            return
+        if sync_menu.is_command(msg.text, self._identity(msg)) and self._from_allowed_dm(msg):
+            self._not_to_pane(msg, "/sync")
+            await self._sync_command(msg)
             return
         share_cmd = share_cmds.parse_command(msg.text, self._identity(msg))
         if share_cmd is not None and await self._share_command(msg, *share_cmd):
@@ -3578,11 +3595,138 @@ class ChannelManager:
             request.message_text = text if len(ids) == 1 else ""
             self._spawn(self._settle_prompt(old, "pending_relisted"))
 
+    # ── /sync: synced items waiting for the user, in one message (sync_menu) ──
+
+    @staticmethod
+    def _sync_items(lang: str) -> list[sync_menu.Item]:
+        from .. import sync_approval_cards
+
+        return [sync_menu.Item((r["scope"], r["item_id"], r["digest"]), r["device"], r["name"])
+                for r in sync_approval_cards.waiting(lang)]
+
+    async def _sync_command(self, msg: InboundMessage) -> None:
+        """/sync in the user's direct chat: the list, as buttons; where there are
+        none, its lines only."""
+        lang = await self._lang()
+        items = await asyncio.to_thread(self._sync_items, lang)
+        if not self._menu_buttons(msg):
+            lines = [f"{n}. {sync_menu.SyncMenus.line(lang, i)}" for n, i in enumerate(items, 1)]
+            await self._reply(msg, "\n".join([sync_menu.text(lang, "title", n=len(items)), *lines])
+                              if items else sync_menu.text(lang, "none"))
+            return
+        chat_ref = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
+                    "thread_id": msg.thread_id, "lang": lang}
+        menu = self.sync_menus.create(location_key=msg.location_key(), sender_id=msg.sender_id, lang=lang,
+                                      chat_ref=chat_ref, items=items)
+        await self._sync_show(menu)
+
+    async def _sync_show(self, menu: sync_menu.Menu, detail: str = "") -> None:
+        """Render the menu into its message (a new one the first time); a list with
+        nothing left in it closes the menu."""
+        from .. import change_gate_text
+
+        adapter = self._chat_adapter(menu.chat_ref)
+        if adapter is None:
+            return
+        text, rows = self.sync_menus.render(menu, detail)
+        fits, shown = self._one_message(menu.chat_ref)
+        text = shown(change_gate_text.shown(text, menu.lang))
+        if not fits(text):
+            # One message is edited in place: a text too long for it is cut (the
+            # whole text follows as a file where the chat takes one).
+            lines = text.splitlines()
+            while len(lines) > 1 and not fits("\n".join([*lines, "…"])):
+                lines.pop()
+            text = "\n".join([*lines, "…"])
+        loc = self._chat_ref_loc(menu.chat_ref)
+        if not rows:
+            self.sync_menus.close(menu)
+        if menu.message_id:
+            try:
+                await adapter.edit_menu(loc, menu.message_id, text, rows)
+                return
+            except Exception as exc:  # noqa: BLE001 — sent afresh below
+                log.warning("channels: editing the /sync list on %s failed: %s", loc.platform, exc)
+        try:
+            menu.message_id = await adapter.send_menu(loc, text, rows)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("channels: sending the /sync list on %s failed: %s", loc.platform, exc)
+            self.sync_menus.close(menu)
+
+    async def _sync_reload(self, menu: sync_menu.Menu) -> None:
+        menu.items = await asyncio.to_thread(self._sync_items, menu.lang)
+        if menu.step == "item" and menu.find(menu.item) is None:
+            menu.step, menu.item = "list", None
+
+    def _sync_note(self, menu: sync_menu.Menu, code: str, name: str) -> str:
+        key = {"applied": "applied", "deferred": "deferred", "rejected": "rejected", "moved_on": "stale"}.get(code, code)
+        return sync_menu.text(menu.lang, key if key in sync_menu.STRINGS["zh-TW"] else "not_written", name=name)
+
+    async def _sync_press(self, msg: InboundMessage) -> None:
+        from .. import sync_approval_cards
+
+        token = sync_menu.parse_callback(msg.callback_data) or ""
+        press, why = self.sync_menus.press(token, msg.location_key(), msg.sender_id)
+        lang = press.menu.lang if press is not None else await self._lang()
+        if press is None or not self._from_allowed_dm(msg):
+            await self._reply(msg, sync_menu.text(lang, why or "expired"))
+            return
+        menu = press.menu
+        menu.busy, menu.notes = True, []
+        try:
+            if press.action == "open":
+                key = press.keys[0]
+                shown = await asyncio.to_thread(sync_approval_cards.detail_text, *key, menu.chat_ref, lang)
+                if shown is not None:
+                    menu.step, menu.item = "item", key
+                    await self._sync_show(menu, shown[0])
+                    if shown[1] is not None and key not in menu.attached:
+                        menu.attached.add(key)
+                        await self.post_text_file(menu.chat_ref, *shown[1])
+                    return
+                menu.notes = [sync_menu.text(lang, "stale")]
+            elif press.action in ("go", "no", "all_go", "all_no"):
+                approve = press.action in ("go", "all_go")
+                names = {i.key: i.name for i in menu.items}
+                for key in press.keys:
+                    code = await sync_approval_cards.decide(*key, approve)
+                    note = self._sync_note(menu, code, names.get(key, key[1]))
+                    if note not in menu.notes:
+                        menu.notes.append(note)
+            elif press.action == "all_ask":
+                menu.step = "confirm_all"
+            if press.action != "all_ask":
+                menu.step, menu.item = "list", None
+            await self._sync_reload(menu)
+            await self._sync_show(menu)
+        finally:
+            menu.busy = False
+
+    def _on_sync_hold(self, event: str, scope: str, item_id: str) -> None:
+        """``sync_approvals`` listener (any thread): open /sync lists follow what waits."""
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(lambda: self._spawn(self._sync_refresh()))
+
+    async def _sync_refresh(self) -> None:
+        """An open list whose items changed (a newer version, decided elsewhere) is shown
+        again, so no button stands for a version that is gone."""
+        for menu in self.sync_menus.open_menus():
+            if menu.busy:
+                continue
+            items = await asyncio.to_thread(self._sync_items, menu.lang)
+            if [i.key for i in items] == [i.key for i in menu.items]:
+                continue
+            menu.items = items
+            if menu.step == "item" and menu.find(menu.item) is not None:
+                continue  # the open item is unchanged; its buttons still stand for it
+            menu.step, menu.item, menu.notes = "list", None, [sync_menu.text(menu.lang, "stale")]
+            await self._sync_show(menu)
+
     async def _list_pending_elsewhere(self, msg: InboundMessage, lang: str) -> int:
         """The global /pending's change cards (sent here again, only where their
-        buttons can be pressed: a card is answered by them alone), a card for
-        each synced item still waiting, and pairing requests (named; answered
-        on their own card). How many it listed."""
+        buttons can be pressed: a card is answered by them alone) and pairing
+        requests (named; answered on their own card). How many it listed."""
         from .. import change_gate
 
         chat_ref = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
@@ -3590,11 +3734,6 @@ class ChannelManager:
         adapter = self._adapters.get((msg.platform, msg.account))
         buttons = adapter is not None and adapter.capabilities.buttons
         cards = await change_gate.resend_all_to(chat_ref) if buttons else 0
-        if buttons:
-            # Synced items waiting get their cards only now, when asked for.
-            from .. import sync_approval_cards
-
-            cards += await sync_approval_cards.file_pending(chat_ref)
         self.gate.prune()
         pairings = self.store.list_pairing(None)
         for r in pairings:

@@ -7,11 +7,12 @@ change gate card as well (kind ``sync.approve_incoming``), in the user's
 direct chat (never a group) and in the window, so it can be approved or turned
 down from Telegram without opening Navide.
 
-- A card is filed only when the user asks for what is waiting (/pending in
-  their direct chat, ``file_pending``), as Settings > Sync shows the holds only
-  when it is opened: a record arriving, or the app starting, pushes nothing
-  (user decision 2026-12-16). The hold keeps waiting either way. There is no
-  auto-apply: a synced record that would change what runs here always waits.
+- Nothing is pushed: a record arriving, or the app starting, puts nothing in
+  front of the user (user decision 2026-12-16), as Settings > Sync shows the
+  holds only when it is opened. /sync in the user's direct chat lists them in
+  one message (channels/sync_menu, through ``waiting``, ``detail_text`` and
+  ``decide``). There is no auto-apply: a synced record that would change
+  what runs here always waits.
 - A newer version of an item whose card is live replaces that card, so nobody
   presses a stale one; one with no live card stays quiet until asked.
 - It names the device the record came from, what it is, and every field that
@@ -130,22 +131,6 @@ async def _end_card(scope: str, item_id: str, event: str) -> None:
     _forget(card[1])
     status = {"approved": "completed", "rejected": "rejected"}.get(event, "failed")
     await change_gate.settle(card[1], status, None if status != "failed" else "sync:moved_on")
-
-
-async def file_pending(chat_ref: dict[str, Any] | None = None) -> int:
-    """The user asked for what is waiting (/pending in *chat_ref*): file a card
-    for every record still waiting that has none live. How many were filed;
-    one that cannot be filed does not keep the others back."""
-    filed = 0
-    for row in sync_approvals.listing(brief=True):
-        if row.get("status") != sync_approvals.PENDING:
-            continue
-        try:
-            if await file_card(str(row["scope"]), str(row["itemId"]), chat_ref):
-                filed += 1
-        except Exception as err:  # noqa: BLE001 - it keeps waiting; the next ask tries again
-            log.warning("a synced record's card was not filed: %s", err)
-    return filed
 
 
 def _device_name(device_id: str) -> str:
@@ -434,3 +419,79 @@ def _reset_for_test() -> None:
     _tasks.clear()
     if _on_change in sync_approvals.listeners:
         sync_approvals.listeners.remove(_on_change)
+
+
+# ── /sync's list (channels/sync_menu) ─────────────────────────────────────────
+
+
+def waiting(lang: str = "") -> list[dict[str, str]]:
+    """Every record still waiting, oldest first: ``{scope, item_id, digest,
+    device, name}``, its name masked as a card masks it."""
+    from .change_gate_text import _lang, _sync_label
+
+    code = _lang(lang)
+    out: list[dict[str, str]] = []
+    for row in sync_approvals.listing(brief=True):
+        scope, item_id = str(row.get("scope") or ""), str(row.get("itemId") or "")
+        if row.get("status") != sync_approvals.PENDING or scope in sync_approvals.RETIRED_SCOPES:
+            continue
+        record = sync_approvals.entry(scope, item_id)
+        if record is None or record.get("status") != sync_approvals.PENDING:
+            continue
+        summary = row.get("summary") if isinstance(row.get("summary"), dict) else {}
+        out.append({"scope": scope, "item_id": item_id, "digest": str(record.get("digest") or ""),
+                    "device": _device_name(str(record.get("device") or "")),
+                    "name": _sync_label({"label": str(summary.get("name") or item_id)}, code)[0]})
+    return out
+
+
+def current(scope: str, item_id: str, digest: str) -> bool:
+    """Whether the record of *item_id* still waits at the version *digest*."""
+    record = sync_approvals.entry(scope, item_id)
+    return (record is not None and record.get("status") == sync_approvals.PENDING
+            and str(record.get("digest") or "") == digest)
+
+
+def detail_text(scope: str, item_id: str, digest: str, chat_ref: dict[str, Any] | None,
+                lang: str = "") -> tuple[str, tuple[str, str] | None] | None:
+    """The record's whole card text at *digest* (every field that decides what
+    runs here; env and header names only), and the long text to send after it
+    as a file, with its name, or None; None when it no longer waits at that
+    version."""
+    from .change_gate_text import card_text
+
+    if not current(scope, item_id, digest):
+        return None
+    target, attach = _target(scope, item_id, sync_approvals.entry(scope, item_id) or {}, chat_ref)
+    return card_text({"kind": KIND, "items": [target]}, lang), attach
+
+
+async def decide(scope: str, item_id: str, digest: str, approve: bool) -> str:
+    """Decide the record of *item_id* shown at *digest*, as Settings > Sync
+    does. "applied", "deferred" (approved; it lands once its files are
+    here), "rejected", or why not: "moved_on", "offline", "local_changed",
+    "cannot_show", "not_written". A refusal leaves it waiting."""
+    from . import server_link
+
+    if not current(scope, item_id, digest):
+        return "moved_on"
+
+    def run() -> dict[str, Any] | None:
+        if approve:
+            return server_link.decide_sync_approval(scope, item_id, True, digest)
+        # A "no" needs only the hold, not the link: kept as rejected.
+        sync_approvals.decide(SimpleNamespace(scope=scope), item_id, False, digest)
+        return None
+
+    try:
+        out = await asyncio.to_thread(run)
+    except ConnectionError:
+        return "offline"
+    except sync_engine.SyncError as err:
+        return _why(str(err)).split(":", 1)[1]
+    except Exception as err:  # noqa: BLE001 - told as not written, in the user's words
+        log.warning("deciding a synced record failed: %s", err)
+        return "not_written"
+    if not approve:
+        return "rejected"
+    return "deferred" if isinstance(out, dict) and out.get("status") == sync_approvals.APPROVED else "applied"

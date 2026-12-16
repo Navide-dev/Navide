@@ -11,7 +11,7 @@ import pytest
 from agent_team_backend import prompt_skills as ps
 from agent_team_backend.channels import (
     account_menu, cli_menu, held, inbound, media, mirror, model_menu, notice_text, notices, quick_menu, relay, resend, status_card,
-    telegram, wake,
+    sync_menu, telegram, wake,
 )
 
 _SEED = ps.load_seed()
@@ -30,6 +30,7 @@ TABLES: dict[str, dict[str, dict[str, str]]] = {
     "notice_text": notice_text.STRINGS,
     "relay": relay.STRINGS,
     "resend": resend.STRINGS,
+    "sync_menu": sync_menu.STRINGS,
     "telegram": telegram.BOT_COMMAND_DESCRIPTIONS,
     "telegram_errors": telegram.ERROR_STRINGS,
     "seed": {lang: {"name": _SEED["name"][lang], "description": _SEED["description"][lang]}
