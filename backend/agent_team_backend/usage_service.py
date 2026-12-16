@@ -1007,30 +1007,37 @@ class UsageService:
         if not isinstance(raw, dict) or raw.get("schemaVersion") != USAGE_CACHE_SCHEMA_VERSION:
             return
         accounts = raw.get("accounts")
-        claude = accounts.get("claude") if isinstance(accounts, dict) else None
-        if not isinstance(claude, dict):
+        if not isinstance(accounts, dict):
             return
-        valid: dict[str, dict] = {}
-        for slot_id, snap in claude.items():
-            if (
-                isinstance(slot_id, str)
-                and isinstance(snap, dict)
-                and snap.get("provider") == "claude"
-                and snap.get("status") == "ok"
-                and isinstance(snap.get("windows"), list)
-                and all(isinstance(window, dict) for window in snap["windows"])
-                and isinstance(snap.get("fetchedAt"), str)
-            ):
-                valid[slot_id] = self._cache_safe_snapshot(snap)
-        if valid:
-            self._last_good["claude"] = valid
-            self.account_snapshots["claude"] = {
-                slot_id: self._merge_cached(snap, "not-refreshed", None)
-                for slot_id, snap in valid.items()
-            }
+        # Every vendor's accounts, so the switch list still knows each one's
+        # figures and reset times after a restart — not only Claude's.
+        for provider, slots in accounts.items():
+            if not isinstance(provider, str) or not isinstance(slots, dict):
+                continue
+            valid: dict[str, dict] = {}
+            for slot_id, snap in slots.items():
+                if (
+                    isinstance(slot_id, str)
+                    and isinstance(snap, dict)
+                    and snap.get("provider") == provider
+                    and snap.get("status") == "ok"
+                    and isinstance(snap.get("windows"), list)
+                    and all(isinstance(window, dict) for window in snap["windows"])
+                    and isinstance(snap.get("fetchedAt"), str)
+                ):
+                    valid[slot_id] = self._cache_safe_snapshot(snap, provider)
+            if valid:
+                self._last_good[provider] = valid
+                self.account_snapshots[provider] = {
+                    slot_id: self._merge_cached(snap, "not-refreshed", None)
+                    for slot_id, snap in valid.items()
+                }
 
     @staticmethod
-    def _cache_safe_snapshot(snap: dict) -> dict:
+    def _cache_safe_snapshot(snap: dict, provider: str = "claude") -> dict:
+        """The fields a reading may be saved with: figures, reset times and the
+        plan name. Anything else a reader attached — an error text, a token —
+        is left out, so the file can never hold a credential."""
         windows = []
         for window in snap.get("windows", []):
             kind = window.get("kind")
@@ -1060,7 +1067,7 @@ class UsageService:
             windows.append(safe_window)
         plan_type = snap.get("planType")
         safe = {
-            "provider": "claude",
+            "provider": provider,
             "status": "ok",
             "planType": plan_type if isinstance(plan_type, str) else None,
             "windows": windows,
@@ -1728,6 +1735,12 @@ class UsageService:
             account[active_slot] = {**copy.deepcopy(snap), "stale": False}
             if snap.get("status") == "ok":
                 account[active_slot]["lastSuccessAt"] = snap.get("fetchedAt")
+                # Saved like Claude's, so a parked account still shows its
+                # last figures and reset times after Navide restarts.
+                self._last_good.setdefault(provider, {})[active_slot] = (
+                    self._cache_safe_snapshot(snap, provider)
+                )
+                cache_changed = True
             self._notify_failover(provider, active_slot, snap)
         for provider, epoch in agent_epochs.items():
             if provider not in tasks and self._agent_epochs.get(provider, 0) == epoch:
