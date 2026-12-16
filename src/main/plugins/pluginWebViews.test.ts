@@ -1429,10 +1429,17 @@ describe('filling a sign-in from the credential vault', () => {
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
       .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
     expect(page.filter(call => call.params?.expression === 'steal()')).toEqual([])
+    // A "show password" click then a screenshot would show it in clear: no picture.
+    await registry.cdp('navide.browser', viewId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: 1, y: 1 })
+    await expect(registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', {}))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('screenshots resume') })
+    expect(page.filter(call => call.method === 'Page.captureScreenshot')).toEqual([])
+    await expect(registry.capture('navide.browser', viewId)).resolves.toEqual({ dataUrl: '' })
     // Submitted: a new document holds none of it.
     contents.emit('did-navigate')
     filled = false
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })).resolves.toBeDefined()
+    await expect(registry.capture('navide.browser', viewId)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
   })
 
   it('refuses while the user is in control', async () => {

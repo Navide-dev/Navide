@@ -559,6 +559,13 @@ export class PluginWebViewRegistry {
         message: 'credential-filled: the credential vault filled a password into this page; script runs once a new page loads (submit or reload)',
       })
     }
+    if (entry.filledSecrets.size > 0 && method === 'Page.captureScreenshot') {
+      // Pixels cannot be redacted, and a page's "show password" button (or a
+      // copy of the value drawn elsewhere) would put it on screen in clear.
+      throw new WebViewError('CAPABILITY_DENIED', {
+        message: 'credential-filled: the credential vault filled a password into this page; screenshots resume once a new page loads (submit or reload)',
+      })
+    }
     const script = method === 'Runtime.evaluate' || method === 'Runtime.callFunctionOn'
     if (script) entry.agentScriptSinceLoad = true
     const input = method.startsWith('Input.')
@@ -807,6 +814,8 @@ export class PluginWebViewRegistry {
   /** `web.capture`: a JPEG data URL for the Spaces overview card. */
   async capture(pluginId: string, viewId: string, maxWidth = DEFAULT_CAPTURE_WIDTH): Promise<{ dataUrl: string }> {
     const entry = this.entry(pluginId, viewId)
+    // A package gets no picture of a page holding a vault-filled password.
+    if (entry.filledSecrets.size > 0) return { dataUrl: '' }
     const image = await entry.view.webContents.capturePage()
     if (image.isEmpty()) return { dataUrl: '' }
     const { width } = image.getSize()

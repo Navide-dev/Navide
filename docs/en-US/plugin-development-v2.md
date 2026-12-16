@@ -2714,8 +2714,11 @@ someone it is not.
   `Runtime.callFunctionOn`) is `CAPABILITY_DENIED` (`credential-filled`)
   until a new document loads, whatever the fields hold then (the agent's own
   input could alter the value). A form that signs in without loading a new
-  document keeps script refused until the agent or the user reloads. Screenshots show
-  the field masked, as the page draws it. The saved origin is kept in
+  document keeps script refused until the agent or the user reloads. Until
+  then screenshots are refused too (`Page.captureScreenshot` is
+  `CAPABILITY_DENIED`, `credential-filled`) and `web.capture` returns an
+  empty image: pixels cannot be masked reliably, and a page's "show
+  password" button would draw the value in clear. The saved origin is kept in
   the system store item too, so an edited index cannot send a sign-in to
   another site.
 - **Views follow the package.** Disabling or removing the package destroys all
