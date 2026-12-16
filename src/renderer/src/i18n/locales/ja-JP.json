@@ -904,7 +904,6 @@
         "continued": "続行済み"
       },
       "progress": {
-        "title": "作業中",
         "screen-only": "この CLI には読める処理ログがないため、画面の最新の内容を表示しています。"
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "この CLI では {model} を使えません"
       },
       "process": {
-        "title": "処理の流れ"
+        "title": "処理の流れ",
+        "working": "処理中",
+        "awaiting": "確認待ち",
+        "error": "エラー",
+        "stopped": "停止"
       }
     },
     "routing": {

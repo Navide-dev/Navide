@@ -904,7 +904,6 @@
         "continued": "Đã tiếp tục"
       },
       "progress": {
-        "title": "Đang làm việc",
         "screen-only": "CLI này không có nhật ký đọc được, nên đây là nội dung mới nhất trên màn hình."
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "CLI này không dùng được {model}"
       },
       "process": {
-        "title": "Quá trình xử lý"
+        "title": "Quá trình xử lý",
+        "working": "Đang xử lý",
+        "awaiting": "Đang chờ bạn",
+        "error": "Lỗi",
+        "stopped": "Đã dừng"
       }
     },
     "routing": {

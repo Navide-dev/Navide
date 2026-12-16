@@ -143,9 +143,20 @@ function canLoadOutput(id: string | undefined): boolean {
 function loadOutput(id: string | undefined): void {
   if (props.turn && id && store && bridge) void store.loadOutput(bridge.paneId, props.turn, id)
 }
+/** The text in pieces of about FULL_PIECE_CHARS, each cut after a line end
+ *  (a line longer than that is cut where it must be). */
 function pieces(text: string): string[] {
   const out: string[] = []
-  for (let i = 0; i < text.length; i += FULL_PIECE_CHARS) out.push(text.slice(i, i + FULL_PIECE_CHARS))
+  let i = 0
+  while (i < text.length) {
+    let end = Math.min(text.length, i + FULL_PIECE_CHARS)
+    if (end < text.length) {
+      const nl = text.lastIndexOf('\n', end - 1)
+      if (nl >= i) end = nl + 1
+    }
+    out.push(end < text.length || text.endsWith('\n') ? text.slice(i, end).replace(/\n$/, '') : text.slice(i, end))
+    i = end
+  }
   return out
 }
 
@@ -292,7 +303,7 @@ function toggle(set: Set<string>, key: string): void {
             <span v-truncate class="rich-tool-summary">{{ firstLine(item.result.output) || t('pane.rich.steps.no-output') }}</span>
           </button>
           <div v-if="openOutput.has(item.key) && wholeOutput(item.result.id)?.status === 'ready'" class="rich-tool-body" data-testid="rich-tool-output">
-            <pre class="rich-tool-pre is-full" data-step-raw="output" data-testid="rich-tool-output-full"><span
+            <pre class="rich-tool-pre is-full" data-step-raw="output" data-full data-testid="rich-tool-output-full"><span
               v-for="(piece, n) in pieces(wholeOutput(item.result.id)!.text)" :key="n" class="rich-tool-piece">{{ piece }}</span></pre>
           </div>
           <div v-else-if="openOutput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-output">

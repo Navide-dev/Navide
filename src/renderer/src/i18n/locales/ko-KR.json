@@ -904,7 +904,6 @@
         "continued": "계속함"
       },
       "progress": {
-        "title": "작업 중",
         "screen-only": "이 CLI에는 읽을 수 있는 처리 기록이 없어 화면의 최신 내용을 보여 줍니다."
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다"
       },
       "process": {
-        "title": "처리 과정"
+        "title": "처리 과정",
+        "working": "처리 중",
+        "awaiting": "확인 대기",
+        "error": "오류",
+        "stopped": "중지됨"
       }
     },
     "routing": {

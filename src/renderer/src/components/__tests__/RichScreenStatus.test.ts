@@ -122,12 +122,20 @@ describe('RichScreenStatus', () => {
     expect(card(w).exists()).toBe(false)
   })
 
-  it('never takes a screen for a panel on a CLI whose input box it never recognized', async () => {
+  it('takes a screen for a panel by the keys it lists at the bottom, even when it was open before the view', async () => {
+    const { bridge, state } = makeBridge('idle')
+    state.screen = PANEL
+    const w = mountStatus(bridge)
+    await nextTick()
+    expect(card(w).exists()).toBe(true)
+  })
+
+  it('never takes a screen for a panel with no input box ever seen and no keys listed', async () => {
     const { bridge, state, paint } = makeBridge('idle')
     state.screen = 'output'
     const w = mountStatus(bridge)
     await nextTick()
-    await paint(PANEL)
+    await paint(PANEL.split('\n').slice(0, -1).join('\n'))
     expect(card(w).exists()).toBe(false)
   })
 

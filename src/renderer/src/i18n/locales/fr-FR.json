@@ -904,7 +904,6 @@
         "continued": "Poursuivi"
       },
       "progress": {
-        "title": "En cours",
         "screen-only": "Cette CLI ne tient pas de journal lisible, voici donc le plus récent de son écran."
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "Cette CLI ne peut pas utiliser {model}"
       },
       "process": {
-        "title": "Déroulement"
+        "title": "Déroulement",
+        "working": "En cours",
+        "awaiting": "En attente de vous",
+        "error": "Erreur",
+        "stopped": "Arrêté"
       }
     },
     "routing": {

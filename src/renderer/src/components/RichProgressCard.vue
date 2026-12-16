@@ -60,7 +60,7 @@ onBeforeUnmount(() => {
   <div class="rich-progress" role="status" data-testid="rich-progress" data-copy-skip>
     <div class="rich-progress-head">
       <span class="rich-progress-dot" aria-hidden="true"></span>
-      <span class="rich-progress-title">{{ $t('pane.rich.progress.title') }}</span>
+      <span class="rich-progress-title">{{ $t('pane.rich.process.working') }}</span>
       <span class="rich-progress-time" data-testid="rich-progress-time">{{ elapsed }}</span>
     </div>
     <p v-if="screenOnly" class="rich-progress-note" data-testid="rich-progress-note">{{ $t('pane.rich.progress.screen-only') }}</p>

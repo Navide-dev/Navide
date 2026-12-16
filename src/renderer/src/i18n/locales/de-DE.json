@@ -904,7 +904,6 @@
         "continued": "Weitergeführt"
       },
       "progress": {
-        "title": "In Arbeit",
         "screen-only": "Diese CLI führt kein lesbares Protokoll, daher steht hier das Neueste von ihrem Bildschirm."
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "Diese CLI kann {model} nicht verwenden"
       },
       "process": {
-        "title": "Ablauf"
+        "title": "Ablauf",
+        "working": "In Arbeit",
+        "awaiting": "Wartet auf dich",
+        "error": "Fehler",
+        "stopped": "Gestoppt"
       }
     },
     "routing": {

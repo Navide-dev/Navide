@@ -904,7 +904,6 @@
         "continued": "Continuado"
       },
       "progress": {
-        "title": "Trabalhando",
         "screen-only": "Esta CLI não mantém um registro legível, então isto é o mais recente na tela dela."
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "Esta CLI não pode usar {model}"
       },
       "process": {
-        "title": "Processo"
+        "title": "Processo",
+        "working": "Trabalhando",
+        "awaiting": "Aguardando você",
+        "error": "Erro",
+        "stopped": "Parado"
       }
     },
     "routing": {

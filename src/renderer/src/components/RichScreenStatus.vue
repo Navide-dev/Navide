@@ -31,10 +31,17 @@ const boxNow = ref(false)
 const boxSeen = ref(false)
 const menuNow = ref(false)
 
-/** An idle CLI that drew its input box before and has something else where it
- *  was, with no menu the prompt card reads: a panel the person works in. A CLI
- *  whose input box Navide cannot recognize never gets here. */
-const panel = computed(() => status.value === 'idle' && boxSeen.value && !boxNow.value && !menuNow.value)
+/** The keys a panel says it takes, on one of the screen's last rows. */
+const PANEL_HINT = /\b(esc|escape) to (close|cancel|exit|go back|dismiss)\b|\benter to (select|confirm|change|apply)\b|↑\s*\/?\s*↓|\bto (navigate|select)\b/i
+const PANEL_HINT_ROWS = 4
+const hintNow = ref(false)
+
+/** An idle CLI with no input box on screen and no menu the prompt card reads,
+ *  that either drew its input box before (the panel opened over it) or shows
+ *  the keys a panel takes at the bottom: a panel the person works in. */
+const panel = computed(
+  () => status.value === 'idle' && !boxNow.value && !menuNow.value && (boxSeen.value || hintNow.value)
+)
 
 function read(): void {
   if (!bridge) return
@@ -42,6 +49,8 @@ function read(): void {
   boxNow.value = inputBoxRows(screen.split('\n')).size > 0
   if (boxNow.value) boxSeen.value = true
   menuNow.value = status.value === 'idle' && readMenu(bridge.readScreenTail(MENU_LINES)).options.length > 0
+  const rows = screen.split('\n').filter((row) => row.trim())
+  hintNow.value = rows.slice(-PANEL_HINT_ROWS).some((row) => PANEL_HINT.test(row))
   exitLines.value = dead.value ? progressLines(screen, EXIT_LINES) : []
 }
 

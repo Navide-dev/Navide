@@ -238,7 +238,11 @@ function rawFor(node: HTMLElement): string | null {
   const r = result?.kind === 'tool_result' ? result : undefined
   if (node === card) return toolCopyText(c, r)
   if (node.dataset.stepRaw === 'input') return c ? inputText(c.input) : null
-  if (node.dataset.stepRaw === 'output') return r?.output ?? null
+  if (node.dataset.stepRaw === 'output') {
+    // Shown whole after "show full output": a whole copy is the whole output.
+    const whole = node.dataset.full !== undefined && r ? store?.fullOutputFor(turn.id, r.id) : null
+    return whole?.status === 'ready' ? whole.text : (r?.output ?? null)
+  }
   return null
 }
 
@@ -288,6 +292,7 @@ watch(processTurnId, () => (processFolded.value = false))
 const processState = computed(() => {
   const status = input?.displayStatus.value ?? ''
   if (status === 'awaiting') return 'awaiting'
+  if (status === 'error') return 'error'
   if (DEAD_STATUSES.has(status)) return 'stopped'
   return working.value ? 'working' : 'idle'
 })
@@ -315,12 +320,12 @@ const processElapsed = computed(() => {
     start = processSeenAt.get(id) as number
   }
   const s = Math.max(0, Math.floor((now.value - start) / 1000))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  const mmss = `${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mmss}` : mmss
 })
 const processStatusText = computed(() => {
-  if (processState.value === 'working') return t('pane.rich.progress.title')
-  if (processState.value === 'awaiting') return t('pane.rich.prompt.title')
-  return ''
+  const state = processState.value
+  return state === 'idle' ? '' : t(`pane.rich.process.${state}`)
 })
 
 function onKeydown(e: KeyboardEvent): void {

@@ -904,7 +904,6 @@
         "continued": "已繼續"
       },
       "progress": {
-        "title": "進行中",
         "screen-only": "這個 CLI 沒有可讀的處理紀錄，以下是畫面上最新的內容。"
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "這個 CLI 不能用 {model}"
       },
       "process": {
-        "title": "處理過程"
+        "title": "處理過程",
+        "working": "處理中",
+        "awaiting": "等你確認",
+        "error": "出錯",
+        "stopped": "已停止"
       }
     },
     "routing": {

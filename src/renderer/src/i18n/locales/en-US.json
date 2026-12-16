@@ -904,7 +904,6 @@
         "continued": "Continued"
       },
       "progress": {
-        "title": "Working",
         "screen-only": "This CLI keeps no log Navide can read, so this is the latest on its screen."
       },
       "model": {
@@ -925,7 +924,11 @@
         "error-unsupported": "This CLI can't use {model}"
       },
       "process": {
-        "title": "Process"
+        "title": "Process",
+        "working": "Working",
+        "awaiting": "Waiting for you",
+        "error": "Error",
+        "stopped": "Stopped"
       }
     },
     "routing": {
