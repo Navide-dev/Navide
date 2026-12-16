@@ -575,6 +575,12 @@ export class PluginWebViewRegistry {
         const shot = await this.captureScreenshot(entry, params)
         // Taken over while the frame was read: what the user did is not the agent's.
         this.assertAgentInControl(entry)
+        // A fill that landed while the frame was read: the picture may hold it.
+        if (entry.filledSecrets.size > 0) {
+          throw new WebViewError('CAPABILITY_DENIED', {
+            message: 'credential-filled: the credential vault filled a password into this page; screenshots resume once a new page loads (submit or reload)',
+          })
+        }
         return shot
       }
       const raw = await contents.debugger.sendCommand(method, params)
@@ -817,7 +823,7 @@ export class PluginWebViewRegistry {
     // A package gets no picture of a page holding a vault-filled password.
     if (entry.filledSecrets.size > 0) return { dataUrl: '' }
     const image = await entry.view.webContents.capturePage()
-    if (image.isEmpty()) return { dataUrl: '' }
+    if (image.isEmpty() || entry.filledSecrets.size > 0) return { dataUrl: '' }
     const { width } = image.getSize()
     const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
     return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
@@ -1134,6 +1140,9 @@ export class PluginWebViewRegistry {
     contents.on('did-navigate', () => {
       entry.documents += 1
       entry.agentScriptSinceLoad = false
+      // Safe only because Electron keeps no back/forward cache (checked on
+      // Electron 45): going back loads the page again, with no field values.
+      // If guests ever restore documents from it, a filled page could return.
       entry.filledSecrets.clear()
       entry.dialog = null
     })

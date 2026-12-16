@@ -1442,6 +1442,37 @@ describe('filling a sign-in from the credential vault', () => {
     await expect(registry.capture('navide.browser', viewId)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
   })
 
+  it('throws away a screenshot or a card image taken while a fill landed', async () => {
+    const { registry, viewId, contents } = agentView()
+    const page = signInPage(contents)
+    const value = secret()
+    const send = contents.debugger.sendCommand
+    let release!: () => void
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'Page.captureScreenshot') {
+        await new Promise<void>(resolve => { release = resolve })
+        return { data: 'frame' }
+      }
+      return send(method, params)
+    }
+    const shot = registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', {})
+    await nextTick()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    release()
+    await expect(shot).rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    expect(page.some(call => call.params?.text === value.password)).toBe(true)
+
+    const card = agentView()
+    signInPage(card.contents)
+    let painted!: () => void
+    const capturePage = card.contents.capturePage.bind(card.contents)
+    card.contents.capturePage = async () => { await new Promise<void>(resolve => { painted = resolve }); return capturePage() }
+    const image = card.registry.capture('navide.browser', card.viewId)
+    await card.registry.fillSecret('navide.browser', card.viewId, undefined, 'https://example.com', secret())
+    painted()
+    await expect(image).resolves.toEqual({ dataUrl: '' })
+  })
+
   it('refuses while the user is in control', async () => {
     const { registry, viewId, contents } = agentView()
     signInPage(contents)
