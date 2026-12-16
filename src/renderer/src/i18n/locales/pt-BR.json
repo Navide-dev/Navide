@@ -938,6 +938,10 @@
         "other": "Indisponível no momento"
       },
       "backup-toast": "“{pane}” ({category}) abriu no {cli} reserva porque {skipped} está indisponível no momento"
+    },
+    "favorite": {
+      "add": "Adicionar aos favoritos",
+      "remove": "Remover dos favoritos"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "Remover as CLIs deste grupo ({count})",
     "move-to-group": "Mover para outro grupo",
     "close-all-panes": "Fechar todos os panes",
-    "free-mode-untouched": "Somente o workspace atual foi afetado: {count} pane de outro workspace ficou como estava. | Somente o workspace atual foi afetado: {count} panes de outros workspaces ficaram como estavam."
+    "free-mode-untouched": "Somente o workspace atual foi afetado: {count} pane de outro workspace ficou como estava. | Somente o workspace atual foi afetado: {count} panes de outros workspaces ficaram como estavam.",
+    "favorites": "Favoritos",
+    "favorites-tooltip": "Mostrar só os panes favoritos"
   },
   "hint": {
     "pipelines-stored-locally": "Salvos neste computador com as configurações do Navide, não no espaço de trabalho. Exporte um pacote de configurações em Configurações para levá-los a outro computador.",

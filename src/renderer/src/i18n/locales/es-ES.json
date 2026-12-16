@@ -938,6 +938,10 @@
         "other": "No se puede usar ahora"
       },
       "backup-toast": "«{pane}» ({category}) se abrió con la alternativa {cli} porque {skipped} no se puede usar ahora"
+    },
+    "favorite": {
+      "add": "Añadir a favoritos",
+      "remove": "Quitar de favoritos"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "Quitar las CLI de este grupo ({count})",
     "move-to-group": "Mover a otro grupo",
     "close-all-panes": "Cerrar todos los panes",
-    "free-mode-untouched": "Solo se ha visto afectada el área de trabajo actual: {count} pane de otra área de trabajo se ha dejado como estaba. | Solo se ha visto afectada el área de trabajo actual: {count} panes de otras áreas de trabajo se han dejado como estaban."
+    "free-mode-untouched": "Solo se ha visto afectada el área de trabajo actual: {count} pane de otra área de trabajo se ha dejado como estaba. | Solo se ha visto afectada el área de trabajo actual: {count} panes de otras áreas de trabajo se han dejado como estaban.",
+    "favorites": "Favoritos",
+    "favorites-tooltip": "Mostrar solo los panes favoritos"
   },
   "hint": {
     "pipelines-stored-locally": "Se guardan en este equipo con los ajustes de Navide, no en el espacio de trabajo. Exporta un paquete de ajustes en Ajustes para llevarlos a otro equipo.",

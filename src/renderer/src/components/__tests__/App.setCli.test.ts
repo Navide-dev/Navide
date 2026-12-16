@@ -145,7 +145,20 @@ describe('ui.pane.setCli: an ACP pane switches too (0.2.56 F), nothing else chan
   })
 
   it('leaves switchPaneCli exactly as it was', () => {
-    expect(switcher).toBe(before.switchPaneCli)
+    // Pane favorites (0.2.58) later added lines that carry the heart over to
+    // the new pane, like mute; every other line is as it was.
+    const favoriteLines = [
+      '    favorite: isPaneFavorite(paneId),\n',
+      '      setPaneFavorite(paneId, false)\n',
+      '    setPaneFavorite(paneId, false)\n    if (snap.favorite) setPaneFavorite(newId, true)\n',
+      '    if (snap.favorite) persistPaneFavorite(newId, true)\n',
+    ]
+    let rest = switcher
+    for (const line of favoriteLines) {
+      expect(rest.split(line).length).toBe(2)
+      rest = rest.replace(line, '')
+    }
+    expect(rest).toBe(before.switchPaneCli)
   })
 
   it('no longer refuses an ACP pane, but still waits for it to be idle', () => {

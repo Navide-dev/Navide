@@ -938,6 +938,10 @@
         "other": "Can't be used right now"
       },
       "backup-toast": "“{pane}” ({category}) opened on the backup {cli} because {skipped} can't be used right now"
+    },
+    "favorite": {
+      "add": "Add to Favorites",
+      "remove": "Remove from Favorites"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "Remove This Group's CLIs ({count})",
     "move-to-group": "Move to Another Group",
     "close-all-panes": "Close All Panes",
-    "free-mode-untouched": "Only the current workspace was affected: {count} pane from another workspace was left as it is. | Only the current workspace was affected: {count} panes from other workspaces were left as they are."
+    "free-mode-untouched": "Only the current workspace was affected: {count} pane from another workspace was left as it is. | Only the current workspace was affected: {count} panes from other workspaces were left as they are.",
+    "favorites": "Favorites",
+    "favorites-tooltip": "Show only your favorite panes"
   },
   "hint": {
     "pipelines-stored-locally": "Saved on this computer with Navide's settings, not in the workspace. To copy them to another computer, use Export Settings Bundle in Settings.",

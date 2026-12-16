@@ -938,6 +938,10 @@
         "other": "現在は使えません"
       },
       "backup-toast": "「{pane}」（{category}）は {skipped} が使えないため、予備の {cli} で開きました"
+    },
+    "favorite": {
+      "add": "お気に入りに追加",
+      "remove": "お気に入りから外す"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "このグループの CLI を削除 ({count})",
     "move-to-group": "別のグループに移動",
     "close-all-panes": "すべてのペインを閉じる",
-    "free-mode-untouched": "現在のワークスペースにのみ適用しました。他のワークスペースの {count} 個のペインはそのままです。"
+    "free-mode-untouched": "現在のワークスペースにのみ適用しました。他のワークスペースの {count} 個のペインはそのままです。",
+    "favorites": "お気に入り",
+    "favorites-tooltip": "お気に入りのペインだけを表示"
   },
   "hint": {
     "pipelines-stored-locally": "ワークスペースではなく、このコンピューターの Navide の設定に保存されます。別のコンピューターへ移すには、設定の「設定一式をエクスポート」を使ってください。",

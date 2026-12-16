@@ -29,6 +29,7 @@ function resumeHarness(record?: Record<string, unknown>, live?: Record<string, u
     runGroups: { value: [] }, activeTab: { value: '' }, runGroupsReady: { value: true },
     revivingHistoryPaneId: { value: '' }, historyViewWorkspace: { value: '/foreign' },
     unavailableHistoryPaneIds: { value: new Set<string>() },
+    followSpawnOffFavorites: vi.fn(),
   }
   const javascript = ts.transpileModule(functions, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
