@@ -107,8 +107,9 @@ log = logging.getLogger(__name__)
 # poll interval; the badge's refresh button clears it via `request_refresh`.
 CLAUDE_CLI_READ_INTERVAL = 900.0
 # The same for another CLI whose usage read starts the CLI (``agy usage``): a
-# snapshot flagged ``costlyRead`` waits this long before the next read.
-CLI_USAGE_READ_INTERVAL = 900.0
+# snapshot flagged ``costlyRead`` waits this long (30 minutes) before the next
+# read.
+CLI_USAGE_READ_INTERVAL = 1800.0
 # Claude OAuth tokens are never minted here. Anthropic rotates refresh tokens,
 # so every exchange invalidates the previous one: whenever this app refreshed a
 # credential the CLI also owns, one of the two ended up holding a dead token and
