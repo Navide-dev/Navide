@@ -26,10 +26,19 @@ Slot storage:
                      ``Navide CLI account claude-<slot_id>`` for the secret,
                      plus ``oauth-account.json`` (display info, not a secret)
                      in the slot directory
-    everything else  0600 files under ``<profiles_root>/<agentKey>/<slot_id>/``
+    claude elsewhere a 0600 file in the slot directory
+    other agents     the OS secret store: on macOS a backend-owned Keychain
+                     item ``Navide CLI account <agentKey>-<slot_id>``, on Linux
+                     the Secret Service item with the same name (through
+                     ``secret-tool``, when present); a 0600 file under
+                     ``<profiles_root>/<agentKey>/<slot_id>/`` on Windows
+                     (DPAPI-wrapped) and on Linux without a Secret Service.
+                     Reads fall back to that file, and
+                     ``migrate_slot_files_to_secret_store`` moves old files in.
 
-All Keychain access goes through an injectable ``security_runner`` so tests
-never touch the real Keychain.
+All Keychain access goes through an injectable ``security_runner`` (and all
+Secret Service access through ``secret_tool_runner``) so tests never touch the
+real stores.
 """
 
 from __future__ import annotations
@@ -98,6 +107,24 @@ DEFAULT_SLOT_ID = "__default__"
 CLAUDE_LIVE_KEYCHAIN_SERVICE = "Claude Code-credentials"
 _SLOT_SERVICE_PREFIX = "Navide CLI account "
 
+# A non-claude slot secret in the OS secret store is stored as this prefix +
+# base64(UTF-8): one line whatever the CLI wrote (codex's auth.json is
+# pretty-printed, and ``security -i`` reads one command per line), and exactly
+# the same bytes back. A value without the prefix is returned as it is.
+_SLOT_STORE_PREFIX = "navide-b64:"
+# A value too long for one ``security -i`` line is split over part items
+# ``<service> part <gen>.<i>``; the main item then holds this prefix +
+# ``<gen>:<count>``. A new generation is written before the main item points
+# at it, so an interrupted write leaves the previous value whole.
+_SLOT_PARTS_PREFIX = "navide-parts:"
+_SLOT_PART_CHARS = 3000
+# Beside a slot whose secret is in the OS store: a non-secret file holding the
+# item name. Its mtime stands in for the secret's (stale login-home check) and
+# its presence tells the credential-store adoption that the slot is in use.
+SLOT_STORE_MARKER_SUFFIX = ".in-secret-store"
+# Secret Service attribute naming Navide's items (``secret-tool``).
+_SECRET_TOOL_APP = "navide-cli-account"
+
 # Backend-owned secrets that are not a CLI vendor's credential (the
 # Navide-Server access token is the first). Same storage rules as a slot
 # secret — Keychain on macOS, a 0600 file elsewhere — so there is one place
@@ -153,6 +180,9 @@ LOGIN_HOME_DIRNAME = "login-home"
 # account that was signed in. Private file (a secret); JSON {secret, scope}.
 # ``login_pending`` is the one predicate covering both kinds of login.
 _PRE_LOGIN_SNAPSHOT_FILE = ".pre-login-live.json"
+# A finished sign-in's snapshot the Trash refused, set aside for a retry at
+# the next start (never deleted permanently).
+_TRASH_PENDING_SUFFIX = ".trash-pending"
 
 # A claude account's own CLAUDE_CONFIG_DIR, inside the profile's slot dir.
 # The account signs in there once and Claude Code keeps, refreshes and locks
@@ -429,6 +459,57 @@ def _default_security_runner(args: list[str], input_text: str | None = None) -> 
     return proc.returncode, out
 
 
+#: Same shape for ``secret-tool`` (libsecret): argv after the program name,
+#: optional stdin, (returncode, stdout).
+SecretToolRunner = Callable[..., tuple[int, str]]
+
+
+def _secret_tool_runner_for(path: str) -> SecretToolRunner:
+    def run(args: list[str], input_text: str | None = None) -> tuple[int, str]:
+        proc = subprocess.run(
+            [path, *args], input=input_text, capture_output=True, text=True, timeout=10,
+        )
+        return proc.returncode, proc.stdout
+
+    return run
+
+
+def is_packaged_production_app() -> bool:
+    """True only in the packaged app on its own data directory — the one gate
+    for touching state shared with the installed app (here: slot copies go to
+    the OS secret store, and the one-time move runs, only when this is True). A source checkout (``sys.frozen`` unset — the
+    signal ``claude_login_expiry`` and the frozen-env code already use), the
+    dev web mode and any isolated backend (``AGENT_TEAM_DATA_DIR``) keep the
+    files exactly as before: the slot root is shared by every backend on the
+    machine, so a dev run must never move the installed app's sign-ins."""
+    return (
+        bool(getattr(sys, "frozen", False))
+        and not os.environ.get("AGENT_TEAM_DATA_DIR")
+        and not os.environ.get("NAVIDE_DEV_WEB")
+    )
+
+
+def _find_secret_tool() -> str | None:
+    return shutil.which("secret-tool")
+
+
+def _default_trash(path: Path) -> None:
+    osplat.move_to_trash(str(path))
+
+
+def _encode_slot_secret(secret: str) -> str:
+    return _SLOT_STORE_PREFIX + base64.b64encode(secret.encode("utf-8")).decode("ascii")
+
+
+def _decode_slot_secret(value: str) -> str | None:
+    if not value.startswith(_SLOT_STORE_PREFIX):
+        return value
+    try:
+        return base64.b64decode(value[len(_SLOT_STORE_PREFIX):], validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
 def _kc_quote(value: str) -> str:
     """Quote a value for the `security -i` interactive command parser."""
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -626,6 +707,25 @@ def legacy_claude_keychain_service(config_dir: Path | str) -> str:
     return f"{CLAUDE_LIVE_KEYCHAIN_SERVICE}-{digest[:8]}"
 
 
+#: navide.db key: the slot migration moved old copies to the Trash and the
+#: main window has not said so yet.
+SLOT_TRASH_NOTICE_KV_KEY = "credential-vault:slot-trash-notice"
+
+
+def record_slot_trash_notice(db, *, now: int) -> None:
+    db.kv_set(SLOT_TRASH_NOTICE_KV_KEY, {"pending": True}, now=now)
+
+
+def take_slot_trash_notice(db, *, now: int) -> bool:
+    """True exactly once after a migration trashed something; marked shown in
+    the same call."""
+    state = db.kv_get(SLOT_TRASH_NOTICE_KV_KEY)
+    if not isinstance(state, dict) or not state.get("pending"):
+        return False
+    db.kv_set(SLOT_TRASH_NOTICE_KV_KEY, {"pending": False}, now=now)
+    return True
+
+
 @dataclass
 class LiveCredentials:
     """A point-in-time credential snapshot for one agent.
@@ -648,10 +748,29 @@ class CredentialVault:
         platform: str | None = None,
         stores=None,
         home_owner: Callable[[str], str] | None = None,
+        secret_tool_runner: SecretToolRunner | None = None,
+        trash: Callable[[Path], None] | None = None,
+        secret_store: bool | None = None,
     ) -> None:
         self._root = Path(canonical_path_str(root or default_profiles_root()))
         self._real_home = Path(real_home or Path.home())
         self._security = security_runner or _default_security_runner
+        # Slot copies in the OS store: the packaged app only (see
+        # ``is_packaged_production_app``). A vault given a platform (tests, tools)
+        # is told explicitly or keeps the store on.
+        if secret_store is None:
+            secret_store = is_packaged_production_app() if platform is None else True
+        self._secret_store_enabled = secret_store
+        # Only a vault on the real platform looks for ``secret-tool`` itself:
+        # one given a platform (tests, tools) uses the runner it was handed,
+        # so no test can reach a real Secret Service.
+        if (secret_store and secret_tool_runner is None and platform is None
+                and sys.platform.startswith("linux")):
+            found = _find_secret_tool()
+            secret_tool_runner = _secret_tool_runner_for(found) if found else None
+        self._secret_tool = secret_tool_runner
+        self._secret_service_failed = False
+        self._trash = trash or _default_trash
         self._platform = platform or sys.platform
         self._switch_locks: dict[str, asyncio.Lock] = {}
         self.stores = stores
@@ -685,6 +804,271 @@ class CredentialVault:
 
     def _slot_service(self, agent_key: str, slot_id: str) -> str:
         return f"{_SLOT_SERVICE_PREFIX}{agent_key}-{slot_id}"
+
+    # ---- non-claude slot secrets in the OS secret store ----
+
+    def _slot_store(self) -> str:
+        """Where a non-claude slot secret is kept: ``keychain`` (macOS),
+        ``secret-service`` (Linux with ``secret-tool``) or ``file``. Always
+        ``file`` outside the packaged app."""
+        if not self._secret_store_enabled:
+            return "file"
+        if self._is_macos:
+            return "keychain"
+        if self._platform.startswith("linux") and self._secret_tool is not None:
+            return "secret-service"
+        return "file"
+
+    def slot_secrets_in_plain_file(self) -> bool:
+        """True where saved sign-ins are protected only by file permissions:
+        Linux without a Secret Service, or one that refused a write. Windows
+        files are DPAPI-encrypted and macOS uses the Keychain."""
+        if not self._secret_store_enabled or not self._platform.startswith("linux"):
+            return False
+        return self._secret_tool is None or self._secret_service_failed
+
+    def _slot_secret_path(self, agent_key: str, slot_id: str, slot_file: str | None = None) -> Path:
+        return self.slot_dir(agent_key, slot_id) / (slot_file or _SLOT_FILES[agent_key])
+
+    def _slot_store_marker(self, agent_key: str, slot_id: str) -> Path:
+        path = self._slot_secret_path(agent_key, slot_id)
+        return path.with_name(path.name + SLOT_STORE_MARKER_SUFFIX)
+
+    def _secret_tool_attrs(self, service: str) -> list[str]:
+        return ["application", _SECRET_TOOL_APP, "service", service]
+
+    def _store_read(self, agent_key: str, slot_id: str) -> str | None:
+        """The slot secret from the OS store; None when absent or unreadable
+        (the caller then falls back to the file)."""
+        service = self._slot_service(agent_key, slot_id)
+        if self._slot_store() == "keychain":
+            value = self._read_split_item(service)
+        else:
+            try:
+                rc, out = self._secret_tool(["lookup", *self._secret_tool_attrs(service)], None)
+            except Exception as err:  # noqa: BLE001
+                log.warning("secret service read %s failed (%s)", service, type(err).__name__)
+                return None
+            value = out.rstrip("\n") if rc == 0 and out else None
+        if value is None:
+            return None
+        decoded = _decode_slot_secret(value)
+        if decoded is None:
+            log.warning("secret store item %s is not readable", service)
+        return decoded
+
+    def _store_write(self, agent_key: str, slot_id: str, secret: str) -> bool:
+        """Put the slot secret in the OS store. A Keychain failure raises (as
+        claude's slot does); a Secret Service failure returns False so the
+        caller keeps the file and the notice shows."""
+        service = self._slot_service(agent_key, slot_id)
+        value = _encode_slot_secret(secret)
+        if self._slot_store() == "keychain":
+            self._write_keychain_parts(service, value)
+            return True
+        try:
+            rc, _ = self._secret_tool(
+                ["store", f"--label={service}", *self._secret_tool_attrs(service)], value,
+            )
+        except Exception as err:  # noqa: BLE001
+            log.warning("secret service write %s failed (%s)", service, type(err).__name__)
+            rc = -1
+        if rc != 0:
+            self._secret_service_failed = True
+            log.warning("secret service write %s failed; keeping a private file", service)
+            return False
+        return True
+
+    @staticmethod
+    def _parts_header(value: str | None) -> tuple[str, int] | None:
+        if not value or not value.startswith(_SLOT_PARTS_PREFIX):
+            return None
+        gen, _, count = value[len(_SLOT_PARTS_PREFIX):].partition(":")
+        return (gen, int(count)) if gen and count.isdigit() else None
+
+    def _read_keychain_parts(self, service: str, header: str, *, strict: bool = False) -> str | None:
+        parsed = self._parts_header(header)
+        if parsed is None:
+            return None
+        gen, count = parsed
+        parts = []
+        for i in range(count):
+            part = self._keychain_read(f"{service} part {gen}.{i}", strict=strict)
+            if part is None:
+                return None
+            parts.append(part)
+        return "".join(parts)
+
+    def _delete_keychain_parts(self, service: str, header: str | None) -> None:
+        parsed = self._parts_header(header)
+        if parsed is not None:
+            gen, count = parsed
+            for i in range(count):
+                self._keychain_delete(f"{service} part {gen}.{i}")
+
+    def _read_split_item(self, service: str, *, strict: bool = False) -> str | None:
+        """A Navide-owned Keychain item that may be split into parts."""
+        value = self._keychain_read(service, strict=strict)
+        if value is not None and value.startswith(_SLOT_PARTS_PREFIX):
+            return self._read_keychain_parts(service, value, strict=strict)
+        return value
+
+    def _delete_split_item(self, service: str) -> None:
+        self._delete_keychain_parts(service, self._keychain_read(service))
+        self._keychain_delete(service)
+
+    def _write_keychain_parts(self, service: str, value: str) -> None:
+        """Write a slot value to its Keychain item, through ``security -i``
+        only: a value too long for one line goes into part items first."""
+        old = self._keychain_read(service)
+        if len(value) <= _SLOT_PART_CHARS:
+            self._keychain_write(service, value)
+        else:
+            gen = os.urandom(4).hex()
+            chunks = [value[i:i + _SLOT_PART_CHARS] for i in range(0, len(value), _SLOT_PART_CHARS)]
+            for i, chunk in enumerate(chunks):
+                self._keychain_write(f"{service} part {gen}.{i}", chunk)
+            self._keychain_write(service, f"{_SLOT_PARTS_PREFIX}{gen}:{len(chunks)}")
+        self._delete_keychain_parts(service, old)
+
+    def _store_delete(self, agent_key: str, slot_id: str) -> None:
+        service = self._slot_service(agent_key, slot_id)
+        if self._slot_store() == "keychain":
+            self._delete_split_item(service)
+            return
+        try:
+            self._secret_tool(["clear", *self._secret_tool_attrs(service)], None)
+        except Exception as err:  # noqa: BLE001
+            log.warning("secret service delete %s failed (%s)", service, type(err).__name__)
+
+    def _trash_file(self, path: Path) -> bool:
+        try:
+            self._trash(path)
+        except Exception as err:  # noqa: BLE001
+            log.warning("could not move %s to the Trash (%s); left in place", path, type(err).__name__)
+            return False
+        return True
+
+    def read_slot_document(
+        self, agent_key: str, slot_id: str, slot_file: str | None = None
+    ) -> str | None:
+        """A non-claude slot's whole stored document: the OS store first, then
+        a file not yet migrated (or written where no store exists). The one
+        store-then-file slot read; ``slot_file`` names the file for a vendor
+        that no longer declares one (a retired slot read once by a migration)."""
+        if self._slot_store() != "file":
+            value = self._store_read(agent_key, slot_id)
+            if value is not None:
+                return value
+        return _read_private_text(self._slot_secret_path(agent_key, slot_id, slot_file))
+
+
+    def discard_slot_document(
+        self, agent_key: str, slot_id: str, slot_file: str | None = None
+    ) -> bool:
+        """Remove a slot's stored copy wherever it is: the OS store item is
+        deleted and a file goes to the Trash (raises when the volume has no
+        usable Trash; the file then stays). False when there was neither."""
+        found = False
+        if self._slot_store() != "file" and self._store_read(agent_key, slot_id) is not None:
+            self._store_delete(agent_key, slot_id)
+            found = True
+        path = self._slot_secret_path(agent_key, slot_id, slot_file)
+        path.with_name(path.name + SLOT_STORE_MARKER_SUFFIX).unlink(missing_ok=True)
+        if path.is_file():
+            self._trash(path)
+            found = True
+        return found
+
+    def _write_slot_document(self, agent_key: str, slot_id: str, secret: str | None) -> None:
+        path = self._slot_secret_path(agent_key, slot_id)
+        marker = self._slot_store_marker(agent_key, slot_id)
+        if secret is None:
+            if self._slot_store() != "file":
+                self._store_delete(agent_key, slot_id)
+            path.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
+            return
+        if self._slot_store() != "file" and self._store_write(agent_key, slot_id, secret):
+            _write_private(marker, self._slot_service(agent_key, slot_id))
+            if path.exists():
+                # An older copy from before the move; the store now wins.
+                self._trash_file(path)
+            return
+        _write_private(path, secret)
+
+    def migrate_slot_files_to_secret_store(self, agent_keys=None) -> int:
+        """One-time move of non-claude slot files into the OS secret store.
+
+        Each file is written to the store, read back and compared; only a
+        verified copy sends the file to the Trash (never a permanent delete).
+        A file that cannot be read, a store that refuses the write, or a store
+        already holding a different value leaves the file where it is.
+        Idempotent and safe to interrupt: a rerun finds the store already
+        holding the same value and finishes the move. Deleted accounts'
+        archives are not touched. Returns the number of files moved. Call
+        inside each agent's ``switch_lock`` (see ``migrate_slot_secrets``)."""
+        if self._slot_store() == "file":
+            return 0
+        moved = 0
+        for agent_key in agent_keys if agent_keys is not None else list(_SLOT_FILES):
+            if agent_key == "claude" or agent_key not in _SLOT_FILES:
+                continue
+            base = self._root / agent_key
+            if not base.is_dir():
+                continue
+            for path in sorted(base.glob("*/" + _SLOT_FILES[agent_key])):
+                slot_id = path.parent.name
+                if ".deleted-" in slot_id or not path.is_file():
+                    continue
+                if self._migrate_slot_file(agent_key, slot_id, path):
+                    moved += 1
+        return moved
+
+    def _migrate_slot_file(self, agent_key: str, slot_id: str, path: Path) -> bool:
+        text = _read_private_text(path)
+        if text is None:
+            log.warning("slot migration: %s/%s file unreadable; left in place", agent_key, slot_id)
+            return False
+        stored = self._store_read(agent_key, slot_id)
+        if stored is None:
+            try:
+                if not self._store_write(agent_key, slot_id, text):
+                    return False
+            except CredentialVaultError as err:
+                log.warning("slot migration: %s/%s not moved: %s", agent_key, slot_id, err)
+                return False
+            stored = self._store_read(agent_key, slot_id)
+        if stored != text:
+            log.warning(
+                "slot migration: %s/%s store copy differs or did not read back; file left in place",
+                agent_key, slot_id,
+            )
+            return False
+        _write_private(self._slot_store_marker(agent_key, slot_id), self._slot_service(agent_key, slot_id))
+        return self._trash_file(path)
+
+    async def migrate_slot_secrets(self) -> int:
+        """Startup wrapper: ``migrate_slot_files_to_secret_store`` per agent,
+        under that agent's ``switch_lock``. Never raises. Returns how many
+        files went to the Trash."""
+        total = 0
+        if self._slot_store() == "file":
+            return total
+        for agent_key in list(_SLOT_FILES):
+            if agent_key == "claude":
+                continue
+            try:
+                async with self.switch_lock(agent_key):
+                    moved = await vault_to_thread(
+                        self.migrate_slot_files_to_secret_store, [agent_key]
+                    )
+                if moved:
+                    total += moved
+                    log.info("moved %d %s sign-in copies into the secret store", moved, agent_key)
+            except Exception as err:  # noqa: BLE001
+                log.warning("slot migration for %s failed: %s", agent_key, err)
+        return total
 
     def require_store_mutation(self, agent_key: str) -> None:
         if self.stores is not None:
@@ -762,7 +1146,8 @@ class CredentialVault:
         return secret or None
 
     def _keychain_write(
-        self, service: str, secret: str, *, account: str | None = None
+        self, service: str, secret: str, *, account: str | None = None,
+        argv_hex_if_oversized: bool = False,
     ) -> None:
         # Refuse a multi-line payload BEFORE touching the item: `security -i`
         # parses one command per line, so it would store everything up to the
@@ -789,15 +1174,24 @@ class CredentialVault:
         )
         if len(command.encode("utf-8")) <= SECURITY_LINE_MAX_BYTES:
             rc, out = self._security(["-i"], command + "\n")
-        else:
+        elif not argv_hex_if_oversized:
             # `security -i` reads 4096-byte lines: a longer command runs its
             # first 4095 bytes as a whole one, storing a TRUNCATED secret, and
-            # only then fails. Claude Code's own credentials outgrow that once
-            # a few MCP logins sit in them (4.3 KB observed), so every switch
-            # away from such an account failed and left a broken slot behind.
-            # Claude Code itself takes the same way out for the same item: the
-            # value goes on the argv, hex-encoded, only when stdin cannot
-            # carry it.
+            # only then fails. The value never goes on the argv instead (any
+            # local process can read the process table), so an oversized
+            # write is refused before the item is touched. Navide's own slot
+            # items split a long value over several items (``_store_write``).
+            raise CredentialVaultError(
+                f"keychain write refused for {service!r}: "
+                f"{len(command.encode('utf-8'))}-byte value exceeds the security -i line limit"
+            )
+        else:
+            # The one exception (commander decision, 2026-12-16, pending a
+            # VM-verified Security.framework replacement): Claude Code's own
+            # live item, which it reads verbatim and so cannot be split. Past
+            # the `security -i` line the value goes on the argv, hex-encoded,
+            # as Claude Code itself does for the same item. Only write_live's
+            # claude branch passes ``argv_hex_if_oversized``.
             log.warning(
                 "keychain write %s: %d-byte command exceeds the security -i "
                 "line limit; using argv",
@@ -812,10 +1206,9 @@ class CredentialVault:
                     None,
                 )
             except Exception as err:  # noqa: BLE001
-                # Never let it propagate as is: a TimeoutExpired (locked
-                # keychain, an open access prompt) carries the full argv,
-                # hex secret included, and the swap error quotes err.args[0].
-                # `from None` keeps it out of any logged traceback too.
+                # A TimeoutExpired carries the full argv, hex secret included:
+                # never let it propagate, and `from None` keeps it out of any
+                # logged traceback.
                 raise CredentialVaultError(
                     f"keychain write failed for {service!r} "
                     f"({type(err).__name__})"
@@ -958,7 +1351,10 @@ class CredentialVault:
                     self._keychain_delete(CLAUDE_LIVE_KEYCHAIN_SERVICE)
                 self._live_file("claude").unlink(missing_ok=True)
             elif self._is_macos:
-                self._keychain_write(CLAUDE_LIVE_KEYCHAIN_SERVICE, creds.secret)
+                # Sole caller allowed the argv fallback (see _keychain_write).
+                self._keychain_write(
+                    CLAUDE_LIVE_KEYCHAIN_SERVICE, creds.secret, argv_hex_if_oversized=True
+                )
                 # Stale file credentials would shadow-report the old account.
                 self._live_file("claude").unlink(missing_ok=True)
             else:
@@ -1152,7 +1548,7 @@ class CredentialVault:
             return self.read_claude_login(slot_id)
         if agent_key == "claude":
             if self._is_macos:
-                secret = self._keychain_read(self._slot_service(agent_key, slot_id))
+                secret = self._read_split_item(self._slot_service(agent_key, slot_id))
             else:
                 secret = _read_private_text(slot / _SLOT_FILES["claude"])
             account_raw = _read_private_text(slot / _OAUTH_ACCOUNT_SLOT_FILE)
@@ -1165,7 +1561,7 @@ class CredentialVault:
                     account = None
             return LiveCredentials(secret=secret, account=account)
         scope = self._require_scope(agent_key, scope)
-        stored = _read_private_text(slot / _SLOT_FILES[agent_key])
+        stored = self.read_slot_document(agent_key, slot_id)
         if scope is not None:
             # A per-provider slot document has the vendor's own shape, one
             # key per scope, so the reserved ``__default__`` slot can park
@@ -1229,9 +1625,11 @@ class CredentialVault:
             if self._is_macos:
                 service = self._slot_service(agent_key, slot_id)
                 if creds.secret is None:
-                    self._keychain_delete(service)
+                    self._delete_split_item(service)
                 elif not wiped:
-                    self._keychain_write(service, creds.secret)
+                    # Navide's own item: a long login is split over parts,
+                    # never put on the argv.
+                    self._write_keychain_parts(service, creds.secret)
             elif creds.secret is None:
                 (slot / _SLOT_FILES["claude"]).unlink(missing_ok=True)
             elif not wiped:
@@ -1243,15 +1641,13 @@ class CredentialVault:
                 _write_private(account_file, json.dumps(creds.account, indent=2))
             return
         scope = self._require_scope(agent_key, scope)
-        target = slot / _SLOT_FILES[agent_key]
         if scope is not None:
-            merged = self._merge(agent_key, _read_private_text(target), scope, creds.secret)
-            _write_private(target, merged)
+            merged = self._merge(
+                agent_key, self.read_slot_document(agent_key, slot_id), scope, creds.secret
+            )
+            self._write_slot_document(agent_key, slot_id, merged)
             return
-        if creds.secret is None:
-            target.unlink(missing_ok=True)
-        else:
-            _write_private(target, creds.secret)
+        self._write_slot_document(agent_key, slot_id, creds.secret)
 
     def slot_is_empty(
         self, agent_key: str, slot_id: str, *, scope: str | None = None
@@ -1484,10 +1880,13 @@ class CredentialVault:
                 self.discard_pending_login(agent_key, slot_id)
             except CredentialVaultError as err:
                 log.warning("restoring the pre-login %s credential failed: %s", agent_key, err)
-        self._pre_login_snapshot_path(agent_key, slot_id).unlink(missing_ok=True)
+        self._drop_pre_login_snapshot(agent_key, slot_id)
+        if agent_key != "claude" and agent_key in _SLOT_FILES and self._slot_store() != "file":
+            # The archived slot dir cannot carry a secret-store item.
+            self._store_delete(agent_key, slot_id)
         if agent_key == "claude":
             if self._is_macos:
-                self._keychain_delete(self._slot_service(agent_key, slot_id))
+                self._delete_split_item(self._slot_service(agent_key, slot_id))
                 if slot_id != DEFAULT_SLOT_ID:
                     # The account's own config-dir login is a Keychain item
                     # named after the dir; once the slot dir is archived by
@@ -1595,6 +1994,30 @@ class CredentialVault:
     def _pre_login_snapshot_path(self, agent_key: str, slot_id: str) -> Path:
         return self.slot_dir(agent_key, slot_id) / _PRE_LOGIN_SNAPSHOT_FILE
 
+    def _drop_pre_login_snapshot(self, agent_key: str, slot_id: str) -> None:
+        """The sign-in finished or was cancelled: the snapshot goes to the
+        Trash, never a permanent delete. Where the Trash refuses it, the
+        sign-in still ends — the file is renamed out of the "pending" name —
+        and ``trash_leftover_pre_login_snapshots`` retries at the next start."""
+        path = self._pre_login_snapshot_path(agent_key, slot_id)
+        if not path.is_file() or self._trash_file(path):
+            return
+        try:
+            os.replace(path, path.with_name(path.name + _TRASH_PENDING_SUFFIX))
+        except OSError as err:
+            log.warning("could not set aside %s (%s)", path, type(err).__name__)
+
+    def trash_leftover_pre_login_snapshots(self) -> int:
+        """Startup retry: pre-login snapshots set aside because the Trash
+        refused them go to the Trash now. Returns how many went."""
+        moved = 0
+        if not self._root.is_dir():
+            return moved
+        for path in sorted(self._root.glob("*/*/" + _PRE_LOGIN_SNAPSHOT_FILE + _TRASH_PENDING_SUFFIX)):
+            if path.is_file() and self._trash_file(path):
+                moved += 1
+        return moved
+
     def login_pending(self, agent_key: str, slot_id: str) -> bool:
         """Is a sign-in for this profile started and not yet harvested? True
         for an isolated login home that still exists, and for a non-isolated
@@ -1616,7 +2039,7 @@ class CredentialVault:
         if self._login_isolated(agent_key):
             return False
         parked = self.harvest_login_home(agent_key, slot_id, scope=scope)
-        self._pre_login_snapshot_path(agent_key, slot_id).unlink(missing_ok=True)
+        self._drop_pre_login_snapshot(agent_key, slot_id)
         return parked
 
     def _pre_login_snapshot(self, agent_key: str, slot_id: str) -> tuple[bool, str | None, str | None]:
@@ -1725,9 +2148,7 @@ class CredentialVault:
             if agent_key == "claude":
                 if self.read_slot("claude", slot_id).secret is None:
                     return False
-            elif _read_private_text(
-                self.slot_dir(agent_key, slot_id) / _SLOT_FILES[agent_key]
-            ) is None:
+            elif self.read_slot_document(agent_key, slot_id) is None:
                 return False
             slot = self.slot_dir(agent_key, slot_id)
             if agent_key == "claude":
@@ -1737,7 +2158,9 @@ class CredentialVault:
                 home_mtime = home.joinpath(
                     *_LOGIN_HOME_SECRET_FILES[agent_key]
                 ).stat().st_mtime
-                slot_mtime = (slot / _SLOT_FILES[agent_key]).stat().st_mtime
+                marker = self._slot_store_marker(agent_key, slot_id)
+                slot_file = marker if marker.exists() else slot / _SLOT_FILES[agent_key]
+                slot_mtime = slot_file.stat().st_mtime
         except OSError:
             return False
         return home_mtime < slot_mtime
@@ -1771,7 +2194,7 @@ class CredentialVault:
                 return False
             self.write_slot(agent_key, slot_id, live, scope=scope)
             self.write_live(agent_key, LiveCredentials(secret=before), scope=scope)
-            self._pre_login_snapshot_path(agent_key, slot_id).unlink(missing_ok=True)
+            self._drop_pre_login_snapshot(agent_key, slot_id)
             return True
         home = self.login_home_path(agent_key, slot_id)
         if not home.is_dir():
@@ -2070,7 +2493,7 @@ class CredentialVault:
         whatever ``claude_single_login`` says."""
         slot = self.slot_dir("claude", slot_id)
         if self._is_macos:
-            secret = self._keychain_read(self._slot_service("claude", slot_id), strict=strict)
+            secret = self._read_split_item(self._slot_service("claude", slot_id), strict=strict)
         else:
             secret = _read_private_text(slot / _SLOT_FILES["claude"])
         parsed = _parse_json_dict(_read_private_text(slot / _OAUTH_ACCOUNT_SLOT_FILE))
@@ -2080,7 +2503,7 @@ class CredentialVault:
         """Delete the Navide slot copy of a claude login (its display
         account file stays: it names the account, it holds no secret)."""
         if self._is_macos:
-            self._keychain_delete(self._slot_service("claude", slot_id))
+            self._delete_split_item(self._slot_service("claude", slot_id))
         (self.slot_dir("claude", slot_id) / _SLOT_FILES["claude"]).unlink(missing_ok=True)
         self._sign_in_pending_live_marker("claude", slot_id).unlink(missing_ok=True)
 

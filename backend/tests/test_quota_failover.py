@@ -76,6 +76,9 @@ class FakeVault:
     def switch_lock(self, agent_key: str) -> asyncio.Lock:
         return self._locks.setdefault(agent_key, asyncio.Lock())
 
+    def slot_secrets_in_plain_file(self) -> bool:
+        return False
+
     # The vault's one-login claude layout (plan fb667e): the built-in Default
     # owns ~/.claude and every account's login is usable unless a test says so.
     def claude_owns_home(self, slot_id: str | None) -> bool:

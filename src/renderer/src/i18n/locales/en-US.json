@@ -8145,6 +8145,8 @@
         "title": "CLI accounts",
         "hint": "Click \"Sign In\" or \"+ New Account\" to open a temporary login pane; it closes once you authorize in the browser. \"Switch to This Account\" moves this CLI's live login to that account, and new panes use it. Running panes finish their current turn, then restart on the new account with their conversations resumed.",
         "hint-detail": "All accounts share your home directory, so sessions and history carry over; switching swaps the stored credentials in place, and signing in never touches the active account.",
+        "plain-file-notice": "This computer has no system password store, so account data is saved as local files only.",
+        "sign-ins-trashed": "Old sign-in copies were moved to the Trash. Empty the Trash to remove them completely.",
         "hint-more": "Details",
         "login-no-workspace": "Open a workspace first — signing in launches a temporary login pane.",
         "login-spawn-failed": "Could not start the login pane.",

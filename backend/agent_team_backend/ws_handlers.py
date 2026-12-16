@@ -2944,6 +2944,9 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                 # CLIs with no sign-in accounts that take API key accounts:
                 # listed with their keys only.
                 "api_key_only_agents": list(KEY_ONLY_AGENT_KEYS),
+                # Linux with no Secret Service: saved sign-ins are kept in
+                # owner-only files, and the Accounts pane says so.
+                "sign_ins_in_plain_file": app.credential_vault.slot_secrets_in_plain_file(),
                 # Per CLI that takes API key accounts: how the key reaches a
                 # pane, whether it works here, and whether other programs
                 # can read it.
@@ -2970,6 +2973,24 @@ async def cli_profiles_portable_removal_notice(session: "Session", msg_id: str, 
 
     show = await asyncio.to_thread(
         portable_credentials_cleanup.take_notice, app.database, now=int(time.time()))
+    await session.send_json(make_response(msg_id, msg_type, {"show": show}))
+
+
+@handler("cli_profiles.sign_in_trash_notice")
+async def cli_profiles_sign_in_trash_notice(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """``{"show": true}`` exactly once after the startup move of sign-in copies
+    into the OS secret store sent old files to the Trash. Waits briefly for
+    that move; one still running answers false and the notice waits for the
+    next launch."""
+    from . import app, credential_vault as vault_module
+
+    try:
+        await asyncio.wait_for(app.slot_migration_finished.wait(), timeout=20)
+    except asyncio.TimeoutError:
+        await session.send_json(make_response(msg_id, msg_type, {"show": False}))
+        return
+    show = await asyncio.to_thread(
+        vault_module.take_slot_trash_notice, app.database, now=int(time.time()))
     await session.send_json(make_response(msg_id, msg_type, {"show": show}))
 
 

@@ -280,6 +280,10 @@ codex_home_manager = CodexHomeManager()
 cli_profiles_store = CliProfilesStore(db=database)
 from .credential_store import CredentialStores, active_store_metadata, managed_watch_path
 
+# Set once the startup move of sign-in copies into the OS secret store has
+# finished (whatever its outcome); the main window's one-time Trash notice
+# waits for it.
+slot_migration_finished = asyncio.Event()
 credential_vault = CredentialVault(
     stores=CredentialStores(database, active_store_metadata),
     home_owner=cli_profiles_store.get_home_owner,
@@ -3741,7 +3745,23 @@ async def _start_log_watcher() -> None:
     # Then, once: one login per claude account (claude_login_migration) —
     # after the promotion, which may still fill a slot the migration folds
     # in. Never raises; a failure is logged, announced and retried next start.
+    # First of all, once: move Navide's own copies of CLI sign-ins out of
+    # plain slot files into the OS secret store (verified, old file to the
+    # Trash). Never raises.
     async def _promote_then_single_login() -> None:
+        try:
+            await asyncio.to_thread(credential_vault.trash_leftover_pre_login_snapshots)
+        except Exception as err:  # noqa: BLE001
+            log.warning("retrying the sign-in snapshot cleanup failed: %s", err)
+        try:
+            if await credential_vault.migrate_slot_secrets():
+                from .credential_vault import record_slot_trash_notice
+
+                await asyncio.to_thread(record_slot_trash_notice, database, now=int(time.time()))
+        except Exception as err:  # noqa: BLE001
+            log.warning("recording the sign-in copy notice failed: %s", err)
+        finally:
+            slot_migration_finished.set()
         await credential_vault.promote_profile_home_secrets(cli_profiles_store)
         from .claude_login_migration import run_at_startup
 

@@ -30,9 +30,13 @@ PINNED = {
     "_kc_quote": "623b7e1cc205f16d2b33f83d5e298eb9fd035037a238f23910da9e1d5654b829",
     "_parse_security_password": "233f3ecb3ac3cc88ce6e3df0ec9d3100d2378be18902262dcf6698b64705cdd4",
     "CredentialVault._keychain_read": "009a4d99d530d15850cc86f00cdb97891b93e70eec06b0cc8052179909ef6d37",
-    # Re-pinned 2026-10-16: oversized writes fall back to a hex argv write
-    # (Claude Code credentials with MCP logins exceed the security -i line).
-    "CredentialVault._keychain_write": "fcf29ef287e652fa4eaef9a0bdc89ffe9cc636a6ad5709f7372ccb722da59fb8",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): an
+    # oversized value is refused before the item is touched, except for the
+    # one caller passing ``argv_hex_if_oversized`` — Claude Code's own live
+    # item (commander decision 2026-12-16, pending a VM-verified
+    # Security.framework replacement).
+    "CredentialVault._keychain_write": "84cf58097bf6e153c887026e35cd7dd7518e7eb9c93fb09bf95a3415cfaa5521",
     "CredentialVault._keychain_delete": "b288dc4e76b41871a5c7fd9166b26dd5908c94279f693a100889c510dc925264",
     "CredentialVault.app_secret_path": "5202557703ddd1f9bebae65a6aeef4964616c976129ec6a21269568704fda799",
     "CredentialVault.app_secret_service": "010a5bb31525a00691deb93dd60d4e33323a87278fb026528b2adaef0e20058e",
@@ -47,15 +51,24 @@ PINNED = {
     "CredentialVault._read_vendor_keychain": "845903f7aeab553e042a1e084d4c7858d5a5dc0c706c002f0d3f9b913b16de15",
     "CredentialVault._write_vendor_keychain": "cd1794eca85a85ea59bf4be52956101868bea1dfeea544c29beca6ee1801ed3f",
     "CredentialVault.read_live": "8796ab7fcdb80bb5c3a3df80c50c5e79da71b083f74e38d868a30ac4faf602b5",
-    "CredentialVault.write_live": "99c2d40e831a559a12df8fbdbaac8093250e1ad8388b496915bdd36e59e53a10",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): the
+    # claude live write is the sole caller allowed the argv fallback.
+    "CredentialVault.write_live": "e0be5878f957e941d950b584477e33794572d960d990ff2f0cd756c7fb3660e3",
     "CredentialVault._app_secret_suffix": "d8c96ee22d696df809fc0a930702a9ff25ebf475623206ffcc0e44b3bf2be6c8",
     # Re-pinned 2026-11-30 (user-approved 0.2.51 "one login per claude
     # account", 40ceb22eb): with `claude_single_login()` on, a claude slot read
     # returns the account's own CLI login and a claude slot write is a no-op.
     # Both are early returns ahead of the unchanged Keychain/file paths; every
     # other vendor, and claude with single login off, take the old code.
-    "CredentialVault.read_slot": "c004d040b625c9d1d39a8632a34fbaf55f94b07245e5e88bd007917a89f52523",
-    "CredentialVault.write_slot": "82628a31008efeca491ec5c659631fa39a1e7176f2b5c2c8deff3ea22e1607d9",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg; 0.2.58
+    # line A): a non-claude slot's copy moves from a 0600 file into the OS
+    # secret store (``read_slot_document`` / ``_write_slot_document``), same
+    # item naming as claude's slot; claude's own slot item splits a login too
+    # long for one `security -i` line over part items instead of the argv.
+    "CredentialVault.read_slot": "c6f99a2cacd7dc25d152835ee25a2edfdcaf08295a5f4a1b27e6c9f8c8ffe4e7",
+    "CredentialVault.write_slot": "80b59a1cd969b8f5d0be1dd8b370c99ba57eef0be3866902d18155d88941c1e6",
 }
 
 #: The owner-only file writer slots use off macOS (and on macOS for files), as

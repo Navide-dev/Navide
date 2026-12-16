@@ -212,6 +212,19 @@ describe('CliAccountsPane', () => {
     expect(claude.find('.cli-unsupported').exists()).toBe(false)
   })
 
+  it('says so when saved sign-ins are kept in a file, and only then', async () => {
+    const api = makeApi()
+    const w = mountPane(api)
+    expect(w.find('[data-testid="cli-plain-file-notice"]').exists()).toBe(false)
+
+    ;(api as unknown as { signInsInPlainFile: { value: boolean } }).signInsInPlainFile = ref(true)
+    const w2 = mount(CliAccountsPane, { props: { api, workspaceOpen: true }, global: { plugins: [i18n] } })
+    const notice = w2.find('[data-testid="cli-plain-file-notice"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('local files only')
+    w2.unmount()
+  })
+
   it('shows the cards in the user\'s order and saves a drag as the new order', async () => {
     const api = makeApi({
       profiles: [profile('p1', 'claude', 'Account 2'), profile('p2', 'claude', 'Account 3')],
