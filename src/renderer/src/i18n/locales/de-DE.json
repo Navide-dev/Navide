@@ -8401,7 +8401,7 @@
       "confirm": {
         "title": "Diese Anmeldung löschen?",
         "subtitle": "Beim nächsten Mal musst du sie neu eingeben.",
-        "site": "Website",
+        "site": "Webseite",
         "username": "Benutzername",
         "cancel": "Abbrechen",
         "delete": "Löschen",
