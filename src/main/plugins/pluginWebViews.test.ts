@@ -1302,6 +1302,27 @@ describe('password fields', () => {
     expect(steps.slice(shot + 1)).toContain('unmask')
   })
 
+  it('captures the view a pane used last for its live thumbnail, password fields drawn as discs', async () => {
+    const { registry, views } = setup()
+    const pane = { paneId: 'p-a', workspace: '/w' }
+    registry.create('navide.browser', { space: 'other' }, 'agent', { paneId: 'p-b', workspace: '/w' })
+    registry.create('navide.browser', { space: 'agent' }, 'agent', pane)
+    const contents = views[1].webContents
+    const calls = fakePage(contents, { passwords: ['typed-by-agent'], pointed: 'text', focused: false })
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = () => { calls.push({ method: 'capturePage' }); return capturePage() }
+    await expect(registry.paneShot('p-a', 200)).resolves.toEqual({
+      dataUrl: `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`,
+    })
+    const steps = calls.map(call => call.method === 'Runtime.callFunctionOn'
+      ? (String(call.params?.functionDeclaration).includes("'disc'") ? 'mask' : 'unmask')
+      : call.method)
+    const shot = steps.indexOf('capturePage')
+    expect(steps.slice(0, shot)).toContain('mask')
+    expect(steps.slice(shot + 1)).toContain('unmask')
+    await expect(registry.paneShot('p-none')).resolves.toEqual({ dataUrl: '' })
+  })
+
   it('does not scan a page nobody but the agent typed into', async () => {
     const { registry, views } = setup()
     const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')

@@ -140,6 +140,7 @@ declare global {
       getHomeDir: () => Promise<string>
       getTotalMemory?: () => Promise<number>
       reclaimIdlePluginWebViews?: (idleMinutes: number) => Promise<number>
+      paneBrowserShot?: (paneId: string) => Promise<{ dataUrl: string }>
       dockSurfaceProvided?: (surface: string) => Promise<boolean>
       listOpenWorkspaces: () => Promise<string[]>
       focusWorkspaceWindow: (workspacePath: string) => Promise<boolean>

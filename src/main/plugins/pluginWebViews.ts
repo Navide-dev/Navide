@@ -839,6 +839,27 @@ export class PluginWebViewRegistry {
     return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
   }
 
+  /** The rich view's live thumbnail of an agent's latest browser step: the
+   *  view that pane used last, password fields drawn as discs. '' when the
+   *  pane has no view or the page gives no frame. */
+  async paneShot(paneId: string, maxWidth = DEFAULT_CAPTURE_WIDTH): Promise<{ dataUrl: string }> {
+    let latest: WebViewEntry | null = null
+    for (const entry of this.views.values()) {
+      if (entry.agentPane?.paneId !== paneId) continue
+      if (!latest || entry.usedAt > latest.usedAt) latest = entry
+    }
+    if (!latest || latest.filling) return { dataUrl: '' }
+    const entry = latest
+    this.ensureDebugger(entry)
+    const image = await this.guardScan(() => withFieldsMasked(this.hostSend(entry),
+      () => withTimeout(entry.view.webContents.capturePage(), SCREENSHOT_CAPTURE_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT),
+      [...entry.knownSecrets]))
+    if (image === TIMED_OUT || image.isEmpty()) return { dataUrl: '' }
+    const { width } = image.getSize()
+    const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
+    return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
+  }
+
   /** `web.clearData` (user gesture) and plugin removal: wipe the partition. */
   async clearData(pluginId: string): Promise<void> {
     const session = this.deps.session(webPartitionFor(pluginId))

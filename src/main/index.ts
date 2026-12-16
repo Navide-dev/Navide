@@ -3503,6 +3503,13 @@ ipcMain.handle('plugins:web-reclaim-idle', (_event, idleMinutes: unknown) => {
   return pluginWebViewRegistry().reclaimIdle(idleMinutes * 60_000)
 })
 
+// The rich view's live thumbnail of a pane's latest browser step (password
+// fields masked). Asked only while that step is on screen.
+ipcMain.handle('plugins:web-pane-shot', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return { dataUrl: '' }
+  return pluginWebViewRegistry().paneShot(paneId).catch(() => ({ dataUrl: '' }))
+})
+
 /**
  * Read the current UI theme id from the backend-owned ui_settings.json ('' when
  * unset/unreadable). Store values are JSON-encoded strings (lib/settings keeps

@@ -43,3 +43,28 @@ def test_a_shot_file_a_call_wrote_is_its_image(tmp_path: Path) -> None:
     # A file that is not there, or a path in a call that takes no screenshot: nothing.
     assert "image" not in tool_call_entry("t2", "Bash", {"command": f'screenshot --path "{tmp_path}/gone.png"'})
     assert "image" not in tool_call_entry("t3", "Read", {"file_path": str(shot)})
+
+
+def test_a_codex_tool_output_image_is_its_result_s_image(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.cli_vendors.codex import _tool_item_entry
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    data = base64.b64encode(b"\x89PNG codex").decode()
+    entry = _tool_item_entry({"type": "custom_tool_call_output", "call_id": "c1", "output": [
+        {"type": "input_text", "text": "Viewed checkout.png"},
+        {"type": "input_image", "image_url": f"data:image/png;base64,{data}", "detail": "high"},
+    ]})
+    assert entry is not None
+    assert entry["output"] == "Viewed checkout.png"
+    assert Path(entry["image"]).read_bytes() == b"\x89PNG codex"
+
+
+def test_a_codex_text_only_output_list_reads_as_its_text() -> None:
+    from agent_team_backend.cli_vendors.codex import _tool_item_entry
+
+    entry = _tool_item_entry({"type": "function_call_output", "call_id": "c1", "output": [
+        {"type": "input_text", "text": "line one"}, {"type": "input_text", "text": "line two"},
+    ]})
+    assert entry is not None
+    assert entry["output"] == "line one\nline two"
+    assert "image" not in entry

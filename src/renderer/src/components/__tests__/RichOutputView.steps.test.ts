@@ -172,6 +172,55 @@ describe('RichOutputView steps', () => {
     usePreview().reset()
   })
 
+  it('shows what the pane\'s browser shows now on the latest browser step with no screenshot, only while it is on screen', async () => {
+    vi.useFakeTimers()
+    let seen: (entries: Array<{ isIntersecting: boolean }>) => void = () => {}
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb: typeof seen) { seen = cb }
+      observe(): void {}
+      disconnect(): void {}
+    })
+    const paneBrowserShot = vi.fn(async () => ({ dataUrl: 'data:image/jpeg;base64,live' }))
+    const before = window.agentTeam
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { ...before, paneBrowserShot }
+    let onScreen = true
+    const bridge = {
+      paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('running'),
+      readVisibleScreen: () => '', readScreenTail: () => '', readStyledScreen: () => [],
+      onScreenChange: () => () => {}, cursorKeysApplication: () => false, fontSize: ref(13), draftText: () => '',
+      onScreen: () => onScreen,
+    }
+    try {
+      wrapper = mount(RichOutputView, {
+        props: { turns: [{ id: 1, prompt: 'go', reply: '', steps: [
+          { kind: 'tool_call', id: 'a', name: 'mcp__navide__browser_act', input: '{"action":"type"}' },
+        ] }] },
+        global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } },
+        attachTo: document.body,
+      })
+      await flushPromises()
+      expect(paneBrowserShot).not.toHaveBeenCalled()
+      seen([{ isIntersecting: true }])
+      await flushPromises()
+      expect(paneBrowserShot).toHaveBeenCalledWith('p1')
+      expect(wrapper.find('[data-testid="rich-tool-thumb"]').attributes('src')).toBe('data:image/jpeg;base64,live')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(paneBrowserShot).toHaveBeenCalledTimes(2)
+      // Paged out or scrolled away: no more captures.
+      onScreen = false
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(paneBrowserShot).toHaveBeenCalledTimes(2)
+      onScreen = true
+      seen([{ isIntersecting: false }])
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(paneBrowserShot).toHaveBeenCalledTimes(2)
+    } finally {
+      ;(window as unknown as { agentTeam: unknown }).agentTeam = before
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
   it('shows a running command\'s latest output from the screen under its step, and nothing it cannot tell apart', async () => {
     let screen = ['⏺ Bash(pnpm test)', '  ⎿  ✓ a.test.ts', '     ✓ b.test.ts', '', '✻ Testing… (3s · esc to interrupt)'].join('\n')
     const listeners: Array<() => void> = []

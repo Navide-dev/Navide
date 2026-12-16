@@ -100,15 +100,79 @@ watchEffect(() => {
 // A step's screenshot opens in the preview panel, with the turn's others to page through.
 const preview = usePreview()
 function openShot(key: string): void {
-  const shots = shown.value.filter((item) => thumbs.get(stepImage(item)))
+  const shots = shown.value.filter((item) => shotSrc(item))
   const index = shots.findIndex((item) => item.key === key)
   if (index < 0) return
   const items = shots.map((item) => {
     const call = item.kind === 'tool' ? item.call : undefined
     const what = call ? firstLine(toolSummary(call.input)) : ''
-    return { src: thumbs.get(stepImage(item)) ?? '', caption: [call?.name, what].filter(Boolean).join(' · ') }
+    return { src: shotSrc(item), caption: [call?.name, what].filter(Boolean).join(' · ') }
   })
   preview.show({ kind: 'image', source: 'user', title: t('pane.rich.steps.shots-title'), items, index })
+}
+
+// The latest browser step with no screenshot of its own shows what the
+// pane's browser shows now (password fields masked), captured every few
+// seconds only while that step is on screen and the window is in front.
+const LIVE_SHOT_MS = 2000
+const liveShot = ref({ key: '', src: '' })
+const liveShotKey = computed(() => {
+  if (!props.live) return ''
+  const last = items.value[items.value.length - 1]
+  if (last?.kind !== 'tool' || !last.call || stepImage(last) || !/browser/i.test(last.call.name)) return ''
+  return last.key
+})
+const liveShotEl = ref<HTMLElement | null>(null)
+let liveSeen = false
+let windowShown = true
+let liveTimer = 0
+let liveObserver: IntersectionObserver | null = null
+const offWindow = window.agentTeam?.onWindowVisibility?.((visible: boolean) => { windowShown = visible; liveShotTick() })
+async function captureLive(): Promise<void> {
+  const capture = window.agentTeam?.paneBrowserShot
+  if (!capture || !bridge || !liveShotKey.value || !liveSeen || !windowShown || bridge.onScreen?.() === false) return
+  const key = liveShotKey.value
+  const { dataUrl } = await capture(bridge.paneId).catch(() => ({ dataUrl: '' }))
+  if (dataUrl && key === liveShotKey.value) liveShot.value = { key, src: dataUrl }
+}
+let capturing = false
+let disposed = false
+function liveShotTick(): void {
+  clearTimeout(liveTimer)
+  liveTimer = 0
+  if (capturing) return
+  capturing = true
+  void captureLive().finally(() => {
+    capturing = false
+    if (!disposed && liveShotKey.value && liveSeen && windowShown) liveTimer = window.setTimeout(liveShotTick, LIVE_SHOT_MS)
+  })
+}
+watch(liveShotEl, (el) => {
+  liveObserver?.disconnect()
+  liveObserver = null
+  liveSeen = false
+  if (!el || typeof IntersectionObserver === 'undefined') return
+  liveObserver = new IntersectionObserver((entries) => {
+    liveSeen = entries.some((entry) => entry.isIntersecting)
+    liveShotTick()
+  })
+  liveObserver.observe(el)
+})
+watch(liveShotKey, () => liveShotTick())
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(liveTimer)
+  liveObserver?.disconnect()
+  offWindow?.()
+})
+/** A step's thumbnail: its own screenshot, else the live one. */
+function shotSrc(item: (typeof shown.value)[number]): string {
+  return thumbs.get(stepImage(item)) || (item.key === liveShot.value.key ? liveShot.value.src : '')
+}
+function liveShotRef(key: string) {
+  return (el: unknown) => {
+    if (key === liveShotKey.value) liveShotEl.value = (el as HTMLElement | null) ?? null
+  }
 }
 
 // The running shell call's latest output, from the screen, while the turn runs.
@@ -288,6 +352,7 @@ function toggle(set: Set<string>, key: string): void {
         class="rich-step rich-tool"
         :class="{ 'is-error': item.result?.is_error, 'is-running': live && item.call && !item.result }"
         data-testid="rich-tool"
+        :ref="liveShotRef(item.key)"
         :data-tool="toolIcon(item.call?.name)"
         :data-step-call="item.callAt"
         :data-step-result="item.resultAt"
@@ -307,9 +372,9 @@ function toggle(set: Set<string>, key: string): void {
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
           <span v-if="running?.key === item.key" class="rich-tool-take-room" aria-hidden="true"></span>
           <img
-            v-if="thumbs.get(stepImage(item))"
+            v-if="shotSrc(item)"
             class="rich-tool-thumb"
-            :src="thumbs.get(stepImage(item))"
+            :src="shotSrc(item)"
             alt=""
             data-testid="rich-tool-thumb"
             data-copy-skip
