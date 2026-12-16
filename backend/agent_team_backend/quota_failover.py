@@ -54,6 +54,9 @@ log = logging.getLogger(__name__)
 
 _COMPONENT = "quota_failover"
 _POLICY_KV_KEY = "quota_failover.policy"
+# Per agent: the spent account a stopped run waits for and when it resets, so
+# the wait outlives a restart (the incident itself does not).
+_RESET_WAITS_KV_KEY = "quota_failover.reset_waits"
 
 POLICY_MODES = ("off", "notify", "auto")
 DEFAULT_POLICY_MODE = "notify"
@@ -967,6 +970,19 @@ class QuotaFailoverStore:
         if mode not in POLICY_MODES:
             return {"mode": DEFAULT_POLICY_MODE, "updatedAt": None}
         return {"mode": mode, "updatedAt": doc.get("updatedAt")}
+
+    def reset_waits(self) -> dict[str, dict[str, Any]]:
+        doc = self._db.kv_get(_RESET_WAITS_KV_KEY)
+        return {k: v for k, v in doc.items() if isinstance(v, dict)} if isinstance(doc, dict) else {}
+
+    def set_reset_wait(self, agent_key: str, wait: dict[str, Any] | None, *, now: float) -> None:
+        waits = self.reset_waits()
+        if wait is None:
+            if waits.pop(agent_key, None) is None:
+                return
+        else:
+            waits[agent_key] = wait
+        self._db.kv_set(_RESET_WAITS_KV_KEY, waits, now=int(now))
 
     def set_policy(self, mode: str, *, now: float) -> dict[str, Any]:
         if mode not in POLICY_MODES:
@@ -2026,6 +2042,40 @@ class QuotaFailoverService:
         if due:
             at, slot_id = due[0]
             self._arm_timer(f"reset:{incident.id}:{slot_id}", at - now + RESET_GRACE_S)
+            self.store.set_reset_wait(incident.agent_key, {
+                "slotId": slot_id, "from": incident.outgoing_slot_id, "at": at,
+            }, now=now)
+
+    def restore_reset_waits(self) -> None:
+        """At startup: arm again every wait a stopped run left before the
+        restart; one whose reset has already passed is looked at now."""
+        now = self._now()
+        for agent_key, wait in self.store.reset_waits().items():
+            at = wait.get("at")
+            if not _finite_number(at):
+                self.store.set_reset_wait(agent_key, None, now=now)
+                continue
+            self._arm_timer(f"reset-wait:{agent_key}", max(0.0, at + RESET_GRACE_S - now))
+
+    def _take_reset_wait(self, agent_key: str) -> None:
+        """A wait restored from before a restart is due. The run it belonged
+        to is gone, so if the pool is still on the spent account it left,
+        a fresh run opens from that account's reading, as the usage poll
+        would open one, and takes the account that has reset."""
+        from .usage_service import service
+
+        wait = self.store.reset_waits().get(agent_key)
+        now = self._now()
+        self.store.set_reset_wait(agent_key, None, now=now)
+        current = self._current_slot(agent_key)
+        if wait is None or self.policy_mode() != "auto" or wait.get("from") != current:
+            return
+        snapshot = service.account_snapshots.get(agent_key, {}).get(current) \
+            or service.snapshots.get(agent_key)
+        fetched = _parse_iso((snapshot or {}).get("fetchedAt"))
+        if snapshot is None or fetched is None or not snapshot_exhausted(snapshot, now):
+            return
+        self._open_from_reading(agent_key, current, snapshot, fetched, now)
 
     @staticmethod
     def _platform_supported(cap: dict[str, Any]) -> bool:
@@ -3748,7 +3798,8 @@ class QuotaFailoverService:
     async def tick(self, key: str) -> None:
         """Deadline handling, also callable directly by tests. ``key`` is a
         transaction id (prepare / waiting-safe deadline), ``settle:<id>``,
-        ``stuck:<incident id>`` or ``reset:<incident id>:<slot id>``."""
+        ``stuck:<incident id>``, ``reset:<incident id>:<slot id>`` or
+        ``reset-wait:<agent key>``."""
         now = self._now()
         if key.startswith("stuck:"):
             await self._stuck_due(key[len("stuck:"):], now)
@@ -3757,7 +3808,12 @@ class QuotaFailoverService:
             incident_id, _, slot_id = key[len("reset:"):].partition(":")
             incident = self.incidents.get(incident_id)
             if incident is not None:
+                if self.store.reset_waits().get(incident.agent_key, {}).get("slotId") == slot_id:
+                    self.store.set_reset_wait(incident.agent_key, None, now=now)
                 self._rearm(incident, slot_id)
+            return
+        if key.startswith("reset-wait:"):
+            self._take_reset_wait(key[len("reset-wait:"):])
             return
         if key.startswith("recommit:"):
             tx = self.transactions.get(key[len("recommit:"):])

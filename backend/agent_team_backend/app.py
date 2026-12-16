@@ -3807,6 +3807,10 @@ async def _start_log_watcher() -> None:
 
     asyncio.create_task(_promote_then_single_login())
 
+    # A stopped failover run waiting for the first spent account to reset
+    # keeps waiting across the restart.
+    quota_failover.restore_reset_waits()
+
     # One-time: erase what the removed portable-credential feature left on a
     # machine that used it. No vault call where it was never used.
     # Background task — credential I/O must never block startup.

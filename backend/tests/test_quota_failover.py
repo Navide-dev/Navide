@@ -3187,3 +3187,89 @@ async def test_no_reset_wait_outside_the_auto_policy(h: Harness) -> None:
     await h.service.report(h.report_payload("claude", "pane-1"))
     await _settle_tasks()
     assert not [k for k in h.service._timers if k.startswith("reset:")]
+
+
+# ── the reset wait outlives a restart ─────────────────────────────────────────
+
+async def _spent_run_waiting(h: Harness) -> tuple[qf.Incident, str, str]:
+    await h.service.set_policy("auto")
+    later, first = await _claude_accounts(h, "Later", "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__", resets_in=9 * 86400)
+    h.exhausted_reading("claude", later, resets_in=2 * 86400)
+    h.exhausted_reading("claude", first, resets_in=86400)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.reason == "no-candidate"
+    return incident, later, first
+
+
+def _restart(h: Harness, monkeypatch: pytest.MonkeyPatch) -> qf.QuotaFailoverService:
+    for handle in h.service._timers.values():
+        handle.cancel()
+    h.service = qf.QuotaFailoverService(h.db, now=h.clock.now)
+    monkeypatch.setattr(app, "quota_failover", h.service)
+    return h.service
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_reset_wait_is_kept_and_taken_after_a_restart(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    _incident, _later, first = await _spent_run_waiting(h)
+    wait = h.service.store.reset_waits()["claude"]
+    assert wait["slotId"] == first and wait["from"] == "__default__"
+    assert wait["at"] == pytest.approx(h.clock.now() + 86400, abs=1)
+    service = _restart(h, monkeypatch)
+    service.restore_reset_waits()
+    assert "reset-wait:claude" in service._timers
+    # The reset has passed by the time it is due: a fresh run takes the account.
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await service.tick("reset-wait:claude")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+    assert service.store.reset_waits() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_reset_wait_already_past_at_restart_is_looked_at_at_once(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _incident, _later, first = await _spent_run_waiting(h)
+    h.clock.advance(2 * 3600 + 86400)
+    service = _restart(h, monkeypatch)
+    service.restore_reset_waits()
+    assert service._timers["reset-wait:claude"].when() <= asyncio.get_running_loop().time() + 0.01
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_restored_wait_does_nothing_once_the_pool_moved_or_outside_auto(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _incident, later, _first = await _spent_run_waiting(h)
+    service = _restart(h, monkeypatch)
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await service.set_policy("notify")
+    await service.tick("reset-wait:claude")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [] and service.store.reset_waits() == {}
+    # The user moved the pool themselves: a wait left from the old account is dropped.
+    await service.set_policy("auto")
+    service.store.set_reset_wait("claude", {"slotId": later, "from": later, "at": h.clock.now()}, now=h.clock.now())
+    await service.tick("reset-wait:claude")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [] and service.store.reset_waits() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_the_wait_is_cleared_when_the_run_takes_the_reset_account(h: Harness) -> None:
+    incident, _later, first = await _spent_run_waiting(h)
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await h.service.tick(f"reset:{incident.id}:{first}")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+    assert h.service.store.reset_waits() == {}
