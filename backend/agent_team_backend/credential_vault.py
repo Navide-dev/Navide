@@ -1959,13 +1959,12 @@ class CredentialVault:
 
     def _drop_pre_login_snapshot(self, agent_key: str, slot_id: str) -> None:
         """The sign-in finished or was cancelled: the snapshot goes to the
-        Trash. Where the Trash is unusable it is removed anyway — its presence
-        is what marks a sign-in as pending."""
+        Trash, never a permanent delete. Where the Trash refuses it, it stays
+        (``_trash_file`` logs the path only) and the next finish or cancel of
+        this account's sign-in tries again."""
         path = self._pre_login_snapshot_path(agent_key, slot_id)
-        if not path.is_file():
-            return
-        if not self._trash_file(path):
-            path.unlink(missing_ok=True)
+        if path.is_file():
+            self._trash_file(path)
 
     def login_pending(self, agent_key: str, slot_id: str) -> bool:
         """Is a sign-in for this profile started and not yet harvested? True

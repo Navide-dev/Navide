@@ -514,7 +514,7 @@ def test_pre_login_snapshot_goes_to_the_trash(tmp_path: Path) -> None:
     assert trash.trashed == [snap] and not snap.exists()
 
 
-def test_pre_login_snapshot_is_removed_when_the_trash_fails(tmp_path: Path) -> None:
+def test_pre_login_snapshot_stays_when_the_trash_fails(tmp_path: Path, caplog) -> None:
     def broken(path: Path) -> None:
         raise OSError("no trash on this volume")
 
@@ -524,6 +524,8 @@ def test_pre_login_snapshot_is_removed_when_the_trash_fails(tmp_path: Path) -> N
     )
     snap = vault._pre_login_snapshot_path("codex", SLOT)
     snap.parent.mkdir(parents=True)
-    snap.write_text("{}", encoding="utf-8")
+    marker = "fake-" + "snapshot-secret"
+    snap.write_text(json.dumps({"secret": marker, "scope": None}), encoding="utf-8")
     vault.delete_slot_secrets("codex", SLOT)
-    assert not snap.exists()  # a leftover would keep the sign-in "pending"
+    assert snap.exists()  # never a permanent delete; retried next time
+    assert marker not in caplog.text
