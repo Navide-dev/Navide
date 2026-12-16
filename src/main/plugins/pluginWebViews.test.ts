@@ -1462,6 +1462,15 @@ describe('filling a sign-in from the credential vault', () => {
     await expect(shot).rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
     expect(page.some(call => call.params?.text === value.password)).toBe(true)
 
+    // The same, when the page was replaced before the frame came back.
+    const again = registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', {})
+    await nextTick()
+    contents.emit('did-navigate')
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    contents.emit('did-navigate')
+    release()
+    await expect(again).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+
     const card = agentView()
     signInPage(card.contents)
     let painted!: () => void
@@ -1471,6 +1480,12 @@ describe('filling a sign-in from the credential vault', () => {
     await card.registry.fillSecret('navide.browser', card.viewId, undefined, 'https://example.com', secret())
     painted()
     await expect(image).resolves.toEqual({ dataUrl: '' })
+    card.contents.emit('did-navigate')
+    const replaced = card.registry.capture('navide.browser', card.viewId)
+    await card.registry.fillSecret('navide.browser', card.viewId, undefined, 'https://example.com', secret())
+    card.contents.emit('did-navigate')
+    painted()
+    await expect(replaced).resolves.toEqual({ dataUrl: '' })
   })
 
   it('refuses while the user is in control', async () => {
