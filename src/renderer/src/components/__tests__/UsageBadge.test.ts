@@ -1391,3 +1391,60 @@ describe('UsageBadge – clearing an alias', () => {
     expect(wrapper.findAll('.usage-acct-name')[1].text()).toBe('Account 2')
   })
 })
+
+describe('UsageBadge – reset times', () => {
+  it('writes each quota row reset with its weekday and city', async () => {
+    vi.setSystemTime(Date.parse('2026-12-16T12:00:00Z'))
+    usage.usageFor.mockReturnValue(
+      snapshot({ windows: [{ kind: 'weekly', label: 'Weekly', usedPercent: 58, resetsAt: '2026-12-18T04:00:00Z' }] }),
+    )
+    wrapper = mountBadge(makeCliProfiles().fake)
+    await openPopover(wrapper)
+
+    const reset = wrapper.get('.usage-row-reset')
+    expect(reset.text()).toMatch(/^Resets \w{3} \d+\/\d+ at \d\d:\d\d \(.+\)$/)
+    // The countdown the row used to print is still there on hover.
+    expect(reset.attributes('title')).toContain('resets in 1d 16h')
+  })
+
+  it('says an account without a 5-hour window has no such limit', async () => {
+    usage.usageFor.mockReturnValue(
+      snapshot({
+        windows: [{ kind: 'weekly', label: 'Weekly', usedPercent: 10, resetsAt: null }],
+        absentWindows: ['session'],
+      }),
+    )
+    wrapper = mountBadge(makeCliProfiles().fake)
+    await openPopover(wrapper)
+
+    expect(wrapper.get('[data-part="session-note"]').text()).toContain('This account has no 5-hour limit')
+  })
+
+  it('puts when each account resets or comes back under its row', async () => {
+    vi.setSystemTime(Date.parse('2026-12-16T12:00:00Z'))
+    usage.usageFor.mockReturnValue(snapshot())
+    usage.accountUsageFor.mockImplementation((_agent, profileId) =>
+      profileId === 'p1'
+        ? snapshot({ windows: [{ kind: 'weekly', label: 'Weekly', usedPercent: 100, resetsAt: '2026-12-16T23:00:00Z' }] })
+        : profileId === 'p2'
+          ? undefined
+          : snapshot({ windows: [{ kind: 'weekly', label: 'Weekly', usedPercent: 40, resetsAt: '2026-12-16T15:00:00Z' }] }),
+    )
+    wrapper = mountBadge(
+      makeCliProfiles({
+        profiles: [profile('p1', 'Work'), profile('p2', 'Team')],
+        identities: { p2: { email: null, signedIn: false } },
+      }).fake,
+    )
+    await openPopover(wrapper)
+
+    const rows = wrapper.findAll('.usage-acct-row')
+    expect(rows[0].get('[data-testid="acct-reset"]').text()).toBe('Resets in 3h')
+    const spent = rows[1].get('[data-testid="acct-reset"]')
+    expect(spent.text()).toBe('Used up · back in 11h')
+    expect(spent.classes()).toContain('crit')
+    expect(rows[2].get('[data-testid="acct-reset"]').text()).toBe('Sign in to see when it resets')
+    // The percentage on the right is unchanged.
+    expect(rows[1].get('.usage-acct-pct').text()).toBe('0%')
+  })
+})
