@@ -31,8 +31,9 @@ class FakeSecurity:
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str], input_text: str | None = None) -> tuple[int, str]:
-        self.calls.append(list(args))
         tokens = shlex.split((input_text or "").rstrip("\n")) if args == ["-i"] else list(args)
+        # An interactive (-i) command is recorded as the command it ran.
+        self.calls.append(tokens)
         cmd = tokens[0]
         service = tokens[tokens.index("-s") + 1]
         account = tokens[tokens.index("-a") + 1] if "-a" in tokens else None
@@ -65,6 +66,15 @@ def _mac_vault(tmp_path: Path) -> tuple[CredentialVault, FakeSecurity]:
         root=tmp_path / "root", real_home=tmp_path / "home",
         security_runner=sec, platform="darwin",
     ), sec
+
+
+def _cli_keychain_calls(sec: FakeSecurity) -> list[list[str]]:
+    """Calls on the CLI's own Keychain items: Navide's slot copies (its own
+    ``Navide CLI account`` items) left out."""
+    return [
+        call for call in sec.calls
+        if not ("-s" in call and call[call.index("-s") + 1].startswith("Navide CLI account "))
+    ]
 
 
 def _linux_vault(tmp_path: Path) -> CredentialVault:
@@ -101,7 +111,7 @@ def test_antigravity_switch_swaps_the_gemini_antigravity_item_only(tmp_path: Pat
     parked = json.loads(vault.read_slot("antigravity", DEFAULT_SLOT_ID).secret)
     assert parked == {"keychain": {"gemini|antigravity": _agy_blob("A")}}
     # Every Keychain read/delete named the account, never the bare service.
-    for call in sec.calls:
+    for call in _cli_keychain_calls(sec):
         if call[0] in ("find-generic-password", "delete-generic-password"):
             assert "-a" in call and call[call.index("-a") + 1] == "antigravity"
 
@@ -237,7 +247,7 @@ def test_copilot_switch_flips_the_pointer_and_keeps_the_header(tmp_path: Path, m
         {"host": "https://github.com", "login": "bob"},
     ]
     assert data["firstLaunchAt"] == "2026-03-16T20:23:34.900Z" and data["someOtherSetting"] == 7
-    assert sec.calls == []  # never the keyring
+    assert _cli_keychain_calls(sec) == []  # never the CLI's keyring
     assert vault.identity("copilot") == {"email": "bob", "signedIn": True}
     assert vault.identity("copilot", DEFAULT_SLOT_ID) == {"email": "alice", "signedIn": True}
 
@@ -286,7 +296,7 @@ def test_droid_switch_swaps_the_blob_file(tmp_path: Path, monkeypatch) -> None:
 
     assert blob.read_text(encoding="utf-8") == "ENCRYPTED-B"
     assert (tmp_path / "home" / ".factory" / "settings.json").read_text(encoding="utf-8") == '{"keep": true}'
-    assert sec.calls == []  # the encryption key in the Keychain is never touched
+    assert _cli_keychain_calls(sec) == []  # the encryption key in the Keychain is never touched
     assert vault.read_slot("droid", DEFAULT_SLOT_ID).secret == "ENCRYPTED-A"
     assert vault.identity("droid") == {"email": None, "signedIn": True}
 

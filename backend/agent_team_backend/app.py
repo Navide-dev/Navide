@@ -3741,7 +3741,11 @@ async def _start_log_watcher() -> None:
     # Then, once: one login per claude account (claude_login_migration) —
     # after the promotion, which may still fill a slot the migration folds
     # in. Never raises; a failure is logged, announced and retried next start.
+    # First of all, once: move Navide's own copies of CLI sign-ins out of
+    # plain slot files into the OS secret store (verified, old file to the
+    # Trash). Never raises.
     async def _promote_then_single_login() -> None:
+        await credential_vault.migrate_slot_secrets()
         await credential_vault.promote_profile_home_secrets(cli_profiles_store)
         from .claude_login_migration import run_at_startup
 

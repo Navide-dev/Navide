@@ -920,6 +920,13 @@ onMounted(() => refreshUsage())
     />
 
     <SettingsNotice v-if="error" class="cli-banner danger" tone="danger" role="alert" :message="error" />
+    <SettingsNotice
+      v-if="api.signInsInPlainFile?.value"
+      class="cli-banner"
+      tone="warning"
+      data-testid="cli-plain-file-notice"
+      :message="$t('settings.accounts.cli.plain-file-notice')"
+    />
 
     <div class="acct-md">
       <nav class="acct-list" :aria-label="$t('settings.accounts.api-keys.list.aria')">

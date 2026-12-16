@@ -2944,6 +2944,9 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                 # CLIs with no sign-in accounts that take API key accounts:
                 # listed with their keys only.
                 "api_key_only_agents": list(KEY_ONLY_AGENT_KEYS),
+                # Linux with no Secret Service: saved sign-ins are kept in
+                # owner-only files, and the Accounts pane says so.
+                "sign_ins_in_plain_file": app.credential_vault.slot_secrets_in_plain_file(),
                 # Per CLI that takes API key accounts: how the key reaches a
                 # pane, whether it works here, and whether other programs
                 # can read it.

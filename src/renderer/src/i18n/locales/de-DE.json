@@ -8145,6 +8145,7 @@
         "title": "CLI-Konten",
         "hint": "Klicken Sie auf „Anmelden“ oder „+ Neues Konto“, um einen temporären Anmeldebereich zu öffnen; er schließt sich, sobald Sie im Browser autorisiert haben. „Zu diesem Konto wechseln“ stellt die aktuelle Anmeldung dieser CLI auf das Konto um, und neue Bereiche verwenden es. Laufende Bereiche werden nach ihrem aktuellen Durchlauf mit dem neuen Konto neu gestartet, wobei ihre Gespräche fortgesetzt werden.",
         "hint-detail": "Alle Konten teilen sich Ihr Home-Verzeichnis, daher bleiben Sessions und Verlauf erhalten; beim Wechseln werden die gespeicherten Anmeldeinformationen direkt ausgetauscht, und eine Anmeldung berührt das aktive Konto nie.",
+        "plain-file-notice": "Dieser Computer hat keinen System-Passwortspeicher. Gespeicherte Anmeldungen liegen daher in einer Datei, die nur Ihr Benutzerkonto öffnen kann. Um sie besser zu schützen, installieren Sie einen Schlüsselbund wie GNOME Keyring und den Befehl secret-tool und starten Sie Navide danach neu.",
         "hint-more": "Einzelheiten",
         "login-no-workspace": "Öffnen Sie zuerst einen Arbeitsbereich – die Anmeldung startet einen temporären Anmeldebereich.",
         "login-spawn-failed": "Der Anmeldebereich konnte nicht gestartet werden.",

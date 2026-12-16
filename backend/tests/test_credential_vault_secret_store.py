@@ -1,0 +1,328 @@
+"""Slot copies of non-claude CLI logins live in the OS secret store.
+
+macOS: a Navide-owned Keychain generic password per account. Linux: the
+Secret Service through ``secret-tool`` when present, else the 0600 file plus a
+user-facing notice. The Keychain and Secret Service are always fakes here, and
+every secret value is assembled at runtime."""
+
+from __future__ import annotations
+
+import base64
+import json
+import shlex
+from pathlib import Path
+
+import pytest
+
+from agent_team_backend.credential_vault import (
+    CredentialVault,
+    CredentialVaultError,
+    LiveCredentials,
+)
+from tests.keychain_fake import security_g_output
+
+SLOT = "acct-1"
+
+
+def _fake_secret(tag: str) -> str:
+    # Multi-line on purpose: codex's auth.json is pretty-printed.
+    return json.dumps({"tokens": {"access": "fake-" + tag + "-a", "refresh": "fake-" + tag + "-r"}}, indent=2)
+
+
+class FakeSecurity:
+    """In-memory generic-password store mimicking the ``security`` CLI,
+    including the one-command-per-line rule of ``security -i``."""
+
+    def __init__(self) -> None:
+        self.items: dict[str, str] = {}
+        self.calls: list[list[str]] = []
+        self.fail_writes = False
+
+    def __call__(self, args: list[str], input_text: str | None = None) -> tuple[int, str]:
+        self.calls.append(list(args))
+        if args == ["-i"]:
+            body = (input_text or "").rstrip("\n")
+            if "\n" in body:
+                return 1, "unknown command"
+            tokens = shlex.split(body)
+        else:
+            tokens = list(args)
+        service = tokens[tokens.index("-s") + 1]
+        cmd = tokens[0]
+        if cmd == "find-generic-password":
+            if service in self.items:
+                return 0, security_g_output(self.items[service])
+            return 44, ""
+        if cmd == "add-generic-password":
+            if self.fail_writes:
+                return 45, "security: SecKeychainItemCreateFromContent: denied"
+            if "-w" in tokens:
+                self.items[service] = tokens[tokens.index("-w") + 1]
+            else:
+                self.items[service] = bytes.fromhex(tokens[tokens.index("-X") + 1]).decode()
+            return 0, ""
+        if cmd == "delete-generic-password":
+            return (0, "") if self.items.pop(service, None) is not None else (44, "")
+        return 1, ""
+
+
+class FakeSecretTool:
+    """In-memory Secret Service behind a ``secret-tool`` style runner."""
+
+    def __init__(self, *, broken: bool = False) -> None:
+        self.items: dict[str, str] = {}
+        self.calls: list[list[str]] = []
+        self.broken = broken
+
+    def __call__(self, args: list[str], input_text: str | None = None) -> tuple[int, str]:
+        self.calls.append(list(args))
+        if self.broken:
+            return 1, "secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY"
+        cmd = args[0]
+        rest = [a for a in args[1:] if not a.startswith("--label")]
+        attrs = dict(zip(rest[0::2], rest[1::2]))
+        key = attrs.get("service", "")
+        if cmd == "store":
+            self.items[key] = input_text or ""
+            return 0, ""
+        if cmd == "lookup":
+            return (0, self.items[key]) if key in self.items else (1, "")
+        if cmd == "clear":
+            self.items.pop(key, None)
+            return 0, ""
+        return 1, ""
+
+
+class Trash:
+    def __init__(self) -> None:
+        self.trashed: list[Path] = []
+
+    def __call__(self, path: Path) -> None:
+        self.trashed.append(path)
+        path.unlink()
+
+
+def _mac(tmp_path: Path) -> tuple[CredentialVault, FakeSecurity, Trash]:
+    sec, trash = FakeSecurity(), Trash()
+    vault = CredentialVault(
+        root=tmp_path / "root", real_home=tmp_path / "home",
+        security_runner=sec, platform="darwin", trash=trash,
+    )
+    return vault, sec, trash
+
+
+def _linux(tmp_path: Path, tool: FakeSecretTool | None) -> tuple[CredentialVault, Trash]:
+    trash = Trash()
+    vault = CredentialVault(
+        root=tmp_path / "root", real_home=tmp_path / "home",
+        security_runner=lambda args, input_text=None: (1, ""),
+        platform="linux", secret_tool_runner=tool, trash=trash,
+    )
+    return vault, trash
+
+
+def _slot_file(vault: CredentialVault, agent_key: str = "codex") -> Path:
+    return vault.slot_dir(agent_key, SLOT) / "auth.json"
+
+
+# ── macOS Keychain ──────────────────────────────────────────────────────────
+
+
+def test_mac_write_slot_goes_to_keychain_not_a_file(tmp_path: Path) -> None:
+    vault, sec, _ = _mac(tmp_path)
+    secret = _fake_secret("a")
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
+
+    assert not _slot_file(vault).exists()
+    service = "Navide CLI account codex-" + SLOT
+    assert set(sec.items) == {service}
+    # Stored as one line: `security -i` reads one command per line.
+    assert "\n" not in sec.items[service]
+    assert secret.split("fake-")[1] not in sec.items[service]
+    assert vault.read_slot("codex", SLOT).secret == secret
+
+
+def test_mac_large_secret_round_trips(tmp_path: Path) -> None:
+    vault, sec, _ = _mac(tmp_path)
+    secret = json.dumps({"blob": "x" * 9000, "token": "fake-" + "big"}, indent=2)
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
+    assert any("-X" in call for call in sec.calls)  # past the -i line limit
+    assert vault.read_slot("codex", SLOT).secret == secret
+
+
+def test_mac_read_falls_back_to_legacy_file(tmp_path: Path) -> None:
+    vault, sec, _ = _mac(tmp_path)
+    legacy = _slot_file(vault)
+    legacy.parent.mkdir(parents=True)
+    secret = _fake_secret("legacy")
+    legacy.write_text(secret, encoding="utf-8")
+
+    assert vault.read_slot("codex", SLOT).secret == secret
+    assert sec.items == {}  # a read never migrates
+
+
+def test_mac_write_replaces_legacy_file_and_trashes_it(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    legacy = _slot_file(vault)
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(_fake_secret("old"), encoding="utf-8")
+
+    new = _fake_secret("new")
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=new))
+    assert trash.trashed == [legacy]
+    assert vault.read_slot("codex", SLOT).secret == new
+
+
+def test_mac_keychain_failure_raises_and_writes_no_file(tmp_path: Path) -> None:
+    vault, sec, _ = _mac(tmp_path)
+    sec.fail_writes = True
+    with pytest.raises(CredentialVaultError):
+        vault.write_slot("codex", SLOT, LiveCredentials(secret=_fake_secret("a")))
+    assert not _slot_file(vault).exists()
+
+
+def test_mac_clear_and_delete_remove_the_keychain_item(tmp_path: Path) -> None:
+    vault, sec, _ = _mac(tmp_path)
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=_fake_secret("a")))
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=None))
+    assert sec.items == {}
+    assert vault.slot_is_empty("codex", SLOT)
+
+    vault.write_slot("kimi", SLOT, LiveCredentials(secret=_fake_secret("k")))
+    vault.delete_slot_secrets("kimi", SLOT)
+    assert sec.items == {}
+
+
+def test_mac_scoped_slot_merges_inside_the_keychain(tmp_path: Path) -> None:
+    vault, sec, _ = _mac(tmp_path)
+    one = json.dumps({"type": "oauth", "access": "fake-" + "one"})
+    two = json.dumps({"type": "oauth", "access": "fake-" + "two"})
+    vault.write_slot("opencode", SLOT, LiveCredentials(secret=one), scope="anthropic")
+    vault.write_slot("opencode", SLOT, LiveCredentials(secret=two), scope="openai")
+    assert not (vault.slot_dir("opencode", SLOT) / "auth.json").exists()
+    assert json.loads(vault.read_slot("opencode", SLOT, scope="anthropic").secret) == json.loads(one)
+    assert json.loads(vault.read_slot("opencode", SLOT, scope="openai").secret) == json.loads(two)
+
+
+def test_mac_plain_file_notice_is_off(tmp_path: Path) -> None:
+    vault, _, _ = _mac(tmp_path)
+    assert vault.slot_secrets_in_plain_file() is False
+
+
+# ── migration ───────────────────────────────────────────────────────────────
+
+
+def test_migration_moves_verifies_trashes_and_is_idempotent(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    files = {}
+    for agent_key, name in (("codex", "auth.json"), ("kimi", "kimi-code.json"), ("cursor", "credential.json")):
+        path = vault.slot_dir(agent_key, SLOT) / name
+        path.parent.mkdir(parents=True)
+        files[agent_key] = (path, _fake_secret(agent_key))
+        path.write_text(files[agent_key][1], encoding="utf-8")
+    archived = vault.slot_dir("codex", "gone.deleted-1") / "auth.json"
+    archived.parent.mkdir(parents=True)
+    archived.write_text(_fake_secret("gone"), encoding="utf-8")
+
+    assert vault.migrate_slot_files_to_secret_store() == 3
+
+    for agent_key, (path, secret) in files.items():
+        assert not path.exists()
+        assert vault.read_slot(agent_key, SLOT).secret == secret
+    assert sorted(trash.trashed) == sorted(p for p, _ in files.values())
+    assert archived.exists()  # a deleted account's archive is left alone
+
+    calls_before = len(sec.calls)
+    assert vault.migrate_slot_files_to_secret_store() == 0
+    assert trash.trashed.__len__() == 3
+    assert len(sec.calls) == calls_before  # nothing left to look at
+
+
+def test_migration_resumes_after_an_interrupted_run(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    path = _slot_file(vault)
+    path.parent.mkdir(parents=True)
+    secret = _fake_secret("half")
+    path.write_text(secret, encoding="utf-8")
+    # Interrupted after the Keychain write, before the file went to the Trash.
+    sec.items["Navide CLI account codex-" + SLOT] = "navide-b64:" + base64.b64encode(secret.encode()).decode()
+
+    assert vault.migrate_slot_files_to_secret_store() == 1
+    assert trash.trashed == [path]
+    assert vault.read_slot("codex", SLOT).secret == secret
+
+
+def test_migration_keeps_a_file_it_cannot_verify(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    path = _slot_file(vault)
+    path.parent.mkdir(parents=True)
+    path.write_text(_fake_secret("a"), encoding="utf-8")
+
+    # The store write fails: the file stays where it is.
+    sec.fail_writes = True
+    assert vault.migrate_slot_files_to_secret_store() == 0
+    assert path.exists() and trash.trashed == []
+
+    # The store already holds something else: neither copy is touched.
+    sec.fail_writes = False
+    other = _fake_secret("other")
+    sec.items["Navide CLI account codex-" + SLOT] = "navide-b64:" + base64.b64encode(other.encode()).decode()
+    assert vault.migrate_slot_files_to_secret_store() == 0
+    assert path.exists() and trash.trashed == []
+    assert vault.read_slot("codex", SLOT).secret == other
+
+
+def test_migration_skips_claude_and_api_key_markers(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    claude_file = vault.slot_dir("claude", SLOT) / ".credentials.json"
+    claude_file.parent.mkdir(parents=True)
+    claude_file.write_text(_fake_secret("c"), encoding="utf-8")
+    assert vault.migrate_slot_files_to_secret_store() == 0
+    assert claude_file.exists()
+
+
+async def test_migrate_slot_secrets_runs_under_the_switch_locks(tmp_path: Path) -> None:
+    vault, sec, trash = _mac(tmp_path)
+    path = _slot_file(vault)
+    path.parent.mkdir(parents=True)
+    path.write_text(_fake_secret("a"), encoding="utf-8")
+    await vault.migrate_slot_secrets()
+    assert trash.trashed == [path]
+
+
+# ── Linux ───────────────────────────────────────────────────────────────────
+
+
+def test_linux_with_secret_service_stores_there(tmp_path: Path) -> None:
+    tool = FakeSecretTool()
+    vault, _ = _linux(tmp_path, tool)
+    secret = _fake_secret("l")
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
+    assert not _slot_file(vault).exists()
+    assert list(tool.items) == ["Navide CLI account codex-" + SLOT]
+    # The secret goes on stdin, never on the argv.
+    assert all(secret not in " ".join(call) for call in tool.calls)
+    assert vault.read_slot("codex", SLOT).secret == secret
+    assert vault.slot_secrets_in_plain_file() is False
+
+
+def test_linux_without_secret_service_writes_0600_and_flags_the_notice(tmp_path: Path) -> None:
+    vault, _ = _linux(tmp_path, None)
+    secret = _fake_secret("f")
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
+    path = _slot_file(vault)
+    assert path.exists()
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert vault.read_slot("codex", SLOT).secret == secret
+    assert vault.slot_secrets_in_plain_file() is True
+    assert vault.migrate_slot_files_to_secret_store() == 0
+    assert path.exists()
+
+
+def test_linux_secret_service_failure_falls_back_to_the_file(tmp_path: Path) -> None:
+    vault, _ = _linux(tmp_path, FakeSecretTool(broken=True))
+    secret = _fake_secret("b")
+    vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
+    assert _slot_file(vault).exists()
+    assert vault.read_slot("codex", SLOT).secret == secret
+    assert vault.slot_secrets_in_plain_file() is True

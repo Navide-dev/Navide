@@ -275,6 +275,8 @@ def _no_real_security_binary():
             raise AssertionError(f"a test reached the real Keychain: security {args[:1]}")
 
         monkeypatch.setattr(credential_vault, "_default_security_runner", refuse)
+        # Same for the Secret Service on a Linux runner with ``secret-tool``.
+        monkeypatch.setattr(credential_vault, "_find_secret_tool", lambda: None)
         yield
 
 
@@ -304,7 +306,10 @@ def _isolated_credential_vault(tmp_path):
             command = argv[0]
             service = argv[argv.index("-s") + 1] if "-s" in argv else ""
             if command == "add-generic-password":
-                items[service] = argv[argv.index("-w") + 1] if "-w" in argv else ""
+                if "-X" in argv:  # past the `security -i` line limit
+                    items[service] = bytes.fromhex(argv[argv.index("-X") + 1]).decode("utf-8")
+                else:
+                    items[service] = argv[argv.index("-w") + 1] if "-w" in argv else ""
                 return 0, ""
             if command == "find-generic-password":
                 if service not in items:
@@ -356,13 +361,17 @@ def _isolated_trust_store():
 
 @pytest.fixture(autouse=True)
 def _codex_reclaim_trash_is_rmtree(monkeypatch):
-    """CodexHomeManager.reclaim trashes a pane home; a test must never fill the
-    developer's real trash, so the trash is a plain delete here."""
+    """CodexHomeManager.reclaim trashes a pane home and the vault trashes a
+    migrated slot file; a test must never fill the developer's real trash, so
+    the trash is a plain delete here."""
     import shutil
 
     from agent_team_backend import osplat
 
-    monkeypatch.setattr(osplat, "move_to_trash", lambda p: shutil.rmtree(p))
+    monkeypatch.setattr(
+        osplat, "move_to_trash",
+        lambda p: shutil.rmtree(p) if os.path.isdir(p) else os.unlink(p),
+    )
 
 
 @pytest.fixture(autouse=True)

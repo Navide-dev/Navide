@@ -274,6 +274,9 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
   const apiKeyAgents = ref<Record<string, ApiKeyAgentDelivery>>({})
   /** CLIs with no sign-in accounts that take API key accounts. */
   const apiKeyOnlyAgents = ref<string[]>([])
+  // No system password store on this machine (Linux without one): saved
+  // sign-ins sit in owner-only files.
+  const signInsInPlainFile = ref<boolean>(false)
   const loaded = ref<boolean>(false)
   const loading = ref<boolean>(false)
   const error = ref<string>('')
@@ -299,6 +302,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
         account_capabilities?: Record<string, CliAccountCapability>
         api_key_agents?: Record<string, ApiKeyAgentDelivery>
         api_key_only_agents?: string[]
+        sign_ins_in_plain_file?: boolean
       }>('cli_profiles.list', {})
       if (!resp.ok || !resp.payload) {
         error.value = resp.error?.message ?? 'failed to load CLI profiles'
@@ -316,6 +320,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       accountCapabilities.value = resp.payload.account_capabilities ?? {}
       apiKeyAgents.value = resp.payload.api_key_agents ?? {}
       apiKeyOnlyAgents.value = resp.payload.api_key_only_agents ?? []
+      signInsInPlainFile.value = resp.payload.sign_ins_in_plain_file ?? false
       loaded.value = true
     } catch (err) {
       error.value = String((err as Error).message ?? err)
@@ -744,6 +749,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     supportedAgents,
     apiKeyAgents,
     apiKeyOnlyAgents,
+    signInsInPlainFile,
     loaded,
     loading,
     error,
