@@ -1304,10 +1304,16 @@ async def _gated_plan_change(
     """Run one plan change through the change gate, then the Plans plugin.
     The confirmation card names the plan by its title; ``detail`` is the new
     value, and ``current`` ("note" or "todo", id) adds the text being deleted."""
-    from agent_team_backend import change_gate
+    from agent_team_backend import app, change_gate
 
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
+    # A change the Plans plugin cannot carry out is not put to the user: the
+    # caller hears why at once (the call would fail the same way after a press).
+    if app.plans_plugin_disabled():
+        raise FsError(PLANS_DISABLED_MESSAGE, code="PLUGIN_TOOL_UNAVAILABLE")
+    if app.plans_agent_method_offered(method) is False:
+        raise FsError(PLUGIN_UPDATE_NEEDED_MESSAGE, code="PLUGIN_UPDATE_REQUIRED")
     actor = caller_actor(caller)
     rel = str(arguments.get("rel_path") or arguments.get("from") or "")
     card = await _plan_card(workspace_path, rel, current)

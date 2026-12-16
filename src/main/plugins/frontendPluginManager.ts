@@ -1851,6 +1851,8 @@ export class FrontendPluginManager {
   private hostSessionDisabledPlugins = ''
   /** The `plans_handoff` feature the current registration advertised. */
   private hostSessionPlansHandoff = ''
+  /** The `plans_agent_methods` feature the current registration advertised. */
+  private hostSessionPlansAgentMethods = ''
   /** Backend activations of a disabled built-in, kept so Enable re-registers
    *  exactly what Disable drained. */
   private readonly suspendedBuiltinBackends = new Map<string, BackendPluginLaunchSpec[]>()
@@ -2636,6 +2638,15 @@ export class FrontendPluginManager {
     const provenance = this.plansPackageSource(selection.descriptor)
     const installed = provenance === 'factory-bundled' ? undefined : this.installedPackages.get(PLANS_PLUGIN_ID)
     return plansHandoffDuties(selection.activation, provenance, installed?.source)
+  }
+
+  /** The agent methods the running Plans backend offers, as host.register
+   *  reports them so core can tell before asking the user whether a Plans
+   *  change can be carried out. Empty (and not sent) while no Plans backend
+   *  is available: core then finds out from the call, as before. */
+  plansAgentMethods(): string[] {
+    if (!this.isPlansBackendAvailable()) return []
+    return [...(this.plansBackendSelection()?.activation.agentMethods ?? [])].sort()
   }
 
   /** True only when the descriptor, exact activation, Grant and child health
@@ -11171,7 +11182,8 @@ export class FrontendPluginManager {
       this.hostSessionRegistered &&
       this.hostSessionPlansBackendV2 === this.hasActivePlansBackend() &&
       this.hostSessionDisabledPlugins === this.listDisabledBuiltinPlugins().join('\n') &&
-      this.hostSessionPlansHandoff === this.plansHandoff().join('\n')
+      this.hostSessionPlansHandoff === this.plansHandoff().join('\n') &&
+      this.hostSessionPlansAgentMethods === this.plansAgentMethods().join('\n')
     ) return
     this.hostSessionRegistered = false
     this.registerHostSession(client)
@@ -11187,6 +11199,8 @@ export class FrontendPluginManager {
     const disabledPlugins = this.listDisabledBuiltinPlugins()
     // Sent only while a first-party Plans package took a duty over (P5).
     const plansHandoff = this.plansHandoff()
+    // Sent only while a Plans backend is available.
+    const plansAgentMethods = this.plansAgentMethods()
     const task = (async (): Promise<void> => {
       try {
         const response = await client.send<{ registered?: unknown }>(
@@ -11197,6 +11211,7 @@ export class FrontendPluginManager {
               plans_backend_v2: plansBackendV2,
               ...(disabledPlugins.length > 0 ? { disabled_plugins: disabledPlugins } : {}),
               ...(plansHandoff.length > 0 ? { plans_handoff: plansHandoff } : {}),
+              ...(plansAgentMethods.length > 0 ? { plans_agent_methods: plansAgentMethods } : {}),
             },
           },
           5_000,
@@ -11211,6 +11226,7 @@ export class FrontendPluginManager {
           this.hostSessionPlansBackendV2 = plansBackendV2
           this.hostSessionDisabledPlugins = disabledPlugins.join('\n')
           this.hostSessionPlansHandoff = plansHandoff.join('\n')
+          this.hostSessionPlansAgentMethods = plansAgentMethods.join('\n')
           if (!this.hostSessionRegistered) {
             console.warn('[plugin-backend] Host session registration was rejected')
           } else {
@@ -11242,7 +11258,8 @@ export class FrontendPluginManager {
       if (
         (plansBackendV2 !== this.hasActivePlansBackend() ||
           disabledPlugins.join('\n') !== this.listDisabledBuiltinPlugins().join('\n') ||
-          plansHandoff.join('\n') !== this.plansHandoff().join('\n')) &&
+          plansHandoff.join('\n') !== this.plansHandoff().join('\n') ||
+          plansAgentMethods.join('\n') !== this.plansAgentMethods().join('\n')) &&
         this.wsClient === client &&
         this.backendWsUrl === url &&
         this.backendHostToken === token &&

@@ -14274,6 +14274,8 @@
     "minutes-ago": "{n} 分前",
     "error-failed": "実行できませんでした。",
     "error-send": "送信できませんでした。もう一度お試しください。",
+    "reason-plugin-update-required": "適用されませんでした：Navide プラグイン「Plans」の更新が必要です。「Navide プラグイン」ページで更新してから、もう一度お試しください。",
+    "reason-plugin-tool-unavailable": "適用されませんでした：Navide プラグイン「Plans」が無効になっています。「Navide プラグイン」ページで有効にしてから、もう一度お試しください。",
     "open-document": "ドキュメントを開く"
   },
   "pipelineFlow": {

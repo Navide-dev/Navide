@@ -14274,6 +14274,8 @@
     "minutes-ago": "há {n} min",
     "error-failed": "A alteração não foi aplicada.",
     "error-send": "Não foi possível enviar. Tente de novo.",
+    "reason-plugin-update-required": "Não aplicado: o plug-in do Navide “Plans” precisa ser atualizado. Atualize-o na página Plug-ins do Navide e tente de novo.",
+    "reason-plugin-tool-unavailable": "Não aplicado: o plug-in do Navide “Plans” está desativado. Ative-o na página Plug-ins do Navide e tente de novo.",
     "open-document": "Abrir documento"
   },
   "pipelineFlow": {

@@ -14274,6 +14274,8 @@
     "minutes-ago": "{n} min ago",
     "error-failed": "This change didn't go through.",
     "error-send": "Couldn't send. Try again.",
+    "reason-plugin-update-required": "Not applied: the Navide plugin Plans needs an update. Update it on the Navide Plugins page, then try again.",
+    "reason-plugin-tool-unavailable": "Not applied: the Navide plugin Plans is turned off. Turn it on on the Navide Plugins page, then try again.",
     "open-document": "Open document"
   },
   "pipelineFlow": {

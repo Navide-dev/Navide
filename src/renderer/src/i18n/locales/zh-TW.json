@@ -14274,6 +14274,8 @@
     "minutes-ago": "{n} 分鐘前",
     "error-failed": "沒有執行成功。",
     "error-send": "沒有送出，請再試一次。",
+    "reason-plugin-update-required": "沒有套用：需要先更新 Navide 外掛「Plans」，到「Navide 外掛」頁更新後再試一次。",
+    "reason-plugin-tool-unavailable": "沒有套用：Navide 外掛「Plans」已停用，到「Navide 外掛」頁啟用後再試一次。",
     "open-document": "開啟文件"
   },
   "pipelineFlow": {

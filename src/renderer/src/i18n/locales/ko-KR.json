@@ -14274,6 +14274,8 @@
     "minutes-ago": "{n}분 전",
     "error-failed": "실행하지 못했습니다.",
     "error-send": "보내지 못했습니다. 다시 시도하세요.",
+    "reason-plugin-update-required": "적용되지 않았습니다: Navide 플러그인 \"Plans\"를 업데이트해야 합니다. \"Navide 플러그인\" 페이지에서 업데이트한 뒤 다시 시도하세요.",
+    "reason-plugin-tool-unavailable": "적용되지 않았습니다: Navide 플러그인 \"Plans\"가 꺼져 있습니다. \"Navide 플러그인\" 페이지에서 켠 뒤 다시 시도하세요.",
     "open-document": "문서 열기"
   },
   "pipelineFlow": {

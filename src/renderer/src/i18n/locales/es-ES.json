@@ -14274,6 +14274,8 @@
     "minutes-ago": "hace {n} min",
     "error-failed": "El cambio no se pudo aplicar.",
     "error-send": "No se pudo enviar. Inténtalo de nuevo.",
+    "reason-plugin-update-required": "No se aplicó: hay que actualizar el complemento de Navide «Plans». Actualízalo en la página Complementos de Navide y vuelve a intentarlo.",
+    "reason-plugin-tool-unavailable": "No se aplicó: el complemento de Navide «Plans» está desactivado. Actívalo en la página Complementos de Navide y vuelve a intentarlo.",
     "open-document": "Abrir documento"
   },
   "pipelineFlow": {

@@ -14274,6 +14274,8 @@
     "minutes-ago": "{n} мин назад",
     "error-failed": "Изменение не выполнено.",
     "error-send": "Не удалось отправить. Попробуйте ещё раз.",
+    "reason-plugin-update-required": "Не применено: плагин Navide «Plans» нужно обновить. Обновите его на странице «Плагины Navide» и повторите попытку.",
+    "reason-plugin-tool-unavailable": "Не применено: плагин Navide «Plans» отключён. Включите его на странице «Плагины Navide» и повторите попытку.",
     "open-document": "Открыть документ"
   },
   "pipelineFlow": {

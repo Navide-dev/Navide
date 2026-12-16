@@ -71,6 +71,24 @@ async def test_host_register_refuses_unknown_duties(host_session, value) -> None
     assert app.plans_handoff_claimed("plans.history") is False
 
 
+async def test_host_register_carries_the_plans_agent_methods(host_session) -> None:
+    assert app.plans_agent_method_offered("plans.delete") is None  # registered, but said nothing yet
+    await _register(host_session, {"plans_backend_v2": True, "plans_agent_methods": ["plans.read", "plans.rename"]})
+    assert app.plans_agent_method_offered("plans.rename") is True
+    assert app.plans_agent_method_offered("plans.delete") is False
+
+    # Re-registering without the key (the Plans backend went down): nothing is known, nothing refused.
+    await _register(host_session, {"plans_backend_v2": False})
+    assert app.plans_agent_method_offered("plans.delete") is None
+
+
+@pytest.mark.parametrize("value", ["plans.read", [1], ["other.read"], ["plans.Read"], ["plans.read"] * 129])
+async def test_host_register_refuses_malformed_plans_agent_methods(host_session, value) -> None:
+    reply = await _register(host_session, {"plans_backend_v2": True, "plans_agent_methods": value})
+    assert reply["error"]["code"] == "UNAUTHORIZED"
+    assert app.plans_agent_method_offered("plans.read") is None
+
+
 async def test_no_host_means_core_keeps_every_duty() -> None:
     assert app.plans_handoff_claimed("plans.history") is False
     assert app.plans_handoff_claimed("plans.provisioning") is False

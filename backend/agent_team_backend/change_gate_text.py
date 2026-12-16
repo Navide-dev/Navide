@@ -80,7 +80,7 @@ _AREA_VERBS = {
 #: Deletions there is no getting back: every card for one says so.
 IRREVERSIBLE_DELETES = frozenset({
     "channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove", "plugin.purge",
-    "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete",
+    "share.purge", "plan_note.delete", "plan_todo.delete",
 })
 _NOTES = {
     "developer.sign_in": {
@@ -289,7 +289,7 @@ _VERBS = {
         "account.rename": "已重新命名帳號", "account.reorder": "已調整帳號順序",
         "workspace.rename": "已修改工作區名稱", "pane.reorder": "已移動分格",
         "plugin.setting": "已修改外掛設定", "plan.pin": "已變更計畫釘選",
-        "plan.delete": "已刪除計畫", "plan.archive": "已變更計畫封存",
+        "plan.delete": "已將計畫移至垃圾桶", "plan.archive": "已變更計畫封存",
         "plan.rename": "已重新命名計畫", "plan_note.edit": "已修改審查留言",
         "plan_note.delete": "已刪除審查留言", "plan_todo.edit": "已修改待辦",
         "plan_todo.delete": "已刪除待辦",
@@ -369,7 +369,7 @@ _VERBS = {
         "account.rename": "Renamed accounts", "account.reorder": "Reordered accounts",
         "workspace.rename": "Renamed workspace", "pane.reorder": "Moved pane",
         "plugin.setting": "Changed plugin settings", "plan.pin": "Changed plan pins",
-        "plan.delete": "Deleted plans", "plan.archive": "Changed plan archiving",
+        "plan.delete": "Moved plans to the Trash", "plan.archive": "Changed plan archiving",
         "plan.rename": "Renamed plans", "plan_note.edit": "Edited review notes",
         "plan_note.delete": "Deleted review notes", "plan_todo.edit": "Edited todos",
         "plan_todo.delete": "Deleted todos",
@@ -457,7 +457,7 @@ _STRINGS = {
         "wrong_chat": "這張卡片不在這個聊天。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
-        "not_applied": "沒有套用。",
+        "not_applied": "沒有套用。", "not_applied_why": "沒有套用：{reason}。",
         "elsewhere_completed": "這項變更已經在電腦上核准並套用。",
         "elsewhere_failed": "這項變更已經在電腦上核准，但沒能套用。",
         "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
@@ -479,7 +479,7 @@ _STRINGS = {
         "wrong_chat": "This card isn't in this chat.",
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
-        "not_applied": "Not applied.",
+        "not_applied": "Not applied.", "not_applied_why": "Not applied: {reason}.",
         "elsewhere_completed": "This change was approved and applied on the computer.",
         "elsewhere_failed": "This change was approved on the computer but could not be applied.",
         "elsewhere_rejected": "This change was turned down on the computer.",
@@ -1027,7 +1027,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                      "en": ("archive", "a", "plan", "plans", "", "Archive:")},
     "plan.unarchive": {"zh-TW": ("取消封存", "個", "計畫", "", "取消封存："),
                        "en": ("unarchive", "a", "plan", "plans", "", "Unarchive:")},
-    "plan.delete": {"zh-TW": ("刪除", "個", "計畫", "", ""), "en": ("delete", "a", "plan", "plans", "", "")},
+    "plan.delete": {"zh-TW": ("把", "個", "計畫", "移至垃圾桶", ""),
+                    "en": ("move", "a", "plan", "plans", " to the Trash", "")},
     "plan.rename": {"zh-TW": ("重新命名", "個", "計畫", "", ""), "en": ("rename", "a", "plan", "plans", "", "")},
     "plan.approve": {"zh-TW": ("核准", "個", "計畫", "", ""), "en": ("approve", "a", "plan", "plans", "", "")},
     "plan_note.edit": {"zh-TW": ("修改", "則", "審查留言", "", ""),
@@ -2375,13 +2376,34 @@ def decided_elsewhere_text(status: str, lang: str = "", no_record: bool = False)
     return text + "\n" + s("no_record", lang) if no_record and status == "completed" else text
 
 
-def failure_text(error: Any, lang: str = "") -> str:
-    """What a chat is told when an approved change was not carried out: only
-    that it was not applied, never the error in its own words."""
+#: Error codes an approved change can fail with that the person can do
+#: something about, and what they are told. The desktop card says the same
+#: (change-card.reason-* in the renderer's locales).
+_FAILURE_CODES = {
+    "zh-TW": {
+        "PLUGIN_UPDATE_REQUIRED": "需要先更新 Navide 外掛「Plans」，到「Navide 外掛」頁更新後再試一次",
+        "PLUGIN_TOOL_UNAVAILABLE": "Navide 外掛「Plans」已停用，到「Navide 外掛」頁啟用後再試一次",
+    },
+    "en": {
+        "PLUGIN_UPDATE_REQUIRED": "the Navide plugin Plans needs an update. Update it on the Navide Plugins page, "
+                                  "then try again",
+        "PLUGIN_TOOL_UNAVAILABLE": "the Navide plugin Plans is turned off. Turn it on on the Navide Plugins page, "
+                                   "then try again",
+    },
+}
+#: The error codes :data:`_FAILURE_CODES` words.
+FAILURE_CODES = frozenset(_FAILURE_CODES["en"])
+
+
+def failure_text(error: Any, lang: str = "", error_code: Any = "") -> str:
+    """What a chat is told when an approved change was not carried out: that
+    it was not applied, with the reason when its error code is one the person
+    can act on; never the error in its own words."""
     code = _lang(lang)
     if str(error or "") == REJECTED_ELSEWHERE:
         return decided_elsewhere_text("rejected", code)
-    return s("not_applied", code)
+    reason = _FAILURE_CODES[code].get(str(error_code or ""))
+    return s("not_applied_why", code, reason=reason) if reason else s("not_applied", code)
 
 
 def result_text(out: dict[str, Any], lang: str = "") -> str:
@@ -2389,7 +2411,8 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     ran: done, or not applied."""
     code = _lang(lang)
     if out.get("error_code") == "apply-failed":
-        return s("not_applied", code)  # it crashed: not "cancelled", and not its error text
+        # It crashed: not "cancelled", and not its error text.
+        return failure_text(out.get("error"), code, out.get("reason_code"))
     if out.get("status") == "waiting":
         return s("still_working", code)
     if out.get("status") != "completed":
@@ -2397,5 +2420,5 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     results = [r for r in out.get("results") or [] if isinstance(r, dict)]
     failed = [r for r in results if not r.get("ok")]
     if failed:
-        return failure_text(failed[0].get("error"), code)
+        return failure_text(failed[0].get("error"), code, failed[0].get("error_code"))
     return s("decided_ok", code)
