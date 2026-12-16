@@ -3,14 +3,19 @@ carried out and the confirmation card. Only what the user needs to read."""
 
 from __future__ import annotations
 
+import json
 import re
+import string
 import unicodedata
+from pathlib import Path
 from typing import Any, Callable
 
 #: How many item names a summary lists before it says "and N more".
 LIST_MAX = 30
-#: What the user replies, in the chat a card went to, to have it sent again.
-RESEND_WORDS = frozenset({"重送", "resend"})
+#: What the user replies, in the chat a card went to, to have it sent again
+#: (casefolded): every language's ``resend_word``, set once the locale files
+#: are loaded at the end of this module.
+RESEND_WORDS: frozenset[str] = frozenset({"重送", "resend"})
 #: What a cut line goes on with: indented as a detail line is.
 CONTINUED_INDENT = "  "
 
@@ -463,6 +468,7 @@ _STRINGS = {
         "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
         "still_working": "電腦還在處理，有結果會再通知你。",
         "no_record": "已套用，但沒有留下變更紀錄。",
+        "resend_word": "重送",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -485,12 +491,53 @@ _STRINGS = {
         "elsewhere_rejected": "This change was turned down on the computer.",
         "still_working": "The computer is still working on this; you'll get the result when it's done.",
         "no_record": "Applied, but no change record was kept.",
+        "resend_word": "resend",
     },
 }
+#: Punctuation and phrasing the code puts around values, per language.
+#: ``cjk_spacing``: a space goes where a Latin word or digit meets CJK text.
+#: ``of``: how a title phrase's ``{of}`` (whose items, a CLI name) is put in,
+#: with whatever word goes with it ("{of}" here; " von {of}" in German);
+#: with no name the whole of it is left out. zh-TW and en word it in code.
+_GRAMMAR = {
+    "zh-TW": {
+        "colon": "：", "list_sep": "、", "value_hidden": "（值不顯示）", "unknown_workspace": "不明的工作區",
+        "workspace_pair": "{pane}（{workspace}）", "pair": "{key}：{value}",
+        "could_not": "沒能完成變更", "reason": "原因：{reason}",
+        "hidden_args_one": "第 {v} 個參數的值不顯示", "hidden_args_many": "第 {first}、{last} 個參數的值不顯示",
+        "cjk_spacing": True, "of": "{of}",
+    },
+    "en": {
+        "colon": ": ", "list_sep": ", ", "value_hidden": "(value hidden)", "unknown_workspace": "an unknown workspace",
+        "workspace_pair": "{pane} ({workspace})", "pair": "{key}: {value}",
+        "could_not": "Could not make the change", "reason": "Reason: {reason}",
+        "hidden_args_one": "The value of argument {v} is hidden",
+        "hidden_args_many": "The values of arguments {first} and {last} are hidden",
+        "cjk_spacing": False, "of": "{of}",
+    },
+}
+#: How a card's title is put together in the languages that word it from
+#: locale data (every language but zh-TW and en): ``title`` holds
+#: ``{subject}`` (who asks) and ``{phrases}`` (what, joined with ``sep``
+#: and, before the last, ``last``).
+_ASK_WRAP = {"en": {"title": "{subject} wants to {phrases}. Go ahead?", "sep": ", ", "last": " and "}}
+
+#: The card languages: zh-TW and en are worded here, the rest in
+#: change_gate_locales/<code>.json (en is the renderer's en-US).
+LOCALES = ("zh-TW", "zh-CN", "en", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU", "vi-VN")
+_BY_PREFIX = {"en": "en", "ja": "ja-JP", "ko": "ko-KR", "de": "de-DE", "fr": "fr-FR", "es": "es-ES",
+              "pt": "pt-BR", "ru": "ru-RU", "vi": "vi-VN"}
 
 
 def _lang(lang: str) -> str:
-    return "zh-TW" if str(lang or "").lower().startswith("zh") else "en"
+    """The card language for a locale: Traditional Chinese for zh-TW, zh-HK,
+    zh-MO and zh-Hant, Simplified for any other zh, else by its language
+    (English when unknown or empty)."""
+    raw = str(lang or "").strip().replace("_", "-").lower()
+    if raw.startswith("zh"):
+        traditional = raw.split("-")[1:2] in (["tw"], ["hk"], ["mo"], ["hant"])
+        return "zh-TW" if traditional else "zh-CN"
+    return _BY_PREFIX.get(raw.split("-")[0], "en")
 
 
 _SPEAKER_REFUSAL = {
@@ -628,8 +675,8 @@ def failure_reason(error: str) -> str:
 def change_failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
     """What the chat is told when a change it approved could not be carried out."""
     code = _lang(lang)
-    head = (_AREA_FAILED.get(kind) or {}).get(code) or ("沒能完成變更" if code == "zh-TW" else "Could not make the change")
-    why = ("原因：" if code == "zh-TW" else "Reason: ") + _FAILURE_REASONS[code][failure_reason(error)]
+    head = (_AREA_FAILED.get(kind) or {}).get(code) or _GRAMMAR[code]["could_not"]
+    why = _GRAMMAR[code]["reason"].format(reason=_FAILURE_REASONS[code][failure_reason(error)])
     return f"{head}\n\u2022 {_name(item, code)}\n{why}"
 
 
@@ -898,11 +945,42 @@ def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
         # A space only after a Latin name ("lead 想"), none after Chinese ("規劃想").
         gap = " " if subject[-1].isascii() and subject[-1].isalnum() else ""
         return f"{subject}{gap}想{'、'.join(phrases)}，要執行嗎？"
+    if code != "en":
+        wrap = _ASK_WRAP[code]
+        joined = phrases[0] if len(phrases) == 1 else wrap["sep"].join(phrases[:-1]) + wrap["last"] + phrases[-1]
+        return _fill(wrap["title"], code, subject=subject, phrases=joined)
     joined = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
     return f"{subject} wants to {joined}. Go ahead?"
 
 
+#: How many plural forms a counted title phrase has in a locale that tells
+#: them apart; a locale not listed has one form, a plain string.
+PLURAL_FORMS = {"de-DE": 2, "es-ES": 2, "fr-FR": 2, "pt-BR": 2, "ru-RU": 3}
+
+
+def _plural_form(code: str, n: int) -> int:
+    """Which of a locale's counted forms ``n`` takes (CLDR cardinal rules):
+    one/other for de, es, fr and pt (fr and pt count 0 as one too), and
+    one/few/many for ru."""
+    if code == "ru-RU":
+        if n % 10 == 1 and n % 100 != 11:
+            return 0
+        return 1 if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else 2
+    if code in ("fr-FR", "pt-BR"):
+        return 0 if n in (0, 1) else 1
+    return 0 if n == 1 else 1
+
+
 def _ask_phrase(kind: str, n: int, code: str, counted: bool, of: str = "") -> str:
+    if code not in ("zh-TW", "en"):
+        # Locale data: (one, counted, sub); "counted" holds {n}, either may hold {of}.
+        one_text, counted_text, _sub = _ASKS[kind][code]
+        of = _GRAMMAR[code]["of"].format(of=of) if of else ""
+        if not (n > 1 or counted):
+            return _fill(one_text, code, n=n, of=of)
+        if isinstance(counted_text, tuple):
+            counted_text = counted_text[_plural_form(code, n)]
+        return _fill(counted_text, code, n=n, of=of)
     zh_verb, measure, zh_noun, zh_tail, _zh_sub = _ASKS[kind]["zh-TW"]
     en_verb, article, one, many, en_tail, _en_sub = _ASKS[kind]["en"]
     if of and of[0].isascii() and of[0].isalnum():
@@ -917,6 +995,29 @@ def _ask_phrase(kind: str, n: int, code: str, counted: bool, of: str = "") -> st
     if countable:
         return f"{en_verb} {n} {one if n == 1 else many}{en_tail}"
     return " ".join(part for part in (en_verb, article, one) if part) + en_tail
+
+
+def _fill(template: str, code: str, **values: Any) -> str:
+    """``template`` with its placeholders filled; in a language with
+    ``cjk_spacing``, a space where a filled-in Latin word or digit meets CJK
+    text ("删除 3 个排程", "lead 想")."""
+    spaced = _GRAMMAR[code]["cjk_spacing"]
+    out = ""
+    edge = False  # whether the text before is a filled-in value
+    for literal, field_name, _spec, _conv in string.Formatter().parse(template):
+        if literal:
+            if spaced and edge and out and _latin_edge(out[-1], literal[0]):
+                out += " "
+            out += literal
+        edge = False
+        if field_name is not None:
+            value = str(values.get(field_name, ""))
+            if value:
+                if spaced and out and _latin_edge(out[-1], value[0]):
+                    out += " "
+                out += value
+                edge = True
+    return out
 
 
 def _zh_join(*parts: str) -> str:
@@ -1392,7 +1493,7 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
         from .settings_registry import display_name, display_value
 
         key = str(detail["setting"])
-        colon = "：" if code == "zh-TW" else ": "
+        colon = _GRAMMAR[code]["colon"]
         return (f"{display_name(key, code)}{colon}{clean(display_value(key, detail.get('from'), code))}"
                 f" → {clean(display_value(key, detail.get('to'), code))}")
     words = _TELL_APART[code]
@@ -1446,7 +1547,7 @@ def _setting_note_lines(key: str, old: Any, new: Any, code: str) -> list[str]:
     """What a setting's new value means, under its line."""
     if isinstance(new, list):
         added = [clean(v) for v in new if not isinstance(old, list) or v not in old]
-        return [_SETTING_ADDED[code] + ("、" if code == "zh-TW" else ", ").join(added)] if added else []
+        return [_SETTING_ADDED[code] + _GRAMMAR[code]["list_sep"].join(added)] if added else []
     base = "agentTeam.cliPermission" if key.startswith("agentTeam.cliPermission.") else key
     lines = [note[code]] if isinstance(new, (bool, str)) and (note := _SETTING_NOTES.get((base, new))) else []
     if base in ("agentTeam.yolo", "agentTeam.cliPermission"):
@@ -1796,30 +1897,30 @@ def _field_lines(rest: dict[str, Any], code: str) -> list[str]:
                 lines.append(template)
             continue
         if field_name == "env_values" and isinstance(value, dict):
-            hidden = "（值不顯示）" if code == "zh-TW" else "(value hidden)"
+            hidden = _GRAMMAR[code]["value_hidden"]
             value = [f"{clean(k)}={hidden if v in (REDACTED, '') else clean(v, None)}" for k, v in value.items()]
         if field_name == "elsewhere" and isinstance(value, list):
-            unknown, opening, closing = ("不明的工作區", "（", "）") if code == "zh-TW" else (
-                "an unknown workspace", " (", ")")
-            value = [f"{clean(pair[0])}{opening}{clean(pair[1]) if pair[1] else unknown}{closing}"
+            unknown = _GRAMMAR[code]["unknown_workspace"]
+            value = [_GRAMMAR[code]["workspace_pair"].format(pane=clean(pair[0]),
+                                                             workspace=clean(pair[1]) if pair[1] else unknown)
                      for pair in value if isinstance(pair, (list, tuple)) and len(pair) == 2]
         if isinstance(value, dict):
-            pair = "{}：{}" if code == "zh-TW" else "{}: {}"
+            pair = _GRAMMAR[code]["pair"]
             names = _VALUES[code]["update_setting"] if field_name == "update_settings" else {}
-            values = [pair.format(names.get(k, clean(k)), words.get(str(v), clean(v))) for k, v in value.items()]
+            values = [pair.format(key=names.get(k, clean(k)), value=words.get(str(v), clean(v)))
+                      for k, v in value.items()]
         else:
             values = [words.get(str(v), clean(v, None)) for v in (value if isinstance(value, list) else [value])]
-        line = template.format(v=("、" if code == "zh-TW" else ", ").join(values))
+        line = template.format(v=_GRAMMAR[code]["list_sep"].join(values))
         lines.append(line)
     return lines
 
 
 def _hidden_args_line(positions: list[str], code: str) -> str:
-    if code == "zh-TW":
-        return _FIELDS[code]["hidden_args"].format(v="、".join(positions))
+    g = _GRAMMAR[code]
     if len(positions) == 1:
-        return f"The value of argument {positions[0]} is hidden"
-    return f"The values of arguments {', '.join(positions[:-1])} and {positions[-1]} are hidden"
+        return g["hidden_args_one"].format(v=positions[0])
+    return g["hidden_args_many"].format(first=g["list_sep"].join(positions[:-1]), last=positions[-1])
 
 
 #: The parts of a schedule change each line words, as the job validator
@@ -2292,7 +2393,7 @@ def _sync_head(request: dict[str, Any], code: str) -> list[str]:
     device = clean(d.get("device") or "")
     who = t["from"].format(device=device) if device else t["from_unknown"]
     what = _SYNC_WHAT[code].get(str(d.get("scope") or ""), _SYNC_WHAT[code]["mcp"])
-    if code == "zh-TW" and what[:1].isascii():
+    if _GRAMMAR[code]["cjk_spacing"] and what[:1].isascii():
         what = " " + what  # 「一個 MCP 伺服器」: a space before a Latin word, as elsewhere
     change = str(d.get("change") or "new")
     head = [t.get(change, t["new"]).format(who=who, what=what, name=_sync_label(item, code)[0])]
@@ -2422,3 +2523,146 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     if failed:
         return failure_text(failed[0].get("error"), code, failed[0].get("error_code"))
     return s("decided_ok", code)
+
+
+# ── the other card languages (change_gate_locales/<code>.json) ─────────────
+#
+# One JSON object per language, keyed by table name. Each table takes the
+# shape of its "en" side: a language-first table ({code: {key: text}}) gives
+# {key: text}, a one-line table ({code: text}) the text, a kind-first table
+# ({kind: {code: text}}) {kind: text}. A tuple is a JSON list. A dict key
+# that is not a string is written as JSON-safe text: True/False/None as
+# "true"/"false"/"null", a tuple as its parts joined by "=" (so
+# ("guard.enabled", False) is "guard.enabled=false" and ("plan.pin", True)
+# "plan.pin=true"). Two tables differ from the en side:
+#   _ASKS     {kind: [one, counted]}, or [one, counted, sub] for a kind with a
+#             sub-line (plan.pin and its kin): ``one`` names a single item,
+#             ``counted`` holds {n} and is used for more than one or when a
+#             title has several parts; either may hold {of}. In a locale of
+#             PLURAL_FORMS ``counted`` is a list of that many forms, in CLDR
+#             order (one, other; ru: one, few, many).
+#   _ASK_WRAP {title, sep, last}: title holds {subject} and {phrases}.
+# _VERBS leaves out the kinds _AREA_VERBS words (it takes them from there)
+# and _FIELDS leaves out hidden_args (worded through _GRAMMAR). The
+# "settings_registry" section is read by settings_registry.py. Whatever a
+# file lacks is English.
+
+_LOCALE_DIR = Path(__file__).with_name("change_gate_locales")
+_KIND_FIRST = ("_AREA_VERBS", "_NOTES", "_AREA_FAILED", "_SETTING_DONE", "_LEADS", "_BUILTIN_PLUGIN_NOTES",
+               "_SETTING_NOTES", "_WARNINGS")
+_LANGUAGE_FIRST = (
+    "_FAILURE_REASONS", "_VERBS", "_STRINGS", "_GRAMMAR", "_ASK_WRAP", "_SPEAKER_REFUSAL", "_CLI_FORCE_ON",
+    "_CORRECTION", "_MOVES", "_GROUP_CHAT_BIND_NOTE", "_VERBS_WAY", "_NAMES", "_DETAIL", "_TELL_APART",
+    "_NAMESPACE_LINE", "_BUILTIN_KEEPS_SECRETS", "_BIND_ON_APPROVE", "_RESTART_NOTE", "_SETTING_ADDED",
+    "_APPLICATION_FIELDS", "_APPLICATION_VALUES", "_APPLICATION_LINE", "_BY_AGENT", "_FIELDS", "_VALUES", "_CAPS",
+    "_RISK", "_LOCAL_PATH", "_OTHER_CAPS", "_NEW_PERMISSIONS", "_GAVE_PERMISSIONS", "_UNTRUSTED_FOLDER", "_FOLDER",
+    "_UNSIGNED", "_UNLISTED", "_REPLACES", "_REPLACED_SOURCE", "_REPLACES_STAGED", "_ADDED", "_ROLLBACK",
+    "_SYNC_WHAT", "_SYNC_TEXT", "_HIDDEN", "_FAILURE_CODES",
+)
+#: Keys of the en side a locale file leaves out.
+_LEFT_OUT = {"_VERBS": frozenset(_AREA_VERBS), "_FIELDS": frozenset({"hidden_args"})}
+
+
+def locale_key(key: Any) -> str:
+    """A table key as a locale file writes it."""
+    if isinstance(key, tuple):
+        return "=".join(locale_key(part) for part in key)
+    if key is True or key is False or key is None:
+        return json.dumps(key)
+    return str(key)
+
+
+def _export(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {locale_key(k): _export(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_export(v) for v in value]
+    return value
+
+
+def _merge(en: Any, given: Any) -> Any:
+    """``en`` with what a locale file gives in its place, shape for shape;
+    whatever is missing, empty or of another shape stays English."""
+    if isinstance(en, dict):
+        given = given if isinstance(given, dict) else {}
+        return {k: _merge(v, given.get(locale_key(k))) for k, v in en.items()}
+    if isinstance(en, tuple):
+        ok = isinstance(given, list) and len(given) == len(en)
+        return tuple(_merge(v, given[i] if ok else None) for i, v in enumerate(en))
+    if isinstance(en, bool):
+        return given if isinstance(given, bool) else en
+    if isinstance(en, str):
+        return given if isinstance(given, str) and (given or not en) else en
+    return en
+
+
+def _ask_reference(kind: str) -> tuple[str, ...]:
+    """A kind's title phrases in English, as a locale file gives them."""
+    verb, article, one, many, tail, sub = _ASKS[kind]["en"]
+    single = " ".join(part for part in (verb, article, one.replace("{of}", "{of} ")) if part) + tail
+    counted = f"{verb} {{n}} {many}{tail}" if _ASKS[kind]["zh-TW"][1] else single
+    return (single, counted, sub) if sub else (single, counted)
+
+
+def locale_reference(code: str = "") -> dict[str, Any]:
+    """What a locale file holds, in English: the skeleton translators start
+    from. For a locale of PLURAL_FORMS each counted title phrase is a list of
+    its forms."""
+    from . import settings_registry
+
+    def ask(kind: str) -> list[Any]:
+        entry: list[Any] = list(_ask_reference(kind))
+        if code in PLURAL_FORMS:
+            entry[1] = [entry[1]] * PLURAL_FORMS[code]
+        return entry
+
+    out: dict[str, Any] = {"_ASKS": {kind: ask(kind) for kind in _ASKS}}
+    for name in _KIND_FIRST:
+        out[name] = {locale_key(kind): _export(entry["en"]) for kind, entry in globals()[name].items()}
+    for name in _LANGUAGE_FIRST:
+        en = globals()[name]["en"]
+        left_out = _LEFT_OUT.get(name, frozenset())
+        out[name] = _export({k: v for k, v in en.items() if k not in left_out} if isinstance(en, dict) else en)
+    out["settings_registry"] = settings_registry.locale_reference()
+    return out
+
+
+def _read_locale(code: str) -> dict[str, Any]:
+    try:
+        data = json.loads((_LOCALE_DIR / f"{code}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+#: Each locale file as read, for settings_registry's section.
+LOCALE_FILES: dict[str, dict[str, Any]] = {}
+
+
+def _load_locales() -> None:
+    for code in LOCALES:
+        if code in ("zh-TW", "en"):
+            continue
+        data = LOCALE_FILES[code] = _read_locale(code)
+        for name in _KIND_FIRST:
+            given = data.get(name) if isinstance(data.get(name), dict) else {}
+            for kind, entry in globals()[name].items():
+                entry[code] = _merge(entry["en"], given.get(locale_key(kind)))
+        asks = data.get("_ASKS") if isinstance(data.get("_ASKS"), dict) else {}
+        for kind, entry in _ASKS.items():
+            given = asks.get(kind)
+            one, counted, *sub = _merge(_ask_reference(kind), given)
+            forms = given[1] if isinstance(given, list) and len(given) > 1 else None
+            if (code in PLURAL_FORMS and isinstance(forms, list) and len(forms) == PLURAL_FORMS[code]
+                    and all(isinstance(form, str) and form for form in forms)):
+                counted = tuple(forms)
+            entry[code] = (one, counted, sub[0] if sub else "")
+        for name in _LANGUAGE_FIRST:
+            table = globals()[name]
+            table[code] = _merge(table["en"], data.get(name))
+        # Left out of the file: the en side's words, or _AREA_VERBS' own.
+        _VERBS[code].update({k: v[code] for k, v in _AREA_VERBS.items()})
+
+
+_load_locales()
+RESEND_WORDS = frozenset(_STRINGS[code]["resend_word"].casefold() for code in LOCALES)
