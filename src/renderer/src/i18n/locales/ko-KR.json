@@ -10904,6 +10904,7 @@
       "batch-note": "채팅 {n}개에 각각 연결이 끊겼다고 알려요.",
       "partial": "{n}개를 해제하지 못했어요:",
       "bound-at": "{at}에 연결됨",
+      "group-chat": "그룹 채팅",
       "focus-no-window": "“{name}”이(가) 어떤 창에도 열려 있지 않아요.",
       "focus-failed": "pane으로 이동하지 못했어요: {error}"
     },

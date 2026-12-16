@@ -302,12 +302,15 @@ class GroupChatEngine:
 
     # ── posting ──
 
-    async def post_user(self, chat_id: str, text: str) -> GroupMessage:
+    async def post_user(self, chat_id: str, text: str, *, sender_name: str = "") -> GroupMessage:
+        """The user speaks; ``sender_name`` names who in a chat ("telegram:alice"), the
+        window's own messages have none."""
         text = text.strip()
         if not text:
             raise GroupChatInvalid("empty message")
         async with self._st(chat_id).lock:
-            msg = await self._append(chat_id, kind="message", sender=USER_SENDER, sender_name="", text=text)
+            msg = await self._append(chat_id, kind="message", sender=USER_SENDER, sender_name=sender_name,
+                                     text=text)
             await self._fan_out(chat_id, msg)
         return msg
 
@@ -518,7 +521,7 @@ class GroupChatEngine:
         used = 0
         dropped = 0
         for msg in reversed(new):
-            who = "你（使用者）" if msg.sender == USER_SENDER else (
+            who = (msg.sender_name or "你（使用者）") if msg.sender == USER_SENDER else (
                 "系統" if not msg.sender else (msg.sender_name or names.get(msg.sender, msg.sender)))
             line = f"#{msg.seq} {one_line(who)}：{one_line(msg.text)}"
             cost = estimate_tokens(line) + 1

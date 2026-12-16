@@ -178,6 +178,7 @@ function pressUnbind(paneId: string): void {
             <div class="cb-row-title">
               <span v-if="row.binding.thread_id && chat.supports_topics" class="cb-topic">{{ t('channels.bindings.topic', { title: row.binding.title }) }}</span>
               <span class="cb-pane" data-testid="channel-binding-pane">{{ row.orphan ? t('channels.bindings.gone') : row.binding.pane.name }}</span>
+              <span v-if="row.binding.group_chat_id" class="cb-auto" data-testid="channel-binding-group-chat">{{ t('channels.bindings.group-chat') }}</span>
               <span v-if="row.binding.pane.workspace_path" class="cb-ws" data-testid="channel-binding-workspace">{{ workspaceName(row.binding.pane.workspace_path) }}</span>
               <span v-else-if="row.orphan && row.binding.pane.name" class="cb-ws">{{ row.binding.pane.name }}</span>
             </div>
@@ -195,7 +196,7 @@ function pressUnbind(paneId: string): void {
               <button type="button" class="ch-btn danger-ghost sm" :disabled="busy || working" data-testid="channel-binding-clear" @click="unbind([row.binding.pane_id])">{{ t('channels.bindings.clear') }}</button>
             </template>
             <template v-else>
-              <button type="button" class="ch-btn ghost sm" data-testid="channel-binding-focus" @click="focus(row.binding)">{{ t('channels.bindings.focus') }}</button>
+              <button v-if="!row.binding.group_chat_id" type="button" class="ch-btn ghost sm" data-testid="channel-binding-focus" @click="focus(row.binding)">{{ t('channels.bindings.focus') }}</button>
               <button
                 type="button"
                 class="ch-btn sm"

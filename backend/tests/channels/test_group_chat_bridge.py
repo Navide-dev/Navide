@@ -156,7 +156,7 @@ def test_levels_choose_by_kind():
 
 def test_each_line_names_who_said_it():
     assert format_message("zh-TW", _m("message")) == "【alpha】x"
-    assert format_message("en-US", {**_m("message"), "sender": USER_SENDER}) == "[You] x"
+    assert format_message("en-US", {**_m("message"), "sender": USER_SENDER, "sender_name": ""}) == "[You] x"
     assert format_message("zh-TW", {**_m("system"), "sender": ""}) == "【系統】x"
     assert format_message("zh-TW", _m("conclusion")) == "【alpha・結論】x"
 
@@ -228,7 +228,8 @@ async def test_an_allowed_sender_speaks_as_the_user(genv):
     await _settle(genv)
     (msg,) = [m for m in genv.eng.store.messages(genv.gid) if m.sender == USER_SENDER]
     assert msg.text == "@alpha please look"
-    assert any("你（使用者）" in text for _, text in genv.gfake.sent)
+    assert msg.sender_name == "telegram:alice"  # who in the chat said it, not "you"
+    assert any("telegram:alice" in text for _, text in genv.gfake.sent)
     assert len(_topic_texts(genv)) == before  # not echoed back into the chat it came from
     assert not any(p == "pane-1" for p, *_ in genv.fake.delivered)
 
@@ -342,3 +343,120 @@ async def test_a_group_chat_elsewhere_is_judged_like_another_workspaces_pane(gen
 
     monkeypatch.setattr(agent_messaging, "current", lambda pid: _Pane(panes[pid]) if pid in panes else None)
     assert await channel_tools._group_chat_elsewhere(_Caller(caller), genv.gid) is elsewhere  # noqa: SLF001
+
+
+# --- review follow-ups ---------------------------------------------------------------
+
+
+def _user_messages(e) -> list[Any]:
+    return [m for m in e.eng.store.messages(e.gid) if m.sender == USER_SENDER]
+
+
+def test_the_bind_card_says_what_a_group_chat_binding_lets_people_do():
+    from agent_team_backend import change_gate_text
+
+    request = {"kind": "channel.bind_group", "requester": {"pane_name": "dev"}, "button_only": True,
+               "items": [{"id": "telegram/default/-1", "label": "team → ops",
+                          "detail": {"group_chat": "team", "chat": "ops"}}]}
+    for lang, said in (("zh-TW", "群組頻道的討論"), ("en", "group chat's discussion")):
+        card = change_gate_text.window_card(request, lang)
+        assert card["items"][0]["lines"] == ["team → ops"]
+        assert any(said in note for note in card["notes"])
+        assert not any("分格" in note or "pane says" in note for note in card["notes"])
+    pane = {**request, "items": [{"id": "x", "label": "dev → ops", "detail": {"pane": "dev", "chat": "ops"}}]}
+    assert any("分格" in n for n in change_gate_text.window_card(pane, "zh-TW")["notes"])  # a pane's card unchanged
+
+
+def test_a_chat_name_replaces_you_on_the_line_out():
+    line = format_message("zh-TW", {"sender": USER_SENDER, "sender_name": "telegram:alice", "text": "hi"})
+    assert "telegram:alice" in line and "你" not in line
+    assert "你" in format_message("zh-TW", {"sender": USER_SENDER, "sender_name": "", "text": "hi"})
+
+
+async def test_the_chat_rate_the_user_set_applies_per_sender(genv):
+    await _bind(genv)
+    genv.store.set_chat_rate_max(2)
+    for i in range(3):
+        await genv.inbound(f"m{i}", chat=TOPIC[0], thread=TOPIC[1])
+    await _settle(genv)
+    assert [m.text for m in _user_messages(genv)] == ["m0", "m1"]
+    assert "2" in _topic_texts(genv)[-1]
+    await genv.inbound("other sender", chat=TOPIC[0], thread=TOPIC[1], sender="8")
+    await _settle(genv)
+    # sender 8 is not allowed, so it is dropped by the gate, not by the rate
+
+
+async def test_no_rate_by_default(genv):
+    await _bind(genv)
+    for i in range(12):
+        await genv.inbound(f"m{i}", chat=TOPIC[0], thread=TOPIC[1])
+    await _settle(genv)
+    assert len(_user_messages(genv)) == 12
+
+
+async def test_text_with_an_image_goes_in_and_the_image_is_noted(genv):
+    from agent_team_backend.channels.base import InboundAttachment, InboundMessage
+
+    await _bind(genv)
+    await genv.m.handle_inbound(InboundMessage(
+        platform="telegram", account="default", chat_id=TOPIC[0], thread_id=TOPIC[1], sender_id="7",
+        sender_name="alice", text="see this", message_id="photo1", is_direct=False, ts=0.0,
+        attachments=[InboundAttachment(kind="photo", name="", size=10, mime="image/jpeg", ref="f1")]))
+    await _settle(genv)
+    assert [m.text for m in _user_messages(genv)] == ["see this"]
+    assert "圖片" in _topic_texts(genv)[-1]
+
+
+async def test_a_pane_command_is_answered_not_posted(genv):
+    await _bind(genv)
+    for word in ("/status", "/stop"):
+        await genv.inbound(word, chat=TOPIC[0], thread=TOPIC[1])
+    await _settle(genv)
+    assert _user_messages(genv) == []
+    assert "/verbosity" in _topic_texts(genv)[-1] and "/unlink" in _topic_texts(genv)[-1]
+    await genv.inbound("/tmp/log is empty", chat=TOPIC[0], thread=TOPIC[1])  # a path is text
+    await _settle(genv)
+    assert [m.text for m in _user_messages(genv)] == ["/tmp/log is empty"]
+
+
+async def test_settings_lists_the_group_chat_binding_and_unbinds_it(genv):
+    await _bind(genv)
+    (bot,) = [b for b in genv.m.overview()["bots"] if b["platform"] == "telegram"]
+    (chat,) = [c for c in bot["chats"] if c["chat_id"] == TOPIC[0]]
+    (row,) = chat["bindings"]
+    assert row["group_chat_id"] == genv.gid and row["pane"]["name"] == "team" and row["pane"]["exists"]
+    res = await genv.m.unbind_many([row["pane_id"]])
+    assert res["results"] == [{"pane_id": row["pane_id"], "ok": True, "removed": True}]
+    assert genv.store.group_chat_bindings() == []
+
+
+async def test_removing_the_bot_tells_the_group_chats_chat(genv):
+    await _bind(genv)
+    before = len(_topic_texts(genv))
+    await genv.m.remove("telegram", "default")
+    assert len(_topic_texts(genv)) == before + 1 and "team" in _topic_texts(genv)[-1]
+    assert genv.store.group_chat_bindings() == []
+
+
+def test_the_holder_is_checked_in_the_write(genv):
+    from agent_team_backend.channels.store import LocationTaken
+
+    pane_loc = genv.store.bindings()[0].location()
+    with pytest.raises(LocationTaken) as taken:
+        genv.store.bind_group_chat(genv.gid, pane_loc)
+    assert taken.value.holder.pane_id == "pane-1"
+    loc = Location("telegram", "default", TOPIC[0], TOPIC[1], "t")
+    genv.store.bind_group_chat(genv.gid, loc)
+    with pytest.raises(LocationTaken) as taken:
+        genv.store.bind("pane-2", loc)
+    assert taken.value.holder.group_chat_id == genv.gid
+    assert [b.pane_id for b in genv.store.group_chat_bindings()] == ["groupchat:" + genv.gid]
+
+
+async def test_moving_the_group_chat_tells_the_old_chat(genv):
+    await _bind(genv)
+    res = await genv.m.group_chats.bind(genv.gid, "telegram", "existing", "-400", "", account="default")
+    await _settle(genv)
+    assert res["ok"]
+    assert "team" in _topic_texts(genv)[-1]  # the old topic heard it is no longer connected
+    assert any(loc.chat_id == "-400" and "team" in t for loc, t in genv.tg.sent)

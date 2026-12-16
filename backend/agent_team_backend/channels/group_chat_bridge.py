@@ -21,12 +21,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import math
+import re
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..db_executor import run_in_db_thread
 from . import notices, quick_menu, wake
 from .base import Location
-from .store import GROUP_CHAT_DEFAULT_VERBOSITY, VERBOSITIES, Binding
+from .store import GROUP_CHAT_DEFAULT_VERBOSITY, VERBOSITIES, Binding, LocationTaken
 
 if TYPE_CHECKING:
     from ..group_chat_engine import GroupChatEngine
@@ -49,6 +51,12 @@ _KINDS: dict[str, frozenset[str]] = {
 # sent back to the chat it came from.
 _FROM_CHAT: contextvars.ContextVar[str] = contextvars.ContextVar("group_chat_from_chat", default="")
 
+#: A lone slash command (a pane's /status, /stop, /cancel ...), not text that starts with a path.
+_PANE_COMMAND = re.compile(r"/[a-z][a-z0-9_]*")
+
+#: How long a bot being removed waits for each group chat chat's last notice.
+BOT_GOING_NOTICE_S = 10.0
+
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
         "bound": "🔗 已連接群組頻道「{name}」。分格們的發言會轉到這裡；在這裡傳的訊息就是你在群組頻道裡發言，可以用 {at}名稱 點名分格。",
@@ -57,6 +65,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "這個聊天室已連接到群組頻道「{name}」，請先解除那個連接",
         "text_only": "群組頻道只收文字訊息。",
         "not_sent": "⚠️ 沒送進群組頻道，請再傳一次。",
+        "media_dropped": "圖片和檔案沒有轉進群組頻道，只收文字。",
+        "commands": "這裡可以用 /verbosity（調整轉送多少）和 /unlink（解除連接），其他文字會當成插話送進群組頻道。",
         "line": "【{who}】{text}",
         "line_tag": "【{who}・{tag}】{text}",
         "you": "你",
@@ -71,6 +81,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "这个聊天室已连接到群组频道“{name}”，请先解除那个连接",
         "text_only": "群组频道只接收文字消息。",
         "not_sent": "⚠️ 没有送进群组频道，请再发一次。",
+        "media_dropped": "图片和文件没有转进群组频道，只接收文字。",
+        "commands": "这里可以用 /verbosity（调整转发多少）和 /unlink（解除连接），其他文字会当成插话送进群组频道。",
         "line": "【{who}】{text}",
         "line_tag": "【{who}・{tag}】{text}",
         "you": "你",
@@ -85,6 +97,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "This chat is already connected to the group chat “{name}”; disconnect it there first",
         "text_only": "The group chat takes text messages only.",
         "not_sent": "⚠️ Not sent to the group chat. Please send it again.",
+        "media_dropped": "Images and files were not passed to the group chat; it takes text only.",
+        "commands": "Here you can use /verbosity (how much is forwarded) and /unlink (disconnect). Anything else you write joins the group chat.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "You",
@@ -99,6 +113,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "このチャットはすでにグループチャット「{name}」に接続されています。先にそちらの接続を解除してください",
         "text_only": "グループチャットはテキストメッセージのみ受け付けます。",
         "not_sent": "⚠️ グループチャットに送れませんでした。もう一度送ってください。",
+        "media_dropped": "画像とファイルはグループチャットに送っていません。テキストのみ受け付けます。",
+        "commands": "ここでは /verbosity（転送する量の調整）と /unlink（接続の解除）が使えます。それ以外の文はグループチャットへの発言として送られます。",
         "line": "【{who}】{text}",
         "line_tag": "【{who}・{tag}】{text}",
         "you": "あなた",
@@ -113,6 +129,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "이 채팅은 이미 그룹 채팅 “{name}”에 연결되어 있습니다. 먼저 그 연결을 해제하세요",
         "text_only": "그룹 채팅은 텍스트 메시지만 받습니다.",
         "not_sent": "⚠️ 그룹 채팅에 보내지 못했습니다. 다시 보내 주세요.",
+        "media_dropped": "이미지와 파일은 그룹 채팅에 전달되지 않았습니다. 텍스트만 받습니다.",
+        "commands": "여기서는 /verbosity(전달량 조정)와 /unlink(연결 해제)를 쓸 수 있습니다. 그 밖의 글은 그룹 채팅에 발언으로 보내집니다.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "나",
@@ -127,6 +145,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "Este chat ya está conectado al chat de grupo «{name}»; desconéctalo allí primero",
         "text_only": "El chat de grupo solo admite mensajes de texto.",
         "not_sent": "⚠️ No se envió al chat de grupo. Vuelve a enviarlo.",
+        "media_dropped": "Las imágenes y los archivos no se pasaron al chat de grupo; solo admite texto.",
+        "commands": "Aquí puedes usar /verbosity (cuánto se reenvía) y /unlink (desconectar). Todo lo demás que escribas se suma al chat de grupo.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Tú",
@@ -141,6 +161,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "Cette discussion est déjà connectée à la discussion de groupe « {name} » ; déconnectez-la d’abord",
         "text_only": "La discussion de groupe n’accepte que les messages texte.",
         "not_sent": "⚠️ Non envoyé à la discussion de groupe. Renvoyez-le.",
+        "media_dropped": "Les images et les fichiers n’ont pas été transmis à la discussion de groupe : elle n’accepte que le texte.",
+        "commands": "Ici, vous pouvez utiliser /verbosity (quantité transférée) et /unlink (déconnecter). Tout autre message rejoint la discussion de groupe.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Vous",
@@ -155,6 +177,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "Dieser Chat ist bereits mit dem Gruppenchat „{name}“ verbunden; trenne ihn dort zuerst",
         "text_only": "Der Gruppenchat nimmt nur Textnachrichten an.",
         "not_sent": "⚠️ Nicht an den Gruppenchat gesendet. Bitte sende es noch einmal.",
+        "media_dropped": "Bilder und Dateien wurden nicht an den Gruppenchat weitergegeben; er nimmt nur Text an.",
+        "commands": "Hier kannst du /verbosity (wie viel weitergeleitet wird) und /unlink (trennen) verwenden. Alles andere, was du schreibst, geht in den Gruppenchat.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Du",
@@ -169,6 +193,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "Este chat já está conectado ao chat em grupo “{name}”; desconecte-o lá primeiro",
         "text_only": "O chat em grupo aceita apenas mensagens de texto.",
         "not_sent": "⚠️ Não foi enviado ao chat em grupo. Envie de novo.",
+        "media_dropped": "Imagens e arquivos não foram passados ao chat em grupo; ele aceita apenas texto.",
+        "commands": "Aqui você pode usar /verbosity (quanto é encaminhado) e /unlink (desconectar). Qualquer outra coisa que escrever entra no chat em grupo.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Você",
@@ -183,6 +209,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "Этот чат уже подключён к групповому чату «{name}»; сначала отключите его там",
         "text_only": "Групповой чат принимает только текстовые сообщения.",
         "not_sent": "⚠️ Не отправлено в групповой чат. Отправьте ещё раз.",
+        "media_dropped": "Изображения и файлы не переданы в групповой чат: он принимает только текст.",
+        "commands": "Здесь можно использовать /verbosity (сколько пересылать) и /unlink (отключить). Всё остальное, что вы напишете, попадёт в групповой чат.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Вы",
@@ -197,6 +225,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "taken_by_group": "Cuộc trò chuyện này đã kết nối với cuộc trò chuyện nhóm “{name}”; hãy ngắt kết nối ở đó trước",
         "text_only": "Cuộc trò chuyện nhóm chỉ nhận tin nhắn văn bản.",
         "not_sent": "⚠️ Chưa gửi vào cuộc trò chuyện nhóm. Hãy gửi lại.",
+        "media_dropped": "Hình ảnh và tệp không được chuyển vào cuộc trò chuyện nhóm; chỉ nhận văn bản.",
+        "commands": "Tại đây bạn có thể dùng /verbosity (chuyển tiếp bao nhiêu) và /unlink (ngắt kết nối). Mọi nội dung khác bạn viết sẽ được gửi vào cuộc trò chuyện nhóm.",
         "line": "[{who}] {text}",
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Bạn",
@@ -217,7 +247,7 @@ def format_message(lang: str, message: dict[str, Any]) -> str:
     sender = str(message.get("sender") or "")
     kind = str(message.get("kind") or "message")
     if sender == USER_SENDER:
-        who = text(lang, "you")
+        who = str(message.get("sender_name") or "") or text(lang, "you")
     elif not sender:
         who = text(lang, "system")
     else:
@@ -270,6 +300,9 @@ class GroupChatBridge:
         self.m = manager
         self._engine = engine
         self.replies = ReplyWindow()
+        #: (group chat id, sender id) -> when that sender's recent messages went in, for
+        #: the per-sender rate the user set for chats (none by default).
+        self._sends: dict[tuple[str, str], list[float]] = {}
 
     # --- lifecycle ----------------------------------------------------------------
 
@@ -295,6 +328,31 @@ class GroupChatBridge:
 
     def binding_at(self, location_key: str) -> Binding | None:
         return next((b for b in self.bindings() if b.location().key() == location_key), None)
+
+    def chat_now(self, group_chat_id: str) -> Any:
+        """The group chat itself, read in place (for a synchronous listing), or None."""
+        try:
+            return self._engine().store.get(group_chat_id)
+        except LookupError:
+            return None
+
+    async def bot_going(self, platform: str, account: str) -> None:
+        """A bot about to be removed: each group chat chat it carries hears it is no
+        longer connected while the bot can still say so."""
+        lang = await self.m._lang()
+        for binding in await run_in_db_thread(self.m.store.group_chat_bindings):
+            if binding.platform != platform or binding.account != account:
+                continue
+            self.replies.forget(binding.group_chat_id)
+            adapter = self.m._adapters.get((platform, account))
+            if adapter is None:
+                continue
+            name = await self.chat_name(binding.group_chat_id) or binding.title
+            try:
+                await asyncio.wait_for(self.m._notice(adapter, binding.location(),
+                                                      text(lang, "unbound", name=name)), BOT_GOING_NOTICE_S)
+            except Exception as exc:  # noqa: BLE001 — the bot goes either way
+                log.warning("channels: telling %s its group chat is gone failed: %s", binding.location().key(), exc)
 
     async def chat_name(self, group_chat_id: str) -> str:
         try:
@@ -330,22 +388,36 @@ class GroupChatBridge:
                 return {"ok": False, "error": str(exc)}
         elif mode == "existing":
             loc = Location(platform, account, str(chat_id), str(thread_id or ""), title or name)
-            holder = await run_in_db_thread(self.m.store.holder_at, loc)
-            if holder is not None and holder.group_chat_id and holder.group_chat_id != group_chat_id:
-                other = await self.chat_name(holder.group_chat_id) or holder.title
-                return {"ok": False, "error": text(lang, "taken_by_group", name=other)}
-            if holder is not None and not holder.group_chat_id:
-                # A pane's chat (its pane open, closed and kept for a wake, or its commander
-                # archived) is never silently taken from it.
-                return {"ok": False, "error": notices.text(lang, "chat_taken"), "holder_pane_id": holder.pane_id}
         else:
             return {"ok": False, "error": f"unknown mode {mode!r}"}
         previous = self.binding_of(group_chat_id)
         level = level or (previous.verbosity if previous else GROUP_CHAT_DEFAULT_VERBOSITY)
-        binding = await run_in_db_thread(self.m.store.bind_group_chat, group_chat_id, loc, verbosity=level)
+        try:
+            # The holder check and the write are one transaction: a pane's bind cannot slip between.
+            binding, left = await run_in_db_thread(self.m.store.bind_group_chat, group_chat_id, loc,
+                                                   verbosity=level)
+        except LocationTaken as taken:
+            holder = taken.holder
+            if holder.group_chat_id:
+                other = await self.chat_name(holder.group_chat_id) or holder.title
+                return {"ok": False, "error": text(lang, "taken_by_group", name=other)}
+            # A pane's chat (its pane open, closed and kept for a wake, or its commander
+            # archived) is never silently taken from it.
+            return {"ok": False, "error": notices.text(lang, "chat_taken"), "holder_pane_id": holder.pane_id}
         await self.m._changed()
+        if left is not None:
+            # Moved to another chat: the old one hears it is no longer connected.
+            self._tell(left, text(lang, "unbound", name=name))
         self.m._enqueue(loc.key(), lambda: self.m._notice(adapter, loc, text(lang, "bound", name=name)))
         return {"ok": True, "binding": binding.public()}
+
+    def _tell(self, binding: Binding, note: str) -> None:
+        """One line to the location ``binding`` names, when its bot is running."""
+        adapter = self.m._adapters.get((binding.platform, binding.account))
+        if adapter is None:
+            return
+        loc = binding.location()
+        self.m._enqueue(loc.key(), lambda: self.m._notice(adapter, loc, note))
 
     async def unbind(self, group_chat_id: str, *, reason: str = "") -> dict[str, Any]:
         name = await self.chat_name(group_chat_id)
@@ -354,13 +426,9 @@ class GroupChatBridge:
             return {"ok": True, "removed": False}
         self.replies.forget(group_chat_id)
         await self.m._changed()
-        adapter = self.m._adapters.get((removed.platform, removed.account))
-        if adapter is not None:
-            lang = await self.m._lang()
-            name = name or removed.title or group_chat_id
-            note = text(lang, "deleted" if reason == "deleted" else "unbound", name=name)
-            loc = removed.location()
-            self.m._enqueue(loc.key(), lambda: self.m._notice(adapter, loc, note))
+        lang = await self.m._lang()
+        name = name or removed.title or group_chat_id
+        self._tell(removed, text(lang, "deleted" if reason == "deleted" else "unbound", name=name))
         return {"ok": True, "removed": True}
 
     async def set_verbosity(self, group_chat_id: str, verbosity: str) -> dict[str, Any]:
@@ -425,14 +493,14 @@ class GroupChatBridge:
         if binding is None:
             return False
         from .manager import (
-            UNLINK_CONFIRM_CALLBACK, UNLINK_CONFIRM_WORDS, UNLINK_KEEP_CALLBACK, UNLINK_WORDS,
-            VERBOSITY_WORDS, _command_word, _words,
+            CHAT_RATE_WINDOW_S, UNLINK_CONFIRM_CALLBACK, UNLINK_CONFIRM_WORDS, UNLINK_KEEP_CALLBACK,
+            UNLINK_WORDS, VERBOSITY_WORDS, _command_word, _words,
         )
 
         lang = await self.m._lang()
         name = await self.chat_name(binding.group_chat_id) or binding.title
         body = quick_menu.strip_mention(msg.text or "", self.m._identity(msg)).strip()
-        if msg.unsupported_kind or not body:
+        if not body:
             self.m._not_to_pane(msg, "not text, for a group chat")
             await self.m._reply(msg, text(lang, "text_only"))
             return True
@@ -452,9 +520,28 @@ class GroupChatBridge:
             self.m._not_to_pane(msg, "a verbosity command")
             await self._verbosity_command(msg, binding, arg.strip().lower(), lang)
             return True
+        if _PANE_COMMAND.fullmatch(_command_word(body)):
+            # A pane's command (/status, /stop ...) has no pane here: say what this chat takes.
+            self.m._not_to_pane(msg, "a pane command, for a group chat")
+            await self.m._reply(msg, text(lang, "commands"))
+            return True
+        now = self.m._clock()
+        cap = self.m.store.chat_rate_max()
+        key = (binding.group_chat_id, msg.sender_id)
+        sends = [t for t in self._sends.get(key, []) if now - t < CHAT_RATE_WINDOW_S]
+        if cap is not None and len(sends) >= cap:
+            self._sends[key] = sends
+            self.m._not_to_pane(msg, "rate limit, for a group chat")
+            wait = math.ceil(min(sends) + CHAT_RATE_WINDOW_S - now)
+            await self.m._reply(msg, notices.text(lang, "chat_rate", max=cap, wait=wait))
+            return True
+        self._sends[key] = [*sends, now]
+        if msg.unsupported_kind or msg.attachments:
+            await self.m._reply(msg, text(lang, "media_dropped"))  # the text still goes in
         token = _FROM_CHAT.set(binding.group_chat_id)
         try:
-            await self._engine().post_user(binding.group_chat_id, body)
+            await self._engine().post_user(binding.group_chat_id, body,
+                                           sender_name=f"{msg.platform}:{msg.sender_name or msg.sender_id}")
         except LookupError:
             self.m._not_to_pane(msg, "its group chat is gone")
             await self.unbind(binding.group_chat_id, reason="deleted")

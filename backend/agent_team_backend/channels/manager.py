@@ -49,7 +49,10 @@ from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundM
                    is_shared_sender)
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
 from .registry import PLATFORMS, all_platforms, is_plugin_platform, load_module, plugin_platform
-from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore, PairingRequest
+from .store import (
+    DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, GROUP_CHAT_PANE_PREFIX, VERBOSITIES, Binding, ChannelStore, LocationTaken,
+    PairingRequest,
+)
 from .text import chunk_for, msg_blocks, strip_msg_markers
 
 log = logging.getLogger(__name__)
@@ -1610,6 +1613,7 @@ class ChannelManager:
             known |= {a for (p, a) in self._adapters if p == platform}
             accounts = [account] if account is not None else sorted(known | {DEFAULT_ACCOUNT})
             for acc in accounts:
+                await self.group_chats.bot_going(platform, acc)
                 await self._stop_bot(platform, acc)
                 await self._seams.write_secret(_secret_name(platform, acc), None)
                 if acc == DEFAULT_ACCOUNT:
@@ -1798,7 +1802,12 @@ class ChannelManager:
             return {"ok": False, "error": f"unknown mode {mode!r}"}
         previous = next((b for b in self.store.bindings() if b.pane_id == pane_id), None)
         level = level or (previous.verbosity if previous else DEFAULT_VERBOSITY)
-        binding = await run_in_db_thread(self.store.bind, pane_id, loc, verbosity=level)
+        try:
+            binding = await run_in_db_thread(self.store.bind, pane_id, loc, verbosity=level)
+        except LocationTaken as taken:  # a group chat bound it since the check above
+            group_name = await self.group_chats.chat_name(taken.holder.group_chat_id) or taken.holder.title
+            return {"ok": False, "error": group_chat_bridge.text(await self._lang(), "taken_by_group",
+                                                                 name=group_name)}
         await self._remember_wake_target(binding, pane_id)
         if previous is not None and previous.location().key() != loc.key():
             # Moved to another chat: child topics left in the old one would keep
@@ -7634,6 +7643,18 @@ class ChannelManager:
                                      **({} if usable else {"needs_approval": True})})
             if not pane["exists"]:
                 entry["orphans"].append(b.pane_id)
+        for b in self.store.group_chat_bindings():
+            entry = bot(b.platform, b.account)
+            chat = entry["chats"].setdefault(b.chat_id, {
+                "chat_id": b.chat_id, "title": "", "kind": "",
+                "supports_topics": bool(b.thread_id), "bindings": []})
+            group = self.group_chats.chat_now(b.group_chat_id)
+            usable = self._chat_usable(b.platform, b.account, b.chat_id, chat["kind"])
+            # A group chat's row: unbound from here like a pane's (unbind_many takes its id).
+            chat["bindings"].append({**b.public(), "created_at": b.created_at, "pane": {
+                "exists": True, "name": group.name if group is not None else b.title, "qualified_name": "",
+                "workspace_path": group.workspace if group is not None else "", "display_status": "",
+                "agent_key": ""}, **({} if usable else {"needs_approval": True})})
         return {"ok": True, "bots": [{**v, "chats": list(v["chats"].values())} for v in bots.values()]}
 
     async def unbind_many(self, pane_ids: list[str]) -> dict[str, Any]:
@@ -7645,6 +7666,10 @@ class ChannelManager:
         try:
             for pane_id in pane_ids:
                 try:
+                    if pane_id.startswith(GROUP_CHAT_PANE_PREFIX):
+                        res = await self.group_chats.unbind(pane_id.removeprefix(GROUP_CHAT_PANE_PREFIX))
+                        results.append({"pane_id": pane_id, "ok": True, "removed": bool(res.get("removed"))})
+                        continue
                     res = await self.unbind(pane_id, pane_name=names.get(self._seams.resolve_pane(pane_id), ""))
                     results.append({"pane_id": pane_id, "ok": True, "removed": bool(res.get("removed"))})
                 except Exception as exc:  # noqa: BLE001 — one bad row must not stop the rest

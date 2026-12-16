@@ -10904,6 +10904,7 @@
       "batch-note": "Se avisará al chat de que se ha desconectado. | Se avisará a cada uno de los {n} chats de que se ha desconectado.",
       "partial": "No se pudieron desvincular {n}:",
       "bound-at": "vinculado {at}",
+      "group-chat": "Chat de grupo",
       "focus-no-window": "«{name}» no está abierto en ninguna ventana.",
       "focus-failed": "No se pudo saltar al pane: {error}"
     },

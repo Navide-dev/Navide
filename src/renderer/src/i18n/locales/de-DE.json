@@ -10904,6 +10904,7 @@
       "batch-note": "Der {n} Chat wird benachrichtigt, dass er getrennt wurde. | Jeder der {n} Chats wird benachrichtigt, dass er getrennt wurde.",
       "partial": "{n} konnten nicht gelöst werden:",
       "bound-at": "gebunden {at}",
+      "group-chat": "Gruppenchat",
       "focus-no-window": "„{name}“ ist in keinem Fenster geöffnet.",
       "focus-failed": "Sprung zum Bereich fehlgeschlagen: {error}"
     },

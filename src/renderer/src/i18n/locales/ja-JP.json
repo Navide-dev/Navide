@@ -10904,6 +10904,7 @@
       "batch-note": "{n} 件のチャットに切断を通知します。",
       "partial": "{n} 件を解除できませんでした：",
       "bound-at": "{at} に接続",
+      "group-chat": "グループチャット",
       "focus-no-window": "「{name}」はどのウィンドウにも開かれていません。",
       "focus-failed": "pane へ移動できませんでした：{error}"
     },

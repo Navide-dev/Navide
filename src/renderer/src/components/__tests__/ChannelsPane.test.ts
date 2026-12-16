@@ -1337,6 +1337,30 @@ describe('ChannelsPane', () => {
       expect(bot(w, 'default').get('[data-testid="channel-bindings-error"]').text()).toBe('“evolve-scout” is not open in any window.')
     })
 
+    it('lists a group chat binding, unbound from here, with no jump to a pane', async () => {
+      seedBots()
+      mock.setResponse('channels.overview', {
+        ok: true,
+        bots: [
+          { platform: 'telegram', account: 'default', orphans: [], chats: [
+            { chat_id: '-500', title: 'Team', kind: 'supergroup', supports_topics: false, bindings: [
+              binding('groupchat:g1', { chat_id: '-500', group_chat_id: 'g1', verbosity: 'standard', pane: pane('Release talk') }),
+            ] },
+          ] },
+        ],
+      })
+      mock.setResponse('channels.unbind_many', { ok: true, results: [{ pane_id: 'groupchat:g1', ok: true, removed: true }] })
+      const w = await render()
+      const r = row(w, 'groupchat:g1')
+      expect(r.get('[data-testid="channel-binding-pane"]').text()).toBe('Release talk')
+      expect(r.get('[data-testid="channel-binding-group-chat"]').text()).toBe('Group chat')
+      expect(r.find('[data-testid="channel-binding-focus"]').exists()).toBe(false)
+      await r.get('[data-testid="channel-binding-unbind"]').trigger('click')
+      await r.get('[data-testid="channel-binding-unbind"]').trigger('click')
+      await flushPromises()
+      expect(mock.sent.find((s) => s.type === 'channels.unbind_many')?.payload).toEqual({ pane_ids: ['groupchat:g1'] })
+    })
+
     it('unbinds one row only on the second press', async () => {
       seedBots()
       mock.setResponse('channels.unbind_many', { ok: true, results: [{ pane_id: 'p1', ok: true, removed: true }] })

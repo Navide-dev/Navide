@@ -10904,6 +10904,7 @@
       "batch-note": "会通知这 {n} 个聊天室已中断连接。",
       "partial": "有 {n} 个没能解除：",
       "bound-at": "绑定于 {at}",
+      "group-chat": "群组频道",
       "focus-no-window": "“{name}”目前没有在任何窗口开着。",
       "focus-failed": "没能跳到分格：{error}"
     },

@@ -10904,6 +10904,7 @@
       "batch-note": "The {n} chat will be told it was disconnected. | Each of the {n} chats will be told it was disconnected.",
       "partial": "{n} could not be unbound:",
       "bound-at": "bound {at}",
+      "group-chat": "Group chat",
       "focus-no-window": "“{name}” is not open in any window.",
       "focus-failed": "Could not jump to the pane: {error}"
     },

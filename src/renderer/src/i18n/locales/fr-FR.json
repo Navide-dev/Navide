@@ -10904,6 +10904,7 @@
       "batch-note": "Le chat ({n}) sera informé de sa déconnexion. | Chacun des {n} chats sera informé de sa déconnexion.",
       "partial": "{n} n’ont pas pu être déliés :",
       "bound-at": "lié {at}",
+      "group-chat": "Discussion de groupe",
       "focus-no-window": "« {name} » n’est ouvert dans aucune fenêtre.",
       "focus-failed": "Impossible d’aller au pane : {error}"
     },

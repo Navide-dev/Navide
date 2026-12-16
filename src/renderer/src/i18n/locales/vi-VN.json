@@ -10904,6 +10904,7 @@
       "batch-note": "Mỗi cuộc trò chuyện trong {n} cuộc sẽ được báo là đã bị ngắt kết nối.",
       "partial": "{n} không gỡ gắn được:",
       "bound-at": "gắn lúc {at}",
+      "group-chat": "Trò chuyện nhóm",
       "focus-no-window": "“{name}” không mở trong cửa sổ nào.",
       "focus-failed": "Không đi tới pane được: {error}"
     },

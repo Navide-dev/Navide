@@ -54,7 +54,8 @@ useDialogFocus(root, () => input.value)
 const names = computed(() => new Map((chat.value?.members ?? []).map((m) => [m.pane_id, m.name])))
 
 function senderName(m: GroupMessage): string {
-  if (m.sender === USER_SENDER) return t('groupChat.thread.you')
+  // A chat's sender ("telegram:alice") is named; the window's own messages are "you".
+  if (m.sender === USER_SENDER) return m.sender_name || t('groupChat.thread.you')
   if (!m.sender) return t('groupChat.thread.system')
   return m.sender_name || names.value.get(m.sender) || m.sender
 }

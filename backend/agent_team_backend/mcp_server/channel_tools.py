@@ -387,9 +387,10 @@ async def _bind_group_chat(ctx: Context, group_chat_id: str, platform: str, acco
             "group_chat": name, "why": why,
         }
         chat = _chat_item(manager, platform, account, chat_id)
-        return await _bind_card(caller, "channel.bind_group" if why == _GROUP_WHY else "channel.bind_new_chat",
-                                request_target, f"{name} → {chat['chat']}", {"group_chat": name, **chat}, "",
-                                why, reason)
+        # Whatever made it the user's (a group, nobody let in yet, another workspace), the card
+        # says what binding a group chat lets people see and do.
+        return await _bind_card(caller, "channel.bind_group", request_target, f"{name} → {chat['chat']}",
+                                {"group_chat": name, **chat}, "", why, reason)
     return await _act(ctx, "channels_bind",
                       {"platform": platform, "account": account, "chat_id": chat_id, "group_chat_id": group_chat_id,
                        "group_chat": name},

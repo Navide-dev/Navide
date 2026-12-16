@@ -15,7 +15,11 @@ import { createMockBackend } from '../../composables/__tests__/mockBackend'
 const t = i18n.global.t
 let wrapper: VueWrapper | null = null
 
-async function setup(over: Parameters<typeof chatView>[0] = {}, provide: Record<symbol, unknown> = {}) {
+async function setup(
+  over: Parameters<typeof chatView>[0] = {},
+  provide: Record<symbol, unknown> = {},
+  extra: ReturnType<typeof message>[] = []
+) {
   const store = useGroupChats()
   const chat = chatView({ used_last_hour: 41_000, ...over })
   const backend = fakeBackend({
@@ -27,6 +31,7 @@ async function setup(over: Parameters<typeof chatView>[0] = {}, provide: Record<
         message(2, { sender: 'p2', sender_name: 'beta', kind: 'pass', text: 'PASS' }),
         message(3, { sender: '', sender_name: '', kind: 'system', text: '預算已用 80%。' }),
         message(4, { text: '我來接' }),
+        ...extra,
       ],
       segments: [],
     },
@@ -55,6 +60,13 @@ describe('GroupChatPanel', () => {
     expect(items.map((li) => li.dataset.kind)).toEqual(['message', 'pass', 'system', 'message'])
     expect(items[1].textContent).toContain(t('groupChat.thread.pass', { name: 'beta' }))
     expect(items[0].textContent).toContain(t('groupChat.thread.you'))
+  })
+
+  it('names who wrote from a chat instead of "you"', async () => {
+    await setup({}, {}, [message(5, { sender: 'user', sender_name: 'telegram:alice', text: '我看一下' })])
+    const items = [...q('group-chat-thread').querySelectorAll('li')]
+    expect(items[4].textContent).toContain('telegram:alice')
+    expect(items[4].textContent).not.toContain(t('groupChat.thread.you'))
   })
 
   it('shows the commander and this hour usage in neutral words', async () => {

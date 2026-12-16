@@ -575,7 +575,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
     if kind == "scheduler.remove":
         lines.append(s("restore", code))
     if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
-        lines.append(_NOTES[kind][code])
+        lines.append(_note(kind, items, code))
     if kind == "setting.set":
         lines.extend(_setting_done_lines(items, code))
     if any(item.get("no_record") is True for item in items):
@@ -814,10 +814,27 @@ DEVELOPER_TERMS_URL = "https://navide.dev/developer-terms/"
 _NOTE_LINKS = {"developer.apply": DEVELOPER_TERMS_URL}
 
 
+#: A chat bound to a group chat rather than a pane: what binding it lets people see and do.
+_GROUP_CHAT_BIND_NOTE = {
+    "zh-TW": "綁定後，群組裡的人都看得到這個群組頻道的討論，白名單上的人也能插話。",
+    "en": "Once bound, everyone in the chat reads this group chat's discussion, and people on the allowed list "
+          "can join in.",
+}
+
+
+def _note(kind: str, items: list[dict[str, Any]], code: str) -> str:
+    """A kind's note; a chat bound to a group chat has its own."""
+    if kind.startswith("channel.bind") and any(
+            isinstance(item, dict) and isinstance(item.get("detail"), dict) and item["detail"].get("group_chat")
+            for item in items):
+        return _GROUP_CHAT_BIND_NOTE[code]
+    return _NOTES[kind][code]
+
+
 def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
     """The lines after a card's items: its kind's note and the page it names,
     that the deletion cannot be undone, and that only a press confirms it."""
-    return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
+    return ([_note(kind, request.get("items") or [], code)] if kind in _NOTES else []) + (
         [_NOTE_LINKS[kind]] if kind in _NOTE_LINKS else []) + (
         [s("irreversible", code)] if kind in IRREVERSIBLE_DELETES else []) + (
         [s("button_only", code)] if request.get("button_only") else [])
@@ -1356,7 +1373,8 @@ def clean(text: Any, limit: int | None = NAME_MAX) -> str:
 
 #: Detail keys item_text words itself: a setting change, a chat, what tells
 #: a same-named item apart.
-_WORDED_DETAIL = {"setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot"}
+_WORDED_DETAIL = {"setting", "from", "to", "qualifier", "same_name", "pane", "group_chat", "chat", "chat_kind",
+                  "bot"}
 _TELL_APART = {
     "zh-TW": {"group": "群組", "direct": "私訊", "chat": "聊天室", "open": "（", "close": "）"},
     "en": {"group": "group", "direct": "DM", "chat": "chat", "open": " (", "close": ")"},
@@ -1390,7 +1408,7 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
             chat = told(clean(detail["chat"]), [kind, bot] + same)
         else:  # an untitled chat: what kind it is and whose
             chat = told(kind or words["chat"], [bot] + same)
-        return f"{clean(detail.get('pane') or '')} → {chat}"
+        return f"{clean(detail.get('pane') or detail.get('group_chat') or '')} → {chat}"
     name = clean(item.get("label") or "") or _NAMES[code]["unnamed"]
     return told(name, [clean(detail.get("qualifier") or "")] + same)
 
