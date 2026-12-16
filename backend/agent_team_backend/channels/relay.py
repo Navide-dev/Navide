@@ -970,13 +970,19 @@ def answer_hint(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
 def is_pending_command(body: str, identity: str = "") -> bool:
     """``/pending``, optionally ``@bot``-addressed or after a mention; one addressed to
     another bot is not ours."""
+    return is_command_word(body, "/pending", identity)
+
+
+def is_command_word(body: str, word: str, identity: str = "") -> bool:
+    """``body`` is the command ``word`` alone, optionally ``@bot``-addressed or after a
+    mention; one addressed to another bot is not ours."""
     rest = strip_mention(body, identity)
     if not rest.startswith("/") or " " in rest:
         return False
     head, _, bot = rest.partition("@")
     if bot and identity and bot.lower() != identity.lstrip("@").lower():
         return False
-    return head.lower() == "/pending"
+    return head.lower() == word
 
 
 HELD_PROMPT_MAX = 300

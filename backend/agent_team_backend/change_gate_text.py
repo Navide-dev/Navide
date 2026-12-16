@@ -359,7 +359,6 @@ _VERBS = {
         "workspace.pin": "已在最近的工作區固定",
         "workspace.unpin": "已在最近的工作區取消固定",
         "workspace.remove": "已從最近的工作區移除",
-        "sync.approve_incoming": "已套用同步來的項目",
         **{k: v["zh-TW"] for k, v in _AREA_VERBS.items()},
     },
     "en": {
@@ -440,7 +439,6 @@ _VERBS = {
         "workspace.pin": "Pinned recent workspaces",
         "workspace.unpin": "Unpinned recent workspaces",
         "workspace.remove": "Removed workspaces from the recent list",
-        "sync.approve_incoming": "Applied synced item",
         **{k: v["en"] for k, v in _AREA_VERBS.items()},
     },
 }
@@ -459,7 +457,7 @@ _STRINGS = {
         "wrong_chat": "這張卡片不在這個聊天。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
-        "decided_failed": "沒有套用：{reason}", "not_applied": "沒有套用。",
+        "not_applied": "沒有套用。",
         "elsewhere_completed": "這項變更已經在電腦上核准並套用。",
         "elsewhere_failed": "這項變更已經在電腦上核准，但沒能套用。",
         "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
@@ -481,7 +479,7 @@ _STRINGS = {
         "wrong_chat": "This card isn't in this chat.",
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
-        "decided_failed": "Not applied: {reason}", "not_applied": "Not applied.",
+        "not_applied": "Not applied.",
         "elsewhere_completed": "This change was approved and applied on the computer.",
         "elsewhere_failed": "This change was approved on the computer but could not be applied.",
         "elsewhere_rejected": "This change was turned down on the computer.",
@@ -2189,12 +2187,6 @@ _SYNC_TEXT = {
         "partial": "部分內容沒有顯示，核准會套用完整內容。",
         "runs": "提醒：核准後會在這台電腦執行這個指令。",
         "executable": "提醒：含可執行檔：{v}",
-        "offline": "這台電腦沒有連上 Navide Cloud，這一項還在等核准。",
-        "moved_on": "有更新的版本，請看新的確認卡。",
-        "local_changed": "這台的版本在詢問之後改過了，這一項已經不適用。",
-        "cannot_show": "這一項的內容無法完整顯示，沒有套用，可以到設定的同步頁拒絕。",
-        "not_written": "這台沒能寫入這一項，它還在等核准。",
-        "deferred": "已核准，檔案下載完成後就會套用。",
         "fields": {"command": "指令", "args": "參數", "env": "環境變數", "headers": "標頭",
                    "transport": "連線方式", "url": "網址", "cwd": "工作目錄", "enabled": "啟用"},
     },
@@ -2216,13 +2208,6 @@ _SYNC_TEXT = {
         "partial": "Part of this item isn't shown; approving applies all of it.",
         "runs": "Note: once approved, this command runs on this computer.",
         "executable": "Note: contains executable files: {v}",
-        "offline": "This computer is not connected to Navide Cloud; the item is still waiting.",
-        "moved_on": "A newer version arrived; see its new card.",
-        "local_changed": "The copy on this computer changed since you were asked; this no longer applies.",
-        "cannot_show": "This item cannot be shown in full, so it was not applied. You can turn it down "
-                       "in Settings > Sync.",
-        "not_written": "This computer could not write it; it is still waiting.",
-        "deferred": "Approved. It is applied once its files finish downloading.",
         "fields": {"command": "command", "args": "arguments", "env": "environment variables",
                    "headers": "headers", "transport": "transport", "url": "URL", "cwd": "working folder",
                    "enabled": "on/off"},
@@ -2373,23 +2358,17 @@ def decided_elsewhere_text(status: str, lang: str = "", no_record: bool = False)
 
 
 def failure_text(error: Any, lang: str = "") -> str:
-    """What a chat is told when an approved change was not carried out. A
-    synced record's reason comes as a code (``sync:<why>``) and is worded;
-    any other error is told only as not applied, never in its own words."""
+    """What a chat is told when an approved change was not carried out: only
+    that it was not applied, never the error in its own words."""
     code = _lang(lang)
-    text = str(error or "")
-    if text == REJECTED_ELSEWHERE:
+    if str(error or "") == REJECTED_ELSEWHERE:
         return decided_elsewhere_text("rejected", code)
-    if not text.startswith("sync:"):
-        return s("not_applied", code)
-    reason = _SYNC_TEXT[code].get(text[len("sync:"):]) or _SYNC_TEXT[code]["not_written"]
-    return s("decided_failed", code, reason=reason)
+    return s("not_applied", code)
 
 
 def result_text(out: dict[str, Any], lang: str = "") -> str:
     """What a chat is told once a card's button was pressed and the change
-    ran: done, not applied (and why), or a synced record approved whose files
-    are still downloading."""
+    ran: done, or not applied."""
     code = _lang(lang)
     if out.get("error_code") == "apply-failed":
         return s("not_applied", code)  # it crashed: not "cancelled", and not its error text
@@ -2401,6 +2380,4 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     failed = [r for r in results if not r.get("ok")]
     if failed:
         return failure_text(failed[0].get("error"), code)
-    if any((r.get("after") or {}).get("status") == "approved" for r in results):
-        return _SYNC_TEXT[code]["deferred"]
     return s("decided_ok", code)

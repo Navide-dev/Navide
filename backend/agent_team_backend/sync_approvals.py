@@ -84,8 +84,8 @@ KIND_DELETE = "delete"
 RETIRED_SCOPES = frozenset({"memory"})
 #: Told of every hold that starts waiting (``"held"``) and every one that
 #: stops (``"approved"``, ``"rejected"``, ``"dropped"``): ``(event, scope,
-#: item_id)``, on whatever thread made the change (sync_approval_cards puts
-#: a confirmation card in front of the user for each).
+#: item_id)``, on whatever thread made the change (an open /sync list in a
+#: chat follows them).
 listeners: list[Callable[[str, str, str], None]] = []
 
 
