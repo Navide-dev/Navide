@@ -3074,3 +3074,116 @@ async def test_no_to_the_new_conversation_question_cancels_while_it_is_still_ask
     got = await _call(s, "quota_failover.cancel_confirmation", {"transaction_id": tx.id})
     assert got["ok"] and got["payload"]["transaction"]["state"] == "cancelled"
     assert h.vault.switch_calls == []
+
+
+# ── the account whose quota resets soonest ────────────────────────────────────
+
+def test_ranking_prefers_the_account_that_resets_soonest_after_the_users_order() -> None:
+    soon = snap("claude", [window("session", 70, 3600), window("weekly", 70, 86400)])
+    late = snap("claude", [window("session", 10, 3600), window("weekly", 10, 5 * 86400)])
+    spent = snap("claude", [window("session", 100, 600)])
+    args = dict(
+        slot_ids=["__default__", "late", "soon", "spent"], current_slot_id="__default__",
+        snapshots={"late": late, "soon": soon, "spent": spent}, login_states={},
+        tried=set(), now=NOW,
+    )
+    rows = qf.rank_candidates(**args)
+    # Soonest reset first, though it has less headroom; a spent account is
+    # still left out, however soon it resets.
+    assert [(r["slotId"], r["excluded"]) for r in rows] == [
+        ("soon", None), ("late", None), ("__default__", "current"), ("spent", "exhausted"),
+    ]
+    assert rows[0]["resetsAt"] == iso(NOW + 86400)
+    assert rows[-1]["resetsAt"] == iso(NOW + 600)
+    # The user's own order still comes first.
+    ordered = qf.rank_candidates(**args, slot_order=["late", "soon"])
+    assert [r["slotId"] for r in ordered][:2] == ["late", "soon"]
+
+
+async def _claude_accounts(h: Harness, *names: str) -> list[str]:
+    h.vault.slot_secrets[("claude", "__default__")] = CLAUDE_SECRET
+    return [h.profile("claude", name, secret=CLAUDE_SECRET) for name in names]
+
+
+def _reading(h: Harness, slot: str, used: float, weekly_resets_in: float) -> None:
+    now = h.clock.now()
+    h.usage.account_snapshots.setdefault("claude", {})[slot] = snap(
+        "claude", [window("session", min(used, 50), 3600, now=now),
+                   window("weekly", used, weekly_resets_in, now=now)], fetched_at=now,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_auto_switches_to_the_account_that_resets_soonest(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    late, soon, spent = await _claude_accounts(h, "Late", "Soon", "Spent")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    _reading(h, late, 10, 5 * 86400)
+    _reading(h, soon, 80, 86400)
+    h.exhausted_reading("claude", spent, resets_in=600)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", soon, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_every_account_spent_switches_when_the_first_one_resets(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    later, first = await _claude_accounts(h, "Later", "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__", resets_in=9 * 86400)
+    h.exhausted_reading("claude", later, resets_in=2 * 86400)
+    h.exhausted_reading("claude", first, resets_in=86400)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+    key = f"reset:{incident.id}:{first}"
+    assert key in h.service._timers and f"reset:{incident.id}:{later}" not in h.service._timers
+    # Before the reset nothing moves.
+    await h.service.tick(key)
+    await _settle_tasks()
+    assert h.vault.switch_calls == []
+    incident.rearmed.clear()
+    # Once it has reset — no new usage reading needed — the run takes it.
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await h.service.tick(key)
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_an_account_that_recovers_early_is_taken_without_waiting(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    early, first = await _claude_accounts(h, "Early", "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__", resets_in=9 * 86400)
+    h.exhausted_reading("claude", early, resets_in=3 * 86400)
+    h.exhausted_reading("claude", first, resets_in=86400)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert f"reset:{incident.id}:{first}" in h.service._timers
+    # Another account reads headroom well before that reset.
+    h.clock.advance(3600)
+    h.headroom_reading("claude", early)
+    h.service.observe_usage("claude", early, h.usage.account_snapshots["claude"][early])
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", early, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_no_reset_wait_outside_the_auto_policy(h: Harness) -> None:
+    await h.service.set_policy("notify")
+    (first,) = await _claude_accounts(h, "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.exhausted_reading("claude", first, resets_in=600)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    await _settle_tasks()
+    assert not [k for k in h.service._timers if k.startswith("reset:")]

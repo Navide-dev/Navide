@@ -94,6 +94,9 @@ REARM_REASONS = frozenset({"no-candidate", "chained-exhaustion", "auto_budget_ex
 # message. Inside this window after the pool switched, limit text that would
 # chain the run is believed only when the account's own reading says spent.
 CLI_TEXT_REPAINT_GRACE_S = 180.0
+# A run waiting for the first spent account to reset looks again this long
+# after the reset it read, so the vendor's own clock has surely passed it.
+RESET_GRACE_S = 60.0
 
 # Told about every switch that moved credentials (plan agent-0-2-42_3f728e P3):
 # channels writes it to account_switch_log and posts the chat notice. A notice
@@ -830,6 +833,17 @@ def classify_candidate(
     return ("stale-headroom" if stale else "fresh-headroom"), headroom, fetched_at
 
 
+def _reset_at(snapshot: dict[str, Any] | None, now: float) -> float | None:
+    """When an account's quota comes back in full: the last reset among its
+    spent windows, or, for one with headroom, among its current windows."""
+    windows = _binding_windows(snapshot)
+    pool = [w for w in windows if _window_exhausted(w, now)] or [
+        w for w in windows if not w.get("expired") and not _window_reset_passed(w, now)
+    ]
+    times = [t for w in pool if (t := _parse_iso(w.get("resetsAt"))) is not None and math.isfinite(t)]
+    return max(times) if times else None
+
+
 _TIER_ORDER = {"fresh-headroom": 0, "reset-expected": 1, "stale-headroom": 2, "unknown": 3}
 
 
@@ -858,7 +872,8 @@ def rank_candidates(
     are never compared across vendors — the caller passes one vendor's
     slots. ``slot_order`` is the user's own ranking: an eligible account is
     placed by its position there first, accounts it does not list after
-    every listed one, and the quota ranking only breaks the rest.
+    every listed one, and the quota ranking only breaks the rest: the
+    account whose quota resets soonest first, then the most headroom.
     ``same_account_slots`` are other slots holding the account already in
     use: switching to one changes nothing, so none is a target."""
     rows: list[dict[str, Any]] = []
@@ -884,12 +899,14 @@ def rank_candidates(
             "excluded": excluded,
             "headroom": headroom,
             "fetchedAt": _now_iso(fetched_at) if fetched_at is not None else None,
+            "resetsAt": _now_iso(reset) if (reset := _reset_at(snap, now)) is not None else None,
         })
     eligible = [r for r in rows if r["excluded"] is None]
     position = {slot_id: i for i, slot_id in enumerate(slot_order or ())}
     eligible.sort(key=lambda r: (
         position.get(r["slotId"], len(position)),
         _TIER_ORDER.get(r["tier"], 9),
+        _parse_iso(r["resetsAt"]) or math.inf,
         -(r["headroom"] if r["headroom"] is not None else -1.0),
         -(_parse_iso(r["fetchedAt"]) or 0.0),
         r["slotId"],
@@ -1973,6 +1990,7 @@ class QuotaFailoverService:
             if await api_key_accounts.take_over(self, incident):
                 return
             self._stop_incident(incident, "no-candidate")
+            self._wait_for_reset(incident, ranked)
             return
         target = eligible[0]
         if target["tier"] == "unknown" and any(
@@ -1993,6 +2011,21 @@ class QuotaFailoverService:
             }, _internal=True)
         except FailoverRefused as refused:
             self._stop_incident(incident, refused.code.lower())
+
+    def _wait_for_reset(self, incident: Incident, ranked: list[dict[str, Any]]) -> None:
+        """Every account is spent: when the first of them resets, the run
+        takes it up again, without waiting for a usage reading to show it."""
+        if self.policy_mode() != "auto" or incident.state != "notify-stopped":
+            return
+        now = self._now()
+        due = sorted(
+            (at, row["slotId"]) for row in ranked
+            if row["excluded"] == "exhausted" and row["slotId"] not in incident.rearmed
+            and (at := _parse_iso(row.get("resetsAt"))) is not None and at > now
+        )
+        if due:
+            at, slot_id = due[0]
+            self._arm_timer(f"reset:{incident.id}:{slot_id}", at - now + RESET_GRACE_S)
 
     @staticmethod
     def _platform_supported(cap: dict[str, Any]) -> bool:
@@ -3489,27 +3522,37 @@ class QuotaFailoverService:
             return False
         rearmed = False
         for incident in list(self.incidents.values()):
-            if (not incident.open or incident.agent_key != agent_key or not incident.trusted
-                    or incident.state != "notify-stopped" or incident.reason not in REARM_REASONS
-                    or incident.outgoing_slot_id != current or incident.epoch != self.epoch(agent_key)
-                    or fetched <= incident.detected_at or slot_id in incident.rearmed):
-                continue
-            if any(self.transactions[t].open for t in incident.transaction_ids if t in self.transactions):
-                continue
-            log.info("quota_failover: incident %s re-armed: %s recovered", incident.id, slot_id)
-            incident.rearmed.add(slot_id)
-            incident.tried.discard(slot_id)
-            incident.auto_allowed = True
-            incident.state = "detected"
-            incident.reason = None
-            incident.updated_at = self._now()
-            try:
-                task = asyncio.get_running_loop().create_task(self._retry_automatic(incident))
-            except RuntimeError:
-                continue
-            task.add_done_callback(_rearm_done)
-            rearmed = True
+            if (incident.agent_key == agent_key and fetched > incident.detected_at
+                    and self._rearm(incident, slot_id)):
+                rearmed = True
         return rearmed
+
+    def _rearm(self, incident: Incident, slot_id: str) -> bool:
+        """Take a run that stopped for want of quota up again, ``slot_id``
+        eligible once more. Once per account per run."""
+        agent_key = incident.agent_key
+        if self.policy_mode() != "auto" or slot_id == self._current_slot(agent_key):
+            return False
+        if (not incident.open or not incident.trusted
+                or incident.state != "notify-stopped" or incident.reason not in REARM_REASONS
+                or incident.outgoing_slot_id != self._current_slot(agent_key)
+                or incident.epoch != self.epoch(agent_key) or slot_id in incident.rearmed):
+            return False
+        if any(self.transactions[t].open for t in incident.transaction_ids if t in self.transactions):
+            return False
+        log.info("quota_failover: incident %s re-armed: %s recovered", incident.id, slot_id)
+        incident.rearmed.add(slot_id)
+        incident.tried.discard(slot_id)
+        incident.auto_allowed = True
+        incident.state = "detected"
+        incident.reason = None
+        incident.updated_at = self._now()
+        try:
+            task = asyncio.get_running_loop().create_task(self._retry_automatic(incident))
+        except RuntimeError:
+            return False
+        task.add_done_callback(_rearm_done)
+        return True
 
     async def _retry_automatic(self, incident: Incident) -> None:
         await self._try_automatic(incident)
@@ -3704,11 +3747,17 @@ class QuotaFailoverService:
 
     async def tick(self, key: str) -> None:
         """Deadline handling, also callable directly by tests. ``key`` is a
-        transaction id (prepare / waiting-safe deadline), ``settle:<id>`` or
-        ``stuck:<incident id>``."""
+        transaction id (prepare / waiting-safe deadline), ``settle:<id>``,
+        ``stuck:<incident id>`` or ``reset:<incident id>:<slot id>``."""
         now = self._now()
         if key.startswith("stuck:"):
             await self._stuck_due(key[len("stuck:"):], now)
+            return
+        if key.startswith("reset:"):
+            incident_id, _, slot_id = key[len("reset:"):].partition(":")
+            incident = self.incidents.get(incident_id)
+            if incident is not None:
+                self._rearm(incident, slot_id)
             return
         if key.startswith("recommit:"):
             tx = self.transactions.get(key[len("recommit:"):])
