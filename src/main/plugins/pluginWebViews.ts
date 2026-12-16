@@ -10,7 +10,6 @@ import {
   snapshotFields,
   typeIntoField,
   SecretScanError,
-  SECRET_SCRIPT_METHODS,
   clearSecretFields,
   redactSecrets,
   maskAxSecrets,
@@ -221,6 +220,29 @@ const CDP_ALLOWED_METHODS: ReadonlySet<string> = new Set([
   'Runtime.callFunctionOn',
   'Runtime.evaluate',
 ])
+
+/** What the agent may still send between a vault fill and the next document:
+ *  driving the page (input, focus, scrolling, geometry, navigation, dialogs).
+ *  Anything that can carry the page's text back (snapshots, the accessibility
+ *  tree, script, screenshots) waits. An allowlist, so a read method added
+ *  to CDP_ALLOWED_METHODS later is refused here until it is judged safe. */
+const CDP_AFTER_FILL_METHODS: ReadonlySet<string> = new Set([
+  'DOM.focus',
+  'DOM.getBoxModel',
+  'DOM.resolveNode',
+  'DOM.scrollIntoViewIfNeeded',
+  'DOM.setFileInputFiles',
+  'Input.dispatchKeyEvent',
+  'Input.dispatchMouseEvent',
+  'Input.insertText',
+  'Page.getNavigationHistory',
+  'Page.handleJavaScriptDialog',
+  'Page.navigate',
+  'Page.navigateToHistoryEntry',
+])
+
+const FILLED_REFUSAL = 'credential-filled: the credential vault filled a password into this page; ' +
+  'reading the page, script and screenshots resume once a new page loads (submit or reload); clicks and typing work meanwhile'
 
 /** Persistent partition for one plugin's web views (kept across restarts). */
 export function webPartitionFor(pluginId: string): string {
@@ -563,40 +585,35 @@ export class PluginWebViewRegistry {
     }
     const contents = entry.view.webContents
     this.ensureDebugger(entry)
-    if (entry.filledSecrets.size > 0 && SECRET_SCRIPT_METHODS.has(method)) {
-      // Edited fields prove nothing (the agent's own input can alter the
-      // value), so script waits for a new document after a fill.
-      throw new WebViewError('CAPABILITY_DENIED', {
-        message: 'credential-filled: the credential vault filled a password into this page; script runs once a new page loads (submit or reload)',
-      })
-    }
-    if (entry.filledSecrets.size > 0 && method === 'Page.captureScreenshot') {
-      // Pixels cannot be redacted, and a page's "show password" button (or a
-      // copy of the value drawn elsewhere) would put it on screen in clear.
-      throw new WebViewError('CAPABILITY_DENIED', {
-        message: 'credential-filled: the credential vault filled a password into this page; screenshots resume once a new page loads (submit or reload)',
-      })
-    }
+    // After a fill nothing that can carry text back runs until a new document:
+    // masking a read field by field kept missing places the page draws the
+    // value (a "show password" button, shadow text, layout text, pixels), and
+    // the agent's own input can alter the value past any text match. The
+    // masking below stays as a second layer.
+    const carriesText = !CDP_AFTER_FILL_METHODS.has(method)
+    if (entry.filledSecrets.size > 0 && carriesText) throw new WebViewError('CAPABILITY_DENIED', { message: FILLED_REFUSAL })
+    const fillsBefore = entry.fills
     const script = method === 'Runtime.evaluate' || method === 'Runtime.callFunctionOn'
     if (script) entry.agentScriptSinceLoad = true
     const input = method.startsWith('Input.')
     if (input) entry.agentInput += 1
     try {
       if (method === 'Page.captureScreenshot') {
-        const fillsBefore = entry.fills
         const shot = await this.captureScreenshot(entry, params)
         // Taken over while the frame was read: what the user did is not the agent's.
         this.assertAgentInControl(entry)
         // A fill that landed while the frame was read (even on a page since
         // replaced): the picture may hold it.
         if (entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) {
-          throw new WebViewError('CAPABILITY_DENIED', {
-            message: 'credential-filled: the credential vault filled a password into this page; screenshots resume once a new page loads (submit or reload)',
-          })
+          throw new WebViewError('CAPABILITY_DENIED', { message: FILLED_REFUSAL })
         }
         return shot
       }
       const read = await contents.debugger.sendCommand(method, params)
+      // The same for a read in flight when a fill landed.
+      if (carriesText && (entry.filledSecrets.size > 0 || entry.fills !== fillsBefore)) {
+        throw new WebViewError('CAPABILITY_DENIED', { message: FILLED_REFUSAL })
+      }
       const raw = entry.filledSecrets.size > 0 ? await this.maskSecretFields(entry, method, read) : read
       this.assertAgentInControl(entry)
       const result = entry.filledSecrets.size > 0 ? redactSecrets(raw, [...entry.filledSecrets]) : raw

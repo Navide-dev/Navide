@@ -11,12 +11,6 @@ export const SECRET_MASK = '••••••'
  *  replacing every "ab" inside other text would wreck the result. */
 const MIN_SUBSTRING_SECRET = 4
 
-/** Methods that run script in the page. */
-export const SECRET_SCRIPT_METHODS: ReadonlySet<string> = new Set([
-  'Runtime.evaluate',
-  'Runtime.callFunctionOn',
-])
-
 /** The Host's DOMSnapshot params (no styles: only nodes, attributes, values). */
 export const GUARD_SNAPSHOT_PARAMS: Readonly<Record<string, unknown>> = Object.freeze({
   computedStyles: [],
