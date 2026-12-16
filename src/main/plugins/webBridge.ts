@@ -6,9 +6,16 @@ import { validateWebBridgeRequest, type WebAgentCaller, type WebViewInfo, type W
 /** What the agent may see of a view: a user-owned Space shows that it exists
  *  and who controls it, never where the user is or what the page is called. */
 function agentView(view: WebViewInfo): WebViewInfo {
-  if (view.owner !== 'user') return view
-  const { note: _note, dialog: _dialog, ...rest } = view
-  return { ...rest, url: '', title: '' }
+  if (view.owner === 'user') {
+    const { note: _note, dialog: _dialog, ...rest } = view
+    return { ...rest, url: '', title: '' }
+  }
+  // Taken over: where the user went and what the page asks are not the agent's.
+  if (view.control === 'user') {
+    const { dialog: _dialog, ...rest } = view
+    return { ...rest, url: '', title: '' }
+  }
+  return view
 }
 
 const NO_PANE: WebAgentCaller = { paneId: null, workspace: null }
