@@ -938,6 +938,10 @@
         "other": "Hiện không dùng được"
       },
       "backup-toast": "“{pane}” ({category}) đã mở bằng {cli} dự phòng vì {skipped} hiện không dùng được"
+    },
+    "favorite": {
+      "add": "Thêm vào mục yêu thích",
+      "remove": "Bỏ khỏi mục yêu thích"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "Gỡ các CLI của nhóm này ({count})",
     "move-to-group": "Chuyển sang nhóm khác",
     "close-all-panes": "Đóng mọi pane",
-    "free-mode-untouched": "Chỉ workspace hiện tại bị ảnh hưởng: {count} pane của workspace khác được giữ nguyên."
+    "free-mode-untouched": "Chỉ workspace hiện tại bị ảnh hưởng: {count} pane của workspace khác được giữ nguyên.",
+    "favorites": "Yêu thích",
+    "favorites-tooltip": "Chỉ hiện các pane yêu thích"
   },
   "hint": {
     "pipelines-stored-locally": "Được lưu trên máy này cùng cài đặt của Navide, không nằm trong không gian làm việc. Để chuyển sang máy khác, hãy xuất gói cài đặt trong Cài đặt.",

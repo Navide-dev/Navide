@@ -12608,6 +12608,20 @@ async def project_set_pane_muted(session: "Session", msg_id: str, msg_type: str,
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 
+@handler("project.set_pane_favorite")
+async def project_set_pane_favorite(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Per-pane favorite heart: the pane shows in its workspace's favorites
+    view; persisted so a restart keeps the heart."""
+    from . import app
+
+    ws_raw = payload.get("workspace_path", "") or ""
+    pane_id = payload.get("pane_id", "") or ""
+    is_favorite = bool(payload.get("is_favorite", False))
+    if ws_raw and pane_id:
+        await run_in_db_thread(app.project_store.set_pane_favorite, ws_raw, pane_id=pane_id, is_favorite=is_favorite)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+
+
 @handler("project.set_pane_resume_state")
 async def project_set_pane_resume_state(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """What a pane was doing and the report it owes its parent, so a manual

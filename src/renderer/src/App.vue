@@ -122,6 +122,7 @@ import {
   spawnAdvisoriesFor,
 } from './lib/agentSpawnGate'
 import StageTabBar, { type TabItem } from './components/StageTabBar.vue'
+import PaneFavoriteHeart from './components/PaneFavoriteHeart.vue'
 import RunGroupContextMenu from './components/RunGroupContextMenu.vue'
 import { countLivePanes, rollupTabStatus, sameRenderedTabs } from './lib/tabStatus'
 import { sameRenderedPaneViews } from './lib/paneViews'
@@ -154,6 +155,7 @@ import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
+import { FAVORITES_TAB, isPaneFavorite, setPaneFavorite } from './composables/usePaneFavorites'
 import { cliNoticeAccount, installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
 import { usePluginNotifyRefusals } from './composables/usePluginNotifyRefusals'
 import { useUpdater } from './composables/useUpdater'
@@ -5517,6 +5519,7 @@ function syncViews(): void {
       slotLabel: p.slotLabel,
       isMinimized: minimizedPanes.value.has(p.id),
       isMuted: isPaneMuted(p.id),
+      isFavorite: isPaneFavorite(p.id),
       loopActive: p.loopActive,
       loopWaitUntil: p.loopWaitUntil,
       rebuildVisible: p.realized && paneRebuildVisible(p),
@@ -10276,7 +10279,9 @@ async function onAcpSpawn(payload: SpawnPayload): Promise<string | null> {
     display: 'acp',
     profileId: payload.profileId,
   }
-  return duringAcpSpawn(() => spawnPane(opts))
+  const paneId = await duringAcpSpawn(() => spawnPane(opts))
+  if (paneId && onScreen) followSpawnOffFavorites(paneId)
+  return paneId
 }
 
 async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: string; originalPaneId: string }): Promise<string | null> {
@@ -10321,6 +10326,7 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
     quotaOriginalPaneId: quota?.originalPaneId,
   })
   if (paneId && payload.profileId && payload.agentKey === FOLLOW_SWITCH_AGENT) noteAccountPicked(paneId)
+  if (paneId && onScreen) followSpawnOffFavorites(paneId)
   if (paneId) {
     const resp = await sendQuiet<ProjectPayload>('manual_pane.spawn', {
       workspace_path: payload.workspacePath,
@@ -10690,6 +10696,7 @@ async function onManualResume(payload: { agentKey: string, workspacePath: string
     model: modelRequest.model || undefined,
     effort: modelRequest.effort || undefined,
   })
+  if (paneId) followSpawnOffFavorites(paneId)
   if (paneId) {
     await sendQuiet<ProjectPayload>('manual_pane.spawn', {
       workspace_path: workspacePath,
@@ -11057,6 +11064,7 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   // record is about to be REUSED by a different pane is handled by the caller
   // (activateStage) before it gets here.
   if (!keepInList) setPaneMuted(paneId, false)
+  if (!keepInList) setPaneFavorite(paneId, false)
   // The stage this pane was a slot of is now waiting for a signal that can
   // never arrive: its watcher is cancelled and its PTY is gone. Release the
   // slot so the stage can still reach N/N. Done last, once the pane is out of
@@ -11635,6 +11643,7 @@ async function rebuildPaneViaResume(
       model: pane.model,
       effort: pane.effort,
       muted: isPaneMuted(paneId),
+      favorite: isPaneFavorite(paneId),
       // The quota gate's anchors follow the conversation, not the pane id: a
       // replacement pane with a blank usageLimitSeenAt would let a pipeline
       // stage advance on the very turn that ran out (see completion.ts).
@@ -11716,6 +11725,8 @@ async function rebuildPaneViaResume(
       rekeyLineage(paneId, newId)
       setPaneMuted(paneId, false)
       if (snap.muted) setPaneMuted(newId, true)
+      setPaneFavorite(paneId, false)
+      if (snap.favorite) setPaneFavorite(newId, true)
       const revived = panes.value.find((p) => p.id === newId)
       if (revived) {
         if (snap.usageLimitSeenAt != null) revived.usageLimitSeenAt = snap.usageLimitSeenAt
@@ -11763,6 +11774,7 @@ async function rebuildPaneViaResume(
       // once manual_pane.spawn / pipeline.slot_spawn has re-keyed it, and
       // set_pane_muted is a silent no-op for a pane the store cannot find.
       if (snap.muted) persistPaneMuted(newId, true)
+      if (snap.favorite) persistPaneFavorite(newId, true)
       // Same reason for the order: a drag during the swap wrote it with an id
       // the record did not hold yet; it holds newId now, so write it again.
       const reorderedDuringSwap = paneOrderSwaps.end(paneId)
@@ -11770,6 +11782,7 @@ async function rebuildPaneViaResume(
     } else {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
+      setPaneFavorite(paneId, false)
       return 'spawn-failed'
     }
   } finally {
@@ -13369,6 +13382,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
     model: pane.model,
     effort: pane.effort,
     muted: isPaneMuted(paneId),
+    favorite: isPaneFavorite(paneId),
     // A remote pane reconnects to the same container.
     remote: pane.remote,
     // An SSH Remote pane reconnects to the same host, resuming its session.
@@ -13406,6 +13420,8 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       rekeyLineage(paneId, newId)
       setPaneMuted(paneId, false)
       if (snap.muted) setPaneMuted(newId, true)
+      setPaneFavorite(paneId, false)
+      if (snap.favorite) setPaneFavorite(newId, true)
       if (snap.sshRemote) {
         // Carries the SSH target: a record without it would come back after
         // a restart as a LOCAL pane.
@@ -13440,6 +13456,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       // Same ordering rule as the resume rebuild: the store can only find
       // newId after the spawn above re-keyed its record.
       if (snap.muted) persistPaneMuted(newId, true)
+      if (snap.favorite) persistPaneFavorite(newId, true)
       const reorderedDuringSwap = paneOrderSwaps.end(paneId)
       if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
       const pane = panes.value.find((p) => p.id === newId)
@@ -13453,6 +13470,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
     } else {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
+      setPaneFavorite(paneId, false)
     }
   } finally {
     paneOrderSwaps.cancel(paneId)
@@ -13509,6 +13527,7 @@ async function switchPaneCli(
     model: pane.model,
     effort: pane.effort,
     muted: isPaneMuted(paneId),
+    favorite: isPaneFavorite(paneId),
   }
   const common = {
     customName: snap.customName,
@@ -13582,12 +13601,15 @@ async function switchPaneCli(
     if (!newId) {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
+      setPaneFavorite(paneId, false)
       return { failure: 'spawn-failed', restored: false }
     }
     messaging.handOverQueue(queueHold, newId)
     rekeyLineage(paneId, newId)
     setPaneMuted(paneId, false)
     if (snap.muted) setPaneMuted(newId, true)
+    setPaneFavorite(paneId, false)
+    if (snap.favorite) setPaneFavorite(newId, true)
     if (!restored) opts.onReplaced?.(newId)
     const replacement = panes.value.find((p) => p.id === newId)
     if (snap.origin !== 'pipeline') {
@@ -13608,6 +13630,7 @@ async function switchPaneCli(
       })
     }
     if (snap.muted) persistPaneMuted(newId, true)
+    if (snap.favorite) persistPaneFavorite(newId, true)
     const reorderedDuringSwap = paneOrderSwaps.end(paneId)
     if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     if (!restored && opts.kickoff) {
@@ -16899,6 +16922,17 @@ function noteViewJump(source: string, detail: { tab?: string; paneId?: string })
 
 /** The sidebar agent list shows panes from every tab; focusing one that lives
  *  in another tab must also activate that tab, or the pane stays v-show-hidden. */
+/** A pane opened while the favorites tab is on screen lands in a run group
+ *  (or the manual tab) like any other, and the favorites view would hide it.
+ *  Go to the tab it landed on, so the pane asked for is the pane you see. */
+function followSpawnOffFavorites(paneId: string): void {
+  if (activeTab.value !== FAVORITES_TAB || isPaneFavorite(paneId)) return
+  revealPaneTab(paneId)
+  // Non-grid layouts draw the focused pane only and follow a new pane (see
+  // watch(panes)); that follow ran while the pane was still off screen here.
+  if (layoutMode.value !== 'grid') selectPane(paneId, { userInitiated: false })
+}
+
 function revealPaneTab(paneId: string): void {
   // A plugin tab covers the grid even when the pane is on the active run-group tab.
   leavePluginMainTab()
@@ -17256,6 +17290,7 @@ interface ProjectPane {
   auto_name_source?: string
   is_minimized?: boolean
   is_muted?: boolean
+  is_favorite?: boolean
   collapsed?: boolean
   output_log_file?: string
   stopped?: boolean
@@ -17892,7 +17927,9 @@ async function onWorkspaceCheck(path: string, opts?: { force?: boolean }): Promi
         const groupKey = p.runGroupId || 'manual'
         paneCountByGroup[groupKey] = (paneCountByGroup[groupKey] ?? 0) + 1
       }
-      const activeHasPanes = (paneCountByGroup[activeTab.value] ?? 0) > 0
+      const activeHasPanes = activeTab.value === FAVORITES_TAB
+        ? favoritePaneIdsInView.value.size > 0
+        : (paneCountByGroup[activeTab.value] ?? 0) > 0
       if (!activeHasPanes) {
         const firstFull = stageTabs.value.find((t) => (paneCountByGroup[t.key] ?? 0) > 0)
         if (firstFull) activeTab.value = firstFull.key
@@ -18290,6 +18327,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         minimizedPanes.value = new Set([...minimizedPanes.value, saved.pane_id])
       }
       if (saved.is_muted) setPaneMuted(saved.pane_id, true)
+      if (saved.is_favorite) setPaneFavorite(saved.pane_id, true)
       if (saved.collapsed) {
         collapsedPanes.value = new Set([...collapsedPanes.value, saved.pane_id])
       }
@@ -18361,6 +18399,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         minimizedPanes.value = new Set([...minimizedPanes.value, paneId])
       }
       if (saved.is_muted) setPaneMuted(paneId, true)
+      if (saved.is_favorite) setPaneFavorite(paneId, true)
       if (saved.collapsed) {
         collapsedPanes.value = new Set([...collapsedPanes.value, paneId])
       }
@@ -19329,6 +19368,7 @@ async function performRealizeRestoredPane(
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const wasMinimized = minimizedPanes.value.has(paneId)
     const wasMuted = isPaneMuted(paneId)
+    const wasFavorite = isPaneFavorite(paneId)
     const resumeStartedAt = Date.now()
     const restored = await spawnRestoredPane({
       saved,
@@ -19421,6 +19461,11 @@ async function performRealizeRestoredPane(
     if (wasMuted) {
       setPaneMuted(newId, true)
       persistPaneMuted(newId, true)
+    }
+    setPaneFavorite(paneId, false)
+    if (wasFavorite) {
+      setPaneFavorite(newId, true)
+      persistPaneFavorite(newId, true)
     }
 
     if (saved.stopped) paneRefs[newId]?.setStopped(true)
@@ -20114,6 +20159,7 @@ async function activateStage(index: number, opts: { only?: string; note?: string
     // never muted. Cleared here, while the pane is still in the list, because
     // onKill itself never touches the persisted flag.
     for (const paneId of unrealizedPaneIds) persistPaneMuted(paneId, false)
+    for (const paneId of unrealizedPaneIds) persistPaneFavorite(paneId, false)
     await Promise.all(unrealizedPaneIds.map((paneId) => onKill(paneId, { markRemoved: false })))
   }
 
@@ -25948,6 +25994,7 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
     auto_name_source: pane.autoNameSource,
     is_minimized: minimizedPanes.value.has(pane.id),
     is_muted: isPaneMuted(pane.id),
+    is_favorite: isPaneFavorite(pane.id),
     // Parity only: realize passes the live `placeholder.spawnedBy`, which
     // shadows the value here, and nothing on that path reads `collapsed`. Both
     // are written because this function claims to mirror the cold-restore
@@ -26745,6 +26792,7 @@ function handleGroupDetached(groupId: string): void {
       // window rebuilds both from the persisted record.
       sysNotify.forgetPane(p.id)
       setPaneMuted(p.id, false)
+      setPaneFavorite(p.id, false)
     }
   }
   panes.value = panes.value.filter((p) => (p.runGroupId ?? '') !== groupId)
@@ -27370,6 +27418,12 @@ async function runRunGroupCtxAction(
   }
 }
 
+/** The hearted panes of the workspace on screen — favorites are kept per
+ *  workspace, so free mode's wider stage does not pull in another one's. */
+const favoritePaneIdsInView = computed<Set<string>>(() =>
+  new Set(panesInView.value.filter((p) => isPaneFavorite(p.id)).map((p) => p.id))
+)
+
 const tabFilteredPaneIds = computed<Set<string>>(() =>
   // Structure, not stageTabs: this drives pane visibility and grid sizing, and
   // must not re-run when a status dot ticks.
@@ -27377,6 +27431,7 @@ const tabFilteredPaneIds = computed<Set<string>>(() =>
     hasTabs: stageTabShapes.value.length > 0,
     activeTab: activeTab.value,
     groupIds: runGroups.value.map((g) => g.id),
+    favoriteIds: favoritePaneIdsInView.value,
   })
 )
 
@@ -28278,6 +28333,7 @@ function dropWorkspacePanes(path: string): void {
     // for a pane nobody can see.
     sysNotify.forgetPane(p.id)
     setPaneMuted(p.id, false)
+    setPaneFavorite(p.id, false)
   }
   panes.value = panes.value.filter((p) => normWs(p.workspacePath) !== normWs(path))
   syncViews()
@@ -28493,6 +28549,26 @@ function togglePaneMuted(id: string): void {
   syncViews()
 }
 
+// Per-pane favorite heart: the pane header, the sidebar row and the pane card
+// all toggle this one flag. Runtime state lives in usePaneFavorites; this
+// mirrors it to the pane's record in its own workspace, like persistPaneMuted.
+function persistPaneFavorite(id: string, isFavorite: boolean): void {
+  const pane = panes.value.find((p) => p.id === id)
+  if (!pane) return
+  backend.send('project.set_pane_favorite', {
+    workspace_path: pane.workspacePath,
+    pane_id: pane.id,
+    is_favorite: isFavorite,
+  })
+}
+
+function togglePaneFavorite(id: string): void {
+  const next = !isPaneFavorite(id)
+  setPaneFavorite(id, next)
+  persistPaneFavorite(id, next)
+  syncViews()
+}
+
 function persistPaneStopped(id: string, stopped: boolean): void {
   const pane = panes.value.find((p) => p.id === id)
   if (!pane) return
@@ -28526,7 +28602,7 @@ watch(panes, (newPanes, oldPanes) => {
   }
   // If the current tab's run group was removed, fall back to first available group
   if (activeTab.value && stageTabs.value.length > 0) {
-    const tabStillExists = stageTabs.value.some((t) => t.key === activeTab.value)
+    const tabStillExists = activeTab.value === FAVORITES_TAB || stageTabs.value.some((t) => t.key === activeTab.value)
     if (!tabStillExists) {
       const fallbackTab = stageTabs.value[0]?.key ?? ''
       noteViewJump('active tab vanished from pane list', { tab: fallbackTab })
@@ -31543,6 +31619,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @kill="onKill"
       @minimize="minimizePane"
       @toggle-collapsed="togglePaneCollapsed"
+      @toggle-favorite="togglePaneFavorite"
       @toggle-workspace="toggleWorkspaceCollapsed"
       @collapse-workspace-subtrees="setWorkspaceSubtreesCollapsed"
       @collapse-pane-subtrees="setPaneSubtreesCollapsed"
@@ -31858,6 +31935,8 @@ function paneIsCommander(p: ActivePane): boolean {
         :rebuild-all-title="$t('action.rebuild-tab-cli-panes')"
         :all-families-collapsed="tabFamiliesCollapsed"
         :family-toggle-disabled-reason="tabFamilyToggleDisabledReason"
+        :show-favorites="!isDetachedWindow && (favoritePaneIdsInView.size > 0 || activeTab === FAVORITES_TAB)"
+        :favorites-count="favoritePaneIdsInView.size"
         @add="createRunGroup()"
         @rebuild-all="rebuildPanesViaResume('tab')"
         @toggle-families="toggleTabFamilies"
@@ -32061,6 +32140,8 @@ function paneIsCommander(p: ActivePane): boolean {
           :update-available="paneUpdateAvailable(p)"
           :open-cli-update="() => openCliUpdate(p.agentKey)"
           :muted="isPaneMuted(p.id)"
+          :favorite="isPaneFavorite(p.id)"
+          :toggle-favorite="() => togglePaneFavorite(p.id)"
           :readback-available="readbackOffered"
           :readback="isPaneReadback(p.id)"
           :readback-speaking="readback.current.value?.paneIds.includes(p.id) ?? false"
@@ -32200,6 +32281,11 @@ function paneIsCommander(p: ActivePane): boolean {
                   :title="$t('action.rename')"
                   @dblclick.stop="startInlineRename(p)"
                 >{{ p.agentLabel }}</span>
+                <PaneFavoriteHeart
+                  v-if="inlineRenamingId !== p.id"
+                  :on="!!p.isFavorite"
+                  @toggle="togglePaneFavorite(p.id)"
+                />
                 <span
                   v-if="p.autoNamed && inlineRenamingId !== p.id"
                   class="auto-name-mark"
@@ -34258,6 +34344,10 @@ function paneIsCommander(p: ActivePane): boolean {
 .meeting-item:hover {
   background: var(--bg-subtle);
   border-color: var(--accent-muted);
+}
+/* An unhearted pane's heart shows only while the pointer is over its card. */
+.meeting-item:hover :deep(.pane-fav-heart) {
+  opacity: 1;
 }
 .meeting-item--active {
   border-color: var(--accent-focus);

@@ -938,6 +938,10 @@
         "other": "目前不能用"
       },
       "backup-toast": "分格「{pane}」（{category}）改用備用的 {cli}，因為 {skipped} 目前不能用"
+    },
+    "favorite": {
+      "add": "加入我的最愛",
+      "remove": "從我的最愛移除"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "移除此群組的 CLI（{count}）",
     "move-to-group": "移到其他分組",
     "close-all-panes": "關閉所有分格",
-    "free-mode-untouched": "只作用於目前的工作區：其他工作區的 {count} 個分格維持原狀。"
+    "free-mode-untouched": "只作用於目前的工作區：其他工作區的 {count} 個分格維持原狀。",
+    "favorites": "我的最愛",
+    "favorites-tooltip": "只顯示我的最愛分格"
   },
   "hint": {
     "pipelines-stored-locally": "存在這台電腦的 Navide 設定裡，不在工作區內。要搬到另一台電腦，請在設定匯出設定全集。",

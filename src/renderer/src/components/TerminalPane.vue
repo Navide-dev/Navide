@@ -37,6 +37,7 @@ import RoutingChip from './RoutingChip.vue'
 import type { TaskRouting } from '../lib/taskRouting'
 import PaneChannelButton from './PaneChannelButton.vue'
 import PaneGuardBadge from './PaneGuardBadge.vue'
+import PaneFavoriteHeart from './PaneFavoriteHeart.vue'
 import CliRiskPill from './CliRiskPill.vue'
 import { dispatchedNodes, useCommanders } from '../composables/useCommanders'
 import { commanderStateClass } from '../lib/commanderView'
@@ -155,6 +156,11 @@ interface Props {
   /** The user muted this pane: no desktop notification and no sound from it.
    *  Shown as a 🔇 badge; clicking it asks App.vue to unmute. */
   muted?: boolean
+  /** The user hearted this pane: it shows in the favorites tab. */
+  favorite?: boolean
+  /** The header heart's click. A callback, not an emit, for the reason
+   *  openCliUpdate gives. */
+  toggleFavorite?: () => void
   /** Read aloud is on in Settings: offer the 🔊 toggle that marks this pane. */
   readbackAvailable?: boolean
   /** This pane is marked 🔊: its done / needs-input notices are spoken. */
@@ -1380,6 +1386,11 @@ onMounted(() => {
           :title="$t('pane.terminal.rename-title-tooltip')"
           @dblclick.stop="startTitleEdit"
         >{{ title }}</span>
+        <PaneFavoriteHeart
+          v-if="toggleFavorite && !editingTitle"
+          :on="!!favorite"
+          @toggle="toggleFavorite()"
+        />
         <span
           v-if="autoNamed && !editingTitle"
           class="auto-name-mark"
@@ -2096,6 +2107,10 @@ onMounted(() => {
 .header-main :deep(.pch-btn) {
   flex-shrink: 0;
   margin: -3px 0;
+}
+/* An unhearted pane's heart shows only while the pointer is over the header. */
+.pane-header:hover :deep(.pane-fav-heart) {
+  opacity: 1;
 }
 .pane-header {
   container: cli-pane-header / inline-size;

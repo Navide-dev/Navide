@@ -70,6 +70,6 @@ describe('App.vue reaches an ACP-only spec from onAcpSpawn only', () => {
     expect(app).toContain("?? acpOnlyAgentSpec(agentKey, acpSpawnInProgress() ? 'acp' : undefined, acpEnabled.value)")
     expect(app.match(/duringAcpSpawn\(/g)).toHaveLength(1)
     const fn = app.slice(app.indexOf('async function onAcpSpawn('), app.indexOf('async function onManualSpawn('))
-    expect(fn).toContain('return duringAcpSpawn(() => spawnPane(opts))')
+    expect(fn).toContain('await duringAcpSpawn(() => spawnPane(opts))')
   })
 })

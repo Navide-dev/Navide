@@ -79,6 +79,17 @@ describe('panesOfActiveTab', () => {
       .toEqual(['m1', 'm2'])
   })
 
+  it('shows the hearted panes of every run group on the favorites tab', () => {
+    const favoriteIds = new Set(['g2', 'm1'])
+    expect(ids(panesOfActiveTab(panes, { hasTabs: true, activeTab: 'favorites', groupIds, favoriteIds })))
+      .toEqual(['g2', 'm1'])
+  })
+
+  it('shows nothing on the favorites tab when no pane is hearted', () => {
+    expect(ids(panesOfActiveTab(panes, { hasTabs: true, activeTab: 'favorites', groupIds, favoriteIds: new Set() })))
+      .toEqual([])
+  })
+
   it('shows everything when the selected tab belongs to another workspace', () => {
     // Run-group ids are per workspace, so the tab id carried over from the one
     // you just left matches nothing. Showing everything beats a blank stage

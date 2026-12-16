@@ -938,6 +938,10 @@
         "other": "지금은 사용할 수 없음"
       },
       "backup-toast": "“{pane}”({category})은(는) {skipped}을(를) 지금 사용할 수 없어 예비 {cli}(으)로 열었어요"
+    },
+    "favorite": {
+      "add": "즐겨찾기에 추가",
+      "remove": "즐겨찾기에서 제거"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "이 그룹의 CLI 제거({count})",
     "move-to-group": "다른 그룹으로 이동",
     "close-all-panes": "모든 pane 닫기",
-    "free-mode-untouched": "현재 작업 영역에만 적용됐어요. 다른 작업 영역의 pane {count}개는 그대로 두었어요."
+    "free-mode-untouched": "현재 작업 영역에만 적용됐어요. 다른 작업 영역의 pane {count}개는 그대로 두었어요.",
+    "favorites": "즐겨찾기",
+    "favorites-tooltip": "즐겨찾기한 pane만 보기"
   },
   "hint": {
     "pipelines-stored-locally": "작업 공간이 아니라 이 컴퓨터의 Navide 설정에 저장돼요. 다른 컴퓨터로 옮기려면 설정에서 설정 번들을 내보내세요.",

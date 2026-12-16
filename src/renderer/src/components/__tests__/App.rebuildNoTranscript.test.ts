@@ -47,6 +47,7 @@ function harness(sessionOnDisk: boolean | undefined) {
     buildResumeCommand: (_agent: string, sid: string) => `claude --resume ${sid}`,
     stagesApi: { stages: ref([]) },
     isPaneMuted: () => false,
+    isPaneFavorite: () => false,
     accountFollow: { has: () => false, remove: vi.fn(), add: vi.fn() },
     messagingHoldKey: () => null,
     messaging: { handOverQueue: vi.fn(), unregisterPane: vi.fn() },
@@ -63,6 +64,8 @@ function harness(sessionOnDisk: boolean | undefined) {
     followDirSignedIn: () => true,
     rekeyLineage: vi.fn(),
     setPaneMuted: vi.fn(),
+    setPaneFavorite: vi.fn(),
+    persistPaneFavorite: vi.fn(),
     sendQuiet: vi.fn(async () => null),
     persistPaneMuted: vi.fn(),
     // No order is written during these rebuilds, so no swap asks for a rewrite.

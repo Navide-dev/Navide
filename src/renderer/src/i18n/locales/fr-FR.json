@@ -938,6 +938,10 @@
         "other": "Inutilisable pour le moment"
       },
       "backup-toast": "« {pane} » ({category}) s’est ouvert sur {cli}, le choix de secours, car {skipped} est inutilisable pour le moment"
+    },
+    "favorite": {
+      "add": "Ajouter aux favoris",
+      "remove": "Retirer des favoris"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "Retirer les CLI de ce groupe ({count})",
     "move-to-group": "Déplacer vers un autre groupe",
     "close-all-panes": "Fermer tous les panes",
-    "free-mode-untouched": "Seul l’espace de travail actuel a été affecté : {count} pane d’un autre espace de travail a été laissé tel quel. | Seul l’espace de travail actuel a été affecté : {count} panes d’autres espaces de travail ont été laissés tels quels."
+    "free-mode-untouched": "Seul l’espace de travail actuel a été affecté : {count} pane d’un autre espace de travail a été laissé tel quel. | Seul l’espace de travail actuel a été affecté : {count} panes d’autres espaces de travail ont été laissés tels quels.",
+    "favorites": "Favoris",
+    "favorites-tooltip": "Afficher uniquement les panes favoris"
   },
   "hint": {
     "pipelines-stored-locally": "Enregistrés sur cet ordinateur avec les réglages de Navide, pas dans l’espace de travail. Exportez un paquet de réglages dans Réglages pour les copier sur un autre ordinateur.",

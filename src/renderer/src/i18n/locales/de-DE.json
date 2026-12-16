@@ -938,6 +938,10 @@
         "other": "Derzeit nicht nutzbar"
       },
       "backup-toast": "„{pane}“ ({category}) wurde mit der Ersatz-CLI {cli} geöffnet, weil {skipped} derzeit nicht nutzbar ist"
+    },
+    "favorite": {
+      "add": "Zu Favoriten hinzufügen",
+      "remove": "Aus Favoriten entfernen"
     }
   },
   "action": {
@@ -8875,7 +8879,9 @@
     "remove-panes": "CLIs dieser Gruppe entfernen ({count})",
     "move-to-group": "In andere Gruppe verschieben",
     "close-all-panes": "Alle Bereiche schließen",
-    "free-mode-untouched": "Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereich aus einem anderen Arbeitsbereich blieb unverändert. | Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereiche aus anderen Arbeitsbereichen blieben unverändert."
+    "free-mode-untouched": "Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereich aus einem anderen Arbeitsbereich blieb unverändert. | Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereiche aus anderen Arbeitsbereichen blieben unverändert.",
+    "favorites": "Favoriten",
+    "favorites-tooltip": "Nur favorisierte Bereiche anzeigen"
   },
   "hint": {
     "pipelines-stored-locally": "Gespeichert auf diesem Computer bei den Navide-Einstellungen, nicht im Arbeitsbereich. Exportiere in den Einstellungen ein Einstellungspaket, um sie auf einen anderen Computer zu übertragen.",
