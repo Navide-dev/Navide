@@ -28,6 +28,9 @@ import ChannelLinkGuide from './ChannelLinkGuide.vue'
  * platform is configured). Bound: a chip naming the platform and bot, with ✕
  * to unbind. The chip never names the pane: `binding.title` is the pane's own
  * name (or its topic's), already on the header the chip sits in.
+ *
+ * With `groupChatId` the same picker and chip connect a group chat instead of a
+ * pane (its settings drawer): `paneName` is then the group chat's name.
  */
 const props = defineProps<{
   paneId: string
@@ -38,6 +41,8 @@ const props = defineProps<{
   store?: ChannelsStore
   /** Test seam; the app provides the store through `guardKey`. */
   guardStore?: GuardStore
+  /** Connect this group chat instead of the pane `paneId`. */
+  groupChatId?: string
 }>()
 
 // Global instance, as TerminalPane does: headers mount in tests without the plugin.
@@ -45,7 +50,11 @@ const t = i18n.global.t
 const store = props.store ?? inject(channelsKey, null)
 const guard = props.guardStore ?? inject(guardKey, null)
 
-const binding = computed(() => store?.bindingFor(props.paneId) ?? null)
+const binding = computed(() =>
+  props.groupChatId ? store?.bindingForGroupChat(props.groupChatId) ?? null : store?.bindingFor(props.paneId) ?? null
+)
+// A group chat's chat starts by showing its members' messages; a pane's only its replies.
+const defaultLevel = computed<ChannelVerbosity>(() => (props.groupChatId ? 'standard' : 'replies'))
 const open = ref(false)
 const busy = ref(false)
 // Step 2 of the popover: the chat picked in step 1, awaiting its level and Connect.
@@ -141,6 +150,11 @@ watch(
  *  live pane in another window; one that closed without its unbind landing
  *  stays free, left to the backend, which refuses a live one. */
 function holderOf(platform: ChannelPlatform, account: string, chatId: string): string {
+  const group = store?.groupChatBindings.value.find(
+    (b) => b.platform === platform && (b.account || DEFAULT_ACCOUNT) === account && b.chat_id === chatId &&
+      !b.thread_id && b.group_chat_id !== props.groupChatId
+  )
+  if (group) return group.title || group.chat_id
   const held = store?.bindings.value.find(
     (b) => b.platform === platform && (b.account || DEFAULT_ACCOUNT) === account && b.chat_id === chatId &&
       !b.thread_id && b.pane_id !== props.paneId
@@ -221,7 +235,7 @@ async function toggle(): Promise<void> {
   error.value = ''
   pending.value = null
   unguardedYolo.value =
-    !!props.agentKey && guard?.hookSupportFor(props.agentKey) === 'none' && vendorRunsYolo(props.agentKey)
+    !props.groupChatId && !!props.agentKey && guard?.hookSupportFor(props.agentKey) === 'none' && vendorRunsYolo(props.agentKey)
   open.value = true
   document.addEventListener('pointerdown', onPointerDown, true)
   document.addEventListener('keydown', onKeydown, true)
@@ -267,9 +281,12 @@ onBeforeUnmount(close)
 /** Level this pane last used for this very chat; a binding to any other chat,
  *  bot or platform never lends its level. A new binding starts at replies-only. */
 function previousLevel(platform: ChannelPlatform, account: string, chatId: string): ChannelVerbosity {
-  const prev = store?.bindings.value.find((b) => b.pane_id === props.paneId && b.platform === platform &&
-    (b.account || DEFAULT_ACCOUNT) === account && b.chat_id === chatId)
-  return prev?.verbosity ?? 'replies'
+  const prev = props.groupChatId
+    ? store?.groupChatBindings.value.find((b) => b.group_chat_id === props.groupChatId && b.platform === platform &&
+      (b.account || DEFAULT_ACCOUNT) === account && b.chat_id === chatId)
+    : store?.bindings.value.find((b) => b.pane_id === props.paneId && b.platform === platform &&
+      (b.account || DEFAULT_ACCOUNT) === account && b.chat_id === chatId)
+  return prev?.verbosity ?? defaultLevel.value
 }
 
 async function choose(platform: ChannelPlatform, account: string, loc: ChannelLocation, mode: 'new' | 'existing'): Promise<void> {
@@ -304,7 +321,15 @@ async function bind(platform: ChannelPlatform, account: string, loc: ChannelLoca
   if (!store) return
   busy.value = true
   error.value = ''
-  const res = await store.bind({
+  const res = props.groupChatId ? await store.bindGroupChat({
+    group_chat_id: props.groupChatId,
+    platform,
+    mode,
+    chat_id: loc.chat_id,
+    ...(mode === 'new' ? { title: props.paneName } : {}),
+    verbosity: bindLevel.value,
+    account,
+  }) : await store.bind({
     pane_id: props.paneId,
     pane_name: props.paneName,
     platform,
@@ -371,8 +396,8 @@ const needsApproval = ref(false)
 const chipRef = ref<HTMLElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const menuStyle = ref<Record<string, string>>({})
-const verbosity = computed<ChannelVerbosity>(() => binding.value?.verbosity ?? 'replies')
-const children = computed(() => store?.childrenOf(props.paneId) ?? [])
+const verbosity = computed<ChannelVerbosity>(() => binding.value?.verbosity ?? defaultLevel.value)
+const children = computed(() => (props.groupChatId ? [] : store?.childrenOf(props.paneId) ?? []))
 
 async function toggleMenu(): Promise<void> {
   if (menuOpen.value) {
@@ -434,7 +459,9 @@ async function pickVerbosity(v: ChannelVerbosity): Promise<void> {
   if (!store || v === verbosity.value) return
   busy.value = true
   error.value = ''
-  const res = await store.setBindingOptions(props.paneId, v)
+  const res = props.groupChatId
+    ? await store.setGroupChatVerbosity(props.groupChatId, v)
+    : await store.setBindingOptions(props.paneId, v)
   busy.value = false
   if (!res.ok) error.value = res.error ?? t('channels.error.generic')
 }
@@ -442,7 +469,8 @@ async function pickVerbosity(v: ChannelVerbosity): Promise<void> {
 async function unbind(): Promise<void> {
   if (!store) return
   busy.value = true
-  await store.unbind(props.paneId, props.paneName)
+  if (props.groupChatId) await store.unbindGroupChat(props.groupChatId)
+  else await store.unbind(props.paneId, props.paneName)
   busy.value = false
 }
 

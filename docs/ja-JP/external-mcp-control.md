@@ -570,9 +570,9 @@ CLI が既に何を渡されているのか、このプロジェクトが既に�
 | `channels_chats` | `platform=""`、`account=""` | 動作中の bot が知っているチャット（`channels_bind` 用）：`{ok, bots: [{platform, account, chats: [{chat_id, title, kind, supports_topics, …}]}]}`。platform を省略すると動作中のすべての bot |
 | `channels_pairing_requests` | `platform=""` | 通されるのを待っている人：`{ok, requests: [{platform, account, code, sender_id, sender_name, created_at, source}]}`。`source` は `invite`（リンクコードを使った）か `pairing` |
 | `channels_link_code` | `platform`、`account=""`、`target="direct"` | 使い切りのリンクコード（10 分、bot ごとに最大 5 個）。送った人はペアリング要求になる：`{ok, platform, code, target, expires_at, url, id}`。コードだけでは誰も通らない。`id` は `channels_request_status` で追える |
-| `channels_bind` | `platform`、`chat_id`、`pane=""`、`pane_id=""`、`account=""`、`mode="existing"`、`thread_id=""`、`title=""`、`verbosity=""`、`reason=""` | チャットをペインに紐付ける（ペイン指定なしなら呼び出し元自身）。呼び出し元のワークスペースのペインで、bot が知っていて誰かが通されたチャットなら即座に紐付く：`{ok, binding}`。それ以外——別のワークスペースのペイン、bot が見たことのないチャット、まだ誰も通されていないチャット——は依頼になる：`{ok, id, status: "pending", why, expires_at, note}`。`mode` が `new` ならプラットフォームが対応していれば新しいトピックを作る。チャットにはどのペインを動かすかが通知される。別のペインに紐付いているチャットは拒否される |
-| `channels_unbind` | `pane=""`、`pane_id=""` | 呼び出し元のワークスペースのペインの紐付けを外す：`{ok, removed}`。チャットに通知される |
-| `channels_set_verbosity` | `verbosity`、`pane=""`、`pane_id=""` | ペインの活動をどこまでチャットに送るか：`replies`、`minimal`、`standard`、`full`。子トピックも従う |
+| `channels_bind` | `platform`、`chat_id`、`pane=""`、`pane_id=""`、`account=""`、`mode="existing"`、`thread_id=""`、`title=""`、`verbosity=""`、`reason=""`、`group_chat_id=""` | チャットをペインに紐付ける（ペイン指定なしなら呼び出し元自身）。呼び出し元のワークスペースのペインで、bot が知っていて誰かが通されたチャットなら即座に紐付く：`{ok, binding}`。それ以外——別のワークスペースのペイン、bot が見たことのないチャット、まだ誰も通されていないチャット——は依頼になる：`{ok, id, status: "pending", why, expires_at, note}`。`mode` が `new` ならプラットフォームが対応していれば新しいトピックを作る。チャットにはどのペインを動かすかが通知される。別のペインに紐付いているチャットは拒否される。`group_chat_id` を渡すとチャットはそのグループチャットに紐付く：`verbosity`（新規は `standard`）に応じてグループチャットのメッセージが届き、通された人がそこで書いたことはユーザーのグループチャットでの発言になる |
+| `channels_unbind` | `pane=""`、`pane_id=""`、`group_chat_id=""` | 呼び出し元のワークスペースのペイン（`group_chat_id` ならそのグループチャット）の紐付けを外す：`{ok, removed}`。チャットに通知される |
+| `channels_set_verbosity` | `verbosity`、`pane=""`、`pane_id=""`、`group_chat_id=""` | ペインの活動（`group_chat_id` ならグループチャットのメッセージ）をどこまでチャットに送るか：`replies`、`minimal`、`standard`、`full`。子トピックも従う |
 | `channels_bot_rename` | `platform`、`account`、`name` | Navide での bot の表示名だけを変える |
 | `channels_bot_set_enabled` | `platform`、`account`、`enabled` | 1 つの bot を接続または切断する。何も削除しない |
 | `channels_pairing_reject` | `platform`、`code` | ペアリング要求を拒否する |

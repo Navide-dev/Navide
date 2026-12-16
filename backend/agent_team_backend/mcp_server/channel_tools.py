@@ -136,7 +136,8 @@ async def channels_bindings() -> dict[str, Any]:
     {tab: "channels", platform, account}).
 
     Returns {ok, bindings: [{pane_id, platform, account, chat_id, thread_id,
-    title, verbosity, parent_pane_id, auto}], note}. A chat drives one pane at
+    title, verbosity, parent_pane_id, auto}], group_chat_bindings: [{...,
+    group_chat_id}], note}. A chat drives one pane at
     a time; `auto` marks a child pane's topic created for it; `verbosity` is
     how much of the pane's activity the chat receives. No credential is part
     of the answer. {ok: false, error_code: "channels-not-running"} when the
@@ -146,7 +147,8 @@ async def channels_bindings() -> dict[str, Any]:
     if manager is None:
         return dict(_NOT_RUNNING)
     listed = manager.bindings()
-    return _scrub({"ok": True, "bindings": listed.get("bindings") or [], "note": _READ_ONLY_NOTE})
+    return _scrub({"ok": True, "bindings": listed.get("bindings") or [],
+                   "group_chat_bindings": listed.get("group_chat_bindings") or [], "note": _READ_ONLY_NOTE})
 
 
 @core.server.tool()
@@ -235,6 +237,7 @@ async def channels_bind(
     verbosity: str = "",
     reason: str = "",
     user_instruction: str = "",
+    group_chat_id: str = "",
 ) -> dict[str, Any]:
     """Bind a chat to a pane, so its messages reach that pane and it hears the pane.
 
@@ -264,7 +267,16 @@ async def channels_bind(
     holds one chat: binding it to another moves it. The chat is told which
     pane it now drives. Recorded with the caller and shown in Navide.
     Returns {ok, binding} when bound, or {ok: false, error, error_code}.
+
+    `group_chat_id` (from group_list) binds the chat to that group chat
+    instead of a pane: the chat sees the group chat's messages at
+    `verbosity` (standard when omitted for a new binding), and what an
+    allowed sender writes there is the user speaking in the group chat.
+    `pane` and `pane_id` are then ignored; the same confirmation rules apply.
     """
+    if group_chat_id:
+        return await _bind_group_chat(ctx, group_chat_id, platform, account or DEFAULT_ACCOUNT, chat_id, mode,
+                                      thread_id, title, verbosity, reason)
     caller, target, failure = _own_pane(ctx, pane, pane_id, allow_other_workspace=True)
     if failure is not None:
         return failure
@@ -302,16 +314,55 @@ async def channels_bind(
                       caller=caller)
 
 
+async def _bind_group_chat(ctx: Context, group_chat_id: str, platform: str, account: str, chat_id: str,
+                           mode: str, thread_id: str, title: str, verbosity: str, reason: str) -> dict[str, Any]:
+    """channels_bind with a group chat as the target: at once on a let-in DM, otherwise
+    on the same card only the user presses."""
+    try:
+        caller = core._resolve_caller(ctx)
+    except core.CallerUnknown as err:
+        return {"ok": False, "error": str(err), "error_code": "caller-unknown"}
+    if caller.kind != "pane":
+        return dict(_PANE_CALLER_REQUIRED)
+    manager = _manager()
+    if manager is None:
+        return dict(_NOT_RUNNING)
+    name = await manager.group_chats.chat_name(group_chat_id)
+    if not name:
+        return {"ok": False, "error": "no such group chat", "error_code": "channels-refused"}
+    why = _bind_needs_user(manager, platform, account, chat_id, False)
+    if why:
+        request_target = {
+            "platform": platform, "account": account, "chat_id": chat_id, "thread_id": thread_id,
+            "mode": mode, "title": title, "verbosity": verbosity, "group_chat_id": group_chat_id,
+            "group_chat": name, "why": why,
+        }
+        chat = _chat_item(manager, platform, account, chat_id)
+        return await _bind_card(caller, "channel.bind_group" if why == _GROUP_WHY else "channel.bind_new_chat",
+                                request_target, f"{name} → {chat['chat']}", {"group_chat": name, **chat}, "",
+                                why, reason)
+    return await _act(ctx, "channels_bind",
+                      {"platform": platform, "account": account, "chat_id": chat_id, "group_chat_id": group_chat_id,
+                       "group_chat": name},
+                      lambda m: m.group_chats.bind(group_chat_id, platform, mode, chat_id, thread_id, title,
+                                                   verbosity=verbosity, account=account),
+                      caller=caller)
+
+
 @core.server.tool()
-async def channels_unbind(ctx: Context, pane: str = "", pane_id: str = "") -> dict[str, Any]:
+async def channels_unbind(ctx: Context, pane: str = "", pane_id: str = "", group_chat_id: str = "") -> dict[str, Any]:
     """Unbind a pane in your own workspace from its chat.
 
     Only a CLI pane may call this. `pane` or `pane_id` picks the pane as in
     channels_bind; with neither it is you. Another workspace's pane is the
     user's to unbind ("cross-workspace"). The chat is told it is no longer
     connected. Recorded with the caller and shown in Navide. Returns {ok,
-    removed} — `removed` false when the pane had no chat.
+    removed} — `removed` false when the pane had no chat. With
+    `group_chat_id` it unbinds that group chat's chat instead.
     """
+    if group_chat_id:
+        return await _act(ctx, "channels_unbind", {"group_chat_id": group_chat_id},
+                          lambda m: m.group_chats.unbind(group_chat_id))
     caller, target, failure = _own_pane(ctx, pane, pane_id)
     if failure is not None:
         return failure
@@ -320,7 +371,8 @@ async def channels_unbind(ctx: Context, pane: str = "", pane_id: str = "") -> di
 
 
 @core.server.tool()
-async def channels_set_verbosity(verbosity: str, ctx: Context, pane: str = "", pane_id: str = "") -> dict[str, Any]:
+async def channels_set_verbosity(verbosity: str, ctx: Context, pane: str = "", pane_id: str = "",
+                                 group_chat_id: str = "") -> dict[str, Any]:
     """Set how much of a pane's activity its chat receives.
 
     Only a CLI pane may call this, for a pane in its own workspace (`pane` or
@@ -328,8 +380,12 @@ async def channels_set_verbosity(verbosity: str, ctx: Context, pane: str = "", p
     replies, minimal, standard or full; child panes' automatic topics follow.
     A higher level lets the chat's members read more of the pane, so every
     change is recorded with the caller and shown in Navide. Returns {ok,
-    binding} or {ok: false, error, error_code}.
+    binding} or {ok: false, error, error_code}. With `group_chat_id` it sets
+    how much of that group chat its chat receives.
     """
+    if group_chat_id:
+        return await _act(ctx, "channels_set_verbosity", {"group_chat_id": group_chat_id, "verbosity": verbosity},
+                          lambda m: m.group_chats.set_verbosity(group_chat_id, verbosity))
     caller, target, failure = _own_pane(ctx, pane, pane_id)
     if failure is not None:
         return failure

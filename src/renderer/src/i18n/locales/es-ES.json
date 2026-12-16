@@ -14013,6 +14013,8 @@
       "budget": "Presupuesto por hora (tokens)",
       "offline": "Cuando el coordinador está sin conexión",
       "modes": "Qué recibe cada miembro",
+      "channel": "App de mensajería",
+      "channel-hint": "Al conectarla, los mensajes de aquí aparecen en ese chat, y lo que envíes allí se publica aquí.",
       "delete": "Eliminar chat",
       "delete-confirm": "Se eliminan los mensajes del chat. Los paneles de los miembros no cambian.",
       "cancel": "Cancelar",

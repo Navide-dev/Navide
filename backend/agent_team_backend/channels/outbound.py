@@ -147,7 +147,8 @@ class OutboundRetry:
         """What a new message there would need now: the place is still bound (and not
         paused), and a direct chat's sender is still on the bot's allowlist."""
         key = loc.key()
-        if not any(b.location().key() == key for b in self.m.store.bindings()):
+        if not any(b.location().key() == key for b in (*self.m.store.bindings(),
+                                                        *self.m.store.group_chat_bindings())):
             return False
         if self.m._kind_at(loc) != "direct":
             return True

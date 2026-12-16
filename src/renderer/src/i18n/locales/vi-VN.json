@@ -14013,6 +14013,8 @@
       "budget": "Ngân sách mỗi giờ (token)",
       "offline": "Khi người điều phối ngoại tuyến",
       "modes": "Mỗi thành viên nhận gì",
+      "channel": "Ứng dụng nhắn tin",
+      "channel-hint": "Sau khi kết nối, tin nhắn ở đây sẽ hiện trong cuộc trò chuyện đó, và tin bạn gửi ở đó sẽ được đăng vào đây.",
       "delete": "Xóa cuộc trò chuyện",
       "delete-confirm": "Tin nhắn của cuộc trò chuyện sẽ bị xóa. Các khung thành viên không bị ảnh hưởng.",
       "cancel": "Hủy",

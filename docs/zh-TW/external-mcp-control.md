@@ -509,9 +509,9 @@ Skills 工作流另提供經使用者授權的安裝與投遞變更；mutation a
 | `channels_chats` | `platform=""`、`account=""` | 執行中的 bot 認得的聊天室，給 `channels_bind` 用：`{ok, bots: [{platform, account, chats: [{chat_id, title, kind, supports_topics, …}]}]}`。不帶 platform 時列出所有執行中的 bot |
 | `channels_pairing_requests` | `platform=""` | 等著被放行的人：`{ok, requests: [{platform, account, code, sender_id, sender_name, created_at, source}]}`，`source` 為 `invite`（兌換了連結碼）或 `pairing` |
 | `channels_link_code` | `platform`、`account=""`、`target="direct"` | 一次性連結碼（10 分鐘，每個 bot 最多 5 個），傳送它的人會成為一筆配對請求：`{ok, platform, code, target, expires_at, url, id}`。光有碼不會放任何人進來；`id` 可用 `channels_request_status` 追蹤 |
-| `channels_bind` | `platform`、`chat_id`、`pane=""`、`pane_id=""`、`account=""`、`mode="existing"`、`thread_id=""`、`title=""`、`verbosity=""`、`reason=""` | 把聊天室綁到分格（沒指定分格就是呼叫者自己）。呼叫者自己工作區的分格、bot 認得且有人被放行過的聊天室，直接綁定：`{ok, binding}`。其他情況——別的工作區的分格、bot 沒見過的聊天室、裡面沒人被放行過的聊天室——變成請求：`{ok, id, status: "pending", why, expires_at, note}`。`mode` 為 `new` 時在平台支援的地方建立新主題。聊天室會被告知它現在驅動哪個分格；已綁在別處的聊天室會被拒絕 |
-| `channels_unbind` | `pane=""`、`pane_id=""` | 解除呼叫者自己工作區某個分格的綁定：`{ok, removed}`。聊天室會被告知 |
-| `channels_set_verbosity` | `verbosity`、`pane=""`、`pane_id=""` | 分格的活動有多少會送到聊天室：`replies`、`minimal`、`standard` 或 `full`；子主題跟著變 |
+| `channels_bind` | `platform`、`chat_id`、`pane=""`、`pane_id=""`、`account=""`、`mode="existing"`、`thread_id=""`、`title=""`、`verbosity=""`、`reason=""`、`group_chat_id=""` | 把聊天室綁到分格（沒指定分格就是呼叫者自己）。呼叫者自己工作區的分格、bot 認得且有人被放行過的聊天室，直接綁定：`{ok, binding}`。其他情況——別的工作區的分格、bot 沒見過的聊天室、裡面沒人被放行過的聊天室——變成請求：`{ok, id, status: "pending", why, expires_at, note}`。`mode` 為 `new` 時在平台支援的地方建立新主題。聊天室會被告知它現在驅動哪個分格；已綁在別處的聊天室會被拒絕。帶 `group_chat_id` 時聊天室改為跟著那個群組頻道：依 `verbosity` 收到群組頻道的訊息（新綁定預設 `standard`），被放行的人在那裡說的話就是使用者在群組頻道裡發言 |
+| `channels_unbind` | `pane=""`、`pane_id=""`、`group_chat_id=""` | 解除呼叫者自己工作區某個分格（帶 `group_chat_id` 時是那個群組頻道）的綁定：`{ok, removed}`。聊天室會被告知 |
+| `channels_set_verbosity` | `verbosity`、`pane=""`、`pane_id=""`、`group_chat_id=""` | 分格的活動（帶 `group_chat_id` 時是群組頻道的訊息）有多少會送到聊天室：`replies`、`minimal`、`standard` 或 `full`；子主題跟著變 |
 | `channels_bot_rename` | `platform`、`account`、`name` | 只改 bot 在 Navide 裡的顯示名稱 |
 | `channels_bot_set_enabled` | `platform`、`account`、`enabled` | 連線或中斷單一 bot；不會刪除任何東西 |
 | `channels_pairing_reject` | `platform`、`code` | 拒絕一筆配對請求 |

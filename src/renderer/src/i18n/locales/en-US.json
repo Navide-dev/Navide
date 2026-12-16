@@ -14013,6 +14013,8 @@
       "budget": "Hourly budget (tokens)",
       "offline": "When the commander is offline",
       "modes": "What each member receives",
+      "channel": "Messaging app",
+      "channel-hint": "Once connected, messages here appear in that chat, and what you send there is posted here.",
       "delete": "Delete chat",
       "delete-confirm": "This removes the chat's messages. The member panes are not affected.",
       "cancel": "Cancel",

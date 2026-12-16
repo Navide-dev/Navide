@@ -14013,6 +14013,8 @@
       "budget": "Budget par heure (tokens)",
       "offline": "Quand l'animateur est hors ligne",
       "modes": "Ce que reçoit chaque membre",
+      "channel": "Messagerie",
+      "channel-hint": "Une fois connectée, les messages d’ici apparaissent dans cette discussion, et ce que vous y envoyez est publié ici.",
       "delete": "Supprimer la discussion",
       "delete-confirm": "Les messages de la discussion sont supprimés. Les panneaux des membres ne changent pas.",
       "cancel": "Annuler",

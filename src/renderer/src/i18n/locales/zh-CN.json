@@ -14013,6 +14013,8 @@
       "budget": "每小时预算（tokens）",
       "offline": "指挥离线时",
       "modes": "成员收信方式",
+      "channel": "聊天室",
+      "channel-hint": "连接后，这里的发言会转到那个聊天室；你在那里发的消息也会送进这里。",
       "delete": "删除频道",
       "delete-confirm": "删除后消息记录一并移除，成员分格不受影响。",
       "cancel": "取消",

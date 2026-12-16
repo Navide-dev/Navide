@@ -14013,6 +14013,8 @@
       "budget": "Orçamento por hora (tokens)",
       "offline": "Quando o coordenador estiver offline",
       "modes": "O que cada membro recebe",
+      "channel": "App de mensagens",
+      "channel-hint": "Depois de conectar, as mensagens daqui aparecem nesse chat, e o que você enviar lá é publicado aqui.",
       "delete": "Excluir chat",
       "delete-confirm": "As mensagens do chat são removidas. Os painéis dos membros não mudam.",
       "cancel": "Cancelar",

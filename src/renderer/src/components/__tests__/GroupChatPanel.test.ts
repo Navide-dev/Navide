@@ -9,11 +9,13 @@ import GroupChatPanel from '../GroupChatPanel.vue'
 import { resetGroupChatsForTest, useGroupChats } from '../../composables/useGroupChats'
 import { fakeBackend } from '../../composables/__tests__/commanderFixtures'
 import { chatView, message } from '../../composables/__tests__/groupChatFixtures'
+import { channelsKey, useChannels } from '../../composables/useChannels'
+import { createMockBackend } from '../../composables/__tests__/mockBackend'
 
 const t = i18n.global.t
 let wrapper: VueWrapper | null = null
 
-async function setup(over: Parameters<typeof chatView>[0] = {}) {
+async function setup(over: Parameters<typeof chatView>[0] = {}, provide: Record<symbol, unknown> = {}) {
   const store = useGroupChats()
   const chat = chatView({ used_last_hour: 41_000, ...over })
   const backend = fakeBackend({
@@ -32,7 +34,7 @@ async function setup(over: Parameters<typeof chatView>[0] = {}) {
   })
   store.bind(backend)
   await flushPromises()
-  wrapper = mount(GroupChatPanel, { attachTo: document.body, global: { plugins: [i18n] } })
+  wrapper = mount(GroupChatPanel, { attachTo: document.body, global: { plugins: [i18n], provide } })
   store.open('g1')
   await flushPromises()
   return { store, backend }
@@ -88,5 +90,23 @@ describe('GroupChatPanel', () => {
     q('group-chat-delete-confirm').click()
     await flushPromises()
     expect(backend.sent.some((s) => s.type === 'group_chat.delete')).toBe(true)
+  })
+
+  it('offers to connect the chat to a messaging app only where chat channels exist', async () => {
+    await setup()
+    q('group-chat-settings').click()
+    await flushPromises()
+    expect(q('group-chat-settings-channel')).toBeNull()
+    wrapper?.unmount()
+    resetGroupChatsForTest()
+    const mock = createMockBackend('connected')
+    mock.setResponse('channels.bindings', { ok: true, bindings: [], group_chat_bindings: [] })
+    await setup({}, { [channelsKey as symbol]: useChannels(mock.backend) })
+    q('group-chat-settings').click()
+    await flushPromises()
+    const field = q('group-chat-settings-channel')
+    expect(field.textContent).toContain(t('groupChat.settings.channel'))
+    expect(field.textContent).toContain(t('groupChat.settings.channel-hint'))
+    expect(field.querySelector('[data-testid="channel-connect"]')).not.toBeNull()
   })
 })
