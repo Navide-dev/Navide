@@ -176,7 +176,7 @@ export interface FailoverCandidate {
   slotId: string
   tier: CandidateTier
   loginState: 'ok' | 'signed-out' | 'expired' | 'login-pending'
-  excluded: null | 'current' | 'tried' | 'signed-out' | 'expired' | 'login-pending' | 'exhausted'
+  excluded: null | 'current' | 'same-account' | 'tried' | 'signed-out' | 'expired' | 'login-pending' | 'exhausted'
   headroom: number | null
   fetchedAt: string | null
 }

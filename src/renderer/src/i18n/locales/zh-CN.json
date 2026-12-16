@@ -9274,6 +9274,7 @@
       },
       "excluded": {
         "current": "目前账号",
+        "same-account": "与当前账号相同",
         "signed-out": "尚未登录",
         "expired": "登录已过期",
         "login-pending": "登录中",
@@ -10031,6 +10032,7 @@
     "auto-switch-cancel": "取消排队",
     "auto-switch-tag-queued": "排队→{to}",
     "auto-switch-tag-next": "下一个",
+    "auto-switch-tag-same": "与当前账号相同",
     "auto-switch-goto-accounts": "在“账号”页查看状态与切换记录 ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "切换方式",

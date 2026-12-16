@@ -9274,6 +9274,7 @@
       },
       "excluded": {
         "current": "現在のアカウント",
+        "same-account": "現在と同じアカウント",
         "signed-out": "未サインイン",
         "expired": "サインイン期限切れ",
         "login-pending": "サインイン中",
@@ -10038,6 +10039,7 @@
     "auto-switch-cancel": "待機を取り消す",
     "auto-switch-tag-queued": "待機中→{to}",
     "auto-switch-tag-next": "次",
+    "auto-switch-tag-same": "同じアカウント",
     "auto-switch-goto-accounts": "「アカウント」ページで状態と切り替え履歴を見る ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "切り替え",

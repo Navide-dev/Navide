@@ -9274,6 +9274,7 @@
       },
       "excluded": {
         "current": "tài khoản hiện tại",
+        "same-account": "cùng tài khoản với tài khoản hiện tại",
         "signed-out": "chưa đăng nhập",
         "expired": "phiên đăng nhập đã hết hạn",
         "login-pending": "đang đăng nhập",
@@ -10031,6 +10032,7 @@
     "auto-switch-cancel": "Hủy chờ",
     "auto-switch-tag-queued": "Đang chờ → {to}",
     "auto-switch-tag-next": "Tiếp theo",
+    "auto-switch-tag-same": "Cùng tài khoản",
     "auto-switch-goto-accounts": "Xem trạng thái và nhật ký chuyển ở trang Tài khoản ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Chuyển",

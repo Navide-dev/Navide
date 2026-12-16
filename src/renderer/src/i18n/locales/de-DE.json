@@ -9274,6 +9274,7 @@
       },
       "excluded": {
         "current": "aktuelles Konto",
+        "same-account": "gleiches Konto wie das aktuelle",
         "signed-out": "nicht angemeldet",
         "expired": "Anmeldung abgelaufen",
         "login-pending": "wird angemeldet",
@@ -10031,6 +10032,7 @@
     "auto-switch-cancel": "Abbrechen",
     "auto-switch-tag-queued": "Wartet → {to}",
     "auto-switch-tag-next": "Nächstes",
+    "auto-switch-tag-same": "Gleiches Konto",
     "auto-switch-goto-accounts": "Status und Wechselprotokoll unter Konten ansehen ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Wechsel",

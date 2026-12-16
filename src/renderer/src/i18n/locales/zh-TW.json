@@ -9274,6 +9274,7 @@
       },
       "excluded": {
         "current": "目前帳號",
+        "same-account": "與目前帳號相同",
         "signed-out": "尚未登入",
         "expired": "登入已過期",
         "login-pending": "登入中",
@@ -10031,6 +10032,7 @@
     "auto-switch-cancel": "取消排隊",
     "auto-switch-tag-queued": "排隊→{to}",
     "auto-switch-tag-next": "下一個",
+    "auto-switch-tag-same": "與目前帳號相同",
     "auto-switch-goto-accounts": "在「帳號」頁查看狀態與切換紀錄 ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "切換方式",
