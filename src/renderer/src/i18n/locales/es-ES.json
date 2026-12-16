@@ -5073,7 +5073,7 @@
           "slots": {
             "main": "<code>main</code> es siempre el escenario de CLI: no se puede mover ni contraer.",
             "left": "<code>left</code> puede contener: Agents, Pipeline, Explorer, Git, Plans.",
-            "right": "<code>right</code> puede contener: Historial, Tiempo, Tokens, Programación, Mensajes, Vista previa.",
+            "right": "<code>right</code> puede contener: Historial, Tiempo, Tokens, Flujo, Programación, Mensajes, Vista previa.",
             "updown": "<code>up</code> y <code>down</code> admiten Historial, Programación y Mensajes."
           },
           "p5": "Cada hueco tiene su propia tira de pestañas y una flecha para contraerlo; contraído, se convierte en una franja de 36 px de ancho (al hacer clic en un icono de la franja se vuelve a desplegar). Los límites entre huecos se pueden arrastrar para cambiar el tamaño.",
@@ -6504,7 +6504,7 @@
               },
               "rail": {
                 "label": "Capítulo 7 · Barra derecha y Mensajes",
-                "text": "El panel de la derecha contraído en franja: Historial, Tokens, Programación, Mensajes, Vista previa."
+                "text": "El panel de la derecha contraído en franja: Historial, Tokens, Flujo, Programación, Mensajes, Vista previa."
               }
             }
           },
@@ -8754,7 +8754,8 @@
     "view-mode-persona": "Persona — cada panel es una persona en una oficina; su postura muestra lo que hace",
     "plugin-backend-crash-loop": "El plugin de Navide «{name}» sigue fallando. Navide lo sigue reiniciando.",
     "all-types": "todos los tipos",
-    "confirm-title": "Confirmar"
+    "confirm-title": "Confirmar",
+    "flow": "Flujo"
   },
   "layout": {
     "expand": "Desplegar panel",
@@ -14229,5 +14230,56 @@
     "error-failed": "El cambio no se pudo aplicar.",
     "error-send": "No se pudo enviar. Inténtalo de nuevo.",
     "open-document": "Abrir documento"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} pasos en paralelo",
+    "load-failed": "No se pudieron cargar los pasos de esta pipeline",
+    "reload": "Reintentar",
+    "empty-starting": "La ejecución está empezando",
+    "empty-title": "Aquí aún no se ha ejecutado ninguna pipeline",
+    "empty-hint": "Inicia una desde la pestaña Pipeline y sus pasos aparecerán aquí.",
+    "retry": "Reintentar este paso",
+    "retry-wait": "Podrás reintentarlo cuando la ejecución se detenga.",
+    "open-pane": "Abrir su terminal",
+    "open-graph": "Abrir el grafo completo",
+    "next-failure": "Siguiente paso fallido",
+    "view": "Vista",
+    "view-graph": "Pasos",
+    "view-time": "Tiempo",
+    "minutes": "min",
+    "headline": {
+      "gate": "{name} necesita tu aprobación",
+      "failed-one": "{name} ha fallado",
+      "failed-in": "{name}: {count} con fallos",
+      "failed-many": "{count} pasos han fallado",
+      "done": "Todo listo",
+      "stopped": "La ejecución se detuvo antes de terminar",
+      "finishing": "Terminando",
+      "running": "{name} en ejecución"
+    },
+    "sub": {
+      "done": "{total} pasos en {time}.",
+      "longest": "Lo más largo: {name}.",
+      "total": "{total} pasos.",
+      "step": "Paso {n} de {total}.",
+      "passed": "{ok} de {count} hechos.",
+      "gate-elsewhere": "Apruébalo en la ventana que ejecuta este pipeline."
+    },
+    "count": {
+      "bad": "{n} con fallos",
+      "live": "{n} en curso",
+      "await": "{n} esperan aprobación",
+      "todo": "{n} por empezar",
+      "ok": "{n} hechos",
+      "off": "{n} omitidos"
+    },
+    "detail": {
+      "status": "Estado",
+      "tries": "Intentos",
+      "took": "Duración",
+      "error": "Error completo",
+      "output": "Salida",
+      "summary": "Resumen"
+    }
   }
 }

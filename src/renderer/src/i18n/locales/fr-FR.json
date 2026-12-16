@@ -5073,7 +5073,7 @@
           "slots": {
             "main": "<code>main</code> est toujours la scène des CLI – il ne peut être ni déplacé ni replié.",
             "left": "<code>left</code> peut contenir : Agents, Pipeline, Explorateur, Git, Plans.",
-            "right": "<code>right</code> peut contenir : Historique, Temps, Tokens, Planification, Messages, Aperçu.",
+            "right": "<code>right</code> peut contenir : Historique, Temps, Tokens, Flux, Planification, Messages, Aperçu.",
             "updown": "<code>up</code> et <code>down</code> peuvent accueillir Historique, Planification et Messages."
           },
           "p5": "Chaque emplacement a sa propre bande d’onglets et une flèche de repli ; replié, il devient une barre de 36 px de large (un clic sur une icône de la barre le déploie de nouveau). Les limites des emplacements peuvent être déplacées pour les redimensionner.",
@@ -6504,7 +6504,7 @@
               },
               "rail": {
                 "label": "Chapitre 7 · Barre de droite et Messages",
-                "text": "Le panneau de droite replié en barre : Historique, Tokens, Planification, Messages, Aperçu."
+                "text": "Le panneau de droite replié en barre : Historique, Tokens, Flux, Planification, Messages, Aperçu."
               }
             }
           },
@@ -8754,7 +8754,8 @@
     "view-mode-persona": "Persona — chaque volet est une personne dans un bureau ; sa posture montre ce qu'il fait",
     "plugin-backend-crash-loop": "Le plugin Navide « {name} » plante sans cesse. Navide continue de le redémarrer.",
     "all-types": "tous les types",
-    "confirm-title": "Confirmer"
+    "confirm-title": "Confirmer",
+    "flow": "Flux"
   },
   "layout": {
     "expand": "Développer le panneau",
@@ -14229,5 +14230,56 @@
     "error-failed": "La modification n’a pas abouti.",
     "error-send": "Envoi impossible. Réessayez.",
     "open-document": "Ouvrir le document"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} étapes en parallèle",
+    "load-failed": "Impossible de charger les étapes de ce pipeline",
+    "reload": "Réessayer",
+    "empty-starting": "L'exécution démarre",
+    "empty-title": "Aucun pipeline n'a encore été exécuté ici",
+    "empty-hint": "Lancez-en un depuis l'onglet Pipeline : ses étapes s'afficheront ici.",
+    "retry": "Relancer cette étape",
+    "retry-wait": "Vous pourrez la relancer une fois l'exécution arrêtée.",
+    "open-pane": "Ouvrir son terminal",
+    "open-graph": "Ouvrir le graphe complet",
+    "next-failure": "Étape en échec suivante",
+    "view": "Affichage",
+    "view-graph": "Étapes",
+    "view-time": "Temps",
+    "minutes": "min",
+    "headline": {
+      "gate": "{name} attend votre approbation",
+      "failed-one": "{name} a échoué",
+      "failed-in": "{name} : {count} en échec",
+      "failed-many": "{count} étapes ont échoué",
+      "done": "Tout est terminé",
+      "stopped": "L'exécution s'est arrêtée avant la fin",
+      "finishing": "Finalisation",
+      "running": "{name} est en cours"
+    },
+    "sub": {
+      "done": "{total} étapes en {time}.",
+      "longest": "La plus longue : {name}.",
+      "total": "{total} étapes.",
+      "step": "Étape {n} sur {total}.",
+      "passed": "{ok} sur {count} terminées.",
+      "gate-elsewhere": "Approuvez dans la fenêtre qui exécute ce pipeline."
+    },
+    "count": {
+      "bad": "{n} en échec",
+      "live": "{n} en cours",
+      "await": "{n} à approuver",
+      "todo": "{n} à venir",
+      "ok": "{n} terminées",
+      "off": "{n} ignorées"
+    },
+    "detail": {
+      "status": "État",
+      "tries": "Tentatives",
+      "took": "Durée",
+      "error": "Erreur complète",
+      "output": "Sortie",
+      "summary": "Résumé"
+    }
   }
 }

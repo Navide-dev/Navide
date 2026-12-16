@@ -69,6 +69,7 @@ const QUOTED_LABELS: ReadonlyArray<{ key: string; params?: Record<string, string
   { key: 'label.history' },
   { key: 'label.time' },
   { key: 'label.tokens' },
+  { key: 'label.flow' },
   { key: 'label.tasker' },
   { key: 'label.messages' },
   { key: 'label.preview' },
