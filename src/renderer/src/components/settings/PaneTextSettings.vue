@@ -5,6 +5,7 @@
 import { computed, onMounted, ref, type Ref } from 'vue'
 import { useTheme } from '@navide/plugin-ui/foundation'
 import { readXtermTheme } from '@navide/plugin-ui'
+import { isMacPlatform } from '@navide/plugin-ui/shared'
 import {
   chatFontSize,
   chatFontStack,
@@ -148,7 +149,7 @@ const groups = computed<Group[]>(() => [
 <template>
   <SettingsSection :label="$t('settings.section.pane-text')">
     <div class="pt" data-settings-section="appearance-pane-text">
-      <p class="pt-hint">{{ $t('settings.appearance.pane-text-hint') }}</p>
+      <p class="pt-hint">{{ $t('settings.appearance.pane-text-hint', isMacPlatform() ? { keys: '⌘= / ⌘-', reset: '⌘0' } : { keys: 'Ctrl+= / Ctrl+-', reset: 'Ctrl+0' }) }}</p>
       <div class="pt-groups">
         <div v-for="g in groups" :key="g.id" class="pt-group" :data-testid="`pane-text-${g.id}`">
           <h3 class="pt-group-title">{{ $t(g.title) }}</h3>

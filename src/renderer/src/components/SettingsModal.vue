@@ -13,7 +13,7 @@ import { MCP_CATALOG, isMcpInstalled, type McpCatalogEntry } from '../data/mcpCa
 import { AVAILABLE_UI_LOCALES, isBetaUiLocale, useNotify, useTheme, vTruncate } from '@navide/plugin-ui/foundation'
 import { useSettings } from '../composables/useSettings'
 import { usePairingState } from '../composables/usePairingState'
-import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import { isMacPlatform, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import {
   chooseLaunchCommand,
   cliPermissionKey,
@@ -5371,7 +5371,7 @@ watch(activeTab, (tab) => {
               <SettingRow
                 data-settings-section="appearance-ui-scale"
                 :title="$t('settings.appearance.ui-scale')"
-                :description="$t('settings.appearance.ui-scale-hint')"
+                :description="$t('settings.appearance.ui-scale-hint', { keys: isMacPlatform() ? '⌘= / ⌘-' : 'Ctrl+= / Ctrl+-' })"
               >
                 <template #control>
                   <select :value="uiScaleModel" @change="onUiScaleChange(($event.target as HTMLSelectElement).value)">

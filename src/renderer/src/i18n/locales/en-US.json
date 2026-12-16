@@ -2437,7 +2437,7 @@
       "language-display": "Display language",
       "language-system": "Follow system",
       "ui-scale": "Interface scale",
-      "ui-scale-hint": "Scale the whole interface — text, icons, and spacing — in every window. Separate from the terminal and editor font sizes, which keep their own ⌘= / ⌘- shortcuts.",
+      "ui-scale-hint": "Scale the whole interface — text, icons, and spacing — in every window. Separate from pane and editor font sizes: {keys} changes conversation text in the Formatted view, and each one's own size in the terminal and editor.",
       "restore-windows": "Restore windows",
       "restore-windows-hint": "Reopen the workspace windows you had open when you last quit.",
       "restore-windows-label": "Reopen windows on next launch",
@@ -2473,7 +2473,7 @@
         "light": "Light",
         "high-contrast": "High contrast"
       },
-      "pane-text-hint": "In the Formatted view, ⌘= / ⌘- resize conversation text; in the Terminal tab, code and terminal text. ⌘0 restores the default.",
+      "pane-text-hint": "In the Formatted view, {keys} resize conversation text; in the Terminal tab, code and terminal text. {reset} restores the default.",
       "pane-text-chat": "Conversation text",
       "pane-text-chat-hint": "Conversations and live screens in the Formatted view.",
       "pane-text-code": "Code & terminal",
