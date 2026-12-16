@@ -1192,12 +1192,14 @@ class CredentialVault:
                 f"{len(command.encode('utf-8'))}-byte value exceeds the security -i line limit"
             )
         else:
-            # The one exception (commander decision, 2026-12-16, pending a
+            # The two exceptions (commander decision, 2026-12-16, pending a
             # VM-verified Security.framework replacement): Claude Code's own
-            # live item, which it reads verbatim and so cannot be split. Past
-            # the `security -i` line the value goes on the argv, hex-encoded,
-            # as Claude Code itself does for the same item. Only write_live's
-            # claude branch passes ``argv_hex_if_oversized``.
+            # items, which it reads verbatim and so cannot be split — the live
+            # item and an account dir's path-hashed item. Past the
+            # `security -i` line the value goes on the argv, hex-encoded, as
+            # Claude Code itself does for the same items. Only write_live's
+            # claude branch and write_claude_login pass
+            # ``argv_hex_if_oversized``.
             log.warning(
                 "keychain write %s: %d-byte command exceeds the security -i "
                 "line limit; using argv",
@@ -2642,7 +2644,11 @@ class CredentialVault:
             return
         directory = self.prepare_account_dir(slot)
         if self._is_macos:
-            self._keychain_write(self.claude_login_service(slot), creds.secret)
+            # The second caller allowed the argv fallback (see _keychain_write):
+            # Claude Code reads this account dir's item verbatim.
+            self._keychain_write(
+                self.claude_login_service(slot), creds.secret, argv_hex_if_oversized=True
+            )
         else:
             # Plain, owner-only: Claude Code reads this file itself. The
             # vault's own wrapped format (DPAPI on Windows) would leave the
