@@ -407,9 +407,27 @@ def _note_auto(payload: dict[str, Any]) -> None:
         _auto["pending"].add(key)
         return
     _auto["pending"].discard(key)
-    _merge(_auto["outcomes"], payload["workspace_path"], payload)
+    _merge(_auto["outcomes"], payload["workspace_path"], _bounded(payload))
     if not _auto["pending"]:
         _auto["settle"] = loop.create_task(_finalize_auto_later(AUTO_REPORT_SETTLE_S))
+
+
+#: An update no chat asked for has no remembered pane list to check a window's names
+#: against, so each outcome is bounded before it can reach the chat.
+AUTO_NAMES_MAX = 50
+AUTO_NAME_LEN_MAX = 80
+
+
+def _bounded(payload: dict[str, Any]) -> dict[str, Any]:
+    """A pane counts as back only when it is registered in that workspace now (a
+    resumed pane is live); names are cut to AUTO_NAME_LEN_MAX, at most AUTO_NAMES_MAX."""
+    from .. import agent_messaging
+
+    live = {p.name for p in agent_messaging.list_panes(payload["workspace_path"])}
+    resumed = [n for n in payload.get("resumed") or [] if isinstance(n, str) and n in live]
+    failed = [{**f, "name": str(f.get("name"))[:AUTO_NAME_LEN_MAX]}
+              for f in payload.get("failed") or [] if isinstance(f, dict) and f.get("name")]
+    return {"resumed": resumed[:AUTO_NAMES_MAX], "failed": failed[:AUTO_NAMES_MAX]}
 
 
 async def _finalize_auto_later(delay: float) -> None:
