@@ -129,6 +129,12 @@ final class SettingsTests: XCTestCase {
         guard case .confirmOpened(let one)? = sessionEvent(["type": "mobile.confirm", "deviceId": "d", "confirmId": "gate:x", "title": "T",
                                                              "items": [["id": "i0", "label": "A"]], "expiresAt": 10, "selectable": true]) else { return XCTFail() }
         XCTAssertFalse(one.selectable)
+        XCTAssertFalse(card.destructive)
+        for (value, red) in [(true, true), (false, false), ("true", false), (1, false)] as [(Any, Bool)] {
+            guard case .confirmOpened(let c)? = sessionEvent(["type": "mobile.confirm", "deviceId": "d", "confirmId": "c-revoke", "title": "T",
+                                                               "expiresAt": 10, "destructive": value]) else { return XCTFail() }
+            XCTAssertEqual(c.destructive, red, "only a JSON true makes Approve red: \(value)")
+        }
         XCTAssertEqual(sessionEvent(["type": "mobile.confirm.cleared", "deviceId": "d", "confirmId": "gate:abc", "outcome": "decided_elsewhere"]),
                        .confirmCleared(deviceId: "d", confirmId: "gate:abc", outcome: "decided_elsewhere"))
     }

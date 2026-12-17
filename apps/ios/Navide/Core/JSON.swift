@@ -2,7 +2,7 @@ import Foundation
 
 typealias JSONObject = [String: Any]
 
-private func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
+func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
 
 func parseFrame(_ text: String) -> JSONObject? {
     guard let data = text.data(using: .utf8),
