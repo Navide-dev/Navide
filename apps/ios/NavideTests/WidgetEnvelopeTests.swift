@@ -34,7 +34,7 @@ private struct FakeComputer {
     func envelope(id: String, kind: String, rev: Int64, body: String, agent: String = "release · codex",
                   wid: String? = nil, signAgent: String? = nil, by: String? = nil) -> JSONObject {
         let wid = wid ?? key.hid("widget:" + id), by = by ?? deviceId
-        let sig = toBase64Url(Ed25519.sign(seed: seed, message: widgetSignedMessage(by: by, wid: wid, kind: kind, rev: rev, body: body, agent: signAgent ?? agent)))
+        let sig = toBase64Url(Ed25519.sign(seed: seed, message: widgetSignedMessage(by: by, wid: wid, ke: ke, kind: kind, rev: rev, body: body, agent: signAgent ?? agent)))
         let payload = try! JSONSerialization.data(withJSONObject: ["id": id, "body": body, "by": by, "agent": agent, "sig": sig])
         let s = seal(key.key, payload, aad: widgetEnvelopeAAD(wid: wid, ke: ke, kind: kind, rev: rev))
         return ["wid": wid, "ke": ke, "kind": kind, "rev": rev, "nonce": s.nonce, "ct": s.ct]
@@ -44,6 +44,13 @@ private struct FakeComputer {
         let pub = toBase64Url(Array(dataPriv.publicKey.rawRepresentation))
         let s = seal(key.key, dataPriv.rawRepresentation, aad: "navide/widget-datakey/v1\n\(ke)\n\(pub)")
         return ["ke": ke, "pub": pub, "nonce": s.nonce, "ct": s.ct]
+    }
+
+    /// The account's notice of this epoch's data public key, signed by the account signing key.
+    func notice(signWith: [UInt8]? = nil) -> JSONObject {
+        let pub = toBase64Url(Array(dataPriv.publicKey.rawRepresentation))
+        let sig = Ed25519.sign(seed: signWith ?? accountSeed, message: utf8("navide/widget-datakey-notice/v1\n\(ke)\n\(pub)"))
+        return ["ke": ke, "pub": pub, "sig": toBase64Url(sig)]
     }
 
     /// What an outside writer does: it holds only the data public key and the kid.
@@ -228,7 +235,7 @@ final class WidgetEnvelopeTests: XCTestCase {
         guard case .opened(let w) = openWidgetEnvelope(e, key: computer.key, ke: 1, desktops: []) else { return XCTFail() }
         XCTAssertEqual(w.by, "phone:phone-1")
         XCTAssertTrue(verifySignature(publicKey: phone.signingKey,
-                                      message: widgetSignedMessage(by: w.by, wid: e.wid, kind: "removed", rev: e.rev, body: w.body, agent: w.agent),
+                                      message: widgetSignedMessage(by: w.by, wid: e.wid, ke: e.ke, kind: "removed", rev: e.rev, body: w.body, agent: w.agent),
                                       signature: str(((try JSONSerialization.jsonObject(with: Data(widgetOpen(computer.key.key, nonce: e.nonce!, ct: e.ct!,
                                           aad: widgetEnvelopeAAD(wid: e.wid, ke: 1, kind: "removed", rev: e.rev))!))) as! JSONObject)["sig"])!))
         // Not yet accepted: sent again on the next connection, also after a restart.
@@ -330,11 +337,15 @@ final class WidgetEnvelopeTests: XCTestCase {
         // Removed during the rotation: refused with `rotating`, so it stays pending.
         let removal = try XCTUnwrap(s.remove("waiting-panes"))
         XCTAssertTrue(s.handle(["type": "error", "code": "rotating", "reqId": str(removal["reqId"])!]).isEmpty)
-        // The new epoch shows up before the grant: nothing of it is applied, and K is asked for.
-        let ask = s.handle(["type": "mobile.widgets.changed", "cursor": 4, "envelopes": [r.envelope(id: "build-status", kind: "def", rev: 2, body: try fixture("build-status"))]])
-        XCTAssertEqual(ask.map { str($0["type"]) }, ["mobile.widgetKey.request"])
-        XCTAssertEqual(s.state.newerKe, 2)
+        // Envelopes of the new epoch before the grant: nothing is applied, and their ke proves nothing.
+        XCTAssertTrue(s.handle(["type": "mobile.widgets.changed", "cursor": 4, "envelopes": [r.envelope(id: "build-status", kind: "def", rev: 2, body: try fixture("build-status"))]]).isEmpty)
+        XCTAssertNil(s.state.newerKe)
         XCTAssertEqual(s.store.meta("build-status")?.updatedAt, 1)
+        // The account's signed notice does: the phone asks the relay for its grant.
+        let fetch = s.handle(["type": "mobile.widgets", "cursor": 4, "dataKeyNotice": r.notice()])
+        XCTAssertEqual(fetch.map { str($0["type"]) }, ["mobile.widgetKey.fetch"])
+        XCTAssertEqual(millis(fetch[0]["ke"]), 2)
+        XCTAssertEqual(s.state.newerKe, 2)
 
         // The grant the rotation made ahead of time for this phone's exchange key.
         let out = s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
@@ -343,6 +354,7 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertNil(s.state.newerKe)
         XCTAssertEqual(out.map { str($0["type"]) }, ["mobile.widget.remove", "mobile.widgets.sync"])
         XCTAssertEqual(millis(out[1]["cursor"]), 0)
+        XCTAssertEqual(out[1]["reset"] as? Bool, true)
         // The pending removal now goes under the new K and wid.
         let resealed = try XCTUnwrap(WidgetEnvelope(json: out[0]["envelope"]))
         XCTAssertEqual(resealed.ke, 2)
@@ -407,10 +419,12 @@ final class WidgetEnvelopeTests: XCTestCase {
 
     func testOnlyAPinnedComputerSetsTheAccountSigningKey() throws {
         let s = sync(key: heldKey)
-        // The relay says the account moved on: ask the paired computer.
-        let ask = s.handle(["type": "error", "code": "stale_key", "ke": 2, "reqId": "x"])
-        XCTAssertEqual(ask.map { str($0["type"]) }, ["mobile.widgetKey.request"])
         let r = computer.rotated()
+        // The relay says the account moved on, with the signed notice: fetch the grant; none held, ask the paired computer.
+        let fetch = s.handle(["type": "error", "code": "stale_key", "reqId": "x", "ke": 2, "dataKeyNotice": r.notice()])
+        XCTAssertEqual(fetch.map { str($0["type"]) }, ["mobile.widgetKey.fetch"])
+        let ask = s.handle(["type": "error", "code": "not_found", "reqId": str(fetch[0]["reqId"])!])
+        XCTAssertEqual(ask.map { str($0["type"]) }, ["mobile.widgetKey.request"])
         // Even the pinned computer cannot change the account signing key this phone holds.
         XCTAssertTrue(s.handle(r.grant(ask[0], phoneId: "phone-1", accountSignPub: toBase64Url(Ed25519.publicKey(seed: randomBytes(32))))).isEmpty)
         XCTAssertFalse(s.handle(r.grant(ask[0], phoneId: "phone-1")).isEmpty)
@@ -430,7 +444,17 @@ final class WidgetEnvelopeTests: XCTestCase {
         var clock: Int64 = 1_797_000_000_000
         let s = sync(key: heldKey, now: { clock })
         let r = computer.rotated()
-        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "values": [r.value("kv:ci/main", rev: 5, "1")]])
+        // A ke the relay wrote on a value, or a notice not signed by the account key, records nothing.
+        var far = r
+        far.ke = 99
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "values": [far.value("kv:ci/main", rev: 5, "1")], "dataKeyNotice": far.notice(signWith: randomBytes(32))])
+        _ = s.handle(["type": "error", "code": "stale_key", "reqId": "x", "ke": 99, "dataKeyNotice": far.notice(signWith: randomBytes(32))])
+        XCTAssertNil(s.state.newerKe)
+        clock += widgetStaleKeyLimit
+        XCTAssertFalse(s.needsResync)
+        // A signed notice for a later epoch than the grant that comes: changing over still clears it.
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "dataKeyNotice": far.notice()])
+        XCTAssertEqual(s.state.newerKe, 99)
         XCTAssertFalse(s.needsResync)
         clock += widgetStaleKeyLimit - 1
         XCTAssertFalse(s.needsResync)
@@ -438,5 +462,21 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(s.needsResync)
         _ = s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
         XCTAssertFalse(s.needsResync)
+        XCTAssertNil(s.state.newerKe)
+        XCTAssertNil(s.state.newerKeSince)
+    }
+
+    func testARemovalRefusedDuringARotationGoesAgainAfterAMinute() throws {
+        var clock: Int64 = 1_797_000_000_000
+        let s = sync(key: heldKey, now: { clock })
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status"))]])
+        let frame = try XCTUnwrap(s.remove("build-status"))
+        _ = s.handle(["type": "error", "code": "rotating", "reqId": str(frame["reqId"])!])
+        clock += 59_999
+        XCTAssertTrue(s.tick().isEmpty)
+        clock += 1
+        // The rotation ended without a commit: the same K, so the same frame goes again.
+        XCTAssertEqual(s.tick().map { str($0["reqId"]) }, [str(frame["reqId"])])
+        XCTAssertTrue(s.tick().isEmpty)
     }
 }

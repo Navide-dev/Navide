@@ -150,8 +150,17 @@ enum WidgetEnvelopeCheck: Equatable {
     case rejected
 }
 
-func widgetSignedMessage(by: String, wid: String, kind: String, rev: Int64, body: String, agent: String) -> [UInt8] {
-    utf8(["navide/widget-sig/v1", by, wid, kind, String(rev), sha256hex(body), agent].joined(separator: "\n"))
+func widgetSignedMessage(by: String, wid: String, ke: Int64, kind: String, rev: Int64, body: String, agent: String) -> [UInt8] {
+    utf8(["navide/widget-sig/v1", by, wid, String(ke), kind, String(rev), sha256hex(body), agent].joined(separator: "\n"))
+}
+
+/// The `ke` of a `dataKeyNotice` `{ke, pub, sig}` signed by the account signing key; nil otherwise.
+/// The only evidence a phone takes that a newer key epoch exists: the relay can write any `ke` elsewhere.
+func verifiedNoticeKe(_ notice: Any?, accountSignPub: String) -> Int64? {
+    guard let o = notice as? JSONObject, let ke = millis(o["ke"]), let pub = str(o["pub"]), let sig = str(o["sig"]),
+          verifySignature(publicKey: accountSignPub, message: utf8(["navide/widget-datakey-notice/v1", String(ke), pub].joined(separator: "\n")),
+                          signature: sig) else { return nil }
+    return ke
 }
 
 /// Opens `e` under K of epoch `ke`; an envelope of another epoch is rejected. A computer's
@@ -171,7 +180,7 @@ func openWidgetEnvelope(_ e: WidgetEnvelope, key: WidgetContentKey, ke: Int64, d
         return e.kind == "removed" ? .opened(OpenedWidgetEnvelope(id: id, kind: e.kind, body: body, by: by, agent: agent)) : .rejected
     }
     guard let signer = desktops.first(where: { $0.deviceId == by })?.signingKey ?? certified[by] else { return .unknownComputer(by) }
-    guard verifySignature(publicKey: signer, message: widgetSignedMessage(by: by, wid: e.wid, kind: e.kind, rev: e.rev, body: body, agent: agent),
+    guard verifySignature(publicKey: signer, message: widgetSignedMessage(by: by, wid: e.wid, ke: e.ke, kind: e.kind, rev: e.rev, body: body, agent: agent),
                           signature: sig) else { return .rejected }
     return .opened(OpenedWidgetEnvelope(id: id, kind: e.kind, body: body, by: by, agent: agent))
 }
@@ -200,7 +209,7 @@ func widgetKVInfo(kid: String, rev: Int64) -> String { "navide/widget-kv/v1\n\(k
 /// The phone's own `removed` envelope, sealed under K and signed with its pairing key.
 func sealWidgetRemoval(id: String, rev: Int64, key: WidgetContentKey, ke: Int64, phoneId: String, sign: ([UInt8]) -> String) -> JSONObject? {
     let wid = key.hid("widget:" + id), by = "phone:" + phoneId, body = "{}"
-    let sig = sign(widgetSignedMessage(by: by, wid: wid, kind: "removed", rev: rev, body: body, agent: ""))
+    let sig = sign(widgetSignedMessage(by: by, wid: wid, ke: ke, kind: "removed", rev: rev, body: body, agent: ""))
     guard let payload = try? JSONSerialization.data(withJSONObject: ["id": id, "body": body, "by": by, "agent": "", "sig": sig]),
           let box = try? AES.GCM.seal(payload, using: key.key, authenticating: Data(widgetEnvelopeAAD(wid: wid, ke: ke, kind: "removed", rev: rev).utf8)) else { return nil }
     return ["wid": wid, "ke": ke, "kind": "removed", "rev": rev, "nonce": toBase64Url(Array(box.nonce)), "ct": toBase64Url(Array(box.ciphertext + box.tag))]
@@ -223,7 +232,7 @@ struct WidgetSyncState: Codable, Equatable {
     var pendingRemoves: [String: String] = [:]
     /// The widget id of each pending removal, to seal it again after a rotation.
     var removeIds: [String: String]?
-    /// A newer key epoch seen (in an envelope, a value or `stale_key`) with no grant for it yet, and since when.
+    /// A newer key epoch shown by a signed `dataKeyNotice`, with no grant for it yet, and since when.
     var newerKe: Int64?
     var newerKeSince: Int64?
     /// The next `mobile.widgets` replaces everything (after changing over to a new K).
@@ -249,8 +258,11 @@ final class AgentWidgetSync {
     private let exchange: Curve25519.KeyAgreement.PrivateKey
     private let saveKey: (HeldWidgetKey) -> Void
     private let now: () -> Int64
-    /// The one open key request.
+    /// The one open key request to a computer, and the one open grant fetch from the relay.
     private var keyRequest: (reqId: String, deviceId: String)?
+    private var fetch: (reqId: String, ke: Int64)?
+    /// Removals refused with `rotating`, by reqId, and when.
+    private var refusedRotating: [String: Int64] = [:]
     /// Widgets signed by a computer this phone has not paired with, by computer.
     private(set) var unknownComputers: Set<String> = []
     /// Called after anything the widgets show changed.
@@ -283,38 +295,55 @@ final class AgentWidgetSync {
     func start() -> [JSONObject] {
         let removes = state.pendingRemoves.keys.sorted().compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
         guard key != nil else { return keyRequestFrame().map { [$0] } ?? [] }
-        return removes + [syncFrame()] + (state.newerKe != nil ? keyRequestFrame().map { [$0] } ?? [] : [])
+        return removes + [syncFrame()] + (fetchFrame().map { [$0] } ?? [])
+    }
+
+    /// Called about once a minute while connected: removals refused with `rotating` go again
+    /// after 60 seconds, under the K held then (a rotation may also end without a commit).
+    func tick() -> [JSONObject] {
+        let due = refusedRotating.filter { now() - $0.value >= 60_000 }.keys.sorted()
+        for reqId in due { refusedRotating.removeValue(forKey: reqId) }
+        return due.compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
     }
 
     func handle(_ f: JSONObject) -> [JSONObject] {
         switch str(f["type"]) {
         case "mobile.widgetKey": return takeKey(f)
         case "error":
-            if let r = keyRequest, str(f["reqId"]) == r.reqId { keyRequest = nil }
-            // Written for an older epoch than the account's: fetch the new K. A removal
-            // refused with `rotating` or `stale_key` stays pending and is sealed again then.
-            if str(f["code"]) == "stale_key", let ke = millis(f["ke"]), noteNewer(ke) {
+            let reqId = str(f["reqId"]), code = str(f["code"])
+            if let r = keyRequest, reqId == r.reqId { keyRequest = nil }
+            // The relay holds no grant for this phone: ask a paired computer.
+            if let r = fetch, reqId == r.reqId {
+                fetch = nil
+                return code == "not_found" ? keyRequestFrame().map { [$0] } ?? [] : []
+            }
+            if code == "rotating", let reqId, state.pendingRemoves[reqId] != nil { refusedRotating[reqId] = now() }
+            // Written for an older epoch than the account's: fetch the new K once the notice
+            // checks out. A refused removal stays pending and is sealed again after the change-over.
+            if code == "stale_key", noteNewer(f["dataKeyNotice"]) {
                 save()
-                return keyRequestFrame().map { [$0] } ?? []
+                return fetchFrame().map { [$0] } ?? []
             }
             return []
         case "mobile.widgets":
             guard key != nil, let cursor = millis(f["cursor"]) else { return [] }
-            let newer = apply(f)
+            apply(f)
             if flag(f["reset"]) || state.resetNext == true { dropAllBut(f); state.resetNext = nil }
             state.cursor = cursor
+            let newer = noteNewer(f["dataKeyNotice"])
             save()
-            return newer ? keyRequestFrame().map { [$0] } ?? [] : []
+            return newer ? fetchFrame().map { [$0] } ?? [] : []
         case "mobile.widgets.changed":
             guard key != nil, let cursor = millis(f["cursor"]), cursor > state.cursor else { return [] }
             if cursor > state.cursor + 1 { return [syncFrame()] }
-            let newer = apply(f)
+            apply(f)
             state.cursor = cursor
             save()
-            return newer ? keyRequestFrame().map { [$0] } ?? [] : []
+            return []
         case "mobile.widget.remove.accepted":
             if let reqId = str(f["reqId"]), state.pendingRemoves.removeValue(forKey: reqId) != nil {
                 state.removeIds?.removeValue(forKey: reqId)
+                refusedRotating.removeValue(forKey: reqId)
                 save()
             }
             return []
@@ -346,7 +375,20 @@ final class AgentWidgetSync {
         return frame
     }
 
-    private func syncFrame() -> JSONObject { ["type": "mobile.widgets.sync", "reqId": newNonce(), "cursor": state.cursor] }
+    /// Catches up from the cursor; from scratch, asking for a reset, right after a change-over.
+    private func syncFrame() -> JSONObject {
+        var f: JSONObject = ["type": "mobile.widgets.sync", "reqId": newNonce(), "cursor": state.cursor]
+        if state.resetNext == true { f["reset"] = true }
+        return f
+    }
+
+    /// Asks the relay for the grant a rotation left for this phone, for the newer epoch recorded.
+    private func fetchFrame() -> JSONObject? {
+        guard let ke = state.newerKe, fetch == nil, keyRequest == nil else { return nil }
+        let reqId = newNonce()
+        fetch = (reqId, ke)
+        return ["type": "mobile.widgetKey.fetch", "reqId": reqId, "ke": ke]
+    }
 
     /// Asks a paired computer for the current K; at most one request is open.
     private func keyRequestFrame() -> JSONObject? {
@@ -358,9 +400,10 @@ final class AgentWidgetSync {
                 "sig": sign(widgetKeyRequestMessage(reqId: reqId, phoneId: phoneId, deviceId: desktop.deviceId, xpub: xpub, sentAt: sentAt))]
     }
 
-    /// Records a key epoch newer than the one held; true the first time it is seen.
-    private func noteNewer(_ ke: Int64) -> Bool {
-        guard ke > (held?.ke ?? 0), ke > (state.newerKe ?? 0) else { return false }
+    /// Records a newer key epoch from a `dataKeyNotice` the account signing key signed; true the first time.
+    private func noteNewer(_ notice: Any?) -> Bool {
+        guard let h = held, let ke = verifiedNoticeKe(notice, accountSignPub: h.accountSignPub),
+              ke > h.ke, ke > (state.newerKe ?? 0) else { return false }
         state.newerKe = ke
         if state.newerKeSince == nil { state.newerKeSince = now() }
         return true
@@ -397,10 +440,12 @@ final class AgentWidgetSync {
         let changingOver = held != nil
         let pending = state.removeIds ?? [:]
         keyRequest = nil
+        fetch = nil
         // The old K is gone from here on: nothing sealed under it is opened again.
         held = HeldWidgetKey(k: Array(raw), ke: ke, accountSignPub: accountSignPub, certified: certified)
         saveKey(held!)
-        if (state.newerKe ?? 0) <= ke { state.newerKe = nil; state.newerKeSince = nil }
+        state.newerKe = nil
+        state.newerKeSince = nil
         if changingOver {
             state.values = [:]
             state.dataKey = nil
@@ -409,31 +454,25 @@ final class AgentWidgetSync {
             // Removals the relay does not hold yet are sealed again under the new K and wid.
             state.pendingRemoves = [:]
             state.removeIds = nil
+            refusedRotating = [:]
             for id in pending.keys.sorted().compactMap({ pending[$0] }) { _ = removalFrame(id) }
         }
         save()
         return start()
     }
 
-    /// Applies what the relay sent; true when it showed a newer key epoch for the first time.
-    private func apply(_ f: JSONObject) -> Bool {
-        guard let key, let ke = held?.ke else { return false }
-        var newer = false
-        if let blob = WidgetDataKeyBlob(json: f["dataKey"]) {
-            if blob.ke == ke { state.dataKey = blob } else if noteNewer(blob.ke) { newer = true }
-        }
+    /// Applies what the relay sent. Anything of another epoch is dropped: its `ke` proves nothing.
+    private func apply(_ f: JSONObject) {
+        guard let key, let ke = held?.ke else { return }
+        if let blob = WidgetDataKeyBlob(json: f["dataKey"]), blob.ke == ke { state.dataKey = blob }
         let envelopes = ((f["envelopes"] as? [Any]) ?? []).compactMap(WidgetEnvelope.init(json:)).sorted { $0.rev < $1.rev }
-        for e in envelopes {
-            if e.ke == ke { applyEnvelope(e, key, ke) } else if noteNewer(e.ke) { newer = true }
-        }
-        for v in ((f["values"] as? [Any]) ?? []).compactMap(WidgetSealedValue.init(json:)) {
-            guard v.ke == ke else { if noteNewer(v.ke) { newer = true }; continue }
+        for e in envelopes where e.ke == ke { applyEnvelope(e, key, ke) }
+        for v in ((f["values"] as? [Any]) ?? []).compactMap(WidgetSealedValue.init(json:)) where v.ke == ke {
             guard v.rev > (state.values[v.kid]?.rev ?? -1), v.rev <= now() + widgetRevAhead else { continue }
             state.values[v.kid] = v
         }
         writeValues(key, ke)
         changed()
-        return newer
     }
 
     private func applyEnvelope(_ e: WidgetEnvelope, _ key: WidgetContentKey, _ ke: Int64) {
