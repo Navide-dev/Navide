@@ -301,8 +301,9 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
                   gate_actor: dict[str, Any] | None = None) -> dict[str, Any]:
     """An agent's change: applied (tier a), filed for the user (tier b) or refused.
 
-    A tier b change with ``user_instruction`` goes through the change gate
-    first (gate_bridge): the user's own instruction applies it at once."""
+    A tier b change goes through the change gate first (gate_bridge): the
+    user's own instruction applies it at once; with none, the card goes to
+    the user's chat too (Guard's stays the main window's)."""
     from . import app
 
     spec = reg.lookup(key)
@@ -333,7 +334,7 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
         return {"ok": True, "status": "applied", "key": spec.key, "previous": old, "value": new,
                 "change_id": row["id"]}
     routed = None
-    if user_instruction and gate_actor is not None:
+    if gate_actor is not None and (user_instruction or spec.key not in NEVER_FROM_A_CHAT):
         routed = await _route(spec, old, new, actor=actor, reason=reason, reverts=reverts,
                               user_instruction=user_instruction, gate_actor=gate_actor)
         if routed.answer is not None:
@@ -409,7 +410,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
         str(gate_actor.get("workspace") or ""), user_instruction, area=AREA,
         direct=direct, via_area=via_area, reject_area=reject_area,
     )
-    assert routed is not None  # user_instruction is set and setting.set is no trust kind
+    assert routed is not None  # setting.set is no trust kind
     return routed
 
 
