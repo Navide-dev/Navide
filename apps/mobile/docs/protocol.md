@@ -879,14 +879,71 @@ one with every change. It forwards a change at once to every connected
 device of the account and pushes the others. It never sees an id, a key, a
 title or any content.
 
+#### The phone's account
+
+The phone signs in in one of two ways:
+
+- before `mobile.hello`, in the computer link's envelope:
+  `{id, type:"auth.login", payload:{email, password}}` →
+  `{type:"auth.login.result", id, ok:true, payload:{memberId, displayName, email, token, tokenId, emailVerified}}`
+  or `{type:"auth.login.result", id, ok:false, error:{code, message}}`,
+  `code` `AUTH_REJECTED` (a wrong email and a wrong password get the same
+  answer) or `RATE_LIMITED`. It goes on the same `/ws` connection before
+  `mobile.hello`, or on a separate connection closed afterwards; it is never
+  followed by `auth.hello`.
+- after a completed `mobile.hello`, as a flat frame:
+  `{type:"mobile.account.login", reqId, email, password}` →
+  `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified, token, tokenId}`,
+  which binds the connection to the account at once.
+
+Both give the same kind of token, used as `accountToken` in later hellos.
+It keeps `token` in the Keychain (Android Keystore). After a successful
+`mobile.account.login` the connection acts as that account at once and gets
+`mobile.widgets.quota`; if it was signed in to another account, that
+account's token is revoked first. On every reconnect `mobile.hello` carries
+the token as `accountToken`, and `mobile.ready` carries `signedIn` (`true`
+or `false`); a bad `accountToken` does not block the hello, it only gives
+`signedIn:false`.
+
+- `{type:"mobile.account.status", reqId}` →
+  `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified}`
+  (no `token`, no `tokenId`);
+- `{type:"mobile.account.logout", reqId}` →
+  `{type:"mobile.account.loggedOut", reqId}`;
+- `{type:"mobile.account.delete", reqId, password}` →
+  `{type:"mobile.account.deleted", reqId}`. It also deletes the account's
+  widget data; when a paired computer belongs to the same account, the
+  relay closes that pairing's connection after the answer.
+
+Every `mobile.account.*` frame needs a completed `mobile.hello`. Errors are
+`{type:"error", code, reqId}` with `code` one of `auth_rejected` (wrong
+password), `rate_limited`, `signed_out` (`status`, `logout` or `delete`
+while not signed in) or `bad_request`. A phone never sends `auth.hello`: it
+registers the device as a computer. It never opens a second connection for
+its account either.
+
+Signing out: a phone signs out only by sending `mobile.account.logout`.
+Leaving `accountToken` out of the next hello is not a sign-out (the token
+stays valid). Logout revokes the token and marks the phone as leaving, which
+starts a key rotation (see "Key rotation"). A phone that signs out while
+offline clears its widgets and keys at once and keeps the token only as a
+pending logout; on its next connection it sends `mobile.hello` with that
+`accountToken`, then `mobile.account.logout`, and deletes the token after
+`mobile.account.loggedOut` or `signed_out`.
+
 All frames below need a session. Phone → relay frames carry `reqId` (1–64
 characters, new for every frame) and get `{type:"error", code, reqId}` on
 failure, `code` one of `bad_request`, `unavailable` (the relay could not
 store it; send it again), `desktop_offline`, `not_found`, `signed_out`,
+`auth_rejected`,
 `rotating` (a key rotation is under way; see "Key rotation") or `stale_key`
 (written for an older key epoch). Every error has this one shape; `stale_key`
 adds `ke` and `dataKeyNotice`: `{type:"error", code:"stale_key", reqId, ke,
 dataKeyNotice}`.
+
+An envelope a phone sends has exactly the fields `wid`, `ke`, `kind`, `rev`,
+`nonce`, `ct`; any other is `bad_request`. `wid` is 43 base64url characters,
+`nonce` 16, and an envelope is at most 64 KiB.
 
 Computer → relay frames (`widget.*`) also carry `reqId`, but a refusal comes
 in the computer link's reply envelope, `{ok:false, reqId, error:{code,
@@ -965,9 +1022,12 @@ It asks:
 `navide/mobile-widget-key/v1\n<reqId>\n<phoneId>\n<deviceId>\n<xpub>\n<sentAt>`,
 where `phoneId` is the phone's id from pairing; the relay stamps it from the
 authenticated connection, never from the frame. The relay forwards it to
-that computer (`desktop_offline` if it is not connected). The computer
-answers only a phone it is paired with that is not leaving (below), and
-adds it to the phone list:
+that computer with that `phoneId` added (`desktop_offline` if it is not
+connected). The computer answers only a phone it is paired with that is not
+leaving (below), and adds it to the phone list. It answers the relay with
+`{type:"mobile.widgetKey", phoneId, reqId, ke, epk, nonce, ct, sig, accountSignPub, grantBy?}`;
+the relay drops `phoneId`, adds the computer's `deviceId` and forwards it
+to that phone:
 
 `{type:"mobile.widgetKey", reqId, deviceId, ke, epk, nonce, ct, sig, accountSignPub, grantBy?}`,
 where `ct` is `K` under HKDF-SHA256(X25519(epk, xpub's private half), salt
@@ -991,7 +1051,8 @@ signed in to gets the same `{type:"error", code:"not_found", reqId}`.
 A device that loses access must not read what comes after, so `K` and the
 data key pair are replaced every time a phone leaves: it is unpaired from a
 computer (on the phone or on the computer, or the computer revokes it), it
-signs out of Navide Cloud, or its device token is revoked. A computer that
+signs out of Navide Cloud (by `mobile.account.logout` only, see "The
+phone's account"), or its device token is revoked. A computer that
 signs out or is removed triggers one too.
 
 A computer that can no longer be trusted (lost, stolen) held `R`, the
@@ -1167,9 +1228,12 @@ Relay checks, each refusal in the computer error format:
 **Removing.** A computer leaves when the user removes it on another computer
 of the account, when it signs out, or when its device is revoked. It held
 `R`, so every removal is a rotation that also replaces `R`. Removing a
-computer also revokes its device token through the existing
-`auth.token.revoke`, so it cannot connect again under a new `deviceId`
-(this changes the computer's "remove computer" screen, pending a mockup).
+computer also revokes its device token, so it cannot connect again under a
+new `deviceId`: the removing computer finds the computer's `tokenId` with
+`auth.tokens.list`, then calls `auth.token.revoke {tokenId, password?}`,
+which revokes a token of another device of the same account (a device
+revokes its own token with `auth.logout`). This changes the computer's
+"remove computer" screen, pending a mockup.
 The relay learns of it, refuses the leaving computer's widget frames from
 then on with `REVOKED`, and sends `{type:"widget.rotate.needed", leaving,
 leavingComputers:[deviceId…]}` as for a phone. A remaining computer takes
@@ -1245,9 +1309,13 @@ Open questions, pending user decision (mockups):
 After `mobile.ready` the phone catches up:
 
 `{type:"mobile.widgets.sync", reqId, cursor}` (`cursor` 0 the first time) →
-`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], dataKey, dataKeyNotice}`
+`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], reset?, more?, dataKey?, dataKeyNotice?}`
 with every envelope and value changed after `cursor` (all of them for 0) and
-the new `cursor` to keep. `Envelope` is `{wid, ke, kind, rev, nonce, ct}` and
+the new `cursor` to keep. The answer comes in pages: with `more:true` the
+phone asks for the next page with the `cursor` it got. A `cursor` too old
+(below), a `cursor` ahead of the relay, or `reset:true` all start again from
+0, marked `reset:true`. The phone applies a reset's deletions and saves the
+`cursor` only after the last page (no `more`). `Envelope` is `{wid, ke, kind, rev, nonce, ct}` and
 `Value` is `{kid, ke, rev, epk, nonce, ct}` exactly as published (one
 without `ke` is dropped); `dataKey` is present when it changed, and
 `dataKeyNotice` is the account's current one. A phone whose `cursor` is older
@@ -1275,7 +1343,12 @@ the computer answers `widget.removed.ack {reqId}` (kept 30 days). A computer
 that pairs with that phone checks `sig` and then tells the agent the widget
 was removed; it ignores the envelope otherwise. As for unpairing, only
 `accepted` proves the removal arrived; the phone keeps the frame and sends it
-again otherwise. The relay never makes a removal of its own.
+again otherwise, with the same `reqId`: a removal the relay could not store
+is answered `unavailable`, and a resend of one already stored is answered
+`accepted` again. The relay never makes a removal of its own. The envelope's
+`ct` is at most 4 KiB, else `{type:"error", code:"bad_request", reqId}`. A removal for a `wid` no longer
+in the store is still answered `accepted`, but the relay neither stores it
+nor sends it to computers.
 
 #### Publishing from a computer
 
@@ -1304,19 +1377,23 @@ replaces the current epoch's `keyring` or `recovery`:
   differs, is `BAD_REQUEST`. Any put that carries `dataKey` or
   `dataKeyNotice` while the account has a keyring is `KEYRING_EXISTS`.
   Later epochs come only from `widget.rotate.commit`.
-- update: `{type:"widget.keys.put", reqId, ke, keyring}` (no `dataKey`, no
-  `dataKeyNotice`) replaces the keyring of the current epoch, as when a
-  computer adds a phone to the phone list on granting it `K`; answered
-  `{type:"widget.keys.put.result", reqId, ke}`. During a rotation it is
-  `ROTATING`; a `ke` (or `keyring.ke`) that is not the current epoch is
-  `BAD_REQUEST`.
-  **Proposal, for the relay to confirm:** the update carries `base`, the
-  `nonce` of the keyring the computer read, and a `base` that is not the
-  stored keyring's `nonce` is `KEYRING_CHANGED` (`details:{ke}`), as for
-  `widget.keyring.join` (see "Computers on the keyring (Draft)"); the
-  computer reads the keyring with `widget.keys.get`, adds its change again
-  and retries. Without it, two computers granting phones at once overwrite
-  each other's phone-list additions.
+- update: `{type:"widget.keys.put", reqId, ke, keyring, base}` (no
+  `dataKey`, no `dataKeyNotice`), `ke` the current epoch and `base` the
+  `nonce` of the keyring the computer read, replaces the keyring of the
+  current epoch, as when a computer adds a phone to the phone list on
+  granting it `K`; answered `{type:"widget.keys.put.result", reqId, ke}`.
+  The relay checks, in this order, and a refusal stores nothing:
+  1. the account has a keyring and the frame carries `dataKey` or
+     `dataKeyNotice`: `KEYRING_EXISTS` (`details:{ke}`);
+  2. a rotation is under way: `ROTATING`;
+  3. `ke` (or `keyring.ke`) is not the current epoch: `BAD_REQUEST`;
+  4. `base` is missing or is not the `nonce` of the keyring the relay holds
+     (another computer wrote first): `KEYRING_CHANGED` (`details:{ke}`).
+
+  On `KEYRING_CHANGED` the computer reads the keyring with
+  `widget.keys.get`, makes its change again on it and retries. Every
+  keyring write has a new `nonce` (as for `widget.keyring.join`, see
+  "Computers on the keyring (Draft)").
 - recovery: `{type:"widget.keys.put", reqId, recovery}` replaces
   `recovery` and nothing else.
 
