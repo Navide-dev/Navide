@@ -41,10 +41,11 @@ TTL_S = 48 * 3600
 #: The most live tokens; the oldest go first past it.
 MAX_TOKENS = 4096
 
-#: A pane's health buttons (bring back, reclaim, reclaim anyway, restart, reconnect) are
+#: A pane's health buttons (bring back, reclaim, reclaim anyway, restart, reconnect, bring
+#: back now) are
 #: also kept on disk: they are the card a user comes back to after Navide restarted, and
 #: "this button has expired" there left them nothing to press (12-17).
-PERSISTED = frozenset({"rs", "rk", "rf", "rb", "rc"})
+PERSISTED = frozenset({"rs", "rk", "rf", "rb", "rc", "ro"})
 STORE_NAME = "notice-buttons.json"
 
 #: What a handler returns for a refusal pressing again cannot change: the token is spent,

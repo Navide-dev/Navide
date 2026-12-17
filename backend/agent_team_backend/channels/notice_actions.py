@@ -57,6 +57,10 @@ def rescue_buttons(lang: str, pane_id: str, workspace_path: str, pane: str, *,
     ]
 
 
+def open_now_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    return button(lang, "rescue_open_button", "ro", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
 def rebuild_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
     return button(lang, "rebuild_button", "rb", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
 
@@ -180,6 +184,11 @@ async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[s
         await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(answer) else "failed"))
         return
     row = answer["row"]
+    if row["reason"] == "pane-not-open":
+        # Reclaimed already: nothing to bring back in place, it opens on its conversation.
+        await manager._reply(msg, notice_text.text(lang, "rescue_reclaimed", pane=pane),
+                             [open_now_button(lang, pane_id, ws, pane)])
+        return REFUSED
     now = row["new_pane_id"] or pane_id
     if row["ok"] and not row["needs_user"] and not row["suggest_close"]:
         await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
@@ -196,6 +205,64 @@ async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[s
         # Only the user picks a menu option: the menu itself, to answer here.
         await manager.relay_pane_menu(now, _location(msg))
     return REFUSED
+
+
+#: Why "Bring back now" did not open the pane (the window's RealizeOutcome, or the open's
+#: own refusal), in the user's words; any other reason may pass on another press.
+_OPEN_FAILED = {"unknown-pane-id": "open_failed_gone", "no-deferred": "open_failed_gone",
+                "session-unavailable": "open_failed_unresumable", "resume-unavailable": "open_failed_unresumable",
+                "session-open-elsewhere": "open_failed_elsewhere", "fresh-refused": "open_failed_fresh",
+                "foreign-workspace": "open_failed_workspace"}
+#: How long after "Bring back now" a resume menu on the pane is sent to the chat.
+OPEN_MENU_WATCH_S = 30.0
+OPEN_MENU_POLL_S = 1.0
+
+
+@action("ro")
+async def _open_now(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any],
+                    lang: str) -> bool | str | None:
+    """Open a reclaimed pane on its conversation, the way a message's open_target does
+    (_open_placeholder), as the user's own open: a resume menu is theirs to answer, so it
+    is sent here."""
+    from .. import agent_messaging
+    from ..mcp_server import server as mcp
+
+    pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
+    entry = agent_messaging.current(pane_id)
+    if entry is None:
+        await manager._reply(msg, notice_text.text(lang, "open_failed_gone", pane=pane))
+        return REFUSED
+    if getattr(entry, "realized", True):
+        await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
+        return True
+    opened = await mcp._open_placeholder(entry, require_resume=True, throttle=True, by_user=True)
+    if opened["ok"]:
+        await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
+        manager._spawn(_send_menu_when_up(manager, opened["pane"].pane_id, _location(msg)))
+        return True
+    reason = str(opened.get("reason") or "")
+    if reason in _NO_WINDOW:
+        await manager._reply(msg, notice_text.text(lang, "no_window"))
+        return None
+    key = _OPEN_FAILED.get(reason)
+    if key is None:
+        await manager._reply(msg, notice_text.text(lang, "open_failed_error", pane=pane))
+        return None  # may work on another press of this same button
+    await manager._reply(msg, notice_text.text(lang, key, pane=pane))
+    return REFUSED
+
+
+async def _send_menu_when_up(manager: "ChannelManager", pane_id: str, loc: "Location") -> None:
+    """A resume menu the just-opened pane stops on, sent to the chat that opened it."""
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + OPEN_MENU_WATCH_S
+    while loop.time() < deadline:
+        if manager._seams.pane_state(pane_id).get("display_status") == "awaiting":
+            await manager.relay_pane_menu(pane_id, loc)
+            return
+        await asyncio.sleep(OPEN_MENU_POLL_S)
 
 
 @action("rb")

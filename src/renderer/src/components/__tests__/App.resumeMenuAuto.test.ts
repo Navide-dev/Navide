@@ -27,6 +27,15 @@ describe('answering the resume menu of a pane opened automatically', () => {
     expect(appSource.match(/noteAutoOpened\(/g)).toHaveLength(3) // the definition and the two opens above
   })
 
+  it("does not mark a chat's Bring back now, which the user pressed (byUser)", () => {
+    const viaMessage = block('async function openPlaceholderForMessage(', '\n}\n')
+    expect(viaMessage).toContain('byUser = false,')
+    expect(viaMessage).toContain("reason !== 'already-open' && !byUser) noteAutoOpened(opened.id)")
+    const open = block("registerCommand('ui.pane.open', async (args) => {", '\nregisterCommand(')
+    expect(open).toContain('openPlaceholderForMessage(paneId, required, byUser === true)')
+    expect(open).toContain("reason !== 'already-open' && byUser !== true) noteAutoOpened(opened.id)")
+  })
+
   it('looks every second, once, within the window after the open, and asks by default', () => {
     expect(block('function pollAwaitingPanes(): void {', '\n}\n')).toContain('syncPaneResumeMenu(pane, screenKey, screen)')
     const sync = block('function syncPaneResumeMenu(', '\n}\n')
@@ -37,5 +46,22 @@ describe('answering the resume menu of a pane opened automatically', () => {
     // Pressed through the same guarded path as a chat's answer: a changed screen is not answered.
     expect(sync).toContain("invokeCommand('ui.pane.sendKeys'")
     expect(sync).toContain('expected: { prompt: awaitingPromptText(screen), options }')
+  })
+})
+
+describe('the Settings row (agreed mockup, 12-17)', () => {
+  const modal = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/SettingsModal.vue'), 'utf8')
+
+  it('sits right after the resume behavior row and saves the same setting the window reads', () => {
+    const behavior = modal.indexOf('data-settings-section="general-resume-behavior"')
+    const auto = modal.indexOf('data-settings-section="general-resume-menu-auto"')
+    expect(behavior).toBeGreaterThan(-1)
+    expect(auto).toBeGreaterThan(behavior)
+    expect(modal.slice(behavior, auto).match(/<SettingRow/g) ?? []).toHaveLength(1)
+    expect(modal).toContain('settingsSet(RESUME_MENU_AUTO_SETTING_KEY, resumeMenuAutoModel.value)')
+    expect(modal).toContain("normalizeResumeMenuAuto(settingsGet(RESUME_MENU_AUTO_SETTING_KEY, 'ask'))")
+    for (const value of ['ask', 'summary', 'full']) {
+      expect(modal).toContain(`<option value="${value}">{{ $t('settings.appearance.resume-menu-auto-${value}') }}</option>`)
+    }
   })
 })

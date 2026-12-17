@@ -15430,6 +15430,7 @@ registerCommand('ui.pane.rename', async (args) => {
 async function openPlaceholderForMessage(
   paneId: string,
   requireResume = false,
+  byUser = false,
 ): Promise<{ reason: RealizeOutcome; paneId: string; realized: boolean }> {
   // Joining an open already under way starts nothing, so it takes no slot.
   const release = restoringPanePromises.has(paneId) ? null : await startingSlots.acquire()
@@ -15441,7 +15442,7 @@ async function openPlaceholderForMessage(
     throw err
   }
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
-  if (opened?.realized && reason !== 'already-open') noteAutoOpened(opened.id)
+  if (opened?.realized && reason !== 'already-open' && !byUser) noteAutoOpened(opened.id)
   if (release) {
     if (opened?.realized) void waitForPanePrepSettled(opened.id).finally(release)
     else release()
@@ -15457,8 +15458,8 @@ async function openPlaceholderForMessage(
 // an alias), so the answer carries the id it is known by now. `throttle`: a
 // message's open (cli_send), through openPlaceholderForMessage.
 registerCommand('ui.pane.open', async (args) => {
-  const { paneId, requireResume, throttle } =
-    (args as { paneId?: string; requireResume?: boolean; throttle?: boolean } | undefined) ?? {}
+  const { paneId, requireResume, throttle, byUser } =
+    (args as { paneId?: string; requireResume?: boolean; throttle?: boolean; byUser?: boolean } | undefined) ?? {}
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.open', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.open', paneId)
@@ -15471,7 +15472,7 @@ registerCommand('ui.pane.open', async (args) => {
       launchedSessionId: pane.launchedSessionId })
   }
   if (throttle === true) {
-    const woke = await openPlaceholderForMessage(paneId, required)
+    const woke = await openPlaceholderForMessage(paneId, required, byUser === true)
     const now = panes.value.find((p) => p.id === woke.paneId)
     return paneOpenAnswer({ paneId: woke.paneId, reason: woke.reason, realized: woke.realized,
       requireResume: required, launchedSessionId: now?.launchedSessionId })
@@ -15479,7 +15480,8 @@ registerCommand('ui.pane.open', async (args) => {
   const reason = await realizeRestoredPane(paneId, false, { explicit: true, requireResume: required })
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
   // Asked by the backend for a chat's message or wake, or an agent: not the user's own open.
-  if (opened?.realized && reason !== 'already-open') noteAutoOpened(opened.id)
+  // A chat's "Bring back now" is the user's own open (`byUser`): asked as usual.
+  if (opened?.realized && reason !== 'already-open' && byUser !== true) noteAutoOpened(opened.id)
   return paneOpenAnswer({ paneId: opened?.id ?? paneId, reason, realized: opened?.realized === true,
     requireResume: required, launchedSessionId: opened?.launchedSessionId })
 })

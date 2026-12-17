@@ -45,6 +45,11 @@ import {
   type RestoreScope,
 } from '../lib/resumeBehavior'
 import {
+  RESUME_MENU_AUTO_SETTING_KEY,
+  normalizeResumeMenuAuto,
+  type ResumeMenuAuto,
+} from '../lib/resumeMenuAuto'
+import {
   RESUME_CONCURRENCY_SETTING_KEY,
   DEFAULT_RESUME_CONCURRENCY,
   MIN_RESUME_CONCURRENCY,
@@ -2000,6 +2005,14 @@ const resumeBehaviorModel = ref<ResumeBehavior>(
 function onResumeBehaviorChange(value: string): void {
   resumeBehaviorModel.value = normalizeResumeBehavior(value)
   settingsSet(RESUME_BEHAVIOR_SETTING_KEY, resumeBehaviorModel.value)
+}
+
+const resumeMenuAutoModel = ref<ResumeMenuAuto>(
+  normalizeResumeMenuAuto(settingsGet(RESUME_MENU_AUTO_SETTING_KEY, 'ask'))
+)
+function onResumeMenuAutoChange(value: string): void {
+  resumeMenuAutoModel.value = normalizeResumeMenuAuto(value)
+  settingsSet(RESUME_MENU_AUTO_SETTING_KEY, resumeMenuAutoModel.value)
 }
 const restoreScopeModel = ref<RestoreScope>(
   normalizeRestoreScope(settingsGet(RESTORE_SCOPE_SETTING_KEY, 'single'))
@@ -4475,6 +4488,20 @@ watch(activeTab, (tab) => {
                     <option value="always">{{ $t('settings.appearance.resume-behavior-always') }}</option>
                     <option value="never">{{ $t('settings.appearance.resume-behavior-never') }}</option>
                     <option value="ask">{{ $t('settings.appearance.resume-behavior-ask') }}</option>
+                  </select>
+                </template>
+              </SettingRow>
+
+              <SettingRow
+                data-settings-section="general-resume-menu-auto"
+                :title="$t('settings.appearance.resume-menu-auto')"
+                :description="$t('settings.appearance.resume-menu-auto-hint')"
+              >
+                <template #control>
+                  <select :value="resumeMenuAutoModel" @change="onResumeMenuAutoChange(($event.target as HTMLSelectElement).value)">
+                    <option value="ask">{{ $t('settings.appearance.resume-menu-auto-ask') }}</option>
+                    <option value="summary">{{ $t('settings.appearance.resume-menu-auto-summary') }}</option>
+                    <option value="full">{{ $t('settings.appearance.resume-menu-auto-full') }}</option>
                   </select>
                 </template>
               </SettingRow>
