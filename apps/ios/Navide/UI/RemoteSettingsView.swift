@@ -202,6 +202,7 @@ struct ValueEditor: View {
                             }
                         }
                         .foregroundStyle(.primary)
+                        .accessibilityAddTraits(word == w.value ? .isSelected : [])
                     }
                     Button { word = nil } label: {
                         HStack {
@@ -211,6 +212,7 @@ struct ValueEditor: View {
                         }
                     }
                     .foregroundStyle(.primary)
+                    .accessibilityAddTraits(word == nil ? .isSelected : [])
                 }
             }
             if item.type != .limit || word == nil {

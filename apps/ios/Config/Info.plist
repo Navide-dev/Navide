@@ -13,6 +13,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NavideServerURL</key>
 	<string>$(NAVIDE_SERVER_URL)</string>
 </dict>

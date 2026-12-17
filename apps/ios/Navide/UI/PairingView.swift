@@ -120,7 +120,7 @@ struct PairingView: View {
             para(L("pairing_waitingBody"))
             ProgressView()
             quiet(L("pairing_cancel"), action: cancel)
-        case .enterCode(let code):
+        case .enterCode:
             title(L("pairing_enterCode"))
             TextField(L("pairing_codePlaceholder"), text: $typed)
                 .keyboardType(.numberPad)
