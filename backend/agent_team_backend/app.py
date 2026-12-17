@@ -1372,6 +1372,32 @@ def _cancel_pane_unregister(pane_id: str) -> None:
         handle.cancel()
 
 
+async def release_replaced_panes(pane_id: str, former_pane_ids: list[str]) -> list[str]:
+    """Hand a rebuilt pane the sessions its predecessors' exited CLIs held.
+
+    A rebuild resumes the old pane's session under a new pane id. When the old
+    CLI already exited, its claim only waits out the grace period above, and
+    meanwhile Codex's confirmed bind refuses the session as another pane's: the
+    new pane never learned its session and never saw a turn end. Release such a
+    claim now and retry the new pane's pending Codex start. A former id with no
+    pending release keeps its claim: its CLI still runs (a reload or detach).
+    Returns the former ids released."""
+    released: list[str] = []
+    for former in former_pane_ids:
+        handle = _PENDING_UNREGISTERS.pop(former, None)
+        if handle is None:
+            continue
+        handle.cancel()
+        attribution.unregister_pane(former)
+        forget_pane_live_sessions(former)
+        released.append(former)
+    if released:
+        for token, term in _live_codex_hook_terms().items():
+            if term.pane_id == pane_id:
+                await _retry_codex_session_start(token)
+    return released
+
+
 async def _active_emit(event: dict[str, Any] | bytes) -> None:
     """Output sink: route each PTY's output to its owning Session.
 
