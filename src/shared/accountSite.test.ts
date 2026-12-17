@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ACCOUNT_SITE_HOST, ACCOUNT_SITE_ORIGIN, ORG_SITE_LABEL, ORG_SITE_URL } from './accountSite'
 import { DEVELOPER_CONSOLE_ORIGIN, DEVELOPERS_URL } from './marketplaceDeveloper'
-import { ORG_SITE_DEFAULT } from '../main/orgHandoff'
 
 const LOCALES = join(__dirname, '../renderer/src/i18n/locales')
 const SITE_KEYS = [
@@ -23,7 +22,6 @@ describe('the account site address', () => {
     expect(DEVELOPERS_URL).toBe(`${ACCOUNT_SITE_ORIGIN}/developer`)
     expect(ORG_SITE_URL).toBe(`${ACCOUNT_SITE_ORIGIN}/teams`)
     expect(ORG_SITE_LABEL).toBe(`${ACCOUNT_SITE_HOST}/teams`)
-    expect(ORG_SITE_DEFAULT).toBe(ORG_SITE_URL)
   })
 
   it('is never written into the copy: every language takes it as {site}', () => {

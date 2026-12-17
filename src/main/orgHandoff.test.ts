@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ORG_SITE_DEFAULT, createOrgHandoff, resolveOrgSite } from './orgHandoff'
+import { ORG_SITE_URL } from '../shared/accountSite'
 
 // Fake values are assembled at runtime; nothing here is a real credential.
 const FAKE_ASSERTION = ['nvsa1', 'test', 'only'].join('.')
@@ -13,6 +14,7 @@ type Handler = (req: IncomingMessage, body: string, res: ServerResponse) => void
 describe('resolveOrgSite', () => {
   it('defaults to the public site and accepts https or loopback http', () => {
     expect(ORG_SITE_DEFAULT).toBe('https://cloud.navide.dev/teams')
+    expect(ORG_SITE_DEFAULT).toBe(ORG_SITE_URL)
     expect(resolveOrgSite(undefined)).toBe(ORG_SITE_DEFAULT)
     // The site may live under a path; a trailing slash, query or fragment is dropped.
     expect(resolveOrgSite('https://staging.example.test/x')).toBe('https://staging.example.test/x')
