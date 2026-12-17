@@ -63,7 +63,14 @@ final class CloudAccount {
         defer { busy = false }
         let login = try await transport.call("auth.login", ["email": email, "password": password], credential: nil, hello: hello)
         guard let token = str(login["token"]), !token.isEmpty else { throw CloudError.unreachable }
-        let status = try await transport.call("account.status", [:], credential: token, hello: hello)
+        let status: JSONObject
+        do {
+            status = try await transport.call("account.status", [:], credential: token, hello: hello)
+        } catch {
+            // The server already issued a token this phone will not keep: revoke it.
+            _ = try? await transport.call("auth.logout", [:], credential: token, hello: hello)
+            throw error
+        }
         let c = CloudCredential(token: token, email: str(status["email"]) ?? str(login["email"]) ?? email,
                                 displayName: str(status["displayName"]) ?? str(login["displayName"]) ?? "")
         store.saveCloudCredential(c)

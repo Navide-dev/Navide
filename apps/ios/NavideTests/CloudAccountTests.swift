@@ -56,6 +56,10 @@ final class CloudAccountTests: XCTestCase {
             }
             XCTAssertNil(account.credential)
             XCTAssertNil(store.loadCloudCredential())
+            if failing == "account.status" {
+                XCTAssertEqual(cloud.calls.last?.type, "auth.logout", "a token the phone will not keep is revoked")
+                XCTAssertEqual(cloud.calls.last?.credential, token)
+            }
         }
     }
 
