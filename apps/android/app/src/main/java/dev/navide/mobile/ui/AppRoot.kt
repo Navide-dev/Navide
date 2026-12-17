@@ -84,9 +84,42 @@ private fun Paired(vm: NavideViewModel) {
     /** A subpage of Settings → This phone that is open. */
     var localPage by rememberSaveable { mutableStateOf<LocalPage?>(null) }
 
+    /** A Navide Cloud page that is open, over Settings or the agent widgets. */
+    var cloudPage by rememberSaveable { mutableStateOf<CloudPage?>(null) }
+    var askSignOut by rememberSaveable { mutableStateOf(false) }
+
     BackHandler(enabled = openPane != null) { openPane = null }
     BackHandler(enabled = tab == Tab.Settings && localPage != null) { localPage = null }
     BackHandler(enabled = tab == Tab.Settings && widgetPage != null) { widgetPage = if (widgetPage == "") null else "" }
+    BackHandler(enabled = tab == Tab.Settings && cloudPage != null) { cloudPage = if (cloudPage == CloudPage.Delete) CloudPage.Account else null }
+
+    // Signed in: the sign-in page closes. Signed out or deleted: the account's pages close.
+    val signedIn = vm.cloud != null
+    var wasSignedIn by rememberSaveable { mutableStateOf(signedIn) }
+    LaunchedEffect(signedIn) {
+        if (signedIn != wasSignedIn) {
+            if (signedIn && cloudPage == CloudPage.SignIn) cloudPage = null
+            if (!signedIn && cloudPage != CloudPage.SignIn) cloudPage = null
+            wasSignedIn = signedIn
+        }
+    }
+
+    // Debug builds, for screenshots: open a Navide Cloud page.
+    LaunchedEffect(Unit) {
+        val screen = vm.debugCloudScreen ?: return@LaunchedEffect
+        vm.debugCloudScreen = null
+        tab = Tab.Settings
+        when (screen) {
+            "signin" -> cloudPage = CloudPage.SignIn
+            "account" -> cloudPage = CloudPage.Account
+            "signout" -> {
+                askSignOut = true
+                cloudPage = CloudPage.Account
+            }
+            "delete" -> cloudPage = CloudPage.Delete
+            "widgets" -> widgetPage = ""
+        }
+    }
 
     // A widget was tapped: open its pane, the panes, the notifications, or its own page.
     val route = vm.openRoute
@@ -181,9 +214,30 @@ private fun Paired(vm: NavideViewModel) {
                     openPane = it
                     tab = Tab.Panes
                 }
+                cloudPage == CloudPage.SignIn -> CloudSignInPage(vm.cloudBusy, vm::cloudSignIn) { cloudPage = null }
+                cloudPage == CloudPage.Account -> CloudAccountPage(
+                    vm.cloud,
+                    vm.cloudBusy,
+                    askFirst = askSignOut,
+                    onSignOut = {
+                        askSignOut = false
+                        vm.cloudSignOut()
+                    },
+                    onDelete = {
+                        askSignOut = false
+                        cloudPage = CloudPage.Delete
+                    },
+                    onBack = {
+                        askSignOut = false
+                        cloudPage = null
+                    },
+                )
+                cloudPage == CloudPage.Delete -> CloudDeletePage(vm.cloudBusy, vm::cloudDelete) { cloudPage = CloudPage.Account }
                 localPage == LocalPage.NotificationKinds -> NotificationKindsPage(vm.localPrefs, vm::updateLocalPrefs) { localPage = null }
                 localPage == LocalPage.ReadAloud -> ReadAloudPage(vm) { localPage = null }
                 widgetPage == "" -> AgentWidgetsList(
+                    signedIn,
+                    { cloudPage = CloudPage.SignIn },
                     vm.agentWidgets,
                     vm.credential?.desktops.orEmpty(),
                     vm.agentWidgetStore::kvValue,
@@ -206,8 +260,9 @@ private fun Paired(vm: NavideViewModel) {
                     vm.appearance,
                     vm::chooseAppearance,
                     vm::unpair,
+                    cloudRow = { CloudRow(vm.cloud) { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn } },
                     phoneRows = { LocalSettingsRows(vm) { localPage = it } },
-                    agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size) { widgetPage = "" } },
+                    agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size, signedIn) { widgetPage = "" } },
                 ) { ComputerSettingsList(vm) }
             }
             if (banner != null && !paneOpen) Box(Modifier.align(Alignment.TopCenter)) { banner() }

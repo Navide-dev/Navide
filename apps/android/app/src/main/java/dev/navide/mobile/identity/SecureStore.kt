@@ -1,8 +1,11 @@
 package dev.navide.mobile.identity
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import dev.navide.mobile.cloud.CloudCredential
+import dev.navide.mobile.cloud.CloudStore
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.unpair.PendingUnpair
@@ -12,6 +15,7 @@ import dev.navide.mobile.unpair.encodePendingUnpairs
 import dev.navide.mobile.widgets.WidgetKeyRecord
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -24,7 +28,7 @@ import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
  * issued and its conversations — is encrypted with an AES-GCM key that lives in Android Keystore and
  * never leaves the device. App data is excluded from backup and transfer.
  */
-class SecureStore(context: Context) : UnpairStore {
+class SecureStore(context: Context) : UnpairStore, CloudStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val random = SecureRandom()
 
@@ -79,13 +83,45 @@ class SecureStore(context: Context) : UnpairStore {
 
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
     fun clearCredential() {
-        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_KEY).remove(WIDGET_EXCHANGE_KEY).commit()
+        prefs.edit().remove(CREDENTIAL).remove(HISTORY).withoutWidgetKeys().commit()
+    }
+
+    /** After signing out of Navide Cloud or deleting the account: K with its epoch and the X25519 widget key go. */
+    fun clearWidgetKeys() {
+        prefs.edit().withoutWidgetKeys().commit()
+    }
+
+    private fun SharedPreferences.Editor.withoutWidgetKeys() = remove(WIDGET_KEY).remove(WIDGET_EXCHANGE_KEY)
+
+    /** This phone's Navide Cloud sign-in; null when signed out. */
+    override fun loadCloudCredential(): CloudCredential? {
+        val raw = read(CLOUD) ?: return null
+        return try {
+            Json.decodeFromString<CloudCredential>(raw.toString(Charsets.UTF_8))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun saveCloudCredential(credential: CloudCredential) {
+        write(CLOUD, Json.encodeToString(credential).toByteArray(Charsets.UTF_8))
+    }
+
+    override fun clearCloudCredential() {
+        prefs.edit().remove(CLOUD).commit()
+    }
+
+    override fun loadOrCreateCloudDeviceId(): String {
+        read(CLOUD_DEVICE)?.toString(Charsets.UTF_8)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val id = "android-" + UUID.randomUUID().toString()
+        write(CLOUD_DEVICE, id.toByteArray(Charsets.UTF_8))
+        return id
     }
 
     /** In one write: the pending unpair record in, the credential, the kept conversations and the widget keys out. */
     override fun replacePairing(pending: List<PendingUnpair>) {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
-            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_KEY).remove(WIDGET_EXCHANGE_KEY).commit()
+            .remove(CREDENTIAL).remove(HISTORY).withoutWidgetKeys().commit()
     }
 
     override fun loadPendingUnpairs(): List<PendingUnpair> = decodePendingUnpairs(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
@@ -144,5 +180,7 @@ class SecureStore(context: Context) : UnpairStore {
         const val PENDING_UNPAIR = "navide.phone.pendingUnpair"
         const val WIDGET_KEY = "navide.phone.widgetKey"
         const val WIDGET_EXCHANGE_KEY = "navide.phone.widgetExchangeKey"
+        const val CLOUD = "navide.phone.cloud"
+        const val CLOUD_DEVICE = "navide.phone.cloudDevice"
     }
 }

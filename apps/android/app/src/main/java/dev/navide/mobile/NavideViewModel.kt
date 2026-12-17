@@ -11,6 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.navide.mobile.cloud.CloudAccount
+import dev.navide.mobile.cloud.CloudCredential
+import dev.navide.mobile.cloud.CloudError
+import dev.navide.mobile.cloud.CloudException
+import dev.navide.mobile.cloud.createCloudTransport
+import dev.navide.mobile.cloud.forgetAccountWidgets
 import dev.navide.mobile.connection.AnswerRequest
 import dev.navide.mobile.connection.ConnectionState
 import dev.navide.mobile.connection.DispatchRequest
@@ -150,6 +156,18 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     val agentWidgetStore = agentWidgetStore(app)
     var agentWidgets by mutableStateOf<List<HeldAgentWidget>>(emptyList())
         private set
+
+    /** This phone's own Navide Cloud sign-in, apart from the pairing. */
+    private val cloudAccount = CloudAccount(createCloudTransport(), store, "navide-android" to BuildConfig.VERSION_NAME, ::deviceName) {
+        forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys)
+    }
+    var cloud by mutableStateOf<CloudCredential?>(cloudAccount.credential)
+        private set
+    var cloudBusy by mutableStateOf(false)
+        private set
+
+    /** Debug builds, for screenshots: the Navide Cloud page to open (signin, account, signout, delete, widgets). */
+    var debugCloudScreen: String? = null
 
     /** An in-app route a widget was tapped for (navide://…), waiting for the screen to open it. */
     var openRoute by mutableStateOf<String?>(null)
@@ -437,6 +455,33 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             refreshAgentWidgets(getApplication())
         }
     }
+
+    private fun cloudCall(block: suspend () -> Unit, done: (CloudError?) -> Unit) {
+        if (cloudBusy) return
+        cloudBusy = true
+        viewModelScope.launch {
+            val error = try {
+                withContext(Dispatchers.IO) { block() }
+                null
+            } catch (e: CloudException) {
+                e.error
+            }
+            val signedOut = cloud != null && cloudAccount.credential == null
+            cloud = cloudAccount.credential
+            cloudBusy = false
+            if (signedOut) {
+                reloadAgentWidgets()
+                refreshAgentWidgets(getApplication())
+            }
+            done(error)
+        }
+    }
+
+    fun cloudSignIn(email: String, password: String, done: (CloudError?) -> Unit) = cloudCall({ cloudAccount.signIn(email, password) }, done)
+
+    fun cloudSignOut() = cloudCall({ cloudAccount.signOut() }) {}
+
+    fun cloudDelete(password: String, done: (CloudError?) -> Unit) = cloudCall({ cloudAccount.deleteAccount(password) }, done)
 
     /** A link a widget opened; only the routes a widget may lead to are kept. */
     fun openLink(link: String?) {

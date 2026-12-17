@@ -198,4 +198,26 @@
     <string name="agent_invalid">無法顯示這個小工具。</string>
     <string name="agent_needsUpdate">請更新 Navide 才能顯示這個小工具。</string>
     <string name="agent_noSize">這個尺寸沒有可顯示的內容。</string>
+    <string name="cloud_signedOut">未登入</string>
+    <string name="cloud_signIn_title">登入 Navide Cloud</string>
+    <string name="cloud_email">Email</string>
+    <string name="cloud_password">密碼</string>
+    <string name="cloud_signIn">登入</string>
+    <string name="cloud_signIn_footer">用電腦上 Navide 登入的同一個 Navide Cloud 帳號。</string>
+    <string name="cloud_error_rejected">Email 或密碼不正確。</string>
+    <string name="cloud_error_tooManyTries">嘗試太多次，請稍後再試。</string>
+    <string name="cloud_error_deviceLimit">這個帳號登入的裝置已達上限。</string>
+    <string name="cloud_error_unreachable">連不上 Navide Cloud，請稍後再試。</string>
+    <string name="cloud_error_wrongPassword">密碼不正確。</string>
+    <string name="cloud_account">帳號</string>
+    <string name="cloud_name">名稱</string>
+    <string name="cloud_signOut">登出</string>
+    <string name="cloud_signOut_footer">登出後，Agent 小工具會從這支手機和主畫面移除。配對的電腦和分格不受影響。</string>
+    <string name="cloud_signOut_confirmTitle">登出 Navide Cloud？</string>
+    <string name="cloud_signOut_confirmMessage">Agent 小工具會從這支手機和主畫面移除。</string>
+    <string name="cloud_delete">刪除帳號</string>
+    <string name="cloud_delete_header">輸入密碼確認</string>
+    <string name="cloud_delete_footer">刪除後，這個 Navide Cloud 帳號和雲端上的資料（包括 Agent 小工具）都會永久刪除，無法復原。所有已登入的電腦和手機都會登出。</string>
+    <string name="cloud_delete_button">永久刪除帳號</string>
+    <string name="agentWidgets_signedOut">登入 Navide Cloud 後，電腦上的 agent 做的小工具會出現在這裡。</string>
 </resources>

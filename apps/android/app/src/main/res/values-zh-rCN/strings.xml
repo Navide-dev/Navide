@@ -197,4 +197,26 @@
     <string name="agent_invalid">无法显示这个小组件。</string>
     <string name="agent_needsUpdate">请更新 Navide 才能显示这个小组件。</string>
     <string name="agent_noSize">这个尺寸没有可显示的内容。</string>
+    <string name="cloud_signedOut">未登录</string>
+    <string name="cloud_signIn_title">登录 Navide Cloud</string>
+    <string name="cloud_email">邮箱</string>
+    <string name="cloud_password">密码</string>
+    <string name="cloud_signIn">登录</string>
+    <string name="cloud_signIn_footer">使用电脑上 Navide 登录的同一个 Navide Cloud 账号。</string>
+    <string name="cloud_error_rejected">邮箱或密码不正确。</string>
+    <string name="cloud_error_tooManyTries">尝试次数过多，请稍后再试。</string>
+    <string name="cloud_error_deviceLimit">这个账号登录的设备已达上限。</string>
+    <string name="cloud_error_unreachable">连不上 Navide Cloud，请稍后再试。</string>
+    <string name="cloud_error_wrongPassword">密码不正确。</string>
+    <string name="cloud_account">账号</string>
+    <string name="cloud_name">名称</string>
+    <string name="cloud_signOut">退出登录</string>
+    <string name="cloud_signOut_footer">退出登录后，Agent 小组件会从这部手机和主屏幕移除。配对的电脑和分格不受影响。</string>
+    <string name="cloud_signOut_confirmTitle">退出 Navide Cloud？</string>
+    <string name="cloud_signOut_confirmMessage">Agent 小组件会从这部手机和主屏幕移除。</string>
+    <string name="cloud_delete">删除账号</string>
+    <string name="cloud_delete_header">输入密码确认</string>
+    <string name="cloud_delete_footer">删除后，这个 Navide Cloud 账号和云端上的数据（包括 Agent 小组件）都会永久删除，无法恢复。所有已登录的电脑和手机都会退出登录。</string>
+    <string name="cloud_delete_button">永久删除账号</string>
+    <string name="agentWidgets_signedOut">登录 Navide Cloud 后，电脑上的 agent 做的小组件会出现在这里。</string>
 </resources>

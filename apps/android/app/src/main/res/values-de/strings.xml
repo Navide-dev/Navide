@@ -197,4 +197,26 @@
     <string name="agent_invalid">Dieses Widget kann nicht angezeigt werden.</string>
     <string name="agent_needsUpdate">Aktualisieren Sie Navide, um dieses Widget anzuzeigen.</string>
     <string name="agent_noSize">In dieser Größe nicht verfügbar.</string>
+    <string name="cloud_signedOut">Nicht angemeldet</string>
+    <string name="cloud_signIn_title">Bei Navide Cloud anmelden</string>
+    <string name="cloud_email">E-Mail</string>
+    <string name="cloud_password">Passwort</string>
+    <string name="cloud_signIn">Anmelden</string>
+    <string name="cloud_signIn_footer">Verwende dasselbe Navide Cloud-Konto wie in Navide auf deinem Computer.</string>
+    <string name="cloud_error_rejected">E-Mail oder Passwort ist falsch.</string>
+    <string name="cloud_error_tooManyTries">Zu viele Versuche. Versuche es später erneut.</string>
+    <string name="cloud_error_deviceLimit">Dieses Konto ist bereits auf der maximalen Anzahl an Geräten angemeldet.</string>
+    <string name="cloud_error_unreachable">Navide Cloud ist nicht erreichbar. Versuche es später erneut.</string>
+    <string name="cloud_error_wrongPassword">Das Passwort ist falsch.</string>
+    <string name="cloud_account">Konto</string>
+    <string name="cloud_name">Name</string>
+    <string name="cloud_signOut">Abmelden</string>
+    <string name="cloud_signOut_footer">Nach dem Abmelden werden Agent-Widgets von diesem Telefon und seinem Home-Bildschirm entfernt. Gekoppelte Computer und Bereiche sind nicht betroffen.</string>
+    <string name="cloud_signOut_confirmTitle">Von Navide Cloud abmelden?</string>
+    <string name="cloud_signOut_confirmMessage">Agent-Widgets werden von diesem Telefon und seinem Home-Bildschirm entfernt.</string>
+    <string name="cloud_delete">Konto löschen</string>
+    <string name="cloud_delete_header">Passwort zur Bestätigung eingeben</string>
+    <string name="cloud_delete_footer">Dieses Navide Cloud-Konto und seine Daten in der Cloud (einschließlich Agent-Widgets) werden endgültig gelöscht und können nicht wiederhergestellt werden. Alle angemeldeten Computer und Telefone werden abgemeldet.</string>
+    <string name="cloud_delete_button">Konto endgültig löschen</string>
+    <string name="agentWidgets_signedOut">Melde dich bei Navide Cloud an, um hier die Widgets der Agents auf deinem Computer zu sehen.</string>
 </resources>

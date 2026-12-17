@@ -134,6 +134,11 @@ class AgentWidgetStore(val directory: File) {
         for (f in listOfNotNull(file(id), metaFile(id), dataFile(id))) f.delete()
     }
 
+    /** Every widget, its data, the key-value values and the sync state go; which home-screen widget showed which stays. */
+    fun clear() {
+        for (f in directory.listFiles() ?: emptyArray()) if (f.name != PLACEMENTS) f.deleteRecursively()
+    }
+
     fun kvValue(ref: String?): JsonElement? {
         if (ref == null) return null
         val values = runCatching { Json.parseToJsonElement(kvFile.readText()) as? JsonObject }.getOrNull() ?: return null

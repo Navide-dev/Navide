@@ -197,4 +197,26 @@
     <string name="agent_invalid">No se puede mostrar este widget.</string>
     <string name="agent_needsUpdate">Actualiza Navide para ver este widget.</string>
     <string name="agent_noSize">No disponible en este tamaño.</string>
+    <string name="cloud_signedOut">Sin iniciar sesión</string>
+    <string name="cloud_signIn_title">Iniciar sesión en Navide Cloud</string>
+    <string name="cloud_email">Correo electrónico</string>
+    <string name="cloud_password">Contraseña</string>
+    <string name="cloud_signIn">Iniciar sesión</string>
+    <string name="cloud_signIn_footer">Usa la misma cuenta de Navide Cloud con la que iniciaste sesión en Navide en tu ordenador.</string>
+    <string name="cloud_error_rejected">El correo o la contraseña no son correctos.</string>
+    <string name="cloud_error_tooManyTries">Demasiados intentos. Inténtalo más tarde.</string>
+    <string name="cloud_error_deviceLimit">Esta cuenta ya tiene la sesión iniciada en el máximo de dispositivos.</string>
+    <string name="cloud_error_unreachable">No se puede conectar con Navide Cloud. Inténtalo más tarde.</string>
+    <string name="cloud_error_wrongPassword">La contraseña no es correcta.</string>
+    <string name="cloud_account">Cuenta</string>
+    <string name="cloud_name">Nombre</string>
+    <string name="cloud_signOut">Cerrar sesión</string>
+    <string name="cloud_signOut_footer">Al cerrar sesión, los widgets de agente se quitan de este teléfono y de su pantalla de inicio. Los ordenadores vinculados y los paneles no se ven afectados.</string>
+    <string name="cloud_signOut_confirmTitle">¿Cerrar sesión en Navide Cloud?</string>
+    <string name="cloud_signOut_confirmMessage">Los widgets de agente se quitarán de este teléfono y de su pantalla de inicio.</string>
+    <string name="cloud_delete">Eliminar cuenta</string>
+    <string name="cloud_delete_header">Introduce tu contraseña para confirmar</string>
+    <string name="cloud_delete_footer">Esta cuenta de Navide Cloud y sus datos en la nube (incluidos los widgets de agente) se eliminarán para siempre y no se podrán recuperar. Se cerrará la sesión en todos los ordenadores y teléfonos.</string>
+    <string name="cloud_delete_button">Eliminar la cuenta para siempre</string>
+    <string name="agentWidgets_signedOut">Inicia sesión en Navide Cloud para ver aquí los widgets que crean los agentes de tu ordenador.</string>
 </resources>

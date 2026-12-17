@@ -197,4 +197,26 @@
     <string name="agent_invalid">Não é possível mostrar este widget.</string>
     <string name="agent_needsUpdate">Atualize o Navide para mostrar este widget.</string>
     <string name="agent_noSize">Não disponível neste tamanho.</string>
+    <string name="cloud_signedOut">Não conectado</string>
+    <string name="cloud_signIn_title">Entrar no Navide Cloud</string>
+    <string name="cloud_email">E-mail</string>
+    <string name="cloud_password">Senha</string>
+    <string name="cloud_signIn">Entrar</string>
+    <string name="cloud_signIn_footer">Use a mesma conta do Navide Cloud com que você entrou no Navide no computador.</string>
+    <string name="cloud_error_rejected">O e-mail ou a senha está incorreto.</string>
+    <string name="cloud_error_tooManyTries">Tentativas demais. Tente novamente mais tarde.</string>
+    <string name="cloud_error_deviceLimit">Esta conta já está conectada no número máximo de dispositivos.</string>
+    <string name="cloud_error_unreachable">Não foi possível acessar o Navide Cloud. Tente novamente mais tarde.</string>
+    <string name="cloud_error_wrongPassword">A senha está incorreta.</string>
+    <string name="cloud_account">Conta</string>
+    <string name="cloud_name">Nome</string>
+    <string name="cloud_signOut">Sair</string>
+    <string name="cloud_signOut_footer">Ao sair, os widgets de agente são removidos deste telefone e da Tela de Início. Computadores pareados e painéis não são afetados.</string>
+    <string name="cloud_signOut_confirmTitle">Sair do Navide Cloud?</string>
+    <string name="cloud_signOut_confirmMessage">Os widgets de agente serão removidos deste telefone e da Tela de Início.</string>
+    <string name="cloud_delete">Excluir conta</string>
+    <string name="cloud_delete_header">Digite sua senha para confirmar</string>
+    <string name="cloud_delete_footer">Esta conta do Navide Cloud e seus dados na nuvem (incluindo widgets de agente) serão excluídos para sempre e não poderão ser recuperados. Todos os computadores e telefones conectados sairão da conta.</string>
+    <string name="cloud_delete_button">Excluir conta para sempre</string>
+    <string name="agentWidgets_signedOut">Entre no Navide Cloud para ver aqui os widgets criados pelos agentes do seu computador.</string>
 </resources>
