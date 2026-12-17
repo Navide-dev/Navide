@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "閉じると、この CLI が終了し、ターミナルの履歴が破棄されます。閉じますか？",
       "minimize-tooltip": "サイドバーに最小化",
       "more-menu": {
-        "label": "ペインのその他の操作"
+        "label": "ペインのその他の操作",
+        "mute": "通知をミュート"
       },
       "muted-tooltip": "このペインの通知はミュートされています。クリックで解除します",
       "drag-to-tab-tooltip": "上のタブにドラッグすると、このペインを別のタブに移動できます",
@@ -799,8 +800,7 @@
         "unlimited": "ターン数の上限なし",
         "is-default": "★ 既定のスキル",
         "send-once": "1 回送信"
-      },
-      "role-picker-tooltip": "このペインのロール — 選ぶと、そのプロンプトを実行中の CLI に注入します"
+      }
     },
     "prep": {
       "starting": "CLI を起動中",

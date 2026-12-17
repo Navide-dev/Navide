@@ -112,6 +112,30 @@ describe('TerminalPane – agent pane', () => {
     expect(wrapper.find('.xterm-host').classes()).toContain('agent-panel-folded')
   })
 
+  // The CLI header's reorganisation (hint row, ⋯, inline rebuild/minimize)
+  // stays off the agent header: same buttons in the same places, same order.
+  it('keeps its header as it was: corner buttons, inline ask several, no ⋯', () => {
+    wrapper = mountPane({
+      agent, askSeveral: () => {}, readbackAvailable: true, isCommander: true, queuedMessages: 1, muted: true,
+      rebuildVisible: true, canRebuild: true, setRole: () => {},
+    })
+    const header = wrapper.get('header').element
+    const rebuild = wrapper.get('.rebuild-btn').element
+    const minimize = wrapper.get('.minimize-btn').element
+    expect(header.contains(rebuild)).toBe(false)
+    expect(header.contains(minimize)).toBe(false)
+    expect(rebuild.parentElement).toBe(wrapper.get('.pane').element)
+    expect(wrapper.find('[data-testid="header-more"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pane-multi-answer"]').exists()).toBe(true)
+    // In document order the badges read as they always did.
+    const order = ['.title', '[data-testid="agent-vendor"]', '.commander-inline', '[data-testid="queued-messages"]',
+      '.muted-inline', '[data-testid="pane-multi-answer"]', '.readback-toggle', '.status', '[data-testid="rich-toggle"]']
+      .map((sel) => wrapper.get(sel).element)
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
   it('renders a CLI pane exactly as before', () => {
     wrapper = mountPane({ agentKey: 'claude', loginExpired: true, subtitle: 'cli sub' })
     expect(wrapper.find('.pane').classes()).not.toContain('pane-agent')

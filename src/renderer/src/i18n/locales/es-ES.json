@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Al cerrarlo, esta CLI finaliza y se descarta su historial del terminal. ¿Cerrarlo?",
       "minimize-tooltip": "Minimizar en la barra lateral",
       "more-menu": {
-        "label": "Más controles del pane"
+        "label": "Más controles del pane",
+        "mute": "Silenciar notificaciones"
       },
       "muted-tooltip": "Notificaciones silenciadas para este pane: haz clic para activarlas",
       "drag-to-tab-tooltip": "Arrastra sobre una pestaña de arriba para mover este pane a otra pestaña",
@@ -799,8 +800,7 @@
         "unlimited": "Sin límite de turnos",
         "is-default": "★ Skill predeterminada",
         "send-once": "Se envía una vez"
-      },
-      "role-picker-tooltip": "Rol de este pane: elige uno para inyectar su prompt en la CLI en ejecución"
+      }
     },
     "prep": {
       "starting": "iniciando la CLI",
