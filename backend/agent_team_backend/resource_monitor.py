@@ -87,6 +87,10 @@ CRITICAL_AVAILABLE = 0.05
 #: machine hovering at a threshold does not flap between levels.
 RECOVER_READINGS = 2
 
+#: However memory moves, the chat is told at most once per this many seconds (S5): a
+#: machine hovering at the edge goes normal and critical again and again (12-17).
+ALERT_EVERY_S = 30 * 60.0
+
 #: A snapshot at most once per this many seconds, and the newest this many kept (S7).
 SNAPSHOT_EVERY_S = 5 * 60.0
 SNAPSHOT_KEEP = 10
@@ -152,6 +156,7 @@ _lower_streak = 0
 #: The chat was told of this stretch of critical memory: not again until memory is
 #: back to normal (12-17, the user's pick b: a warning in between is the same stretch).
 _alert_spent = False
+_alerted_at: float | None = None
 _snapshot_at: float | None = None
 _task: asyncio.Task[None] | None = None
 
@@ -444,9 +449,10 @@ async def _alert(sample: Sample, panes: list[dict[str, Any]]) -> None:
 
 
 async def _on_critical(sample: Sample, settings: dict[str, Any], now: float) -> None:
-    global _alert_spent, _snapshot_at
+    global _alert_spent, _alerted_at, _snapshot_at
     want_snapshot = _on(settings, SNAPSHOT_KEY) and (_snapshot_at is None or now - _snapshot_at >= SNAPSHOT_EVERY_S)
-    want_alert = _on(settings, ALERTS_KEY) and not _alert_spent
+    want_alert = _on(settings, ALERTS_KEY) and not _alert_spent \
+        and (_alerted_at is None or now - _alerted_at >= ALERT_EVERY_S)
     if not (want_snapshot or want_alert):
         return
     try:
@@ -464,6 +470,7 @@ async def _on_critical(sample: Sample, settings: dict[str, Any], now: float) -> 
             log.warning("resource monitor: the diagnostic snapshot failed: %s", err)
     if want_alert:
         _alert_spent = True
+        _alerted_at = now
         try:
             await _alert(sample, pane_rows)
         except Exception as err:  # noqa: BLE001
@@ -508,13 +515,13 @@ HANDLERS = {"resource.current": handle_current}
 
 def _reset_for_tests() -> None:
     global _level, _since, _sample, _enabled, _reclaim_idle, _reclaimable, _reclaim_now_count
-    global _lower_streak, _alert_spent, _snapshot_at
+    global _lower_streak, _alert_spent, _alerted_at, _snapshot_at
     _listeners.clear()
     _level, _since, _sample, _enabled = NORMAL, 0.0, None, True
     _reclaim_idle = _reclaimable = _reclaim_now_count = None
     _lower_streak = 0
     _alert_spent = False
-    _snapshot_at = None
+    _alerted_at = _snapshot_at = None
 
 
 __all__ = [

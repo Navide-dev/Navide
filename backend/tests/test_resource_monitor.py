@@ -196,25 +196,42 @@ def test_critical_that_lasts_or_dips_to_warning_is_told_once_however_long(monkey
     assert calls.count("snapshot") == 7  # the snapshot keeps its own five-minute window
 
 
-def test_critical_again_after_memory_was_normal_is_told_again(monkeypatch) -> None:
+def test_critical_again_after_memory_was_normal_is_told_again_once_half_an_hour_passed(monkeypatch) -> None:
     calls = _watch(monkeypatch)
-    asyncio.run(rm.tick(CRIT, {rm.SNAPSHOT_KEY: False}, now=1_000.0))
-    asyncio.run(rm.tick(LOW, {}, now=1_015.0))
+    off = {rm.SNAPSHOT_KEY: False}
+    asyncio.run(rm.tick(CRIT, off, now=1_000.0))
+    asyncio.run(rm.tick(LOW, off, now=1_015.0))
     assert rm.current_level() == rm.CRITICAL  # one reading is not a recovery
-    asyncio.run(rm.tick(CRIT, {rm.SNAPSHOT_KEY: False}, now=1_030.0))
+    for _ in range(2):
+        asyncio.run(rm.tick(LOW, off, now=1_030.0))
+    assert rm.current_level() == rm.NORMAL
+    asyncio.run(rm.tick(CRIT, off, now=1_060.0))  # a new stretch, but within the half hour
     assert calls == ["alert:['big']"]
     for _ in range(2):
-        asyncio.run(rm.tick(LOW, {}, now=1_045.0))
-    assert rm.current_level() == rm.NORMAL
-    asyncio.run(rm.tick(CRIT, {rm.SNAPSHOT_KEY: False}, now=1_060.0))  # minutes later, not 30
+        asyncio.run(rm.tick(LOW, off, now=1_100.0))
+    asyncio.run(rm.tick(CRIT, off, now=1_000.0 + rm.ALERT_EVERY_S))
     assert calls == ["alert:['big']", "alert:['big']"]
+
+
+def test_memory_flapping_between_normal_and_critical_for_an_hour_sends_at_most_two(monkeypatch) -> None:
+    # 12-17: the machine sat at the edge. Every 30 s: critical, then two normal
+    # readings (a recovery), for an hour. Never more than 0.2.57 sent.
+    calls = _watch(monkeypatch)
+    off = {rm.SNAPSHOT_KEY: False}
+    for step in range(120):
+        t = 1_000.0 + step * 30.0
+        asyncio.run(rm.tick(CRIT, off, now=t))
+        asyncio.run(rm.tick(LOW, off, now=t + 10))
+        asyncio.run(rm.tick(LOW, off, now=t + 20))
+    assert 1 <= calls.count("alert:['big']") <= 2
 
 
 def test_turning_the_monitor_off_and_on_counts_as_back_to_normal(monkeypatch) -> None:
     calls = _watch(monkeypatch)
-    asyncio.run(rm.tick(CRIT, {rm.SNAPSHOT_KEY: False}, now=1_000.0))
+    off = {rm.SNAPSHOT_KEY: False}
+    asyncio.run(rm.tick(CRIT, off, now=1_000.0))
     asyncio.run(rm.tick(None, {rm.MONITOR_KEY: False}, now=1_010.0))
-    asyncio.run(rm.tick(CRIT, {rm.SNAPSHOT_KEY: False}, now=1_020.0))
+    asyncio.run(rm.tick(CRIT, off, now=1_000.0 + rm.ALERT_EVERY_S))
     assert calls == ["alert:['big']", "alert:['big']"]
 
 
