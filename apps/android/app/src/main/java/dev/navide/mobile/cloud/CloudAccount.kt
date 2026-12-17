@@ -13,6 +13,9 @@ import kotlinx.serialization.json.JsonPrimitive
 // Frames"): the account a phone belongs to comes from its own sign-in, made
 // with `mobile.account.*` frames on its relay session.
 
+/** Where a forgotten Navide Cloud password is reset. */
+const val PASSWORD_RESET_URL = "https://developers.navide.dev/account/reset"
+
 /** Why a call to Navide Cloud did not go through. */
 enum class CloudError {
     /** AUTH_REJECTED: a wrong email or password, or a token that no longer works. */
