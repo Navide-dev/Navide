@@ -1053,6 +1053,20 @@
     "{n} Arbeitsbereich aus „Zuletzt verwendet“ entfernen",
     "{n} Arbeitsbereiche aus „Zuletzt verwendet“ entfernen"
    ]
+  ],
+  "share.create": [
+   "ein Dokument per Link freigeben",
+   [
+    "{n} Dokument per Link freigeben",
+    "{n} Dokumente per Link freigeben"
+   ]
+  ],
+  "share.revoke": [
+   "einen Freigabelink widerrufen",
+   [
+    "{n} Freigabelink widerrufen",
+    "{n} Freigabelinks widerrufen"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1166,7 +1180,8 @@
   "plugin.install_file": "Plug-in konnte nicht aus einer lokalen Datei installiert werden"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard ist aus; Befehle, die Agents ausführen, prüft Guard nicht mehr.",
+  "guard.enabled=false": "Guard ist aus; Befehle, die Agents ausführen, werden nicht mehr geprüft, die Netzwerkgrenzen der Plugins gelten nicht mehr, und unbeaufsichtigte Webhook-Läufe werden nicht mehr geprüft.",
+  "guard.commands_enabled=false": "Die Prüfung gefährlicher Befehle ist aus; Befehle, die Agents ausführen, prüft Guard nicht mehr.",
   "agentTeam.yolo=true": "YOLO ist an; ab jetzt fragt keine CLI mehr nach Berechtigungen."
  },
  "_LEADS": {
@@ -1284,7 +1299,9 @@
   "pane.unmute": "Benachrichtigungen von Bereichen wieder eingeschaltet",
   "workspace.pin": "Zuletzt verwendete Arbeitsbereiche angeheftet",
   "workspace.unpin": "Zuletzt verwendete Arbeitsbereiche gelöst",
-  "workspace.remove": "Arbeitsbereiche aus „Zuletzt verwendet“ entfernt"
+  "workspace.remove": "Arbeitsbereiche aus „Zuletzt verwendet“ entfernt",
+  "share.create": "Freigabelinks erstellt",
+  "share.revoke": "Freigabelinks widerrufen"
  },
  "_STRINGS": {
   "fallback": "Erledigt",
@@ -1530,7 +1547,12 @@
   "folder_note": "Nur aus Navide entfernt: Ordner und Dateien bleiben auf diesem Computer.",
   "leave_note": "Der installierte Build bleibt, aber Sie erhalten keine neuen Test-Builds mehr.",
   "revoke_note": "Niemand kann damit neu beitreten; Tester, die bereits beigetreten sind, behalten ihren Zugang.",
-  "promote_note": "Sendet diese Version zur Prüfung an den Navide Marketplace; nach der Freigabe kann jeder sie aus dem Marketplace installieren."
+  "promote_note": "Sendet diese Version zur Prüfung an den Navide Marketplace; nach der Freigabe kann jeder sie aus dem Marketplace installieren.",
+  "share_days": "Öffnet sich: {v} Tage",
+  "share_login": "Zum Öffnen ist eine Anmeldung nötig",
+  "share_no_login": "Ohne Anmeldung: Wer den Link hat, kann ihn öffnen",
+  "share_to_chat": "Der Link geht auch an den Direktchat, der mit diesem Bereich verbunden ist",
+  "share_outside": "Das ist ein anderes Projekt: {v}"
  },
  "_VALUES": {
   "mode": {
@@ -1710,6 +1732,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "Gefährliche Befehle prüfen",
    "agentTeam.yolo": "Berechtigungsabfragen standardmäßig überspringen",
    "agentTeam.cliPermission": "Berechtigungen umgehen",
    "guard.allow_prefixes": "Guard-Ausnahmen (erlaubt)",
@@ -1746,6 +1769,7 @@
    "agentTeam.idleReclaim": "CLIs im Leerlauf freigeben",
    "agentTeam.idleReclaimMinutes": "Freigeben nach",
    "agentTeam.resumeBehavior": "Unterhaltungen beim Öffnen fortsetzen",
+   "agentTeam.resumeMenuAuto": "Wenn ein Bereich automatisch geweckt wird",
    "agentTeam.restoreScope": "Umfang der Fortsetzung",
    "agentTeam.resumeInterruptedOnLaunch": "Arbeitende Bereiche nach dem Neustart von Navide fortsetzen",
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
@@ -1761,6 +1785,11 @@
     "always": "Immer fortsetzen",
     "never": "Immer neu starten",
     "ask": "Jedes Mal fragen"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Jedes Mal fragen",
+    "summary": "Aus der Zusammenfassung fortsetzen",
+    "full": "Ganze Sitzung fortsetzen"
    },
    "agentTeam.restoreScope": {
     "single": "Eine CLI",

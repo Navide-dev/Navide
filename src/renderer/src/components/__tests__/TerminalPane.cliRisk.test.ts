@@ -51,12 +51,14 @@ describe('TerminalPane CLI risk integration', () => {
     expect(mountPane().find('.cli-risk-inline').exists()).toBe(false)
   })
 
-  it('places one compact risk pill after login/quota pills and before status', () => {
+  it('places one compact risk pill after login/quota pills in the hint row, the status staying in the first row', () => {
     const wrapper = mountPane(context(), { loginExpired: true, usageLimitHit: true })
-    const pills = [...wrapper.get('.header-main').element.children]
+    const hints = wrapper.get('[data-testid="pane-header-hints"]').element
+    const pills = [...hints.children]
     const risk = wrapper.get('.cli-risk-inline')
     expect(pills.indexOf(risk.element)).toBe(pills.indexOf(wrapper.get('.usage-limit-inline').element) + 1)
-    expect(pills.indexOf(risk.element)).toBeLessThan(pills.indexOf(wrapper.get('.status').element))
+    expect(hints.contains(wrapper.get('.status').element)).toBe(false)
+    expect(wrapper.get('.status').element.parentElement).toBe(wrapper.get('.header-main').element)
     expect(risk.classes()).toContain('compact')
   })
 

@@ -49,6 +49,8 @@ export interface PaneInputBridge {
   clickCell?(row: number, col: number): boolean
   /** The cursor's cell on the styled screen, or null while the CLI hides it. */
   cursorCell?(): { row: number; col: number } | null
+  /** Whether the layout shows the pane (a paged-out pane stays mounted). */
+  onScreen?(): boolean
   /** The terminal's font size in px. */
   readonly fontSize: Readonly<Ref<number>>
   /** A pasted screenshot written out the way the terminal's ⌘V writes it;

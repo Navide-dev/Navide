@@ -19,6 +19,8 @@ interface ModelOptions {
   efforts: string[]
   models: { id: string; label: string }[]
   listed: boolean
+  /** Some rows come from the CLI's own model list, not only from this workspace. */
+  offered?: boolean
   /** The model's name as the chat /model shows it, version included; "" on the default. */
   label?: string
   /** On the default: the model it is, named the same way; "" when not known yet. */
@@ -201,7 +203,7 @@ onBeforeUnmount(close)
       }"
       @keydown="onMenuKeydown"
     >
-      <p v-if="!options.listed" class="rich-model-head">{{ $t('pane.rich.model.used') }}</p>
+      <p v-if="!options.listed" class="rich-model-head">{{ $t(options.offered ? 'pane.rich.model.available' : 'pane.rich.model.used') }}</p>
       <button
         v-for="m in rows"
         :key="m.id"

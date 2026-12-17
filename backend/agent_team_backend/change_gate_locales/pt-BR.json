@@ -1053,6 +1053,20 @@
     "remover {n} espaço de trabalho da lista de recentes",
     "remover {n} espaços de trabalho da lista de recentes"
    ]
+  ],
+  "share.create": [
+   "compartilhar um documento por link",
+   [
+    "compartilhar {n} documento por link",
+    "compartilhar {n} documentos por link"
+   ]
+  ],
+  "share.revoke": [
+   "revogar um link de compartilhamento",
+   [
+    "revogar {n} link de compartilhamento",
+    "revogar {n} links de compartilhamento"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1166,7 +1180,8 @@
   "plugin.install_file": "Não foi possível instalar o plugin a partir de um arquivo local"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "O Guard está desligado; os comandos que os agents executam não são mais verificados pelo Guard.",
+  "guard.enabled=false": "O Guard está desligado; os comandos que os agents executam não são mais verificados, os limites de rede dos plugins deixam de valer e as execuções de webhook sem supervisão não são mais verificadas.",
+  "guard.commands_enabled=false": "A verificação de comandos perigosos está desligada; os comandos que os agents executam não são mais verificados pelo Guard.",
   "agentTeam.yolo=true": "O YOLO está ligado; nenhuma CLI vai pedir permissão a partir de agora."
  },
  "_LEADS": {
@@ -1284,7 +1299,9 @@
   "pane.unmute": "Notificações do painel reativadas",
   "workspace.pin": "Espaços de trabalho recentes fixados",
   "workspace.unpin": "Espaços de trabalho recentes desafixados",
-  "workspace.remove": "Espaços de trabalho removidos da lista de recentes"
+  "workspace.remove": "Espaços de trabalho removidos da lista de recentes",
+  "share.create": "Links de compartilhamento criados",
+  "share.revoke": "Links de compartilhamento revogados"
  },
  "_STRINGS": {
   "fallback": "Concluído",
@@ -1530,7 +1547,12 @@
   "folder_note": "Só é removido do Navide: a pasta e os arquivos dela continuam neste computador.",
   "leave_note": "O build instalado continua, mas você não receberá novos builds de teste.",
   "revoke_note": "Ninguém novo poderá entrar com ele; os testadores que já entraram mantêm o acesso.",
-  "promote_note": "Envia esta versão para revisão do Navide Marketplace; depois de aprovada, qualquer pessoa pode instalá-la pelo Marketplace."
+  "promote_note": "Envia esta versão para revisão do Navide Marketplace; depois de aprovada, qualquer pessoa pode instalá-la pelo Marketplace.",
+  "share_days": "Abre por: {v} dias",
+  "share_login": "É preciso entrar na conta para abrir",
+  "share_no_login": "Sem login: qualquer pessoa com o link pode abrir",
+  "share_to_chat": "O link também vai para a conversa direta vinculada a este painel",
+  "share_outside": "Este é outro projeto: {v}"
  },
  "_VALUES": {
   "mode": {
@@ -1710,6 +1732,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "Verificar comandos perigosos",
    "agentTeam.yolo": "Pular pedidos de permissão por padrão",
    "agentTeam.cliPermission": "Ignorar permissões",
    "guard.allow_prefixes": "Exceções de permissão do Guard",
@@ -1746,6 +1769,7 @@
    "agentTeam.idleReclaim": "Recuperar CLIs ociosas",
    "agentTeam.idleReclaimMinutes": "Recuperar após",
    "agentTeam.resumeBehavior": "Retomar conversas ao abrir",
+   "agentTeam.resumeMenuAuto": "Quando um painel é acordado automaticamente",
    "agentTeam.restoreScope": "Escopo da retomada",
    "agentTeam.resumeInterruptedOnLaunch": "Retomar painéis em andamento depois de reiniciar o Navide",
    "agentTeam.resumeConcurrency": "Limite de retomadas simultâneas",
@@ -1761,6 +1785,11 @@
     "always": "Sempre retomar",
     "never": "Sempre começar do zero",
     "ask": "Perguntar toda vez"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Perguntar sempre",
+    "summary": "Retomar pelo resumo",
+    "full": "Retomar a sessão completa"
    },
    "agentTeam.restoreScope": {
     "single": "Uma CLI",

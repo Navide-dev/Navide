@@ -10,13 +10,53 @@ All notable released changes to Navide will be documented in this file. The form
 
 - The right panel has a **Flow** tab: the running pipeline as one column of linked steps, with a headline that says what needs you. A layer of many parallel steps is a block of cells, one per step, with the failed ones and their reasons listed under it. Open a step to read its error and output, retry it or approve it; once the run is over, the tab shows how long each step took.
 
+- A sign-in vault for Navide Browser: you type a password in Navide's own dialog and Navide fills it in; agents get only a handle, never the password, and each fill needs your approval and Touch ID or Windows Hello.
+- Settings → Accounts & Agents → **Saved sign-ins** lists the sign-ins Navide Browser saved, by site, masked account and date, and deletes one after a confirmation and Touch ID.
+- **/sync** in Telegram lists every synced skill, MCP server and prompt waiting for you in one message, to apply or skip one by one or all at once.
+- After you answer a menu, the rich view and ACP panes keep a "Picked: …" line, and Telegram and Discord cards quote the option you chose.
+- The rich view is one chat: a **Process** card shows the live output (working, waiting for you, failed, stopped) with the CLI's thinking and **Show full output**, menus and interactive screens become cards you can click, and **Take over** on a running command sends your keys straight to the CLI.
+- Favorite panes: a heart on the pane header, the left list and the right cards, and a **♥ Favorites** filter in the group bar.
+- Settings → Appearance → **Pane text** sets the size, font, text colour and background for chat text and for code and terminal, in step with ⌘= / ⌘-.
+- The quota panel says when each window resets, with weekday and city, and keeps reset times across a restart. Settings → Accounts and the quota panel show how many days a sign-in has left, with one reminder per launch when it is about to expire.
+- When an agent uses the browser, its latest step is a large card; **Open browser** shows the agent's browser in the right panel, live, where you can stop it, take over and work right in the panel, and hand it back.
+- A progress island next to the bell in the status bar shows long jobs and their progress: panes reopening after an update, Rebuild all, Marketplace installs, skill sync, model downloads, the update download, token history tidying and pipeline runs. A failed job stays until you dismiss it.
+- A **Guard master switch** in Settings → Security over three protections: the dangerous-command check, Navide plugin network limits and unattended webhooks. The plugin and webhook pages show a read-only status with a link to it, and none of the three can be turned off from a chat.
+- Settings → General → **When a pane is woken automatically** chooses what happens at the resume menu: ask every time (the default), resume from the summary, or resume the full session. A pane you open yourself always asks.
+- **/account** in Telegram shows on each account button the window that runs out first and when it resets, and **/revoke all** in your direct chat revokes every share link after a confirmation.
+
 ### Fixed
 
 - A run that has ended no longer shows as running in the Pipeline Manager and in other windows.
 - A run whose current stage lost every pane is now recorded as stopped, so Executions shows it and it can be resumed. It used to stay "running" until the next start.
+- An automatic account switch no longer marks the new account as spent because the old account's limit message was redrawn.
+- Claude Code 2.1.347 starts again on macOS; Navide no longer hands it a path with a space.
+- Picking a menu card in the rich view no longer puts the number in the message box or blocks other messages to the pane.
+- An account that is not signed in keeps its name visible in the quota panel's switch list and in Settings → Accounts, with Sign in and "Not signed in" on the line below.
+- The installed app verifies outbound HTTPS with its own trust store, so creating a share link and syncing skills no longer fail with CERTIFICATE_VERIFY_FAILED.
+- Wake and rescue cards no longer loop, answer every press with what really happened and keep working after a restart; a pane stuck on the resume menu can be answered or reclaimed from the chat, and a reclaimed pane's card offers **Bring back now**.
+- Chat notices say what actually happened, such as a pane losing its Navide tools or a system event, in the chat's language, and only to the pane's own chats.
+- An awaiting prompt is shown from the top of its box in /status, on the phone and in the rich view, not from the message above it.
+- Telegram keeps showing "typing…" while Navide downloads a large file you sent.
+- A notification that asks you nothing no longer counts as work, so idle panes can be reclaimed.
+- A rebuilt Codex pane binds the session it resumed.
+- On Windows on ARM, installing for all users puts Navide in Program Files instead of Program Files (x86). An existing installation keeps its folder when it updates; `/D=`, per-user installs and the x64 installer are unchanged.
 
 ### Changed
 
+- The CLI sign-in copies Navide keeps now live in the macOS Keychain or the Linux secret store in the installed app. They move once, after a read-back check, and the old files go to the Trash. Without secret-tool on Linux they stay in a file only you can read. Windows is unchanged.
+- Codex and Kimi get one folder per account; switching account swaps a link instead of copying sign-in files, and codex or kimi started outside Navide follows the current account.
+- Antigravity quota is always read through agy itself, at most every 30 minutes (Refresh reads it now), and shown per model group; Navide no longer reads Antigravity credentials.
+- Taking over Navide Browser pauses the agent, and handing it back clears or masks password fields.
+- Reclaim now (status bar resources and Settings → General), the project and run-group menus and Reclaim selected ask before closing idle panes.
+- After an update, panes come back in batches, working ones first, and the notice names them.
+- The pane header puts the account, quota, CLI and model in the first row and role, Ask several and Mute notifications under "⋯"; hints show in a second row only when there is something to say, and a narrow pane wraps instead of hiding buttons.
+- The update download, token history tidying and pipeline progress moved from the status bar into the progress island; a pipeline waiting at a gate names the gate.
+- An agent asks you before it creates or revokes a share link, and a document from another project is marked as such on the card.
+- A card asked for from a chat goes only to a direct chat on that chat's platform, or shows only in the window. Unasked cards and notices go only to chats related to the pane, and unasked settings, Marketplace, channel and skill cards also reach your direct chat.
+- The critical-memory card is sent once while memory stays critical, at least 30 minutes apart.
+- Muse Code support follows 1.5.0: the model menu adds the models `muse exec --list-models` reports, a custom `MUSE_SESSIONS_DIR` is read, and `MUSE_SHELL_DROP_META_API_KEY=1` is set by default so commands an agent runs do not see the Meta API key.
+- The off state of toggle switches is darker in the light theme.
+- Navide Browser plugin (bundled) 1.2.0, which the Navide Browser sign-in vault needs.
 - Navide plugin developers: the public packages are now `plugin-packages-1.0.4`, which makes public what Navide 0.2.53 and later already run (plugin API 1.5.0):
   - The validator and schemas know the API 1.5.0 manifest fields: `backend.channelAdapters` (a plugin that provides a chat platform), `permissions.network.backend`, `backend.sandbox`, `agentInstructions`, the `share` system permission, and `sidebar` / `launcher` placement for views. The capability catalog adds the public `aiCli.dispatch`, the Git sidebar capabilities and Host-reviewed keybinding writes.
   - `navide.plans` may declare its seven newer core tools (`plan_delete`, `plan_set_archived`, `plan_rename`, `plan_edit_note`, `plan_delete_note`, `plan_edit_todo`, `plan_delete_todo`), so the Plans package passes `navide-plugin check` again.

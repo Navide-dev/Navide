@@ -1372,6 +1372,32 @@ def _cancel_pane_unregister(pane_id: str) -> None:
         handle.cancel()
 
 
+async def release_replaced_panes(pane_id: str, former_pane_ids: list[str]) -> list[str]:
+    """Hand a rebuilt pane the sessions its predecessors' exited CLIs held.
+
+    A rebuild resumes the old pane's session under a new pane id. When the old
+    CLI already exited, its claim only waits out the grace period above, and
+    meanwhile Codex's confirmed bind refuses the session as another pane's: the
+    new pane never learned its session and never saw a turn end. Release such a
+    claim now and retry the new pane's pending Codex start. A former id with no
+    pending release keeps its claim: its CLI still runs (a reload or detach).
+    Returns the former ids released."""
+    released: list[str] = []
+    for former in former_pane_ids:
+        handle = _PENDING_UNREGISTERS.pop(former, None)
+        if handle is None:
+            continue
+        handle.cancel()
+        attribution.unregister_pane(former)
+        forget_pane_live_sessions(former)
+        released.append(former)
+    if released:
+        for token, term in _live_codex_hook_terms().items():
+            if term.pane_id == pane_id:
+                await _retry_codex_session_start(token)
+    return released
+
+
 async def _active_emit(event: dict[str, Any] | bytes) -> None:
     """Output sink: route each PTY's output to its owning Session.
 
@@ -4493,6 +4519,13 @@ _TOOL_KEYED_EVENTS = frozenset({"permission_request", "post_tool_use", "post_too
 # can land after Stop: they only release a permission hold and must never count
 # as the agent working, or a finished pane would read as mid-turn again.
 _TOOL_RESULT_EVENTS = frozenset({"post_tool_use", "post_tool_use_failure"})
+#: Notification types that block the turn until the user answers (the renderer's
+#: AWAITING_NOTIFICATION_TYPES in lib/cliAwaitingInput.ts): the only ones that are
+#: turn activity. Every other type only reports.
+_AWAITING_NOTIFICATIONS = frozenset({
+    "permission_prompt", "worker_permission_prompt", "elicitation_dialog",
+    "elicitation_url_dialog", "agent_needs_input",
+})
 
 
 # Tools whose answer is written into their input (AskUserQuestion's `answers`,
@@ -4821,7 +4854,15 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # cli_get_status would show a finished pane as active, with no turn text.
     # The broadcast below still carries it for the renderer to judge. A tool
     # result is left out for the same reason: it can arrive after Stop.
-    if pane_id and notification_type != "idle_prompt" and event_kind not in _TOOL_RESULT_EVENTS:
+    # Any other Notification that asks the user nothing (push_notification,
+    # agent_completed, ...) is no work either, and can land right after Stop too
+    # (12-17: a finished pane read as active for 30 minutes). Named in the log,
+    # being the rarer kind, so the next such pane says which one it was.
+    informational = event_kind == "notification" and notification_type not in _AWAITING_NOTIFICATIONS
+    if event_kind == "notification" and notification_type != "idle_prompt" and pane_id:
+        log.info("hook notification %r for pane %s", notification_type, pane_id)
+    if pane_id and notification_type != "idle_prompt" and not informational \
+            and event_kind not in _TOOL_RESULT_EVENTS:
         # The log-reader sink is not the only writer of _pane_activity any
         # more: for the hook vendors the Stop hook is the earliest and most
         # reliable end-of-turn signal there is, and cli_wait_idle could not see

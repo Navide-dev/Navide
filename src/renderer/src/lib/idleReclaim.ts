@@ -268,6 +268,22 @@ export function forcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Rec
   )
 }
 
+/** Guard for "Reclaim anyway" pressed in a chat (ui.pane.reclaim with force
+ *  "chat"), offered only for a pane refused for being on a menu or on screen.
+ *
+ *  Those two give way and nothing else: a menu only the user can answer would
+ *  otherwise keep the pane for good, and the person pressing is the one who
+ *  would have picked it out. A pane working, mid-turn, holding unsent text or
+ *  queued messages, rebuilding or still owed to something is kept, as is one
+ *  that cannot be resumed. */
+export function chatForcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): ReclaimBlock | null {
+  return reclaimBlockedBy(
+    { ...pane, focused: false, displayStatus: pane.displayStatus === 'awaiting' ? 'idle' : pane.displayStatus },
+    RECLAIM_NOW_THRESHOLD_MS,
+    now,
+  )
+}
+
 /** The last reason the timed sweep logged for each pane it kept, so a pane
  *  kept for the same reason is logged once rather than every round.
  *

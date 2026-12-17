@@ -603,6 +603,14 @@
   "workspace.remove": [
    "从最近的工作区中移除工作区",
    "从最近的工作区中移除{n}个工作区"
+  ],
+  "share.create": [
+   "用分享链接公开文件",
+   "用分享链接公开{n}份文件"
+  ],
+  "share.revoke": [
+   "撤销分享链接",
+   "撤销{n}个分享链接"
   ]
  },
  "_AREA_VERBS": {
@@ -716,7 +724,8 @@
   "plugin.install_file": "未能从本机文件安装插件"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard 已关闭，之后 agent 执行的指令不再经过 Guard 检查。",
+  "guard.enabled=false": "Guard 已关闭：agent 执行的指令不再检查，插件的网络限制停用，无人值守的 Webhook 也不再经过检查。",
+  "guard.commands_enabled=false": "已关闭危险指令检查，之后 agent 执行的指令不再经过 Guard 检查。",
   "agentTeam.yolo=true": "已开启 YOLO，所有 CLI 之后都不会再询问权限。"
  },
  "_LEADS": {
@@ -834,7 +843,9 @@
   "pane.unmute": "已取消分格的通知静音",
   "workspace.pin": "已在最近的工作区固定",
   "workspace.unpin": "已在最近的工作区取消固定",
-  "workspace.remove": "已从最近的工作区移除"
+  "workspace.remove": "已从最近的工作区移除",
+  "share.create": "已创建分享链接",
+  "share.revoke": "已撤销分享链接"
  },
  "_STRINGS": {
   "fallback": "已完成修改",
@@ -1080,7 +1091,12 @@
   "folder_note": "只从 Navide 中移除，文件夹和其中的文件都会留在电脑上。",
   "leave_note": "已安装的版本会保留，但不会再收到新的测试版。",
   "revoke_note": "之后没有人能再用它加入；已加入的测试者保留访问权限。",
-  "promote_note": "会把这个版本提交到 Navide 市场审核；通过后所有人都能从市场安装。"
+  "promote_note": "会把这个版本提交到 Navide 市场审核；通过后所有人都能从市场安装。",
+  "share_days": "有效期：{v} 天",
+  "share_login": "打开的人要先登录",
+  "share_no_login": "无需登录：拿到网址的人都能打开",
+  "share_to_chat": "也会把链接发到这个分格绑定的私信",
+  "share_outside": "这是另一个项目：{v}"
  },
  "_VALUES": {
   "mode": {
@@ -1260,6 +1276,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "检查危险指令",
    "agentTeam.yolo": "默认略过权限提示",
    "agentTeam.cliPermission": "权限略过",
    "guard.allow_prefixes": "Guard 允许例外",
@@ -1296,6 +1313,7 @@
    "agentTeam.idleReclaim": "回收闲置的 CLI",
    "agentTeam.idleReclaimMinutes": "闲置多久后回收",
    "agentTeam.resumeBehavior": "打开工作区时恢复对话",
+   "agentTeam.resumeMenuAuto": "自动唤醒时的接续方式",
    "agentTeam.restoreScope": "恢复范围",
    "agentTeam.resumeInterruptedOnLaunch": "重开 Navide 后自动接回工作中的分格",
    "agentTeam.resumeConcurrency": "同时恢复上限",
@@ -1311,6 +1329,11 @@
     "always": "总是恢复",
     "never": "一律开新对话",
     "ask": "每次询问"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "每次都问我",
+    "summary": "自动从摘要接续",
+    "full": "自动完整接续"
    },
    "agentTeam.restoreScope": {
     "single": "单一 CLI",

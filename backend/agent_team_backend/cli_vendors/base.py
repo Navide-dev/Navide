@@ -1161,6 +1161,10 @@ class VendorSpec:
     # verdict timeout and then answering with a misleading "no answer from
     # the window that owns your pane".
     supports_model: bool = False
+    # () -> the model ids the CLI itself says it offers (muse's
+    # `exec --list-models`). Blocking; the model menus call it off the event
+    # loop and add its ids after the ones the workspace already used.
+    list_models: Callable[[], tuple[str, ...]] | None = None
     supports_effort: bool = False
     # Effort values this CLI accepts, mirroring the frontend's knownEfforts.
     # Empty tuple = no closed vocabulary (or no effort support at all).

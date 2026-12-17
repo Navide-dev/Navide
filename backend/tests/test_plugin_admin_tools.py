@@ -279,7 +279,12 @@ def _ui() -> str:
 @pytest.mark.parametrize("kind", list(WIDENING))
 async def test_a_widening_switch_runs_with_a_receipt(host, gate, kind: str) -> None:
     call, changed, _lines = WIDENING[kind]
-    out = await call(_ui())
+    if kind == "plugin.network_off":  # under Guard's master switch: never from a chat
+        out = await call(_ui())
+        assert out["code"] == "CHANGE_REFUSED" and not changed(host), out
+        out = await call(user_commands.issue("p-1", "local", "do it"))
+    else:
+        out = await call(_ui())
     assert out["status"] == "executed" and changed(host), out
 
 

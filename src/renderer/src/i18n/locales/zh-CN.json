@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "关闭后这个 CLI 会结束，终端内容也会消失。确定要关闭吗？",
       "minimize-tooltip": "缩到侧边栏",
       "more-menu": {
-        "label": "更多分格控件"
+        "label": "更多分格控件",
+        "mute": "通知静音"
       },
       "muted-tooltip": "此分格的通知已静音——点一下取消",
       "drag-to-tab-tooltip": "拖曳到上方标签页可移动到其他标签页",
@@ -799,8 +800,7 @@
         "unlimited": "无轮次上限",
         "is-default": "★ 默认技能",
         "send-once": "单次送出"
-      },
-      "role-picker-tooltip": "这个分格的角色——选一个就把它的提示词注入正在运行的 CLI"
+      }
     },
     "prep": {
       "starting": "启动 CLI 中",
@@ -896,7 +896,13 @@
         "give-back": "交还",
         "take-over-hint": "按键会直接发送给 CLI，和在终端操作一样。点击别处即可交还。",
         "key-esc": "中断",
-        "key-ctrl-b": "移到后台"
+        "key-ctrl-b": "移到后台",
+        "shot-open": "在右侧预览",
+        "shots-title": "这一轮的画面",
+        "browser-card": "浏览器",
+        "browser-working": "运行中",
+        "browser-done": "已完成",
+        "browser-open": "打开浏览器"
       },
       "your-prompt": {
         "show-all": "显示全文",
@@ -919,6 +925,7 @@
         "title": "切换模型",
         "wait": "等这一轮结束再切换",
         "used": "这个工作区用过的模型",
+        "available": "可用的模型",
         "none": "还没有用过的模型",
         "other": "输入其他模型名称后按 Enter",
         "effort": "推理强度",
@@ -2456,6 +2463,11 @@
       "resume-behavior-always": "总是恢复",
       "resume-behavior-never": "一律开新对话",
       "resume-behavior-ask": "每次询问",
+      "resume-menu-auto": "自动唤醒时的接续方式",
+      "resume-menu-auto-hint": "分格被消息、定时任务或聊天唤醒时，遇到“从摘要接续／完整接续”的选择要怎么做。你自己打开的分格一律会问你。",
+      "resume-menu-auto-ask": "每次都问我",
+      "resume-menu-auto-summary": "自动从摘要接续",
+      "resume-menu-auto-full": "自动完整接续",
       "restore-scope": "恢复范围",
       "restore-scope-hint": "始终接续时要重新打开哪些 CLI。可选一个 CLI、当前 Grid 页、当前分页、所有 CLI，或自动（上次关闭时正在运行的 CLI）。",
       "restore-scope-single": "单一 CLI",
@@ -3029,7 +3041,7 @@
             }
           },
           "p3": "<em>结束 App 时安装更新</em> 默认关是刻意的：<strong>安装一定会重开 app</strong>，所以留着关就是“每次自己决定”。页面上有目前版本、<em>检查更新</em>，以及一条 Check → Download → Install 的三段进度轨。更新频道下拉目前只有 Stable 可选，Beta 标着“not available yet”。",
-          "p4": "状态栏的更新徽章对应这几种状态：<code>v{'{'}版本{'}'} ready</code>、下载中的百分比、<code>更新失败</code>、<code>更新检查失败</code>。<strong>公告中心里也能直接按 <em>下载</em> 或 <em>重新启动以安装</em></strong>（见本面板的“工作区与分格”标签页第 6 章）。",
+          "p4": "状态栏的更新徽章对应这几种状态：<code>v{'{'}版本{'}'} ready</code>、<code>更新失败</code>、<code>更新检查失败</code>。下载中的百分比显示在铃铛左边的进度区，点开后按“查看”会回到这里。<strong>公告中心里也能直接按 <em>下载</em> 或 <em>重新启动以安装</em></strong>（见本面板的“工作区与分格”标签页第 6 章）。",
           "h3": "分析器",
           "p5": "这里设置的是<strong>本机小模型</strong>，Navide 拿它做 pipeline 的意图判读，跟你在分格里用的 CLI agent 无关。三段：",
           "analyzer": {
@@ -5238,12 +5250,12 @@
             "git": "Git 分支名，有未提交变更时加 <code>*</code>，后面接落后与超前远程的数量 <code>N↓ N↑</code>（各自为 0 时不显示）。",
             "backend": "<strong>Backend 药丸</strong>——状态灯加上地址，可点开。",
             "resource": "<strong>资源药丸</strong>——CPU 与内存，有分格在跑时才出现，可点开。",
-            "update": "<strong>更新徽章</strong>——有新版／下载中百分比／已下载待重启／检查失败，可点。"
+            "update": "<strong>更新徽章</strong>——有新版／已下载待重启／检查失败，可点。下载中的进度显示在右半铃铛左边的进度区。"
           },
           "h2": "右半：进行中的事",
           "right": {
-            "pipeline": "流程进度，例如 <code>Stage 2 / 5</code>。",
-            "tidying": "<code>↻ 整理 token 历史… 剩 N 档</code>——背景整理中。",
+            "pipeline": "流程进度，例如 <code>Stage 2 / 5</code>，显示在铃铛左边的进度区；等待核准时会写出是哪个关卡。",
+            "tidying": "<code>整理 token 历史… 剩 N 档</code>——背景整理中，显示在铃铛左边的进度区。",
             "leftover": "<code>⚠ N 残留</code>——残留的孤儿终端进程，点一下清掉。",
             "disconnected": "<code>⚡ 侦测到 N 段对话可能已断开，点此恢复</code>——点开重连挑选器，或按 <code>✕</code> 忽略。",
             "announcements": "<strong>📢 公告徽章</strong>＋版本号＋未读数。",
@@ -5971,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>背景整理历史 token 用量</code>，显示 <code>↻ 整理 token 历史… 剩 N 档</code>",
-              "where": "状态栏右半",
+              "name": "<code>背景整理历史 token 用量</code>，显示 <code>整理 token 历史… 剩 N 档</code>",
+              "where": "状态栏右半，铃铛左边的进度区",
               "what": "纯显示：背景正在回填历史用量。不必理它。"
             },
             "leftover": {
@@ -9448,7 +9460,20 @@
     "age-minutes": "{n} 分",
     "age-hours": "{n} 时",
     "age-days": "{n} 天",
-    "foreign-workspace": "其他工作区"
+    "foreign-workspace": "其他工作区",
+    "image-prev": "上一张",
+    "image-next": "下一张",
+    "browser": {
+      "title": "浏览器",
+      "working": "运行中",
+      "done": "已完成",
+      "taken": "你在操作",
+      "stop": "停止",
+      "take-over": "接手",
+      "give-back": "交还",
+      "live": "实时画面 · 每秒更新",
+      "taken-hint": "你在操作这个网页；按「交还」让 agent 继续"
+    }
   },
   "restore": {
     "dialog-title": "恢复上次的工作阶段？",
@@ -11178,10 +11203,6 @@
   "guard": {
     "nav": "安全",
     "unavailable": "目前的后端还没有 Navide Guard，更新后请重新启动 Navide。",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "依危险程度与要求来源，用固定规则（不经过 AI）挡下危险的 CLI 动作或先要求确认。即使关闭，终端指令防护也照常运作。"
-    },
     "counts": {
       "critical": "严重 {n}",
       "high": "高 {n}",
@@ -11408,7 +11429,35 @@
     "error": {
       "generic": "发生错误，请再试一次。"
     },
-    "cancel": "取消"
+    "cancel": "取消",
+    "master": {
+      "title": "Guard 总开关",
+      "descOn": "开着时，下面的保护按各自的设置运作；关闭后全部停用。只能在这台电脑上切换。即使关闭，终端指令防护也照常运作。",
+      "descOff": "已关闭，下面的保护都不起作用。打开后会按下面的设置恢复。即使关闭，终端指令防护也照常运作。"
+    },
+    "commands": {
+      "title": "检查危险指令",
+      "desc": "根据危险程度与请求来源，用固定规则（不经过 AI）拦下危险的 CLI 操作或先要求确认。"
+    },
+    "network": {
+      "title": "Navide 插件网络",
+      "hint": "开启的 Navide 插件只能连接它声明的主机，其他连接一律拒绝并记录。",
+      "empty": "没有可设置的 Navide 插件。"
+    },
+    "webhooks": {
+      "title": "Webhook 无人值守",
+      "hint": "开启的触发器运行时不会停下来等你确认。",
+      "empty": "还没有 Webhook 触发器。"
+    },
+    "place": {
+      "on": "开",
+      "off": "关",
+      "masterOff": "Guard 总开关已关闭，此项目前不起作用",
+      "link": "在 Guard 中设置"
+    },
+    "upgrade": {
+      "keptNetwork": "你的 Navide 插件网络限制照常有效，危险指令检查保持关闭。可以在“设置 › 安全”中调整。"
+    }
   },
   "tour": {
     "progress": "第 {n} / {total} 步",
@@ -13171,7 +13220,6 @@
     "unattended": {
       "chip": "无人值守",
       "title": "无人值守",
-      "desc": "默认关闭。这个触发器启动的分格会跳过权限确认。开启时会说明影响。",
       "unsupported": "Windows 暂不支持。",
       "confirmTitle": "开启无人值守之前",
       "skips": "智能体会跳过权限确认，没有人确认它的工具调用。",
@@ -14426,6 +14474,34 @@
       "error": "完整错误",
       "output": "产出",
       "summary": "摘要"
+    }
+  },
+  "progressIsland": {
+    "heading": "进度",
+    "running": "{count} 项进行中",
+    "failedCount": "{count} 项没有完成",
+    "view": "查看",
+    "dismiss": "知道了",
+    "close": "关闭",
+    "job": {
+      "updateRestart": "正在接回分格 · {workspace}",
+      "backendRestart": "正在接回分格",
+      "rebuild": "正在重建分格",
+      "rebuildDone": "已重建 {count} 个分格",
+      "rebuildFailed": "{count} 个分格没有重建",
+      "pluginInstall": "正在安装 {name}",
+      "pluginInstalled": "已安装 {name}",
+      "pluginInstallFailed": "{name} 没有安装成功",
+      "skillUpload": "正在上传 Skill {name}",
+      "skillDownload": "正在下载 Skill {name}",
+      "voiceModel": "正在下载语音模型",
+      "voiceModelDone": "语音模型下载完成",
+      "voiceModelFailed": "语音模型下载失败",
+      "ollamaModel": "正在下载 {name}",
+      "ollamaModelDone": "{name} 下载完成",
+      "ollamaModelFailed": "{name} 没有下载成功",
+      "appUpdate": "正在下载更新",
+      "appUpdateVersion": "正在下载 v{version}"
     }
   }
 }

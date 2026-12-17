@@ -443,6 +443,9 @@ async def test_widening_a_trigger_runs_with_a_receipt(env, name: str) -> None:
     case = _widening(env)[name]
     rid = user_commands.issue("p-1", "telegram", "do it", {"channel": "telegram", "chat_id": "42"})
     out = await case.call(rid)
+    if name == "unattended_on":  # under Guard's master switch: never from a chat
+        assert out["code"] == "CHANGE_REFUSED" and not case.changed(), out
+        out = await case.call(user_commands.issue("p-1", "local", "do it"))
     assert out["status"] == "executed" and case.changed(), out
 
 

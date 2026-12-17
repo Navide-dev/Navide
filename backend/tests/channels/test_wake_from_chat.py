@@ -196,6 +196,8 @@ async def test_the_new_conversation_choice_opens_a_new_one(env: Env) -> None:
 
 
 async def test_cancel_and_presses_from_others_wake_nothing(env: Env) -> None:
+    from agent_team_backend.channels import notices
+
     w = _install(env, windows_open=lambda: True)
     w.results = [{"ok": False, "code": "ask-refused", "started": False}]
     await _press_wake(env)
@@ -207,7 +209,8 @@ async def test_cancel_and_presses_from_others_wake_nothing(env: Env) -> None:
     await env.inbound("", callback=cancel, direct=True, chat="7", thread="")
     await env.inbound("", callback=page, direct=True, chat="7", thread="")  # the card answered once
     assert len(w.calls) == 1 and w.fresh_calls == []
-    assert env.tg.texts()[-1] == wake.text("zh-TW", "scope_cancelled")
+    # Cancelled, and the press after it is answered as an expired card, not left silent.
+    assert env.tg.texts()[-2:] == [wake.text("zh-TW", "scope_cancelled"), notices.text("zh-TW", "relay_expired")]
 
 
 async def test_a_scope_card_pressed_after_the_hold_expired_wakes_nothing(clocked) -> None:

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent, type WebContentsView } from 'electron'
 import { devUserDataPath } from './devUserData'
 import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pluginGuestAttach'
 import { guardLastWindowClose } from './last-window-close'
@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import {
   startBackend,
   setBackendDisabledBuiltinsProvider,
+  setBackendNetworkStrictProvider,
   getResolvedUserPath,
   getFreshResolvedUserPath,
   warmRegistryPath,
@@ -86,6 +87,7 @@ import { WorkbenchSourceStore } from './plugins/workbenchSourceStore'
 import { FAIL_CLOSED_EXECUTION_POLICY, type ExecutionPolicySnapshot } from './plugins/executionPolicy'
 import { PluginFactoryOptOutStore } from './plugins/pluginFactoryOptOutStore'
 import { BuiltinRemovedEarlierStore, migrateBuiltinRemovalsToDisabled, PluginDisabledStore } from './plugins/pluginDisabledStore'
+import { PluginNetworkStrictStore } from './plugins/pluginNetworkStrictStore'
 import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler'
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
@@ -261,7 +263,7 @@ import { PluginAgentToolsHost, isBackendAgentToolPackage, type AgentToolPackage 
 import { canonicalExistingDirectory } from './plugins/workspacePathPolicy'
 import { pluginDeveloperModeEnabled } from './plugins/pluginDeveloperMode'
 import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin, isNavideFirstPartyPackage } from './plugins/pluginFirstPartyBackends'
-import { isPluginWebGuest } from './plugins/pluginWebViews'
+import { isPluginWebGuest, PANE_PANEL_HOST, type WebGuestView, type WebHostSurface } from './plugins/pluginWebViews'
 import { guardPlanFrameNavigation } from './planFrameNavigation'
 import {
   declaredAgentInstructions,
@@ -1396,6 +1398,8 @@ frontendPluginManager.setDisabledPluginResolver((pluginId) => pluginDisabledSwit
 // Every backend start learns the disabled built-ins from its spawn env, so it
 // refuses Plans work even before this Host session registers.
 setBackendDisabledBuiltinsProvider(() => frontendPluginManager.listDisabledBuiltinPlugins())
+// Guard's upgrade reads which plugins keep their network limit (backend.ts).
+setBackendNetworkStrictProvider(() => new PluginNetworkStrictStore(pluginsRoot()).list())
 // Built-ins can no longer be removed, only disabled. A Git or Mini-IDE removal
 // an earlier version recorded becomes Disabled here, before anything loads: the
 // bundled package comes back, off, with Enable one click away. That removal
@@ -3501,6 +3505,68 @@ ipcMain.handle('app:total-memory', () => totalmem())
 ipcMain.handle('plugins:web-reclaim-idle', (_event, idleMinutes: unknown) => {
   if (typeof idleMinutes !== 'number' || !Number.isFinite(idleMinutes) || idleMinutes < 1) return 0
   return pluginWebViewRegistry().reclaimIdle(idleMinutes * 60_000)
+})
+
+// The rich view's live thumbnail of a pane's latest browser step (password
+// fields masked). Asked only while that step is on screen.
+ipcMain.handle('plugins:web-pane-shot', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return { dataUrl: '' }
+  return pluginWebViewRegistry().paneShot(paneId).catch(() => ({ dataUrl: '' }))
+})
+// The browser panel's header: the pane's latest view, and its take over / give back.
+ipcMain.handle('plugins:web-pane-view', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return null
+  return pluginWebViewRegistry().paneView(paneId)
+})
+// The browser panel's real page, placed in the panel while the person drives
+// it (the registry refuses it otherwise). The rect is in the page's CSS pixels.
+const panePanelSurfaces = new Map<number, WebHostSurface>()
+function panePanelSurface(win: BrowserWindow): WebHostSurface {
+  const known = panePanelSurfaces.get(win.id)
+  if (known) return known
+  const key = `${PANE_PANEL_HOST}${win.id}`
+  const surface: WebHostSurface = {
+    key,
+    addChildView: (view: WebGuestView) => win.contentView.addChildView(view as unknown as WebContentsView),
+    removeChildView: (view: WebGuestView) => {
+      if (!win.isDestroyed()) win.contentView.removeChildView(view as unknown as WebContentsView)
+    },
+    bounds: () => {
+      if (win.isDestroyed()) return null
+      const [width, height] = win.getContentSize()
+      return { x: 0, y: 0, width, height }
+    },
+    visible: () => !win.isDestroyed() && win.isVisible(),
+  }
+  panePanelSurfaces.set(win.id, surface)
+  win.once('closed', () => {
+    panePanelSurfaces.delete(win.id)
+    pluginWebViewRegistry().hostClosed(key)
+  })
+  return surface
+}
+ipcMain.handle('plugins:web-pane-embed', (event, paneId: unknown, rect: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || typeof paneId !== 'string' || !paneId) return false
+  let place: { x: number; y: number; width: number; height: number } | null = null
+  if (rect !== null) {
+    const r = rect as Record<string, unknown> | undefined
+    const nums = ['x', 'y', 'width', 'height'].map((k) => r?.[k])
+    if (!nums.every((n) => typeof n === 'number' && Number.isFinite(n))) return false
+    const zoom = event.sender.getZoomFactor()
+    const [x, y, width, height] = (nums as number[]).map((n) => n * zoom)
+    place = { x, y, width, height }
+  }
+  return pluginWebViewRegistry().paneEmbed(paneId, place, panePanelSurface(win))
+})
+ipcMain.handle('plugins:web-pane-control', (_event, paneId: unknown, take: unknown) => {
+  if (typeof paneId !== 'string' || !paneId || typeof take !== 'boolean') return false
+  try {
+    pluginWebViewRegistry().paneControl(paneId, take)
+    return true
+  } catch {
+    return false
+  }
 })
 
 /**

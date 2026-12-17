@@ -180,7 +180,7 @@ def test_each_share_tool_says_it_needs_navide_cloud(name: str) -> None:
 def pane_caller(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mcp, "_resolve_caller", lambda ctx: mcp._Caller(kind="pane", pane_id="p1"))
     monkeypatch.setattr(
-        agent_messaging, "get", lambda pane_id: SimpleNamespace(name="release", agent_key="claude")
+        agent_messaging, "get", lambda pane_id: SimpleNamespace(name="release", agent_key="claude", workspace_path="")
     )
 
 
@@ -270,6 +270,22 @@ def home(tmp_path: Path, set_home, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
+def told(home: Path, pane_caller, monkeypatch: pytest.MonkeyPatch):
+    """The pane works in the plans' workspace and the user told it to share:
+    the receipt for that instruction (share_create asks the user without one)."""
+    from agent_team_backend import change_gate, user_commands
+
+    monkeypatch.setattr(agent_messaging, "get", lambda pane_id: SimpleNamespace(
+        name="release", agent_key="claude", workspace_path=str(home / "work")))
+    change_gate._reset_for_test()
+    user_commands._reset_for_test()
+    yield user_commands.issue("p1", "local", "share the roadmap")
+    change_gate._reset_for_test()
+    user_commands._reset_for_test()
+    mcp._share_revoked_on.clear()
+
+
+@pytest.fixture
 def connected(monkeypatch: pytest.MonkeyPatch) -> FakeLinks:
     fake = FakeLinks()
     monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
@@ -286,9 +302,9 @@ def connected(monkeypatch: pytest.MonkeyPatch) -> FakeLinks:
 
 
 async def test_an_agent_share_is_marked_with_its_pane_and_announced(
-    ring, home, connected, pane_caller, broadcasts
+    ring, home, connected, told, broadcasts
 ) -> None:
-    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None)
+    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, user_instruction=told)
 
     assert result["ok"] is True and result["url"].startswith("https://share.navide.dev/s/")
     [event] = broadcasts
@@ -308,9 +324,9 @@ async def test_a_key_file_is_refused_with_its_reason(ring, home, connected, pane
     assert connected.calls == [("caps", {})] and broadcasts == []
 
 
-async def test_revoke_goes_through(ring, home, connected, pane_caller, broadcasts) -> None:
-    created = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None)
-    result = await mcp.share_revoke(link_id=created["linkId"], ctx=None)
+async def test_revoke_goes_through(ring, home, connected, told, broadcasts) -> None:
+    created = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, user_instruction=told)
+    result = await mcp.share_revoke(link_id=created["linkId"], ctx=None, user_instruction=told)
     assert result["ok"] is True
     assert connected.rows[created["linkId"]]["active"] is False
 
@@ -329,10 +345,10 @@ def chat(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 async def test_an_agent_share_reaches_chat_only_with_send_to_chat(
-    ring, home, connected, pane_caller, broadcasts, chat
+    ring, home, connected, told, broadcasts, chat
 ) -> None:
-    await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None)
+    await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, user_instruction=told)
     assert chat == []
-    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, send_to_chat=True)
+    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, send_to_chat=True, user_instruction=told)
     [link] = chat
     assert link["url"] == result["url"] and link["paneId"] == "p1" and link["createdBy"] == "agent"

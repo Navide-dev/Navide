@@ -552,9 +552,10 @@ async def test_guard_is_switched_at_once_on_what_the_user_typed_here(
     assert gate_hooks["chat"] == [] and gate_hooks["summary"] == []
     [payload] = shown
     assert [i.get("disclose", False) for i in payload["items"]] == [not to]
-    off_line = "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。"
+    off_line = "Guard 已關閉：agent 執行的指令不再檢查，外掛的網路限制停用，無人值守的 Webhook 也不再經過檢查。"
     assert (off_line in change_gate_text.summary_text(payload, "zh-TW").splitlines()) is (not to)
-    assert ("Guard is off; commands agents run are no longer checked by Guard."
+    assert ("Guard is off; commands agents run are no longer checked, plugins' network limits no longer apply, "
+            "and unattended webhook runs go unchecked."
             in change_gate_text.summary_text(payload, "en").splitlines()) is (not to)
 
 

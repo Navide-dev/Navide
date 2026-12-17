@@ -120,9 +120,22 @@ def _tool_item_entry(payload: dict) -> dict | None:
                     output = str(parsed.get("output") or "")
             except ValueError:
                 pass
+        # Newer rollouts write content items: input_text, and input_image for
+        # what a tool showed the model (a view_image screenshot).
+        image = ""
+        if isinstance(output, list):
+            texts = []
+            for item in output:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "input_text":
+                    texts.append(str(item.get("text") or ""))
+                elif item.get("type") == "input_image" and isinstance(item.get("image_url"), str):
+                    image = rich_images.store_data_url(item["image_url"]) or image
+            output = "\n".join(texts)
         exit_code = meta.get("exit_code") if isinstance(meta, dict) else None
         failed = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0
-        return tool_result_entry(call_id, str(output or ""), is_error=failed)
+        return tool_result_entry(call_id, str(output or ""), is_error=failed, image=image)
     return None
 
 # Sentinel prefix for storing the file's prior cumulative totals inside the

@@ -389,8 +389,9 @@ async def pipeline_webhook_set_enabled(id: str, enabled: bool, ctx: Context, use
 
 @core.server.tool()
 async def pipeline_webhook_set_unattended(id: str, unattended: bool, ctx: Context, user_instruction: str = "") -> dict:
-    """Turn a webhook trigger's "Run unattended" on or off, as Navide's
-    Webhook settings do: unattended runs skip permission prompts.
+    """Turn a webhook trigger's "Run unattended" on or off, as its row on
+    the Guard page (Settings → Security) does: unattended runs skip
+    permission prompts.
 
     id: the trigger's id (pipeline_webhook_list). Turning it on lets runs
     act with nobody confirming their tool calls; the card says so. Both
@@ -398,9 +399,12 @@ async def pipeline_webhook_set_unattended(id: str, unattended: bool, ctx: Contex
     Returns {ok, status: "executed"} or {ok: false, error, error_code}.
 
     user_instruction: the receipt id of the user's instruction that asked
-    for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
-    asked to confirm in Navide and the answer is {ok: true, status:
-    "pending_confirmation", request_id}: follow it with change_request_status.
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm in
+    Navide and the answer is {ok: true, status: "pending_confirmation",
+    request_id}: follow it with change_request_status. Turning it on is
+    refused for an instruction from a chat (Telegram, Discord, Slack), as
+    switching Guard off is; its card is shown in Navide's window only.
     """
     from agent_team_backend import guard_fail_closed, webhook_ws
 

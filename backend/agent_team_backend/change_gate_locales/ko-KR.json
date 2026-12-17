@@ -603,6 +603,14 @@
   "workspace.remove": [
    "최근 목록에서 작업 영역 제거",
    "최근 목록에서 작업 영역 {n}개 제거"
+  ],
+  "share.create": [
+   "문서를 공유 링크로 공개",
+   "문서 {n}개를 공유 링크로 공개"
+  ],
+  "share.revoke": [
+   "공유 링크 취소",
+   "공유 링크 {n}개 취소"
   ]
  },
  "_AREA_VERBS": {
@@ -716,7 +724,8 @@
   "plugin.install_file": "로컬 파일에서 플러그인을 설치하지 못했어요"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard가 꺼졌어요. 이제 agent가 실행하는 명령을 Guard가 검사하지 않아요.",
+  "guard.enabled=false": "Guard가 꺼졌어요. 이제 agent가 실행하는 명령을 검사하지 않고, 플러그인 네트워크 제한과 무인 Webhook 실행 검사도 멈춰요.",
+  "guard.commands_enabled=false": "위험한 명령 검사가 꺼졌어요. 이제 agent가 실행하는 명령을 Guard가 검사하지 않아요.",
   "agentTeam.yolo=true": "YOLO가 켜졌어요. 이제 어떤 CLI도 권한을 묻지 않아요."
  },
  "_LEADS": {
@@ -834,7 +843,9 @@
   "pane.unmute": "pane 알림을 켰어요",
   "workspace.pin": "최근 작업 영역을 고정했어요",
   "workspace.unpin": "최근 작업 영역 고정을 해제했어요",
-  "workspace.remove": "최근 목록에서 작업 영역을 제거했어요"
+  "workspace.remove": "최근 목록에서 작업 영역을 제거했어요",
+  "share.create": "공유 링크를 만들었어요",
+  "share.revoke": "공유 링크를 취소했어요"
  },
  "_STRINGS": {
   "fallback": "완료했어요",
@@ -1080,7 +1091,12 @@
   "folder_note": "Navide에서만 제거돼요. 폴더와 파일은 이 컴퓨터에 남아 있어요.",
   "leave_note": "설치된 빌드는 유지되지만, 새 테스트 빌드는 더 이상 받지 않아요.",
   "revoke_note": "더 이상 이 코드로 새로 참여할 수 없어요. 이미 참여한 테스터는 계속 이용할 수 있어요.",
-  "promote_note": "이 버전을 Navide 마켓플레이스 심사에 보내요. 승인되면 누구나 마켓플레이스에서 설치할 수 있어요."
+  "promote_note": "이 버전을 Navide 마켓플레이스 심사에 보내요. 승인되면 누구나 마켓플레이스에서 설치할 수 있어요.",
+  "share_days": "유효 기간: {v}일",
+  "share_login": "열려면 로그인해야 해요",
+  "share_no_login": "로그인 없음: 링크를 가진 사람은 누구나 열 수 있어요",
+  "share_to_chat": "이 pane에 연결된 1:1 채팅에도 링크를 보내요",
+  "share_outside": "다른 프로젝트예요: {v}"
  },
  "_VALUES": {
   "mode": {
@@ -1260,6 +1276,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "위험한 명령 검사",
    "agentTeam.yolo": "기본적으로 권한 확인 건너뛰기",
    "agentTeam.cliPermission": "권한 확인 건너뛰기",
    "guard.allow_prefixes": "Guard 허용 예외",
@@ -1296,6 +1313,7 @@
    "agentTeam.idleReclaim": "유휴 CLI 회수",
    "agentTeam.idleReclaimMinutes": "회수까지 걸리는 시간",
    "agentTeam.resumeBehavior": "열 때 대화 재개",
+   "agentTeam.resumeMenuAuto": "자동으로 깨울 때 이어가는 방식",
    "agentTeam.restoreScope": "재개 범위",
    "agentTeam.resumeInterruptedOnLaunch": "Navide를 다시 시작한 뒤 작업 중이던 pane 재개",
    "agentTeam.resumeConcurrency": "동시 재개 한도",
@@ -1311,6 +1329,11 @@
     "always": "항상 재개",
     "never": "항상 새로 시작",
     "ask": "매번 묻기"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "매번 묻기",
+    "summary": "요약에서 자동으로 이어가기",
+    "full": "전체 세션을 자동으로 이어가기"
    },
    "agentTeam.restoreScope": {
     "single": "CLI 하나",

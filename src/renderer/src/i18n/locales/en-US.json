@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Closing ends this CLI and discards its terminal history. Close it?",
       "minimize-tooltip": "Minimize to Sidebar",
       "more-menu": {
-        "label": "More pane controls"
+        "label": "More pane controls",
+        "mute": "Mute notifications"
       },
       "muted-tooltip": "Notifications muted for this pane — click to unmute",
       "drag-to-tab-tooltip": "Drag onto a tab above to move this pane to another tab",
@@ -799,8 +800,7 @@
         "unlimited": "No turn cap",
         "is-default": "★ Default skill",
         "send-once": "Sends once"
-      },
-      "role-picker-tooltip": "Role of this pane — pick one to inject its prompt into the running CLI"
+      }
     },
     "prep": {
       "starting": "starting CLI",
@@ -896,7 +896,13 @@
         "give-back": "Give back",
         "take-over-hint": "Keys go straight to the CLI, as in the terminal. Click anywhere else to give it back.",
         "key-esc": "Interrupt",
-        "key-ctrl-b": "Move to background"
+        "key-ctrl-b": "Move to background",
+        "shot-open": "Show in the preview panel",
+        "shots-title": "This turn's screens",
+        "browser-card": "Browser",
+        "browser-working": "Working",
+        "browser-done": "Done",
+        "browser-open": "Open browser"
       },
       "your-prompt": {
         "show-all": "Show all",
@@ -919,6 +925,7 @@
         "title": "Switch model",
         "wait": "Wait for this turn to finish to switch",
         "used": "Models used in this workspace",
+        "available": "Available models",
         "none": "No models used yet",
         "other": "Other model name, then Enter",
         "effort": "Effort",
@@ -2456,6 +2463,11 @@
       "resume-behavior-always": "Always resume",
       "resume-behavior-never": "Always start fresh",
       "resume-behavior-ask": "Ask each time",
+      "resume-menu-auto": "When a pane is woken automatically",
+      "resume-menu-auto-hint": "What to do when a pane woken by a message, a schedule or a chat asks whether to resume from a summary or the full session. Panes you open yourself always ask.",
+      "resume-menu-auto-ask": "Ask me each time",
+      "resume-menu-auto-summary": "Resume from the summary",
+      "resume-menu-auto-full": "Resume the full session",
       "restore-scope": "Resume scope",
       "restore-scope-hint": "Which CLIs reopen when Navide always resumes. Choose one CLI, the current Grid page, the active tab, all CLIs, or Auto (the ones running at last close).",
       "restore-scope-single": "One CLI",
@@ -3029,7 +3041,7 @@
             }
           },
           "p3": "<em>Install updates when you quit</em> defaults to off on purpose: <strong>installing always restarts the app</strong>, so leaving it off means \"I decide every time\". The page shows the current version, <em>Check for Updates</em>, and a three-stage Check → Download → Install progress track. The update channel dropdown currently offers Stable only, with Beta marked \"not available yet\".",
-          "p4": "The update badge in the status bar covers these states: <code>v{'{'}version{'}'} ready</code>, a download percentage, <code>Update failed</code> and <code>Update check failed</code>. <strong>The announcement center also offers <em>Download</em> and <em>Restart to Install</em> directly</strong> (see section 6 of the \"Workspaces & panes\" topic).",
+          "p4": "The update badge in the status bar covers these states: <code>v{'{'}version{'}'} ready</code>, <code>Update failed</code> and <code>Update check failed</code>. The download percentage shows in the progress area left of the bell; open it and press <em>View</em> to come back here. <strong>The announcement center also offers <em>Download</em> and <em>Restart to Install</em> directly</strong> (see section 6 of the \"Workspaces & panes\" topic).",
           "h3": "Analyzer",
           "p5": "What you configure here is a <strong>small local model</strong> that Navide uses to read intent for pipelines; it has nothing to do with the CLI agents you use in panes. Three parts:",
           "analyzer": {
@@ -5238,12 +5250,12 @@
             "git": "The Git branch name, with a <code>*</code> when there are uncommitted changes, followed by how far it is behind and ahead of the remote, as <code>N↓ N↑</code> (each shown only when it is not zero).",
             "backend": "<strong>Backend pill</strong> — a status light plus the address; clickable.",
             "resource": "<strong>Resource pill</strong> — CPU and memory, shown only while panes are running; clickable.",
-            "update": "<strong>Update badge</strong> — new version available / download percentage / downloaded and waiting for a restart / check failed; clickable."
+            "update": "<strong>Update badge</strong> — new version / downloaded, restart pending / check failed; clickable. While downloading, the progress shows in the progress area left of the bell on the right half."
           },
           "h2": "Right half: what is in progress",
           "right": {
-            "pipeline": "Pipeline progress, for example <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ tidying token history… N files</code> — background tidying in progress.",
+            "pipeline": "Pipeline progress, for example <code>Stage 2 / 5</code>, shown in the progress area left of the bell; while waiting for your approval it names the gate.",
+            "tidying": "<code>tidying token history… N files</code> — background tidying in progress, shown in the progress area left of the bell.",
             "leftover": "<code>⚠ N leftover</code> — leftover orphan terminal processes; click to clean them up.",
             "disconnected": "<code>⚡ N conversations may have been disconnected — click to recover</code> — click to open the reconnect picker, or press <code>✕</code> to ignore it.",
             "announcements": "<strong>📢 Announcement badge</strong> plus the version number and the unread count.",
@@ -5971,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Backfilling historical token usage in the background</code>, shown as <code>↻ tidying token history… N files</code>",
-              "where": "Right half of the status bar",
+              "name": "<code>Backfilling historical token usage in the background</code>, shown as <code>tidying token history… N files</code>",
+              "where": "The progress area left of the bell, right half of the status bar",
               "what": "Display only: historical usage is being backfilled in the background. Nothing to do."
             },
             "leftover": {
@@ -9448,7 +9460,20 @@
     "age-minutes": "{n}m",
     "age-hours": "{n}h",
     "age-days": "{n}d",
-    "foreign-workspace": "other workspace"
+    "foreign-workspace": "other workspace",
+    "image-prev": "Previous",
+    "image-next": "Next",
+    "browser": {
+      "title": "Browser",
+      "working": "Working",
+      "done": "Done",
+      "taken": "You are in control",
+      "stop": "Stop",
+      "take-over": "Take over",
+      "give-back": "Give back",
+      "live": "Live · updates every second",
+      "taken-hint": "You are using this page; choose Give back to let the agent continue"
+    }
   },
   "restore": {
     "dialog-title": "Restore previous session?",
@@ -11178,10 +11203,6 @@
   "guard": {
     "nav": "Security",
     "unavailable": "Navide Guard is not available from this backend yet. Restart Navide after updating.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it. Even when this is off, terminal command protection keeps working."
-    },
     "counts": {
       "critical": "Critical {n}",
       "high": "High {n}",
@@ -11408,7 +11429,35 @@
     "error": {
       "generic": "Something went wrong. Try again."
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "master": {
+      "title": "Guard master switch",
+      "descOn": "While on, each protection below follows its own setting; turning it off stops them all. It can only be switched on this computer. Even when this is off, terminal command protection keeps working.",
+      "descOff": "Off, so none of the protections below apply. Turning it on brings back the settings below. Even when this is off, terminal command protection keeps working."
+    },
+    "commands": {
+      "title": "Check dangerous commands",
+      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it."
+    },
+    "network": {
+      "title": "Navide plugin network",
+      "hint": "A Navide plugin switched on here can reach only the hosts it declares; anything else is refused and recorded.",
+      "empty": "No Navide plugins to set."
+    },
+    "webhooks": {
+      "title": "Webhooks run unattended",
+      "hint": "A trigger switched on here runs without stopping to ask you.",
+      "empty": "No webhook triggers yet."
+    },
+    "place": {
+      "on": "On",
+      "off": "Off",
+      "masterOff": "Guard's master switch is off, so this does nothing for now",
+      "link": "Set in Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Your Navide plugins' network limits still apply, and the dangerous-command check stays off. You can change this in Settings › Security."
+    }
   },
   "tour": {
     "progress": "Step {n} of {total}",
@@ -13171,7 +13220,6 @@
     "unattended": {
       "chip": "Unattended",
       "title": "Run unattended",
-      "desc": "Off by default. Panes of this trigger's runs skip permission prompts. Turning it on explains what that means.",
       "unsupported": "Not available on Windows yet.",
       "confirmTitle": "Before running unattended",
       "skips": "The agent skips permission prompts. Nobody confirms its tool calls.",
@@ -14426,6 +14474,34 @@
       "error": "Full error",
       "output": "Output",
       "summary": "Summary"
+    }
+  },
+  "progressIsland": {
+    "heading": "Progress",
+    "running": "{count} in progress",
+    "failedCount": "{count} did not finish",
+    "view": "View",
+    "dismiss": "Dismiss",
+    "close": "Close",
+    "job": {
+      "updateRestart": "Reopening panes · {workspace}",
+      "backendRestart": "Reopening panes",
+      "rebuild": "Rebuilding panes",
+      "rebuildDone": "Rebuilt {count} pane | Rebuilt {count} panes",
+      "rebuildFailed": "{count} pane was not rebuilt | {count} panes were not rebuilt",
+      "pluginInstall": "Installing {name}",
+      "pluginInstalled": "Installed {name}",
+      "pluginInstallFailed": "Could not install {name}",
+      "skillUpload": "Uploading skill {name}",
+      "skillDownload": "Downloading skill {name}",
+      "voiceModel": "Downloading the voice model",
+      "voiceModelDone": "Voice model downloaded",
+      "voiceModelFailed": "Voice model download failed",
+      "ollamaModel": "Downloading {name}",
+      "ollamaModelDone": "Downloaded {name}",
+      "ollamaModelFailed": "Could not download {name}",
+      "appUpdate": "Downloading update",
+      "appUpdateVersion": "Downloading v{version}"
     }
   }
 }

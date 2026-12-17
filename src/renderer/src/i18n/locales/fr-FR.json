@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "La fermeture arrête cette CLI et abandonne l’historique de son terminal. La fermer ?",
       "minimize-tooltip": "Réduire dans la barre latérale",
       "more-menu": {
-        "label": "Autres commandes du pane"
+        "label": "Autres commandes du pane",
+        "mute": "Couper les notifications"
       },
       "muted-tooltip": "Notifications coupées pour ce pane – cliquer pour les réactiver",
       "drag-to-tab-tooltip": "Faire glisser sur un onglet ci-dessus pour déplacer ce pane vers un autre onglet",
@@ -799,8 +800,7 @@
         "unlimited": "Pas de limite de tours",
         "is-default": "★ Skill par défaut",
         "send-once": "Envoyé une fois"
-      },
-      "role-picker-tooltip": "Rôle de ce pane : choisissez-en un pour injecter son prompt dans la CLI en cours"
+      }
     },
     "prep": {
       "starting": "démarrage de la CLI",
@@ -896,7 +896,13 @@
         "give-back": "Rendre la main",
         "take-over-hint": "Les touches vont directement à la CLI, comme dans le terminal. Cliquez ailleurs pour rendre la main.",
         "key-esc": "Interrompre",
-        "key-ctrl-b": "Passer en arrière-plan"
+        "key-ctrl-b": "Passer en arrière-plan",
+        "shot-open": "Afficher dans l’aperçu",
+        "shots-title": "Écrans de ce tour",
+        "browser-card": "Navigateur",
+        "browser-working": "En cours",
+        "browser-done": "Terminé",
+        "browser-open": "Ouvrir le navigateur"
       },
       "your-prompt": {
         "show-all": "Tout afficher",
@@ -919,6 +925,7 @@
         "title": "Changer de modèle",
         "wait": "Attendez la fin de ce tour pour changer",
         "used": "Modèles utilisés dans cet espace de travail",
+        "available": "Modèles disponibles",
         "none": "Aucun modèle utilisé pour l’instant",
         "other": "Autre nom de modèle, puis Entrée",
         "effort": "Niveau d’effort",
@@ -2456,6 +2463,11 @@
       "resume-behavior-always": "Toujours reprendre",
       "resume-behavior-never": "Toujours démarrer à neuf",
       "resume-behavior-ask": "Demander à chaque fois",
+      "resume-menu-auto": "Quand un panneau est réveillé automatiquement",
+      "resume-menu-auto-hint": "Que faire quand un panneau réveillé par un message, une planification ou un chat demande s’il faut reprendre depuis un résumé ou la session complète. Les panneaux que vous ouvrez vous-même demandent toujours.",
+      "resume-menu-auto-ask": "Me demander à chaque fois",
+      "resume-menu-auto-summary": "Reprendre depuis le résumé",
+      "resume-menu-auto-full": "Reprendre la session complète",
       "restore-scope": "Portée de la reprise",
       "restore-scope-hint": "Les CLI rouvertes quand Navide reprend toujours. Choisissez une CLI, la page de grille actuelle, l’onglet actif, toutes les CLI ou Auto (celles qui tournaient à la dernière fermeture).",
       "restore-scope-single": "Une CLI",
@@ -3029,7 +3041,7 @@
             }
           },
           "p3": "<em>Installer les mises à jour à la fermeture</em> est désactivé par défaut, et c’est voulu : <strong>l’installation redémarre toujours l’application</strong>, le laisser désactivé signifie donc « je décide à chaque fois ». La page affiche la version actuelle, <em>Rechercher des mises à jour</em> et un suivi de progression en trois étapes Vérifier → Télécharger → Installer. La liste déroulante du canal de mise à jour ne propose pour l’instant que Stable, Beta étant marqué « pas encore disponible ».",
-          "p4": "Le badge de mise à jour de la barre d’état couvre ces états : <code>v{'{'}version{'}'} prête</code>, un pourcentage de téléchargement, <code>Échec de la mise à jour</code> et <code>Échec de la recherche de mises à jour</code>. <strong>Le centre d’annonces propose aussi directement <em>Télécharger</em> et <em>Redémarrer pour installer</em></strong> (voir la section 6 de la rubrique « Espaces de travail et panes »).",
+          "p4": "Le badge de mise à jour de la barre d’état couvre ces états : <code>v{'{'}version{'}'} prête</code>, <code>Échec de la mise à jour</code> et <code>Échec de la recherche de mises à jour</code>. Le pourcentage de téléchargement s’affiche dans la zone Progression à gauche de la cloche ; ouvrez-la et appuyez sur <em>Voir</em> pour revenir ici. <strong>Le centre d’annonces propose aussi directement <em>Télécharger</em> et <em>Redémarrer pour installer</em></strong> (voir la section 6 de la rubrique « Espaces de travail et panes »).",
           "h3": "Analyzer",
           "p5": "Ce que vous configurez ici est un <strong>petit modèle local</strong> que Navide utilise pour interpréter l’intention dans les pipelines ; il n’a rien à voir avec les agents CLI que vous utilisez dans les panes. Trois parties :",
           "analyzer": {
@@ -5238,12 +5250,12 @@
             "git": "Le nom de la branche Git, suivi d’un <code>*</code> en cas de modifications non commitées, puis du retard et de l’avance par rapport au dépôt distant, sous la forme <code>N↓ N↑</code> (chacun n’étant affiché que s’il est non nul).",
             "backend": "<strong>Pastille du backend</strong> – un voyant d’état plus l’adresse ; cliquable.",
             "resource": "<strong>Pastille des ressources</strong> – processeur et mémoire, affichés uniquement quand des panes tournent ; cliquable.",
-            "update": "<strong>Badge de mise à jour</strong> – nouvelle version disponible / pourcentage de téléchargement / téléchargée et en attente de redémarrage / échec de la vérification ; cliquable."
+            "update": "<strong>Badge de mise à jour</strong> – nouvelle version disponible / téléchargée et en attente de redémarrage / échec de la vérification ; cliquable. Pendant le téléchargement, la progression s’affiche dans la zone Progression, à gauche de la cloche dans la moitié droite."
           },
           "h2": "Moitié droite : ce qui est en cours",
           "right": {
-            "pipeline": "La progression du pipeline, par exemple <code>Étape 2 / 5</code>.",
-            "tidying": "<code>↻ rangement de l’historique des tokens… N fichiers</code> – rangement en arrière-plan en cours.",
+            "pipeline": "La progression du pipeline, par exemple <code>Étape 2 / 5</code>, affichée dans la zone Progression à gauche de la cloche ; en attente de votre approbation, elle indique l’étape de validation concernée.",
+            "tidying": "<code>rangement de l’historique des tokens… N fichiers</code> – rangement en arrière-plan en cours, affiché dans la zone Progression à gauche de la cloche.",
             "leftover": "<code>⚠ N restants</code> – processus de terminal orphelins restants ; cliquez pour les nettoyer.",
             "disconnected": "<code>⚡ N conversations ont peut-être été déconnectées – cliquer pour récupérer</code> – cliquez pour ouvrir le sélecteur de reconnexion, ou sur <code>✕</code> pour l’ignorer.",
             "announcements": "<strong>Badge d’annonces 📢</strong>, avec le numéro de version et le nombre de non-lus.",
@@ -5971,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Rattrapage de l’historique d’utilisation des tokens en arrière-plan</code>, affiché sous la forme <code>↻ rangement de l’historique des tokens… N fichiers</code>",
-              "where": "Moitié droite de la barre d’état",
+              "name": "<code>Rattrapage de l’historique d’utilisation des tokens en arrière-plan</code>, affiché sous la forme <code>rangement de l’historique des tokens… N fichiers</code>",
+              "where": "La zone Progression à gauche de la cloche, moitié droite de la barre d’état",
               "what": "Affichage uniquement : l’historique d’utilisation est en cours de rattrapage en arrière-plan. Rien à faire."
             },
             "leftover": {
@@ -9448,7 +9460,20 @@
     "age-minutes": "{n} min",
     "age-hours": "{n} h",
     "age-days": "{n} j",
-    "foreign-workspace": "autre espace de travail"
+    "foreign-workspace": "autre espace de travail",
+    "image-prev": "Précédente",
+    "image-next": "Suivante",
+    "browser": {
+      "title": "Navigateur",
+      "working": "En cours",
+      "done": "Terminé",
+      "taken": "Vous avez la main",
+      "stop": "Arrêter",
+      "take-over": "Prendre la main",
+      "give-back": "Rendre la main",
+      "live": "En direct · mis à jour chaque seconde",
+      "taken-hint": "Vous utilisez cette page ; choisissez Rendre la main pour que l’agent continue"
+    }
   },
   "restore": {
     "dialog-title": "Restaurer la session précédente ?",
@@ -11178,10 +11203,6 @@
   "guard": {
     "nav": "Sécurité",
     "unavailable": "Navide Guard n’est pas encore disponible avec ce backend. Redémarrez Navide après la mise à jour.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Arrête les actions dangereuses d’une CLI ou demande avant, selon des règles fixes (jamais une IA) qui jugent leur risque et l’origine de la demande. Même désactivé, la protection des commandes du terminal continue de fonctionner."
-    },
     "counts": {
       "critical": "Critique {n}",
       "high": "Élevé {n}",
@@ -11408,7 +11429,35 @@
     "error": {
       "generic": "Une erreur s’est produite. Réessayez."
     },
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "master": {
+      "title": "Interrupteur principal de Guard",
+      "descOn": "Activé, chaque protection ci-dessous suit son propre réglage ; désactivé, elles s’arrêtent toutes. Il ne se change que sur cet ordinateur. Même désactivé, la protection des commandes du terminal continue de fonctionner.",
+      "descOff": "Désactivé, donc aucune des protections ci-dessous ne s’applique. Le réactiver rétablit les réglages ci-dessous. Même désactivé, la protection des commandes du terminal continue de fonctionner."
+    },
+    "commands": {
+      "title": "Vérifier les commandes dangereuses",
+      "desc": "Bloque ou demande confirmation avant les actions CLI dangereuses, selon des règles fixes (jamais une IA), d’après leur risque et leur origine."
+    },
+    "network": {
+      "title": "Réseau des plugins Navide",
+      "hint": "Un plugin Navide activé ici ne peut joindre que les hôtes qu’il déclare ; le reste est refusé et enregistré.",
+      "empty": "Aucun plugin Navide à régler."
+    },
+    "webhooks": {
+      "title": "Webhooks sans surveillance",
+      "hint": "Un déclencheur activé ici s’exécute sans s’arrêter pour vous demander.",
+      "empty": "Aucun déclencheur de webhook pour l’instant."
+    },
+    "place": {
+      "on": "Activé",
+      "off": "Désactivé",
+      "masterOff": "L’interrupteur principal de Guard est désactivé, cela n’a donc aucun effet pour l’instant",
+      "link": "Régler dans Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Les limites réseau de vos plugins Navide restent en vigueur et la vérification des commandes dangereuses reste désactivée. Vous pouvez changer cela dans Réglages › Sécurité."
+    }
   },
   "tour": {
     "progress": "Étape {n} sur {total}",
@@ -13171,7 +13220,6 @@
     "unattended": {
       "chip": "Sans surveillance",
       "title": "Exécuter sans surveillance",
-      "desc": "Désactivé par défaut. Les panneaux des exécutions de ce déclencheur ignorent les demandes d’autorisation. L’activation explique ce que cela implique.",
       "unsupported": "Pas encore disponible sous Windows.",
       "confirmTitle": "Avant d’exécuter sans surveillance",
       "skips": "L’agent ignore les demandes d’autorisation. Personne ne confirme ses appels d’outils.",
@@ -14426,6 +14474,34 @@
       "error": "Erreur complète",
       "output": "Sortie",
       "summary": "Résumé"
+    }
+  },
+  "progressIsland": {
+    "heading": "Progression",
+    "running": "{count} en cours",
+    "failedCount": "{count} en échec",
+    "view": "Voir",
+    "dismiss": "Masquer",
+    "close": "Fermer",
+    "job": {
+      "updateRestart": "Réouverture des volets · {workspace}",
+      "backendRestart": "Réouverture des volets",
+      "rebuild": "Reconstruction des volets",
+      "rebuildDone": "{count} volet reconstruit | {count} volets reconstruits",
+      "rebuildFailed": "{count} volet n’a pas été reconstruit | {count} volets n’ont pas été reconstruits",
+      "pluginInstall": "Installation de {name}",
+      "pluginInstalled": "{name} installé",
+      "pluginInstallFailed": "Impossible d’installer {name}",
+      "skillUpload": "Téléversement du skill {name}",
+      "skillDownload": "Téléchargement du skill {name}",
+      "voiceModel": "Téléchargement du modèle vocal",
+      "voiceModelDone": "Modèle vocal téléchargé",
+      "voiceModelFailed": "Échec du téléchargement du modèle vocal",
+      "ollamaModel": "Téléchargement de {name}",
+      "ollamaModelDone": "{name} téléchargé",
+      "ollamaModelFailed": "Impossible de télécharger {name}",
+      "appUpdate": "Téléchargement de la mise à jour",
+      "appUpdateVersion": "Téléchargement de la v{version}"
     }
   }
 }

@@ -353,13 +353,29 @@ def _guard() -> Store:
         from .db_executor import run_in_db_thread
         from .guard import runtime
 
-        return await run_in_db_thread(lambda: runtime.store().enabled())
+        return await run_in_db_thread(lambda: runtime.store().master_enabled())
 
     async def write(value: Any) -> None:
         from .db_executor import run_in_db_thread
         from .guard import runtime
 
         await run_in_db_thread(lambda: runtime.store().set_enabled(bool(value)))
+
+    return Store(read=read, write=write)
+
+
+def _guard_commands() -> Store:
+    async def read() -> Any:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        return await run_in_db_thread(lambda: runtime.store().commands_enabled())
+
+    async def write(value: Any) -> None:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        await run_in_db_thread(lambda: runtime.store().set_commands_enabled(bool(value)))
 
     return Store(read=read, write=write)
 
@@ -522,6 +538,10 @@ def _build() -> list[Spec]:
              "What CLI panes do when a workspace opens: always resume their conversations, never "
              "(start fresh) or ask.", _BEHAVIOR, _ui("agentTeam.resumeBehavior"),
              enum=("always", "never", "ask")),
+        Spec("agentTeam.resumeMenuAuto", "When a pane is woken automatically", "resume", "b", "enum", "ask",
+             "What a pane woken by a message, a schedule or a chat does when Claude Code asks whether to "
+             "resume from a summary or the full session: ask the user, or answer summary or full. Panes the "
+             "user opens always ask.", _BEHAVIOR, _ui("agentTeam.resumeMenuAuto"), enum=("ask", "summary", "full")),
         Spec("agentTeam.restoreScope", "Resume scope", "resume", "b", "enum", "single",
              "Which CLIs reopen when resume is always: single (one CLI), page (the current grid page), "
              "tab (the active tab), all, or auto (the ones running at last close).",
@@ -590,10 +610,16 @@ def _build() -> list[Spec]:
              _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
              unit="days"),
         Spec("guard.enabled", "Guard", "security", "b", "bool", True,
-             "Guard checks the commands agents run. It can only be switched on this computer, on or off: "
-             "an instruction from a chat is refused; the user's instruction typed into your pane here "
-             "switches it at once; without one the user confirms it in Navide's window.",
+             "Guard's master switch. Off, every protection under it stands down: the commands agents run "
+             "are not checked, plugins' network limits do not apply, and unattended webhook runs go "
+             "unchecked. It can only be switched on this computer, on or off: an instruction from a chat "
+             "is refused; the user's instruction typed into your pane here switches it at once; without "
+             "one the user confirms it in Navide's window.",
              _SECURITY, _guard()),
+        Spec("guard.commands_enabled", "Check dangerous commands", "security", "b", "bool", True,
+             "Under Guard's master switch: whether Guard checks the commands agents run. It does nothing "
+             "while guard.enabled is off. Switched only on this computer, as guard.enabled is.",
+             _SECURITY, _guard_commands()),
         Spec(prompt_skills.LANGUAGE_KEY, "Display language", "appearance", "a", "enum", None,
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
@@ -669,7 +695,8 @@ _LABELS = {
     "pipeline.limits.max_retry_wait_ms": "settings.pipelineLimits.max-wait",
     "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
     "agent_message_log.retention_days": "settings.message-log.retention",
-    "guard.enabled": "guard.enabled.title",
+    "guard.enabled": "guard.master.title",
+    "guard.commands_enabled": "guard.commands.title",
     "agentTeam.resources.diskFreeGb": "settings.limits.disk-free",
     "agentTeam.systemNotifyEnabled": "settings.general.system-notify",
     "agentTeam.voiceInputEnabled": "settings.voice.enabled",
@@ -680,6 +707,7 @@ _LABELS = {
     "agentTeam.idleReclaim": "settings.general.idle-reclaim",
     "agentTeam.idleReclaimMinutes": "settings.general.idle-reclaim-after",
     "agentTeam.resumeBehavior": "settings.appearance.resume-behavior",
+    "agentTeam.resumeMenuAuto": "settings.appearance.resume-menu-auto",
     "agentTeam.restoreScope": "settings.appearance.restore-scope",
     "agentTeam.resumeInterruptedOnLaunch": "settings.general.resume-interrupted-on-launch",
     "agentTeam.resumeConcurrency": "settings.appearance.resume-concurrency",
@@ -906,6 +934,7 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
 #: The other card languages name them in change_gate_locales/<code>.json.
 NAMES: dict[str, tuple[str, str]] = {
     "guard.enabled": ("Guard", "Guard"),
+    "guard.commands_enabled": ("檢查危險指令", "Check dangerous commands"),
     "agentTeam.yolo": ("預設略過權限提示", "Skip permission prompts by default"),
     "agentTeam.cliPermission": ("權限略過", "Permission bypass"),
     "guard.allow_prefixes": ("Guard 允許例外", "Guard allow exceptions"),
@@ -943,6 +972,7 @@ NAMES: dict[str, tuple[str, str]] = {
     "agentTeam.idleReclaim": ("回收閒置的 CLI", "Reclaim idle CLIs"),
     "agentTeam.idleReclaimMinutes": ("閒置多久後回收", "Reclaim after"),
     "agentTeam.resumeBehavior": ("開啟工作區時恢復對話", "Resume conversations on open"),
+    "agentTeam.resumeMenuAuto": ("自動叫醒時的接續方式", "When a pane is woken automatically"),
     "agentTeam.restoreScope": ("恢復範圍", "Resume scope"),
     "agentTeam.resumeInterruptedOnLaunch": ("重開 Navide 後自動接回工作中的分格", "Resume working panes after restarting Navide"),
     "agentTeam.resumeConcurrency": ("同時恢復上限", "Concurrent resume limit"),
@@ -955,6 +985,8 @@ _ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {
     "agentTeam.idleReclaimMinutes": {"never": ("永不回收", "Never")},
     "agentTeam.resumeBehavior": {"always": ("總是恢復", "Always resume"), "never": ("一律開新對話", "Always start fresh"),
                                  "ask": ("每次詢問", "Ask each time")},
+    "agentTeam.resumeMenuAuto": {"ask": ("每次都問我", "Ask me each time"), "summary": ("自動從摘要接續", "Resume from the summary"),
+                                 "full": ("自動完整接續", "Resume the full session")},
     "agentTeam.restoreScope": {"single": ("單一 CLI", "One CLI"), "page": ("目前 Grid 頁面", "Current Grid page"),
                                "tab": ("目前分頁", "Active tab"), "all": ("全部 CLI", "All CLIs"), "auto": ("自動", "Auto")},
 }

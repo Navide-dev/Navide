@@ -45,6 +45,11 @@ import {
   type RestoreScope,
 } from '../lib/resumeBehavior'
 import {
+  RESUME_MENU_AUTO_SETTING_KEY,
+  normalizeResumeMenuAuto,
+  type ResumeMenuAuto,
+} from '../lib/resumeMenuAuto'
+import {
   RESUME_CONCURRENCY_SETTING_KEY,
   DEFAULT_RESUME_CONCURRENCY,
   MIN_RESUME_CONCURRENCY,
@@ -2000,6 +2005,14 @@ const resumeBehaviorModel = ref<ResumeBehavior>(
 function onResumeBehaviorChange(value: string): void {
   resumeBehaviorModel.value = normalizeResumeBehavior(value)
   settingsSet(RESUME_BEHAVIOR_SETTING_KEY, resumeBehaviorModel.value)
+}
+
+const resumeMenuAutoModel = ref<ResumeMenuAuto>(
+  normalizeResumeMenuAuto(settingsGet(RESUME_MENU_AUTO_SETTING_KEY, 'ask'))
+)
+function onResumeMenuAutoChange(value: string): void {
+  resumeMenuAutoModel.value = normalizeResumeMenuAuto(value)
+  settingsSet(RESUME_MENU_AUTO_SETTING_KEY, resumeMenuAutoModel.value)
 }
 const restoreScopeModel = ref<RestoreScope>(
   normalizeRestoreScope(settingsGet(RESTORE_SCOPE_SETTING_KEY, 'single'))
@@ -4480,6 +4493,20 @@ watch(activeTab, (tab) => {
               </SettingRow>
 
               <SettingRow
+                data-settings-section="general-resume-menu-auto"
+                :title="$t('settings.appearance.resume-menu-auto')"
+                :description="$t('settings.appearance.resume-menu-auto-hint')"
+              >
+                <template #control>
+                  <select :value="resumeMenuAutoModel" @change="onResumeMenuAutoChange(($event.target as HTMLSelectElement).value)">
+                    <option value="ask">{{ $t('settings.appearance.resume-menu-auto-ask') }}</option>
+                    <option value="summary">{{ $t('settings.appearance.resume-menu-auto-summary') }}</option>
+                    <option value="full">{{ $t('settings.appearance.resume-menu-auto-full') }}</option>
+                  </select>
+                </template>
+              </SettingRow>
+
+              <SettingRow
                 v-if="resumeBehaviorModel === 'always'"
                 data-settings-section="general-restore-scope"
                 :title="$t('settings.appearance.restore-scope')"
@@ -5553,6 +5580,7 @@ watch(activeTab, (tab) => {
               :page="pluginsPage === 'developer' ? 'developer' : 'plugins'"
               @open-disclosure-overview="openDisclosureOverview"
               @open-marketplace="activeTab = 'marketplace'"
+              @open-guard="activeTab = 'security'"
               @developer-on="(switches) => (developerSwitchesOn = switches)"
             />
             <!-- Plan B D5, D-f: records only, it changes nothing a Navide plugin may do. -->
@@ -5643,7 +5671,7 @@ watch(activeTab, (tab) => {
         </div>
         <div v-show="activeTab === 'webhooks'" class="s-body webhooks-body" data-settings-section="webhooks">
           <h1 class="s-page-title">{{ $t('webhooks.nav') }}</h1>
-          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" />
+          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" @open-guard="activeTab = 'security'" />
         </div>
 
         <!-- ── VOICE TAB ─────────────────────────────────────────────────── -->

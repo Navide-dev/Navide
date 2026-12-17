@@ -88,6 +88,25 @@ describe('RichModelChip', () => {
     expect(send).toHaveBeenCalledWith('pane.set_model', { pane_id: 'p1', model: 'my-model', effort: '' }, 60_000)
   })
 
+  it('heads the rows "Available models" when the CLI lists its own, still taking a typed name', async () => {
+    const { w } = mountChip({
+      ...GOOSE, agent_key: 'muse', model: '', offered: true,
+      models: [{ id: 'muse-spark-1.3', label: 'muse-spark-1.3' }, { id: 'muse-ember-1.1', label: 'muse-ember-1.1' }],
+    })
+    await flushPromises()
+    await chip(w).trigger('click')
+    expect(w.find('.rich-model-head').text()).toBe('Available models')
+    expect(w.findAll('[data-testid="rich-model-item"]').map((i) => i.text())).toEqual(['muse-spark-1.3', 'muse-ember-1.1'])
+    expect(w.find('[data-testid="rich-model-input"]').exists()).toBe(true)
+  })
+
+  it('keeps "Models used in this workspace" for a CLI with no list of its own', async () => {
+    const { w } = mountChip(GOOSE)
+    await flushPromises()
+    await chip(w).trigger('click')
+    expect(w.find('.rich-model-head').text()).toBe('Models used in this workspace')
+  })
+
   it('says why a switch did not go in', async () => {
     const { w } = mountChip(CLAUDE, 'idle', { ok: false, error_code: 'pane-busy' })
     await flushPromises()

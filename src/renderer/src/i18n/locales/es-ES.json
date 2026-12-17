@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Al cerrarlo, esta CLI finaliza y se descarta su historial del terminal. ¿Cerrarlo?",
       "minimize-tooltip": "Minimizar en la barra lateral",
       "more-menu": {
-        "label": "Más controles del pane"
+        "label": "Más controles del pane",
+        "mute": "Silenciar notificaciones"
       },
       "muted-tooltip": "Notificaciones silenciadas para este pane: haz clic para activarlas",
       "drag-to-tab-tooltip": "Arrastra sobre una pestaña de arriba para mover este pane a otra pestaña",
@@ -799,8 +800,7 @@
         "unlimited": "Sin límite de turnos",
         "is-default": "★ Skill predeterminada",
         "send-once": "Se envía una vez"
-      },
-      "role-picker-tooltip": "Rol de este pane: elige uno para inyectar su prompt en la CLI en ejecución"
+      }
     },
     "prep": {
       "starting": "iniciando la CLI",
@@ -896,7 +896,13 @@
         "give-back": "Devolver",
         "take-over-hint": "Las teclas van directamente a la CLI, como en la terminal. Haz clic en otro lugar para devolver el control.",
         "key-esc": "Interrumpir",
-        "key-ctrl-b": "Pasar a segundo plano"
+        "key-ctrl-b": "Pasar a segundo plano",
+        "shot-open": "Ver en la vista previa",
+        "shots-title": "Pantallas de este turno",
+        "browser-card": "Navegador",
+        "browser-working": "En curso",
+        "browser-done": "Terminado",
+        "browser-open": "Abrir navegador"
       },
       "your-prompt": {
         "show-all": "Mostrar todo",
@@ -919,6 +925,7 @@
         "title": "Cambiar de modelo",
         "wait": "Espera a que termine este turno para cambiar",
         "used": "Modelos usados en este espacio de trabajo",
+        "available": "Modelos disponibles",
         "none": "Aún no se ha usado ningún modelo",
         "other": "Otro nombre de modelo y pulsa Enter",
         "effort": "Esfuerzo",
@@ -2456,6 +2463,11 @@
       "resume-behavior-always": "Reanudar siempre",
       "resume-behavior-never": "Empezar siempre desde cero",
       "resume-behavior-ask": "Preguntar cada vez",
+      "resume-menu-auto": "Al despertar un panel automáticamente",
+      "resume-menu-auto-hint": "Qué hacer cuando un panel despertado por un mensaje, una programación o un chat pregunta si retomar desde un resumen o la sesión completa. Los paneles que abres tú siempre preguntan.",
+      "resume-menu-auto-ask": "Preguntarme cada vez",
+      "resume-menu-auto-summary": "Retomar desde el resumen",
+      "resume-menu-auto-full": "Retomar la sesión completa",
       "restore-scope": "Alcance de la reanudación",
       "restore-scope-hint": "Qué CLI se vuelven a abrir cuando Navide siempre reanuda. Elige una CLI, la página actual de la cuadrícula, la pestaña activa, todas las CLI o Automático (las que se ejecutaban al cerrar).",
       "restore-scope-single": "Una CLI",
@@ -3029,7 +3041,7 @@
             }
           },
           "p3": "<em>Instalar actualizaciones al salir</em> está desactivado de forma predeterminada a propósito: <strong>la instalación siempre reinicia la aplicación</strong>, así que dejarlo desactivado significa «decido yo cada vez». La página muestra la versión actual, <em>Buscar actualizaciones</em> y un indicador de progreso de tres fases Comprobar → Descargar → Instalar. El desplegable del canal de actualización solo ofrece Stable por ahora, con Beta marcado como «aún no disponible».",
-          "p4": "La insignia de actualización de la barra de estado cubre estos estados: <code>v{'{'}version{'}'} lista</code>, un porcentaje de descarga, <code>Error al actualizar</code> y <code>Error al buscar actualizaciones</code>. <strong>El centro de anuncios también ofrece directamente <em>Descargar</em> y <em>Reiniciar para instalar</em></strong> (consulta la sección 6 del tema «Áreas de trabajo y panes»).",
+          "p4": "La insignia de actualización de la barra de estado cubre estos estados: <code>v{'{'}version{'}'} lista</code>, <code>Error al actualizar</code> y <code>Error al buscar actualizaciones</code>. El porcentaje de descarga aparece en el área de progreso a la izquierda de la campana; ábrela y pulsa <em>Ver</em> para volver aquí. <strong>El centro de anuncios también ofrece directamente <em>Descargar</em> y <em>Reiniciar para instalar</em></strong> (consulta la sección 6 del tema «Áreas de trabajo y panes»).",
           "h3": "Analyzer",
           "p5": "Lo que configuras aquí es un <strong>pequeño modelo local</strong> que Navide usa para interpretar la intención en las pipelines; no tiene nada que ver con los agents de CLI que usas en los panes. Tres partes:",
           "analyzer": {
@@ -5238,12 +5250,12 @@
             "git": "El nombre de la rama de Git, con un <code>*</code> cuando hay cambios sin commit, seguido de cuánto va por detrás y por delante del remoto, como <code>N↓ N↑</code> (cada uno solo se muestra si no es cero).",
             "backend": "<strong>Píldora del backend</strong>: un indicador de estado más la dirección; se puede pulsar.",
             "resource": "<strong>Píldora de recursos</strong>: CPU y memoria, solo visible mientras hay panes en ejecución; se puede pulsar.",
-            "update": "<strong>Insignia de actualización</strong>: nueva versión disponible / porcentaje de descarga / descargada y a la espera de reiniciar / fallo en la comprobación; se puede pulsar."
+            "update": "<strong>Insignia de actualización</strong>: nueva versión disponible / descargada y a la espera de reiniciar / fallo en la comprobación; se puede pulsar. Durante la descarga, el progreso aparece en el área de progreso, a la izquierda de la campana en la mitad derecha."
           },
           "h2": "Mitad derecha: lo que está en curso",
           "right": {
-            "pipeline": "Progreso de la pipeline, por ejemplo <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ tidying token history… N files</code>: ordenación en segundo plano en curso.",
+            "pipeline": "Progreso de la pipeline, por ejemplo <code>Stage 2 / 5</code>, mostrado en el área de progreso a la izquierda de la campana; mientras espera tu aprobación, indica en qué punto de control está.",
+            "tidying": "<code>tidying token history… N files</code>: ordenación en segundo plano en curso, mostrada en el área de progreso a la izquierda de la campana.",
             "leftover": "<code>⚠ N leftover</code>: procesos de terminal huérfanos que han quedado; haz clic para limpiarlos.",
             "disconnected": "<code>⚡ N conversations may have been disconnected — click to recover</code>: haz clic para abrir el selector de reconexión o pulsa <code>✕</code> para ignorarlo.",
             "announcements": "<strong>Insignia de anuncios 📢</strong> más el número de versión y el recuento de no leídos.",
@@ -5971,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Completando en segundo plano el uso histórico de tokens</code>, mostrado como <code>↻ ordenando historial de tokens… N archivos</code>",
-              "where": "Mitad derecha de la barra de estado",
+              "name": "<code>Completando en segundo plano el uso histórico de tokens</code>, mostrado como <code>ordenando historial de tokens… N archivos</code>",
+              "where": "El área de progreso a la izquierda de la campana, en la mitad derecha de la barra de estado",
               "what": "Solo informativo: se está completando en segundo plano el uso histórico. No hay que hacer nada."
             },
             "leftover": {
@@ -9448,7 +9460,20 @@
     "age-minutes": "{n} min",
     "age-hours": "{n} h",
     "age-days": "{n} d",
-    "foreign-workspace": "otra área de trabajo"
+    "foreign-workspace": "otra área de trabajo",
+    "image-prev": "Anterior",
+    "image-next": "Siguiente",
+    "browser": {
+      "title": "Navegador",
+      "working": "En curso",
+      "done": "Terminado",
+      "taken": "Tienes el control",
+      "stop": "Detener",
+      "take-over": "Tomar el control",
+      "give-back": "Devolver",
+      "live": "En directo · se actualiza cada segundo",
+      "taken-hint": "Estás usando esta página; pulsa Devolver para que el agente continúe"
+    }
   },
   "restore": {
     "dialog-title": "¿Restaurar la sesión anterior?",
@@ -11178,10 +11203,6 @@
   "guard": {
     "nav": "Seguridad",
     "unavailable": "Navide Guard aún no está disponible en este backend. Reinicia Navide después de actualizar.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Detiene o pregunta antes de las acciones peligrosas de la CLI, con reglas fijas (nunca una AI) que miran lo arriesgada que es cada una y quién la pidió. Aunque esto esté desactivado, la protección de comandos del terminal sigue activa."
-    },
     "counts": {
       "critical": "Críticas {n}",
       "high": "Altas {n}",
@@ -11408,7 +11429,35 @@
     "error": {
       "generic": "Algo ha fallado. Inténtalo de nuevo."
     },
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "master": {
+      "title": "Interruptor general de Guard",
+      "descOn": "Encendido, cada protección de abajo sigue su propio ajuste; al apagarlo se detienen todas. Solo se puede cambiar en este equipo. Aunque esté apagado, la protección de comandos de terminal sigue funcionando.",
+      "descOff": "Apagado, así que ninguna de las protecciones de abajo se aplica. Al encenderlo vuelven los ajustes de abajo. Aunque esté apagado, la protección de comandos de terminal sigue funcionando."
+    },
+    "commands": {
+      "title": "Revisar comandos peligrosos",
+      "desc": "Detiene o pregunta antes de acciones peligrosas de la CLI, con reglas fijas (nunca una IA) según su riesgo y quién las pidió."
+    },
+    "network": {
+      "title": "Red de los plugins de Navide",
+      "hint": "Un plugin de Navide activado aquí solo puede conectarse a los hosts que declara; lo demás se rechaza y se registra.",
+      "empty": "No hay plugins de Navide que ajustar."
+    },
+    "webhooks": {
+      "title": "Webhooks sin supervisión",
+      "hint": "Un disparador activado aquí se ejecuta sin detenerse a preguntarte.",
+      "empty": "Aún no hay disparadores de webhook."
+    },
+    "place": {
+      "on": "Activado",
+      "off": "Desactivado",
+      "masterOff": "El interruptor general de Guard está apagado, así que esto no hace nada por ahora",
+      "link": "Ajustar en Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Los límites de red de tus plugins de Navide siguen vigentes y la revisión de comandos peligrosos sigue desactivada. Puedes cambiarlo en Ajustes › Seguridad."
+    }
   },
   "tour": {
     "progress": "Paso {n} de {total}",
@@ -13171,7 +13220,6 @@
     "unattended": {
       "chip": "Desatendido",
       "title": "Ejecutar desatendido",
-      "desc": "Desactivado por defecto. Los paneles de las ejecuciones de este disparador omiten las solicitudes de permiso. Al activarlo se explica qué implica.",
       "unsupported": "Aún no disponible en Windows.",
       "confirmTitle": "Antes de ejecutar desatendido",
       "skips": "El agente omite las solicitudes de permiso. Nadie confirma sus llamadas a herramientas.",
@@ -14426,6 +14474,34 @@
       "error": "Error completo",
       "output": "Salida",
       "summary": "Resumen"
+    }
+  },
+  "progressIsland": {
+    "heading": "Progreso",
+    "running": "{count} en curso",
+    "failedCount": "{count} sin terminar",
+    "view": "Ver",
+    "dismiss": "Descartar",
+    "close": "Cerrar",
+    "job": {
+      "updateRestart": "Recuperando paneles · {workspace}",
+      "backendRestart": "Recuperando paneles",
+      "rebuild": "Reconstruyendo paneles",
+      "rebuildDone": "{count} panel reconstruido | {count} paneles reconstruidos",
+      "rebuildFailed": "{count} panel no se reconstruyó | {count} paneles no se reconstruyeron",
+      "pluginInstall": "Instalando {name}",
+      "pluginInstalled": "{name} instalado",
+      "pluginInstallFailed": "No se pudo instalar {name}",
+      "skillUpload": "Subiendo la skill {name}",
+      "skillDownload": "Descargando la skill {name}",
+      "voiceModel": "Descargando el modelo de voz",
+      "voiceModelDone": "Modelo de voz descargado",
+      "voiceModelFailed": "No se pudo descargar el modelo de voz",
+      "ollamaModel": "Descargando {name}",
+      "ollamaModelDone": "{name} descargado",
+      "ollamaModelFailed": "No se pudo descargar {name}",
+      "appUpdate": "Descargando actualización",
+      "appUpdateVersion": "Descargando v{version}"
     }
   }
 }

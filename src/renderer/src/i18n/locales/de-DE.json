@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Beim Schließen wird diese CLI beendet und ihr Terminalverlauf verworfen. Schließen?",
       "minimize-tooltip": "In Seitenleiste minimieren",
       "more-menu": {
-        "label": "Weitere Bereichssteuerungen"
+        "label": "Weitere Bereichssteuerungen",
+        "mute": "Benachrichtigungen stummschalten"
       },
       "muted-tooltip": "Benachrichtigungen für diesen Bereich stummgeschaltet – zum Aufheben klicken",
       "drag-to-tab-tooltip": "Auf einen Tab oben ziehen, um diesen Bereich in einen anderen Tab zu verschieben",
@@ -799,8 +800,7 @@
         "unlimited": "Unbegrenzte Runden",
         "is-default": "★ Standard-Skill",
         "send-once": "Wird einmal gesendet"
-      },
-      "role-picker-tooltip": "Rolle dieses Bereichs – eine Auswahl fügt ihren Prompt in die laufende CLI ein"
+      }
     },
     "prep": {
       "starting": "CLI wird gestartet",
@@ -896,7 +896,13 @@
         "give-back": "Zurückgeben",
         "take-over-hint": "Tasten gehen direkt an die CLI, wie im Terminal. Klicke woanders hin, um zurückzugeben.",
         "key-esc": "Unterbrechen",
-        "key-ctrl-b": "In den Hintergrund"
+        "key-ctrl-b": "In den Hintergrund",
+        "shot-open": "In der Vorschau rechts zeigen",
+        "shots-title": "Bildschirme dieser Runde",
+        "browser-card": "Browser",
+        "browser-working": "Läuft",
+        "browser-done": "Fertig",
+        "browser-open": "Browser öffnen"
       },
       "your-prompt": {
         "show-all": "Alles anzeigen",
@@ -919,6 +925,7 @@
         "title": "Modell wechseln",
         "wait": "Zum Wechseln das Ende dieser Runde abwarten",
         "used": "In diesem Arbeitsbereich verwendete Modelle",
+        "available": "Verfügbare Modelle",
         "none": "Noch keine Modelle verwendet",
         "other": "Anderen Modellnamen eingeben, dann Enter",
         "effort": "Denkaufwand",
@@ -2456,6 +2463,11 @@
       "resume-behavior-always": "Immer fortsetzen",
       "resume-behavior-never": "Immer neu starten",
       "resume-behavior-ask": "Jedes Mal fragen",
+      "resume-menu-auto": "Wenn ein Bereich automatisch geweckt wird",
+      "resume-menu-auto-hint": "Was passieren soll, wenn ein Bereich, der durch eine Nachricht, einen Zeitplan oder einen Chat geweckt wurde, fragt, ob er aus einer Zusammenfassung oder mit der ganzen Sitzung fortsetzen soll. Bereiche, die du selbst öffnest, fragen immer.",
+      "resume-menu-auto-ask": "Jedes Mal fragen",
+      "resume-menu-auto-summary": "Aus der Zusammenfassung fortsetzen",
+      "resume-menu-auto-full": "Ganze Sitzung fortsetzen",
       "restore-scope": "Umfang der Fortsetzung",
       "restore-scope-hint": "Welche CLIs bei „Immer fortsetzen“ wieder geöffnet werden. Zur Wahl stehen eine CLI, die aktuelle Grid-Seite, der aktive Tab, alle CLIs oder „Automatisch“ (die beim letzten Schließen liefen).",
       "restore-scope-single": "Eine CLI",
@@ -3029,7 +3041,7 @@
             }
           },
           "p3": "<em>Updates beim Beenden installieren</em> ist absichtlich standardmäßig aus: <strong>Eine Installation startet die App immer neu</strong>, ausgeschaltet bedeutet also „Ich entscheide jedes Mal selbst“. Die Seite zeigt die aktuelle Version, <em>Nach Updates suchen</em> und eine dreistufige Fortschrittsanzeige Prüfen → Herunterladen → Installieren. Das Dropdown für den Update-Kanal bietet derzeit nur Stable an; Beta ist als „noch nicht verfügbar“ markiert.",
-          "p4": "Das Update-Badge in der Statusleiste kennt diese Zustände: <code>v{'{'}version{'}'} bereit</code>, einen Download-Prozentsatz, <code>Update fehlgeschlagen</code> und <code>Updateprüfung fehlgeschlagen</code>. <strong>Auch das Mitteilungscenter bietet <em>Herunterladen</em> und <em>Neu starten und installieren</em> direkt an</strong> (siehe Abschnitt 6 des Themas „Arbeitsbereiche und Bereiche“).",
+          "p4": "Das Update-Badge in der Statusleiste kennt diese Zustände: <code>v{'{'}version{'}'} bereit</code>, <code>Update fehlgeschlagen</code> und <code>Updateprüfung fehlgeschlagen</code>. Der Download-Prozentsatz erscheint in der Fortschrittsanzeige links neben der Glocke; öffnen Sie sie und drücken Sie <em>Ansehen</em>, um hierher zurückzukehren. <strong>Auch das Mitteilungscenter bietet <em>Herunterladen</em> und <em>Neu starten und installieren</em> direkt an</strong> (siehe Abschnitt 6 des Themas „Arbeitsbereiche und Bereiche“).",
           "h3": "Analysator",
           "p5": "Hier konfigurieren Sie ein <strong>kleines lokales Modell</strong>, mit dem Navide die Absicht für Pipelines ermittelt; mit den CLI-Agents in Ihren Bereichen hat es nichts zu tun. Drei Teile:",
           "analyzer": {
@@ -5238,12 +5250,12 @@
             "git": "Der Name des Git-Branch, mit <code>*</code> bei nicht committeten Änderungen, gefolgt davon, wie weit er hinter und vor dem Remote liegt, als <code>N↓ N↑</code> (jeweils nur angezeigt, wenn nicht null).",
             "backend": "<strong>Backend-Pille</strong> – eine Statusleuchte plus Adresse; anklickbar.",
             "resource": "<strong>Ressourcen-Pille</strong> – CPU und Arbeitsspeicher, nur sichtbar, solange Bereiche laufen; anklickbar.",
-            "update": "<strong>Update-Badge</strong> – neue Version verfügbar / Download-Prozentsatz / heruntergeladen und wartet auf Neustart / Prüfung fehlgeschlagen; anklickbar."
+            "update": "<strong>Update-Badge</strong> – neue Version verfügbar / heruntergeladen und wartet auf Neustart / Prüfung fehlgeschlagen; anklickbar. Während des Downloads erscheint der Fortschritt in der Fortschrittsanzeige links neben der Glocke in der rechten Hälfte."
           },
           "h2": "Rechte Hälfte: was gerade läuft",
           "right": {
-            "pipeline": "Pipeline-Fortschritt, zum Beispiel <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ Token-Verlauf wird aufgeräumt … N Dateien</code> – Aufräumen im Hintergrund läuft.",
+            "pipeline": "Pipeline-Fortschritt, zum Beispiel <code>Stage 2 / 5</code>, angezeigt in der Fortschrittsanzeige links neben der Glocke; während auf Ihre Freigabe gewartet wird, nennt sie den Freigabeschritt.",
+            "tidying": "<code>Token-Verlauf wird aufgeräumt … N Dateien</code> – Aufräumen im Hintergrund läuft, angezeigt in der Fortschrittsanzeige links neben der Glocke.",
             "leftover": "<code>⚠ N übrig geblieben</code> – übrig gebliebene verwaiste Terminal-Prozesse; klicken Sie, um sie zu bereinigen.",
             "disconnected": "<code>⚡ N Unterhaltungen wurden möglicherweise getrennt – zum Wiederherstellen klicken</code> – klicken Sie, um die Auswahl zum Wiederverbinden zu öffnen, oder drücken Sie <code>✕</code>, um es zu ignorieren.",
             "announcements": "<strong>📢 Ankündigungs-Badge</strong> plus Versionsnummer und Anzahl ungelesener Einträge.",
@@ -5971,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Historische Token-Nutzung wird im Hintergrund nachgetragen</code>, angezeigt als <code>↻ Token-Verlauf wird aufgeräumt … N Dateien</code>",
-              "where": "Rechte Hälfte der Statusleiste",
+              "name": "<code>Historische Token-Nutzung wird im Hintergrund nachgetragen</code>, angezeigt als <code>Token-Verlauf wird aufgeräumt … N Dateien</code>",
+              "where": "Die Fortschrittsanzeige links neben der Glocke, rechte Hälfte der Statusleiste",
               "what": "Nur Anzeige: Der historische Verbrauch wird im Hintergrund nachgetragen. Nichts zu tun."
             },
             "leftover": {
@@ -9448,7 +9460,20 @@
     "age-minutes": "{n} Min.",
     "age-hours": "{n} Std.",
     "age-days": "{n} T.",
-    "foreign-workspace": "anderer Arbeitsbereich"
+    "foreign-workspace": "anderer Arbeitsbereich",
+    "image-prev": "Zurück",
+    "image-next": "Weiter",
+    "browser": {
+      "title": "Browser",
+      "working": "Läuft",
+      "done": "Fertig",
+      "taken": "Sie steuern",
+      "stop": "Stoppen",
+      "take-over": "Übernehmen",
+      "give-back": "Zurückgeben",
+      "live": "Live · jede Sekunde aktualisiert",
+      "taken-hint": "Sie bedienen diese Seite; mit „Zurückgeben“ macht der Agent weiter"
+    }
   },
   "restore": {
     "dialog-title": "Vorherige Session wiederherstellen?",
@@ -11178,10 +11203,6 @@
   "guard": {
     "nav": "Sicherheit",
     "unavailable": "Navide Guard ist über dieses Backend noch nicht verfügbar. Starten Sie Navide nach dem Update neu.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie einer AI), die beurteilen, wie riskant eine Aktion ist und wer sie angefordert hat. Auch wenn dies aus ist, arbeitet der Schutz vor Terminalbefehlen weiter."
-    },
     "counts": {
       "critical": "Kritisch {n}",
       "high": "Hoch {n}",
@@ -11408,7 +11429,35 @@
     "error": {
       "generic": "Etwas ist schiefgelaufen. Versuchen Sie es erneut."
     },
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "master": {
+      "title": "Guard-Hauptschalter",
+      "descOn": "Eingeschaltet folgt jeder Schutz unten seiner eigenen Einstellung; ausgeschaltet stoppen alle. Umschalten nur auf diesem Computer. Auch wenn er aus ist, bleibt der Schutz für Terminalbefehle aktiv.",
+      "descOff": "Aus, daher gilt keiner der Schutzmechanismen unten. Beim Einschalten gelten wieder die Einstellungen unten. Auch wenn er aus ist, bleibt der Schutz für Terminalbefehle aktiv."
+    },
+    "commands": {
+      "title": "Gefährliche Befehle prüfen",
+      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie per KI), je nach Risiko und Auftraggeber."
+    },
+    "network": {
+      "title": "Navide-Plugin-Netzwerk",
+      "hint": "Ein hier eingeschaltetes Navide-Plugin erreicht nur die Hosts, die es angibt; alles andere wird abgelehnt und protokolliert.",
+      "empty": "Keine Navide-Plugins zum Einstellen."
+    },
+    "webhooks": {
+      "title": "Webhooks unbeaufsichtigt",
+      "hint": "Ein hier eingeschalteter Trigger läuft, ohne anzuhalten und dich zu fragen.",
+      "empty": "Noch keine Webhook-Trigger."
+    },
+    "place": {
+      "on": "An",
+      "off": "Aus",
+      "masterOff": "Der Guard-Hauptschalter ist aus, daher wirkt dies gerade nicht",
+      "link": "In Guard einstellen"
+    },
+    "upgrade": {
+      "keptNetwork": "Die Netzwerkgrenzen deiner Navide-Plugins gelten weiter, und die Prüfung gefährlicher Befehle bleibt aus. Ändern kannst du das unter Einstellungen › Sicherheit."
+    }
   },
   "tour": {
     "progress": "Schritt {n} von {total}",
@@ -13171,7 +13220,6 @@
     "unattended": {
       "chip": "Unbeaufsichtigt",
       "title": "Unbeaufsichtigt ausführen",
-      "desc": "Standardmäßig aus. Panes der Läufe dieses Triggers überspringen Berechtigungsabfragen. Beim Einschalten wird erklärt, was das bedeutet.",
       "unsupported": "Unter Windows noch nicht verfügbar.",
       "confirmTitle": "Bevor du unbeaufsichtigt ausführst",
       "skips": "Der Agent überspringt Berechtigungsabfragen. Niemand bestätigt seine Tool-Aufrufe.",
@@ -14426,6 +14474,34 @@
       "error": "Vollständiger Fehler",
       "output": "Ausgabe",
       "summary": "Zusammenfassung"
+    }
+  },
+  "progressIsland": {
+    "heading": "Fortschritt",
+    "running": "{count} laufen",
+    "failedCount": "{count} nicht abgeschlossen",
+    "view": "Ansehen",
+    "dismiss": "Ausblenden",
+    "close": "Schließen",
+    "job": {
+      "updateRestart": "Bereiche werden wieder geöffnet · {workspace}",
+      "backendRestart": "Bereiche werden wieder geöffnet",
+      "rebuild": "Bereiche werden neu aufgebaut",
+      "rebuildDone": "{count} Bereich neu aufgebaut | {count} Bereiche neu aufgebaut",
+      "rebuildFailed": "{count} Bereich nicht neu aufgebaut | {count} Bereiche nicht neu aufgebaut",
+      "pluginInstall": "{name} wird installiert",
+      "pluginInstalled": "{name} installiert",
+      "pluginInstallFailed": "{name} konnte nicht installiert werden",
+      "skillUpload": "Skill {name} wird hochgeladen",
+      "skillDownload": "Skill {name} wird heruntergeladen",
+      "voiceModel": "Sprachmodell wird heruntergeladen",
+      "voiceModelDone": "Sprachmodell heruntergeladen",
+      "voiceModelFailed": "Sprachmodell konnte nicht heruntergeladen werden",
+      "ollamaModel": "{name} wird heruntergeladen",
+      "ollamaModelDone": "{name} heruntergeladen",
+      "ollamaModelFailed": "{name} konnte nicht heruntergeladen werden",
+      "appUpdate": "Update wird heruntergeladen",
+      "appUpdateVersion": "v{version} wird heruntergeladen"
     }
   }
 }

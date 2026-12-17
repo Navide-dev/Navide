@@ -954,7 +954,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `pipeline_webhook_list` | — | Webhook トリガーとその状態、Navide が webhook を受け付けているかを一覧します。キーは含まれません |
 | `pipeline_webhook_create` | `name`、`pipeline_id`、`kind="webhook"`、`workspace_path=""`、`events?`、`fields?`、`per_minute?`、`per_day?`、`approval_timeout_min?`、`no_gate=false`、`form_public=false`、`user_instruction` | オフの状態でトリガーを作成します。その run はツール呼び出しごとにユーザーの確認を待ちます。`no_gate`（承認なしでの開始）のときは、外部からのメッセージで確認なしにエージェントが動き出すことを、`form_public`（このコンピューター以外から開けるフォーム）のときは、URL を知っている人なら誰でも入力できることを、カードに表示します。キーは返されません。ユーザーが Navide の Webhook 設定でキーを交換すると表示されます。`trigger`、`problem`、`note` を返します |
 | `pipeline_webhook_set_enabled` | `id`、`enabled`、`user_instruction` | トリガーをオン（実行できるパイプラインが必要で、そうでなければ `BINDING_REFUSED`）またはオフにします |
-| `pipeline_webhook_set_unattended` | `id`、`unattended`、`user_instruction` | 「無人実行」をオンまたはオフにします。オン（`webhook.unattended_on`）のカードには、外部からのメッセージで確認なしにエージェントが動き出すことを表示します |
+| `pipeline_webhook_set_unattended` | `id`、`unattended`、`user_instruction` | 「無人実行」をオンまたはオフにします。オン（`webhook.unattended_on`）のカードには、外部からのメッセージで確認なしにエージェントが動き出すことを表示します。チャットからの指示は断られ、カードは Navide のウィンドウにだけ表示されます |
 | `pipeline_webhook_rotate` | `id`、`user_instruction` | トリガーのキーまたは GitHub の secret を交換し、古いものはすぐに無効になります。新しいものは返されません |
 | `channels_unbind_many` | `pane_ids`、`user_instruction` | 複数の Pane のチャットの紐付けを一度に解除します。紐付けごとに一項目で、ユーザーは項目ごとに承認でき、それぞれ一つの指示で削除できる数に数えられます |
 | `cli_failover_set_policy` | `mode`、`user_instruction` | クォータが尽きたときのアカウント切り替えを `off`、`notify`、`auto` に設定します。`policy` を返します |
@@ -971,7 +971,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | ツール | パラメータ | 内容 |
 |---|---|---|
 | `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定の「すべて再開」：スイッチを停止前の状態に戻し、その停止で無効になったプラグインを有効にします。既定ではユーザー自身が停止したもの以外を再開し、`include_user_stopped: true` でユーザー自身が停止したものも再開します（カードでは分けて表示）。`resumed` と `failed`（プラグイン id）を返します |
-| `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | プラグインの「宣言済みのネットワークホストのみ許可」をオンまたはオフにします。オフ（`plugin.network_off`）のカードには、このプラグインがどのウェブサイトにも接続できることを表示します |
+| `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | プラグインの「宣言済みのネットワークホストのみ許可」をオンまたはオフにします。オフ（`plugin.network_off`）のカードには、このプラグインがどのウェブサイトにも接続できることを表示します。チャットからの指示は断られ、カードは Navide のウィンドウにだけ表示されます。このスイッチは Guard のメインスイッチがオンの間だけ働き、応答には `guard_master` が入ります |
 | `plugins_set_prerelease` | `plugin_id`、`enabled`、`user_instruction` | プラグインの「プレリリースを受け取る」をオンまたはオフにします。何もインストールされません |
 | `plugins_set_notify_agents` | `plugin_id`、`allowed`、`user_instruction` | プラグインの「エージェント Pane に通知」をオンまたはオフにします。`agentNotify` を宣言したプラグインのみ。オン（`plugin.notify_agents_on`）のカードには、このプラグインがエージェントにメッセージを送れることを表示します。オフは `plugin.notify_agents_off` です |
 | `plugins_restart` | `plugin_id`、`user_instruction` | プラグインを再起動します。再起動待ちの更新が切り替わります |
@@ -1053,7 +1053,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 - **tier a** — ユーザー自身の使い勝手だけに関わり、すぐ戻せるもの（停止したプロセスの通知、テスト worker の上限、リソースの通知など）。すぐに書き込みます。すべてのメインウィンドウに、誰が何をどの値からどの値に変えたかが「元に戻す」ボタン付きで表示され、変更は設定の監査記録に残ります。`settings_reset` に `change_id` を渡しても元に戻せます。
 - **tier b** — 他のペイン、コスト、セキュリティ、外部サービスに関わるもの（自動回収、同時に動かす CLI の上限、Navide プラグインの上限、スケジューラと Pipeline の上限、チャットのメッセージ頻度、メッセージログの保存期間、Guard、権限のバイパス `agentTeam.yolo` と CLI ごとの `agentTeam.cliPermission.<cli>`、Guard の許可プレフィックス `guard.allow_prefixes`）。値は変わりません。メインウィンドウに「エージェントが入力」と示した下書きが表示され、ユーザーがそこで確定か却下を選びます。`settings_request_status` で追ってください。
 - **tier c** — 信頼、ペアリング、鍵（信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。`ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
-- **Guard**（`guard.enabled`）はオンもオフもこのコンピューターでしか切り替えられません。どのチャットからの指示も断られ（`not-from-a-chat`）、ユーザーがペインに入力した指示ならすぐ切り替わり、指示がなければユーザーが Navide のウィンドウで確定します。チャットには送られません。
+- **Guard**（`guard.enabled`）は Guard のメインスイッチです。オフにすると、エージェントが実行するコマンドは確認されず、プラグインのネットワーク制限も無人実行の Webhook の確認も止まります。その下の**危険なコマンドを確認**（`guard.commands_enabled`）でコマンドの確認だけを切り替えられます。どちらもオンもオフもこのコンピューターでしか切り替えられません。どのチャットからの指示も断られ（`not-from-a-chat`）、ユーザーがペインに入力した指示ならすぐ切り替わり、指示がなければユーザーが Navide のウィンドウで確定します。チャットには送られません。
 
 `safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。
 
