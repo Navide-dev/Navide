@@ -46,6 +46,17 @@
         {"id": "i2", "label": "Add MCP server: github"}
       ],
       "selectable": true
+    },
+    {
+      "confirmId": "gate:demo-2",
+      "title": "lead pane asks to revoke share links",
+      "body": "Approving revokes these links. This can't be undone.",
+      "items": [
+        {"id": "i0", "label": "Design review"},
+        {"id": "i1", "label": "Release notes draft"}
+      ],
+      "selectable": true,
+      "destructive": true
     }
   ],
   "words": {
@@ -55,6 +66,9 @@
     "Approving applies these changes:": "核准後會套用以下變更：",
     "Switch account when the quota runs out: Notify only → Switch automatically": "額度用完時切換帳號：只通知 → 自動切換",
     "Messages per minute: 20 → 40": "每分鐘訊息上限：20 → 40",
-    "Add MCP server: github": "新增 MCP 伺服器：github"
+    "Add MCP server: github": "新增 MCP 伺服器：github",
+    "lead pane asks to revoke share links": "lead 分格要求撤銷分享連結",
+    "Approving revokes these links. This can't be undone.": "核准後會撤銷以下連結，無法復原。",
+    "Release notes draft": "版本說明草稿"
   }
 }

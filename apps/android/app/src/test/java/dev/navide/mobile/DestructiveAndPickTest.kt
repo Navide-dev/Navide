@@ -50,6 +50,23 @@ class DestructiveAndPickTest {
         assertEquals(listOf(false, true), actions.map { it.destructive })
     }
 
+    @Test
+    fun aConfirmCardIsDestructiveOnlyWhenTheFrameSaysTrue() {
+        fun card(extra: String) = (sessionEvent(parseFrame(
+            """{"type":"mobile.confirm","deviceId":"dev-1","confirmId":"gate:1","title":"T","body":"B","items":[{"id":"i0","label":"A"},{"id":"i1","label":"B"}],"expiresAt":5$extra}""",
+        )!!) as TransportEvent.Confirm).card
+        assertTrue(card(""","destructive":true""").destructive)
+        assertFalse(card("").destructive)
+        assertFalse(card(""","destructive":false""").destructive)
+        assertFalse(card(""","destructive":"true"""").destructive)
+        // Display only: the digest and the other fields are the same either way.
+        val marked = card(""","destructive":true,"selectable":true""")
+        val plain = card(""","selectable":true""")
+        assertEquals(plain.digest, marked.digest)
+        assertEquals(plain, marked.copy(destructive = false))
+        assertTrue(marked.selectable)
+    }
+
     private val three = listOf(ConfirmItem("i0", "A"), ConfirmItem("i1", "B"), ConfirmItem("i2", "C"))
     private fun gate(selectable: Boolean = true, id: String = "gate:1", title: String = "T") =
         ConfirmCard("dev-1", id, title, "B", three, Long.MAX_VALUE, selectable)

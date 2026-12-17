@@ -81,6 +81,39 @@ def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
     key.verify(mobile_pairing.from_b64url(case["signature"]), message)
 
 
+#: The shared vectors' bytes: the confirm card's display-only fields
+#: (``destructive``, ``selectable``) never enter what is signed, so no new field
+#: may need them changed (protocol.md "Confirmation cards").
+VECTORS_SHA256 = "30493ee50c3e7ac3abbd6f6844a030463a80b4fe7bc890b1d00f80f91eb63320"
+
+
+def test_the_shared_vectors_are_unchanged() -> None:
+    import hashlib
+
+    assert hashlib.sha256(VECTORS.read_bytes()).hexdigest() == VECTORS_SHA256
+
+
+@pytest.mark.parametrize("case", [c for c in _vector_cases() if c["kind"] in ("confirm", "confirmPick")],
+                         ids=lambda c: c["name"])
+def test_a_destructive_card_signs_as_the_vectors(case: dict[str, Any]) -> None:
+    i = case["inputs"]
+    card = mobile_settings.Card(confirm_id=i["confirmId"], title=i["title"], body=i["body"], items=i["items"],
+                                expires_at=i["expiresAt"], destructive=True)
+    assert card.payload()["destructive"] is True
+    assert card.digest() == case["confirmDigest"]
+    message = mobile_pairing.confirm_message(
+        i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], card.digest(), i.get("selected"))
+    assert message.decode("utf-8") == case["message"]
+    key = Ed25519PublicKey.from_public_bytes(mobile_pairing.from_b64url(case["publicKey"]))
+    key.verify(mobile_pairing.from_b64url(case["signature"]), message)
+
+
+def test_a_card_says_destructive_only_when_it_is() -> None:
+    card = mobile_settings.Card(confirm_id="c", title="t", body="b", items=[], expires_at=1)
+    assert "destructive" not in card.payload()
+    assert set(card.payload()) == {"confirmId", "title", "body", "items", "expiresAt"}
+
+
 # ── fixtures ──────────────────────────────────────────────────────────────
 
 
@@ -984,6 +1017,23 @@ async def test_task_routing_picks_are_added_removed_and_reordered_on_cards(link,
     table = routing.read_global()["categories"]
     assert [c["name"] for c in table] == ["Code", "Images"]
     assert table[0]["picks"] == [{"cli": "claude"}, {"cli": "codex"}]
+
+
+async def test_only_a_removal_card_of_a_task_routing_pick_is_destructive(link, phone_key, routing) -> None:
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.addPick", row_id="1:0"))
+    assert "destructive" not in _sent(link, "mobile.confirm")[-1]
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.removePick", row_id="0:0",
+                                                        req_id="a-2"))
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["destructive"] is True
+    # Signed as any other card: the field is not in the digest.
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve", req_id="c-2"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "approved"
+    assert routing.read_global()["categories"][0]["picks"] == [{"cli": "codex"}]
+    # A field change on a card is not a catalog action.
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.model", "\"m9\"", row_id="1:0",
+                                                  req_id="r-3"))
+    assert "destructive" not in _sent(link, "mobile.confirm")[-1]
 
 
 def _no_effort_cli() -> str:

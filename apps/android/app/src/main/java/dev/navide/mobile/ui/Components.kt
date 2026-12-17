@@ -109,7 +109,7 @@ fun NavTextField(
 
 /** A compact button: filled accent, or outlined in accent when [secondary]. */
 @Composable
-fun SmallButton(label: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Boolean = false, modifier: Modifier = Modifier, tint: Color? = null) {
+fun SmallButton(label: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Boolean = false, modifier: Modifier = Modifier, tint: Color? = null, onTint: Color? = null) {
     val c = colors
     val accent = tint ?: c.accent
     Box(
@@ -123,6 +123,6 @@ fun SmallButton(label: String, onClick: () -> Unit, enabled: Boolean = true, sec
             .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (secondary) accent else Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(label, color = if (secondary) accent else onTint ?: Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }

@@ -563,7 +563,11 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
         val pick = card.selection(ticked)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val approve = if (pick == null) stringResource(R.string.settings_approve) else stringResource(R.string.settings_approve_selected, pick.size)
-            SmallButton(approve, { ctx.vm.answerCard(card, ConfirmDecision.Approve, pick) }, enabled = !busy && pick?.isEmpty() != true, modifier = Modifier.weight(1f))
+            SmallButton(
+                approve, { ctx.vm.answerCard(card, ConfirmDecision.Approve, pick) }, enabled = !busy && pick?.isEmpty() != true, modifier = Modifier.weight(1f),
+                tint = if (card.destructive) MaterialTheme.colorScheme.error else null,
+                onTint = if (card.destructive) MaterialTheme.colorScheme.onError else null,
+            )
             SmallButton(stringResource(R.string.settings_reject), { ctx.vm.answerCard(card, ConfirmDecision.Reject) }, enabled = !busy, secondary = true, modifier = Modifier.weight(1f))
         }
         if (pick != null) {

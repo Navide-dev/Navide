@@ -429,6 +429,16 @@ Two kinds of card share this frame, told apart by `confirmId`:
   lapsed. A change card with more than one item carries `selectable:true`:
   the phone may let the user untick items before approving.
 
+`destructive:true` (either kind of card) marks a card whose approval runs a
+catalog action marked `destructive`: a settings card for a phone action such
+as `share.revoke_all` or a destructive row action, or a change card whose
+request does what one of those actions does (kinds `share.revoke`,
+`account.delete`, `channel_bot.remove`, `channel.remove`). The phone shows
+Approve in its warning colour. It is sent only when true; every other card is
+exactly as before. Like `selectable` and `phoneId` it is display only: it is
+not in `confirmDigest` and not in any signed message, so answers and the test
+vectors below are the same with or without it.
+
 Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, sentAt, sig, selected?}`
 with `decision` `"approve"` or `"reject"`, `sig` over
 `navide/mobile-confirm/v1, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest`,

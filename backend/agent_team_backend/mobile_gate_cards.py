@@ -76,6 +76,23 @@ def card_words(request: dict[str, Any], lang: str) -> tuple[str, str, list[dict[
     return _shown(str(card.get("title") or ""), LABEL_MAX), _shown(body, BODY_MAX), items, ids
 
 
+#: Gate kinds that carry out a phone catalog action, by that action's id.
+KIND_ACTIONS = {
+    "share.revoke": "share.revoke",  # share_revoke and share_revoke_all file this kind
+    "account.delete": "cli_profiles.delete",
+    "channel_bot.remove": "channels.bot.remove",
+    "channel.remove": "channels.binding.unbind",
+}
+
+
+def destructive(request: dict[str, Any]) -> bool:
+    """Whether the request does what a destructive catalog action does."""
+    from .mobile_settings import action_by_id
+
+    action = action_by_id(KIND_ACTIONS.get(str(request.get("kind") or ""), ""))
+    return action is not None and action.destructive
+
+
 def new_confirm_id() -> str:
     return ID_PREFIX + secrets.token_urlsafe(16)
 
