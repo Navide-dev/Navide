@@ -2,7 +2,8 @@ import XCTest
 
 /// The app's text follows the desktop app's translations
 /// (src/renderer/src/i18n/locales): French punctuation and quotes take a
-/// no-break space, German says Sie, Japanese says コンピューター, Korean ends in 해요체.
+/// no-break space, German says Sie, Japanese says コンピューター, Korean ends in 해요체
+/// and keeps agent and pane in English.
 final class LocalizationToneTests: XCTestCase {
     private func values(_ lang: String) throws -> [(String, String)] {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -37,5 +38,9 @@ final class LocalizationToneTests: XCTestCase {
 
     func testKoreanEndsInHaeyo() throws {
         try check("ko", "(니다|니까)[.?!]?$", "해요체, as on the desktop")
+    }
+
+    func testKoreanKeepsAgentAndPaneInEnglish() throws {
+        try check("ko", "에이전트|패널", "agent and pane stay in English, as on the desktop")
     }
 }
