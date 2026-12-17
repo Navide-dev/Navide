@@ -28,7 +28,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -280,7 +279,7 @@ private fun ValueControl(item: SettingItem, value: JsonElement, enabled: Boolean
                 checked = on,
                 onCheckedChange = { onSet(if (it) "true" else "false") },
                 enabled = enabled,
-                colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = Color.White, disabledCheckedTrackColor = c.accent),
+                colors = navideSwitchColors(),
             )
         }
         "state" -> Row(dim.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
