@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setErrorToastListener, useNotify } from '@navide/plugin-ui/foundation'
+import { reportErrorToasts } from '../errorToastLedger'
+import { setDiagnosticSink } from '../uiDiagnostics'
 import { dismissMcpToast, MCP_TOAST_MS, mcpToastKey, showMcpToast } from '../mcpToast'
 
 const notify = useNotify()
@@ -41,6 +43,19 @@ describe('mcpToast', () => {
       setErrorToastListener(null)
     }
     expect(keys).toEqual(['pane.terminal.mcp-disconnected-title'])
+  })
+
+  it('names its pane to the error ledger, so only chats related to that pane hear of it', () => {
+    const sunk: Array<Record<string, unknown>> = []
+    setDiagnosticSink((e) => sunk.push({ ...e }))
+    reportErrorToasts()
+    try {
+      showMcpToast(notify, 'p9', 'Disconnected', 'body', reconnect, 'pane.terminal.mcp-disconnected-title')
+    } finally {
+      setErrorToastListener(null)
+      setDiagnosticSink(null)
+    }
+    expect(sunk.at(-1)).toMatchObject({ paneId: 'p9', reportKey: 'pane.terminal.mcp-disconnected-title' })
   })
 
   it('always times out on its own', () => {

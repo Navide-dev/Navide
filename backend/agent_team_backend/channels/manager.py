@@ -120,12 +120,20 @@ APP_TOAST_KEYS = frozenset({
     "pane.plans.archive-item-failed",
     "pane.terminal.open-file-failed",
 })
-#: Error toasts that are no error of the user's: said in the chat's own words (notices key),
-#: whatever language the window showed them in. A pane losing its Navide tools is told as
-#: it is, never as an action of the user's that may not have finished.
-APP_TOAST_NOTICES = {
-    "pane.terminal.mcp-disconnected-title": "app_mcp_disconnected",
-    "pane.terminal.mcp-never-connected-title": "app_mcp_never_connected",
+#: Error toasts that are no error of the user's: said as they are in the chat's own words
+#: (notices key), whatever language the window showed them in, never as an action of the
+#: user's that may not have finished. Where: "pane" only to chats related to the toast's
+#: pane (none, no chat); "main" the main bot's direct chats (the whole computer's);
+#: "told" nowhere, as a notice of the event's own already tells its chats.
+APP_TOAST_NOTICES: dict[str, tuple[str, str]] = {
+    "pane.terminal.mcp-disconnected-title": ("app_mcp_disconnected", "pane"),
+    "pane.terminal.mcp-never-connected-title": ("app_mcp_never_connected", "pane"),
+    "restore.session-not-found": ("app_restore_new_conversation", "pane"),
+    "pane.terminal.unofficial-cli": ("app_unofficial_cli", "pane"),
+    "label.plugin-backend-crash-loop": ("app_plugin_crash_loop", "main"),
+    "cli-health.override-missing": ("app_cli_install_missing", "main"),
+    "pipelineErrors.run.stalled": ("", "told"),  # pipeline_notices.stalled
+    "cli-account.switch-interrupted": ("", "told"),  # notify_switch_interrupted
 }
 # The restore-scope card a wake gets with the resume setting "ask every time":
 # nv4:wks:<token>:<choice>, one card's buttons answering once.
@@ -6489,7 +6497,8 @@ class ChannelManager:
                     log.warning("channels: a plan PDF to %s failed: %s", loc.platform, exc)
         return sent
 
-    async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "") -> bool:
+    async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "",
+                               pane_id: str = "") -> bool:
         """An error the app showed (an error toast) or a window main stopped reloading, to
         the main bot's direct chats; the same error at most once per APP_ERROR_REPEAT_S."""
         # The chat sees a toast's own words (cleaned) only when it is one of APP_TOAST_KEYS and
@@ -6501,9 +6510,11 @@ class ChannelManager:
         if code != APP_RELOAD_GAVE_UP:
             log.info("channels: app error %s (%s): %s", code, report_key or "no key",
                      redact.redact_text(message[:2000]))
-        said = APP_TOAST_NOTICES.get(report_key, "") if code != APP_RELOAD_GAVE_UP else ""
+        said, where = APP_TOAST_NOTICES.get(report_key, ("", "")) if code != APP_RELOAD_GAVE_UP else ("", "")
+        if where == "told":
+            return False
         plain = bool(shown) and report_key in APP_TOAST_KEYS and locale == await self._lang()
-        key = (code, said or (shown if plain else ""))
+        key = (code, f"{said}@{pane_id}" if where == "pane" else said or (shown if plain else ""))
         now = self._clock()
         self._app_errors = {k: t for k, t in self._app_errors.items() if now - t < APP_ERROR_REPEAT_S}
         if key in self._app_errors:
@@ -6511,6 +6522,12 @@ class ChannelManager:
         self._app_errors[key] = now
         if code == APP_RELOAD_GAVE_UP:
             await self.notify_main_bot("app_reload_gave_up")
+        elif where == "pane":
+            if pane_id:
+                parent = next((str(p.get("spawned_by") or "") for p in self._seams.pane_directory()
+                               if str(p.get("pane_id") or "") == pane_id), "")
+                await self._notify_pane_chats(notices.text(await self._lang(), said), pane_id,
+                                              self._seams.pane_workspace(pane_id), parent)
         elif said:
             await self.notify_main_bot(said)
         else:
