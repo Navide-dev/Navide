@@ -386,6 +386,8 @@ async def test_login_expired_card_sign_in_again_asks_the_window(dm: Env, monkeyp
         return opened[0]
 
     monkeypatch.setattr(identity_notice, "request_sign_in", request_sign_in)
+    known = [True]
+    monkeypatch.setattr(identity_notice, "account_known", lambda agent, profile_id: known[0])
     for status in ("needs-login", "expiring"):
         await dm.m.notify_identity("cli", status, label="Work", days=3, relogin=("claude", "p-work"))
         text = last(dm)
@@ -396,6 +398,9 @@ async def test_login_expired_card_sign_in_again_asks_the_window(dm: Env, monkeyp
     opened[0] = False
     await press(dm, button(dm, text, qm("identity_relogin_button")))
     assert last(dm) == qm("identity_relogin_no_window")
+    known[0] = False  # the account was removed since the notice: no window would help
+    await press(dm, button(dm, text, qm("identity_relogin_button")))
+    assert last(dm) == qm("identity_relogin_no_account")
 
 
 async def test_account_needs_login_card_has_no_button(dm: Env) -> None:
@@ -441,8 +446,10 @@ async def test_memory_card_reclaim_asks_first_then_ok_reclaims_the_idle_panes(dm
     assert yes[0] == qm("resource_reclaim_yes") and no[0] == qm("resource_reclaim_no")
     await press(dm, yes[1])
     assert reclaimer["idle"] == ["chat:telegram"]
-    assert last(dm) == qm("resource_reclaimed", count=2, names="api, docs")
-    assert dm.tg.menu_edits[-1][2] == [[(qm("resource_reclaim_button"), mgr_mod.RESOURCE_RECLAIM_CALLBACK)]]
+    # The card itself says it was done, with no button left to press again (12-17 review 10).
+    _mid, done, rows = dm.tg.menu_edits[-1]
+    assert qm("resource_reclaimed", count=2, names="api, docs") in done
+    assert rows == []
 
 
 async def test_memory_card_cancel_reclaims_nothing_and_none_idle_is_said(dm: Env, reclaimer) -> None:
