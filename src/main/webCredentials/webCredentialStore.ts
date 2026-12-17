@@ -119,9 +119,10 @@ export class WebCredentialStore {
     if (secret.password === '' || secret.password.length > MAX_FIELD || secret.username.length > MAX_FIELD) {
       throw new Error('invalid sign-in')
     }
-    // The origin goes into the protected item too: an edited index cannot
-    // send a sign-in to another site.
-    const payload = JSON.stringify({ o: origin, u: secret.username, p: secret.password })
+    // The origin and the risk level go into the protected item too: an
+    // edited index can neither send a sign-in to another site nor lower its
+    // risk level.
+    const payload = JSON.stringify({ o: origin, u: secret.username, p: secret.password, r: risk })
     if (Buffer.byteLength(payload, 'utf8') > MAX_SECRET_BYTES) throw new Error('sign-in too long')
     const handle = randomUUID()
     try {
@@ -142,8 +143,9 @@ export class WebCredentialStore {
     return { ...record }
   }
 
-  /** The secret behind a handle, for the Host to fill in; never for display. */
-  async secret(handle: string): Promise<WebCredentialSecret | null> {
+  /** The secret behind a handle, for the Host to fill in; never for display.
+   *  `risk` is high when either the protected item or the index says so. */
+  async secret(handle: string): Promise<(WebCredentialSecret & { risk: WebCredentialRisk }) | null> {
     const record = isHandle(handle) ? this.record(handle) : null
     if (!record) return null
     let raw: string | null
@@ -153,18 +155,47 @@ export class WebCredentialStore {
       throw new WebCredentialStoreUnavailableError()
     }
     if (raw === null) return null
+    let parsed: { o?: unknown; u?: unknown; p?: unknown; r?: unknown }
     try {
-      const parsed = JSON.parse(raw) as { o?: unknown; u?: unknown; p?: unknown }
-      if (parsed.o !== record.origin || typeof parsed.u !== 'string' || typeof parsed.p !== 'string' || parsed.p === '') return null
-      return { username: parsed.u, password: parsed.p }
+      parsed = JSON.parse(raw) as { o?: unknown; u?: unknown; p?: unknown; r?: unknown }
     } catch {
       return null
     }
+    if (parsed.o !== record.origin || typeof parsed.u !== 'string' || typeof parsed.p !== 'string' || parsed.p === '') return null
+    const risk: WebCredentialRisk = parsed.r === 'high' || record.risk === 'high' ? 'high' : 'normal'
+    // An index lowered behind the user's back is put right for next time.
+    if (risk !== record.risk) this.setIndexRisk(handle, risk)
+    return { username: parsed.u, password: parsed.p, risk }
   }
 
-  /** Change the risk level of a saved sign-in. */
-  setRisk(handle: string, risk: WebCredentialRisk): boolean {
+  /** Change the risk level of a saved sign-in, in the protected item first. */
+  async setRisk(handle: string, risk: WebCredentialRisk): Promise<boolean> {
     if (!WEB_CREDENTIAL_RISKS.includes(risk)) throw new Error('invalid risk level')
+    const record = isHandle(handle) ? this.record(handle) : null
+    if (!record) return false
+    let raw: string | null
+    try {
+      raw = await this.options.secrets.get(WEB_CREDENTIAL_SERVICE, handle)
+    } catch {
+      throw new WebCredentialStoreUnavailableError()
+    }
+    if (raw === null) return false
+    let parsed: Record<string, unknown>
+    try {
+      parsed = JSON.parse(raw) as Record<string, unknown>
+    } catch {
+      return false
+    }
+    if (parsed.o !== record.origin) return false
+    try {
+      await this.options.secrets.set(WEB_CREDENTIAL_SERVICE, handle, JSON.stringify({ ...parsed, r: risk }))
+    } catch {
+      throw new WebCredentialStoreUnavailableError()
+    }
+    return this.setIndexRisk(handle, risk)
+  }
+
+  private setIndexRisk(handle: string, risk: WebCredentialRisk): boolean {
     const doc = this.read()
     const item = doc.items.find(entry => entry.handle === handle)
     if (!item) return false

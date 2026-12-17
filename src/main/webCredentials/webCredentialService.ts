@@ -6,6 +6,7 @@ import {
   isHandle,
   WebCredentialStoreUnavailableError,
   type WebCredentialRecord,
+  type WebCredentialRisk,
   type WebCredentialSecret,
   type WebCredentialStore,
 } from './webCredentialStore'
@@ -193,20 +194,30 @@ export class WebCredentialService {
       items: [{ id: record.handle, label: record.origin, lines: [record.username] }],
     })
     if (answer !== true) return { status: 'declined', username: record.username }
+    // Raised to high risk while the question was open: that answer may have
+    // come from a chat, so it no longer counts.
+    const current = this.deps.store.record(record.handle)
+    if (current === null) return { status: 'not-found', username: record.username }
+    if (current.risk === 'high' && !highRiskRecord) return { status: 'declined', username: record.username }
     const highRisk = highRiskRecord || isHighRiskOrigin(record.origin)
     if (highRisk || this.now() >= this.unlockedUntil) {
       if (!(await this.deps.provePresence(record.origin))) return { status: 'unverified', username: record.username }
       // A high-risk site's or sign-in's proof covers that fill alone.
       if (!highRisk) this.unlockedUntil = this.now() + UNLOCK_WINDOW_MS
     }
-    let secret: WebCredentialSecret | null
+    let secret: (WebCredentialSecret & { risk: WebCredentialRisk }) | null
     try {
       secret = await this.deps.store.secret(record.handle)
     } catch {
       return { status: 'unavailable', username: record.username }
     }
     if (secret === null) return { status: 'not-found', username: record.username }
-    const outcome = await this.deps.views.fillSecret(context.plugin.id, context.viewId, context.caller, record.origin, secret)
+    // The protected item says high risk although the index did not.
+    if (secret.risk === 'high' && !highRiskRecord) return { status: 'declined', username: record.username }
+    const outcome = await this.deps.views.fillSecret(context.plugin.id, context.viewId, context.caller, record.origin, {
+      username: secret.username,
+      password: secret.password,
+    })
     this.deps.log?.(`[web-credentials] filled ${record.handle} for ${record.origin}: ${outcome}`)
     if (outcome === 'filled') this.deps.store.markUsed(record.handle)
     return { status: outcome, username: record.username }

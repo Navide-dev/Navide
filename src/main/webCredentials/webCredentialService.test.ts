@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -180,6 +180,33 @@ describe('fill: a saved sign-in, once the user approves', () => {
     expect(h.presence).toHaveBeenCalledTimes(3)
     await h.service.fill(h.context, normal.handle)
     expect(h.presence).toHaveBeenCalledTimes(3)
+  })
+
+  it('drops an answer given while the sign-in was raised to high risk', async () => {
+    const h = harness()
+    const record = await saved(h)
+    h.setAnswer(async () => {
+      await h.store.setRisk(record.handle, 'high')
+      return true
+    })
+    expect((await h.service.fill(h.context, record.handle)).status).toBe('declined')
+    expect(h.asks[0].kind).toBe('plugin.web_credential_use')
+    expect(h.presence).not.toHaveBeenCalled()
+    expect(h.fills).toEqual([])
+  })
+
+  it('treats a sign-in as high risk when only its index was lowered', async () => {
+    const h = harness()
+    const record = await h.store.save('https://example.com', { username: 'a', password: fakePassword() }, 'high')
+    const file = join(dir, 'w.json')
+    writeFileSync(file, readFileSync(file, 'utf-8').replace('"risk":"high"', '"risk":"normal"').replace('"risk": "high"', '"risk": "normal"'))
+    expect(h.store.record(record.handle)?.risk).toBe('normal')
+    expect((await h.service.fill(h.context, record.handle)).status).toBe('declined')
+    expect(h.fills).toEqual([])
+    // The index is put right, so the next fill asks as high risk.
+    expect(h.store.record(record.handle)?.risk).toBe('high')
+    expect((await h.service.fill(h.context, record.handle)).status).toBe('filled')
+    expect(h.asks.map(ask => ask.kind)).toEqual(['plugin.web_credential_use', 'plugin.web_credential_use_high'])
   })
 
   it('stops a high-risk fill when presence is not proved', async () => {

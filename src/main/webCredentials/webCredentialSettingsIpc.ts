@@ -65,7 +65,7 @@ export function registerWebCredentialSettingsIpc(ipc: Pick<IpcMain, 'handle'>, d
     changingRisk = true
     try {
       if (risk === 'normal' && !(await deps.proveRiskLowering(record.origin))) return { ok: false, error: 'not-verified' }
-      return store.setRisk(handle, risk as WebCredentialRisk) ? { ok: true } : { ok: false, error: 'not-found' }
+      return (await store.setRisk(handle, risk as WebCredentialRisk)) ? { ok: true } : { ok: false, error: 'not-found' }
     } catch (error) {
       deps.log?.(`web credential risk change failed: ${error instanceof Error ? error.name : 'error'}`)
       return { ok: false, error: 'failed' }

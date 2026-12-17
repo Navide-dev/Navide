@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -51,7 +51,7 @@ describe('WebCredentialStore', () => {
     expect(file).not.toContain(password)
     expect(file).not.toContain('alice@')
     if (process.platform !== 'win32') expect(statSync(filePath).mode & 0o777).toBe(0o600)
-    expect(await vault.secret(record.handle)).toEqual({ username: 'alice@example.com', password })
+    expect(await vault.secret(record.handle)).toEqual({ username: 'alice@example.com', password, risk: 'normal' })
     expect(vault.list('https://example.com').map(item => item.handle)).toEqual([record.handle])
     expect(vault.list('https://other.example')).toEqual([])
   })
@@ -128,19 +128,30 @@ describe('WebCredentialStore risk levels', () => {
     const { store: vault } = store()
     const one = await vault.save('https://example.com', { username: 'a', password: fakePassword() })
     const two = await vault.save('https://example.com', { username: 'b', password: fakePassword() })
-    expect(vault.setRisk(one.handle, 'high')).toBe(true)
+    expect(await vault.setRisk(one.handle, 'high')).toBe(true)
     expect(vault.record(one.handle)?.risk).toBe('high')
+    expect((await vault.secret(one.handle))?.risk).toBe('high')
     expect(vault.record(two.handle)?.risk).toBe('normal')
-    expect(vault.setRisk(one.handle, 'normal')).toBe(true)
+    expect(await vault.setRisk(one.handle, 'normal')).toBe(true)
     expect(vault.record(one.handle)?.risk).toBe('normal')
-    expect(vault.setRisk(handle(9), 'high')).toBe(false)
+    expect((await vault.secret(one.handle))?.risk).toBe('normal')
+    expect(await vault.setRisk(handle(9), 'high')).toBe(false)
+  })
+
+  it('keeps the risk level in the protected item, so a lowered index does not lower it', async () => {
+    const { store: vault, filePath } = store()
+    const record = await vault.save('https://example.com', { username: 'a', password: fakePassword() }, 'high')
+    writeFileSync(filePath, readFileSync(filePath, 'utf-8').replace('"risk":"high"', '"risk":"normal"').replace('"risk": "high"', '"risk": "normal"'))
+    expect(vault.record(record.handle)?.risk).toBe('normal')
+    expect((await vault.secret(record.handle))?.risk).toBe('high')
+    expect(vault.record(record.handle)?.risk).toBe('high')
   })
 
   it('rejects a risk level it does not know', async () => {
     const { store: vault } = store()
     const record = await vault.save('https://example.com', { username: 'a', password: fakePassword() })
     await expect(vault.save('https://example.com', { username: 'a', password: fakePassword() }, 'extreme' as never)).rejects.toThrow()
-    expect(() => vault.setRisk(record.handle, 'extreme' as never)).toThrow()
+    await expect(vault.setRisk(record.handle, 'extreme' as never)).rejects.toThrow()
     expect(vault.record(record.handle)?.risk).toBe('normal')
   })
 })
