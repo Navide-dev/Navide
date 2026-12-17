@@ -15,3 +15,11 @@ fun pairErrorCode(code: String?, accepted: Boolean): PairErrorCode {
     val mapped = PAIR_ERRORS[code] ?: PairErrorCode.Network
     return if (mapped == PairErrorCode.Expired && accepted) PairErrorCode.TimedOut else mapped
 }
+
+/**
+ * A declined request. `bad_proof` means the code the phone sent did not match
+ * the one on the computer's screen (and that code is now used up): the phone
+ * asks for a new one rather than saying the computer turned it down.
+ */
+fun pairRejectedCode(reason: String?): PairErrorCode =
+    if (reason == "bad_proof") PairErrorCode.InvalidCode else PairErrorCode.Rejected

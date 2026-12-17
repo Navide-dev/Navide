@@ -113,7 +113,7 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
                             webSocket.close(1000, null)
                         }
                         "mobile.pair.rejected" -> {
-                            fail(PairError(PairErrorCode.Rejected))
+                            fail(PairError(pairRejectedCode(f["reason"].str())))
                             webSocket.close(1000, null)
                         }
                         "mobile.pair.approved" -> {

@@ -2,6 +2,7 @@ package dev.navide.mobile
 
 import dev.navide.mobile.connection.PairErrorCode
 import dev.navide.mobile.connection.pairErrorCode
+import dev.navide.mobile.connection.pairRejectedCode
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
 import dev.navide.mobile.pairing.PairOffer
@@ -125,5 +126,13 @@ class PairingCryptoTest {
         assertEquals(PairErrorCode.Network, pairErrorCode("something_new", false))
         assertEquals(PairErrorCode.Expired, pairErrorCode("expired", false))
         assertEquals(PairErrorCode.TimedOut, pairErrorCode("expired", true))
+    }
+
+    @Test
+    fun aWrongCodeAsksForANewOneInsteadOfSayingDeclined() {
+        assertEquals(PairErrorCode.InvalidCode, pairRejectedCode("bad_proof"))
+        assertEquals(PairErrorCode.Rejected, pairRejectedCode("declined"))
+        assertEquals(PairErrorCode.Rejected, pairRejectedCode(null))
+        assertEquals(PairErrorCode.Rejected, pairRejectedCode("something_new"))
     }
 }

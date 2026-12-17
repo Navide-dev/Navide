@@ -4868,7 +4868,10 @@ class ServerLink:
         }
 
     async def _on_mobile_pair_request(self, payload: Any) -> None:
-        """A phone redeemed a code. Ignored unless it matches the live offer."""
+        """A phone redeemed a code. Kept only when it matches the live offer;
+        any other is declined at once, so that phone hears it now rather than
+        when the request expires. A request id already waiting here is left
+        alone: declining it would end the request on screen."""
         try:
             key = await asyncio.to_thread(mobile_pairing.desktop_key_raw)
             request = mobile_pairing.receive_request(payload, key)
@@ -4877,6 +4880,10 @@ class ServerLink:
             return
         if request is not None:
             await self._announce_mobile_changed()
+            return
+        request_id = str(payload.get("requestId") or "") if isinstance(payload, dict) else ""
+        if request_id and mobile_pairing.get_request(request_id) is None:
+            await self._carry("mobile.pair.reject", {"requestId": request_id, "reason": "bad_proof"})
 
     async def approve_mobile_pair(self, request_id: str) -> dict[str, Any]:
         request = mobile_pairing.get_request(request_id)
@@ -4976,7 +4983,7 @@ class ServerLink:
             return reply
         mobile_pairing.take_request(request_id)
         await self._announce_mobile_changed()
-        return await self._carry("mobile.pair.reject", {"requestId": request_id})
+        return await self._carry("mobile.pair.reject", {"requestId": request_id, "reason": "declined"})
 
     async def list_mobile_devices(self) -> dict[str, Any]:
         return await self._carry("mobile.devices.list", {})

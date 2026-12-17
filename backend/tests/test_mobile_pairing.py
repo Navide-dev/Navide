@@ -272,6 +272,21 @@ async def test_an_inbound_request_is_stored_and_announced(link) -> None:
     assert link.events[-1]["type"] == "p2p.mobile.changed"
 
 
+async def test_a_request_with_a_wrong_proof_is_declined_at_once(link) -> None:
+    offer = mobile_pairing.create_offer()
+    await link._on_mobile_pair_request(_scan(offer, proof="x"))
+    assert mobile_pairing.pending_requests() == []
+    assert link.sent == [("mobile.pair.reject", {"requestId": "req-1", "reason": "bad_proof"})]
+
+
+async def test_a_second_request_under_a_waiting_id_is_not_declined(link) -> None:
+    offer = mobile_pairing.create_offer()
+    await link._on_mobile_pair_request(_scan(offer))
+    await link._on_mobile_pair_request(_scan(offer, proof="x"))
+    assert [r.request_id for r in mobile_pairing.pending_requests()] == ["req-1"]
+    assert not [t for t, _ in link.sent if t == "mobile.pair.reject"]
+
+
 async def test_approving_signs_and_records_the_phone(link) -> None:
     offer = mobile_pairing.create_offer()
     scan = _scan(offer)
