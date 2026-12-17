@@ -208,6 +208,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             running = scope.launch {
                 delay(300)
                 emitter.emit(TransportEvent.State(ConnectionState.Online))
+                openDebugCards()
                 cards.values.forEach { emitter.emit(TransportEvent.Confirm(it.card)) }
                 while (true) {
                     publish()
@@ -345,8 +346,23 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     private fun t(text: String): String {
         val w = words ?: (if (locale.startsWith("zh")) loadAsset("demo-settings-zh-TW.json") else null)
             ?.let { raw -> Json.parseToJsonElement(raw).jsonObject.mapValues { it.value.jsonPrimitive.content } }
-            .orEmpty().also { words = it }
+            .orEmpty().let { w -> if (locale.startsWith("zh")) w + debugExtras()?.get("words")?.jsonObject.orEmpty().mapValues { it.value.jsonPrimitive.content } else w }
+            .also { words = it }
         return w[text] ?: text
+    }
+
+    /** Debug builds only (src/debug/assets): extra rows by group id, cards and their zh-TW words. */
+    private fun debugExtras(): JsonObject? = loadAsset("demo-settings-debug.json")?.let { Json.parseToJsonElement(it).jsonObject }
+
+    /** The debug extras' cards, opened once per demo pairing. */
+    private fun openDebugCards() {
+        for (raw in debugExtras()?.get("cards")?.jsonArray.orEmpty()) {
+            val o = raw.jsonObject
+            val confirmId = o.str("confirmId") ?: continue
+            if (confirmId in cards) continue
+            val items = o["items"]?.jsonArray.orEmpty().map { val i = it.jsonObject; ConfirmItem(i.str("id")!!, t(i.str("label")!!)) }
+            cards[confirmId] = DemoCard(ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000), {})
+        }
     }
 
     private fun worded(e: JsonElement): JsonElement = when (e) {
@@ -369,7 +385,16 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
 
     private fun catalog(): JsonObject = catalog ?: Json.parseToJsonElement(loadAsset("demo-settings-catalog.json") ?: """{"rev":1,"sections":[]}""").jsonObject.let { o ->
         rev = o["rev"].millis() ?: 1
-        JsonObject(mapOf("rev" to JsonPrimitive(rev), "sections" to worded(o["sections"] ?: JsonArray(emptyList()))))
+        val extra = debugExtras()?.get("items")?.jsonObject.orEmpty()
+        val sections = (o["sections"] as? JsonArray ?: JsonArray(emptyList())).map { s ->
+            val so = s.jsonObject
+            JsonObject(so + ("groups" to JsonArray(so["groups"]!!.jsonArray.map { g ->
+                val go = g.jsonObject
+                val more = go.str("id")?.let { extra[it] }?.jsonArray ?: return@map g
+                JsonObject(go + ("items" to JsonArray(go["items"]!!.jsonArray + more)))
+            })))
+        }
+        JsonObject(mapOf("rev" to JsonPrimitive(rev), "sections" to worded(JsonArray(sections))))
     }.also { catalog = it }
 
     private fun items(): List<JsonObject> = catalog()["sections"]!!.jsonArray.flatMap { s ->
