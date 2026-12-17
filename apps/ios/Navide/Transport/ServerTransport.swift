@@ -51,6 +51,7 @@ final class ServerTransport: Transport {
 
     func pair(offer: PairOffer, keys: PhoneKeys, deviceName: String) async throws -> PairSession {
         let phoneNonce = newNonce()
+        let phoneKey = keys.publicKey
         let pending = Deferred<Void>()
         let approved = Deferred<Credential>()
         let accepted = Locked(false)
@@ -76,7 +77,7 @@ final class ServerTransport: Transport {
                     ws.cancel(with: .normalClosure, reason: nil)
                     return
                 case "mobile.pair.approved":
-                    if let c = acceptApproval(offer: offer, phoneKey: keys.publicKey, phoneNonce: phoneNonce, frame: f, now: nowMillis()) {
+                    if let c = acceptApproval(offer: offer, phoneKey: phoneKey, phoneNonce: phoneNonce, frame: f, now: nowMillis()) {
                         approved.complete(.success(c))
                     } else {
                         fail(.badApproval)
