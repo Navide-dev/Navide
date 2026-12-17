@@ -61,3 +61,19 @@ struct AgentWidgetPreview: View {
     }
 }
 #endif
+
+#if DEBUG
+/// Debug only (`-NavideSeedAgentWidgets <dir>`): the store holds exactly the
+/// definitions in that folder, as if `by` had published them a few minutes apart.
+func seedAgentWidgets(_ directory: URL, by: String?) {
+    let store = AgentWidgetStore()
+    for w in HeldAgentWidget.all(store) { store.remove(w.id) }
+    let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    for (i, name) in names.enumerated() {
+        guard let bytes = try? Data(contentsOf: directory.appendingPathComponent(name)) else { continue }
+        store.save(bytes, meta: AgentWidgetMeta(by: by, agent: "release · codex", updatedAt: now - Int64([3, 12, 40, 58, 120][i % 5]) * 60_000))
+    }
+    WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind)
+}
+#endif

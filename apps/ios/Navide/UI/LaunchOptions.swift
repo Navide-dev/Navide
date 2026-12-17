@@ -9,6 +9,9 @@ import Foundation
 /// `-NavidePairDemo YES` starts pairing with the demo computer on the pairing screen,
 /// `-NavideFreshStart YES` forgets the stored credential first,
 /// `-NavideWidgetPreview YES` shows the widget faces for the current panes instead of the tabs,
+/// `-NavideSeedAgentWidgets <dir>` replaces the agent widgets with the definitions in that folder (from the first computer),
+/// `-NavideAgentWidgetsList YES` opens Settings → Agent widgets, `-NavideAgentWidgetRemove YES` asks to remove on the widget's page,
+/// `-NavideOpenLink <url>` opens that navide:// link at launch, as a tapped widget would,
 /// `-NavideAgentWidgetFixtures <dir>` draws every agent widget definition in that folder at each size, and keeps the drawable ones for the home screen,
 /// `-NavideDemoSend <text>` sends that text to the pane opened with `-NavideOpenPane` (any computer),
 /// `-NavideAnswer <n>` picks option n of the first prompt that opens in that pane.
@@ -33,6 +36,10 @@ enum LaunchOptions {
     static let pairDemo = defaults.bool(forKey: "NavidePairDemo")
     static let demoStep = defaults.double(forKey: "NavideDemoStep")
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
+    static let seedAgentWidgets = defaults.string(forKey: "NavideSeedAgentWidgets").map { URL(fileURLWithPath: $0, isDirectory: true) }
+    static let agentWidgetsList = defaults.bool(forKey: "NavideAgentWidgetsList")
+    static var agentWidgetRemove = defaults.bool(forKey: "NavideAgentWidgetRemove")
+    static let openLink = defaults.string(forKey: "NavideOpenLink").flatMap(URL.init(string:))
     static let agentWidgetFixtures = defaults.string(forKey: "NavideAgentWidgetFixtures").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let settingsSection = defaults.string(forKey: "NavideSettingsSection")
     static let settingsList = defaults.string(forKey: "NavideSettingsList")

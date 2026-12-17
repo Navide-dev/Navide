@@ -42,6 +42,9 @@ struct SettingsView: View {
                     ForEach(TextSize.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 NavigationLink(L("settings_local_read_replies_aloud")) { ReadAloudView() }
+                NavigationLink(value: SettingsRoute.agentWidgets) {
+                    LabeledContent(L("settings_local_agent_widgets"), value: "\(HeldAgentWidget.all().count)")
+                }
             }
             ForEach(desktops, id: \.deviceId) { d in
                 Section(d.deviceName) {

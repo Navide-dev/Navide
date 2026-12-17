@@ -132,6 +132,20 @@ final class AgentWidgetTests: XCTestCase {
         XCTAssertEqual(store.all().count, AgentWidgetLimits.widgetsPerAccount - 1)
     }
 
+    func testRemovingAWidgetForgetsWhereItCameFrom() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-widgets-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AgentWidgetStore(directory: dir)
+        let meta = AgentWidgetMeta(by: "dev-1", agent: "release · codex", updatedAt: 1_797_000_000_000)
+        XCTAssertTrue(store.save(try Data(contentsOf: fixtures.appendingPathComponent("valid/build-status.json")), meta: meta))
+        XCTAssertEqual(store.meta("build-status"), meta)
+        XCTAssertEqual(HeldAgentWidget.all(store).map(\.id), ["build-status"])
+        store.remove("build-status")
+        XCTAssertNil(store.meta("build-status"))
+        XCTAssertTrue(HeldAgentWidget.all(store).isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+    }
+
     func testNumbersAreFormattedForTheirKind() {
         XCTAssertEqual(agentWidgetNumber(0.6, .percent, decimals: 0, unit: nil).filter(\.isNumber), "60")
         XCTAssertEqual(agentWidgetNumber(3, .plain, decimals: 0, unit: "days"), "3 days")

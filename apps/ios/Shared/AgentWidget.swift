@@ -335,6 +335,16 @@ func agentWidgetRoute(_ text: String) -> URL? {
     return URL(string: text)
 }
 
+/// What the phone knows about a widget beyond its definition.
+struct AgentWidgetMeta: Codable, Equatable {
+    /// The computer that published it (`deviceId`).
+    var by: String?
+    /// The pane and CLI that made it, as the computer reported them.
+    var agent: String?
+    /// When it last changed, in ms.
+    var updatedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+}
+
 /// The agent widgets this phone holds, in the shared app-group container, one
 /// file per widget as received, plus the key-value values they read. Written
 /// by the app, read by the widget extension.
@@ -348,6 +358,7 @@ struct AgentWidgetStore {
     }
 
     private func file(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).json") }
+    private func metaFile(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).meta") }
     private var kvFile: URL? { directory?.appendingPathComponent("kv-values.json") }
 
     /// Every widget held, in title order, with how each parsed.
@@ -365,7 +376,7 @@ struct AgentWidgetStore {
 
     /// Keeps a definition that parses as a widget or a newer version; returns false otherwise or when full.
     @discardableResult
-    func save(_ bytes: Data) -> Bool {
+    func save(_ bytes: Data, meta: AgentWidgetMeta = AgentWidgetMeta()) -> Bool {
         let id: String
         switch parseAgentWidget(bytes) {
         case .widget(let w): id = w.id
@@ -376,12 +387,21 @@ struct AgentWidgetStore {
         let exists = FileManager.default.fileExists(atPath: url.path)
         if !exists && all().count >= AgentWidgetLimits.widgetsPerAccount { return false }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return (try? bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+        guard (try? bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
+        if let m = metaFile(id), let data = try? JSONEncoder().encode(meta) {
+            try? data.write(to: m, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        return true
+    }
+
+    /// Who made a widget and when it last changed, as far as this phone knows.
+    func meta(_ id: String) -> AgentWidgetMeta? {
+        guard let url = metaFile(id), let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(AgentWidgetMeta.self, from: data)
     }
 
     func remove(_ id: String) {
-        guard let url = file(id) else { return }
-        try? FileManager.default.removeItem(at: url)
+        for url in [file(id), metaFile(id)].compactMap({ $0 }) { try? FileManager.default.removeItem(at: url) }
     }
 
     func kvValue(_ ref: String?) -> WJSON? {
