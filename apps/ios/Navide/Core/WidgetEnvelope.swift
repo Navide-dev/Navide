@@ -242,9 +242,6 @@ struct WidgetSyncState: Codable, Equatable {
 /// How long a phone shows its widgets' last content after seeing a newer key epoch it holds no grant for.
 let widgetStaleKeyLimit = agentWidgetResyncAfter
 
-/// Keeps this phone's agent widgets in step with the account's store. Fed the
-/// relay's frames; answers with the frames to send. K is kept in the Keychain
-/// by the caller (`loadKey` / `saveKey`), never in the state file.
 /// Where a phone's agent widgets stand, for what the app shows.
 enum AgentWidgetSyncStatus: Equatable {
     /// Not signed in to Navide Cloud, or the relay says the account let this phone go.
@@ -258,6 +255,9 @@ enum AgentWidgetSyncStatus: Equatable {
     case current
 }
 
+/// Keeps this phone's agent widgets in step with the account's store. Fed the
+/// relay's frames; answers with the frames to send. K is kept in the Keychain
+/// by the caller (`loadKey` / `saveKey`), never in the state file.
 final class AgentWidgetSync {
     let store: AgentWidgetStore
     private let stateURL: URL?
