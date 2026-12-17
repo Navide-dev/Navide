@@ -31,23 +31,38 @@ data class HeldAgentWidget(val id: String, val title: String, val parse: AgentWi
 
 /**
  * The agent widgets this phone holds, in the app's private files: one file per
- * widget as received, its latest data update and where it came from, the
+ * widget as received (in `widgets/`), its latest data update and where it came from, the
  * key-value values they read, and which home-screen widget shows which.
  * Written by the app and read by the widget, in the same process.
  */
 class AgentWidgetStore(val directory: File) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private fun file(id: String) = File(directory, "$id.json")
-    private fun metaFile(id: String) = File(directory, "$id.meta")
-    private fun dataFile(id: String) = File(directory, "$id.data")
+    private val widgets = File(directory, WIDGETS)
+
+    init {
+        // Earlier builds kept `<id>.json`, `.meta` and `.data` beside the
+        // store's own files, which a widget id such as `kv-values` could name.
+        for (name in directory.list() ?: emptyArray()) {
+            if (name == KV || name == PLACEMENTS) continue
+            val ext = listOf(".json", ".meta", ".data").firstOrNull { name.endsWith(it) } ?: continue
+            if (!ID.matches(name.removeSuffix(ext))) continue
+            widgets.mkdirs()
+            File(directory, name).renameTo(File(widgets, name))
+        }
+    }
+
+    /** Widgets' files are in `widgets/`, apart from the store's other files. */
+    private fun file(id: String) = File(widgets, "$id.json")
+    private fun metaFile(id: String) = File(widgets, "$id.meta")
+    private fun dataFile(id: String) = File(widgets, "$id.data")
     private val kvFile get() = File(directory, KV)
     private val placementsFile get() = File(directory, PLACEMENTS)
 
     /** Every widget held, by file name, with how each parsed. */
     fun all(): List<AgentWidgetParse> =
-        (directory.list() ?: emptyArray()).filter { it.endsWith(".json") && it != KV && it != PLACEMENTS }.sorted()
-            .mapNotNull { name -> runCatching { File(directory, name).readBytes() }.getOrNull()?.let { withData(it, name.removeSuffix(".json")) } }
+        (widgets.list() ?: emptyArray()).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.filter { ID.matches(it) }.sorted()
+            .mapNotNull { id -> runCatching { file(id).readBytes() }.getOrNull()?.let { withData(it, id) } }
             .map(::parseAgentWidget)
 
     fun load(id: String): AgentWidgetParse? {
@@ -140,8 +155,8 @@ class AgentWidgetStore(val directory: File) {
 
     /** Written beside the file and moved over it, so a reader never sees half a file. */
     private fun write(target: File, bytes: ByteArray): Boolean = try {
-        directory.mkdirs()
-        val tmp = File(directory, target.name + ".tmp")
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, target.name + ".tmp")
         tmp.writeBytes(bytes)
         tmp.renameTo(target) || run {
             target.delete()
@@ -155,6 +170,8 @@ class AgentWidgetStore(val directory: File) {
         const val DIRECTORY = "agent-widgets"
         private const val KV = "kv-values.json"
         private const val PLACEMENTS = "placements.json"
+
+        private const val WIDGETS = "widgets"
         private val ID = Regex("^[a-z0-9][a-z0-9-]{0,39}$")
     }
 }

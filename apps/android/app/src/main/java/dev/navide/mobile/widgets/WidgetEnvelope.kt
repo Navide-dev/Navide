@@ -72,6 +72,15 @@ internal fun widgetOpen(key: ByteArray, nonce: String, ct: String, aad: String):
     null
 }
 
+/** Seals [plain] as [widgetOpen] opens it, with a fresh 12-byte nonce; returns `(nonce, ct)` in base64url. */
+internal fun widgetSeal(key: ByteArray, plain: ByteArray, aad: String, random: SecureRandom): Pair<String, String> {
+    val nonce = ByteArray(12).also(random::nextBytes)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+    cipher.updateAAD(utf8(aad))
+    return toBase64Url(nonce) to toBase64Url(cipher.doFinal(plain))
+}
+
 internal fun x25519(priv: ByteArray, peer: ByteArray): ByteArray? = try {
     if (peer.size != 32) {
         null
@@ -95,7 +104,7 @@ internal fun widgetUnseal(priv: ByteArray, epk: String, nonce: String, ct: Strin
 private fun JsonElement?.s(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 private fun JsonElement?.ms(): Long? = long()
 
-/** `{wid, kind, rev, nonce, ct}` as published. A `removed` marker the relay stored for a phone's removal has no `nonce` or `ct`. */
+/** `{wid, kind, rev, nonce, ct}` as published. One without `nonce` or `ct` could come from the relay alone and is dropped. */
 @Serializable
 data class WidgetEnvelope(val wid: String, val kind: String, val rev: Long, val nonce: String? = null, val ct: String? = null) {
     companion object {
@@ -145,7 +154,11 @@ data class WidgetDataKeyBlob(val pub: String, val nonce: String, val ct: String)
     }
 }
 
-/** An envelope opened and checked: decrypted under K, `wid` matching `id`, signed by `by`. */
+/**
+ * An envelope opened and checked: decrypted under K, `wid` matching `id`, and
+ * signed by the computer `by`, or a `removed` from `phone:<phoneId>` (taken on
+ * the strength of K alone: a phone holds no other phone's key).
+ */
 data class OpenedWidgetEnvelope(val id: String, val kind: String, val body: String, val by: String, val agent: String)
 
 sealed interface WidgetEnvelopeCheck {
@@ -173,6 +186,9 @@ fun openWidgetEnvelope(e: WidgetEnvelope, key: WidgetContentKey, desktops: List<
     if (id == null || body == null || by == null || sig == null || key.hid("widget:$id") != e.wid) return WidgetEnvelopeCheck.Rejected
     val agent = o["agent"].s() ?: ""
     if (agent.codePointCount(0, agent.length) > 80) return WidgetEnvelopeCheck.Rejected
+    if (by.startsWith(PHONE_PUBLISHER)) {
+        return if (e.kind == "removed") WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent)) else WidgetEnvelopeCheck.Rejected
+    }
     val desktop = desktops.firstOrNull { it.deviceId == by } ?: return WidgetEnvelopeCheck.UnknownComputer(by)
     if (!verify(desktop.signingKey, widgetSignedMessage(by, e.wid, e.kind, e.rev, body, agent), sig)) return WidgetEnvelopeCheck.Rejected
     return WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent))
@@ -190,8 +206,11 @@ fun widgetKeyInfo(phoneId: String, reqId: String): String = "navide/widget-key/v
 
 fun widgetKVInfo(kid: String, rev: Long): String = "navide/widget-kv/v1\n$kid\n$rev"
 
-fun widgetRemoveMessage(reqId: String, phoneId: String, wid: String, sentAt: Long): ByteArray =
-    utf8(listOf("navide/mobile-widget-remove/v1", reqId, phoneId, wid, sentAt.toString()).joinToString("\n"))
+/** `by` of a removal made on a phone: `phone:<phoneId>`. */
+const val PHONE_PUBLISHER = "phone:"
+
+/** How far ahead of this phone's clock a `rev` may be (24 hours); later ones are ignored. */
+const val WIDGET_REV_AHEAD_MS = 24L * 60 * 60 * 1000
 
 /**
  * What the sync keeps between launches. Nothing in it is secret: hashed ids,
@@ -206,7 +225,7 @@ data class WidgetSyncState(
     val ids: Map<String, String> = emptyMap(),
     val values: Map<String, WidgetSealedValue> = emptyMap(),
     val dataKey: WidgetDataKeyBlob? = null,
-    /** Removals not yet held by the relay, as the frames to send, by reqId. */
+    /** Removals not yet held by the relay, as the frames to send (each a signed `removed` envelope), by reqId. */
     val pendingRemoves: Map<String, String> = emptyMap(),
 )
 
@@ -283,23 +302,45 @@ class AgentWidgetSync(
 
     /**
      * Removes a widget from this phone, and returns the frame that tells the
-     * account (null before this phone has K: it holds no synced widgets then).
+     * account: a `removed` envelope this phone sealed under K and signed (null
+     * before this phone has K: it holds no synced widgets then).
      */
     fun remove(id: String): JsonObject? {
         store.remove(id)
         changed()
         val k = key ?: return null
         val wid = k.hid("widget:$id")
+        val rev = maxOf(now(), maxOf(rev(wid, "def"), rev(wid, "data"), rev(wid, "removed")) + 1)
+        val by = PHONE_PUBLISHER + phoneId
+        val body = "{}"
+        val payload = buildJsonObject {
+            put("id", id)
+            put("body", body)
+            put("by", by)
+            put("agent", "")
+            put("sig", sign(widgetSignedMessage(by, wid, "removed", rev, body, "")))
+        }
+        val (nonce, ct) = widgetSeal(k.key, utf8(payload.toString()), widgetEnvelopeAad(wid, "removed", rev), random)
         val reqId = newNonce()
-        val sentAt = now()
         val frame = buildJsonObject {
             put("type", "mobile.widget.remove")
             put("reqId", reqId)
-            put("wid", wid)
-            put("sentAt", sentAt)
-            put("sig", sign(widgetRemoveMessage(reqId, phoneId, wid, sentAt)))
+            put(
+                "envelope",
+                buildJsonObject {
+                    put("wid", wid)
+                    put("kind", "removed")
+                    put("rev", rev)
+                    put("nonce", nonce)
+                    put("ct", ct)
+                },
+            )
         }
-        state = state.copy(pendingRemoves = state.pendingRemoves + (reqId to frame.toString()))
+        state = state.copy(
+            ids = state.ids + (wid to id),
+            revs = state.revs + ("$wid/removed" to rev),
+            pendingRemoves = state.pendingRemoves + (reqId to frame.toString()),
+        )
         save()
         return frame
     }
@@ -353,7 +394,7 @@ class AgentWidgetSync(
         for (e in envelopes) applyEnvelope(e, k)
         var values = state.values
         for (v in (f["values"] as? JsonArray).orEmpty().mapNotNull(WidgetSealedValue::from)) {
-            if (v.rev > (values[v.kid]?.rev ?: -1)) values = values + (v.kid to v)
+            if (v.rev > (values[v.kid]?.rev ?: -1) && v.rev <= now() + WIDGET_REV_AHEAD_MS) values = values + (v.kid to v)
         }
         state = state.copy(values = values)
         writeValues(k)
@@ -368,13 +409,8 @@ class AgentWidgetSync(
         } else {
             maxOf(rev(e.wid, e.kind), rev(e.wid, "removed"))
         }
-        if (e.rev <= newest) return
-        if (e.kind == "removed" && e.ct == null) {
-            // The relay's marker for a removal made on a phone.
-            state.ids[e.wid]?.let(store::remove)
-            state = state.copy(revs = state.revs + ("${e.wid}/removed" to e.rev))
-            return
-        }
+        // Too far ahead could put the widget out of reach of every later update.
+        if (e.rev <= newest || e.rev > now() + WIDGET_REV_AHEAD_MS) return
         when (val check = openWidgetEnvelope(e, k, desktops())) {
             WidgetEnvelopeCheck.Rejected -> return
             is WidgetEnvelopeCheck.UnknownComputer -> {

@@ -111,14 +111,12 @@ const val MEDIUM_MIN_WIDTH_DP = 250f
 
 /**
  * The layout a home-screen widget of [widthDp] draws: the one for its size
- * class; when the definition has none for that class, its other home-screen
- * layout (a launcher lets the user resize any widget to any size). Null when
- * it has no home-screen layout at all (only `lockRect`).
+ * class, or null when the definition has none for that class (the widget
+ * then says it is not available in this size, as on iOS).
  */
 fun agentWidgetLayout(definition: AgentWidgetDefinition, widthDp: Float): Pair<AgentWidgetSize, WNode>? {
     val wanted = if (widthDp >= MEDIUM_MIN_WIDTH_DP) AgentWidgetSize.Medium else AgentWidgetSize.Small
-    val other = if (wanted == AgentWidgetSize.Medium) AgentWidgetSize.Small else AgentWidgetSize.Medium
-    return listOf(wanted, other).firstNotNullOfOrNull { s -> definition.layouts[s]?.let { s to it } }
+    return definition.layouts[wanted]?.let { wanted to it }
 }
 
 /** When the next timeline entry of any of [definitions] begins after [now], or null. */

@@ -19,7 +19,8 @@ import dev.navide.mobile.widgets.widgetKVInfo
 import dev.navide.mobile.widgets.widgetKeyGrantMessage
 import dev.navide.mobile.widgets.widgetKeyInfo
 import dev.navide.mobile.widgets.widgetKeyRequestMessage
-import dev.navide.mobile.widgets.widgetRemoveMessage
+import dev.navide.mobile.widgets.WIDGET_REV_AHEAD_MS
+import dev.navide.mobile.widgets.widgetOpen
 import dev.navide.mobile.widgets.widgetSignedMessage
 import dev.navide.mobile.widgets.x25519
 import dev.navide.mobile.widgets.x25519Public
@@ -29,11 +30,13 @@ import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
@@ -145,6 +148,7 @@ private class FakeComputer {
         }
     }
 }
+
 
 private fun JsonObject.s(key: String) = this[key]!!.jsonPrimitive.content
 private fun JsonObject.l(key: String) = this[key]!!.jsonPrimitive.long
@@ -309,8 +313,18 @@ class WidgetEnvelopeTest {
         assertNotNull(removed)
         assertTrue(held(s).isEmpty())
         val wid = computer.key.hid("widget:build-status")
-        assertEquals(wid, removed!!.s("wid"))
-        assertTrue(verify(phone.publicKey, widgetRemoveMessage(removed.s("reqId"), "phone-1", wid, removed.l("sentAt")), removed.s("sig")))
+        // A `removed` envelope the phone sealed under K and signed, above every rev it holds.
+        val envelope = WidgetEnvelope.from(removed!!["envelope"])!!
+        assertEquals(wid, envelope.wid)
+        assertEquals("removed", envelope.kind)
+        assertEquals(1_797_000_000_000, envelope.rev)
+        val opened = (openWidgetEnvelope(envelope, computer.key, emptyList()) as WidgetEnvelopeCheck.Opened).envelope
+        assertEquals("phone:phone-1", opened.by)
+        assertEquals("", opened.agent)
+        assertEquals("{}", opened.body)
+        // What a computer checks: the phone's pairing-key signature.
+        val sig = Json.parseToJsonElement(String(widgetOpen(computer.k, envelope.nonce!!, envelope.ct!!, widgetEnvelopeAad(envelope.wid, "removed", envelope.rev))!!, Charsets.UTF_8)).jsonObject.s("sig")
+        assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", wid, "removed", envelope.rev, "{}", ""), sig))
         // Not yet accepted: sent again on the next connection, also after a restart.
         val again = sync(computer.k).start()
         assertEquals(listOf("mobile.widget.remove", "mobile.widgets.sync"), again.map { it.s("type") })
@@ -336,13 +350,9 @@ class WidgetEnvelopeTest {
             ),
         )
         assertEquals(listOf("build-status", "waiting-panes"), held(s))
-        // Another phone removed it: the relay's marker carries no ciphertext.
-        val marker = buildJsonObject {
-            put("wid", computer.key.hid("widget:waiting-panes"))
-            put("kind", "removed")
-            put("rev", 2)
-        }
-        s.handle(frame("mobile.widgets.changed", 2, listOf(marker)))
+        // Another phone of the account removed it: sealed under K, by `phone:<phoneId>`.
+        val otherPhone = PhoneKeys(randomBytes(32))
+        s.handle(frame("mobile.widgets.changed", 2, listOf(computer.envelope("waiting-panes", "removed", 2, "{}", agent = "", by = "phone:phone-2", signWith = otherPhone))))
         assertEquals(listOf("build-status"), held(s))
         // Too far behind: the relay resends everything, and what is not in it goes.
         s.handle(frame("mobile.widgets", 90, listOf(computer.envelope("waiting-panes", "def", 50, fixture("task-list"))), "reset" to JsonPrimitive(true)))
@@ -365,6 +375,35 @@ class WidgetEnvelopeTest {
         val later = sync(computer.k)
         later.handle(frame("mobile.widgets", 92, listOf(computer.envelope("build-status", "def", 1, fixture("build-status"))), "reset" to JsonPrimitive(true)))
         assertTrue(held(later).isEmpty())
+    }
+
+    @Test
+    fun whatTheRelayCouldMakeItselfRemovesNothingAndRecordsNoRev() {
+        val s = sync(computer.k)
+        val wid = computer.key.hid("widget:build-status")
+        s.handle(frame("mobile.widgets", 1, listOf(computer.envelope("build-status", "def", 10, fixture("build-status")))))
+        assertEquals(listOf("build-status"), held(s))
+        // A removal with no ciphertext, with the largest rev that parses (1e15 and up are dropped).
+        val unsigned = buildJsonObject {
+            put("wid", wid)
+            put("kind", "removed")
+            put("rev", 999_999_999_999_999L)
+        }
+        s.handle(frame("mobile.widgets.changed", 2, listOf(unsigned)))
+        assertEquals(listOf("build-status"), held(s))
+        assertNull(s.state.revs["$wid/removed"])
+        // A phone may only remove: a definition "from a phone" is dropped.
+        s.handle(frame("mobile.widgets.changed", 3, listOf(computer.envelope("build-status", "def", 11, fixture("build-status"), by = "phone:phone-2"))))
+        assertEquals(10L, s.state.revs["$wid/def"])
+        // More than 24 hours ahead of this phone's clock: ignored, even when signed.
+        val ahead = 1_797_000_000_000 + WIDGET_REV_AHEAD_MS + 1
+        s.handle(frame("mobile.widgets.changed", 4, listOf(computer.envelope("build-status", "removed", ahead, "{}"))))
+        assertEquals(listOf("build-status"), held(s))
+        assertNull(s.state.revs["$wid/removed"])
+        // The computer's next signed updates still apply.
+        s.handle(frame("mobile.widgets.changed", 5, listOf(computer.envelope("build-status", "data", 12, """{"data":{"pct":0.9}}"""))))
+        assertEquals(12L, s.store.meta("build-status")!!.updatedAt)
+        assertEquals(12L, s.state.revs["$wid/data"])
     }
 
     @Test

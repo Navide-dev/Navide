@@ -61,17 +61,18 @@ class AgentWidgetValuesTest {
     }
 
     @Test
-    fun eachWidgetSizeDrawsItsLayoutOrTheOtherHomeScreenOne() {
+    fun eachWidgetSizeDrawsOnlyItsOwnLayout() {
         val build = widget(parseAgentWidget(fixture("valid", "build-status.json")))
         val tasks = widget(parseAgentWidget(fixture("valid", "task-list.json")))
         assertEquals(AgentWidgetSize.Small, agentWidgetLayout(build, 110f)!!.first)
-        // Small only: a wide widget still draws it.
-        assertEquals(AgentWidgetSize.Small, agentWidgetLayout(build, MEDIUM_MIN_WIDTH_DP)!!.first)
         assertEquals(AgentWidgetSize.Medium, agentWidgetLayout(tasks, MEDIUM_MIN_WIDTH_DP + 1)!!.first)
-        assertEquals(AgentWidgetSize.Medium, agentWidgetLayout(tasks, 110f)!!.first)
+        // A size the definition has no layout for is unavailable, never another size's layout.
+        assertNull(agentWidgetLayout(build, MEDIUM_MIN_WIDTH_DP + 1))
+        assertNull(agentWidgetLayout(tasks, 110f))
         // Only a lock-screen layout: nothing for Android's home screen.
         val lockOnly = widget(parseAgentWidget("""{"v":1,"id":"x","title":"x","layouts":{"lockRect":{"type":"spacer"}}}"""))
         assertNull(agentWidgetLayout(lockOnly, 110f))
+        assertNull(agentWidgetLayout(lockOnly, MEDIUM_MIN_WIDTH_DP + 1))
     }
 
     @Test

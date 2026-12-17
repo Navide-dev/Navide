@@ -3,6 +3,7 @@ package dev.navide.mobile
 import dev.navide.mobile.widgets.AgentWidgetDefinition
 import dev.navide.mobile.widgets.AgentWidgetLimits
 import dev.navide.mobile.widgets.AgentWidgetMeta
+import dev.navide.mobile.widgets.resolveString
 import dev.navide.mobile.widgets.AgentWidgetParse
 import dev.navide.mobile.widgets.AgentWidgetSize
 import dev.navide.mobile.widgets.AgentWidgetStore
@@ -135,6 +136,22 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun aKeyValueValueIsOnlyEverData() {
+        val w = widget(parse("valid", "kv-ref.json"))
+        // A value shaped like a layout or a link is still only text to show.
+        val kv = Json.parseToJsonElement(
+            """{"branch":"navide://pane/x","state":{"type":"text","text":"injected"},"layouts":{"small":{"type":"spacer"}},"tap":{"route":"navide://notifications"}}""",
+        )
+        val data = w.dataInForce(0, kv)
+        val stack = w.layouts[AgentWidgetSize.Small] as WNode.Stack
+        assertEquals("navide://pane/x", resolveString((stack.children[0] as WNode.Text).value, data, null, Locale.ENGLISH))
+        assertNull(resolveString((stack.children[1] as WNode.Text).value, data, null, Locale.ENGLISH))
+        // The layouts and the tap come from the definition alone.
+        assertEquals(stack, widget(parse("valid", "kv-ref.json")).layouts[AgentWidgetSize.Small])
+        assertEquals(widget(parse("valid", "kv-ref.json")).route, w.route)
+    }
+
+    @Test
     fun listRowsBindToTheRow() {
         val w = widget(parse("valid", "task-list.json"))
         val list = (w.layouts[AgentWidgetSize.Medium] as WNode.Stack).children[2] as WNode.ListNode
@@ -264,6 +281,36 @@ class AgentWidgetTest {
             assertNull(store.load(store.placements()[7]!!))
             store.place(7, null)
             assertTrue(store.placements().isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aWidgetIdCannotOverwriteTheStoresOwnFiles() {
+        val dir = Files.createTempDirectory("agent-widgets").toFile()
+        try {
+            // An earlier build's files beside the store's own move into the widget's folder when the store opens.
+            File(dir, "build-status.json").writeBytes(fixture("valid", "build-status.json"))
+            File(dir, "build-status.meta").writeText("""{"by":"dev-1","updatedAt":5}""")
+            val store = AgentWidgetStore(dir)
+            assertTrue(File(dir, "widgets/build-status.json").exists())
+            assertFalse(File(dir, "build-status.json").exists())
+            assertEquals(listOf("build-status"), store.held().map { it.id })
+            assertEquals(AgentWidgetMeta(by = "dev-1", updatedAt = 5), store.meta("build-status"))
+            store.place(7, "build-status")
+            store.saveKVValues(mapOf("ci.main" to JsonPrimitive("Passing")))
+            for (id in listOf("placements", "kv-values")) {
+                val def = String(fixture("valid", "build-status.json")).replace("\"build-status\"", "\"$id\"")
+                assertTrue(store.save(def.toByteArray()))
+                store.saveData(id, "{}")
+                store.saveMeta(id, AgentWidgetMeta(by = "dev-1"))
+            }
+            assertEquals(mapOf(7 to "build-status"), store.placements())
+            assertEquals(JsonPrimitive("Passing"), store.kvValue("kv:ci.main"))
+            assertEquals(listOf("build-status", "kv-values", "placements"), store.held().map { it.id }.sorted())
+            // Reopening does not take the reserved files for widgets.
+            assertEquals(3, AgentWidgetStore(dir).held().size)
         } finally {
             dir.deleteRecursively()
         }
