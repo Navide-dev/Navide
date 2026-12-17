@@ -200,7 +200,8 @@ final class AppModel {
             settingResults[key] = result
             takeShareResult(result, key: key)
         case .confirmOpened(let card):
-            confirms = confirms.filter { $0.confirmId != card.confirmId } + [card]
+            // Sent again on every reconnect under the same id: the card is replaced where it is.
+            if let i = confirms.firstIndex(where: { $0.confirmId == card.confirmId }) { confirms[i] = card } else { confirms.append(card) }
         case .confirmCleared(_, let confirmId, let outcome):
             dropConfirm(confirmId, outcome: outcome)
         case .revoked:
