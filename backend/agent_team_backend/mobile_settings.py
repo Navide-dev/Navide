@@ -1209,9 +1209,14 @@ class MobileSettings:
         task.add_done_callback(self._tasks.discard)
         return task
 
-    async def _send_retrying(self, verb: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _send_retrying(self, verb: str, payload: dict[str, Any],
+                             still_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """``still_current``, when given, is asked before every try: once it
+        says no, nothing more goes out (a card cleared during a backoff)."""
         reply: dict[str, Any] = {}
         for attempt in range(PUSH_TRIES):
+            if still_current is not None and not still_current():
+                return {"ok": False, "error": {"code": "GONE", "message": "no longer current"}}
             try:
                 reply = await self._send(verb, payload)
             except Exception as err:  # noqa: BLE001 - only the kind is logged
@@ -1825,8 +1830,8 @@ class MobileSettings:
                 record = settings_changes.requests.get(card.approval_id)
                 if record is None or record.get("status") != "pending":
                     continue
-            if self.cards.get(card.confirm_id) is card:
-                await self._send_retrying("mobile.confirm", card.payload())
+            await self._send_retrying("mobile.confirm", card.payload(),
+                                      still_current=lambda card=card: self.cards.get(card.confirm_id) is card)
         for rec in change_gate.requests.pending():
             if rec.window:
                 await self.on_gate_event(rec.public())

@@ -8,6 +8,7 @@ both sides are held to byte for byte.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -263,6 +264,36 @@ async def test_a_refused_offer_is_withdrawn(link) -> None:
     reply = await link.create_mobile_offer()
     assert reply["ok"] is False
     assert mobile_pairing.active_offer() is None
+
+
+async def test_two_offers_at_once_reach_the_server_in_the_order_they_were_minted(link, monkeypatch) -> None:
+    # The first offer's request is held up; the second must not overtake it,
+    # or the server keeps the first code while this machine shows the second.
+    server_hashes: list[str] = []
+    first_in = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async def slow_first_carry(msg_type: str, payload: dict) -> dict:
+        if not first_in.is_set():
+            first_in.set()
+            await release_first.wait()
+        server_hashes.append(payload["codeHash"])
+        return {"ok": True, "payload": {}}
+
+    monkeypatch.setattr(link, "_carry", slow_first_carry)
+    first = asyncio.ensure_future(link.create_mobile_offer())
+    await asyncio.wait_for(first_in.wait(), 1)
+    second = asyncio.ensure_future(link.create_mobile_offer())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    release_first.set()
+    replies = await asyncio.wait_for(asyncio.gather(first, second), 1)
+    assert [r["ok"] for r in replies] == [True, True]
+    offer = mobile_pairing.active_offer()
+    assert offer is not None
+    assert len(server_hashes) == 2
+    assert server_hashes[-1] == offer.code_hash
+    assert f"c={offer.code}" in replies[1]["payload"]["qr"]
 
 
 async def test_an_inbound_request_is_stored_and_announced(link) -> None:
