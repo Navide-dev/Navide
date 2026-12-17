@@ -8,9 +8,11 @@ the native Android app in `apps/android` and shows the same screens and copy;
   (folders are synchronized, so new files need no project edits).
 - No Apple developer account is needed for the simulator: the app is signed
   "to run locally".
-- With no server address the app talks to the built-in demo computer. Set the
-  build setting `NAVIDE_SERVER_URL=wss://…` to use a real server (`ws://` is
-  accepted in Debug builds only).
+- Debug builds have no server address and talk to the built-in demo computer;
+  set the build setting `NAVIDE_SERVER_URL=wss://…` to use a real server, such
+  as staging (`ws://` is accepted in Debug builds only). Release builds use
+  `wss://server.navide.dev/ws`, and a Release build without a `wss://` address
+  fails.
 
 ## Layout
 

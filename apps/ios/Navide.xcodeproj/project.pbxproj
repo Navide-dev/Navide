@@ -103,6 +103,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = AA0000000000000000000411;
 			buildPhases = (
+				AA0000000000000000000205 /* Check server address */,
 				AA0000000000000000000201 /* Sources */,
 				AA0000000000000000000202 /* Frameworks */,
 				AA0000000000000000000203 /* Resources */,
@@ -183,6 +184,21 @@
 		AA0000000000000000000203 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		AA0000000000000000000213 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AA0000000000000000000205 /* Check server address */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Check server address";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$CONFIGURATION\" = \"Release\" ]; then\n  case \"$NAVIDE_SERVER_URL\" in\n    wss://?*) ;;\n    *) echo \"error: Release builds need NAVIDE_SERVER_URL set to a wss:// address, or the app would run on the demo computer.\"; exit 1 ;;\n  esac\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		AA0000000000000000000221 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -329,7 +345,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				MARKETING_VERSION = 0.1.0;
-				NAVIDE_SERVER_URL = "";
+				NAVIDE_SERVER_URL = "wss://server.navide.dev/ws";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.navide.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
