@@ -153,6 +153,15 @@
 			knownRegions = (
 				en,
 				Base,
+				de,
+				es,
+				fr,
+				ja,
+				ko,
+				"pt-BR",
+				ru,
+				vi,
+				"zh-Hans",
 				"zh-Hant",
 			);
 			mainGroup = AA0000000000000000000002;
