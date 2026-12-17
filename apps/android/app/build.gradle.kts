@@ -4,11 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Release talks to production, debug to staging. -PnavideServerUrl=<url> overrides both;
-// -PnavideServerUrl= (empty) runs the demo computer instead (debug only: a release fails).
+// Release talks to production; debug runs the demo computer (empty address).
+// -PnavideServerUrl=<url> overrides the build type being built, e.g. staging for
+// debug: -PnavideServerUrl=wss://server-staging.navide.dev/ws.
 val serverUrlOverride: String? = providers.gradleProperty("navideServerUrl").orNull
 val releaseServerUrl: String = serverUrlOverride ?: "wss://server.navide.dev/ws"
-val debugServerUrl: String = serverUrlOverride ?: "wss://server-staging.navide.dev/ws"
+val debugServerUrl: String = serverUrlOverride ?: ""
 
 // Release signing comes from the publisher's own ~/.gradle/gradle.properties (never this repo):
 // navideUploadStoreFile, navideUploadStorePassword, navideUploadKeyAlias, navideUploadKeyPassword.
@@ -41,7 +42,7 @@ android {
 
     buildTypes {
         debug {
-            // Staging by default; -PnavideServerUrl= (empty) gives the demo computer (MockTransport).
+            // Empty: demo computer (MockTransport).
             buildConfigField("String", "NAVIDE_SERVER_URL", "\"$debugServerUrl\"")
         }
         release {
