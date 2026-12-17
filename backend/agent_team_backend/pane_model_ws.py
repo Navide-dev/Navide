@@ -16,7 +16,8 @@ async def pane_model_options(session: Any, msg_id: str, msg_type: str, payload: 
     its /model picker listed when last read (the chip never opens the picker
     itself), else its families with the versions known; for any other CLI the
     models this workspace's panes of that CLI used (`listed` false: the chip also
-    takes a typed name). `label` is "" on the default, which `default_label` then
+    takes a typed name) followed by the ones the CLI lists itself (`offered`
+    true then). `label` is "" on the default, which `default_label` then
     names after the model the pane answered on ("" when it has not yet)."""
     from . import agent_messaging
     from .channels import model_menu
@@ -35,8 +36,9 @@ async def pane_model_options(session: Any, msg_id: str, msg_type: str, payload: 
     current = str(info.get("model") or "")
     running = str(info.get("running") or "")
     known = list(info.get("known") or [])
+    offered = list(info.get("offered") or [])
     models = (agent == "claude" and model_menu.picker_rows(agent)) or model_menu.model_options(
-        agent, current, known, running=running)
+        agent, current, known, running=running, offered=offered)
     on_default = not current or current.lower() == "default"
     await session.send_json(make_response(msg_id, msg_type, {
         "agent_key": agent,
@@ -49,6 +51,8 @@ async def pane_model_options(session: Any, msg_id: str, msg_type: str, payload: 
         "efforts": list(info.get("efforts") or []),
         "models": [{"id": m, "label": label} for m, label in models],
         "listed": agent == "claude",
+        # Some rows come from the CLI's own model list, not only from this workspace.
+        "offered": bool(offered) and agent != "claude",
         # A switch restarts the pane: the menu says so (VendorSpec.live_model_switch).
         "restarts": not (spec := registry.VENDORS.get(agent)) or not spec.live_model_switch,
     }))

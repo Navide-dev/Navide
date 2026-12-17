@@ -4970,7 +4970,8 @@ class ChannelManager:
                 pane_id=pid, name=str((directory.get(pid) or {}).get("name") or fallback),
                 agent_key=agent, model=current, efforts=tuple(info.get("efforts") or ()),
                 models=model_menu.model_options(agent, current, list(info.get("known") or []),
-                                                running=str(info.get("running") or "")),
+                                                running=str(info.get("running") or ""),
+                                                offered=list(info.get("offered") or [])),
                 restarts=not (spec := vendor_registry.VENDORS.get(agent)) or not spec.live_model_switch,
             ))
         return rows

@@ -925,6 +925,7 @@
         "title": "Đổi mô hình",
         "wait": "Chờ lượt này xong rồi đổi",
         "used": "Các mô hình đã dùng trong không gian làm việc này",
+        "available": "Các mô hình có thể dùng",
         "none": "Chưa dùng mô hình nào",
         "other": "Nhập tên mô hình khác rồi nhấn Enter",
         "effort": "Mức suy luận",

@@ -925,6 +925,7 @@
         "title": "Modell wechseln",
         "wait": "Zum Wechseln das Ende dieser Runde abwarten",
         "used": "In diesem Arbeitsbereich verwendete Modelle",
+        "available": "Verfügbare Modelle",
         "none": "Noch keine Modelle verwendet",
         "other": "Anderen Modellnamen eingeben, dann Enter",
         "effort": "Denkaufwand",

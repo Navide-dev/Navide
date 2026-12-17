@@ -925,6 +925,7 @@
         "title": "Changer de modèle",
         "wait": "Attendez la fin de ce tour pour changer",
         "used": "Modèles utilisés dans cet espace de travail",
+        "available": "Modèles disponibles",
         "none": "Aucun modèle utilisé pour l’instant",
         "other": "Autre nom de modèle, puis Entrée",
         "effort": "Niveau d’effort",
