@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -33,6 +34,7 @@ struct SecureStore {
     private static let credentialKey = "navide.phone.credential"
     private static let unpairKey = "navide.phone.unpair"
     private static let widgetKeyName = "navide.phone.widgetKey"
+    private static let exchangeKeyName = "navide.phone.widgetExchange"
     private static let cloudKey = "navide.phone.cloud"
     private static let cloudDeviceKey = "navide.phone.cloudDevice"
 
@@ -98,13 +100,27 @@ struct SecureStore {
         _ = write(Self.unpairKey, [UInt8](data))
     }
 
-    /// The account's widget content key K, given by a paired computer; nil until then.
-    func loadWidgetKey() -> [UInt8]? {
-        guard case .found(let raw) = read(Self.widgetKeyName), raw.count == 32 else { return nil }
-        return raw
+    /// The account's widget content key K with its epoch, given by a paired computer; nil until then.
+    func loadWidgetKey() -> HeldWidgetKey? {
+        guard case .found(let raw) = read(Self.widgetKeyName) else { return nil }
+        return try? JSONDecoder().decode(HeldWidgetKey.self, from: Data(raw))
     }
 
-    func saveWidgetKey(_ key: [UInt8]) { _ = write(Self.widgetKeyName, key) }
+    func saveWidgetKey(_ key: HeldWidgetKey) {
+        guard let data = try? JSONEncoder().encode(key) else { return }
+        _ = write(Self.widgetKeyName, [UInt8](data))
+    }
+
+    /// The widget key-exchange key (X25519): made once and the same every time, so a
+    /// rotation can seal the next K to it ahead of time; a new one after unpairing.
+    func loadOrCreateWidgetExchangeKey() -> Curve25519.KeyAgreement.PrivateKey {
+        if case .found(let raw) = read(Self.exchangeKeyName), let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw) { return key }
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        _ = write(Self.exchangeKeyName, Array(key.rawRepresentation))
+        return key
+    }
+
+    func clearWidgetExchangeKey() { _ = keychain.delete(base(Self.exchangeKeyName)) }
 
     func clearWidgetKey() { _ = keychain.delete(base(Self.widgetKeyName)) }
 
@@ -135,6 +151,7 @@ struct SecureStore {
         _ = keychain.delete(base(Self.credentialKey))
         _ = keychain.delete(base(Self.unpairKey))
         _ = keychain.delete(base(Self.widgetKeyName))
+        _ = keychain.delete(base(Self.exchangeKeyName))
         _ = keychain.delete(base(Self.cloudKey))
         _ = keychain.delete(base(Self.cloudDeviceKey))
     }

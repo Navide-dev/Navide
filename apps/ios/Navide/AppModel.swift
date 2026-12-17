@@ -434,6 +434,8 @@ final class AppModel {
     func unpair() {
         transport.disconnect()
         store.clearCredential()
+        // A phone that pairs again comes back with a new widget key-exchange key.
+        store.clearWidgetExchangeKey()
         previous = nil
         credential = nil
         roster = []

@@ -22,6 +22,19 @@ struct WidgetContentKey {
     }
 }
 
+/// K as this phone holds it, with its epoch and what checks the next one;
+/// kept in the Keychain, never in the state file.
+struct HeldWidgetKey: Codable, Equatable, CustomStringConvertible {
+    let k: [UInt8]
+    let ke: Int64
+    /// The account signing public key, taken only from a grant by a computer this phone pinned.
+    let accountSignPub: String
+    /// Pairing keys a rotation certified for this `ke` (`grantBy`), by deviceId.
+    let certified: [String: String]
+
+    var description: String { "HeldWidgetKey(ke: \(ke))" }
+}
+
 /// AES-256-GCM with `ct` the ciphertext followed by the 16-byte tag, as WebCrypto writes it.
 func widgetOpen(_ key: SymmetricKey, nonce: String, ct: String, aad: String) -> Data? {
     guard let n = fromBase64Url(nonce), n.count == 12, let c = fromBase64Url(ct), c.count >= 16,
@@ -38,27 +51,30 @@ func widgetUnseal(_ priv: Curve25519.KeyAgreement.PrivateKey, epk: String, nonce
     return widgetOpen(key, nonce: nonce, ct: ct, aad: info)
 }
 
-/// `{wid, kind, rev, nonce, ct}` as published. One without `nonce` and `ct`
+/// `{wid, ke, kind, rev, nonce, ct}` as published. One without `nonce` and `ct`
 /// could have been made by the relay and is never applied.
 struct WidgetEnvelope: Codable, Equatable {
     let wid: String
+    let ke: Int64
     let kind: String
     let rev: Int64
     let nonce: String?
     let ct: String?
 
     init?(json: Any?) {
-        guard let o = json as? JSONObject, let wid = str(o["wid"]), let kind = str(o["kind"]),
+        guard let o = json as? JSONObject, let wid = str(o["wid"]), let ke = millis(o["ke"]), let kind = str(o["kind"]),
               ["def", "data", "removed"].contains(kind), let rev = millis(o["rev"]) else { return nil }
         self.wid = wid
+        self.ke = ke
         self.kind = kind
         self.rev = rev
         nonce = str(o["nonce"])
         ct = str(o["ct"])
     }
 
-    init(wid: String, kind: String, rev: Int64, nonce: String?, ct: String?) {
+    init(wid: String, ke: Int64, kind: String, rev: Int64, nonce: String?, ct: String?) {
         self.wid = wid
+        self.ke = ke
         self.kind = kind
         self.rev = rev
         self.nonce = nonce
@@ -66,22 +82,24 @@ struct WidgetEnvelope: Codable, Equatable {
     }
 }
 
-/// A key-value value sealed to the account's data public key: `{kid, rev, epk, nonce, ct}`.
+/// A key-value value sealed to the account's data public key: `{kid, ke, rev, epk, nonce, ct}`.
 struct WidgetSealedValue: Codable, Equatable {
     let kid: String
+    let ke: Int64
     let rev: Int64
     let epk: String
     let nonce: String
     let ct: String
 
     init?(json: Any?) {
-        guard let o = json as? JSONObject, let kid = str(o["kid"]), let rev = millis(o["rev"]),
+        guard let o = json as? JSONObject, let kid = str(o["kid"]), let ke = millis(o["ke"]), let rev = millis(o["rev"]),
               let epk = str(o["epk"]), let nonce = str(o["nonce"]), let ct = str(o["ct"]) else { return nil }
-        self.init(kid: kid, rev: rev, epk: epk, nonce: nonce, ct: ct)
+        self.init(kid: kid, ke: ke, rev: rev, epk: epk, nonce: nonce, ct: ct)
     }
 
-    init(kid: String, rev: Int64, epk: String, nonce: String, ct: String) {
+    init(kid: String, ke: Int64, rev: Int64, epk: String, nonce: String, ct: String) {
         self.kid = kid
+        self.ke = ke
         self.rev = rev
         self.epk = epk
         self.nonce = nonce
@@ -89,25 +107,27 @@ struct WidgetSealedValue: Codable, Equatable {
     }
 }
 
-/// The data private key under K: `{pub, nonce, ct}`.
+/// The data private key under K: `{ke, pub, nonce, ct}`.
 struct WidgetDataKeyBlob: Codable, Equatable {
+    let ke: Int64
     let pub: String
     let nonce: String
     let ct: String
 
     init?(json: Any?) {
-        guard let o = json as? JSONObject, let pub = str(o["pub"]), let nonce = str(o["nonce"]), let ct = str(o["ct"]) else { return nil }
-        self.init(pub: pub, nonce: nonce, ct: ct)
+        guard let o = json as? JSONObject, let ke = millis(o["ke"]), let pub = str(o["pub"]), let nonce = str(o["nonce"]), let ct = str(o["ct"]) else { return nil }
+        self.init(ke: ke, pub: pub, nonce: nonce, ct: ct)
     }
 
-    init(pub: String, nonce: String, ct: String) {
+    init(ke: Int64, pub: String, nonce: String, ct: String) {
+        self.ke = ke
         self.pub = pub
         self.nonce = nonce
         self.ct = ct
     }
 
     func open(_ k: WidgetContentKey) -> Curve25519.KeyAgreement.PrivateKey? {
-        guard let raw = widgetOpen(k.key, nonce: nonce, ct: ct, aad: "navide/widget-datakey/v1\n" + pub),
+        guard let raw = widgetOpen(k.key, nonce: nonce, ct: ct, aad: "navide/widget-datakey/v1\n\(ke)\n\(pub)"),
               let priv = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw),
               toBase64Url(Array(priv.publicKey.rawRepresentation)) == pub else { return nil }
         return priv
@@ -125,18 +145,30 @@ struct OpenedWidgetEnvelope: Equatable {
 
 enum WidgetEnvelopeCheck: Equatable {
     case opened(OpenedWidgetEnvelope)
-    /// Signed by a computer this phone has not paired with.
+    /// Signed by a computer this phone has not paired with (nor a rotation certified).
     case unknownComputer(String)
     case rejected
 }
 
-func widgetSignedMessage(by: String, wid: String, kind: String, rev: Int64, body: String, agent: String) -> [UInt8] {
-    utf8(["navide/widget-sig/v1", by, wid, kind, String(rev), sha256hex(body), agent].joined(separator: "\n"))
+func widgetSignedMessage(by: String, wid: String, ke: Int64, kind: String, rev: Int64, body: String, agent: String) -> [UInt8] {
+    utf8(["navide/widget-sig/v1", by, wid, String(ke), kind, String(rev), sha256hex(body), agent].joined(separator: "\n"))
 }
 
-func openWidgetEnvelope(_ e: WidgetEnvelope, key: WidgetContentKey, desktops: [PairedDesktop]) -> WidgetEnvelopeCheck {
-    guard let nonce = e.nonce, let ct = e.ct,
-          let plain = widgetOpen(key.key, nonce: nonce, ct: ct, aad: "navide/widget/v1\n\(e.wid)\n\(e.kind)\n\(e.rev)"),
+/// The `ke` of a `dataKeyNotice` `{ke, pub, sig}` signed by the account signing key; nil otherwise.
+/// The only evidence a phone takes that a newer key epoch exists: the relay can write any `ke` elsewhere.
+func verifiedNoticeKe(_ notice: Any?, accountSignPub: String) -> Int64? {
+    guard let o = notice as? JSONObject, let ke = millis(o["ke"]), let pub = str(o["pub"]), let sig = str(o["sig"]),
+          verifySignature(publicKey: accountSignPub, message: utf8(["navide/widget-datakey-notice/v1", String(ke), pub].joined(separator: "\n")),
+                          signature: sig) else { return nil }
+    return ke
+}
+
+/// Opens `e` under K of epoch `ke`; an envelope of another epoch is rejected. A computer's
+/// signature checks out against the key pinned at pairing or one `certified` for this epoch.
+func openWidgetEnvelope(_ e: WidgetEnvelope, key: WidgetContentKey, ke: Int64, desktops: [PairedDesktop],
+                        certified: [String: String] = [:]) -> WidgetEnvelopeCheck {
+    guard e.ke == ke, let nonce = e.nonce, let ct = e.ct,
+          let plain = widgetOpen(key.key, nonce: nonce, ct: ct, aad: widgetEnvelopeAAD(wid: e.wid, ke: e.ke, kind: e.kind, rev: e.rev)),
           let o = (try? JSONSerialization.jsonObject(with: plain)) as? JSONObject,
           let id = str(o["id"]), isAgentWidgetId(id), let body = str(o["body"]), let by = str(o["by"]), let sig = str(o["sig"]),
           key.hid("widget:" + id) == e.wid else { return .rejected }
@@ -147,8 +179,8 @@ func openWidgetEnvelope(_ e: WidgetEnvelope, key: WidgetContentKey, desktops: [P
     if by.hasPrefix("phone:") {
         return e.kind == "removed" ? .opened(OpenedWidgetEnvelope(id: id, kind: e.kind, body: body, by: by, agent: agent)) : .rejected
     }
-    guard let desktop = desktops.first(where: { $0.deviceId == by }) else { return .unknownComputer(by) }
-    guard verifySignature(publicKey: desktop.signingKey, message: widgetSignedMessage(by: by, wid: e.wid, kind: e.kind, rev: e.rev, body: body, agent: agent),
+    guard let signer = desktops.first(where: { $0.deviceId == by })?.signingKey ?? certified[by] else { return .unknownComputer(by) }
+    guard verifySignature(publicKey: signer, message: widgetSignedMessage(by: by, wid: e.wid, ke: e.ke, kind: e.kind, rev: e.rev, body: body, agent: agent),
                           signature: sig) else { return .rejected }
     return .opened(OpenedWidgetEnvelope(id: id, kind: e.kind, body: body, by: by, agent: agent))
 }
@@ -157,22 +189,30 @@ func widgetKeyRequestMessage(reqId: String, phoneId: String, deviceId: String, x
     utf8(["navide/mobile-widget-key/v1", reqId, phoneId, deviceId, xpub, String(sentAt)].joined(separator: "\n"))
 }
 
-func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, nonce: String, ct: String) -> [UInt8] {
-    utf8(["navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk,
-          hex(sha256((fromBase64Url(nonce) ?? []) + (fromBase64Url(ct) ?? [])))].joined(separator: "\n"))
+func widgetEnvelopeAAD(wid: String, ke: Int64, kind: String, rev: Int64) -> String { "navide/widget/v1\n\(wid)\n\(ke)\n\(kind)\n\(rev)" }
+
+func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Int64,
+                           nonce: String, ct: String, accountSignPub: String) -> [UInt8] {
+    utf8(["navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, String(ke),
+          hex(sha256((fromBase64Url(nonce) ?? []) + (fromBase64Url(ct) ?? []))), accountSignPub].joined(separator: "\n"))
 }
 
-func widgetKeyInfo(phoneId: String, reqId: String) -> String { "navide/widget-key/v1\n\(phoneId)\n\(reqId)" }
+func widgetKeyInfo(phoneId: String, reqId: String, ke: Int64) -> String { "navide/widget-key/v1\n\(phoneId)\n\(reqId)\n\(ke)" }
+
+/// What the account signing key signs to certify a rotating computer's pairing key for epoch `ke`.
+func widgetGrantByMessage(ke: Int64, deviceId: String, signingKey: String) -> [UInt8] {
+    utf8(["navide/widget-grant-by/v1", String(ke), deviceId, signingKey].joined(separator: "\n"))
+}
 
 func widgetKVInfo(kid: String, rev: Int64) -> String { "navide/widget-kv/v1\n\(kid)\n\(rev)" }
 
 /// The phone's own `removed` envelope, sealed under K and signed with its pairing key.
-func sealWidgetRemoval(id: String, rev: Int64, key: WidgetContentKey, phoneId: String, sign: ([UInt8]) -> String) -> JSONObject? {
+func sealWidgetRemoval(id: String, rev: Int64, key: WidgetContentKey, ke: Int64, phoneId: String, sign: ([UInt8]) -> String) -> JSONObject? {
     let wid = key.hid("widget:" + id), by = "phone:" + phoneId, body = "{}"
-    let sig = sign(widgetSignedMessage(by: by, wid: wid, kind: "removed", rev: rev, body: body, agent: ""))
+    let sig = sign(widgetSignedMessage(by: by, wid: wid, ke: ke, kind: "removed", rev: rev, body: body, agent: ""))
     guard let payload = try? JSONSerialization.data(withJSONObject: ["id": id, "body": body, "by": by, "agent": "", "sig": sig]),
-          let box = try? AES.GCM.seal(payload, using: key.key, authenticating: Data("navide/widget/v1\n\(wid)\nremoved\n\(rev)".utf8)) else { return nil }
-    return ["wid": wid, "kind": "removed", "rev": rev, "nonce": toBase64Url(Array(box.nonce)), "ct": toBase64Url(Array(box.ciphertext + box.tag))]
+          let box = try? AES.GCM.seal(payload, using: key.key, authenticating: Data(widgetEnvelopeAAD(wid: wid, ke: ke, kind: "removed", rev: rev).utf8)) else { return nil }
+    return ["wid": wid, "ke": ke, "kind": "removed", "rev": rev, "nonce": toBase64Url(Array(box.nonce)), "ct": toBase64Url(Array(box.ciphertext + box.tag))]
 }
 
 /// How far ahead of this phone's clock a `rev` may be.
@@ -190,7 +230,17 @@ struct WidgetSyncState: Codable, Equatable {
     var dataKey: WidgetDataKeyBlob?
     /// Removals not yet held by the relay, as the frames to send.
     var pendingRemoves: [String: String] = [:]
+    /// The widget id of each pending removal, to seal it again after a rotation.
+    var removeIds: [String: String]?
+    /// A newer key epoch shown by a signed `dataKeyNotice`, with no grant for it yet, and since when.
+    var newerKe: Int64?
+    var newerKeSince: Int64?
+    /// The next `mobile.widgets` replaces everything (after changing over to a new K).
+    var resetNext: Bool?
 }
+
+/// How long a phone shows its widgets' last content after seeing a newer key epoch it holds no grant for.
+let widgetStaleKeyLimit: Int64 = 24 * 60 * 60 * 1000
 
 /// Keeps this phone's agent widgets in step with the account's store. Fed the
 /// relay's frames; answers with the frames to send. K is kept in the Keychain
@@ -199,53 +249,90 @@ final class AgentWidgetSync {
     let store: AgentWidgetStore
     private let stateURL: URL?
     private(set) var state: WidgetSyncState
-    private var key: WidgetContentKey?
+    private var held: HeldWidgetKey?
+    private var key: WidgetContentKey? { held.flatMap { WidgetContentKey($0.k) } }
     private let phoneId: String
     private let desktops: () -> [PairedDesktop]
     private let sign: ([UInt8]) -> String
-    private let saveKey: ([UInt8]) -> Void
+    /// The widget key-exchange key: the same every time, so a rotation can seal the next K to it.
+    private let exchange: Curve25519.KeyAgreement.PrivateKey
+    private let saveKey: (HeldWidgetKey) -> Void
     private let now: () -> Int64
-    /// The one open key request; its private half lives only here, in memory.
-    private var keyRequest: (reqId: String, deviceId: String, priv: Curve25519.KeyAgreement.PrivateKey)?
+    /// The one open key request to a computer, and the one open grant fetch from the relay.
+    private var keyRequest: (reqId: String, deviceId: String)?
+    private var fetch: (reqId: String, ke: Int64)?
+    /// Removals refused with `rotating`, by reqId, and when.
+    private var refusedRotating: [String: Int64] = [:]
     /// Widgets signed by a computer this phone has not paired with, by computer.
     private(set) var unknownComputers: Set<String> = []
     /// Called after anything the widgets show changed.
     var changed: () -> Void = {}
 
     init(store: AgentWidgetStore = AgentWidgetStore(), phoneId: String, desktops: @escaping () -> [PairedDesktop],
-         sign: @escaping ([UInt8]) -> String, loadKey: () -> [UInt8]?, saveKey: @escaping ([UInt8]) -> Void,
+         sign: @escaping ([UInt8]) -> String, exchangeKey: Curve25519.KeyAgreement.PrivateKey,
+         loadKey: () -> HeldWidgetKey?, saveKey: @escaping (HeldWidgetKey) -> Void,
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.store = store
         stateURL = store.directory?.appendingPathComponent("sync.state")
         state = stateURL.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(WidgetSyncState.self, from: $0) } ?? WidgetSyncState()
-        key = loadKey().flatMap(WidgetContentKey.init)
+        held = loadKey()
         self.phoneId = phoneId
         self.desktops = desktops
         self.sign = sign
+        exchange = exchangeKey
         self.saveKey = saveKey
         self.now = now
     }
+
+    /// The epoch of the K this phone holds; nil before it has one.
+    var ke: Int64? { held?.ke }
+
+    /// A newer key epoch has been seen and no grant for it came within a day: the
+    /// widgets' content may be out of date, and the phone says it needs to sync again.
+    var needsResync: Bool { state.newerKeSince.map { now() - $0 >= widgetStaleKeyLimit } ?? false }
 
     /// After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again.
     func start() -> [JSONObject] {
         let removes = state.pendingRemoves.keys.sorted().compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
         guard key != nil else { return keyRequestFrame().map { [$0] } ?? [] }
-        return removes + [syncFrame()]
+        return removes + [syncFrame()] + (fetchFrame().map { [$0] } ?? [])
+    }
+
+    /// Called about once a minute while connected: removals refused with `rotating` go again
+    /// after 60 seconds, under the K held then (a rotation may also end without a commit).
+    func tick() -> [JSONObject] {
+        let due = refusedRotating.filter { now() - $0.value >= 60_000 }.keys.sorted()
+        for reqId in due { refusedRotating.removeValue(forKey: reqId) }
+        return due.compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
     }
 
     func handle(_ f: JSONObject) -> [JSONObject] {
         switch str(f["type"]) {
         case "mobile.widgetKey": return takeKey(f)
         case "error":
-            if let r = keyRequest, str(f["reqId"]) == r.reqId { keyRequest = nil }
+            let reqId = str(f["reqId"]), code = str(f["code"])
+            if let r = keyRequest, reqId == r.reqId { keyRequest = nil }
+            // The relay holds no grant for this phone: ask a paired computer.
+            if let r = fetch, reqId == r.reqId {
+                fetch = nil
+                return code == "not_found" ? keyRequestFrame().map { [$0] } ?? [] : []
+            }
+            if code == "rotating", let reqId, state.pendingRemoves[reqId] != nil { refusedRotating[reqId] = now() }
+            // Written for an older epoch than the account's: fetch the new K once the notice
+            // checks out. A refused removal stays pending and is sealed again after the change-over.
+            if code == "stale_key", noteNewer(f["dataKeyNotice"]) {
+                save()
+                return fetchFrame().map { [$0] } ?? []
+            }
             return []
         case "mobile.widgets":
             guard key != nil, let cursor = millis(f["cursor"]) else { return [] }
             apply(f)
-            if flag(f["reset"]) { dropAllBut(f) }
+            if flag(f["reset"]) || state.resetNext == true { dropAllBut(f); state.resetNext = nil }
             state.cursor = cursor
+            let newer = noteNewer(f["dataKeyNotice"])
             save()
-            return []
+            return newer ? fetchFrame().map { [$0] } ?? [] : []
         case "mobile.widgets.changed":
             guard key != nil, let cursor = millis(f["cursor"]), cursor > state.cursor else { return [] }
             if cursor > state.cursor + 1 { return [syncFrame()] }
@@ -254,7 +341,11 @@ final class AgentWidgetSync {
             save()
             return []
         case "mobile.widget.remove.accepted":
-            if let reqId = str(f["reqId"]), state.pendingRemoves.removeValue(forKey: reqId) != nil { save() }
+            if let reqId = str(f["reqId"]), state.pendingRemoves.removeValue(forKey: reqId) != nil {
+                state.removeIds?.removeValue(forKey: reqId)
+                refusedRotating.removeValue(forKey: reqId)
+                save()
+            }
             return []
         default: return []
         }
@@ -265,64 +356,130 @@ final class AgentWidgetSync {
     func remove(_ id: String) -> JSONObject? {
         store.remove(id)
         changed()
-        guard let key else { return nil }
-        let wid = key.hid("widget:" + id)
-        let held = ["def", "data", "removed"].compactMap { state.revs["\(wid)/\($0)"] }.max() ?? -1
-        let rev = max(now(), held + 1)
-        guard let envelope = sealWidgetRemoval(id: id, rev: rev, key: key, phoneId: phoneId, sign: sign) else { return nil }
-        state.revs["\(wid)/removed"] = rev
-        let reqId = newNonce()
-        let frame: JSONObject = ["type": "mobile.widget.remove", "reqId": reqId, "envelope": envelope]
-        state.pendingRemoves[reqId] = encodeFrame(frame)
+        let frame = removalFrame(id)
         save()
         return frame
     }
 
-    private func syncFrame() -> JSONObject { ["type": "mobile.widgets.sync", "reqId": newNonce(), "cursor": state.cursor] }
+    /// A `removed` envelope for `id` under the K held now, kept pending until the relay holds it.
+    private func removalFrame(_ id: String) -> JSONObject? {
+        guard let key, let ke = held?.ke else { return nil }
+        let wid = key.hid("widget:" + id)
+        let rev = max(now(), (["def", "data", "removed"].compactMap { state.revs["\(wid)/\($0)"] }.max() ?? -1) + 1)
+        guard let envelope = sealWidgetRemoval(id: id, rev: rev, key: key, ke: ke, phoneId: phoneId, sign: sign) else { return nil }
+        state.revs["\(wid)/removed"] = rev
+        let reqId = newNonce()
+        let frame: JSONObject = ["type": "mobile.widget.remove", "reqId": reqId, "envelope": envelope]
+        state.pendingRemoves[reqId] = encodeFrame(frame)
+        state.removeIds = (state.removeIds ?? [:]).merging([reqId: id]) { $1 }
+        return frame
+    }
 
+    /// Catches up from the cursor; from scratch, asking for a reset, right after a change-over.
+    private func syncFrame() -> JSONObject {
+        var f: JSONObject = ["type": "mobile.widgets.sync", "reqId": newNonce(), "cursor": state.cursor]
+        if state.resetNext == true { f["reset"] = true }
+        return f
+    }
+
+    /// Asks the relay for the grant a rotation left for this phone, for the newer epoch recorded.
+    private func fetchFrame() -> JSONObject? {
+        guard let ke = state.newerKe, fetch == nil, keyRequest == nil else { return nil }
+        let reqId = newNonce()
+        fetch = (reqId, ke)
+        return ["type": "mobile.widgetKey.fetch", "reqId": reqId, "ke": ke]
+    }
+
+    /// Asks a paired computer for the current K; at most one request is open.
     private func keyRequestFrame() -> JSONObject? {
-        guard let desktop = desktops().first else { return nil }
-        let priv = Curve25519.KeyAgreement.PrivateKey()
-        let xpub = toBase64Url(Array(priv.publicKey.rawRepresentation))
+        guard keyRequest == nil, let desktop = desktops().first else { return nil }
+        let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
         let reqId = newNonce(), sentAt = now()
-        keyRequest = (reqId, desktop.deviceId, priv)
+        keyRequest = (reqId, desktop.deviceId)
         return ["type": "mobile.widgetKey.request", "reqId": reqId, "deviceId": desktop.deviceId, "xpub": xpub, "sentAt": sentAt,
                 "sig": sign(widgetKeyRequestMessage(reqId: reqId, phoneId: phoneId, deviceId: desktop.deviceId, xpub: xpub, sentAt: sentAt))]
     }
 
+    /// Records a newer key epoch from a `dataKeyNotice` the account signing key signed; true the first time.
+    private func noteNewer(_ notice: Any?) -> Bool {
+        guard let h = held, let ke = verifiedNoticeKe(notice, accountSignPub: h.accountSignPub),
+              ke > h.ke, ke > (state.newerKe ?? 0) else { return false }
+        state.newerKe = ke
+        if state.newerKeSince == nil { state.newerKeSince = now() }
+        return true
+    }
+
+    /// A K grant: the answer to this phone's request, signed by the computer it asked, or one
+    /// made ahead of time by a rotation (`rotate:<ke>`), its signer certified by the account
+    /// signing key. Never an epoch at or below the one held.
     private func takeKey(_ f: JSONObject) -> [JSONObject] {
-        guard let r = keyRequest, str(f["reqId"]) == r.reqId, str(f["deviceId"]) == r.deviceId,
-              let desktop = desktops().first(where: { $0.deviceId == r.deviceId }),
-              let epk = str(f["epk"]), let nonce = str(f["nonce"]), let ct = str(f["ct"]), let sig = str(f["sig"]) else { return [] }
-        let xpub = toBase64Url(Array(r.priv.publicKey.rawRepresentation))
-        guard verifySignature(publicKey: desktop.signingKey,
-                              message: widgetKeyGrantMessage(deviceId: r.deviceId, phoneId: phoneId, reqId: r.reqId, xpub: xpub, epk: epk, nonce: nonce, ct: ct),
+        guard let reqId = str(f["reqId"]), let deviceId = str(f["deviceId"]), let ke = millis(f["ke"]), ke > (held?.ke ?? 0),
+              let epk = str(f["epk"]), let nonce = str(f["nonce"]), let ct = str(f["ct"]), let sig = str(f["sig"]),
+              let accountSignPub = str(f["accountSignPub"]), held.map({ $0.accountSignPub == accountSignPub }) ?? true else { return [] }
+        let signer: String
+        var certified: [String: String] = [:]
+        if let r = keyRequest, r.reqId == reqId, r.deviceId == deviceId {
+            // Only a computer pinned at pairing may hand over accountSignPub.
+            guard let pinned = desktops().first(where: { $0.deviceId == deviceId })?.signingKey else { return [] }
+            signer = pinned
+        } else if reqId == "rotate:\(ke)", let h = held, let by = f["grantBy"] as? JSONObject, str(by["deviceId"]) == deviceId,
+                  let signingKey = str(by["signingKey"]), let bySig = str(by["sig"]),
+                  verifySignature(publicKey: h.accountSignPub, message: widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey), signature: bySig) {
+            signer = signingKey
+            certified[deviceId] = signingKey
+        } else {
+            return []
+        }
+        let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
+        guard verifySignature(publicKey: signer,
+                              message: widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
+                                                             nonce: nonce, ct: ct, accountSignPub: accountSignPub),
                               signature: sig),
-              let raw = widgetUnseal(r.priv, epk: epk, nonce: nonce, ct: ct, info: widgetKeyInfo(phoneId: phoneId, reqId: r.reqId)),
-              let k = WidgetContentKey(Array(raw)) else { return [] }
+              let raw = widgetUnseal(exchange, epk: epk, nonce: nonce, ct: ct, info: widgetKeyInfo(phoneId: phoneId, reqId: reqId, ke: ke)),
+              WidgetContentKey(Array(raw)) != nil else { return [] }
+        let changingOver = held != nil
+        let pending = state.removeIds ?? [:]
         keyRequest = nil
-        key = k
-        saveKey(Array(raw))
+        fetch = nil
+        // The old K is gone from here on: nothing sealed under it is opened again.
+        held = HeldWidgetKey(k: Array(raw), ke: ke, accountSignPub: accountSignPub, certified: certified)
+        saveKey(held!)
+        state.newerKe = nil
+        state.newerKeSince = nil
+        if changingOver {
+            state.values = [:]
+            state.dataKey = nil
+            state.cursor = 0
+            state.resetNext = true
+            // Removals the relay does not hold yet are sealed again under the new K and wid.
+            state.pendingRemoves = [:]
+            state.removeIds = nil
+            refusedRotating = [:]
+            for id in pending.keys.sorted().compactMap({ pending[$0] }) { _ = removalFrame(id) }
+        }
+        save()
         return start()
     }
 
+    /// Applies what the relay sent. Anything of another epoch is dropped: its `ke` proves nothing.
     private func apply(_ f: JSONObject) {
-        guard let key else { return }
-        if let blob = WidgetDataKeyBlob(json: f["dataKey"]) { state.dataKey = blob }
+        guard let key, let ke = held?.ke else { return }
+        if let blob = WidgetDataKeyBlob(json: f["dataKey"]), blob.ke == ke { state.dataKey = blob }
         let envelopes = ((f["envelopes"] as? [Any]) ?? []).compactMap(WidgetEnvelope.init(json:)).sorted { $0.rev < $1.rev }
-        for e in envelopes { applyEnvelope(e, key) }
-        for v in ((f["values"] as? [Any]) ?? []).compactMap(WidgetSealedValue.init(json:)) where v.rev > (state.values[v.kid]?.rev ?? -1) && v.rev <= now() + widgetRevAhead {
+        for e in envelopes where e.ke == ke { applyEnvelope(e, key, ke) }
+        for v in ((f["values"] as? [Any]) ?? []).compactMap(WidgetSealedValue.init(json:)) where v.ke == ke {
+            guard v.rev > (state.values[v.kid]?.rev ?? -1), v.rev <= now() + widgetRevAhead else { continue }
             state.values[v.kid] = v
         }
-        writeValues(key)
+        writeValues(key, ke)
         changed()
     }
 
-    private func applyEnvelope(_ e: WidgetEnvelope, _ key: WidgetContentKey) {
+    private func applyEnvelope(_ e: WidgetEnvelope, _ key: WidgetContentKey, _ ke: Int64) {
         let rev = { (kind: String) in self.state.revs["\(e.wid)/\(kind)"] ?? -1 }
         let newest = e.kind == "removed" ? max(rev("def"), rev("data"), rev("removed")) : max(rev(e.kind), rev("removed"))
         guard e.rev > newest, e.rev <= now() + widgetRevAhead else { return }
-        switch openWidgetEnvelope(e, key: key, desktops: desktops()) {
+        switch openWidgetEnvelope(e, key: key, ke: ke, desktops: desktops(), certified: held?.certified ?? [:]) {
         case .rejected: return
         case .unknownComputer(let by): unknownComputers.insert(by); return
         case .opened(let w):
@@ -346,8 +503,8 @@ final class AgentWidgetSync {
     }
 
     /// Opens the values the held widgets read and writes them by key for the widgets.
-    private func writeValues(_ key: WidgetContentKey) {
-        guard let priv = state.dataKey?.open(key) else { return }
+    private func writeValues(_ key: WidgetContentKey, _ ke: Int64) {
+        guard let blob = state.dataKey, blob.ke == ke, let priv = blob.open(key) else { return }
         var out: [String: Any] = [:]
         for case .widget(let w) in store.all() {
             guard let ref = w.dataRef, let v = state.values[key.hid(ref)],
@@ -362,12 +519,12 @@ final class AgentWidgetSync {
     /// After a reset: drop what the relay no longer has. Revisions are never
     /// forgotten, so a reset cannot bring back anything older than what was shown.
     private func dropAllBut(_ f: JSONObject) {
-        guard let key else { return }
-        let kept = Set(((f["envelopes"] as? [Any]) ?? []).compactMap { WidgetEnvelope(json: $0) }.filter { $0.kind != "removed" }.map(\.wid))
+        guard let key, let ke = held?.ke else { return }
+        let kept = Set(((f["envelopes"] as? [Any]) ?? []).compactMap { WidgetEnvelope(json: $0) }.filter { $0.kind != "removed" && $0.ke == ke }.map(\.wid))
         for w in HeldAgentWidget.all(store) where !kept.contains(key.hid("widget:" + w.id)) { store.remove(w.id) }
-        let values = Set(((f["values"] as? [Any]) ?? []).compactMap { WidgetSealedValue(json: $0)?.kid })
+        let values = Set(((f["values"] as? [Any]) ?? []).compactMap { WidgetSealedValue(json: $0) }.filter { $0.ke == ke }.map(\.kid))
         state.values = state.values.filter { values.contains($0.key) }
-        writeValues(key)
+        writeValues(key, ke)
         changed()
     }
 
