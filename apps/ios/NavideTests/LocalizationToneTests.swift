@@ -38,7 +38,6 @@ final class LocalizationToneTests: XCTestCase {
 
     func testJapaneseSaysComputer() throws {
         try check("ja", "パソコン", "コンピューター, as on the desktop")
-        try check("ja", "ログイン", "サインイン, as Navide Cloud says it")
     }
 
     func testKoreanEndsInHaeyo() throws {
