@@ -63,7 +63,9 @@ What the phone sends and expects. JSON text frames over one WebSocket.
 
 ## Session
 
-- `{type:"mobile.hello", phoneId, token}` → `{type:"mobile.ready"}`
+- `{type:"mobile.hello", phoneId, token}` → `{type:"mobile.ready"}` (v2 adds
+  `accountToken` to the hello and `signedIn`, `paired` to the ready; see
+  "The phone's account")
 - `{type:"mobile.roster", desktops:[{deviceId, deviceName, panes:[PaneSummary]}]}`
   — a full snapshot on every change. `PaneSummary` is exactly
   `{name, agentKey, status, awaitingKind, workspace}`; the app ignores any
@@ -879,14 +881,97 @@ one with every change. It forwards a change at once to every connected
 device of the account and pushes the others. It never sees an id, a key, a
 title or any content.
 
+#### The phone's account
+
+The phone signs in in one of two ways:
+
+- before `mobile.hello`, in the computer link's envelope:
+  `{id, type:"auth.login", payload:{email, password}}` →
+  `{type:"auth.login.result", id, ok:true, payload:{memberId, displayName, email, token, tokenId, emailVerified}}`
+  or `{type:"auth.login.result", id, ok:false, error:{code, message}}`,
+  `code` `AUTH_REJECTED` (a wrong email and a wrong password get the same
+  answer) or `RATE_LIMITED`. It goes on the same `/ws` connection before
+  `mobile.hello`, or on a separate connection closed afterwards; it is never
+  followed by `auth.hello`.
+- after a completed `mobile.hello`, as a flat frame:
+  `{type:"mobile.account.login", reqId, email, password}` →
+  `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified, token, tokenId}`,
+  which binds the connection to the account at once.
+
+Both give the same kind of token, used as `accountToken` in later hellos.
+It keeps `token` in the Keychain (Android Keystore). After a successful
+`mobile.account.login` the connection acts as that account at once and gets
+`mobile.widgets.quota`; if it was signed in to another account, that
+account's token is revoked first. On every reconnect `mobile.hello` carries
+the token as `accountToken`, and `mobile.ready` carries `signedIn` (`true`
+or `false`) and `paired` (`true` or `false`); a bad `accountToken` does not
+block the hello, it only gives `signedIn:false`.
+
+A phone that is not paired with any computer (a store reviewer, say) signs
+in with `auth.login` on `/ws` (no hello before it, never `auth.hello`), and
+on later connections sends `{type:"mobile.hello", accountToken}` without
+`phoneId` or `token` → `{type:"mobile.ready", signedIn:true, paired:false}`.
+Such a connection may use only `mobile.account.status`, `login`, `logout`,
+`delete` and `ping`: widget frames get `not_found`, pairing frames get
+`unsupported` (pairing needs a new connection), and an invalid
+`accountToken` closes it with 4401. Once paired the phone sends
+`{type:"mobile.hello", phoneId, token, accountToken}`.
+
+- `{type:"mobile.account.status", reqId}` →
+  `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified}`
+  (no `token`, no `tokenId`);
+- `{type:"mobile.account.logout", reqId}` →
+  `{type:"mobile.account.loggedOut", reqId}`;
+- `{type:"mobile.account.delete", reqId, password}` →
+  `{type:"mobile.account.deleted", reqId}`. It also deletes the account's
+  widget data; when a paired computer belongs to the same account, the
+  relay closes that pairing's connection after the answer.
+
+Every `mobile.account.*` frame needs a completed `mobile.hello`. Errors are
+`{type:"error", code, reqId}` with `code` one of `auth_rejected` (wrong
+password), `rate_limited`, `signed_out` (`status`, `logout` or `delete`
+while not signed in) or `bad_request`. A phone never sends `auth.hello`: it
+registers the device as a computer. It never opens a second connection for
+its account either.
+
+Signing out: a phone signs out only by sending `mobile.account.logout`.
+Leaving `accountToken` out of the next hello is not a sign-out (the token
+stays valid). Logout revokes the token and marks the phone as leaving, which
+starts a key rotation (see "Key rotation"). A phone that signs out while
+offline clears its widgets and keys at once and keeps the token only as a
+pending logout; on its next connection it sends `mobile.hello` with that
+`accountToken`, then `mobile.account.logout`, and deletes the token after
+`mobile.account.loggedOut` or `signed_out`.
+
 All frames below need a session. Phone → relay frames carry `reqId` (1–64
 characters, new for every frame) and get `{type:"error", code, reqId}` on
 failure, `code` one of `bad_request`, `unavailable` (the relay could not
 store it; send it again), `desktop_offline`, `not_found`, `signed_out`,
+`auth_rejected`,
 `rotating` (a key rotation is under way; see "Key rotation") or `stale_key`
 (written for an older key epoch). Every error has this one shape; `stale_key`
 adds `ke` and `dataKeyNotice`: `{type:"error", code:"stale_key", reqId, ke,
 dataKeyNotice}`.
+
+An envelope a phone sends has exactly the fields `wid`, `ke`, `kind`, `rev`,
+`nonce`, `ct`; any other is `bad_request`. `wid` is 43 base64url characters,
+`nonce` 16, and an envelope is at most 64 KiB.
+
+Computer → relay frames (`widget.*`) also carry `reqId`, but a refusal comes
+in the computer link's reply envelope, `{ok:false, reqId, error:{code,
+message, details}}`, with `error.code` in capitals and its fields in
+`details`: `QUOTA_FULL` (`details:{which}`), `ROTATING` (`details:{}`),
+`STALE_KEY` (`details:{ke, notice}`, `notice` the account's current
+`dataKeyNotice`), `KEYRING_EXISTS` (`details:{ke}`, see "Publishing from
+a computer"), `BUSY` (`details:{}`, another computer holds the rotation;
+see "Key rotation") and `LOCK_LOST` (`details:{}`, a rotation frame from a
+computer that does not hold the lock). Writers with a write token get the same `error.code` and
+`details`. The two forms differ:
+
+- phone: `{type:"error", code:"stale_key", reqId, ke, dataKeyNotice}`
+  (lower case, fields at the top level);
+- computer and writer: `{ok:false, reqId, error:{code:"STALE_KEY", message,
+  details:{ke, notice}}}` (capitals, fields in `details`).
 
 #### The account's keys
 
@@ -950,9 +1035,12 @@ It asks:
 `navide/mobile-widget-key/v1\n<reqId>\n<phoneId>\n<deviceId>\n<xpub>\n<sentAt>`,
 where `phoneId` is the phone's id from pairing; the relay stamps it from the
 authenticated connection, never from the frame. The relay forwards it to
-that computer (`desktop_offline` if it is not connected). The computer
-answers only a phone it is paired with that is not leaving (below), and
-adds it to the phone list:
+that computer with that `phoneId` added (`desktop_offline` if it is not
+connected). The computer answers only a phone it is paired with that is not
+leaving (below), and adds it to the phone list. It answers the relay with
+`{type:"mobile.widgetKey", phoneId, reqId, ke, epk, nonce, ct, sig, accountSignPub, grantBy?}`;
+the relay drops `phoneId`, adds the computer's `deviceId` and forwards it
+to that phone:
 
 `{type:"mobile.widgetKey", reqId, deviceId, ke, epk, nonce, ct, sig, accountSignPub, grantBy?}`,
 where `ct` is `K` under HKDF-SHA256(X25519(epk, xpub's private half), salt
@@ -967,14 +1055,17 @@ and `accountSignPub` in the Keychain (Android Keystore). It takes
 `accountSignPub` only from a grant signed by a computer it pinned at
 pairing; a grant whose `accountSignPub` differs from the one it holds is
 refused. An account with no `K` yet answers
-`{type:"error", code:"not_found", reqId}`: there are no widgets.
+`{type:"error", code:"not_found", reqId}`: there are no widgets. A
+request to a computer whose Navide Cloud account is not the one the phone is
+signed in to gets the same `{type:"error", code:"not_found", reqId}`.
 
 #### Key rotation
 
 A device that loses access must not read what comes after, so `K` and the
 data key pair are replaced every time a phone leaves: it is unpaired from a
 computer (on the phone or on the computer, or the computer revokes it), it
-signs out of Navide Cloud, or its device token is revoked. A computer that
+signs out of Navide Cloud (by `mobile.account.logout` only, see "The
+phone's account"), or its device token is revoked. A computer that
 signs out or is removed triggers one too.
 
 A computer that can no longer be trusted (lost, stolen) held `R`, the
@@ -985,7 +1076,8 @@ and recovery code, commits the rotation's keyring under the new `R`, gives
 phones the new `accountSignPub` in a grant from a computer they pinned,
 reissues every write token, and drops the computer from the computer list,
 so phones drop its pinned key and refuse envelopes it signs. Until then a
-rotation replaces only `K` and the data key pair.
+rotation replaces only `K` and the data key pair. A draft is in "Computers
+on the keyring (Draft)".
 
 1. **Who leaves is decided on the devices.** A computer that performs or
    receives an unpair, or sees a phone's revocation, records that phone as
@@ -995,18 +1087,26 @@ rotation replaces only `K` and the data key pair.
    unpair frame, the sign-out, the revocation), stops serving widgets to that
    device at once, and records `rotation: {needed: true, since,
    leaving:[phoneId…]}` for the account. It sends
-   `{type:"widget.rotate.needed", leaving}` to every computer of the account
-   that is connected, and to each one that connects later until a rotation
-   is committed: this is how an unpair made while every computer was off is
-   caught up. Until then the relay keeps the old envelopes but serves them
-   only to devices that still have access.
+   `{type:"widget.rotate.needed", leaving:[phoneId…]}` to every computer of
+   the account that is connected, and to each one that connects later until
+   a rotation is committed: this is how an unpair made while every computer
+   was off is caught up. Until then the relay keeps the old envelopes but
+   serves them only to devices that still have access. A computer can ask:
+   `{type:"widget.rotate.status", reqId}` → `{ke, needed, leaving:[phoneId…],
+   lock}`, `lock` `null` or `{deviceId, ke, expiresAt}` (ms), listed only
+   while it has not expired. The rotation frames are computer-side
+   envelopes: `→ {…}` is the reply's payload, a refusal is in `error`.
 2. **One computer takes it.** `{type:"widget.rotate.begin", reqId, ke}` with
-   `ke` the next epoch. The relay grants it to one computer at a time
-   (`{type:"widget.rotate.granted", reqId, ke}`, or `error` `busy`). The
-   holder renews it with `{type:"widget.rotate.renew", reqId}` every 2
-   minutes; it lapses 10 minutes after the last renewal. While a rotation is
+   `ke` the next epoch → `{ke}`. The relay grants it to one computer at a
+   time; while another computer holds the lock it answers
+   `{ok:false, reqId, error:{code:"BUSY", message, details:{}}}`. The
+   holder renews it (sent every 2 minutes) with
+   `{type:"widget.rotate.renew", reqId}` (payload `{}`) → `{ke, expiresAt}`; it lapses 10
+   minutes after the last renewal. A renew, stage or commit from a computer
+   that does not hold the lock gets `LOCK_LOST`. While a rotation is
    under way, every write for the old epoch, phone removals included, is
-   refused with `rotating`; the writer retries after the change-over. A
+   refused with `rotating` (a computer or writer gets `ROTATING`); the
+   writer retries after the change-over. A
    rotation can also end without a commit (its lock lapses), so a phone
    does not wait for one: it sends a removal that came back `rotating`
    again after 60 seconds while connected, and on every reconnect, under the
@@ -1042,27 +1142,56 @@ rotation replaces only `K` and the data key pair.
    higher than its own; it checks `grantBy` against the `accountSignPub` it
    holds, then `sig` against the certified key. For epoch `ke` it accepts
    envelope signatures from the computers it pinned and from that certified
-   key.
-5. **It commits, all at once.** `{type:"widget.rotate.commit", reqId, ke,
-   keyring, dataKey, dataKeyNotice, grants:[{phoneId, grant}],
-   envelopes:[Envelope], values:[Value], tokens:[{tokenId, kids}]}`. The
-   relay checks that `ke` is the next epoch and that the grant is this
-   computer's, then in one step replaces every envelope and value of the
-   account with the new ones (old `wid`s and `kid`s are dropped), stores the
-   blobs and grants, clears `rotation`, and moves the cursor on. The rewrite
-   does not count against the account's quota. A commit that does not
+   key. The relay takes a grant only with `reqId` `rotate:<ke>`, `ke` the
+   new epoch, `epk` 43 characters, `nonce` 16, `ct` at most 1024 and
+   `accountSignPub` 43; it adds `deviceId`, the committing computer's. It
+   delivers a grant to a phone only when both the account the phone is
+   paired under and the one it is signed in to are this account.
+5. **It stages, then commits all at once.** A whole store does not fit in
+   one 1 MiB frame, so the new envelopes and values go first, in batches:
+   `{type:"widget.rotate.stage", reqId, ke, envelopes?:[Envelope],
+   values?:[Value]}` → `{envelopes, values}` (the counts staged so far),
+   sent as many times as needed. It takes only envelopes of the new epoch
+   with `kind` `def` or `data`. Stage and commit are capped: the staged
+   bytes may not exceed the larger of the store's size at `begin` and the
+   quota, plus 1 KiB per row for re-encryption, and the widget count the
+   same way; a batch over either is not staged and gets `QUOTA_FULL`
+   (`details:{which}`, `which` `storage` or `widgets`). Then
+   `{type:"widget.rotate.commit", reqId, ke, keyring, dataKey,
+   dataKeyNotice, grants:[{phoneId, grant}], tokens?:[{tokenId, kids}],
+   counts:{envelopes, values}}` → `{ke, cursor}`, `counts` the totals it
+   staged. The relay checks that `ke` is the next epoch, that the lock is
+   this computer's and that `counts` matches what was staged (else
+   `BAD_REQUEST`, `details:{staged:{envelopes, values}}`), and that no
+   grant is for a phone on the leaving list, including one that started
+   leaving after `begin` (else `BAD_REQUEST`, `details:{leaving:[phoneId…]}`;
+   nothing is written), then in one step
+   replaces every envelope and value of the account with the staged ones (old `wid`s and `kid`s are dropped), stores the
+   blobs and grants, clears from the leaving list only the phones that
+   were on it at `begin`, and moves the cursor on. It then sends
+   `{type:"widget.rotated", ke, cursor}` (the new epoch and the cursor after
+   the commit) to every connected computer of the account. A phone that
+   started leaving during the rotation stays on the list: the relay sends
+   `{type:"widget.rotate.needed", leaving}` again after the commit, and a
+   computer rotates once more (from step 2). Within the caps above, the
+   rewrite does not count against the account's quota. A commit that does not
    arrive leaves everything as it was; the next computer starts over. After
-   the commit, an envelope, value or removal for an old `ke` is refused with
-   `{type:"error", code:"stale_key", reqId, ke, dataKeyNotice}`: a computer
-   reads the new keyring and publishes again, a phone fetches its grant
-   (step 6) once the notice checks out.
+   the commit, an envelope, value or removal for an old `ke` is refused: a
+   phone gets `{type:"error", code:"stale_key", reqId, ke, dataKeyNotice}`
+   and fetches its grant (step 6) once the notice checks out; a computer
+   gets `{ok:false, reqId, error:{code:"STALE_KEY", message,
+   details:{ke, notice}}}`, reads the new keyring and publishes again.
 6. **Phones change over.** Each remaining phone gets its grant as
-   `mobile.widgetKey` (pushed as a widget push when it is not connected, and
-   sent after `mobile.ready` until it syncs with the new epoch). A phone can
+   `mobile.widgetKey` with `reqId` `rotate:<ke>`: at once when it is
+   connected (a widget push when it is not), and again after every
+   `mobile.ready` until the phone sends
+   `{type:"mobile.widgets.sync", reqId, cursor:0, reset:true}`; that reset
+   sync is what stops the resending. A phone can
    also ask for it: `{type:"mobile.widgetKey.fetch", reqId, ke}` gets the
    grant the relay holds for this phone and epoch `ke` (its own `reqId` is
    still `rotate:<ke>`), or `not_found`, after which the phone asks a paired
-   computer with `mobile.widgetKey.request`. It opens `K'`, erases the old
+   computer with `mobile.widgetKey.request` (a computer of another account
+   answers `not_found` too, see "The account's keys"). It opens `K'`, erases the old
    `K`, then syncs from scratch:
    `{type:"mobile.widgets.sync", reqId, cursor:0, reset:true}`, which the
    relay answers with `reset:true` and everything.
@@ -1080,11 +1209,12 @@ rotation replaces only `K` and the data key pair.
    holds no grant for it 24 hours
    later shows a notice in place of each agent widget's content saying it
    needs to sync again (wording and look to be approved with a mockup
-   first), and drops the notice once it has synced the new epoch. A phone that is left out (it got
+   first), and drops the notice as soon as it has changed over to the new
+   `K` (before the catch-up arrives). A phone that is left out (it got
    no grant) gets `signed_out` or 4401 anyway: it already lost access.
 7. **Writers change over.** A value sealed for an old epoch gets
-   `stale_key`; the writer checks the notice (signature and a higher `ke`,
-   above), seals the value again to the new `pub` and retries. Write tokens
+   `STALE_KEY`; the writer checks `details.notice` (signature and a higher
+   `ke`, above), seals the value again to the new `pub` and retries. Write tokens
    stay valid; the `kid`s they hold are recomputed by the computer that
    commits (their hashes change with `K'`) and the relay maps each token to
    its new `kid`s in the same commit.
@@ -1096,14 +1226,142 @@ computer that finds a keyring with its own committed `ke` but a different
 to the next epoch (a relay that granted the lock twice gains nothing but a
 delay).
 
+#### Computers on the keyring (Draft)
+
+**Draft: not agreed, not implemented.** It fills in "To be designed" under
+"Key rotation".
+
+A computer entry on the keyring's list becomes
+`{deviceId, signingKey, xpub, cert}`: `xpub` the computer's widget
+key-exchange key (X25519, made like a phone's), `cert` the `grantBy` form
+for the keyring's `ke`, `{deviceId, signingKey, sig}`, `sig` the account
+signing key's signature over
+`navide/widget-grant-by/v1\n<ke>\n<deviceId>\n<signingKey>`. The relay
+keeps the certs in the clear as `computers:[cert]`; `mobile.widgets` carries
+the current ones. A phone checks each against the `accountSignPub` it holds
+and, for its current `ke`, accepts envelope signatures from those keys as
+it does from a `grantBy` key. A computer reads the list from the keyring
+(opened with `R`) and checks the certs the same way. A relay can withhold a
+cert (the phone then drops that computer's envelopes) but cannot make one.
+
+**Joining.** A computer that read `R` from `recovery` with the recovery code
+and opened the keyring adds itself; no other computer takes part. Holding
+`R` it derives the account signing key, signs its own `cert`, and seals the
+keyring again with its entry added, `ke` and `K` unchanged:
+
+`{type:"widget.keyring.join", reqId, ke, base, keyring, cert}`, `base` the
+`nonce` of the keyring it opened →
+`{type:"widget.keyring.join.result", reqId, ke}`.
+
+No rotation: a holder of `R` can already open the keyring and read `K`, so
+joining grants it nothing it lacked. A rotation re-signs every entry's
+`cert` for the new `ke`: `widget.rotate.commit` gains `computers:[cert]`.
+
+Relay checks, each refusal in the computer error format:
+
+- the sender is a computer of the account, else `REVOKED` (`details:{}`);
+- no rotation is under way, else `ROTATING`;
+- `ke` and `keyring.ke` equal the stored keyring's `ke`, else `STALE_KEY`;
+- `base` equals the `nonce` of the keyring the relay holds, else
+  `KEYRING_CHANGED` (`details:{ke}`): another keyring write got there
+  first; it reads the keyring with `widget.keys.get` and joins again. The
+  relay compares only `ke` and `nonce` and interprets nothing else in the
+  keyring; every keyring write is sealed with a new `nonce`, so every write
+  changes it;
+- `cert.deviceId` is the sender's `deviceId` (stamped from the connection),
+  else `BAD_REQUEST`.
+
+**Removing.** A computer leaves when the user removes it on another computer
+of the account, when it signs out, or when its device is revoked. It held
+`R`, so every removal is a rotation that also replaces `R`. Removing a
+computer also revokes its device token, so it cannot connect again under a
+new `deviceId`: the removing computer finds the computer's `tokenId` with
+`auth.tokens.list`, then calls `auth.token.revoke {tokenId, password?}`,
+which revokes a token of another device of the same account (a device
+revokes its own token with `auth.logout`). This changes the computer's
+"remove computer" screen, pending a mockup.
+The relay learns of it, refuses the leaving computer's widget frames from
+then on with `REVOKED`, and sends `{type:"widget.rotate.needed", leaving,
+leavingComputers:[deviceId…]}` as for a phone. A remaining computer takes
+the rotation (`widget.rotate.begin` as usual) and does, in its one commit:
+
+1. a new `R'` and recovery code, shown to the user on that computer;
+   `accountSignPub'` from `R'`;
+2. the keyring for `ke` under `R'`, without the leaving computers, every
+   remaining entry with a `cert` signed by the new account signing key;
+3. for each remaining computer, `R'` sealed to its `xpub`;
+4. phone grants as in step 4 of "Key rotation", carrying `accountSignPub'`;
+   `grantBy` is signed with the new account signing key.
+
+`{type:"widget.rotate.commit", reqId, ke, keyring, dataKey, dataKeyNotice,
+grants, tokens?, counts, computers:[cert], root:{recovery,
+removed:[deviceId], rootGrants:[{deviceId, epk, nonce, ct, sig}]}}`, after
+the `widget.rotate.stage` batches. `removed` lists `deviceId`s, those of `leavingComputers`. Each
+`ct` is `R'` under HKDF-SHA256(X25519(epk, xpub's private half), salt
+empty, info `navide/widget-root/v1\n<deviceId>\n<ke>`), the same text as
+additional data; `sig` the committing computer's pairing-key signature over
+`navide/widget-root-grant/v1\n<deviceId>\n<ke>\n<epk>\n<sha256hex(nonce + ct)>\n<accountSignPub'>`.
+
+Beyond a plain commit the relay checks that `removed` is exactly the
+account's `leavingComputers` and holds not the sender (else `BAD_REQUEST`),
+replaces `recovery`, stores each `rootGrant` for its computer, revokes
+every write token, and clears `leavingComputers`. `widget.keys` gains
+`rootGrant` for the asking computer.
+
+A remaining computer that sees `ke` move on and cannot open the keyring with
+`R` reads its `rootGrant`, checks `sig` against the committing computer's
+`signingKey` on the list it already holds, opens `R'`, and erases `R`. A
+phone takes `accountSignPub'` only from a grant signed by a computer it
+pinned at pairing that is not in `removed`, drops the pinned keys in
+`removed`, and refuses envelopes they sign. A grant from a removed computer
+is refused.
+
+A phone whose pinned computers are all in `removed` cannot take
+`accountSignPub'` (accepted). It enters a "needs to pair another computer"
+state as soon as it refuses a grant for a higher `ke` on that ground, or
+sees every computer it pinned removed: it erases `K`, drops every envelope
+and value, and shows a notice in place of each agent widget's content
+saying it needs to pair another computer (wording and look to be approved
+with a mockup first). Its widgets never sit empty without that notice. The
+state ends when it pairs with a remaining computer and takes its grant, then
+syncs with `reset:true`.
+
+Write tokens after `R` changes: reissue is specified in the server's own
+documentation (owned by the relay team).
+
+**Threat model.** A removed computer holds the old account signing key and its
+pairing key until the commit. Three measures together stop it from acting
+first (rotating, removing the others):
+
+- the relay answers its widget frames `REVOKED`;
+- at commit the relay checks that `removed` does not hold the sender;
+- a phone takes `accountSignPub'` only from a computer it pinned that is
+  not in `removed`.
+
+The first two rely on trusting the relay to enforce its rules; they are not
+cryptographic guarantees. The third is checked on the phone.
+
+Open questions, pending user decision (mockups):
+
+- A computer that signs out on its own also changes `R`, so the user gets a
+  new recovery code every time. Keep `R` for a computer that erased it
+  itself?
+- Can a phone start a computer's removal (it holds no `R`), or only a
+  computer?
+- Screens: the new recovery code and the removal need a mockup first.
+
 #### Reading
 
 After `mobile.ready` the phone catches up:
 
 `{type:"mobile.widgets.sync", reqId, cursor}` (`cursor` 0 the first time) →
-`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], dataKey, dataKeyNotice}`
+`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], reset?, more?, dataKey?, dataKeyNotice?}`
 with every envelope and value changed after `cursor` (all of them for 0) and
-the new `cursor` to keep. `Envelope` is `{wid, ke, kind, rev, nonce, ct}` and
+the new `cursor` to keep. The answer comes in pages: with `more:true` the
+phone asks for the next page with the `cursor` it got. A `cursor` too old
+(below), a `cursor` ahead of the relay, or `reset:true` all start again from
+0, marked `reset:true`. The phone applies a reset's deletions and saves the
+`cursor` only after the last page (no `more`). `Envelope` is `{wid, ke, kind, rev, nonce, ct}` and
 `Value` is `{kid, ke, rev, epk, nonce, ct}` exactly as published (one
 without `ke` is dropped); `dataKey` is present when it changed, and
 `dataKeyNotice` is the account's current one. A phone whose `cursor` is older
@@ -1131,16 +1389,79 @@ the computer answers `widget.removed.ack {reqId}` (kept 30 days). A computer
 that pairs with that phone checks `sig` and then tells the agent the widget
 was removed; it ignores the envelope otherwise. As for unpairing, only
 `accepted` proves the removal arrived; the phone keeps the frame and sends it
-again otherwise. The relay never makes a removal of its own.
+again otherwise, with the same `reqId`: a removal the relay could not store
+is answered `unavailable`, and a resend of one already stored is answered
+`accepted` again. The relay never makes a removal of its own. The envelope's
+`ct` is at most 4 KiB, else `{type:"error", code:"bad_request", reqId}`. A removal for a `wid` no longer
+in the store is still answered `accepted`, but the relay neither stores it
+nor sends it to computers.
 
 #### Publishing from a computer
 
 `{type:"widget.put", reqId, envelope}` → `{type:"widget.put.result", reqId, cursor}`
-or `{type:"error", code:"quota_full", which, reqId}`. A `rev` not higher than
+or `{ok:false, reqId, error:{code:"QUOTA_FULL", message, details:{which}}}`.
+A `rev` not higher than
 the stored one for that `wid` and `kind` is answered with the stored
 `cursor` and changes nothing.
-`{type:"widget.kv.put", reqId, value}` and `{type:"widget.keys.put", reqId, dataKey?, recovery?}`
-work the same way; `widget.keys.get` returns both blobs.
+`{type:"widget.kv.put", reqId, value}` works the same way.
+
+`widget.keys.put` creates the account's keys once, at epoch 1, and later
+replaces the current epoch's `keyring` or `recovery`:
+
+- create: `{type:"widget.keys.put", reqId, ke:1, keyring, dataKey,
+  dataKeyNotice, recovery?}`. `keyring`, `dataKey` and `dataKeyNotice` are
+  the blobs of "The account's keys", the same as in `widget.rotate.commit`,
+  all for epoch 1 (each blob's `ke` is 1). `ke` is the epoch the computer
+  expects to create, and the frame is a compare-and-set on it: the relay
+  stores the blobs only if the account has no keyring yet, and answers
+  `{type:"widget.keys.put.result", reqId, ke:1}`. If the account has a
+  keyring it stores nothing and answers
+  `{ok:false, reqId, error:{code:"KEYRING_EXISTS", message, details:{ke}}}`,
+  `ke` the stored keyring's epoch. `recovery` is sent only by a computer
+  that made `R` for this create; it is stored with the rest or not at all.
+  With no keyring stored, a `ke` other than 1, or a blob whose `ke`
+  differs, is `BAD_REQUEST`. Any put that carries `dataKey` or
+  `dataKeyNotice` while the account has a keyring is `KEYRING_EXISTS`.
+  Later epochs come only from `widget.rotate.commit`.
+- update: `{type:"widget.keys.put", reqId, ke, keyring, base}` (no
+  `dataKey`, no `dataKeyNotice`), `ke` the current epoch and `base` the
+  `nonce` of the keyring the computer read, replaces the keyring of the
+  current epoch, as when a computer adds a phone to the phone list on
+  granting it `K`; answered `{type:"widget.keys.put.result", reqId, ke}`.
+  The relay checks, in this order, and a refusal stores nothing:
+  1. the account has a keyring and the frame carries `dataKey` or
+     `dataKeyNotice`: `KEYRING_EXISTS` (`details:{ke}`);
+  2. a rotation is under way: `ROTATING`;
+  3. `ke` (or `keyring.ke`) is not the current epoch: `BAD_REQUEST`;
+  4. `base` is missing or is not the `nonce` of the keyring the relay holds
+     (another computer wrote first): `KEYRING_CHANGED` (`details:{ke}`).
+
+  On `KEYRING_CHANGED` the computer reads the keyring with
+  `widget.keys.get`, makes its change again on it and retries. Every
+  keyring write has a new `nonce` (as for `widget.keyring.join`, see
+  "Computers on the keyring (Draft)").
+- recovery: `{type:"widget.keys.put", reqId, recovery}` replaces
+  `recovery` and nothing else.
+
+`{type:"widget.keys.get", reqId}` →
+`{type:"widget.keys", reqId, keyring, dataKey, dataKeyNotice, recovery}`
+with the stored blobs (each absent when none is stored).
+
+A computer that gets `KEYRING_EXISTS` lost the race to create epoch 1:
+
+1. It keeps nothing it made for the create: its `K`, data key pair and,
+   if it made them, its `R` and `recovery` are erased and never sent again.
+   It does not retry the create.
+2. It reads the stored blobs with `widget.keys.get`.
+3. If it holds `R` from before the create, it opens the stored `keyring`
+   with it (the rules of "The account's keys" on `ke` apply), takes `K`,
+   `ke` and the data key pair from it and `dataKey`, and checks
+   `dataKeyNotice` against the `accountSignPub` it derives from `R`.
+4. If it made `R` for the create, it has no `R` of the account: it joins
+   like any other computer, reading `R` from the stored `recovery` with the
+   recovery code the user enters, then does step 3.
+5. Until it holds the stored `K` it publishes nothing; a write it was asked
+   for waits and is sealed under that `K`.
 
 Writers other than the user's devices write `Value`s over HTTPS with a write
 token (see the server's own documentation); the relay forwards them like any

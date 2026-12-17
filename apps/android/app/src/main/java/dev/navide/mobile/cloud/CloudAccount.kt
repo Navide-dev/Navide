@@ -1,6 +1,7 @@
 package dev.navide.mobile.cloud
 
 import dev.navide.mobile.R
+import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.model.str
 import dev.navide.mobile.widgets.AgentWidgetStore
 import kotlinx.coroutines.CancellationException
@@ -9,9 +10,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 // Signing in to Navide Cloud on this phone (protocol.md "Agent widgets →
-// Frames"): the account a phone belongs to comes from its own sign-in. The
-// server's account RPC: `{type, id, payload}` → `{type: "<type>.result", id,
-// ok, payload | error: {code, message, details}}` over wss://…/ws.
+// Frames"): the account a phone belongs to comes from its own sign-in, made
+// with `mobile.account.*` frames on its relay session.
 
 /** Why a call to Navide Cloud did not go through. */
 enum class CloudError {
@@ -28,10 +28,15 @@ enum class CloudError {
     Unreachable,
 }
 
-/** Carries only the [CloudError]: no message, no cause, so nothing sent or received can end up in a log or crash report. */
-class CloudException(val error: CloudError) : Exception(error.name, null, false, false)
+/**
+ * Carries only the [CloudError]: no message, no cause, so nothing sent or
+ * received can end up in a log or crash report. [signedOut]: the relay
+ * answered `signed_out` (the session holds no account).
+ */
+class CloudException(val error: CloudError, val signedOut: Boolean = false) : Exception(error.name, null, false, false)
 
-fun cloudError(code: String?): CloudError = when (code) {
+/** The relay's error codes, as the phone gets them (`auth_rejected`) or a computer does (`AUTH_REJECTED`). */
+fun cloudError(code: String?): CloudError = when (code?.uppercase()) {
     "AUTH_REJECTED" -> CloudError.Rejected
     "RATE_LIMITED" -> CloudError.TooManyTries
     "DEVICE_LIMIT" -> CloudError.DeviceLimit
@@ -46,9 +51,13 @@ fun cloudErrorMessage(error: CloudError, deleting: Boolean = false): Int = when 
     CloudError.Unreachable -> R.string.cloud_error_unreachable
 }
 
-/** One request on a fresh connection. With [credential], the connection signs in with `auth.hello` first. Throws [CloudException]. */
+/**
+ * One request on the phone's relay session (`mobile.hello` answered by
+ * `mobile.ready`): sends [frame] and returns the frame answering its `reqId`,
+ * an `error` included. Throws [CloudException] when there is no answer.
+ */
 fun interface CloudTransport {
-    suspend fun call(type: String, payload: JsonObject, credential: String?, hello: JsonObject): JsonObject
+    suspend fun request(frame: JsonObject): JsonObject
 }
 
 /** What this phone keeps about its Navide Cloud sign-in, in [CloudStore] only. */
@@ -63,16 +72,20 @@ interface CloudStore {
     fun saveCloudCredential(credential: CloudCredential)
     fun clearCloudCredential()
 
-    /** The id this phone gives Navide Cloud as a device; made once and kept across sign-ins. */
-    fun loadOrCreateCloudDeviceId(): String
+    /** The account token of a sign-out the relay has not heard yet; used only to log it out. */
+    fun loadPendingLogout(): String?
+    fun savePendingLogout(token: String)
+    fun clearPendingLogout()
 }
 
-/** Navide Cloud on this phone: sign in, sign out, delete the account. */
+/**
+ * Navide Cloud on this phone: sign in, sign out, delete the account, all with
+ * `mobile.account.*` frames on the phone's own relay session. The phone never
+ * sends the computer's auth hello frame: that registers a computer.
+ */
 class CloudAccount(
     private val transport: CloudTransport,
     private val store: CloudStore,
-    private val client: Pair<String, String>,
-    private val deviceName: () -> String,
     /** Called after signing out or deleting the account: the account's data leaves this phone. */
     private val forget: suspend () -> Unit,
 ) {
@@ -80,36 +93,41 @@ class CloudAccount(
         private set
     val signedIn: Boolean get() = credential != null
 
-    private fun hello(): JsonObject = JsonObject(
-        mapOf(
-            "deviceId" to JsonPrimitive(store.loadOrCreateCloudDeviceId()),
-            "client" to JsonPrimitive(client.first),
-            "clientVersion" to JsonPrimitive(client.second),
-            "deviceName" to JsonPrimitive(deviceName().take(80)),
-        ),
-    )
+    /**
+     * What `mobile.hello` carries as `accountToken`: the signed-in account's
+     * token, or one still to be logged out (then nothing but
+     * `mobile.account.logout` is sent on that session).
+     */
+    val accountToken: String? get() = credential?.token ?: store.loadPendingLogout()
 
     /** Only a [CloudException] comes out, so no text from the connection reaches a log or crash report. */
-    private suspend fun call(type: String, payload: JsonObject, credential: String?): JsonObject = try {
-        transport.call(type, payload, credential, hello())
-    } catch (e: CloudException) {
-        throw e
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        throw CloudException(CloudError.Unreachable)
+    private suspend fun call(type: String, answer: String, vararg fields: Pair<String, String>): JsonObject {
+        val frame = JsonObject(mapOf("type" to JsonPrimitive(type), "reqId" to JsonPrimitive(newNonce())) + fields.map { (k, v) -> k to JsonPrimitive(v) })
+        val reply = try {
+            transport.request(frame)
+        } catch (e: CloudException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            throw CloudException(CloudError.Unreachable)
+        }
+        when (reply["type"].str()) {
+            answer -> return reply
+            "error" -> reply["code"].str().let { throw CloudException(cloudError(it), signedOut = it == "signed_out") }
+            else -> throw CloudException(CloudError.Unreachable)
+        }
     }
 
     /** Signs in; nothing is kept unless the server took this phone as one of the account's devices. */
     suspend fun signIn(email: String, password: String) {
-        val payload = JsonObject(mapOf("email" to JsonPrimitive(email), "password" to JsonPrimitive(password)))
-        val login = call("auth.login", payload, null)
+        val login = call("mobile.account.login", "mobile.account", "email" to email, "password" to password)
         val token = login["token"].str()?.takeIf { it.isNotEmpty() } ?: throw CloudException(CloudError.Unreachable)
         val status = try {
-            call("account.status", EMPTY, token)
+            call("mobile.account.status", "mobile.account")
         } catch (e: CloudException) {
             // The server already issued a token this phone will not keep: revoke it.
-            runCatching { call("auth.logout", EMPTY, token) }
+            logOut()
             throw e
         }
         val c = CloudCredential(
@@ -118,20 +136,49 @@ class CloudAccount(
             status["displayName"].str() ?: login["displayName"].str() ?: "",
         )
         store.saveCloudCredential(c)
+        // Signing in on the session revoked whatever token it carried before.
+        store.clearPendingLogout()
         credential = c
     }
 
-    /** Signs out here whatever the server says: the token is revoked when it can be reached. */
+    /**
+     * Signs out here whatever the server says. The relay must hear it: a
+     * token it could not be told about is kept only to log it out on the next
+     * connection ([logOutPending]).
+     */
     suspend fun signOut() {
         val c = credential ?: return
-        runCatching { call("auth.logout", EMPTY, c.token) }
+        if (!logOut()) store.savePendingLogout(c.token)
         clear()
+    }
+
+    /** On every `mobile.ready`: logs out a token a sign-out could not, and then forgets it. */
+    suspend fun logOutPending() {
+        if (credential != null || store.loadPendingLogout() == null) return
+        if (logOut()) store.clearPendingLogout()
+    }
+
+    /** `mobile.account.logout`; true once the relay holds the token as ended (`signed_out`: it already was). */
+    private suspend fun logOut(): Boolean = try {
+        call("mobile.account.logout", "mobile.account.loggedOut")
+        true
+    } catch (e: CloudException) {
+        e.signedOut
+    }
+
+    /**
+     * The relay closed a session without pairing with 4401: the token no
+     * longer works. Signed out here, with nothing left to log out.
+     */
+    suspend fun tokenRejected() {
+        store.clearPendingLogout()
+        if (credential != null) clear()
     }
 
     /** Deletes the account for good. A wrong password throws [CloudError.Rejected] and changes nothing. */
     suspend fun deleteAccount(password: String) {
-        val c = credential ?: return
-        call("account.delete", JsonObject(mapOf("password" to JsonPrimitive(password))), c.token)
+        credential ?: return
+        call("mobile.account.delete", "mobile.account.deleted", "password" to password)
         clear()
     }
 
@@ -139,10 +186,6 @@ class CloudAccount(
         store.clearCloudCredential()
         credential = null
         forget()
-    }
-
-    private companion object {
-        val EMPTY = JsonObject(emptyMap())
     }
 }
 

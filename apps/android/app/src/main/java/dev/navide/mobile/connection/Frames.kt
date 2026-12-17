@@ -239,11 +239,19 @@ fun helloLocale(locale: Locale): String {
     return if (short.length <= 35) short else locale.language.take(35)
 }
 
-fun helloFrame(phoneId: String, token: String, locale: String): String = buildJsonObject {
+/** [accountToken]: the phone's Navide Cloud sign-in, sent again on every connection. */
+fun helloFrame(phoneId: String, token: String, locale: String, accountToken: String? = null): String = buildJsonObject {
     put("type", "mobile.hello")
     put("phoneId", phoneId)
     put("token", token)
     put("locale", locale)
+    if (accountToken != null) put("accountToken", accountToken)
+}.toString()
+
+/** A phone that is not paired: a session for its account frames only. */
+fun accountHelloFrame(accountToken: String): String = buildJsonObject {
+    put("type", "mobile.hello")
+    put("accountToken", accountToken)
 }.toString()
 
 fun settingsListFrame(reqId: String, deviceId: String): String = buildJsonObject {

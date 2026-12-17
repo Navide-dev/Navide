@@ -15,7 +15,6 @@ import dev.navide.mobile.unpair.encodePendingUnpairs
 import dev.navide.mobile.widgets.WidgetKeyRecord
 import java.security.KeyStore
 import java.security.SecureRandom
-import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -111,11 +110,14 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         prefs.edit().remove(CLOUD).commit()
     }
 
-    override fun loadOrCreateCloudDeviceId(): String {
-        read(CLOUD_DEVICE)?.toString(Charsets.UTF_8)?.takeIf { it.isNotEmpty() }?.let { return it }
-        val id = "android-" + UUID.randomUUID().toString()
-        write(CLOUD_DEVICE, id.toByteArray(Charsets.UTF_8))
-        return id
+    override fun loadPendingLogout(): String? = read(CLOUD_LOGOUT)?.toString(Charsets.UTF_8)?.takeIf { it.isNotEmpty() }
+
+    override fun savePendingLogout(token: String) {
+        write(CLOUD_LOGOUT, token.toByteArray(Charsets.UTF_8))
+    }
+
+    override fun clearPendingLogout() {
+        prefs.edit().remove(CLOUD_LOGOUT).commit()
     }
 
     /** In one write: the pending unpair record in, the credential, the kept conversations and the widget keys out. */
@@ -181,6 +183,6 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         const val WIDGET_KEY = "navide.phone.widgetKey"
         const val WIDGET_EXCHANGE_KEY = "navide.phone.widgetExchangeKey"
         const val CLOUD = "navide.phone.cloud"
-        const val CLOUD_DEVICE = "navide.phone.cloudDevice"
+        const val CLOUD_LOGOUT = "navide.phone.cloudLogout"
     }
 }
