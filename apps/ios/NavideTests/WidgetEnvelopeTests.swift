@@ -4,7 +4,7 @@ import XCTest
 
 /// A fake computer and relay: everything the computer would seal and sign,
 /// with keys made at run time.
-private struct FakeComputer {
+struct FakeComputer {
     var deviceId = "dev-1"
     var seed = randomBytes(32)
     /// The account signing key's seed (from R on a real computer).
