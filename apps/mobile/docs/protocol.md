@@ -1097,17 +1097,23 @@ Relay checks, each refusal in the computer error format:
 - the sender is a computer of the account, else `REVOKED` (`details:{}`);
 - no rotation is under way, else `ROTATING`;
 - `ke` and `keyring.ke` equal the stored keyring's `ke`, else `STALE_KEY`;
-- `base` is the stored keyring's `nonce`, else `KEYRING_CHANGED`
-  (`details:{ke}`): another join or a rotation got there first; it reads
-  the keyring with `widget.keys.get` and joins again;
+- `base` equals the `nonce` of the keyring the relay holds, else
+  `KEYRING_CHANGED` (`details:{ke}`): another keyring write got there
+  first; it reads the keyring with `widget.keys.get` and joins again. The
+  relay compares only `ke` and `nonce` and interprets nothing else in the
+  keyring; every keyring write is sealed with a new `nonce`, so every write
+  changes it;
 - `cert.deviceId` is the sender's `deviceId` (stamped from the connection),
   else `BAD_REQUEST`.
 
 **Removing.** A computer leaves when the user removes it on another computer
 of the account, when it signs out, or when its device is revoked. It held
-`R`, so every removal is a rotation that also replaces `R`. The relay learns
-of it, refuses the leaving computer's widget frames from then on with
-`REVOKED`, and sends `{type:"widget.rotate.needed", leaving,
+`R`, so every removal is a rotation that also replaces `R`. Removing a
+computer also revokes its device token through the existing
+`auth.token.revoke`, so it cannot connect again under a new `deviceId`
+(this changes the computer's "remove computer" screen, pending a mockup).
+The relay learns of it, refuses the leaving computer's widget frames from
+then on with `REVOKED`, and sends `{type:"widget.rotate.needed", leaving,
 leavingComputers:[deviceId…]}` as for a phone. A remaining computer takes
 the rotation (`widget.rotate.begin` as usual) and does, in its one commit:
 
@@ -1122,6 +1128,7 @@ the rotation (`widget.rotate.begin` as usual) and does, in its one commit:
 `{type:"widget.rotate.commit", reqId, ke, keyring, dataKey, dataKeyNotice,
 grants, envelopes, values, tokens, computers:[cert], root:{recovery,
 removed:[deviceId], rootGrants:[{deviceId, epk, nonce, ct, sig}]}}`. Each
+`removed` lists `deviceId`s, those of `leavingComputers`. Each
 `ct` is `R'` under HKDF-SHA256(X25519(epk, xpub's private half), salt
 empty, info `navide/widget-root/v1\n<deviceId>\n<ke>`), the same text as
 additional data; `sig` the committing computer's pairing-key signature over
@@ -1222,7 +1229,7 @@ the stored one for that `wid` and `kind` is answered with the stored
 `{type:"widget.kv.put", reqId, value}` works the same way.
 
 `widget.keys.put` creates the account's keys once, at epoch 1, and later
-replaces only `recovery`:
+replaces the current epoch's `keyring` or `recovery`:
 
 - create: `{type:"widget.keys.put", reqId, ke:1, keyring, dataKey,
   dataKeyNotice, recovery?}`. `keyring`, `dataKey` and `dataKeyNotice` are
@@ -1235,8 +1242,23 @@ replaces only `recovery`:
   `{ok:false, reqId, error:{code:"KEYRING_EXISTS", message, details:{ke}}}`,
   `ke` the stored keyring's epoch. `recovery` is sent only by a computer
   that made `R` for this create; it is stored with the rest or not at all.
-  A `ke` other than 1, or a blob whose `ke` differs, is `BAD_REQUEST`.
+  With no keyring stored, a `ke` other than 1, or a blob whose `ke`
+  differs, is `BAD_REQUEST`. Any put that carries `dataKey` or
+  `dataKeyNotice` while the account has a keyring is `KEYRING_EXISTS`.
   Later epochs come only from `widget.rotate.commit`.
+- update: `{type:"widget.keys.put", reqId, ke, keyring}` (no `dataKey`, no
+  `dataKeyNotice`) replaces the keyring of the current epoch, as when a
+  computer adds a phone to the phone list on granting it `K`; answered
+  `{type:"widget.keys.put.result", reqId, ke}`. During a rotation it is
+  `ROTATING`; a `ke` (or `keyring.ke`) that is not the current epoch is
+  `BAD_REQUEST`.
+  **Proposal, for the relay to confirm:** the update carries `base`, the
+  `nonce` of the keyring the computer read, and a `base` that is not the
+  stored keyring's `nonce` is `KEYRING_CHANGED` (`details:{ke}`), as for
+  `widget.keyring.join` (see "Computers on the keyring (Draft)"); the
+  computer reads the keyring with `widget.keys.get`, adds its change again
+  and retries. Without it, two computers granting phones at once overwrite
+  each other's phone-list additions.
 - recovery: `{type:"widget.keys.put", reqId, recovery}` replaces
   `recovery` and nothing else.
 
