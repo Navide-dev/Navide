@@ -27,6 +27,7 @@ import {
 import { ipcErrorMessage } from '../composables/usePluginInstallFlow'
 import { useCloudSignInFollow } from '../composables/useCloudSignInFollow'
 import { DEVELOPER_APPLICATION_FIELDS, revealInvisibleText } from '../../../shared/pluginAgentTools'
+import { ACCOUNT_SITE_HOST } from '../../../shared/accountSite'
 import { diffDisclosure, type DisclosureDiff, type ManifestDisclosure } from '../../../shared/pluginDisclosure'
 import type {
   DeveloperApplicationStatus,
@@ -443,7 +444,7 @@ onMounted(() => {
       <div class="dev-actions">
         <button class="nv-btn nv-btn--sm" data-testid="developer-entry-guide" @click="openLink(BUILD_FOR_NAVIDE_URL)">{{ $t('marketplace-developer.entry.guide') }}</button>
         <button class="nv-btn nv-btn--ghost nv-btn--sm" data-testid="developer-entry-template" @click="openLink(PLUGIN_TEMPLATE_URL)">{{ $t('marketplace-developer.entry.template') }}</button>
-        <button class="nv-btn nv-btn--ghost nv-btn--sm" data-testid="developer-entry-console" @click="openLink(DEVELOPERS_URL)">{{ $t('marketplace-developer.entry.console') }}</button>
+        <button class="nv-btn nv-btn--ghost nv-btn--sm" data-testid="developer-entry-console" @click="openLink(DEVELOPERS_URL)">{{ $t('marketplace-developer.entry.console', { site: ACCOUNT_SITE_HOST }) }}</button>
       </div>
     </section>
 
