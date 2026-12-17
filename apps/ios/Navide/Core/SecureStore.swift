@@ -32,6 +32,7 @@ struct SecureStore {
     private static let secretKey = "navide.phone.secret"
     private static let credentialKey = "navide.phone.credential"
     private static let unpairKey = "navide.phone.unpair"
+    private static let widgetKeyName = "navide.phone.widgetKey"
 
     private enum Read {
         case found([UInt8])
@@ -95,11 +96,22 @@ struct SecureStore {
         _ = write(Self.unpairKey, [UInt8](data))
     }
 
+    /// The account's widget content key K, given by a paired computer; nil until then.
+    func loadWidgetKey() -> [UInt8]? {
+        guard case .found(let raw) = read(Self.widgetKeyName), raw.count == 32 else { return nil }
+        return raw
+    }
+
+    func saveWidgetKey(_ key: [UInt8]) { _ = write(Self.widgetKeyName, key) }
+
+    func clearWidgetKey() { _ = keychain.delete(base(Self.widgetKeyName)) }
+
     /// Removes everything this store holds (tests only).
     func clearAll() {
         _ = keychain.delete(base(Self.secretKey))
         _ = keychain.delete(base(Self.credentialKey))
         _ = keychain.delete(base(Self.unpairKey))
+        _ = keychain.delete(base(Self.widgetKeyName))
     }
 
     private func base(_ account: String) -> [String: Any] {

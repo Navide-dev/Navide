@@ -359,19 +359,44 @@ struct AgentWidgetStore {
 
     private func file(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).json") }
     private func metaFile(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).meta") }
+    private func dataFile(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).data") }
     private var kvFile: URL? { directory?.appendingPathComponent("kv-values.json") }
 
     /// Every widget held, in title order, with how each parsed.
     func all() -> [AgentWidgetParse] {
         guard let directory, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
         return names.filter { $0.hasSuffix(".json") && $0 != "kv-values.json" }.sorted()
-            .compactMap { try? Data(contentsOf: directory.appendingPathComponent($0)) }
+            .compactMap { name in (try? Data(contentsOf: directory.appendingPathComponent(name))).map { withData($0, String(name.dropLast(5))) } }
             .map(parseAgentWidget)
     }
 
     func load(_ id: String) -> AgentWidgetParse? {
         guard let url = file(id), let bytes = try? Data(contentsOf: url) else { return nil }
-        return parseAgentWidget(bytes)
+        return parseAgentWidget(withData(bytes, id))
+    }
+
+    /// The definition with `data` replaced by the latest data update, if one arrived after it.
+    private func withData(_ bytes: Data, _ id: String) -> Data {
+        guard let url = dataFile(id), let data = try? Data(contentsOf: url),
+              let value = try? JSONSerialization.jsonObject(with: data),
+              var o = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else { return bytes }
+        o["data"] = value
+        return (try? JSONSerialization.data(withJSONObject: o)) ?? bytes
+    }
+
+    /// Keeps a widget's latest data update (the JSON text of its `data` object);
+    /// a newer definition replaces it.
+    func saveData(_ id: String, _ data: Data) {
+        guard let directory, let url = dataFile(id) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Replaces every key-value value the widgets read, by key (without `kv:`).
+    func saveKVValues(_ values: [String: Any]) {
+        guard let directory, let url = kvFile, let data = try? JSONSerialization.data(withJSONObject: values) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// Keeps a definition that parses as a widget or a newer version; returns false otherwise or when full.
@@ -388,10 +413,14 @@ struct AgentWidgetStore {
         if !exists && all().count >= AgentWidgetLimits.widgetsPerAccount { return false }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard (try? bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
-        if let m = metaFile(id), let data = try? JSONEncoder().encode(meta) {
-            try? data.write(to: m, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        }
+        if let d = dataFile(id) { try? FileManager.default.removeItem(at: d) }
+        saveMeta(id, meta)
         return true
+    }
+
+    func saveMeta(_ id: String, _ meta: AgentWidgetMeta) {
+        guard let m = metaFile(id), let data = try? JSONEncoder().encode(meta) else { return }
+        try? data.write(to: m, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// Who made a widget and when it last changed, as far as this phone knows.
@@ -401,7 +430,7 @@ struct AgentWidgetStore {
     }
 
     func remove(_ id: String) {
-        for url in [file(id), metaFile(id)].compactMap({ $0 }) { try? FileManager.default.removeItem(at: url) }
+        for url in [file(id), metaFile(id), dataFile(id)].compactMap({ $0 }) { try? FileManager.default.removeItem(at: url) }
     }
 
     func kvValue(_ ref: String?) -> WJSON? {
