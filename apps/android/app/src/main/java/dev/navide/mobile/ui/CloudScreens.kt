@@ -58,9 +58,28 @@ enum class CloudPage { SignIn, Account, Delete }
 
 private const val NAVIDE_CLOUD = "Navide Cloud"
 
-/** Settings → This phone: the Navide Cloud row, with the account's email or "Not signed in". */
+/** Not paired: what the pairing screen shows below the scan button. */
+enum class PairingCloudEntry { SignInButton, AccountRow }
+
+fun pairingCloudEntry(credential: CloudCredential?): PairingCloudEntry =
+    if (credential == null) PairingCloudEntry.SignInButton else PairingCloudEntry.AccountRow
+
+/**
+ * Not paired, once the sign-in changes: signed in, the sign-in page closes;
+ * signed out or deleted, the account's pages close. Either way the pairing screen shows.
+ */
+fun pairingCloudPageAfter(page: CloudPage?, signedIn: Boolean): CloudPage? = when {
+    signedIn && page == CloudPage.SignIn -> null
+    !signedIn && page != CloudPage.SignIn -> null
+    else -> page
+}
+
+/**
+ * Settings → This phone: the Navide Cloud row, with the account's email or "Not signed in".
+ * Without [divider] when it sits alone in a card (the pairing screen).
+ */
 @Composable
-fun CloudRow(credential: CloudCredential?, onClick: () -> Unit) {
+fun CloudRow(credential: CloudCredential?, divider: Boolean = true, onClick: () -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(14.dp),
@@ -78,7 +97,7 @@ fun CloudRow(credential: CloudCredential?, onClick: () -> Unit) {
         )
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.muted)
     }
-    HorizontalDivider(color = c.border)
+    if (divider) HorizontalDivider(color = c.border)
 }
 
 /** A page's bar: back (or close, for signing in), then the title. */

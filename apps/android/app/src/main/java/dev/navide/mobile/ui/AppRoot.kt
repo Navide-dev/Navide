@@ -63,9 +63,58 @@ fun AppRoot(vm: NavideViewModel) {
             CircularProgressIndicator(color = c.accent)
         }
         Phase.Unpaired -> Box(Modifier.fillMaxSize().background(c.bg).systemBarsPadding()) {
-            PairingScreen(vm, if (vm.revoked) stringResource(R.string.settings_revoked) else null)
+            Unpaired(vm)
         }
         Phase.Paired -> Paired(vm)
+    }
+}
+
+/** The pairing screen, with Navide Cloud's sign-in or account and their pages over it. */
+@Composable
+private fun Unpaired(vm: NavideViewModel) {
+    val c = colors
+    var cloudPage by rememberSaveable { mutableStateOf<CloudPage?>(null) }
+    var askSignOut by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = cloudPage != null) { cloudPage = if (cloudPage == CloudPage.Delete) CloudPage.Account else null }
+
+    val signedIn = vm.cloud != null
+    var wasSignedIn by rememberSaveable { mutableStateOf(signedIn) }
+    LaunchedEffect(signedIn) {
+        if (signedIn != wasSignedIn) {
+            cloudPage = pairingCloudPageAfter(cloudPage, signedIn)
+            wasSignedIn = signedIn
+        }
+    }
+
+    val openCloud = { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn }
+    when (cloudPage) {
+        CloudPage.SignIn -> CloudSignInPage(vm.cloudBusy, vm::cloudSignIn) { cloudPage = null }
+        CloudPage.Account -> CloudAccountPage(
+            vm.cloud,
+            vm.cloudBusy,
+            askFirst = askSignOut,
+            onSignOut = {
+                askSignOut = false
+                vm.cloudSignOut()
+            },
+            onDelete = {
+                askSignOut = false
+                cloudPage = CloudPage.Delete
+            },
+            onBack = {
+                askSignOut = false
+                cloudPage = null
+            },
+        )
+        CloudPage.Delete -> CloudDeletePage(vm.cloudBusy, vm::cloudDelete) { cloudPage = CloudPage.Account }
+        null -> PairingScreen(vm, if (vm.revoked) stringResource(R.string.settings_revoked) else null) {
+            when (pairingCloudEntry(vm.cloud)) {
+                PairingCloudEntry.SignInButton ->
+                    NavButton(stringResource(R.string.cloud_signIn_title), openCloud, quiet = true, modifier = Modifier.card(c))
+                PairingCloudEntry.AccountRow ->
+                    Column(Modifier.fillMaxWidth().card(c)) { CloudRow(vm.cloud, divider = false, onClick = openCloud) }
+            }
+        }
     }
 }
 
