@@ -9,6 +9,7 @@ import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairStore
 import dev.navide.mobile.unpair.decodePendingUnpairs
 import dev.navide.mobile.unpair.encodePendingUnpairs
+import dev.navide.mobile.widgets.WidgetKeyRecord
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -16,6 +17,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.json.Json
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 
 /**
  * Everything this phone keeps — its private key, the credential a desktop
@@ -53,22 +55,37 @@ class SecureStore(context: Context) : UnpairStore {
         write(HISTORY, json.toByteArray(Charsets.UTF_8))
     }
 
-    /** The account's widget content key K, given by a paired computer; null until then. */
-    fun loadWidgetKey(): ByteArray? = read(WIDGET_KEY)?.takeIf { it.size == 32 }
-
-    fun saveWidgetKey(key: ByteArray) {
-        write(WIDGET_KEY, key)
+    /** The account's widget content key K with its epoch and the account signing public key; null until a paired computer gave it. */
+    fun loadWidgetKey(): WidgetKeyRecord? {
+        val raw = read(WIDGET_KEY) ?: return null
+        return try {
+            Json.decodeFromString<WidgetKeyRecord>(raw.toString(Charsets.UTF_8))
+        } catch (_: Exception) {
+            null
+        }
     }
 
-    /** Used on unpair and when a desktop removes this phone; the kept conversations go too. The phone key stays. */
+    fun saveWidgetKey(record: WidgetKeyRecord) {
+        write(WIDGET_KEY, Json.encodeToString(record).toByteArray(Charsets.UTF_8))
+    }
+
+    /** The phone's X25519 widget key-exchange private key: made once, kept until this phone leaves. */
+    fun loadOrCreateWidgetExchangeKey(): ByteArray {
+        read(WIDGET_EXCHANGE_KEY)?.let { if (it.size == 32) return it }
+        val priv = X25519PrivateKeyParameters(random).encoded
+        write(WIDGET_EXCHANGE_KEY, priv)
+        return priv
+    }
+
+    /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
     fun clearCredential() {
-        prefs.edit().remove(CREDENTIAL).remove(HISTORY).commit()
+        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_KEY).remove(WIDGET_EXCHANGE_KEY).commit()
     }
 
-    /** In one write: the pending unpair record in, the credential and the kept conversations out. */
+    /** In one write: the pending unpair record in, the credential, the kept conversations and the widget keys out. */
     override fun replacePairing(pending: List<PendingUnpair>) {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
-            .remove(CREDENTIAL).remove(HISTORY).commit()
+            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_KEY).remove(WIDGET_EXCHANGE_KEY).commit()
     }
 
     override fun loadPendingUnpairs(): List<PendingUnpair> = decodePendingUnpairs(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
@@ -126,5 +143,6 @@ class SecureStore(context: Context) : UnpairStore {
         const val HISTORY = "navide.phone.history"
         const val PENDING_UNPAIR = "navide.phone.pendingUnpair"
         const val WIDGET_KEY = "navide.phone.widgetKey"
+        const val WIDGET_EXCHANGE_KEY = "navide.phone.widgetExchangeKey"
     }
 }
