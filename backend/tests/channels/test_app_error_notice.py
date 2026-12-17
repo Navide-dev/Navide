@@ -159,6 +159,9 @@ MACHINE_TOASTS = [
 TOLD_TOASTS = [
     ("pipelineErrors.run.stalled", "Pipeline Build kept getting the same result at review and was paused."),
     ("cli-account.switch-interrupted", "Switching accounts interrupted the turn pane lead was running."),
+    # disk_monitor's own notice (notify_disk_low) tells the main bot, in the chat's language
+    # (2026-12-18: told again as an action of the user's that may not have finished).
+    ("resource.disk-low-title", "Low disk space: The disk holding /Users/me/work has only 3.0 GB free (of 500.0 GB)."),
 ]
 
 

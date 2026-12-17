@@ -22817,6 +22817,7 @@ backend.on(DISK_LOW_EVENT, (raw) => {
     duration: 0,
     title: notice.title,
     key: notice.key,
+    report: notice.report,
     action: {
       label: i18n.global.t('resource.disk-low-settings'),
       run: () => {

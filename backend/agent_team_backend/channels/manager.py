@@ -134,6 +134,7 @@ APP_TOAST_NOTICES: dict[str, tuple[str, str]] = {
     "cli-health.override-missing": ("app_cli_install_missing", "main"),
     "pipelineErrors.run.stalled": ("", "told"),  # pipeline_notices.stalled
     "cli-account.switch-interrupted": ("", "told"),  # notify_switch_interrupted
+    "resource.disk-low-title": ("", "told"),  # notify_disk_low
 }
 # The restore-scope card a wake gets with the resume setting "ask every time":
 # nv4:wks:<token>:<choice>, one card's buttons answering once.
