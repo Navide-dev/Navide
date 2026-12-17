@@ -191,12 +191,15 @@
     <string name="agentWidgets_gone">Этот виджет удалён.</string>
     <string name="agentWidgets_size_small">Маленький</string>
     <string name="agentWidgets_size_medium">Средний</string>
+    <string name="agentWidgets_resyncTitle">Нужна повторная синхронизация</string>
+    <string name="agentWidgets_resyncBody">Виджеты могут показывать не самые свежие данные. Подключите сопряжённый компьютер к интернету, и Navide синхронизируется автоматически.</string>
     <string name="agent_widget_name">Виджет агента</string>
     <string name="agent_widget_description">Показывает виджет, созданный агентом на вашем компьютере.</string>
     <string name="agent_choose">Нажмите, чтобы выбрать виджет.</string>
     <string name="agent_invalid">Не удаётся показать этот виджет.</string>
     <string name="agent_needsUpdate">Обновите Navide, чтобы показать этот виджет.</string>
     <string name="agent_noSize">Недоступно в этом размере.</string>
+    <string name="agent_resyncBody">Откройте Navide и подключите сопряжённый компьютер к интернету.</string>
     <string name="cloud_signedOut">Вход не выполнен</string>
     <string name="cloud_signIn_title">Войти в Navide Cloud</string>
     <string name="cloud_email">Эл. почта</string>

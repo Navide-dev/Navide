@@ -191,12 +191,15 @@
     <string name="agentWidgets_gone">这个小组件已经移除了。</string>
     <string name="agentWidgets_size_small">小</string>
     <string name="agentWidgets_size_medium">中</string>
+    <string name="agentWidgets_resyncTitle">需要重新同步</string>
+    <string name="agentWidgets_resyncBody">小组件显示的可能不是最新内容。让配对的电脑连上网络，Navide 会自动重新同步。</string>
     <string name="agent_widget_name">Agent 小组件</string>
     <string name="agent_widget_description">显示电脑上的 agent 做的小组件。</string>
     <string name="agent_choose">点一下以选择小组件。</string>
     <string name="agent_invalid">无法显示这个小组件。</string>
     <string name="agent_needsUpdate">请更新 Navide 才能显示这个小组件。</string>
     <string name="agent_noSize">这个尺寸没有可显示的内容。</string>
+    <string name="agent_resyncBody">打开 Navide，并让配对的电脑连上网络。</string>
     <string name="cloud_signedOut">未登录</string>
     <string name="cloud_signIn_title">登录 Navide Cloud</string>
     <string name="cloud_email">邮箱</string>

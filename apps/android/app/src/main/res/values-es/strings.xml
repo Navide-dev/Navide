@@ -191,12 +191,15 @@
     <string name="agentWidgets_gone">Este widget se eliminó.</string>
     <string name="agentWidgets_size_small">Pequeño</string>
     <string name="agentWidgets_size_medium">Mediano</string>
+    <string name="agentWidgets_resyncTitle">Hay que volver a sincronizar</string>
+    <string name="agentWidgets_resyncBody">Es posible que los widgets no muestren el contenido más reciente. Conecta a internet el ordenador vinculado y Navide volverá a sincronizar automáticamente.</string>
     <string name="agent_widget_name">Widget de agente</string>
     <string name="agent_widget_description">Muestra un widget que un agente creó en tu ordenador.</string>
     <string name="agent_choose">Toca para elegir un widget.</string>
     <string name="agent_invalid">No se puede mostrar este widget.</string>
     <string name="agent_needsUpdate">Actualiza Navide para ver este widget.</string>
     <string name="agent_noSize">No disponible en este tamaño.</string>
+    <string name="agent_resyncBody">Abre Navide y conecta a internet el ordenador vinculado.</string>
     <string name="cloud_signedOut">Sin iniciar sesión</string>
     <string name="cloud_signIn_title">Iniciar sesión en Navide Cloud</string>
     <string name="cloud_email">Correo electrónico</string>
