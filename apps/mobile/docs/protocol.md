@@ -675,12 +675,37 @@ draws nothing for a widget over any of them:
 - strings at most 200 characters (`title` 40, `unit` 8, `label` 8), no
   control characters except `\n`;
 - `list` at most 10 rows, `chart` at most 30 values;
-- at most 50 widgets per account.
+- at most 50 widgets held on a phone, whatever the account's quota.
 
 The computer also refuses a definition or data that its credential scan
 flags (a key, a token, a password). The refusal codes it gives the agent are
 `too_large`, `too_many_nodes`, `too_deep`, `bad_node`, `bad_bind`, `bad_icon`,
-`bad_color`, `bad_route`, `secret_found`, `too_many_widgets` and `quota_full`.
+`bad_color`, `bad_route`, `secret_found` and `quota_full` (below).
+
+### Quota
+
+Widgets and the key-value store cost nothing in v1: there is no purchase in
+the apps and no payment of any kind. Room beyond the free quota will later
+come with a Navide Cloud subscription, as one account-wide quota however it
+was bought.
+
+Every account has a free quota. Its numbers are settings on the server, not
+constants: the computer and the phone read the account's current values from
+the server and never build them in, and the server may raise them at any
+time. The values at launch:
+
+| setting | at launch |
+|---|---|
+| stored size: every widget's latest `def` and `data` envelope and every key-value value, counted as ciphertext (`ct`) bytes | 5 MB |
+| widgets | 10 |
+| writes (publish, data update, remove, key-value write), all writers together | 30 per minute |
+
+A write over any of them is refused and nothing is stored: the computer tells
+the agent `quota_full` with `which` one of `storage`, `widgets`, `writes`,
+and the user is told on the computer and the phone that the quota is full and
+how to get more room. A refused write never deletes or shortens anything:
+every widget already stored keeps showing its last content, and a write that
+fits goes through as before. A removal always goes through, quota or not.
 
 ### Envelope
 
@@ -712,15 +737,19 @@ What a computer publishes, `kind` one of `def`, `data`, `removed`:
 - `rev` never goes back for a widget (at least the computer's clock in ms);
   the phone ignores a `rev` not higher than the one it holds.
 - `ct` is AES-256-GCM under `K` with the 12-byte random `nonce`, over the
-  JSON text of `{id, body, by, sig}`, with additional data
+  JSON text of `{id, body, by, agent, sig}`, with additional data
   `navide/widget/v1\n<wid>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
 - `id` is the widget id in the clear; the phone drops the envelope unless
   `hid("widget:<id>")` equals `wid`.
 - `body` is the definition (`def`), `{data}` (`data`) or `{}` (`removed`),
   as JSON text.
-- `by` is the publishing computer's `deviceId`; `sig` its Ed25519 signature
-  (the pairing key, base64url) over
-  `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>`.
+- `by` is the publishing computer's `deviceId`.
+- `agent` names the pane and CLI that published it, as `<pane> · <cli>`
+  (at most 80 characters; `""` when unknown). The computer fills it in from
+  the pane that called the tool; an agent cannot set it. The phone shows it on
+  the widget's page.
+- `sig` is the computer's Ed25519 signature (the pairing key, base64url) over
+  `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>\n<agent>`.
 
 The phone decrypts, checks `wid` against `id`, checks `sig` with the key it
 pinned when it paired with `by`, and only then parses `body`. A widget signed
