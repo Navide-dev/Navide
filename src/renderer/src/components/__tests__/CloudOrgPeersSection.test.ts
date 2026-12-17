@@ -4,6 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import CloudOrgPeersSection from '../cloud/CloudOrgPeersSection.vue'
 import CloudSubtabs from '../cloud/CloudSubtabs.vue'
+import { ORG_SITE_LABEL } from '../../../../shared/accountSite'
 
 const peer = (deviceId: string, extra: Record<string, unknown> = {}) => ({
   deviceId,
@@ -74,6 +75,14 @@ describe('CloudOrgPeersSection', () => {
   it('says the machine is not shared yet when no grant lists it', async () => {
     await mountWith({ ok: true, payload: { org: { status: 'ok', grants: [], revokedGrants: [] }, pairings: [] } })
     expect(wrapper!.find('[data-notice="not-exposed"]').exists()).toBe(true)
+  })
+
+  it('names the organisation site by its current address', async () => {
+    await mountWith({ ok: true, payload: { org: { status: 'ok', grants: [], revokedGrants: [] }, pairings: [] } })
+    const text = wrapper!.find('[data-notice="not-exposed"]').text() + wrapper!.find('[data-action="manage"]').text()
+    expect(text).toContain(ORG_SITE_LABEL)
+    expect(text).not.toContain('{site}')
+    expect(text).not.toContain('teams.navide.dev')
   })
 
   it('lists organization → machine with pair and unpair, and pairs through the six-digit flow', async () => {

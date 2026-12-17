@@ -216,7 +216,7 @@ describe('MarketplaceDeveloperPanel', () => {
       expect(openExternal.mock.calls).toEqual([
         ['https://github.com/Navide-dev/Navide/blob/main/docs/en-US/build-for-navide.md'],
         ['https://github.com/Navide-dev/Navide/tree/main/examples/hello-plugin'],
-        ['https://developers.navide.dev/developer'],
+        ['https://cloud.navide.dev/developer'],
       ])
     })
 
