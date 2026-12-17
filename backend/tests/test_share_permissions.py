@@ -23,7 +23,11 @@ PANE = "p-1"
 
 
 @pytest.fixture
-def gate(home: Path, monkeypatch: pytest.MonkeyPatch):
+def gate(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from agent_team_backend.db import Database
+
+    db = Database(tmp_path / "audit.db")
+    change_gate._set_audit_for_test(change_gate.ChangeAudit(db))
     change_gate._reset_for_test()
     user_commands._reset_for_test()
     agent_messaging._reset_for_test()
@@ -40,6 +44,7 @@ def gate(home: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(app, "broadcast", broadcast)
     monkeypatch.setattr(mcp, "_resolve_caller", lambda ctx: mcp._Caller(kind="pane", pane_id=PANE))
     yield seen
+    change_gate._set_audit_for_test(None)
     change_gate._reset_for_test()
     user_commands._reset_for_test()
     agent_messaging._reset_for_test()
@@ -202,7 +207,9 @@ async def test_a_document_in_another_workspace_is_asked_even_with_an_instruction
     [card] = gate["announced"]
     [item] = card["items"]
     assert item["workspace"] == str((home / "other").resolve()) and item["detail"]["share_outside"] == "other"
-    assert "  這是另一個專案：other" in change_gate_text.card_text(card, "zh-TW").split("\n")
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    # Marked first, right under the document's name.
+    assert lines[lines.index("• Their plan") + 1] == "  這是另一個專案：other"
     assert "  This is another project: other" in change_gate_text.card_text(card, "en").split("\n")
     await change_gate.decide(out["request_id"], True)
     assert _made(connected) == ["create", "commit"]
