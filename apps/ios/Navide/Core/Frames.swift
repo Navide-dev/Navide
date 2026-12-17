@@ -48,6 +48,18 @@ enum TransportEvent: Equatable {
     case confirmCleared(deviceId: String, confirmId: String, outcome: String)
     /// The computer's record of messages asked about after a restart.
     case dispatchStatuses(reqId: String, items: [DispatchStatus])
+    /// A frame for the agent widget sync, as received (`mobile.ready` included).
+    case widget(String)
+}
+
+/// Frames the agent widget sync reads; errors go to it too, and it ignores reqIds it never sent.
+func isWidgetFrame(_ f: JSONObject) -> Bool {
+    switch str(f["type"]) {
+    case "mobile.ready", "mobile.widgets", "mobile.widgets.changed", "mobile.widgetKey", "mobile.widget.remove.accepted", "error":
+        return true
+    default:
+        return false
+    }
 }
 
 struct AnswerRequest {

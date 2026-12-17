@@ -49,6 +49,8 @@ final class CloudAccount {
     private let store: SecureStore
     /// Called after signing out or deleting the account: the account's data leaves this phone.
     var forget: () -> Void = {}
+    /// Called after signing in or out: the relay session has to carry the new sign-in.
+    var signInChanged: () -> Void = {}
 
     init(transport: CloudTransport, store: SecureStore = SecureStore()) {
         self.transport = transport
@@ -88,6 +90,7 @@ final class CloudAccount {
                                 displayName: str(status["displayName"]) ?? str(login["displayName"]) ?? "")
         store.saveCloudCredential(c)
         credential = c
+        signInChanged()
     }
 
     /// Signs out here at once. The token stays, marked to log out, until the server says
@@ -127,6 +130,7 @@ final class CloudAccount {
         store.clearCloudCredential()
         credential = nil
         forget()
+        signInChanged()
     }
 }
 
