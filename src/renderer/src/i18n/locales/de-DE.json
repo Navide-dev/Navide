@@ -8465,6 +8465,12 @@
       "loadFailed": "Gesicherte Anmeldungen konnten nicht geladen werden.",
       "saved": "Gesichert am {date}",
       "used": "Zuletzt verwendet am {date}",
+      "risk": {
+        "normal": "Standard",
+        "high": "Hohes Risiko"
+      },
+      "add": "Hinzufügen",
+      "edit": "Bearbeiten",
       "delete": "Löschen",
       "confirm": {
         "title": "Diese Anmeldung löschen?",
@@ -8480,7 +8486,9 @@
         "notVerified": "Nicht bestätigt. Es wurde nichts gelöscht.",
         "unavailable": "Der Schlüsselbund ist gerade nicht verfügbar. Es wurde nichts gelöscht.",
         "busy": "Schließe zuerst die bereits offene Bestätigung ab.",
-        "failed": "Die Anmeldung konnte nicht gelöscht werden. Versuche es erneut."
+        "failed": "Die Anmeldung konnte nicht gelöscht werden. Versuche es erneut.",
+        "notChanged": "Nicht bestätigt. Es wurde nichts geändert.",
+        "saveFailed": "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut."
       }
     },
     "pipelineLimits": {

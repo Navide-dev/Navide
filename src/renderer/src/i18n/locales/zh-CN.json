@@ -8465,6 +8465,12 @@
       "loadFailed": "无法加载已保存的账号密码。",
       "saved": "{date} 保存",
       "used": "{date} 使用过",
+      "risk": {
+        "normal": "一般",
+        "high": "高风险"
+      },
+      "add": "添加",
+      "edit": "编辑",
       "delete": "删除",
       "confirm": {
         "title": "删除这组账号密码？",
@@ -8480,7 +8486,9 @@
         "notVerified": "没有通过确认，账号密码没有删除。",
         "unavailable": "钥匙串目前不可用，账号密码没有删除。",
         "busy": "请先完成已打开的确认。",
-        "failed": "无法删除这组账号密码，请再试一次。"
+        "failed": "无法删除这组账号密码，请再试一次。",
+        "notChanged": "未确认，没有更改。",
+        "saveFailed": "没有保存成功，请再试一次。"
       }
     },
     "pipelineLimits": {

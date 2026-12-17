@@ -248,6 +248,10 @@
    "用保存的账号密码登录网站",
    "用保存的账号密码登录{n}个网站"
   ],
+  "plugin.web_credential_use_high": [
+   "用保存的账号密码登录网站",
+   "用保存的账号密码登录{n}个网站"
+  ],
   "plugin.web_credential_enter": [
    "请你到电脑上输入网站的账号密码",
    "请你到电脑上输入{n}个网站的账号密码"
@@ -650,6 +654,7 @@
   "plugin.web_port": "已允许插件操作网页",
   "plugin.browser_write": "已允许 agent 使用会操作网页的工具",
   "plugin.web_credential_use": "已把保存的账号密码填入网站",
+  "plugin.web_credential_use_high": "已把保存的账号密码填入网站",
   "plugin.web_credential_enter": "请到电脑上的窗口输入账号密码",
   "plugin.git_account_add": "已允许插件新增 Git 账号",
   "plugin.git_account_bind": "已允许插件绑定 Git 账号",
@@ -689,6 +694,7 @@
   "account.sign_in": "允许后会在电脑上打开登录分格，登录需要在电脑的浏览器中完成。",
   "plugin.browser_write": "这是 agent 自己提出的，不是你下的指令。这个工具会操作网页（点击、输入、提交）。允许后，这个版本在这个工作区不会再问；插件更新或申请新权限时会再问。可以在设置里撤销。",
   "plugin.web_credential_use": "这是 agent 自己提出的。允许后会把你保存在这台电脑上的账号密码填入这个网站，密码不会显示在这里。",
+  "plugin.web_credential_use_high": "这是 agent 自己提出的。允许后会把你保存在这台电脑上的账号密码填入这个网站，密码不会显示在这里。这是高风险的登录，确认时会要求 Touch ID 或系统密码。",
   "plugin.web_credential_enter": "请到电脑上的窗口输入账号密码，这里无法输入。点“执行”表示你会到电脑上输入；点“不要”会关闭那个窗口。",
   "plugin.web_port": "你的选择会被记住，之后不会再问；可以在设置里更改。",
   "plugin.backend_run": "点“不要”之后，这个版本不会再问；如需更改，可以到设置里允许。",
@@ -1272,6 +1278,11 @@
  "_FAILURE_CODES": {
   "PLUGIN_UPDATE_REQUIRED": "需要先更新 Navide 插件“Plans”，请到“Navide 插件”页更新后再试一次",
   "PLUGIN_TOOL_UNAVAILABLE": "Navide 插件“Plans”已禁用，请到“Navide 插件”页启用后再试一次"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "代填账号密码通知 — 高风险",
+  "line": "分格“{pane}”要代填 {label} 的 {username}（高风险）。",
+  "confirm": "请在电脑上用 Touch ID 或系统密码确认。"
  },
  "settings_registry": {
   "NAMES": {

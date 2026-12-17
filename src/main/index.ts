@@ -69,9 +69,12 @@ import { TerminalStorageOwnerService } from './terminalStorageOwner'
 import { FilePickerHostService } from './filePicker'
 import { CredentialPromptOverlay } from './webCredentials/credentialPromptOverlay'
 import {
+  credentialAddPresenceStrings,
+  credentialEditPresenceStrings,
   credentialPresenceStrings,
   credentialPromptStrings,
   credentialRemovePresenceStrings,
+  credentialRiskPresenceStrings,
   type CredentialPresenceStrings,
 } from './webCredentials/credentialPromptStrings'
 import { registerWebCredentialSettingsIpc } from './webCredentials/webCredentialSettingsIpc'
@@ -6967,6 +6970,21 @@ app.whenReady().then(async () => {
     store: webCredentialStore,
     isAppWindow: (event) => isAppWindowSender(event),
     provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
+    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
+    proveAdd: () => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale())),
+    proveEdit: (origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin)),
+    prompt: (event, request) => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? credentialWindow(null)
+      if (!win) return { done: Promise.resolve(null), close: () => undefined }
+      return credentialPromptOverlay.open({
+        window: win,
+        origin: request.mode === 'edit' ? request.origin : '',
+        canSave: true,
+        dark: currentUiTheme() !== 'light',
+        strings: credentialPromptStrings(currentUiLocale()),
+        ...request,
+      })
+    },
     log: logMain,
   })
   // Settings → App Lock, plus the lock screens themselves (see app-lock-ipc.ts).

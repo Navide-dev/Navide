@@ -8465,6 +8465,12 @@
       "loadFailed": "無法載入已存的帳密。",
       "saved": "{date} 儲存",
       "used": "{date} 使用過",
+      "risk": {
+        "normal": "一般",
+        "high": "高風險"
+      },
+      "add": "新增",
+      "edit": "編輯",
       "delete": "刪除",
       "confirm": {
         "title": "刪除這組帳密？",
@@ -8480,7 +8486,9 @@
         "notVerified": "沒有通過確認，帳密沒有刪除。",
         "unavailable": "鑰匙圈目前無法使用，帳密沒有刪除。",
         "busy": "請先完成已開啟的確認。",
-        "failed": "無法刪除這組帳密，請再試一次。"
+        "failed": "無法刪除這組帳密，請再試一次。",
+        "notChanged": "未確認，沒有變更。",
+        "saveFailed": "沒有儲存成功，請再試一次。"
       }
     },
     "pipelineLimits": {

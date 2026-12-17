@@ -41,6 +41,9 @@ KINDS: frozenset[str] = frozenset({
     "plugin.issue_dispatch", "plugin.issue_spawn",
     "plugin.share_publish", "plugin.share_chat", "plugin.keybindings",
     "plugin.send_to_pane", "plugin.web_credential_use", "plugin.web_credential_enter",
+    # A high-risk saved sign-in: answered on the main window's card only
+    # (change_gate.NOTICE_ONLY_KINDS); chats get a notice without buttons.
+    "plugin.web_credential_use_high",
 })
 ITEMS_MAX = 50
 POLL_S = 0.25

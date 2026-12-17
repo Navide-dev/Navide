@@ -431,6 +431,13 @@
     "sich mit gespeicherten Zugangsdaten bei {n} Websites anmelden"
    ]
   ],
+  "plugin.web_credential_use_high": [
+   "sich mit gespeicherten Zugangsdaten bei einer Website anmelden",
+   [
+    "sich mit gespeicherten Zugangsdaten bei {n} Website anmelden",
+    "sich mit gespeicherten Zugangsdaten bei {n} Websites anmelden"
+   ]
+  ],
   "plugin.web_credential_enter": [
    "Sie die Zugangsdaten für eine Website am Computer eingeben lassen",
    [
@@ -1106,6 +1113,7 @@
   "plugin.web_port": "Plug-in darf Webseiten bedienen",
   "plugin.browser_write": "Agents dürfen ein Tool verwenden, das Webseiten bedient",
   "plugin.web_credential_use": "Gespeicherte Zugangsdaten auf einer Website eingetragen",
+  "plugin.web_credential_use_high": "Gespeicherte Zugangsdaten auf einer Website eingetragen",
   "plugin.web_credential_enter": "Geben Sie die Zugangsdaten im Fenster am Computer ein",
   "plugin.git_account_add": "Plug-in darf ein Git-Konto hinzufügen",
   "plugin.git_account_bind": "Plug-in darf ein Git-Konto verknüpfen",
@@ -1145,6 +1153,7 @@
   "account.sign_in": "„Zulassen“ öffnet einen Anmeldebereich am Computer; die Anmeldung schließen Sie in dessen Browser ab.",
   "plugin.browser_write": "Ein Agent hat das angefragt, nicht Sie. Dieses Tool bedient Webseiten (klickt, tippt, sendet ab). Nach dem Zulassen wird für diese Version in diesem Arbeitsbereich nicht mehr gefragt; nach einem Update oder einer neuen Berechtigung wird erneut gefragt. Sie können es in den Einstellungen widerrufen.",
   "plugin.web_credential_use": "Ein Agent hat das angefragt. Nach dem Zulassen werden die auf diesem Computer gespeicherten Zugangsdaten auf dieser Website eingetragen; das Passwort wird hier nie angezeigt.",
+  "plugin.web_credential_use_high": "Ein Agent hat das angefragt. Nach dem Zulassen werden die auf diesem Computer gespeicherten Zugangsdaten auf dieser Website eingetragen; das Passwort wird hier nie angezeigt. Dies ist eine Anmeldung mit hohem Risiko: Beim Bestätigen werden Touch ID oder Ihr Systempasswort abgefragt.",
   "plugin.web_credential_enter": "Geben Sie die Zugangsdaten im Fenster am Computer ein; hier können sie nicht eingegeben werden. „Ausführen“ heißt, dass Sie sie dort eingeben; „Nicht ausführen“ schließt das Fenster.",
   "plugin.web_port": "Ihre Antwort wird gespeichert und nicht mehr abgefragt; Sie können sie in den Einstellungen ändern.",
   "plugin.backend_run": "Nach einer Ablehnung wird für diese Version nicht mehr gefragt; Sie können es in den Einstellungen zulassen.",
@@ -1728,6 +1737,11 @@
  "_FAILURE_CODES": {
   "PLUGIN_UPDATE_REQUIRED": "das Navide-Plug-in Plans muss aktualisiert werden. Aktualisieren Sie es auf der Seite „Navide-Plug-ins“ und versuchen Sie es dann erneut",
   "PLUGIN_TOOL_UNAVAILABLE": "das Navide-Plug-in Plans ist ausgeschaltet. Schalten Sie es auf der Seite „Navide-Plug-ins“ ein und versuchen Sie es dann erneut"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "Hinweis zum Eintragen von Zugangsdaten — Hohes Risiko",
+  "line": "Bereich „{pane}“ möchte {username} auf {label} eintragen (hohes Risiko).",
+  "confirm": "Bestätigen Sie am Computer mit Touch ID oder Ihrem Systempasswort."
  },
  "settings_registry": {
   "NAMES": {
