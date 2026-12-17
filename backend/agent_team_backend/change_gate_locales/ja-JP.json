@@ -716,7 +716,8 @@
   "plugin.install_file": "ローカルファイルからプラグインをインストールできませんでした"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard をオフにしました。エージェントが実行するコマンドは Guard で確認されなくなります。",
+  "guard.enabled=false": "Guard をオフにしました。エージェントが実行するコマンドは確認されず、プラグインのネットワーク制限と、無人で実行する Webhook の確認も止まります。",
+  "guard.commands_enabled=false": "危険なコマンドの確認をオフにしました。エージェントが実行するコマンドは Guard で確認されなくなります。",
   "agentTeam.yolo=true": "YOLO をオンにしました。今後、どの CLI も権限の確認を求めません。"
  },
  "_LEADS": {
@@ -1260,6 +1261,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "危険なコマンドを確認",
    "agentTeam.yolo": "既定で権限確認をスキップ",
    "agentTeam.cliPermission": "権限確認のスキップ",
    "guard.allow_prefixes": "Guard の許可の例外",

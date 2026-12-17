@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "安全",
     "unavailable": "目前的后端还没有 Navide Guard，更新后请重新启动 Navide。",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "依危险程度与要求来源，用固定规则（不经过 AI）挡下危险的 CLI 动作或先要求确认。即使关闭，终端指令防护也照常运作。"
-    },
     "counts": {
       "critical": "严重 {n}",
       "high": "高 {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "发生错误，请再试一次。"
     },
-    "cancel": "取消"
+    "cancel": "取消",
+    "master": {
+      "title": "Guard 总开关",
+      "descOn": "开着时，下面的保护按各自的设置运作；关闭后全部停用。只能在这台电脑上切换。即使关闭，终端指令防护也照常运作。",
+      "descOff": "已关闭，下面的保护都不起作用。打开后会按下面的设置恢复。即使关闭，终端指令防护也照常运作。"
+    },
+    "commands": {
+      "title": "检查危险指令",
+      "desc": "根据危险程度与请求来源，用固定规则（不经过 AI）拦下危险的 CLI 操作或先要求确认。"
+    },
+    "network": {
+      "title": "Navide 插件网络",
+      "hint": "开启的 Navide 插件只能连接它声明的主机，其他连接一律拒绝并记录。",
+      "empty": "没有可设置的 Navide 插件。"
+    },
+    "webhooks": {
+      "title": "Webhook 无人值守",
+      "hint": "开启的触发器运行时不会停下来等你确认。",
+      "empty": "还没有 Webhook 触发器。"
+    },
+    "place": {
+      "on": "开",
+      "off": "关",
+      "masterOff": "Guard 总开关已关闭，此项目前不起作用",
+      "link": "在 Guard 中设置"
+    },
+    "upgrade": {
+      "keptNetwork": "你的 Navide 插件网络限制照常有效，危险指令检查保持关闭。可以在“设置 › 安全”中调整。"
+    }
   },
   "tour": {
     "progress": "第 {n} / {total} 步",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "无人值守",
       "title": "无人值守",
-      "desc": "默认关闭。这个触发器启动的分格会跳过权限确认。开启时会说明影响。",
       "unsupported": "Windows 暂不支持。",
       "confirmTitle": "开启无人值守之前",
       "skips": "智能体会跳过权限确认，没有人确认它的工具调用。",

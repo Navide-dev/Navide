@@ -557,8 +557,13 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
 
 # What a carried-out change means, said once under the summary the user reads.
 _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
-    ("guard.enabled", False): {"zh-TW": "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。",
-                               "en": "Guard is off; commands agents run are no longer checked by Guard."},
+    ("guard.enabled", False): {"zh-TW": "Guard 已關閉：agent 執行的指令不再檢查，外掛的網路限制停用，"
+                                        "無人值守的 Webhook 也不再經過檢查。",
+                               "en": "Guard is off; commands agents run are no longer checked, plugins' network "
+                                     "limits no longer apply, and unattended webhook runs go unchecked."},
+    ("guard.commands_enabled", False): {"zh-TW": "已關閉危險指令檢查，之後 agent 執行的指令不會再經過 Guard 檢查。",
+                                        "en": "The dangerous-command check is off; commands agents run are no "
+                                              "longer checked by Guard."},
     ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
                                "en": "YOLO is on; no CLI will ask for permission from now on."},
 }

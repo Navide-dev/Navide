@@ -1166,7 +1166,8 @@
   "plugin.install_file": "No se pudo instalar el complemento desde un archivo local"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard está desactivado; Guard ya no revisa los comandos que ejecutan los agentes.",
+  "guard.enabled=false": "Guard está desactivado; ya no se revisan los comandos que ejecutan los agentes, los límites de red de los plugins dejan de aplicarse y las ejecuciones de webhooks sin supervisión ya no se revisan.",
+  "guard.commands_enabled=false": "La revisión de comandos peligrosos está desactivada; Guard ya no revisa los comandos que ejecutan los agentes.",
   "agentTeam.yolo=true": "YOLO está activado; a partir de ahora ninguna CLI pedirá permiso."
  },
  "_LEADS": {
@@ -1710,6 +1711,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "Revisar comandos peligrosos",
    "agentTeam.yolo": "Omitir las solicitudes de permiso de forma predeterminada",
    "agentTeam.cliPermission": "Omisión de permisos",
    "guard.allow_prefixes": "Excepciones de permiso de Guard",

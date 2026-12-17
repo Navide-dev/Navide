@@ -716,7 +716,8 @@
   "plugin.install_file": "Không cài được plugin từ tệp trên máy"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard đã tắt; lệnh agent chạy sẽ không còn được Guard kiểm tra.",
+  "guard.enabled=false": "Guard đã tắt; lệnh agent chạy không còn được kiểm tra, giới hạn mạng của plugin không còn áp dụng, và các lượt chạy webhook không người giám sát cũng không còn được kiểm tra.",
+  "guard.commands_enabled=false": "Kiểm tra lệnh nguy hiểm đã tắt; lệnh agent chạy sẽ không còn được Guard kiểm tra.",
   "agentTeam.yolo=true": "YOLO đã bật; từ giờ không CLI nào hỏi quyền nữa."
  },
  "_LEADS": {
@@ -1260,6 +1261,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "Kiểm tra lệnh nguy hiểm",
    "agentTeam.yolo": "Mặc định bỏ qua lời hỏi quyền",
    "agentTeam.cliPermission": "Bỏ qua quyền",
    "guard.allow_prefixes": "Ngoại lệ cho phép của Guard",

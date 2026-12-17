@@ -353,13 +353,29 @@ def _guard() -> Store:
         from .db_executor import run_in_db_thread
         from .guard import runtime
 
-        return await run_in_db_thread(lambda: runtime.store().enabled())
+        return await run_in_db_thread(lambda: runtime.store().master_enabled())
 
     async def write(value: Any) -> None:
         from .db_executor import run_in_db_thread
         from .guard import runtime
 
         await run_in_db_thread(lambda: runtime.store().set_enabled(bool(value)))
+
+    return Store(read=read, write=write)
+
+
+def _guard_commands() -> Store:
+    async def read() -> Any:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        return await run_in_db_thread(lambda: runtime.store().commands_enabled())
+
+    async def write(value: Any) -> None:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        await run_in_db_thread(lambda: runtime.store().set_commands_enabled(bool(value)))
 
     return Store(read=read, write=write)
 
@@ -590,10 +606,16 @@ def _build() -> list[Spec]:
              _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
              unit="days"),
         Spec("guard.enabled", "Guard", "security", "b", "bool", True,
-             "Guard checks the commands agents run. It can only be switched on this computer, on or off: "
-             "an instruction from a chat is refused; the user's instruction typed into your pane here "
-             "switches it at once; without one the user confirms it in Navide's window.",
+             "Guard's master switch. Off, every protection under it stands down: the commands agents run "
+             "are not checked, plugins' network limits do not apply, and unattended webhook runs go "
+             "unchecked. It can only be switched on this computer, on or off: an instruction from a chat "
+             "is refused; the user's instruction typed into your pane here switches it at once; without "
+             "one the user confirms it in Navide's window.",
              _SECURITY, _guard()),
+        Spec("guard.commands_enabled", "Check dangerous commands", "security", "b", "bool", True,
+             "Under Guard's master switch: whether Guard checks the commands agents run. It does nothing "
+             "while guard.enabled is off. Switched only on this computer, as guard.enabled is.",
+             _SECURITY, _guard_commands()),
         Spec(prompt_skills.LANGUAGE_KEY, "Display language", "appearance", "a", "enum", None,
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
@@ -669,7 +691,8 @@ _LABELS = {
     "pipeline.limits.max_retry_wait_ms": "settings.pipelineLimits.max-wait",
     "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
     "agent_message_log.retention_days": "settings.message-log.retention",
-    "guard.enabled": "guard.enabled.title",
+    "guard.enabled": "guard.master.title",
+    "guard.commands_enabled": "guard.commands.title",
     "agentTeam.resources.diskFreeGb": "settings.limits.disk-free",
     "agentTeam.systemNotifyEnabled": "settings.general.system-notify",
     "agentTeam.voiceInputEnabled": "settings.voice.enabled",
@@ -906,6 +929,7 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
 #: The other card languages name them in change_gate_locales/<code>.json.
 NAMES: dict[str, tuple[str, str]] = {
     "guard.enabled": ("Guard", "Guard"),
+    "guard.commands_enabled": ("檢查危險指令", "Check dangerous commands"),
     "agentTeam.yolo": ("預設略過權限提示", "Skip permission prompts by default"),
     "agentTeam.cliPermission": ("權限略過", "Permission bypass"),
     "guard.allow_prefixes": ("Guard 允許例外", "Guard allow exceptions"),

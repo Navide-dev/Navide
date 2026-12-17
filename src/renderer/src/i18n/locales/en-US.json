@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "Security",
     "unavailable": "Navide Guard is not available from this backend yet. Restart Navide after updating.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it. Even when this is off, terminal command protection keeps working."
-    },
     "counts": {
       "critical": "Critical {n}",
       "high": "High {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "Something went wrong. Try again."
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "master": {
+      "title": "Guard master switch",
+      "descOn": "While on, each protection below follows its own setting; turning it off stops them all. It can only be switched on this computer. Even when this is off, terminal command protection keeps working.",
+      "descOff": "Off, so none of the protections below apply. Turning it on brings back the settings below. Even when this is off, terminal command protection keeps working."
+    },
+    "commands": {
+      "title": "Check dangerous commands",
+      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it."
+    },
+    "network": {
+      "title": "Navide plugin network",
+      "hint": "A Navide plugin switched on here can reach only the hosts it declares; anything else is refused and recorded.",
+      "empty": "No Navide plugins to set."
+    },
+    "webhooks": {
+      "title": "Webhooks run unattended",
+      "hint": "A trigger switched on here runs without stopping to ask you.",
+      "empty": "No webhook triggers yet."
+    },
+    "place": {
+      "on": "On",
+      "off": "Off",
+      "masterOff": "Guard's master switch is off, so this does nothing for now",
+      "link": "Set in Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Your Navide plugins' network limits still apply, and the dangerous-command check stays off. You can change this in Settings › Security."
+    }
   },
   "tour": {
     "progress": "Step {n} of {total}",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "Unattended",
       "title": "Run unattended",
-      "desc": "Off by default. Panes of this trigger's runs skip permission prompts. Turning it on explains what that means.",
       "unsupported": "Not available on Windows yet.",
       "confirmTitle": "Before running unattended",
       "skips": "The agent skips permission prompts. Nobody confirms its tool calls.",

@@ -74,10 +74,18 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            "plugin.web_credential_use", "plugin.web_credential_enter"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
-#: Kinds that lower this machine's protection: their card is the main
-#: window's only, never a chat's, whether or not an instruction came with it.
-#: (Guard switched off is the settings area's own: settings_changes.NEVER_FROM_A_CHAT.)
+#: Kinds that lower a protection under Guard's master switch, as switching
+#: Guard off does (settings_changes.NEVER_FROM_A_CHAT): an instruction that
+#: came from a chat app is refused, and their card is the main window's
+#: only, never a chat's. An instruction typed on this computer carries them
+#: out; a source that is no chat app (the paired Navide app, once it has
+#: one) is not refused here.
 WINDOW_ONLY_KINDS = frozenset({"plugin.network_off", "webhook.unattended_on"})
+#: The receipt sources that are chat apps.
+CHAT_SOURCES = frozenset({"telegram", "discord", "slack"})
+WINDOW_ONLY_REFUSAL = ("this lowers a protection under Guard, which is changed only on this computer: an "
+                       "instruction from a chat cannot do it. Ask the user to tell you in the pane here, or "
+                       "to change it on the Guard page in Settings → Security")
 #: Kinds under a trust area that are not the user's alone: taking a person off
 #: a bot's allowed list is an ordinary removal; letting one in is asked by a card
 #: only the user's press confirms. Other trust kinds stay refused.
@@ -405,6 +413,11 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
             why = f"the instruction could not be used: {checked.detail}"
         else:
             receipt = checked
+    if receipt is not None and kind in WINDOW_ONLY_KINDS and (
+        receipt.source in CHAT_SOURCES or (receipt.chat_ref or {}).get("channel")
+    ):
+        await _audit_refused(kind, actor, targets, WINDOW_ONLY_REFUSAL)
+        return Decision("refuse", WINDOW_ONLY_REFUSAL)
     if receipt is not None and kind in BUTTON_ONLY_KINDS:
         why = "only the user's press on the card confirms this"
     elif receipt is not None:

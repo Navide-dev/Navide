@@ -716,7 +716,8 @@
   "plugin.install_file": "未能从本机文件安装插件"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard 已关闭，之后 agent 执行的指令不再经过 Guard 检查。",
+  "guard.enabled=false": "Guard 已关闭：agent 执行的指令不再检查，插件的网络限制停用，无人值守的 Webhook 也不再经过检查。",
+  "guard.commands_enabled=false": "已关闭危险指令检查，之后 agent 执行的指令不再经过 Guard 检查。",
   "agentTeam.yolo=true": "已开启 YOLO，所有 CLI 之后都不会再询问权限。"
  },
  "_LEADS": {
@@ -1260,6 +1261,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "检查危险指令",
    "agentTeam.yolo": "默认略过权限提示",
    "agentTeam.cliPermission": "权限略过",
    "guard.allow_prefixes": "Guard 允许例外",

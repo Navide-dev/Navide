@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "Sécurité",
     "unavailable": "Navide Guard n’est pas encore disponible avec ce backend. Redémarrez Navide après la mise à jour.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Arrête les actions dangereuses d’une CLI ou demande avant, selon des règles fixes (jamais une IA) qui jugent leur risque et l’origine de la demande. Même désactivé, la protection des commandes du terminal continue de fonctionner."
-    },
     "counts": {
       "critical": "Critique {n}",
       "high": "Élevé {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "Une erreur s’est produite. Réessayez."
     },
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "master": {
+      "title": "Interrupteur principal de Guard",
+      "descOn": "Activé, chaque protection ci-dessous suit son propre réglage ; désactivé, elles s’arrêtent toutes. Il ne se change que sur cet ordinateur. Même désactivé, la protection des commandes du terminal continue de fonctionner.",
+      "descOff": "Désactivé, donc aucune des protections ci-dessous ne s’applique. Le réactiver rétablit les réglages ci-dessous. Même désactivé, la protection des commandes du terminal continue de fonctionner."
+    },
+    "commands": {
+      "title": "Vérifier les commandes dangereuses",
+      "desc": "Bloque ou demande confirmation avant les actions CLI dangereuses, selon des règles fixes (jamais une IA), d’après leur risque et leur origine."
+    },
+    "network": {
+      "title": "Réseau des plugins Navide",
+      "hint": "Un plugin Navide activé ici ne peut joindre que les hôtes qu’il déclare ; le reste est refusé et enregistré.",
+      "empty": "Aucun plugin Navide à régler."
+    },
+    "webhooks": {
+      "title": "Webhooks sans surveillance",
+      "hint": "Un déclencheur activé ici s’exécute sans s’arrêter pour vous demander.",
+      "empty": "Aucun déclencheur de webhook pour l’instant."
+    },
+    "place": {
+      "on": "Activé",
+      "off": "Désactivé",
+      "masterOff": "L’interrupteur principal de Guard est désactivé, cela n’a donc aucun effet pour l’instant",
+      "link": "Régler dans Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Les limites réseau de vos plugins Navide restent en vigueur et la vérification des commandes dangereuses reste désactivée. Vous pouvez changer cela dans Réglages › Sécurité."
+    }
   },
   "tour": {
     "progress": "Étape {n} sur {total}",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "Sans surveillance",
       "title": "Exécuter sans surveillance",
-      "desc": "Désactivé par défaut. Les panneaux des exécutions de ce déclencheur ignorent les demandes d’autorisation. L’activation explique ce que cela implique.",
       "unsupported": "Pas encore disponible sous Windows.",
       "confirmTitle": "Avant d’exécuter sans surveillance",
       "skips": "L’agent ignore les demandes d’autorisation. Personne ne confirme ses appels d’outils.",

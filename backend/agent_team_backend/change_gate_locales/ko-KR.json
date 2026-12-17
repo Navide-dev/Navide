@@ -716,7 +716,8 @@
   "plugin.install_file": "로컬 파일에서 플러그인을 설치하지 못했어요"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard가 꺼졌어요. 이제 agent가 실행하는 명령을 Guard가 검사하지 않아요.",
+  "guard.enabled=false": "Guard가 꺼졌어요. 이제 agent가 실행하는 명령을 검사하지 않고, 플러그인 네트워크 제한과 무인 Webhook 실행 검사도 멈춰요.",
+  "guard.commands_enabled=false": "위험한 명령 검사가 꺼졌어요. 이제 agent가 실행하는 명령을 Guard가 검사하지 않아요.",
   "agentTeam.yolo=true": "YOLO가 켜졌어요. 이제 어떤 CLI도 권한을 묻지 않아요."
  },
  "_LEADS": {
@@ -1260,6 +1261,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "위험한 명령 검사",
    "agentTeam.yolo": "기본적으로 권한 확인 건너뛰기",
    "agentTeam.cliPermission": "권한 확인 건너뛰기",
    "guard.allow_prefixes": "Guard 허용 예외",

@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "Segurança",
     "unavailable": "O Navide Guard ainda não está disponível neste back-end. Reinicie o Navide depois de atualizar.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Impede ou pergunta antes das ações perigosas de uma CLI, com regras fixas (nunca uma AI) que avaliam o risco de cada uma e quem a pediu. Mesmo com esta opção desativada, a proteção de comandos do terminal continua ativa."
-    },
     "counts": {
       "critical": "Crítico {n}",
       "high": "Alto {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "Algo deu errado. Tente novamente."
     },
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "master": {
+      "title": "Chave geral do Guard",
+      "descOn": "Ligada, cada proteção abaixo segue sua própria configuração; desligada, todas param. Só pode ser trocada neste computador. Mesmo desligada, a proteção de comandos do terminal continua funcionando.",
+      "descOff": "Desligada, então nenhuma das proteções abaixo se aplica. Ao ligar, voltam as configurações abaixo. Mesmo desligada, a proteção de comandos do terminal continua funcionando."
+    },
+    "commands": {
+      "title": "Verificar comandos perigosos",
+      "desc": "Bloqueia ou pergunta antes de ações perigosas da CLI, com regras fixas (nunca uma IA), conforme o risco e quem pediu."
+    },
+    "network": {
+      "title": "Rede dos plugins do Navide",
+      "hint": "Um plugin do Navide ligado aqui só acessa os hosts que declara; o resto é recusado e registrado.",
+      "empty": "Nenhum plugin do Navide para configurar."
+    },
+    "webhooks": {
+      "title": "Webhooks sem supervisão",
+      "hint": "Um gatilho ligado aqui é executado sem parar para perguntar a você.",
+      "empty": "Ainda não há gatilhos de webhook."
+    },
+    "place": {
+      "on": "Ligado",
+      "off": "Desligado",
+      "masterOff": "A chave geral do Guard está desligada, então isto não tem efeito por enquanto",
+      "link": "Configurar no Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Os limites de rede dos seus plugins do Navide continuam valendo e a verificação de comandos perigosos continua desligada. Você pode mudar isso em Configurações › Segurança."
+    }
   },
   "tour": {
     "progress": "Etapa {n} de {total}",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "Sem supervisão",
       "title": "Executar sem supervisão",
-      "desc": "Desligado por padrão. Os painéis das execuções deste gatilho pulam os pedidos de permissão. Ao ligar, explicamos o que isso significa.",
       "unsupported": "Ainda não disponível no Windows.",
       "confirmTitle": "Antes de executar sem supervisão",
       "skips": "O agente pula os pedidos de permissão. Ninguém confirma as chamadas de ferramenta dele.",

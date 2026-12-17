@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "安全",
     "unavailable": "目前的後端還沒有 Navide Guard，更新後請重新啟動 Navide。",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "依危險程度與要求來源，用固定規則（不經過 AI）擋下危險的 CLI 動作或先要求確認。即使關閉，終端機指令防護也照常運作。"
-    },
     "counts": {
       "critical": "嚴重 {n}",
       "high": "高 {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "發生錯誤，請再試一次。"
     },
-    "cancel": "取消"
+    "cancel": "取消",
+    "master": {
+      "title": "Guard 總開關",
+      "descOn": "開著時，下面的保護依各自的設定運作；關閉後全部停用。只能在這台電腦上切換。即使關閉，終端機指令防護也照常運作。",
+      "descOff": "已關閉，下面的保護都沒有作用。打開後會照下面的設定恢復。即使關閉，終端機指令防護也照常運作。"
+    },
+    "commands": {
+      "title": "檢查危險指令",
+      "desc": "依危險程度與要求來源，用固定規則（不經過 AI）擋下危險的 CLI 動作或先要求確認。"
+    },
+    "network": {
+      "title": "Navide 外掛網路",
+      "hint": "開啟的 Navide 外掛只能連到它宣告的主機，其他連線一律拒絕並記錄。",
+      "empty": "沒有可設定的 Navide 外掛。"
+    },
+    "webhooks": {
+      "title": "Webhook 無人值守",
+      "hint": "開啟的觸發，執行時不會停下來等你確認。",
+      "empty": "還沒有 Webhook 觸發。"
+    },
+    "place": {
+      "on": "開",
+      "off": "關",
+      "masterOff": "Guard 總開關關閉中，這項目前沒有作用",
+      "link": "在 Guard 設定"
+    },
+    "upgrade": {
+      "keptNetwork": "你的 Navide 外掛網路限制照常有效，危險指令檢查維持關閉。可以在「設定 › 安全」調整。"
+    }
   },
   "tour": {
     "progress": "第 {n} / {total} 步",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "無人值守",
       "title": "無人值守",
-      "desc": "預設關閉。這個觸發開跑的分格會跳過權限確認。開啟時會說明影響。",
       "unsupported": "Windows 目前還不支援。",
       "confirmTitle": "開啟無人值守之前",
       "skips": "agent 會跳過權限確認，沒有人會確認它的工具呼叫。",

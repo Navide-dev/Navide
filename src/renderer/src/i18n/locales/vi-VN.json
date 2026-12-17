@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "Bảo mật",
     "unavailable": "Backend này chưa có Navide Guard. Hãy khởi động lại Navide sau khi cập nhật.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Dừng hoặc hỏi trước các hành động nguy hiểm của CLI, theo quy tắc cố định (không bao giờ là AI) dựa trên mức rủi ro và ai đã yêu cầu. Kể cả khi mục này tắt, bảo vệ lệnh terminal vẫn hoạt động."
-    },
     "counts": {
       "critical": "Nghiêm trọng {n}",
       "high": "Cao {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "Đã xảy ra lỗi. Hãy thử lại."
     },
-    "cancel": "Hủy"
+    "cancel": "Hủy",
+    "master": {
+      "title": "Công tắc chính của Guard",
+      "descOn": "Khi bật, mỗi lớp bảo vệ bên dưới chạy theo cài đặt riêng; tắt thì tất cả dừng lại. Chỉ chuyển được trên máy tính này. Kể cả khi tắt, bảo vệ lệnh terminal vẫn hoạt động.",
+      "descOff": "Đang tắt nên không lớp bảo vệ nào bên dưới có tác dụng. Bật lại sẽ dùng lại các cài đặt bên dưới. Kể cả khi tắt, bảo vệ lệnh terminal vẫn hoạt động."
+    },
+    "commands": {
+      "title": "Kiểm tra lệnh nguy hiểm",
+      "desc": "Chặn hoặc hỏi trước các thao tác CLI nguy hiểm, theo quy tắc cố định (không dùng AI), dựa trên mức rủi ro và ai yêu cầu."
+    },
+    "network": {
+      "title": "Mạng của plugin Navide",
+      "hint": "Plugin Navide được bật ở đây chỉ kết nối được tới các máy chủ nó khai báo; mọi kết nối khác bị từ chối và ghi lại.",
+      "empty": "Không có plugin Navide nào để cài đặt."
+    },
+    "webhooks": {
+      "title": "Webhook không người giám sát",
+      "hint": "Trình kích hoạt được bật ở đây sẽ chạy mà không dừng lại hỏi bạn.",
+      "empty": "Chưa có trình kích hoạt webhook nào."
+    },
+    "place": {
+      "on": "Bật",
+      "off": "Tắt",
+      "masterOff": "Công tắc chính của Guard đang tắt nên mục này hiện không có tác dụng",
+      "link": "Cài đặt trong Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Giới hạn mạng của plugin Navide vẫn có hiệu lực và kiểm tra lệnh nguy hiểm vẫn tắt. Bạn có thể đổi trong Cài đặt › Bảo mật."
+    }
   },
   "tour": {
     "progress": "Bước {n} / {total}",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "Không giám sát",
       "title": "Chạy không giám sát",
-      "desc": "Mặc định tắt. Các pane của lượt chạy từ trigger này bỏ qua hỏi quyền. Khi bật sẽ giải thích ý nghĩa.",
       "unsupported": "Chưa có trên Windows.",
       "confirmTitle": "Trước khi chạy không giám sát",
       "skips": "Agent bỏ qua hỏi quyền. Không ai xác nhận các lệnh gọi công cụ của nó.",

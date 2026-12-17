@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import {
   startBackend,
   setBackendDisabledBuiltinsProvider,
+  setBackendNetworkStrictProvider,
   getResolvedUserPath,
   getFreshResolvedUserPath,
   warmRegistryPath,
@@ -86,6 +87,7 @@ import { WorkbenchSourceStore } from './plugins/workbenchSourceStore'
 import { FAIL_CLOSED_EXECUTION_POLICY, type ExecutionPolicySnapshot } from './plugins/executionPolicy'
 import { PluginFactoryOptOutStore } from './plugins/pluginFactoryOptOutStore'
 import { BuiltinRemovedEarlierStore, migrateBuiltinRemovalsToDisabled, PluginDisabledStore } from './plugins/pluginDisabledStore'
+import { PluginNetworkStrictStore } from './plugins/pluginNetworkStrictStore'
 import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler'
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
@@ -1396,6 +1398,8 @@ frontendPluginManager.setDisabledPluginResolver((pluginId) => pluginDisabledSwit
 // Every backend start learns the disabled built-ins from its spawn env, so it
 // refuses Plans work even before this Host session registers.
 setBackendDisabledBuiltinsProvider(() => frontendPluginManager.listDisabledBuiltinPlugins())
+// Guard's upgrade reads which plugins keep their network limit (backend.ts).
+setBackendNetworkStrictProvider(() => new PluginNetworkStrictStore(pluginsRoot()).list())
 // Built-ins can no longer be removed, only disabled. A Git or Mini-IDE removal
 // an earlier version recorded becomes Disabled here, before anything loads: the
 // bundled package comes back, off, with Enable one click away. That removal

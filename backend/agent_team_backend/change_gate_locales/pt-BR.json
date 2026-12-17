@@ -1166,7 +1166,8 @@
   "plugin.install_file": "Não foi possível instalar o plugin a partir de um arquivo local"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "O Guard está desligado; os comandos que os agents executam não são mais verificados pelo Guard.",
+  "guard.enabled=false": "O Guard está desligado; os comandos que os agents executam não são mais verificados, os limites de rede dos plugins deixam de valer e as execuções de webhook sem supervisão não são mais verificadas.",
+  "guard.commands_enabled=false": "A verificação de comandos perigosos está desligada; os comandos que os agents executam não são mais verificados pelo Guard.",
   "agentTeam.yolo=true": "O YOLO está ligado; nenhuma CLI vai pedir permissão a partir de agora."
  },
  "_LEADS": {
@@ -1710,6 +1711,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "Verificar comandos perigosos",
    "agentTeam.yolo": "Pular pedidos de permissão por padrão",
    "agentTeam.cliPermission": "Ignorar permissões",
    "guard.allow_prefixes": "Exceções de permissão do Guard",

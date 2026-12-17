@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "Sicherheit",
     "unavailable": "Navide Guard ist über dieses Backend noch nicht verfügbar. Starten Sie Navide nach dem Update neu.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie einer AI), die beurteilen, wie riskant eine Aktion ist und wer sie angefordert hat. Auch wenn dies aus ist, arbeitet der Schutz vor Terminalbefehlen weiter."
-    },
     "counts": {
       "critical": "Kritisch {n}",
       "high": "Hoch {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "Etwas ist schiefgelaufen. Versuchen Sie es erneut."
     },
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "master": {
+      "title": "Guard-Hauptschalter",
+      "descOn": "Eingeschaltet folgt jeder Schutz unten seiner eigenen Einstellung; ausgeschaltet stoppen alle. Umschalten nur auf diesem Computer. Auch wenn er aus ist, bleibt der Schutz für Terminalbefehle aktiv.",
+      "descOff": "Aus, daher gilt keiner der Schutzmechanismen unten. Beim Einschalten gelten wieder die Einstellungen unten. Auch wenn er aus ist, bleibt der Schutz für Terminalbefehle aktiv."
+    },
+    "commands": {
+      "title": "Gefährliche Befehle prüfen",
+      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie per KI), je nach Risiko und Auftraggeber."
+    },
+    "network": {
+      "title": "Navide-Plugin-Netzwerk",
+      "hint": "Ein hier eingeschaltetes Navide-Plugin erreicht nur die Hosts, die es angibt; alles andere wird abgelehnt und protokolliert.",
+      "empty": "Keine Navide-Plugins zum Einstellen."
+    },
+    "webhooks": {
+      "title": "Webhooks unbeaufsichtigt",
+      "hint": "Ein hier eingeschalteter Trigger läuft, ohne anzuhalten und dich zu fragen.",
+      "empty": "Noch keine Webhook-Trigger."
+    },
+    "place": {
+      "on": "An",
+      "off": "Aus",
+      "masterOff": "Der Guard-Hauptschalter ist aus, daher wirkt dies gerade nicht",
+      "link": "In Guard einstellen"
+    },
+    "upgrade": {
+      "keptNetwork": "Die Netzwerkgrenzen deiner Navide-Plugins gelten weiter, und die Prüfung gefährlicher Befehle bleibt aus. Ändern kannst du das unter Einstellungen › Sicherheit."
+    }
   },
   "tour": {
     "progress": "Schritt {n} von {total}",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "Unbeaufsichtigt",
       "title": "Unbeaufsichtigt ausführen",
-      "desc": "Standardmäßig aus. Panes der Läufe dieses Triggers überspringen Berechtigungsabfragen. Beim Einschalten wird erklärt, was das bedeutet.",
       "unsupported": "Unter Windows noch nicht verfügbar.",
       "confirmTitle": "Bevor du unbeaufsichtigt ausführst",
       "skips": "Der Agent überspringt Berechtigungsabfragen. Niemand bestätigt seine Tool-Aufrufe.",
