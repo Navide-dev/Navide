@@ -1680,7 +1680,8 @@ class MobileSettings:
         finally:
             self._carding.discard(f"gate:{request_id}")
 
-    async def _gate_answer(self, card: Card, approve: bool, selected: list[str] | None) -> tuple[str, str]:
+    async def _gate_answer(self, card: Card, approve: bool, selected: list[str] | None,
+                           phone_id: str) -> tuple[str, str]:
         """A phone's answer to an agent's change request, decided as the
         window's or a chat's press is: the first decision wins."""
         from . import change_gate
@@ -1688,7 +1689,7 @@ class MobileSettings:
         chosen = None if selected is None else [card.gate_items[i] for i in selected]
         card.answering.append(approve)
         try:
-            out = await change_gate.decide(card.gate_id, approve, chosen)
+            out = await change_gate.decide(card.gate_id, approve, chosen, decided_by=f"mobile:{phone_id}")
         finally:
             card.answering.remove(approve)
         if not out.get("ok"):
@@ -1743,7 +1744,7 @@ class MobileSettings:
             return "refused", verdict
         approve = decision == "approve"
         if card.gate_id:
-            return await self._gate_answer(card, approve, selected)
+            return await self._gate_answer(card, approve, selected, phone_id)
         if card.approval_id:
             from . import settings_changes
 
@@ -1783,9 +1784,41 @@ class MobileSettings:
 
     def on_connected(self) -> None:
         """A new connection: phones re-list on reconnect, so the baseline is
-        re-read and nothing is pushed for what changed while away."""
+        re-read and nothing is pushed for what changed while away. Open cards
+        go out again (resend_open)."""
         self._last_values = None
         self.mark_dirty()
+        self._spawn(self.resend_open())
+
+    async def resend_open(self) -> None:
+        """The relay keeps cards in memory only, and a request filed while the
+        link was down has none: every card still open goes out again under its
+        own confirmId (the relay and the phone keep one card per id), and every
+        pending request without a card gets one. Decided and expired ones are
+        left out."""
+        from . import change_gate, settings_changes
+
+        if not self._connected():
+            return
+        now_ms = int(time.time() * 1000)
+        for card in list(self.cards.values()):
+            if card.expires_at <= now_ms:
+                continue
+            if card.gate_id:
+                rec = change_gate.requests.get(card.gate_id)
+                if rec is None or rec.status != "pending":
+                    continue
+            if card.approval_id:
+                record = settings_changes.requests.get(card.approval_id)
+                if record is None or record.get("status") != "pending":
+                    continue
+            if self.cards.get(card.confirm_id) is card:
+                await self._send_retrying("mobile.confirm", card.payload())
+        for rec in change_gate.requests.pending():
+            if rec.window:
+                await self.on_gate_event(rec.public())
+        for record in settings_changes.requests.pending():
+            await self.on_settings_event(settings_changes.REQUEST_EVENT, record)
 
     async def push_changes(self) -> None:
         """Send ``mobile.settings.changed`` for every value that differs from

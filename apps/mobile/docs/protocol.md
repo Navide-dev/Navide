@@ -402,6 +402,10 @@ A card is what the user's private chat would get with buttons:
 sent again after `mobile.ready`; `{type:"mobile.confirm.cleared", deviceId, confirmId, outcome}`
 (`outcome` `approved`, `rejected`, `expired`, `decided_elsewhere`) removes one.
 A card can be decided in the window on the computer too; the first decision wins.
+Each time the computer's link to the server comes back, it sends every card
+still open again under the same `confirmId`, and a card for each request filed
+while it was away; decided and expired ones are not sent. The phone keeps one
+card per `confirmId`: a card it already has replaces itself, never a second.
 
 Two kinds of card share this frame, told apart by `confirmId`:
 

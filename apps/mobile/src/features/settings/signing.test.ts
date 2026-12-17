@@ -2,7 +2,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { verify } from '../../identity/keys.ts'
-import { settingsViewMessage, unpairMessage, verifySettingsView, type SettingsViewFields, type UnpairFields } from './signing.ts'
+import {
+  confirmAnswerMessage,
+  confirmDigest,
+  settingsViewMessage,
+  unpairMessage,
+  verifySettingsView,
+  type ConfirmDecision,
+  type ConfirmItem,
+  type SettingsViewFields,
+  type UnpairFields,
+} from './signing.ts'
 
 const vectors = JSON.parse(
   readFileSync(new URL('../../../../android/app/src/test/resources/settings-signing-vectors.json', import.meta.url), 'utf8'),
@@ -38,4 +48,47 @@ test('the unpair vector verifies with the phone key, only for its own computer a
   assert.equal(verify(c.publicKey, unpairMessage(c.inputs), c.signature), true)
   assert.equal(verify(c.publicKey, unpairMessage({ ...c.inputs, deviceId: 'device-test-2' }), c.signature), false)
   assert.equal(verify(c.publicKey, unpairMessage({ ...c.inputs, pairingId: 'AAAAAAAAAAAAAAAAAAAAAA' }), c.signature), false)
+})
+
+interface ConfirmInputs {
+  confirmId: string
+  phoneId: string
+  deviceId: string
+  decision: ConfirmDecision
+  sentAt: number
+  title: string
+  body: string
+  items: ConfirmItem[]
+  expiresAt: number
+  selected?: string[]
+}
+
+const confirms = vectors.cases.filter((v) => v.kind === 'confirm' || v.kind === 'confirmPick') as unknown as {
+  name: string
+  kind: string
+  inputs: ConfirmInputs
+  confirmDigest: string
+  message: string
+  signature: string
+  publicKey: string
+}[]
+
+for (const c of confirms) {
+  test(`confirm vector: ${c.name}`, () => {
+    const i = c.inputs
+    const digest = confirmDigest(i.title, i.body, i.items, i.expiresAt)
+    assert.equal(digest, c.confirmDigest)
+    const message = confirmAnswerMessage({ ...i, digest })
+    assert.equal(new TextDecoder().decode(message), c.message)
+    assert.equal(verify(c.publicKey, message, c.signature), true)
+  })
+}
+
+test('a partial approval signs v2 and binds the ticked items', () => {
+  const c = confirms.find((v) => v.kind === 'confirmPick')
+  assert.ok(c && c.message.startsWith('navide/mobile-confirm/v2\n'))
+  const i = c.inputs
+  const digest = confirmDigest(i.title, i.body, i.items, i.expiresAt)
+  assert.equal(verify(c.publicKey, confirmAnswerMessage({ ...i, digest, selected: ['i0'] }), c.signature), false)
+  assert.equal(verify(c.publicKey, confirmAnswerMessage({ ...i, digest, selected: undefined }), c.signature), false)
 })

@@ -231,6 +231,43 @@
       "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
     },
     {
+      "name": "confirm approving the ticked items only (v2)",
+      "kind": "confirmPick",
+      "inputs": {
+        "confirmId": "gate:confirm-4",
+        "phoneId": "phone-test-1",
+        "deviceId": "device-test-1",
+        "decision": "approve",
+        "sentAt": 1700000000204,
+        "title": "lead asks to delete 3 scheduled jobs",
+        "body": "Reason: cleanup",
+        "items": [
+          {
+            "id": "i0",
+            "label": "Nightly build"
+          },
+          {
+            "id": "i1",
+            "label": "Weekly report"
+          },
+          {
+            "id": "i2",
+            "label": "Backup"
+          }
+        ],
+        "expiresAt": 1700000300004,
+        "selected": [
+          "i0",
+          "i2"
+        ]
+      },
+      "digestInput": "lead asks to delete 3 scheduled jobs\nReason: cleanup\ni0\tNightly build\ni1\tWeekly report\ni2\tBackup\n1700000300004",
+      "confirmDigest": "710f31928cc24291278185e07b02cf6120fdc1cddd091dc21d1dca0921814114",
+      "message": "navide/mobile-confirm/v2\ngate:confirm-4\nphone-test-1\ndevice-test-1\napprove\n1700000000204\n710f31928cc24291278185e07b02cf6120fdc1cddd091dc21d1dca0921814114\ni0,i2",
+      "signature": "6IqP5VVQLF2w5aA-tY03XIcX9KY6Grqj-gTcWl5IUcaYt-f6mXzzfD9LbD3iWJJxSLLwyGJn6QRJhpO9nEXDCQ",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+    },
+    {
       "name": "view catalog with reqId",
       "kind": "view",
       "inputs": {

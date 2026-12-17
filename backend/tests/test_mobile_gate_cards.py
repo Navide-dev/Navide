@@ -358,3 +358,133 @@ async def test_revoke_all_with_no_link_is_refused(link, phone_key, shares) -> No
 async def test_revoke_all_is_a_tier_b_action_in_the_share_group(link, phone_key) -> None:
     action = mobile_settings.action_by_id("share.revoke_all")
     assert action is not None and action.tier == "b" and action.card is not None
+
+
+# ── a new connection sends the open cards again ───────────────────────────
+
+
+async def _reconnect(link) -> list[dict]:
+    """The link comes back: what mobile.confirm frames it sends."""
+    before = len(link.sent)
+    link._mobile_settings.on_connected()
+    await link._mobile_settings.drain()
+    return [p for t, p in link.sent[before:] if t == "mobile.confirm"]
+
+
+async def test_a_reconnect_sends_the_pending_cards_again_only(gate, link, phone_key) -> None:
+    kept = await _request([])
+    decided = await _request([])
+    first = {c["confirmId"]: c for c in _gate_cards(link)}
+    await change_gate.decide(decided, True)
+    again = await _reconnect(link)
+    assert len(again) == 1
+    [card] = again
+    assert card in first.values()  # the same card, under the same confirmId
+    assert link._mobile_settings.cards[card["confirmId"]].gate_id == kept
+
+
+async def test_repeated_reconnects_make_no_new_cards(gate, link, phone_key) -> None:
+    await _request([])
+    [card] = _gate_cards(link)
+    for _ in range(3):
+        again = await _reconnect(link)
+        assert again == [card]
+    assert len(link._mobile_settings.cards) == 1
+
+
+async def test_a_request_filed_while_away_gets_its_card_on_reconnect(gate, link, phone_key) -> None:
+    link._ws = None
+    await _request([])
+    assert _gate_cards(link) == []
+    link._ws = object()
+    [card] = await _reconnect(link)
+    assert card["confirmId"].startswith("gate:")
+    assert (await _reconnect(link)) == [card]
+
+
+async def test_a_request_expired_while_away_gets_no_card(gate, link, phone_key) -> None:
+    link._ws = None
+    await change_gate.authorize(_actor(), "scheduler.delete", "x", [{"id": "job-1"}], "/ws",
+                                apply=_applier([]), ttl_s=0.2)
+    await asyncio.sleep(0.4)
+    link._ws = object()
+    assert await _reconnect(link) == []
+
+
+async def test_settings_cards_are_sent_again_too(gate, link, phone_key) -> None:
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    [card] = _sent(link, "mobile.confirm")
+    assert await _reconnect(link) == [card]
+    # A settings request filed while away gets its card on reconnect.
+    link._ws = None
+    await changes.propose("agentTeam.loopFailoverResume", True, actor={"kind": "pane", "pane": "lead"}, reason="r")
+    link._ws = object()
+    again = await _reconnect(link)
+    assert len(again) == 2 and card in again
+    assert len({c["confirmId"] for c in again}) == 2
+
+
+# ── who decided, in the audit ─────────────────────────────────────────────
+
+
+def _audit_rows(rid: str) -> list[dict]:
+    return [r for r in change_gate.audit().recent(50) if r["request_id"] == rid]
+
+
+async def test_the_window_records_desktop(gate, link, phone_key, monkeypatch) -> None:
+    from agent_team_backend import app, change_gate_ws
+
+    monkeypatch.setattr(app, "is_main_window", lambda _s: True)
+    sent: list[dict] = []
+
+    class Session:
+        async def send_json(self, msg: dict) -> None:
+            sent.append(msg)
+
+    applied: list = []
+    rid = await _request(applied)
+    await change_gate_ws.ws_request_decide(Session(), "m-1", "change_gate.request.decide",
+                                           {"request_id": rid, "approve": True})
+    assert applied == ["job-1"]
+    assert [r["decided_by"] for r in _audit_rows(rid)] == ["desktop"]
+
+
+async def test_a_chat_button_records_its_chat(gate, link, phone_key) -> None:
+    rid = await _request([], [{"id": "a"}, {"id": "b"}])
+    rec = change_gate.requests.get(rid)
+    rec.chat_ref = dict(TG)
+    await change_gate.resend_in_chat(lambda ref: ref is rec.chat_ref)
+    await change_gate.cards_sent()
+    token = next(t for t, d in rec.button_tokens.items() if d == "reject")
+    await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=TG)
+    rows = _audit_rows(rid)
+    assert len(rows) == 2 and {r["decided_by"] for r in rows} == {"telegram:42"}
+
+
+async def test_the_phone_records_itself(gate, link, phone_key) -> None:
+    rid = await _request([], [{"id": f"job-{n}"} for n in range(2)])
+    [card] = _gate_cards(link)
+    await link._mobile_settings.on_confirm_answer(_pick_frame(phone_key, card, ["i1"]))
+    rows = {r["target_id"]: r for r in _audit_rows(rid)}
+    assert rows["job-1"]["status"] == "confirmed" and rows["job-0"]["status"] == "rejected"
+    assert {r["decided_by"] for r in rows.values()} == {f"mobile:{PHONE}"}
+
+
+async def test_without_a_decider_the_audit_row_is_as_before(gate, link) -> None:
+    rid = await _request([])
+    await change_gate.decide(rid, True)
+    [row] = _audit_rows(rid)
+    assert "decided_by" not in row and set(row) == {
+        "id", "ts", "kind", "target_id", "label", "before", "after", "actor", "instruction", "status",
+        "request_id"}
+
+
+def test_an_audit_kept_before_decided_by_is_upgraded(tmp_path) -> None:
+    from agent_team_backend.db import Database
+
+    db = Database(tmp_path / "old.db")
+    db.migrate(change_gate._COMPONENT, 1, change_gate._create_schema)
+    audit = change_gate.ChangeAudit(db)
+    audit.add(kind="k", target_id="t", label="", before=None, after=None, actor={}, instruction={},
+              status="confirmed", request_id="r", decided_by="desktop")
+    assert audit.recent(1)[0]["decided_by"] == "desktop"
