@@ -1022,7 +1022,8 @@ rotation replaces only `K` and the data key pair.
    holds no grant for it 24 hours
    later shows a notice in place of each agent widget's content saying it
    needs to sync again (wording and look to be approved with a mockup
-   first), and drops the notice once it has synced the new epoch. A phone that is left out (it got
+   first), and drops the notice as soon as it has changed over to the new
+   `K` (before the catch-up arrives). A phone that is left out (it got
    no grant) gets `signed_out` or 4401 anyway: it already lost access.
 7. **Writers change over.** A value sealed for an old epoch gets
    `stale_key`; the writer checks the notice (signature and a higher `ke`,
