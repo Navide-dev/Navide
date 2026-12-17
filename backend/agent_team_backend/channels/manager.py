@@ -6855,6 +6855,11 @@ class ChannelManager:
                                  buttons: list[tuple[str, str]] | None = None, *,
                                  keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
         """Returns how many chats it reached."""
+        chats = self._pane_chats(pane_id, workspace_path, parent_pane_id)
+        return await self._send_notice(chats, text, buttons, "a pane notice", keep=keep, kept_text=kept_text)
+
+    def _pane_chats(self, pane_id: str, workspace_path: str, parent_pane_id: str) -> list[Binding]:
+        """The direct chats bound to the pane, its commander or its workspace, each once."""
         parent = self._seams.resolve_pane(parent_pane_id) if parent_pane_id else ""
         seen: set[str] = set()
         chats: list[Binding] = []
@@ -6868,7 +6873,7 @@ class ChannelManager:
                 continue
             seen.add(chat)
             chats.append(b)
-        return await self._send_notice(chats, text, buttons, "a pane notice", keep=keep, kept_text=kept_text)
+        return chats
 
     async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
                            what: str, *, keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
@@ -7402,6 +7407,20 @@ class ChannelManager:
             await self._relay_awaiting(pane_id, loc, child, only_if_changed)
         finally:
             self._awaiting_busy.discard(pane_id)
+
+    async def relay_pane_menu(self, pane_id: str, loc: Location) -> None:
+        """The menu a pane is parked on, sent to ``loc`` as the card a chat's own run gets
+        (_post_awaiting), for a pane no run from a chat watches: a rescue notice's pane,
+        which neither Bring back nor a reclaim can move off a menu only the user answers."""
+        if self._seams.pane_state(pane_id).get("display_status") == "awaiting":
+            await self._post_awaiting(pane_id, loc)
+
+    async def relay_pane_menu_to_chats(self, pane_id: str, workspace_path: str, parent_pane_id: str) -> None:
+        """relay_pane_menu to the first chat a pane notice reaches (_notify_pane_chats):
+        one card, since a pane keeps one live answer request (_retire_relay)."""
+        chats = self._pane_chats(pane_id, workspace_path, parent_pane_id)
+        if chats:
+            await self.relay_pane_menu(pane_id, chats[0].location())
 
     async def _follow_up(self, pane_id: str, loc: Location, child: str) -> None:
         """After an answer, relay the pane's next prompt even with no run probing it."""

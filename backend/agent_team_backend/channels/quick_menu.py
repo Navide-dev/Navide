@@ -1426,6 +1426,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "信任資料夾提示",
         "hung-busy": "很久沒有輸出",
         "quota": "額度用完，等重置",
+        "resume-menu": "停在選單等回答",
     },
     "en-US": {
         "exited": "CLI has exited",
@@ -1439,6 +1440,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "Folder trust prompt",
         "hung-busy": "No output for a long time",
         "quota": "Out of usage, waiting for reset",
+        "resume-menu": "Stopped on a menu, waiting for an answer",
     },
     "ja-JP": {
         "exited": "CLI が終了",
@@ -1452,6 +1454,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "フォルダ信頼の確認",
         "hung-busy": "長時間出力なし",
         "quota": "使用量切れ、リセット待ち",
+        "resume-menu": "メニューで回答待ち",
     },
     "zh-CN": {
         "exited": "CLI 已退出",
@@ -1465,6 +1468,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "信任文件夹提示",
         "hung-busy": "很久没有输出",
         "quota": "额度用完，等重置",
+        "resume-menu": "停在菜单等回答",
     },
     "ko-KR": {
         "exited": "CLI 종료됨",
@@ -1478,6 +1482,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "폴더 신뢰 확인",
         "hung-busy": "오랫동안 출력 없음",
         "quota": "사용량 소진, 초기화 대기",
+        "resume-menu": "메뉴에서 응답 대기 중",
     },
     "es-ES": {
         "exited": "La CLI se cerró",
@@ -1491,6 +1496,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "Aviso de confianza en la carpeta",
         "hung-busy": "Sin salida desde hace mucho",
         "quota": "Sin uso disponible, esperando el reinicio",
+        "resume-menu": "Detenido en un menú, esperando respuesta",
     },
     "fr-FR": {
         "exited": "La CLI s’est fermée",
@@ -1504,6 +1510,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "Invite de confiance du dossier",
         "hung-busy": "Aucune sortie depuis longtemps",
         "quota": "Quota épuisé, en attente de réinitialisation",
+        "resume-menu": "Arrêté sur un menu, en attente d’une réponse",
     },
     "de-DE": {
         "exited": "CLI wurde beendet",
@@ -1517,6 +1524,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "Ordner-Vertrauensabfrage",
         "hung-busy": "Lange keine Ausgabe",
         "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung",
+        "resume-menu": "Wartet im Menü auf eine Antwort",
     },
     "pt-BR": {
         "exited": "A CLI foi encerrada",
@@ -1530,6 +1538,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "Aviso de confiança na pasta",
         "hung-busy": "Sem saída há muito tempo",
         "quota": "Sem uso disponível, aguardando o reinício",
+        "resume-menu": "Parado em um menu, aguardando resposta",
     },
     "ru-RU": {
         "exited": "CLI завершился",
@@ -1543,6 +1552,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "Запрос доверия к папке",
         "hung-busy": "Давно нет вывода",
         "quota": "Лимит исчерпан, ждём сброса",
+        "resume-menu": "Остановлен на меню, ждёт ответа",
     },
     "vi-VN": {
         "exited": "CLI đã thoát",
@@ -1556,6 +1566,7 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "trust-folder": "Hỏi tin cậy thư mục",
         "hung-busy": "Lâu không có đầu ra",
         "quota": "Hết hạn mức, chờ đặt lại",
+        "resume-menu": "Dừng ở menu, chờ trả lời",
     },
 }
 RESCUE_PROBLEM_SEPARATOR: dict[str, str] = {

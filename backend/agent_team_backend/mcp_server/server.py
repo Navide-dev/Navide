@@ -7099,7 +7099,8 @@ def _human_only_refusal(action: str, args: dict[str, Any] | None) -> dict[str, A
         error = "ui.pane.sendKeys answers a pane's prompt; only the user can do that, at the computer"
     elif action == "ui.pane.reclaim" and (args or {}).get("force"):
         # Closes a pane past its guards: only a stopped webhook run's own
-        # panes, from the backend (webhook_service._stop_run).
+        # panes, from the backend (webhook_service._stop_run), and a chat's
+        # "Reclaim anyway" (channels/notice_actions).
         error = "ui.pane.reclaim with force is the backend's, for a stopped webhook run's panes"
     elif action == "ui.settings.yolo" and (args or {}).get("yolo") is True:
         error = "turning the permission bypass on goes through cli_permission_settings(yolo=true), which asks the user"

@@ -196,7 +196,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, screenShowsLiveShells, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, chatForcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, screenShowsLiveShells, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -269,7 +269,7 @@ import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnost
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
-import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
+import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueTellDue, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -12195,6 +12195,9 @@ const rescueSeen = new Map<string, { key: string; since: number; told: boolean; 
  *  when first seen ended before the window opened: it is listed, not revived. */
 const rescueSeenRunning = new Set<string>()
 const rescueDeadAtLoad = new Set<string>()
+/** By workspace and name, which outlive a pane id: the user-only findings
+ *  last told (rescueTellDue). */
+const rescueTold = new Map<string, { finding: string; at: number }>()
 /** Per pane: when the watch rescued it, for the back-off (rescueAllowed). */
 const rescueAttempts = new Map<string, number[]>()
 let rescueSweeping = false
@@ -12314,7 +12317,9 @@ async function sweepPanesForRescue(): Promise<void> {
         }
       } else if ((row.needsUser.length || row.suggestClose) && !seen.told) {
         seen.told = true
-        recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
+        if (rescueTellDue(rescueTold, `${pane.workspacePath}\u0000${paneRescueName(pane)}`, key, now)) {
+          recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
+        }
       }
     }
   } catch (e) {
@@ -15210,10 +15215,15 @@ registerCommand('ui.pane.reclaim', async (args) => {
   const ids = reclaimRequestPaneIds(args)
   if (!ids.length) throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))
   const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
-  // `force` comes only from the backend stopping a webhook run whose pane is
-  // still on a prompt nobody answered (ui_invoke refuses it to agents).
-  if ((args as { force?: unknown } | undefined)?.force === true) {
+  // `force` comes only from the backend (ui_invoke refuses it to agents): true
+  // when it stops a webhook run whose pane is still on a prompt nobody
+  // answered, "chat" for a chat's "Reclaim anyway" on a pane on a menu or on
+  // screen (chatForcedReclaimBlockedBy).
+  const force = (args as { force?: unknown } | undefined)?.force
+  if (force === true) {
     await reclaimPanesNow(ids, false, outcome, undefined, true)
+  } else if (force === 'chat') {
+    await reclaimPanesNow(ids, false, outcome, undefined, 'chat')
   } else {
     await reclaimPanesNow(ids, false, outcome, 'agent')
   }
@@ -26384,7 +26394,7 @@ interface ReclaimOutcome {
  *  `source`, set only by an agent's request (ui.pane.reclaim), lets a
  *  long-running dispatched pane write three lines first (S5b); a reclaim the
  *  user clicked passes none and never waits. */
-async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force = false): Promise<number> {
+async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force: boolean | 'chat' = false): Promise<number> {
   const targets = paneIds ?? reclaimableNowIds.value
   let reclaimed = 0
   for (const paneId of targets) {
@@ -26396,7 +26406,9 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
       outcome?.refused.push({ paneId, reason: 'not-found' })
       continue
     }
-    const blocked = force
+    const blocked = force === 'chat'
+      ? chatForcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
+      : force
       ? forcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
       : named
         ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())

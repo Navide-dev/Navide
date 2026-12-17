@@ -303,10 +303,125 @@ async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat
     await press(dm, reclaim)
     assert window["asked"][-1]["action"] == "ui.pane.reclaim"
     assert window["asked"][-1]["args"] == {"paneId": "pane-dm"}
-    assert last(dm) == notice_text.text("zh-TW", "reclaim_refused", pane="api")
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_refused_running", pane="api")
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
     await press(dm, reclaim)
     assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
+
+
+MENU_OPTIONS = ["Resume from summary (instant, recommended)", "Resume full session as-is"]
+
+
+def _on_menu(dm: Env, pane_id: str = "pane-dm") -> None:
+    """The pane parked on Claude Code's resume-from-summary menu."""
+    dm.fake.states[pane_id] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    dm.fake.kind = "question"
+    dm.fake.prompt = "This session is 12h 3m old and 354.4k tokens."
+    dm.fake.options = list(MENU_OPTIONS)
+
+
+def test_the_resume_menu_has_a_label_in_every_language() -> None:
+    from agent_team_backend.channels import quick_menu
+
+    for lang in quick_menu.STRINGS:
+        assert quick_menu.rescue_problems_text(lang, ["resume-menu"]), lang
+
+
+async def test_a_pane_on_a_menu_says_why_it_is_not_back_and_its_menu_is_sent_to_answer(dm: Env, window) -> None:
+    # 12-17: "還沒接回（-）" with the menu nowhere in the chat: nothing to press but a
+    # rescue that cannot answer a menu and a reclaim that a menu refuses.
+    _on_menu(dm)
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "problems": ["resume-menu"], "needsUser": ["resume-menu"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    texts = dm.tg.texts()
+    assert notice_text.text("zh-TW", "rescue_not_yet", pane="api", why="停在選單等回答") in texts
+    assert not any("（-）" in t for t in texts)
+    menu = texts[-1]
+    assert menu.startswith("⏸ 分格需要確認")
+    assert [label for label, _ in card(dm, menu)] == [f"1. {MENU_OPTIONS[0]}"[:40], f"2. {MENU_OPTIONS[1]}"]
+
+
+async def test_a_pane_not_on_a_menu_gets_no_menu_card(dm: Env, window) -> None:
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert not any(t.startswith("⏸ 分格需要確認") for t in dm.tg.texts())
+
+
+async def test_the_watchs_notice_of_a_pane_on_a_menu_sends_its_menu_too(dm: Env, window, tmp_path,
+                                                                         monkeypatch) -> None:
+    from agent_team_backend import pane_rescue
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(pane_rescue, "_last_notice", {})
+    monkeypatch.setattr(pane_rescue, "_last_told", {})
+    _on_menu(dm)
+    await pane_rescue.record({"trigger": "auto", "pane_id": "pane-dm", "name": "api", "workspace_path": "/ws",
+                              "problems": ["resume-menu"], "needs_user": ["resume-menu"], "ok": False})
+    texts = dm.tg.texts()
+    assert quick_menu_text("pane_rescue_needs_user", pane="api", why="停在選單等回答") in texts
+    assert texts[-1].startswith("⏸ 分格需要確認")
+
+
+def quick_menu_text(key: str, **kw: Any) -> str:
+    from agent_team_backend.channels import quick_menu
+
+    return quick_menu.text("zh-TW", key, **kw)
+
+
+async def _reclaim_refused(dm: Env, window, reason: str) -> str:
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
+        {"paneId": "pane-dm", "reason": reason}]}}
+    await press(dm, notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api"))
+    return next(t for t in reversed(dm.tg.texts()) if "現在不能回收" in t)
+
+
+@pytest.mark.parametrize(("reason", "status", "key", "force"), [
+    ("not-idle", "awaiting", "reclaim_refused_menu", True),
+    ("focused", "idle", "reclaim_refused_focused", True),
+    ("not-idle", "running", "reclaim_refused_running", False),
+    ("mid-turn", "idle", "reclaim_refused_running", False),
+    ("has-draft", "idle", "reclaim_refused_draft", False),
+    ("has-queued-messages", "idle", "reclaim_refused_queued", False),
+    ("rebuilding", "idle", "reclaim_refused", False),
+    ("stage-watched", "idle", "reclaim_refused", False),
+])
+async def test_a_refused_reclaim_says_the_real_reason(dm: Env, window, reason, status, key, force) -> None:
+    dm.fake.states["pane-dm"] = {"exists": True, "busy": False, "display_status": status}
+    text = await _reclaim_refused(dm, window, reason)
+    assert text == notice_text.text("zh-TW", key, pane="api")
+    want = "reclaim_force_button" if force else "reclaim_button"
+    assert labels(dm, text) == [notice_text.text("zh-TW", want)]
+
+
+async def test_reclaim_anyway_forces_past_the_menu_or_the_screen_only(dm: Env, window) -> None:
+    _on_menu(dm)
+    text = await _reclaim_refused(dm, window, "not-idle")
+    assert dm.tg.texts()[-1].startswith("⏸ 分格需要確認")  # the menu, to answer instead
+    anyway = card(dm, text)[0][1]
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
+        {"paneId": "pane-dm", "reason": "has-draft"}]}}
+    await press(dm, anyway)
+    assert window["asked"][-1]["args"] == {"paneId": "pane-dm", "force": "chat"}
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_refused_draft", pane="api")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reclaim_button")]
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
+    text = await _reclaim_refused(dm, window, "focused")
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
+    await press(dm, card(dm, text)[0][1])
+    assert window["asked"][-1]["args"] == {"paneId": "pane-dm", "force": "chat"}
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
+
+
+def test_every_new_reclaim_text_is_in_every_language() -> None:
+    keys = ("reclaim_refused_menu", "reclaim_refused_focused", "reclaim_refused_running", "reclaim_refused_draft",
+            "reclaim_refused_queued", "reclaim_force_button")
+    for lang, strings in notice_text.STRINGS.items():
+        for key in keys:
+            assert key in strings, (lang, key)
 
 
 # ── 30: a pipeline run ────────────────────────────────────────────────────

@@ -6,6 +6,8 @@ import {
   screenShowsUserExit,
   workUnderPane,
   rescueAllowed,
+  rescueTellDue,
+  RESCUE_RETELL_MS,
   screenSaysWorkDone,
   screenShowsCliExited,
   MISSED_STALE_MS,
@@ -370,5 +372,24 @@ describe('telling a stalled window from a stopped pane', () => {
     expect(windowStalled(RESCUE_STALL_GAP_MS, 40)).toBe(true)
     expect(windowStalled(30_000, RESCUE_SLOW_PING_MS)).toBe(true)
     expect(windowStalled(30_000, null)).toBe(true)
+  })
+})
+
+// 12-17: a pane reclaimed and woken came back on the resume menu under a new
+// pane id, and each time it was told again: the user saw an endless loop.
+describe('rescueTellDue', () => {
+  const ID = '/ws\u0000world-model'
+  it('tells a finding once per half hour for the same workspace and name', () => {
+    const told = new Map<string, { finding: string; at: number }>()
+    expect(rescueTellDue(told, ID, 'resume-menu', 0)).toBe(true)
+    expect(rescueTellDue(told, ID, 'resume-menu', 60_000)).toBe(false)
+    expect(rescueTellDue(told, ID, 'resume-menu', RESCUE_RETELL_MS)).toBe(true)
+  })
+
+  it('tells a different finding, or another pane, at once', () => {
+    const told = new Map<string, { finding: string; at: number }>()
+    expect(rescueTellDue(told, ID, 'resume-menu', 0)).toBe(true)
+    expect(rescueTellDue(told, ID, 'login-expired', 1_000)).toBe(true)
+    expect(rescueTellDue(told, '/ws\u0000other', 'login-expired', 2_000)).toBe(true)
   })
 })

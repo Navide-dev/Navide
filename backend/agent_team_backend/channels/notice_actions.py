@@ -11,7 +11,7 @@ from . import notice_text, quick_menu
 from .notice_buttons import action, button
 
 if TYPE_CHECKING:
-    from .base import InboundMessage
+    from .base import InboundMessage, Location
     from .manager import ChannelManager
 
 log = logging.getLogger(__name__)
@@ -63,6 +63,10 @@ def rebuild_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> t
 
 def reclaim_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
     return button(lang, "reclaim_button", "rk", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
+def reclaim_force_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    return button(lang, "reclaim_force_button", "rf", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
 
 
 _reconnecting: set[str] = set()
@@ -177,6 +181,9 @@ async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[s
     why = quick_menu.rescue_problems_text(lang, row["needs_user"] or row["problems"]) or "-"
     await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
                          rescue_buttons(lang, now, ws, pane))
+    if "resume-menu" in row["needs_user"]:
+        # Only the user picks a menu option: the menu itself, to answer here.
+        await manager.relay_pane_menu(now, _location(msg))
 
 
 @action("rb")
@@ -200,12 +207,33 @@ async def _rebuild(manager: "ChannelManager", msg: "InboundMessage", args: dict[
     await manager._reply(msg, notice_text.text(lang, "failed"))
 
 
+#: What a refused reclaim says, by the window's reason (lib/idleReclaim ReclaimBlock); any
+#: other reason keeps the general sentence. "not-idle" is told apart by the pane's badge.
+_RECLAIM_REFUSED = {"focused": "reclaim_refused_focused", "mid-turn": "reclaim_refused_running",
+                    "has-draft": "reclaim_refused_draft", "has-queued-messages": "reclaim_refused_queued"}
+#: The refusals "Reclaim anyway" may pass: a pane on a menu or on screen only.
+_FORCEABLE = {"reclaim_refused_menu", "reclaim_refused_focused"}
+
+
 @action("rk")
 async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """End the pane's CLI and keep it as a card to resume, as cli_reclaim_agent does
     (ui.pane.reclaim, the status bar's guards unchanged)."""
+    return await _reclaim_pane(manager, msg, args, lang, {})
+
+
+@action("rf")
+async def _reclaim_anyway(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any],
+                          lang: str) -> bool | None:
+    """Reclaim a pane refused for being on a menu or on screen (ui.pane.reclaim with force
+    "chat"): those two guards give way, every other one still holds."""
+    return await _reclaim_pane(manager, msg, args, lang, {"force": "chat"})
+
+
+async def _reclaim_pane(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str,
+                        extra: dict[str, Any]) -> bool | None:
     pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
-    reply = await _ui(ws, "ui.pane.reclaim", {"paneId": pane_id}, route_pane_id=pane_id)
+    reply = await _ui(ws, "ui.pane.reclaim", {"paneId": pane_id, **extra}, route_pane_id=pane_id)
     payload = reply.get("result") if reply.get("ok") else None
     if not isinstance(payload, dict):
         await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
@@ -214,11 +242,25 @@ async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[
         await manager._reply(msg, notice_text.text(lang, "reclaim_ok", pane=pane))
         return True
     refused = next((r for r in payload.get("refused") or [] if isinstance(r, dict) and r.get("paneId") == pane_id), {})
-    if refused.get("reason") == "not-realized":
+    reason = str(refused.get("reason") or "")
+    if reason == "not-realized":
         await manager._reply(msg, notice_text.text(lang, "reclaim_already", pane=pane))
         return True
-    await manager._reply(msg, notice_text.text(lang, "reclaim_refused", pane=pane),
-                         [reclaim_button(lang, pane_id, ws, pane)])
+    if reason == "not-idle":
+        on_menu = manager._seams.pane_state(pane_id).get("display_status") == "awaiting"
+        key = "reclaim_refused_menu" if on_menu else "reclaim_refused_running"
+    else:
+        key = _RECLAIM_REFUSED.get(reason, "reclaim_refused")
+    offer = reclaim_force_button if key in _FORCEABLE else reclaim_button
+    await manager._reply(msg, notice_text.text(lang, key, pane=pane), [offer(lang, pane_id, ws, pane)])
+    if key == "reclaim_refused_menu":
+        await manager.relay_pane_menu(pane_id, _location(msg))
+
+
+def _location(msg: "InboundMessage") -> "Location":
+    from .base import Location
+
+    return Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
 
 
 # ── 28/29: an app update ──────────────────────────────────────────────────
