@@ -883,22 +883,149 @@ async def test_a_list_is_reordered_with_its_own_id(link, phone_key) -> None:
     assert _results(link)[-1]["reason"] == "invalid_value"
 
 
-async def test_a_tier_b_list_field_asks_on_a_card(link, phone_key) -> None:
+# ── task routing (all-projects layer) ──────────────────────────────────────
+
+
+@pytest.fixture
+def routing(env, monkeypatch):
+    """Two categories in the all-projects table, two fake accounts, and a
+    project layer that must never be written."""
     from agent_team_backend import cli_routing
 
-    cli_routing.save_global({"categories": [{"name": "Images", "hint": "", "picks": [{"cli": "claude"}]}]})
-    routing = _find(await _catalog(link), "taskRouting")
-    assert routing["fields"][0]["tier"] == "b" and routing["fields"][0]["label"] == "Choice 1"
-    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.pick1", "\"codex\"", row_id="0"))
+    store = SimpleNamespace(list=lambda: {
+        "profiles": [{"id": "p-claude", "agentKey": "claude", "name": "Work"},
+                     {"id": "p-codex", "agentKey": "codex", "name": "Home"}],
+        "defaults": {}, "defaultNames": {}, "paneDefaults": {}, "slotOrder": {}, "homeOwners": {}})
+    monkeypatch.setattr(app, "cli_profiles_store", store, raising=False)
+
+    def no_project(*_args: Any) -> None:
+        raise AssertionError("a phone never writes a project's own table")
+
+    monkeypatch.setattr(cli_routing, "save_project", no_project)
+    cli_routing.save_global({"categories": [
+        {"name": "Images", "hint": "pictures", "picks": [{"cli": "claude", "model": "m1", "effort": "high"},
+                                                        {"cli": "codex"}]},
+        {"name": "Code", "hint": "", "picks": [{"cli": "codex"}]},
+    ]})
+    return cli_routing
+
+
+async def _approve_last_card(link, phone_key, req_id: str = "c-1") -> None:
+    card = _sent(link, "mobile.confirm")[-1]
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve", req_id=req_id))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "approved"
+
+
+async def test_task_routing_is_its_own_section_of_picks(link, phone_key, routing) -> None:
+    sections = await _catalog(link)
+    ids = [s["id"] for s in sections]
+    assert ids.index("taskRouting") == ids.index("agents") + 1
+    section = sections[ids.index("taskRouting")]
+    assert section["label"] == "Task assignment" and section["groups"][0]["label"] == "All projects"
+    item = _find(sections, "taskRouting")
+    assert (item["type"], item["tier"], item["reorder"], item["writable"]) == ("list", "b", True, True)
+    assert [(f["id"], f["type"], f["tier"]) for f in item["fields"]] == [
+        ("cli", "enum", "b"), ("account", "enum", "b"), ("model", "text", "b"), ("effort", "enum", "b")]
+    fields = {f["id"]: f for f in item["fields"]}
+    assert {"value": "claude", "label": "Claude Code"} in fields["cli"]["options"]
+    assert [o["value"] for o in fields["account"]["options"]] == ["", "p-claude", "p-codex"]
+    assert fields["account"]["options"][0]["label"] == "The CLI's default account"
+    assert fields["effort"]["options"][0] == {"value": "", "label": "Vendor default"}
+    assert fields["model"]["maxLength"] == 200
+    rows = item["rows"]
+    assert [(r["rowId"], r["label"], r.get("detail")) for r in rows] == [
+        ("0:0", "Images · Choice 1", "pictures"), ("0:1", "Images · Choice 2", None), ("1:0", "Code · Choice 1", None)]
+    assert rows[0]["values"] == {"cli": "claude", "account": "", "model": "m1", "effort": "high"}
+    assert [[a["actionId"] for a in r["actions"]] for r in rows] == [
+        ["taskRouting.addPick", "taskRouting.removePick"], ["taskRouting.addPick", "taskRouting.removePick"],
+        ["taskRouting.addPick"]]
+    assert not any(k.startswith("_") for r in rows for k in r)
+
+
+async def test_a_task_routing_change_asks_and_saves_the_all_projects_table(link, phone_key, routing) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.account", "\"p-claude\"", row_id="0:0"))
     result = _results(link)[-1]
     assert result["state"] == "needs_confirm"
     card = _sent(link, "mobile.confirm")[-1]
     assert card["confirmId"] == result["confirmId"] and card["phoneId"] == PHONE
-    assert card["items"][0]["id"] == "taskRouting.pick1" and "Images" in card["items"][0]["label"]
-    assert cli_routing.read_global()["categories"][0]["picks"][0]["cli"] == "claude"
+    assert card["items"] == [{"id": "taskRouting.account",
+                              "label": "Images · Choice 1 · Account: The CLI's default account → Work · Claude Code"}]
+    assert "account" not in routing.read_global()["categories"][0]["picks"][0]  # nothing until approved
+    await _approve_last_card(link, phone_key)
+    assert routing.read_global()["categories"][0]["picks"][0] == {
+        "cli": "claude", "model": "m1", "effort": "high", "account": "p-claude"}
+    # A new CLI starts from its own defaults, as in the window.
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.cli", "\"codex\"", row_id="0:0",
+                                                  req_id="r-2"))
+    await _approve_last_card(link, phone_key, "c-2")
+    assert routing.read_global()["categories"][0]["picks"][0] == {"cli": "codex"}
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.model", "\"m2\"", row_id="1:0",
+                                                  req_id="r-3"))
+    await _approve_last_card(link, phone_key, "c-3")
+    assert routing.read_global()["categories"][1]["picks"][0] == {"cli": "codex", "model": "m2"}
+
+
+async def test_task_routing_picks_are_added_removed_and_reordered_on_cards(link, phone_key, routing) -> None:
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.addPick", row_id="1:0"))
+    assert _sent(link, "mobile.settings.action.result")[-1]["state"] == "needs_confirm"
+    assert len(routing.read_global()["categories"][1]["picks"]) == 1
+    await _approve_last_card(link, phone_key)
+    assert len(routing.read_global()["categories"][1]["picks"]) == 2
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.removePick", row_id="0:0",
+                                                        req_id="a-2"))
+    await _approve_last_card(link, phone_key, "c-2")
+    assert routing.read_global()["categories"][0]["picks"] == [{"cli": "codex"}]
+    # Code's two picks swapped, and Code moved above Images.
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting", json.dumps(["1:1", "1:0", "0:0"]),
+                                                  req_id="r-3"))
+    assert _results(link)[-1]["state"] == "needs_confirm"
+    await _approve_last_card(link, phone_key, "c-3")
+    table = routing.read_global()["categories"]
+    assert [c["name"] for c in table] == ["Code", "Images"]
+    assert table[0]["picks"] == [{"cli": "claude"}, {"cli": "codex"}]
+
+
+def _no_effort_cli() -> str:
+    from agent_team_backend.cli_vendors import registry
+
+    return next(k for k, v in registry.VENDORS.items() if not v.supports_effort and not v.supports_model)
+
+
+@pytest.mark.parametrize(("item_id", "row_id", "value_json", "reason"), [
+    ("taskRouting.cli", "0:0", "\"no-such-cli\"", "invalid_value"),
+    ("taskRouting.account", "0:0", "\"p-codex\"", "invalid_value"),  # another CLI's account
+    ("taskRouting.account", "0:0", "\"p-gone\"", "invalid_value"),
+    ("taskRouting.effort", "0:0", "\"bogus\"", "invalid_value"),
+    ("taskRouting.model", "0:0", "\"" + "m" * 201 + "\"", "invalid_value"),
+    ("taskRouting.model", "9:0", "\"m\"", "stale"),
+    ("taskRouting", "", json.dumps(["0:0", "1:0", "0:1"]), "invalid_value"),  # splits a category
+])
+async def test_a_bad_task_routing_change_is_refused(link, phone_key, routing, item_id, row_id, value_json,
+                                                    reason) -> None:
+    before = routing.read_global()
+    await link._mobile_settings.on_set(_set_frame(phone_key, item_id, value_json, row_id=row_id))
+    assert _results(link)[-1]["reason"] == reason
+    assert _sent(link, "mobile.confirm") == []
+    assert routing.read_global() == before
+
+
+async def test_a_pick_takes_only_what_its_cli_supports(link, phone_key, routing) -> None:
+    routing.save_global({"categories": [{"name": "Plain", "hint": "", "picks": [{"cli": _no_effort_cli()}]}]})
+    for n, (field, value) in enumerate((("effort", "high"), ("model", "m1"))):
+        await link._mobile_settings.on_set(_set_frame(phone_key, f"taskRouting.{field}", json.dumps(value),
+                                                      row_id="0:0", req_id=f"r-{n}"))
+        assert _results(link)[-1]["reason"] == "invalid_value"
+    # The only pick of a category is not removable.
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.removePick", row_id="0:0"))
+    assert _sent(link, "mobile.settings.action.result")[-1]["reason"] == "stale"
+
+
+async def test_a_task_routing_card_for_a_changed_table_is_stale(link, phone_key, routing) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.model", "\"m9\"", row_id="0:0"))
+    routing.save_global({"categories": [{"name": "Other", "hint": "", "picks": [{"cli": "claude"}]}]})
+    card = _sent(link, "mobile.confirm")[-1]
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
-    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "approved"
-    assert cli_routing.read_global()["categories"][0]["picks"][0]["cli"] == "codex"
+    assert routing.read_global()["categories"] == [{"name": "Other", "hint": "", "picks": [{"cli": "claude"}]}]
 
 
 async def test_a_row_action_runs_on_its_row(link, phone_key) -> None:
@@ -1414,8 +1541,8 @@ async def test_the_read_only_states_send_only_a_state_or_a_count(link, phone_key
                    "Fake Mac", "Fake PC"):
         assert secret not in sent
     # The window's sidebar order; credentials appears with its state only.
-    order = ["general", "statusBadges", "appLock", "accounts", "cliAgents", "agents", "security", "webhooks",
-             "channels", "mcp", "credentials", "sharing", "cross-device", "updates"]
+    order = ["general", "statusBadges", "appLock", "accounts", "cliAgents", "agents", "taskRouting", "security",
+             "webhooks", "channels", "mcp", "credentials", "sharing", "cross-device", "updates"]
     ids = [s["id"] for s in sections]
     assert ids == [i for i in order if i in ids] and {"security", "mcp", "credentials"} <= set(ids)
 

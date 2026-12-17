@@ -88,7 +88,8 @@ _TEXT: dict[str, dict[str, str]] = {
 LABEL_KEYS = [
     "settings.accounts.cli.is-default", "paneStatus.starting", "paneStatus.running", "paneStatus.idle",
     "paneStatus.awaiting", "paneStatus.stopped", "paneStatus.exited", "paneStatus.error", "paneStatus.waiting",
-    "paneStatus.disconnected", "settings.cloud.share.title",
+    "paneStatus.disconnected", "settings.cloud.share.title", "taskRouting.rank",
+    "commander.create.account-default", "spawn.model.effort-default",
     *(f"statusBadges.color.{key}" for key in ("green", "yellow", "orange", "red", "blue", "purple", "pink", "cyan",
                                               "gray", "ink")),
     *(f"channels.pane.verbosity-{v}" for v in ("replies", "minimal", "standard", "full")),
@@ -411,65 +412,209 @@ def set_identity(part: str) -> Any:
 
 # ── task routing (all-projects layer) ─────────────────────────────────────
 
+#: A pick's model, effort and account, as long as the table takes them.
+PICK_FIELD_MAX = 200
+#: Account words that mean the CLI's live account (shown as the default, "").
+_LIVE_ACCOUNT = ("active", "inherit")
+
+
+def _pick_row_id(ci: int, pi: int) -> str:
+    return f"{ci}:{pi}"
+
 
 async def routing_rows(lang: str) -> list[dict[str, Any]]:
-    """One row per category; its picks as "cli · account · model · effort" in order."""
+    """One row per pick of every category, in table order: "<category> ·
+    Choice n", the category's description under its first pick."""
     from . import cli_routing
+    from .mobile_settings import text
 
     table = await asyncio.to_thread(cli_routing.read_global)
     rows = []
-    for index, category in enumerate(table.get("categories") or []):
-        picks = category.get("picks") or []
-        values = {}
-        for n in range(3):
-            pick = picks[n] if n < len(picks) else {}
-            values[f"pick{n + 1}"] = pick.get("cli", "") if pick else ""
-        rows.append({"rowId": str(index), "label": str(category.get("name") or ""),
-                     "detail": str(category.get("hint") or ""), "values": values, "actions": []})
+    for ci, category in enumerate(table["categories"]):
+        name, picks = category["name"], category["picks"]
+        for pi, pick in enumerate(picks):
+            account = pick.get("account", "")
+            actions = []
+            if len(picks) < cli_routing.MAX_PICKS:
+                actions.append("taskRouting.addPick")
+            if len(picks) > 1:
+                actions.append("taskRouting.removePick")
+            row = {"rowId": _pick_row_id(ci, pi), "label": f"{name} · {text('taskRouting.rank', lang, rank=pi + 1)}",
+                   "values": {"cli": pick["cli"], "account": "" if account in _LIVE_ACCOUNT else account,
+                              "model": pick.get("model", ""), "effort": pick.get("effort", "")},
+                   "actions": actions, "_ci": ci, "_pi": pi, "_name": name, "_cli": pick["cli"]}
+            if pi == 0 and category["hint"]:
+                row["detail"] = category["hint"]
+            rows.append(row)
     return rows
+
+
+def _cli_label(key: str) -> str:
+    """"Claude Code (Anthropic)" -> "Claude Code", as the window's table shows it."""
+    label = _vendor_label(key)
+    return label[:label.rindex(" (")] if label.endswith(")") and " (" in label else label
 
 
 async def routing_clis(lang: str) -> list[dict[str, Any]]:
     from .cli_vendors import registry
 
-    return [{"value": "", "label": "—"}, *({"value": k, "label": v.label} for k, v in registry.VENDORS.items())]
+    return [{"value": k, "label": _cli_label(k)} for k in registry.VENDORS]
 
 
-def set_pick(n: int) -> Any:
+def _routing_profiles() -> list[dict[str, Any]]:
+    from . import app
+
+    doc = app.cli_profiles_store.list()
+    return [p for p in doc.get("profiles") or [] if isinstance(p, dict) and isinstance(p.get("id"), str)]
+
+
+async def routing_accounts(lang: str) -> list[dict[str, Any]]:
+    """The CLI's default account, then every account by name and CLI; a row
+    takes only its own CLI's (``routing_fits``)."""
+    from .mobile_settings import text
+
+    profiles = await asyncio.to_thread(_routing_profiles)
+    return [{"value": "", "label": text("commander.create.account-default", lang)},
+            *({"value": p["id"], "label": f"{p.get('name') or p['id']} · {_cli_label(str(p.get('agentKey') or ''))}"}
+              for p in profiles)]
+
+
+async def routing_efforts(lang: str) -> list[dict[str, Any]]:
+    """The vendor default, then every effort any CLI knows, once each."""
+    from .cli_vendors import registry
+    from .mobile_settings import text
+
+    efforts = dict.fromkeys(e for v in registry.VENDORS.values() if v.supports_effort for e in v.known_efforts)
+    return [{"value": "", "label": text("spawn.model.effort-default", lang)},
+            *({"value": e, "label": e} for e in efforts)]
+
+
+def _fits(part: str, cli: str, value: Any) -> bool:
+    """Whether ``value`` is a ``part`` the pick's CLI takes ("" always is)."""
+    from .cli_vendors import registry
+
+    if value == "":
+        return True
+    spec = registry.vendor(cli)
+    if spec is None:
+        return False
+    if part == "model":
+        return spec.supports_model
+    if part == "effort":
+        return spec.supports_effort and value in spec.known_efforts
+    if part == "account":
+        return any(p["id"] == value and p.get("agentKey") == cli for p in _routing_profiles())
+    return True
+
+
+def routing_fits(part: str) -> Any:
+    def valid(row: dict[str, Any], value: Any) -> bool:
+        return _fits(part, row["_cli"], value)
+
+    return valid
+
+
+def _same_order(row_ids: list[str]) -> bool:
+    """Each category's picks still next to each other."""
+    seen: list[str] = []
+    for row_id in row_ids:
+        ci = row_id.partition(":")[0]
+        if ci in seen and seen[-1] != ci:
+            return False
+        if ci not in seen:
+            seen.append(ci)
+    return True
+
+
+def routing_order_fits(rows: list[dict[str, Any]], row_ids: list[str]) -> bool:
+    return _same_order(row_ids)
+
+
+async def _save_routing(ctx: Any, change: Any) -> str:
+    """Re-read the all-projects table, check the row the phone saw is still
+    there, apply ``change(categories, index)`` and save it as the window's
+    Save does (cli_routing.save_global). Never a project's own table."""
+    from . import cli_routing
+
+    table = await asyncio.to_thread(cli_routing.read_global)
+    categories = [{**c, "picks": [dict(p) for p in c["picks"]]} for c in table["categories"]]
+    ci, pi = ctx.row["_ci"], ctx.row["_pi"]
+    if ci >= len(categories) or categories[ci]["name"] != ctx.row["_name"] or pi >= len(categories[ci]["picks"]):
+        return "stale"
+    reason = change(categories[ci]["picks"], pi)
+    if reason:
+        return reason
+    try:
+        await asyncio.to_thread(cli_routing.save_global, {"categories": categories})
+    except cli_routing.RoutingTableError:
+        return "invalid_value"
+    return ""
+
+
+def set_pick_part(part: str) -> Any:
     async def write(ctx: Any, value: Any) -> str:
-        from . import cli_routing
-
-        table = await asyncio.to_thread(cli_routing.read_global)
-        categories = [dict(c) for c in table.get("categories") or []]
-        index = int(ctx.row_id)
-        picks = [dict(p) for p in categories[index].get("picks") or []]
-        if value:
-            if n < len(picks):
-                picks[n] = {"cli": value}  # a new CLI starts from its own defaults
+        def change(picks: list[dict[str, str]], pi: int) -> str:
+            pick = picks[pi]
+            if part == "cli":
+                # A model, effort and account belong to one CLI.
+                picks[pi] = {"cli": value} if value != pick["cli"] else pick
+                return ""
+            if not _fits(part, pick["cli"], value):
+                return "invalid_value"
+            if value:
+                pick[part] = value
             else:
-                picks.append({"cli": value})
-        elif n < len(picks):
-            del picks[n]
-        if not picks:
-            return "invalid_value"
-        categories[index]["picks"] = picks
-        try:
-            await asyncio.to_thread(cli_routing.save_global, {"categories": categories})
-        except cli_routing.RoutingTableError:
-            return "invalid_value"
-        return ""
+                pick.pop(part, None)
+            return ""
+
+        return await _save_routing(ctx, change)
 
     return write
 
 
+async def _add_pick(ctx: Any) -> tuple[str, str, str]:
+    """A new choice right after this one, on Claude Code, as the window's
+    "Add choice" starts one (the first of its CLI list)."""
+    from . import cli_routing
+
+    def change(picks: list[dict[str, str]], pi: int) -> str:
+        if len(picks) >= cli_routing.MAX_PICKS:
+            return "invalid_value"
+        picks.insert(pi + 1, {"cli": "claude"})
+        return ""
+
+    reason = await _save_routing(ctx, change)
+    return ("refused", reason, "") if reason else ("done", "", "")
+
+
+async def _remove_pick(ctx: Any) -> tuple[str, str, str]:
+    def change(picks: list[dict[str, str]], pi: int) -> str:
+        if len(picks) <= 1:
+            return "invalid_value"
+        del picks[pi]
+        return ""
+
+    reason = await _save_routing(ctx, change)
+    return ("refused", reason, "") if reason else ("done", "", "")
+
+
 async def reorder_routing(ctx: Any, row_ids: list[str]) -> str:
+    """A new order of the picks: categories in the order their picks now come,
+    each category's picks in their new order."""
     from . import cli_routing
 
     table = await asyncio.to_thread(cli_routing.read_global)
-    categories = table.get("categories") or []
+    current = [_pick_row_id(ci, pi) for ci, c in enumerate(table["categories"]) for pi in range(len(c["picks"]))]
+    if sorted(row_ids) != sorted(current) or not _same_order(row_ids):
+        return "stale"
+    order: dict[int, list[int]] = {}
+    for row_id in row_ids:
+        ci, _, pi = row_id.partition(":")
+        order.setdefault(int(ci), []).append(int(pi))
+    categories = [{**table["categories"][ci], "picks": [table["categories"][ci]["picks"][pi] for pi in picks]}
+                  for ci, picks in order.items()]
     try:
-        await asyncio.to_thread(cli_routing.save_global,
-                                {"categories": [categories[int(i)] for i in row_ids]})
+        await asyncio.to_thread(cli_routing.save_global, {"categories": categories})
     except cli_routing.RoutingTableError:
         return "invalid_value"
     return ""
@@ -873,6 +1018,8 @@ def _row_actions() -> tuple[Any, ...]:
                confirm="channels.bindings.unbind-confirm"),
         Action("statusBadges.reset", "statusBadges.reset-one", "a", _reset_badge),
         Action("share.revoke", "settings.cloud.share.revoke", "a", _revoke_share),
+        Action("taskRouting.addPick", "taskRouting.add-pick", "b", _add_pick),
+        Action("taskRouting.removePick", "channels.remove", "b", _remove_pick),
     )
 
 
@@ -890,7 +1037,7 @@ def row_actions() -> tuple[Any, ...]:
 
 _ROWS_FOR = {
     "cli_profiles.": account_rows, "channels.bot.": bot_rows, "channels.binding.": binding_rows,
-    "statusBadges.": badge_rows, "share.": share_rows,
+    "statusBadges.": badge_rows, "share.": share_rows, "taskRouting.": routing_rows,
 }
 
 

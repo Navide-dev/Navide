@@ -484,9 +484,25 @@ own values.
 **agents** — name and color (`agent-team:agent-identities`). New, a. The rest
 of the page is not on the phone.
 
-**taskRouting** — categories, each a list of candidates `{cli, account,
-model, effort}` in order, all-projects layer only (`task_routing.save`). New,
-b (it decides which account spends).
+**taskRouting** (Task assignment) — the all-projects table only; a project's
+own rows are not on the phone. One group (`taskRouting`, "All projects") with
+one `list` item `taskRouting`, tier b (it decides which account spends): one
+row per candidate, every category's candidates in order, `rowId`
+`"<category>:<candidate>"` (0-based, e.g. `"0:1"`), `label`
+"<category> · Choice n", `detail` the category's description on its first
+candidate. Fields, all tier b and each asked on a card: `cli` (`enum`, the
+CLIs; a new CLI clears that candidate's account, model and effort), `account`
+(`enum`, `""` = the CLI's default account, then every account as
+"name · CLI"; a candidate takes only its own CLI's), `model` (`text`, at most
+200, `""` = default; refused for a CLI that takes no model), `effort` (`enum`,
+`""` = vendor default, then every effort any CLI knows; refused when the
+candidate's CLI does not know it). `reorder` true, asked on a card: a new
+order moves candidates within their category and categories by where their
+candidates now come; an order that splits a category is refused
+(`invalid_value`). Row actions, tier b on a card: `taskRouting.addPick`
+("Add choice", a new candidate right after this one, while the category has
+fewer than three) and `taskRouting.removePick` ("Remove", while it has more
+than one). Adding, renaming or deleting a category is the window's.
 
 **webhooks** — each trigger on/off (`webhook.trigger.enable`). New; on is b,
 off is a.

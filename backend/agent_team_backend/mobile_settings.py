@@ -237,6 +237,8 @@ class Field:
     params: dict[str, Any] = field(default_factory=dict)
     #: (row, new value) -> True when the change is asked on a card (tier b).
     asks: Callable[[dict[str, Any], Any], bool] | None = None
+    #: (row, new value) -> False when a listed option does not fit this row.
+    valid: Callable[[dict[str, Any], Any], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -251,6 +253,8 @@ class ListItem:
     reorder: Callable[["ActionContext", list[str]], Awaitable[str]] | None = None
     #: Asks a new order on a card (tier b).
     reorder_asks: bool = False
+    #: (rows, new row ids) -> False when the order is not one the list can take.
+    reorder_valid: Callable[[list[dict[str, Any]], list[str]], bool] | None = None
     help: str = ""
     #: Re-read for the change push; False for a list read over the network.
     pushed: bool = True
@@ -599,13 +603,6 @@ CATALOG: tuple[Section, ...] = (
             ), reorder=L.reorder_clis),
             State("cliAgents.projectsOwn", "projects-own-cli-menu-label", L.projects_own_state),
         )),
-        Group("task-routing", "taskRouting.nav", (
-            ListItem("taskRouting", "taskRouting.nav", "b", L.routing_rows, fields=tuple(
-                Field(f"pick{n}", "taskRouting.rank", "enum", L.set_pick(n - 1), options=L.routing_clis,
-                      tier="b", asks=L.always, params={"rank": n})
-                for n in (1, 2, 3)
-            ), reorder=L.reorder_routing, reorder_asks=True),
-        )),
     )),
     Section("agents", "settings.nav.agents", (
         Group("agents", "settings.nav.agents", (
@@ -613,6 +610,21 @@ CATALOG: tuple[Section, ...] = (
                 Field("name", "agentPane.settings.name", "text", L.set_identity("name"), max_length=64),
                 Field("color", "agentPane.settings.color", "color", L.set_identity("color"), options=L.agent_colors),
             )),
+        )),
+    )),
+    Section("taskRouting", "taskRouting.nav", (
+        Group("taskRouting", "taskRouting.scope.global", (
+            # One row per candidate, "<category> · Choice n", in table order.
+            ListItem("taskRouting", "taskRouting.nav", "b", L.routing_rows, fields=(
+                Field("cli", "commander.create.cli", "enum", L.set_pick_part("cli"), options=L.routing_clis,
+                      tier="b", asks=L.always),
+                Field("account", "commander.create.account", "enum", L.set_pick_part("account"),
+                      options=L.routing_accounts, tier="b", asks=L.always, valid=L.routing_fits("account")),
+                Field("model", "spawn.model.label", "text", L.set_pick_part("model"), max_length=L.PICK_FIELD_MAX,
+                      tier="b", asks=L.always, valid=L.routing_fits("model")),
+                Field("effort", "spawn.model.effort-label", "enum", L.set_pick_part("effort"),
+                      options=L.routing_efforts, tier="b", asks=L.always, valid=L.routing_fits("effort")),
+            ), reorder=L.reorder_routing, reorder_asks=True, reorder_valid=L.routing_order_fits),
         )),
     )),
     Section("security", "guard.nav", (
@@ -1271,6 +1283,8 @@ class MobileSettings:
                 return {"state": "refused", "reason": "invalid_value" if lst.reorder else "read_only"}
             if value == ids:
                 return {"state": "unchanged", "value": value}
+            if lst.reorder_valid is not None and not lst.reorder_valid(rows, value):
+                return {"state": "refused", "reason": "invalid_value"}
             write = lst.reorder
             if lst.reorder_asks:
                 label = text(lst.label, lang)
@@ -1286,7 +1300,7 @@ class MobileSettings:
         if row is None:
             return {"state": "refused", "reason": "stale"}
         ctx.row = row
-        if not await self._valid_field(fld, value, lang):
+        if not await self._valid_field(fld, value, lang) or (fld.valid is not None and not fld.valid(row, value)):
             return {"state": "refused", "reason": "invalid_value"}
         old = row.get("values", {}).get(fld.id)
         if old == value and type(old) is type(value):
