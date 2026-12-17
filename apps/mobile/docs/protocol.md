@@ -944,7 +944,8 @@ and recovery code, commits the rotation's keyring under the new `R`, gives
 phones the new `accountSignPub` in a grant from a computer they pinned,
 reissues every write token, and drops the computer from the computer list,
 so phones drop its pinned key and refuse envelopes it signs. Until then a
-rotation replaces only `K` and the data key pair.
+rotation replaces only `K` and the data key pair. A draft is in "Computers
+on the keyring (Draft)".
 
 1. **Who leaves is decided on the devices.** A computer that performs or
    receives an unpair, or sees a phone's revocation, records that phone as
@@ -1059,6 +1060,103 @@ computer that finds a keyring with its own committed `ke` but a different
 `K`, or one that disagrees with what it committed, starts another rotation
 to the next epoch (a relay that granted the lock twice gains nothing but a
 delay).
+
+#### Computers on the keyring (Draft)
+
+**Draft: not agreed, not implemented.** It fills in "To be designed" under
+"Key rotation".
+
+A computer entry on the keyring's list becomes
+`{deviceId, signingKey, xpub, cert}`: `xpub` the computer's widget
+key-exchange key (X25519, made like a phone's), `cert` the `grantBy` form
+for the keyring's `ke`, `{deviceId, signingKey, sig}`, `sig` the account
+signing key's signature over
+`navide/widget-grant-by/v1\n<ke>\n<deviceId>\n<signingKey>`. The relay
+keeps the certs in the clear as `computers:[cert]`; `mobile.widgets` carries
+the current ones. A phone checks each against the `accountSignPub` it holds
+and, for its current `ke`, accepts envelope signatures from those keys as
+it does from a `grantBy` key. A computer reads the list from the keyring
+(opened with `R`) and checks the certs the same way. A relay can withhold a
+cert (the phone then drops that computer's envelopes) but cannot make one.
+
+**Joining.** A computer that read `R` from `recovery` with the recovery code
+and opened the keyring adds itself; no other computer takes part. Holding
+`R` it derives the account signing key, signs its own `cert`, and seals the
+keyring again with its entry added, `ke` and `K` unchanged:
+
+`{type:"widget.keyring.join", reqId, ke, base, keyring, cert}`, `base` the
+`nonce` of the keyring it opened →
+`{type:"widget.keyring.join.result", reqId, ke}`.
+
+No rotation: a holder of `R` can already open the keyring and read `K`, so
+joining grants it nothing it lacked. A rotation re-signs every entry's
+`cert` for the new `ke`: `widget.rotate.commit` gains `computers:[cert]`.
+
+Relay checks, each refusal in the computer error format:
+
+- the sender is a computer of the account, else `REVOKED` (`details:{}`);
+- no rotation is under way, else `ROTATING`;
+- `ke` and `keyring.ke` equal the stored keyring's `ke`, else `STALE_KEY`;
+- `base` is the stored keyring's `nonce`, else `KEYRING_CHANGED`
+  (`details:{ke}`): another join or a rotation got there first; it reads
+  the keyring with `widget.keys.get` and joins again;
+- `cert.deviceId` is the sender's `deviceId` (stamped from the connection),
+  else `BAD_REQUEST`.
+
+**Removing.** A computer leaves when the user removes it on another computer
+of the account, when it signs out, or when its device is revoked. It held
+`R`, so every removal is a rotation that also replaces `R`. The relay learns
+of it, refuses the leaving computer's widget frames from then on with
+`REVOKED`, and sends `{type:"widget.rotate.needed", leaving,
+leavingComputers:[deviceId…]}` as for a phone. A remaining computer takes
+the rotation (`widget.rotate.begin` as usual) and does, in its one commit:
+
+1. a new `R'` and recovery code, shown to the user on that computer;
+   `accountSignPub'` from `R'`;
+2. the keyring for `ke` under `R'`, without the leaving computers, every
+   remaining entry with a `cert` signed by the new account signing key;
+3. for each remaining computer, `R'` sealed to its `xpub`;
+4. phone grants as in step 4 of "Key rotation", carrying `accountSignPub'`;
+   `grantBy` is signed with the new account signing key.
+
+`{type:"widget.rotate.commit", reqId, ke, keyring, dataKey, dataKeyNotice,
+grants, envelopes, values, tokens, computers:[cert], root:{recovery,
+removed:[deviceId], rootGrants:[{deviceId, epk, nonce, ct, sig}]}}`. Each
+`ct` is `R'` under HKDF-SHA256(X25519(epk, xpub's private half), salt
+empty, info `navide/widget-root/v1\n<deviceId>\n<ke>`), the same text as
+additional data; `sig` the committing computer's pairing-key signature over
+`navide/widget-root-grant/v1\n<deviceId>\n<ke>\n<epk>\n<sha256hex(nonce + ct)>\n<accountSignPub'>`.
+
+Beyond a plain commit the relay checks that `removed` is exactly the
+account's `leavingComputers` and holds not the sender (else `BAD_REQUEST`),
+replaces `recovery`, stores each `rootGrant` for its computer, revokes
+every write token, and clears `leavingComputers`. `widget.keys` gains
+`rootGrant` for the asking computer.
+
+A remaining computer that sees `ke` move on and cannot open the keyring with
+`R` reads its `rootGrant`, checks `sig` against the committing computer's
+`signingKey` on the list it already holds, opens `R'`, and erases `R`. A
+phone takes `accountSignPub'` only from a grant signed by a computer it
+pinned at pairing that is not in `removed`, drops the pinned keys in
+`removed`, and refuses envelopes they sign. A grant from a removed computer
+is refused.
+
+Open questions:
+
+- A removed computer holds the old account signing key and its pairing key
+  until the commit; only the relay's `REVOKED` stops it from rotating
+  first and removing the others. Is that enough?
+- A phone that pinned only the removed computer cannot take
+  `accountSignPub'`; it loses its widgets until it pairs with another
+  computer. Acceptable?
+- A computer that signs out on its own also changes `R`, so the user gets a
+  new recovery code every time. Keep `R` for a computer that erased it
+  itself?
+- Write tokens carry `accountSignPub`; how they are reissued after a root
+  change (server documentation) is open.
+- Can a phone start a computer's removal (it holds no `R`), or only a
+  computer?
+- Screens: the new recovery code and the removal need a mockup first.
 
 #### Reading
 
