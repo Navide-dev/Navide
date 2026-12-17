@@ -942,7 +942,13 @@ rotation replaces only `K` and the data key pair.
    holder renews it with `{type:"widget.rotate.renew", reqId}` every 2
    minutes; it lapses 10 minutes after the last renewal. While a rotation is
    under way, every write for the old epoch, phone removals included, is
-   refused with `rotating`; the writer retries after the change-over.
+   refused with `rotating`; the writer retries after the change-over. A
+   removal a phone still holds unsent (or that came back `rotating` or
+   `stale_key`) is sealed again after the change-over, under the new `K`
+   and its new `wid`, before it is sent: the relay never has to work out a
+   new `wid`. A removal the relay stored before `begin` is an envelope like
+   any other: the rotating computer sees it as the widget's latest and
+   leaves the widget out of the new epoch.
 3. **It makes the new keys.** A random `K'` and data key pair, epoch `ke`.
    It fetches every envelope and value (`widget.sync` from cursor 0) and
    opens them with the old keys. It keeps an envelope only if its `sig`
@@ -986,7 +992,12 @@ rotation replaces only `K` and the data key pair.
    `mobile.widgetKey` (pushed as a widget push when it is not connected, and
    sent after `mobile.ready` until it syncs with the new epoch), opens `K'`,
    erases the old `K`, then syncs with `reset:true`. Its widgets keep
-   showing their last content until then. A phone that is left out (it got
+   showing their last content until then, but not for ever: a phone that
+   has seen a newer `ke` (in an envelope, a `stale_key` or a
+   `widget.rotate`-related push) and still holds no grant for it 24 hours
+   later shows a notice in place of each agent widget's content saying it
+   needs to sync again (wording and look to be approved with a mockup
+   first), and drops the notice once it has synced the new epoch. A phone that is left out (it got
    no grant) gets `signed_out` or 4401 anyway: it already lost access.
 7. **Writers change over.** A value sealed for an old epoch gets
    `stale_key`; the writer checks the notice (signature and a higher `ke`,
