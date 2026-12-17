@@ -57,13 +57,21 @@ import dev.navide.mobile.settings.ConfirmDecision
 import dev.navide.mobile.settings.SettingsController
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.unpair.Unpairer
+import dev.navide.mobile.widgets.AgentWidgetSync
+import dev.navide.mobile.widgets.FakeWidgetRelay
 import dev.navide.mobile.widgets.HeldAgentWidget
+import dev.navide.mobile.widgets.ServerWidgetRelay
+import dev.navide.mobile.widgets.WidgetRelay
+import dev.navide.mobile.widgets.WidgetSyncController
+import dev.navide.mobile.widgets.WidgetSyncStatus
+import dev.navide.mobile.widgets.WidgetTicker
 import dev.navide.mobile.widgets.appRoute
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import dev.navide.mobile.widgets.glance.widgetResyncStatus
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -163,8 +171,44 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var agentWidgetsNeedResync by mutableStateOf(false)
         private set
 
+    /** The widget sync and the relay it talks to run here, one step at a time. */
+    private val widgetIo = Dispatchers.IO.limitedParallelism(1)
+
+    /** The demo computer's stand-in relay in debug builds; the real one is not finished yet. */
+    private val widgetRelay: WidgetRelay = if (BuildConfig.DEBUG && demo != null) FakeWidgetRelay() else ServerWidgetRelay()
+    private val widgetTicker = WidgetTicker { ms, block ->
+        val job = viewModelScope.launch(widgetIo) {
+            while (true) {
+                delay(ms)
+                block()
+            }
+        }
+        val stop: () -> Unit = { job.cancel() }
+        stop
+    }
+    private val widgetControl = WidgetSyncController(
+        widgetRelay,
+        widgetTicker,
+        onStatus = { main.post { widgetSync = it } },
+        onChanged = {
+            main.post {
+                reloadAgentWidgets()
+                refreshAgentWidgets(getApplication())
+            }
+        },
+    )
+
+    /** The phoneId the running widget sync was made for; read and written on [widgetIo] only. */
+    private var widgetSyncFor: String? = null
+    private val unsubscribeWidgets = widgetRelay.subscribe { e -> viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) } }
+
+    /** The widget sync as data (quota, no key from this account…); no screen shows the new parts yet. */
+    var widgetSync by mutableStateOf(WidgetSyncStatus())
+        private set
+
     /** This phone's own Navide Cloud sign-in, apart from the pairing. */
     private val cloudAccount = CloudAccount(createCloudTransport(), store, "navide-android" to BuildConfig.VERSION_NAME, ::deviceName) {
+        stopWidgetSync()
         forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys)
     }
     var cloud by mutableStateOf<CloudCredential?>(cloudAccount.credential)
@@ -205,6 +249,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 credential = c
                 phase = Phase.Paired
                 transport.connect(c, locale)
+                runWidgetSync()
             } else {
                 phase = Phase.Unpaired
             }
@@ -221,6 +266,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         when (event) {
             is TransportEvent.State -> {
                 connection = event.state
+                (widgetRelay as? FakeWidgetRelay)?.let { fake ->
+                    val online = event.state == ConnectionState.Online
+                    viewModelScope.launch(widgetIo) { if (online) fake.connect() else fake.disconnect() }
+                }
                 if (event.state == ConnectionState.Online) askStatuses()
                 if (event.state == ConnectionState.Online) sendUnpair()
                 if (event.state == ConnectionState.Online) credential?.let(settingsControl::refresh) else settingsControl.offline()
@@ -358,7 +407,45 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             credential = c
             phase = Phase.Paired
             transport.connect(c, locale)
+            runWidgetSync()
         }
+    }
+
+    /**
+     * Runs the widget sync while this phone is paired and signed in to Navide
+     * Cloud: with K it catches up, without it asks a paired computer for one.
+     */
+    private fun runWidgetSync() {
+        val c = credential
+        val signedIn = cloud != null
+        viewModelScope.launch(widgetIo) {
+            (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
+            if (c == null || !signedIn) {
+                widgetControl.stop()
+                widgetSyncFor = null
+                return@launch
+            }
+            if (widgetSyncFor == c.phoneId) return@launch
+            val k = keys()
+            widgetControl.start(
+                AgentWidgetSync(
+                    agentWidgetStore,
+                    c.phoneId,
+                    { c.desktops },
+                    k::sign,
+                    store::loadWidgetKey,
+                    store::saveWidgetKey,
+                    store::loadOrCreateWidgetExchangeKey,
+                ),
+            )
+            widgetSyncFor = c.phoneId
+        }
+    }
+
+    /** Signing out, deleting the account or unpairing: the sync stops and K leaves memory before anything else is cleared. */
+    private suspend fun stopWidgetSync() = withContext(widgetIo) {
+        widgetControl.stop()
+        widgetSyncFor = null
     }
 
     /** The user unpaired: every computer is told, and nothing of the pairing stays but those frames until sent. */
@@ -375,6 +462,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         transport.disconnect()
         keepHistory = false
         viewModelScope.launch {
+            stopWidgetSync()
             withContext(historyIo) { wipe() }
             previous = null
             statusPending = emptyList()
@@ -454,11 +542,11 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Removes a widget from this phone and from the home screen. */
+    /** Removes a widget from this phone and from the home screen, and tells the account when the sync runs. */
     fun removeAgentWidget(id: String) {
         viewModelScope.launch {
-            agentWidgets = withContext(Dispatchers.IO) {
-                agentWidgetStore.remove(id)
+            agentWidgets = withContext(widgetIo) {
+                if (widgetControl.sync != null) widgetControl.remove(id) else agentWidgetStore.remove(id)
                 agentWidgetStore.held()
             }
             refreshAgentWidgets(getApplication())
@@ -478,6 +566,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             val signedOut = cloud != null && cloudAccount.credential == null
             cloud = cloudAccount.credential
             cloudBusy = false
+            runWidgetSync()
             if (signedOut) {
                 reloadAgentWidgets()
                 refreshAgentWidgets(getApplication())
@@ -503,6 +592,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         unsubscribe()
+        unsubscribeWidgets()
         transport.disconnect()
         replyReader.shutdown()
     }
