@@ -111,6 +111,53 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   its next connection, then deletes those too; the app shows the computer as
   removed meanwhile.
 
+## Version handshake (Draft)
+
+The phone apps (iOS and Android, one shared version from 1.0.0) ship on their
+own schedule; the computer side ships with desktop Navide. Compatibility is
+decided by one integer, never by comparing version strings.
+
+- `mobileProtocol`: an integer the computer side raises whenever a phone
+  needs something new from it. The first value is `1`, shipped with desktop
+  Navide 0.2.59. It is not this document's "v1"/"v2", which name feature sets.
+- `navideVersion`: the desktop Navide version, e.g. `"0.2.59"`. Shown to the
+  user only; never compared.
+
+Where they travel:
+
+- Pairing: the computer adds both to `mobile.pair.approved`
+  (`{…, navideVersion, mobileProtocol}`). They are not covered by
+  `signature`: a relay that changes them can only make the phone show or hide
+  the notice below, nothing more.
+- Session: a computer puts both in its own `auth.hello`
+  (`{…, client:"navide-desktop", navideVersion, mobileProtocol}`). The relay
+  keeps the last values it saw for each computer, also while it is offline,
+  and adds them to that computer's entry in `mobile.roster`:
+  `desktops:[{deviceId, deviceName, navideVersion?, mobileProtocol?, panes}]`.
+- The phone sends its own in `mobile.hello` (`appVersion`, e.g. `"1.0.0"`, and
+  `mobileProtocol`, the value it was built for). The relay passes them on to
+  the phone's computers with the next roster it sends them, for display
+  (Accounts → Mobile app); computers do not refuse an older phone.
+
+How the phone compares:
+
+- Each app build has a constant `MIN_MOBILE_PROTOCOL` (1 for app 1.0.0) and
+  the desktop version that first shipped it (`"0.2.59"`), for the notice
+  text only.
+- A computer is too old when its `mobileProtocol` is missing or lower than
+  `MIN_MOBILE_PROTOCOL`. Missing counts as too old: every desktop before
+  0.2.59 lacks the field, and app 1.0.0 needs what 0.2.59 brings.
+- A higher value than the phone knows is fine: the computer side stays
+  compatible with every `mobileProtocol` it ever shipped.
+- At pairing, a too-old computer's approval is not stored: the phone sends
+  nothing more, discards `token`, and tells the user to update Navide on the
+  computer and scan again.
+- In a session, a too-old computer stays paired; the phone shows that it
+  needs an update and sends it nothing new until a roster shows a
+  `mobileProtocol` high enough, at which point the notice goes away by itself.
+- The notice says what to do ("Update Navide on your computer", naming the
+  minimum desktop version), never the field names or numbers above.
+
 ## v2 (in progress)
 
 All times are integer milliseconds since the epoch. All frames below need a
