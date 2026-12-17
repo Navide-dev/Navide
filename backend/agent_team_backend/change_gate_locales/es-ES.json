@@ -1053,6 +1053,13 @@
     "quitar {n} área de trabajo de la lista de recientes",
     "quitar {n} áreas de trabajo de la lista de recientes"
    ]
+  ],
+  "share.create": [
+   "compartir un documento por enlace",
+   [
+    "compartir {n} documento por enlace",
+    "compartir {n} documentos por enlace"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1284,7 +1291,8 @@
   "pane.unmute": "Notificaciones de paneles reactivadas",
   "workspace.pin": "Áreas de trabajo recientes fijadas",
   "workspace.unpin": "Áreas de trabajo recientes ya no fijadas",
-  "workspace.remove": "Áreas de trabajo quitadas de la lista de recientes"
+  "workspace.remove": "Áreas de trabajo quitadas de la lista de recientes",
+  "share.create": "Enlaces compartidos creados"
  },
  "_STRINGS": {
   "fallback": "Hecho",
@@ -1530,7 +1538,11 @@
   "folder_note": "Solo se quita de Navide: la carpeta y sus archivos se quedan en este ordenador.",
   "leave_note": "La versión instalada se queda, pero no recibirás nuevas versiones de prueba.",
   "revoke_note": "Nadie nuevo podrá unirse con él; los probadores que ya se unieron conservan el acceso.",
-  "promote_note": "Envía esta versión a revisión del Navide Marketplace; una vez aprobada, cualquiera puede instalarla desde el Marketplace."
+  "promote_note": "Envía esta versión a revisión del Navide Marketplace; una vez aprobada, cualquiera puede instalarla desde el Marketplace.",
+  "share_days": "Se abre durante: {v} días",
+  "share_login": "Para abrirlo hay que iniciar sesión",
+  "share_no_login": "Sin inicio de sesión: cualquiera con el enlace puede abrirlo",
+  "share_to_chat": "El enlace también se envía al chat directo vinculado a este panel"
  },
  "_VALUES": {
   "mode": {

@@ -603,6 +603,10 @@
   "workspace.remove": [
    "최근 목록에서 작업 영역 제거",
    "최근 목록에서 작업 영역 {n}개 제거"
+  ],
+  "share.create": [
+   "문서를 공유 링크로 공개",
+   "문서 {n}개를 공유 링크로 공개"
   ]
  },
  "_AREA_VERBS": {
@@ -834,7 +838,8 @@
   "pane.unmute": "pane 알림을 켰어요",
   "workspace.pin": "최근 작업 영역을 고정했어요",
   "workspace.unpin": "최근 작업 영역 고정을 해제했어요",
-  "workspace.remove": "최근 목록에서 작업 영역을 제거했어요"
+  "workspace.remove": "최근 목록에서 작업 영역을 제거했어요",
+  "share.create": "공유 링크를 만들었어요"
  },
  "_STRINGS": {
   "fallback": "완료했어요",
@@ -1080,7 +1085,11 @@
   "folder_note": "Navide에서만 제거돼요. 폴더와 파일은 이 컴퓨터에 남아 있어요.",
   "leave_note": "설치된 빌드는 유지되지만, 새 테스트 빌드는 더 이상 받지 않아요.",
   "revoke_note": "더 이상 이 코드로 새로 참여할 수 없어요. 이미 참여한 테스터는 계속 이용할 수 있어요.",
-  "promote_note": "이 버전을 Navide 마켓플레이스 심사에 보내요. 승인되면 누구나 마켓플레이스에서 설치할 수 있어요."
+  "promote_note": "이 버전을 Navide 마켓플레이스 심사에 보내요. 승인되면 누구나 마켓플레이스에서 설치할 수 있어요.",
+  "share_days": "유효 기간: {v}일",
+  "share_login": "열려면 로그인해야 해요",
+  "share_no_login": "로그인 없음: 링크를 가진 사람은 누구나 열 수 있어요",
+  "share_to_chat": "이 pane에 연결된 1:1 채팅에도 링크를 보내요"
  },
  "_VALUES": {
   "mode": {

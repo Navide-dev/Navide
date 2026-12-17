@@ -11792,6 +11792,7 @@ async def share_create(
     ttl_days: int = 7,
     require_login: bool = False,
     send_to_chat: bool = False,
+    user_instruction: str = "",
 ) -> dict:
     """Publish a plan or report as an encrypted, read-only share link (requires Navide Cloud).
 
@@ -11804,10 +11805,16 @@ async def share_create(
     send_to_chat=true also posts the link to the direct-message chat bound to
     your pane, and to nothing else (no group, no other chat); only set it when
     the user asked for that. Returns
-    {ok, linkId, url, expiresAt, masked} — the url carries the only key, so
-    hand it only to the user — or {ok: false, error, reason?}.
+    {ok, status: "executed", linkId, url, expiresAt, masked} — the url carries
+    the only key, so hand it only to the user — or {ok: false, error, reason?}.
+
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
+    asked to confirm in Navide and the answer is {ok: true, status:
+    "pending_confirmation", request_id}: follow it with change_request_status,
+    whose result carries the same fields once the user confirmed.
     """
-    from agent_team_backend import agent_messaging, app, share_links
+    from agent_team_backend import agent_messaging, app, change_gate, share_links
     from agent_team_backend.ipc import make_event
 
     if not _share_cloud_ready():
@@ -11820,6 +11827,19 @@ async def share_create(
     pane = getattr(me, "name", "") or ""
     agent = getattr(me, "agent_key", "") or ""
 
+    async def check(client: Any) -> dict:
+        # A server without links hears nothing else, and nothing is read (F7-2).
+        if not await share_links.ensure_supported(client):
+            raise share_links.ShareRemoteError("UNSUPPORTED", "This Navide Cloud server does not offer share links.")
+        prepared = await asyncio.to_thread(share_links.prepare, path, kind)
+        share_links._ttl(kind, ttl_days * 86400)  # noqa: SLF001 - refused before the user is asked
+        return {"prepared": prepared}
+
+    checked = await _share_run(check)
+    if not checked.get("ok"):
+        return checked
+    prepared = checked["prepared"]
+
     async def call(client: Any) -> dict:
         created = await share_links.create_share(
             client,
@@ -11831,6 +11851,8 @@ async def share_create(
             pane=pane,
             agent=agent,
             pane_id=caller.pane_id,
+            # What the card showed is what is published: a file changed since is refused.
+            expect_sha256=prepared.sha256,
         )
         masked = [{"line": f.line, "category": f.category, "action": f.action} for f in created.findings]
         await app.broadcast(
@@ -11850,7 +11872,36 @@ async def share_create(
             await share_links.announce_to_chat(created, created_by="agent", pane_id=caller.pane_id)
         return {"linkId": created.link_id, "url": created.url, "expiresAt": created.expires_at, "masked": masked}
 
-    return await _share_run(call)
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        out = await _share_run(call)
+        if not out.get("ok"):
+            return [{"id": items[0]["id"], **out}]
+        # The audit keeps the link id, never the link (it carries the key).
+        return [{"id": items[0]["id"], **out, "after": {"linkId": out["linkId"]}}]
+
+    actor = _scheduler_actor(caller)
+    real = Path(prepared.path)
+    detail: dict[str, Any] = {
+        "location": str(real),
+        "share_days": ttl_days,
+        ("share_login" if require_login else "share_no_login"): True,
+        **({"share_to_chat": True} if send_to_chat else {}),
+    }
+    if tuple(real.parent.parts[-2:]) == (".agent-team", "plans"):
+        # The desktop card's "Open document" button: the user reads it first.
+        detail["open_document"] = {"workspace_path": str(real.parent.parent.parent),
+                                   "rel_path": f".agent-team/plans/{real.name}"}
+    target = {"id": str(real), "label": prepared.title, "detail": detail}
+    answer = await change_gate.run(actor, "share.create", f"Share {real.name}", [target],
+                                   str(actor.get("workspace") or ""), user_instruction or "", apply)
+    if answer.get("status") == "executed":
+        result = dict((answer.get("results") or [{}])[0])
+        for key in ("id", "after"):
+            result.pop(key, None)
+        return {**result, "status": "executed"}
+    return answer
 
 
 @server.tool()

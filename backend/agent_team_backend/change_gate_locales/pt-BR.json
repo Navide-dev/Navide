@@ -1053,6 +1053,13 @@
     "remover {n} espaço de trabalho da lista de recentes",
     "remover {n} espaços de trabalho da lista de recentes"
    ]
+  ],
+  "share.create": [
+   "compartilhar um documento por link",
+   [
+    "compartilhar {n} documento por link",
+    "compartilhar {n} documentos por link"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1284,7 +1291,8 @@
   "pane.unmute": "Notificações do painel reativadas",
   "workspace.pin": "Espaços de trabalho recentes fixados",
   "workspace.unpin": "Espaços de trabalho recentes desafixados",
-  "workspace.remove": "Espaços de trabalho removidos da lista de recentes"
+  "workspace.remove": "Espaços de trabalho removidos da lista de recentes",
+  "share.create": "Links de compartilhamento criados"
  },
  "_STRINGS": {
   "fallback": "Concluído",
@@ -1530,7 +1538,11 @@
   "folder_note": "Só é removido do Navide: a pasta e os arquivos dela continuam neste computador.",
   "leave_note": "O build instalado continua, mas você não receberá novos builds de teste.",
   "revoke_note": "Ninguém novo poderá entrar com ele; os testadores que já entraram mantêm o acesso.",
-  "promote_note": "Envia esta versão para revisão do Navide Marketplace; depois de aprovada, qualquer pessoa pode instalá-la pelo Marketplace."
+  "promote_note": "Envia esta versão para revisão do Navide Marketplace; depois de aprovada, qualquer pessoa pode instalá-la pelo Marketplace.",
+  "share_days": "Abre por: {v} dias",
+  "share_login": "É preciso entrar na conta para abrir",
+  "share_no_login": "Sem login: qualquer pessoa com o link pode abrir",
+  "share_to_chat": "O link também vai para a conversa direta vinculada a este painel"
  },
  "_VALUES": {
   "mode": {

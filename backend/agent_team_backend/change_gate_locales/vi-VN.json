@@ -603,6 +603,10 @@
   "workspace.remove": [
    "gỡ một workspace khỏi danh sách gần đây",
    "gỡ {n} workspace khỏi danh sách gần đây"
+  ],
+  "share.create": [
+   "chia sẻ một tài liệu bằng liên kết",
+   "chia sẻ {n} tài liệu bằng liên kết"
   ]
  },
  "_AREA_VERBS": {
@@ -834,7 +838,8 @@
   "pane.unmute": "Đã bật lại thông báo của pane",
   "workspace.pin": "Đã ghim workspace gần đây",
   "workspace.unpin": "Đã bỏ ghim workspace gần đây",
-  "workspace.remove": "Đã gỡ workspace khỏi danh sách gần đây"
+  "workspace.remove": "Đã gỡ workspace khỏi danh sách gần đây",
+  "share.create": "Đã tạo liên kết chia sẻ"
  },
  "_STRINGS": {
   "fallback": "Đã xong",
@@ -1080,7 +1085,11 @@
   "folder_note": "Chỉ gỡ khỏi Navide: thư mục và các tệp bên trong vẫn ở trên máy tính này.",
   "leave_note": "Bản đã cài vẫn được giữ, nhưng bạn sẽ không nhận bản thử nghiệm mới nữa.",
   "revoke_note": "Không ai mới có thể tham gia bằng mã này; người thử nghiệm đã tham gia vẫn giữ quyền truy cập.",
-  "promote_note": "Gửi phiên bản này để Navide Marketplace xét duyệt; khi được duyệt, ai cũng có thể cài từ Marketplace."
+  "promote_note": "Gửi phiên bản này để Navide Marketplace xét duyệt; khi được duyệt, ai cũng có thể cài từ Marketplace.",
+  "share_days": "Mở được trong: {v} ngày",
+  "share_login": "Người mở phải đăng nhập",
+  "share_no_login": "Không cần đăng nhập: ai có liên kết cũng mở được",
+  "share_to_chat": "Liên kết cũng được gửi tới tin nhắn riêng gắn với pane này"
  },
  "_VALUES": {
   "mode": {
