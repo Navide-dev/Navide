@@ -196,8 +196,24 @@ sealed interface WidgetEnvelopeCheck {
     data object Rejected : WidgetEnvelopeCheck
 }
 
-fun widgetSignedMessage(by: String, wid: String, kind: String, rev: Long, body: String, agent: String): ByteArray =
-    utf8(listOf("navide/widget-sig/v1", by, wid, kind, rev.toString(), sha256hex(body), agent).joinToString("\n"))
+fun widgetSignedMessage(by: String, wid: String, ke: Long, kind: String, rev: Long, body: String, agent: String): ByteArray =
+    utf8(listOf("navide/widget-sig/v1", by, wid, ke.toString(), kind, rev.toString(), sha256hex(body), agent).joinToString("\n"))
+
+fun widgetDataKeyNoticeMessage(ke: Long, pub: String): ByteArray =
+    utf8(listOf("navide/widget-datakey-notice/v1", ke.toString(), pub).joinToString("\n"))
+
+/**
+ * The `ke` of a `dataKeyNotice` `{ke, pub, sig}` the account signing key
+ * signed; null otherwise. The only evidence a phone takes that a newer epoch
+ * exists: the relay can write any `ke` elsewhere.
+ */
+fun verifiedNoticeKe(notice: JsonElement?, accountSignPub: String): Long? {
+    val o = notice as? JsonObject ?: return null
+    val ke = o["ke"].ms() ?: return null
+    val pub = o["pub"].s() ?: return null
+    val sig = o["sig"].s() ?: return null
+    return ke.takeIf { verify(accountSignPub, widgetDataKeyNoticeMessage(ke, pub), sig) }
+}
 
 fun widgetEnvelopeAad(wid: String, ke: Long, kind: String, rev: Long): String = "navide/widget/v1\n$wid\n$ke\n$kind\n$rev"
 
@@ -233,7 +249,7 @@ fun openWidgetEnvelope(
     }
     val keys = listOfNotNull(desktops.firstOrNull { it.deviceId == by }?.signingKey, certified?.takeIf { it.deviceId == by }?.signingKey)
     if (keys.isEmpty()) return WidgetEnvelopeCheck.UnknownComputer(by)
-    val message = widgetSignedMessage(by, e.wid, e.kind, e.rev, body, agent)
+    val message = widgetSignedMessage(by, e.wid, e.ke, e.kind, e.rev, body, agent)
     if (keys.none { verify(it, message, sig) }) return WidgetEnvelopeCheck.Rejected
     return WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent))
 }
@@ -276,6 +292,9 @@ const val WIDGET_REV_AHEAD_MS = 24L * 60 * 60 * 1000
 /** How long after learning of a newer epoch, with no grant for it, the widgets need to sync again (24 hours). */
 const val WIDGET_RESYNC_AFTER_MS = 24L * 60 * 60 * 1000
 
+/** How long a removal refused with `rotating` waits before it is sent again while connected. */
+const val WIDGET_ROTATING_RETRY_MS = 60_000L
+
 /** A removal made on this phone that the relay does not hold yet. */
 @Serializable
 data class PendingWidgetRemoval(
@@ -285,8 +304,6 @@ data class PendingWidgetRemoval(
     val rev: Long,
     /** The `mobile.widget.remove` frame to send. */
     val frame: String,
-    /** Answered `rotating` or `stale_key`: sealed again under the next K before it is sent. */
-    val waitsForKey: Boolean = false,
 )
 
 /**
@@ -306,11 +323,9 @@ data class WidgetSyncState(
     val pendingRemovals: Map<String, PendingWidgetRemoval> = emptyMap(),
     /** A new K was taken and the sync with `reset:true` has not been answered yet. */
     val resetPending: Boolean = false,
-    /** The highest epoch seen above the one held (in an envelope or a `stale_key`), and when it was first seen. */
+    /** A newer epoch shown by a `dataKeyNotice` the account signing key signed, with no grant for it yet, and when it was first seen. */
     val newerKe: Long? = null,
     val newerKeSeenAt: Long? = null,
-    /** The needs-resync state was reached and stays until the new epoch has synced. */
-    val resyncNotice: Boolean = false,
 )
 
 /**
@@ -345,6 +360,12 @@ class AgentWidgetSync(
     private class KeyRequest(val reqId: String, val deviceId: String)
     private var keyRequest: KeyRequest? = null
 
+    /** The one open grant fetch from the relay. */
+    private var fetchReqId: String? = null
+
+    /** Removals refused with `rotating`, by reqId, and when: sent again after [WIDGET_ROTATING_RETRY_MS]. */
+    private val refusedRotating = mutableMapOf<String, Long>()
+
     /** The reqId of the sync sent with `reset:true` after taking a new K. */
     private var resetReqId: String? = null
 
@@ -355,12 +376,12 @@ class AgentWidgetSync(
     var changed: () -> Unit = {}
 
     /**
-     * The widgets need to sync again: this phone saw a newer epoch and held no
-     * grant for it 24 hours later. Stays on until the new epoch has synced. The
-     * UI shows a notice in place of each agent widget's content (wording and
-     * look not approved yet).
+     * The widgets need to sync again: this phone recorded a newer epoch from a
+     * signed `dataKeyNotice` and held no grant for it 24 hours later. Cleared by
+     * the change-over. The UI shows a notice in place of each agent widget's
+     * content (wording and look not approved yet).
      */
-    val needsResync: Boolean get() = state.resyncNotice || resyncDueAt()?.let { now() >= it } == true
+    val needsResync: Boolean get() = resyncDueAt()?.let { now() >= it } == true
 
     /** When [needsResync] turns on if no grant arrives first; null when nothing is pending. */
     fun resyncDueAt(): Long? {
@@ -369,19 +390,37 @@ class AgentWidgetSync(
         return if (key != null && ke > epoch) at + WIDGET_RESYNC_AFTER_MS else null
     }
 
-    /** After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again. */
+    /**
+     * After `mobile.ready`: ask a paired computer for K, or send removals again,
+     * catch up, and fetch the grant for a newer epoch recorded.
+     */
     fun start(): List<JsonObject> {
         if (key == null) return listOfNotNull(keyRequestFrame())
-        val removes = state.pendingRemovals.entries.sortedBy { it.key }
-            .filter { !it.value.waitsForKey && it.value.ke == epoch }
-            .mapNotNull { runCatching { Json.parseToJsonElement(it.value.frame) as? JsonObject }.getOrNull() }
-        return removes + if (state.resetPending) resetSyncFrame() else syncFrame()
+        // A new connection: nothing asked on the last one will be answered.
+        refusedRotating.clear()
+        fetchReqId = null
+        val removes = state.pendingRemovals.keys.sorted().mapNotNull(::removalFrame)
+        return removes + (if (state.resetPending) resetSyncFrame() else syncFrame()) + listOfNotNull(fetchFrame())
     }
+
+    /**
+     * Called about once a minute while connected: a removal refused with
+     * `rotating` goes again 60 seconds later, under the K held then (a rotation
+     * can end without a commit).
+     */
+    fun tick(): List<JsonObject> {
+        val due = refusedRotating.filterValues { now() - it >= WIDGET_ROTATING_RETRY_MS }.keys.sorted()
+        due.forEach(refusedRotating::remove)
+        return due.mapNotNull(::removalFrame)
+    }
+
+    private fun removalFrame(reqId: String): JsonObject? =
+        state.pendingRemovals[reqId]?.let { runCatching { Json.parseToJsonElement(it.frame) as? JsonObject }.getOrNull() }
 
     fun handle(f: JsonObject): List<JsonObject> {
         when (f["type"].s()) {
             "mobile.widgetKey" -> return if (f["reqId"].s()?.startsWith(ROTATION_GRANT_PREFIX) == true) takeRotationGrant(f) else takeKey(f)
-            "error" -> handleError(f)
+            "error" -> return handleError(f)
             "mobile.widgets" -> {
                 val cursor = f["cursor"].ms()
                 if (key == null || cursor == null) return emptyList()
@@ -392,10 +431,12 @@ class AgentWidgetSync(
                 state = state.copy(cursor = cursor)
                 if (answersReset) {
                     resetReqId = null
-                    state = state.copy(resetPending = false, resyncNotice = false)
+                    state = state.copy(resetPending = false)
                     changed()
                 }
+                val newer = noteNewer(f["dataKeyNotice"])
                 save()
+                return listOfNotNull(fetchFrame().takeIf { newer })
             }
             "mobile.widgets.changed" -> {
                 val cursor = f["cursor"].ms()
@@ -409,6 +450,7 @@ class AgentWidgetSync(
                 val reqId = f["reqId"].s()
                 if (reqId != null && reqId in state.pendingRemovals) {
                     state = state.copy(pendingRemovals = state.pendingRemovals - reqId)
+                    refusedRotating.remove(reqId)
                     save()
                 }
             }
@@ -448,7 +490,7 @@ class AgentWidgetSync(
             put("body", body)
             put("by", by)
             put("agent", "")
-            put("sig", sign(widgetSignedMessage(by, wid, "removed", rev, body, "")))
+            put("sig", sign(widgetSignedMessage(by, wid, ke, "removed", rev, body, "")))
         }
         val (nonce, ct) = widgetSeal(k.key, utf8(payload.toString()), widgetEnvelopeAad(wid, ke, "removed", rev), random)
         val frame = buildJsonObject {
@@ -469,24 +511,46 @@ class AgentWidgetSync(
         return PendingWidgetRemoval(id, wid, ke, rev, frame.toString())
     }
 
-    private fun handleError(f: JsonObject) {
+    private fun handleError(f: JsonObject): List<JsonObject> {
         val reqId = f["reqId"].s()
-        if (reqId != null && keyRequest?.reqId == reqId) keyRequest = null
         val code = f["code"].s()
-        if (code == "stale_key") f["ke"].ms()?.let(::sawEpoch)
-        val p = reqId?.let { state.pendingRemovals[it] }
-        if (p != null && (code == "rotating" || code == "stale_key")) {
-            // Kept, and sealed again under the new K and its new wid after the change-over.
-            state = state.copy(pendingRemovals = state.pendingRemovals + (reqId to p.copy(waitsForKey = true)))
+        if (reqId != null && keyRequest?.reqId == reqId) keyRequest = null
+        // The relay holds no grant for this phone: ask a paired computer.
+        if (reqId != null && reqId == fetchReqId) {
+            fetchReqId = null
+            return if (code == "not_found") listOfNotNull(keyRequestFrame()) else emptyList()
         }
-        save()
+        if (code == "rotating" && reqId != null && reqId in state.pendingRemovals) refusedRotating[reqId] = now()
+        // Written for an older epoch: fetch the new K once the notice checks out. A refused
+        // removal stays pending and is sealed again after the change-over.
+        if (code == "stale_key" && noteNewer(f["dataKeyNotice"])) {
+            save()
+            return listOfNotNull(fetchFrame())
+        }
+        return emptyList()
     }
 
-    /** This phone learned that the account moved to epoch [ke]. */
-    private fun sawEpoch(ke: Long) {
-        if (key == null || ke <= epoch) return
-        val first = state.newerKeSeenAt.takeIf { state.newerKe != null } ?: now()
-        state = state.copy(newerKe = maxOf(ke, state.newerKe ?: 0), newerKeSeenAt = first)
+    /** Records a newer epoch from a `dataKeyNotice` the account signing key signed; true the first time it is seen. */
+    private fun noteNewer(notice: JsonElement?): Boolean {
+        val held = record ?: return false
+        if (key == null) return false
+        val ke = verifiedNoticeKe(notice, held.accountSignPub) ?: return false
+        if (ke <= held.ke || ke <= (state.newerKe ?: 0)) return false
+        state = state.copy(newerKe = ke, newerKeSeenAt = state.newerKeSeenAt ?: now())
+        return true
+    }
+
+    /** Asks the relay for the grant a rotation left for this phone, for the newer epoch recorded. */
+    private fun fetchFrame(): JsonObject? {
+        val ke = state.newerKe ?: return null
+        if (fetchReqId != null || keyRequest != null) return null
+        val reqId = newNonce()
+        fetchReqId = reqId
+        return buildJsonObject {
+            put("type", "mobile.widgetKey.fetch")
+            put("reqId", reqId)
+            put("ke", ke)
+        }
     }
 
     private fun syncFrame(): JsonObject = buildJsonObject {
@@ -578,14 +642,15 @@ class AgentWidgetSync(
      */
     private fun changeOver(raw: ByteArray, ke: Long, accountSignPub: String, certified: CertifiedComputer?): List<JsonObject> {
         val k = WidgetContentKey.of(raw) ?: return emptyList()
-        val notice = needsResync
         val next = WidgetKeyRecord(toBase64Url(raw), ke, accountSignPub, certified)
         raw.fill(0)
         saveKey(next)
         key?.erase()
         key = k
         record = next
-        val newer = state.newerKe?.takeIf { it > ke }
+        keyRequest = null
+        fetchReqId = null
+        refusedRotating.clear()
         var pending = state.pendingRemovals
         val resealed = mutableListOf<JsonObject>()
         for ((reqId, p) in state.pendingRemovals.entries.sortedBy { it.key }) {
@@ -602,9 +667,8 @@ class AgentWidgetSync(
             values = emptyMap(),
             pendingRemovals = pending,
             resetPending = true,
-            resyncNotice = state.resyncNotice || notice,
-            newerKe = newer,
-            newerKeSeenAt = state.newerKeSeenAt.takeIf { newer != null },
+            newerKe = null,
+            newerKeSeenAt = null,
         )
         save()
         return resealed + resetSyncFrame()
@@ -615,12 +679,8 @@ class AgentWidgetSync(
         WidgetDataKeyBlob.from(f["dataKey"])?.takeIf { it.ke == epoch }?.let { state = state.copy(dataKey = it) }
         val envelopes = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from).sortedBy { it.rev }
         for (e in envelopes) {
-            // Another epoch: an older one is dropped; a newer one means a grant is on its way.
-            if (e.ke != epoch) {
-                sawEpoch(e.ke)
-                continue
-            }
-            applyEnvelope(e, k)
+            // Another epoch is dropped: its `ke` proves nothing, the relay can write any.
+            if (e.ke == epoch) applyEnvelope(e, k)
         }
         var values = state.values
         for (v in (f["values"] as? JsonArray).orEmpty().mapNotNull(WidgetSealedValue::from)) {

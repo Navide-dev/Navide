@@ -7,6 +7,7 @@ import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.CertifiedComputer
 import dev.navide.mobile.widgets.WIDGET_RESYNC_AFTER_MS
+import dev.navide.mobile.widgets.WIDGET_ROTATING_RETRY_MS
 import dev.navide.mobile.widgets.WidgetEnvelope
 import dev.navide.mobile.widgets.WidgetEnvelopeCheck
 import dev.navide.mobile.widgets.WidgetKeyRecord
@@ -77,11 +78,15 @@ class WidgetKeyRotationTest {
     private fun answer(reqId: String, cursor: Long, envelopes: List<JsonObject>, vararg extra: Pair<String, kotlinx.serialization.json.JsonElement>) =
         JsonObject(frame("mobile.widgets", cursor, envelopes, *extra) + ("reqId" to JsonPrimitive(reqId)))
 
-    private fun error(code: String, reqId: String, ke: Long? = null) = buildJsonObject {
+    /** `{type:"error", code, reqId}`; a `stale_key` adds `ke` and `dataKeyNotice`. */
+    private fun error(code: String, reqId: String, notice: JsonObject? = null) = buildJsonObject {
         put("type", "error")
         put("code", code)
         put("reqId", reqId)
-        if (ke != null) put("ke", ke)
+        if (notice != null) {
+            put("ke", notice.l("ke"))
+            put("dataKeyNotice", notice)
+        }
     }
 
     /** A phone at epoch 1 holding build-status from the paired computer. */
@@ -258,10 +263,13 @@ class WidgetKeyRotationTest {
         val first = s.remove("build-status")!!
         val second = s.remove("waiting-panes")!!
         s.handle(error("rotating", first.s("reqId")))
-        s.handle(error("stale_key", second.s("reqId"), ke = 2))
-        // Kept, but not sent again under the old K.
+        // A verified stale_key: the phone fetches its grant.
+        assertEquals(listOf("mobile.widgetKey.fetch"), s.handle(error("stale_key", second.s("reqId"), rotator.dataKeyNotice())).map { it.s("type") })
+        // Both kept, and sent again on a reconnect under the K held then.
         assertEquals(2, s.state.pendingRemovals.size)
-        assertEquals(listOf("mobile.widgets.sync"), sync().start().map { it.s("type") })
+        val reconnect = sync().start()
+        assertEquals(listOf("mobile.widget.remove", "mobile.widget.remove", "mobile.widgets.sync", "mobile.widgetKey.fetch"), reconnect.map { it.s("type") })
+        assertEquals(setOf(first.s("reqId"), second.s("reqId")), reconnect.take(2).map { it.s("reqId") }.toSet())
 
         val out = s.handle(rotator.rotationGrant(xpub, "phone-1"))
         assertEquals(listOf("mobile.widget.remove", "mobile.widget.remove", "mobile.widgets.sync"), out.map { it.s("type") })
@@ -276,7 +284,7 @@ class WidgetKeyRotationTest {
             assertEquals(rotator.key.hid("widget:${opened.id}"), e.wid)
             assertNotEquals(computer.key.hid("widget:${opened.id}"), e.wid)
             val sig = Json.parseToJsonElement(String(widgetOpen(rotator.k, e.nonce!!, e.ct!!, widgetEnvelopeAad(e.wid, 2, "removed", e.rev))!!, Charsets.UTF_8)).jsonObject.s("sig")
-            assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", e.wid, "removed", e.rev, "{}", ""), sig))
+            assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", e.wid, 2, "removed", e.rev, "{}", ""), sig))
             byId[opened.id] = f
         }
         val oldRev = WidgetEnvelope.from(first["envelope"])!!.rev
@@ -294,45 +302,158 @@ class WidgetKeyRotationTest {
     }
 
     @Test
-    fun theWidgetsNeedToSyncAgain24HoursAfterANewerEpochWithNoGrant() {
+    fun aKeTheRelayCouldWriteNeverStartsTheResyncClock() {
         val s = phoneAtEpoch1()
-        assertFalse(s.needsResync)
+        val attacker = PhoneKeys(randomBytes(32))
+        val out = mutableListOf<JsonObject>()
+        // Envelopes, values and a data key of a newer epoch.
+        out += s.handle(
+            frame(
+                "mobile.widgets.changed", 2,
+                listOf(rotator.envelope("build-status", "def", 5, body("build-status"))),
+                "dataKey" to rotator.dataKey,
+                "values" to JsonArray(listOf(rotator.value("kv:ci/main", 5, "{}"))),
+            ),
+        )
+        out += s.handle(answer("x", 3, listOf(rotator.envelope("waiting-panes", "def", 5, body("task-list"))), "dataKey" to rotator.dataKey))
+        // A stale_key with a ke and no notice, or a notice not signed by the account signing key.
+        out += s.handle(buildJsonObject {
+            put("type", "error")
+            put("code", "stale_key")
+            put("reqId", "r1")
+            put("ke", 9)
+        })
+        out += s.handle(error("stale_key", "r2", rotator.dataKeyNotice(signWith = attacker)))
+        out += s.handle(answer("y", 4, emptyList(), "dataKeyNotice" to rotator.dataKeyNotice(signWith = attacker)))
+        // A notice whose ke was raised after signing.
+        out += s.handle(error("stale_key", "r3", JsonObject(rotator.dataKeyNotice() + ("ke" to JsonPrimitive(7)))))
+        // The account's notice for the epoch already held.
+        out += s.handle(answer("z", 5, emptyList(), "dataKeyNotice" to computer.dataKeyNotice()))
+        assertTrue(out.isEmpty())
+        assertNull(s.state.newerKe)
         assertNull(s.resyncDueAt())
-        val seen = clock
-        // A newer epoch in an envelope: not applied, but noted.
-        s.handle(frame("mobile.widgets.changed", 2, listOf(rotator.envelope("build-status", "def", 5, body("build-status")))))
+        clock += 2 * WIDGET_RESYNC_AFTER_MS
+        assertFalse(s.needsResync)
         assertEquals(1L, s.store.meta("build-status")!!.updatedAt)
-        assertEquals(seen + WIDGET_RESYNC_AFTER_MS, s.resyncDueAt())
-        clock = seen + WIDGET_RESYNC_AFTER_MS - 1
-        assertFalse(s.needsResync)
-        // Seeing it again does not move the start.
-        s.handle(frame("mobile.widgets.changed", 3, listOf(rotator.envelope("waiting-panes", "def", 5, body("task-list")))))
-        clock = seen + WIDGET_RESYNC_AFTER_MS
-        assertTrue(s.needsResync)
-        // Kept across a restart.
-        assertTrue(sync().needsResync)
-        // Still on after the grant, until the new epoch has synced.
-        val reset = s.handle(rotator.rotationGrant(xpub, "phone-1")).last()
-        assertTrue(s.needsResync)
-        s.handle(answer(reset.s("reqId"), 7, listOf(rotator.envelope("build-status", "def", 6, body("build-status")))))
-        assertFalse(s.needsResync)
-        assertNull(s.resyncDueAt())
     }
 
     @Test
-    fun aStaleKeyStartsTheClockAndAGrantInTimeNeverShowsTheNotice() {
+    fun aVerifiedNoticeStartsTheClockAndFetchesTheGrant() {
         val s = phoneAtEpoch1()
-        val removal = s.remove("build-status")!!
-        // A stale_key for an epoch not above the one held says nothing new.
-        s.handle(error("stale_key", "x", ke = 1))
-        assertNull(s.resyncDueAt())
-        s.handle(error("stale_key", removal.s("reqId"), ke = 2))
-        assertEquals(clock + WIDGET_RESYNC_AFTER_MS, s.resyncDueAt())
-        clock += WIDGET_RESYNC_AFTER_MS - 1
+        assertFalse(s.needsResync)
+        val seen = clock
+        // In mobile.widgets, which carries the account's current notice.
+        val fetch = s.handle(answer("x", 2, emptyList(), "dataKeyNotice" to rotator.dataKeyNotice())).single()
+        assertEquals("mobile.widgetKey.fetch", fetch.s("type"))
+        assertEquals(2L, fetch.l("ke"))
+        assertEquals(2L, s.state.newerKe)
+        assertEquals(seen + WIDGET_RESYNC_AFTER_MS, s.resyncDueAt())
+        // Seeing it again, later, does not move the start nor fetch twice.
+        clock += 1000
+        assertTrue(s.handle(error("stale_key", "r", rotator.dataKeyNotice())).isEmpty())
+        clock = seen + WIDGET_RESYNC_AFTER_MS - 1
+        assertFalse(s.needsResync)
+        clock = seen + WIDGET_RESYNC_AFTER_MS
+        assertTrue(s.needsResync)
+        // Kept across a restart, which fetches again.
+        val again = sync()
+        assertTrue(again.needsResync)
+        assertEquals("mobile.widgetKey.fetch", again.start().last().s("type"))
+    }
+
+    @Test
+    fun aChangeOverClearsTheRecordedEpoch() {
+        val s = phoneAtEpoch1()
+        // The notice is for epoch 3; the grant that arrives is for epoch 2: still cleared.
+        val notice3 = FakeComputer("dev-3", account = computer.account).follow(rotator).rotate().dataKeyNotice()
+        s.handle(error("stale_key", "r", notice3))
+        clock += WIDGET_RESYNC_AFTER_MS
+        assertTrue(s.needsResync)
         s.handle(rotator.rotationGrant(xpub, "phone-1"))
-        clock += 2
         assertFalse(s.needsResync)
         assertNull(s.resyncDueAt())
+        assertNull(s.state.newerKe)
+        assertNull(s.state.newerKeSeenAt)
+        assertFalse(sync(savedKey).needsResync)
+    }
+
+    @Test
+    fun keIsSignedInTheEnvelopeSignature() {
+        // The pinned computer at epoch 2.
+        computer.follow(rotator)
+        val s = sync()
+        // Sealed for epoch 2 under K', but signed as epoch 1: the signature does not stand for it.
+        s.handle(frame("mobile.widgets.changed", 1, listOf(computer.envelope("build-status", "def", 1, body("build-status"), signKe = 1))))
+        assertTrue(held(s).isEmpty())
+        s.handle(frame("mobile.widgets.changed", 2, listOf(computer.envelope("build-status", "def", 1, body("build-status")))))
+        assertEquals(listOf("build-status"), held(s))
+        val forged = WidgetEnvelope.from(computer.envelope("build-status", "def", 2, body("build-status"), signKe = 1))!!
+        assertEquals(WidgetEnvelopeCheck.Rejected, openWidgetEnvelope(forged, rotator.key, 2, listOf(computer.desktop)))
+        val good = WidgetEnvelope.from(computer.envelope("build-status", "def", 2, body("build-status")))!!
+        assertTrue(openWidgetEnvelope(good, rotator.key, 2, listOf(computer.desktop)) is WidgetEnvelopeCheck.Opened)
+        // The phone's own removal signs its ke.
+        val e = WidgetEnvelope.from(s.remove("build-status")!!["envelope"])!!
+        val sig = Json.parseToJsonElement(String(widgetOpen(rotator.k, e.nonce!!, e.ct!!, widgetEnvelopeAad(e.wid, 2, "removed", e.rev))!!, Charsets.UTF_8)).jsonObject.s("sig")
+        assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", e.wid, 2, "removed", e.rev, "{}", ""), sig))
+        assertFalse(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", e.wid, 1, "removed", e.rev, "{}", ""), sig))
+    }
+
+    @Test
+    fun theGrantIsFetchedFromTheRelayFirstAndFromTheComputerOnNotFound() {
+        // The relay holds the grant.
+        val s = phoneAtEpoch1()
+        val fetch = s.handle(error("stale_key", "r", rotator.dataKeyNotice())).single()
+        assertEquals("mobile.widgetKey.fetch", fetch.s("type"))
+        assertTrue(isResetSync(s.handle(rotator.rotationGrant(xpub, "phone-1")).last()))
+        assertEquals(2L, s.epoch)
+
+        // The relay has none: ask the paired computer, which answers with the new epoch.
+        val t = sync(computer.record, at = File(dir, "second"))
+        val fetch2 = t.handle(error("stale_key", "r", rotator.dataKeyNotice())).single()
+        // Another error for the fetch does not go to the computer.
+        assertTrue(t.handle(error("unavailable", fetch2.s("reqId"))).isEmpty())
+        val fetch3 = t.start().last()
+        assertEquals("mobile.widgetKey.fetch", fetch3.s("type"))
+        val request = t.handle(error("not_found", fetch3.s("reqId"))).single()
+        assertEquals("mobile.widgetKey.request", request.s("type"))
+        assertEquals("dev-1", request.s("deviceId"))
+        assertEquals(xpub, request.s("xpub"))
+        computer.follow(rotator)
+        assertTrue(isResetSync(t.handle(computer.grant(request, "phone-1")).last()))
+        assertEquals(2L, t.epoch)
+        assertNull(t.state.newerKe)
+    }
+
+    @Test
+    fun aRemovalRefusedRotatingGoesAgainAfter60SecondsAndOnReconnect() {
+        val s = phoneAtEpoch1()
+        val removal = s.remove("build-status")!!
+        assertTrue(s.tick().isEmpty())
+        s.handle(error("rotating", removal.s("reqId")))
+        clock += WIDGET_ROTATING_RETRY_MS - 1
+        assertTrue(s.tick().isEmpty())
+        clock += 1
+        assertEquals(listOf(removal), s.tick())
+        // Sent once per refusal.
+        clock += WIDGET_ROTATING_RETRY_MS
+        assertTrue(s.tick().isEmpty())
+        // Refused again: again 60 seconds later.
+        s.handle(error("rotating", removal.s("reqId")))
+        clock += WIDGET_ROTATING_RETRY_MS
+        assertEquals(listOf(removal), s.tick())
+        // And on every reconnect, also after a restart.
+        s.handle(error("rotating", removal.s("reqId")))
+        assertEquals(removal, s.start().first())
+        assertEquals(removal, sync().start().first())
+        // Once accepted it is gone.
+        s.handle(error("rotating", removal.s("reqId")))
+        s.handle(buildJsonObject {
+            put("type", "mobile.widget.remove.accepted")
+            put("reqId", removal.s("reqId"))
+        })
+        clock += WIDGET_ROTATING_RETRY_MS
+        assertTrue(s.tick().isEmpty())
+        assertEquals(listOf("mobile.widgets.sync"), s.start().map { it.s("type") })
     }
 
     @Test

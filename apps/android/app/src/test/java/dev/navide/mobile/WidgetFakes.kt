@@ -9,6 +9,7 @@ import dev.navide.mobile.widgets.WidgetContentKey
 import dev.navide.mobile.widgets.WidgetKeyRecord
 import dev.navide.mobile.widgets.hkdf32
 import dev.navide.mobile.widgets.widgetDataKeyAad
+import dev.navide.mobile.widgets.widgetDataKeyNoticeMessage
 import dev.navide.mobile.widgets.widgetEnvelopeAad
 import dev.navide.mobile.widgets.widgetGrantByMessage
 import dev.navide.mobile.widgets.widgetKVInfo
@@ -88,10 +89,11 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
         by: String? = null,
         signWith: PhoneKeys = signer,
         ke: Long = this.ke,
+        signKe: Long = ke,
     ): JsonObject {
         val w = wid ?: key.hid("widget:$id")
         val b = by ?: deviceId
-        val sig = signWith.sign(widgetSignedMessage(b, w, kind, rev, body, signAgent ?: agent))
+        val sig = signWith.sign(widgetSignedMessage(b, w, signKe, kind, rev, body, signAgent ?: agent))
         val payload = buildJsonObject {
             put("id", id)
             put("body", body)
@@ -121,6 +123,16 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
                 put("ct", ct)
             }
         }
+
+    /** `{ke, pub, sig}` for this epoch's data public key, signed by [signWith] (the account signing key). */
+    fun dataKeyNotice(signWith: PhoneKeys = account, ke: Long = this.ke): JsonObject {
+        val pub = toBase64Url(x25519Public(dataPriv))
+        return buildJsonObject {
+            put("ke", ke)
+            put("pub", pub)
+            put("sig", signWith.sign(widgetDataKeyNoticeMessage(ke, pub)))
+        }
+    }
 
     /** What an outside writer does: it holds only the data public key and the kid. */
     fun value(name: String, rev: Long, json: String): JsonObject {

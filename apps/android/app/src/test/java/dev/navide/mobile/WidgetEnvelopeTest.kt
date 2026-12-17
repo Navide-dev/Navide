@@ -206,7 +206,7 @@ class WidgetEnvelopeTest {
         assertEquals("{}", opened.body)
         // What a computer checks: the phone's pairing-key signature.
         val sig = Json.parseToJsonElement(String(widgetOpen(computer.k, envelope.nonce!!, envelope.ct!!, widgetEnvelopeAad(envelope.wid, 1, "removed", envelope.rev))!!, Charsets.UTF_8)).jsonObject.s("sig")
-        assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", wid, "removed", envelope.rev, "{}", ""), sig))
+        assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", wid, 1, "removed", envelope.rev, "{}", ""), sig))
         // Not yet accepted: sent again on the next connection, also after a restart.
         val again = sync(computer.record).start()
         assertEquals(listOf("mobile.widget.remove", "mobile.widgets.sync"), again.map { it.s("type") })
