@@ -943,6 +943,7 @@ class Menu:
     scope: str = "all"  # all | pane: what an account button switches
     agent_label: str = "Claude"  # the CLI's name as the menu says it
     ttl: float = MENU_TTL_S  # how long its buttons work
+    offline_workspace: str = ""  # opened for an offline pane: its workspace, the switch is by CLI
 
     def current_label(self, *, group: bool = False) -> str:
         return self.label_of(self.active_id, group=group)
