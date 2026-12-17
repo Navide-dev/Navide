@@ -993,8 +993,8 @@ rotation replaces only `K` and the data key pair.
    sent after `mobile.ready` until it syncs with the new epoch), opens `K'`,
    erases the old `K`, then syncs with `reset:true`. Its widgets keep
    showing their last content until then, but not for ever: a phone that
-   has seen a newer `ke` (in an envelope, a `stale_key` or a
-   `widget.rotate`-related push) and still holds no grant for it 24 hours
+   has seen a newer `ke` (in an envelope or a `stale_key`) and still
+   holds no grant for it 24 hours
    later shows a notice in place of each agent widget's content saying it
    needs to sync again (wording and look to be approved with a mockup
    first), and drops the notice once it has synced the new epoch. A phone that is left out (it got
