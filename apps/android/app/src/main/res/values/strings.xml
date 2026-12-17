@@ -19,6 +19,7 @@
     <string name="pairing_waitingBody">Check that your computer shows the same six digits, then choose Trust this phone there.</string>
     <string name="pairing_enterDigits">Enter the six digits shown on your computer</string>
     <string name="pairing_digitsField">6 digits</string>
+    <string name="pairing_codeMismatch">The digits don\'t match your computer. Pair again.</string>
     <string name="pairing_done">Paired with %1$s</string>
     <string name="pairing_tryAgain">Try again</string>
     <string name="pairing_error_rate_limited">Too many attempts. Please wait a few minutes and try again.</string>
@@ -123,6 +124,9 @@
     <string name="settings_local_read_replies_aloud">Read replies aloud</string>
     <string name="settings_computer_loading">Loading…</string>
     <string name="settings_computer_unverified">Can\'t confirm this computer\'s settings</string>
+    <string name="settings_computer_offline">Shown when the computer is connected.</string>
+    <string name="settings_on">On</string>
+    <string name="settings_off">Off</string>
     <string name="settings_sending">Sending…</string>
     <string name="settings_save">Save</string>
     <string name="settings_noLimit">No limit</string>

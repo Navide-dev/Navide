@@ -1,7 +1,13 @@
 package dev.navide.mobile.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -24,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +44,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.navide.mobile.NavideViewModel
 import dev.navide.mobile.R
 import dev.navide.mobile.connection.MOCK_OFFER
@@ -46,6 +57,8 @@ import dev.navide.mobile.connection.PairErrorCode
 import dev.navide.mobile.connection.PairSession
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.PairingGate
+import dev.navide.mobile.pairing.cameraBlocked
+import dev.navide.mobile.pairing.cameraBlockedAlready
 import dev.navide.mobile.pairing.parseOffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -79,6 +92,12 @@ private fun errorText(code: PairErrorCode): Int = when (code) {
     PairErrorCode.Network -> R.string.pairing_error_network
 }
 
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
 @Composable
 fun PairingScreen(vm: NavideViewModel, notice: String?) {
     val c = colors
@@ -93,7 +112,29 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
     var cameraGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
-    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { cameraGranted = it }
+    // Refused for good: Android shows no prompt any more, so the button opens the app's system settings.
+    var cameraRefused by rememberSaveable { mutableStateOf(false) }
+    var rationaleBefore by remember { mutableStateOf(false) }
+    fun rationale() = context.activity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } ?: true
+    fun openAppSettings() =
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraGranted = granted
+        val after = rationale()
+        cameraRefused = cameraBlocked(granted, after)
+        if (cameraBlockedAlready(granted, rationaleBefore, after)) openAppSettings()
+    }
+    // Back from the system settings: take a camera allowed there.
+    val lifecycle = LocalLifecycleOwner.current
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                cameraGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -192,7 +233,14 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
             }
             Step.Scan -> {
                 body(stringResource(R.string.pairing_cameraNeeded), false)
-                NavButton(stringResource(R.string.pairing_allowCamera), { askCamera.launch(Manifest.permission.CAMERA) })
+                NavButton(stringResource(R.string.pairing_allowCamera), {
+                    if (cameraRefused) {
+                        openAppSettings()
+                    } else {
+                        rationaleBefore = rationale()
+                        askCamera.launch(Manifest.permission.CAMERA)
+                    }
+                })
                 NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
             }
             is Step.Confirm -> {
@@ -230,7 +278,13 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                     { typed ->
                         entry = typed.filter(Char::isDigit).take(6)
                         if (entry.length == 6) {
-                            if (gate?.enter(entry) == true) step = Step.Confirming else cancel()
+                            if (gate?.enter(entry) == true) {
+                                step = Step.Confirming
+                            } else {
+                                // Wrong digits end this pairing; say so and offer Try again.
+                                cancel()
+                                step = Step.Error(R.string.pairing_codeMismatch)
+                            }
                             entry = ""
                         }
                     },

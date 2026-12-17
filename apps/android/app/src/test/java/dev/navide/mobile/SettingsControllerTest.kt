@@ -22,6 +22,7 @@ import dev.navide.mobile.settings.ResultReason
 import dev.navide.mobile.settings.RowNote
 import dev.navide.mobile.settings.SealedShareUrl
 import dev.navide.mobile.settings.SettingsController
+import dev.navide.mobile.settings.SettingsStandIn
 import dev.navide.mobile.settings.SettingsViewFields
 import dev.navide.mobile.settings.SettingsViewVerb
 import dev.navide.mobile.settings.ShareUrlContext
@@ -33,6 +34,8 @@ import dev.navide.mobile.settings.sealedShareMessage
 import dev.navide.mobile.settings.settingsViewMessage
 import dev.navide.mobile.settings.shareUrlInfo
 import dev.navide.mobile.settings.shareUrlKey
+import dev.navide.mobile.settings.standIn
+import dev.navide.mobile.settings.stateBool
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -109,6 +112,50 @@ class SettingsControllerTest {
         assertNull(sections())
         control.handle(TransportEvent.SettingsView(SettingsViewVerb.Catalog, "dev-1", reqId, catalogBody, null))
         assertNull(sections())
+    }
+
+    private fun standIn() = control.state.computers["dev-1"]?.standIn()
+
+    @Test
+    fun aComputerNotReadYetIsLoadingNotUnverified() {
+        control.refresh(credential)
+        assertEquals(SettingsStandIn.Loading, standIn())
+        loaded()
+        assertNull(standIn())
+    }
+
+    @Test
+    fun anOfflineComputerIsOfflineNotUnverified() {
+        control.refresh(credential)
+        control.offline()
+        assertEquals(SettingsStandIn.Offline, standIn())
+        control.refresh(credential)
+        control.handle(TransportEvent.RequestError(link.lists.last(), "desktop_offline"))
+        assertEquals(SettingsStandIn.Offline, standIn())
+    }
+
+    @Test
+    fun onlyACatalogThatFailsItsChecksIsUnverified() {
+        control.refresh(credential)
+        control.handle(view(SettingsViewVerb.Catalog, link.lists.last(), catalogBody, signer = phone))
+        assertEquals(SettingsStandIn.Unverified, standIn())
+        // Going offline afterwards does not hide it; reading again starts over.
+        control.offline()
+        assertEquals(SettingsStandIn.Unverified, standIn())
+        control.refresh(credential)
+        assertEquals(SettingsStandIn.Loading, standIn())
+        control.handle(view(SettingsViewVerb.Catalog, link.lists.last(), "{}"))
+        assertEquals(SettingsStandIn.Unverified, standIn())
+    }
+
+    @Test
+    fun aStateTrueOrFalseIsShownAsOnOrOff() {
+        assertEquals(true, stateBool(JsonPrimitive(true)))
+        assertEquals(false, stateBool(JsonPrimitive(false)))
+        assertNull(stateBool(JsonPrimitive("true")))
+        assertNull(stateBool(JsonPrimitive("Running")))
+        assertNull(stateBool(JsonPrimitive(3)))
+        assertNull(stateBool(kotlinx.serialization.json.JsonNull))
     }
 
     @Test

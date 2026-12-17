@@ -17,6 +17,7 @@
     <string name="pairing_waitingBody">Confira se o seu computador mostra os mesmos seis dígitos e escolha Confiar neste celular nele.</string>
     <string name="pairing_enterDigits">Digite os seis dígitos exibidos no seu computador</string>
     <string name="pairing_digitsField">6 dígitos</string>
+    <string name="pairing_codeMismatch">Os dígitos não batem com os do seu computador. Pareie de novo.</string>
     <string name="pairing_done">Pareado com %1$s</string>
     <string name="pairing_tryAgain">Tentar de novo</string>
     <string name="pairing_error_rate_limited">Tentativas demais. Aguarde alguns minutos e tente de novo.</string>
@@ -121,6 +122,9 @@
     <string name="settings_local_read_replies_aloud">Ler respostas em voz alta</string>
     <string name="settings_computer_loading">Carregando…</string>
     <string name="settings_computer_unverified">Não foi possível confirmar as configurações deste computador</string>
+    <string name="settings_computer_offline">Aparece quando o computador estiver conectado.</string>
+    <string name="settings_on">Ativado</string>
+    <string name="settings_off">Desativado</string>
     <string name="settings_sending">Enviando…</string>
     <string name="settings_save">Salvar</string>
     <string name="settings_noLimit">Ilimitado</string>

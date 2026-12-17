@@ -17,6 +17,7 @@
     <string name="pairing_waitingBody">Vérifiez que votre ordinateur affiche les mêmes six chiffres, puis choisissez Faire confiance à ce téléphone sur l’ordinateur.</string>
     <string name="pairing_enterDigits">Saisissez les six chiffres affichés sur votre ordinateur</string>
     <string name="pairing_digitsField">6 chiffres</string>
+    <string name="pairing_codeMismatch">Les chiffres ne correspondent pas à votre ordinateur. Appairez à nouveau.</string>
     <string name="pairing_done">Appairé avec %1$s</string>
     <string name="pairing_tryAgain">Réessayer</string>
     <string name="pairing_error_rate_limited">Trop de tentatives. Patientez quelques minutes, puis réessayez.</string>
@@ -121,6 +122,9 @@
     <string name="settings_local_read_replies_aloud">Lire les réponses à voix haute</string>
     <string name="settings_computer_loading">Chargement…</string>
     <string name="settings_computer_unverified">Impossible de confirmer les paramètres de cet ordinateur</string>
+    <string name="settings_computer_offline">S’affiche quand l’ordinateur est connecté.</string>
+    <string name="settings_on">Activé</string>
+    <string name="settings_off">Désactivé</string>
     <string name="settings_sending">Envoi…</string>
     <string name="settings_save">Enregistrer</string>
     <string name="settings_noLimit">Illimité</string>

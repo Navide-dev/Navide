@@ -53,11 +53,24 @@ sealed interface RowNote {
 data class ComputerSettings(
     val sections: List<SettingSection>? = null,
     val loading: Boolean = false,
+    /** The last catalog asked for failed its checks. */
+    val unverified: Boolean = false,
     /** By [noteKey]: the line under an item or a list row. */
     val notes: Map<String, RowNote> = emptyMap(),
     /** A share link that passed every check, ready to copy. */
     val shareLink: String? = null,
 )
+
+/** What is shown in place of a computer's settings before a verified catalog arrived. */
+enum class SettingsStandIn { Loading, Offline, Unverified }
+
+/** Null once [ComputerSettings.sections] can be shown. */
+fun ComputerSettings.standIn(): SettingsStandIn? = when {
+    sections != null -> null
+    loading -> SettingsStandIn.Loading
+    unverified -> SettingsStandIn.Unverified
+    else -> SettingsStandIn.Offline
+}
 
 data class SettingsState(
     val computers: Map<String, ComputerSettings> = emptyMap(),
@@ -125,7 +138,7 @@ class SettingsController(
         for (d in c.desktops) {
             val reqId = newReqId()
             pendingViews[reqId] = d.deviceId
-            computer(d.deviceId) { it.copy(loading = true) }
+            computer(d.deviceId) { it.copy(loading = true, unverified = false) }
             link.settingsList(reqId, d.deviceId)
         }
     }
@@ -174,9 +187,11 @@ class SettingsController(
         val desktop = c.desktops.firstOrNull { it.deviceId == e.deviceId } ?: return
         val reqId = if (e.verb == SettingsViewVerb.Changed) "" else e.reqId
         if (requireSignature) {
-            val sig = e.sig ?: return
-            if (!verifySettingsView(desktop.signingKey, SettingsViewFields(e.verb, e.deviceId, c.phoneId, reqId, e.body), sig)) {
-                if (e.verb != SettingsViewVerb.Changed && pendingViews.remove(reqId) != null) computer(e.deviceId) { it.copy(loading = false) }
+            val sig = e.sig
+            if (sig == null || !verifySettingsView(desktop.signingKey, SettingsViewFields(e.verb, e.deviceId, c.phoneId, reqId, e.body), sig)) {
+                if (e.verb != SettingsViewVerb.Changed && pendingViews.remove(reqId) != null) {
+                    computer(e.deviceId) { it.copy(loading = false, unverified = true) }
+                }
                 return
             }
         }
@@ -186,7 +201,7 @@ class SettingsController(
                 pendingViews.remove(reqId)
                 val catalog = parseCatalogBody(e.body)
                 if (catalog == null) {
-                    computer(e.deviceId) { it.copy(loading = false) }
+                    computer(e.deviceId) { it.copy(loading = false, unverified = true) }
                     return
                 }
                 revs[e.deviceId] = maxOf(revs[e.deviceId] ?: Long.MIN_VALUE, catalog.rev)

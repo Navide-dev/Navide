@@ -17,6 +17,7 @@
     <string name="pairing_waitingBody">确认电脑上显示同样的六位数字，再在电脑上选择“信任这台手机”。</string>
     <string name="pairing_enterDigits">输入电脑上显示的六位数字</string>
     <string name="pairing_digitsField">6 位数字</string>
+    <string name="pairing_codeMismatch">数字和电脑上的不一样，请重新配对。</string>
     <string name="pairing_done">已与 %1$s 配对</string>
     <string name="pairing_tryAgain">再试一次</string>
     <string name="pairing_error_rate_limited">尝试次数太多，请稍等几分钟再试。</string>
@@ -121,6 +122,9 @@
     <string name="settings_local_read_replies_aloud">朗读回复</string>
     <string name="settings_computer_loading">加载中…</string>
     <string name="settings_computer_unverified">无法确认这台电脑的设置</string>
+    <string name="settings_computer_offline">电脑连接后就会显示。</string>
+    <string name="settings_on">开</string>
+    <string name="settings_off">关</string>
     <string name="settings_sending">发送中…</string>
     <string name="settings_save">保存</string>
     <string name="settings_noLimit">不限</string>

@@ -53,6 +53,9 @@ data class SettingItem(
     val editable: Boolean get() = writable && tier != "c" && type != "state"
 }
 
+/** A JSON true or false, which a read-only `state` item shows as On or Off; null for any other value. */
+fun stateBool(value: JsonElement): Boolean? = (value as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+
 data class SettingGroup(val id: String, val label: String, val items: List<SettingItem>)
 
 data class SettingSection(val id: String, val label: String, val groups: List<SettingGroup>)

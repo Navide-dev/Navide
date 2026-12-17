@@ -17,6 +17,7 @@
     <string name="pairing_waitingBody">コンピューターに同じ 6 桁の数字が表示されていることを確認し、コンピューターで「このスマートフォンを信頼」を選んでください。</string>
     <string name="pairing_enterDigits">コンピューターに表示された 6 桁の数字を入力</string>
     <string name="pairing_digitsField">6 桁の数字</string>
+    <string name="pairing_codeMismatch">数字がコンピューターの表示と一致しません。もう一度ペアリングしてください。</string>
     <string name="pairing_done">%1$s とペアリングしました</string>
     <string name="pairing_tryAgain">もう一度試す</string>
     <string name="pairing_error_rate_limited">試行回数が多すぎます。数分待ってからもう一度お試しください。</string>
@@ -121,6 +122,9 @@
     <string name="settings_local_read_replies_aloud">返信を読み上げる</string>
     <string name="settings_computer_loading">読み込み中…</string>
     <string name="settings_computer_unverified">このコンピューターの設定を確認できません</string>
+    <string name="settings_computer_offline">コンピューターが接続されると表示されます。</string>
+    <string name="settings_on">オン</string>
+    <string name="settings_off">オフ</string>
     <string name="settings_sending">送信中…</string>
     <string name="settings_save">保存</string>
     <string name="settings_noLimit">無制限</string>

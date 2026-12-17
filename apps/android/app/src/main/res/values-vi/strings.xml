@@ -17,6 +17,7 @@
     <string name="pairing_waitingBody">Kiểm tra máy tính có hiện đúng sáu chữ số này không, rồi chọn Tin cậy điện thoại này trên máy tính.</string>
     <string name="pairing_enterDigits">Nhập sáu chữ số hiện trên máy tính</string>
     <string name="pairing_digitsField">6 chữ số</string>
+    <string name="pairing_codeMismatch">Các chữ số không khớp với máy tính. Hãy ghép đôi lại.</string>
     <string name="pairing_done">Đã ghép đôi với %1$s</string>
     <string name="pairing_tryAgain">Thử lại</string>
     <string name="pairing_error_rate_limited">Thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.</string>
@@ -121,6 +122,9 @@
     <string name="settings_local_read_replies_aloud">Đọc to câu trả lời</string>
     <string name="settings_computer_loading">Đang tải…</string>
     <string name="settings_computer_unverified">Không xác nhận được cài đặt của máy tính này</string>
+    <string name="settings_computer_offline">Sẽ hiện khi máy tính được kết nối.</string>
+    <string name="settings_on">Bật</string>
+    <string name="settings_off">Tắt</string>
     <string name="settings_sending">Đang gửi…</string>
     <string name="settings_save">Lưu</string>
     <string name="settings_noLimit">Không giới hạn</string>

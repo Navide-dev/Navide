@@ -59,8 +59,11 @@ import dev.navide.mobile.settings.RowNote
 import dev.navide.mobile.settings.SettingItem
 import dev.navide.mobile.settings.SettingRow
 import dev.navide.mobile.settings.SettingSection
+import dev.navide.mobile.settings.SettingsStandIn
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.settings.noteKey
+import dev.navide.mobile.settings.standIn
+import dev.navide.mobile.settings.stateBool
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.serialization.json.JsonArray
@@ -154,7 +157,13 @@ private fun ComputerBlock(ctx: Ctx, deviceName: String) {
     val sections = ctx.computer.sections
     if (sections == null) {
         Text(
-            stringResource(if (ctx.computer.loading) R.string.settings_computer_loading else R.string.settings_computer_unverified),
+            stringResource(
+                when (ctx.computer.standIn()) {
+                    SettingsStandIn.Loading -> R.string.settings_computer_loading
+                    SettingsStandIn.Unverified -> R.string.settings_computer_unverified
+                    else -> R.string.settings_computer_offline
+                },
+            ),
             fontSize = 15.sp,
             color = c.muted,
             modifier = Modifier.fillMaxWidth().card(c).padding(14.dp),
@@ -271,7 +280,12 @@ private fun ValueControl(item: SettingItem, value: JsonElement, enabled: Boolean
         }
         "state" -> Row(dim.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Label(item, Modifier.weight(1f))
-            Text(value.text().orEmpty(), fontSize = 15.sp, color = c.muted)
+            val text = when (stateBool(value)) {
+                true -> stringResource(R.string.settings_on)
+                false -> stringResource(R.string.settings_off)
+                null -> value.text().orEmpty()
+            }
+            Text(text, fontSize = 15.sp, color = c.muted)
         }
         "enum", "color" -> Column(dim.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label(item)

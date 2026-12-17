@@ -17,6 +17,7 @@
     <string name="pairing_waitingBody">Убедитесь, что на компьютере те же шесть цифр, и выберите там «Доверять этому телефону».</string>
     <string name="pairing_enterDigits">Введите шесть цифр с экрана компьютера</string>
     <string name="pairing_digitsField">6 цифр</string>
+    <string name="pairing_codeMismatch">Цифры не совпадают с компьютером. Свяжите заново.</string>
     <string name="pairing_done">Связано с %1$s</string>
     <string name="pairing_tryAgain">Повторить</string>
     <string name="pairing_error_rate_limited">Слишком много попыток. Подождите несколько минут и повторите.</string>
@@ -121,6 +122,9 @@
     <string name="settings_local_read_replies_aloud">Зачитывать ответы вслух</string>
     <string name="settings_computer_loading">Загрузка…</string>
     <string name="settings_computer_unverified">Не удаётся подтвердить настройки этого компьютера</string>
+    <string name="settings_computer_offline">Появится, когда компьютер подключится.</string>
+    <string name="settings_on">Вкл.</string>
+    <string name="settings_off">Выкл.</string>
     <string name="settings_sending">Отправка…</string>
     <string name="settings_save">Сохранить</string>
     <string name="settings_noLimit">Без ограничений</string>
