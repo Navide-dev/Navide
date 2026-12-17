@@ -216,6 +216,12 @@ final class WidgetEnvelopeTests: XCTestCase {
         ]])
         XCTAssertEqual(held(s), ["waiting-panes"])
         XCTAssertEqual(s.state.cursor, 90)
+        // A reset cannot roll a widget back to an older signed version.
+        _ = s.handle(["type": "mobile.widgets", "cursor": 91, "reset": true, "envelopes": [
+            computer.envelope(id: "waiting-panes", kind: "def", rev: 50, body: try fixture("task-list")),
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status")),
+        ]])
+        XCTAssertEqual(held(s), ["waiting-panes"])
     }
 
     func testNothingIsAppliedBeforeThePhoneHasTheKey() throws {

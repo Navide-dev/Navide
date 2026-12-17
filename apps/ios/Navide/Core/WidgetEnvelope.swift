@@ -228,8 +228,8 @@ final class AgentWidgetSync {
             return []
         case "mobile.widgets":
             guard key != nil, let cursor = millis(f["cursor"]) else { return [] }
-            if flag(f["reset"]) { forgetAll() }
             apply(f)
+            if flag(f["reset"]) { dropAllBut(f) }
             state.cursor = cursor
             save()
             return []
@@ -349,11 +349,16 @@ final class AgentWidgetSync {
         store.saveKVValues(out)
     }
 
-    private func forgetAll() {
-        for w in HeldAgentWidget.all(store) { store.remove(w.id) }
-        let pending = state.pendingRemoves
-        state = WidgetSyncState()
-        state.pendingRemoves = pending
+    /// After a reset: drop what the relay no longer has. Revisions are never
+    /// forgotten, so a reset cannot bring back anything older than what was shown.
+    private func dropAllBut(_ f: JSONObject) {
+        guard let key else { return }
+        let kept = Set(((f["envelopes"] as? [Any]) ?? []).compactMap { WidgetEnvelope(json: $0) }.filter { $0.kind != "removed" }.map(\.wid))
+        for w in HeldAgentWidget.all(store) where !kept.contains(key.hid("widget:" + w.id)) { store.remove(w.id) }
+        let values = Set(((f["values"] as? [Any]) ?? []).compactMap { WidgetSealedValue(json: $0)?.kid })
+        state.values = state.values.filter { values.contains($0.key) }
+        writeValues(key)
+        changed()
     }
 
     private func save() {
