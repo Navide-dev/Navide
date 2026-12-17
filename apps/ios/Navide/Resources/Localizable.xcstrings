@@ -1398,7 +1398,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Navide Cloud-Konto und seine Daten in der Cloud (einschließlich Agent-Widgets) werden endgültig gelöscht und können nicht wiederhergestellt werden. Alle angemeldeten Computer und Telefone werden abgemeldet."
+            "value": "Dieses Navide Cloud-Konto und seine Daten in der Cloud (einschließlich Agent-Widgets) werden endgültig gelöscht und können nicht wiederhergestellt werden. Alle angemeldeten Computer und Smartphones werden abgemeldet."
           }
         },
         "fr": {
@@ -1747,7 +1747,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "시도 횟수가 너무 많습니다. 나중에 다시 시도하세요."
+            "value": "시도 횟수가 너무 많아요. 나중에 다시 시도하세요."
           }
         },
         "de": {
@@ -1818,7 +1818,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navide Cloud에 연결할 수 없습니다. 나중에 다시 시도하세요."
+            "value": "Navide Cloud에 연결할 수 없어요. 나중에 다시 시도하세요."
           }
         },
         "de": {
@@ -2392,7 +2392,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent-Widgets werden von diesem Telefon und seinem Home-Bildschirm entfernt."
+            "value": "Agent-Widgets werden von diesem Smartphone und seinem Home-Bildschirm entfernt."
           }
         },
         "fr": {
@@ -2534,7 +2534,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nach dem Abmelden werden Agent-Widgets von diesem Telefon und seinem Home-Bildschirm entfernt. Gekoppelte Computer und Bereiche sind nicht betroffen."
+            "value": "Nach dem Abmelden werden Agent-Widgets von diesem Smartphone und seinem Home-Bildschirm entfernt. Gekoppelte Computer und Bereiche sind nicht betroffen."
           }
         },
         "fr": {
@@ -2593,7 +2593,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "未ログイン"
+            "value": "未サインイン"
           }
         },
         "ko": {
