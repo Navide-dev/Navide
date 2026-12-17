@@ -1141,19 +1141,36 @@ pinned at pairing that is not in `removed`, drops the pinned keys in
 `removed`, and refuses envelopes they sign. A grant from a removed computer
 is refused.
 
-Open questions:
+A phone whose pinned computers are all in `removed` cannot take
+`accountSignPub'` (accepted). It enters a "needs to pair another computer"
+state as soon as it refuses a grant for a higher `ke` on that ground, or
+sees every computer it pinned removed: it erases `K`, drops every envelope
+and value, and shows a notice in place of each agent widget's content
+saying it needs to pair another computer (wording and look to be approved
+with a mockup first). Its widgets never sit empty without that notice. The
+state ends when it pairs with a remaining computer and takes its grant, then
+syncs with `reset:true`.
 
-- A removed computer holds the old account signing key and its pairing key
-  until the commit; only the relay's `REVOKED` stops it from rotating
-  first and removing the others. Is that enough?
-- A phone that pinned only the removed computer cannot take
-  `accountSignPub'`; it loses its widgets until it pairs with another
-  computer. Acceptable?
+Write tokens after `R` changes: reissue is specified in the server's own
+documentation (owned by the relay team).
+
+**Threat model.** A removed computer holds the old account signing key and its
+pairing key until the commit. Three measures together stop it from acting
+first (rotating, removing the others):
+
+- the relay answers its widget frames `REVOKED`;
+- at commit the relay checks that `removed` does not hold the sender;
+- a phone takes `accountSignPub'` only from a computer it pinned that is
+  not in `removed`.
+
+The first two rely on trusting the relay to enforce its rules; they are not
+cryptographic guarantees. The third is checked on the phone.
+
+Open questions, pending user decision (mockups):
+
 - A computer that signs out on its own also changes `R`, so the user gets a
   new recovery code every time. Keep `R` for a computer that erased it
   itself?
-- Write tokens carry `accountSignPub`; how they are reissued after a root
-  change (server documentation) is open.
 - Can a phone start a computer's removal (it holds no `R`), or only a
   computer?
 - Screens: the new recovery code and the removal need a mockup first.
