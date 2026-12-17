@@ -1,5 +1,6 @@
 package dev.navide.mobile.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -77,7 +78,34 @@ private fun Paired(vm: NavideViewModel) {
     var openPane by rememberSaveable { mutableStateOf<String?>(null) }
     val latest = vm.latest
 
+    /** Where the settings tab has gone: null for Settings, "" for the agent widgets, else one widget's id. */
+    var widgetPage by rememberSaveable { mutableStateOf<String?>(null) }
+
     BackHandler(enabled = openPane != null) { openPane = null }
+    BackHandler(enabled = tab == Tab.Settings && widgetPage != null) { widgetPage = if (widgetPage == "") null else "" }
+
+    // A widget was tapped: open its pane, the panes, the notifications, or its own page.
+    val route = vm.openRoute
+    LaunchedEffect(route) {
+        val uri = route?.let(Uri::parse) ?: return@LaunchedEffect
+        when (uri.host) {
+            "widget" -> {
+                tab = Tab.Settings
+                widgetPage = uri.pathSegments.firstOrNull()
+            }
+            "notifications" -> tab = Tab.Notifications
+            "pane" -> {
+                tab = Tab.Panes
+                openPane = uri.path?.removePrefix("/")
+            }
+            else -> {
+                tab = Tab.Panes
+                openPane = null
+            }
+        }
+        vm.routeOpened()
+    }
+    LaunchedEffect(tab, widgetPage) { if (tab == Tab.Settings) vm.reloadAgentWidgets() }
 
     val locale = LocalConfiguration.current.locales[0]
     LaunchedEffect(locale) { vm.localeChanged(locale) }
@@ -149,7 +177,31 @@ private fun Paired(vm: NavideViewModel) {
                     openPane = it
                     tab = Tab.Panes
                 }
-                else -> SettingsScreen(vm.credential, vm.demo, vm.appearance, vm::chooseAppearance, vm::unpair) { ComputerSettingsList(vm) }
+                widgetPage == "" -> AgentWidgetsList(
+                    vm.agentWidgets,
+                    vm.credential?.desktops.orEmpty(),
+                    vm.agentWidgetStore::kvValue,
+                    onBack = { widgetPage = null },
+                    onOpen = { widgetPage = it },
+                )
+                widgetPage != null -> AgentWidgetPage(
+                    vm.agentWidgets.firstOrNull { it.id == widgetPage },
+                    vm.credential?.desktops.orEmpty(),
+                    vm.agentWidgetStore::kvValue,
+                    onBack = { widgetPage = "" },
+                    onRemove = {
+                        vm.removeAgentWidget(it)
+                        widgetPage = ""
+                    },
+                )
+                else -> SettingsScreen(
+                    vm.credential,
+                    vm.demo,
+                    vm.appearance,
+                    vm::chooseAppearance,
+                    vm::unpair,
+                    agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size) { widgetPage = "" } },
+                ) { ComputerSettingsList(vm) }
             }
             if (banner != null && !paneOpen) Box(Modifier.align(Alignment.TopCenter)) { banner() }
         }

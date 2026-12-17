@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">没有及时确认，没有更改。</string>
     <string name="settings_outcome_gone">这个请求已经失效。</string>
     <string name="settings_outcome_changed">这个请求已变更，请再试一次。</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Agent 小组件</string>
+    <string name="agentWidgets_empty">还没有 agent 做的小组件。</string>
+    <string name="agentWidgets_footer">电脑上的 agent 做的小组件会出现在这里。在主屏幕长按、选「小组件」，加入「Agent 小组件」，就能挑要显示哪一个。</string>
+    <string name="agentWidgets_from">来自</string>
+    <string name="agentWidgets_agent">Agent</string>
+    <string name="agentWidgets_updated">%1$s更新</string>
+    <string name="agentWidgets_updatedAt">更新时间</string>
+    <string name="agentWidgets_remove">移除小组件</string>
+    <string name="agentWidgets_removeConfirm">移除</string>
+    <string name="agentWidgets_removeTitle">移除「%1$s」？</string>
+    <string name="agentWidgets_removeMessage">主屏幕上的这个小组件会一起消失。</string>
+    <string name="agentWidgets_removeNote">移除后，主屏幕上的这个小组件会一起消失，电脑上的 agent 也会收到通知。</string>
+    <string name="agentWidgets_gone">这个小组件已经移除了。</string>
+    <string name="agentWidgets_size_small">小</string>
+    <string name="agentWidgets_size_medium">中</string>
+    <string name="agent_widget_name">Agent 小组件</string>
+    <string name="agent_widget_description">显示电脑上的 agent 做的小组件。</string>
+    <string name="agent_choose">点一下以选择小组件。</string>
+    <string name="agent_invalid">无法显示这个小组件。</string>
+    <string name="agent_needsUpdate">请更新 Navide 才能显示这个小组件。</string>
+    <string name="agent_noSize">这个尺寸没有可显示的内容。</string>
 </resources>

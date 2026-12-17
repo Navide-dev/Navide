@@ -46,6 +46,10 @@ import dev.navide.mobile.settings.ConfirmDecision
 import dev.navide.mobile.settings.SettingsController
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.unpair.Unpairer
+import dev.navide.mobile.widgets.HeldAgentWidget
+import dev.navide.mobile.widgets.agentWidgetRoute
+import dev.navide.mobile.widgets.glance.agentWidgetStore
+import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -129,6 +133,15 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private val settingsControl = SettingsController(transport, requireSignature = demo == null, onState = { settings = it })
 
+    /** The agent widgets this phone holds. */
+    val agentWidgetStore = agentWidgetStore(app)
+    var agentWidgets by mutableStateOf<List<HeldAgentWidget>>(emptyList())
+        private set
+
+    /** An in-app route a widget was tapped for (navide://…), waiting for the screen to open it. */
+    var openRoute by mutableStateOf<String?>(null)
+        private set
+
     /** The app language last sent in `mobile.hello`. */
     private var locale = helloLocale(Locale.getDefault())
 
@@ -139,6 +152,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val unsubscribe = transport.subscribe { event -> main.post { handle(event) } }
 
     init {
+        reloadAgentWidgets()
         viewModelScope.launch {
             val c = withContext(Dispatchers.IO) { store.loadCredential() }
             if (c != null) {
@@ -369,6 +383,30 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun expireCards() = settingsControl.expire(System.currentTimeMillis())
+
+    fun reloadAgentWidgets() {
+        viewModelScope.launch { agentWidgets = withContext(Dispatchers.IO) { agentWidgetStore.held() } }
+    }
+
+    /** Removes a widget from this phone and from the home screen. */
+    fun removeAgentWidget(id: String) {
+        viewModelScope.launch {
+            agentWidgets = withContext(Dispatchers.IO) {
+                agentWidgetStore.remove(id)
+                agentWidgetStore.held()
+            }
+            refreshAgentWidgets(getApplication())
+        }
+    }
+
+    /** A link a widget opened; only the routes a widget may lead to are kept. */
+    fun openLink(link: String?) {
+        openRoute = link?.let(::agentWidgetRoute) ?: return
+    }
+
+    fun routeOpened() {
+        openRoute = null
+    }
 
     override fun onCleared() {
         unsubscribe()

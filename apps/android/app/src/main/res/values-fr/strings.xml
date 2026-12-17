@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">Pas confirmé à temps. Rien n’a changé.</string>
     <string name="settings_outcome_gone">Cette demande n’est plus ouverte.</string>
     <string name="settings_outcome_changed">Cette demande a changé. Réessayez.</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Widgets d’agent</string>
+    <string name="agentWidgets_empty">Aucun widget d’agent pour l’instant.</string>
+    <string name="agentWidgets_footer">Les widgets créés par les agents de votre ordinateur apparaissent ici. Touchez longuement l’écran d’accueil, choisissez « Widgets » et ajoutez « Widget d’agent » pour choisir celui à afficher.</string>
+    <string name="agentWidgets_from">De</string>
+    <string name="agentWidgets_agent">Agent</string>
+    <string name="agentWidgets_updated">Mis à jour %1$s</string>
+    <string name="agentWidgets_updatedAt">Mis à jour</string>
+    <string name="agentWidgets_remove">Supprimer le widget</string>
+    <string name="agentWidgets_removeConfirm">Supprimer</string>
+    <string name="agentWidgets_removeTitle">Supprimer « %1$s » ?</string>
+    <string name="agentWidgets_removeMessage">Il disparaît aussi de l’écran d’accueil.</string>
+    <string name="agentWidgets_removeNote">Une fois supprimé, il disparaît aussi de l’écran d’accueil et l’agent de votre ordinateur en est informé.</string>
+    <string name="agentWidgets_gone">Ce widget a été supprimé.</string>
+    <string name="agentWidgets_size_small">Petit</string>
+    <string name="agentWidgets_size_medium">Moyen</string>
+    <string name="agent_widget_name">Widget d’agent</string>
+    <string name="agent_widget_description">Affiche un widget créé par un agent sur votre ordinateur.</string>
+    <string name="agent_choose">Touchez pour choisir un widget.</string>
+    <string name="agent_invalid">Impossible d’afficher ce widget.</string>
+    <string name="agent_needsUpdate">Mettez Navide à jour pour afficher ce widget.</string>
+    <string name="agent_noSize">Non disponible dans cette taille.</string>
 </resources>

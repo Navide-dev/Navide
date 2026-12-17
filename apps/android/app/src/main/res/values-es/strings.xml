@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">No se confirmó a tiempo. No se cambió nada.</string>
     <string name="settings_outcome_gone">Esta solicitud ya no está abierta.</string>
     <string name="settings_outcome_changed">Esta solicitud cambió. Vuelve a intentarlo.</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Widgets de agente</string>
+    <string name="agentWidgets_empty">Todavía no hay widgets de agentes.</string>
+    <string name="agentWidgets_footer">Aquí aparecen los widgets que crean los agentes de tu ordenador. Mantén pulsada la pantalla de inicio, elige «Widgets» y añade «Widget de agente» para escoger cuál mostrar.</string>
+    <string name="agentWidgets_from">De</string>
+    <string name="agentWidgets_agent">Agente</string>
+    <string name="agentWidgets_updated">Actualizado %1$s</string>
+    <string name="agentWidgets_updatedAt">Actualizado</string>
+    <string name="agentWidgets_remove">Eliminar widget</string>
+    <string name="agentWidgets_removeConfirm">Eliminar</string>
+    <string name="agentWidgets_removeTitle">¿Eliminar «%1$s»?</string>
+    <string name="agentWidgets_removeMessage">También desaparece de la pantalla de inicio.</string>
+    <string name="agentWidgets_removeNote">Al eliminarlo, también desaparece de la pantalla de inicio y se avisa al agente de tu ordenador.</string>
+    <string name="agentWidgets_gone">Este widget se eliminó.</string>
+    <string name="agentWidgets_size_small">Pequeño</string>
+    <string name="agentWidgets_size_medium">Mediano</string>
+    <string name="agent_widget_name">Widget de agente</string>
+    <string name="agent_widget_description">Muestra un widget que un agente creó en tu ordenador.</string>
+    <string name="agent_choose">Toca para elegir un widget.</string>
+    <string name="agent_invalid">No se puede mostrar este widget.</string>
+    <string name="agent_needsUpdate">Actualiza Navide para ver este widget.</string>
+    <string name="agent_noSize">No disponible en este tamaño.</string>
 </resources>

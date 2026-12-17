@@ -36,6 +36,7 @@ fun SettingsScreen(
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
     onUnpair: () -> Unit,
+    agentWidgets: @Composable () -> Unit = {},
     computerSettings: @Composable () -> Unit = {},
 ) {
     val c = colors
@@ -86,6 +87,7 @@ fun SettingsScreen(
                 }
             }
         }
+        agentWidgets()
         if (demo != null) hint(stringResource(R.string.settings_demoMode))
         computerSettings()
         Text(stringResource(R.string.settings_pairedWith).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted)

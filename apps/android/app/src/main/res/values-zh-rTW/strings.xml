@@ -163,4 +163,27 @@
     <string name="settings_outcome_expired">確認逾時，沒有變更。</string>
     <string name="settings_outcome_gone">這個確認已經失效。</string>
     <string name="settings_outcome_changed">內容已變更，請重新操作。</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Agent 小工具</string>
+    <string name="agentWidgets_empty">還沒有 agent 做的小工具。</string>
+    <string name="agentWidgets_footer">電腦上的 agent 做的小工具會出現在這裡。在主畫面長按、選「小工具」，加入「Agent 小工具」，就能挑要顯示哪一個。</string>
+    <string name="agentWidgets_from">來自</string>
+    <string name="agentWidgets_agent">Agent</string>
+    <string name="agentWidgets_updated">%1$s更新</string>
+    <string name="agentWidgets_updatedAt">更新時間</string>
+    <string name="agentWidgets_remove">移除小工具</string>
+    <string name="agentWidgets_removeConfirm">移除</string>
+    <string name="agentWidgets_removeTitle">移除「%1$s」？</string>
+    <string name="agentWidgets_removeMessage">主畫面上的這個小工具會一起消失。</string>
+    <string name="agentWidgets_removeNote">移除後，主畫面上的這個小工具會一起消失，電腦上的 agent 也會收到通知。</string>
+    <string name="agentWidgets_gone">這個小工具已經移除了。</string>
+    <string name="agentWidgets_size_small">小</string>
+    <string name="agentWidgets_size_medium">中</string>
+    <string name="agent_widget_name">Agent 小工具</string>
+    <string name="agent_widget_description">顯示電腦上的 agent 做的小工具。</string>
+    <string name="agent_choose">點一下以選擇小工具。</string>
+    <string name="agent_invalid">無法顯示這個小工具。</string>
+    <string name="agent_needsUpdate">請更新 Navide 才能顯示這個小工具。</string>
+    <string name="agent_noSize">這個尺寸沒有可顯示的內容。</string>
 </resources>

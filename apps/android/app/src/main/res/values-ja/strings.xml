@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">時間内に確認されませんでした。何も変更されていません。</string>
     <string name="settings_outcome_gone">このリクエストはもう受け付けていません。</string>
     <string name="settings_outcome_changed">このリクエストは変更されました。もう一度お試しください。</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">エージェントウィジェット</string>
+    <string name="agentWidgets_empty">エージェントが作ったウィジェットはまだありません。</string>
+    <string name="agentWidgets_footer">コンピューターのエージェントが作ったウィジェットがここに表示されます。ホーム画面を長押しして「ウィジェット」を選び、「エージェントウィジェット」を追加すると、表示するものを選べます。</string>
+    <string name="agentWidgets_from">作成元</string>
+    <string name="agentWidgets_agent">エージェント</string>
+    <string name="agentWidgets_updated">%1$sに更新</string>
+    <string name="agentWidgets_updatedAt">更新日時</string>
+    <string name="agentWidgets_remove">ウィジェットを削除</string>
+    <string name="agentWidgets_removeConfirm">削除</string>
+    <string name="agentWidgets_removeTitle">「%1$s」を削除しますか？</string>
+    <string name="agentWidgets_removeMessage">ホーム画面のこのウィジェットも消えます。</string>
+    <string name="agentWidgets_removeNote">削除すると、ホーム画面のこのウィジェットも消え、コンピューターのエージェントにも通知されます。</string>
+    <string name="agentWidgets_gone">このウィジェットは削除されました。</string>
+    <string name="agentWidgets_size_small">小</string>
+    <string name="agentWidgets_size_medium">中</string>
+    <string name="agent_widget_name">エージェントウィジェット</string>
+    <string name="agent_widget_description">コンピューターのエージェントが作ったウィジェットを表示します。</string>
+    <string name="agent_choose">タップしてウィジェットを選択してください。</string>
+    <string name="agent_invalid">このウィジェットは表示できません。</string>
+    <string name="agent_needsUpdate">このウィジェットを表示するには Navide をアップデートしてください。</string>
+    <string name="agent_noSize">このサイズでは表示できません。</string>
 </resources>
