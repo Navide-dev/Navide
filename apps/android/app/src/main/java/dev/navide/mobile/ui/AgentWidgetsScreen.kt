@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -136,11 +137,13 @@ fun AgentWidgetsList(
     kvValue: (String?) -> JsonElement?,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    needsResync: Boolean,
 ) {
     val c = colors
     Column(Modifier.fillMaxSize()) {
         Header(stringResource(R.string.settings_local_agent_widgets), onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (needsResync) ResyncCard()
             if (!signedIn) {
                 AgentWidgetsSignedOut(onSignIn)
                 return@Column
@@ -156,6 +159,23 @@ fun AgentWidgetsList(
                 }
             }
             Text(stringResource(R.string.agentWidgets_footer), fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+    }
+}
+
+/** At the top of the Agent widgets page while the widgets need to sync again. */
+@Composable
+private fun ResyncCard() {
+    val c = colors
+    Row(
+        Modifier.fillMaxWidth().card(c).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(painterResource(R.drawable.aw_icon_sync), contentDescription = null, tint = c.attention, modifier = Modifier.size(28.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.agentWidgets_resyncTitle), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(stringResource(R.string.agentWidgets_resyncBody), fontSize = 14.sp, color = c.muted)
         }
     }
 }

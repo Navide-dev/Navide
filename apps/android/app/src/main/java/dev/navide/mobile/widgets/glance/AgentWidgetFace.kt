@@ -209,6 +209,39 @@ fun AgentWidgetFace(parse: AgentWidgetParse?, data: JsonElement, tap: Action?) {
     }
 }
 
+/**
+ * In place of the widget's content while the widgets need to sync again: an
+ * icon, the title and what to do, at either size. [tap] opens the Agent
+ * widgets page; null for previews.
+ */
+@Composable
+fun ResyncFace(tap: Action?) {
+    val context = LocalContext.current
+    val small = LocalSize.current.width < AgentGlanceWidget.MEDIUM.width
+    val base = GlanceModifier.fillMaxSize().appWidgetBackground().background(WidgetPalette.background()).cornerRadius(20.dp)
+    // The small size is laid out at about 110 dp square: tighter, so the title and three lines fit.
+    Column(
+        (if (tap != null) base.clickable(tap) else base).padding(if (small) 10.dp else FacePadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val muted = WidgetPalette.color(WColor.Secondary)
+        Image(ImageProvider(R.drawable.aw_icon_sync), null, GlanceModifier.size(if (small) 20.dp else 24.dp), colorFilter = ColorFilter.tint(muted))
+        Text(
+            context.getString(R.string.agentWidgets_resyncTitle),
+            GlanceModifier.padding(top = if (small) 4.dp else 6.dp),
+            style = textStyle(WTextStyle.Headline, WidgetPalette.color(WColor.Default), WAlign.Center).copy(fontSize = if (small) 14.sp else 16.sp),
+            maxLines = 1,
+        )
+        Text(
+            context.getString(R.string.agent_resyncBody),
+            GlanceModifier.padding(top = 2.dp),
+            style = textStyle(if (small) WTextStyle.Footnote else WTextStyle.Caption, muted, WAlign.Center),
+            maxLines = if (small) 3 else 2,
+        )
+    }
+}
+
 private enum class Parent { Root, Column, Row, Box }
 
 private class Renderer(val context: Context, val data: JsonElement, val locale: Locale, images: Int) {

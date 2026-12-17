@@ -191,12 +191,15 @@
     <string name="agentWidgets_gone">このウィジェットは削除されました。</string>
     <string name="agentWidgets_size_small">小</string>
     <string name="agentWidgets_size_medium">中</string>
+    <string name="agentWidgets_resyncTitle">再同期が必要です</string>
+    <string name="agentWidgets_resyncBody">ウィジェットに最新の内容が表示されていない可能性があります。ペアリングしたコンピューターをインターネットに接続すると、Navide が自動で再同期します。</string>
     <string name="agent_widget_name">エージェントウィジェット</string>
     <string name="agent_widget_description">コンピューターのエージェントが作ったウィジェットを表示します。</string>
     <string name="agent_choose">タップしてウィジェットを選択してください。</string>
     <string name="agent_invalid">このウィジェットは表示できません。</string>
     <string name="agent_needsUpdate">このウィジェットを表示するには Navide をアップデートしてください。</string>
     <string name="agent_noSize">このサイズでは表示できません。</string>
+    <string name="agent_resyncBody">Navide を開き、ペアリングしたコンピューターをインターネットに接続してください。</string>
     <string name="cloud_signedOut">未サインイン</string>
     <string name="cloud_signIn_title">Navide Cloud にサインイン</string>
     <string name="cloud_email">メールアドレス</string>

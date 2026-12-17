@@ -130,6 +130,10 @@ private fun Paired(vm: NavideViewModel) {
                 tab = Tab.Settings
                 widgetPage = uri.pathSegments.firstOrNull()
             }
+            "widgets" -> {
+                tab = Tab.Settings
+                widgetPage = ""
+            }
             "notifications" -> tab = Tab.Notifications
             "pane" -> {
                 tab = Tab.Panes
@@ -243,6 +247,7 @@ private fun Paired(vm: NavideViewModel) {
                     vm.agentWidgetStore::kvValue,
                     onBack = { widgetPage = null },
                     onOpen = { widgetPage = it },
+                    needsResync = vm.agentWidgetsNeedResync,
                 )
                 widgetPage != null -> AgentWidgetPage(
                     vm.agentWidgets.firstOrNull { it.id == widgetPage },

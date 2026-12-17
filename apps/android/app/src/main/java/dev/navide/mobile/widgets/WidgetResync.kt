@@ -1,0 +1,67 @@
+package dev.navide.mobile.widgets
+
+import java.io.File
+import kotlinx.serialization.json.Json
+
+/** The file [AgentWidgetSync] keeps its state in, in the store's directory. */
+const val WIDGET_SYNC_STATE = "sync.state"
+
+/**
+ * When the widgets need to sync again if no grant arrives first: 24 hours
+ * after a newer epoch was recorded, while this phone holds K at [heldKe] (null
+ * without K). Null when nothing is pending.
+ */
+fun widgetResyncDueAt(state: WidgetSyncState, heldKe: Long?): Long? {
+    val ke = state.newerKe ?: return null
+    val at = state.newerKeSeenAt ?: return null
+    return if (heldKe != null && ke > heldKe) at + WIDGET_RESYNC_AFTER_MS else null
+}
+
+/**
+ * Reads, and never writes, whether the widgets need to sync again from the
+ * state [AgentWidgetSync] saved, for the home-screen widget and the Agent
+ * widgets page, which run without the sync. [heldKe] is the epoch of the K
+ * this phone holds, null without one; asked only when an epoch is pending.
+ */
+class WidgetResyncStatus(
+    private val directory: File,
+    private val heldKe: () -> Long?,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** As [AgentWidgetSync.resyncDueAt]. */
+    fun dueAt(): Long? {
+        val state = runCatching { json.decodeFromString(WidgetSyncState.serializer(), File(directory, WIDGET_SYNC_STATE).readText()) }.getOrNull()
+        if (state?.newerKe == null) return null
+        return widgetResyncDueAt(state, heldKe())
+    }
+
+    /** As [AgentWidgetSync.needsResync]. */
+    val needsResync: Boolean get() = dueAt()?.let { now() >= it } == true
+}
+
+/** What a home-screen agent widget shows. */
+sealed interface HomeWidgetFace {
+    /** The widgets need to sync again: a notice in place of the content. */
+    data object Resync : HomeWidgetFace
+
+    /** The widget placed in it; null before one was picked. */
+    data class Placed(val parse: AgentWidgetParse?) : HomeWidgetFace
+}
+
+fun homeWidgetFace(store: AgentWidgetStore, appWidgetId: Int, resync: WidgetResyncStatus): HomeWidgetFace =
+    if (resync.needsResync) HomeWidgetFace.Resync else HomeWidgetFace.Placed(store.placements()[appWidgetId]?.let(store::load))
+
+/**
+ * When to wake the home-screen widgets next: the next timeline entry, or the
+ * moment they need to sync again if that is still ahead. Null for neither.
+ */
+fun nextWidgetWakeAt(timelineAt: Long?, resyncDueAt: Long?, now: Long): Long? =
+    listOfNotNull(timelineAt, resyncDueAt?.takeIf { it > now }).minOrNull()
+
+/** The Agent widgets page: where the resync notice leads. In the app only; agent widgets cannot lead there. */
+const val AGENT_WIDGETS_ROUTE = "navide://widgets"
+
+/** A route the app opens: one a widget may lead to, or [AGENT_WIDGETS_ROUTE]. */
+fun appRoute(text: String): String? = agentWidgetRoute(text) ?: text.takeIf { it == AGENT_WIDGETS_ROUTE }

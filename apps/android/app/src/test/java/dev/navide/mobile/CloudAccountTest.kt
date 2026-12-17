@@ -11,6 +11,8 @@ import dev.navide.mobile.cloud.cloudError
 import dev.navide.mobile.cloud.cloudErrorMessage
 import dev.navide.mobile.cloud.forgetAccountWidgets
 import dev.navide.mobile.widgets.AgentWidgetStore
+import dev.navide.mobile.widgets.WIDGET_SYNC_STATE
+import dev.navide.mobile.widgets.WidgetResyncStatus
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -233,6 +235,22 @@ class CloudAccountTest {
         assertNull("K and its epoch", store.widgetKey)
         assertNull("the X25519 widget key", store.exchangeKey)
         assertEquals("home-screen widgets stay placed, showing the widget is gone", mapOf(7 to "w1"), widgets.placements())
+    }
+
+    @Test
+    fun signingOutAlsoEndsTheNeedsResyncNotice() = runBlocking {
+        val cloud = FakeCloud()
+        val store = FakeStore()
+        val widgets = widgetStore()
+        File(widgets.directory, WIDGET_SYNC_STATE).writeText("""{"newerKe":2,"newerKeSeenAt":0}""")
+        val resync = WidgetResyncStatus(widgets.directory, { if (store.widgetKey != null) 1L else null }, now = { Long.MAX_VALUE / 2 })
+        assertTrue("signed in, a newer epoch pending for a day", resync.needsResync)
+        val account = signedIn(cloud, store) { forgetAccountWidgets(widgets, store::clearWidgetKeys) }
+
+        account.signOut()
+
+        assertFalse("signed out, no notice to sync again", resync.needsResync)
+        assertNull(resync.dueAt())
     }
 
     @Test

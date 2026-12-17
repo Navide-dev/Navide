@@ -193,12 +193,15 @@
     <string name="agentWidgets_gone">This widget was removed.</string>
     <string name="agentWidgets_size_small">Small</string>
     <string name="agentWidgets_size_medium">Medium</string>
+    <string name="agentWidgets_resyncTitle">Needs to Sync Again</string>
+    <string name="agentWidgets_resyncBody">Widgets may not show the latest content. Connect your paired computer to the internet and Navide syncs again on its own.</string>
     <string name="agent_widget_name">Agent widget</string>
     <string name="agent_widget_description">Shows a widget an agent made on your computer.</string>
     <string name="agent_choose">Tap to choose a widget.</string>
     <string name="agent_invalid">This widget can\'t be shown.</string>
     <string name="agent_needsUpdate">Update Navide to show this widget.</string>
     <string name="agent_noSize">Not available in this size.</string>
+    <string name="agent_resyncBody">Open Navide and connect your paired computer to the internet.</string>
     <string name="cloud_signedOut">Not signed in</string>
     <string name="cloud_signIn_title">Sign In to Navide Cloud</string>
     <string name="cloud_email">Email</string>

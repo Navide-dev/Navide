@@ -346,7 +346,7 @@ class AgentWidgetSync(
     private val now: () -> Long = System::currentTimeMillis,
     private val random: SecureRandom = SecureRandom(),
 ) {
-    private val stateFile = File(store.directory, "sync.state")
+    private val stateFile = File(store.directory, WIDGET_SYNC_STATE)
     private val json = Json { ignoreUnknownKeys = true }
     var state: WidgetSyncState = runCatching { json.decodeFromString(WidgetSyncState.serializer(), stateFile.readText()) }.getOrDefault(WidgetSyncState())
         private set
@@ -379,16 +379,12 @@ class AgentWidgetSync(
      * The widgets need to sync again: this phone recorded a newer epoch from a
      * signed `dataKeyNotice` and held no grant for it 24 hours later. Cleared by
      * the change-over. The UI shows a notice in place of each agent widget's
-     * content (wording and look not approved yet).
+     * content.
      */
     val needsResync: Boolean get() = resyncDueAt()?.let { now() >= it } == true
 
     /** When [needsResync] turns on if no grant arrives first; null when nothing is pending. */
-    fun resyncDueAt(): Long? {
-        val ke = state.newerKe ?: return null
-        val at = state.newerKeSeenAt ?: return null
-        return if (key != null && ke > epoch) at + WIDGET_RESYNC_AFTER_MS else null
-    }
+    fun resyncDueAt(): Long? = widgetResyncDueAt(state, if (key != null) epoch else null)
 
     /**
      * After `mobile.ready`: ask a paired computer for K, or send removals again,
@@ -671,6 +667,8 @@ class AgentWidgetSync(
             newerKeSeenAt = null,
         )
         save()
+        // The widgets no longer need to sync again.
+        changed()
         return resealed + resetSyncFrame()
     }
 

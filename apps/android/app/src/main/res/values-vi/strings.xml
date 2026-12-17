@@ -191,12 +191,15 @@
     <string name="agentWidgets_gone">Tiện ích này đã bị xóa.</string>
     <string name="agentWidgets_size_small">Nhỏ</string>
     <string name="agentWidgets_size_medium">Vừa</string>
+    <string name="agentWidgets_resyncTitle">Cần đồng bộ lại</string>
+    <string name="agentWidgets_resyncBody">Tiện ích có thể chưa hiển thị nội dung mới nhất. Hãy kết nối máy tính đã ghép đôi với internet, Navide sẽ tự đồng bộ lại.</string>
     <string name="agent_widget_name">Tiện ích agent</string>
     <string name="agent_widget_description">Hiển thị tiện ích do agent trên máy tính của bạn tạo.</string>
     <string name="agent_choose">Chạm để chọn tiện ích.</string>
     <string name="agent_invalid">Không thể hiển thị tiện ích này.</string>
     <string name="agent_needsUpdate">Hãy cập nhật Navide để hiển thị tiện ích này.</string>
     <string name="agent_noSize">Không có ở kích thước này.</string>
+    <string name="agent_resyncBody">Mở Navide và kết nối máy tính đã ghép đôi với internet.</string>
     <string name="cloud_signedOut">Chưa đăng nhập</string>
     <string name="cloud_signIn_title">Đăng nhập Navide Cloud</string>
     <string name="cloud_email">Email</string>
