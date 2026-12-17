@@ -30,4 +30,25 @@ describe('parseSubmission', () => {
     expect(parseSubmission(null, true)).toBeNull()
     expect(parseSubmission('x', true)).toBeNull()
   })
+
+  it('takes the site typed in the add dialog as its https origin', () => {
+    expect(parseSubmission({ origin: 'https://example.com/login', username: 'u', password, save: true, risk: 'high' }, true, 'add'))
+      .toEqual({ origin: 'https://example.com', username: 'u', password, save: true, risk: 'high' })
+  })
+
+  it('refuses a site in the add dialog that is not https, and an empty password', () => {
+    for (const origin of ['http://example.com', 'https://user:pw@example.com', 'example.com', '', 1, undefined]) {
+      expect(parseSubmission({ origin, username: 'u', password, save: true, risk: 'normal' }, true, 'add')).toBeNull()
+    }
+    expect(parseSubmission({ origin: 'https://example.com', username: 'u', password: '', save: true }, true, 'add')).toBeNull()
+  })
+
+  it('takes an empty password in the edit dialog as keep, and ignores a user name or site', () => {
+    expect(parseSubmission({ origin: 'https://evil.example', username: 'x', password: '', save: true, risk: 'high' }, true, 'edit'))
+      .toEqual({ username: '', password: '', save: true, risk: 'high' })
+    expect(parseSubmission({ username: '', password, save: true, risk: 'normal' }, true, 'edit'))
+      .toEqual({ username: '', password, save: true, risk: 'normal' })
+    expect(parseSubmission({ username: '', password: 'x'.repeat(1025), save: true }, true, 'edit')).toBeNull()
+    expect(parseSubmission({ username: '', password, save: true, risk: 'low' }, true, 'edit')).toBeNull()
+  })
 })

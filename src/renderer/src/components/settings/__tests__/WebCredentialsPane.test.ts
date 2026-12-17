@@ -2,7 +2,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import type { WebCredentialEntry, WebCredentialRemoveResult } from '../../../../../shared/webCredentialSettings'
+import type { WebCredentialEntry, WebCredentialEditResult, WebCredentialRemoveResult } from '../../../../../shared/webCredentialSettings'
 import WebCredentialsPane from '../WebCredentialsPane.vue'
 
 const handle = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
@@ -15,14 +15,18 @@ async function mountPane(opts: {
   available?: boolean
   list?: () => Promise<unknown>
   remove?: (h: string) => Promise<WebCredentialRemoveResult>
+  add?: () => Promise<WebCredentialEditResult>
+  edit?: (h: string) => Promise<WebCredentialEditResult>
 } = {}) {
   const list = vi.fn(opts.list ?? (async () => ({ ok: true, available: opts.available ?? true, items: opts.items ?? [] })))
   const remove = vi.fn(opts.remove ?? (async () => ({ ok: true }) as WebCredentialRemoveResult))
-  ;(window as unknown as { agentTeam: unknown }).agentTeam = { webCredentials: { list, remove } }
+  const add = vi.fn(opts.add ?? (async () => ({ ok: false, error: 'cancelled' }) as WebCredentialEditResult))
+  const edit = vi.fn(opts.edit ?? (async () => ({ ok: false, error: 'cancelled' }) as WebCredentialEditResult))
+  ;(window as unknown as { agentTeam: unknown }).agentTeam = { webCredentials: { list, remove, add, edit } }
   const i18n = createI18n({ legacy: false, locale: 'en', missing: (_l, key) => key, messages: { en: {} } })
   const wrapper = mount(WebCredentialsPane, { global: { plugins: [i18n] }, attachTo: document.body })
   await flushPromises()
-  return { wrapper, list, remove }
+  return { wrapper, list, remove, add, edit }
 }
 
 const confirmDialog = () => document.body.querySelector('[data-testid="web-credentials-confirm"]')
@@ -132,5 +136,77 @@ describe('WebCredentialsPane', () => {
     await click('[data-testid="web-credentials-confirm-delete"]')
     expect(confirmDialog()).toBeNull()
     expect(wrapper.findAll('.wc-row')).toHaveLength(0)
+  })
+})
+
+describe('WebCredentialsPane add and edit', () => {
+  it('has an Add button above the list and an Edit button before each Delete', async () => {
+    const { wrapper } = await mountPane({ items: [entry(1, 'https://example.com')] })
+    const add = wrapper.find('[data-testid="web-credentials-add"]')
+    expect(add.text()).toContain('settings.webCredentials.add')
+    expect(add.element.compareDocumentPosition(wrapper.find('[data-testid="web-credentials-list"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const edit = wrapper.find('[data-testid="web-credentials-edit"]')
+    expect(edit.text()).toBe('settings.webCredentials.edit')
+    expect(edit.element.nextElementSibling?.getAttribute('data-testid')).toBe('web-credentials-delete')
+    expect(wrapper.html()).not.toMatch(/type="password"/)
+  })
+
+  it('adds through main and reloads the list', async () => {
+    let items = [entry(1, 'https://a.example')]
+    const added = entry(2, 'https://b.example')
+    const { wrapper, add, list } = await mountPane({
+      list: async () => ({ ok: true, available: true, items }),
+      add: async () => {
+        items = [...items, added]
+        return { ok: true, item: added }
+      },
+    })
+    await wrapper.find('[data-testid="web-credentials-add"]').trigger('click')
+    await flushPromises()
+    expect(add).toHaveBeenCalledWith()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(wrapper.findAll('.wc-site').map((s) => s.text())).toEqual(['a.example', 'b.example'])
+  })
+
+  it('edits a row through main and reloads the list', async () => {
+    let items = [entry(1, 'https://a.example')]
+    const { wrapper, edit, list } = await mountPane({
+      list: async () => ({ ok: true, available: true, items }),
+      edit: async () => {
+        items = [entry(1, 'https://a.example', { risk: 'high' })]
+        return { ok: true, item: items[0] }
+      },
+    })
+    await wrapper.find('[data-testid="web-credentials-edit"]').trigger('click')
+    await flushPromises()
+    expect(edit).toHaveBeenCalledWith(handle(1))
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="web-credentials-risk"]').text()).toBe('settings.webCredentials.risk.high')
+  })
+
+  it('says nothing when the dialog is cancelled, and explains a declined confirmation or a failure', async () => {
+    const results: WebCredentialEditResult[] = [
+      { ok: false, error: 'cancelled' },
+      { ok: false, error: 'not-verified' },
+      { ok: false, error: 'failed' },
+    ]
+    const { wrapper, list } = await mountPane({ items: [entry(1, 'https://a.example')], add: async () => results.shift()! })
+    const addButton = wrapper.find('[data-testid="web-credentials-add"]')
+    await addButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="web-credentials-action-error"]').exists()).toBe(false)
+    await addButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="web-credentials-action-error"]').text()).toBe('settings.webCredentials.error.notChanged')
+    await addButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="web-credentials-action-error"]').text()).toBe('settings.webCredentials.error.saveFailed')
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('cannot add or edit while the keychain is unavailable', async () => {
+    const { wrapper } = await mountPane({ items: [entry(1, 'https://example.com')], available: false })
+    expect(wrapper.find('[data-testid="web-credentials-add"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="web-credentials-edit"]').attributes('disabled')).toBeDefined()
   })
 })

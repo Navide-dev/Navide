@@ -8469,6 +8469,8 @@
         "normal": "Estándar",
         "high": "Riesgo alto"
       },
+      "add": "Añadir",
+      "edit": "Editar",
       "delete": "Eliminar",
       "confirm": {
         "title": "¿Eliminar este inicio de sesión?",
@@ -8484,7 +8486,9 @@
         "notVerified": "No se confirmó. No se eliminó nada.",
         "unavailable": "El llavero no está disponible ahora. No se eliminó nada.",
         "busy": "Termina primero la confirmación que ya está abierta.",
-        "failed": "No se pudo eliminar este inicio de sesión. Inténtalo de nuevo."
+        "failed": "No se pudo eliminar este inicio de sesión. Inténtalo de nuevo.",
+        "notChanged": "No se confirmó. No se cambió nada.",
+        "saveFailed": "No se pudo guardar. Inténtalo de nuevo."
       }
     },
     "pipelineLimits": {

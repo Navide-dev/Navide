@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { credentialOrigin } from '../../shared/credentialPrompt'
+
 /** Site sign-ins the user saved for agents (the credential vault).
  *
  * The user name and password live only in the operating system's own store,
@@ -63,18 +65,7 @@ export function isHandle(value: unknown): value is string {
   return typeof value === 'string' && HANDLE.test(value)
 }
 
-/** The origin a sign-in may be saved for and filled into: https only, no
- *  user info, the default port folded in. Null for anything else. */
-export function credentialOrigin(url: string): string | null {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return null
-  }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !parsed.hostname) return null
-  return parsed.origin
-}
+export { credentialOrigin }
 
 /** "alice@example.com" -> "a•••@example.com"; "alice" -> "a•••e". */
 export function maskUsername(username: string): string {
@@ -193,6 +184,43 @@ export class WebCredentialStore {
       throw new WebCredentialStoreUnavailableError()
     }
     return this.setIndexRisk(handle, risk)
+  }
+
+  /** Replace the password and/or the risk level of a saved sign-in: the
+   *  protected item first, then the index. The site and the user name stay.
+   *  Null when there is no such sign-in, or its item does not match. */
+  async update(handle: string, change: { password?: string; risk?: WebCredentialRisk }): Promise<WebCredentialRecord | null> {
+    if (!this.available()) throw new WebCredentialStoreUnavailableError()
+    if (change.risk !== undefined && !WEB_CREDENTIAL_RISKS.includes(change.risk)) throw new Error('invalid risk level')
+    if (change.password !== undefined && (change.password === '' || change.password.length > MAX_FIELD)) {
+      throw new Error('invalid sign-in')
+    }
+    const record = isHandle(handle) ? this.record(handle) : null
+    if (!record) return null
+    let raw: string | null
+    try {
+      raw = await this.options.secrets.get(WEB_CREDENTIAL_SERVICE, handle)
+    } catch {
+      throw new WebCredentialStoreUnavailableError()
+    }
+    if (raw === null) return null
+    let parsed: { o?: unknown; u?: unknown; p?: unknown; r?: unknown }
+    try {
+      parsed = JSON.parse(raw) as { o?: unknown; u?: unknown; p?: unknown; r?: unknown }
+    } catch {
+      return null
+    }
+    if (parsed.o !== record.origin || typeof parsed.u !== 'string' || typeof parsed.p !== 'string') return null
+    const risk: WebCredentialRisk = change.risk ?? (parsed.r === 'high' || record.risk === 'high' ? 'high' : 'normal')
+    const payload = JSON.stringify({ o: record.origin, u: parsed.u, p: change.password ?? parsed.p, r: risk })
+    if (Buffer.byteLength(payload, 'utf8') > MAX_SECRET_BYTES) throw new Error('sign-in too long')
+    try {
+      await this.options.secrets.set(WEB_CREDENTIAL_SERVICE, handle, payload)
+    } catch {
+      throw new WebCredentialStoreUnavailableError()
+    }
+    this.setIndexRisk(handle, risk)
+    return this.record(handle)
   }
 
   private setIndexRisk(handle: string, risk: WebCredentialRisk): boolean {

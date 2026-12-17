@@ -8469,6 +8469,8 @@
         "normal": "Normal",
         "high": "High risk"
       },
+      "add": "Add",
+      "edit": "Edit",
       "delete": "Delete",
       "confirm": {
         "title": "Delete this sign-in?",
@@ -8484,7 +8486,9 @@
         "notVerified": "Not confirmed. Nothing was deleted.",
         "unavailable": "The keychain isn't available right now. Nothing was deleted.",
         "busy": "Finish the confirmation that's already open.",
-        "failed": "Couldn't delete this sign-in. Try again."
+        "failed": "Couldn't delete this sign-in. Try again.",
+        "notChanged": "Not confirmed. Nothing was changed.",
+        "saveFailed": "Couldn't save. Please try again."
       }
     },
     "pipelineLimits": {

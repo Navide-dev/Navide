@@ -8469,6 +8469,8 @@
         "normal": "Standard",
         "high": "Risque élevé"
       },
+      "add": "Ajouter",
+      "edit": "Modifier",
       "delete": "Supprimer",
       "confirm": {
         "title": "Supprimer cet identifiant ?",
@@ -8484,7 +8486,9 @@
         "notVerified": "Non confirmé. Rien n’a été supprimé.",
         "unavailable": "Le trousseau est indisponible pour le moment. Rien n’a été supprimé.",
         "busy": "Terminez d’abord la confirmation déjà ouverte.",
-        "failed": "Impossible de supprimer cet identifiant. Réessayez."
+        "failed": "Impossible de supprimer cet identifiant. Réessayez.",
+        "notChanged": "Non confirmé. Rien n’a été modifié.",
+        "saveFailed": "Impossible d’enregistrer. Réessayez."
       }
     },
     "pipelineLimits": {

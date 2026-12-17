@@ -22,6 +22,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'Cancel',
     enter: 'Enter',
     close: 'Close',
+    addTitle: 'Add sign-in',
+    editTitle: 'Edit sign-in',
+    keepPassword: 'Leave blank to keep it',
+    add: 'Add',
+    saveChanges: 'Save',
+    badOrigin: 'Enter an address that starts with https.',
   },
   'zh-TW': {
     title: '安全憑證儲存空間',
@@ -42,6 +48,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: '取消',
     enter: '輸入',
     close: '關閉',
+    addTitle: '新增帳密',
+    editTitle: '編輯帳密',
+    keepPassword: '留空表示不變更',
+    add: '新增',
+    saveChanges: '儲存',
+    badOrigin: '請輸入 https 開頭的網址。',
   },
   'zh-CN': {
     title: '安全凭据存储空间',
@@ -62,6 +74,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: '取消',
     enter: '输入',
     close: '关闭',
+    addTitle: '添加账号密码',
+    editTitle: '编辑账号密码',
+    keepPassword: '留空表示不更改',
+    add: '添加',
+    saveChanges: '保存',
+    badOrigin: '请输入以 https 开头的网址。',
   },
   'ja-JP': {
     title: '安全な認証情報ストレージ',
@@ -82,6 +100,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'キャンセル',
     enter: '入力',
     close: '閉じる',
+    addTitle: 'ログイン情報を追加',
+    editTitle: 'ログイン情報を編集',
+    keepPassword: '空欄のままなら変更しません',
+    add: '追加',
+    saveChanges: '保存',
+    badOrigin: 'https で始まるアドレスを入力してください。',
   },
   'ko-KR': {
     title: '안전한 자격 증명 저장소',
@@ -102,6 +126,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: '취소',
     enter: '입력',
     close: '닫기',
+    addTitle: '로그인 정보 추가',
+    editTitle: '로그인 정보 편집',
+    keepPassword: '비워 두면 그대로 유지돼요',
+    add: '추가',
+    saveChanges: '저장',
+    badOrigin: 'https로 시작하는 주소를 입력해 주세요.',
   },
   'de-DE': {
     title: 'Sicherer Anmeldedatenspeicher',
@@ -122,6 +152,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'Abbrechen',
     enter: 'Eingeben',
     close: 'Schließen',
+    addTitle: 'Anmeldung hinzufügen',
+    editTitle: 'Anmeldung bearbeiten',
+    keepPassword: 'Leer lassen, um es beizubehalten',
+    add: 'Hinzufügen',
+    saveChanges: 'Speichern',
+    badOrigin: 'Geben Sie eine Adresse ein, die mit https beginnt.',
   },
   'fr-FR': {
     title: 'Stockage sécurisé des identifiants',
@@ -142,6 +178,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'Annuler',
     enter: 'Saisir',
     close: 'Fermer',
+    addTitle: 'Ajouter un identifiant',
+    editTitle: 'Modifier l’identifiant',
+    keepPassword: 'Laissez vide pour le conserver',
+    add: 'Ajouter',
+    saveChanges: 'Enregistrer',
+    badOrigin: 'Saisissez une adresse qui commence par https.',
   },
   'es-ES': {
     title: 'Almacenamiento seguro de credenciales',
@@ -162,6 +204,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'Cancelar',
     enter: 'Introducir',
     close: 'Cerrar',
+    addTitle: 'Añadir inicio de sesión',
+    editTitle: 'Editar inicio de sesión',
+    keepPassword: 'Déjala en blanco para no cambiarla',
+    add: 'Añadir',
+    saveChanges: 'Guardar',
+    badOrigin: 'Escribe una dirección que empiece por https.',
   },
   'pt-BR': {
     title: 'Armazenamento seguro de credenciais',
@@ -182,6 +230,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'Cancelar',
     enter: 'Inserir',
     close: 'Fechar',
+    addTitle: 'Adicionar login',
+    editTitle: 'Editar login',
+    keepPassword: 'Deixe em branco para manter',
+    add: 'Adicionar',
+    saveChanges: 'Salvar',
+    badOrigin: 'Digite um endereço que comece com https.',
   },
   'ru-RU': {
     title: 'Защищённое хранилище учётных данных',
@@ -202,6 +256,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'Отмена',
     enter: 'Ввести',
     close: 'Закрыть',
+    addTitle: 'Добавить данные входа',
+    editTitle: 'Изменить данные входа',
+    keepPassword: 'Оставьте пустым, чтобы не менять',
+    add: 'Добавить',
+    saveChanges: 'Сохранить',
+    badOrigin: 'Введите адрес, который начинается с https.',
   },
   'vi-VN': {
     title: 'Kho lưu trữ thông tin đăng nhập an toàn',
@@ -222,6 +282,12 @@ export const CREDENTIAL_PROMPT_STRINGS: HostStringTable<CredentialPromptStrings>
     cancel: 'Hủy',
     enter: 'Nhập',
     close: 'Đóng',
+    addTitle: 'Thêm thông tin đăng nhập',
+    editTitle: 'Sửa thông tin đăng nhập',
+    keepPassword: 'Để trống để giữ nguyên',
+    add: 'Thêm',
+    saveChanges: 'Lưu',
+    badOrigin: 'Nhập địa chỉ bắt đầu bằng https.',
   },
 }
 
@@ -295,5 +361,44 @@ export const CREDENTIAL_RISK_PRESENCE_STRINGS: HostStringTable<CredentialPresenc
 
 export function credentialRiskPresenceStrings(locale: string, origin: string): CredentialPresenceStrings {
   const s = hostStrings(CREDENTIAL_RISK_PRESENCE_STRINGS, locale)
+  return { ...s, reason: s.reason.replace('{origin}', origin), confirmMessage: s.confirmMessage.replace('{origin}', origin) }
+}
+
+/** Proving presence before Settings opens the dialog to add a sign-in. */
+export const CREDENTIAL_ADD_PRESENCE_STRINGS: HostStringTable<CredentialPresenceStrings> & Record<SupportedLocale, CredentialPresenceStrings> = {
+  'en-US': { reason: 'add a saved sign-in', confirmMessage: 'Add a saved sign-in?', allow: 'Add', cancel: 'Cancel' },
+  'zh-TW': { reason: '新增一組帳密', confirmMessage: '要新增一組帳密嗎？', allow: '新增', cancel: '取消' },
+  'zh-CN': { reason: '添加一组账号密码', confirmMessage: '要添加一组账号密码吗？', allow: '添加', cancel: '取消' },
+  'ja-JP': { reason: '保存するログイン情報を追加', confirmMessage: '保存するログイン情報を追加しますか？', allow: '追加', cancel: 'キャンセル' },
+  'ko-KR': { reason: '저장할 로그인 정보 추가', confirmMessage: '저장할 로그인 정보를 추가할까요?', allow: '추가', cancel: '취소' },
+  'de-DE': { reason: 'eine gesicherte Anmeldung hinzufügen', confirmMessage: 'Möchten Sie eine gesicherte Anmeldung hinzufügen?', allow: 'Hinzufügen', cancel: 'Abbrechen' },
+  'fr-FR': { reason: 'ajouter un identifiant enregistré', confirmMessage: 'Ajouter un identifiant enregistré ?', allow: 'Ajouter', cancel: 'Annuler' },
+  'es-ES': { reason: 'añadir un inicio de sesión guardado', confirmMessage: '¿Añadir un inicio de sesión guardado?', allow: 'Añadir', cancel: 'Cancelar' },
+  'pt-BR': { reason: 'adicionar um login salvo', confirmMessage: 'Adicionar um login salvo?', allow: 'Adicionar', cancel: 'Cancelar' },
+  'ru-RU': { reason: 'добавить сохранённые данные входа', confirmMessage: 'Добавить сохранённые данные входа?', allow: 'Добавить', cancel: 'Отмена' },
+  'vi-VN': { reason: 'thêm thông tin đăng nhập đã lưu', confirmMessage: 'Thêm thông tin đăng nhập đã lưu?', allow: 'Thêm', cancel: 'Hủy' },
+}
+
+export function credentialAddPresenceStrings(locale: string): CredentialPresenceStrings {
+  return hostStrings(CREDENTIAL_ADD_PRESENCE_STRINGS, locale)
+}
+
+/** Proving presence before Settings opens the dialog to edit a saved sign-in. */
+export const CREDENTIAL_EDIT_PRESENCE_STRINGS: HostStringTable<CredentialPresenceStrings> & Record<SupportedLocale, CredentialPresenceStrings> = {
+  'en-US': { reason: 'edit your saved sign-in for {origin}', confirmMessage: 'Edit your saved sign-in for {origin}?', allow: 'Edit', cancel: 'Cancel' },
+  'zh-TW': { reason: '編輯你為 {origin} 儲存的帳密', confirmMessage: '要編輯你為 {origin} 儲存的帳密嗎？', allow: '編輯', cancel: '取消' },
+  'zh-CN': { reason: '编辑你为 {origin} 保存的账号密码', confirmMessage: '要编辑你为 {origin} 保存的账号密码吗？', allow: '编辑', cancel: '取消' },
+  'ja-JP': { reason: '{origin} 用に保存したログイン情報を編集', confirmMessage: '{origin} 用に保存したログイン情報を編集しますか？', allow: '編集', cancel: 'キャンセル' },
+  'ko-KR': { reason: '{origin}에 저장한 로그인 정보 편집', confirmMessage: '{origin}에 저장한 로그인 정보를 편집할까요?', allow: '편집', cancel: '취소' },
+  'de-DE': { reason: 'Ihre für {origin} gesicherte Anmeldung bearbeiten', confirmMessage: 'Ihre für {origin} gesicherte Anmeldung bearbeiten?', allow: 'Bearbeiten', cancel: 'Abbrechen' },
+  'fr-FR': { reason: 'modifier l’identifiant enregistré pour {origin}', confirmMessage: 'Modifier l’identifiant enregistré pour {origin} ?', allow: 'Modifier', cancel: 'Annuler' },
+  'es-ES': { reason: 'editar el inicio de sesión guardado para {origin}', confirmMessage: '¿Editar el inicio de sesión guardado para {origin}?', allow: 'Editar', cancel: 'Cancelar' },
+  'pt-BR': { reason: 'editar o login salvo para {origin}', confirmMessage: 'Editar o login salvo para {origin}?', allow: 'Editar', cancel: 'Cancelar' },
+  'ru-RU': { reason: 'изменить сохранённые данные входа для {origin}', confirmMessage: 'Изменить сохранённые данные входа для {origin}?', allow: 'Изменить', cancel: 'Отмена' },
+  'vi-VN': { reason: 'sửa thông tin đăng nhập đã lưu cho {origin}', confirmMessage: 'Sửa thông tin đăng nhập đã lưu cho {origin}?', allow: 'Sửa', cancel: 'Hủy' },
+}
+
+export function credentialEditPresenceStrings(locale: string, origin: string): CredentialPresenceStrings {
+  const s = hostStrings(CREDENTIAL_EDIT_PRESENCE_STRINGS, locale)
   return { ...s, reason: s.reason.replace('{origin}', origin), confirmMessage: s.confirmMessage.replace('{origin}', origin) }
 }

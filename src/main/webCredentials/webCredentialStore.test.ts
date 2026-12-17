@@ -156,6 +156,61 @@ describe('WebCredentialStore risk levels', () => {
   })
 })
 
+describe('WebCredentialStore update', () => {
+  const payload = (secrets: FakeSecrets, handle: string) =>
+    JSON.parse(secrets.items.get(`${WEB_CREDENTIAL_SERVICE}/${handle}`)!) as Record<string, unknown>
+
+  it('replaces the password in the protected item, keeping the site and the user name', async () => {
+    const { store: vault, secrets, filePath } = store()
+    const record = await vault.save('https://example.com', { username: 'alice', password: fakePassword() })
+    const next = fakePassword()
+    const updated = await vault.update(record.handle, { password: next })
+    expect(updated).toMatchObject({ handle: record.handle, origin: 'https://example.com', username: 'a•••e', risk: 'normal' })
+    expect(await vault.secret(record.handle)).toEqual({ username: 'alice', password: next, risk: 'normal' })
+    expect(readFileSync(filePath, 'utf-8')).not.toContain(next)
+  })
+
+  it('keeps the password when none is given, and writes the risk level to the protected item and the index', async () => {
+    const { store: vault, secrets } = store()
+    const password = fakePassword()
+    const record = await vault.save('https://example.com', { username: 'alice', password })
+    const updated = await vault.update(record.handle, { risk: 'high' })
+    expect(updated?.risk).toBe('high')
+    expect(payload(secrets, record.handle)).toEqual({ o: 'https://example.com', u: 'alice', p: password, r: 'high' })
+    expect(vault.record(record.handle)?.risk).toBe('high')
+    await vault.update(record.handle, { risk: 'normal' })
+    expect(payload(secrets, record.handle).r).toBe('normal')
+    expect(vault.record(record.handle)?.risk).toBe('normal')
+  })
+
+  it('rejects an empty or oversized password and an unknown risk level, changing nothing', async () => {
+    const { store: vault, secrets } = store()
+    const password = fakePassword()
+    const record = await vault.save('https://example.com', { username: 'alice', password })
+    await expect(vault.update(record.handle, { password: '' })).rejects.toThrow()
+    await expect(vault.update(record.handle, { password: 'x'.repeat(1025) })).rejects.toThrow()
+    await expect(vault.update(record.handle, { risk: 'extreme' as never })).rejects.toThrow()
+    expect(payload(secrets, record.handle)).toEqual({ o: 'https://example.com', u: 'alice', p: password, r: 'normal' })
+  })
+
+  it('knows no handle it never issued, and needs a safe store', async () => {
+    const { store: vault } = store()
+    expect(await vault.update('00000000-0000-4000-8000-000000000009', { risk: 'high' })).toBeNull()
+    expect(await vault.update('not-a-handle', { risk: 'high' })).toBeNull()
+    await expect(store(false).store.update('00000000-0000-4000-8000-000000000009', { risk: 'high' }))
+      .rejects.toBeInstanceOf(WebCredentialStoreUnavailableError)
+  })
+
+  it('touches no item whose index entry was moved to another site', async () => {
+    const { store: vault, filePath, secrets } = store()
+    const password = fakePassword()
+    const record = await vault.save('https://example.com', { username: 'a', password })
+    writeFileSync(filePath, readFileSync(filePath, 'utf-8').replace('https://example.com', 'https://evil.example'))
+    expect(await vault.update(record.handle, { password: fakePassword() })).toBeNull()
+    expect(payload(secrets, record.handle).p).toBe(password)
+  })
+})
+
 describe('credentialOrigin', () => {
   it('takes https origins only, without user info', () => {
     expect(credentialOrigin('https://example.com/login?next=1')).toBe('https://example.com')

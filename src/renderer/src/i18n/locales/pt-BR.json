@@ -8469,6 +8469,8 @@
         "normal": "Padrão",
         "high": "Risco alto"
       },
+      "add": "Adicionar",
+      "edit": "Editar",
       "delete": "Excluir",
       "confirm": {
         "title": "Excluir este login?",
@@ -8484,7 +8486,9 @@
         "notVerified": "Não confirmado. Nada foi excluído.",
         "unavailable": "As chaves não estão disponíveis agora. Nada foi excluído.",
         "busy": "Conclua primeiro a confirmação que já está aberta.",
-        "failed": "Não foi possível excluir este login. Tente de novo."
+        "failed": "Não foi possível excluir este login. Tente de novo.",
+        "notChanged": "Não confirmado. Nada foi alterado.",
+        "saveFailed": "Não foi possível salvar. Tente novamente."
       }
     },
     "pipelineLimits": {

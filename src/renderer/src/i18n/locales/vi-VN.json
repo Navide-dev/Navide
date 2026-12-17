@@ -8469,6 +8469,8 @@
         "normal": "Thông thường",
         "high": "Rủi ro cao"
       },
+      "add": "Thêm",
+      "edit": "Sửa",
       "delete": "Xóa",
       "confirm": {
         "title": "Xóa thông tin đăng nhập này?",
@@ -8484,7 +8486,9 @@
         "notVerified": "Chưa được xác nhận. Không có gì bị xóa.",
         "unavailable": "Chuỗi khóa hiện không dùng được. Không có gì bị xóa.",
         "busy": "Hãy hoàn tất bước xác nhận đang mở trước.",
-        "failed": "Không xóa được thông tin đăng nhập này. Hãy thử lại."
+        "failed": "Không xóa được thông tin đăng nhập này. Hãy thử lại.",
+        "notChanged": "Chưa xác nhận. Không có gì thay đổi.",
+        "saveFailed": "Không lưu được. Vui lòng thử lại."
       }
     },
     "pipelineLimits": {
