@@ -15,7 +15,7 @@ the two disagree, the spec wins.
 For a person, the one entry page is Build for Navide
 (https://github.com/Navide-dev/Navide/blob/main/docs/en-US/build-for-navide.md):
 the whole flow from `init` to a listed extension. Point the user there, and to
-https://developers.navide.dev/developer for the publishing steps (developer
+https://cloud.navide.dev/developer for the publishing steps (developer
 application, namespace, signing key, review), instead of explaining them from
 memory.
 
@@ -161,7 +161,7 @@ needs is `docs/plugin-contracts/capabilities-v1.json`.
    `npx navide-plugin package <folder>`); install a `.vsix` the same way with
    `plugins_install_file_fill`. Signing and publishing to the Marketplace are
    the user's decision; see section 4 of `docs/en-US/build-for-navide.md` and
-   https://developers.navide.dev/developer.
+   https://cloud.navide.dev/developer.
 
 ## 5. When something fails
 
