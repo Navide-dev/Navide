@@ -6260,16 +6260,20 @@ class ChannelManager:
                                prefer: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Where the card of a request no chat asked for goes: ``prefer`` (the chat
         the instruction came from), else a chat bound to the pane that asked, else
-        to the pane above it (and up), else the main bot's chat that last had a
-        message in. Each is taken only as a card chat (:meth:`_card_chat`).
+        to the pane above it (and up); else, when one of those is bound to a
+        main bot's group, the main bot's direct chat that last had a message in.
+        Each is taken only as a card chat (:meth:`_card_chat`). No other chat:
+        only a related one takes the card (2026-12-17: a pane no chat was bound
+        to sent its card to another project's chat).
 
         The chat the instruction came from may be any bot's: the user is in it.
         A pane's chat (or the one above's) is taken only on the main bot: a pane
         can be bound to a client's bot, whose direct chat is the client's, and no
         bot is marked as the user's own -- Navide does not sort people into
         owners, so the main bot is the one bot known to be the user's. None:
-        only the window shows it. An outside tool has no pane: the main bot's
-        straight away."""
+        only the window shows it, as for an outside tool, which has no pane. A
+        pairing knock (actor kind "chat") has no pane either: the main bot's
+        chat that last had a message in."""
         if prefer and prefer.get("channel"):
             at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
                           str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
@@ -6279,13 +6283,19 @@ class ChannelManager:
         directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
         cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""
         seen: set[str] = set()
+        in_group = False  # a main bot's group is bound up the chain
         while cur and cur not in seen:
             seen.add(cur)
             mine = next((b for b in mains if self._seams.resolve_pane(b.pane_id) == cur), None)
             if mine is not None:
                 return self._chat_ref(mine)
+            in_group = in_group or any(b.account == DEFAULT_ACCOUNT and self._seams.resolve_pane(b.pane_id) == cur
+                                       and self._chat_kind(b) == "group" for b in self.store.bindings())
             cur = str((directory.get(cur) or {}).get("spawned_by") or "")
-        if not mains:
+        # A chat's own knock (someone asking a bot to let them in) belongs to no pane;
+        # a pane bound to a main bot's group, where the card cannot go, is that bot's.
+        # Either: the main bot's direct chat that last had a message in, as in 0.2.57.
+        if (actor.get("kind") != "chat" and not in_group) or not mains:
             return None
 
         def recency(b: Binding) -> int:
@@ -6402,10 +6412,11 @@ class ChannelManager:
                 log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
     async def notify_webhook_paused(self, *, trigger_id: str, name: str, kind: str, count: int,
-                                    weak_key: bool) -> int:
+                                    weak_key: bool, workspace: str = "") -> int:
         """A webhook turned off for a flood of requests (webhook_service.pause_for_burst), to
-        the main bot's direct chats with Reopen; a GitHub trigger whose secret only file
-        permissions protect says so, and pressing Reopen is the acknowledgement."""
+        the direct chats bound to a pane of the trigger's ``workspace``, with Reopen; none:
+        only the window shows it (never the main bot's). A GitHub trigger whose secret only
+        file permissions protect says so, and pressing Reopen is the acknowledgement."""
         from ..change_gate_text import clean
 
         lang, name = await self._lang(), clean(name)
@@ -6415,15 +6426,14 @@ class ChannelManager:
         if weak_key:
             text += "\n" + notice_text.text(lang, "webhook_weak_key")
             kept += "\n" + notice_text.text(lang, "webhook_weak_key_late")
-        return await self._send_notice(self._main_bot_chats(), text,
+        return await self._send_notice(self._workspace_chats(workspace), text,
                                        [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice",
                                        kept_text=kept)
 
     def _user_dms_for(self, pane_id: str) -> list[Location]:
         """Where a notice an agent caused goes, by place, not by who the user is: the
-        direct chats bound to ``pane_id`` or to the pane that opened it; failing that,
-        the main bot's direct chat a message last came in on, if its sender is still on the
-        allowlist. Groups never."""
+        direct chats bound to ``pane_id`` or to the pane that opened it. None bound: no
+        chat (only a related one hears it). Groups never."""
         parent = next((str(p.get("spawned_by") or "") for p in self._seams.pane_directory()
                        if str(p.get("pane_id") or "") == pane_id), "") if pane_id else ""
         want = {p for p in (pane_id, parent) if p}
@@ -6435,20 +6445,7 @@ class ChannelManager:
                 continue
             seen.add(key)
             out.append(b.location())
-        if out:
-            return out
-        latest: tuple[int, Location] | None = None
-        for (platform, account), adapter in self._adapters.items():
-            if account != DEFAULT_ACCOUNT:
-                continue
-            # Checked against who the direct chat is with (on Discord and Slack its id is a
-            # channel's); one whose sender is unknown or no longer allowed hears nothing.
-            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if _direct_sender(platform, c)
-                         and self.gate.is_allowed(platform, _direct_sender(platform, c), DEFAULT_ACCOUNT)), None)
-            if chat is not None and (latest is None or int(chat.get("last_seen") or 0) > latest[0]):
-                latest = (int(chat.get("last_seen") or 0),
-                          Location(platform, DEFAULT_ACCOUNT, str(chat["chat_id"]), "", str(chat.get("title") or "")))
-        return [latest[1]] if latest else []
+        return out
 
     async def notify_plan_in_review(self, pane_id: str, *, title: str, summary: str, html: bytes,
                                     stem: str) -> int:

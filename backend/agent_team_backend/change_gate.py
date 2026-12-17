@@ -340,7 +340,7 @@ post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awai
 #: async (payload) -> None: tell the window an instruction was carried out.
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
-#: chat asked for (the pane's own, a parent's, else the main bot's latest).
+#: chat asked for (the pane's own or one above's; none: the window only).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
 
 
