@@ -109,13 +109,10 @@
     <string name="settings_local_appearance_dark">Sombre</string>
     <string name="settings_local_language">Langue de l’app</string>
     <string name="settings_local_language_follow_phone">Comme le téléphone</string>
-    <string name="settings_local_language_en">English</string>
-    <string name="settings_local_language_zh_tw">繁體中文</string>
     <string name="settings_local_notification_kinds">Types de notifications</string>
     <string name="settings_local_notify_approvals">Approbations</string>
     <string name="settings_local_notify_questions">Questions</string>
     <string name="settings_local_notify_finished">Terminés</string>
-    <string name="settings_local_notify_errors">Erreurs</string>
     <string name="settings_local_sound">Son</string>
     <string name="settings_local_vibration">Vibreur</string>
     <string name="settings_local_text_size">Taille du texte</string>

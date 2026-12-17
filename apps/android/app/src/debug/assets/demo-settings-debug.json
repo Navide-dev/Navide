@@ -11,6 +11,27 @@
         "tier": "b",
         "actionId": "share.revoke_all",
         "destructive": true
+      },
+      {
+        "id": "debug.share.links",
+        "label": "Share links",
+        "type": "list",
+        "value": null,
+        "writable": true,
+        "tier": "a",
+        "rows": [
+          {
+            "rowId": "d1",
+            "label": "Design review",
+            "detail": "Expires in 7 days",
+            "values": {},
+            "actions": [
+              {"actionId": "share.revoke", "label": "Revoke", "confirmText": "Revoke this link?", "destructive": true}
+            ]
+          }
+        ],
+        "reorder": false,
+        "fields": []
       }
     ]
   },
@@ -29,6 +50,7 @@
   ],
   "words": {
     "Revoke all": "全部撤銷",
+    "Design review": "設計審查",
     "release pane asks to change settings": "release 分格要求變更設定",
     "Approving applies these changes:": "核准後會套用以下變更：",
     "Switch account when the quota runs out: Notify only → Switch automatically": "額度用完時切換帳號：只通知 → 自動切換",

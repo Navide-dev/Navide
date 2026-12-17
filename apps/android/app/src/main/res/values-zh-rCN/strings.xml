@@ -109,13 +109,10 @@
     <string name="settings_local_appearance_dark">深色</string>
     <string name="settings_local_language">界面语言</string>
     <string name="settings_local_language_follow_phone">跟随手机</string>
-    <string name="settings_local_language_en">English</string>
-    <string name="settings_local_language_zh_tw">繁體中文</string>
     <string name="settings_local_notification_kinds">通知类型</string>
     <string name="settings_local_notify_approvals">核准</string>
     <string name="settings_local_notify_questions">提问</string>
     <string name="settings_local_notify_finished">完成</string>
-    <string name="settings_local_notify_errors">错误</string>
     <string name="settings_local_sound">声音</string>
     <string name="settings_local_vibration">振动</string>
     <string name="settings_local_text_size">文字大小</string>

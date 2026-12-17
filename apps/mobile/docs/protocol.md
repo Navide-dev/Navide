@@ -505,7 +505,7 @@ the window); App Lock's own settings are read-only.
 reorder (a, `cli_profiles.reorder`), new panes use this account's folder (a,
 `cli_profiles.set_pane_default`), re-detect quota (action, a, `usage.refresh`),
 switch to this account (b, `cli_profiles.set_default`), delete (b, card always,
-`cli_profiles.delete`). All new to the checked list.
+`cli_profiles.delete`, `destructive: true`). All new to the checked list.
 
 **cliAgents** — list of CLIs: show in menu and order (`agentTeam.cliAgents.*`,
 the all-projects default only), default model and effort
@@ -535,18 +535,19 @@ candidates now come; an order that splits a category is refused
 (`invalid_value`). Row actions, tier b on a card: `taskRouting.addPick`
 ("Add choice", a new candidate right after this one, while the category has
 fewer than three) and `taskRouting.removePick` ("Remove", while it has more
-than one). Adding, renaming or deleting a category is the window's.
+than one, `destructive: true`). Adding, renaming or deleting a category is the window's.
 
 **webhooks** — each trigger on/off (`webhook.trigger.enable`). New; on is b,
 off is a.
 
 **channels** — connection switch (`channels.set_global_enabled`; on b, off a),
 messages per minute (`channels.chat_rate_max`, b, lower = a), each bot on/off
-(`channels.set_enabled`; on b, off a), rename (a), remove (b, card always),
-bindings list with unbind (b) and mirror detail (a,
+(`channels.set_enabled`; on b, off a), rename (a), remove (b, card always,
+`channels.bot.remove`, `destructive: true`), bindings list with unbind (b,
+`channels.binding.unbind`, `destructive: true`) and mirror detail (a,
 `channels.set_binding_options`).
 
-**sharing** — share links: list, revoke (a, `share.revoke`), create (action,
+**sharing** — share links: list, revoke (a, `share.revoke`, `destructive: true`), create (action,
 b, `share.create`), revoke all (action, b, `share.revoke_all`, `destructive: true`: always a card
 for this phone, worded "Revoke all {count} active share links? This can't be
 undone.", no items; approving it revokes every link of the account, as the
