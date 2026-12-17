@@ -53,7 +53,11 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    The frame also carries `pairingId`, a value the computer makes for this
    pairing (base64url, 16 random bytes); the phone stores it with that
    computer and names it when it unpairs.
-   A declined request arrives as `{type:"mobile.pair.rejected"}`. A request
+   A declined request arrives as `{type:"mobile.pair.rejected", reason?}`.
+   `reason` is `"declined"` (the person on the computer said no) or
+   `"bad_proof"` (the code did not match the one on the computer's screen;
+   that code is used up, so the phone asks for a new one), or absent (an
+   older computer): treat absent like `"declined"`. A request
    nobody answers within five minutes ends with `{type:"error", code:"expired"}`
    after `pending`, which the app shows as a timeout ("scan the code again").
 
@@ -503,14 +507,16 @@ b, `share.create`). The list is empty when the server offers no share links.
 (action, b). All three need the window.
 
 **Read-only (`writable:false`, type `state`)** — Guard on/off and its rules
-count, terminal command protection, skip permission prompts (all and per
-CLI), App Lock on/off and auto-lock, external MCP and browser control,
-webhooks accepting outside calls and unattended mode, chat allow lists and
-pairing, credentials and keys (count only), Navide Cloud sync scope, trusted
-devices, Navide plugin permissions. Only a state or a count is ever sent:
-never a list's contents, a key, a token or a rule's text. Each sits in the
-section of the window page that shows it, so `security` (Guard),
-`credentials` and `extensions` (plugin permissions) appear with states only.
+count, terminal command protection (categories on, e.g. "14/15"), skip
+permission prompts (all, and each CLI's own override or "Follow global"),
+App Lock on/off and auto-lock, external MCP clients on/off, webhooks
+accepting outside calls and how many triggers run unattended, chat allowed
+senders and pending pairing requests (counts), credentials and keys (count
+only), Navide Cloud sync scope (the sections synced), paired devices (count).
+Only a state or a count is ever sent: never a list's contents, a key, a token
+or a rule's text. Each sits in the section of the window page that shows it,
+so `security` (Guard), `mcp` and `credentials` appear with states only. Browser
+control and Navide plugin permissions are not on the phone.
 
 Not on the phone: editor, layout, keybindings, terminal, analyzer, MCP and
 skills installs, memory, Navide plugin limits, session archive, experimental,

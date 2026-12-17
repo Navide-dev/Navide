@@ -21,13 +21,16 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from agent_team_backend import agent_messaging, app, mobile_pairing, mobile_settings, prompt_skills, server_link
+from agent_team_backend import agent_messaging, app, credentials_scan, mobile_pairing, mobile_settings, prompt_skills
+from agent_team_backend import mobile_settings_lists, server_link, webhook_triggers, webhook_ws
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
 from agent_team_backend.db import Database
 from agent_team_backend.guard import runtime as guard_runtime
 from agent_team_backend.guard.store import GuardStore
+from agent_team_backend.guard.terminal_policy import CATEGORY_IDS, DEFAULT_OFF
+from agent_team_backend.mcp_server import auth as mcp_auth
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.ui_settings import UiSettingsStore
 
@@ -111,6 +114,12 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "quota_failover",
                         SimpleNamespace(policy_mode=lambda: policy["mode"], set_policy=set_policy), raising=False)
     monkeypatch.setattr(guard_runtime, "_store", GuardStore(db))
+
+    async def no_scan(*, force: bool = False) -> dict:
+        return {"ok": False}
+
+    # The catalog's credentials count runs no real scan here.
+    credentials_scan.set_service(SimpleNamespace(scan=no_scan, latest=no_scan))  # type: ignore[arg-type]
     changes._set_audit_for_test(changes.SettingsAudit(db))
     changes.requests._reset_for_test()
     mobile_pairing._reset_for_test()
@@ -118,6 +127,7 @@ def env(tmp_path, monkeypatch):
     agent_messaging._reset_for_test()
     ui.set({"agent-team:language": "en-US"})
     yield state
+    credentials_scan.set_service(None)
     changes._set_audit_for_test(None)
     changes.requests._reset_for_test()
     mobile_pairing._reset_for_test()
@@ -379,6 +389,8 @@ async def test_settings_changes_refuses_guard_from_a_phone_actor_too(env) -> Non
 @pytest.mark.parametrize(("item_id", "reason"), [
     ("agentTeam.yolo", "read_only"),       # a read-only state
     ("sync.connection", "read_only"),
+    ("guard.rules", "read_only"),
+    ("credentials.count", "read_only"),
     ("credentials", "unknown"),            # tier c, not on the phone at all
     ("ui.settings.set", "unknown"),
     ("agentTeam.voiceInputEnabled", "unknown"),  # a registry setting the phone does not show
@@ -1353,3 +1365,63 @@ async def test_removing_a_phone_in_the_window_drops_its_held_cards(link, phone_k
         link._mobile_settings.cards[card.confirm_id] = card
     assert (await link.revoke_mobile_device(PHONE))["ok"] is True
     assert list(link._mobile_settings.cards) == ["all"]
+
+
+# ── read-only states ──────────────────────────────────────────────────────
+
+
+async def test_the_read_only_states_send_only_a_state_or_a_count(link, phone_key, monkeypatch) -> None:
+    app.ui_settings_store.set({"agentTeam.yolo": "1", "agentTeam.cliPermission.codex": "force-off",
+                               "sync-scopes": {"prompts": True, "mcp": False}})
+    guard_runtime.store().rules_add("deny", "rm -rf fake-rule-text", "fake rule note")
+
+    async def scan(*, force: bool = False) -> dict:
+        return {"ok": True, "items": [{"id": "a", "kind": "ssh-key", "label": "fake-key-name", "detail": {}},
+                                      {"id": "b", "kind": "env", "label": "FAKE_TOKEN_NAME", "detail": {}}]}
+
+    async def snapshot() -> dict:
+        return {"devices": [{"deviceId": "d1", "deviceName": "Fake Mac", "trustState": "trusted"},
+                            {"deviceId": "d2", "deviceName": "Fake PC", "trustState": "pending"}]}
+
+    credentials_scan.set_service(SimpleNamespace(scan=scan, latest=scan))  # type: ignore[arg-type]
+    monkeypatch.setattr(server_link, "network_snapshot", snapshot)
+    monkeypatch.setattr(mcp_auth, "external_enabled", lambda: True)
+    monkeypatch.setattr(mobile_settings_lists, "_manager", lambda: SimpleNamespace(
+        allow_list=lambda platform: {"ok": True, "entries": [{"platform": "telegram", "sender_id": "fake-sender-42"}]},
+        pairing_list=lambda platform: {"ok": True, "requests": []},
+    ))
+    monkeypatch.setattr(webhook_triggers, "listener_settings", lambda db: {"enabled": False, "port": 1})
+    monkeypatch.setattr(webhook_ws, "_service", lambda: SimpleNamespace(store=SimpleNamespace(list=lambda: [
+        {"id": "t1", "name": "fake-trigger", "kind": "json", "enabled": True, "unattended": True},
+        {"id": "t2", "name": "other", "kind": "json", "enabled": True, "unattended": False},
+    ])))
+
+    sections = await _catalog(link)
+    terminal_on = len(CATEGORY_IDS) - len(DEFAULT_OFF)
+    expected = {
+        "agentTeam.yolo": "On", "agentTeam.cliPermission": "Codex CLI (OpenAI): Never bypass",
+        "guard.rules": "1", "guard.terminal": f"{terminal_on}/{len(CATEGORY_IDS)}",
+        "webhooks.accept": "Off", "webhooks.unattended": "1", "channels.allowed": "1", "channels.pairing": "0",
+        "mcp.external": "On", "credentials.count": "2", "sync.scope": "Prompts", "devices.trusted": "1",
+    }
+    for item_id, value in expected.items():
+        item = _find(sections, item_id)
+        assert isinstance(item["value"], str) and item["label"] and item["label"] != item_id
+        assert item == {"id": item_id, "label": item["label"], "type": "state", "value": value,
+                        "writable": False, "tier": "c"}
+    sent = json.dumps(sections)
+    for secret in ("fake-rule-text", "fake rule note", "fake-key-name", "FAKE_TOKEN_NAME", "fake-sender-42",
+                   "Fake Mac", "Fake PC"):
+        assert secret not in sent
+    # The window's sidebar order; credentials appears with its state only.
+    order = ["general", "statusBadges", "appLock", "accounts", "cliAgents", "agents", "security", "webhooks",
+             "channels", "mcp", "credentials", "sharing", "cross-device", "updates"]
+    ids = [s["id"] for s in sections]
+    assert ids == [i for i in order if i in ids] and {"security", "mcp", "credentials"} <= set(ids)
+
+
+async def test_permission_bypass_reads_as_the_window_stores_it(link, phone_key) -> None:
+    assert _find(await _catalog(link), "agentTeam.yolo")["value"] == "On"  # unset is on
+    app.ui_settings_store.set({"agentTeam.yolo": "0"})
+    assert _find(await _catalog(link), "agentTeam.yolo")["value"] == "Off"
+    assert _find(await _catalog(link), "agentTeam.cliPermission")["value"] == "Follow global"

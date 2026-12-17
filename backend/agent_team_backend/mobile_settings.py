@@ -301,7 +301,101 @@ async def _yolo_state(lang: str) -> str:
     from .db_executor import run_in_db_thread
 
     doc = await run_in_db_thread(app.ui_settings_store.get)
-    return _on_off(doc.get("agentTeam.yolo") is True, lang)
+    # Stored as "1" / "0" by the Settings page; unset is on (registry _yolo).
+    return _on_off(doc.get("agentTeam.yolo") != "0", lang)
+
+
+def _joined(parts: list[str], lang: str) -> str:
+    return ("、" if lang.startswith(("zh", "ja")) else ", ").join(parts)
+
+
+_CLI_PERMISSION_PREFIX = "agentTeam.cliPermission."
+
+
+async def _cli_permission_state(lang: str) -> str:
+    """Each CLI's own override of the switch above, or "Follow global"."""
+    from . import app
+    from .db_executor import run_in_db_thread
+
+    doc = await run_in_db_thread(app.ui_settings_store.get)
+    parts = [f"{L._vendor_label(key.removeprefix(_CLI_PERMISSION_PREFIX))}: "  # noqa: SLF001
+             f"{text('settings.cliPermission.mode-' + value, lang)}"
+             for key, value in sorted(doc.items())
+             if key.startswith(_CLI_PERMISSION_PREFIX) and value in ("force-on", "force-off")]
+    return _joined(parts, lang) or text("settings.cliPermission.mode-inherit", lang)
+
+
+async def _guard_rules_count(lang: str) -> str:
+    from .db_executor import run_in_db_thread
+    from .guard import runtime
+
+    return str(len(await run_in_db_thread(lambda: runtime.store().rules_list())))
+
+
+async def _terminal_protection_state(lang: str) -> str:
+    """Categories on, of all of them."""
+    from .db_executor import run_in_db_thread
+    from .guard import runtime
+    from .guard.terminal_policy import CATEGORY_IDS
+
+    settings = await run_in_db_thread(lambda: runtime.store().terminal_settings())
+    return f"{len(set(CATEGORY_IDS) - settings.disabled)}/{len(CATEGORY_IDS)}"
+
+
+async def _webhooks_accept_state(lang: str) -> str:
+    from . import app, webhook_triggers
+
+    settings = await asyncio.to_thread(webhook_triggers.listener_settings, app.database)
+    return _on_off(settings.get("enabled") is True, lang)
+
+
+async def _webhooks_unattended_count(lang: str) -> str:
+    from . import webhook_ws
+
+    rows = await asyncio.to_thread(webhook_ws._service().store.list)  # noqa: SLF001
+    return str(sum(1 for r in rows if r.get("unattended")))
+
+
+async def _chat_allowed_count(lang: str) -> str | None:
+    mgr = L._manager()  # noqa: SLF001
+    return None if mgr is None else str(len(mgr.allow_list(None).get("entries") or []))
+
+
+async def _chat_pairing_count(lang: str) -> str | None:
+    mgr = L._manager()  # noqa: SLF001
+    return None if mgr is None else str(len(mgr.pairing_list(None).get("requests") or []))
+
+
+async def _external_mcp_state(lang: str) -> str:
+    from .mcp_server import auth
+
+    return _on_off(await asyncio.to_thread(auth.external_enabled), lang)
+
+
+async def _credentials_count(lang: str) -> str | None:
+    """How many credentials and keys the window's scan lists; never which."""
+    from . import credentials_scan
+
+    result = await credentials_scan.service().latest()
+    return str(len(result.get("items") or [])) if result.get("ok") else None
+
+
+async def _sync_scope_state(lang: str) -> str:
+    from . import sync_scopes
+    from .db_executor import run_in_db_thread
+
+    scopes = await run_in_db_thread(sync_scopes.enabled_scopes)
+    on = [text(f"settings.sync.scope-{scope}", lang) for scope, enabled in scopes.items() if enabled]
+    return _joined(on, lang) or _on_off(False, lang)
+
+
+async def _trusted_devices_count(lang: str) -> str | None:
+    from . import server_link
+
+    snapshot = await server_link.network_snapshot()
+    if snapshot is None:
+        return None
+    return str(sum(1 for d in snapshot.get("devices") or [] if d.get("trustState") == "trusted"))
 
 
 async def _cloud_state(lang: str) -> str:
@@ -463,6 +557,15 @@ CATALOG: tuple[Section, ...] = (
             Setting("pipeline.limits.max_subpipeline_depth"),
         )),
     )),
+    Section("statusBadges", "settings.nav.statusBadges", (
+        Group("statusBadges", "settings.nav.statusBadges", (
+            ListItem("statusBadges", "settings.nav.statusBadges", "a", L.badge_rows, fields=(
+                Field("name", "settings.accounts.cli.rename", "text", L.set_badge("name"), max_length=32),
+                Field("color", "agentPane.settings.color", "color", L.set_badge("color"), options=L.badge_colors),
+            )),
+            Action("statusBadges.resetAll", "statusBadges.reset-all", "a", L.reset_all_badges),
+        )),
+    )),
     Section("appLock", "settings.nav.appLock", (
         Group("appLock", "settings.app-lock.section-lock", (
             State("appLock.enabled", "settings.app-lock.enabled", _lock_flag("enabled")),
@@ -485,6 +588,7 @@ CATALOG: tuple[Section, ...] = (
     Section("cliAgents", "settings.nav.cliAgents", (
         Group("cli-agents-permissions", "settings.nav.cliAgents", (
             State("agentTeam.yolo", "settings.cliPermission.global-label", _yolo_state),
+            State("agentTeam.cliPermission", "settings.cliPermission.title", _cli_permission_state),
         )),
         Group("cli-menu", "settings.cliAgents.title", (
             ListItem("cliAgents", "settings.cliAgents.title", "a", L.cli_rows, fields=(
@@ -511,6 +615,25 @@ CATALOG: tuple[Section, ...] = (
             )),
         )),
     )),
+    Section("security", "guard.nav", (
+        Group("guard", "guard.nav", (
+            State("guard.enabled", "guard.enabled.title", _guard_state),
+            State("guard.rules", "guard.rules.title", _guard_rules_count),
+        )),
+        Group("guard-terminal", "guard.terminal.title", (
+            State("guard.terminal", "guard.terminal.title", _terminal_protection_state),
+        )),
+    )),
+    Section("webhooks", "webhooks.triggers", (
+        Group("webhooks", "webhooks.triggers", (
+            State("webhooks.accept", "webhooks.enabled.title", _webhooks_accept_state),
+            ListItem("webhooks", "webhooks.triggers", "b", L.webhook_rows, fields=(
+                Field("enabled", "settings.cliAgents.filter-enabled", "bool", L.set_webhook,
+                      tier="b", asks=L.turning_on),
+            )),
+            State("webhooks.unattended", "webhooks.unattended.title", _webhooks_unattended_count),
+        )),
+    )),
     Section("channels", "channels.global.title", (
         Group("channels", "channels.global.title", (
             ListItem("channelsGlobal", "channels.global.title", "b", L.channels_global, fields=(
@@ -525,23 +648,18 @@ CATALOG: tuple[Section, ...] = (
             ListItem("chatBindings", "channels.bot.section-chats", "a", L.binding_rows, fields=(
                 Field("verbosity", "channels.pane.verbosity-label", "enum", L.set_verbosity, options=L.VERBOSITY),
             )),
+            State("channels.allowed", "channels.allow.title", _chat_allowed_count),
+            State("channels.pairing", "channels.pairing.title", _chat_pairing_count),
         )),
     )),
-    Section("webhooks", "webhooks.triggers", (
-        Group("webhooks", "webhooks.triggers", (
-            ListItem("webhooks", "webhooks.triggers", "b", L.webhook_rows, fields=(
-                Field("enabled", "settings.cliAgents.filter-enabled", "bool", L.set_webhook,
-                      tier="b", asks=L.turning_on),
-            )),
+    Section("mcp", "settings.nav.mcp", (
+        Group("mcp-external", "settings.mcp.external-access-title", (
+            State("mcp.external", "settings.mcp.allow-external", _external_mcp_state),
         )),
     )),
-    Section("statusBadges", "settings.nav.statusBadges", (
-        Group("statusBadges", "settings.nav.statusBadges", (
-            ListItem("statusBadges", "settings.nav.statusBadges", "a", L.badge_rows, fields=(
-                Field("name", "settings.accounts.cli.rename", "text", L.set_badge("name"), max_length=32),
-                Field("color", "agentPane.settings.color", "color", L.set_badge("color"), options=L.badge_colors),
-            )),
-            Action("statusBadges.resetAll", "statusBadges.reset-all", "a", L.reset_all_badges),
+    Section("credentials", "settings.nav.credentials", (
+        Group("credentials", "settings.nav.credentials", (
+            State("credentials.count", "settings.nav.credentials", _credentials_count),
         )),
     )),
     Section("sharing", "settings.nav.sharing", (
@@ -551,13 +669,12 @@ CATALOG: tuple[Section, ...] = (
                    choices=L.share_choices),
         )),
     )),
-    Section("security", "guard.nav", (
-        Group("guard", "guard.nav", (State("guard.enabled", "guard.enabled.title", _guard_state),)),
-    )),
     Section("cross-device", "settings.nav.crossDevice", (
         Group("sync", "settings.nav.crossDevice", (
             Action("sync.now", "settings.sync.now", "a", _sync_now),
             State("sync.connection", "settings.nav.crossDevice", _cloud_state),
+            State("sync.scope", "settings.sync.title", _sync_scope_state),
+            State("devices.trusted", "settings.p2p.trust.state-trusted", _trusted_devices_count),
         )),
     )),
     Section("updates", "settings.nav.updates", (
@@ -670,6 +787,8 @@ def label_keys() -> list[str]:
         "settings-agent.off", "settings-agent.no-limit", "settings-agent.auto", "updater.available",
         "updater.downloading", "updater.downloaded", "updater.error", "updater.up-to-date",
         "updater.restart-confirm-body", "settings-agent.decide-failed",
+        *(f"settings.cliPermission.mode-{m}" for m in ("inherit", "force-on", "force-off")),
+        *(f"settings.sync.scope-{s}" for s in ("prompts", "mcp", "skills", "memory")),
     ]
     for section in CATALOG:
         keys.append(section.label)
