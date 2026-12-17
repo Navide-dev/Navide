@@ -1040,14 +1040,15 @@ def _row_actions() -> tuple[Any, ...]:
         Action("cli_profiles.switch", "settings.accounts.cli.set-default", "b", _switch_account),
         Action("cli_profiles.refreshQuota", "settings.accounts.cli.refresh-quota", "a", _refresh_quota),
         Action("cli_profiles.delete", "settings.accounts.cli.delete", "b", _delete_account,
-               confirm="settings.accounts.cli.delete-confirm"),
-        Action("channels.bot.remove", "channels.remove", "b", _remove_bot, confirm="bot-remove-ask"),
+               confirm="settings.accounts.cli.delete-confirm", destructive=True),
+        Action("channels.bot.remove", "channels.remove", "b", _remove_bot, confirm="bot-remove-ask",
+               destructive=True),
         Action("channels.binding.unbind", "channels.bindings.unbind", "b", _unbind,
-               confirm="channels.bindings.unbind-confirm"),
+               confirm="channels.bindings.unbind-confirm", destructive=True),
         Action("statusBadges.reset", "statusBadges.reset-one", "a", _reset_badge),
-        Action("share.revoke", "settings.cloud.share.revoke", "a", _revoke_share),
+        Action("share.revoke", "settings.cloud.share.revoke", "a", _revoke_share, destructive=True),
         Action("taskRouting.addPick", "taskRouting.add-pick", "b", _add_pick),
-        Action("taskRouting.removePick", "channels.remove", "b", _remove_pick),
+        Action("taskRouting.removePick", "channels.remove", "b", _remove_pick, destructive=True),
     )
 
 
