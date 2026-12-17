@@ -730,10 +730,12 @@ key. The relay, the account store and the key-value store only ever see
 What a computer publishes, `kind` one of `def`, `data`, `removed`:
 
 ```
-{wid, kind, rev, nonce, ct}
+{wid, ke, kind, rev, nonce, ct}
 ```
 
-- `wid` is `hid("widget:<id>")`.
+- `wid` is `hid("widget:<id>")` under the `K` of epoch `ke`; the phone
+  drops an envelope whose `ke` is not the one it holds (after a rotation it
+  first fetches the new `K`, below).
 - `rev` never goes back for a widget (at least the publisher's clock in ms);
   the phone ignores a `rev` not higher than the one it holds, and one more
   than 24 hours ahead of its own clock (so no envelope can push a widget's
@@ -741,7 +743,7 @@ What a computer publishes, `kind` one of `def`, `data`, `removed`:
   envelope that opened and checked out.
 - `ct` is AES-256-GCM under `K` with the 12-byte random `nonce`, over the
   JSON text of `{id, body, by, agent, sig}`, with additional data
-  `navide/widget/v1\n<wid>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
+  `navide/widget/v1\n<wid>\n<ke>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
 - `id` is the widget id in the clear; the phone drops the envelope unless
   `hid("widget:<id>")` equals `wid`.
 - `body` is the definition (`def`), `{data}` (`data`) or `{}` (`removed`),
@@ -774,8 +776,10 @@ with a write token) are sealed to the account's data public key instead: an
 X25519 key pair whose private half travels encrypted under `K`.
 
 ```
-{kid, rev, epk, nonce, ct}
+{kid, ke, rev, epk, nonce, ct}
 ```
+
+`ke` is the epoch of the data key it was sealed to.
 
 - `kid` is `hid("kv:<key>")`. A writer never holds `K`: when the user makes a
   write token on a computer, the computer works out the `kid` of each key the
@@ -821,17 +825,46 @@ store it; send it again), `desktop_offline` or `not_found`.
 
 #### The account's keys
 
-`K` and the data key pair never leave the user's devices unencrypted. The
-relay only stores and hands out the two blobs that hold them:
+Three keys, none of which ever leaves the user's devices unencrypted:
 
+- `R`, the account root key (32 bytes), held only by the account's
+  computers. It never changes; a computer that joins the account gets it
+  with the recovery code.
+- `K`, the widget content key, numbered by its epoch `ke` (1, 2, …). It is
+  replaced whenever a device loses access (see "Key rotation"); computers
+  and phones hold the current one.
+- the data key pair (X25519), replaced together with `K`.
+
+From `R` every computer derives the account signing key, an Ed25519 key
+pair with seed HKDF-SHA256(`R`, salt empty, info
+`navide/widget-account-sign/v1`, 32 bytes). Phones never hold `R` or this key.
+
+The relay only stores and hands out the blobs that hold them:
+
+- `recovery`: `R` wrapped with the recovery code (Argon2id, then
+  AES-256-GCM), `{salt, params, nonce, ct}`. Only a computer reads or
+  replaces it.
+- `keyring`: `{ke, nonce, ct}`, the current `K` and the phone list (below)
+  as AES-256-GCM under `R` (additional data `navide/widget-keyring/v1\n<ke>`).
+  Computers read `K` from it.
 - `dataKey`: the data private key as AES-256-GCM under `K`, with the data
-  public key in the clear, `{pub, nonce, ct}` (additional data
-  `navide/widget-datakey/v1\n<pub>`). Writers are given `pub`.
-- `recovery`: `K` wrapped with the recovery code (Argon2id, then AES-256-GCM),
-  `{salt, params, nonce, ct}`. Only a computer reads or replaces it.
+  public key in the clear, `{ke, pub, nonce, ct}` (additional data
+  `navide/widget-datakey/v1\n<ke>\n<pub>`).
+- `dataKeyNotice`: `{ke, pub, sig}`, `sig` the account signing key's
+  signature over `navide/widget-datakey-notice/v1\n<ke>\n<pub>`. Writers are
+  given `pub` and the account signing public key when their write token is
+  made, and later take a new `pub` only with a notice that checks out
+  against that key, so the relay can never hand a writer a key of its own.
 
-A phone gets `K` from a computer it is paired with. It makes an X25519 key
-pair for this and asks:
+The phone list in the keyring has one entry per phone that holds `K`:
+`{phoneId, signingKey, xpub}` (its pairing key and its widget key-exchange
+key, below). A computer adds a phone when it grants it `K` and removes it
+when the phone loses access.
+
+A phone gets `K` from a computer it is paired with. It makes one X25519 key
+pair for this, its widget key-exchange key, keeps it in the Keychain (Android
+Keystore) and uses the same `xpub` every time, so that a rotation can seal
+the new `K` to it ahead of time. It asks:
 
 `{type:"mobile.widgetKey.request", reqId, deviceId, xpub, sentAt, sig}`, `sig`
 the phone's pairing-key signature over
@@ -846,10 +879,80 @@ is `K` under HKDF-SHA256(X25519(epk, xpub's private half), salt empty, info
 data, and `sig` the computer's
 pairing-key signature over
 `navide/mobile-widget-key-grant/v1\n<deviceId>\n<phoneId>\n<reqId>\n<xpub>\n<epk>\n<sha256hex(nonce + ct)>`.
-The phone checks `sig` with the key it pinned at pairing, opens `K`, keeps it
-in the Keychain (Android Keystore) and forgets the X25519 private half. An
+The answer also carries `ke`. The phone checks `sig` with the key it pinned
+at pairing (signed text: the grant text above with `\n<ke>` added), opens
+`K`, and keeps it and `ke` in the Keychain (Android Keystore). An
 account with no `K` yet answers `{type:"error", code:"not_found", reqId}`:
 there are no widgets.
+
+#### Key rotation
+
+A device that loses access must not read what comes after, so `K` and the
+data key pair are replaced every time a phone leaves: it is unpaired from a
+computer (on the phone or on the computer, or the computer revokes it), it
+signs out of Navide Cloud, or its device token is revoked. A computer that
+leaves the account (signs out, is removed) also triggers one; it then no
+longer holds the keyring, but it did hold `R`, so removing a computer that
+cannot be trusted any more also needs a new recovery code (a new `R`), which
+the user does from a computer.
+
+1. **The relay marks it.** The relay learns of every such event (the unpair
+   frame, the sign-out, the revocation), stops serving widgets to that device
+   at once, and records `rotation: {needed: true, since, leaving:[phoneId…]}`
+   for the account. It sends `{type:"widget.rotate.needed", leaving}` to every
+   computer of the account that is connected, and to each one that connects
+   later until a rotation is committed. This is how an unpair made while
+   every computer was off is caught up: the first computer to connect does
+   it. Until then the relay keeps the old envelopes but serves them only to
+   devices that still have access.
+2. **One computer takes it.** `{type:"widget.rotate.begin", reqId, ke}` with
+   `ke` the next epoch. The relay grants it to one computer at a time
+   (`{type:"widget.rotate.granted", reqId}`, or `error` `busy`); a grant
+   lapses after 10 minutes without a commit. While a rotation is under way,
+   writes for the old epoch are refused with `rotating` (writers retry), and
+   removals made on phones are kept and applied to the new epoch.
+3. **It makes the new keys.** A random `K'` and data key pair, epoch `ke`.
+   It fetches every envelope and value (`widget.sync` from cursor 0), opens
+   them with the old keys, and for each widget re-seals its latest `def` and
+   `data` under `K'`: new `wid` (from `K'`), `ke`, `rev` one more than the
+   highest the widget had (or its own clock, whichever is higher), `by` the
+   rotating computer, `agent` kept, signed with its pairing key. A widget
+   whose latest envelope is a removal is left out. Every key-value value is
+   opened with the old data private key and sealed again to the new data
+   public key, with the same `rev`.
+4. **It seals `K'` to every phone that stays**: each entry of the phone list
+   except the leaving ones, as a `mobile.widgetKey` answer made ahead of
+   time (`reqId` `rotate:<ke>`, `xpub` from the list, signed by the rotating
+   computer). A phone it is not paired with still checks the signature: the
+   entry carries the rotating computer's pairing key, signed with the
+   account signing key (`grantBy: {deviceId, signingKey, sig}` over
+   `navide/widget-grant-by/v1\n<ke>\n<deviceId>\n<signingKey>`), and a phone
+   learns the account signing public key from its first grant.
+5. **It commits, all at once.** `{type:"widget.rotate.commit", reqId, ke,
+   keyring, dataKey, dataKeyNotice, grants:[{phoneId, grant}],
+   envelopes:[Envelope], values:[Value], tokens:[{tokenId, kids}]}`. The relay checks that `ke` is the
+   next epoch and that the grant is this computer's, then in one step
+   replaces every envelope and value of the account with the new ones
+   (old `wid`s and `kid`s are dropped), stores the blobs and grants, clears
+   `rotation`, and moves the cursor on. The rewrite does not count against
+   the account's quota. A commit that does not arrive leaves everything as
+   it was; the next computer starts over.
+6. **Phones change over.** Each remaining phone gets its grant as
+   `{type:"mobile.widgetKey", …, ke}` (pushed as a widget push when it is not
+   connected, and sent after `mobile.ready` until it syncs with the new
+   epoch), opens `K'`, then syncs with `reset:true`. Its widgets keep showing
+   their last content until then. A phone that is left out (it got no
+   grant) gets `signed_out` or 4401 anyway: it already lost access.
+7. **Writers change over.** A value sealed for an old epoch is refused with
+   `{error:"stale_key", dataKeyNotice}`; the writer checks the notice against
+   the account signing key it was given with its token, seals the value
+   again to the new `pub` and retries. Write tokens stay valid; the `kid`s
+   they hold are recomputed by the computer that commits (their hashes
+   change with `K'`) and the relay maps each token to its new `kid`s in the
+   same commit (`tokens:[{tokenId, kids}]`).
+
+Computers that did not rotate read the new `K` from the keyring with `R`
+when they next see `ke` move on, and publish under it from then on.
 
 #### Reading
 
