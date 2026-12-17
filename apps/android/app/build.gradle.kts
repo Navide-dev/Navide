@@ -6,6 +6,11 @@ plugins {
 
 val serverUrl: String = providers.gradleProperty("navideServerUrl").orElse("").get()
 
+// Release signing comes from the publisher's own ~/.gradle/gradle.properties (never this repo):
+// navideUploadStoreFile, navideUploadStorePassword, navideUploadKeyAlias, navideUploadKeyPassword.
+// Without them a release build is left unsigned.
+val uploadStoreFile: String? = providers.gradleProperty("navideUploadStoreFile").orNull
+
 android {
     namespace = "dev.navide.mobile"
     compileSdk = 36
@@ -14,15 +19,29 @@ android {
         applicationId = "dev.navide.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
+        // Every upload to the store needs a higher versionCode: pass -PnavideVersionCode=<n>.
+        versionCode = providers.gradleProperty("navideVersionCode").orElse("1").get().toInt()
         versionName = "0.1.0"
         // Empty: demo computer (MockTransport). Set -PnavideServerUrl to use the real server.
         buildConfigField("String", "NAVIDE_SERVER_URL", "\"$serverUrl\"")
     }
 
+    signingConfigs {
+        if (uploadStoreFile != null) {
+            create("upload") {
+                storeFile = file(uploadStoreFile)
+                storePassword = providers.gradleProperty("navideUploadStorePassword").get()
+                keyAlias = providers.gradleProperty("navideUploadKeyAlias").get()
+                keyPassword = providers.gradleProperty("navideUploadKeyPassword").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (uploadStoreFile != null) signingConfig = signingConfigs.getByName("upload")
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
