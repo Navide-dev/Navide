@@ -531,8 +531,16 @@ senders and pending pairing requests (counts), credentials and keys (count
 only), Navide Cloud sync scope (the sections synced), paired devices (count).
 Only a state or a count is ever sent: never a list's contents, a key, a token
 or a rule's text. Each sits in the section of the window page that shows it,
-so `security` (Guard), `mcp` and `credentials` appear with states only. Browser
-control and Navide plugin permissions are not on the phone.
+so `security` (Guard), `mcp` and `credentials` appear with states only.
+
+**extensions** (Navide Plugins, after `cross-device`) — states only, read
+from the window: browser control by agents (On while agents may call
+first-party Navide plugin tools and Navide Browser is installed and not
+disabled), plugin permissions as counts ("4 installed · 2 with permissions ·
+1 with full shell access"; a permission counts only for the installed
+version), and whether third-party Navide plugins may run their own programs
+(On/Off). No plugin name, shell program or path is sent. When the window
+does not answer, each of these rows reads "Unavailable", never Off.
 
 Not on the phone: editor, layout, keybindings, terminal, analyzer, MCP and
 skills installs, memory, Navide plugin limits, session archive, experimental,

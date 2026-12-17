@@ -123,9 +123,10 @@ def prompt_language(trusted_ids: list[str], desktop: str) -> str:
 
 
 def _reset_for_test() -> None:
-    global _lock_status
+    global _lock_status, _host_state
     _phone_langs.clear()
     _lock_status = (0.0, {})
+    _host_state = (0.0, {})
     _load_labels.cache_clear()
 
 
@@ -445,6 +446,56 @@ async def _lock_idle(lang: str) -> str | None:
     return text("usage.settings-refresh-minutes", lang, n=minutes)
 
 
+_host_state: tuple[float, dict[str, Any]] = (0.0, {})
+_UNAVAILABLE = "settings.extensions.state.unavailable"
+
+
+async def _host_settings_state() -> dict[str, Any]:
+    """Browser control and plugin permission counts from the Host, read once
+    for all their rows of a catalog; {} when the Host did not answer."""
+    global _host_state
+    from . import host_settings_state
+
+    at, cached = _host_state
+    if time.monotonic() - at < 2.0:
+        return cached
+    answer = await host_settings_state.request_state()
+    state = answer if answer.get("ok") else {}
+    _host_state = (time.monotonic(), state)
+    return state
+
+
+def _host_part(state: dict[str, Any], name: str) -> dict[str, Any]:
+    part = state.get(name)
+    return part if isinstance(part, dict) else {}
+
+
+async def _browser_control_state(lang: str) -> str:
+    """On while agents may call first-party tools and Navide Browser is
+    installed and not disabled; "Unavailable" (never Off) when unread."""
+    browser = _host_part(await _host_settings_state(), "browser")
+    if not browser:
+        return text(_UNAVAILABLE, lang)
+    on = browser.get("firstPartyTools") is True and browser.get("installed") is True \
+        and browser.get("disabled") is not True
+    return _on_off(on, lang)
+
+
+async def _plugin_permissions_state(lang: str) -> str:
+    plugins = _host_part(await _host_settings_state(), "plugins")
+    counts = [plugins.get(k) for k in ("installed", "withGrants", "shellFull")]
+    if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in counts):
+        return text(_UNAVAILABLE, lang)
+    installed, granted, shell_full = counts
+    return text("settings.extensions.permissionCounts", lang,
+                installed=installed, granted=granted, shellFull=shell_full)
+
+
+async def _native_backends_state(lang: str) -> str:
+    enabled = _host_part(await _host_settings_state(), "plugins").get("nativeBackendsEnabled")
+    return _on_off(enabled, lang) if isinstance(enabled, bool) else text(_UNAVAILABLE, lang)
+
+
 def _updater_message(answer: dict[str, Any], lang: str) -> str:
     state = answer.get("state") if isinstance(answer.get("state"), dict) else {}
     status = state.get("status")
@@ -689,6 +740,15 @@ CATALOG: tuple[Section, ...] = (
             State("devices.trusted", "settings.p2p.trust.state-trusted", _trusted_devices_count),
         )),
     )),
+    Section("extensions", "settings.nav.extensions", (
+        Group("extensions-plugins", "settings.extensions.installedTitle", (
+            State("extensions.browserControl", "settings.extensions.bundledBrowser", _browser_control_state),
+            State("extensions.permissions", "settings.extensions.permissionDetails", _plugin_permissions_state),
+        )),
+        Group("extensions-native", "settings.extensions.developerNative", (
+            State("extensions.nativeBackends", "settings.extensions.nativeBackends.enable", _native_backends_state),
+        )),
+    )),
     Section("updates", "settings.nav.updates", (
         Group("updates", "settings.nav.updates", (
             Action("updates.check", "updater.check", "a", _update_check),
@@ -799,6 +859,7 @@ def label_keys() -> list[str]:
         "settings-agent.off", "settings-agent.no-limit", "settings-agent.auto", "updater.available",
         "updater.downloading", "updater.downloaded", "updater.error", "updater.up-to-date",
         "updater.restart-confirm-body", "settings-agent.decide-failed",
+        "settings.extensions.state.unavailable", "settings.extensions.permissionCounts",
         *(f"settings.cliPermission.mode-{m}" for m in ("inherit", "force-on", "force-off")),
         *(f"settings.sync.scope-{s}" for s in ("prompts", "mcp", "skills", "memory")),
     ]

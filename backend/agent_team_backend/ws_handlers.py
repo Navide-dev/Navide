@@ -16278,6 +16278,11 @@ from . import app_lock_host  # noqa: E402
 
 handler(app_lock_host.RESULT_TYPE)(app_lock_host.handle_result)
 
+# A paired phone's read-only rows (host_settings_state.py): the Host's answer.
+from . import host_settings_state  # noqa: E402
+
+handler(host_settings_state.RESULT_TYPE)(host_settings_state.handle_result)
+
 # Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
 # announcements, inbound messages, status and answers. Host session only.
 from .channels import plugin_bridge as channels_plugin_bridge  # noqa: E402

@@ -1542,9 +1542,65 @@ async def test_the_read_only_states_send_only_a_state_or_a_count(link, phone_key
         assert secret not in sent
     # The window's sidebar order; credentials appears with its state only.
     order = ["general", "statusBadges", "appLock", "accounts", "cliAgents", "agents", "taskRouting", "security",
-             "webhooks", "channels", "mcp", "credentials", "sharing", "cross-device", "updates"]
+             "webhooks", "channels", "mcp", "credentials", "sharing", "cross-device", "extensions", "updates"]
     ids = [s["id"] for s in sections]
     assert ids == [i for i in order if i in ids] and {"security", "mcp", "credentials"} <= set(ids)
+
+
+def _host_answers(monkeypatch, answer: dict) -> None:
+    from agent_team_backend import host_settings_state
+
+    async def request_state() -> dict:
+        return answer
+
+    monkeypatch.setattr(host_settings_state, "request_state", request_state)
+
+
+async def test_browser_control_and_plugin_permissions_send_only_switches_and_counts(link, phone_key,
+                                                                                     monkeypatch) -> None:
+    _host_answers(monkeypatch, {
+        "ok": True,
+        "browser": {"firstPartyTools": True, "installed": True, "disabled": False},
+        "plugins": {"installed": 4, "withGrants": 2, "shellFull": 1, "nativeBackendsEnabled": False},
+    })
+    sections = await _catalog(link)
+    expected = {
+        "extensions.browserControl": "On",
+        "extensions.permissions": "4 installed · 2 with permissions · 1 with full shell access",
+        "extensions.nativeBackends": "Off",
+    }
+    for item_id, value in expected.items():
+        item = _find(sections, item_id)
+        assert item == {"id": item_id, "label": item["label"], "type": "state", "value": value,
+                        "writable": False, "tier": "c"}
+    assert [s["id"] for s in sections][-2:] == ["extensions", "updates"]
+
+
+@pytest.mark.parametrize("browser", [
+    {"firstPartyTools": False, "installed": True, "disabled": False},
+    {"firstPartyTools": True, "installed": False, "disabled": False},
+    {"firstPartyTools": True, "installed": True, "disabled": True},
+])
+async def test_browser_control_is_off_unless_every_switch_allows_it(link, phone_key, monkeypatch,
+                                                                    browser: dict) -> None:
+    _host_answers(monkeypatch, {"ok": True, "browser": browser, "plugins": {}})
+    assert _find(await _catalog(link), "extensions.browserControl")["value"] == "Off"
+
+
+async def test_without_the_hosts_answer_the_rows_say_unavailable_never_off(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend import app_lock_host, host_settings_state
+
+    async def no_answer(event: dict) -> bool:
+        return True  # sent, but the Host never answers
+
+    monkeypatch.setattr(app, "unicast_host", no_answer)
+    monkeypatch.setattr(host_settings_state, "ANSWER_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(app_lock_host, "ANSWER_TIMEOUT_S", 0.01)
+    sections = await _catalog(link)
+    for item_id in ("extensions.browserControl", "extensions.permissions", "extensions.nativeBackends"):
+        assert _find(sections, item_id)["value"] == "Unavailable"
+    zh = await _catalog(link, "zh-TW")
+    assert _find(zh, "extensions.browserControl")["value"] == "無法使用"
 
 
 async def test_permission_bypass_reads_as_the_window_stores_it(link, phone_key) -> None:

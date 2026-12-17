@@ -7033,6 +7033,15 @@ app.whenReady().then(async () => {
   onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
   // Lock now from a paired phone: lock only, never unlock.
   frontendPluginManager.setAppLockHost({ lock: () => appLock.lock(), isLocked: () => appLock.isLocked(), status: () => appLock.status() })
+  // A paired phone's read-only rows: browser control by agents, plugin permission counts.
+  frontendPluginManager.setSettingsStateHost({
+    firstPartyAgentTools: () => nativeBackendStore.agentToolSwitches().firstParty !== false,
+    nativeBackendsEnabled: () => nativeBackendStore.isEnabled(),
+    browserInstalled: () => frontendPluginManager.getDescriptor(BROWSER_PLUGIN_ID) !== undefined,
+    browserDisabled: () => frontendPluginManager.isBuiltinPluginDisabled(BROWSER_PLUGIN_ID),
+    installedPackages: () => frontendPluginManager.listInstalledPackages(),
+    grant: (pluginId, packageVersion) => pluginCapabilityGrants.get(pluginId, packageVersion),
+  })
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
   registerVersionSwitchIpc({
