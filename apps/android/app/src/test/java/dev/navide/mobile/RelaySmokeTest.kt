@@ -1,5 +1,6 @@
 package dev.navide.mobile
 
+import dev.navide.mobile.cloud.AccountCloudTransport
 import dev.navide.mobile.cloud.CloudAccount
 import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudException
@@ -168,6 +169,33 @@ class RelaySmokeTest {
             )
             step("desktop auth.hello", hello.ok(), hello.code())
 
+            // (1) A phone that is not paired: auth.login, then hello with just the account token.
+            run {
+                val t0 = ServerTransport(url, dev = true)
+                val readies0 = CopyOnWriteArrayList<WidgetRelayEvent.Connection>()
+                t0.widgets.subscribe { if (it is WidgetRelayEvent.Connection) readies0 += it }
+                val store0 = MemoryCloudStore()
+                lateinit var acc0: CloudAccount
+                acc0 = CloudAccount(AccountCloudTransport(t0.widgets, { t0.paired }, t0::authLogin, t0::connectAccount, { acc0.accountToken }), store0) {}
+                val wrong0 = runCatching { runBlocking { acc0.signIn(email, "nope-" + hex(randomBytes(3))) } }.exceptionOrNull()
+                step("unpaired auth.login, wrong password -> AUTH_REJECTED (Rejected)", (wrong0 as? CloudException)?.error?.name == "Rejected", (wrong0 as? CloudException)?.error)
+                val signed0 = runCatching { runBlocking { acc0.signIn(email, password) } }
+                step("unpaired auth.login -> auth.login.result ok, token kept", signed0.isSuccess && store0.saved != null, signed0.exceptionOrNull()?.let { (it as? CloudException)?.error ?: it })
+                step(
+                    "unpaired mobile.hello {accountToken} -> mobile.ready signedIn:true",
+                    readies0.firstOrNull()?.let { it.connected && it.signedIn == true } == true && !t0.paired,
+                    readies0.firstOrNull(),
+                )
+                step("unpaired mobile.account.status (after auth.login) -> mobile.account", signed0.isSuccess, store0.saved?.email == email)
+                val wf = runBlocking { RelayCloudTransport(t0.widgets).request(JsonObject(mapOf("type" to JsonPrimitive("mobile.widgets.sync"), "reqId" to JsonPrimitive("u1"), "cursor" to JsonPrimitive(0)))) }
+                step("unpaired widget frame -> not_found", wf.str("code") == "not_found", "${wf.str("type")} ${wf.str("code")}")
+                val pf = runBlocking { RelayCloudTransport(t0.widgets).request(JsonObject(mapOf("type" to JsonPrimitive("mobile.pair.redeem"), "reqId" to JsonPrimitive("u2")))) }
+                step("unpaired pairing frame -> unsupported", pf.str("code") == "unsupported", "${pf.str("type")} ${pf.str("code")}")
+                runBlocking { acc0.signOut() }
+                step("unpaired mobile.account.logout -> loggedOut (nothing pending)", !acc0.signedIn && store0.pending == null)
+                t0.disconnect()
+            }
+
             // Pairing: the app's own redeem; the computer approves with its key.
             val code = toBase64Url(randomBytes(16))
             val offer = PairOffer(desktopId = desktopId, desktopKey = computer.signer.publicKey, desktopNonce = toBase64Url(randomBytes(16)), code = code)
@@ -260,6 +288,62 @@ class RelaySmokeTest {
             if (gotKey) {
                 val shown = waitUntil { AgentWidgetStore(dir).held().any { it.id == "build-status" } }
                 step("mobile.widgets.sync (reset from 0) -> envelope opened, signature checked, widget held", shown, "cursor ${sync.state.cursor}")
+                val second = d.call("widget.put", buildJsonObject { put("envelope", computer.envelope("weekly-tokens", "def", System.currentTimeMillis(), fixture("valid", "weekly-chart.json").toString(Charsets.UTF_8))) })
+                step("second widget.put -> mobile.widgets.changed applied", second.ok() && waitUntil { AgentWidgetStore(dir).held().any { it.id == "weekly-tokens" } }, second.code())
+
+                // (2) A P3 rotation by the computer, to epoch 2.
+                val begin = d.call("widget.rotate.begin", buildJsonObject { put("ke", 2) })
+                step("widget.rotate.begin {ke:2}", begin.ok(), begin.code() ?: begin["payload"])
+                val before = frames.size
+                control.remove("weekly-tokens")
+                val refused = waitUntil(5_000) { frames.drop(before).any { it.str("type") == "error" && it.str("code") == "rotating" } }
+                step("mobile.widget.remove during the rotation -> rotating", refused, frames.drop(before).firstOrNull { it.str("type") == "error" || it.str("type") == "mobile.widget.remove.accepted" })
+                val rev = System.currentTimeMillis() + 1
+                computer.rotate()
+                val staged = listOf(
+                    computer.envelope("build-status", "def", rev, fixture("valid", "build-status.json").toString(Charsets.UTF_8)),
+                    computer.envelope("weekly-tokens", "def", rev, fixture("valid", "weekly-chart.json").toString(Charsets.UTF_8)),
+                )
+                val stage = d.call("widget.rotate.stage", buildJsonObject { put("ke", 2); put("envelopes", kotlinx.serialization.json.JsonArray(staged)) })
+                step("widget.rotate.stage (2 def envelopes at ke 2)", stage.ok(), stage.code() ?: stage["payload"])
+                val xpub = toBase64Url(dev.navide.mobile.widgets.x25519Public(exchange))
+                val grant = computer.rotationGrant(xpub, cred.phoneId).let { JsonObject(it - "type" - "deviceId") }
+                val commit = d.call(
+                    "widget.rotate.commit",
+                    buildJsonObject {
+                        put("ke", 2)
+                        put("keyring", buildJsonObject { put("ke", 2); put("nonce", toBase64Url(randomBytes(12))); put("ct", toBase64Url(randomBytes(64))) })
+                        put("dataKey", computer.dataKey)
+                        put("dataKeyNotice", computer.dataKeyNotice())
+                        put("grants", kotlinx.serialization.json.JsonArray(listOf(buildJsonObject { put("phoneId", cred.phoneId); put("grant", grant) })))
+                        put("counts", buildJsonObject { put("envelopes", 2); put("values", 0) })
+                    },
+                )
+                step("widget.rotate.commit", commit.ok(), commit.code()?.let { "$it ${commit["error"]}" } ?: commit["payload"])
+                val moved = waitUntil { sync.epoch == 2L }
+                val rotGrant = frames.lastOrNull { it.str("type") == "mobile.widgetKey" }
+                step("phone gets mobile.widgetKey reqId rotate:2 and moves to ke 2", moved && rotGrant?.str("reqId") == "rotate:2", "reqId=${rotGrant?.str("reqId")} epoch=${sync.epoch}")
+                val retried = waitUntil { sync.state.pendingRemovals.isEmpty() && frames.any { it.str("type") == "mobile.widget.remove.accepted" } }
+                step("the removal refused while rotating, sealed again under K2 -> accepted", retried, frames.lastOrNull { it.str("type") == "mobile.widget.remove.accepted" })
+                val afterReset = waitUntil { AgentWidgetStore(dir).held().map { it.id } == listOf("build-status") }
+                step("reset sync after the change-over -> widgets at ke 2 (build-status kept, weekly-tokens removed)", afterReset, AgentWidgetStore(dir).held().map { it.id })
+                val stale = ask(
+                    "type" to "mobile.widget.remove",
+                    "envelope" to buildJsonObject {
+                        put("wid", toBase64Url(randomBytes(32))); put("ke", 1); put("kind", "removed"); put("rev", System.currentTimeMillis())
+                        put("nonce", toBase64Url(randomBytes(12))); put("ct", toBase64Url(randomBytes(100)))
+                    },
+                )
+                step("old-epoch removal after the commit -> stale_key", stale.str("code") == "stale_key", "${stale.str("type")} ${stale.str("code")} ke=${stale["ke"]} notice=${stale["dataKeyNotice"] != null}")
+                // The reset sync stops the grant being sent again on the next ready.
+                t.disconnect()
+                waitUntil(3_000) { !relay.connected }
+                val mark = frames.size
+                t.connect(cred, "en")
+                waitUntil { relay.connected }
+                Thread.sleep(1_500)
+                step("next ready: no rotate:2 grant sent again", frames.drop(mark).none { it.str("type") == "mobile.widgetKey" }, frames.drop(mark).map { it.str("type") })
+
                 control.remove("build-status")
                 val accepted = waitUntil { sync.state.pendingRemovals.isEmpty() }
                 step("mobile.widget.remove (sealed by the phone) -> accepted", accepted, frames.lastOrNull { it.str("type") == "mobile.widget.remove.accepted" || it.str("type") == "error" })
@@ -272,7 +356,7 @@ class RelaySmokeTest {
             val ghost = ask(
                 "type" to "mobile.widget.remove",
                 "envelope" to buildJsonObject {
-                    put("wid", toBase64Url(randomBytes(32))); put("ke", 1); put("kind", "removed"); put("rev", System.currentTimeMillis())
+                    put("wid", toBase64Url(randomBytes(32))); put("ke", sync.epoch.coerceAtLeast(1)); put("kind", "removed"); put("rev", System.currentTimeMillis())
                     put("nonce", toBase64Url(randomBytes(12))); put("ct", toBase64Url(randomBytes(100)))
                 },
             )
@@ -280,7 +364,7 @@ class RelaySmokeTest {
             val fat = ask(
                 "type" to "mobile.widget.remove",
                 "envelope" to buildJsonObject {
-                    put("wid", toBase64Url(randomBytes(32))); put("ke", 1); put("kind", "removed"); put("rev", System.currentTimeMillis())
+                    put("wid", toBase64Url(randomBytes(32))); put("ke", sync.epoch.coerceAtLeast(1)); put("kind", "removed"); put("rev", System.currentTimeMillis())
                     put("nonce", toBase64Url(randomBytes(12))); put("ct", toBase64Url(randomBytes(4200)))
                 },
             )
