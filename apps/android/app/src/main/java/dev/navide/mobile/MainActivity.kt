@@ -1,5 +1,6 @@
 package dev.navide.mobile
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -10,7 +11,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import dev.navide.mobile.local.inPickedLanguage
 import dev.navide.mobile.ui.AppRoot
 import dev.navide.mobile.ui.Appearance
 import dev.navide.mobile.ui.NavideTheme
@@ -19,8 +24,14 @@ import dev.navide.mobile.ui.applyNightMode
 class MainActivity : ComponentActivity() {
     private val vm: NavideViewModel by viewModels()
 
+    /** Android 12 and earlier: the language picked in the app. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.inPickedLanguage())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("debugInAppLanguage", false) == true) vm.debugInAppLanguage = true
         // Before the first frame: the window behind the UI takes the app's
         // theme, not the system's, and the system learns it for next launch.
         vm.appearance.applyNightMode(this)
@@ -42,7 +53,14 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            NavideTheme(dark) { AppRoot(vm) }
+            NavideTheme(dark) {
+                // The text size picked on this phone replaces the phone's own font scale.
+                val density = LocalDensity.current
+                val scale = vm.localPrefs.textSize.scale
+                CompositionLocalProvider(LocalDensity provides if (scale == null) density else Density(density.density, scale)) {
+                    AppRoot(vm)
+                }
+            }
         }
         if (savedInstanceState == null) {
             vm.offerLink(intent?.dataString)
