@@ -770,8 +770,9 @@ X25519 key pair whose private half travels encrypted under `K`.
   writer the `kid` values with the data public key. The store refuses a write
   to a `kid` the token does not hold.
 - `epk` is a fresh X25519 public key; the AES-256-GCM key is
-  HKDF-SHA256(X25519(epk, data private key), info
-  `navide/widget-kv/v1\n<kid>\n<rev>`); `ct` covers the value's JSON text.
+  HKDF-SHA256(X25519(epk, data private key), salt empty, info
+  `navide/widget-kv/v1\n<kid>\n<rev>`), with the same text as additional
+  data; `ct` covers the value's JSON text.
 - The phone finds a widget's value by `hid` of its `dataRef`. A writer can
   write but never read, so a value is replaced whole. Values are data, never
   layouts, and are checked against the `data` limits.
@@ -783,7 +784,13 @@ X25519 key pair whose private half travels encrypted under `K`.
 
 Widgets belong to the user's Navide Cloud account, not to one pairing: every
 computer and phone of the account publishes into, and reads from, one store
-of envelopes. The relay keeps, per account, the latest `def` and `data`
+of envelopes. The user signs in to Navide Cloud on the phone itself, and the
+phone connects to the relay as that account; which account a phone belongs to
+comes from that sign-in, never from the computers it is paired with. A phone
+that is not signed in has no widget store: the widget frames below are
+refused with `{type:"error", code:"signed_out", reqId}`. Signing in gives the
+relay nothing to read: K still comes only from a paired computer of the same
+account (below). The relay keeps, per account, the latest `def` and `data`
 envelope of each `wid` (a `removed` envelope replaces both and is kept 30
 days), the key-value values by `kid`, and an account `cursor` that goes up by
 one with every change. It forwards a change at once to every connected
@@ -817,8 +824,9 @@ connected). The computer checks the signature as for any signed frame and
 answers through the relay:
 
 `{type:"mobile.widgetKey", reqId, deviceId, epk, nonce, ct, sig}`, where `ct`
-is `K` under HKDF-SHA256(X25519(epk, xpub's private half), info
-`navide/widget-key/v1\n<phoneId>\n<reqId>`), and `sig` the computer's
+is `K` under HKDF-SHA256(X25519(epk, xpub's private half), salt empty, info
+`navide/widget-key/v1\n<phoneId>\n<reqId>`) with the same text as additional
+data, and `sig` the computer's
 pairing-key signature over
 `navide/mobile-widget-key-grant/v1\n<deviceId>\n<phoneId>\n<reqId>\n<xpub>\n<epk>\n<sha256hex(nonce + ct)>`.
 The phone checks `sig` with the key it pinned at pairing, opens `K`, keeps it
@@ -849,14 +857,16 @@ Nothing needs an ack: the cursor is the receipt.
 `{type:"mobile.widget.remove", reqId, wid, sentAt, sig}`, `sig` the phone's
 pairing-key signature over
 `navide/mobile-widget-remove/v1\n<reqId>\n<phoneId>\n<wid>\n<sentAt>`.
-The relay stores a `removed` marker for `wid` (it always goes through, quota
-or not), answers `{type:"mobile.widget.remove.accepted", reqId, wid}` once it
+The relay stores a `removed` marker for `wid`, `{wid, kind:"removed", rev}`
+with no `nonce` or `ct` (it always goes through, quota or not), answers `{type:"mobile.widget.remove.accepted", reqId, wid}` once it
 is stored, forwards the change to the account's other phones, and sends the
 frame, stamped with `phoneId`, to every computer of the account, again on each
 reconnect until the computer answers `widget.removed.ack {reqId}` (kept 30
 days). A computer that holds that widget tells the agent it was removed. As
 for unpairing, only `accepted` proves the removal arrived; the phone keeps
 the frame and sends it again otherwise.
+Phones take that marker as it comes: the relay can already withhold any
+widget, so trusting its removals gives it nothing new.
 
 #### Publishing from a computer
 
