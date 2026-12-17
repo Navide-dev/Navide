@@ -42,6 +42,10 @@
   --settings-card-border: #c8d1da;
   --settings-card-divider: #d1d9e0;
   --settings-inset: #eef1f4;
+  /* Off-state toggle switch: track >= 3:1 on every light surface (WCAG 1.4.11),
+     with a darker rim. Other themes fall back to --text-disabled and no rim. */
+  --switch-off-bg: #7a838e;
+  --switch-off-border: #59636e;
 
   /* Accent (blue) — link blue meets AA on white */
   --accent-fg: #0969da;      /* ~5.4:1 */

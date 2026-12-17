@@ -40,7 +40,8 @@ function toggle(): void {
   height: 22px;
   border-radius: var(--radius-pill);
   border: none;
-  background: var(--text-disabled);
+  background: var(--switch-off-bg, var(--text-disabled));
+  box-shadow: inset 0 0 0 1px var(--switch-off-border, transparent);
   padding: 0;
   cursor: pointer;
   display: flex;
@@ -51,6 +52,7 @@ function toggle(): void {
 }
 .toggle-switch.on {
   background: var(--accent-emphasis);
+  box-shadow: none;
 }
 .toggle-switch:disabled {
   cursor: not-allowed;
