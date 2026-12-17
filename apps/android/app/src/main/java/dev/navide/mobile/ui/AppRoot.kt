@@ -81,7 +81,11 @@ private fun Paired(vm: NavideViewModel) {
     /** Where the settings tab has gone: null for Settings, "" for the agent widgets, else one widget's id. */
     var widgetPage by rememberSaveable { mutableStateOf<String?>(null) }
 
+    /** A subpage of Settings → This phone that is open. */
+    var localPage by rememberSaveable { mutableStateOf<LocalPage?>(null) }
+
     BackHandler(enabled = openPane != null) { openPane = null }
+    BackHandler(enabled = tab == Tab.Settings && localPage != null) { localPage = null }
     BackHandler(enabled = tab == Tab.Settings && widgetPage != null) { widgetPage = if (widgetPage == "") null else "" }
 
     // A widget was tapped: open its pane, the panes, the notifications, or its own page.
@@ -177,6 +181,8 @@ private fun Paired(vm: NavideViewModel) {
                     openPane = it
                     tab = Tab.Panes
                 }
+                localPage == LocalPage.NotificationKinds -> NotificationKindsPage(vm.localPrefs, vm::updateLocalPrefs) { localPage = null }
+                localPage == LocalPage.ReadAloud -> ReadAloudPage(vm) { localPage = null }
                 widgetPage == "" -> AgentWidgetsList(
                     vm.agentWidgets,
                     vm.credential?.desktops.orEmpty(),
@@ -200,6 +206,7 @@ private fun Paired(vm: NavideViewModel) {
                     vm.appearance,
                     vm::chooseAppearance,
                     vm::unpair,
+                    phoneRows = { LocalSettingsRows(vm) { localPage = it } },
                     agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size) { widgetPage = "" } },
                 ) { ComputerSettingsList(vm) }
             }

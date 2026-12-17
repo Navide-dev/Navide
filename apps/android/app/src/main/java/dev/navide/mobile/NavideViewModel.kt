@@ -26,6 +26,11 @@ import dev.navide.mobile.i18n.StatusLabels
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.SecureStore
+import dev.navide.mobile.local.LOCAL_PREFS
+import dev.navide.mobile.local.LocalPrefs
+import dev.navide.mobile.local.ReplyReader
+import dev.navide.mobile.local.alertFor
+import dev.navide.mobile.local.playAlert
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.capPerPane
@@ -87,7 +92,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val main = Handler(Looper.getMainLooper())
     private val keyLock = Mutex()
     private var keys: PhoneKeys? = null
-    private val local = app.getSharedPreferences("navide.local", Context.MODE_PRIVATE)
+    private val local = app.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE)
 
     /** History writes and the unpair wipe run in order, one at a time. */
     private val historyIo = Dispatchers.IO.limitedParallelism(1)
@@ -102,6 +107,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         Appearance.entries.firstOrNull { it.name == local.getString(APPEARANCE, null) } ?: Appearance.System,
     )
         private set
+
+    /** This phone's notification, text size and read-aloud choices; not shared with the computer. */
+    var localPrefs by mutableStateOf(LocalPrefs.fromMap(local.all))
+        private set
+    val replyReader = ReplyReader(app)
+
+    /** Debug builds, for screenshots: the in-app language list even where the phone has its own page. */
+    var debugInAppLanguage = false
 
     var phase by mutableStateOf(Phase.Loading)
         private set
@@ -144,6 +157,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The app language last sent in `mobile.hello`. */
     private var locale = helloLocale(Locale.getDefault())
+
+    /** The language the app shows, for reading replies aloud. */
+    var appLocale: Locale = Locale.getDefault()
+        private set
 
     /** Tells each computer this phone unpaired, now or on a later start or connection. */
     private val unpairer = Unpairer(store) { pending, timeoutMs -> transport.unpair(pending, locale, timeoutMs) }
@@ -197,7 +214,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 roster = event.desktops
                 if (fresh.isNotEmpty()) {
                     events = (fresh.reversed() + events).take(MAX_EVENTS)
-                    latest = fresh.first()
+                    alertFor(fresh, localPrefs)?.let {
+                        latest = it
+                        playAlert(getApplication(), localPrefs)
+                    }
                 }
             }
             is TransportEvent.Dispatch -> {
@@ -210,6 +230,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             is TransportEvent.PromptCleared -> prompts = prompts.filterNot { it.promptId == event.promptId && it.deviceId == event.deviceId }
             is TransportEvent.Answer -> answers = answers + (event.promptId to AnswerStatus(event.state, event.reason))
             is TransportEvent.Reply -> {
+                val isNew = replies.none { it.replyId == event.reply.replyId }
+                if (isNew && localPrefs.readAloud) replyReader.speak(event.reply.text, localPrefs, appLocale)
                 val acks = mutableListOf<String>()
                 replies = receiveReply(replies, event.reply) { acks += it }
                 // Acknowledged only once kept, so a reply is never lost between the two.
@@ -262,6 +284,22 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         local.edit().putString(APPEARANCE, value.name).apply()
         value.applyNightMode(getApplication())
     }
+
+    fun updateLocalPrefs(value: LocalPrefs) {
+        localPrefs = value
+        local.edit().apply {
+            for ((k, v) in value.toMap()) {
+                when (v) {
+                    null -> remove(k)
+                    is Boolean -> putBoolean(k, v)
+                    is Float -> putFloat(k, v)
+                    else -> putString(k, v.toString())
+                }
+            }
+        }.apply()
+    }
+
+    fun previewVoice(text: String) = replyReader.speak(text, localPrefs, appLocale)
 
     private suspend fun keys(): PhoneKeys = keyLock.withLock {
         keys ?: withContext(Dispatchers.IO) { store.loadOrCreateKeys() }.also { keys = it }
@@ -360,6 +398,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The app language changed: a new `mobile.hello` so the computer words its settings in it. */
     fun localeChanged(value: Locale) {
+        appLocale = value
         val tag = helloLocale(value)
         if (tag == locale) return
         locale = tag
@@ -411,5 +450,6 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         unsubscribe()
         transport.disconnect()
+        replyReader.shutdown()
     }
 }
