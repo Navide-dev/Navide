@@ -3348,13 +3348,33 @@ async def test_an_unasked_card_goes_up_to_the_commanders_direct_chat(env: Env, g
     assert [chat for chat, _ in sent] == ["43"]
 
 
-async def test_an_unasked_card_skips_a_group_and_goes_to_no_other_panes_chat(env: Env, gate_reset) -> None:
+async def test_an_unasked_card_of_a_pane_bound_to_the_main_bots_group_goes_to_its_latest_direct_chat(
+    env: Env, gate_reset,
+) -> None:
+    """The group takes no card; the main bot it is on is the pane's: its direct chat
+    that last had a message in, as in 0.2.57."""
     _chat(env, "-100", "group", seen=9)
+    _chat(env, "41", "direct", seen=3)
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "41", ""))
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
-    assert sent == []
+    assert [chat for chat, _ in sent] == ["42"]
+
+
+async def test_an_unasked_card_of_a_pane_bound_to_a_client_bots_group_stays_on_the_computer(
+    env: Env, gate_reset,
+) -> None:
+    from agent_team_backend import change_gate
+
+    b = await _second_bot(env)
+    env.store.remember_chat("telegram", mgr_mod._bot_key(b), "-200", "client", "group", False, 9)  # noqa: SLF001
+    env.store.bind("pane-2", Location("telegram", "bot-b1", "-200", ""))
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and b.sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
 async def test_an_unasked_card_of_a_pane_no_chat_is_bound_to_stays_on_the_computer(env: Env, gate_reset) -> None:
@@ -3533,7 +3553,7 @@ async def test_a_dm_only_card_never_goes_to_the_group_it_was_asked_from(env: Env
     env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
-    assert sent == []
+    assert {chat for chat, _ in sent} == {"42"}
 
 
 async def test_a_dm_only_card_asked_from_a_direct_chat_goes_back_there(env: Env, gate_reset) -> None:

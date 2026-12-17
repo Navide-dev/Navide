@@ -6259,9 +6259,11 @@ class ChannelManager:
                                prefer: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Where the card of a request no chat asked for goes: ``prefer`` (the chat
         the instruction came from), else a chat bound to the pane that asked, else
-        to the pane above it (and up). Each is taken only as a card chat
-        (:meth:`_card_chat`). No other chat: only a related one takes the card
-        (2026-12-17: a pane's card reached another project's chat).
+        to the pane above it (and up); else, when one of those is bound to the
+        main bot's group, that main bot's direct chat that last had a message in.
+        Each is taken only as a card chat (:meth:`_card_chat`). No other chat:
+        only a related one takes the card (2026-12-17: a pane no chat was bound
+        to sent its card to another project's chat).
 
         The chat the instruction came from may be any bot's: the user is in it.
         A pane's chat (or the one above's) is taken only on the main bot: a pane
@@ -6280,17 +6282,23 @@ class ChannelManager:
         directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
         cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""
         seen: set[str] = set()
+        groups: set[str] = set()  # platforms of a main bot's group bound up the chain
         while cur and cur not in seen:
             seen.add(cur)
             mine = next((b for b in mains if self._seams.resolve_pane(b.pane_id) == cur), None)
             if mine is not None:
                 return self._chat_ref(mine)
+            groups.update(b.platform for b in self.store.bindings() if b.account == DEFAULT_ACCOUNT
+                          and self._seams.resolve_pane(b.pane_id) == cur and self._chat_kind(b) == "group")
             cur = str((directory.get(cur) or {}).get("spawned_by") or "")
-        if actor.get("kind") != "chat" or not mains:
+        # A chat's own knock (someone asking a bot to let them in) belongs to no pane;
+        # a pane bound to a main bot's group, where the card cannot go, is that bot's.
+        # Either: that main bot's direct chat that last had a message in, as before.
+        if actor.get("kind") != "chat":
+            mains = [b for b in mains if b.platform in groups]
+        if not mains:
             return None
 
-        # A chat's own knock (someone asking a bot to let them in) belongs to no
-        # pane: the main bot's chat that last had a message in, as before.
         def recency(b: Binding) -> int:
             """Lower is more recent: store.chats lists the latest message in first."""
             adapter = self._adapters.get((b.platform, b.account))
