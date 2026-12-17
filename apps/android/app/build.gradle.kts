@@ -61,6 +61,18 @@ android {
     }
 }
 
+// Without a server address a release falls back to the demo computer, so a
+// store build that forgot -PnavideServerUrl fails here instead of shipping it.
+val checkReleaseServerUrl by tasks.registering {
+    val url = serverUrl
+    doLast {
+        if (!url.startsWith("wss://")) {
+            throw GradleException("A release build needs -PnavideServerUrl=wss://… (got \"$url\")")
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseServerUrl) }
+
 kotlin {
     jvmToolchain(21)
 }
