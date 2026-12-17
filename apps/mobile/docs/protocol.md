@@ -823,12 +823,24 @@ title or any content.
 
 #### The phone's account
 
-The phone signs in on its own relay connection, either with `auth.login` as
-its first frame (no `mobile.hello` before it), or, once connected,
-`{type:"mobile.account.login", reqId, email, password}` →
-`{type:"mobile.account", reqId, memberId, email, displayName, emailVerified, token, tokenId}`.
+The phone signs in in one of two ways:
+
+- before `mobile.hello`, in the computer link's envelope:
+  `{id, type:"auth.login", payload:{email, password}}` →
+  `{type:"auth.login.result", id, ok:true, payload:{memberId, displayName, email, token, tokenId, emailVerified}}`
+  or `{type:"auth.login.result", id, ok:false, error:{code, message}}`,
+  `code` `AUTH_REJECTED` (a wrong email and a wrong password get the same
+  answer) or `RATE_LIMITED`. It goes on the same `/ws` connection before
+  `mobile.hello`, or on a separate connection closed afterwards; it is never
+  followed by `auth.hello`.
+- after a completed `mobile.hello`, as a flat frame:
+  `{type:"mobile.account.login", reqId, email, password}` →
+  `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified, token, tokenId}`,
+  which binds the connection to the account at once.
+
+Both give the same kind of token, used as `accountToken` in later hellos.
 It keeps `token` in the Keychain (Android Keystore). After a successful
-login the connection acts as that account at once and gets
+`mobile.account.login` the connection acts as that account at once and gets
 `mobile.widgets.quota`; if it was signed in to another account, that
 account's token is revoked first. On every reconnect `mobile.hello` carries
 the token as `accountToken`, and `mobile.ready` carries `signedIn` (`true`
@@ -1276,7 +1288,7 @@ was removed; it ignores the envelope otherwise. As for unpairing, only
 again otherwise, with the same `reqId`: a removal the relay could not store
 is answered `unavailable`, and a resend of one already stored is answered
 `accepted` again. The relay never makes a removal of its own. The envelope's
-`ct` is at most 4 KiB. A removal for a `wid` no longer
+`ct` is at most 4 KiB, else `{type:"error", code:"bad_request", reqId}`. A removal for a `wid` no longer
 in the store is still answered `accepted`, but the relay neither stores it
 nor sends it to computers.
 
