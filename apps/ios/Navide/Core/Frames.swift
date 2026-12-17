@@ -55,7 +55,8 @@ enum TransportEvent: Equatable {
 /// Frames the agent widget sync reads; errors go to it too, and it ignores reqIds it never sent.
 func isWidgetFrame(_ f: JSONObject) -> Bool {
     switch str(f["type"]) {
-    case "mobile.ready", "mobile.widgets", "mobile.widgets.changed", "mobile.widgetKey", "mobile.widget.remove.accepted", "error":
+    case "mobile.ready", "mobile.widgets", "mobile.widgets.changed", "mobile.widgetKey", "mobile.widget.remove.accepted",
+         "mobile.widgets.quota", "mobile.widgets.quotaFull", "error":
         return true
     default:
         return false

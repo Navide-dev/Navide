@@ -255,6 +255,18 @@ enum AgentWidgetSyncStatus: Equatable {
     case current
 }
 
+/// The account's widget store limits and use (`mobile.widgets.quota`), by name
+/// (`widgets`, `storageBytes`, `writesPerMinute`), and which limits a write hit (`mobile.widgets.quotaFull`).
+private func int64s(_ v: Any?) -> [String: Int64] {
+    ((v as? JSONObject) ?? [:]).compactMapValues { millis($0) }
+}
+
+struct AgentWidgetQuota: Equatable {
+    var limits: [String: Int64] = [:]
+    var used: [String: Int64] = [:]
+    var full: Set<String> = []
+}
+
 /// Keeps this phone's agent widgets in step with the account's store. Fed the
 /// relay's frames; answers with the frames to send. K is kept in the Keychain
 /// by the caller (`loadKey` / `saveKey`), never in the state file.
@@ -278,6 +290,12 @@ final class AgentWidgetSync {
     private var refusedRotating: [String: Int64] = [:]
     /// Widgets signed by a computer this phone has not paired with, by computer.
     private(set) var unknownComputers: Set<String> = []
+    /// The store's limits as the relay last said; nil before it has.
+    private(set) var quota: AgentWidgetQuota?
+    /// The cursor the last mobile.widgets.sync asked from.
+    private var askedFrom: Int64?
+    /// What the pages of a catch-up from scratch hold so far (wids, kids); nil when none is under way.
+    private var resetting: (wids: Set<String>, kids: Set<String>)?
     /// The relay refused a widget frame with `signed_out`; cleared by the next `start()`.
     private(set) var signedOut = false
     /// Called after anything the widgets show changed.
@@ -319,6 +337,8 @@ final class AgentWidgetSync {
         keyRequest = nil
         fetch = nil
         signedOut = false
+        // A catch-up from scratch cut off by the connection starts again (resetNext is still set).
+        resetting = nil
         let removes = state.pendingRemoves.keys.sorted().compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
         guard key != nil else { return keyRequestFrame().map { [$0] } ?? [] }
         return removes + [syncFrame()] + (fetchFrame().map { [$0] } ?? [])
@@ -361,11 +381,45 @@ final class AgentWidgetSync {
         case "mobile.widgets":
             guard key != nil, let cursor = millis(f["cursor"]) else { return [] }
             apply(f)
-            if flag(f["reset"]) || state.resetNext == true { dropAllBut(f); state.resetNext = nil }
+            if resetting == nil, flag(f["reset"]) || state.resetNext == true { resetting = ([], []) }
+            if let r = resetting, let ke = held?.ke {
+                let envelopes = ((f["envelopes"] as? [Any]) ?? []).compactMap { WidgetEnvelope(json: $0) }
+                let values = ((f["values"] as? [Any]) ?? []).compactMap { WidgetSealedValue(json: $0) }
+                resetting = (r.wids.union(envelopes.filter { $0.kind != "removed" && $0.ke == ke }.map(\.wid)),
+                             r.kids.union(values.filter { $0.ke == ke }.map(\.kid)))
+            }
             state.cursor = cursor
             let newer = noteNewer(f["dataKeyNotice"])
+            // More pages: ask for the next from the cursor this one ended at, unless the page
+            // went nowhere (asking again would fetch the same page for ever).
+            if flag(f["more"]) {
+                guard cursor > (askedFrom ?? -1) else {
+                    save()
+                    return newer ? fetchFrame().map { [$0] } ?? [] : []
+                }
+                save()
+                return [syncFrame()] + (newer ? fetchFrame().map { [$0] } ?? [] : [])
+            }
+            if let r = resetting {
+                dropAllBut(wids: r.wids, kids: r.kids)
+                resetting = nil
+                state.resetNext = nil
+            }
             save()
             return newer ? fetchFrame().map { [$0] } ?? [] : []
+        case "mobile.widgets.quota":
+            let limits = int64s(f["limits"]), used = int64s(f["used"])
+            let full = (quota?.full ?? []).filter { name in used[name].map { u in limits[name].map { u >= $0 } ?? true } ?? true }
+            quota = AgentWidgetQuota(limits: limits, used: used, full: full)
+            changed()
+            return []
+        case "mobile.widgets.quotaFull":
+            guard let which = str(f["which"]) else { return [] }
+            var q = quota ?? AgentWidgetQuota()
+            q.full.insert(which)
+            quota = q
+            changed()
+            return []
         case "mobile.widgets.changed":
             guard key != nil, let cursor = millis(f["cursor"]), cursor > state.cursor else { return [] }
             if cursor > state.cursor + 1 { return [syncFrame()] }
@@ -411,7 +465,12 @@ final class AgentWidgetSync {
     /// Catches up from the cursor; from scratch, asking for a reset, right after a change-over.
     private func syncFrame() -> JSONObject {
         var f: JSONObject = ["type": "mobile.widgets.sync", "reqId": newNonce(), "cursor": state.cursor]
-        if state.resetNext == true { f["reset"] = true }
+        if state.resetNext == true, resetting == nil {
+            f["reset"] = true
+            askedFrom = 0
+        } else {
+            askedFrom = state.cursor
+        }
         return f
     }
 
@@ -551,12 +610,11 @@ final class AgentWidgetSync {
 
     /// After a reset: drop what the relay no longer has. Revisions are never
     /// forgotten, so a reset cannot bring back anything older than what was shown.
-    private func dropAllBut(_ f: JSONObject) {
+    /// After the last page of a catch-up from scratch: what it did not hold goes.
+    private func dropAllBut(wids: Set<String>, kids: Set<String>) {
         guard let key, let ke = held?.ke else { return }
-        let kept = Set(((f["envelopes"] as? [Any]) ?? []).compactMap { WidgetEnvelope(json: $0) }.filter { $0.kind != "removed" && $0.ke == ke }.map(\.wid))
-        for w in HeldAgentWidget.all(store) where !kept.contains(key.hid("widget:" + w.id)) { store.remove(w.id) }
-        let values = Set(((f["values"] as? [Any]) ?? []).compactMap { WidgetSealedValue(json: $0) }.filter { $0.ke == ke }.map(\.kid))
-        state.values = state.values.filter { values.contains($0.key) }
+        for w in HeldAgentWidget.all(store) where !wids.contains(key.hid("widget:" + w.id)) { store.remove(w.id) }
+        state.values = state.values.filter { kids.contains($0.key) }
         writeValues(key, ke)
         changed()
     }

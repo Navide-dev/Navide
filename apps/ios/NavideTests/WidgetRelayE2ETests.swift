@@ -8,7 +8,7 @@ import XCTest
 final class WidgetRelayE2ETests: XCTestCase {
     private struct Logged: Encodable { let dir: String; let type: String?; let code: String?; let reqId: String?; let ke: Int64?; let cursor: Int64? }
 
-    func testPairKeySyncRemoveAndAFullRotation() async throws {
+    func testPairPagesQuotaRemoveAndTwoRotations() async throws {
         guard let dirPath = ProcessInfo.processInfo.environment["NAVIDE_E2E_DIR"], !dirPath.isEmpty else {
             throw XCTSkip("set TEST_RUNNER_NAVIDE_E2E_DIR to run")
         }
@@ -31,11 +31,14 @@ final class WidgetRelayE2ETests: XCTestCase {
 
         // Signed in before pairing, as an app reviewer would be.
         let account = CloudAccount(transport: SessionCloudTransport(server), store: store)
-        try await account.signIn(email: email, password: password)
+        do { try await account.signIn(email: email, password: password) } catch { return XCTFail("sign-in: \(error)") }
         XCTAssertEqual(account.credential?.email, email)
 
-        let session = try await server.pair(offer: offer, keys: keys, deviceName: "iOS e2e")
-        let credential = try await session.approved()
+        let credential: Credential
+        do {
+            let session = try await server.pair(offer: offer, keys: keys, deviceName: "iOS e2e")
+            credential = try await session.approved()
+        } catch { return XCTFail("pairing: \(error)") }
 
         var log: [Logged] = []
         func note(_ dir: String, _ f: JSONObject) {
@@ -64,7 +67,7 @@ final class WidgetRelayE2ETests: XCTestCase {
             }
             note("in", f)
             if str(f["code"]) == "stale_key" { sawStaleKey = true }
-            if str(f["type"]) == "mobile.widgetKey", str(f["reqId"])?.hasPrefix("rotate:") == true, !sawStaleKey {
+            if str(f["type"]) == "mobile.widgetKey", str(f["reqId"]) == "rotate:2", !sawStaleKey {
                 note("dropped", f)
                 return
             }
@@ -82,32 +85,59 @@ final class WidgetRelayE2ETests: XCTestCase {
             }
         }
 
-        // K from the computer, then the catch-up.
-        try await until("K and the catch-up") { sync.ke == 1 && held() == ["build-status", "waiting-panes"] }
+        let five = ["build-status", "ci-status", "release-countdown", "waiting-panes", "weekly-tokens"]
+        func syncs() -> Int { log.filter { $0.dir == "out" && $0.type == "mobile.widgets.sync" }.count }
+
+        // K from the computer, then the catch-up, a page per envelope.
+        try await until("K and the paged catch-up") { sync.ke == 1 && held() == five }
+        XCTAssertGreaterThanOrEqual(syncs(), 5)
+        XCTAssertTrue(log.contains { $0.dir == "in" && $0.type == "mobile.widgets.quota" })
+        XCTAssertNotNil(sync.quota)
         XCTAssertEqual(link.status, .current)
+
+        // The computer fills the store: the phone hears which limit it hit.
+        touch("fill-quota")
+        try await until("quotaFull", 30) { sync.quota?.full.contains("widgets") == true && held().count == 10 }
+        XCTAssertEqual(sync.quota?.used["widgets"], 10)
 
         // A removal the relay holds.
         link.remove("waiting-panes")
         try await until("the removal to be accepted") { sync.state.pendingRemoves.isEmpty }
-        XCTAssertEqual(held(), ["build-status"])
+        let afterRemoval = held()
+        XCTAssertEqual(afterRemoval.count, 9)
 
-        // Rotation begins: a removal is refused with rotating and stays pending.
-        touch("rotate-start")
+        // Rotation to 2: a removal is refused with rotating and stays pending.
+        touch("rotate-start-2")
         try await Task.sleep(for: .seconds(3))
         link.remove("build-status")
-        try await until("rotating") { log.contains { $0.type == "error" && $0.reqId != nil && sync.state.pendingRemoves[$0.reqId!] != nil } }
+        try await until("rotating") { log.contains { $0.code == "rotating" } }
         XCTAssertEqual(sync.state.pendingRemoves.count, 1)
 
-        // The rotation commits; a minute later the removal goes again under the old K: stale_key,
-        // fetch, the grant, then the removal sealed again under K 2 and a sync from scratch.
-        touch("rotate-commit")
+        // It commits; a minute later the removal goes again under K 1: stale_key, fetch, the grant,
+        // the removal sealed again under K 2, and a paged catch-up from scratch.
+        touch("rotate-commit-2")
         try await Task.sleep(for: .seconds(3))
         offset = 61_000
         link.tick()
-        try await until("the change-over", 30) { sync.ke == 2 && sync.state.pendingRemoves.isEmpty && sync.state.newerKe == nil }
+        let kept = afterRemoval.filter { $0 != "build-status" }
+        try await until("the change-over to 2", 30) {
+            sync.ke == 2 && sync.state.pendingRemoves.isEmpty && sync.state.resetNext == nil && held() == kept
+        }
         XCTAssertTrue(sawStaleKey)
         XCTAssertTrue(log.contains { $0.dir == "out" && $0.type == "mobile.widgetKey.fetch" && $0.ke == 2 })
-        try await until("the reset catch-up") { log.contains { $0.dir == "in" && $0.type == "mobile.widgets" && $0.cursor != nil } && held() == [] }
+
+        // Rotation to 3 commits while the phone is away: its grant comes again after mobile.ready.
+        touch("rotate-start-3")
+        try await Task.sleep(for: .seconds(3))
+        server.disconnect()
+        link.disconnected()
+        touch("rotate-commit-3")
+        try await Task.sleep(for: .seconds(3))
+        let fetchesBefore = log.filter { $0.type == "mobile.widgetKey.fetch" }.count
+        server.connect(credential)
+        try await until("the change-over to 3", 30) { sync.ke == 3 && sync.state.resetNext == nil && held() == kept }
+        XCTAssertTrue(log.contains { $0.dir == "in" && $0.type == "mobile.widgetKey" && $0.reqId == "rotate:3" })
+        XCTAssertEqual(log.filter { $0.type == "mobile.widgetKey.fetch" }.count, fetchesBefore, "no fetch: the grant came with ready")
         XCTAssertEqual(link.status, .current)
         XCTAssertNil(sync.store.resyncSince())
     }

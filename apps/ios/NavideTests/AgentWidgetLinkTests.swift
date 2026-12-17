@@ -11,8 +11,13 @@ private final class FakeWidgetRelay {
     var rotating = false
     var computerOnline = true
     private(set) var cursor: Int64 = 0
-    /// The latest envelope by `wid/kind`.
-    private var envelopes: [String: JSONObject] = [:]
+    /// Envelopes per mobile.widgets page; nil for all at once.
+    var pageSize: Int?
+    /// The latest envelope by `wid/kind`, with the cursor it came at.
+    private var envelopes: [String: (at: Int64, envelope: JSONObject)] = [:]
+    /// Whether the phone has caught up from scratch since the last rotation; until then
+    /// every mobile.ready brings the rotation's grant again.
+    private var resetSince = true
     /// Grants a rotation left for this phone, by epoch.
     private var grants: [Int64: JSONObject] = [:]
     /// The frame types the phone sent, in order.
@@ -22,7 +27,7 @@ private final class FakeWidgetRelay {
     func publish(_ id: String, body: String) {
         cursor += 1
         let e = computer.envelope(id: id, kind: "def", rev: cursor, body: body)
-        envelopes["\(e["wid"]!)/def"] = e
+        envelopes["\(e["wid"]!)/def"] = (cursor, e)
     }
 
     /// A rotation finishing: the next epoch, every widget sealed again, and (`grantFor`) a grant left for the phone.
@@ -32,6 +37,14 @@ private final class FakeWidgetRelay {
         for (id, body) in republish { publish(id, body: body) }
         if let xpub { grants[computer.ke] = computer.grant(reqId: "rotate:\(computer.ke)", xpub: xpub, phoneId: phoneId, certify: true) }
         rotating = false
+        resetSince = false
+    }
+
+    /// What the relay sends after mobile.ready: the rotation's grant, until the phone has caught up from scratch.
+    func ready() -> [JSONObject] {
+        var out: [JSONObject] = [["type": "mobile.ready", "signedIn": hasPhone]]
+        if !resetSince, let g = grants[computer.ke] { out.append(g) }
+        return out
     }
 
     func handle(_ f: JSONObject) -> [JSONObject] {
@@ -45,9 +58,16 @@ private final class FakeWidgetRelay {
         case "mobile.widgetKey.fetch":
             return grants[millis(f["ke"]) ?? 0].map { [$0] } ?? [error("not_found")]
         case "mobile.widgets.sync":
-            var r: JSONObject = ["type": "mobile.widgets", "reqId": reqId, "cursor": cursor, "envelopes": Array(envelopes.values),
-                                 "dataKey": computer.dataKey, "dataKeyNotice": computer.notice()]
-            if f["reset"] as? Bool == true { r["reset"] = true }
+            let reset = f["reset"] as? Bool == true
+            if reset { resetSince = true }
+            let from = reset ? 0 : millis(f["cursor"]) ?? 0
+            let due = envelopes.values.filter { $0.at > from }.sorted { $0.at < $1.at }
+            let page = pageSize.map { Array(due.prefix($0)) } ?? due
+            let more = page.count < due.count
+            var r: JSONObject = ["type": "mobile.widgets", "reqId": reqId, "cursor": more ? page.last!.at : cursor,
+                                 "envelopes": page.map(\.envelope), "dataKey": computer.dataKey, "dataKeyNotice": computer.notice()]
+            if reset { r["reset"] = true }
+            if more { r["more"] = true }
             return [r]
         case "mobile.widget.remove":
             if rotating { return [error("rotating")] }
@@ -109,6 +129,13 @@ final class AgentWidgetLinkTests: XCTestCase {
 
     private func fixture(_ name: String) throws -> String { try String(contentsOf: fixtures.appendingPathComponent(name + ".json"), encoding: .utf8) }
     private var held: [String] { HeldAgentWidget.all(link.sync.store).map(\.id).sorted() }
+
+    /// A new session: the relay's mobile.ready and what follows it.
+    private func reconnect() {
+        link.disconnected()
+        relay.ready().forEach(link.receive)
+        pump()
+    }
 
     /// Signed in and synced: two widgets under the first epoch.
     private func synced() throws {
@@ -225,5 +252,85 @@ final class AgentWidgetLinkTests: XCTestCase {
         XCTAssertEqual(relay.sent.last, "mobile.widgets.sync")
         XCTAssertEqual(held, ["build-status"])
         XCTAssertTrue(link.sync.state.pendingRemoves.isEmpty)
+    }
+
+    func testACatchUpComesInPages() throws {
+        relay.pageSize = 1
+        for (id, file) in [("build-status", "build-status"), ("waiting-panes", "task-list"), ("ci-status", "kv-ref")] {
+            relay.publish(id, body: try fixture(file))
+        }
+        reconnect()
+        XCTAssertEqual(held, ["build-status", "ci-status", "waiting-panes"])
+        XCTAssertEqual(relay.sent.filter { $0 == "mobile.widgets.sync" }.count, 3)
+        XCTAssertEqual(link.sync.state.cursor, relay.cursor)
+    }
+
+    func testAGrantMissedOfflineComesAgainAfterReadyAndTheResetIsPaged() throws {
+        try synced()
+        relay.publish("ci-status", body: try fixture("kv-ref"))
+        // The rotation commits while the phone is away; waiting-panes is not carried over.
+        link.disconnected()
+        relay.rotate(republish: [("build-status", try fixture("build-status")), ("ci-status", try fixture("kv-ref"))], grantFor: xpub)
+        relay.pageSize = 1
+        reconnect()
+        XCTAssertEqual(link.sync.ke, 2)
+        XCTAssertFalse(relay.sent.contains("mobile.widgetKey.fetch"), "the grant came with mobile.ready")
+        // The catch-up from scratch asks for reset once, then pages on from the cursor.
+        XCTAssertEqual(Array(relay.sent.suffix(2)), ["mobile.widgets.sync", "mobile.widgets.sync"])
+        XCTAssertEqual(held, ["build-status", "ci-status"], "what no page held is gone, nothing a later page held")
+        XCTAssertEqual(link.status, .current)
+        // Caught up: the next ready brings no grant again.
+        let before = relay.sent.count
+        reconnect()
+        XCTAssertEqual(link.sync.ke, 2)
+        XCTAssertEqual(Array(relay.sent.dropFirst(before)), ["mobile.widgets.sync"])
+    }
+
+    func testAResetCutOffByTheConnectionStartsAgain() throws {
+        try synced()
+        relay.rotate(republish: [("build-status", try fixture("build-status"))], grantFor: xpub)
+        relay.publish("ci-status", body: try fixture("kv-ref"))
+        relay.pageSize = 1
+        // The grant comes; the first page of the reset arrives, then the connection drops.
+        link.disconnected()
+        relay.ready().forEach(link.receive)
+        // The grant came after the ready's own catch-up went out: the one from scratch follows it.
+        let first = try XCTUnwrap(outbox.first { $0["reset"] as? Bool == true })
+        XCTAssertEqual(str(first["type"]), "mobile.widgets.sync")
+        outbox.removeAll()
+        relay.handle(first).forEach(link.receive)
+        outbox.removeAll()
+        XCTAssertEqual(held, ["build-status", "waiting-panes"], "nothing is dropped before the last page")
+        reconnect()
+        XCTAssertEqual(held, ["build-status", "ci-status"])
+        XCTAssertNil(link.sync.state.resetNext)
+    }
+
+    func testQuotaAndWhatWasFull() {
+        link.ready()
+        XCTAssertNil(link.sync.quota)
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 5_242_880], "used": ["widgets": 10, "storageBytes": 1295]])
+        XCTAssertEqual(link.sync.quota, AgentWidgetQuota(limits: ["widgets": 10, "storageBytes": 5_242_880], used: ["widgets": 10, "storageBytes": 1295]))
+        link.receive(["type": "mobile.widgets.quotaFull", "which": "widgets"])
+        XCTAssertEqual(link.sync.quota?.full, ["widgets"])
+        // Still at the limit: still full.
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10], "used": ["widgets": 10]])
+        XCTAssertEqual(link.sync.quota?.full, ["widgets"])
+        // Room again.
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10], "used": ["widgets": 9]])
+        XCTAssertEqual(link.sync.quota?.full, [])
+        XCTAssertTrue(isWidgetFrame(["type": "mobile.widgets.quota"]))
+        XCTAssertTrue(isWidgetFrame(["type": "mobile.widgets.quotaFull"]))
+    }
+
+    func testAPageThatGoesNowhereIsNotAskedForAgain() throws {
+        try synced()
+        reconnect()
+        let syncs = relay.sent.filter { $0 == "mobile.widgets.sync" }.count
+        // The catch-up asked from the cursor; a page that says more but ends where it was asked from.
+        link.receive(["type": "mobile.widgets", "cursor": link.sync.state.cursor, "more": true, "envelopes": [Any]()])
+        XCTAssertTrue(outbox.isEmpty)
+        XCTAssertEqual(relay.sent.filter { $0 == "mobile.widgets.sync" }.count, syncs)
+        XCTAssertEqual(held, ["build-status", "waiting-panes"])
     }
 }
