@@ -290,11 +290,12 @@ async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat
     window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
         {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
     await press(dm, rescue)
-    assert "api" in last(dm) and labels(dm, last(dm))[1] == notice_text.text("zh-TW", "reclaim_button")
+    # Only the user can settle a login: bringing it back again is not offered.
+    assert "api" in last(dm) and labels(dm, last(dm)) == [notice_text.text("zh-TW", "reclaim_button")]
 
     window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
         {"paneId": "pane-dm", "ok": True, "rescued": True, "newPaneId": "pane-new"}]}}
-    await press(dm, rescue)
+    await press(dm, notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api"))
     assert window["asked"][-1]["args"] == {"paneIds": ["pane-dm"], "trigger": "manual", "by": "chat:telegram"}
     assert last(dm) == notice_text.text("zh-TW", "rescue_ok", pane="api")
 
@@ -304,8 +305,9 @@ async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat
     assert window["asked"][-1]["action"] == "ui.pane.reclaim"
     assert window["asked"][-1]["args"] == {"paneId": "pane-dm"}
     assert last(dm) == notice_text.text("zh-TW", "reclaim_refused_running", pane="api")
+    again = card(dm, last(dm))[0][1]  # the reply's own button: the card's is spent, one live at a time
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
-    await press(dm, reclaim)
+    await press(dm, again)
     assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
 
 
@@ -376,7 +378,7 @@ async def _reclaim_refused(dm: Env, window, reason: str) -> str:
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
         {"paneId": "pane-dm", "reason": reason}]}}
     await press(dm, notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api"))
-    return next(t for t in reversed(dm.tg.texts()) if "現在不能回收" in t)
+    return next(t for t in reversed(dm.tg.texts()) if "不能回收：" in t)
 
 
 @pytest.mark.parametrize(("reason", "status", "key", "force"), [
@@ -844,3 +846,105 @@ async def test_a_picked_pane_and_a_plugin_id_are_made_safe_in_the_replies(dm: En
     assert {p for _a, p in plugin_host["asked"]} == {plugin}  # the actions keep the raw id
     for text in dm.tg.texts()[start:]:
         assert _unsafe(text) == [], text
+
+
+# ── no dead ends: a refusal pressing again cannot change (12-17 review) ────
+
+
+async def test_bring_back_on_a_user_only_finding_offers_reclaim_not_itself_again(dm: Env, window) -> None:
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reclaim_button")]
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None  # spent: no second dead-end press
+
+
+async def test_bring_back_that_failed_on_its_own_still_offers_another_try(dm: Env, window) -> None:
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "problems": ["exited"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "rescue_again_button"),
+                                    notice_text.text("zh-TW", "reclaim_button")]
+
+
+@pytest.mark.parametrize("reason", ["not-idle", "focused", "mid-turn", "has-draft", "no-resume-id"])
+async def test_a_refused_reclaim_leaves_at_most_one_live_reclaim(dm: Env, window, reason) -> None:
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
+        {"paneId": "pane-dm", "reason": reason}]}}
+    data = notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None
+
+
+async def test_a_pane_that_cannot_be_resumed_is_not_offered_reclaim_again(dm: Env, window) -> None:
+    text = await _reclaim_refused(dm, window, "no-resume-id")
+    assert text == notice_text.text("zh-TW", "reclaim_refused_unresumable", pane="api")
+    assert labels(dm, text) == []
+
+
+async def test_restart_on_a_menu_says_so_and_sends_the_menu_not_busy(dm: Env, window) -> None:
+    _on_menu(dm)
+    window["answers"]["ui.pane.rebuild"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "reason": "pane-awaiting"}]}}
+    data = notice_buttons.REGISTRY.issue("rb", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    said = notice_text.text("zh-TW", "rebuild_on_menu", pane="api")
+    assert said in dm.tg.texts() and notice_text.text("zh-TW", "rebuild_busy", pane="api") not in dm.tg.texts()
+    assert labels(dm, said) == [notice_text.text("zh-TW", "reclaim_force_button")]
+    assert dm.tg.texts()[-1].startswith("⏸ 分格需要確認")
+    assert notice_buttons.REGISTRY.lookup(data)[1] is not None  # works once the menu is answered
+
+
+async def test_reconnect_on_a_menu_says_so_and_sends_the_menu_not_busy(dm: Env, window) -> None:
+    _on_menu(dm)
+    window["answers"]["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": False, "reason": "busy"}}
+    data = notice_buttons.REGISTRY.issue("rc", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    said = notice_text.text("zh-TW", "reconnect_on_menu", pane="api")
+    assert said in dm.tg.texts()
+    assert labels(dm, said) == [notice_text.text("zh-TW", "reclaim_force_button")]
+    assert dm.tg.texts()[-1].startswith("⏸ 分格需要確認")
+
+
+@pytest.mark.parametrize("reason", ["not-running", "unsupported-cli"])
+async def test_reconnect_that_cannot_work_spends_its_button(dm: Env, window, reason) -> None:
+    window["answers"]["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": False, "reason": reason}}
+    data = notice_buttons.REGISTRY.issue("rc", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None
+    assert notice_text.text("zh-TW", "reconnect_button") not in labels(dm, last(dm))
+
+
+def test_every_menu_and_unresumable_text_is_in_every_language() -> None:
+    for lang, strings in notice_text.STRINGS.items():
+        for key in ("reconnect_on_menu", "rebuild_on_menu", "reclaim_refused_unresumable"):
+            assert key in strings, (lang, key)
+
+
+# ── a pane's health buttons survive a backend restart (12-17 review) ──────
+
+
+async def test_a_pane_health_button_still_works_after_a_restart(dm: Env, window, tmp_path, monkeypatch) -> None:
+    store = tmp_path / notice_buttons.STORE_NAME
+    before = notice_buttons.Registry(store=lambda: store)
+    monkeypatch.setattr(notice_buttons, "REGISTRY", before)
+    data = notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    other = notice_buttons.REGISTRY.issue("ud", version="9.9.9")
+    assert oct(store.stat().st_mode & 0o777) == "0o600"
+    monkeypatch.setattr(notice_buttons, "REGISTRY", notice_buttons.Registry(store=lambda: store))  # restarted
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
+    await press(dm, data)
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None  # spent, on disk too
+    assert notice_buttons.REGISTRY.lookup(other)[1] is None  # only a pane's health buttons are kept
+
+
+def test_a_kept_button_expires_with_the_rest(tmp_path) -> None:
+    store = tmp_path / notice_buttons.STORE_NAME
+    wall = [1_000_000.0]
+    reg = notice_buttons.Registry(store=lambda: store, wall=lambda: wall[0])
+    data = reg.issue("rs", pane_id="p", workspace_path="/ws", pane="api")
+    wall[0] += notice_buttons.TTL_S + 1
+    assert notice_buttons.Registry(store=lambda: store, wall=lambda: wall[0]).lookup(data)[1] is None

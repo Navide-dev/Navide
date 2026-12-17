@@ -12285,7 +12285,9 @@ async function sweepPanesForRescue(): Promise<void> {
           pipelineLog(`[pane ${row.paneId.slice(0, 8)}] rescue (auto): queue-stuck -> pump`)
         } else if (!seen.told && now - pumpedAt >= RESCUE_PUMP_GIVE_UP_MS) {
           seen.told = true
-          recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')
+          if (rescueTellDue(rescueTold, rescueIdentity(pane), `${key}|queue-not-moving`, now)) {
+            recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')
+          }
         }
         continue
       }
@@ -12296,7 +12298,9 @@ async function sweepPanesForRescue(): Promise<void> {
           seen.backedOff = true
           if (!seen.told) {
             seen.told = true
-            recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')
+            if (rescueTellDue(rescueTold, rescueIdentity(pane), `${key}|backed-off`, now)) {
+              recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')
+            }
           }
           continue
         }
@@ -12317,7 +12321,7 @@ async function sweepPanesForRescue(): Promise<void> {
         }
       } else if ((row.needsUser.length || row.suggestClose) && !seen.told) {
         seen.told = true
-        if (rescueTellDue(rescueTold, `${pane.workspacePath}\u0000${paneRescueName(pane)}`, key, now)) {
+        if (rescueTellDue(rescueTold, rescueIdentity(pane), key, now)) {
           recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
         }
       }
@@ -12327,6 +12331,13 @@ async function sweepPanesForRescue(): Promise<void> {
   } finally {
     rescueSweeping = false
   }
+}
+
+/** A pane as rescueTold knows it: its workspace and name outlive its id, which
+ *  a reclaim and a wake, or the watch forgetting it (a stalled window, a
+ *  rescue by hand), all change or drop. */
+function rescueIdentity(pane: ActivePane): string {
+  return `${pane.workspacePath}\u0000${paneRescueName(pane)}`
 }
 
 /** The user (or an agent) rescued a pane by hand: the watch starts over on it. */

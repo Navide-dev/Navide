@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..change_gate_text import clean
 from . import notice_text, quick_menu
-from .notice_buttons import action, button
+from .notice_buttons import REFUSED, action, button
 
 if TYPE_CHECKING:
     from .base import InboundMessage, Location
@@ -73,12 +73,12 @@ _reconnecting: set[str] = set()
 
 
 @action("rc")
-async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | str | None:
     return await reconnect_pane(manager, msg, lang, args["pane_id"], args["workspace_path"], args["pane"])
 
 
 async def reconnect_pane(manager: "ChannelManager", msg: "InboundMessage", lang: str, pane_id: str, ws: str,
-                         pane: str) -> bool | None:
+                         pane: str) -> bool | str | None:
     """The same in-place reconnect Navide retries on its own (app._auto_reconnect_mcp), for
     the notice's Reconnect button and /reconnect alike: one at a time per pane (a second ask
     while it runs is told so), then how it went."""
@@ -99,18 +99,24 @@ async def reconnect_pane(manager: "ChannelManager", msg: "InboundMessage", lang:
         await manager._reply(msg, notice_text.text(lang, "reconnect_sent", pane=pane))
         return True
     reason = str(result.get("reason") or "")
+    outcome: str | None = REFUSED  # pressing Reconnect again cannot change these
     if reason in ("not-running", "not-open"):
         key, offer = "reconnect_not_running", reclaim_button
     elif reason == "unsupported-cli":
         # Only Claude Code takes `/mcp reconnect navide`; any other CLI dials Navide's tools
         # anew when it restarts on its own conversation (the window's Reconnect does the same).
         key, offer = "reconnect_unsupported", rebuild_button
+    elif manager._seams.pane_state(pane_id).get("display_status") == "awaiting":
+        # On a menu, not busy: the menu to answer, after which the card's own button works.
+        key, offer, outcome = "reconnect_on_menu", reclaim_force_button, None
     else:  # busy, held, or the type-in failed: worth another press
-        key, offer = "reconnect_busy", reconnect_button
+        key, offer, outcome = "reconnect_busy", reconnect_button, None
     text = notice_text.text(lang, key, pane=pane)
     if msg.is_direct:
         await manager._reply(msg, text, [offer(lang, pane_id, ws, pane)])
-        return
+        if key == "reconnect_on_menu":
+            await manager.relay_pane_menu(pane_id, _location(msg))
+        return outcome
     # Typed in a group, where a press is refused: no button, the command for a direct chat.
     from .manager import RECONNECT_WORDS, _words
 
@@ -164,7 +170,7 @@ async def _restart_tools(manager: "ChannelManager", msg: "InboundMessage", args:
 
 
 @action("rs")
-async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | str | None:
     """Bring the pane back the way Bring back in the window does (pane_rescue.request)."""
     from .. import pane_rescue
 
@@ -179,11 +185,17 @@ async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[s
         await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
         return True
     why = quick_menu.rescue_problems_text(lang, row["needs_user"] or row["problems"]) or "-"
+    if not row["needs_user"]:
+        await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
+                             rescue_buttons(lang, now, ws, pane))
+        return
+    # Only the user can settle it: bringing it back again cannot, so no button for that.
     await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
-                         rescue_buttons(lang, now, ws, pane))
+                         [reclaim_button(lang, now, ws, pane)])
     if "resume-menu" in row["needs_user"]:
         # Only the user picks a menu option: the menu itself, to answer here.
         await manager.relay_pane_menu(now, _location(msg))
+    return REFUSED
 
 
 @action("rb")
@@ -200,7 +212,13 @@ async def _rebuild(manager: "ChannelManager", msg: "InboundMessage", args: dict[
     if row.get("ok"):
         await manager._reply(msg, notice_text.text(lang, "rebuild_ok", pane=pane))
         return True
-    if row.get("reason") in ("pane-busy", "pane-awaiting"):
+    if row.get("reason") == "pane-awaiting":
+        # On a menu, not busy: the menu to answer, after which the card's own button works.
+        await manager._reply(msg, notice_text.text(lang, "rebuild_on_menu", pane=pane),
+                             [reclaim_force_button(lang, pane_id, ws, pane)])
+        await manager.relay_pane_menu(pane_id, _location(msg))
+        return
+    if row.get("reason") == "pane-busy":
         await manager._reply(msg, notice_text.text(lang, "rebuild_busy", pane=pane),
                              [rebuild_button(lang, pane_id, ws, pane)])
         return
@@ -210,13 +228,14 @@ async def _rebuild(manager: "ChannelManager", msg: "InboundMessage", args: dict[
 #: What a refused reclaim says, by the window's reason (lib/idleReclaim ReclaimBlock); any
 #: other reason keeps the general sentence. "not-idle" is told apart by the pane's badge.
 _RECLAIM_REFUSED = {"focused": "reclaim_refused_focused", "mid-turn": "reclaim_refused_running",
-                    "has-draft": "reclaim_refused_draft", "has-queued-messages": "reclaim_refused_queued"}
+                    "has-draft": "reclaim_refused_draft", "has-queued-messages": "reclaim_refused_queued",
+                    "no-resume-id": "reclaim_refused_unresumable"}
 #: The refusals "Reclaim anyway" may pass: a pane on a menu or on screen only.
 _FORCEABLE = {"reclaim_refused_menu", "reclaim_refused_focused"}
 
 
 @action("rk")
-async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | str | None:
     """End the pane's CLI and keep it as a card to resume, as cli_reclaim_agent does
     (ui.pane.reclaim, the status bar's guards unchanged)."""
     return await _reclaim_pane(manager, msg, args, lang, {})
@@ -224,14 +243,14 @@ async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[
 
 @action("rf")
 async def _reclaim_anyway(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any],
-                          lang: str) -> bool | None:
+                          lang: str) -> bool | str | None:
     """Reclaim a pane refused for being on a menu or on screen (ui.pane.reclaim with force
     "chat"): those two guards give way, every other one still holds."""
     return await _reclaim_pane(manager, msg, args, lang, {"force": "chat"})
 
 
 async def _reclaim_pane(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str,
-                        extra: dict[str, Any]) -> bool | None:
+                        extra: dict[str, Any]) -> bool | str | None:
     pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
     reply = await _ui(ws, "ui.pane.reclaim", {"paneId": pane_id, **extra}, route_pane_id=pane_id)
     payload = reply.get("result") if reply.get("ok") else None
@@ -251,10 +270,19 @@ async def _reclaim_pane(manager: "ChannelManager", msg: "InboundMessage", args: 
         key = "reclaim_refused_menu" if on_menu else "reclaim_refused_running"
     else:
         key = _RECLAIM_REFUSED.get(reason, "reclaim_refused")
-    offer = reclaim_force_button if key in _FORCEABLE else reclaim_button
-    await manager._reply(msg, notice_text.text(lang, key, pane=pane), [offer(lang, pane_id, ws, pane)])
-    if key == "reclaim_refused_menu":
-        await manager.relay_pane_menu(pane_id, _location(msg))
+    if key == "reclaim_refused_unresumable":
+        # Never reclaimable: no button to press again.
+        await manager._reply(msg, notice_text.text(lang, key, pane=pane))
+        return REFUSED
+    if key in _FORCEABLE:
+        # Pressing Reclaim again cannot pass these: Reclaim anyway in its place.
+        await manager._reply(msg, notice_text.text(lang, key, pane=pane),
+                             [reclaim_force_button(lang, pane_id, ws, pane)])
+        if key == "reclaim_refused_menu":
+            await manager.relay_pane_menu(pane_id, _location(msg))
+        return REFUSED
+    await manager._reply(msg, notice_text.text(lang, key, pane=pane), [reclaim_button(lang, pane_id, ws, pane)])
+    return REFUSED  # the reply carries a fresh button: one live Reclaim, not two
 
 
 def _location(msg: "InboundMessage") -> "Location":
