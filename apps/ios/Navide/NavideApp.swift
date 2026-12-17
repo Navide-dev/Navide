@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct NavideApp: App {
     @State private var model: AppModel
+    @State private var cloud: CloudAccount
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
     @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
@@ -23,6 +24,18 @@ struct NavideApp: App {
         }
         #endif
         _model = State(initialValue: AppModel(transport: transport, store: store))
+        var cloudTransport: CloudTransport = WebSocketCloudTransport()
+        #if DEBUG
+        if LaunchOptions.cloud == "fake" { cloudTransport = FakeCloudTransport() }
+        if let email = LaunchOptions.cloudSignedIn {
+            store.saveCloudCredential(CloudCredential(token: "fake-" + newNonce(), email: email, displayName: String(email.prefix { $0 != "@" })))
+        } else if LaunchOptions.cloud == "fake" {
+            store.clearCloudCredential()
+        }
+        #endif
+        let account = CloudAccount(transport: cloudTransport, store: store)
+        account.forget = { forgetAgentWidgets(store) }
+        _cloud = State(initialValue: account)
         shareLanguageWithWidgets()
     }
 
@@ -30,6 +43,7 @@ struct NavideApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(cloud)
                 .preferredColorScheme(appearance.colorScheme)
                 .transformEnvironment(\.dynamicTypeSize) { if let size = textSize.dynamicTypeSize { $0 = size } }
                 // Text is looked up when drawn, so a new language redraws everything.
