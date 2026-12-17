@@ -896,7 +896,13 @@
         "give-back": "Devolver",
         "take-over-hint": "As teclas vão direto para a CLI, como no terminal. Clique em outro lugar para devolver.",
         "key-esc": "Interromper",
-        "key-ctrl-b": "Mover para segundo plano"
+        "key-ctrl-b": "Mover para segundo plano",
+        "shot-open": "Ver na pré-visualização",
+        "shots-title": "Telas desta rodada",
+        "browser-card": "Navegador",
+        "browser-working": "Em andamento",
+        "browser-done": "Concluído",
+        "browser-open": "Abrir navegador"
       },
       "your-prompt": {
         "show-all": "Mostrar tudo",
@@ -9448,7 +9454,20 @@
     "age-minutes": "{n} min",
     "age-hours": "{n} h",
     "age-days": "{n} d",
-    "foreign-workspace": "outro workspace"
+    "foreign-workspace": "outro workspace",
+    "image-prev": "Anterior",
+    "image-next": "Próxima",
+    "browser": {
+      "title": "Navegador",
+      "working": "Em andamento",
+      "done": "Concluído",
+      "taken": "Você está no controle",
+      "stop": "Parar",
+      "take-over": "Assumir",
+      "give-back": "Devolver",
+      "live": "Ao vivo · atualiza a cada segundo",
+      "taken-hint": "Você está usando esta página; escolha Devolver para o agente continuar"
+    }
   },
   "restore": {
     "dialog-title": "Restaurar a session anterior?",

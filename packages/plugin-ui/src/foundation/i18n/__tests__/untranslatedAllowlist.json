@@ -824,6 +824,8 @@
     "usage.tz-city.Australia-Sydney"
   ],
   "de-DE": [
+    "pane.rich.steps.browser-card",
+    "preview.browser.title",
     "account.title",
     "action.cherry-pick",
     "action.push-force-lease",

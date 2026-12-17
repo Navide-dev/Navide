@@ -59,8 +59,9 @@ export type RichStep =
   /** What the agent was thinking, as its log keeps it; `redacted`: kept
    *  only encrypted, no text. */
   | { kind: 'thinking'; text: string; redacted?: boolean; truncated?: boolean }
-  | { kind: 'tool_call'; id: string; name: string; input: string; truncated?: boolean }
-  | { kind: 'tool_result'; id: string; output: string; is_error?: boolean; truncated?: boolean }
+  /** `image` on a call or result: a screenshot it wrote or returned, as a local file. */
+  | { kind: 'tool_call'; id: string; name: string; input: string; truncated?: boolean; image?: string }
+  | { kind: 'tool_result'; id: string; output: string; is_error?: boolean; truncated?: boolean; image?: string }
   /** `path`: the local file the image is in, when the log names or carries it. */
   | { kind: 'image'; label: string; path?: string }
 

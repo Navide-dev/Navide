@@ -896,7 +896,13 @@
         "give-back": "돌려주기",
         "take-over-hint": "키 입력은 터미널에서처럼 CLI로 바로 전달됩니다. 다른 곳을 클릭하면 돌려줍니다.",
         "key-esc": "중단",
-        "key-ctrl-b": "백그라운드로"
+        "key-ctrl-b": "백그라운드로",
+        "shot-open": "오른쪽에서 미리 보기",
+        "shots-title": "이번 차례의 화면",
+        "browser-card": "브라우저",
+        "browser-working": "실행 중",
+        "browser-done": "완료",
+        "browser-open": "브라우저 열기"
       },
       "your-prompt": {
         "show-all": "전체 보기",
@@ -9448,7 +9454,20 @@
     "age-minutes": "{n}분",
     "age-hours": "{n}시간",
     "age-days": "{n}일",
-    "foreign-workspace": "다른 작업 영역"
+    "foreign-workspace": "다른 작업 영역",
+    "image-prev": "이전",
+    "image-next": "다음",
+    "browser": {
+      "title": "브라우저",
+      "working": "실행 중",
+      "done": "완료",
+      "taken": "직접 조작 중",
+      "stop": "중지",
+      "take-over": "넘겨받기",
+      "give-back": "돌려주기",
+      "live": "실시간 화면 · 매초 갱신",
+      "taken-hint": "이 페이지를 직접 조작하고 있습니다. \"돌려주기\"를 누르면 에이전트가 계속합니다"
+    }
   },
   "restore": {
     "dialog-title": "이전 session을 복원할까요?",

@@ -163,8 +163,27 @@ def thinking_entry(text: str, *, redacted: bool = False) -> dict[str, Any]:
     return {"kind": "thinking", "text": body, **({"truncated": True} if cut else {})}
 
 
+#: A quoted image file path in a call's input ("/tmp/shot.png", '~/a.jpg'),
+#: its quotes escaped or not (the input is read as JSON text).
+_SHOT_PATH = re.compile(r"""["']((?:~|/)[^"'\n\\]{1,1000}?\.(?:png|jpe?g|webp))\\?["']""", re.IGNORECASE)
+
+
+def screenshot_file(shown: str) -> str:
+    """The screenshot a call wrote (a browser tool's file, an ego-browser
+    script's `screenshot({ path })`) when its input names one and the file is
+    on this machine; else ""."""
+    if "screenshot" not in shown.lower():
+        return ""
+    for match in _SHOT_PATH.finditer(shown):
+        path = os.path.expanduser(match.group(1))
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
 def tool_call_entry(call_id: str, name: str, tool_input: Any) -> dict[str, Any]:
-    """A tool the agent called; its input as the log records it, capped."""
+    """A tool the agent called; its input as the log records it, capped.
+    `image`: the screenshot file it wrote, when there is one."""
     if isinstance(tool_input, str):
         shown = tool_input
     else:
@@ -173,15 +192,26 @@ def tool_call_entry(call_id: str, name: str, tool_input: Any) -> dict[str, Any]:
         except (TypeError, ValueError):
             shown = str(tool_input)
     body, cut = _capped(shown, ENTRY_INPUT_MAX_CHARS)
+    shot = screenshot_file(shown)
+    if shot:
+        from ..rich_images import remember
+
+        remember(shot)
     return {"kind": "tool_call", "id": str(call_id or ""), "name": str(name or ""),
-            "input": body, **({"truncated": True} if cut else {})}
+            "input": body, **({"truncated": True} if cut else {}), **({"image": shot} if shot else {})}
 
 
-def tool_result_entry(call_id: str, output: str, *, is_error: bool = False) -> dict[str, Any]:
-    """What a tool call returned, capped; `id` pairs it with its call."""
+def tool_result_entry(call_id: str, output: str, *, is_error: bool = False, image: str = "") -> dict[str, Any]:
+    """What a tool call returned, capped; `id` pairs it with its call.
+    `image`: the local file of an image it returned (a screenshot)."""
     body, cut = (output, False) if FULL_OUTPUT.get() else _capped(output, ENTRY_OUTPUT_MAX_CHARS)
+    if image:
+        from ..rich_images import remember
+
+        remember(image)
     return {"kind": "tool_result", "id": str(call_id or ""), "output": body,
-            **({"is_error": True} if is_error else {}), **({"truncated": True} if cut else {})}
+            **({"is_error": True} if is_error else {}), **({"truncated": True} if cut else {}),
+            **({"image": image} if image else {})}
 
 
 def image_entry(label: str, path: str = "") -> dict[str, Any]:

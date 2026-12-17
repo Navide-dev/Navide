@@ -896,7 +896,13 @@
         "give-back": "戻す",
         "take-over-hint": "キー入力はターミナルと同じように CLI へ直接送られます。ほかの場所をクリックすると戻します。",
         "key-esc": "中断",
-        "key-ctrl-b": "バックグラウンドへ"
+        "key-ctrl-b": "バックグラウンドへ",
+        "shot-open": "右側でプレビュー",
+        "shots-title": "このターンの画面",
+        "browser-card": "ブラウザー",
+        "browser-working": "実行中",
+        "browser-done": "完了",
+        "browser-open": "ブラウザーを開く"
       },
       "your-prompt": {
         "show-all": "全文を表示",
@@ -9448,7 +9454,20 @@
     "age-minutes": "{n} 分",
     "age-hours": "{n} 時間",
     "age-days": "{n} 日",
-    "foreign-workspace": "別のワークスペース"
+    "foreign-workspace": "別のワークスペース",
+    "image-prev": "前へ",
+    "image-next": "次へ",
+    "browser": {
+      "title": "ブラウザー",
+      "working": "実行中",
+      "done": "完了",
+      "taken": "操作中",
+      "stop": "停止",
+      "take-over": "操作を代わる",
+      "give-back": "戻す",
+      "live": "ライブ表示 · 毎秒更新",
+      "taken-hint": "このページを操作中です。「戻す」でエージェントが再開します"
+    }
   },
   "restore": {
     "dialog-title": "前回のセッションを復元しますか？",

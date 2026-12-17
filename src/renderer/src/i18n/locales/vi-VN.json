@@ -896,7 +896,13 @@
         "give-back": "Trả lại",
         "take-over-hint": "Phím được gửi thẳng tới CLI, như trong terminal. Bấm vào chỗ khác để trả lại.",
         "key-esc": "Ngắt",
-        "key-ctrl-b": "Chuyển sang nền"
+        "key-ctrl-b": "Chuyển sang nền",
+        "shot-open": "Xem ở khung xem trước",
+        "shots-title": "Màn hình của lượt này",
+        "browser-card": "Trình duyệt",
+        "browser-working": "Đang chạy",
+        "browser-done": "Đã xong",
+        "browser-open": "Mở trình duyệt"
       },
       "your-prompt": {
         "show-all": "Hiện toàn bộ",
@@ -9448,7 +9454,20 @@
     "age-minutes": "{n} phút",
     "age-hours": "{n} giờ",
     "age-days": "{n} ngày",
-    "foreign-workspace": "workspace khác"
+    "foreign-workspace": "workspace khác",
+    "image-prev": "Trước",
+    "image-next": "Sau",
+    "browser": {
+      "title": "Trình duyệt",
+      "working": "Đang chạy",
+      "done": "Đã xong",
+      "taken": "Bạn đang điều khiển",
+      "stop": "Dừng",
+      "take-over": "Tiếp quản",
+      "give-back": "Trả lại",
+      "live": "Trực tiếp · cập nhật mỗi giây",
+      "taken-hint": "Bạn đang dùng trang này; chọn Trả lại để agent tiếp tục"
+    }
   },
   "restore": {
     "dialog-title": "Khôi phục phiên trước?",

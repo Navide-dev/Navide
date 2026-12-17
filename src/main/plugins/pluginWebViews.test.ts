@@ -974,6 +974,86 @@ describe('attach and lifecycle', () => {
       dataUrl: `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`,
     })
   })
+
+  it('puts a pane\'s view in the browser panel only while the person drives it, and takes it out on give back', () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const panel = host('pane-panel:1', { x: 0, y: 0, width: 1400, height: 900 })
+    const rect = { x: 700, y: 100, width: 600, height: 700 }
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'agent' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(false)
+    expect(panel.children).toHaveLength(0)
+    registry.paneControl('p-a', true)
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'user' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+    expect(panel.children).toEqual([views[0]])
+    expect(views[0].bounds).toEqual(rect)
+    expect(registry.paneEmbed('p-a', null, panel)).toBe(true)
+    expect(panel.children).toHaveLength(0)
+    registry.paneEmbed('p-a', rect, panel)
+    registry.paneControl('p-a', false)
+    expect(panel.children).toHaveLength(0)
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'agent' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(false)
+    expect(registry.paneEmbed('p-none', rect, panel)).toBe(false)
+    // A newer view of the pane takes the panel's place: the earlier one leaves.
+    registry.paneControl('p-a', true)
+    registry.paneEmbed('p-a', rect, panel)
+    const second = registry.create('navide.browser', { space: 'agent2' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    registry.paneControl('p-a', true)
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+    expect(panel.children).toEqual([views[1]])
+    registry.paneEmbed('p-a', rect, panel)
+    expect(registry.paneEmbed('p-a', null, panel)).toBe(true)
+    expect(panel.children).toHaveLength(0)
+    // Handing the view to the user's own Space takes it off the panel too.
+    registry.paneEmbed('p-a', rect, panel)
+    registry.setOwner('navide.browser', second.viewId, 'user')
+    expect(panel.children).toHaveLength(0)
+    expect(registry.paneView('p-none')).toBeNull()
+    expect(() => registry.paneControl('p-none', true)).toThrow(WebViewError)
+    void viewId
+  })
+
+  it('captures the view a pane used last for its live thumbnail, password fields drawn as discs in every frame', async () => {
+    const { registry, views } = setup()
+    registry.create('navide.browser', { space: 'other' }, 'agent', { paneId: 'p-b', workspace: '/w' })
+    registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = views[1].webContents
+    const steps: string[] = []
+    contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' }, childFrames: [{ frame: { id: 'login' } }] } }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: params?.frameId === 'main' ? 1 : 2 }
+      if (method === 'Runtime.evaluate') {
+        steps.push(`${String(params?.expression).includes('if (true)') ? 'mask' : 'unmask'} ${String(params?.contextId)}`)
+        return { result: {} }
+      }
+      return {}
+    }
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = () => { steps.push('capture'); return capturePage() }
+    await expect(registry.paneShot('p-a', 200)).resolves.toEqual({
+      dataUrl: `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`,
+    })
+    expect(steps).toEqual(['mask 1', 'mask 2', 'capture', 'unmask 1', 'unmask 2'])
+    await expect(registry.paneShot('p-none')).resolves.toEqual({ dataUrl: '' })
+  })
+
+  it('gives no live thumbnail when a frame cannot be masked', async () => {
+    const { registry, views } = setup()
+    registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = views[0].webContents
+    let captured = false
+    contents.debugger.sendCommand = async (method: string) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' } } }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
+      if (method === 'Runtime.evaluate') return { exceptionDetails: { text: 'blocked' } }
+      return {}
+    }
+    contents.capturePage = async () => { captured = true; return { isEmpty: () => false } as never }
+    await expect(registry.paneShot('p-a')).resolves.toEqual({ dataUrl: '' })
+    expect(captured).toBe(false)
+  })
 })
 
 describe('screenshot without a frame', () => {
@@ -1450,6 +1530,59 @@ describe('filling a sign-in from the credential vault', () => {
     filled = false
     await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })).resolves.toBeDefined()
     await expect(registry.capture('navide.browser', viewId)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
+  })
+
+  it('gives the pane\'s live thumbnail no picture of a page holding a vault-filled password', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let captured = 0
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = () => { captured += 1; return capturePage() }
+    await expect(harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    await expect(harness.registry.paneShot('p-a')).resolves.toEqual({ dataUrl: '' })
+    expect(captured).toBe(0)
+    // Submitted: a new document holds none of it.
+    contents.emit('did-navigate')
+    await expect(harness.registry.paneShot('p-a')).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
+    expect(captured).toBe(1)
+  })
+
+  it('throws away the pane\'s live thumbnail when a fill landed while it was taken', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let painted!: () => void
+    let asked = false
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = async () => { asked = true; await new Promise<void>(resolve => { painted = resolve }); return capturePage() }
+    const image = harness.registry.paneShot('p-a')
+    while (!asked) await new Promise(resolve => setTimeout(resolve, 0))
+    await expect(harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    painted()
+    await expect(image).resolves.toEqual({ dataUrl: '' })
+  })
+
+  it('throws away the pane\'s live thumbnail when a fill and a new page both landed while it was taken', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let painted!: () => void
+    let asked = false
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = async () => { asked = true; await new Promise<void>(resolve => { painted = resolve }); return capturePage() }
+    const image = harness.registry.paneShot('p-a')
+    while (!asked) await new Promise(resolve => setTimeout(resolve, 0))
+    await harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())
+    contents.emit('did-navigate')
+    painted()
+    await expect(image).resolves.toEqual({ dataUrl: '' })
   })
 
   it('throws away a read in flight when a fill landed, and reads again on the next page', async () => {

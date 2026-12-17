@@ -896,7 +896,13 @@
         "give-back": "Rendre la main",
         "take-over-hint": "Les touches vont directement à la CLI, comme dans le terminal. Cliquez ailleurs pour rendre la main.",
         "key-esc": "Interrompre",
-        "key-ctrl-b": "Passer en arrière-plan"
+        "key-ctrl-b": "Passer en arrière-plan",
+        "shot-open": "Afficher dans l’aperçu",
+        "shots-title": "Écrans de ce tour",
+        "browser-card": "Navigateur",
+        "browser-working": "En cours",
+        "browser-done": "Terminé",
+        "browser-open": "Ouvrir le navigateur"
       },
       "your-prompt": {
         "show-all": "Tout afficher",
@@ -9448,7 +9454,20 @@
     "age-minutes": "{n} min",
     "age-hours": "{n} h",
     "age-days": "{n} j",
-    "foreign-workspace": "autre espace de travail"
+    "foreign-workspace": "autre espace de travail",
+    "image-prev": "Précédente",
+    "image-next": "Suivante",
+    "browser": {
+      "title": "Navigateur",
+      "working": "En cours",
+      "done": "Terminé",
+      "taken": "Vous avez la main",
+      "stop": "Arrêter",
+      "take-over": "Prendre la main",
+      "give-back": "Rendre la main",
+      "live": "En direct · mis à jour chaque seconde",
+      "taken-hint": "Vous utilisez cette page ; choisissez Rendre la main pour que l’agent continue"
+    }
   },
   "restore": {
     "dialog-title": "Restaurer la session précédente ?",

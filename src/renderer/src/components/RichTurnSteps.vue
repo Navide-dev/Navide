@@ -21,6 +21,7 @@ import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { callCommand, runningOutputLines } from '../lib/richLiveScreen'
+import { usePreview } from '../preview/usePreview'
 
 const props = defineProps<{
   steps: readonly RichStep[]
@@ -82,13 +83,130 @@ const shown = computed(() => {
 // on this machine through the backend; the label alone otherwise, as before.
 const store = inject(richTurnsKey, null)
 const thumbs = reactive(new Map<string, string>())
+/** The screenshot a step shows: what its tool returned, else the file its
+ *  call wrote (a browser step's); "" for none. */
+function stepImage(item: (typeof shown.value)[number]): string {
+  return item.kind === 'tool' ? item.result?.image || item.call?.image || '' : ''
+}
 watchEffect(() => {
   for (const item of shown.value) {
-    const path = item.kind === 'image' ? item.path : undefined
+    const path = item.kind === 'image' ? item.path : stepImage(item) || undefined
     if (!path || !store || thumbs.has(path)) continue
     thumbs.set(path, '')
     void store.imageUrl(path).then((url) => thumbs.set(path, url))
   }
+})
+
+// A step's screenshot opens in the preview panel, with the turn's others to page through.
+const preview = usePreview()
+function shotList() {
+  const shots = shown.value.filter((item) => shotSrc(item))
+  const items = shots.map((item) => {
+    const call = item.kind === 'tool' ? item.call : undefined
+    const what = call ? firstLine(toolSummary(call.input)) : ''
+    return { src: shotSrc(item), caption: [call?.name, what].filter(Boolean).join(' · ') }
+  })
+  return { shots, items }
+}
+/** A step that drives a browser: a browser tool, or a command naming one. */
+function isBrowserStep(item: (typeof shown.value)[number]): boolean {
+  if (item.kind !== 'tool' || !item.call) return false
+  return /browser/i.test(item.call.name) || /browser/i.test(inputText(item.call.input))
+}
+// The browser panel this turn opened, kept in step with the turn.
+let opened: object | null = null
+function openShot(key: string): void {
+  const { shots, items } = shotList()
+  const index = shots.findIndex((item) => item.key === key)
+  if (index < 0) return
+  if (bridge && isBrowserStep(shots[index])) {
+    const stop = bridge.stop ? () => bridge.stop() : undefined
+    preview.show({ kind: 'browser', source: 'user', paneId: bridge.paneId, items, index, live: !!props.live, stop })
+    opened = preview.current.value
+    return
+  }
+  preview.show({ kind: 'image', source: 'user', title: t('pane.rich.steps.shots-title'), items, index })
+}
+// The turn's last browser step with a picture shows as a card with a large
+// thumbnail and a button to open the browser panel; earlier ones keep the
+// small thumbnail in their header.
+const cardKey = computed(() => {
+  for (let i = shown.value.length - 1; i >= 0; i--) {
+    const item = shown.value[i]
+    if (isBrowserStep(item) && shotSrc(item)) return item.key
+  }
+  return ''
+})
+
+// The latest browser step with no screenshot of its own shows what the
+// pane's browser shows now (password fields masked), captured every few
+// seconds only while that step is on screen and the window is in front.
+const LIVE_SHOT_MS = 2000
+const liveShot = ref({ key: '', src: '' })
+const liveShotKey = computed(() => {
+  if (!props.live) return ''
+  const last = items.value[items.value.length - 1]
+  if (last?.kind !== 'tool' || !last.call || stepImage(last) || !/browser/i.test(last.call.name)) return ''
+  return last.key
+})
+const liveShotEl = ref<HTMLElement | null>(null)
+let liveSeen = false
+let windowShown = true
+let liveTimer = 0
+let liveObserver: IntersectionObserver | null = null
+const offWindow = window.agentTeam?.onWindowVisibility?.((visible: boolean) => { windowShown = visible; liveShotTick() })
+async function captureLive(): Promise<void> {
+  const capture = window.agentTeam?.paneBrowserShot
+  if (!capture || !bridge || !liveShotKey.value || !liveSeen || !windowShown || bridge.onScreen?.() === false) return
+  const key = liveShotKey.value
+  const dataUrl = (await capture(bridge.paneId).catch(() => null))?.dataUrl
+  if (dataUrl && key === liveShotKey.value) liveShot.value = { key, src: dataUrl }
+}
+let capturing = false
+let disposed = false
+function liveShotTick(): void {
+  clearTimeout(liveTimer)
+  liveTimer = 0
+  if (capturing) return
+  capturing = true
+  void captureLive().finally(() => {
+    capturing = false
+    if (!disposed && liveShotKey.value && liveSeen && windowShown) liveTimer = window.setTimeout(liveShotTick, LIVE_SHOT_MS)
+  })
+}
+watch(liveShotEl, (el) => {
+  liveObserver?.disconnect()
+  liveObserver = null
+  liveSeen = false
+  if (!el || typeof IntersectionObserver === 'undefined') return
+  liveObserver = new IntersectionObserver((entries) => {
+    liveSeen = entries.some((entry) => entry.isIntersecting)
+    liveShotTick()
+  })
+  liveObserver.observe(el)
+})
+watch(liveShotKey, () => liveShotTick())
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(liveTimer)
+  liveObserver?.disconnect()
+  offWindow?.()
+})
+/** A step's thumbnail: its own screenshot, else the live one. */
+function shotSrc(item: (typeof shown.value)[number]): string {
+  return thumbs.get(stepImage(item)) || (item.key === liveShot.value.key ? liveShot.value.src : '')
+}
+function liveShotRef(key: string) {
+  return (el: unknown) => {
+    if (key === liveShotKey.value) liveShotEl.value = (el as HTMLElement | null) ?? null
+  }
+}
+
+watch([() => props.live, () => shotList().items], ([live, items]) => {
+  const now = preview.current.value
+  if (!opened || now !== opened || now?.kind !== 'browser') return
+  now.live = !!live
+  now.items = items
 })
 
 // The running shell call's latest output, from the screen, while the turn runs.
@@ -268,6 +386,7 @@ function toggle(set: Set<string>, key: string): void {
         class="rich-step rich-tool"
         :class="{ 'is-error': item.result?.is_error, 'is-running': live && item.call && !item.result }"
         data-testid="rich-tool"
+        :ref="liveShotRef(item.key)"
         :data-tool="toolIcon(item.call?.name)"
         :data-step-call="item.callAt"
         :data-step-result="item.resultAt"
@@ -286,7 +405,28 @@ function toggle(set: Set<string>, key: string): void {
           <span v-truncate class="rich-tool-summary"><RichLinkText :text="toolSummary(item.call.input)" /></span>
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
           <span v-if="running?.key === item.key" class="rich-tool-take-room" aria-hidden="true"></span>
+          <img
+            v-if="shotSrc(item) && cardKey !== item.key"
+            class="rich-tool-thumb"
+            :src="shotSrc(item)"
+            alt=""
+            data-testid="rich-tool-thumb"
+            data-copy-skip
+            :title="t('pane.rich.steps.shot-open')"
+            @click.stop="openShot(item.key)"
+          />
         </button>
+        <div v-if="cardKey === item.key" class="rich-browser-card" data-testid="rich-browser-card" data-copy-skip>
+          <div class="rich-browser-card-head">
+            <span class="rich-browser-card-icon" aria-hidden="true">◎</span>
+            <span class="rich-browser-card-text">
+              <b>{{ t('pane.rich.steps.browser-card') }}</b>
+              <span v-truncate>{{ live ? t('pane.rich.steps.browser-working') : t('pane.rich.steps.browser-done') }} · {{ firstLine(toolSummary(item.call?.input ?? '')) }}</span>
+            </span>
+          </div>
+          <img class="rich-browser-card-shot" :src="shotSrc(item)" alt="" @click="openShot(item.key)" />
+          <button type="button" class="rich-browser-card-open" data-testid="rich-browser-card-open" @click="openShot(item.key)">{{ t('pane.rich.steps.browser-open') }}</button>
+        </div>
         <button
           v-if="running?.key === item.key"
           type="button"
@@ -579,6 +719,68 @@ function toggle(set: Set<string>, key: string): void {
   overflow-wrap: anywhere;
   user-select: text;
 }
+/* A step's screenshot, 96×60 at the right end of its header; a click opens it
+   in the preview panel. */
+.rich-tool-thumb {
+  flex: none;
+  align-self: center;
+  width: 96px;
+  height: 60px;
+  object-fit: cover;
+  object-position: top left;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  cursor: zoom-in;
+}
+.rich-tool-thumb:hover { border-color: var(--accent-fg); }
+.rich-browser-card {
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100% - 24px);
+  margin: 2px 12px 10px;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-subtle);
+}
+.rich-browser-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.rich-browser-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-fg) 12%, transparent);
+  color: var(--accent-fg);
+}
+.rich-browser-card-text { display: flex; flex-direction: column; min-width: 0; }
+.rich-browser-card-text b { font-size: var(--font-sm, 13px); color: var(--text-bright); }
+.rich-browser-card-text span { font-size: var(--font-xs); color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rich-browser-card-shot {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top left;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+  background: var(--bg-base);
+  cursor: zoom-in;
+}
+.rich-browser-card-open {
+  width: 100%;
+  height: 32px;
+  margin-top: 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.rich-browser-card-open:hover { border-color: var(--accent-fg); }
 /* Take over / give back, at the right end of the running step's header. */
 .rich-tool-take-room { flex: none; width: 44px; }
 .rich-tool-take {

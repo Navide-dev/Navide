@@ -51,6 +51,9 @@ export type WebViewErrorCode =
   | 'CDP_ERROR'
   | 'LIMIT_REACHED'
 
+/** Host key prefix of the main window's browser panel surface. */
+export const PANE_PANEL_HOST = 'pane-panel:'
+
 export class WebViewError extends Error {
   readonly code: WebViewErrorCode
   readonly reason: WebControlReason | undefined
@@ -162,6 +165,61 @@ export function webViewLimits(): WebViewLimits {
 }
 
 export const DEFAULT_CAPTURE_WIDTH = 480
+
+const THUMBNAIL_MASK_WORLD = 'navide-thumbnail-mask'
+/** Draws password fields (shadow roots included) as discs in one frame, or
+ *  puts back what it drew; runs in an isolated world of that frame. */
+const THUMBNAIL_MASK_SCRIPT = (mask: boolean): string => `(() => {
+  const g = globalThis
+  if (${mask}) {
+    g.__navideMasked = []
+    const walk = (root) => {
+      for (const el of root.querySelectorAll('input[type=password i], input[autocomplete~="current-password" i], input[autocomplete~="new-password" i]')) {
+        g.__navideMasked.push([el, el.style.getPropertyValue('-webkit-text-security'), el.style.getPropertyPriority('-webkit-text-security')])
+        el.style.setProperty('-webkit-text-security', 'disc', 'important')
+      }
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot)
+    }
+    walk(document)
+  } else {
+    for (const [el, value, priority] of g.__navideMasked || []) {
+      if (value) el.style.setProperty('-webkit-text-security', value, priority)
+      else el.style.removeProperty('-webkit-text-security')
+    }
+    g.__navideMasked = []
+  }
+})()`
+
+function frameIds(tree: unknown, into: string[] = []): string[] {
+  if (!isRecord(tree)) return into
+  const frame = isRecord(tree.frame) ? tree.frame.id : undefined
+  if (typeof frame === 'string') into.push(frame)
+  if (Array.isArray(tree.childFrames)) for (const child of tree.childFrames) frameIds(child, into)
+  return into
+}
+
+/** The live thumbnail's own mask, for the picture shown to the person only:
+ *  every frame's password fields drawn as discs while `capture` runs. A
+ *  frame that cannot be masked means no picture. */
+async function withThumbnailFieldsMasked<T>(send: SendCommand, capture: () => Promise<T>): Promise<T | typeof TIMED_OUT> {
+  const tree = await send('Page.getFrameTree')
+  const contexts: number[] = []
+  const run = (contextId: number, mask: boolean) =>
+    send('Runtime.evaluate', { expression: THUMBNAIL_MASK_SCRIPT(mask), contextId, silent: true, returnByValue: true })
+  try {
+    for (const frameId of frameIds(isRecord(tree) ? tree.frameTree : undefined)) {
+      const world = await send('Page.createIsolatedWorld', { frameId, worldName: THUMBNAIL_MASK_WORLD, grantUniveralAccess: false })
+      const contextId = isRecord(world) ? world.executionContextId : undefined
+      if (typeof contextId !== 'number') return TIMED_OUT
+      contexts.push(contextId)
+      const reply = await run(contextId, true)
+      if (isRecord(reply) && reply.exceptionDetails) return TIMED_OUT
+    }
+    return await capture()
+  } finally {
+    for (const contextId of contexts) await run(contextId, false).catch(() => undefined)
+  }
+}
 /** Bounds of a view on no window. A WebContentsView never given bounds is
  *  0x0: its page has no viewport (innerWidth 0) and never paints, so a
  *  viewport snapshot comes back empty and Page.captureScreenshot never
@@ -512,6 +570,8 @@ export class PluginWebViewRegistry {
     const entry = this.entry(pluginId, viewId)
     if (owner === 'agent' && entry.control !== 'agent') this.startClearing(entry)
     entry.owner = owner
+    // The browser panel shows a pane's view; one with no pane leaves it.
+    if (entry.host?.key.startsWith(PANE_PANEL_HOST)) this.detachEntry(entry)
     // A Space the user hands to agents has no pane: any pane may use it.
     entry.agentPane = null
     entry.control = owner
@@ -534,6 +594,8 @@ export class PluginWebViewRegistry {
     const entry = this.entry(pluginId, viewId)
     if (entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
     if (entry.control !== 'agent') this.startClearing(entry)
+    // The browser panel shows the real page only while the person drives it.
+    if (entry.host?.key.startsWith(PANE_PANEL_HOST)) this.detachEntry(entry)
     entry.control = 'agent'
     entry.reason = undefined
     if (entry.state === 'need-action') entry.state = 'running'
@@ -884,6 +946,80 @@ export class PluginWebViewRegistry {
     const { width } = image.getSize()
     const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
     return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
+  }
+
+  /** The rich view's live thumbnail of an agent's latest browser step: the
+   *  view that pane used last, password fields drawn as discs. '' when the
+   *  pane has no view or the page gives no frame. */
+  async paneShot(paneId: string, maxWidth = DEFAULT_CAPTURE_WIDTH): Promise<{ dataUrl: string }> {
+    const latest = this.paneEntry(paneId)
+    // No picture while a sign-in is filled or the page holds a vault-filled password.
+    if (!latest || latest.filling || latest.filledSecrets.size > 0) return { dataUrl: '' }
+    const entry = latest
+    const fillsBefore = entry.fills
+    this.ensureDebugger(entry)
+    const image = await withThumbnailFieldsMasked(this.hostSend(entry),
+      () => withTimeout(entry.view.webContents.capturePage(), SCREENSHOT_CAPTURE_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT))
+    // A fill that landed while the picture was taken (even one a new page
+    // has since cleared): drop it.
+    if (image === TIMED_OUT || image.isEmpty() || entry.filling || entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) return { dataUrl: '' }
+    const { width } = image.getSize()
+    const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
+    return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
+  }
+
+  /** The view an agent pane used last, or null. */
+  private paneEntry(paneId: string): WebViewEntry | null {
+    let latest: WebViewEntry | null = null
+    for (const entry of this.views.values()) {
+      if (entry.agentPane?.paneId !== paneId) continue
+      if (!latest || entry.usedAt > latest.usedAt) latest = entry
+    }
+    return latest
+  }
+
+  /** The rich view's browser panel: what the pane's latest view shows and
+   *  who drives it. Null when the pane has no view. */
+  paneView(paneId: string): { url: string; title: string; control: WebViewInfo['control']; state: WebViewState } | null {
+    const entry = this.paneEntry(paneId)
+    if (!entry) return null
+    const { url, title, control, state } = this.info(entry)
+    return { url, title, control, state }
+  }
+
+  /** The browser panel shows the real page only while the person drives it:
+   *  placed at `rect` on the main window's surface once they took over,
+   *  removed with a null rect, and refused (false) while the agent drives. */
+  paneEmbed(paneId: string, rect: WebViewRect | null, surface: WebHostSurface): boolean {
+    const entry = this.paneEntry(paneId)
+    // Whatever else the panel shows goes: an earlier view of this pane, or
+    // every view on it when the panel lets go.
+    for (const other of this.views.values()) {
+      if (other.host?.key !== surface.key || (rect && other === entry)) continue
+      this.detachEntry(other)
+      this.changed(other.pluginId)
+    }
+    if (!rect) return true
+    if (!entry || entry.control !== 'user') return false
+    if (entry.host && entry.host.key !== surface.key) this.detachEntry(entry)
+    if (!entry.host) {
+      surface.addChildView(entry.view)
+      entry.host = surface
+      entry.everAttached = true
+    }
+    entry.rect = { ...rect }
+    this.layout(entry)
+    this.changed(entry.pluginId)
+    return true
+  }
+
+  /** The browser panel's take over / give back (a user gesture): the same as
+   *  `web.takeControl` / `web.returnControl` on the pane's latest view. */
+  paneControl(paneId: string, take: boolean): void {
+    const entry = this.paneEntry(paneId)
+    if (!entry) throw new WebViewError('INVALID_ARGUMENT')
+    if (take) this.takeControl(entry.pluginId, entry.viewId)
+    else this.returnControl(entry.pluginId, entry.viewId)
   }
 
   /** `web.clearData` (user gesture) and plugin removal: wipe the partition. */
