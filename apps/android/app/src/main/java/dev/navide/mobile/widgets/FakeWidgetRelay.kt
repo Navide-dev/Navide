@@ -134,6 +134,11 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         accounts[email] = Account("m_" + newNonce(), password, displayName)
     }
 
+    /** Ends [token] elsewhere (another device, the server). */
+    fun revokeToken(token: String) {
+        accountTokens.remove(token)
+    }
+
     /** Whether [token] still signs a session in (not logged out, account not deleted). */
     fun tokenValid(token: String): Boolean = token in accountTokens
 
@@ -146,6 +151,7 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
      */
     fun connect(accountToken: String? = null) {
         if (connected) return
+        paired = true
         if (accountToken != null) {
             signedIn = accountToken in accountTokens
             sessionToken = accountToken.takeIf { signedIn }
@@ -155,6 +161,64 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         if (!signedIn) return
         toPhone(quotaFrame())
         pendingGrant?.let(::toPhone)
+    }
+
+    /** Whether the session said hello with a pairing; a session without one carries account frames only. */
+    var paired = true
+        private set
+
+    /** Emails `auth.login` was asked for, in order. */
+    val authLogins = mutableListOf<String>()
+
+    /**
+     * `auth.login` on a connection of its own, before any hello: the
+     * `auth.login.result` envelope, `AUTH_REJECTED` or `RATE_LIMITED` (see
+     * [failNext] with "auth.login").
+     */
+    fun authLogin(email: String, password: String, id: String = newNonce()): JsonObject {
+        authLogins += email
+        val a = accounts[email]
+        val code = failNext["auth.login"]?.removeFirstOrNull()?.uppercase() ?: if (a == null || a.password != password) "AUTH_REJECTED" else null
+        return buildJsonObject {
+            put("type", "auth.login.result")
+            put("id", id)
+            put("ok", code == null)
+            if (code != null) {
+                put("error", buildJsonObject { put("code", code); put("message", code) })
+            } else {
+                val token = issueAccountToken(email)
+                put(
+                    "payload",
+                    buildJsonObject {
+                        put("memberId", a!!.memberId)
+                        put("displayName", a.displayName)
+                        put("email", email)
+                        put("token", token)
+                        put("tokenId", "t_" + token.take(6))
+                        put("emailVerified", false)
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * `mobile.hello {accountToken}` from a phone that is not paired:
+     * `mobile.ready {signedIn:true, paired:false}`, or a close with 4401 (seen
+     * as a [WidgetRelayEvent.Connection] not connected, `signedIn` false) when
+     * the token does not work.
+     */
+    fun connectUnpaired(accountToken: String) {
+        if (connected) return
+        if (accountToken !in accountTokens) {
+            emit(WidgetRelayEvent.Connection(false, signedIn = false))
+            return
+        }
+        paired = false
+        signedIn = true
+        sessionToken = accountToken
+        connected = true
+        emit(WidgetRelayEvent.Connection(true, signedIn = true))
     }
 
     fun disconnect() {
@@ -179,6 +243,8 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         if (reqId == null || reqId.length > 64) return
         failNext[type]?.removeFirstOrNull()?.let { return toPhone(error(it, reqId)) }
         if (type.startsWith("mobile.account.")) return account(type, frame, reqId)
+        // Without a pairing the session carries account frames only: pair on a new connection.
+        if (!paired) return toPhone(error(if (type.startsWith("mobile.pair")) "unsupported" else "not_found", reqId))
         if (!signedIn) return toPhone(error("signed_out", reqId))
         when (type) {
             "mobile.widgets.sync" -> sync(frame, reqId)

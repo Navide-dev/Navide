@@ -207,6 +207,13 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) }
         // A sign-out the relay did not hear is told now, on the session that carried its token.
         if (e is WidgetRelayEvent.Connection && e.connected) viewModelScope.launch(Dispatchers.IO) { cloudAccount.logOutPending() }
+        // 4401 on a session without pairing: the account token no longer works.
+        if (e is WidgetRelayEvent.Connection && !e.connected && e.signedIn == false) {
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { cloudAccount.tokenRejected() }
+                cloudChanged()
+            }
+        }
     }
 
     /** The widget sync as data (quota, no key from this account…); no screen shows the new parts yet. */
@@ -214,7 +221,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** This phone's own Navide Cloud sign-in, apart from the pairing. */
-    private val cloudAccount = CloudAccount(createCloudTransport(widgetRelay), store) {
+    private val cloudAccount: CloudAccount = CloudAccount(createCloudTransport(transport as? ServerTransport) { cloudAccount.accountToken }, store) {
         stopWidgetSync()
         forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys)
     }
@@ -260,6 +267,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 runWidgetSync()
             } else {
                 phase = Phase.Unpaired
+                logOutPending()
             }
             sendUnpair()
         }
@@ -485,6 +493,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             replies = emptyList()
             settingsControl.clear()
             phase = Phase.Unpaired
+            logOutPending()
         }
     }
 
@@ -571,16 +580,25 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CloudException) {
                 e.error
             }
-            val signedOut = cloud != null && cloudAccount.credential == null
-            cloud = cloudAccount.credential
             cloudBusy = false
-            runWidgetSync()
-            if (signedOut) {
-                reloadAgentWidgets()
-                refreshAgentWidgets(getApplication())
-            }
+            cloudChanged()
             done(error)
         }
+    }
+
+    private fun cloudChanged() {
+        val signedOut = cloud != null && cloudAccount.credential == null
+        cloud = cloudAccount.credential
+        runWidgetSync()
+        if (signedOut) {
+            reloadAgentWidgets()
+            refreshAgentWidgets(getApplication())
+        }
+    }
+
+    /** Not paired: a sign-out the relay did not hear goes on a session of the account's own. */
+    private fun logOutPending() {
+        viewModelScope.launch(Dispatchers.IO) { cloudAccount.logOutPending() }
     }
 
     fun cloudSignIn(email: String, password: String, done: (CloudError?) -> Unit) = cloudCall({ cloudAccount.signIn(email, password) }, done)

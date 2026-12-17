@@ -1,5 +1,6 @@
 package dev.navide.mobile
 
+import dev.navide.mobile.cloud.AccountCloudTransport
 import dev.navide.mobile.cloud.CloudAccount
 import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudError
@@ -12,6 +13,7 @@ import dev.navide.mobile.cloud.cloudErrorMessage
 import dev.navide.mobile.cloud.forgetAccountWidgets
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.FakeWidgetRelay
+import dev.navide.mobile.widgets.WidgetRelayEvent
 import dev.navide.mobile.widgets.WIDGET_SYNC_STATE
 import dev.navide.mobile.widgets.WidgetResyncStatus
 import java.io.File
@@ -465,6 +467,127 @@ class CloudAccountTest {
         // And no code of the app can send one.
         val src = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         for (f in src.walkTopDown().filter { it.extension == "kt" }) assertFalse(f.name, f.readText().contains("auth.hello"))
+    }
+
+    // A phone that is not paired
+
+    private class Unpaired(val relay: FakeWidgetRelay, val store: FakeStore = FakeStore(), forget: suspend () -> Unit = {}) {
+        /** False: the relay cannot be reached. */
+        var online = true
+        val events = mutableListOf<WidgetRelayEvent.Connection>()
+        lateinit var account: CloudAccount
+
+        init {
+            relay.subscribe { if (it is WidgetRelayEvent.Connection) events += it }
+            account = CloudAccount(
+                AccountCloudTransport(
+                    relay,
+                    paired = { false },
+                    authLogin = { e, p -> if (online) relay.authLogin(e, p) else throw java.io.IOException() },
+                    openSession = { if (online) relay.connectUnpaired(it) },
+                    accountToken = { account.accountToken },
+                    timeoutMs = 200,
+                ),
+                store,
+                forget,
+            )
+        }
+    }
+
+    private fun unpairedRelay() = FakeWidgetRelay().apply {
+        signedIn = false
+        register("a@example.com", password)
+    }
+
+    @Test
+    fun anUnpairedPhoneSignsInWithAuthLoginThenSaysHelloWithItsToken() = runBlocking<Unit> {
+        val u = Unpaired(unpairedRelay())
+        u.relay.failNext("auth.login", "RATE_LIMITED")
+        expectError(CloudError.TooManyTries) { u.account.signIn("a@example.com", password) }
+        expectError(CloudError.Rejected) { u.account.signIn("a@example.com", "nope") }
+        assertFalse(u.relay.connected)
+
+        u.account.signIn("a@example.com", password)
+
+        assertEquals(listOf("a@example.com", "a@example.com", "a@example.com"), u.relay.authLogins)
+        assertTrue(u.relay.connected)
+        assertFalse(u.relay.paired)
+        assertEquals("the status went on the session the token opened", listOf("mobile.account.status"), u.relay.received.map { it["type"]!!.jsonPrimitive.content })
+        assertTrue(u.account.signedIn)
+        assertTrue(u.relay.tokenValid(u.store.saved!!.token))
+    }
+
+    @Test
+    fun anUnpairedHelloWithTheAccountTokenIsReadyAndSignedIn() = runBlocking<Unit> {
+        val u = Unpaired(unpairedRelay())
+        u.account.signIn("a@example.com", password)
+        u.relay.disconnect()
+        u.events.clear()
+        u.relay.connectUnpaired(u.account.accountToken!!)
+        assertEquals(listOf(WidgetRelayEvent.Connection(true, signedIn = true)), u.events)
+        assertFalse(u.relay.paired)
+    }
+
+    @Test
+    fun widgetFramesOnAnUnpairedSessionGetNotFound() = runBlocking<Unit> {
+        val u = Unpaired(unpairedRelay())
+        u.account.signIn("a@example.com", password)
+        val answers = mutableListOf<JsonObject>()
+        u.relay.subscribe { if (it is WidgetRelayEvent.Frame) answers += it.frame }
+        u.relay.send(obj("type" to "mobile.widgets.sync", "reqId" to "s1", "cursor" to 0))
+        u.relay.send(obj("type" to "mobile.widget.remove", "reqId" to "s2"))
+        u.relay.send(obj("type" to "mobile.pair.redeem", "reqId" to "s3"))
+        assertEquals(listOf("not_found", "not_found", "unsupported"), answers.map { it["code"]!!.jsonPrimitive.content })
+    }
+
+    @Test
+    fun a4401MeansSignedOut() = runBlocking<Unit> {
+        var forgot = 0
+        val u = Unpaired(unpairedRelay(), forget = { forgot++ })
+        u.account.signIn("a@example.com", password)
+        val issued = u.store.saved!!.token
+        u.relay.disconnect()
+        u.relay.revokeToken(issued)
+
+        // The relay closes the hello with 4401.
+        u.events.clear()
+        u.relay.connectUnpaired(issued)
+        assertEquals(listOf(WidgetRelayEvent.Connection(false, signedIn = false)), u.events)
+        u.account.tokenRejected()
+        assertFalse(u.account.signedIn)
+        assertNull(u.store.saved)
+        assertNull(u.account.accountToken)
+        assertEquals(1, forgot)
+
+        // Signing out with a token the relay refuses: nothing left pending.
+        val v = Unpaired(unpairedRelay())
+        v.account.signIn("a@example.com", password)
+        v.relay.disconnect()
+        v.relay.revokeToken(v.store.saved!!.token)
+        v.account.signOut()
+        assertFalse(v.account.signedIn)
+        assertNull(v.store.pendingLogout)
+    }
+
+    @Test
+    fun aPendingLogoutGoesOnAnUnpairedSession() = runBlocking<Unit> {
+        val u = Unpaired(unpairedRelay())
+        u.account.signIn("a@example.com", password)
+        val issued = u.store.saved!!.token
+        u.relay.disconnect()
+        u.online = false
+
+        u.account.signOut()
+        assertFalse(u.account.signedIn)
+        assertEquals(issued, u.store.pendingLogout)
+
+        u.online = true
+        val before = u.relay.received.size
+        u.account.logOutPending()
+        assertFalse(u.relay.paired)
+        assertEquals(listOf("mobile.account.logout"), u.relay.received.drop(before).map { it["type"]!!.jsonPrimitive.content })
+        assertFalse(u.relay.tokenValid(issued))
+        assertNull(u.store.pendingLogout)
     }
 
     // The token stays in the store

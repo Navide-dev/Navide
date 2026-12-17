@@ -166,6 +166,15 @@ class CloudAccount(
         e.signedOut
     }
 
+    /**
+     * The relay closed a session without pairing with 4401: the token no
+     * longer works. Signed out here, with nothing left to log out.
+     */
+    suspend fun tokenRejected() {
+        store.clearPendingLogout()
+        if (credential != null) clear()
+    }
+
     /** Deletes the account for good. A wrong password throws [CloudError.Rejected] and changes nothing. */
     suspend fun deleteAccount(password: String) {
         credential ?: return

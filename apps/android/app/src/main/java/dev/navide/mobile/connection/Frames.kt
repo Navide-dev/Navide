@@ -248,6 +248,12 @@ fun helloFrame(phoneId: String, token: String, locale: String, accountToken: Str
     if (accountToken != null) put("accountToken", accountToken)
 }.toString()
 
+/** A phone that is not paired: a session for its account frames only. */
+fun accountHelloFrame(accountToken: String): String = buildJsonObject {
+    put("type", "mobile.hello")
+    put("accountToken", accountToken)
+}.toString()
+
 fun settingsListFrame(reqId: String, deviceId: String): String = buildJsonObject {
     put("type", "mobile.settings.list")
     put("reqId", reqId)
