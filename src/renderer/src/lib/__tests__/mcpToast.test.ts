@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useNotify } from '@navide/plugin-ui/foundation'
+import { setErrorToastListener, useNotify } from '@navide/plugin-ui/foundation'
 import { dismissMcpToast, MCP_TOAST_MS, mcpToastKey, showMcpToast } from '../mcpToast'
 
 const notify = useNotify()
@@ -16,26 +16,37 @@ describe('mcpToast', () => {
   })
 
   it('keeps one toast per pane when the event repeats', () => {
-    showMcpToast(notify, 'p1', 'Not connected', 'first', reconnect)
-    showMcpToast(notify, 'p1', 'Disconnected', 'second', reconnect)
-    showMcpToast(notify, 'p2', 'Not connected', 'other pane', reconnect)
+    showMcpToast(notify, 'p1', 'Not connected', 'first', reconnect, 'pane.terminal.mcp-never-connected-title')
+    showMcpToast(notify, 'p1', 'Disconnected', 'second', reconnect, 'pane.terminal.mcp-never-connected-title')
+    showMcpToast(notify, 'p2', 'Not connected', 'other pane', reconnect, 'pane.terminal.mcp-never-connected-title')
     expect(mcpToasts('p1').map((t) => t.message)).toEqual(['second'])
     expect(mcpToasts('p2')).toHaveLength(1)
   })
 
   it('goes at once when the pane connects, leaving other panes alone', () => {
-    showMcpToast(notify, 'p1', 'Not connected', 'body', reconnect)
-    showMcpToast(notify, 'p2', 'Not connected', 'body', reconnect)
+    showMcpToast(notify, 'p1', 'Not connected', 'body', reconnect, 'pane.terminal.mcp-never-connected-title')
+    showMcpToast(notify, 'p2', 'Not connected', 'body', reconnect, 'pane.terminal.mcp-never-connected-title')
     dismissMcpToast(notify, 'p1')
     expect(mcpToasts('p1')).toHaveLength(0)
     expect(mcpToasts('p2')).toHaveLength(1)
     dismissMcpToast(notify, 'p1') // nothing left to dismiss: a no-op
   })
 
+  it('names its key to the error ledger, so the chat says what happened', () => {
+    const keys: (string | undefined)[] = []
+    setErrorToastListener((_message, _title, report) => { keys.push(report?.key) })
+    try {
+      showMcpToast(notify, 'p1', 'Disconnected', 'body', reconnect, 'pane.terminal.mcp-disconnected-title')
+    } finally {
+      setErrorToastListener(null)
+    }
+    expect(keys).toEqual(['pane.terminal.mcp-disconnected-title'])
+  })
+
   it('always times out on its own', () => {
     vi.useFakeTimers()
     expect(MCP_TOAST_MS).toBeGreaterThan(0)
-    showMcpToast(notify, 'p1', 'Not connected', 'body', reconnect)
+    showMcpToast(notify, 'p1', 'Not connected', 'body', reconnect, 'pane.terminal.mcp-never-connected-title')
     vi.advanceTimersByTime(MCP_TOAST_MS)
     expect(mcpToasts('p1')).toHaveLength(0)
   })
