@@ -1746,6 +1746,7 @@
    "agentTeam.idleReclaim": "Libérer les CLI inactives",
    "agentTeam.idleReclaimMinutes": "Libérer après",
    "agentTeam.resumeBehavior": "Reprendre les conversations à l’ouverture",
+   "agentTeam.resumeMenuAuto": "Quand un panneau est réveillé automatiquement",
    "agentTeam.restoreScope": "Portée de la reprise",
    "agentTeam.resumeInterruptedOnLaunch": "Reprendre les panes en cours après le redémarrage de Navide",
    "agentTeam.resumeConcurrency": "Limite de reprises simultanées",
@@ -1761,6 +1762,11 @@
     "always": "Toujours reprendre",
     "never": "Toujours repartir de zéro",
     "ask": "Demander à chaque fois"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Me demander à chaque fois",
+    "summary": "Reprendre depuis le résumé",
+    "full": "Reprendre la session complète"
    },
    "agentTeam.restoreScope": {
     "single": "Une seule CLI",

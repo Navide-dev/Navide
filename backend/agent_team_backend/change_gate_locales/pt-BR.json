@@ -1746,6 +1746,7 @@
    "agentTeam.idleReclaim": "Recuperar CLIs ociosas",
    "agentTeam.idleReclaimMinutes": "Recuperar após",
    "agentTeam.resumeBehavior": "Retomar conversas ao abrir",
+   "agentTeam.resumeMenuAuto": "Quando um painel é acordado automaticamente",
    "agentTeam.restoreScope": "Escopo da retomada",
    "agentTeam.resumeInterruptedOnLaunch": "Retomar painéis em andamento depois de reiniciar o Navide",
    "agentTeam.resumeConcurrency": "Limite de retomadas simultâneas",
@@ -1761,6 +1762,11 @@
     "always": "Sempre retomar",
     "never": "Sempre começar do zero",
     "ask": "Perguntar toda vez"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Perguntar sempre",
+    "summary": "Retomar pelo resumo",
+    "full": "Retomar a sessão completa"
    },
    "agentTeam.restoreScope": {
     "single": "Uma CLI",

@@ -1296,6 +1296,7 @@
    "agentTeam.idleReclaim": "유휴 CLI 회수",
    "agentTeam.idleReclaimMinutes": "회수까지 걸리는 시간",
    "agentTeam.resumeBehavior": "열 때 대화 재개",
+   "agentTeam.resumeMenuAuto": "자동으로 깨울 때 이어가는 방식",
    "agentTeam.restoreScope": "재개 범위",
    "agentTeam.resumeInterruptedOnLaunch": "Navide를 다시 시작한 뒤 작업 중이던 pane 재개",
    "agentTeam.resumeConcurrency": "동시 재개 한도",
@@ -1311,6 +1312,11 @@
     "always": "항상 재개",
     "never": "항상 새로 시작",
     "ask": "매번 묻기"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "매번 묻기",
+    "summary": "요약에서 자동으로 이어가기",
+    "full": "전체 세션을 자동으로 이어가기"
    },
    "agentTeam.restoreScope": {
     "single": "CLI 하나",

@@ -1746,6 +1746,7 @@
    "agentTeam.idleReclaim": "CLIs im Leerlauf freigeben",
    "agentTeam.idleReclaimMinutes": "Freigeben nach",
    "agentTeam.resumeBehavior": "Unterhaltungen beim Öffnen fortsetzen",
+   "agentTeam.resumeMenuAuto": "Wenn ein Bereich automatisch geweckt wird",
    "agentTeam.restoreScope": "Umfang der Fortsetzung",
    "agentTeam.resumeInterruptedOnLaunch": "Arbeitende Bereiche nach dem Neustart von Navide fortsetzen",
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
@@ -1761,6 +1762,11 @@
     "always": "Immer fortsetzen",
     "never": "Immer neu starten",
     "ask": "Jedes Mal fragen"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Jedes Mal fragen",
+    "summary": "Aus der Zusammenfassung fortsetzen",
+    "full": "Ganze Sitzung fortsetzen"
    },
    "agentTeam.restoreScope": {
     "single": "Eine CLI",

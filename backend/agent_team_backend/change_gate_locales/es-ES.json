@@ -1746,6 +1746,7 @@
    "agentTeam.idleReclaim": "Liberar CLI inactivas",
    "agentTeam.idleReclaimMinutes": "Liberar tras",
    "agentTeam.resumeBehavior": "Reanudar conversaciones al abrir",
+   "agentTeam.resumeMenuAuto": "Al despertar un panel automáticamente",
    "agentTeam.restoreScope": "Alcance de la reanudación",
    "agentTeam.resumeInterruptedOnLaunch": "Reanudar los paneles que estaban trabajando tras reiniciar Navide",
    "agentTeam.resumeConcurrency": "Límite de reanudaciones simultáneas",
@@ -1761,6 +1762,11 @@
     "always": "Reanudar siempre",
     "never": "Empezar siempre de cero",
     "ask": "Preguntar cada vez"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Preguntarme cada vez",
+    "summary": "Retomar desde el resumen",
+    "full": "Retomar la sesión completa"
    },
    "agentTeam.restoreScope": {
     "single": "Una CLI",

@@ -378,6 +378,7 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
+import { normalizeResumeMenuAuto, resumeMenuAutoOption, RESUME_MENU_AUTO_SETTING_KEY, RESUME_MENU_AUTO_WINDOW_MS } from './lib/resumeMenuAuto'
 import { RESTORE_ANSWER_EVENT, createRestoreAnswers, parseRestoreAnswer } from './lib/restoreScopeAnswers'
 import { registryBusy } from './lib/paneBusyReport'
 import {
@@ -5417,6 +5418,7 @@ function pollAwaitingPanes(): void {
     try {
       const screen = ref.readScreenTail(AWAITING_SCREEN_LINES) as unknown as string
       syncPaneAccountMismatch(pane, screenKey, screen)
+      syncPaneResumeMenu(pane, screenKey, screen)
       // The account dialog reads as awaiting whichever way it is drawn, so
       // its header, the busy report and cli_get_status show the pane waiting
       // - except while Navide is answering it itself.
@@ -7973,6 +7975,41 @@ function resumeTypingHeld(pane: ActivePane): boolean {
   if (verdict.promptSince) resumePromptSince.set(pane.id, verdict.promptSince)
   else resumePromptSince.delete(pane.id)
   return verdict.hold
+}
+
+/** Panes Navide opened on its own (a message, a schedule, a chat's wake), by
+ *  when: Claude Code's resume menu right after is answered as the user chose
+ *  (lib/resumeMenuAuto). A pane the user opens is never in it. */
+const autoOpenedAt = new Map<string, number>()
+
+function noteAutoOpened(paneId: string): void {
+  autoOpenedAt.set(paneId, Date.now())
+}
+
+/** Answer the resume menu once, on a pane opened automatically within
+ *  RESUME_MENU_AUTO_WINDOW_MS, unless the user chose to be asked. */
+function syncPaneResumeMenu(pane: ActivePane, screenKey: string, screen: string): void {
+  const at = autoOpenedAt.get(pane.id)
+  if (at === undefined) return
+  if (Date.now() - at > RESUME_MENU_AUTO_WINDOW_MS) {
+    autoOpenedAt.delete(pane.id)
+    return
+  }
+  if (screenKey !== 'claude' || !screenShowsResumeMenu(screen)) return
+  autoOpenedAt.delete(pane.id) // one try: a menu still up afterwards is the user's
+  const mode = normalizeResumeMenuAuto(settingsGet<string | null>(RESUME_MENU_AUTO_SETTING_KEY, null))
+  const options = parseMenuOptions(screen)
+  const option = resumeMenuAutoOption(mode, options)
+  if (option === null) return
+  void invokeCommand('ui.pane.sendKeys', {
+    paneId: pane.id,
+    answer: { kind: 'question', option },
+    expected: { prompt: awaitingPromptText(screen), options },
+  }).then((r) => {
+    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu answered (${mode}, option ${option}): ${JSON.stringify(r)}`)
+  }).catch((e) => {
+    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu not answered: ${e instanceof Error ? e.message : String(e)}`)
+  })
 }
 
 /** Keep pane.accountMismatch in step with Claude Code's dialog on screen; a
@@ -15404,6 +15441,7 @@ async function openPlaceholderForMessage(
     throw err
   }
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
+  if (opened?.realized && reason !== 'already-open') noteAutoOpened(opened.id)
   if (release) {
     if (opened?.realized) void waitForPanePrepSettled(opened.id).finally(release)
     else release()
@@ -15440,6 +15478,8 @@ registerCommand('ui.pane.open', async (args) => {
   }
   const reason = await realizeRestoredPane(paneId, false, { explicit: true, requireResume: required })
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
+  // Asked by the backend for a chat's message or wake, or an agent: not the user's own open.
+  if (opened?.realized && reason !== 'already-open') noteAutoOpened(opened.id)
   return paneOpenAnswer({ paneId: opened?.id ?? paneId, reason, realized: opened?.realized === true,
     requireResume: required, launchedSessionId: opened?.launchedSessionId })
 })

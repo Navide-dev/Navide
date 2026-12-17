@@ -1296,6 +1296,7 @@
    "agentTeam.idleReclaim": "Thu hồi CLI rảnh",
    "agentTeam.idleReclaimMinutes": "Thu hồi sau",
    "agentTeam.resumeBehavior": "Tiếp tục cuộc trò chuyện khi mở",
+   "agentTeam.resumeMenuAuto": "Khi khung được đánh thức tự động",
    "agentTeam.restoreScope": "Phạm vi tiếp tục",
    "agentTeam.resumeInterruptedOnLaunch": "Tiếp tục các pane đang làm việc sau khi khởi động lại Navide",
    "agentTeam.resumeConcurrency": "Giới hạn tiếp tục cùng lúc",
@@ -1311,6 +1312,11 @@
     "always": "Luôn tiếp tục",
     "never": "Luôn bắt đầu mới",
     "ask": "Hỏi mỗi lần"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Luôn hỏi tôi",
+    "summary": "Tiếp tục từ bản tóm tắt",
+    "full": "Tiếp tục toàn bộ phiên"
    },
    "agentTeam.restoreScope": {
     "single": "Một CLI",
