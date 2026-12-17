@@ -19,6 +19,8 @@ struct RootView: View {
                 #if DEBUG
                 if LaunchOptions.widgetPreview {
                     WidgetPreview()
+                } else if let dir = LaunchOptions.agentWidgetFixtures {
+                    AgentWidgetPreview(directory: dir)
                 } else {
                     PairedView()
                 }
@@ -48,6 +50,8 @@ private struct PairedView: View {
     @SceneStorage("navide.tab") private var tab: Tab = .panes
     /// The pane open in the panes tab, by paneKey.
     @State private var path: [String] = []
+    /// Where the settings tab has gone (agent widgets).
+    @State private var settingsPath: [SettingsRoute] = []
     /// The tab bar steps aside while the keyboard is up, so the composer stays right above it.
     @State private var keyboardUp = false
 
@@ -74,8 +78,14 @@ private struct PairedView: View {
             .badge(model.events.count)
             .tag(Tab.notifications)
 
-            NavigationStack {
+            NavigationStack(path: $settingsPath) {
                 SettingsView().withBanner(model.latest, open: open).tabBar(hidden: keyboardUp)
+                    .navigationDestination(for: SettingsRoute.self) { route in
+                        switch route {
+                        case .agentWidgets: AgentWidgetsView()
+                        case .agentWidget(let id): AgentWidgetPage(id: id)
+                        }
+                    }
             }
             .tabItem { Label(L("tabs_settings"), systemImage: "gearshape") }
             .badge(model.waitingConfirms())
@@ -97,14 +107,26 @@ private struct PairedView: View {
             if !Task.isCancelled { model.dismissLatest() }
         }
         #if DEBUG
-        .onAppear { if let t = LaunchOptions.tab { tab = t } }
+        .onAppear {
+            if let t = LaunchOptions.tab { tab = t }
+            if let dir = LaunchOptions.seedAgentWidgets { seedAgentWidgets(dir, by: model.credential?.desktops.first?.deviceId) }
+            if LaunchOptions.agentWidgetsList { tab = .settings; settingsPath = [.agentWidgets] }
+            if let link = LaunchOptions.openLink { model.openLink = link }
+        }
         #endif
         .onChange(of: model.openLink) { _, url in
-            // A widget was tapped: open its pane, or the overview.
+            // A widget was tapped: open its pane, its own page, the notifications, or the overview.
             guard let url else { return }
             model.openLink = nil
-            tab = .panes
-            path = WidgetLink.paneKey(from: url).map { [$0] } ?? []
+            if url.host == "widget", let id = url.pathComponents.dropFirst().first {
+                tab = .settings
+                settingsPath = [.agentWidgets, .agentWidget(id)]
+            } else if url.host == "notifications" {
+                tab = .notifications
+            } else {
+                tab = .panes
+                path = WidgetLink.paneKey(from: url).map { [$0] } ?? []
+            }
         }
         #if DEBUG
         .onChange(of: model.roster) { _, roster in

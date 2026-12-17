@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "x",
+  "title": "x",
+  "layouts": {
+    "small": {
+      "type": "text",
+      "bind": "$.items.length > 0"
+    }
+  }
+}

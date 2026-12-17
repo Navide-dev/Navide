@@ -1,0 +1,191 @@
+import SwiftUI
+import WidgetKit
+
+/// Where the Settings tab can go beyond its own list.
+enum SettingsRoute: Hashable {
+    case agentWidgets
+    case agentWidget(String)
+}
+
+/// A widget this phone holds, for the list and the widget's page.
+struct HeldAgentWidget: Identifiable {
+    let id: String
+    let title: String
+    let parse: AgentWidgetParse
+    let meta: AgentWidgetMeta?
+
+    static func all(_ store: AgentWidgetStore = AgentWidgetStore()) -> [HeldAgentWidget] {
+        store.all().compactMap { parse in
+            switch parse {
+            case .widget(let w): return HeldAgentWidget(id: w.id, title: w.title, parse: parse, meta: store.meta(w.id))
+            case .needsUpdate(let id, let title): return HeldAgentWidget(id: id, title: title, parse: parse, meta: store.meta(id))
+            case .invalid: return nil
+            }
+        }
+        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    var data: WJSON {
+        guard case .widget(let w) = parse else { return .object([:]) }
+        return w.dataInForce(now: Int64(Date().timeIntervalSince1970 * 1000), kvValue: AgentWidgetStore().kvValue(w.dataRef))
+    }
+
+    var sizes: [AgentWidgetSize] {
+        guard case .widget(let w) = parse else { return [.small] }
+        return AgentWidgetSize.allCases.filter { w.layouts[$0] != nil }
+    }
+}
+
+/// Removes a widget from this phone and from the home screen.
+func removeAgentWidget(_ id: String) {
+    AgentWidgetStore().remove(id)
+    WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind)
+}
+
+private func agentWidgetSource(_ meta: AgentWidgetMeta?, _ desktops: [PairedDesktop]) -> String? {
+    let computer = meta?.by.flatMap { by in desktops.first { $0.deviceId == by }?.deviceName }
+    let parts = [computer, meta?.agent].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+}
+
+private func agentWidgetUpdated(_ meta: AgentWidgetMeta?) -> String? {
+    guard let ms = meta?.updatedAt else { return nil }
+    let f = RelativeDateTimeFormatter()
+    f.locale = appLocale
+    f.unitsStyle = .full
+    return L("agentWidgets_updated", f.localizedString(for: Date(timeIntervalSince1970: Double(ms) / 1000), relativeTo: .now))
+}
+
+/// Settings → Agent widgets: every widget agents made, by title, removable.
+struct AgentWidgetsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var held: [HeldAgentWidget] = HeldAgentWidget.all()
+
+    var body: some View {
+        let desktops = model.credential?.desktops ?? []
+        List {
+            Section {
+                if held.isEmpty {
+                    Text(L("agentWidgets_empty")).foregroundStyle(.secondary)
+                }
+                ForEach(held) { w in
+                    NavigationLink(value: SettingsRoute.agentWidget(w.id)) {
+                        HStack(spacing: 12) {
+                            AgentWidgetThumbnail(widget: w)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: w.title)
+                                if let source = agentWidgetSource(w.meta, desktops) {
+                                    Text(verbatim: source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                if let updated = agentWidgetUpdated(w.meta) {
+                                    Text(updated).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .swipeActions {
+                        Button(L("agentWidgets_removeConfirm"), role: .destructive) {
+                            removeAgentWidget(w.id)
+                            held = HeldAgentWidget.all()
+                        }
+                    }
+                }
+            } footer: {
+                Text(L("agentWidgets_footer"))
+            }
+        }
+        .navigationTitle(L("settings_local_agent_widgets"))
+        .onAppear { held = HeldAgentWidget.all() }
+    }
+}
+
+/// A widget's face, scaled down to a list row.
+private struct AgentWidgetThumbnail: View {
+    let widget: HeldAgentWidget
+
+    var body: some View {
+        let size = widget.sizes.contains(.small) ? AgentWidgetSize.small : widget.sizes.first ?? .small
+        let wide = size == .medium
+        AgentWidgetView(parse: widget.parse, size: size, data: widget.data)
+            .padding(16)
+            .frame(width: wide ? 364 : 170, height: 170)
+            .background(Color(.systemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+            .scaleEffect(wide ? 0.18 : 0.38)
+            .frame(width: 64, height: 64)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A widget's own page: its faces, where it came from, and Remove.
+struct AgentWidgetPage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+    @State private var asking = false
+
+    var body: some View {
+        let desktops = model.credential?.desktops ?? []
+        if let w = HeldAgentWidget.all().first(where: { $0.id == id }) {
+            List {
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(w.sizes, id: \.self) { s in
+                                VStack(spacing: 6) {
+                                    AgentWidgetView(parse: w.parse, size: s, data: w.data)
+                                        .padding(s == .lockRect ? 4 : 16)
+                                        .frame(width: s == .small ? 150 : s == .medium ? 320 : 160, height: s == .lockRect ? 70 : 150)
+                                        .background(s == .lockRect ? AnyShapeStyle(Color.black.opacity(0.08)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
+                                                    in: RoundedRectangle(cornerRadius: s == .lockRect ? 12 : 20))
+                                    Text(L(s == .small ? "agentWidgets_size_small" : s == .medium ? "agentWidgets_size_medium" : "agentWidgets_size_lock"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                let computer = w.meta?.by.flatMap { by in desktops.first { $0.deviceId == by }?.deviceName }
+                if computer != nil || w.meta?.agent != nil || w.meta != nil {
+                    Section {
+                        if let computer { LabeledContent(L("agentWidgets_from"), value: computer) }
+                        if let agent = w.meta?.agent { LabeledContent(L("agentWidgets_agent"), value: agent) }
+                        if let ms = w.meta?.updatedAt {
+                            LabeledContent(L("agentWidgets_updatedAt"), value: updatedAt(ms))
+                        }
+                    }
+                }
+                Section {
+                    Button(L("agentWidgets_remove"), role: .destructive) { asking = true }
+                } footer: {
+                    Text(L("agentWidgets_removeNote"))
+                }
+            }
+            .navigationTitle(w.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .confirmationDialog(L("agentWidgets_removeTitle", w.title), isPresented: $asking, titleVisibility: .visible) {
+                Button(L("agentWidgets_removeConfirm"), role: .destructive) {
+                    removeAgentWidget(w.id)
+                    dismiss()
+                }
+            } message: {
+                Text(L("agentWidgets_removeMessage"))
+            }
+            #if DEBUG
+            .onAppear { if LaunchOptions.agentWidgetRemove { LaunchOptions.agentWidgetRemove = false; asking = true } }
+            #endif
+        } else {
+            Text(L("agentWidgets_gone")).foregroundStyle(.secondary)
+        }
+    }
+
+    private func updatedAt(_ ms: Int64) -> String {
+        let f = DateFormatter()
+        f.locale = appLocale
+        f.dateStyle = .short
+        f.timeStyle = .short
+        f.doesRelativeDateFormatting = true
+        return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
+    }
+}
