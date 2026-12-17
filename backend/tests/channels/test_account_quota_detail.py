@@ -73,11 +73,81 @@ def test_a_stale_reading_is_marked_as_the_buttons_mark_it() -> None:
     assert "second.user · 5 小時剩 ~97%（45 分後重置）・每週剩 ~81%（12/20（週日）21:30 重置）" in menus.body(menu, now=NOW)
 
 
-def test_the_buttons_keep_the_short_figure() -> None:
+def _labels(menus: am.AccountMenus, menu: am.Menu, now: datetime = NOW) -> list[str]:
+    _body, rows = menus.render(menu, now=now)
+    return [label for row in rows for label, _ in row]
+
+
+def test_a_button_shows_when_the_deciding_window_resets() -> None:
+    # 12-17: the user asked to see on the buttons when each account's quota comes back.
+    # second.user: five-hour 97%, weekly 81% -> the weekly window decides, reset another day.
     menus, menu = _menu()
-    _body, rows = menus.render(menu)
-    labels = [label for row in rows for label, _ in row]
-    assert labels[:2] == ["second.user · ~97%", "Account 3 · —"]
+    assert _labels(menus, menu)[:2] == ["second.user · ~81% · 12/20 21:30 重置", "Account 3 · —"]
+
+
+def test_a_reset_later_today_shows_the_clock_alone() -> None:
+    rows = [{"id": "a", "label": "Work", "remaining": 72, "active": True, "windows": []},
+            {"id": "b", "label": "neil", "remaining": 32, "windows": [
+                {"kind": "session", "remaining": 32, "resetsAt": "2026-12-14T10:40:00Z"},
+                {"kind": "weekly", "remaining": 80, "resetsAt": "2026-12-18T01:00:00Z"}]}]
+    menus, menu = _menu(rows=rows)
+    assert _labels(menus, menu)[0] == "neil · 32% · 18:40 重置"
+    menus, menu = _menu("en-US", rows=rows)
+    assert _labels(menus, menu)[0] == "neil · 32% · resets 6:40 PM"
+
+
+def test_the_weekly_window_alone_shows_its_date() -> None:
+    # The 12-17 reading: weekly used up, no five-hour window.
+    rows = [{"id": "a", "label": "Work", "remaining": 72, "active": True, "windows": []},
+            {"id": "b", "label": "navide.sponsor", "remaining": 0, "windows": [
+                {"kind": "weekly", "remaining": 0, "resetsAt": "2026-12-18T04:00:00Z"},
+                {"kind": "weekly-model", "remaining": 100, "resetsAt": "2026-12-18T04:00:00Z", "label": "Fable"}]}]
+    menus, menu = _menu(rows=rows)
+    assert _labels(menus, menu)[0] == "navide.sponsor · 0% · 12/18 12:00 重置"
+    menus, menu = _menu("de-DE", rows=rows)
+    assert _labels(menus, menu)[0] == "navide.sponsor · 0% · neu ab 18.12. 12:00"
+
+
+def test_a_tie_takes_the_later_reset() -> None:
+    rows = [{"id": "a", "label": "Work", "remaining": 72, "active": True, "windows": []},
+            {"id": "b", "label": "neil", "remaining": 0, "windows": [
+                {"kind": "session", "remaining": 0, "resetsAt": "2026-12-14T02:00:00Z"},
+                {"kind": "weekly", "remaining": 0, "resetsAt": "2026-12-16T02:00:00Z"}]}]
+    menus, menu = _menu(rows=rows)
+    assert _labels(menus, menu)[0] == "neil · 0% · 12/16 10:00 重置"
+
+
+def test_a_passed_reset_waits_for_a_fresh_reading() -> None:
+    rows = [{"id": "a", "label": "Work", "remaining": 72, "active": True, "windows": []},
+            {"id": "b", "label": "neil", "remaining": 0, "windows": [
+                {"kind": "weekly", "remaining": 0, "resetsAt": "2026-12-13T23:00:00Z"}]}]
+    menus, menu = _menu(rows=rows)
+    assert _labels(menus, menu)[0] == "neil · ~0% · 已重置，待更新"
+
+
+def test_no_reset_time_keeps_the_short_figure() -> None:
+    rows = [{"id": "a", "label": "Work", "remaining": 72, "active": True, "windows": []},
+            {"id": "b", "label": "neil", "remaining": 32, "windows": [
+                {"kind": "session", "remaining": 32, "resetsAt": None}]},
+            {"id": "c", "label": "gone", "remaining": 50, "signedOut": True, "windows": [
+                {"kind": "session", "remaining": 50, "resetsAt": "2026-12-14T10:40:00Z"}]}]
+    menus, menu = _menu(rows=rows)
+    assert _labels(menus, menu)[:2] == ["neil · 32%", "gone · 尚未登入"]
+
+
+def test_a_long_name_is_cut_so_the_time_stays() -> None:
+    rows = [{"id": "a", "label": "Work", "remaining": 72, "active": True, "windows": []},
+            {"id": "b", "label": "a-very-long-account-name-indeed", "remaining": 0, "windows": [
+                {"kind": "weekly", "remaining": 0, "resetsAt": "2026-12-18T04:00:00Z"}]}]
+    menus, menu = _menu(rows=rows)
+    label = _labels(menus, menu)[0]
+    assert label == "a-very-long-accou… · 0% · 12/18 12:00 重置" and len(label) <= am.BUTTON_MAX
+
+
+@pytest.mark.parametrize("lang", sorted(am.STRINGS))
+def test_every_language_words_the_button_reset(lang: str) -> None:
+    assert "{when}" in am.STRINGS[lang]["b_reset"] and am.STRINGS[lang]["b_reset_due"]
+    assert lang in am._BUTTON_TIME
 
 
 def test_a_long_list_is_cut_to_the_message_limit() -> None:
