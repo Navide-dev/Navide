@@ -1053,6 +1053,20 @@
     "{n} Arbeitsbereich aus „Zuletzt verwendet“ entfernen",
     "{n} Arbeitsbereiche aus „Zuletzt verwendet“ entfernen"
    ]
+  ],
+  "share.create": [
+   "ein Dokument per Link freigeben",
+   [
+    "{n} Dokument per Link freigeben",
+    "{n} Dokumente per Link freigeben"
+   ]
+  ],
+  "share.revoke": [
+   "einen Freigabelink widerrufen",
+   [
+    "{n} Freigabelink widerrufen",
+    "{n} Freigabelinks widerrufen"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1284,7 +1298,9 @@
   "pane.unmute": "Benachrichtigungen von Bereichen wieder eingeschaltet",
   "workspace.pin": "Zuletzt verwendete Arbeitsbereiche angeheftet",
   "workspace.unpin": "Zuletzt verwendete Arbeitsbereiche gelöst",
-  "workspace.remove": "Arbeitsbereiche aus „Zuletzt verwendet“ entfernt"
+  "workspace.remove": "Arbeitsbereiche aus „Zuletzt verwendet“ entfernt",
+  "share.create": "Freigabelinks erstellt",
+  "share.revoke": "Freigabelinks widerrufen"
  },
  "_STRINGS": {
   "fallback": "Erledigt",
@@ -1530,7 +1546,12 @@
   "folder_note": "Nur aus Navide entfernt: Ordner und Dateien bleiben auf diesem Computer.",
   "leave_note": "Der installierte Build bleibt, aber Sie erhalten keine neuen Test-Builds mehr.",
   "revoke_note": "Niemand kann damit neu beitreten; Tester, die bereits beigetreten sind, behalten ihren Zugang.",
-  "promote_note": "Sendet diese Version zur Prüfung an den Navide Marketplace; nach der Freigabe kann jeder sie aus dem Marketplace installieren."
+  "promote_note": "Sendet diese Version zur Prüfung an den Navide Marketplace; nach der Freigabe kann jeder sie aus dem Marketplace installieren.",
+  "share_days": "Öffnet sich: {v} Tage",
+  "share_login": "Zum Öffnen ist eine Anmeldung nötig",
+  "share_no_login": "Ohne Anmeldung: Wer den Link hat, kann ihn öffnen",
+  "share_to_chat": "Der Link geht auch an den Direktchat, der mit diesem Bereich verbunden ist",
+  "share_outside": "Das ist ein anderes Projekt: {v}"
  },
  "_VALUES": {
   "mode": {

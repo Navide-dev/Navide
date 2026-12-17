@@ -291,6 +291,7 @@ _VERBS = {
         "scheduler.enable": "已啟用排程", "scheduler.disable": "已停用排程",
         "scheduler.run_now": "已立即執行排程", "plan.approve": "已核准計畫",
         "share.extend": "已延長分享連結", "share.purge": "已撤銷分享連結",
+        "share.create": "已建立分享連結", "share.revoke": "已撤銷分享連結",
         "account.rename": "已重新命名帳號", "account.reorder": "已調整帳號順序",
         "workspace.rename": "已修改工作區名稱", "pane.reorder": "已移動分格",
         "plugin.setting": "已修改外掛設定", "plan.pin": "已變更計畫釘選",
@@ -371,6 +372,7 @@ _VERBS = {
         "scheduler.enable": "Enabled schedules", "scheduler.disable": "Disabled schedules",
         "scheduler.run_now": "Ran schedules now", "plan.approve": "Approved plan",
         "share.extend": "Extended share links", "share.purge": "Revoked share links",
+        "share.create": "Created share links", "share.revoke": "Revoked share links",
         "account.rename": "Renamed accounts", "account.reorder": "Reordered accounts",
         "workspace.rename": "Renamed workspace", "pane.reorder": "Moved pane",
         "plugin.setting": "Changed plugin settings", "plan.pin": "Changed plan pins",
@@ -1112,6 +1114,10 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                      "en": ("extend", "a", "share link", "share links", "", "")},
     "share.purge": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),
                     "en": ("revoke", "a", "share link", "share links", "", "")},
+    "share.revoke": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),
+                     "en": ("revoke", "a", "share link", "share links", "", "")},
+    "share.create": {"zh-TW": ("用分享連結公開", "份", "文件", "", ""),
+                     "en": ("share", "a", "document", "documents", " by link", "")},
     "account.rename": {"zh-TW": ("重新命名", "個", "帳號", "", ""),
                        "en": ("rename", "an", "account", "accounts", "", "")},
     "pane.wake_elsewhere": {"zh-TW": ("喚醒", "", "這個分格", "", ""),
@@ -1765,7 +1771,8 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
 #: list their detail field by field (_FIELD_KINDS). A boolean flag field is
 #: its line alone.
 _FIELDS = {
-    "zh-TW": {"type": "類型：{v}", "action": "匯入後：{v}", "cli": "CLI：{v}", "provider": "供應商：{v}", "command": "指令：{v}",
+    # First: a share from another project is marked before anything else on its card.
+    "zh-TW": {"share_outside": "這是另一個專案：{v}", "type": "類型：{v}", "action": "匯入後：{v}", "cli": "CLI：{v}", "provider": "供應商：{v}", "command": "指令：{v}",
               "url": "位址：{v}", "env": "環境變數：{v}（值不顯示）", "headers": "標頭：{v}（值不顯示）", "schedule": "排程：{v}",
               "location": "位置：{v}", "workspace": "工作區：{v}", "description": "說明：{v}", "content": "內容：{v}",
               "members": "成員：{v}", "add": "加入：{v}", "remove": "移出：{v}", "receive": "成員收訊方式：{v}",
@@ -1786,8 +1793,10 @@ _FIELDS = {
               "recent_note": "只會從最近的工作區清單移除，資料夾和裡面的檔案都不會動。", "resume_note": "把各開關恢復成停止前的狀態，並重新啟用這次停止的 Navide 外掛。",
               "reload_note": "如果在你核准前權限或背景程式有變動，就不會重新載入。", "folder_note": "只從 Navide 移除，資料夾和裡面的檔案都會留在電腦上。",
               "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。",
-              "promote_note": "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。"},
-    "en": {"type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
+              "promote_note": "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。",
+              "share_days": "有效期限：{v} 天", "share_login": "開啟的人要先登入",
+              "share_no_login": "不用登入：拿到網址的人都能開啟", "share_to_chat": "也會把連結傳到這個分格綁定的私訊"},
+    "en": {"share_outside": "This is another project: {v}", "type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
            "command": "Command: {v}", "url": "URL: {v}", "env": "Environment variables: {v} (values hidden)",
            "headers": "Headers: {v} (values hidden)", "schedule": "Schedule: {v}", "location": "Location: {v}",
            "workspace": "Workspace: {v}", "description": "Description: {v}", "content": "Content: {v}",
@@ -1820,7 +1829,10 @@ _FIELDS = {
            "leave_note": "The installed build stays, but you will get no new test builds.",
            "revoke_note": "No one new can join with it; testers who already joined keep their access.",
            "promote_note": "Sends this version to Navide Marketplace review; once approved, anyone can install it "
-                           "from the Marketplace."},
+                           "from the Marketplace.",
+           "share_days": "Opens for: {v} days", "share_login": "Viewers must sign in to open it",
+           "share_no_login": "No sign-in: anyone with the link can open it",
+           "share_to_chat": "The link is also sent to the direct chat bound to this pane"},
 }
 #: Fixed values a detail field can carry, in the window's words.
 _VALUES = {
@@ -1874,7 +1886,7 @@ _LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.res
                  "testplace.join": "label", "app_update.settings": "label", "app_update.channel_beta": "label"}
 #: Kinds whose detail is read through _FIELDS (gated_admin_tools,
 #: gated_system_tools, plugin_admin_tools, window_admin_tools).
-_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.create", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
 #: What a masked value reads as (mcp_settings.REDACTED_SECRET).
 REDACTED = "***"
 

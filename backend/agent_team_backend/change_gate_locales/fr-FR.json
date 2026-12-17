@@ -1053,6 +1053,20 @@
     "retirer {n} espace de travail de la liste des récents",
     "retirer {n} espaces de travail de la liste des récents"
    ]
+  ],
+  "share.create": [
+   "partager un document par lien",
+   [
+    "partager {n} document par lien",
+    "partager {n} documents par lien"
+   ]
+  ],
+  "share.revoke": [
+   "révoquer un lien de partage",
+   [
+    "révoquer {n} lien de partage",
+    "révoquer {n} liens de partage"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1284,7 +1298,9 @@
   "pane.unmute": "Notifications des panes réactivées",
   "workspace.pin": "Espaces de travail récents épinglés",
   "workspace.unpin": "Espaces de travail récents désépinglés",
-  "workspace.remove": "Espaces de travail retirés de la liste des récents"
+  "workspace.remove": "Espaces de travail retirés de la liste des récents",
+  "share.create": "Liens de partage créés",
+  "share.revoke": "Liens de partage révoqués"
  },
  "_STRINGS": {
   "fallback": "Terminé",
@@ -1530,7 +1546,12 @@
   "folder_note": "Retiré de Navide uniquement : le dossier et ses fichiers restent sur cet ordinateur.",
   "leave_note": "La version installée est conservée, mais vous ne recevrez plus de nouvelles versions de test.",
   "revoke_note": "Plus personne ne peut rejoindre le test avec ce code ; les testeurs déjà inscrits conservent leur accès.",
-  "promote_note": "Envoie cette version à l’examen du Navide Marketplace ; une fois approuvée, tout le monde pourra l’installer depuis le Marketplace."
+  "promote_note": "Envoie cette version à l’examen du Navide Marketplace ; une fois approuvée, tout le monde pourra l’installer depuis le Marketplace.",
+  "share_days": "S’ouvre pendant : {v} jours",
+  "share_login": "Il faut se connecter pour l’ouvrir",
+  "share_no_login": "Sans connexion : toute personne ayant le lien peut l’ouvrir",
+  "share_to_chat": "Le lien est aussi envoyé à la discussion privée liée à ce pane",
+  "share_outside": "C’est un autre projet : {v}"
  },
  "_VALUES": {
   "mode": {
