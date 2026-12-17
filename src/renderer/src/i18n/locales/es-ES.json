@@ -8469,6 +8469,14 @@
         "normal": "Estándar",
         "high": "Riesgo alto"
       },
+      "filter": {
+        "all": "Todos",
+        "label": "Filtrar por nivel de riesgo"
+      },
+      "filterEmpty": {
+        "normal": "No hay inicios de sesión de riesgo estándar.",
+        "high": "No hay inicios de sesión de riesgo alto."
+      },
       "add": "Añadir",
       "edit": "Editar",
       "delete": "Eliminar",

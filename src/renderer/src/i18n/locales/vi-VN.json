@@ -8469,6 +8469,14 @@
         "normal": "Thông thường",
         "high": "Rủi ro cao"
       },
+      "filter": {
+        "all": "Tất cả",
+        "label": "Lọc theo mức rủi ro"
+      },
+      "filterEmpty": {
+        "normal": "Không có thông tin đăng nhập thông thường nào.",
+        "high": "Không có thông tin đăng nhập rủi ro cao nào."
+      },
       "add": "Thêm",
       "edit": "Sửa",
       "delete": "Xóa",

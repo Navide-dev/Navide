@@ -8469,6 +8469,14 @@
         "normal": "Standard",
         "high": "Risque élevé"
       },
+      "filter": {
+        "all": "Tous",
+        "label": "Filtrer par niveau de risque"
+      },
+      "filterEmpty": {
+        "normal": "Aucun identifiant à risque standard.",
+        "high": "Aucun identifiant à risque élevé."
+      },
       "add": "Ajouter",
       "edit": "Modifier",
       "delete": "Supprimer",

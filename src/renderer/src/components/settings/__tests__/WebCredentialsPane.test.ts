@@ -40,6 +40,62 @@ afterEach(() => {
   delete (window as unknown as { agentTeam?: unknown }).agentTeam
 })
 
+describe('WebCredentialsPane risk filter', () => {
+  const mixed = () => [
+    entry(1, 'https://a.example'),
+    entry(2, 'https://b.example', { risk: 'high' }),
+    entry(3, 'https://c.example'),
+    entry(4, 'https://d.example', { risk: 'high' }),
+    entry(5, 'https://e.example'),
+  ]
+  const chips = (w: Awaited<ReturnType<typeof mountPane>>['wrapper']) => w.findAll('[data-testid="web-credentials-filter"] button')
+
+  it('offers all / normal / high, with all chosen first', async () => {
+    const { wrapper } = await mountPane({ items: mixed() })
+    const buttons = chips(wrapper)
+    expect(buttons.map(b => b.attributes('data-filter'))).toEqual(['all', 'normal', 'high'])
+    expect(buttons.map(b => b.attributes('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    expect(wrapper.findAll('.wc-row')).toHaveLength(5)
+  })
+
+  it('shows the right rows for each chip', async () => {
+    const { wrapper } = await mountPane({ items: mixed() })
+    const sites = () => wrapper.findAll('.wc-row').map(r => r.find('.wc-site').text())
+    await chips(wrapper)[2].trigger('click')
+    expect(sites()).toEqual(['b.example', 'd.example'])
+    expect(chips(wrapper)[2].attributes('aria-pressed')).toBe('true')
+    await chips(wrapper)[1].trigger('click')
+    expect(sites()).toEqual(['a.example', 'c.example', 'e.example'])
+    await chips(wrapper)[0].trigger('click')
+    expect(sites()).toHaveLength(5)
+  })
+
+  it('changes no data and calls nothing but the first list when switching', async () => {
+    const items = mixed()
+    const before = JSON.stringify(items)
+    const { wrapper, list, remove, add, edit } = await mountPane({ items })
+    for (const i of [2, 1, 0, 2]) await chips(wrapper)[i].trigger('click')
+    expect(JSON.stringify(items)).toBe(before)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(remove).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('says so when a filter matches nothing, and keeps the plain empty state for no sign-ins', async () => {
+    const { wrapper } = await mountPane({ items: [entry(1, 'https://a.example')] })
+    await chips(wrapper)[2].trigger('click')
+    expect(wrapper.find('[data-testid="web-credentials-filter-empty"]').text()).toContain('settings.webCredentials.filterEmpty.high')
+    expect(wrapper.find('[data-testid="web-credentials-empty"]').exists()).toBe(false)
+    await chips(wrapper)[1].trigger('click')
+    expect(wrapper.find('[data-testid="web-credentials-filter-empty"]').exists()).toBe(false)
+
+    const empty = await mountPane({ items: [] })
+    expect(empty.wrapper.find('[data-testid="web-credentials-empty"]').exists()).toBe(true)
+    expect(empty.wrapper.find('[data-testid="web-credentials-filter-empty"]').exists()).toBe(false)
+  })
+})
+
 describe('WebCredentialsPane', () => {
   it('lists each saved sign-in by site with its masked user name, sorted by site', async () => {
     const { wrapper } = await mountPane({ items: [

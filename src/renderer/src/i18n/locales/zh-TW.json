@@ -8469,6 +8469,14 @@
         "normal": "一般",
         "high": "高風險"
       },
+      "filter": {
+        "all": "全部",
+        "label": "依風險強度篩選"
+      },
+      "filterEmpty": {
+        "normal": "沒有一般的帳密。",
+        "high": "沒有高風險的帳密。"
+      },
       "add": "新增",
       "edit": "編輯",
       "delete": "刪除",

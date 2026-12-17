@@ -8469,6 +8469,14 @@
         "normal": "Padrão",
         "high": "Risco alto"
       },
+      "filter": {
+        "all": "Todos",
+        "label": "Filtrar por nível de risco"
+      },
+      "filterEmpty": {
+        "normal": "Nenhum login de risco padrão.",
+        "high": "Nenhum login de risco alto."
+      },
       "add": "Adicionar",
       "edit": "Editar",
       "delete": "Excluir",
