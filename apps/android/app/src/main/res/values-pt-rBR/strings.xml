@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">Só pode ser alterado no computador.</string>
     <string name="settings_reason_unknown">Esta configuração não existe no computador.</string>
     <string name="settings_reason_invalid_value">Este valor não pode ser usado.</string>
-    <string name="settings_reason_blocked">Bloqueado pelas configurações de segurança do computador.</string>
+    <string name="settings_reason_blocked">O computador não pode fazer essa alteração agora. Confira no computador.</string>
     <string name="settings_reason_no_window">Abra primeiro a janela do Navide no computador.</string>
-    <string name="settings_reason_stale">Não foi concluído. Tente de novo.</string>
+    <string name="settings_reason_stale">Desatualizado. Volte e tente de novo. Se continuar acontecendo, confira o horário do seu celular.</string>
     <string name="settings_reason_bad_signature">O pareamento deste celular não é mais válido. Pareie de novo.</string>
     <string name="settings_reason_failed">Não foi alterado. Tente de novo.</string>
     <string name="settings_reason_desktop_offline">O computador está offline. Nada mudou.</string>

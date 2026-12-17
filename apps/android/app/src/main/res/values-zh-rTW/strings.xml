@@ -147,9 +147,9 @@
     <string name="settings_reason_read_only">只能在電腦上更改。</string>
     <string name="settings_reason_unknown">電腦上沒有這個設定。</string>
     <string name="settings_reason_invalid_value">這個值不能使用。</string>
-    <string name="settings_reason_blocked">被電腦的安全設定擋下了。</string>
+    <string name="settings_reason_blocked">電腦目前無法執行這項變更，請到電腦上查看。</string>
     <string name="settings_reason_no_window">請先在電腦上打開 Navide 視窗。</string>
-    <string name="settings_reason_stale">沒有送出，請再試一次。</string>
+    <string name="settings_reason_stale">內容已經過時，請返回後再試一次；如果一直發生，請檢查手機的時間。</string>
     <string name="settings_reason_bad_signature">這台手機的配對已失效，請重新配對。</string>
     <string name="settings_reason_failed">沒有改成，請再試一次。</string>
     <string name="settings_reason_desktop_offline">電腦離線，沒有變更。</string>

@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">컴퓨터에서만 바꿀 수 있어요.</string>
     <string name="settings_reason_unknown">컴퓨터에 없는 설정이에요.</string>
     <string name="settings_reason_invalid_value">사용할 수 없는 값이에요.</string>
-    <string name="settings_reason_blocked">컴퓨터의 보안 설정으로 차단됐어요.</string>
+    <string name="settings_reason_blocked">지금은 컴퓨터에서 이 변경을 실행할 수 없어요. 컴퓨터에서 확인하세요.</string>
     <string name="settings_reason_no_window">먼저 컴퓨터에서 Navide 창을 여세요.</string>
-    <string name="settings_reason_stale">전달되지 않았어요. 다시 시도하세요.</string>
+    <string name="settings_reason_stale">내용이 오래되었어요. 돌아가서 다시 시도하세요. 계속 발생하면 휴대폰의 시간을 확인하세요.</string>
     <string name="settings_reason_bad_signature">이 휴대폰의 페어링이 더 이상 유효하지 않아요. 다시 페어링하세요.</string>
     <string name="settings_reason_failed">바뀌지 않았어요. 다시 시도하세요.</string>
     <string name="settings_reason_desktop_offline">컴퓨터가 오프라인이에요. 바뀐 것은 없어요.</string>

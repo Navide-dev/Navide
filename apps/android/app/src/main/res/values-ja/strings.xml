@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">コンピューターでのみ変更できます。</string>
     <string name="settings_reason_unknown">この設定はコンピューターにありません。</string>
     <string name="settings_reason_invalid_value">この値は使用できません。</string>
-    <string name="settings_reason_blocked">コンピューターのセキュリティ設定によりブロックされました。</string>
+    <string name="settings_reason_blocked">コンピューターは今この変更を実行できません。コンピューターで確認してください。</string>
     <string name="settings_reason_no_window">先にコンピューターで Navide のウィンドウを開いてください。</string>
-    <string name="settings_reason_stale">送信できませんでした。もう一度お試しください。</string>
+    <string name="settings_reason_stale">内容が古くなっています。戻ってもう一度お試しください。繰り返し起きる場合は、スマートフォンの時刻を確認してください。</string>
     <string name="settings_reason_bad_signature">このスマートフォンのペアリングは無効になりました。もう一度ペアリングしてください。</string>
     <string name="settings_reason_failed">変更できませんでした。もう一度お試しください。</string>
     <string name="settings_reason_desktop_offline">コンピューターがオフラインです。何も変更されていません。</string>

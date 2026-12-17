@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">Можно изменить только на компьютере.</string>
     <string name="settings_reason_unknown">На компьютере нет такой настройки.</string>
     <string name="settings_reason_invalid_value">Это значение нельзя использовать.</string>
-    <string name="settings_reason_blocked">Заблокировано настройками безопасности компьютера.</string>
+    <string name="settings_reason_blocked">Компьютер сейчас не может выполнить это изменение. Проверьте на компьютере.</string>
     <string name="settings_reason_no_window">Сначала откройте окно Navide на компьютере.</string>
-    <string name="settings_reason_stale">Не прошло. Повторите.</string>
+    <string name="settings_reason_stale">Данные устарели. Вернитесь назад и попробуйте снова. Если это повторяется, проверьте время на телефоне.</string>
     <string name="settings_reason_bad_signature">Связь этого телефона больше недействительна. Свяжите его заново.</string>
     <string name="settings_reason_failed">Не изменено. Повторите.</string>
     <string name="settings_reason_desktop_offline">Компьютер не в сети. Ничего не изменилось.</string>

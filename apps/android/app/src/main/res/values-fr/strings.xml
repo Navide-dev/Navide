@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">Modifiable uniquement sur l’ordinateur.</string>
     <string name="settings_reason_unknown">Ce paramètre n’existe pas sur l’ordinateur.</string>
     <string name="settings_reason_invalid_value">Cette valeur ne peut pas être utilisée.</string>
-    <string name="settings_reason_blocked">Bloqué par les paramètres de sécurité de l’ordinateur.</string>
+    <string name="settings_reason_blocked">L’ordinateur ne peut pas effectuer cette modification pour l’instant. Vérifiez sur l’ordinateur.</string>
     <string name="settings_reason_no_window">Ouvrez d’abord la fenêtre Navide sur l’ordinateur.</string>
-    <string name="settings_reason_stale">Non transmis. Réessayez.</string>
+    <string name="settings_reason_stale">Contenu obsolète. Revenez en arrière et réessayez. Si cela se reproduit, vérifiez l’heure de votre téléphone.</string>
     <string name="settings_reason_bad_signature">L’appairage de ce téléphone n’est plus valide. Appairez-le à nouveau.</string>
     <string name="settings_reason_failed">Aucune modification. Réessayez.</string>
     <string name="settings_reason_desktop_offline">L’ordinateur est hors ligne. Rien n’a changé.</string>

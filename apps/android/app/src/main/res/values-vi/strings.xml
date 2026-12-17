@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">Chỉ có thể thay đổi trên máy tính.</string>
     <string name="settings_reason_unknown">Máy tính không có cài đặt này.</string>
     <string name="settings_reason_invalid_value">Không dùng được giá trị này.</string>
-    <string name="settings_reason_blocked">Bị chặn bởi cài đặt bảo mật của máy tính.</string>
+    <string name="settings_reason_blocked">Máy tính hiện không thể thực hiện thay đổi này. Hãy kiểm tra trên máy tính.</string>
     <string name="settings_reason_no_window">Hãy mở cửa sổ Navide trên máy tính trước.</string>
-    <string name="settings_reason_stale">Chưa gửi được. Hãy thử lại.</string>
+    <string name="settings_reason_stale">Nội dung đã cũ. Hãy quay lại và thử lại. Nếu việc này cứ xảy ra, hãy kiểm tra giờ trên điện thoại.</string>
     <string name="settings_reason_bad_signature">Ghép đôi của điện thoại này không còn hợp lệ. Hãy ghép đôi lại.</string>
     <string name="settings_reason_failed">Chưa thay đổi được. Hãy thử lại.</string>
     <string name="settings_reason_desktop_offline">Máy tính đang ngoại tuyến. Không có gì thay đổi.</string>

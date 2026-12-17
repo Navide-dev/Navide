@@ -148,9 +148,9 @@
     <string name="settings_reason_read_only">Can only be changed on the computer.</string>
     <string name="settings_reason_unknown">This setting isn\'t on the computer.</string>
     <string name="settings_reason_invalid_value">This value can\'t be used.</string>
-    <string name="settings_reason_blocked">Blocked by the computer\'s security settings.</string>
+    <string name="settings_reason_blocked">The computer can\'t do this right now. Check it on the computer.</string>
     <string name="settings_reason_no_window">Open the Navide window on the computer first.</string>
-    <string name="settings_reason_stale">Didn\'t go through. Try again.</string>
+    <string name="settings_reason_stale">Out of date. Go back and try again. If this keeps happening, check the time on your phone.</string>
     <string name="settings_reason_bad_signature">This phone\'s pairing is no longer valid. Pair again.</string>
     <string name="settings_reason_failed">Didn\'t change. Try again.</string>
     <string name="settings_reason_desktop_offline">The computer is offline. Nothing changed.</string>

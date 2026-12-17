@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">Solo se puede cambiar en el ordenador.</string>
     <string name="settings_reason_unknown">Este ajuste no existe en el ordenador.</string>
     <string name="settings_reason_invalid_value">Este valor no se puede usar.</string>
-    <string name="settings_reason_blocked">Bloqueado por los ajustes de seguridad del ordenador.</string>
+    <string name="settings_reason_blocked">El ordenador no puede hacer este cambio ahora. Revísalo en el ordenador.</string>
     <string name="settings_reason_no_window">Abre primero la ventana de Navide en el ordenador.</string>
-    <string name="settings_reason_stale">No se completó. Vuelve a intentarlo.</string>
+    <string name="settings_reason_stale">Ya no está actualizado. Vuelve atrás e inténtalo de nuevo. Si sigue pasando, revisa la hora de tu teléfono.</string>
     <string name="settings_reason_bad_signature">El emparejamiento de este teléfono ya no es válido. Vuelve a emparejarlo.</string>
     <string name="settings_reason_failed">No se cambió. Vuelve a intentarlo.</string>
     <string name="settings_reason_desktop_offline">El ordenador está sin conexión. No se cambió nada.</string>

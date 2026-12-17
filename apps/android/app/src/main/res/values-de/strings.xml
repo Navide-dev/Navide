@@ -146,9 +146,9 @@
     <string name="settings_reason_read_only">Kann nur auf dem Computer geändert werden.</string>
     <string name="settings_reason_unknown">Diese Einstellung gibt es auf dem Computer nicht.</string>
     <string name="settings_reason_invalid_value">Dieser Wert kann nicht verwendet werden.</string>
-    <string name="settings_reason_blocked">Durch die Sicherheitseinstellungen des Computers blockiert.</string>
+    <string name="settings_reason_blocked">Der Computer kann das gerade nicht ausführen. Prüfen Sie es am Computer.</string>
     <string name="settings_reason_no_window">Öffnen Sie zuerst das Navide-Fenster auf dem Computer.</string>
-    <string name="settings_reason_stale">Nicht übermittelt. Versuchen Sie es erneut.</string>
+    <string name="settings_reason_stale">Nicht mehr aktuell. Gehen Sie zurück und versuchen Sie es erneut. Wenn das öfter passiert, prüfen Sie die Uhrzeit Ihres Telefons.</string>
     <string name="settings_reason_bad_signature">Die Kopplung dieses Smartphones ist nicht mehr gültig. Koppeln Sie es erneut.</string>
     <string name="settings_reason_failed">Nicht geändert. Versuchen Sie es erneut.</string>
     <string name="settings_reason_desktop_offline">Der Computer ist offline. Nichts wurde geändert.</string>
