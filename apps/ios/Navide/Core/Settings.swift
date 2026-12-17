@@ -68,6 +68,8 @@ struct RowAction: Equatable {
     let actionId: String
     let label: String
     var confirmText: String?
+    /// The computer marks an action that cannot be undone: shown in red.
+    var destructive = false
 }
 
 struct SettingRow: Equatable {
@@ -103,6 +105,8 @@ struct SettingItem: Equatable {
     var maxLength: Int?
     var confirmText: String?
     var actionId: String?
+    /// An action the computer marks as one that cannot be undone: shown in red.
+    var destructive = false
     var rows: [SettingRow] = []
     var reorder = false
     var fields: [SettingItem] = []
@@ -155,7 +159,7 @@ private func parseRows(_ raw: Any?) -> [SettingRow] {
         }
         let actions: [RowAction] = ((r["actions"] as? [Any]) ?? []).compactMap { a in
             guard let o = a as? JSONObject, let id = str(o["actionId"]), !id.isEmpty, let label = str(o["label"]) else { return nil }
-            return RowAction(actionId: id, label: label, confirmText: str(o["confirmText"]))
+            return RowAction(actionId: id, label: label, confirmText: str(o["confirmText"]), destructive: flag(o["destructive"]))
         }
         return SettingRow(rowId: rowId, label: label, detail: str(r["detail"]), values: values, actions: actions)
     }
@@ -178,6 +182,7 @@ func parseSettingItem(_ raw: Any?) -> SettingItem? {
     item.maxLength = millis(r["maxLength"]).map { Int($0) }
     item.confirmText = str(r["confirmText"])
     item.actionId = str(r["actionId"])
+    item.destructive = flag(r["destructive"])
     item.rows = parseRows(r["rows"])
     item.reorder = flag(r["reorder"])
     item.fields = ((r["fields"] as? [Any]) ?? []).compactMap(parseSettingItem)

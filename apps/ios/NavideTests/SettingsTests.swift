@@ -16,7 +16,8 @@ final class SettingsTests: XCTestCase {
                     ["id": "list", "label": "Accounts", "type": "list", "writable": true, "tier": "a", "reorder": true,
                      "fields": [["id": "label", "label": "Name", "type": "text", "value": "", "writable": true, "tier": "a", "maxLength": 40]],
                      "rows": [["rowId": "r1", "label": "Work", "values": ["label": "Work"],
-                               "actions": [["actionId": "del", "label": "Delete", "confirmText": "Delete?"], "bare"]]]],
+                               "actions": [["actionId": "del", "label": "Delete", "confirmText": "Delete?", "destructive": true], "bare"]]]],
+                    ["id": "a.wipe", "label": "Revoke all", "type": "action", "actionId": "x.wipe", "writable": true, "tier": "b", "destructive": true],
                 ]],
             ]],
             ["id": "empty", "label": "Empty", "groups": [["id": "x", "label": "", "items": []]]],
@@ -50,12 +51,14 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(c.rev, 3)
         XCTAssertEqual(c.sections.map(\.id), ["general"])
         let items = c.sections[0].groups[0].items
-        XCTAssertEqual(items.map(\.id), ["a.bool", "a.int", "a.state", "a.c", "list"])
+        XCTAssertEqual(items.map(\.id), ["a.bool", "a.int", "a.state", "a.c", "list", "a.wipe"])
         XCTAssertFalse(try XCTUnwrap(c.item("a.state")).writable)
         XCTAssertFalse(try XCTUnwrap(c.item("a.c")).writable)
         XCTAssertEqual(c.item("a.int")?.unit, "minutes")
         let row = try XCTUnwrap(c.item("list")?.rows.first)
-        XCTAssertEqual(row.actions, [RowAction(actionId: "del", label: "Delete", confirmText: "Delete?")])
+        XCTAssertEqual(row.actions, [RowAction(actionId: "del", label: "Delete", confirmText: "Delete?", destructive: true)])
+        XCTAssertEqual(c.item("a.wipe")?.destructive, true)
+        XCTAssertEqual(c.item("a.bool")?.destructive, false)
     }
 
     func testPushedChangesApplyAndKeepReadOnly() throws {
