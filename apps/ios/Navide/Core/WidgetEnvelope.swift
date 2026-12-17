@@ -138,7 +138,7 @@ func openWidgetEnvelope(_ e: WidgetEnvelope, key: WidgetContentKey, desktops: [P
     guard let nonce = e.nonce, let ct = e.ct,
           let plain = widgetOpen(key.key, nonce: nonce, ct: ct, aad: "navide/widget/v1\n\(e.wid)\n\(e.kind)\n\(e.rev)"),
           let o = (try? JSONSerialization.jsonObject(with: plain)) as? JSONObject,
-          let id = str(o["id"]), let body = str(o["body"]), let by = str(o["by"]), let sig = str(o["sig"]),
+          let id = str(o["id"]), isAgentWidgetId(id), let body = str(o["body"]), let by = str(o["by"]), let sig = str(o["sig"]),
           key.hid("widget:" + id) == e.wid else { return .rejected }
     let agent = str(o["agent"]) ?? ""
     guard agent.count <= 80 else { return .rejected }

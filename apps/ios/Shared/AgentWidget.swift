@@ -162,6 +162,9 @@ enum AgentWidgetLimits {
     static let widgetsPerAccount = 50
 }
 
+/// A widget id as the format allows it; nothing else is ever used as a file name.
+func isAgentWidgetId(_ id: String) -> Bool { id.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil }
+
 func parseAgentWidget(_ bytes: Data) -> AgentWidgetParse {
     guard bytes.count <= AgentWidgetLimits.definitionBytes else { return .invalid("too_large") }
     guard let any = try? JSONSerialization.jsonObject(with: bytes), case .object(let o) = WJSON(any) else { return .invalid("not_json") }
@@ -172,7 +175,7 @@ private struct AgentWidgetParser {
     private struct Over: Error { let code: String }
 
     func definition(_ o: [String: WJSON]) -> AgentWidgetParse {
-        guard let id = o["id"]?.string, id.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil else { return .invalid("bad_id") }
+        guard let id = o["id"]?.string, isAgentWidgetId(id) else { return .invalid("bad_id") }
         guard let title = o["title"]?.string, (1...AgentWidgetLimits.title).contains(title.count), plain(title) else { return .invalid("bad_title") }
         guard let v = o["v"]?.int, v >= 1 else { return .invalid("bad_version") }
         if v > 1 { return .needsUpdate(id: id, title: title) }
@@ -360,9 +363,9 @@ struct AgentWidgetStore {
     /// Each widget's files live in a folder of their own, apart from the store's
     /// other files: any id that fits the pattern is valid, `kv-values` too.
     private var widgetsDirectory: URL? { directory?.appendingPathComponent("widgets", isDirectory: true) }
-    private func file(_ id: String) -> URL? { widgetsDirectory?.appendingPathComponent("\(id).json") }
-    private func metaFile(_ id: String) -> URL? { widgetsDirectory?.appendingPathComponent("\(id).meta") }
-    private func dataFile(_ id: String) -> URL? { widgetsDirectory?.appendingPathComponent("\(id).data") }
+    private func file(_ id: String) -> URL? { isAgentWidgetId(id) ? widgetsDirectory?.appendingPathComponent("\(id).json") : nil }
+    private func metaFile(_ id: String) -> URL? { isAgentWidgetId(id) ? widgetsDirectory?.appendingPathComponent("\(id).meta") : nil }
+    private func dataFile(_ id: String) -> URL? { isAgentWidgetId(id) ? widgetsDirectory?.appendingPathComponent("\(id).data") : nil }
     private var kvFile: URL? { directory?.appendingPathComponent("kv-values.json") }
 
     /// Every widget held, in title order, with how each parsed.

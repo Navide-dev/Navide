@@ -268,6 +268,13 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(store.save(try JSONSerialization.data(withJSONObject: def)))
         XCTAssertEqual(store.kvValue("kv:ci/main")?["state"], .string("Passing"))
         XCTAssertEqual(HeldAgentWidget.all(store).map(\.id), ["kv-values"])
+        // An id that is not a widget id never becomes a file name.
+        store.remove("../kv-values")
+        store.saveMeta("../sync", AgentWidgetMeta())
+        XCTAssertEqual(store.kvValue("kv:ci/main")?["state"], .string("Passing"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("sync.meta").path))
+        let sneaky = WidgetEnvelope(json: computer.envelope(id: "../x", kind: "removed", rev: 3, body: "{}"))!
+        XCTAssertEqual(openWidgetEnvelope(sneaky, key: computer.key, desktops: [computer.desktop]), .rejected)
     }
 
     func testNothingIsAppliedBeforeThePhoneHasTheKey() throws {
