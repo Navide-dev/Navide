@@ -37,8 +37,12 @@ TTL_S = 48 * 3600
 #: The most live tokens; the oldest go first past it.
 MAX_TOKENS = 4096
 
-#: Returns True when the press did what the button stands for, which spends its token.
-Handler = Callable[["ChannelManager", "InboundMessage", dict[str, Any], str], Awaitable[bool | None]]
+#: A handler's answer for a press refused for good: the token is spent, though nothing was done.
+REFUSED = "refused"
+
+#: Returns True when the press did what the button stands for, which spends its token
+#: (REFUSED spends it too); anything else gives it back for another press.
+Handler = Callable[["ChannelManager", "InboundMessage", dict[str, Any], str], Awaitable[bool | str | None]]
 Refresh = Callable[["ChannelManager", "InboundMessage", str], Awaitable[None]]
 
 
@@ -144,7 +148,7 @@ async def press(manager: "ChannelManager", msg: "InboundMessage") -> None:
         return
     done = False
     try:
-        done = await handler(manager, msg, entry.args, lang) is True
+        done = await handler(manager, msg, entry.args, lang) in (True, REFUSED)
     except Exception as exc:  # noqa: BLE001 — a press always gets an answer
         log.warning("channels: notice button %s failed: %s", code, exc)
         await manager._reply(msg, notice_text.text(lang, "failed"))
