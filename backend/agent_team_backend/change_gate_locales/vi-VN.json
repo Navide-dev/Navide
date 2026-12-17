@@ -1319,7 +1319,12 @@
    "agentTeam.resumeConcurrency": "Giới hạn tiếp tục cùng lúc",
    "agentTeam.quotaResetResume": "Tiếp tục khi hạn mức được khôi phục",
    "agentTeam.paneRescue.auto": "Tự động đưa pane bị dừng trở lại",
-   "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở"
+   "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở",
+   "quota_failover.policy": "Chuyển tài khoản khi hết hạn mức",
+   "agentTeam.loopFailoverResume": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
+   "agentTeam.accounts.followSwitch": "Kéo theo các pane đã ghim khi chuyển tài khoản Claude",
+   "agentTeam.autoResumeOnReconnect": "Tiếp tục session sau khi dịch vụ nền của Navide khởi động lại",
+   "agentTeam.resources.liveCliCap": "Số CLI chạy cùng lúc tối đa"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1341,6 +1346,11 @@
     "tab": "Tab đang mở",
     "all": "Mọi CLI",
     "auto": "Tự động"
+   },
+   "quota_failover.policy": {
+    "off": "Tắt",
+    "notify": "Báo cho tôi",
+    "auto": "Tự động chuyển"
    }
   },
   "WORDS": {

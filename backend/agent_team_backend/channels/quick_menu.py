@@ -1005,7 +1005,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaimed": "✅ {count} panneaux inactifs récupérés : {names}",
         "resource_reclaim_none": "Aucun panneau inactif à récupérer pour le moment.",
         "resource_reclaim_unavailable": "Les panneaux ne peuvent pas encore être récupérés d’ici. Récupérez dans Navide les panneaux qui ont terminé.",
-        "resource_reclaim_skipped": "{count} ignorés : {reasons}",
+        "resource_reclaim_skipped": "{count} ignorés : {reasons}",
         "reclaim_skip_scheduled": "{count} utilisés par une planification",
         "reclaim_skip_background": "{count} exécutent encore quelque chose",
         "reclaim_skip_changed": "{count} viennent de se mettre au travail",

@@ -292,7 +292,7 @@ async def test_the_catalog_is_worded_in_the_phones_language(link, phone_key) -> 
     alerts = _find(en["sections"], "agentTeam.resources.alerts")
     assert alerts["type"] == "bool" and alerts["tier"] == "a" and alerts["value"] is True
     guard = _find(en["sections"], "guard.enabled")
-    assert guard == {"id": "guard.enabled", "label": "Navide Guard", "type": "state", "value": "On",
+    assert guard == {"id": "guard.enabled", "label": "Guard master switch", "type": "state", "value": "On",
                      "writable": False, "tier": "c"}
     cap = _find(en["sections"], "agentTeam.resources.liveCliCap")
     assert cap["type"] == "limit" and cap["value"] == "auto" and [w["value"] for w in cap["words"]] == ["auto", "unlimited"]

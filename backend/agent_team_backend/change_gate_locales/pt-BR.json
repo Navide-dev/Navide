@@ -1775,7 +1775,12 @@
    "agentTeam.resumeConcurrency": "Limite de retomadas simultâneas",
    "agentTeam.quotaResetResume": "Continuar quando a cota voltar",
    "agentTeam.paneRescue.auto": "Trazer de volta painéis parados automaticamente",
-   "channels.share_open_notify": "Avisos de link de compartilhamento aberto"
+   "channels.share_open_notify": "Avisos de link de compartilhamento aberto",
+   "quota_failover.policy": "Troca de conta quando a cota acaba",
+   "agentTeam.loopFailoverResume": "Retomar um loop logo após a troca quando a cota acaba",
+   "agentTeam.accounts.followSwitch": "Levar os panes fixados junto ao trocar de conta do Claude",
+   "agentTeam.autoResumeOnReconnect": "Retomar as sessions após o serviço em segundo plano do Navide reiniciar",
+   "agentTeam.resources.liveCliCap": "Máximo de CLIs rodando ao mesmo tempo"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1797,6 +1802,11 @@
     "tab": "Guia ativa",
     "all": "Todas as CLIs",
     "auto": "Automático"
+   },
+   "quota_failover.policy": {
+    "off": "Desativado",
+    "notify": "Avisar",
+    "auto": "Trocar automaticamente"
    }
   },
   "WORDS": {

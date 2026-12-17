@@ -680,7 +680,7 @@ CATALOG: tuple[Section, ...] = (
     )),
     Section("security", "guard.nav", (
         Group("guard", "guard.nav", (
-            State("guard.enabled", "guard.enabled.title", _guard_state),
+            State("guard.enabled", "guard.master.title", _guard_state),
             State("guard.rules", "guard.rules.title", _guard_rules_count),
         )),
         Group("guard-terminal", "guard.terminal.title", (
