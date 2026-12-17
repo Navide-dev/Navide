@@ -49,6 +49,12 @@ class WidgetContentKey private constructor(internal val key: ByteArray) {
     /** `hid(name)`: what the relay sees instead of a widget id or key-value key. */
     fun hid(name: String): String = toBase64Url(hmacSha256(idKey, utf8(name)))
 
+    /** Erases the key once a newer epoch replaced it. */
+    internal fun erase() {
+        key.fill(0)
+        idKey.fill(0)
+    }
+
     override fun toString(): String = "WidgetContentKey"
 
     companion object {
@@ -104,30 +110,32 @@ internal fun widgetUnseal(priv: ByteArray, epk: String, nonce: String, ct: Strin
 private fun JsonElement?.s(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 private fun JsonElement?.ms(): Long? = long()
 
-/** `{wid, kind, rev, nonce, ct}` as published. One without `nonce` or `ct` could come from the relay alone and is dropped. */
+/** `{wid, ke, kind, rev, nonce, ct}` as published. One without `nonce` or `ct` could come from the relay alone and is dropped. */
 @Serializable
-data class WidgetEnvelope(val wid: String, val kind: String, val rev: Long, val nonce: String? = null, val ct: String? = null) {
+data class WidgetEnvelope(val wid: String, val ke: Long, val kind: String, val rev: Long, val nonce: String? = null, val ct: String? = null) {
     companion object {
         fun from(json: JsonElement?): WidgetEnvelope? {
             val o = json as? JsonObject ?: return null
             val wid = o["wid"].s() ?: return null
+            val ke = o["ke"].ms()?.takeIf { it >= 1 } ?: return null
             val kind = o["kind"].s()?.takeIf { it in KINDS } ?: return null
             val rev = o["rev"].ms() ?: return null
-            return WidgetEnvelope(wid, kind, rev, o["nonce"].s(), o["ct"].s())
+            return WidgetEnvelope(wid, ke, kind, rev, o["nonce"].s(), o["ct"].s())
         }
 
         private val KINDS = setOf("def", "data", "removed")
     }
 }
 
-/** A key-value value sealed to the account's data public key: `{kid, rev, epk, nonce, ct}`. */
+/** A key-value value sealed to the account's data public key of epoch `ke`: `{kid, ke, rev, epk, nonce, ct}`. */
 @Serializable
-data class WidgetSealedValue(val kid: String, val rev: Long, val epk: String, val nonce: String, val ct: String) {
+data class WidgetSealedValue(val kid: String, val ke: Long, val rev: Long, val epk: String, val nonce: String, val ct: String) {
     companion object {
         fun from(json: JsonElement?): WidgetSealedValue? {
             val o = json as? JsonObject ?: return null
             return WidgetSealedValue(
                 o["kid"].s() ?: return null,
+                o["ke"].ms()?.takeIf { it >= 1 } ?: return null,
                 o["rev"].ms() ?: return null,
                 o["epk"].s() ?: return null,
                 o["nonce"].s() ?: return null,
@@ -137,21 +145,41 @@ data class WidgetSealedValue(val kid: String, val rev: Long, val epk: String, va
     }
 }
 
-/** The data private key under K: `{pub, nonce, ct}`. */
+/** The data private key under K of epoch `ke`: `{ke, pub, nonce, ct}`. */
 @Serializable
-data class WidgetDataKeyBlob(val pub: String, val nonce: String, val ct: String) {
-    /** The data private key, when it opens under [k] and matches `pub`. */
-    fun open(k: WidgetContentKey): ByteArray? {
-        val raw = widgetOpen(k.key, nonce, ct, "navide/widget-datakey/v1\n$pub")?.takeIf { it.size == 32 } ?: return null
+data class WidgetDataKeyBlob(val ke: Long, val pub: String, val nonce: String, val ct: String) {
+    /** The data private key, when it is for epoch [ke], opens under [k] and matches `pub`. */
+    fun open(k: WidgetContentKey, ke: Long): ByteArray? {
+        if (this.ke != ke) return null
+        val raw = widgetOpen(k.key, nonce, ct, widgetDataKeyAad(ke, pub))?.takeIf { it.size == 32 } ?: return null
         return raw.takeIf { toBase64Url(x25519Public(it)) == pub }
     }
 
     companion object {
         fun from(json: JsonElement?): WidgetDataKeyBlob? {
             val o = json as? JsonObject ?: return null
-            return WidgetDataKeyBlob(o["pub"].s() ?: return null, o["nonce"].s() ?: return null, o["ct"].s() ?: return null)
+            return WidgetDataKeyBlob(
+                o["ke"].ms()?.takeIf { it >= 1 } ?: return null,
+                o["pub"].s() ?: return null,
+                o["nonce"].s() ?: return null,
+                o["ct"].s() ?: return null,
+            )
         }
     }
+}
+
+/** A computer's pairing key that the account signing key certified for one epoch (`grantBy`, "Key rotation" step 4). */
+@Serializable
+data class CertifiedComputer(val deviceId: String, val signingKey: String)
+
+/**
+ * What this phone keeps in Android Keystore for widgets: K of epoch [ke], the
+ * account signing public key taken from a pinned computer's grant, and the key
+ * a rotation certified for this epoch. Never logged.
+ */
+@Serializable
+data class WidgetKeyRecord(val k: String, val ke: Long, val accountSignPub: String, val certified: CertifiedComputer? = null) {
+    override fun toString(): String = "WidgetKeyRecord(ke=$ke)"
 }
 
 /**
@@ -168,15 +196,45 @@ sealed interface WidgetEnvelopeCheck {
     data object Rejected : WidgetEnvelopeCheck
 }
 
-fun widgetSignedMessage(by: String, wid: String, kind: String, rev: Long, body: String, agent: String): ByteArray =
-    utf8(listOf("navide/widget-sig/v1", by, wid, kind, rev.toString(), sha256hex(body), agent).joinToString("\n"))
+fun widgetSignedMessage(by: String, wid: String, ke: Long, kind: String, rev: Long, body: String, agent: String): ByteArray =
+    utf8(listOf("navide/widget-sig/v1", by, wid, ke.toString(), kind, rev.toString(), sha256hex(body), agent).joinToString("\n"))
 
-fun widgetEnvelopeAad(wid: String, kind: String, rev: Long): String = "navide/widget/v1\n$wid\n$kind\n$rev"
+fun widgetDataKeyNoticeMessage(ke: Long, pub: String): ByteArray =
+    utf8(listOf("navide/widget-datakey-notice/v1", ke.toString(), pub).joinToString("\n"))
 
-fun openWidgetEnvelope(e: WidgetEnvelope, key: WidgetContentKey, desktops: List<PairedDesktop>): WidgetEnvelopeCheck {
+/**
+ * The `ke` of a `dataKeyNotice` `{ke, pub, sig}` the account signing key
+ * signed; null otherwise. The only evidence a phone takes that a newer epoch
+ * exists: the relay can write any `ke` elsewhere.
+ */
+fun verifiedNoticeKe(notice: JsonElement?, accountSignPub: String): Long? {
+    val o = notice as? JsonObject ?: return null
+    val ke = o["ke"].ms() ?: return null
+    val pub = o["pub"].s() ?: return null
+    val sig = o["sig"].s() ?: return null
+    return ke.takeIf { verify(accountSignPub, widgetDataKeyNoticeMessage(ke, pub), sig) }
+}
+
+fun widgetEnvelopeAad(wid: String, ke: Long, kind: String, rev: Long): String = "navide/widget/v1\n$wid\n$ke\n$kind\n$rev"
+
+fun widgetDataKeyAad(ke: Long, pub: String): String = "navide/widget-datakey/v1\n$ke\n$pub"
+
+/**
+ * Opens [e] under [key], the K of epoch [ke]; an envelope of any other epoch is
+ * rejected. A computer's signature is checked with the key pinned at pairing,
+ * or with [certified] when a rotation certified that computer's key for [ke].
+ */
+fun openWidgetEnvelope(
+    e: WidgetEnvelope,
+    key: WidgetContentKey,
+    ke: Long,
+    desktops: List<PairedDesktop>,
+    certified: CertifiedComputer? = null,
+): WidgetEnvelopeCheck {
+    if (e.ke != ke) return WidgetEnvelopeCheck.Rejected
     val nonce = e.nonce ?: return WidgetEnvelopeCheck.Rejected
     val ct = e.ct ?: return WidgetEnvelopeCheck.Rejected
-    val plain = widgetOpen(key.key, nonce, ct, widgetEnvelopeAad(e.wid, e.kind, e.rev)) ?: return WidgetEnvelopeCheck.Rejected
+    val plain = widgetOpen(key.key, nonce, ct, widgetEnvelopeAad(e.wid, e.ke, e.kind, e.rev)) ?: return WidgetEnvelopeCheck.Rejected
     val o = runCatching { Json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull()
         ?: return WidgetEnvelopeCheck.Rejected
     val id = o["id"].s()
@@ -189,28 +247,64 @@ fun openWidgetEnvelope(e: WidgetEnvelope, key: WidgetContentKey, desktops: List<
     if (by.startsWith(PHONE_PUBLISHER)) {
         return if (e.kind == "removed") WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent)) else WidgetEnvelopeCheck.Rejected
     }
-    val desktop = desktops.firstOrNull { it.deviceId == by } ?: return WidgetEnvelopeCheck.UnknownComputer(by)
-    if (!verify(desktop.signingKey, widgetSignedMessage(by, e.wid, e.kind, e.rev, body, agent), sig)) return WidgetEnvelopeCheck.Rejected
+    val keys = listOfNotNull(desktops.firstOrNull { it.deviceId == by }?.signingKey, certified?.takeIf { it.deviceId == by }?.signingKey)
+    if (keys.isEmpty()) return WidgetEnvelopeCheck.UnknownComputer(by)
+    val message = widgetSignedMessage(by, e.wid, e.ke, e.kind, e.rev, body, agent)
+    if (keys.none { verify(it, message, sig) }) return WidgetEnvelopeCheck.Rejected
     return WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent))
 }
 
 fun widgetKeyRequestMessage(reqId: String, phoneId: String, deviceId: String, xpub: String, sentAt: Long): ByteArray =
     utf8(listOf("navide/mobile-widget-key/v1", reqId, phoneId, deviceId, xpub, sentAt.toString()).joinToString("\n"))
 
-fun widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, nonce: String, ct: String): ByteArray {
+fun widgetKeyGrantMessage(
+    deviceId: String,
+    phoneId: String,
+    reqId: String,
+    xpub: String,
+    epk: String,
+    ke: Long,
+    nonce: String,
+    ct: String,
+    accountSignPub: String,
+): ByteArray {
     val digest = hex(sha256(concatBytes(runCatching { fromBase64Url(nonce) }.getOrDefault(ByteArray(0)), runCatching { fromBase64Url(ct) }.getOrDefault(ByteArray(0)))))
-    return utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, digest).joinToString("\n"))
+    return utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub).joinToString("\n"))
 }
 
-fun widgetKeyInfo(phoneId: String, reqId: String): String = "navide/widget-key/v1\n$phoneId\n$reqId"
+/** What the account signing key signs in `grantBy`: the rotating computer's pairing key, for epoch [ke]. */
+fun widgetGrantByMessage(ke: Long, deviceId: String, signingKey: String): ByteArray =
+    utf8(listOf("navide/widget-grant-by/v1", ke.toString(), deviceId, signingKey).joinToString("\n"))
+
+fun widgetKeyInfo(phoneId: String, reqId: String, ke: Long): String = "navide/widget-key/v1\n$phoneId\n$reqId\n$ke"
 
 fun widgetKVInfo(kid: String, rev: Long): String = "navide/widget-kv/v1\n$kid\n$rev"
 
 /** `by` of a removal made on a phone: `phone:<phoneId>`. */
 const val PHONE_PUBLISHER = "phone:"
 
+/** `reqId` of a grant a rotation made ahead of time: `rotate:<ke>`. */
+const val ROTATION_GRANT_PREFIX = "rotate:"
+
 /** How far ahead of this phone's clock a `rev` may be (24 hours); later ones are ignored. */
 const val WIDGET_REV_AHEAD_MS = 24L * 60 * 60 * 1000
+
+/** How long after learning of a newer epoch, with no grant for it, the widgets need to sync again (24 hours). */
+const val WIDGET_RESYNC_AFTER_MS = 24L * 60 * 60 * 1000
+
+/** How long a removal refused with `rotating` waits before it is sent again while connected. */
+const val WIDGET_ROTATING_RETRY_MS = 60_000L
+
+/** A removal made on this phone that the relay does not hold yet. */
+@Serializable
+data class PendingWidgetRemoval(
+    val id: String,
+    val wid: String,
+    val ke: Long,
+    val rev: Long,
+    /** The `mobile.widget.remove` frame to send. */
+    val frame: String,
+)
 
 /**
  * What the sync keeps between launches. Nothing in it is secret: hashed ids,
@@ -225,22 +319,30 @@ data class WidgetSyncState(
     val ids: Map<String, String> = emptyMap(),
     val values: Map<String, WidgetSealedValue> = emptyMap(),
     val dataKey: WidgetDataKeyBlob? = null,
-    /** Removals not yet held by the relay, as the frames to send (each a signed `removed` envelope), by reqId. */
-    val pendingRemoves: Map<String, String> = emptyMap(),
+    /** Removals not yet held by the relay, by reqId. */
+    val pendingRemovals: Map<String, PendingWidgetRemoval> = emptyMap(),
+    /** A new K was taken and the sync with `reset:true` has not been answered yet. */
+    val resetPending: Boolean = false,
+    /** A newer epoch shown by a `dataKeyNotice` the account signing key signed, with no grant for it yet, and when it was first seen. */
+    val newerKe: Long? = null,
+    val newerKeSeenAt: Long? = null,
 )
 
 /**
  * Keeps this phone's agent widgets in step with the account's store. Fed the
- * relay's frames; answers with the frames to send. K is kept in Android
- * Keystore by the caller ([loadKey] / [saveKey]), never in the state file.
+ * relay's frames; answers with the frames to send. K and the widget
+ * key-exchange key are kept in Android Keystore by the caller ([loadKey] /
+ * [saveKey], [exchangeKey]), never in the state file.
  */
 class AgentWidgetSync(
     val store: AgentWidgetStore,
     private val phoneId: String,
     private val desktops: () -> List<PairedDesktop>,
     private val sign: (ByteArray) -> String,
-    loadKey: () -> ByteArray?,
-    private val saveKey: (ByteArray) -> Unit,
+    loadKey: () -> WidgetKeyRecord?,
+    private val saveKey: (WidgetKeyRecord) -> Unit,
+    /** The phone's X25519 widget key-exchange private key: made once, the same `xpub` every time. */
+    private val exchangeKey: () -> ByteArray,
     private val now: () -> Long = System::currentTimeMillis,
     private val random: SecureRandom = SecureRandom(),
 ) {
@@ -248,11 +350,24 @@ class AgentWidgetSync(
     private val json = Json { ignoreUnknownKeys = true }
     var state: WidgetSyncState = runCatching { json.decodeFromString(WidgetSyncState.serializer(), stateFile.readText()) }.getOrDefault(WidgetSyncState())
         private set
-    private var key: WidgetContentKey? = WidgetContentKey.of(loadKey())
+    private var record: WidgetKeyRecord? = loadKey()
+    private var key: WidgetContentKey? = record?.let { r -> runCatching { fromBase64Url(r.k) }.getOrNull()?.let(WidgetContentKey::of) }
 
-    /** The one open key request; its private half lives only here, in memory. */
-    private class KeyRequest(val reqId: String, val deviceId: String, val priv: ByteArray)
+    /** The epoch of the K this phone holds; 0 before it has one. */
+    val epoch: Long get() = if (key == null) 0 else record?.ke ?: 0
+
+    /** The one open key request. */
+    private class KeyRequest(val reqId: String, val deviceId: String)
     private var keyRequest: KeyRequest? = null
+
+    /** The one open grant fetch from the relay. */
+    private var fetchReqId: String? = null
+
+    /** Removals refused with `rotating`, by reqId, and when: sent again after [WIDGET_ROTATING_RETRY_MS]. */
+    private val refusedRotating = mutableMapOf<String, Long>()
+
+    /** The reqId of the sync sent with `reset:true` after taking a new K. */
+    private var resetReqId: String? = null
 
     /** Widgets signed by a computer this phone has not paired with, by computer. */
     val unknownComputers = mutableSetOf<String>()
@@ -260,30 +375,72 @@ class AgentWidgetSync(
     /** Called after anything the widgets show changed. */
     var changed: () -> Unit = {}
 
-    /** After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again. */
-    fun start(): List<JsonObject> {
-        val removes = state.pendingRemoves.keys.sorted().mapNotNull { k ->
-            state.pendingRemoves[k]?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-        }
-        if (key == null) return listOfNotNull(keyRequestFrame())
-        return removes + syncFrame()
+    /**
+     * The widgets need to sync again: this phone recorded a newer epoch from a
+     * signed `dataKeyNotice` and held no grant for it 24 hours later. Cleared by
+     * the change-over. The UI shows a notice in place of each agent widget's
+     * content (wording and look not approved yet).
+     */
+    val needsResync: Boolean get() = resyncDueAt()?.let { now() >= it } == true
+
+    /** When [needsResync] turns on if no grant arrives first; null when nothing is pending. */
+    fun resyncDueAt(): Long? {
+        val ke = state.newerKe ?: return null
+        val at = state.newerKeSeenAt ?: return null
+        return if (key != null && ke > epoch) at + WIDGET_RESYNC_AFTER_MS else null
     }
+
+    /**
+     * After `mobile.ready`: ask a paired computer for K, or send removals again,
+     * catch up, and fetch the grant for a newer epoch recorded.
+     */
+    fun start(): List<JsonObject> {
+        if (key == null) return listOfNotNull(keyRequestFrame())
+        // A new connection: nothing asked on the last one will be answered.
+        refusedRotating.clear()
+        fetchReqId = null
+        val removes = state.pendingRemovals.keys.sorted().mapNotNull(::removalFrame)
+        return removes + (if (state.resetPending) resetSyncFrame() else syncFrame()) + listOfNotNull(fetchFrame())
+    }
+
+    /**
+     * Called about once a minute while connected: a removal refused with
+     * `rotating` goes again 60 seconds later, under the K held then (a rotation
+     * can end without a commit).
+     */
+    fun tick(): List<JsonObject> {
+        val due = refusedRotating.filterValues { now() - it >= WIDGET_ROTATING_RETRY_MS }.keys.sorted()
+        due.forEach(refusedRotating::remove)
+        return due.mapNotNull(::removalFrame)
+    }
+
+    private fun removalFrame(reqId: String): JsonObject? =
+        state.pendingRemovals[reqId]?.let { runCatching { Json.parseToJsonElement(it.frame) as? JsonObject }.getOrNull() }
 
     fun handle(f: JsonObject): List<JsonObject> {
         when (f["type"].s()) {
-            "mobile.widgetKey" -> return takeKey(f)
-            "error" -> if (keyRequest?.reqId == f["reqId"].s()) keyRequest = null
+            "mobile.widgetKey" -> return if (f["reqId"].s()?.startsWith(ROTATION_GRANT_PREFIX) == true) takeRotationGrant(f) else takeKey(f)
+            "error" -> return handleError(f)
             "mobile.widgets" -> {
                 val cursor = f["cursor"].ms()
                 if (key == null || cursor == null) return emptyList()
+                val answersReset = state.resetPending && f["reqId"].s() == resetReqId
+                if (state.resetPending && !answersReset) return emptyList()
                 apply(f)
-                if ((f["reset"] as? JsonPrimitive)?.booleanOrNull == true) dropAllBut(f)
+                if (answersReset || (f["reset"] as? JsonPrimitive)?.booleanOrNull == true) dropAllBut(f)
                 state = state.copy(cursor = cursor)
+                if (answersReset) {
+                    resetReqId = null
+                    state = state.copy(resetPending = false)
+                    changed()
+                }
+                val newer = noteNewer(f["dataKeyNotice"])
                 save()
+                return listOfNotNull(fetchFrame().takeIf { newer })
             }
             "mobile.widgets.changed" -> {
                 val cursor = f["cursor"].ms()
-                if (key == null || cursor == null || cursor <= state.cursor) return emptyList()
+                if (key == null || cursor == null || state.resetPending || cursor <= state.cursor) return emptyList()
                 if (cursor > state.cursor + 1) return listOf(syncFrame())
                 apply(f)
                 state = state.copy(cursor = cursor)
@@ -291,8 +448,9 @@ class AgentWidgetSync(
             }
             "mobile.widget.remove.accepted" -> {
                 val reqId = f["reqId"].s()
-                if (reqId != null && reqId in state.pendingRemoves) {
-                    state = state.copy(pendingRemoves = state.pendingRemoves - reqId)
+                if (reqId != null && reqId in state.pendingRemovals) {
+                    state = state.copy(pendingRemovals = state.pendingRemovals - reqId)
+                    refusedRotating.remove(reqId)
                     save()
                 }
             }
@@ -309,8 +467,22 @@ class AgentWidgetSync(
         store.remove(id)
         changed()
         val k = key ?: return null
+        val p = sealRemoval(id, k, epoch, 0)
+        state = state.copy(
+            ids = state.ids + (p.wid to id),
+            revs = state.revs + ("${p.wid}/removed" to p.rev),
+            pendingRemovals = state.pendingRemovals + (reqIdOf(p) to p),
+        )
+        save()
+        return Json.parseToJsonElement(p.frame) as JsonObject
+    }
+
+    private fun reqIdOf(p: PendingWidgetRemoval): String = (Json.parseToJsonElement(p.frame) as JsonObject)["reqId"].s()!!
+
+    /** A `removed` envelope for [id] under [k] of epoch [ke], with `rev` above every one held for it and above [floor]. */
+    private fun sealRemoval(id: String, k: WidgetContentKey, ke: Long, floor: Long): PendingWidgetRemoval {
         val wid = k.hid("widget:$id")
-        val rev = maxOf(now(), maxOf(rev(wid, "def"), rev(wid, "data"), rev(wid, "removed")) + 1)
+        val rev = maxOf(now(), maxOf(rev(wid, "def"), rev(wid, "data"), rev(wid, "removed"), floor) + 1)
         val by = PHONE_PUBLISHER + phoneId
         val body = "{}"
         val payload = buildJsonObject {
@@ -318,17 +490,17 @@ class AgentWidgetSync(
             put("body", body)
             put("by", by)
             put("agent", "")
-            put("sig", sign(widgetSignedMessage(by, wid, "removed", rev, body, "")))
+            put("sig", sign(widgetSignedMessage(by, wid, ke, "removed", rev, body, "")))
         }
-        val (nonce, ct) = widgetSeal(k.key, utf8(payload.toString()), widgetEnvelopeAad(wid, "removed", rev), random)
-        val reqId = newNonce()
+        val (nonce, ct) = widgetSeal(k.key, utf8(payload.toString()), widgetEnvelopeAad(wid, ke, "removed", rev), random)
         val frame = buildJsonObject {
             put("type", "mobile.widget.remove")
-            put("reqId", reqId)
+            put("reqId", newNonce())
             put(
                 "envelope",
                 buildJsonObject {
                     put("wid", wid)
+                    put("ke", ke)
                     put("kind", "removed")
                     put("rev", rev)
                     put("nonce", nonce)
@@ -336,13 +508,49 @@ class AgentWidgetSync(
                 },
             )
         }
-        state = state.copy(
-            ids = state.ids + (wid to id),
-            revs = state.revs + ("$wid/removed" to rev),
-            pendingRemoves = state.pendingRemoves + (reqId to frame.toString()),
-        )
-        save()
-        return frame
+        return PendingWidgetRemoval(id, wid, ke, rev, frame.toString())
+    }
+
+    private fun handleError(f: JsonObject): List<JsonObject> {
+        val reqId = f["reqId"].s()
+        val code = f["code"].s()
+        if (reqId != null && keyRequest?.reqId == reqId) keyRequest = null
+        // The relay holds no grant for this phone: ask a paired computer.
+        if (reqId != null && reqId == fetchReqId) {
+            fetchReqId = null
+            return if (code == "not_found") listOfNotNull(keyRequestFrame()) else emptyList()
+        }
+        if (code == "rotating" && reqId != null && reqId in state.pendingRemovals) refusedRotating[reqId] = now()
+        // Written for an older epoch: fetch the new K once the notice checks out. A refused
+        // removal stays pending and is sealed again after the change-over.
+        if (code == "stale_key" && noteNewer(f["dataKeyNotice"])) {
+            save()
+            return listOfNotNull(fetchFrame())
+        }
+        return emptyList()
+    }
+
+    /** Records a newer epoch from a `dataKeyNotice` the account signing key signed; true the first time it is seen. */
+    private fun noteNewer(notice: JsonElement?): Boolean {
+        val held = record ?: return false
+        if (key == null) return false
+        val ke = verifiedNoticeKe(notice, held.accountSignPub) ?: return false
+        if (ke <= held.ke || ke <= (state.newerKe ?: 0)) return false
+        state = state.copy(newerKe = ke, newerKeSeenAt = state.newerKeSeenAt ?: now())
+        return true
+    }
+
+    /** Asks the relay for the grant a rotation left for this phone, for the newer epoch recorded. */
+    private fun fetchFrame(): JsonObject? {
+        val ke = state.newerKe ?: return null
+        if (fetchReqId != null || keyRequest != null) return null
+        val reqId = newNonce()
+        fetchReqId = reqId
+        return buildJsonObject {
+            put("type", "mobile.widgetKey.fetch")
+            put("reqId", reqId)
+            put("ke", ke)
+        }
     }
 
     private fun syncFrame(): JsonObject = buildJsonObject {
@@ -351,13 +559,25 @@ class AgentWidgetSync(
         put("cursor", state.cursor)
     }
 
+    private fun resetSyncFrame(): JsonObject {
+        val reqId = newNonce()
+        resetReqId = reqId
+        return buildJsonObject {
+            put("type", "mobile.widgets.sync")
+            put("reqId", reqId)
+            put("cursor", 0)
+            put("reset", true)
+        }
+    }
+
+    private fun xpub(): String = toBase64Url(x25519Public(exchangeKey()))
+
     private fun keyRequestFrame(): JsonObject? {
         val desktop = desktops().firstOrNull() ?: return null
-        val priv = X25519PrivateKeyParameters(random).encoded
-        val xpub = toBase64Url(x25519Public(priv))
+        val xpub = xpub()
         val reqId = newNonce()
         val sentAt = now()
-        keyRequest = KeyRequest(reqId, desktop.deviceId, priv)
+        keyRequest = KeyRequest(reqId, desktop.deviceId)
         return buildJsonObject {
             put("type", "mobile.widgetKey.request")
             put("reqId", reqId)
@@ -368,32 +588,103 @@ class AgentWidgetSync(
         }
     }
 
+    /** The fields every grant carries, checked against [signingKey]; the opened K, or null. */
+    private fun openGrant(f: JsonObject, reqId: String, deviceId: String, ke: Long, accountSignPub: String, signingKey: String): ByteArray? {
+        val epk = f["epk"].s() ?: return null
+        val nonce = f["nonce"].s() ?: return null
+        val ct = f["ct"].s() ?: return null
+        val sig = f["sig"].s() ?: return null
+        val xpub = xpub()
+        if (!verify(signingKey, widgetKeyGrantMessage(deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub), sig)) return null
+        return widgetUnseal(exchangeKey(), epk, nonce, ct, widgetKeyInfo(phoneId, reqId, ke))?.takeIf { it.size == 32 }
+    }
+
+    /** The answer to this phone's own request, from the computer it asked, which it pinned at pairing. */
     private fun takeKey(f: JsonObject): List<JsonObject> {
         val r = keyRequest ?: return emptyList()
         if (f["reqId"].s() != r.reqId || f["deviceId"].s() != r.deviceId) return emptyList()
         val desktop = desktops().firstOrNull { it.deviceId == r.deviceId } ?: return emptyList()
-        val epk = f["epk"].s() ?: return emptyList()
-        val nonce = f["nonce"].s() ?: return emptyList()
-        val ct = f["ct"].s() ?: return emptyList()
-        val sig = f["sig"].s() ?: return emptyList()
-        val xpub = toBase64Url(x25519Public(r.priv))
-        if (!verify(desktop.signingKey, widgetKeyGrantMessage(r.deviceId, phoneId, r.reqId, xpub, epk, nonce, ct), sig)) return emptyList()
-        val raw = widgetUnseal(r.priv, epk, nonce, ct, widgetKeyInfo(phoneId, r.reqId)) ?: return emptyList()
-        val k = WidgetContentKey.of(raw) ?: return emptyList()
-        r.priv.fill(0)
+        val ke = f["ke"].ms() ?: return emptyList()
+        val accountSignPub = f["accountSignPub"].s() ?: return emptyList()
+        if (ke <= epoch) return emptyList()
+        if (record != null && record?.accountSignPub != accountSignPub) return emptyList()
+        val raw = openGrant(f, r.reqId, r.deviceId, ke, accountSignPub, desktop.signingKey) ?: return emptyList()
         keyRequest = null
+        return changeOver(raw, ke, accountSignPub, certified = null)
+    }
+
+    /**
+     * A grant a rotation made ahead of time (`rotate:<ke>`): taken only above
+     * the epoch held, with `grantBy` signed by the account signing key this
+     * phone already holds, and the grant signed by the key it certifies.
+     */
+    private fun takeRotationGrant(f: JsonObject): List<JsonObject> {
+        val held = record ?: return emptyList()
+        if (key == null) return emptyList()
+        val ke = f["ke"].ms() ?: return emptyList()
+        val reqId = f["reqId"].s() ?: return emptyList()
+        val deviceId = f["deviceId"].s() ?: return emptyList()
+        if (reqId != "$ROTATION_GRANT_PREFIX$ke" || ke <= epoch) return emptyList()
+        if (f["accountSignPub"].s() != held.accountSignPub) return emptyList()
+        val grantBy = f["grantBy"] as? JsonObject ?: return emptyList()
+        val certified = CertifiedComputer(grantBy["deviceId"].s() ?: return emptyList(), grantBy["signingKey"].s() ?: return emptyList())
+        val certSig = grantBy["sig"].s() ?: return emptyList()
+        if (certified.deviceId != deviceId) return emptyList()
+        if (!verify(held.accountSignPub, widgetGrantByMessage(ke, certified.deviceId, certified.signingKey), certSig)) return emptyList()
+        val raw = openGrant(f, reqId, deviceId, ke, held.accountSignPub, certified.signingKey) ?: return emptyList()
+        return changeOver(raw, ke, held.accountSignPub, certified)
+    }
+
+    /**
+     * Takes K of epoch [ke]: keeps it in Keystore, erases the old K, seals held
+     * removals again under it, and syncs with `reset:true`. The widgets keep
+     * their last content until that sync is answered.
+     */
+    private fun changeOver(raw: ByteArray, ke: Long, accountSignPub: String, certified: CertifiedComputer?): List<JsonObject> {
+        val k = WidgetContentKey.of(raw) ?: return emptyList()
+        val next = WidgetKeyRecord(toBase64Url(raw), ke, accountSignPub, certified)
+        raw.fill(0)
+        saveKey(next)
+        key?.erase()
         key = k
-        saveKey(raw)
-        return start()
+        record = next
+        keyRequest = null
+        fetchReqId = null
+        refusedRotating.clear()
+        var pending = state.pendingRemovals
+        val resealed = mutableListOf<JsonObject>()
+        for ((reqId, p) in state.pendingRemovals.entries.sortedBy { it.key }) {
+            if (p.ke >= ke) continue
+            pending = pending - reqId
+            // A removal still held: sealed under the new K with its new wid, so the relay never works one out.
+            val q = sealRemoval(p.id, k, ke, p.rev)
+            state = state.copy(ids = state.ids + (q.wid to q.id), revs = state.revs + ("${q.wid}/removed" to q.rev))
+            pending = pending + (reqIdOf(q) to q)
+            resealed += Json.parseToJsonElement(q.frame) as JsonObject
+        }
+        state = state.copy(
+            dataKey = null,
+            values = emptyMap(),
+            pendingRemovals = pending,
+            resetPending = true,
+            newerKe = null,
+            newerKeSeenAt = null,
+        )
+        save()
+        return resealed + resetSyncFrame()
     }
 
     private fun apply(f: JsonObject) {
         val k = key ?: return
-        WidgetDataKeyBlob.from(f["dataKey"])?.let { state = state.copy(dataKey = it) }
+        WidgetDataKeyBlob.from(f["dataKey"])?.takeIf { it.ke == epoch }?.let { state = state.copy(dataKey = it) }
         val envelopes = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from).sortedBy { it.rev }
-        for (e in envelopes) applyEnvelope(e, k)
+        for (e in envelopes) {
+            // Another epoch is dropped: its `ke` proves nothing, the relay can write any.
+            if (e.ke == epoch) applyEnvelope(e, k)
+        }
         var values = state.values
         for (v in (f["values"] as? JsonArray).orEmpty().mapNotNull(WidgetSealedValue::from)) {
+            if (v.ke != epoch) continue
             if (v.rev > (values[v.kid]?.rev ?: -1) && v.rev <= now() + WIDGET_REV_AHEAD_MS) values = values + (v.kid to v)
         }
         state = state.copy(values = values)
@@ -411,7 +702,7 @@ class AgentWidgetSync(
         }
         // Too far ahead could put the widget out of reach of every later update.
         if (e.rev <= newest || e.rev > now() + WIDGET_REV_AHEAD_MS) return
-        when (val check = openWidgetEnvelope(e, k, desktops())) {
+        when (val check = openWidgetEnvelope(e, k, epoch, desktops(), record?.certified?.takeIf { record?.ke == epoch })) {
             WidgetEnvelopeCheck.Rejected -> return
             is WidgetEnvelopeCheck.UnknownComputer -> {
                 unknownComputers += check.deviceId
@@ -441,11 +732,11 @@ class AgentWidgetSync(
 
     /** Opens the values the held widgets read and writes them by key for the widgets. */
     private fun writeValues(k: WidgetContentKey) {
-        val priv = state.dataKey?.open(k) ?: return
+        val priv = state.dataKey?.open(k, epoch) ?: return
         val out = linkedMapOf<String, JsonElement>()
         for (p in store.all()) {
             val ref = (p as? AgentWidgetParse.Widget)?.definition?.dataRef ?: continue
-            val v = state.values[k.hid(ref)] ?: continue
+            val v = state.values[k.hid(ref)]?.takeIf { it.ke == epoch } ?: continue
             val plain = widgetUnseal(priv, v.epk, v.nonce, v.ct, widgetKVInfo(v.kid, v.rev)) ?: continue
             if (plain.size > AgentWidgetLimits.DATA_BYTES) continue
             val value = runCatching { Json.parseToJsonElement(plain.toString(Charsets.UTF_8)) }.getOrNull() ?: continue
@@ -461,9 +752,10 @@ class AgentWidgetSync(
      */
     private fun dropAllBut(f: JsonObject) {
         val k = key ?: return
-        val kept = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from).filter { it.kind != "removed" }.map { it.wid }.toSet()
+        val kept = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from)
+            .filter { it.kind != "removed" && it.ke == epoch }.map { it.wid }.toSet()
         for (w in store.held()) if (k.hid("widget:${w.id}") !in kept) store.remove(w.id)
-        val values = (f["values"] as? JsonArray).orEmpty().mapNotNull { WidgetSealedValue.from(it)?.kid }.toSet()
+        val values = (f["values"] as? JsonArray).orEmpty().mapNotNull { WidgetSealedValue.from(it)?.takeIf { v -> v.ke == epoch }?.kid }.toSet()
         state = state.copy(values = state.values.filterKeys { it in values })
         writeValues(k)
         changed()

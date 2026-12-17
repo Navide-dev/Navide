@@ -2,8 +2,6 @@ package dev.navide.mobile
 
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
-import dev.navide.mobile.crypto.utf8
-import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
 import dev.navide.mobile.widgets.AgentWidgetMeta
@@ -12,37 +10,24 @@ import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.WidgetContentKey
 import dev.navide.mobile.widgets.WidgetEnvelope
 import dev.navide.mobile.widgets.WidgetEnvelopeCheck
-import dev.navide.mobile.widgets.hkdf32
+import dev.navide.mobile.widgets.WidgetKeyRecord
 import dev.navide.mobile.widgets.openWidgetEnvelope
 import dev.navide.mobile.widgets.widgetEnvelopeAad
-import dev.navide.mobile.widgets.widgetKVInfo
-import dev.navide.mobile.widgets.widgetKeyGrantMessage
-import dev.navide.mobile.widgets.widgetKeyInfo
 import dev.navide.mobile.widgets.widgetKeyRequestMessage
 import dev.navide.mobile.widgets.WIDGET_REV_AHEAD_MS
 import dev.navide.mobile.widgets.widgetOpen
 import dev.navide.mobile.widgets.widgetSignedMessage
-import dev.navide.mobile.widgets.x25519
-import dev.navide.mobile.widgets.x25519Public
 import java.io.File
 import java.nio.file.Files
-import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -51,116 +36,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private val random = SecureRandom()
-private fun randomBytes(n: Int) = ByteArray(n).also(random::nextBytes)
-
-private fun seal(key: ByteArray, plain: ByteArray, aad: String): Pair<String, String> {
-    val nonce = randomBytes(12)
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-    cipher.updateAAD(utf8(aad))
-    return toBase64Url(nonce) to toBase64Url(cipher.doFinal(plain))
-}
-
-/** A fake computer and relay: everything the computer would seal and sign, with keys made at run time. */
-private class FakeComputer {
-    val deviceId = "dev-1"
-    val signer = PhoneKeys(randomBytes(32))
-    val k = randomBytes(32)
-    val dataPriv = X25519PrivateKeyParameters(random).encoded
-    val desktop get() = PairedDesktop(deviceId, "Studio Mac", signer.publicKey)
-    val key get() = WidgetContentKey.of(k)!!
-
-    fun envelope(
-        id: String,
-        kind: String,
-        rev: Long,
-        body: String,
-        agent: String = "release · codex",
-        wid: String? = null,
-        signAgent: String? = null,
-        by: String? = null,
-        signWith: PhoneKeys = signer,
-    ): JsonObject {
-        val w = wid ?: key.hid("widget:$id")
-        val b = by ?: deviceId
-        val sig = signWith.sign(widgetSignedMessage(b, w, kind, rev, body, signAgent ?: agent))
-        val payload = buildJsonObject {
-            put("id", id)
-            put("body", body)
-            put("by", b)
-            put("agent", agent)
-            put("sig", sig)
-        }
-        val (nonce, ct) = seal(k, utf8(payload.toString()), widgetEnvelopeAad(w, kind, rev))
-        return buildJsonObject {
-            put("wid", w)
-            put("kind", kind)
-            put("rev", rev)
-            put("nonce", nonce)
-            put("ct", ct)
-        }
-    }
-
-    val dataKey: JsonObject
-        get() {
-            val pub = toBase64Url(x25519Public(dataPriv))
-            val (nonce, ct) = seal(k, dataPriv, "navide/widget-datakey/v1\n$pub")
-            return buildJsonObject {
-                put("pub", pub)
-                put("nonce", nonce)
-                put("ct", ct)
-            }
-        }
-
-    /** What an outside writer does: it holds only the data public key and the kid. */
-    fun value(name: String, rev: Long, json: String): JsonObject {
-        val kid = key.hid(name)
-        val eph = X25519PrivateKeyParameters(random).encoded
-        val info = widgetKVInfo(kid, rev)
-        val (nonce, ct) = seal(hkdf32(x25519(eph, x25519Public(dataPriv))!!, info), utf8(json), info)
-        return buildJsonObject {
-            put("kid", kid)
-            put("rev", rev)
-            put("epk", toBase64Url(x25519Public(eph)))
-            put("nonce", nonce)
-            put("ct", ct)
-        }
-    }
-
-    /** The computer's answer to mobile.widgetKey.request. */
-    fun grant(request: JsonObject, phoneId: String, signWith: PhoneKeys = signer): JsonObject {
-        val reqId = request.s("reqId")
-        val xpub = request.s("xpub")
-        val eph = X25519PrivateKeyParameters(random).encoded
-        val info = widgetKeyInfo(phoneId, reqId)
-        val (nonce, ct) = seal(hkdf32(x25519(eph, fromBase64Url(xpub))!!, info), k, info)
-        val epk = toBase64Url(x25519Public(eph))
-        val sig = signWith.sign(widgetKeyGrantMessage(deviceId, phoneId, reqId, xpub, epk, nonce, ct))
-        return buildJsonObject {
-            put("type", "mobile.widgetKey")
-            put("reqId", reqId)
-            put("deviceId", deviceId)
-            put("epk", epk)
-            put("nonce", nonce)
-            put("ct", ct)
-            put("sig", sig)
-        }
-    }
-}
-
-
-private fun JsonObject.s(key: String) = this[key]!!.jsonPrimitive.content
-private fun JsonObject.l(key: String) = this[key]!!.jsonPrimitive.long
-
-private fun frame(type: String, cursor: Long, envelopes: List<JsonObject> = emptyList(), vararg extra: Pair<String, JsonElement>) =
-    JsonObject(mapOf("type" to JsonPrimitive(type), "cursor" to JsonPrimitive(cursor), "envelopes" to JsonArray(envelopes)) + extra)
-
 class WidgetEnvelopeTest {
     private val dir: File = Files.createTempDirectory("widget-sync").toFile()
     private val computer = FakeComputer()
     private val phone = PhoneKeys(randomBytes(32))
-    private var savedKey: ByteArray? = null
+    private var savedKey: WidgetKeyRecord? = null
+    private val exchange = X25519PrivateKeyParameters(testRandom).encoded
 
     @After
     fun tearDown() {
@@ -169,13 +50,14 @@ class WidgetEnvelopeTest {
 
     private fun fixture(name: String) = fixture("valid", "$name.json").toString(Charsets.UTF_8)
 
-    private fun sync(key: ByteArray? = null) = AgentWidgetSync(
+    private fun sync(key: WidgetKeyRecord? = null) = AgentWidgetSync(
         AgentWidgetStore(dir),
         phoneId = "phone-1",
         desktops = { listOf(computer.desktop) },
         sign = phone::sign,
         loadKey = { key },
         saveKey = { savedKey = it },
+        exchangeKey = { exchange },
         now = { 1_797_000_000_000 },
     )
 
@@ -211,7 +93,7 @@ class WidgetEnvelopeTest {
         assertTrue(s.handle(computer.grant(request, "phone-2")).isEmpty())
 
         val next = s.handle(computer.grant(request, "phone-1"))
-        assertArrayEquals(computer.k, savedKey)
+        assertEquals(computer.record, savedKey)
         assertEquals(listOf("mobile.widgets.sync"), next.map { it.s("type") })
         assertEquals(0L, next[0].l("cursor"))
         // The request is used up.
@@ -220,7 +102,7 @@ class WidgetEnvelopeTest {
 
     @Test
     fun syncOpensDefinitionsDataAndValues() {
-        val s = sync(computer.k)
+        val s = sync(computer.record)
         s.handle(
             frame(
                 "mobile.widgets", 7,
@@ -247,7 +129,7 @@ class WidgetEnvelopeTest {
 
     @Test
     fun envelopesThatDoNotCheckOutAreDropped() {
-        val s = sync(computer.k)
+        val s = sync(computer.record)
         val body = fixture("build-status")
         s.handle(
             frame(
@@ -275,7 +157,7 @@ class WidgetEnvelopeTest {
         val other = WidgetContentKey.of(randomBytes(32))!!
         assertEquals(
             WidgetEnvelopeCheck.Rejected,
-            openWidgetEnvelope(WidgetEnvelope.from(computer.envelope("build-status", "def", 3, body))!!, other, listOf(computer.desktop)),
+            openWidgetEnvelope(WidgetEnvelope.from(computer.envelope("build-status", "def", 3, body))!!, other, 1, listOf(computer.desktop)),
         )
         // A body that is not a definition is not kept.
         s.handle(frame("mobile.widgets.changed", 3, listOf(computer.envelope("build-status", "def", 4, """{"v":1,"id":"Bad Id"}"""))))
@@ -284,7 +166,7 @@ class WidgetEnvelopeTest {
 
     @Test
     fun olderRevisionsAndGapsInTheCursor() {
-        val s = sync(computer.k)
+        val s = sync(computer.record)
         val body = fixture("build-status")
         s.handle(frame("mobile.widgets", 1, listOf(computer.envelope("build-status", "def", 20, body))))
         // A change two past the cursor: sync instead of applying.
@@ -307,7 +189,7 @@ class WidgetEnvelopeTest {
 
     @Test
     fun removingOnThePhoneIsSentUntilTheRelayHoldsIt() {
-        val s = sync(computer.k)
+        val s = sync(computer.record)
         s.handle(frame("mobile.widgets", 1, listOf(computer.envelope("build-status", "def", 1, fixture("build-status")))))
         val removed = s.remove("build-status")
         assertNotNull(removed)
@@ -318,15 +200,15 @@ class WidgetEnvelopeTest {
         assertEquals(wid, envelope.wid)
         assertEquals("removed", envelope.kind)
         assertEquals(1_797_000_000_000, envelope.rev)
-        val opened = (openWidgetEnvelope(envelope, computer.key, emptyList()) as WidgetEnvelopeCheck.Opened).envelope
+        val opened = (openWidgetEnvelope(envelope, computer.key, 1, emptyList()) as WidgetEnvelopeCheck.Opened).envelope
         assertEquals("phone:phone-1", opened.by)
         assertEquals("", opened.agent)
         assertEquals("{}", opened.body)
         // What a computer checks: the phone's pairing-key signature.
-        val sig = Json.parseToJsonElement(String(widgetOpen(computer.k, envelope.nonce!!, envelope.ct!!, widgetEnvelopeAad(envelope.wid, "removed", envelope.rev))!!, Charsets.UTF_8)).jsonObject.s("sig")
-        assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", wid, "removed", envelope.rev, "{}", ""), sig))
+        val sig = Json.parseToJsonElement(String(widgetOpen(computer.k, envelope.nonce!!, envelope.ct!!, widgetEnvelopeAad(envelope.wid, 1, "removed", envelope.rev))!!, Charsets.UTF_8)).jsonObject.s("sig")
+        assertTrue(verify(phone.publicKey, widgetSignedMessage("phone:phone-1", wid, 1, "removed", envelope.rev, "{}", ""), sig))
         // Not yet accepted: sent again on the next connection, also after a restart.
-        val again = sync(computer.k).start()
+        val again = sync(computer.record).start()
         assertEquals(listOf("mobile.widget.remove", "mobile.widgets.sync"), again.map { it.s("type") })
         assertEquals(removed.s("reqId"), again[0].s("reqId"))
         s.handle(buildJsonObject {
@@ -334,12 +216,12 @@ class WidgetEnvelopeTest {
             put("reqId", removed.s("reqId"))
             put("wid", wid)
         })
-        assertEquals(listOf("mobile.widgets.sync"), sync(computer.k).start().map { it.s("type") })
+        assertEquals(listOf("mobile.widgets.sync"), sync(computer.record).start().map { it.s("type") })
     }
 
     @Test
     fun theRelaysRemovalMarkerAndAResetDropWidgets() {
-        val s = sync(computer.k)
+        val s = sync(computer.record)
         s.handle(
             frame(
                 "mobile.widgets", 1,
@@ -372,14 +254,14 @@ class WidgetEnvelopeTest {
         assertEquals(listOf("waiting-panes"), held(s))
         assertTrue(s.state.revs.isNotEmpty())
         // Also after a restart: the revisions are kept with the state.
-        val later = sync(computer.k)
+        val later = sync(computer.record)
         later.handle(frame("mobile.widgets", 92, listOf(computer.envelope("build-status", "def", 1, fixture("build-status"))), "reset" to JsonPrimitive(true)))
         assertTrue(held(later).isEmpty())
     }
 
     @Test
     fun whatTheRelayCouldMakeItselfRemovesNothingAndRecordsNoRev() {
-        val s = sync(computer.k)
+        val s = sync(computer.record)
         val wid = computer.key.hid("widget:build-status")
         s.handle(frame("mobile.widgets", 1, listOf(computer.envelope("build-status", "def", 10, fixture("build-status")))))
         assertEquals(listOf("build-status"), held(s))
@@ -408,11 +290,11 @@ class WidgetEnvelopeTest {
 
     @Test
     fun anEnvelopeWhoseIdIsNotAWidgetIdIsDropped() {
-        val s = sync(computer.k)
+        val s = sync(computer.record)
         s.handle(frame("mobile.widgets", 1, listOf(computer.envelope("build-status", "def", 1, fixture("build-status")))))
         for (id in listOf("../build-status", "a/b", "Build-Status", "")) {
             val e = WidgetEnvelope.from(computer.envelope(id, "removed", 3, "{}"))!!
-            assertEquals(id, WidgetEnvelopeCheck.Rejected, openWidgetEnvelope(e, computer.key, listOf(computer.desktop)))
+            assertEquals(id, WidgetEnvelopeCheck.Rejected, openWidgetEnvelope(e, computer.key, 1, listOf(computer.desktop)))
         }
         s.handle(frame("mobile.widgets.changed", 2, listOf(computer.envelope("../build-status", "removed", 3, "{}"))))
         assertEquals(listOf("build-status"), held(s))
