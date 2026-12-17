@@ -2610,7 +2610,7 @@ async def _send_to_device(
 
 
 async def _open_placeholder(
-    entry: Any, *, require_resume: bool = False, throttle: bool = False
+    entry: Any, *, require_resume: bool = False, throttle: bool = False, by_user: bool = False
 ) -> dict[str, Any]:
     """Ask the window holding *entry* to open it (ui.pane.open) and re-read it.
 
@@ -2626,7 +2626,9 @@ async def _open_placeholder(
     it closed ("fresh-refused" / "resume-unavailable"). With `throttle` (a
     message's open, which can arrive for many placeholders at once) the window
     queues it behind its cold-restore starting limit instead of starting it
-    at once.
+    at once. `by_user`: the user asked for this open themselves (a chat's
+    "Bring back now"), so the window treats it as their own open, not one made
+    for them (agentTeam.resumeMenuAuto never answers its resume menu).
     """
     from agent_team_backend import agent_messaging
 
@@ -2635,6 +2637,8 @@ async def _open_placeholder(
         args["requireResume"] = True
     if throttle:
         args["throttle"] = True
+    if by_user:
+        args["byUser"] = True
     ui = await _ui_request(
         entry.workspace_path,
         "invoke",
@@ -2649,7 +2653,7 @@ async def _open_placeholder(
         successor = await _await_successor(entry.pane_id)
         if successor is not None:
             return await _open_placeholder(
-                successor, require_resume=require_resume, throttle=throttle
+                successor, require_resume=require_resume, throttle=throttle, by_user=by_user
             )
     outcome = (ui.get("result") or {}) if ui.get("ok") else {}
     if not ui.get("ok") or not outcome.get("realized"):
@@ -7099,7 +7103,8 @@ def _human_only_refusal(action: str, args: dict[str, Any] | None) -> dict[str, A
         error = "ui.pane.sendKeys answers a pane's prompt; only the user can do that, at the computer"
     elif action == "ui.pane.reclaim" and (args or {}).get("force"):
         # Closes a pane past its guards: only a stopped webhook run's own
-        # panes, from the backend (webhook_service._stop_run).
+        # panes, from the backend (webhook_service._stop_run), and a chat's
+        # "Reclaim anyway" (channels/notice_actions).
         error = "ui.pane.reclaim with force is the backend's, for a stopped webhook run's panes"
     elif action == "ui.settings.yolo" and (args or {}).get("yolo") is True:
         error = "turning the permission bypass on goes through cli_permission_settings(yolo=true), which asks the user"

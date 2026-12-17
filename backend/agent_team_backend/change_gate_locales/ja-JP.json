@@ -1313,6 +1313,7 @@
    "agentTeam.idleReclaim": "アイドル状態の CLI を回収",
    "agentTeam.idleReclaimMinutes": "回収までの時間",
    "agentTeam.resumeBehavior": "開いたときに会話を再開",
+   "agentTeam.resumeMenuAuto": "自動で起こしたときの再開方法",
    "agentTeam.restoreScope": "再開する範囲",
    "agentTeam.resumeInterruptedOnLaunch": "Navide の再起動後に作業中のペインを再開",
    "agentTeam.resumeConcurrency": "同時に再開する数の上限",
@@ -1328,6 +1329,11 @@
     "always": "常に再開",
     "never": "常に新しく開始",
     "ask": "毎回確認"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "毎回確認する",
+    "summary": "要約から自動で再開",
+    "full": "セッション全体を自動で再開"
    },
    "agentTeam.restoreScope": {
     "single": "1 つの CLI",

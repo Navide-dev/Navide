@@ -21,6 +21,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.idle-reclaim', description: 'settings.general.idle-reclaim-moved' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.idle-reclaim-now' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.resume-behavior', description: 'settings.appearance.resume-behavior-hint' },
+  { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.resume-menu-auto', description: 'settings.appearance.resume-menu-auto-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.restore-scope', description: 'settings.appearance.restore-scope-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.auto-resume-reconnect', description: 'settings.general.auto-resume-reconnect-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.resume-interrupted-on-launch', description: 'settings.general.resume-interrupted-on-launch-hint' },

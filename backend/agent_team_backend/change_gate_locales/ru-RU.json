@@ -1921,6 +1921,7 @@
    "agentTeam.idleReclaim": "Освобождать простаивающие CLI",
    "agentTeam.idleReclaimMinutes": "Освобождать через",
    "agentTeam.resumeBehavior": "Возобновлять разговоры при открытии",
+   "agentTeam.resumeMenuAuto": "Когда панель пробуждается автоматически",
    "agentTeam.restoreScope": "Объём возобновления",
    "agentTeam.resumeInterruptedOnLaunch": "Возобновлять работавшие панели после перезапуска Navide",
    "agentTeam.resumeConcurrency": "Лимит одновременных возобновлений",
@@ -1936,6 +1937,11 @@
     "always": "Всегда возобновлять",
     "never": "Всегда начинать заново",
     "ask": "Спрашивать каждый раз"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Спрашивать каждый раз",
+    "summary": "Продолжать из сводки",
+    "full": "Продолжать весь сеанс"
    },
    "agentTeam.restoreScope": {
     "single": "Одна CLI",

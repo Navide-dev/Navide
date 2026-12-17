@@ -51,7 +51,7 @@ describe("a message's open waits for a starting slot", () => {
 
   it('is what ui.pane.open runs for a throttled open', () => {
     const open = handler('ui.pane.open')
-    expect(open).toMatch(/if \(throttle === true\) \{\s*const woke = await openPlaceholderForMessage\(paneId, required\)/)
+    expect(open).toMatch(/if \(throttle === true\) \{\s*const woke = await openPlaceholderForMessage\(paneId, required, byUser === true\)/)
   })
 })
 

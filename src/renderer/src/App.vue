@@ -196,7 +196,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, screenShowsLiveShells, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, chatForcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, screenShowsLiveShells, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -269,7 +269,7 @@ import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnost
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
-import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
+import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueTellDue, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -378,6 +378,7 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
+import { normalizeResumeMenuAuto, resumeMenuAutoOption, RESUME_MENU_AUTO_SETTING_KEY, RESUME_MENU_AUTO_WINDOW_MS } from './lib/resumeMenuAuto'
 import { RESTORE_ANSWER_EVENT, createRestoreAnswers, parseRestoreAnswer } from './lib/restoreScopeAnswers'
 import { registryBusy } from './lib/paneBusyReport'
 import {
@@ -5417,6 +5418,7 @@ function pollAwaitingPanes(): void {
     try {
       const screen = ref.readScreenTail(AWAITING_SCREEN_LINES) as unknown as string
       syncPaneAccountMismatch(pane, screenKey, screen)
+      syncPaneResumeMenu(pane, screenKey, screen)
       // The account dialog reads as awaiting whichever way it is drawn, so
       // its header, the busy report and cli_get_status show the pane waiting
       // - except while Navide is answering it itself.
@@ -7973,6 +7975,41 @@ function resumeTypingHeld(pane: ActivePane): boolean {
   if (verdict.promptSince) resumePromptSince.set(pane.id, verdict.promptSince)
   else resumePromptSince.delete(pane.id)
   return verdict.hold
+}
+
+/** Panes Navide opened on its own (a message, a schedule, a chat's wake), by
+ *  when: Claude Code's resume menu right after is answered as the user chose
+ *  (lib/resumeMenuAuto). A pane the user opens is never in it. */
+const autoOpenedAt = new Map<string, number>()
+
+function noteAutoOpened(paneId: string): void {
+  autoOpenedAt.set(paneId, Date.now())
+}
+
+/** Answer the resume menu once, on a pane opened automatically within
+ *  RESUME_MENU_AUTO_WINDOW_MS, unless the user chose to be asked. */
+function syncPaneResumeMenu(pane: ActivePane, screenKey: string, screen: string): void {
+  const at = autoOpenedAt.get(pane.id)
+  if (at === undefined) return
+  if (Date.now() - at > RESUME_MENU_AUTO_WINDOW_MS) {
+    autoOpenedAt.delete(pane.id)
+    return
+  }
+  if (screenKey !== 'claude' || !screenShowsResumeMenu(screen)) return
+  autoOpenedAt.delete(pane.id) // one try: a menu still up afterwards is the user's
+  const mode = normalizeResumeMenuAuto(settingsGet<string | null>(RESUME_MENU_AUTO_SETTING_KEY, null))
+  const options = parseMenuOptions(screen)
+  const option = resumeMenuAutoOption(mode, options)
+  if (option === null) return
+  void invokeCommand('ui.pane.sendKeys', {
+    paneId: pane.id,
+    answer: { kind: 'question', option },
+    expected: { prompt: awaitingPromptText(screen), options },
+  }).then((r) => {
+    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu answered (${mode}, option ${option}): ${JSON.stringify(r)}`)
+  }).catch((e) => {
+    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu not answered: ${e instanceof Error ? e.message : String(e)}`)
+  })
 }
 
 /** Keep pane.accountMismatch in step with Claude Code's dialog on screen; a
@@ -12195,6 +12232,9 @@ const rescueSeen = new Map<string, { key: string; since: number; told: boolean; 
  *  when first seen ended before the window opened: it is listed, not revived. */
 const rescueSeenRunning = new Set<string>()
 const rescueDeadAtLoad = new Set<string>()
+/** By workspace and name, which outlive a pane id: the user-only findings
+ *  last told (rescueTellDue). */
+const rescueTold = new Map<string, { finding: string; at: number }>()
 /** Per pane: when the watch rescued it, for the back-off (rescueAllowed). */
 const rescueAttempts = new Map<string, number[]>()
 let rescueSweeping = false
@@ -12282,7 +12322,9 @@ async function sweepPanesForRescue(): Promise<void> {
           pipelineLog(`[pane ${row.paneId.slice(0, 8)}] rescue (auto): queue-stuck -> pump`)
         } else if (!seen.told && now - pumpedAt >= RESCUE_PUMP_GIVE_UP_MS) {
           seen.told = true
-          recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')
+          if (rescueTellDue(rescueTold, rescueIdentity(pane), `${key}|queue-not-moving`, now)) {
+            recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')
+          }
         }
         continue
       }
@@ -12293,7 +12335,9 @@ async function sweepPanesForRescue(): Promise<void> {
           seen.backedOff = true
           if (!seen.told) {
             seen.told = true
-            recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')
+            if (rescueTellDue(rescueTold, rescueIdentity(pane), `${key}|backed-off`, now)) {
+              recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')
+            }
           }
           continue
         }
@@ -12314,7 +12358,9 @@ async function sweepPanesForRescue(): Promise<void> {
         }
       } else if ((row.needsUser.length || row.suggestClose) && !seen.told) {
         seen.told = true
-        recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
+        if (rescueTellDue(rescueTold, rescueIdentity(pane), key, now)) {
+          recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
+        }
       }
     }
   } catch (e) {
@@ -12322,6 +12368,13 @@ async function sweepPanesForRescue(): Promise<void> {
   } finally {
     rescueSweeping = false
   }
+}
+
+/** A pane as rescueTold knows it: its workspace and name outlive its id, which
+ *  a reclaim and a wake, or the watch forgetting it (a stalled window, a
+ *  rescue by hand), all change or drop. */
+function rescueIdentity(pane: ActivePane): string {
+  return `${pane.workspacePath}\u0000${paneRescueName(pane)}`
 }
 
 /** The user (or an agent) rescued a pane by hand: the watch starts over on it. */
@@ -15210,10 +15263,15 @@ registerCommand('ui.pane.reclaim', async (args) => {
   const ids = reclaimRequestPaneIds(args)
   if (!ids.length) throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))
   const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
-  // `force` comes only from the backend stopping a webhook run whose pane is
-  // still on a prompt nobody answered (ui_invoke refuses it to agents).
-  if ((args as { force?: unknown } | undefined)?.force === true) {
+  // `force` comes only from the backend (ui_invoke refuses it to agents): true
+  // when it stops a webhook run whose pane is still on a prompt nobody
+  // answered, "chat" for a chat's "Reclaim anyway" on a pane on a menu or on
+  // screen (chatForcedReclaimBlockedBy).
+  const force = (args as { force?: unknown } | undefined)?.force
+  if (force === true) {
     await reclaimPanesNow(ids, false, outcome, undefined, true)
+  } else if (force === 'chat') {
+    await reclaimPanesNow(ids, false, outcome, undefined, 'chat')
   } else {
     await reclaimPanesNow(ids, false, outcome, 'agent')
   }
@@ -15372,6 +15430,7 @@ registerCommand('ui.pane.rename', async (args) => {
 async function openPlaceholderForMessage(
   paneId: string,
   requireResume = false,
+  byUser = false,
 ): Promise<{ reason: RealizeOutcome; paneId: string; realized: boolean }> {
   // Joining an open already under way starts nothing, so it takes no slot.
   const release = restoringPanePromises.has(paneId) ? null : await startingSlots.acquire()
@@ -15383,6 +15442,7 @@ async function openPlaceholderForMessage(
     throw err
   }
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
+  if (opened?.realized && reason !== 'already-open' && !byUser) noteAutoOpened(opened.id)
   if (release) {
     if (opened?.realized) void waitForPanePrepSettled(opened.id).finally(release)
     else release()
@@ -15398,8 +15458,8 @@ async function openPlaceholderForMessage(
 // an alias), so the answer carries the id it is known by now. `throttle`: a
 // message's open (cli_send), through openPlaceholderForMessage.
 registerCommand('ui.pane.open', async (args) => {
-  const { paneId, requireResume, throttle } =
-    (args as { paneId?: string; requireResume?: boolean; throttle?: boolean } | undefined) ?? {}
+  const { paneId, requireResume, throttle, byUser } =
+    (args as { paneId?: string; requireResume?: boolean; throttle?: boolean; byUser?: boolean } | undefined) ?? {}
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.open', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.open', paneId)
@@ -15412,13 +15472,16 @@ registerCommand('ui.pane.open', async (args) => {
       launchedSessionId: pane.launchedSessionId })
   }
   if (throttle === true) {
-    const woke = await openPlaceholderForMessage(paneId, required)
+    const woke = await openPlaceholderForMessage(paneId, required, byUser === true)
     const now = panes.value.find((p) => p.id === woke.paneId)
     return paneOpenAnswer({ paneId: woke.paneId, reason: woke.reason, realized: woke.realized,
       requireResume: required, launchedSessionId: now?.launchedSessionId })
   }
   const reason = await realizeRestoredPane(paneId, false, { explicit: true, requireResume: required })
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
+  // Asked by the backend for a chat's message or wake, or an agent: not the user's own open.
+  // A chat's "Bring back now" is the user's own open (`byUser`): asked as usual.
+  if (opened?.realized && reason !== 'already-open' && byUser !== true) noteAutoOpened(opened.id)
   return paneOpenAnswer({ paneId: opened?.id ?? paneId, reason, realized: opened?.realized === true,
     requireResume: required, launchedSessionId: opened?.launchedSessionId })
 })
@@ -26384,7 +26447,7 @@ interface ReclaimOutcome {
  *  `source`, set only by an agent's request (ui.pane.reclaim), lets a
  *  long-running dispatched pane write three lines first (S5b); a reclaim the
  *  user clicked passes none and never waits. */
-async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force = false): Promise<number> {
+async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force: boolean | 'chat' = false): Promise<number> {
   const targets = paneIds ?? reclaimableNowIds.value
   let reclaimed = 0
   for (const paneId of targets) {
@@ -26396,7 +26459,9 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
       outcome?.refused.push({ paneId, reason: 'not-found' })
       continue
     }
-    const blocked = force
+    const blocked = force === 'chat'
+      ? chatForcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
+      : force
       ? forcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
       : named
         ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())

@@ -538,6 +538,10 @@ def _build() -> list[Spec]:
              "What CLI panes do when a workspace opens: always resume their conversations, never "
              "(start fresh) or ask.", _BEHAVIOR, _ui("agentTeam.resumeBehavior"),
              enum=("always", "never", "ask")),
+        Spec("agentTeam.resumeMenuAuto", "When a pane is woken automatically", "resume", "b", "enum", "ask",
+             "What a pane woken by a message, a schedule or a chat does when Claude Code asks whether to "
+             "resume from a summary or the full session: ask the user, or answer summary or full. Panes the "
+             "user opens always ask.", _BEHAVIOR, _ui("agentTeam.resumeMenuAuto"), enum=("ask", "summary", "full")),
         Spec("agentTeam.restoreScope", "Resume scope", "resume", "b", "enum", "single",
              "Which CLIs reopen when resume is always: single (one CLI), page (the current grid page), "
              "tab (the active tab), all, or auto (the ones running at last close).",
@@ -703,6 +707,7 @@ _LABELS = {
     "agentTeam.idleReclaim": "settings.general.idle-reclaim",
     "agentTeam.idleReclaimMinutes": "settings.general.idle-reclaim-after",
     "agentTeam.resumeBehavior": "settings.appearance.resume-behavior",
+    "agentTeam.resumeMenuAuto": "settings.appearance.resume-menu-auto",
     "agentTeam.restoreScope": "settings.appearance.restore-scope",
     "agentTeam.resumeInterruptedOnLaunch": "settings.general.resume-interrupted-on-launch",
     "agentTeam.resumeConcurrency": "settings.appearance.resume-concurrency",
@@ -967,6 +972,7 @@ NAMES: dict[str, tuple[str, str]] = {
     "agentTeam.idleReclaim": ("回收閒置的 CLI", "Reclaim idle CLIs"),
     "agentTeam.idleReclaimMinutes": ("閒置多久後回收", "Reclaim after"),
     "agentTeam.resumeBehavior": ("開啟工作區時恢復對話", "Resume conversations on open"),
+    "agentTeam.resumeMenuAuto": ("自動叫醒時的接續方式", "When a pane is woken automatically"),
     "agentTeam.restoreScope": ("恢復範圍", "Resume scope"),
     "agentTeam.resumeInterruptedOnLaunch": ("重開 Navide 後自動接回工作中的分格", "Resume working panes after restarting Navide"),
     "agentTeam.resumeConcurrency": ("同時恢復上限", "Concurrent resume limit"),
@@ -979,6 +985,8 @@ _ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {
     "agentTeam.idleReclaimMinutes": {"never": ("永不回收", "Never")},
     "agentTeam.resumeBehavior": {"always": ("總是恢復", "Always resume"), "never": ("一律開新對話", "Always start fresh"),
                                  "ask": ("每次詢問", "Ask each time")},
+    "agentTeam.resumeMenuAuto": {"ask": ("每次都問我", "Ask me each time"), "summary": ("自動從摘要接續", "Resume from the summary"),
+                                 "full": ("自動完整接續", "Resume the full session")},
     "agentTeam.restoreScope": {"single": ("單一 CLI", "One CLI"), "page": ("目前 Grid 頁面", "Current Grid page"),
                                "tab": ("目前分頁", "Active tab"), "all": ("全部 CLI", "All CLIs"), "auto": ("自動", "Auto")},
 }

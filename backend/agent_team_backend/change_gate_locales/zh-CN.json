@@ -1313,6 +1313,7 @@
    "agentTeam.idleReclaim": "回收闲置的 CLI",
    "agentTeam.idleReclaimMinutes": "闲置多久后回收",
    "agentTeam.resumeBehavior": "打开工作区时恢复对话",
+   "agentTeam.resumeMenuAuto": "自动唤醒时的接续方式",
    "agentTeam.restoreScope": "恢复范围",
    "agentTeam.resumeInterruptedOnLaunch": "重开 Navide 后自动接回工作中的分格",
    "agentTeam.resumeConcurrency": "同时恢复上限",
@@ -1328,6 +1329,11 @@
     "always": "总是恢复",
     "never": "一律开新对话",
     "ask": "每次询问"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "每次都问我",
+    "summary": "自动从摘要接续",
+    "full": "自动完整接续"
    },
    "agentTeam.restoreScope": {
     "single": "单一 CLI",

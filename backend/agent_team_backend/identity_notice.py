@@ -209,6 +209,15 @@ def _relogin_target(kind: str, subject: str) -> tuple[str, str] | None:
 SIGN_IN_REQUESTED_EVENT = "identity.sign_in_requested"
 
 
+def account_known(agent: str, profile_id: str) -> bool:
+    """Whether Navide still has ``profile_id`` as an account of ``agent``."""
+    from . import app
+
+    store = getattr(app, "cli_profiles_store", None)
+    profile = store.get(profile_id) if store is not None and profile_id else None
+    return profile is not None and profile.get("agentKey") == agent
+
+
 async def request_sign_in(agent: str, profile_id: str) -> bool:
     """A chat notice's "sign in again" was pressed: ask ONE Navide main window
     to open that account's sign-in (the same pane Settings → Accounts opens).
@@ -216,9 +225,7 @@ async def request_sign_in(agent: str, profile_id: str) -> bool:
     from . import app
     from .ipc import make_event
 
-    store = getattr(app, "cli_profiles_store", None)
-    profile = store.get(profile_id) if store is not None else None
-    if profile is None or profile.get("agentKey") != agent:
+    if not account_known(agent, profile_id):
         return False
     windows = [s for s in list(app._SESSIONS) if not s.dead and app.is_main_window(s)]
     if not windows:
