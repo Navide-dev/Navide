@@ -5790,6 +5790,15 @@ class ChannelManager:
         await self._reply(msg, quick_menu.text(lang, "shares_failed", error=redact.redact_text(str(error))))
         return "failed", None
 
+    async def _revoke_all_here(self, msg: InboundMessage, lang: str) -> bool:
+        """Revoking every link is the user's own, in a direct chat with them:
+        True when ``msg`` is that; a group is told to use the direct chat."""
+        if self.counts_as_user(msg):
+            return True
+        if not msg.is_direct:
+            await self._reply(msg, quick_menu.text(lang, "revoke_all_dm_only"))
+        return False
+
     async def _share_command(self, msg: InboundMessage, command: str, arg: str) -> bool:
         """``/shares`` or ``/revoke``; False leaves the message to the usual pipeline."""
         from .. import share_links
@@ -5797,12 +5806,21 @@ class ChannelManager:
         if not self._shares_reachable(msg):
             return False
         lang = await self._lang()
+        if command == "revoke" and arg.lower() == "all" and not await self._revoke_all_here(msg, lang):
+            return True  # nothing is listed or revoked from here
         outcome, links = await self._share_call(msg, lang, share_links.list_links)
         if outcome != "ok":
             return outcome == "failed"
         live = share_cmds.active(links)
         if command == "shares":
             await self._share_list(msg, lang, live[:share_cmds.MAX_LISTED])
+            return True
+        if arg.lower() == "all":  # only in the user's direct chat (_revoke_all_here)
+            if not live:
+                await self._reply(msg, quick_menu.text(lang, "shares_empty"))
+                return True
+            await self._reply(msg, quick_menu.text(lang, "revoke_all_confirm", count=len(live)),
+                              self.share_buttons.confirm_all(msg.location_key(), lang))
             return True
         if not share_cmds.valid_prefix(arg):
             await self._reply(msg, quick_menu.text(lang, "revoke_usage"))
@@ -6101,6 +6119,16 @@ class ChannelManager:
         if link_id is None:
             await self._reply(msg, quick_menu.text(lang, "shares_expired"))
             return True
+        if link_id in (share_cmds.REVOKE_ALL, share_cmds.KEEP_ALL) and not await self._revoke_all_here(msg, lang):
+            return True
+        if link_id == share_cmds.KEEP_ALL:
+            await self._reply(msg, quick_menu.text(lang, "revoke_all_kept"))
+            return True
+        if link_id == share_cmds.REVOKE_ALL:
+            outcome, _ = await self._share_call(msg, lang, share_links.revoke_all)
+            if outcome == "ok":
+                await self._reply(msg, quick_menu.text(lang, "revoke_all_done"))
+            return outcome != "unavailable"
         # Named from a fresh list: the title shown is the link's current one.
         outcome, links = await self._share_call(msg, lang, share_links.list_links)
         if outcome != "ok":
