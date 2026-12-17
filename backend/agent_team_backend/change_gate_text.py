@@ -1771,7 +1771,8 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
 #: list their detail field by field (_FIELD_KINDS). A boolean flag field is
 #: its line alone.
 _FIELDS = {
-    "zh-TW": {"type": "類型：{v}", "action": "匯入後：{v}", "cli": "CLI：{v}", "provider": "供應商：{v}", "command": "指令：{v}",
+    # First: a share from another project is marked before anything else on its card.
+    "zh-TW": {"share_outside": "這是另一個專案：{v}", "type": "類型：{v}", "action": "匯入後：{v}", "cli": "CLI：{v}", "provider": "供應商：{v}", "command": "指令：{v}",
               "url": "位址：{v}", "env": "環境變數：{v}（值不顯示）", "headers": "標頭：{v}（值不顯示）", "schedule": "排程：{v}",
               "location": "位置：{v}", "workspace": "工作區：{v}", "description": "說明：{v}", "content": "內容：{v}",
               "members": "成員：{v}", "add": "加入：{v}", "remove": "移出：{v}", "receive": "成員收訊方式：{v}",
@@ -1794,9 +1795,8 @@ _FIELDS = {
               "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。",
               "promote_note": "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。",
               "share_days": "有效期限：{v} 天", "share_login": "開啟的人要先登入",
-              "share_no_login": "不用登入：拿到網址的人都能開啟", "share_to_chat": "也會把連結傳到這個分格綁定的私訊",
-              "share_outside": "這是另一個專案：{v}"},
-    "en": {"type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
+              "share_no_login": "不用登入：拿到網址的人都能開啟", "share_to_chat": "也會把連結傳到這個分格綁定的私訊"},
+    "en": {"share_outside": "This is another project: {v}", "type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
            "command": "Command: {v}", "url": "URL: {v}", "env": "Environment variables: {v} (values hidden)",
            "headers": "Headers: {v} (values hidden)", "schedule": "Schedule: {v}", "location": "Location: {v}",
            "workspace": "Workspace: {v}", "description": "Description: {v}", "content": "Content: {v}",
@@ -1832,8 +1832,7 @@ _FIELDS = {
                            "from the Marketplace.",
            "share_days": "Opens for: {v} days", "share_login": "Viewers must sign in to open it",
            "share_no_login": "No sign-in: anyone with the link can open it",
-           "share_to_chat": "The link is also sent to the direct chat bound to this pane",
-           "share_outside": "This is another project: {v}"},
+           "share_to_chat": "The link is also sent to the direct chat bound to this pane"},
 }
 #: Fixed values a detail field can carry, in the window's words.
 _VALUES = {
