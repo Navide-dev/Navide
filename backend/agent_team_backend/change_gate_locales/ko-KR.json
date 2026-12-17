@@ -607,6 +607,10 @@
   "share.create": [
    "문서를 공유 링크로 공개",
    "문서 {n}개를 공유 링크로 공개"
+  ],
+  "share.revoke": [
+   "공유 링크 취소",
+   "공유 링크 {n}개 취소"
   ]
  },
  "_AREA_VERBS": {
@@ -839,7 +843,8 @@
   "workspace.pin": "최근 작업 영역을 고정했어요",
   "workspace.unpin": "최근 작업 영역 고정을 해제했어요",
   "workspace.remove": "최근 목록에서 작업 영역을 제거했어요",
-  "share.create": "공유 링크를 만들었어요"
+  "share.create": "공유 링크를 만들었어요",
+  "share.revoke": "공유 링크를 취소했어요"
  },
  "_STRINGS": {
   "fallback": "완료했어요",

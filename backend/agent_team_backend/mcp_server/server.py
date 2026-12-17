@@ -11927,26 +11927,70 @@ async def share_list(ctx: Context) -> dict:
     return await _share_run(call)
 
 
+#: The instructions (receipt root ids) that already revoked one share link at
+#: once: a second link on the same instruction is asked on the card, so one
+#: link at a time never goes round what revoking them all asks (share.purge).
+_share_revoked_on: set[str] = set()
+
+
 @server.tool()
-async def share_revoke(link_id: str, ctx: Context) -> dict:
+async def share_revoke(link_id: str, ctx: Context, user_instruction: str = "") -> dict:
     """Revoke one share link of this account (requires Navide Cloud).
 
     Only works while Navide Cloud is connected; otherwise it answers that and
     does nothing. The link stops opening at once and its stored copy is deleted.
+
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a valid one it runs at once (one link
+    per instruction; another link on the same instruction is asked like any
+    other); without one the user is asked to confirm in Navide and the answer
+    is {ok: true, status: "pending_confirmation", request_id}: follow it with
+    change_request_status.
     """
-    from agent_team_backend import share_links
+    from agent_team_backend import change_gate, share_links, user_commands
 
     if not _share_cloud_ready():
         return {"ok": False, "error": _SHARE_NEEDS_CLOUD}
     try:
-        _resolve_caller(ctx)
+        caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
 
-    async def call(client: Any) -> dict:
-        return await share_links.revoke(client, link_id)
+    async def listing(client: Any) -> dict:
+        return {"links": await share_links.list_links(client)}
 
-    return await _share_run(call)
+    listed = await _share_run(listing)
+    if not listed.get("ok"):
+        return listed
+    link = next((row for row in listed["links"] if isinstance(row, dict) and row.get("linkId") == link_id), None)
+    if link is None:
+        return {"ok": False, "error": "no share link of this account has that id", "error_code": "NOT_FOUND"}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+
+        async def call(client: Any) -> dict:
+            return await share_links.revoke(client, link_id)
+
+        return [{"id": items[0]["id"], **await _share_run(call)}]
+
+    actor = _scheduler_actor(caller)
+    ask_why = ""
+    receipt = user_commands.verify(user_instruction, caller.pane_id) if user_instruction else None
+    if isinstance(receipt, user_commands.Receipt):
+        if receipt.root_id in _share_revoked_on:
+            ask_why = "this instruction already revoked a share link; each further one is asked on the card"
+        _share_revoked_on.add(receipt.root_id)
+    title = str(link.get("title") or "").strip()
+    target = {"id": link_id, "label": title} if title else {"id": link_id, "label": "", "label_key": "untitled_link"}
+    answer = await change_gate.run(actor, "share.revoke", f"Revoke share link {link_id}", [target],
+                                   str(actor.get("workspace") or ""), user_instruction or "", apply, ask_why=ask_why)
+    if answer.get("status") == "executed":
+        result = dict((answer.get("results") or [{}])[0])
+        result.pop("id", None)
+        return {**result, "status": "executed"}
+    return answer
 
 
 # ── Plugin pipeline nodes (E2) ───────────────────────────────────────────────

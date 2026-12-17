@@ -1060,6 +1060,13 @@
     "{n} Dokument per Link freigeben",
     "{n} Dokumente per Link freigeben"
    ]
+  ],
+  "share.revoke": [
+   "einen Freigabelink widerrufen",
+   [
+    "{n} Freigabelink widerrufen",
+    "{n} Freigabelinks widerrufen"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1292,7 +1299,8 @@
   "workspace.pin": "Zuletzt verwendete Arbeitsbereiche angeheftet",
   "workspace.unpin": "Zuletzt verwendete Arbeitsbereiche gelöst",
   "workspace.remove": "Arbeitsbereiche aus „Zuletzt verwendet“ entfernt",
-  "share.create": "Freigabelinks erstellt"
+  "share.create": "Freigabelinks erstellt",
+  "share.revoke": "Freigabelinks widerrufen"
  },
  "_STRINGS": {
   "fallback": "Erledigt",

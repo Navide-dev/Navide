@@ -607,6 +607,10 @@
   "share.create": [
    "ドキュメントの共有リンクでの公開",
    "ドキュメント {n} 件の共有リンクでの公開"
+  ],
+  "share.revoke": [
+   "共有リンクの取り消し",
+   "共有リンク {n} 件の取り消し"
   ]
  },
  "_AREA_VERBS": {
@@ -839,7 +843,8 @@
   "workspace.pin": "最近のワークスペースを固定しました",
   "workspace.unpin": "最近のワークスペースの固定を解除しました",
   "workspace.remove": "最近の一覧からワークスペースを削除しました",
-  "share.create": "共有リンクを作成しました"
+  "share.create": "共有リンクを作成しました",
+  "share.revoke": "共有リンクを取り消しました"
  },
  "_STRINGS": {
   "fallback": "完了しました",

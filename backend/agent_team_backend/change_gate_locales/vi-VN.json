@@ -607,6 +607,10 @@
   "share.create": [
    "chia sẻ một tài liệu bằng liên kết",
    "chia sẻ {n} tài liệu bằng liên kết"
+  ],
+  "share.revoke": [
+   "thu hồi một liên kết chia sẻ",
+   "thu hồi {n} liên kết chia sẻ"
   ]
  },
  "_AREA_VERBS": {
@@ -839,7 +843,8 @@
   "workspace.pin": "Đã ghim workspace gần đây",
   "workspace.unpin": "Đã bỏ ghim workspace gần đây",
   "workspace.remove": "Đã gỡ workspace khỏi danh sách gần đây",
-  "share.create": "Đã tạo liên kết chia sẻ"
+  "share.create": "Đã tạo liên kết chia sẻ",
+  "share.revoke": "Đã thu hồi liên kết chia sẻ"
  },
  "_STRINGS": {
   "fallback": "Đã xong",

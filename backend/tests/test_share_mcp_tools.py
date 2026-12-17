@@ -282,6 +282,7 @@ def told(home: Path, pane_caller, monkeypatch: pytest.MonkeyPatch):
     yield user_commands.issue("p1", "local", "share the roadmap")
     change_gate._reset_for_test()
     user_commands._reset_for_test()
+    mcp._share_revoked_on.clear()
 
 
 @pytest.fixture
@@ -325,7 +326,7 @@ async def test_a_key_file_is_refused_with_its_reason(ring, home, connected, pane
 
 async def test_revoke_goes_through(ring, home, connected, told, broadcasts) -> None:
     created = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, user_instruction=told)
-    result = await mcp.share_revoke(link_id=created["linkId"], ctx=None)
+    result = await mcp.share_revoke(link_id=created["linkId"], ctx=None, user_instruction=told)
     assert result["ok"] is True
     assert connected.rows[created["linkId"]]["active"] is False
 

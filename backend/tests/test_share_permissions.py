@@ -131,3 +131,55 @@ async def test_a_refused_file_is_refused_before_any_card(ring, home, connected, 
     out = await mcp.share_create(path=str(key_file), ctx=None)
     assert out["ok"] is False and out["reason"] == "denied_name" and gate["announced"] == []
 
+
+# ── 2. share_revoke: the same rule, one link per instruction ───────────────
+
+
+async def _make(home: Path, name: str) -> str:
+    out = await mcp.share_create(path=str(_plan(home, "<p/>", name=name)), ctx=None, user_instruction=_receipt())
+    assert out["status"] == "executed", out
+    return out["linkId"]
+
+
+def _revoked(fake: Any) -> list[str]:
+    return [payload["linkId"] for verb, payload in fake.calls if verb == "revoke"]
+
+
+async def test_revoke_without_an_instruction_asks(ring, home, connected, gate) -> None:
+    mcp._share_revoked_on.clear()
+    link_id = await _make(home, "Roadmap")
+    out = await mcp.share_revoke(link_id=link_id, ctx=None)
+    assert out["status"] == "pending_confirmation" and _revoked(connected) == []
+    card = gate["announced"][-1]
+    assert card["kind"] == "share.revoke" and card["items"][0]["label"] == "Roadmap"
+    assert change_gate_text.card_text(card, "zh-TW").split("\n")[0] == "release 想撤銷分享連結，要執行嗎？"
+    await change_gate.decide(out["request_id"], True)
+    assert _revoked(connected) == [link_id]
+
+
+async def test_revoke_with_an_instruction_runs_at_once(ring, home, connected, gate) -> None:
+    mcp._share_revoked_on.clear()
+    link_id = await _make(home, "Roadmap")
+    out = await mcp.share_revoke(link_id=link_id, ctx=None, user_instruction=_receipt())
+    assert out["ok"] is True and out["status"] == "executed" and _revoked(connected) == [link_id]
+
+
+async def test_one_instruction_revokes_one_link_and_asks_for_the_next(ring, home, connected, gate) -> None:
+    """Revoking them one by one does not go round what revoking all asks."""
+    mcp._share_revoked_on.clear()
+    first, second = await _make(home, "Roadmap A"), await _make(home, "Roadmap B")
+    told = _receipt()
+    assert (await mcp.share_revoke(link_id=first, ctx=None, user_instruction=told))["status"] == "executed"
+    out = await mcp.share_revoke(link_id=second, ctx=None, user_instruction=told)
+    assert out["status"] == "pending_confirmation" and "already revoked" in out["reason"]
+    # Passing it on to another pane is the same instruction.
+    agent_messaging.register("p-2", "helper", str(home / "work"), agent_key="claude")
+    relayed = user_commands.relay(told, PANE, "p-2")
+    assert isinstance(relayed, user_commands.Receipt) and relayed.root_id == user_commands.verify(told, PANE).root_id
+    assert _revoked(connected) == [first]
+
+
+async def test_revoke_of_a_link_not_of_this_account_is_refused(ring, home, connected, gate) -> None:
+    out = await mcp.share_revoke(link_id="zz" * 16, ctx=None, user_instruction=_receipt())
+    assert out["ok"] is False and out["error_code"] == "NOT_FOUND" and gate["announced"] == []
+

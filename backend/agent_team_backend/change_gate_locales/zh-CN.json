@@ -607,6 +607,10 @@
   "share.create": [
    "用分享链接公开文件",
    "用分享链接公开{n}份文件"
+  ],
+  "share.revoke": [
+   "撤销分享链接",
+   "撤销{n}个分享链接"
   ]
  },
  "_AREA_VERBS": {
@@ -839,7 +843,8 @@
   "workspace.pin": "已在最近的工作区固定",
   "workspace.unpin": "已在最近的工作区取消固定",
   "workspace.remove": "已从最近的工作区移除",
-  "share.create": "已创建分享链接"
+  "share.create": "已创建分享链接",
+  "share.revoke": "已撤销分享链接"
  },
  "_STRINGS": {
   "fallback": "已完成修改",

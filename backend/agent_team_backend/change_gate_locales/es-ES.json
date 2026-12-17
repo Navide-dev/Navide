@@ -1060,6 +1060,13 @@
     "compartir {n} documento por enlace",
     "compartir {n} documentos por enlace"
    ]
+  ],
+  "share.revoke": [
+   "revocar un enlace compartido",
+   [
+    "revocar {n} enlace compartido",
+    "revocar {n} enlaces compartidos"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1292,7 +1299,8 @@
   "workspace.pin": "Áreas de trabajo recientes fijadas",
   "workspace.unpin": "Áreas de trabajo recientes ya no fijadas",
   "workspace.remove": "Áreas de trabajo quitadas de la lista de recientes",
-  "share.create": "Enlaces compartidos creados"
+  "share.create": "Enlaces compartidos creados",
+  "share.revoke": "Enlaces compartidos revocados"
  },
  "_STRINGS": {
   "fallback": "Hecho",
