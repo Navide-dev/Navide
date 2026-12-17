@@ -74,7 +74,8 @@ def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
         digest = mobile_pairing.confirm_digest(i["title"], i["body"], i["items"], i["expiresAt"])
         assert digest == case["confirmDigest"]
         message = mobile_pairing.confirm_message(
-            i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], digest)
+            i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], digest, i.get("selected"))
+        assert case["kind"] == ("confirmPick" if "selected" in i else "confirm")
     assert message.decode("utf-8") == case["message"]
     key = Ed25519PublicKey.from_public_bytes(mobile_pairing.from_b64url(case["publicKey"]))
     key.verify(mobile_pairing.from_b64url(case["signature"]), message)

@@ -79,21 +79,15 @@ export interface ConfirmAnswerFields {
   sentAt: number
   /** confirmDigest() of the card as the phone showed it. */
   digest: string
+  /** A `selectable` card's ticked item ids, in the order sent; only with `approve`. Left out: every item. */
+  selected?: string[]
 }
 
-/** The exact bytes the phone signs for `mobile.confirm.answer`. */
+/** The exact bytes the phone signs for `mobile.confirm.answer` (v2 when it names the ticked items). */
 export function confirmAnswerMessage(f: ConfirmAnswerFields): Uint8Array {
-  return utf8(
-    [
-      'navide/mobile-confirm/v1',
-      f.confirmId,
-      f.phoneId,
-      f.deviceId,
-      f.decision,
-      String(f.sentAt),
-      f.digest,
-    ].join('\n'),
-  )
+  const head = [f.confirmId, f.phoneId, f.deviceId, f.decision, String(f.sentAt), f.digest]
+  if (f.selected === undefined) return utf8(['navide/mobile-confirm/v1', ...head].join('\n'))
+  return utf8(['navide/mobile-confirm/v2', ...head, f.selected.join(',')].join('\n'))
 }
 
 export type SettingsViewVerb = 'mobile.settings.catalog' | 'mobile.settings.values' | 'mobile.settings.changed'

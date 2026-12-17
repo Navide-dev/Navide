@@ -402,8 +402,31 @@ A card is what the user's private chat would get with buttons:
 sent again after `mobile.ready`; `{type:"mobile.confirm.cleared", deviceId, confirmId, outcome}`
 (`outcome` `approved`, `rejected`, `expired`, `decided_elsewhere`) removes one.
 A card can be decided in the window on the computer too; the first decision wins.
+Each time the computer's link to the server comes back, it sends every card
+still open again under the same `confirmId`, and a card for each request filed
+while it was away; decided and expired ones are not sent. The phone keeps one
+card per `confirmId`: a card it already has replaces itself, never a second.
 
-Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, sentAt, sig}`
+Two kinds of card share this frame, told apart by `confirmId`:
+
+- **Settings cards** (a phone's own change, or an agent's settings request):
+  `confirmId` is base64url and never contains `:`.
+- **Change cards** (an agent's change request, the one the window and
+  Telegram show with Approve and Decline): `confirmId` starts with `gate:`.
+  `title`, `body` and the items are the window card's words in the phone's
+  language (`body` is the lines above and below the items, joined with
+  `\n`); each item is `{id:"i0"|"i1"|…, label}`, the label the item's lines
+  joined with `\n`. Sent to every trusted phone (no `phoneId`). A card that
+  changes what the computer trusts (pairing, devices, keys…), one kept to the
+  window, one kept to a direct chat, and one with more than 40 items are not
+  sent; they stay in the window and the chat. Share links and secrets in the
+  words are cut or masked before sending: a link never reaches the phone.
+  When the request is decided in the window or in a chat, the phones get
+  `mobile.confirm.cleared` with `decided_elsewhere`, or `expired` when it
+  lapsed. A change card with more than one item carries `selectable:true`:
+  the phone may let the user untick items before approving.
+
+Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, sentAt, sig, selected?}`
 with `decision` `"approve"` or `"reject"`, `sig` over
 `navide/mobile-confirm/v1, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest`,
 `confirmDigest = sha256hex(title + "\n" + body + "\n" + items.map(id + "\t" + label).join("\n") + "\n" + expiresAt)`.
@@ -411,13 +434,20 @@ with `decision` `"approve"` or `"reject"`, `sig` over
 is empty and both newlines stay (`title\nbody\n\nexpiresAt`).
 The computer rebuilds the digest from the card it sent and refuses any other.
 
+`selected` (only on a `selectable` card, only with `"approve"`): the item ids
+to carry out, at least one, no repeats, each one of the card's. Left out,
+every item is approved. With it, `sig` is over
+`navide/mobile-confirm/v2, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest, selected.join(",")`
+(ids in the order sent). Anything else is refused with `bad_request`.
+
 Test vectors for the three signatures:
 `apps/android/app/src/test/resources/settings-signing-vectors.json`, made by
 the reference `apps/mobile/src/features/settings/signing.ts` with a fake seed.
 
 Reply: `{type:"mobile.confirm.answer.result", reqId, confirmId, state, reason?}`
 with `state` `approved`, `rejected`, `gone` (already decided or expired) or
-`refused` (`stale`, `replay`, `changed`, `bad_signature`).
+`refused` (`stale`, `replay`, `changed`, `bad_signature`, `bad_request`, or
+`failed`: approved, but the change could not be carried out).
 
 ### Errors from the computer
 
@@ -514,7 +544,13 @@ bindings list with unbind (b) and mirror detail (a,
 `channels.set_binding_options`).
 
 **sharing** — share links: list, revoke (a, `share.revoke`), create (action,
-b, `share.create`). The list is empty when the server offers no share links.
+b, `share.create`), revoke all (action, b, `share.revoke_all`: always a card
+for this phone, worded "Revoke all {count} active share links? This can't be
+undone.", no items; approving it revokes every link of the account, as the
+window's Revoke All does; `invalid_value` when there is no link, `failed`
+when the links cannot be read). The list is empty when the server offers no
+share links. A link an agent created is never sent to the phone: its change
+card names the document, never the link.
 
 **cross-device** (Navide Cloud) — Sync now (action, a, `sync.now`), connection
 (`state`).

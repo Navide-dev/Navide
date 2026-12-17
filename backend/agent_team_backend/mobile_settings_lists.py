@@ -865,6 +865,34 @@ async def _revoke_share(ctx: Any) -> tuple[str, str, str]:
     return "done", "", ""
 
 
+async def revoke_all_card(ctx: Any) -> tuple[str, str, list[dict[str, str]]]:
+    """How many links stop opening; asked on a card every time."""
+    from . import share_links
+    from .channels import quick_menu
+    from .mobile_settings import text
+
+    client = await _share_client()
+    if client is None:
+        raise ValueError("share links are not reachable")
+    links = [x for x in await share_links.list_links(client) if x.get("active", True)]
+    if not links:
+        raise ValueError("no share link to revoke")
+    lang = ctx.lang if ctx.lang in quick_menu.STRINGS else quick_menu.DEFAULT_LANGUAGE
+    return (text("settings.cloud.share.revoke-all", ctx.lang),
+            quick_menu.text(lang, "revoke_all_confirm", count=len(links)), [])
+
+
+async def revoke_all_shares(ctx: Any) -> tuple[str, str, str]:
+    """Every share link of this account, as the window's Revoke All does."""
+    from . import share_links
+
+    client = await _share_client()
+    if client is None:
+        return "refused", "failed", ""
+    await share_links.revoke_all(client)
+    return "done", "", ""
+
+
 #: How many recent files the create action offers.
 SHARE_CHOICES_MAX = 30
 _SHARE_TITLE_READ = 64 * 1024

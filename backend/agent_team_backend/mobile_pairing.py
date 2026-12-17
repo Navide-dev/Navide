@@ -59,6 +59,8 @@ _ANSWER_V2_DOMAIN = "navide/mobile-answer/v2"
 _SETTINGS_SET_DOMAIN = "navide/mobile-settings-set/v1"
 _SETTINGS_ACTION_DOMAIN = "navide/mobile-settings-action/v1"
 _CONFIRM_DOMAIN = "navide/mobile-confirm/v1"
+#: An approval that names the items it carries out (protocol.md "Confirmation cards").
+_CONFIRM_PICK_DOMAIN = "navide/mobile-confirm/v2"
 _SETTINGS_VIEW_DOMAIN = "navide/mobile-settings-view/v1"
 _SHARE_URL_DOMAIN = "navide/mobile-share-url/v1"
 _SHARE_SEALED_DOMAIN = "navide/mobile-share-sealed/v1"
@@ -701,11 +703,18 @@ def confirm_digest(title: str, body: str, items: list[dict[str, str]], expires_a
 
 
 def confirm_message(
-    confirm_id: str, phone_id: str, device_id: str, decision: str, sent_at: int, digest: str
+    confirm_id: str, phone_id: str, device_id: str, decision: str, sent_at: int, digest: str,
+    selected: list[str] | None = None,
 ) -> bytes:
-    """The exact bytes a phone signs to answer a confirmation card."""
+    """The exact bytes a phone signs to answer a confirmation card; with
+    ``selected`` (the ticked item ids, in the order sent) an approval of those
+    items alone."""
+    if selected is None:
+        return "\n".join(
+            [_CONFIRM_DOMAIN, confirm_id, phone_id, device_id, decision, str(sent_at), digest]
+        ).encode("utf-8")
     return "\n".join(
-        [_CONFIRM_DOMAIN, confirm_id, phone_id, device_id, decision, str(sent_at), digest]
+        [_CONFIRM_PICK_DOMAIN, confirm_id, phone_id, device_id, decision, str(sent_at), digest, ",".join(selected)]
     ).encode("utf-8")
 
 

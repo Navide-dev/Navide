@@ -67,8 +67,8 @@ class SettingsSigningTest {
 
     @Test
     fun everyKindIsCovered() {
-        assertEquals(setOf("set", "action", "confirm", "view", "shareSeal", "unpair"), cases.map { it.s("kind") }.toSet())
-        assertEquals(17, cases.size)
+        assertEquals(setOf("set", "action", "confirm", "confirmPick", "view", "shareSeal", "unpair"), cases.map { it.s("kind") }.toSet())
+        assertEquals(18, cases.size)
     }
 
     @Test
@@ -91,7 +91,7 @@ class SettingsSigningTest {
 
     @Test
     fun confirmCases() {
-        for (c in cases.filter { it.s("kind") == "confirm" }) {
+        for (c in cases.filter { it.s("kind") == "confirm" || it.s("kind") == "confirmPick" }) {
             val i = c["inputs"]!!.jsonObject
             val items = i["items"]!!.jsonArray.map { ConfirmItem(it.jsonObject.s("id"), it.jsonObject.s("label")) }
             assertEquals(c.s("name"), c.s("digestInput"), "${i.s("title")}\n${i.s("body")}\n${items.joinToString("\n") { "${it.id}\t${it.label}" }}\n${i.l("expiresAt")}")
@@ -99,7 +99,8 @@ class SettingsSigningTest {
             assertEquals(c.s("name"), c.s("confirmDigest"), digest)
             assertEquals(c.s("name"), sha256hex(c.s("digestInput")), digest)
             val decision = ConfirmDecision.entries.single { it.wire == i.s("decision") }
-            check(c, confirmAnswerMessage(ConfirmAnswerFields(i.s("confirmId"), i.s("phoneId"), i.s("deviceId"), decision, i.l("sentAt"), digest)))
+            val selected = i["selected"]?.jsonArray?.map { it.jsonPrimitive.content }
+            check(c, confirmAnswerMessage(ConfirmAnswerFields(i.s("confirmId"), i.s("phoneId"), i.s("deviceId"), decision, i.l("sentAt"), digest, selected)))
         }
     }
 
