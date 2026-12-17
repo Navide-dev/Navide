@@ -12,6 +12,8 @@ All notable released changes to Navide will be documented in this file. The form
 
 - A sign-in vault for Navide Browser: you type a password in Navide's own dialog and Navide fills it in; agents get only a handle, never the password, and each fill needs your approval and Touch ID or Windows Hello.
 - Settings → Accounts & Agents → **Saved sign-ins** lists the sign-ins Navide Browser saved, by site, masked account and date, and deletes one after a confirmation and Touch ID.
+- Each saved sign-in is **Normal** or **High risk**, chosen in the save dialog and shown in Saved sign-ins; sign-ins saved before are Normal. **Add** saves a sign-in by hand (Normal by default) and **Edit** changes its password or risk level; both ask for Touch ID or Windows Hello first, and the password is typed only in Navide's own dialog, always masked when editing.
+- Saved sign-ins can be filtered by risk level: **All**, **Normal** or **High risk**.
 - **/sync** in Telegram lists every synced skill, MCP server and prompt waiting for you in one message, to apply or skip one by one or all at once.
 - After you answer a menu, the rich view and ACP panes keep a "Picked: …" line, and Telegram and Discord cards quote the option you chose.
 - The rich view is one chat: a **Process** card shows the live output (working, waiting for you, failed, stopped) with the CLI's thinking and **Show full output**, menus and interactive screens become cards you can click, and **Take over** on a running command sends your keys straight to the CLI.
@@ -40,6 +42,7 @@ All notable released changes to Navide will be documented in this file. The form
 - A notification that asks you nothing no longer counts as work, so idle panes can be reclaimed.
 - A rebuilt Codex pane binds the session it resumed.
 - On Windows on ARM, installing for all users puts Navide in Program Files instead of Program Files (x86). An existing installation keeps its folder when it updates; `/D=`, per-user installs and the x64 installer are unchanged.
+- A low-disk warning no longer also tells the chat that what you just did may not have finished; the chat gets only the low-disk notice, in its language.
 
 ### Changed
 
@@ -47,6 +50,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Codex and Kimi get one folder per account; switching account swaps a link instead of copying sign-in files, and codex or kimi started outside Navide follows the current account.
 - Antigravity quota is always read through agy itself, at most every 30 minutes (Refresh reads it now), and shown per model group; Navide no longer reads Antigravity credentials.
 - Taking over Navide Browser pauses the agent, and handing it back clears or masks password fields.
+- Filling a High-risk sign-in can only be approved in the window, with Touch ID or Windows Hello every time; Telegram and other chats get a notice without buttons. Changing a sign-in from High risk to Normal also asks for Touch ID or Windows Hello. Normal sign-ins work as before.
 - Reclaim now (status bar resources and Settings → General), the project and run-group menus and Reclaim selected ask before closing idle panes.
 - After an update, panes come back in batches, working ones first, and the notice names them.
 - The pane header puts the account, quota, CLI and model in the first row and role, Ask several and Mute notifications under "⋯"; hints show in a second row only when there is something to say, and a narrow pane wraps instead of hiding buttons.
