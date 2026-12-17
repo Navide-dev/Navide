@@ -835,8 +835,9 @@ in the computer link's reply envelope, `{ok:false, reqId, error:{code,
 message, details}}`, with `error.code` in capitals and its fields in
 `details`: `QUOTA_FULL` (`details:{which}`), `ROTATING` (`details:{}`),
 `STALE_KEY` (`details:{ke, notice}`, `notice` the account's current
-`dataKeyNotice`) and `KEYRING_EXISTS` (`details:{ke}`, see "Publishing from
-a computer"). Writers with a write token get the same `error.code` and
+`dataKeyNotice`), `KEYRING_EXISTS` (`details:{ke}`, see "Publishing from
+a computer") and `BUSY` (`details:{}`, another computer holds the rotation;
+see "Key rotation"). Writers with a write token get the same `error.code` and
 `details`. The two forms differ:
 
 - phone: `{type:"error", code:"stale_key", reqId, ke, dataKeyNotice}`
@@ -960,7 +961,8 @@ rotation replaces only `K` and the data key pair.
    only to devices that still have access.
 2. **One computer takes it.** `{type:"widget.rotate.begin", reqId, ke}` with
    `ke` the next epoch. The relay grants it to one computer at a time
-   (`{type:"widget.rotate.granted", reqId, ke}`, or `error` `busy`). The
+   (`{type:"widget.rotate.granted", reqId, ke}`, or
+   `{ok:false, reqId, error:{code:"BUSY", message, details:{}}}`). The
    holder renews it with `{type:"widget.rotate.renew", reqId}` every 2
    minutes; it lapses 10 minutes after the last renewal. While a rotation is
    under way, every write for the old epoch, phone removals included, is
