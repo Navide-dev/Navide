@@ -8,8 +8,29 @@ struct AgentWidgetView: View {
     let parse: AgentWidgetParse?
     let size: AgentWidgetSize?
     let data: WJSON
+    /// A newer key epoch has waited a day for its key: the content may be out of date.
+    var resync = false
 
     var body: some View {
+        if resync { resyncNotice } else { face }
+    }
+
+    @ViewBuilder private var resyncNotice: some View {
+        if size == .lockRect {
+            Label(WL("agent_resync_title"), systemImage: "arrow.triangle.2.circlepath")
+                .font(.headline)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else {
+            VStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.2.circlepath").font(.title2).foregroundStyle(.secondary)
+                Text(WL("agent_resync_title")).font(.headline)
+                Text(WL("agent_resync_body")).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private var face: some View {
         switch parse {
         case .widget(let w)?:
             if let size, let layout = w.layouts[size] {

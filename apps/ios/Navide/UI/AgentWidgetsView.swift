@@ -83,6 +83,18 @@ struct AgentWidgetsView: View {
                     Button(L("cloud_signIn_title")) { signingIn = true }
                 }
             } else {
+            if AgentWidgetStore().resyncFrom().map({ $0 <= .now }) ?? false {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L("agentWidgets_resync_title")).font(.headline)
+                            Text(L("agentWidgets_resync_body")).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                    }
+                }
+            }
             Section {
                 if held.isEmpty {
                     Text(L("agentWidgets_empty")).foregroundStyle(.secondary)

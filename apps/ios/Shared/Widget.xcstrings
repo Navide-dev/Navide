@@ -356,6 +356,148 @@
         }
       }
     },
+    "agent_resync_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Navide and connect your paired computer to the internet."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開 Navide，並讓配對的電腦連上網路。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Navide，并让配对的电脑连上网络。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide を開き、ペアリングしたコンピューターをインターネットに接続してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide를 열고 페어링된 컴퓨터를 인터넷에 연결하세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie Navide und verbinden Sie den gekoppelten Computer mit dem Internet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez Navide et connectez l’ordinateur jumelé à Internet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Navide y conecta a internet el ordenador vinculado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o Navide e conecte o computador pareado à internet."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте Navide и подключите сопряжённый компьютер к интернету."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở Navide và kết nối máy tính đã ghép đôi với internet."
+          }
+        }
+      }
+    },
+    "agent_resync_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs to Sync Again"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新同步"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新同步"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再同期が必要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 동기화해야 해요"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneute Synchronisierung nötig"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelle synchronisation requise"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay que volver a sincronizar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização necessária"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужна повторная синхронизация"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần đồng bộ lại"
+          }
+        }
+      }
+    },
     "agent_widget_description": {
       "extractionState": "manual",
       "localizations": {
@@ -392,7 +534,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "컴퓨터의 에이전트가 만든 위젯을 보여줘요."
+            "value": "컴퓨터의 agent가 만든 위젯을 보여줘요."
           }
         },
         "pt-BR": {
@@ -463,7 +605,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "에이전트 위젯"
+            "value": "Agent 위젯"
           }
         },
         "pt-BR": {

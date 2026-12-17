@@ -240,7 +240,7 @@ struct WidgetSyncState: Codable, Equatable {
 }
 
 /// How long a phone shows its widgets' last content after seeing a newer key epoch it holds no grant for.
-let widgetStaleKeyLimit: Int64 = 24 * 60 * 60 * 1000
+let widgetStaleKeyLimit = agentWidgetResyncAfter
 
 /// Keeps this phone's agent widgets in step with the account's store. Fed the
 /// relay's frames; answers with the frames to send. K is kept in the Keychain
@@ -532,6 +532,11 @@ final class AgentWidgetSync {
     }
 
     private func save() {
+        // The widgets read this to say they need to sync again once the limit passes.
+        if store.resyncSince() != state.newerKeSince {
+            store.saveResyncSince(state.newerKeSince)
+            changed()
+        }
         guard let stateURL, let data = try? JSONEncoder().encode(state) else { return }
         try? FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
