@@ -885,6 +885,13 @@ pending logout; on its next connection it sends `mobile.hello` with that
 `accountToken`, then `mobile.account.logout`, and deletes the token after
 `mobile.account.loggedOut` or `signed_out`.
 
+Signing in again on the same connection needs no new `mobile.hello`: after
+`mobile.account.login` the connection is signed in, and `status`, `logout` and
+`delete` work at once. If the phone signed out and back in to the same
+account, it is still leaving, so widget frames get `signed_out` until a
+computer commits the next key rotation; the phone then asks for K again with
+`mobile.widgetKey.request`.
+
 All frames below need a session. Phone → relay frames carry `reqId` (1–64
 characters, new for every frame) and get `{type:"error", code, reqId}` on
 failure, `code` one of `bad_request`, `unavailable` (the relay could not
@@ -893,7 +900,9 @@ store it; send it again), `desktop_offline`, `not_found`, `signed_out`,
 `rotating` (a key rotation is under way; see "Key rotation") or `stale_key`
 (written for an older key epoch). Every error has this one shape; `stale_key`
 adds `ke` and `dataKeyNotice`: `{type:"error", code:"stale_key", reqId, ke,
-dataKeyNotice}`.
+dataKeyNotice}`. Every error on a phone connection, including `unsupported`
+for a pairing frame on an unpaired connection, carries the `reqId` of the
+frame it answers; only a frame sent without `reqId` gets an error without one.
 
 An envelope a phone sends has exactly the fields `wid`, `ke`, `kind`, `rev`,
 `nonce`, `ct`; any other is `bad_request`. `wid` is 43 base64url characters,
