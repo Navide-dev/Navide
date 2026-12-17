@@ -3363,6 +3363,23 @@ async def test_an_unasked_card_of_a_pane_bound_to_the_main_bots_group_goes_to_it
     assert [chat for chat, _ in sent] == ["42"]
 
 
+async def test_a_main_bot_group_panes_card_may_go_to_the_main_bots_direct_chat_on_another_platform(
+    env: Env, gate_reset,
+) -> None:
+    """As in 0.2.57: any main bot's direct chat, whichever platform the group is on."""
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), "61", "61", "direct", False, 9, "u-61")  # noqa: SLF001
+    env.store.add_allow("discord", "u-61", "alice", 1)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "42", ""))
+    await _unasked(env)
+    assert [loc.chat_id for loc, _ in d.sent] == ["61"]
+
+
 async def test_an_unasked_card_of_a_pane_bound_to_a_client_bots_group_stays_on_the_computer(
     env: Env, gate_reset,
 ) -> None:
