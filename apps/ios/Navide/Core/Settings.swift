@@ -242,6 +242,21 @@ struct ConfirmCard: Equatable {
     let body: String
     let items: [SettingOption]
     let expiresAt: Int64
+    /// A change card with more than one item: the user may untick some before approving.
+    var selectable = false
+
+    /// Whether `selected` may go with an approval of this card: at least one,
+    /// no repeats, each one of the card's items.
+    func allows(_ selected: [String]) -> Bool {
+        selectable && !selected.isEmpty && Set(selected).count == selected.count && Set(selected).isSubset(of: items.map(\.value))
+    }
+
+    /// What goes in `selected` for an approval of these items: in card order,
+    /// or nil when they are all of them (a plain approval).
+    func selection(_ selected: [String]) -> [String]? {
+        let ordered = items.map(\.value).filter(selected.contains)
+        return ordered.count == items.count ? nil : ordered
+    }
 
     /// What an answer signs; the computer rebuilds it from the card it sent.
     var digest: String {
@@ -256,7 +271,8 @@ func parseConfirm(_ f: JSONObject) -> ConfirmCard? {
         guard let r = o as? JSONObject, let id = str(r["id"]), let label = str(r["label"]) else { return nil }
         return SettingOption(value: id, label: label)
     }
-    return ConfirmCard(deviceId: deviceId, confirmId: confirmId, title: title, body: str(f["body"]) ?? "", items: items, expiresAt: expiresAt)
+    return ConfirmCard(deviceId: deviceId, confirmId: confirmId, title: title, body: str(f["body"]) ?? "", items: items, expiresAt: expiresAt,
+                       selectable: flag(f["selectable"]) && items.count > 1)
 }
 
 // MARK: - Signed messages
@@ -273,8 +289,14 @@ enum ConfirmDecision: String {
     case approve, reject
 }
 
-func confirmMessage(confirmId: String, phoneId: String, deviceId: String, decision: ConfirmDecision, sentAt: Int64, digest: String) -> [UInt8] {
-    utf8(["navide/mobile-confirm/v1", confirmId, phoneId, deviceId, decision.rawValue, String(sentAt), digest].joined(separator: "\n"))
+/// v1 without `selected` (every item); v2 with the item ids chosen, in the order sent.
+func confirmMessage(confirmId: String, phoneId: String, deviceId: String, decision: ConfirmDecision, sentAt: Int64, digest: String,
+                    selected: [String]? = nil) -> [UInt8] {
+    guard let selected else {
+        return utf8(["navide/mobile-confirm/v1", confirmId, phoneId, deviceId, decision.rawValue, String(sentAt), digest].joined(separator: "\n"))
+    }
+    return utf8(["navide/mobile-confirm/v2", confirmId, phoneId, deviceId, decision.rawValue, String(sentAt), digest,
+                 selected.joined(separator: ",")].joined(separator: "\n"))
 }
 
 // MARK: - Requests, results and frames
@@ -284,11 +306,12 @@ enum SettingsRequest: Equatable {
     case list(reqId: String, deviceId: String)
     case set(reqId: String, deviceId: String, id: String, rowId: String, value: SettingValue)
     case action(reqId: String, deviceId: String, actionId: String, rowId: String, argsJson: String = "{}")
-    case confirm(reqId: String, card: ConfirmCard, decision: ConfirmDecision)
+    /// `selected` only with an approval the card `allows`; nil approves every item.
+    case confirm(reqId: String, card: ConfirmCard, decision: ConfirmDecision, selected: [String]? = nil)
 
     var reqId: String {
         switch self {
-        case .list(let r, _), .set(let r, _, _, _, _), .action(let r, _, _, _, _), .confirm(let r, _, _): return r
+        case .list(let r, _), .set(let r, _, _, _, _), .action(let r, _, _, _, _), .confirm(let r, _, _, _): return r
         }
     }
 
@@ -308,10 +331,13 @@ enum SettingsRequest: Equatable {
             let sig = sign(settingsActionMessage(reqId: reqId, phoneId: phoneId, deviceId: deviceId, actionId: actionId, rowId: rowId, sentAt: sentAt, argsJson: argsJson))
             return encodeFrame(["type": "mobile.settings.action", "reqId": reqId, "deviceId": deviceId, "actionId": actionId, "rowId": rowId,
                                 "argsJson": argsJson, "sentAt": sentAt, "sig": sig])
-        case .confirm(let reqId, let card, let decision):
-            let sig = sign(confirmMessage(confirmId: card.confirmId, phoneId: phoneId, deviceId: card.deviceId, decision: decision, sentAt: sentAt, digest: card.digest))
-            return encodeFrame(["type": "mobile.confirm.answer", "reqId": reqId, "deviceId": card.deviceId, "confirmId": card.confirmId,
-                                "decision": decision.rawValue, "sentAt": sentAt, "sig": sig])
+        case .confirm(let reqId, let card, let decision, let selected):
+            let sig = sign(confirmMessage(confirmId: card.confirmId, phoneId: phoneId, deviceId: card.deviceId, decision: decision, sentAt: sentAt,
+                                          digest: card.digest, selected: selected))
+            var f: JSONObject = ["type": "mobile.confirm.answer", "reqId": reqId, "deviceId": card.deviceId, "confirmId": card.confirmId,
+                                 "decision": decision.rawValue, "sentAt": sentAt, "sig": sig]
+            if let selected { f["selected"] = selected }
+            return encodeFrame(f)
         }
     }
 }

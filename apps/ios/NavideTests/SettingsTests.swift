@@ -88,6 +88,44 @@ final class SettingsTests: XCTestCase {
                        "navide/mobile-confirm/v1\nc\np\nd\napprove\n5\ng")
     }
 
+    func testApprovingSomeItemsSignsV2() throws {
+        XCTAssertEqual(String(decoding: confirmMessage(confirmId: "gate:1", phoneId: "p", deviceId: "d", decision: .approve, sentAt: 5, digest: "g",
+                                                       selected: ["i0", "i2"]), as: UTF8.self),
+                       "navide/mobile-confirm/v2\ngate:1\np\nd\napprove\n5\ng\ni0,i2")
+        let items = ["i0", "i1", "i2"].map { SettingOption(value: $0, label: $0.uppercased()) }
+        let card = ConfirmCard(deviceId: "d", confirmId: "gate:1", title: "T", body: "B", items: items, expiresAt: 9, selectable: true)
+        XCTAssertTrue(card.allows(["i2", "i0"]))
+        XCTAssertFalse(card.allows([]))
+        XCTAssertFalse(card.allows(["i0", "i0"]))
+        XCTAssertFalse(card.allows(["i9"]))
+        XCTAssertFalse(ConfirmCard(deviceId: "d", confirmId: "c", title: "T", body: "", items: items, expiresAt: 9).allows(["i0"]))
+        XCTAssertEqual(card.selection(["i2", "i0"]), ["i0", "i2"])
+        XCTAssertNil(card.selection(["i1", "i2", "i0"]))
+
+        let keys = PhoneKeys(secretKey: (0..<32).map { UInt8($0) })
+        let f = try XCTUnwrap(parseFrame(SettingsRequest.confirm(reqId: "q", card: card, decision: .approve, selected: ["i0", "i2"])
+            .frame(phoneId: "p", sentAt: 9) { keys.sign($0) }))
+        XCTAssertEqual(f["selected"] as? [String], ["i0", "i2"])
+        let message = confirmMessage(confirmId: "gate:1", phoneId: "p", deviceId: "d", decision: .approve, sentAt: 9, digest: card.digest, selected: ["i0", "i2"])
+        XCTAssertTrue(Ed25519.verify(publicKey: try XCTUnwrap(fromBase64Url(keys.publicKey)), message: message,
+                                     signature: try XCTUnwrap(fromBase64Url(str(f["sig"]) ?? ""))))
+        // Without a selection: v1, and no selected field.
+        let all = try XCTUnwrap(parseFrame(SettingsRequest.confirm(reqId: "q", card: card, decision: .approve).frame(phoneId: "p", sentAt: 9) { keys.sign($0) }))
+        XCTAssertNil(all["selected"])
+    }
+
+    func testChangeCardsComeToEveryPhoneAndMaySelect() {
+        guard case .confirmOpened(let card)? = sessionEvent(["type": "mobile.confirm", "deviceId": "d", "confirmId": "gate:abc", "title": "T", "body": "B",
+                                                              "items": [["id": "i0", "label": "A"], ["id": "i1", "label": "B"]], "expiresAt": 10,
+                                                              "selectable": true]) else { return XCTFail() }
+        XCTAssertTrue(card.selectable)
+        guard case .confirmOpened(let one)? = sessionEvent(["type": "mobile.confirm", "deviceId": "d", "confirmId": "gate:x", "title": "T",
+                                                             "items": [["id": "i0", "label": "A"]], "expiresAt": 10, "selectable": true]) else { return XCTFail() }
+        XCTAssertFalse(one.selectable)
+        XCTAssertEqual(sessionEvent(["type": "mobile.confirm.cleared", "deviceId": "d", "confirmId": "gate:abc", "outcome": "decided_elsewhere"]),
+                       .confirmCleared(deviceId: "d", confirmId: "gate:abc", outcome: "decided_elsewhere"))
+    }
+
     func testConfirmDigest() {
         let card = ConfirmCard(deviceId: "d", confirmId: "c", title: "T", body: "B",
                                items: [SettingOption(value: "x", label: "X: 1 → 2"), SettingOption(value: "y", label: "Y")], expiresAt: 1_700_000_000_000)

@@ -380,7 +380,7 @@ final class MockTransport: Transport {
                     if let message { f["message"] = message }
                     self.emitFrame(f)
                 }
-            case .confirm(let reqId, let card, let decision) where self.pendingShares[card.confirmId] != nil:
+            case .confirm(let reqId, let card, let decision, _) where self.pendingShares[card.confirmId] != nil:
                 let share = self.pendingShares.removeValue(forKey: card.confirmId)!
                 self.after(0.4) {
                     let approved = decision == .approve
@@ -392,7 +392,7 @@ final class MockTransport: Transport {
                     self.emitFrame(f)
                     self.emitter.emit(.confirmCleared(deviceId: card.deviceId, confirmId: card.confirmId, outcome: approved ? "approved" : "rejected"))
                 }
-            case .confirm(let reqId, let card, let decision):
+            case .confirm(let reqId, let card, let decision, _):
                 guard let pending = self.pendingCards.removeValue(forKey: card.confirmId) else {
                     return self.after(0.3) { self.emitFrame(["type": "mobile.confirm.answer.result", "reqId": reqId, "confirmId": card.confirmId, "state": "gone"]) }
                 }

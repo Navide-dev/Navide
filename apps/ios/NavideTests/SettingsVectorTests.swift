@@ -85,7 +85,8 @@ final class SettingsVectorTests: XCTestCase {
                 XCTAssertEqual(sha256hex(try XCTUnwrap(str(c["digestInput"]))), str(c["confirmDigest"]), name)
                 XCTAssertEqual(card.digest, str(c["confirmDigest"]), name)
                 message = confirmMessage(confirmId: card.confirmId, phoneId: str(i["phoneId"])!, deviceId: card.deviceId,
-                                         decision: ConfirmDecision(rawValue: str(i["decision"])!)!, sentAt: sentAt, digest: card.digest)
+                                         decision: ConfirmDecision(rawValue: str(i["decision"])!)!, sentAt: sentAt, digest: card.digest,
+                                         selected: i["selected"] as? [String])
             default:
                 XCTFail("unknown kind in \(name)")
                 continue
