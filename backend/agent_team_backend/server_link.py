@@ -892,7 +892,10 @@ def _build_mobile_prompt(
     if _utf16_len(entry.workspace_label) > MOBILE_NAME_MAX or _utf16_len(entry.name) > MOBILE_NAME_MAX:
         log.warning("not publishing the prompt of pane %s: its address is too long", entry.pane_id)
         return None
-    masked = _mask_secrets(redact.redact_text(prompt)).strip()
+    # The title and body are the box the user sees (the window's display
+    # text, which starts at the box); the request keeps the whole prompt, so
+    # an answer is checked against what it always was.
+    masked = _mask_secrets(redact.redact_text(str(info.get("display") or prompt))).strip()
     title, _, body = masked.partition("\n")
     return _MobilePrompt(
         prompt_id=prompt_id,

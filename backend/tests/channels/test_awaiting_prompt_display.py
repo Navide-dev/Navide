@@ -53,3 +53,23 @@ async def test_the_status_card_shows_the_box(_pane, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(channels, "_card_account", lambda pane_id, agent_key: {})
     card = await default_seams().pane_card("pw")
     assert card["prompt"] == BOX
+
+
+def _mobile_prompt(info: dict[str, Any]) -> Any:
+    from agent_team_backend import server_link
+
+    entry = agent_messaging.register("pw", "worker", "/ws/alpha", agent_key="codex")
+    return server_link._build_mobile_prompt(entry, info, default_seams(), "en-US")
+
+
+def test_the_phone_titles_the_prompt_from_the_box(_pane) -> None:
+    prompt = _mobile_prompt({"prompt": TAIL, "display": BOX, "kind": "permission", "options": ["Yes"],
+                             "agent": "codex"})
+    assert prompt.payload["title"].startswith("Would you like to run")
+    assert prompt.request.prompt == TAIL  # the answer is still checked against the whole prompt
+
+
+def test_the_phone_titles_the_prompt_from_the_prompt_without_a_display(_pane) -> None:
+    prompt = _mobile_prompt({"prompt": TAIL, "kind": "permission", "options": ["Yes"], "agent": "codex"})
+    assert prompt.payload["title"].startswith("[Navide MSG]")
+    assert prompt.request.prompt == TAIL
