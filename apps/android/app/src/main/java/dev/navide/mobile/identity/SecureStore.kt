@@ -53,6 +53,13 @@ class SecureStore(context: Context) : UnpairStore {
         write(HISTORY, json.toByteArray(Charsets.UTF_8))
     }
 
+    /** The account's widget content key K, given by a paired computer; null until then. */
+    fun loadWidgetKey(): ByteArray? = read(WIDGET_KEY)?.takeIf { it.size == 32 }
+
+    fun saveWidgetKey(key: ByteArray) {
+        write(WIDGET_KEY, key)
+    }
+
     /** Used on unpair and when a desktop removes this phone; the kept conversations go too. The phone key stays. */
     fun clearCredential() {
         prefs.edit().remove(CREDENTIAL).remove(HISTORY).commit()
@@ -118,5 +125,6 @@ class SecureStore(context: Context) : UnpairStore {
         const val CREDENTIAL = "navide.phone.credential"
         const val HISTORY = "navide.phone.history"
         const val PENDING_UNPAIR = "navide.phone.pendingUnpair"
+        const val WIDGET_KEY = "navide.phone.widgetKey"
     }
 }

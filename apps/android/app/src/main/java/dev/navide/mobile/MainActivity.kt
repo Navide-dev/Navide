@@ -44,14 +44,18 @@ class MainActivity : ComponentActivity() {
             }
             NavideTheme(dark) { AppRoot(vm) }
         }
-        if (savedInstanceState == null) vm.offerLink(intent?.dataString)
+        if (savedInstanceState == null) {
+            vm.offerLink(intent?.dataString)
+            vm.openLink(intent?.dataString)
+        }
     }
 
-    /** A navide://pair link opened while the app is running (launchMode singleTop). */
+    /** A navide://pair link, or a widget's route, opened while the app is running (launchMode singleTop). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         vm.offerLink(intent.dataString)
+        vm.openLink(intent.dataString)
     }
 
     private companion object {

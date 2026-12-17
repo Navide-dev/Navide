@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">Не подтверждено вовремя. Ничего не изменилось.</string>
     <string name="settings_outcome_gone">Этот запрос больше не актуален.</string>
     <string name="settings_outcome_changed">Этот запрос изменился. Повторите.</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Виджеты агентов</string>
+    <string name="agentWidgets_empty">Виджетов от агентов пока нет.</string>
+    <string name="agentWidgets_footer">Здесь появляются виджеты, созданные агентами на вашем компьютере. Нажмите и удерживайте главный экран, выберите «Виджеты» и добавьте «Виджет агента», чтобы выбрать, какой показывать.</string>
+    <string name="agentWidgets_from">Откуда</string>
+    <string name="agentWidgets_agent">Агент</string>
+    <string name="agentWidgets_updated">Обновлено %1$s</string>
+    <string name="agentWidgets_updatedAt">Обновлено</string>
+    <string name="agentWidgets_remove">Удалить виджет</string>
+    <string name="agentWidgets_removeConfirm">Удалить</string>
+    <string name="agentWidgets_removeTitle">Удалить «%1$s»?</string>
+    <string name="agentWidgets_removeMessage">Он исчезнет и с экрана «Домой».</string>
+    <string name="agentWidgets_removeNote">После удаления он исчезнет и с экрана «Домой», а агент на компьютере получит уведомление.</string>
+    <string name="agentWidgets_gone">Этот виджет удалён.</string>
+    <string name="agentWidgets_size_small">Маленький</string>
+    <string name="agentWidgets_size_medium">Средний</string>
+    <string name="agent_widget_name">Виджет агента</string>
+    <string name="agent_widget_description">Показывает виджет, созданный агентом на вашем компьютере.</string>
+    <string name="agent_choose">Нажмите, чтобы выбрать виджет.</string>
+    <string name="agent_invalid">Не удаётся показать этот виджет.</string>
+    <string name="agent_needsUpdate">Обновите Navide, чтобы показать этот виджет.</string>
+    <string name="agent_noSize">Недоступно в этом размере.</string>
 </resources>

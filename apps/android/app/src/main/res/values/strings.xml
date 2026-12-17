@@ -164,4 +164,27 @@
     <string name="settings_outcome_expired">Not confirmed in time. Nothing changed.</string>
     <string name="settings_outcome_gone">This request is no longer open.</string>
     <string name="settings_outcome_changed">This request changed. Try again.</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Agent widgets</string>
+    <string name="agentWidgets_empty">No widgets from agents yet.</string>
+    <string name="agentWidgets_footer">Widgets that agents on your computer make show up here. Touch and hold the Home screen, choose Widgets, and add an Agent widget to pick which one to show.</string>
+    <string name="agentWidgets_from">From</string>
+    <string name="agentWidgets_agent">Agent</string>
+    <string name="agentWidgets_updated">Updated %1$s</string>
+    <string name="agentWidgets_updatedAt">Updated</string>
+    <string name="agentWidgets_remove">Remove Widget</string>
+    <string name="agentWidgets_removeConfirm">Remove</string>
+    <string name="agentWidgets_removeTitle">Remove “%1$s”?</string>
+    <string name="agentWidgets_removeMessage">It also disappears from your Home Screen.</string>
+    <string name="agentWidgets_removeNote">When you remove it, it also disappears from your Home Screen, and the agent on your computer is told.</string>
+    <string name="agentWidgets_gone">This widget was removed.</string>
+    <string name="agentWidgets_size_small">Small</string>
+    <string name="agentWidgets_size_medium">Medium</string>
+    <string name="agent_widget_name">Agent widget</string>
+    <string name="agent_widget_description">Shows a widget an agent made on your computer.</string>
+    <string name="agent_choose">Tap to choose a widget.</string>
+    <string name="agent_invalid">This widget can\'t be shown.</string>
+    <string name="agent_needsUpdate">Update Navide to show this widget.</string>
+    <string name="agent_noSize">Not available in this size.</string>
 </resources>

@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">Nicht rechtzeitig bestätigt. Nichts wurde geändert.</string>
     <string name="settings_outcome_gone">Diese Anfrage ist nicht mehr offen.</string>
     <string name="settings_outcome_changed">Diese Anfrage hat sich geändert. Versuchen Sie es erneut.</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Agent-Widgets</string>
+    <string name="agentWidgets_empty">Noch keine Widgets von Agents.</string>
+    <string name="agentWidgets_footer">Widgets, die Agents auf Ihrem Computer erstellen, erscheinen hier. Halten Sie den Startbildschirm gedrückt, wählen Sie „Widgets“ und fügen Sie „Agent-Widget“ hinzu, um auszuwählen, welches angezeigt wird.</string>
+    <string name="agentWidgets_from">Von</string>
+    <string name="agentWidgets_agent">Agent</string>
+    <string name="agentWidgets_updated">Aktualisiert %1$s</string>
+    <string name="agentWidgets_updatedAt">Aktualisiert</string>
+    <string name="agentWidgets_remove">Widget entfernen</string>
+    <string name="agentWidgets_removeConfirm">Entfernen</string>
+    <string name="agentWidgets_removeTitle">„%1$s“ entfernen?</string>
+    <string name="agentWidgets_removeMessage">Es verschwindet auch vom Home-Bildschirm.</string>
+    <string name="agentWidgets_removeNote">Wenn Sie es entfernen, verschwindet es auch vom Home-Bildschirm, und der Agent auf Ihrem Computer wird benachrichtigt.</string>
+    <string name="agentWidgets_gone">Dieses Widget wurde entfernt.</string>
+    <string name="agentWidgets_size_small">Klein</string>
+    <string name="agentWidgets_size_medium">Mittel</string>
+    <string name="agent_widget_name">Agent-Widget</string>
+    <string name="agent_widget_description">Zeigt ein Widget, das ein Agent auf Ihrem Computer erstellt hat.</string>
+    <string name="agent_choose">Tippen Sie, um ein Widget auszuwählen.</string>
+    <string name="agent_invalid">Dieses Widget kann nicht angezeigt werden.</string>
+    <string name="agent_needsUpdate">Aktualisieren Sie Navide, um dieses Widget anzuzeigen.</string>
+    <string name="agent_noSize">In dieser Größe nicht verfügbar.</string>
 </resources>

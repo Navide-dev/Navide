@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">Không được xác nhận kịp. Không có gì thay đổi.</string>
     <string name="settings_outcome_gone">Yêu cầu này không còn mở.</string>
     <string name="settings_outcome_changed">Yêu cầu này đã thay đổi. Hãy thử lại.</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Tiện ích agent</string>
+    <string name="agentWidgets_empty">Chưa có tiện ích nào do agent tạo.</string>
+    <string name="agentWidgets_footer">Các tiện ích do agent trên máy tính của bạn tạo sẽ hiện ở đây. Chạm và giữ Màn hình chính, chọn “Tiện ích” rồi thêm “Tiện ích agent” để chọn tiện ích muốn hiển thị.</string>
+    <string name="agentWidgets_from">Từ</string>
+    <string name="agentWidgets_agent">Agent</string>
+    <string name="agentWidgets_updated">Cập nhật %1$s</string>
+    <string name="agentWidgets_updatedAt">Cập nhật</string>
+    <string name="agentWidgets_remove">Xóa tiện ích</string>
+    <string name="agentWidgets_removeConfirm">Xóa</string>
+    <string name="agentWidgets_removeTitle">Xóa “%1$s”?</string>
+    <string name="agentWidgets_removeMessage">Tiện ích này cũng biến mất khỏi Màn hình chính.</string>
+    <string name="agentWidgets_removeNote">Khi xóa, tiện ích này cũng biến mất khỏi Màn hình chính và agent trên máy tính sẽ được thông báo.</string>
+    <string name="agentWidgets_gone">Tiện ích này đã bị xóa.</string>
+    <string name="agentWidgets_size_small">Nhỏ</string>
+    <string name="agentWidgets_size_medium">Vừa</string>
+    <string name="agent_widget_name">Tiện ích agent</string>
+    <string name="agent_widget_description">Hiển thị tiện ích do agent trên máy tính của bạn tạo.</string>
+    <string name="agent_choose">Chạm để chọn tiện ích.</string>
+    <string name="agent_invalid">Không thể hiển thị tiện ích này.</string>
+    <string name="agent_needsUpdate">Hãy cập nhật Navide để hiển thị tiện ích này.</string>
+    <string name="agent_noSize">Không có ở kích thước này.</string>
 </resources>

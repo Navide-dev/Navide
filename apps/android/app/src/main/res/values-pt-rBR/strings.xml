@@ -162,4 +162,27 @@
     <string name="settings_outcome_expired">Não confirmado a tempo. Nada mudou.</string>
     <string name="settings_outcome_gone">Esta solicitação não está mais aberta.</string>
     <string name="settings_outcome_changed">Esta solicitação mudou. Tente de novo.</string>
+
+    <!-- Agent widgets -->
+    <string name="settings_local_agent_widgets">Widgets de agente</string>
+    <string name="agentWidgets_empty">Ainda não há widgets de agentes.</string>
+    <string name="agentWidgets_footer">Os widgets que os agentes do seu computador criam aparecem aqui. Toque e segure a tela inicial, escolha “Widgets” e adicione “Widget de agente” para escolher qual mostrar.</string>
+    <string name="agentWidgets_from">De</string>
+    <string name="agentWidgets_agent">Agente</string>
+    <string name="agentWidgets_updated">Atualizado %1$s</string>
+    <string name="agentWidgets_updatedAt">Atualizado</string>
+    <string name="agentWidgets_remove">Remover Widget</string>
+    <string name="agentWidgets_removeConfirm">Remover</string>
+    <string name="agentWidgets_removeTitle">Remover “%1$s”?</string>
+    <string name="agentWidgets_removeMessage">Ele também some da Tela de Início.</string>
+    <string name="agentWidgets_removeNote">Ao remover, ele também some da Tela de Início, e o agente do seu computador é avisado.</string>
+    <string name="agentWidgets_gone">Este widget foi removido.</string>
+    <string name="agentWidgets_size_small">Pequeno</string>
+    <string name="agentWidgets_size_medium">Médio</string>
+    <string name="agent_widget_name">Widget de agente</string>
+    <string name="agent_widget_description">Mostra um widget que um agente criou no seu computador.</string>
+    <string name="agent_choose">Toque para escolher um widget.</string>
+    <string name="agent_invalid">Não é possível mostrar este widget.</string>
+    <string name="agent_needsUpdate">Atualize o Navide para mostrar este widget.</string>
+    <string name="agent_noSize">Não disponível neste tamanho.</string>
 </resources>
