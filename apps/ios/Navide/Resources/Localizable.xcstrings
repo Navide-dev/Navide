@@ -38,7 +38,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "에이전트"
+            "value": "Agent"
           }
         },
         "pt-BR": {
@@ -109,7 +109,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "아직 에이전트가 만든 위젯이 없어요."
+            "value": "아직 agent가 만든 위젯이 없어요."
           }
         },
         "pt-BR": {
@@ -180,7 +180,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "컴퓨터의 에이전트가 만든 위젯이 여기에 표시돼요. 홈 화면을 길게 누르고 '위젯 편집'을 선택하면 표시할 위젯을 고를 수 있어요."
+            "value": "컴퓨터의 agent가 만든 위젯이 여기에 표시돼요. 홈 화면을 길게 누르고 '위젯 편집'을 선택하면 표시할 위젯을 고를 수 있어요."
           }
         },
         "pt-BR": {
@@ -606,7 +606,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "제거하면 홈 화면의 이 위젯도 함께 사라지고, 컴퓨터의 에이전트에게도 알려져요."
+            "value": "제거하면 홈 화면의 이 위젯도 함께 사라지고, 컴퓨터의 agent에게도 알려져요."
           }
         },
         "pt-BR": {
@@ -742,7 +742,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navide Cloud에 로그인하면 컴퓨터의 에이전트가 만든 위젯이 여기에 표시돼요."
+            "value": "Navide Cloud에 로그인하면 컴퓨터의 agent가 만든 위젯이 여기에 표시돼요."
           }
         },
         "de": {
@@ -1392,7 +1392,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "삭제하면 이 Navide Cloud 계정과 클라우드의 데이터(에이전트 위젯 포함)가 영구적으로 삭제되며 복구할 수 없어요. 로그인된 모든 컴퓨터와 휴대폰이 로그아웃돼요."
+            "value": "삭제하면 이 Navide Cloud 계정과 클라우드의 데이터(agent 위젯 포함)가 영구적으로 삭제되며 복구할 수 없어요. 로그인된 모든 컴퓨터와 휴대폰이 로그아웃돼요."
           }
         },
         "de": {
@@ -2386,7 +2386,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "에이전트 위젯이 이 휴대폰과 홈 화면에서 제거돼요."
+            "value": "Agent 위젯이 이 휴대폰과 홈 화면에서 제거돼요."
           }
         },
         "de": {
@@ -2528,7 +2528,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로그아웃하면 에이전트 위젯이 이 휴대폰과 홈 화면에서 제거돼요. 페어링된 컴퓨터와 패널에는 영향이 없어요."
+            "value": "로그아웃하면 agent 위젯이 이 휴대폰과 홈 화면에서 제거돼요. 페어링된 컴퓨터와 pane에는 영향이 없어요."
           }
         },
         "de": {
@@ -10486,7 +10486,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "에이전트 위젯"
+            "value": "Agent 위젯"
           }
         },
         "pt-BR": {
