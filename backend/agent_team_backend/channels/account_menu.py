@@ -45,6 +45,8 @@ TOKEN_LENGTH = 10
 MENU_TTL_S = 600.0
 MAX_MENUS = 200
 LABEL_MAX = 34
+# A button that also carries a reset time cuts the name shorter, so the time is never cut.
+BUTTON_LABEL_MAX = 18
 BUTTON_MAX = 60
 SWITCH_AGENT = "claude"
 DEFAULT_ID = "__default__"
@@ -68,6 +70,20 @@ _DATE_FORMATS: dict[str, tuple[str, tuple[str, ...]]] = {
     "pt-BR": ("{wd}, {d}/{mo}, {HH}:{MM}", ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")),
     "ru-RU": ("{wd}, {d}.{mo2}, {HH}:{MM}", ("пн", "вт", "ср", "чт", "пт", "сб", "вс")),
     "vi-VN": ("{wd}, {d}/{mo}, {HH}:{MM}", ("T2", "T3", "T4", "T5", "T6", "T7", "CN")),
+}
+# The short reset time on an account button: (date, clock); the date only when it is not today.
+_BUTTON_TIME: dict[str, tuple[str, str]] = {
+    "zh-TW": ("{mo}/{d}", "{HH}:{MM}"),
+    "zh-CN": ("{mo}/{d}", "{HH}:{MM}"),
+    "ja-JP": ("{mo}/{d}", "{HH}:{MM}"),
+    "ko-KR": ("{mo}/{d}", "{HH}:{MM}"),
+    "en-US": ("{mo}/{d}", "{h}:{MM} {ap}"),
+    "es-ES": ("{d}/{mo}", "{HH}:{MM}"),
+    "fr-FR": ("{d}/{mo}", "{HH}:{MM}"),
+    "de-DE": ("{d}.{mo}.", "{HH}:{MM}"),
+    "pt-BR": ("{d}/{mo}", "{HH}:{MM}"),
+    "ru-RU": ("{d}.{mo2}", "{HH}:{MM}"),
+    "vi-VN": ("{d}/{mo}", "{HH}:{MM}"),
 }
 
 STRINGS: dict[str, dict[str, str]] = {
@@ -126,6 +142,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "每週剩 {pct}",
         "q_weekly_reset": "每週剩 {pct}（{when} 重置）",
         "q_model": "{model} 每週剩 {pct}",
+        "b_reset": "{when} 重置",
+        "b_reset_due": "已重置，待更新",
         "q_unknown": "額度未知",
         "q_in_hm": "{hours} 小時 {minutes} 分",
         "q_in_m": "{minutes} 分",
@@ -187,6 +205,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "weekly {pct} left",
         "q_weekly_reset": "weekly {pct} left (resets {when})",
         "q_model": "{model} weekly {pct} left",
+        "b_reset": "resets {when}",
+        "b_reset_due": "reset, awaiting update",
         "q_unknown": "quota unknown",
         "q_in_hm": "{hours} h {minutes} min",
         "q_in_m": "{minutes} min",
@@ -248,6 +268,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "週間 残り {pct}",
         "q_weekly_reset": "週間 残り {pct}（{when} にリセット）",
         "q_model": "{model} 週間 残り {pct}",
+        "b_reset": "{when} リセット",
+        "b_reset_due": "リセット済み・更新待ち",
         "q_unknown": "残量不明",
         "q_in_hm": "{hours} 時間 {minutes} 分",
         "q_in_m": "{minutes} 分",
@@ -309,6 +331,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "每周剩 {pct}",
         "q_weekly_reset": "每周剩 {pct}（{when} 重置）",
         "q_model": "{model} 每周剩 {pct}",
+        "b_reset": "{when} 重置",
+        "b_reset_due": "已重置，待更新",
         "q_unknown": "额度未知",
         "q_in_hm": "{hours} 小时 {minutes} 分",
         "q_in_m": "{minutes} 分",
@@ -370,6 +394,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "주간 {pct} 남음",
         "q_weekly_reset": "주간 {pct} 남음({when} 초기화)",
         "q_model": "{model} 주간 {pct} 남음",
+        "b_reset": "{when} 초기화",
+        "b_reset_due": "초기화됨, 업데이트 대기",
         "q_unknown": "할당량 알 수 없음",
         "q_in_hm": "{hours}시간 {minutes}분",
         "q_in_m": "{minutes}분",
@@ -431,6 +457,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "semanal: queda {pct}",
         "q_weekly_reset": "semanal: queda {pct} (se restablece el {when})",
         "q_model": "{model} semanal: queda {pct}",
+        "b_reset": "se restablece {when}",
+        "b_reset_due": "restablecido, pendiente de actualizar",
         "q_unknown": "cuota desconocida",
         "q_in_hm": "{hours} h {minutes} min",
         "q_in_m": "{minutes} min",
@@ -492,6 +520,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "semaine\u00a0: reste {pct}",
         "q_weekly_reset": "semaine\u00a0: reste {pct} (réinitialisé le {when})",
         "q_model": "{model} semaine\u00a0: reste {pct}",
+        "b_reset": "réinit. {when}",
+        "b_reset_due": "réinitialisé, mise à jour en attente",
         "q_unknown": "quota inconnu",
         "q_in_hm": "{hours} h {minutes} min",
         "q_in_m": "{minutes} min",
@@ -553,6 +583,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "Woche noch {pct}",
         "q_weekly_reset": "Woche noch {pct} (wird am {when} zurückgesetzt)",
         "q_model": "{model} Woche noch {pct}",
+        "b_reset": "neu ab {when}",
+        "b_reset_due": "zurückgesetzt, Aktualisierung ausstehend",
         "q_unknown": "Kontingent unbekannt",
         "q_in_hm": "{hours} Std. {minutes} Min.",
         "q_in_m": "{minutes} Min.",
@@ -614,6 +646,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "semanal: resta {pct}",
         "q_weekly_reset": "semanal: resta {pct} (redefine em {when})",
         "q_model": "{model} semanal: resta {pct}",
+        "b_reset": "redefine {when}",
+        "b_reset_due": "redefinido, aguardando atualização",
         "q_unknown": "cota desconhecida",
         "q_in_hm": "{hours} h {minutes} min",
         "q_in_m": "{minutes} min",
@@ -675,6 +709,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "неделя: осталось {pct}",
         "q_weekly_reset": "неделя: осталось {pct} (сброс {when})",
         "q_model": "{model} неделя: осталось {pct}",
+        "b_reset": "сброс {when}",
+        "b_reset_due": "сброшено, ждёт обновления",
         "q_unknown": "квота неизвестна",
         "q_in_hm": "{hours} ч {minutes} мин",
         "q_in_m": "{minutes} мин",
@@ -736,6 +772,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "q_weekly": "hằng tuần còn {pct}",
         "q_weekly_reset": "hằng tuần còn {pct} (đặt lại lúc {when})",
         "q_model": "{model} hằng tuần còn {pct}",
+        "b_reset": "đặt lại {when}",
+        "b_reset_due": "đã đặt lại, chờ cập nhật",
         "q_unknown": "chưa rõ hạn mức",
         "q_in_hm": "{hours} giờ {minutes} phút",
         "q_in_m": "{minutes} phút",
@@ -780,6 +818,16 @@ def _date(lang: str, when: datetime, now: datetime) -> str:
     t = when.astimezone(now.tzinfo)
     return pattern.format(mo=t.month, mo2=f"{t.month:02d}", d=t.day, HH=f"{t.hour:02d}", MM=f"{t.minute:02d}",
                           h=(t.hour % 12) or 12, ap="AM" if t.hour < 12 else "PM", wd=weekdays[t.weekday()])
+
+
+def _short_time(lang: str, when: datetime, now: datetime) -> str:
+    """A button's reset time: the clock alone today, the date and the clock otherwise."""
+    day, clock = _BUTTON_TIME.get(lang) or _BUTTON_TIME[prompt_skills.DEFAULT_LANGUAGE]
+    t = when.astimezone(now.tzinfo)
+    f = {"mo": t.month, "mo2": f"{t.month:02d}", "d": t.day, "HH": f"{t.hour:02d}", "MM": f"{t.minute:02d}",
+         "h": (t.hour % 12) or 12, "ap": "AM" if t.hour < 12 else "PM"}
+    out = clock.format(**f)
+    return out if t.date() == now.astimezone(now.tzinfo).date() else f"{day.format(**f)} {out}"
 
 
 @dataclass
@@ -848,7 +896,24 @@ class AccountRow:
             return self.group_label or text(lang, "default")
         return text(lang, "default") if self.builtin else self.label
 
-    def shown(self, lang: str, *, group: bool = False) -> str:
+    def binding(self) -> QuotaWindow | None:
+        """The five-hour or weekly window that decides when the account can run again: the
+        one with the least left, the later reset on a tie; None when none has a reset time."""
+        timed = [w for w in self.windows if w.kind in ("session", "weekly") and w.resets_at is not None]
+        return min(timed, key=lambda w: (w.remaining, -w.resets_at.timestamp())) if timed else None
+
+    def shown(self, lang: str, *, group: bool = False, now: datetime | None = None) -> str:
+        """The button: name and remaining %; with a reset time, the % and the reset of the
+        window that decides (a passed reset is marked as waiting for a fresh reading)."""
+        w = None if self.api_key or self.signed_out else self.binding()
+        if w is not None:
+            now = now or _now()
+            due = w.resets_at <= now
+            when = text(lang, "b_reset_due") if due else text(lang, "b_reset", when=_short_time(lang, w.resets_at, now))
+            figure = ("~" if self.stale or due else "") + f"{round(w.remaining)}% · {when}"
+            name = self.name(lang, group=group)
+            name = name if len(name) <= BUTTON_LABEL_MAX else name[: BUTTON_LABEL_MAX - 1] + "…"
+            return f"{'✓ ' if self.active else ''}{name} · {figure}"
         if self.api_key:
             figure = text(lang, "api_key")
         elif self.signed_out:
@@ -1041,18 +1106,19 @@ class AccountMenus:
                 return out
             keep.remove(cut)
 
-    def render(self, menu: Menu) -> tuple[str, list[list[tuple[str, str]]]]:
+    def render(self, menu: Menu, now: datetime | None = None) -> tuple[str, list[list[tuple[str, str]]]]:
         """The menu's body and one button per account it switches to, on fresh tokens; with a
         bound pane, the scope toggle too (and "follow again" for a fixed pane)."""
         self.freeze(menu)
-        rows = [[self._button(menu, r.shown(menu.lang), "switch", r.id)] for r in menu.targets()]
+        now = now or _now()
+        rows = [[self._button(menu, r.shown(menu.lang, now=now), "switch", r.id)] for r in menu.targets()]
         if menu.pane_name and menu.scope == "pane":
             if menu.pane_fixed:
                 rows.append([self._button(menu, text(menu.lang, "follow"), "follow")])
             rows.append([self._button(menu, text(menu.lang, "to_all"), "scope", "all")])
         elif menu.pane_name:
             rows.append([self._button(menu, text(menu.lang, "to_pane", pane=_label(menu.pane_name)), "scope", "pane")])
-        return self.body(menu), [*rows, [self._button(menu, text(menu.lang, "cancel"), "cancel")]]
+        return self.body(menu, now=now), [*rows, [self._button(menu, text(menu.lang, "cancel"), "cancel")]]
 
     def render_single(self, menu: Menu, target_id: str, label: str) -> list[list[tuple[str, str]]]:
         """One button switching to ``target_id`` plus cancel: for an offer such as
