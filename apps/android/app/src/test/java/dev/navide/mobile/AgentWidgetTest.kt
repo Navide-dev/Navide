@@ -317,6 +317,32 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun anIdThatIsNotAWidgetIdNeverBecomesAPath() {
+        val dir = Files.createTempDirectory("agent-widgets").toFile()
+        try {
+            val store = AgentWidgetStore(dir)
+            assertTrue(store.save(fixture("valid", "build-status.json")))
+            store.saveKVValues(mapOf("ci.main" to JsonPrimitive("Passing")))
+            File(dir, "outside.meta").writeText("""{"by":"x"}""")
+            val bad = listOf("", "../kv-values", "../outside", "a/b", "Build", "build-status/../../x", "a".repeat(41), "-x", ".")
+            for (id in bad) {
+                assertNull(id, store.load(id))
+                assertNull(id, store.meta(id))
+                store.saveData(id, "{}")
+                store.saveMeta(id, AgentWidgetMeta(by = "dev-1"))
+                store.remove(id)
+            }
+            assertEquals(JsonPrimitive("Passing"), store.kvValue("kv:ci.main"))
+            assertTrue(File(dir, "outside.meta").exists())
+            assertEquals(listOf("build-status"), store.held().map { it.id })
+            assertEquals(listOf("build-status.json", "build-status.meta"), File(dir, "widgets").list()!!.sorted())
+            assertEquals(listOf("kv-values.json", "outside.meta", "widgets"), dir.list()!!.sorted())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun theListIsInTitleOrderAndShowsHomeScreenSizesOnly() {
         val dir = Files.createTempDirectory("agent-widgets").toFile()
         try {

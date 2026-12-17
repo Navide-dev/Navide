@@ -169,6 +169,9 @@ object AgentWidgetLimits {
 }
 
 private val ID = Regex("^[a-z0-9][a-z0-9-]{0,39}$")
+
+/** A widget id as the format allows it; nothing else is ever used as a file name. */
+fun isAgentWidgetId(id: String): Boolean = ID.matches(id)
 private val DATA_REF = Regex("^kv:[a-z0-9][a-z0-9._/-]{0,63}$")
 private val ROUTE = Regex("^navide://(panes|notifications|pane/[^\\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$")
 

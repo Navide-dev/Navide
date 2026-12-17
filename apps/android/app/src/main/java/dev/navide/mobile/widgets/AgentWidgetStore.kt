@@ -46,28 +46,28 @@ class AgentWidgetStore(val directory: File) {
         for (name in directory.list() ?: emptyArray()) {
             if (name == KV || name == PLACEMENTS) continue
             val ext = listOf(".json", ".meta", ".data").firstOrNull { name.endsWith(it) } ?: continue
-            if (!ID.matches(name.removeSuffix(ext))) continue
+            if (!isAgentWidgetId(name.removeSuffix(ext))) continue
             widgets.mkdirs()
             File(directory, name).renameTo(File(widgets, name))
         }
     }
 
     /** Widgets' files are in `widgets/`, apart from the store's other files. */
-    private fun file(id: String) = File(widgets, "$id.json")
-    private fun metaFile(id: String) = File(widgets, "$id.meta")
-    private fun dataFile(id: String) = File(widgets, "$id.data")
+    // Null for anything that is not a widget id, so "../x" never becomes a path.
+    private fun file(id: String) = if (isAgentWidgetId(id)) File(widgets, "$id.json") else null
+    private fun metaFile(id: String) = if (isAgentWidgetId(id)) File(widgets, "$id.meta") else null
+    private fun dataFile(id: String) = if (isAgentWidgetId(id)) File(widgets, "$id.data") else null
     private val kvFile get() = File(directory, KV)
     private val placementsFile get() = File(directory, PLACEMENTS)
 
     /** Every widget held, by file name, with how each parsed. */
     fun all(): List<AgentWidgetParse> =
-        (widgets.list() ?: emptyArray()).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.filter { ID.matches(it) }.sorted()
-            .mapNotNull { id -> runCatching { file(id).readBytes() }.getOrNull()?.let { withData(it, id) } }
+        (widgets.list() ?: emptyArray()).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.filter { isAgentWidgetId(it) }.sorted()
+            .mapNotNull { id -> runCatching { file(id)?.readBytes() }.getOrNull()?.let { withData(it, id) } }
             .map(::parseAgentWidget)
 
     fun load(id: String): AgentWidgetParse? {
-        if (!ID.matches(id)) return null
-        val bytes = runCatching { file(id).readBytes() }.getOrNull() ?: return null
+        val bytes = runCatching { file(id)?.readBytes() }.getOrNull() ?: return null
         return parseAgentWidget(withData(bytes, id))
     }
 
@@ -85,7 +85,7 @@ class AgentWidgetStore(val directory: File) {
 
     /** The definition with `data` replaced by the latest data update, if one arrived after it. */
     private fun withData(bytes: ByteArray, id: String): ByteArray {
-        val update = runCatching { dataFile(id).readText() }.getOrNull() ?: return bytes
+        val update = runCatching { dataFile(id)?.readText() }.getOrNull() ?: return bytes
         return try {
             val o = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject ?: return bytes
             val data = Json.parseToJsonElement(update)
@@ -97,7 +97,7 @@ class AgentWidgetStore(val directory: File) {
 
     /** Keeps a widget's latest data update (the JSON text of its `data` object); a newer definition replaces it. */
     fun saveData(id: String, data: String) {
-        if (ID.matches(id)) write(dataFile(id), data.toByteArray(Charsets.UTF_8))
+        dataFile(id)?.let { write(it, data.toByteArray(Charsets.UTF_8)) }
     }
 
     /** Replaces every key-value value the widgets read, by key (without `kv:`). */
@@ -112,27 +112,26 @@ class AgentWidgetStore(val directory: File) {
             is AgentWidgetParse.NeedsUpdate -> p.id
             is AgentWidgetParse.Invalid -> return false
         }
-        if (!file(id).exists() && all().size >= AgentWidgetLimits.WIDGETS_PER_ACCOUNT) return false
-        if (!write(file(id), bytes)) return false
-        dataFile(id).delete()
+        val target = file(id) ?: return false
+        if (!target.exists() && all().size >= AgentWidgetLimits.WIDGETS_PER_ACCOUNT) return false
+        if (!write(target, bytes)) return false
+        dataFile(id)?.delete()
         saveMeta(id, meta)
         return true
     }
 
     fun saveMeta(id: String, meta: AgentWidgetMeta) {
-        if (ID.matches(id)) write(metaFile(id), json.encodeToString(AgentWidgetMeta.serializer(), meta).toByteArray(Charsets.UTF_8))
+        metaFile(id)?.let { write(it, json.encodeToString(AgentWidgetMeta.serializer(), meta).toByteArray(Charsets.UTF_8)) }
     }
 
     /** Who made a widget and when it last changed, as far as this phone knows. */
-    fun meta(id: String): AgentWidgetMeta? = if (!ID.matches(id)) {
-        null
-    } else {
-        runCatching { json.decodeFromString(AgentWidgetMeta.serializer(), metaFile(id).readText()) }.getOrNull()
+    fun meta(id: String): AgentWidgetMeta? {
+        val f = metaFile(id) ?: return null
+        return runCatching { json.decodeFromString(AgentWidgetMeta.serializer(), f.readText()) }.getOrNull()
     }
 
     fun remove(id: String) {
-        if (!ID.matches(id)) return
-        for (f in listOf(file(id), metaFile(id), dataFile(id))) f.delete()
+        for (f in listOfNotNull(file(id), metaFile(id), dataFile(id))) f.delete()
     }
 
     fun kvValue(ref: String?): JsonElement? {
@@ -172,6 +171,5 @@ class AgentWidgetStore(val directory: File) {
         private const val PLACEMENTS = "placements.json"
 
         private const val WIDGETS = "widgets"
-        private val ID = Regex("^[a-z0-9][a-z0-9-]{0,39}$")
     }
 }

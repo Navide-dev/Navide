@@ -407,6 +407,19 @@ class WidgetEnvelopeTest {
     }
 
     @Test
+    fun anEnvelopeWhoseIdIsNotAWidgetIdIsDropped() {
+        val s = sync(computer.k)
+        s.handle(frame("mobile.widgets", 1, listOf(computer.envelope("build-status", "def", 1, fixture("build-status")))))
+        for (id in listOf("../build-status", "a/b", "Build-Status", "")) {
+            val e = WidgetEnvelope.from(computer.envelope(id, "removed", 3, "{}"))!!
+            assertEquals(id, WidgetEnvelopeCheck.Rejected, openWidgetEnvelope(e, computer.key, listOf(computer.desktop)))
+        }
+        s.handle(frame("mobile.widgets.changed", 2, listOf(computer.envelope("../build-status", "removed", 3, "{}"))))
+        assertEquals(listOf("build-status"), held(s))
+        assertTrue(s.state.ids.values.all { it == "build-status" })
+    }
+
+    @Test
     fun nothingIsAppliedBeforeThePhoneHasTheKey() {
         val s = sync()
         s.handle(frame("mobile.widgets", 4, listOf(computer.envelope("build-status", "def", 1, fixture("build-status")))))

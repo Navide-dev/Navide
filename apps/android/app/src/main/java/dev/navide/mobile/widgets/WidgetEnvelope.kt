@@ -183,7 +183,7 @@ fun openWidgetEnvelope(e: WidgetEnvelope, key: WidgetContentKey, desktops: List<
     val body = o["body"].s()
     val by = o["by"].s()
     val sig = o["sig"].s()
-    if (id == null || body == null || by == null || sig == null || key.hid("widget:$id") != e.wid) return WidgetEnvelopeCheck.Rejected
+    if (id == null || !isAgentWidgetId(id) || body == null || by == null || sig == null || key.hid("widget:$id") != e.wid) return WidgetEnvelopeCheck.Rejected
     val agent = o["agent"].s() ?: ""
     if (agent.codePointCount(0, agent.length) > 80) return WidgetEnvelopeCheck.Rejected
     if (by.startsWith(PHONE_PUBLISHER)) {
