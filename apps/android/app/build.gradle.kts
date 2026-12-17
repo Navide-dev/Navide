@@ -26,7 +26,7 @@ android {
         targetSdk = 36
         // Every upload to the store needs a higher versionCode: pass -PnavideVersionCode=<n>.
         versionCode = providers.gradleProperty("navideVersionCode").orElse("1").get().toInt()
-        versionName = "0.1.0"
+        versionName = "1.0.0"
     }
 
     signingConfigs {
