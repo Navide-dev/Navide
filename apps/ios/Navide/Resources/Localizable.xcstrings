@@ -9959,67 +9959,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Durch Ihre Sicherheitseinstellungen blockiert."
+            "value": "Der Computer kann das gerade nicht ausführen. Prüfen Sie es am Computer."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blocked by your security settings."
+            "value": "The computer can't do this right now. Check it on the computer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bloqueado por tus ajustes de seguridad."
+            "value": "El ordenador no puede hacerlo ahora. Revísalo en el ordenador."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bloqué par vos paramètres de sécurité."
+            "value": "L’ordinateur ne peut pas le faire pour le moment. Vérifiez sur l’ordinateur."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "セキュリティ設定によりブロックされました。"
+            "value": "コンピューターで今は実行できません。コンピューターで確認してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "보안 설정으로 차단됐어요."
+            "value": "컴퓨터에서 지금은 할 수 없어요. 컴퓨터에서 확인하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bloqueado pelas suas configurações de segurança."
+            "value": "O computador não pode fazer isso agora. Confira no computador."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Заблокировано вашими настройками безопасности."
+            "value": "Компьютер сейчас не может это выполнить. Проверьте на компьютере."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bị chặn bởi cài đặt bảo mật của bạn."
+            "value": "Máy tính hiện không thể thực hiện việc này. Hãy kiểm tra trên máy tính."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "被你的安全设置拦下了。"
+            "value": "电脑目前无法执行这项更改，请到电脑上查看。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "被你的安全設定擋下了。"
+            "value": "電腦目前無法執行這項變更，請到電腦上查看。"
           }
         }
       }
@@ -10314,67 +10314,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese Einstellung kann nicht geändert werden."
+            "value": "Kann nur auf dem Computer geändert werden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This setting can't be changed."
+            "value": "Can only be changed on the computer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este ajuste no se puede cambiar."
+            "value": "Solo se puede cambiar en el ordenador."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce paramètre ne peut pas être modifié."
+            "value": "Modifiable uniquement sur l’ordinateur."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この設定は変更できません。"
+            "value": "コンピューターでのみ変更できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 설정은 바꿀 수 없어요."
+            "value": "컴퓨터에서만 바꿀 수 있어요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta configuração não pode ser alterada."
+            "value": "Só pode ser alterado no computador."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот параметр нельзя изменить."
+            "value": "Можно изменить только на компьютере."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không thể thay đổi cài đặt này."
+            "value": "Chỉ có thể thay đổi trên máy tính."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这项设置不能更改。"
+            "value": "只能在电脑上更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這項設定不能變更。"
+            "value": "只能在電腦上更改。"
           }
         }
       }
@@ -10385,67 +10385,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Uhrzeit des Smartphones stimmt nicht. Prüfen Sie die Zeiteinstellung."
+            "value": "Nicht mehr aktuell. Gehen Sie zurück und versuchen Sie es erneut. Wenn das öfter passiert, prüfen Sie die Uhrzeit Ihres Smartphones."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The phone's clock is off. Check the time setting."
+            "value": "Out of date. Go back and try again. If this keeps happening, check the time on your phone."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La hora del teléfono no es correcta. Revisa el ajuste de hora."
+            "value": "Está desactualizado. Vuelve atrás e inténtalo de nuevo. Si sigue pasando, revisa la hora de tu teléfono."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’horloge du téléphone n’est pas à l’heure. Vérifiez le réglage de l’heure."
+            "value": "Contenu obsolète. Revenez en arrière et réessayez. Si cela se reproduit, vérifiez l’heure de votre téléphone."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "スマートフォンの時刻がずれています。時刻の設定を確認してください。"
+            "value": "内容が古くなっています。戻ってもう一度お試しください。何度も起きる場合は、スマートフォンの時刻を確認してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "휴대폰 시간이 맞지 않아요. 시간 설정을 확인하세요."
+            "value": "내용이 오래됐어요. 돌아가서 다시 시도하세요. 계속 이러면 휴대폰 시간을 확인하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O relógio do celular está errado. Confira o ajuste de hora."
+            "value": "Está desatualizado. Volte e tente de novo. Se continuar acontecendo, confira o horário do seu celular."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Часы на телефоне идут неверно. Проверьте настройку времени."
+            "value": "Данные устарели. Вернитесь назад и попробуйте ещё раз. Если это повторяется, проверьте время на телефоне."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đồng hồ điện thoại bị lệch. Hãy kiểm tra cài đặt thời gian."
+            "value": "Nội dung đã cũ. Hãy quay lại và thử lại. Nếu vẫn xảy ra, hãy kiểm tra giờ trên điện thoại."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "手机时间不准，请检查时间设置。"
+            "value": "内容已经过时，请返回后再试一次；如果一直发生，请检查手机的时间。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "手機時間不準，請檢查時間設定。"
+            "value": "內容已經過時，請返回後再試一次；如果一直發生，請檢查手機的時間。"
           }
         }
       }
