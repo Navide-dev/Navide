@@ -328,8 +328,11 @@ def _put_part(url: str, path: Path, ref: BlobRef, layout: Layout, part_number: i
             method="PUT",
             headers={"Content-Length": str(length), "Content-Type": "application/octet-stream"},
         )
+        from . import server_link
+
         try:
-            with urlopen(req, timeout=_HTTP_TIMEOUT_S) as res:
+            # The trust store a packaged build can find (server_link._tls_context).
+            with urlopen(req, timeout=_HTTP_TIMEOUT_S, context=server_link._tls_context()) as res:
                 res.read()
         except (HTTPError, URLError, OSError) as err:
             raise BlobError(f"part {part_number} did not upload: {err}") from err
@@ -425,8 +428,10 @@ def _download_to(url: str, dest: Path, ref: BlobRef, layout: Layout, progress: P
         while chunk := out.read(_HASH_READ):
             mac.update(chunk)
         headers = {"Range": f"bytes={first * layout.sealed_segment}-"} if first else {}
+        from . import server_link
+
         try:
-            res = urlopen(Request(url, headers=headers), timeout=_HTTP_TIMEOUT_S)
+            res = urlopen(Request(url, headers=headers), timeout=_HTTP_TIMEOUT_S, context=server_link._tls_context())
         except (HTTPError, URLError, OSError) as err:
             raise BlobError(f"the blob did not download: {err}") from err
         with res:
