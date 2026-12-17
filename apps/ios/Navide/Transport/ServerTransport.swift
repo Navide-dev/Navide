@@ -11,7 +11,7 @@ private let closeRevoked = 4401
 /// The real connection: one WebSocket to the Navide server. All state lives on
 /// one serial queue; callbacks from a socket that is no longer current are ignored.
 final class ServerTransport: Transport {
-    private let url: URL
+    let url: URL
     private let session = URLSession(configuration: .default)
     private let queue = DispatchQueue(label: "dev.navide.transport")
     private let emitter = Emitter()
@@ -212,12 +212,15 @@ final class ServerTransport: Transport {
     /// Requests waiting for the frame with their reqId (on `queue`).
     private var waiting: [String: CheckedContinuation<JSONObject, Error>] = [:]
 
+    /// No session is open (not paired, or between connections).
+    struct NoSession: Error {}
+
     /// Sends a frame on the open session and waits up to 15 seconds for the frame with its reqId.
     func request(_ frame: JSONObject) async throws -> JSONObject {
         guard let reqId = str(frame["reqId"]) else { throw CloudError.unreachable }
         return try await withCheckedThrowingContinuation { (done: CheckedContinuation<JSONObject, Error>) in
             queue.async {
-                guard let ws = self.socket, self.socketOpen else { return done.resume(throwing: CloudError.unreachable) }
+                guard let ws = self.socket, self.socketOpen else { return done.resume(throwing: NoSession()) }
                 self.waiting[reqId] = done
                 ws.send(.string(encodeFrame(frame))) { _ in }
                 self.queue.asyncAfter(deadline: .now() + 15) {

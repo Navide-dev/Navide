@@ -38,7 +38,8 @@ struct NavideApp: App {
         #endif
         let account = CloudAccount(transport: cloudTransport, store: store)
         account.forget = { forgetAgentWidgets(store) }
-        // A sign-out made offline is finished on the next session.
+        // A sign-out made offline is finished now if it can be, and on the next session.
+        Task { @MainActor in await account.finishLogout() }
         _ = transport.subscribe { event in
             if case .state(.online) = event { Task { @MainActor in await account.finishLogout() } }
         }

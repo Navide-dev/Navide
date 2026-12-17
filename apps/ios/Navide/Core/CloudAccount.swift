@@ -6,6 +6,9 @@ import Observation
 // account call is a `mobile.account.*` frame on the phone's own relay session;
 // the phone never says `auth.hello`, which would make it one of the account's
 // computers. A reconnect carries the token as `mobile.hello`'s `accountToken`.
+// A phone with no paired session (one not paired yet, like an app reviewer's)
+// signs in with `auth.login` and makes the other calls on a connection of their
+// own whose `mobile.hello` carries only the `accountToken`.
 
 /// Why a call to Navide Cloud did not go through.
 enum CloudError: Error, Equatable {
@@ -22,8 +25,9 @@ enum CloudError: Error, Equatable {
 }
 
 /// Sends one frame on the phone's relay session and returns the frame answering its reqId.
+/// `accountToken`: the account the call is for, when no paired session carries it.
 protocol CloudTransport: Sendable {
-    func request(_ frame: JSONObject) async throws -> JSONObject
+    func request(_ frame: JSONObject, accountToken: String?) async throws -> JSONObject
 }
 
 /// What this phone keeps about its Navide Cloud sign-in, in the Keychain.
@@ -52,11 +56,11 @@ final class CloudAccount {
         credential = store.loadCloudCredential()
     }
 
-    private func call(_ type: String, _ payload: JSONObject = [:], expect: String) async throws -> JSONObject {
+    private func call(_ type: String, _ payload: JSONObject = [:], token: String?, expect: String) async throws -> JSONObject {
         var frame = payload
         frame["type"] = type
         frame["reqId"] = newNonce()
-        let answer = try await transport.request(frame)
+        let answer = try await transport.request(frame, accountToken: token)
         if str(answer["type"]) == "error" { throw cloudError(str(answer["code"])) }
         guard str(answer["type"]) == expect else { throw CloudError.unreachable }
         return answer
@@ -69,11 +73,11 @@ final class CloudAccount {
         // A token still to be logged out goes first: logging out later would end this sign-in.
         await finishLogout()
         guard store.loadCloudPendingLogout() == nil else { throw CloudError.unreachable }
-        let login = try await call("mobile.account.login", ["email": email, "password": password], expect: "mobile.account")
+        let login = try await call("mobile.account.login", ["email": email, "password": password], token: nil, expect: "mobile.account")
         guard let token = str(login["token"]), !token.isEmpty else { throw CloudError.unreachable }
         let status: JSONObject
         do {
-            status = try await call("mobile.account.status", expect: "mobile.account")
+            status = try await call("mobile.account.status", token: token, expect: "mobile.account")
         } catch {
             // The server already issued a token this phone will not keep: log it out.
             store.saveCloudPendingLogout(token)
@@ -99,9 +103,9 @@ final class CloudAccount {
 
     /// Logs out a token kept for it; called again whenever the session is ready.
     func finishLogout() async {
-        guard store.loadCloudPendingLogout() != nil else { return }
+        guard let token = store.loadCloudPendingLogout() else { return }
         do {
-            _ = try await call("mobile.account.logout", expect: "mobile.account.loggedOut")
+            _ = try await call("mobile.account.logout", token: token, expect: "mobile.account.loggedOut")
         } catch CloudError.signedOut {
             // The session no longer carries the account: nothing is left to log out.
         } catch {
@@ -112,10 +116,10 @@ final class CloudAccount {
 
     /// Deletes the account for good. A wrong password throws `.rejected` and changes nothing.
     func deleteAccount(password: String) async throws {
-        guard credential != nil else { return }
+        guard let c = credential else { return }
         busy = true
         defer { busy = false }
-        _ = try await call("mobile.account.delete", ["password": password], expect: "mobile.account.deleted")
+        _ = try await call("mobile.account.delete", ["password": password], token: c.token, expect: "mobile.account.deleted")
         clear()
     }
 
@@ -126,15 +130,76 @@ final class CloudAccount {
     }
 }
 
-/// The account frames on the phone's relay session.
+/// The account frames on the phone's paired session when one is open, else on a connection of their own.
 final class SessionCloudTransport: CloudTransport, @unchecked Sendable {
     private weak var server: ServerTransport?
 
     init(_ server: ServerTransport?) { self.server = server }
 
-    func request(_ frame: JSONObject) async throws -> JSONObject {
+    func request(_ frame: JSONObject, accountToken: String?) async throws -> JSONObject {
         guard let server else { throw CloudError.unreachable }
-        return try await server.request(frame)
+        do {
+            return try await server.request(frame)
+        } catch is ServerTransport.NoSession {
+            return try await AccountSocket(url: server.url).request(frame, accountToken: accountToken)
+        }
+    }
+}
+
+/// One account call on a connection of its own, for a phone with no paired session.
+struct AccountSocket {
+    let url: URL
+    var timeout: Duration = .seconds(15)
+
+    func request(_ frame: JSONObject, accountToken: String?) async throws -> JSONObject {
+        let task = URLSession.shared.webSocketTask(with: url)
+        task.resume()
+        defer { task.cancel(with: .normalClosure, reason: nil) }
+        let reqId = frame["reqId"] ?? ""
+        let signedOut: JSONObject = ["type": "error", "code": "signed_out", "reqId": reqId]
+        do {
+            return try await withTimeout {
+                if str(frame["type"]) == "mobile.account.login" {
+                    // The account RPC's sign-in needs no hello.
+                    let id = newNonce()
+                    try await task.send(.string(encodeFrame(["type": "auth.login", "id": id,
+                                                             "payload": ["email": frame["email"] ?? "", "password": frame["password"] ?? ""]])))
+                    let r = try await next(task) { str($0["id"]) == id }
+                    guard flag(r["ok"]) else {
+                        return ["type": "error", "code": ((r["error"] as? JSONObject).flatMap { str($0["code"]) } ?? "").lowercased(), "reqId": reqId]
+                    }
+                    var answer = (r["payload"] as? JSONObject) ?? [:]
+                    answer["type"] = "mobile.account"
+                    answer["reqId"] = reqId
+                    return answer
+                }
+                guard let accountToken else { return signedOut }
+                try await task.send(.string(encodeFrame(["type": "mobile.hello", "accountToken": accountToken])))
+                let ready = try await next(task) { str($0["type"]) == "mobile.ready" }
+                guard ready["signedIn"] as? Bool == true else { return signedOut }
+                try await task.send(.string(encodeFrame(frame)))
+                return try await next(task) { str($0["reqId"]) == str(reqId) }
+            }
+        } catch {
+            // A token the server no longer takes closes the connection with 4401.
+            if task.closeCode.rawValue == 4401 { return signedOut }
+            throw CloudError.unreachable
+        }
+    }
+
+    private func next(_ task: URLSessionWebSocketTask, _ match: (JSONObject) -> Bool) async throws -> JSONObject {
+        while true {
+            if case .string(let text) = try await task.receive(), let f = parseFrame(text), match(f) { return f }
+        }
+    }
+
+    private func withTimeout(_ work: @escaping @Sendable () async throws -> JSONObject) async throws -> JSONObject {
+        try await withThrowingTaskGroup(of: JSONObject.self) { group in
+            group.addTask { try await work() }
+            group.addTask { [timeout] in try await Task.sleep(for: timeout); throw CloudError.unreachable }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
     }
 }
 
@@ -165,7 +230,7 @@ extension CloudError {
 /// Debug only (`-NavideCloud fake`): a stand-in Navide Cloud on the phone, so
 /// the screens can be tried without a server. The password "wrong" is refused.
 struct FakeCloudTransport: CloudTransport {
-    func request(_ frame: JSONObject) async throws -> JSONObject {
+    func request(_ frame: JSONObject, accountToken: String?) async throws -> JSONObject {
         try await Task.sleep(for: .milliseconds(300))
         let reqId = frame["reqId"] ?? ""
         let refused: JSONObject = ["type": "error", "code": "auth_rejected", "reqId": reqId]

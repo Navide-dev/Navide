@@ -14,10 +14,12 @@ final class CloudAccountTests: XCTestCase {
     private final class FakeSession: CloudTransport, @unchecked Sendable {
         var answers: [String: JSONObject] = [:]
         var sent: [JSONObject] = []
+        var tokens: [String?] = []
         var types: [String] { sent.compactMap { str($0["type"]) } }
 
-        func request(_ frame: JSONObject) async throws -> JSONObject {
+        func request(_ frame: JSONObject, accountToken: String?) async throws -> JSONObject {
             sent.append(frame)
+            tokens.append(accountToken)
             let type = str(frame["type"]) ?? ""
             guard var answer = answers[type] else { throw CloudError.unreachable }
             answer["reqId"] = frame["reqId"]
@@ -46,6 +48,7 @@ final class CloudAccountTests: XCTestCase {
         XCTAssertEqual(s.types, ["mobile.account.login", "mobile.account.status"])
         XCTAssertEqual(str(s.sent[0]["email"]), "a@example.test")
         XCTAssertNil(s.sent[1]["credential"], "the session carries the account, not the frame")
+        XCTAssertEqual(s.tokens, [nil, token], "an unpaired phone checks the new token on a connection of its own")
         XCTAssertEqual(account.credential, CloudCredential(token: token, email: "a@example.test", displayName: "Ann"))
         XCTAssertEqual(store.loadCloudCredential(), account.credential)
         XCTAssertEqual(CloudAccount(transport: s, store: store).credential, account.credential, "still signed in after a restart")
@@ -164,7 +167,7 @@ final class CloudAccountTests: XCTestCase {
         for dir in ["Navide", "Shared", "NavideWidget"] {
             let root = app.appendingPathComponent(dir)
             for case let url as URL in FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)! where url.pathExtension == "swift" {
-                if try String(contentsOf: url, encoding: .utf8).contains("\"auth.") { found.append(url.lastPathComponent) }
+                if try String(contentsOf: url, encoding: .utf8).contains("\"auth.hello") { found.append(url.lastPathComponent) }
             }
         }
         XCTAssertEqual(found, [])
@@ -185,5 +188,45 @@ final class CloudAccountTests: XCTestCase {
         XCTAssertEqual(cloudError("bad_request"), .unreachable)
         XCTAssertEqual(cloudError("DEVICE_CONFLICT"), .unreachable)
         XCTAssertEqual(cloudError(nil), .unreachable)
+    }
+
+    /// Against the local relay only (TEST_RUNNER_NAVIDE_LOCAL_RELAY=1): a phone that is not paired
+    /// signs in, out, in again and deletes the account, with a throwaway account made at run time.
+    func testAnUnpairedPhoneUsesItsAccountOnTheLocalRelay() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NAVIDE_LOCAL_RELAY"] == "1")
+        let url = URL(string: "ws://127.0.0.1:8790/ws")!
+        let email = "ios-\(UUID().uuidString.prefix(8).lowercased())@example.test", password = newNonce()
+        let task = URLSession.shared.webSocketTask(with: url)
+        task.resume()
+        try await task.send(.string(encodeFrame(["type": "auth.register", "id": "r1", "payload": ["email": email, "password": password, "displayName": "iOS test"]])))
+        var registered = false
+        while !registered { if case .string(let t) = try await task.receive(), let f = parseFrame(t), str(f["id"]) == "r1" { registered = flag(f["ok"]); break } }
+        task.cancel(with: .normalClosure, reason: nil)
+        XCTAssertTrue(registered)
+
+        struct Unpaired: CloudTransport {
+            let url: URL
+            func request(_ frame: JSONObject, accountToken: String?) async throws -> JSONObject {
+                try await AccountSocket(url: url).request(frame, accountToken: accountToken)
+            }
+        }
+        let account = CloudAccount(transport: Unpaired(url: url), store: store)
+        do { try await account.signIn(email: email, password: "wrong-" + password); XCTFail("signed in") } catch {
+            XCTAssertEqual(error as? CloudError, .rejected)
+        }
+        try await account.signIn(email: email, password: password)
+        XCTAssertEqual(account.credential?.email, email)
+        await account.signOut()
+        XCTAssertNil(account.credential)
+        XCTAssertNil(store.loadCloudPendingLogout(), "the relay said loggedOut")
+        try await account.signIn(email: email, password: password)
+        do { try await account.deleteAccount(password: "wrong-" + password); XCTFail("deleted") } catch {
+            XCTAssertEqual(error as? CloudError, .rejected)
+        }
+        try await account.deleteAccount(password: password)
+        XCTAssertNil(account.credential)
+        do { try await account.signIn(email: email, password: password); XCTFail("signed in to a deleted account") } catch {
+            XCTAssertEqual(error as? CloudError, .rejected)
+        }
     }
 }
