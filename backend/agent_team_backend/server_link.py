@@ -1099,6 +1099,9 @@ class ServerLink:
         # Single-writer discipline, same as the renderer-facing socket: the
         # websockets protocol forbids concurrent writes on one connection.
         self._send_lock = asyncio.Lock()
+        # One QR offer is minted and registered at a time, so the code the
+        # server keeps is always the one this machine shows.
+        self._offer_lock = asyncio.Lock()
         self._roster_dirty = asyncio.Event()
         # pane_id -> the payload last accepted by the server, so an unchanged
         # pane is not re-sent on every sweep.
@@ -4851,16 +4854,17 @@ class ServerLink:
 
     async def create_mobile_offer(self) -> dict[str, Any]:
         """Mint a QR offer and register its code hash, or say why not."""
-        if self._ws is None or not self._authenticated:
-            return self._unavailable()
-        offer = mobile_pairing.create_offer()
-        reply = await self._carry(
-            "mobile.offer.create",
-            {"codeHash": offer.code_hash, "expiresAt": int(offer.expires_at)},
-        )
-        if not reply.get("ok"):
-            mobile_pairing.cancel_offer(offer)
-            return reply
+        async with self._offer_lock:
+            if self._ws is None or not self._authenticated:
+                return self._unavailable()
+            offer = mobile_pairing.create_offer()
+            reply = await self._carry(
+                "mobile.offer.create",
+                {"codeHash": offer.code_hash, "expiresAt": int(offer.expires_at)},
+            )
+            if not reply.get("ok"):
+                mobile_pairing.cancel_offer(offer)
+                return reply
         key = await asyncio.to_thread(mobile_pairing.desktop_key_raw)
         return {
             "ok": True,
