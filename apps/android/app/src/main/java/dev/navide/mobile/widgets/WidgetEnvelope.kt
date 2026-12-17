@@ -351,7 +351,9 @@ class AgentWidgetSync(
     var state: WidgetSyncState = runCatching { json.decodeFromString(WidgetSyncState.serializer(), stateFile.readText()) }.getOrDefault(WidgetSyncState())
         private set
     private var record: WidgetKeyRecord? = loadKey()
-    private var key: WidgetContentKey? = record?.let { r -> runCatching { fromBase64Url(r.k) }.getOrNull()?.let(WidgetContentKey::of) }
+    /** K in memory; internal so tests can check it is erased. */
+    internal var key: WidgetContentKey? = record?.let { r -> runCatching { fromBase64Url(r.k) }.getOrNull()?.let(WidgetContentKey::of) }
+        private set
 
     /** The epoch of the K this phone holds; 0 before it has one. */
     val epoch: Long get() = if (key == null) 0 else record?.ke ?: 0
@@ -366,8 +368,20 @@ class AgentWidgetSync(
     /** Removals refused with `rotating`, by reqId, and when: sent again after [WIDGET_ROTATING_RETRY_MS]. */
     private val refusedRotating = mutableMapOf<String, Long>()
 
+    /** A paged `mobile.widgets` answer still coming: the next page's reqId, and what a reset keeps so far. */
+    private class Paging(val reqId: String, val reset: Boolean, val kept: Set<String>, val keptValues: Set<String>)
+    private var paging: Paging? = null
+
     /** The reqId of the sync sent with `reset:true` after taking a new K. */
     private var resetReqId: String? = null
+
+    /**
+     * A paired computer answered this phone's key request with `not_found`: it
+     * holds no widget key for the account this phone is signed in to (none made
+     * yet, or the computer is on another account). Cleared once a key is taken.
+     */
+    var noKeyFromAccount: Boolean = false
+        private set
 
     /** Widgets signed by a computer this phone has not paired with, by computer. */
     val unknownComputers = mutableSetOf<String>()
@@ -395,6 +409,7 @@ class AgentWidgetSync(
         // A new connection: nothing asked on the last one will be answered.
         refusedRotating.clear()
         fetchReqId = null
+        paging = null
         val removes = state.pendingRemovals.keys.sorted().mapNotNull(::removalFrame)
         return removes + (if (state.resetPending) resetSyncFrame() else syncFrame()) + listOfNotNull(fetchFrame())
     }
@@ -419,24 +434,41 @@ class AgentWidgetSync(
             "error" -> return handleError(f)
             "mobile.widgets" -> {
                 val cursor = f["cursor"].ms()
+                val reqId = f["reqId"].s()
                 if (key == null || cursor == null) return emptyList()
-                val answersReset = state.resetPending && f["reqId"].s() == resetReqId
-                if (state.resetPending && !answersReset) return emptyList()
+                val page = paging
+                val nextPage = page != null && reqId == page.reqId
+                val answersReset = state.resetPending && reqId == resetReqId
+                if (state.resetPending && !answersReset && !nextPage) return emptyList()
+                if (page != null && !nextPage) return emptyList()
                 apply(f)
-                if (answersReset || (f["reset"] as? JsonPrimitive)?.booleanOrNull == true) dropAllBut(f)
+                val reset = page?.reset ?: (answersReset || (f["reset"] as? JsonPrimitive)?.booleanOrNull == true)
+                val kept = (page?.kept ?: emptySet()) + keptWids(f)
+                val keptValues = (page?.keptValues ?: emptySet()) + keptKids(f)
+                val newer = noteNewer(f["dataKeyNotice"])
+                // A paged answer: the cursor is kept only once the last page came, so a reset
+                // cut short is asked again from where it started.
+                if ((f["more"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    val next = pageFrame(cursor)
+                    paging = Paging(next["reqId"].s()!!, reset, kept, keptValues)
+                    if (state.resetPending) resetReqId = next["reqId"].s()
+                    save()
+                    return listOf(next) + listOfNotNull(fetchFrame().takeIf { newer })
+                }
+                paging = null
+                if (reset) dropAllBut(kept, keptValues)
                 state = state.copy(cursor = cursor)
-                if (answersReset) {
+                if (state.resetPending) {
                     resetReqId = null
                     state = state.copy(resetPending = false)
                     changed()
                 }
-                val newer = noteNewer(f["dataKeyNotice"])
                 save()
                 return listOfNotNull(fetchFrame().takeIf { newer })
             }
             "mobile.widgets.changed" -> {
                 val cursor = f["cursor"].ms()
-                if (key == null || cursor == null || state.resetPending || cursor <= state.cursor) return emptyList()
+                if (key == null || cursor == null || state.resetPending || paging != null || cursor <= state.cursor) return emptyList()
                 if (cursor > state.cursor + 1) return listOf(syncFrame())
                 apply(f)
                 state = state.copy(cursor = cursor)
@@ -510,7 +542,10 @@ class AgentWidgetSync(
     private fun handleError(f: JsonObject): List<JsonObject> {
         val reqId = f["reqId"].s()
         val code = f["code"].s()
-        if (reqId != null && keyRequest?.reqId == reqId) keyRequest = null
+        if (reqId != null && keyRequest?.reqId == reqId) {
+            keyRequest = null
+            if (code == "not_found") noKeyFromAccount = true
+        }
         // The relay holds no grant for this phone: ask a paired computer.
         if (reqId != null && reqId == fetchReqId) {
             fetchReqId = null
@@ -549,10 +584,12 @@ class AgentWidgetSync(
         }
     }
 
-    private fun syncFrame(): JsonObject = buildJsonObject {
+    private fun syncFrame(): JsonObject = pageFrame(state.cursor)
+
+    private fun pageFrame(cursor: Long): JsonObject = buildJsonObject {
         put("type", "mobile.widgets.sync")
         put("reqId", newNonce())
-        put("cursor", state.cursor)
+        put("cursor", cursor)
     }
 
     private fun resetSyncFrame(): JsonObject {
@@ -646,7 +683,9 @@ class AgentWidgetSync(
         record = next
         keyRequest = null
         fetchReqId = null
+        paging = null
         refusedRotating.clear()
+        noKeyFromAccount = false
         var pending = state.pendingRemovals
         val resealed = mutableListOf<JsonObject>()
         for ((reqId, p) in state.pendingRemovals.entries.sortedBy { it.key }) {
@@ -670,6 +709,24 @@ class AgentWidgetSync(
         // The widgets no longer need to sync again.
         changed()
         return resealed + resetSyncFrame()
+    }
+
+    /**
+     * Signing out, deleting the account or unpairing: K leaves memory (its bytes
+     * are erased) and nothing is sealed with it again. The caller clears what is
+     * kept in Keystore and on disk.
+     */
+    fun forgetKey() {
+        key?.erase()
+        key = null
+        record = null
+        keyRequest = null
+        fetchReqId = null
+        resetReqId = null
+        paging = null
+        refusedRotating.clear()
+        noKeyFromAccount = false
+        changed = {}
     }
 
     private fun apply(f: JsonObject) {
@@ -748,12 +805,15 @@ class AgentWidgetSync(
      * After a reset: drop what the relay no longer has. Revisions are never
      * forgotten, so a reset cannot bring back anything older than what was shown.
      */
-    private fun dropAllBut(f: JsonObject) {
+    private fun keptWids(f: JsonObject): Set<String> = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from)
+        .filter { it.kind != "removed" && it.ke == epoch }.map { it.wid }.toSet()
+
+    private fun keptKids(f: JsonObject): Set<String> =
+        (f["values"] as? JsonArray).orEmpty().mapNotNull { WidgetSealedValue.from(it)?.takeIf { v -> v.ke == epoch }?.kid }.toSet()
+
+    private fun dropAllBut(kept: Set<String>, values: Set<String>) {
         val k = key ?: return
-        val kept = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from)
-            .filter { it.kind != "removed" && it.ke == epoch }.map { it.wid }.toSet()
         for (w in store.held()) if (k.hid("widget:${w.id}") !in kept) store.remove(w.id)
-        val values = (f["values"] as? JsonArray).orEmpty().mapNotNull { WidgetSealedValue.from(it)?.takeIf { v -> v.ke == epoch }?.kid }.toSet()
         state = state.copy(values = state.values.filterKeys { it in values })
         writeValues(k)
         changed()
