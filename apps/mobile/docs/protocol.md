@@ -905,8 +905,9 @@ message, details}}`, with `error.code` in capitals and its fields in
 `details`: `QUOTA_FULL` (`details:{which}`), `ROTATING` (`details:{}`),
 `STALE_KEY` (`details:{ke, notice}`, `notice` the account's current
 `dataKeyNotice`), `KEYRING_EXISTS` (`details:{ke}`, see "Publishing from
-a computer") and `BUSY` (`details:{}`, another computer holds the rotation;
-see "Key rotation"). Writers with a write token get the same `error.code` and
+a computer"), `BUSY` (`details:{}`, another computer holds the rotation;
+see "Key rotation") and `LOCK_LOST` (`details:{}`, a rotation frame from a
+computer that does not hold the lock). Writers with a write token get the same `error.code` and
 `details`. The two forms differ:
 
 - phone: `{type:"error", code:"stale_key", reqId, ke, dataKeyNotice}`
@@ -1028,18 +1029,23 @@ on the keyring (Draft)".
    unpair frame, the sign-out, the revocation), stops serving widgets to that
    device at once, and records `rotation: {needed: true, since,
    leaving:[phoneId…]}` for the account. It sends
-   `{type:"widget.rotate.needed", leaving}` to every computer of the account
-   that is connected, and to each one that connects later until a rotation
-   is committed: this is how an unpair made while every computer was off is
-   caught up. `widget.rotate.status` (asked by a computer) and the relay
-   event `widget.rotated` (after a commit) exist too: shape pending. Until then the relay keeps the old envelopes but serves them
-   only to devices that still have access.
+   `{type:"widget.rotate.needed", leaving:[phoneId…]}` to every computer of
+   the account that is connected, and to each one that connects later until
+   a rotation is committed: this is how an unpair made while every computer
+   was off is caught up. Until then the relay keeps the old envelopes but
+   serves them only to devices that still have access. A computer can ask:
+   `{type:"widget.rotate.status", reqId}` → `{ke, needed, leaving:[phoneId…],
+   lock}`, `lock` `null` or `{deviceId, ke, expiresAt}` (ms), listed only
+   while it has not expired. The rotation frames are computer-side
+   envelopes: `→ {…}` is the reply's payload, a refusal is in `error`.
 2. **One computer takes it.** `{type:"widget.rotate.begin", reqId, ke}` with
-   `ke` the next epoch. The relay grants it to one computer at a time
-   (`{type:"widget.rotate.granted", reqId, ke}`, or
-   `{ok:false, reqId, error:{code:"BUSY", message, details:{}}}`). The
-   holder renews it with `{type:"widget.rotate.renew", reqId}` every 2
-   minutes; it lapses 10 minutes after the last renewal. While a rotation is
+   `ke` the next epoch → `{ke}`. The relay grants it to one computer at a
+   time; while another computer holds the lock it answers
+   `{ok:false, reqId, error:{code:"BUSY", message, details:{}}}`. The
+   holder renews it (sent every 2 minutes) with
+   `{type:"widget.rotate.renew", reqId}` → `{ke, expiresAt}`; it lapses 10
+   minutes after the last renewal. A renew, stage or commit from a computer
+   that does not hold the lock gets `LOCK_LOST`. While a rotation is
    under way, every write for the old epoch, phone removals included, is
    refused with `rotating` (a computer or writer gets `ROTATING`); the
    writer retries after the change-over. A
@@ -1078,18 +1084,27 @@ on the keyring (Draft)".
    higher than its own; it checks `grantBy` against the `accountSignPub` it
    holds, then `sig` against the certified key. For epoch `ke` it accepts
    envelope signatures from the computers it pinned and from that certified
-   key.
+   key. The relay takes a grant only with `reqId` `rotate:<ke>`, `ke` the
+   new epoch, `epk` 43 characters, `nonce` 16, `ct` at most 1024 and
+   `accountSignPub` 43; it adds `deviceId`, the committing computer's. It
+   delivers a grant to a phone only when both the account the phone is
+   paired under and the one it is signed in to are this account.
 5. **It stages, then commits all at once.** A whole store does not fit in
    one 1 MiB frame, so the new envelopes and values go first, in batches:
    `{type:"widget.rotate.stage", reqId, ke, envelopes?:[Envelope],
-   values?:[Value]}`, sent as many times as needed. Then
+   values?:[Value]}` → `{envelopes, values}` (the counts staged so far),
+   sent as many times as needed. It takes only envelopes of the new epoch
+   with `kind` `def` or `data`. Then
    `{type:"widget.rotate.commit", reqId, ke, keyring, dataKey,
    dataKeyNotice, grants:[{phoneId, grant}], tokens?:[{tokenId, kids}],
-   counts:{envelopes, values}}`, `counts` the totals it staged. The
-   relay checks that `ke` is the next epoch, that the grant is this
-   computer's and that `counts` matches what was staged, then in one step
+   counts:{envelopes, values}}` → `{ke, cursor}`, `counts` the totals it
+   staged. The relay checks that `ke` is the next epoch, that the lock is
+   this computer's and that `counts` matches what was staged (else
+   `BAD_REQUEST`, `details:{staged:{envelopes, values}}`), then in one step
    replaces every envelope and value of the account with the staged ones (old `wid`s and `kid`s are dropped), stores the
-   blobs and grants, clears `rotation`, and moves the cursor on. The rewrite
+   blobs and grants, clears `rotation`, and moves the cursor on. It then sends
+   `{type:"widget.rotated", ke, cursor}` (the new epoch and the cursor after
+   the commit) to every connected computer of the account. The rewrite
    does not count against the account's quota. A commit that does not
    arrive leaves everything as it was; the next computer starts over. After
    the commit, an envelope, value or removal for an old `ke` is refused: a
