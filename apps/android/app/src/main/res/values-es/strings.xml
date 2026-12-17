@@ -147,6 +147,9 @@
     <string name="settings_copied">Copiado</string>
     <string name="settings_approve">Aprobar</string>
     <string name="settings_reject">Rechazar</string>
+    <string name="settings_approve_selected">Aprobar %1$d seleccionados</string>
+    <string name="settings_card_unticked">Los elementos sin marcar no se aplicarán.</string>
+    <string name="settings_card_pick_one">Marca al menos un elemento para aprobar.</string>
     <string name="settings_reason_read_only">Solo se puede cambiar en el ordenador.</string>
     <string name="settings_reason_unknown">Este ajuste no existe en el ordenador.</string>
     <string name="settings_reason_invalid_value">Este valor no se puede usar.</string>

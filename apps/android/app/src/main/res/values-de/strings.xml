@@ -147,6 +147,9 @@
     <string name="settings_copied">Kopiert</string>
     <string name="settings_approve">Genehmigen</string>
     <string name="settings_reject">Ablehnen</string>
+    <string name="settings_approve_selected">%1$d ausgewählte genehmigen</string>
+    <string name="settings_card_unticked">Nicht angehakte Einträge werden nicht übernommen.</string>
+    <string name="settings_card_pick_one">Hake mindestens einen Eintrag an, um zu genehmigen.</string>
     <string name="settings_reason_read_only">Kann nur auf dem Computer geändert werden.</string>
     <string name="settings_reason_unknown">Diese Einstellung gibt es auf dem Computer nicht.</string>
     <string name="settings_reason_invalid_value">Dieser Wert kann nicht verwendet werden.</string>

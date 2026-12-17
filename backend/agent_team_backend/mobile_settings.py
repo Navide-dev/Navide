@@ -219,6 +219,9 @@ class Action:
     on_row: Callable[[dict[str, Any]], bool] | None = None
     #: lang -> [{value, label, ...}] the phone picks one of (``args.target``).
     choices: Callable[[str], Awaitable[list[dict[str, Any]]]] | None = None
+    #: Shown in the warning colour on the phone; sent only when true, so the
+    #: catalog of every other row is unchanged.
+    destructive: bool = False
 
 
 @dataclass(frozen=True)
@@ -732,7 +735,7 @@ CATALOG: tuple[Section, ...] = (
             Action("share.create", "share-create", "b", L.create_share, card=L.share_card,
                    choices=L.share_choices),
             Action("share.revoke_all", "settings.cloud.share.revoke-all", "b", L.revoke_all_shares,
-                   card=L.revoke_all_card),
+                   card=L.revoke_all_card, destructive=True),
         )),
     )),
     Section("cross-device", "settings.nav.crossDevice", (
@@ -824,6 +827,8 @@ async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
             described = {"actionId": action_id, "label": text(action.label, lang)}
             if action.confirm:
                 described["confirmText"] = text(action.confirm, lang)
+            if action.destructive:
+                described["destructive"] = True
             entry["actions"].append(described)
         shown.append(entry)
     fields = []
@@ -955,6 +960,8 @@ async def _describe(item: Any, lang: str) -> dict[str, Any] | None:
             out["confirmText"] = text(item.confirm, lang)
         if item.choices is not None:
             out["choices"] = await item.choices(lang)
+        if item.destructive:
+            out["destructive"] = True
         return out
     if isinstance(item, State):
         value = await item.read(lang)

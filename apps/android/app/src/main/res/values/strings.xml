@@ -149,6 +149,9 @@
     <string name="settings_copied">Copied</string>
     <string name="settings_approve">Approve</string>
     <string name="settings_reject">Reject</string>
+    <string name="settings_approve_selected">Approve %1$d selected</string>
+    <string name="settings_card_unticked">Unticked items are not applied.</string>
+    <string name="settings_card_pick_one">Tick at least one item to approve.</string>
     <string name="settings_reason_read_only">Can only be changed on the computer.</string>
     <string name="settings_reason_unknown">This setting isn\'t on the computer.</string>
     <string name="settings_reason_invalid_value">This value can\'t be used.</string>

@@ -316,7 +316,11 @@ class SettingsController(
     private fun onCard(card: ConfirmCard) {
         if (credential?.desktops?.any { it.deviceId == card.deviceId } != true) return
         shares.values.filter { it.confirmId == card.confirmId }.forEach { it.expiresAt = card.expiresAt }
-        update { s -> s.copy(cards = s.cards.filterNot { it.confirmId == card.confirmId } + card) }
+        // A card sent again (each reconnect) replaces itself where it is, never a second one.
+        update { s ->
+            val known = s.cards.any { it.confirmId == card.confirmId }
+            s.copy(cards = if (known) s.cards.map { if (it.confirmId == card.confirmId) card else it } else s.cards + card)
+        }
     }
 
     private fun dropCard(confirmId: String, outcome: ResultReason?) {
@@ -339,11 +343,13 @@ class SettingsController(
         )
     }
 
-    fun answer(card: ConfirmCard, decision: ConfirmDecision, keys: PhoneKeys) {
+    /** [selected]: from [ConfirmCard.selection], only with an approval; null answers for every item. */
+    fun answer(card: ConfirmCard, decision: ConfirmDecision, keys: PhoneKeys, selected: List<String>? = null) {
         update { it.copy(cardNotes = it.cardNotes + (card.confirmId to RowNote.Sending)) }
         val reqId = newReqId()
         answering[reqId] = card.confirmId
-        link.confirmAnswer(ConfirmAnswerRequest(reqId, card.deviceId, card.confirmId, decision, card.digest), keys)
+        val pick = selected?.takeIf { decision == ConfirmDecision.Approve && card.selectable }
+        link.confirmAnswer(ConfirmAnswerRequest(reqId, card.deviceId, card.confirmId, decision, card.digest, pick), keys)
     }
 
     private fun onAnswerResult(e: TransportEvent.ConfirmAnswerResult) {

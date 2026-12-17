@@ -147,6 +147,9 @@
     <string name="settings_copied">Скопировано</string>
     <string name="settings_approve">Одобрить</string>
     <string name="settings_reject">Отклонить</string>
+    <string name="settings_approve_selected">Одобрить выбранные (%1$d)</string>
+    <string name="settings_card_unticked">Неотмеченные пункты не будут применены.</string>
+    <string name="settings_card_pick_one">Отметьте хотя бы один пункт, чтобы одобрить.</string>
     <string name="settings_reason_read_only">Можно изменить только на компьютере.</string>
     <string name="settings_reason_unknown">На компьютере нет такой настройки.</string>
     <string name="settings_reason_invalid_value">Это значение нельзя использовать.</string>

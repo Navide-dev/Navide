@@ -257,12 +257,15 @@ for every frame); the answer echoes it. Any of them may be answered with
 | `text`   | string | `maxLength` |
 | `color`  | a palette key | `options:[{value, label, hex}]` |
 | `state`  | a string to show | (always read-only: on/off, connected…) |
-| `action` | — | `confirmText?` (shown before sending), `actionId` |
+| `action` | — | `confirmText?` (shown before sending), `actionId`, `destructive?` |
 | `list`   | — | `rows:[Row]`, `reorder` (bool), `fields:[Item]` per row |
 
-`Row` is `{rowId, label, detail?, values:{fieldId: value}, actions:[{actionId, label, confirmText?}]}`
+`Row` is `{rowId, label, detail?, values:{fieldId: value}, actions:[{actionId, label, confirmText?, destructive?}]}`
 (`confirmText` is shown before an action that needs confirming, such as
-deleting an account). A field of a row is set with `id` `"<listId>.<fieldId>"`
+deleting an account). `destructive: true`, on an `action` item or a row's
+action, asks the phone to show it in the warning colour (red); it is sent
+only when true, and absent means false, so a phone that ignores it shows the
+row as before. A field of a row is set with `id` `"<listId>.<fieldId>"`
 and its `rowId`; the list's own `id` with `rowId` `""` sets the row order. `unit` is one of `minutes`,
 `hours`, `seconds`, `days`, `ms`, `MB`, `GB`; the phone formats it.
 `value` is `null` for `action` and `list`, and for the `fields` of a list:
@@ -544,7 +547,7 @@ bindings list with unbind (b) and mirror detail (a,
 `channels.set_binding_options`).
 
 **sharing** — share links: list, revoke (a, `share.revoke`), create (action,
-b, `share.create`), revoke all (action, b, `share.revoke_all`: always a card
+b, `share.create`), revoke all (action, b, `share.revoke_all`, `destructive: true`: always a card
 for this phone, worded "Revoke all {count} active share links? This can't be
 undone.", no items; approving it revokes every link of the account, as the
 window's Revoke All does; `invalid_value` when there is no link, `failed`
