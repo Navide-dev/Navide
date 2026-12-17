@@ -207,6 +207,26 @@ final class ServerTransport: Transport {
         }
     }
 
+    /// The Navide Cloud token for every `mobile.hello`.
+    var accountToken: () -> String? = { nil }
+    /// Requests waiting for the frame with their reqId (on `queue`).
+    private var waiting: [String: CheckedContinuation<JSONObject, Error>] = [:]
+
+    /// Sends a frame on the open session and waits up to 15 seconds for the frame with its reqId.
+    func request(_ frame: JSONObject) async throws -> JSONObject {
+        guard let reqId = str(frame["reqId"]) else { throw CloudError.unreachable }
+        return try await withCheckedThrowingContinuation { (done: CheckedContinuation<JSONObject, Error>) in
+            queue.async {
+                guard let ws = self.socket, self.socketOpen else { return done.resume(throwing: CloudError.unreachable) }
+                self.waiting[reqId] = done
+                ws.send(.string(encodeFrame(frame))) { _ in }
+                self.queue.asyncAfter(deadline: .now() + 15) {
+                    self.waiting.removeValue(forKey: reqId)?.resume(throwing: CloudError.unreachable)
+                }
+            }
+        }
+    }
+
     // MARK: - Session socket (all on `queue`)
 
     private func open() {
@@ -217,7 +237,7 @@ final class ServerTransport: Transport {
         socket = ws
         socketOpen = false
         ws.resume()
-        let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: appHelloLocale())
+        let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: appHelloLocale(), accountToken: accountToken())
         ws.send(.string(hello)) { [weak self] error in
             guard let self else { return }
             self.queue.async {
@@ -243,6 +263,11 @@ final class ServerTransport: Transport {
                     self.lastFrameAt = nowMillis()
                     if case .string(let text) = message, let f = parseFrame(text), let ack = replyAckFrame(for: f) {
                         ws.send(.string(ack)) { _ in }
+                    }
+                    if case .string(let text) = message, let f = parseFrame(text), let reqId = str(f["reqId"]),
+                       let done = self.waiting.removeValue(forKey: reqId) {
+                        done.resume(returning: f)
+                        return self.receive(ws)
                     }
                     if case .string(let text) = message, let f = parseFrame(text), let event = sessionEvent(f) {
                         switch event {
@@ -305,6 +330,8 @@ final class ServerTransport: Transport {
         let ws = socket
         socket = nil
         socketOpen = false
+        for done in waiting.values { done.resume(throwing: CloudError.unreachable) }
+        waiting = [:]
         ws?.cancel(with: .normalClosure, reason: nil)
     }
 }

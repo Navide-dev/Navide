@@ -36,7 +36,7 @@ struct SecureStore {
     private static let widgetKeyName = "navide.phone.widgetKey"
     private static let exchangeKeyName = "navide.phone.widgetExchange"
     private static let cloudKey = "navide.phone.cloud"
-    private static let cloudDeviceKey = "navide.phone.cloudDevice"
+    private static let cloudLogoutKey = "navide.phone.cloudLogout"
 
     private enum Read {
         case found([UInt8])
@@ -137,13 +137,15 @@ struct SecureStore {
 
     func clearCloudCredential() { _ = keychain.delete(base(Self.cloudKey)) }
 
-    /// The id this phone gives Navide Cloud as a device; made once and kept across sign-ins.
-    func loadOrCreateCloudDeviceId() -> String {
-        if case .found(let raw) = read(Self.cloudDeviceKey), let id = String(bytes: raw, encoding: .utf8), !id.isEmpty { return id }
-        let id = "ios-" + UUID().uuidString.lowercased()
-        _ = write(Self.cloudDeviceKey, Array(id.utf8))
-        return id
+    /// A Navide Cloud token signed out on the phone but not yet logged out on the server.
+    func loadCloudPendingLogout() -> String? {
+        guard case .found(let raw) = read(Self.cloudLogoutKey) else { return nil }
+        return String(bytes: raw, encoding: .utf8)
     }
+
+    func saveCloudPendingLogout(_ token: String) { _ = write(Self.cloudLogoutKey, Array(token.utf8)) }
+
+    func clearCloudPendingLogout() { _ = keychain.delete(base(Self.cloudLogoutKey)) }
 
     /// Removes everything this store holds (tests only).
     func clearAll() {
@@ -153,7 +155,7 @@ struct SecureStore {
         _ = keychain.delete(base(Self.widgetKeyName))
         _ = keychain.delete(base(Self.exchangeKeyName))
         _ = keychain.delete(base(Self.cloudKey))
-        _ = keychain.delete(base(Self.cloudDeviceKey))
+        _ = keychain.delete(base(Self.cloudLogoutKey))
     }
 
     private func base(_ account: String) -> [String: Any] {
