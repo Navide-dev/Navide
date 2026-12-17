@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "关闭后这个 CLI 会结束，终端内容也会消失。确定要关闭吗？",
       "minimize-tooltip": "缩到侧边栏",
       "more-menu": {
-        "label": "更多分格控件"
+        "label": "更多分格控件",
+        "mute": "通知静音"
       },
       "muted-tooltip": "此分格的通知已静音——点一下取消",
       "drag-to-tab-tooltip": "拖曳到上方标签页可移动到其他标签页",
@@ -799,8 +800,7 @@
         "unlimited": "无轮次上限",
         "is-default": "★ 默认技能",
         "send-once": "单次送出"
-      },
-      "role-picker-tooltip": "这个分格的角色——选一个就把它的提示词注入正在运行的 CLI"
+      }
     },
     "prep": {
       "starting": "启动 CLI 中",
@@ -859,14 +859,11 @@
         "send-text": "发送",
         "yes": "是",
         "no": "否",
-        "picked": "已选：{label}"
+        "picked": "已选：{label}",
+        "hint-menu": "点选项，或用 ↑ ↓ 选择、Enter 确认、Esc 取消。"
       },
       "live": {
-        "title": "实时画面",
-        "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
-        "expand": "显示整个画面",
-        "collapse": "缩小",
-        "dismiss": "收起，画面有变化时再显示"
+        "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作"
       },
       "steps": {
         "dropped": "这个回合较早的步骤已省略，以免画面过重。",
@@ -888,7 +885,24 @@
           "read": "读取 {count} 个文件",
           "changed": "修改 {count} 个文件",
           "commands": "运行 {count} 条命令"
-        }
+        },
+        "full-output": "显示完整输出",
+        "full-output-loading": "正在读取完整输出…",
+        "full-output-failed": "读不到完整输出；可再点一次重试。",
+        "thinking": "想法",
+        "thinking-redacted": "记录里这段只有加密内容，无法显示。",
+        "take-over": "接管",
+        "take-over-title": "直接操作这个命令",
+        "give-back": "交还",
+        "take-over-hint": "按键会直接发送给 CLI，和在终端操作一样。点击别处即可交还。",
+        "key-esc": "中断",
+        "key-ctrl-b": "移到后台",
+        "shot-open": "在右侧预览",
+        "shots-title": "这一轮的画面",
+        "browser-card": "浏览器",
+        "browser-working": "运行中",
+        "browser-done": "已完成",
+        "browser-open": "打开浏览器"
       },
       "your-prompt": {
         "show-all": "显示全文",
@@ -902,7 +916,7 @@
         "continued": "已继续"
       },
       "progress": {
-        "title": "进行中"
+        "screen-only": "这个 CLI 没有可读的处理记录，以下是屏幕上最新的内容。"
       },
       "model": {
         "default": "默认模型",
@@ -911,6 +925,7 @@
         "title": "切换模型",
         "wait": "等这一轮结束再切换",
         "used": "这个工作区用过的模型",
+        "available": "可用的模型",
         "none": "还没有用过的模型",
         "other": "输入其他模型名称后按 Enter",
         "effort": "推理强度",
@@ -920,6 +935,13 @@
         "error": "没有切换到 {model}",
         "error-busy": "分格正在忙，等这一轮结束再切换",
         "error-unsupported": "这个 CLI 不能用 {model}"
+      },
+      "process": {
+        "title": "处理过程",
+        "working": "处理中",
+        "awaiting": "等你确认",
+        "error": "出错",
+        "stopped": "已停止"
       }
     },
     "routing": {
@@ -938,6 +960,10 @@
         "other": "目前不能用"
       },
       "backup-toast": "窗格“{pane}”（{category}）改用备用的 {cli}，因为 {skipped} 目前不能用"
+    },
+    "favorite": {
+      "add": "加入收藏",
+      "remove": "取消收藏"
     }
   },
   "action": {
@@ -1518,6 +1544,10 @@
         },
         "task-routing": {
           "summary": "设置每类工作按顺序使用哪个 CLI、模型和账号。"
+        },
+        "appearance-pane-text": {
+          "title": "分格文字",
+          "summary": "对话文字，以及代码与终端的大小、字体和颜色。"
         }
       },
       "no-results": "找不到相符设置",
@@ -2414,7 +2444,7 @@
       "language-display": "界面语言",
       "language-system": "跟随系统",
       "ui-scale": "界面缩放",
-      "ui-scale-hint": "整体放大或缩小界面——文字、图标与间距——并应用到所有窗口。与终端、编辑器的字级无关，那两者仍各自使用 ⌘= / ⌘- 快捷键。",
+      "ui-scale-hint": "整体放大或缩小界面——文字、图标与间距——并应用到所有窗口。与分格、编辑器的字号无关；在美化视图按 {keys} 调整对话文字，在终端与编辑器调整各自的字号。",
       "restore-windows": "还原窗口",
       "restore-windows-hint": "下次启动时，自动开回你上次结束前开着的工作区窗口。",
       "restore-windows-label": "下次启动时重新打开窗口",
@@ -2433,6 +2463,11 @@
       "resume-behavior-always": "总是恢复",
       "resume-behavior-never": "一律开新对话",
       "resume-behavior-ask": "每次询问",
+      "resume-menu-auto": "自动唤醒时的接续方式",
+      "resume-menu-auto-hint": "分格被消息、定时任务或聊天唤醒时，遇到“从摘要接续／完整接续”的选择要怎么做。你自己打开的分格一律会问你。",
+      "resume-menu-auto-ask": "每次都问我",
+      "resume-menu-auto-summary": "自动从摘要接续",
+      "resume-menu-auto-full": "自动完整接续",
       "restore-scope": "恢复范围",
       "restore-scope-hint": "始终接续时要重新打开哪些 CLI。可选一个 CLI、当前 Grid 页、当前分页、所有 CLI，或自动（上次关闭时正在运行的 CLI）。",
       "restore-scope-single": "单一 CLI",
@@ -2449,6 +2484,33 @@
         "dark-forest": "森林",
         "light": "浅色",
         "high-contrast": "高对比度"
+      },
+      "pane-text-hint": "在美化视图按 {keys} 调整对话文字，在终端标签页调整代码与终端；{reset} 恢复默认。",
+      "pane-text-chat": "对话文字",
+      "pane-text-chat-hint": "美化视图的对话和实时画面。",
+      "pane-text-code": "代码与终端",
+      "pane-text-code-hint": "终端标签页，以及对话里的代码。",
+      "pane-text-size": "大小",
+      "pane-text-smaller": "缩小",
+      "pane-text-larger": "放大",
+      "pane-text-font": "字体",
+      "pane-text-font-default": "系统默认",
+      "pane-text-font-other": "其他字体…",
+      "pane-text-font-placeholder": "输入字体名称",
+      "pane-text-color": "文字颜色",
+      "pane-text-code-color-hint": "CLI 自己的彩色文字保持原样。",
+      "pane-text-background": "背景色",
+      "pane-text-follow-theme": "跟随主题",
+      "pane-text-chat-sample": "好，购物车页也一起检查。",
+      "pane-text-label": {
+        "chat-size": "对话文字大小",
+        "chat-font": "对话文字字体",
+        "chat-color": "对话文字颜色",
+        "chat-background": "对话背景色",
+        "code-size": "代码与终端文字大小",
+        "code-font": "代码与终端字体",
+        "code-color": "代码与终端文字颜色",
+        "code-background": "代码与终端背景色"
       }
     },
     "roles": {
@@ -2979,7 +3041,7 @@
             }
           },
           "p3": "<em>结束 App 时安装更新</em> 默认关是刻意的：<strong>安装一定会重开 app</strong>，所以留着关就是“每次自己决定”。页面上有目前版本、<em>检查更新</em>，以及一条 Check → Download → Install 的三段进度轨。更新频道下拉目前只有 Stable 可选，Beta 标着“not available yet”。",
-          "p4": "状态栏的更新徽章对应这几种状态：<code>v{'{'}版本{'}'} ready</code>、下载中的百分比、<code>更新失败</code>、<code>更新检查失败</code>。<strong>公告中心里也能直接按 <em>下载</em> 或 <em>重新启动以安装</em></strong>（见本面板的“工作区与分格”标签页第 6 章）。",
+          "p4": "状态栏的更新徽章对应这几种状态：<code>v{'{'}版本{'}'} ready</code>、<code>更新失败</code>、<code>更新检查失败</code>。下载中的百分比显示在铃铛左边的进度区，点开后按“查看”会回到这里。<strong>公告中心里也能直接按 <em>下载</em> 或 <em>重新启动以安装</em></strong>（见本面板的“工作区与分格”标签页第 6 章）。",
           "h3": "分析器",
           "p5": "这里设置的是<strong>本机小模型</strong>，Navide 拿它做 pipeline 的意图判读，跟你在分格里用的 CLI agent 无关。三段：",
           "analyzer": {
@@ -5188,12 +5250,12 @@
             "git": "Git 分支名，有未提交变更时加 <code>*</code>，后面接落后与超前远程的数量 <code>N↓ N↑</code>（各自为 0 时不显示）。",
             "backend": "<strong>Backend 药丸</strong>——状态灯加上地址，可点开。",
             "resource": "<strong>资源药丸</strong>——CPU 与内存，有分格在跑时才出现，可点开。",
-            "update": "<strong>更新徽章</strong>——有新版／下载中百分比／已下载待重启／检查失败，可点。"
+            "update": "<strong>更新徽章</strong>——有新版／已下载待重启／检查失败，可点。下载中的进度显示在右半铃铛左边的进度区。"
           },
           "h2": "右半：进行中的事",
           "right": {
-            "pipeline": "流程进度，例如 <code>Stage 2 / 5</code>。",
-            "tidying": "<code>↻ 整理 token 历史… 剩 N 档</code>——背景整理中。",
+            "pipeline": "流程进度，例如 <code>Stage 2 / 5</code>，显示在铃铛左边的进度区；等待核准时会写出是哪个关卡。",
+            "tidying": "<code>整理 token 历史… 剩 N 档</code>——背景整理中，显示在铃铛左边的进度区。",
             "leftover": "<code>⚠ N 残留</code>——残留的孤儿终端进程，点一下清掉。",
             "disconnected": "<code>⚡ 侦测到 N 段对话可能已断开，点此恢复</code>——点开重连挑选器，或按 <code>✕</code> 忽略。",
             "announcements": "<strong>📢 公告徽章</strong>＋版本号＋未读数。",
@@ -5921,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>背景整理历史 token 用量</code>，显示 <code>↻ 整理 token 历史… 剩 N 档</code>",
-              "where": "状态栏右半",
+              "name": "<code>背景整理历史 token 用量</code>，显示 <code>整理 token 历史… 剩 N 档</code>",
+              "where": "状态栏右半，铃铛左边的进度区",
               "what": "纯显示：背景正在回填历史用量。不必理它。"
             },
             "leftover": {
@@ -7556,7 +7618,8 @@
       "other": "其他",
       "scheduler": "调度",
       "message-log": "消息记录",
-      "pipelines": "流程"
+      "pipelines": "流程",
+      "pane-text": "分格文字"
     },
     "p2p": {
       "title": "连接",
@@ -8241,7 +8304,8 @@
         "login-in-progress-error": "此账号的登录进程仍在进行中，请先完成或关闭其登录分格。",
         "account-dir-in-use-error": "有 {count} 个运行中的分格正在使用这个账号自己的文件夹，请先关闭它们再删除账号。",
         "portable-removed-title": "“贴入凭据”已移除",
-        "portable-removed-text": "Navide 不再把贴入的凭据交给新开的分格，这台设备上存着的凭据也已在更新时清除。新的 Claude 分格改用 Claude 自己的登录，可能是另一个账号，并扣用那个账号的额度。"
+        "portable-removed-text": "Navide 不再把贴入的凭据交给新开的分格，这台设备上存着的凭据也已在更新时清除。新的 Claude 分格改用 Claude 自己的登录，可能是另一个账号，并扣用那个账号的额度。",
+        "login-ends": "{days} 天后到期"
       }
     },
     "color": {
@@ -8875,7 +8939,9 @@
     "remove-panes": "移除此群组的 CLI（{count}）",
     "move-to-group": "移到其他分组",
     "close-all-panes": "关闭所有分格",
-    "free-mode-untouched": "只作用于目前的工作区：其他工作区的 {count} 个分格维持原状。"
+    "free-mode-untouched": "只作用于目前的工作区：其他工作区的 {count} 个分格维持原状。",
+    "favorites": "我的收藏",
+    "favorites-tooltip": "只显示收藏的分格"
   },
   "hint": {
     "pipelines-stored-locally": "保存在这台电脑的 Navide 设置中，不在工作区内。要迁移到另一台电脑，请在设置中导出设置包。",
@@ -9221,6 +9287,7 @@
       },
       "excluded": {
         "current": "目前账号",
+        "same-account": "与当前账号相同",
         "signed-out": "尚未登录",
         "expired": "登录已过期",
         "login-pending": "登录中",
@@ -9393,7 +9460,20 @@
     "age-minutes": "{n} 分",
     "age-hours": "{n} 时",
     "age-days": "{n} 天",
-    "foreign-workspace": "其他工作区"
+    "foreign-workspace": "其他工作区",
+    "image-prev": "上一张",
+    "image-next": "下一张",
+    "browser": {
+      "title": "浏览器",
+      "working": "运行中",
+      "done": "已完成",
+      "taken": "你在操作",
+      "stop": "停止",
+      "take-over": "接手",
+      "give-back": "交还",
+      "live": "实时画面 · 每秒更新",
+      "taken-hint": "你在操作这个网页；按「交还」让 agent 继续"
+    }
   },
   "restore": {
     "dialog-title": "恢复上次的工作阶段？",
@@ -9978,6 +10058,7 @@
     "auto-switch-cancel": "取消排队",
     "auto-switch-tag-queued": "排队→{to}",
     "auto-switch-tag-next": "下一个",
+    "auto-switch-tag-same": "与当前账号相同",
     "auto-switch-goto-accounts": "在“账号”页查看状态与切换记录 ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "切换方式",
@@ -10004,7 +10085,41 @@
     "api-key-chip": "API 密钥",
     "api-key-chip-tooltip": "这个分格使用 API 密钥，费用记在这个密钥上。",
     "key-reopen": "重开 ›",
-    "key-reopen-tooltip": "用 {account} 重开这个分格并接续对话"
+    "key-reopen-tooltip": "用 {account} 重开这个分格并接续对话",
+    "reset-at-weekday": "{date}（{weekday}）{time} 重置（{city}）",
+    "window-unlimited-note": "这个账号没有 5 小时限制",
+    "duration-hours": "{n} 小时",
+    "duration-minutes": "{n} 分钟",
+    "acct-resets-in": "{time}后重置",
+    "acct-resets-at": "{date} {time} 重置（{city}）",
+    "acct-recovers-in": "已用完・{time}后恢复",
+    "acct-recovers-at": "已用完・{date} {time}（{city}）恢复",
+    "acct-used-up": "已用完",
+    "acct-reset-passed": "已过重置时间・应已恢复",
+    "acct-reset-signed-out": "登录后才能看到重置时间",
+    "tz-city": {
+      "Asia-Taipei": "台北",
+      "Asia-Tokyo": "东京",
+      "Asia-Seoul": "首尔",
+      "Asia-Shanghai": "上海",
+      "Asia-Hong_Kong": "香港",
+      "Asia-Singapore": "新加坡",
+      "Asia-Bangkok": "曼谷",
+      "Asia-Ho_Chi_Minh": "胡志明市",
+      "Asia-Kolkata": "加尔各答",
+      "Asia-Dubai": "迪拜",
+      "Europe-London": "伦敦",
+      "Europe-Paris": "巴黎",
+      "Europe-Berlin": "柏林",
+      "Europe-Madrid": "马德里",
+      "Europe-Moscow": "莫斯科",
+      "America-New_York": "纽约",
+      "America-Chicago": "芝加哥",
+      "America-Los_Angeles": "洛杉矶",
+      "America-Sao_Paulo": "圣保罗",
+      "Australia-Sydney": "悉尼"
+    },
+    "login-ends": "登录 {days} 天后到期"
   },
   "onboard": {
     "step": {
@@ -10850,8 +10965,11 @@
       "search-placeholder": "搜索名称、{'@'}账号、id、分格或工作区",
       "search-empty": "没有符合的 bot",
       "search-clear": "清除",
-      "bound-none": "尚未绑定任何分格",
+      "bound-none": "尚未绑定任何分格或群组频道",
       "bound-many": "{n} 个分格（{workspaces}）",
+      "bound-group": "群组频道：{name}",
+      "bound-groups": "{n} 个群组频道",
+      "bound-mixed": "{panes} 个分格、{groups} 个群组频道",
       "flag-running": "运行中",
       "flag-unbound": "未绑定",
       "flag-pane-closed": "分格已关闭",
@@ -10874,7 +10992,9 @@
       "section-chats": "聊天室与分格",
       "chats-empty": "还没有聊天室。bot 连接后就能在这里关联。",
       "choose-platform": "选择新 bot 要用的平台。",
-      "remove-ask": "要移除这个 bot 吗？通过它连接的 {n} 个分格会中断连接。"
+      "remove-ask": "要移除这个 bot 吗？通过它连接的 {n} 个分格会中断连接。",
+      "remove-ask-groups": "要移除这个 bot 吗？通过它连接的 {n} 个群组频道会中断连接。",
+      "remove-ask-mixed": "要移除这个 bot 吗？通过它连接的 {panes} 个分格和 {groups} 个群组频道会中断连接。"
     },
     "platform-summary": "{bots} 个 bot · {chats} 个聊天室 · {panes} 个分格绑定中",
     "menu": {
@@ -10904,6 +11024,7 @@
       "batch-note": "会通知这 {n} 个聊天室已中断连接。",
       "partial": "有 {n} 个没能解除：",
       "bound-at": "绑定于 {at}",
+      "group-chat": "群组频道",
       "focus-no-window": "“{name}”目前没有在任何窗口开着。",
       "focus-failed": "没能跳到分格：{error}"
     },
@@ -11007,6 +11128,10 @@
       "verbosity-minimal-hint": "另外送出每一回合的结果与确认提示，包括你在本机下的指令",
       "verbosity-standard-hint": "另外通知你在本机下了指令，并附上进度与子分格的完整结果",
       "verbosity-full-hint": "全部送到聊天室：你在本机打的内容、每次结果与委派内容",
+      "group-verbosity-replies-hint": "只发送结论，以及你发言后每位成员的第一条回复",
+      "group-verbosity-minimal-hint": "只发送结论与摘要，成员的发言不会发送",
+      "group-verbosity-standard-hint": "发送每位成员的发言、你在 Navide 输入的消息、结论与摘要",
+      "group-verbosity-full-hint": "全部发送，也包括成员选择不发言、系统消息与主持段的提示",
       "redact-note": "镜像内容原样送出：屏蔽只涵盖这个频道自己的机器人凭据，指令或结果中的 API 密钥等其他机密不会被屏蔽。",
       "children": "子代理",
       "child-topic": "子代理话题"
@@ -11078,10 +11203,6 @@
   "guard": {
     "nav": "安全",
     "unavailable": "目前的后端还没有 Navide Guard，更新后请重新启动 Navide。",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "依危险程度与要求来源，用固定规则（不经过 AI）挡下危险的 CLI 动作或先要求确认。即使关闭，终端指令防护也照常运作。"
-    },
     "counts": {
       "critical": "严重 {n}",
       "high": "高 {n}",
@@ -11308,7 +11429,35 @@
     "error": {
       "generic": "发生错误，请再试一次。"
     },
-    "cancel": "取消"
+    "cancel": "取消",
+    "master": {
+      "title": "Guard 总开关",
+      "descOn": "开着时，下面的保护按各自的设置运作；关闭后全部停用。只能在这台电脑上切换。即使关闭，终端指令防护也照常运作。",
+      "descOff": "已关闭，下面的保护都不起作用。打开后会按下面的设置恢复。即使关闭，终端指令防护也照常运作。"
+    },
+    "commands": {
+      "title": "检查危险指令",
+      "desc": "根据危险程度与请求来源，用固定规则（不经过 AI）拦下危险的 CLI 操作或先要求确认。"
+    },
+    "network": {
+      "title": "Navide 插件网络",
+      "hint": "开启的 Navide 插件只能连接它声明的主机，其他连接一律拒绝并记录。",
+      "empty": "没有可设置的 Navide 插件。"
+    },
+    "webhooks": {
+      "title": "Webhook 无人值守",
+      "hint": "开启的触发器运行时不会停下来等你确认。",
+      "empty": "还没有 Webhook 触发器。"
+    },
+    "place": {
+      "on": "开",
+      "off": "关",
+      "masterOff": "Guard 总开关已关闭，此项目前不起作用",
+      "link": "在 Guard 中设置"
+    },
+    "upgrade": {
+      "keptNetwork": "你的 Navide 插件网络限制照常有效，危险指令检查保持关闭。可以在“设置 › 安全”中调整。"
+    }
   },
   "tour": {
     "progress": "第 {n} / {total} 步",
@@ -13071,7 +13220,6 @@
     "unattended": {
       "chip": "无人值守",
       "title": "无人值守",
-      "desc": "默认关闭。这个触发器启动的分格会跳过权限确认。开启时会说明影响。",
       "unsupported": "Windows 暂不支持。",
       "confirmTitle": "开启无人值守之前",
       "skips": "智能体会跳过权限确认，没有人确认它的工具调用。",
@@ -14013,6 +14161,8 @@
       "budget": "每小时预算（tokens）",
       "offline": "指挥离线时",
       "modes": "成员收信方式",
+      "channel": "聊天室",
+      "channel-hint": "连接后，这里的发言会转到那个聊天室；你在那里发的消息也会送进这里。",
       "delete": "删除频道",
       "delete-confirm": "删除后消息记录一并移除，成员分格不受影响。",
       "cancel": "取消",
@@ -14271,6 +14421,8 @@
     "minutes-ago": "{n} 分钟前",
     "error-failed": "没有执行成功。",
     "error-send": "没有发送出去，请再试一次。",
+    "reason-plugin-update-required": "未应用：需要先更新 Navide 插件“Plans”，请到“Navide 插件”页面更新后再试一次。",
+    "reason-plugin-tool-unavailable": "未应用：Navide 插件“Plans”已停用，请到“Navide 插件”页面启用后再试一次。",
     "open-document": "打开文档"
   },
   "pipelineFlow": {
@@ -14322,6 +14474,34 @@
       "error": "完整错误",
       "output": "产出",
       "summary": "摘要"
+    }
+  },
+  "progressIsland": {
+    "heading": "进度",
+    "running": "{count} 项进行中",
+    "failedCount": "{count} 项没有完成",
+    "view": "查看",
+    "dismiss": "知道了",
+    "close": "关闭",
+    "job": {
+      "updateRestart": "正在接回分格 · {workspace}",
+      "backendRestart": "正在接回分格",
+      "rebuild": "正在重建分格",
+      "rebuildDone": "已重建 {count} 个分格",
+      "rebuildFailed": "{count} 个分格没有重建",
+      "pluginInstall": "正在安装 {name}",
+      "pluginInstalled": "已安装 {name}",
+      "pluginInstallFailed": "{name} 没有安装成功",
+      "skillUpload": "正在上传 Skill {name}",
+      "skillDownload": "正在下载 Skill {name}",
+      "voiceModel": "正在下载语音模型",
+      "voiceModelDone": "语音模型下载完成",
+      "voiceModelFailed": "语音模型下载失败",
+      "ollamaModel": "正在下载 {name}",
+      "ollamaModelDone": "{name} 下载完成",
+      "ollamaModelFailed": "{name} 没有下载成功",
+      "appUpdate": "正在下载更新",
+      "appUpdateVersion": "正在下载 v{version}"
     }
   }
 }

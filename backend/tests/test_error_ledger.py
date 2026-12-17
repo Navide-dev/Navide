@@ -147,8 +147,9 @@ async def test_an_error_toast_and_a_reload_loop_reach_the_chat(ledger, monkeypat
     told: list[tuple] = []
 
     class Manager:
-        async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "") -> bool:
-            told.append((code, message, report_key, locale))
+        async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "",
+                                   pane_id: str = "") -> bool:
+            told.append((code, message, report_key, locale) + ((pane_id,) if pane_id else ()))
             return True
 
     monkeypatch.setattr(channels_pkg, "get_manager", lambda: Manager())
@@ -163,6 +164,12 @@ async def test_an_error_toast_and_a_reload_loop_reach_the_chat(ledger, monkeypat
         "level": "error", "code": "toast.error", "message": "Failed to delete beta",
         "reportKey": "pane.plans.delete-item-failed", "locale": "en-US"}})
     assert told[-1] == ("toast.error", "Failed to delete beta", "pane.plans.delete-item-failed", "en-US")
+    # A pane's toast names its pane, so only chats related to that pane hear of it.
+    await app.handle_message(session, {"id": "p", "type": "diagnostics.record", "payload": {
+        "level": "error", "code": "toast.error", "message": "Navide tools disconnected",
+        "reportKey": "pane.terminal.mcp-disconnected-title", "locale": "en-US", "paneId": "pane-7"}})
+    assert told[-1] == ("toast.error", "Navide tools disconnected", "pane.terminal.mcp-disconnected-title", "en-US",
+                        "pane-7")
 
 
 async def test_a_window_entry_names_its_window(ledger) -> None:

@@ -13,7 +13,7 @@ import { MCP_CATALOG, isMcpInstalled, type McpCatalogEntry } from '../data/mcpCa
 import { AVAILABLE_UI_LOCALES, isBetaUiLocale, useNotify, useTheme, vTruncate } from '@navide/plugin-ui/foundation'
 import { useSettings } from '../composables/useSettings'
 import { usePairingState } from '../composables/usePairingState'
-import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import { isMacPlatform, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import {
   chooseLaunchCommand,
   cliPermissionKey,
@@ -45,11 +45,22 @@ import {
   type RestoreScope,
 } from '../lib/resumeBehavior'
 import {
+  RESUME_MENU_AUTO_SETTING_KEY,
+  normalizeResumeMenuAuto,
+  type ResumeMenuAuto,
+} from '../lib/resumeMenuAuto'
+import {
   RESUME_CONCURRENCY_SETTING_KEY,
   DEFAULT_RESUME_CONCURRENCY,
   MIN_RESUME_CONCURRENCY,
   MAX_RESUME_CONCURRENCY,
   clampResumeConcurrency,
+  chatFontSize,
+  paneText,
+  setChatFontSize,
+  setPaneText,
+  setTerminalFontSize,
+  terminalFontSize,
 } from '@navide/terminal'
 import {
   DEFAULT_EDITOR_SETTING_KEY,
@@ -188,6 +199,7 @@ import SchedulerRunsSection from './settings/SchedulerRunsSection.vue'
 import MessageLogRetentionSection from './settings/MessageLogRetentionSection.vue'
 import PipelineLimitsSection from './settings/PipelineLimitsSection.vue'
 import VoiceSettingsSection from './settings/VoiceSettingsSection.vue'
+import PaneTextSettings from './settings/PaneTextSettings.vue'
 import { formatBytes } from '../lib/formatBytes'
 import { UI_SCALE_STEPS, formatUiScale, getUiScale, setUiScale } from '../lib/uiScale'
 import {
@@ -1232,6 +1244,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'language locale 語言 繁體中文 english 日本語 japanese en-us zh-tw ja-jp 简体中文 한국어 español français deutsch português русский tiếng việt zh-cn ko-kr es-es fr-fr de-de pt-br ru-ru vi-vn',
   },
   {
+    id: 'appearance-pane-text',
+    tab: 'appearance',
+    section: 'appearance-pane-text',
+    title: t('settings.search.item.appearance-pane-text.title'),
+    group: t('settings.nav.appearance'),
+    summary: t('settings.search.item.appearance-pane-text.summary'),
+    keywords: 'pane text font size family color background conversation rich view code terminal monospace zoom 分格 文字 字型 字體 大小 顏色 背景 對話 美化 程式碼 終端 等寬',
+  },
+  {
     id: 'appearance-ui-scale',
     tab: 'appearance',
     section: 'appearance-ui-scale',
@@ -1985,6 +2006,14 @@ function onResumeBehaviorChange(value: string): void {
   resumeBehaviorModel.value = normalizeResumeBehavior(value)
   settingsSet(RESUME_BEHAVIOR_SETTING_KEY, resumeBehaviorModel.value)
 }
+
+const resumeMenuAutoModel = ref<ResumeMenuAuto>(
+  normalizeResumeMenuAuto(settingsGet(RESUME_MENU_AUTO_SETTING_KEY, 'ask'))
+)
+function onResumeMenuAutoChange(value: string): void {
+  resumeMenuAutoModel.value = normalizeResumeMenuAuto(value)
+  settingsSet(RESUME_MENU_AUTO_SETTING_KEY, resumeMenuAutoModel.value)
+}
 const restoreScopeModel = ref<RestoreScope>(
   normalizeRestoreScope(settingsGet(RESTORE_SCOPE_SETTING_KEY, 'single'))
 )
@@ -2292,6 +2321,11 @@ async function exportSettingsBundle(): Promise<void> {
         language: currentLanguage.value,
         health_check_timeout_sec: healthCheckTimeoutSec.value,
         auto_restore_windows: autoRestoreWindows.value,
+        pane_text: {
+          chatFontSize: chatFontSize.value,
+          codeFontSize: terminalFontSize.value,
+          ...Object.fromEntries(Object.entries(paneText).map(([key, value]) => [key, value.value])),
+        },
       },
     }
     const result = await window.agentTeam.saveJson({
@@ -2331,6 +2365,15 @@ async function importSettingsBundle(): Promise<void> {
       if (typeof appearance.auto_restore_windows === 'boolean') {
         autoRestoreWindows.value = appearance.auto_restore_windows
         await onAutoRestoreChange()
+      }
+      const paneTextBundle = appearance.pane_text as Record<string, unknown> | undefined
+      if (paneTextBundle && typeof paneTextBundle === 'object') {
+        if (typeof paneTextBundle.chatFontSize === 'number') setChatFontSize(paneTextBundle.chatFontSize)
+        if (typeof paneTextBundle.codeFontSize === 'number') setTerminalFontSize(paneTextBundle.codeFontSize)
+        for (const key of Object.keys(paneText) as (keyof typeof paneText)[]) {
+          const value = paneTextBundle[key]
+          if (typeof value === 'string') setPaneText(key, value)
+        }
       }
     }
     if (resp.payload?.paths) settingsPaths.value = resp.payload.paths
@@ -4450,6 +4493,20 @@ watch(activeTab, (tab) => {
               </SettingRow>
 
               <SettingRow
+                data-settings-section="general-resume-menu-auto"
+                :title="$t('settings.appearance.resume-menu-auto')"
+                :description="$t('settings.appearance.resume-menu-auto-hint')"
+              >
+                <template #control>
+                  <select :value="resumeMenuAutoModel" @change="onResumeMenuAutoChange(($event.target as HTMLSelectElement).value)">
+                    <option value="ask">{{ $t('settings.appearance.resume-menu-auto-ask') }}</option>
+                    <option value="summary">{{ $t('settings.appearance.resume-menu-auto-summary') }}</option>
+                    <option value="full">{{ $t('settings.appearance.resume-menu-auto-full') }}</option>
+                  </select>
+                </template>
+              </SettingRow>
+
+              <SettingRow
                 v-if="resumeBehaviorModel === 'always'"
                 data-settings-section="general-restore-scope"
                 :title="$t('settings.appearance.restore-scope')"
@@ -5334,12 +5391,14 @@ watch(activeTab, (tab) => {
             </div>
           </SettingsSection>
 
+          <PaneTextSettings />
+
           <SettingsSection :label="$t('settings.section.other')">
             <SettingsCard>
               <SettingRow
                 data-settings-section="appearance-ui-scale"
                 :title="$t('settings.appearance.ui-scale')"
-                :description="$t('settings.appearance.ui-scale-hint')"
+                :description="$t('settings.appearance.ui-scale-hint', { keys: isMacPlatform() ? '⌘= / ⌘-' : 'Ctrl+= / Ctrl+-' })"
               >
                 <template #control>
                   <select :value="uiScaleModel" @change="onUiScaleChange(($event.target as HTMLSelectElement).value)">
@@ -5521,6 +5580,7 @@ watch(activeTab, (tab) => {
               :page="pluginsPage === 'developer' ? 'developer' : 'plugins'"
               @open-disclosure-overview="openDisclosureOverview"
               @open-marketplace="activeTab = 'marketplace'"
+              @open-guard="activeTab = 'security'"
               @developer-on="(switches) => (developerSwitchesOn = switches)"
             />
             <!-- Plan B D5, D-f: records only, it changes nothing a Navide plugin may do. -->
@@ -5611,7 +5671,7 @@ watch(activeTab, (tab) => {
         </div>
         <div v-show="activeTab === 'webhooks'" class="s-body webhooks-body" data-settings-section="webhooks">
           <h1 class="s-page-title">{{ $t('webhooks.nav') }}</h1>
-          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" />
+          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" @open-guard="activeTab = 'security'" />
         </div>
 
         <!-- ── VOICE TAB ─────────────────────────────────────────────────── -->

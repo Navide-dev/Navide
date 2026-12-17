@@ -6,9 +6,24 @@ import { validateWebBridgeRequest, type WebAgentCaller, type WebViewInfo, type W
 /** What the agent may see of a view: a user-owned Space shows that it exists
  *  and who controls it, never where the user is or what the page is called. */
 function agentView(view: WebViewInfo): WebViewInfo {
-  if (view.owner !== 'user') return view
-  const { note: _note, dialog: _dialog, ...rest } = view
-  return { ...rest, url: '', title: '' }
+  if (view.owner === 'user') {
+    const { note: _note, dialog: _dialog, ...rest } = view
+    return { ...rest, url: '', title: '' }
+  }
+  // Taken over: where the user went and what the page asks are not the agent's.
+  if (view.control === 'user') {
+    const { dialog: _dialog, ...rest } = view
+    return { ...rest, url: '', title: '' }
+  }
+  return view
+}
+
+/** After a vault fill the page's own strings (URL, title, dialog text) could
+ *  carry the password back: the agent sees that a dialog is open, not what
+ *  it says. */
+function filledView(view: WebViewInfo): WebViewInfo {
+  const { dialog, ...rest } = view
+  return { ...rest, url: '', title: '', ...(dialog === undefined ? {} : { dialog: { type: dialog.type, message: '' } }) }
 }
 
 const NO_PANE: WebAgentCaller = { paneId: null, workspace: null }
@@ -45,7 +60,10 @@ export async function dispatchWebBridge(
   try {
     switch (operation) {
       case 'list':
-        return { views: registry.list(pluginId, caller).map(agentView) } as unknown as JsonValue
+        return {
+          views: registry.list(pluginId, caller)
+            .map(view => (registry.credentialFilled(pluginId, view.viewId) ? filledView(agentView(view)) : agentView(view))),
+        } as unknown as JsonValue
       case 'create':
         return registry.create(pluginId, {
           space: String(args.space),

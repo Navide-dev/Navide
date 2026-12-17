@@ -1916,6 +1916,26 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
     }
   })
 
+  it('a plugin\'s network limit applies only while Guard\'s master switch is on, and keeps its own setting', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'navide-plugin-ipc-guard-master-'))
+    writeFileSync(join(root, '.navide-plugin-network-strict.json'), JSON.stringify({ schemaVersion: 1, pluginIds: ['acme.demo'] }))
+    const manager = new FrontendPluginManager()
+    let strict: ((pluginId: string) => boolean) | null = null
+    vi.spyOn(manager, 'setNetworkStrictResolver').mockImplementation((resolver) => { strict = resolver })
+    try {
+      registerPluginIpc(manager, root, () => true, TRUST_CONFIG, undefined, TEST_PREFLIGHT_OPTIONS)
+      expect(strict!('acme.demo')).toBe(true)
+      expect(handlers.get('plugins:setGuardMaster')!(null, false)).toEqual({ on: false })
+      expect(strict!('acme.demo')).toBe(false)
+      expect(handlers.get('plugins:setGuardMaster')!(null, true)).toEqual({ on: true })
+      expect(strict!('acme.demo')).toBe(true)
+      expect(() => handlers.get('plugins:setGuardMaster')!(null, 'off')).toThrow()
+    } finally {
+      await manager.closeBackendPlugins()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('P4: the "Notify agent panes" switch is off by default, only for a package that declares agentNotify', async () => {
     const declares = buildPkg('acme.demo', 'acme', { system: ['agentNotify'] }, '1.0.0')
     const root = mkdtempSync(join(tmpdir(), 'navide-plugin-ipc-notify-'))

@@ -5,7 +5,12 @@
 // and the age come from here.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { cardFor, type ChangeRequestActions, type ChangeRequestEntry } from '../composables/useChangeRequests'
+import {
+  CHANGE_FAILURE_REASONS,
+  cardFor,
+  type ChangeRequestActions,
+  type ChangeRequestEntry,
+} from '../composables/useChangeRequests'
 
 const props = defineProps<{
   entry: ChangeRequestEntry
@@ -19,6 +24,12 @@ const id = computed(() => props.entry.request.request_id)
 const card = computed(() => cardFor(props.entry.request, String(locale.value)))
 const count = computed(() => props.entry.selected.length)
 const locked = computed(() => props.entry.busy || props.entry.error === 'failed')
+/** A failure says why when the user can do something about it. */
+const errorText = computed(() => {
+  if (props.entry.error !== 'failed') return t('change-card.error-send')
+  const key = props.entry.reason ? CHANGE_FAILURE_REASONS[props.entry.reason] : undefined
+  return key ? t(`change-card.${key}`) : t('change-card.error-failed')
+})
 
 const now = ref(Date.now())
 let tick: ReturnType<typeof setInterval> | null = null
@@ -106,7 +117,7 @@ function startsGroup(index: number): string {
     </div>
     <div v-for="(line, i) in card.notes ?? []" :key="`note-${i}`" class="cr-line cr-note">{{ line }}</div>
     <div v-if="entry.error" class="cr-error" role="alert" data-testid="change-request-error">
-      {{ entry.error === 'failed' ? t('change-card.error-failed') : t('change-card.error-send') }}
+      {{ errorText }}
     </div>
     <div v-if="variant === 'bell'" class="cr-foot">
       <button type="button" class="cr-link" data-act="toggle-list" @click="actions.toggleList(id)">

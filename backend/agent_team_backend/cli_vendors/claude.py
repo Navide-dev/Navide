@@ -72,6 +72,7 @@ from ..log_readers.base import (
     resume_offset,
     set_activity_high_water,
     text_entry,
+    thinking_entry,
     tool_call_entry,
     tool_result_entry,
     user_prompt_text,
@@ -201,16 +202,22 @@ def _opens_new_turn(rec: dict) -> bool:
 
 
 def _assistant_entries(msg: dict) -> list[dict]:
-    """A mid-turn assistant record's steps for the Formatted view: its words
-    and the tools it calls. The final reply (end_turn) is the turn's text,
-    not a step."""
-    if str(msg.get("stop_reason") or "") == "end_turn":
-        return []
+    """A mid-turn assistant record's steps for the Formatted view: what it
+    was thinking (as the log keeps it), its words and the tools it calls.
+    The final reply (end_turn) is the turn's text, not a step; thinking
+    before it still is."""
+    final = str(msg.get("stop_reason") or "") == "end_turn"
     entries: list[dict] = []
     for block in msg.get("content") or []:
         if not isinstance(block, dict):
             continue
-        if block.get("type") == "text" and str(block.get("text") or "").strip():
+        if block.get("type") == "thinking" and str(block.get("thinking") or "").strip():
+            entries.append(thinking_entry(str(block["thinking"])))
+        elif block.get("type") == "redacted_thinking":
+            entries.append(thinking_entry("", redacted=True))
+        elif final:
+            continue
+        elif block.get("type") == "text" and str(block.get("text") or "").strip():
             entries.append(text_entry(str(block["text"])))
         elif block.get("type") == "tool_use":
             entries.append(tool_call_entry(
@@ -230,6 +237,16 @@ def _tool_result_text(content: object) -> str:
             elif isinstance(block, dict) and block.get("type") == "image":
                 parts.append("[Image]")
         return "\n".join(p for p in parts if p)
+    return ""
+
+
+def _tool_result_image(content: object) -> str:
+    """The last image a tool returned (a screenshot), cached as a file."""
+    if not isinstance(content, list):
+        return ""
+    for block in reversed(content):
+        if isinstance(block, dict) and block.get("type") == "image":
+            return _image_path(block.get("source"))
     return ""
 
 
@@ -256,6 +273,7 @@ def _user_entries(content: object, prompt: str) -> list[dict]:
                     str(block.get("tool_use_id") or ""),
                     _tool_result_text(block.get("content")),
                     is_error=bool(block.get("is_error")),
+                    image=_tool_result_image(block.get("content")),
                 ))
             elif block.get("type") == "image" and prompt:
                 images += 1

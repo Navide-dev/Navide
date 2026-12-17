@@ -210,6 +210,8 @@ def default_seams() -> Seams:
         return {
             "kind": kind,
             "prompt": str(result.get("awaitingPrompt") or ""),
+            # The prompt from its box's start, for showing (the phone); answers check "prompt".
+            "display": str(result.get("awaitingPromptDisplay") or result.get("awaitingPrompt") or ""),
             # The whole permission box from its start, and whether that start was off screen.
             "command": str(result.get("awaitingCommand") or ""),
             "command_cut": bool(result.get("awaitingCommandCut")),
@@ -427,23 +429,29 @@ def default_seams() -> Seams:
         payload = reply.get("result") if reply.get("ok") else None
         return payload if isinstance(payload, dict) else {"ok": False, "error_code": "no-window"}
 
-    async def account_menu(pane_id: str) -> dict[str, Any]:
+    async def account_menu(pane_id: str, *, workspace_path: str = "", agent_key: str = "") -> dict[str, Any]:
         # The rows the window's usage badge shows for the pane's CLI (ui.accounts.channelMenu);
         # read from the window's own state, nothing asks a vendor or reads a credential.
         # With the pane named, the window also says how that pane runs (its "only this
-        # pane" toggle, plan tg_6e9f17).
-        pane = agent_messaging.current(pane_id)
-        if pane is None:
+        # pane" toggle, plan tg_6e9f17). An offline pane ("", with its workspace and CLI):
+        # that CLI's rows, asked as Navide itself.
+        pane = agent_messaging.current(pane_id) if pane_id else None
+        if pane is None and not (workspace_path and agent_key):
             return {"status": "pane-gone"}
         from .. import quota_failover
 
-        if not quota_failover.capability(pane.agent_key or "")["supported"]:
+        agent = pane.agent_key or "" if pane is not None else agent_key
+        if not quota_failover.capability(agent)["supported"]:
             # A CLI that declares no account switching says so, not "only one account".
-            return {"status": "unsupported", "agentKey": pane.agent_key or ""}
-        reply = await mcp._ui_request(
-            pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
-            action="ui.accounts.channelMenu", args={"agentKey": pane.agent_key or "", "paneId": pane.pane_id},
-        )
+            return {"status": "unsupported", "agentKey": agent}
+        if pane is None:
+            reply = await mcp._ui_request(workspace_path, "invoke", caller=mcp._Caller(kind="host"),
+                                          action="ui.accounts.channelMenu", args={"agentKey": agent})
+        else:
+            reply = await mcp._ui_request(
+                pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
+                action="ui.accounts.channelMenu", args={"agentKey": agent, "paneId": pane.pane_id},
+            )
         if not reply.get("ok"):
             return {"status": "no-window"}
         result = reply.get("result")
@@ -474,13 +482,17 @@ def default_seams() -> Seams:
 
     async def switch_account(pane_id: str, profile_id: str, from_id: str, who: str,
                              on_settled: Any = None, *, scope: str = "all",
-                             live_is_current: str = "") -> dict[str, Any]:
+                             live_is_current: str = "", agent_key: str = "",
+                             workspace_path: str = "") -> dict[str, Any]:
         # The shared no-confirm switch (mcp_server request_account_switch): the same as a
         # click in the window with its restart confirmed, written to account_switch_log.
         # Also put on the pane's Guard audit trail, as a chat's model switch is.
         # `scope` "pane" moves only the chat's pane onto the account (the badge's "only this
         # pane"); "follow" puts that pane back on the live login. Both audited with the scope.
-        pane = agent_messaging.current(pane_id)
+        # An offline pane ("", with its CLI and workspace): every pane's account of that CLI.
+        pane = agent_messaging.current(pane_id) if pane_id else None
+        if pane is None and scope == "all" and agent_key and workspace_path:
+            pane = SimpleNamespace(pane_id="", agent_key=agent_key, workspace_path=workspace_path)
         if pane is None:
             return {"status": "pane-gone"}
         if scope in ("pane", "follow") and pane.agent_key != "claude":
@@ -573,7 +585,7 @@ def default_seams() -> Seams:
             "status": str(ui.get("status") or ""),
         }
         if not login and card["status"] == "awaiting":
-            card["prompt"] = str(ui.get("awaitingPrompt") or "")
+            card["prompt"] = str(ui.get("awaitingPromptDisplay") or ui.get("awaitingPrompt") or "")
         last = mcp._activity_summary(pane.pane_id)  # leaves a sign-in pane's text out itself
         if last is not None:
             card["last"] = last

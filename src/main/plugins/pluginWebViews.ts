@@ -5,18 +5,16 @@ import { basename, isAbsolute, join, parse, relative, sep } from 'node:path'
 import { MB } from '../../shared/limitSettings'
 import { pluginLimits } from './pluginLimitSettings'
 import {
-  collectSecrets,
-  redactSecrets,
-  SECRET_READ_METHODS,
-  SECRET_SCRIPT_METHODS,
-  focusOnSecretField,
   GUARD_SNAPSHOT_PARAMS,
-  pointOnSecretField,
   signInFields,
   snapshotFields,
   typeIntoField,
   SecretScanError,
-  withFieldsMasked,
+  clearSecretFields,
+  redactSecrets,
+  maskAxSecrets,
+  maskSnapshotSecrets,
+  secretNodeIds,
   type SendCommand,
 } from './webSecretGuard'
 import { credentialOrigin } from '../webCredentials/webCredentialStore'
@@ -53,6 +51,9 @@ export type WebViewErrorCode =
   | 'CDP_ERROR'
   | 'LIMIT_REACHED'
 
+/** Host key prefix of the main window's browser panel surface. */
+export const PANE_PANEL_HOST = 'pane-panel:'
+
 export class WebViewError extends Error {
   readonly code: WebViewErrorCode
   readonly reason: WebControlReason | undefined
@@ -67,29 +68,6 @@ export class WebViewError extends Error {
 
 type Listener = (...args: any[]) => void
 
-/** Electron's before-input-event input (the fields the Host reads). */
-export interface WebKeyInput {
-  type: string
-  key?: string
-  /** An IME is composing (Zhuyin, Cangjie, ...). */
-  isComposing?: boolean
-  keyCode?: number
-  shift?: boolean
-  control?: boolean
-  alt?: boolean
-  meta?: boolean
-}
-
-/** Electron's before-mouse-event input. */
-export interface WebMouseInput {
-  type: string
-  x: number
-  y: number
-  button?: 'left' | 'middle' | 'right'
-  clickCount?: number
-  modifiers?: string[]
-}
-
 /** What a vault fill did. */
 export type WebFillOutcome = 'filled' | 'no-field' | 'origin-mismatch' | 'not-https'
 
@@ -97,54 +75,11 @@ export type WebFillOutcome = 'filled' | 'no-field' | 'origin-mismatch' | 'not-ht
 export const FILL_RELOAD_WAIT_MS = 15_000
 /** How long a fill waits to read the page's fields. */
 const FILL_READ_WAIT_MS = 5_000
+/** How long returning control waits to empty the page's password fields. */
+const CLEAR_WAIT_MS = 5_000
 
 async function snapshotFieldsOf(send: SendCommand): Promise<ReturnType<typeof snapshotFields>> {
   return snapshotFields(await send('DOMSnapshot.captureSnapshot', { ...GUARD_SNAPSHOT_PARAMS }))
-}
-
-type HeldInput = { kind: 'key'; input: WebKeyInput } | { kind: 'mouse'; input: WebMouseInput }
-type SecretProbe = (send: SendCommand) => Promise<boolean>
-
-/** What Electron's sendInputEvent takes. */
-export type WebReplayEvent =
-  | { type: 'keyDown' | 'keyUp' | 'char'; keyCode: string; modifiers: string[] }
-  | { type: 'mouseDown' | 'mouseUp' | 'mouseWheel'; x: number; y: number; button?: 'left' | 'middle' | 'right'; clickCount?: number; modifiers: string[] }
-
-/** A key the IME is handling: composing, or Chromium's 229 "Process" key. */
-export function isImeKey(input: WebKeyInput): boolean {
-  return input.isComposing === true || input.key === 'Process' || input.keyCode === 229
-}
-
-/** DOM key names Electron's accelerator key codes spell differently. */
-const REPLAY_KEY_CODES: Readonly<Record<string, string>> = {
-  ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space', Escape: 'Esc',
-}
-
-/** The sendInputEvent calls that repeat one held input. A printable key
- *  needs its char event too: Electron does not derive one from keyDown. */
-export function replayEvents(item: HeldInput): WebReplayEvent[] {
-  if (item.kind === 'mouse') {
-    const mouse = item.input
-    if (mouse.type !== 'mouseDown' && mouse.type !== 'mouseUp' && mouse.type !== 'mouseWheel') return []
-    return [{
-      type: mouse.type, x: mouse.x, y: mouse.y,
-      ...(mouse.button === undefined ? {} : { button: mouse.button }),
-      ...(mouse.clickCount === undefined ? {} : { clickCount: mouse.clickCount }),
-      modifiers: mouse.modifiers ?? [],
-    }]
-  }
-  const key = item.input
-  if (typeof key.key !== 'string' || key.key.length === 0) return []
-  const modifiers = [key.shift && 'shift', key.control && 'control', key.alt && 'alt', key.meta && 'meta']
-    .filter((name): name is string => typeof name === 'string')
-  const keyCode = REPLAY_KEY_CODES[key.key] ?? key.key
-  if (key.type === 'keyUp') return [{ type: 'keyUp', keyCode, modifiers }]
-  if (key.type === 'char') return [{ type: 'char', keyCode, modifiers }]
-  if (key.type !== 'keyDown' && key.type !== 'rawKeyDown') return []
-  const printable = [...key.key].length === 1 && !key.control && !key.meta
-  return printable
-    ? [{ type: 'keyDown', keyCode, modifiers }, { type: 'char', keyCode, modifiers }]
-    : [{ type: 'keyDown', keyCode, modifiers }]
 }
 
 /** The subset of Electron's WebContents the registry uses. */
@@ -159,7 +94,6 @@ export interface WebGuestContents {
   close(): void
   on(event: string, listener: Listener): unknown
   setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' }): void
-  sendInputEvent(event: WebReplayEvent): void
   capturePage(): Promise<{ isEmpty(): boolean; getSize(): { width: number; height: number }; resize(options: { width: number }): { toJPEG(quality: number): Buffer } ; toJPEG(quality: number): Buffer }>
   navigationHistory: { canGoBack(): boolean; canGoForward(): boolean; goBack(): void; goForward(): void }
   debugger: {
@@ -231,6 +165,61 @@ export function webViewLimits(): WebViewLimits {
 }
 
 export const DEFAULT_CAPTURE_WIDTH = 480
+
+const THUMBNAIL_MASK_WORLD = 'navide-thumbnail-mask'
+/** Draws password fields (shadow roots included) as discs in one frame, or
+ *  puts back what it drew; runs in an isolated world of that frame. */
+const THUMBNAIL_MASK_SCRIPT = (mask: boolean): string => `(() => {
+  const g = globalThis
+  if (${mask}) {
+    g.__navideMasked = []
+    const walk = (root) => {
+      for (const el of root.querySelectorAll('input[type=password i], input[autocomplete~="current-password" i], input[autocomplete~="new-password" i]')) {
+        g.__navideMasked.push([el, el.style.getPropertyValue('-webkit-text-security'), el.style.getPropertyPriority('-webkit-text-security')])
+        el.style.setProperty('-webkit-text-security', 'disc', 'important')
+      }
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot)
+    }
+    walk(document)
+  } else {
+    for (const [el, value, priority] of g.__navideMasked || []) {
+      if (value) el.style.setProperty('-webkit-text-security', value, priority)
+      else el.style.removeProperty('-webkit-text-security')
+    }
+    g.__navideMasked = []
+  }
+})()`
+
+function frameIds(tree: unknown, into: string[] = []): string[] {
+  if (!isRecord(tree)) return into
+  const frame = isRecord(tree.frame) ? tree.frame.id : undefined
+  if (typeof frame === 'string') into.push(frame)
+  if (Array.isArray(tree.childFrames)) for (const child of tree.childFrames) frameIds(child, into)
+  return into
+}
+
+/** The live thumbnail's own mask, for the picture shown to the person only:
+ *  every frame's password fields drawn as discs while `capture` runs. A
+ *  frame that cannot be masked means no picture. */
+async function withThumbnailFieldsMasked<T>(send: SendCommand, capture: () => Promise<T>): Promise<T | typeof TIMED_OUT> {
+  const tree = await send('Page.getFrameTree')
+  const contexts: number[] = []
+  const run = (contextId: number, mask: boolean) =>
+    send('Runtime.evaluate', { expression: THUMBNAIL_MASK_SCRIPT(mask), contextId, silent: true, returnByValue: true })
+  try {
+    for (const frameId of frameIds(isRecord(tree) ? tree.frameTree : undefined)) {
+      const world = await send('Page.createIsolatedWorld', { frameId, worldName: THUMBNAIL_MASK_WORLD, grantUniveralAccess: false })
+      const contextId = isRecord(world) ? world.executionContextId : undefined
+      if (typeof contextId !== 'number') return TIMED_OUT
+      contexts.push(contextId)
+      const reply = await run(contextId, true)
+      if (isRecord(reply) && reply.exceptionDetails) return TIMED_OUT
+    }
+    return await capture()
+  } finally {
+    for (const contextId of contexts) await run(contextId, false).catch(() => undefined)
+  }
+}
 /** Bounds of a view on no window. A WebContentsView never given bounds is
  *  0x0: its page has no viewport (innerWidth 0) and never paints, so a
  *  viewport snapshot comes back empty and Page.captureScreenshot never
@@ -290,6 +279,31 @@ const CDP_ALLOWED_METHODS: ReadonlySet<string> = new Set([
   'Runtime.evaluate',
 ])
 
+/** What the agent may still send between a vault fill and the next document:
+ *  driving the page (input, focus, scrolling, geometry, navigation, dialogs),
+ *  and only methods whose answer holds no string the page controls (the
+ *  agent could paste a revealed value where the page reflects it, such as a
+ *  URL or a title, so the history is not here).
+ *  Anything that can carry the page's text back (snapshots, the accessibility
+ *  tree, script, screenshots) waits. An allowlist, so a read method added
+ *  to CDP_ALLOWED_METHODS later is refused here until it is judged safe. */
+const CDP_AFTER_FILL_METHODS: ReadonlySet<string> = new Set([
+  'DOM.focus',
+  'DOM.getBoxModel',
+  'DOM.resolveNode',
+  'DOM.scrollIntoViewIfNeeded',
+  'DOM.setFileInputFiles',
+  'Input.dispatchKeyEvent',
+  'Input.dispatchMouseEvent',
+  'Input.insertText',
+  'Page.handleJavaScriptDialog',
+  'Page.navigate',
+  'Page.navigateToHistoryEntry',
+])
+
+const FILLED_REFUSAL = 'credential-filled: the credential vault filled a password into this page; ' +
+  'reading the page, script and screenshots resume once a new page loads (submit or reload); clicks and typing work meanwhile'
+
 /** Persistent partition for one plugin's web views (kept across restarts). */
 export function webPartitionFor(pluginId: string): string {
   if (!PLUGIN_ID_PATTERN.test(pluginId)) throw new WebViewError('INVALID_ARGUMENT')
@@ -330,20 +344,24 @@ interface WebViewEntry {
   agentInput: number
   /** The credential vault is filling this view: the agent's cdp waits it out. */
   filling: boolean
+  /** Passwords the credential vault filled into the current document: the
+   *  agent reads none of them back, and runs no script while a field holds
+   *  one. Cleared by the next document. */
+  filledSecrets: Set<string>
+  /** Passwords the vault has typed into this view, ever: a capture compares
+   *  it before and after, since a new document empties filledSecrets. */
+  fills: number
+  /** Set while the Host empties password fields before handing the page back:
+   *  the agent's next `cdp` or fill waits for it. */
+  clearing: Promise<void> | null
+  /** Main-frame documents committed so far (each did-navigate). */
+  documents: number
+  /** Fields the vault typed a password into in the current document: their
+   *  value is masked in every read, whatever it has become. */
+  filledNodes: Set<number>
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
-  /** The user typed or clicked in the current document (or the credential
-   *  vault filled it): its password fields may hold a secret the agent must
-   *  not read back. Cleared by the next document. */
-  secretSinceLoad: boolean
-  /** Secret values seen in this document's fields: still guarded after the
-   *  page turns their field into a text field. Cleared by the next document. */
-  knownSecrets: Set<string>
-  /** User input held while the Host looks where it lands (see secretGate). */
-  held: HeldInput[] | null
-  /** The Host is sending held input again: not the user's to gate twice. */
-  replaying: boolean
   /** The view whose window.open created this one. */
   readonly openerViewId: string | undefined
   /** A JS dialog open in the page, seen through the agent's debugger. */
@@ -400,6 +418,13 @@ export class PluginWebViewRegistry {
       .map(entry => this.info(entry))
   }
 
+  /** Whether a vault-filled password is in the view's current document: the
+   *  bridge then lists it without its URL, title or dialog text. */
+  credentialFilled(pluginId: string, viewId: string): boolean {
+    const entry = this.views.get(viewId)
+    return entry !== undefined && entry.pluginId === pluginId && entry.filledSecrets.size > 0
+  }
+
   /** `web.create` (owner user) or bridge `create` (owner agent, for `caller`). */
   create(
     pluginId: string,
@@ -443,11 +468,12 @@ export class PluginWebViewRegistry {
       rect: null,
       agentInput: 0,
       filling: false,
+      filledSecrets: new Set(),
+      fills: 0,
+      clearing: null,
+      documents: 0,
+      filledNodes: new Set(),
       agentScriptSinceLoad: false,
-      secretSinceLoad: false,
-      knownSecrets: new Set(),
-      held: null,
-      replaying: false,
       openerViewId,
       dialog: null,
       dialogListener: false,
@@ -538,10 +564,14 @@ export class PluginWebViewRegistry {
     this.changed(pluginId)
   }
 
-  /** `web.setOwner` (user gesture): hand a Space to the agent or take it back. */
+  /** `web.setOwner` (user gesture): hand a Space to the agent or take it back.
+   *  A Space the user drove goes to agents with its password fields empty. */
   setOwner(pluginId: string, viewId: string, owner: WebViewOwner): void {
     const entry = this.entry(pluginId, viewId)
+    if (owner === 'agent' && entry.control !== 'agent') this.startClearing(entry)
     entry.owner = owner
+    // The browser panel shows a pane's view; one with no pane leaves it.
+    if (entry.host?.key.startsWith(PANE_PANEL_HOST)) this.detachEntry(entry)
     // A Space the user hands to agents has no pane: any pane may use it.
     entry.agentPane = null
     entry.control = owner
@@ -558,10 +588,14 @@ export class PluginWebViewRegistry {
     this.changed(pluginId)
   }
 
-  /** `web.returnControl` (user gesture): the agent may drive its view again. */
+  /** `web.returnControl` (user gesture): the agent may drive its view again,
+   *  once the page's password fields are empty (see clearSecretsForAgent). */
   returnControl(pluginId: string, viewId: string): void {
     const entry = this.entry(pluginId, viewId)
     if (entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
+    if (entry.control !== 'agent') this.startClearing(entry)
+    // The browser panel shows the real page only while the person drives it.
+    if (entry.host?.key.startsWith(PANE_PANEL_HOST)) this.detachEntry(entry)
     entry.control = 'agent'
     entry.reason = undefined
     if (entry.state === 'need-action') entry.state = 'running'
@@ -588,7 +622,8 @@ export class PluginWebViewRegistry {
   /** `byAgent`: the bridge may only close the agent's own views. */
   close(pluginId: string, viewId: string, byAgent: boolean, caller?: WebAgentCaller): void {
     const entry = this.entry(pluginId, viewId, caller)
-    if (byAgent && entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
+    // The agent closes neither the user's Space nor one the user is driving.
+    if (byAgent) this.assertAgentInControl(entry)
     this.destroyEntry(entry)
     this.changed(pluginId)
   }
@@ -603,6 +638,10 @@ export class PluginWebViewRegistry {
   ): Promise<unknown> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
+    if (entry.clearing !== null) {
+      await entry.clearing
+      this.assertAgentInControl(entry)
+    }
     // No script, focus change or navigation may slip in between the reload
     // and the typing of a sign-in.
     if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: try again once the sign-in is filled' })
@@ -617,27 +656,38 @@ export class PluginWebViewRegistry {
     }
     const contents = entry.view.webContents
     this.ensureDebugger(entry)
-    const present = entry.secretSinceLoad && SECRET_READ_METHODS.has(method)
-      ? await this.secretsIn(entry)
-      : []
-    // Values seen earlier in the document stay redacted wherever they show up.
-    const secrets = present.length > 0 || entry.knownSecrets.size > 0 ? [...entry.knownSecrets] : []
-    if (present.length > 0 && SECRET_SCRIPT_METHODS.has(method)) {
-      throw new WebViewError('CAPABILITY_DENIED', {
-        message: 'secret-field-filled: a password field in this page holds a value the user or the credential vault entered; script cannot run until it is submitted or the page changes',
-      })
-    }
+    // After a fill nothing that can carry text back runs until a new document:
+    // masking a read field by field kept missing places the page draws the
+    // value (a "show password" button, shadow text, layout text, pixels), and
+    // the agent's own input can alter the value past any text match. The
+    // masking below stays as a second layer.
+    const carriesText = !CDP_AFTER_FILL_METHODS.has(method)
+    if (entry.filledSecrets.size > 0 && carriesText) throw new WebViewError('CAPABILITY_DENIED', { message: FILLED_REFUSAL })
+    const fillsBefore = entry.fills
     const script = method === 'Runtime.evaluate' || method === 'Runtime.callFunctionOn'
     if (script) entry.agentScriptSinceLoad = true
     const input = method.startsWith('Input.')
     if (input) entry.agentInput += 1
     try {
       if (method === 'Page.captureScreenshot') {
-        if (!entry.secretSinceLoad) return await this.captureScreenshot(entry, params)
-        return await this.guardScan(() => withFieldsMasked(this.hostSend(entry), () => this.captureScreenshot(entry, params), [...entry.knownSecrets]))
+        const shot = await this.captureScreenshot(entry, params)
+        // Taken over while the frame was read: what the user did is not the agent's.
+        this.assertAgentInControl(entry)
+        // A fill that landed while the frame was read (even on a page since
+        // replaced): the picture may hold it.
+        if (entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) {
+          throw new WebViewError('CAPABILITY_DENIED', { message: FILLED_REFUSAL })
+        }
+        return shot
       }
-      const result = await contents.debugger.sendCommand(method, params)
-      if (secrets.length > 0) return redactSecrets(result, secrets)
+      const read = await contents.debugger.sendCommand(method, params)
+      // The same for a read in flight when a fill landed.
+      if (carriesText && (entry.filledSecrets.size > 0 || entry.fills !== fillsBefore)) {
+        throw new WebViewError('CAPABILITY_DENIED', { message: FILLED_REFUSAL })
+      }
+      const raw = entry.filledSecrets.size > 0 ? await this.maskSecretFields(entry, method, read) : read
+      this.assertAgentInControl(entry)
+      const result = entry.filledSecrets.size > 0 ? redactSecrets(raw, [...entry.filledSecrets]) : raw
       if (uploaded === null) return result
       // Disclose, don't restrict: the view info and the agent's own result
       // both say what went where, and flag names that look like secrets.
@@ -654,6 +704,8 @@ export class PluginWebViewRegistry {
       }
     } catch (error) {
       if (error instanceof WebViewError) throw error
+      // A takeover detaches the debugger under a command in flight: say why.
+      if (entry.owner !== 'agent' || entry.control !== 'agent') this.assertAgentInControl(entry)
       throw new WebViewError('CDP_ERROR', { message: cdpMessage(error) })
     } finally {
       if (input) entry.agentInput -= 1
@@ -696,9 +748,8 @@ export class PluginWebViewRegistry {
    *  page must be on exactly `origin` (https), and only fields in documents of
    *  that origin are filled; a frame of another origin never is. A page the
    *  agent ran script in is reloaded first, so no script it left sees the
-   *  secret. Afterwards the document's password fields are guarded like ones
-   *  the user typed into. The secret never leaves the main process except
-   *  into the field itself. */
+   *  secret. The secret never leaves the main process except into the field
+   *  itself. */
   async fillSecret(
     pluginId: string,
     viewId: string,
@@ -708,6 +759,10 @@ export class PluginWebViewRegistry {
   ): Promise<WebFillOutcome> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
+    if (entry.clearing !== null) {
+      await entry.clearing
+      this.assertAgentInControl(entry)
+    }
     const contents = entry.view.webContents
     if (contents.isDestroyed()) throw new WebViewError('INVALID_ARGUMENT')
     if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: another sign-in is being filled' })
@@ -749,8 +804,10 @@ export class PluginWebViewRegistry {
           await typeIntoField(send, target.username, secret.username)
           unchanged()
         }
-        entry.secretSinceLoad = true
-        entry.knownSecrets.add(secret.password)
+        entry.filledNodes.add(target.password.backendNodeId)
+        // Guarded before the first character lands: no read can race the typing.
+        entry.filledSecrets.add(secret.password)
+        entry.fills += 1
         await typeIntoField(send, target.password, secret.password)
         return 'filled'
       } catch (error) {
@@ -785,20 +842,69 @@ export class PluginWebViewRegistry {
     return (method, params) => entry.view.webContents.debugger.sendCommand(method, params)
   }
 
-  /** Password values in the page now; a page that cannot be read fails closed. */
-  private async secretsIn(entry: WebViewEntry): Promise<string[]> {
-    const found = await this.guardScan(() => collectSecrets(this.hostSend(entry), [...entry.knownSecrets]))
-    for (const value of found) entry.knownSecrets.add(value)
-    return found
+  /** After a fill, the first layer of read masking: password-like and filled
+   *  fields are masked by node, not by text (redactSecrets is the second).
+   *  An accessibility tree is matched to fields through a Host snapshot; a
+   *  page that cannot be read then gives no tree. */
+  private async maskSecretFields(entry: WebViewEntry, method: string, read: unknown): Promise<unknown> {
+    if (method === 'DOMSnapshot.captureSnapshot') return maskSnapshotSecrets(read, entry.filledNodes)
+    if (method !== 'Accessibility.getFullAXTree') return read
+    const fields = await withTimeout(snapshotFieldsOf(this.hostSend(entry)), FILL_READ_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT)
+    if (fields === TIMED_OUT) {
+      throw new WebViewError('CDP_ERROR', { message: 'credential-filled: the page could not be read to mask its password fields' })
+    }
+    return maskAxSecrets(read, secretNodeIds(fields, entry.filledNodes))
   }
 
-  private async guardScan<T>(run: () => Promise<T>): Promise<T> {
+  /** Before the agent gets a page the user drove back: empty every password
+   *  field holding a value, so nothing the user typed is left for the agent
+   *  to read. Over the Host's own debugger session, attached for this only.
+   *  A page that cannot be read or emptied in time is reloaded instead, and
+   *  the agent waits for the new document; one that does not commit leaves
+   *  the user in control. */
+  /** Reload and wait for the new document to commit; if it does not, the
+   *  old page (and what was typed in it) stays the user's. */
+  private async reloadOrKeepUser(entry: WebViewEntry): Promise<void> {
+    const contents = entry.view.webContents
+    const before = entry.documents
+    const loaded = this.nextLoad(entry)
+    contents.reload()
+    await loaded
+    if (entry.documents !== before) return
+    this.deps.log?.(`[plugin-web] view ${entry.viewId} did not load again: it stays with the user`)
+    entry.control = 'user'
+    entry.reason = 'manual_takeover'
+    this.changed(entry.pluginId)
+  }
+
+  private startClearing(entry: WebViewEntry): void {
+    const run: Promise<void> = (entry.clearing ?? Promise.resolve())
+      .then(() => this.clearSecretsForAgent(entry))
+      .finally(() => { if (entry.clearing === run) entry.clearing = null })
+    entry.clearing = run
+  }
+
+  private async clearSecretsForAgent(entry: WebViewEntry): Promise<void> {
+    const contents = entry.view.webContents
+    if (contents.isDestroyed()) return
+    const attachedHere = !contents.debugger.isAttached()
     try {
-      return await run()
+      if (attachedHere) contents.debugger.attach(CDP_PROTOCOL_VERSION)
+      const send = this.hostSend(entry)
+      const cleared = await withTimeout((async () => clearSecretFields(send, await snapshotFieldsOf(send)))(), CLEAR_WAIT_MS)
+      if (cleared === TIMED_OUT) throw new SecretScanError('clear-timeout')
+      if (cleared > 0) this.deps.log?.(`[plugin-web] emptied ${cleared} password field(s) in view ${entry.viewId} before returning it to the agent`)
     } catch (error) {
-      if (error instanceof WebViewError) throw error
-      if (error instanceof SecretScanError) throw new WebViewError('CDP_ERROR', { message: `secret-scan-failed: ${error.message}` })
-      throw error
+      this.deps.log?.(`[plugin-web] reloading view ${entry.viewId}: its password fields could not be emptied (${cdpMessage(error)})`)
+      if (!contents.isDestroyed()) await this.reloadOrKeepUser(entry)
+    } finally {
+      if (attachedHere) {
+        try {
+          if (!contents.isDestroyed() && contents.debugger.isAttached()) contents.debugger.detach()
+        } catch {
+          /* The page already dropped it. */
+        }
+      }
     }
   }
 
@@ -832,11 +938,88 @@ export class PluginWebViewRegistry {
   /** `web.capture`: a JPEG data URL for the Spaces overview card. */
   async capture(pluginId: string, viewId: string, maxWidth = DEFAULT_CAPTURE_WIDTH): Promise<{ dataUrl: string }> {
     const entry = this.entry(pluginId, viewId)
+    // A package gets no picture of a page holding a vault-filled password.
+    if (entry.filling || entry.filledSecrets.size > 0) return { dataUrl: '' }
+    const fillsBefore = entry.fills
     const image = await entry.view.webContents.capturePage()
-    if (image.isEmpty()) return { dataUrl: '' }
+    if (image.isEmpty() || entry.filling || entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) return { dataUrl: '' }
     const { width } = image.getSize()
     const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
     return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
+  }
+
+  /** The rich view's live thumbnail of an agent's latest browser step: the
+   *  view that pane used last, password fields drawn as discs. '' when the
+   *  pane has no view or the page gives no frame. */
+  async paneShot(paneId: string, maxWidth = DEFAULT_CAPTURE_WIDTH): Promise<{ dataUrl: string }> {
+    const latest = this.paneEntry(paneId)
+    // No picture while a sign-in is filled or the page holds a vault-filled password.
+    if (!latest || latest.filling || latest.filledSecrets.size > 0) return { dataUrl: '' }
+    const entry = latest
+    const fillsBefore = entry.fills
+    this.ensureDebugger(entry)
+    const image = await withThumbnailFieldsMasked(this.hostSend(entry),
+      () => withTimeout(entry.view.webContents.capturePage(), SCREENSHOT_CAPTURE_WAIT_MS).catch((): typeof TIMED_OUT => TIMED_OUT))
+    // A fill that landed while the picture was taken (even one a new page
+    // has since cleared): drop it.
+    if (image === TIMED_OUT || image.isEmpty() || entry.filling || entry.filledSecrets.size > 0 || entry.fills !== fillsBefore) return { dataUrl: '' }
+    const { width } = image.getSize()
+    const jpeg = width > maxWidth ? image.resize({ width: maxWidth }).toJPEG(70) : image.toJPEG(70)
+    return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
+  }
+
+  /** The view an agent pane used last, or null. */
+  private paneEntry(paneId: string): WebViewEntry | null {
+    let latest: WebViewEntry | null = null
+    for (const entry of this.views.values()) {
+      if (entry.agentPane?.paneId !== paneId) continue
+      if (!latest || entry.usedAt > latest.usedAt) latest = entry
+    }
+    return latest
+  }
+
+  /** The rich view's browser panel: what the pane's latest view shows and
+   *  who drives it. Null when the pane has no view. */
+  paneView(paneId: string): { url: string; title: string; control: WebViewInfo['control']; state: WebViewState } | null {
+    const entry = this.paneEntry(paneId)
+    if (!entry) return null
+    const { url, title, control, state } = this.info(entry)
+    return { url, title, control, state }
+  }
+
+  /** The browser panel shows the real page only while the person drives it:
+   *  placed at `rect` on the main window's surface once they took over,
+   *  removed with a null rect, and refused (false) while the agent drives. */
+  paneEmbed(paneId: string, rect: WebViewRect | null, surface: WebHostSurface): boolean {
+    const entry = this.paneEntry(paneId)
+    // Whatever else the panel shows goes: an earlier view of this pane, or
+    // every view on it when the panel lets go.
+    for (const other of this.views.values()) {
+      if (other.host?.key !== surface.key || (rect && other === entry)) continue
+      this.detachEntry(other)
+      this.changed(other.pluginId)
+    }
+    if (!rect) return true
+    if (!entry || entry.control !== 'user') return false
+    if (entry.host && entry.host.key !== surface.key) this.detachEntry(entry)
+    if (!entry.host) {
+      surface.addChildView(entry.view)
+      entry.host = surface
+      entry.everAttached = true
+    }
+    entry.rect = { ...rect }
+    this.layout(entry)
+    this.changed(entry.pluginId)
+    return true
+  }
+
+  /** The browser panel's take over / give back (a user gesture): the same as
+   *  `web.takeControl` / `web.returnControl` on the pane's latest view. */
+  paneControl(paneId: string, take: boolean): void {
+    const entry = this.paneEntry(paneId)
+    if (!entry) throw new WebViewError('INVALID_ARGUMENT')
+    if (take) this.takeControl(entry.pluginId, entry.viewId)
+    else this.returnControl(entry.pluginId, entry.viewId)
   }
 
   /** `web.clearData` (user gesture) and plugin removal: wipe the partition. */
@@ -863,7 +1046,10 @@ export class PluginWebViewRegistry {
   private assertAgentInControl(entry: WebViewEntry): void {
     if (entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
     if (entry.control !== 'agent') {
-      throw new WebViewError('USER_IN_CONTROL', { reason: entry.reason ?? 'manual_takeover' })
+      throw new WebViewError('USER_IN_CONTROL', {
+        reason: entry.reason ?? 'manual_takeover',
+        message: 'USER_IN_CONTROL: the user has taken over this view; nothing the agent sends runs, reads or captures it until the user hands it back',
+      })
     }
   }
 
@@ -1135,23 +1321,23 @@ export class PluginWebViewRegistry {
       event.preventDefault()
       callback()
     })
-    contents.on('before-input-event', (event: { preventDefault(): void }, input: WebKeyInput) => {
-      // A held input is still the user's: it takes the view over now.
+    contents.on('before-input-event', (_event: unknown, input: { type: string }) => {
       if (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'char') this.userInput(entry)
-      this.secretGate(entry, event, { kind: 'key', input })
     })
-    contents.on('before-mouse-event', (event: { preventDefault(): void }, mouse: WebMouseInput) => {
+    contents.on('before-mouse-event', (_event: unknown, mouse: { type: string }) => {
       // Hovering over a page the agent drives is watching, not taking over.
       if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') this.userInput(entry)
-      this.secretGate(entry, event, { kind: 'mouse', input: mouse })
     })
     // A main-frame navigation (a reload included) replaces the document and
     // with it any script the agent left there; in-page navigations do not.
     contents.on('did-navigate', () => {
+      entry.documents += 1
+      entry.filledNodes.clear()
       entry.agentScriptSinceLoad = false
-      entry.secretSinceLoad = false
-      entry.knownSecrets.clear()
-      entry.held = null
+      // Safe only because Electron keeps no back/forward cache (checked on
+      // Electron 45): going back loads the page again, with no field values.
+      // If guests ever restore documents from it, a filled page could return.
+      entry.filledSecrets.clear()
       entry.dialog = null
     })
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) {
@@ -1168,94 +1354,9 @@ export class PluginWebViewRegistry {
 
   private userInput(entry: WebViewEntry): void {
     entry.usedAt = this.now()
-    if (entry.agentInput > 0) return
-    entry.secretSinceLoad = true
-    if (entry.owner !== 'agent' || entry.control === 'user') return
+    if (entry.agentInput > 0 || entry.owner !== 'agent' || entry.control === 'user') return
     this.takeOver(entry, 'manual_takeover')
     this.changed(entry.pluginId)
-  }
-
-  /** The user is about to type a secret into a document the agent ran script
-   *  in: reload it first, so no script the agent left there sees the secret.
-   *  Any other input goes through as before (no reload).
-   *
-   *  Electron hands input over synchronously, but which field it lands on is
-   *  only known asynchronously. So in such a document every click and every
-   *  key press is held while the Host looks (a few milliseconds): never a
-   *  verdict from an earlier input, since the agent's script may move the
-   *  focus at any time. On a password field the held input is dropped and
-   *  the page reloads; anywhere else it is sent again, in order. Input
-   *  arriving while it looks is held with it. */
-  private secretGate(entry: WebViewEntry, event: { preventDefault(): void }, input: HeldInput): void {
-    if (entry.replaying || entry.agentInput > 0 || !entry.agentScriptSinceLoad) return
-    // An IME never composes into a password field (the browser turns it off
-    // there), so composing keys pass untouched: holding and replaying them
-    // would break the composition.
-    if (input.kind === 'key' && isImeKey(input.input)) return
-    const type = input.input.type
-    if (entry.held !== null) {
-      if (type === 'mouseMove') return
-      event.preventDefault()
-      entry.held.push(input)
-      return
-    }
-    let probe: SecretProbe | null = null
-    if (input.kind === 'mouse' && type === 'mouseDown') {
-      const { x, y } = input.input as WebMouseInput
-      probe = send => pointOnSecretField(send, x, y)
-    } else if (input.kind === 'key' && (type === 'keyDown' || type === 'rawKeyDown')) {
-      probe = send => focusOnSecretField(send)
-    }
-    if (probe === null) return
-    event.preventDefault()
-    entry.held = [input]
-    void this.resolveHeld(entry, probe)
-  }
-
-  private async resolveHeld(entry: WebViewEntry, probe: SecretProbe): Promise<void> {
-    const contents = entry.view.webContents
-    let secret: boolean
-    try {
-      secret = await this.hostProbe(entry, probe)
-    } catch {
-      // A page that cannot be read is treated as a secret field: fail closed.
-      secret = true
-    }
-    const held = entry.held ?? []
-    entry.held = null
-    if (this.views.get(entry.viewId) !== entry || contents.isDestroyed()) return
-    if (secret) {
-      this.deps.log?.(`[plugin-web] reloading view ${entry.viewId} before the user types into a password field`)
-      contents.reload()
-      return
-    }
-    entry.replaying = true
-    try {
-      for (const item of held) {
-        for (const replay of replayEvents(item)) contents.sendInputEvent(replay)
-      }
-    } finally {
-      entry.replaying = false
-    }
-  }
-
-  /** Run a probe over the Host's own debugger session, attaching it for the
-   *  look only when nobody holds it (the user drives the page). */
-  private async hostProbe(entry: WebViewEntry, probe: SecretProbe): Promise<boolean> {
-    const contents = entry.view.webContents
-    const attachedHere = !contents.debugger.isAttached()
-    if (attachedHere) contents.debugger.attach(CDP_PROTOCOL_VERSION)
-    try {
-      return await probe(this.hostSend(entry))
-    } finally {
-      if (attachedHere) {
-        try {
-          if (contents.debugger.isAttached()) contents.debugger.detach()
-        } catch {
-          /* The page already dropped it. */
-        }
-      }
-    }
   }
 }
 

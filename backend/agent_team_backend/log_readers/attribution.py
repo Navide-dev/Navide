@@ -403,9 +403,17 @@ class Attribution:
             reg = self._panes.pop(pane_id, None)
             if not reg:
                 return
-            for sid in reg.claimed_session_ids:
-                if self._session_owner.get(sid) == pane_id:
-                    del self._session_owner[sid]
+            released = [sid for sid in reg.claimed_session_ids
+                        if self._session_owner.get(sid) == pane_id]
+            for sid in released:
+                del self._session_owner[sid]
+            # A released session is announced again to the pane that claims it
+            # next — a rebuild resuming it under a new pane id. Left in place,
+            # that pane's bind returned None and it was never tracked.
+            prefixes = tuple(f"{reg.vendor}:{sid}:" for sid in released)
+            if prefixes:
+                self._announced_session_keys = {
+                    k for k in self._announced_session_keys if not k.startswith(prefixes)}
             if reg.session_marker:
                 self._unbound_markers.pop(reg.session_marker, None)
         if self.on_unregister is not None:

@@ -36,11 +36,12 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
+from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from . import outbound
 from .outbound import OutboundRetry
+from .group_chat_bridge import GroupChatBridge
 from .mirror import (
     Mirror, chat_text, normalize_verbosity, result_text, source_chat, source_pane, status_word,
 )
@@ -48,7 +49,10 @@ from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundM
                    is_shared_sender)
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
 from .registry import PLATFORMS, all_platforms, is_plugin_platform, load_module, plugin_platform
-from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore, PairingRequest
+from .store import (
+    DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, GROUP_CHAT_PANE_PREFIX, VERBOSITIES, Binding, ChannelStore, LocationTaken,
+    PairingRequest,
+)
 from .text import chunk_for, msg_blocks, strip_msg_markers
 
 log = logging.getLogger(__name__)
@@ -116,6 +120,21 @@ APP_TOAST_KEYS = frozenset({
     "pane.plans.archive-item-failed",
     "pane.terminal.open-file-failed",
 })
+#: Error toasts that are no error of the user's: said as they are in the chat's own words
+#: (notices key), whatever language the window showed them in, never as an action of the
+#: user's that may not have finished. Where: "pane" only to chats related to the toast's
+#: pane (none, no chat); "main" the main bot's direct chats (the whole computer's);
+#: "told" nowhere, as a notice of the event's own already tells its chats.
+APP_TOAST_NOTICES: dict[str, tuple[str, str]] = {
+    "pane.terminal.mcp-disconnected-title": ("app_mcp_disconnected", "pane"),
+    "pane.terminal.mcp-never-connected-title": ("app_mcp_never_connected", "pane"),
+    "restore.session-not-found": ("app_restore_new_conversation", "pane"),
+    "pane.terminal.unofficial-cli": ("app_unofficial_cli", "pane"),
+    "label.plugin-backend-crash-loop": ("app_plugin_crash_loop", "main"),
+    "cli-health.override-missing": ("app_cli_install_missing", "main"),
+    "pipelineErrors.run.stalled": ("", "told"),  # pipeline_notices.stalled
+    "cli-account.switch-interrupted": ("", "told"),  # notify_switch_interrupted
+}
 # The restore-scope card a wake gets with the resume setting "ask every time":
 # nv4:wks:<token>:<choice>, one card's buttons answering once.
 WAKE_SCOPE_PREFIX = "nv4:wks:"
@@ -865,6 +884,7 @@ class ChannelManager:
         self._last_turn_text: dict[str, str] = {}  # pane_id -> its last turn's text, for /status
         self.mirror = Mirror(self)
         self.outbound = OutboundRetry(self)
+        self.group_chats = GroupChatBridge(self)
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -883,6 +903,7 @@ class ChannelManager:
         self._adopt_lost_kept()
         self._adopt_lost_replies()
         self._register_commander_hooks()
+        self.group_chats.start()
         if self.store.global_enabled():
             for (platform, account), acct in self.store.accounts().items():
                 if acct["enabled"]:
@@ -892,6 +913,7 @@ class ChannelManager:
 
     async def stop(self) -> None:
         self._unregister_commander_hooks()
+        self.group_chats.stop()
         from .. import sync_approvals
 
         if self._on_sync_hold in sync_approvals.listeners:
@@ -1606,6 +1628,7 @@ class ChannelManager:
             known |= {a for (p, a) in self._adapters if p == platform}
             accounts = [account] if account is not None else sorted(known | {DEFAULT_ACCOUNT})
             for acc in accounts:
+                await self.group_chats.bot_going(platform, acc)
                 await self._stop_bot(platform, acc)
                 await self._seams.write_secret(_secret_name(platform, acc), None)
                 if acc == DEFAULT_ACCOUNT:
@@ -1785,11 +1808,21 @@ class ChannelManager:
                            and self._seams.resolve_pane(b.pane_id) not in ("", pane_id)), None)
             if holder is not None:
                 return {"ok": False, "error": notices.text(await self._lang(), "chat_taken"), "holder_pane_id": holder.pane_id}
+            group_holder = self.group_chats.binding_at(loc.key())
+            if group_holder is not None:
+                group_name = await self.group_chats.chat_name(group_holder.group_chat_id) or group_holder.title
+                return {"ok": False, "error": group_chat_bridge.text(await self._lang(), "taken_by_group",
+                                                                     name=group_name)}
         else:
             return {"ok": False, "error": f"unknown mode {mode!r}"}
         previous = next((b for b in self.store.bindings() if b.pane_id == pane_id), None)
         level = level or (previous.verbosity if previous else DEFAULT_VERBOSITY)
-        binding = await run_in_db_thread(self.store.bind, pane_id, loc, verbosity=level)
+        try:
+            binding = await run_in_db_thread(self.store.bind, pane_id, loc, verbosity=level)
+        except LocationTaken as taken:  # a group chat bound it since the check above
+            group_name = await self.group_chats.chat_name(taken.holder.group_chat_id) or taken.holder.title
+            return {"ok": False, "error": group_chat_bridge.text(await self._lang(), "taken_by_group",
+                                                                 name=group_name)}
         await self._remember_wake_target(binding, pane_id)
         if previous is not None and previous.location().key() != loc.key():
             # Moved to another chat: child topics left in the old one would keep
@@ -1985,7 +2018,8 @@ class ChannelManager:
 
     def bindings(self) -> dict[str, Any]:
         self._sync_bindings()
-        return {"ok": True, "bindings": [b.public() for b in self.store.bindings()]}
+        return {"ok": True, "bindings": [b.public() for b in self.store.bindings()],
+                "group_chat_bindings": [b.public() for b in self.store.group_chat_bindings()]}
 
     # --- pane activity (app.pane_activity_listeners) --------------------------------
 
@@ -2872,6 +2906,8 @@ class ChannelManager:
         if shipped_arg is not None and await self._shipped_command(msg, shipped_arg):
             return
         binding = self._binding_for(msg)
+        if binding is None and await self.group_chats.handle_inbound(msg):
+            return
         if binding is None:
             # One bot answers for its unbound chats and topics, as it always has; with
             # several, a bot in a group the user drives through another stays quiet.
@@ -2905,6 +2941,14 @@ class ChannelManager:
             # offline pane. One whose window just closed keeps waiting out its grace.
             pane_id = ""
         if not pane_id:
+            account_cmd = account_menu.parse_command(quick_menu.strip_mention(msg.text, self._identity(msg)),
+                                                     _words(msg.platform, account_menu.WORDS))
+            if account_cmd is not False and binding.workspace_path and binding.agent:
+                # The quota card's "switch account": the CLI's accounts, not its pane, so it
+                # works while the pane is offline (a wake then runs on the new account).
+                self._not_to_pane(msg, "an account command for an offline pane")
+                await self._account_command(msg, binding, "", account_cmd)
+                return
             self._not_to_pane(msg, "pane offline (kept for a wake, or the chat told)")
             await self._offline(msg, binding)  # binding kept: it may come back
             return
@@ -3042,16 +3086,17 @@ class ChannelManager:
                           buttons=offer, typed_hint=hint)
 
     async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False,
-                    restore: str = "", elsewhere: bool = False, key_confirmed: bool = False) -> None:
+                    restore: str = "", elsewhere: bool = False, key_confirmed: bool = False) -> bool:
         """Wake the binding's pane back onto its conversation, or (``fresh``) open a new
         conversation in the same CLI and workspace, and drive that pane from the chat.
         ``restore``: the restore scope picked on the chat's card (resume setting "ask").
-        ``key_confirmed``: an unclear API key account was confirmed on a card."""
+        ``key_confirmed``: an unclear API key account was confirmed on a card.
+        True when a pane came back (a card asking more is not yet a wake)."""
         key = binding.location().key()
         refusal = self._wake_limits.refusal(key, lang)
         if refusal:
             await self._reply(msg, refusal)
-            return
+            return False
         self._wake_limits.begin(key)
         result: dict[str, Any] = {}
         try:
@@ -3081,25 +3126,36 @@ class ChannelManager:
             await self._changed()
             await self._reply(msg, wake.text(lang, "moved_to_open", name=str(result.get("open_pane_name") or open_pane)))
             await self._deliver_kept(msg, self._binding_for(msg) or binding, open_pane, lang)
-            return
-        if result.get("code") == "session-open-elsewhere" and open_pane and not elsewhere \
+            return True
+        code = str(result.get("code") or "")
+        carded = ((code == "session-open-elsewhere" and open_pane and not elsewhere)
+                  or (code == "key-account-unclear" and not key_confirmed)
+                  or (code == "ask-refused" and not restore))
+        if carded and await self._no_card_chat(msg, lang):
+            return False
+        if code == "session-open-elsewhere" and open_pane and not elsewhere \
                 and await self._ask_wake_elsewhere(msg, binding, lang):
             await self._reply(msg, wake.text(lang, "elsewhere_confirm"))
-            return
-        if result.get("code") == "key-account-unclear" and not key_confirmed \
+            return False
+        if code == "key-account-unclear" and not key_confirmed \
                 and await self._ask_wake_key(msg, binding, lang, fresh=fresh, restore=restore):
             await self._reply(msg, wake.text(lang, "key_account_confirm"))
-            return
-        if result.get("code") == "ask-refused" and not restore \
+            return False
+        if code == "ask-refused" and not restore \
                 and await self._ask_wake_scope(msg, lang, key_confirmed=key_confirmed, elsewhere=elsewhere):
-            return
+            return False
+        if code == "quota":
+            # Waking again would be refused the same way: the way out is another account.
+            await self._reply(msg, wake.text(lang, "quota_switch", agent=str(result.get("agent") or "CLI")),
+                              buttons=[(account_menu.text(lang, "open"), account_menu.OPEN_CALLBACK),
+                                       *unlink_buttons(lang)], typed_hint=hint)
+            return False
         if not result.get("ok"):
-            code = str(result.get("code") or "")
             buttons = (fresh_buttons(lang) if code in wake.UNRESUMABLE_REASONS and binding.agent and not fresh
                        else unlink_buttons(lang) if code in wake.DEAD_END_CODES or fresh
                        else _offer_buttons(lang, binding))
             await self._reply(msg, wake.outcome_text(lang, result), buttons=buttons, typed_hint=hint)
-            return
+            return False
         pane_id = str(result.get("pane_id") or binding.pane_id)
         if self._successor_bound_elsewhere(result, binding, pane_id):
             # The pane that took the closed one over drives another chat: this one cannot
@@ -3107,7 +3163,7 @@ class ChannelManager:
             await self._reply(msg, wake.text(lang, "succeeded_bound", name=self._binding_name(binding),
                                              to=str(result.get("pane_name") or pane_id)),
                               buttons=unlink_buttons(lang), typed_hint=hint)
-            return
+            return True
         if pane_id != binding.pane_id:
             await run_in_db_thread(self.store.rename_pane, binding.pane_id, pane_id)
             await self._changed()
@@ -3127,14 +3183,28 @@ class ChannelManager:
         if result.get("paid"):
             await self._reply(msg, wake.text(lang, "woke_paid"))
         await self._deliver_kept(msg, current, pane_id, lang)
+        return True
 
-    @staticmethod
-    def _card_location(msg: InboundMessage) -> Location:
+    def _card_location(self, msg: InboundMessage) -> Location | None:
         """Where a card only the user may answer goes: this chat when it is a direct one,
-        else (Telegram) the sender's own direct chat, so the press counts as theirs."""
-        if msg.is_direct or msg.platform != "telegram":
+        else the sender's own direct chat, so the press counts as theirs (on Telegram its id
+        is theirs; on Discord and Slack the one remembered with them as its sender, None
+        until they have written to the bot in private)."""
+        if msg.is_direct or msg.platform not in USER_PLATFORMS:
             return Location(msg.platform, msg.account, msg.chat_id, msg.thread_id, "")
-        return Location(msg.platform, msg.account, msg.sender_id, "", "")
+        if msg.platform == "telegram":
+            return Location(msg.platform, msg.account, msg.sender_id, "", "")
+        adapter = self._adapters.get((msg.platform, msg.account))
+        chats = self.store.chats(msg.platform, _bot_key(adapter)) if adapter is not None else []
+        chat = next((c for c in chats if msg.sender_id and _direct_sender(msg.platform, c) == msg.sender_id), None)
+        return Location(msg.platform, msg.account, str(chat["chat_id"]), "", "") if chat is not None else None
+
+    async def _no_card_chat(self, msg: InboundMessage, lang: str) -> bool:
+        """True, said, when a card for ``msg`` has no chat where its press would count."""
+        if self._card_location(msg) is not None:
+            return False
+        await self._reply(msg, wake.text(lang, "dm_first"))
+        return True
 
     async def _ask_wake_scope(self, msg: InboundMessage, lang: str, *, key_confirmed: bool = False,
                               elsewhere: bool = False) -> bool:
@@ -3144,6 +3214,8 @@ class ChannelManager:
         if adapter is None or not adapter.capabilities.buttons:
             return False
         loc = self._card_location(msg)
+        if loc is None:
+            return False
         token = secrets.token_urlsafe(8)
         buttons = [(wake.text(lang, f"scope_{c}"), f"{WAKE_SCOPE_PREFIX}{token}:{c}")
                    for c in (*WAKE_SCOPE_CHOICES, "cancel")]
@@ -3170,11 +3242,13 @@ class ChannelManager:
             current = await self._card_binding(msg, binding, lang)
             if current is None:
                 return [{"id": i["id"], "ok": False, "error": "the chat is linked to another pane"} for i in items]
-            await self._wake(msg, current, lang, elsewhere=True)
-            return [{"id": i["id"], "ok": True} for i in items]
+            woke = await self._wake(msg, current, lang, elsewhere=True)
+            return [{"id": i["id"], "ok": woke} for i in items]
 
         name = self._binding_name(binding)
         loc = self._card_location(msg)
+        if loc is None:
+            return False
         decision = await change_gate.authorize(
             {"kind": "channel", "pane_id": binding.pane_id, "pane_name": name,
              "workspace": binding.workspace_path},
@@ -3197,11 +3271,13 @@ class ChannelManager:
             current = await self._card_binding(msg, binding, lang)
             if current is None:
                 return [{"id": i["id"], "ok": False, "error": "the chat is linked to another pane"} for i in items]
-            await self._wake(msg, current, lang, fresh=fresh, restore=restore, key_confirmed=True)
-            return [{"id": i["id"], "ok": True} for i in items]
+            woke = await self._wake(msg, current, lang, fresh=fresh, restore=restore, key_confirmed=True)
+            return [{"id": i["id"], "ok": woke} for i in items]
 
         name = self._binding_name(binding)
         loc = self._card_location(msg)
+        if loc is None:
+            return False
         decision = await change_gate.authorize(
             {"kind": "channel", "pane_id": binding.pane_id, "pane_name": name,
              "workspace": binding.workspace_path},
@@ -3215,10 +3291,16 @@ class ChannelManager:
         A scope wakes again with it; Cancel wakes nothing."""
         token, _, choice = msg.callback_data[len(WAKE_SCOPE_PREFIX):].rpartition(":")
         pending = self._wake_scopes.get(token)
-        if pending is None or pending[0] != msg.location_key() or not self.counts_as_user(msg):
+        lang = await self._lang()
+        if pending is None:
+            await self._reply(msg, notices.text(lang, "relay_expired"))
+            return
+        if pending[0] != msg.location_key() or not self.counts_as_user(msg):
+            # Answered where it was sent, by the user in person: say so, the card stays.
+            if self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+                await self._reply(msg, notice_text.text(lang, "press_in_private"))
             return
         del self._wake_scopes[token]
-        lang = await self._lang()
         if self._clock() - pending[2] > wake.SCOPE_CARD_TTL_S:
             await self._reply(msg, notices.text(lang, "relay_expired"))
             return
@@ -3228,6 +3310,7 @@ class ChannelManager:
         asked = pending[1]
         binding = self._binding_for(asked)
         if binding is None:
+            await self._reply(msg, wake.text(lang, "card_pane_changed"))
             return
         await self._wake(asked, binding, lang, fresh=choice == "fresh", restore=choice, key_confirmed=pending[3],
                          elsewhere=pending[4])
@@ -4253,6 +4336,25 @@ class ChannelManager:
             return []
         if not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
             return []
+        # A large file can take minutes to fetch: keep the chat's typing indicator up meanwhile.
+        pulse = (asyncio.ensure_future(self._typing_pulse(adapter, Location(
+                     msg.platform, msg.account, msg.chat_id, msg.thread_id)))
+                 if adapter.capabilities.typing else None)
+        try:
+            return await self._download_attachments(msg, pane_id, adapter, lang)
+        finally:
+            if pulse is not None:
+                pulse.cancel()
+
+    @staticmethod
+    async def _typing_pulse(adapter: Any, loc: Location) -> None:
+        while True:
+            with contextlib.suppress(Exception):
+                await adapter.send_typing(loc)
+            await asyncio.sleep(TYPING_EVERY_S)
+
+    async def _download_attachments(self, msg: InboundMessage, pane_id: str, adapter: Any,
+                                    lang: str) -> list[str]:
         root = self._seams.media_root()
         await self._prune_media(root)
         limit = media.human_size(media.INBOUND_MAX_BYTES)
@@ -4883,7 +4985,8 @@ class ChannelManager:
                 pane_id=pid, name=str((directory.get(pid) or {}).get("name") or fallback),
                 agent_key=agent, model=current, efforts=tuple(info.get("efforts") or ()),
                 models=model_menu.model_options(agent, current, list(info.get("known") or []),
-                                                running=str(info.get("running") or "")),
+                                                running=str(info.get("running") or ""),
+                                                offered=list(info.get("offered") or [])),
                 restarts=not (spec := vendor_registry.VENDORS.get(agent)) or not spec.live_model_switch,
             ))
         return rows
@@ -5333,9 +5436,12 @@ class ChannelManager:
     async def _account_command(self, msg: InboundMessage, binding: Binding, pane_id: str,
                                index: int | None) -> None:
         """``/account`` opens the menu (numbered lines where there are no buttons, the list
-        only in a group chat); ``/account <n>`` switches to row n at once (direct chat)."""
+        only in a group chat); ``/account <n>`` switches to row n at once (direct chat).
+        ``pane_id`` "": the bound pane is offline, so the binding's CLI and workspace
+        stand for it (every pane's account only, no "only this pane")."""
         lang = await self._lang()
-        info = await self._seams.account_menu(pane_id)
+        info = await (self._seams.account_menu(pane_id) if pane_id else self._seams.account_menu(
+            "", workspace_path=binding.workspace_path, agent_key=binding.agent))
         status = str(info.get("status") or "")
         if status == "unsupported":
             agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
@@ -5356,8 +5462,10 @@ class ChannelManager:
             rows=rows, fixed_count=fixed if isinstance(fixed, int) and not isinstance(fixed, bool) else 0,
         )
         menu.agent_label = self._cli_label(menu.agent_key)
+        if not pane_id:
+            menu.offline_workspace = binding.workspace_path
         pane = info.get("pane")
-        if isinstance(pane, dict) and str(pane.get("name") or "").strip():
+        if pane_id and isinstance(pane, dict) and str(pane.get("name") or "").strip():
             menu.pane_name = str(pane["name"]).strip()
             menu.pane_fixed = pane.get("fixed") is True
             menu.pane_profile = str(pane.get("profileId") or "")
@@ -5449,12 +5557,14 @@ class ChannelManager:
         menu = press.menu
         binding = self._binding_for(msg)
         pane_id = self._seams.resolve_pane(binding.pane_id) if binding is not None else ""
+        # A menu opened for an offline pane switches by its CLI; that pane may still be offline.
+        offline = bool(menu.offline_workspace) and binding is not None
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         # The chat must still be a bound direct chat; the account must still be one the
         # menu's scope offers (not the one it runs on); a toggle or "follow again" only
         # where the menu showed it.
         action = press.action
-        if (not pane_id or self._kind_at(loc) != "direct" or action not in ("switch", "cancel", "scope", "follow")
+        if ((not pane_id and not offline) or self._kind_at(loc) != "direct" or action not in ("switch", "cancel", "scope", "follow")
                 or (action == "switch" and menu.scope != "pane"
                     and (press.value == menu.active_id or press.value not in {r.id for r in menu.rows}))
                 or (action == "switch" and menu.scope == "pane" and press.value not in {r.id for r in menu.targets()})
@@ -5492,8 +5602,9 @@ class ChannelManager:
             await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label, scope)))
 
         who = self._model_who(msg)
+        extra = self._offline_switch(menu, pane_id)
         if scope == "all":
-            result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled)
+            result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, **extra)
         else:
             result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, scope=scope)
         if str(result.get("status") or "") == "needs-window" and await self._account_confirm(
@@ -5518,7 +5629,7 @@ class ChannelManager:
             await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label, scope)))
 
         async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            extra: dict[str, Any] = {"live_is_current": menu.active_id}
+            extra: dict[str, Any] = {"live_is_current": menu.active_id, **self._offline_switch(menu, pane_id)}
             if scope != "all":
                 extra["scope"] = scope
             result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, **extra)
@@ -5528,10 +5639,17 @@ class ChannelManager:
 
         decision = await change_gate.authorize(
             {"kind": "channel", "pane_id": pane_id, "pane_name": menu.pane_name or self._pane_name(pane_id),
-             "workspace": self._seams.pane_workspace(pane_id)},
+             "workspace": self._seams.pane_workspace(pane_id) if pane_id else menu.offline_workspace},
             "account.switch", "", [{"id": target, "label": account_menu.mask_email(to_label)}],
             apply=apply, chat_ref=self._card_ref(msg, menu.lang), window=False)
         return decision.decision == "request"
+
+    @staticmethod
+    def _offline_switch(menu: account_menu.Menu, pane_id: str) -> dict[str, Any]:
+        """What switch_account needs, besides the pane, for a menu opened while it was offline."""
+        if pane_id or not menu.offline_workspace:
+            return {}
+        return {"agent_key": menu.agent_key, "workspace_path": menu.offline_workspace}
 
     @staticmethod
     def _card_ref(msg: InboundMessage, lang: str) -> dict[str, Any]:
@@ -5750,6 +5868,15 @@ class ChannelManager:
         await self._reply(msg, quick_menu.text(lang, "shares_failed", error=redact.redact_text(str(error))))
         return "failed", None
 
+    async def _revoke_all_here(self, msg: InboundMessage, lang: str) -> bool:
+        """Revoking every link is the user's own, in a direct chat with them:
+        True when ``msg`` is that; a group is told to use the direct chat."""
+        if self.counts_as_user(msg):
+            return True
+        if not msg.is_direct:
+            await self._reply(msg, quick_menu.text(lang, "revoke_all_dm_only"))
+        return False
+
     async def _share_command(self, msg: InboundMessage, command: str, arg: str) -> bool:
         """``/shares`` or ``/revoke``; False leaves the message to the usual pipeline."""
         from .. import share_links
@@ -5757,12 +5884,21 @@ class ChannelManager:
         if not self._shares_reachable(msg):
             return False
         lang = await self._lang()
+        if command == "revoke" and arg.lower() == "all" and not await self._revoke_all_here(msg, lang):
+            return True  # nothing is listed or revoked from here
         outcome, links = await self._share_call(msg, lang, share_links.list_links)
         if outcome != "ok":
             return outcome == "failed"
         live = share_cmds.active(links)
         if command == "shares":
             await self._share_list(msg, lang, live[:share_cmds.MAX_LISTED])
+            return True
+        if arg.lower() == "all":  # only in the user's direct chat (_revoke_all_here)
+            if not live:
+                await self._reply(msg, quick_menu.text(lang, "shares_empty"))
+                return True
+            await self._reply(msg, quick_menu.text(lang, "revoke_all_confirm", count=len(live)),
+                              self.share_buttons.confirm_all(msg.location_key(), lang))
             return True
         if not share_cmds.valid_prefix(arg):
             await self._reply(msg, quick_menu.text(lang, "revoke_usage"))
@@ -5946,7 +6082,9 @@ class ChannelManager:
         with no card waiting)."""
         from .. import change_gate, change_gate_text
 
-        if msg.text.strip().casefold() not in change_gate_text.RESEND_WORDS or not self.counts_as_user(msg):
+        # NFC: a resend word with diacritics ("gửi lại") typed in decomposed form still counts.
+        said = unicodedata.normalize("NFC", msg.text.strip()).casefold()
+        if said not in change_gate_text.RESEND_WORDS or not self.counts_as_user(msg):
             return False
 
         def here(ref: dict[str, Any]) -> bool:
@@ -6059,6 +6197,16 @@ class ChannelManager:
         if link_id is None:
             await self._reply(msg, quick_menu.text(lang, "shares_expired"))
             return True
+        if link_id in (share_cmds.REVOKE_ALL, share_cmds.KEEP_ALL) and not await self._revoke_all_here(msg, lang):
+            return True
+        if link_id == share_cmds.KEEP_ALL:
+            await self._reply(msg, quick_menu.text(lang, "revoke_all_kept"))
+            return True
+        if link_id == share_cmds.REVOKE_ALL:
+            outcome, _ = await self._share_call(msg, lang, share_links.revoke_all)
+            if outcome == "ok":
+                await self._reply(msg, quick_menu.text(lang, "revoke_all_done"))
+            return outcome != "unavailable"
         # Named from a fresh list: the title shown is the link's current one.
         outcome, links = await self._share_call(msg, lang, share_links.list_links)
         if outcome != "ok":
@@ -6127,32 +6275,48 @@ class ChannelManager:
                                prefer: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Where the card of a request no chat asked for goes: ``prefer`` (the chat
         the instruction came from), else a chat bound to the pane that asked, else
-        to the pane above it (and up), else the main bot's chat that last had a
-        message in. Each is taken only as a card chat (:meth:`_card_chat`).
+        to the pane above it (and up); else, when one of those is bound to a
+        main bot's group, the main bot's direct chat that last had a message in.
+        Each is taken only as a card chat (:meth:`_card_chat`). No other chat:
+        only a related one takes the card (2026-12-17: a pane no chat was bound
+        to sent its card to another project's chat).
 
         The chat the instruction came from may be any bot's: the user is in it.
         A pane's chat (or the one above's) is taken only on the main bot: a pane
         can be bound to a client's bot, whose direct chat is the client's, and no
         bot is marked as the user's own -- Navide does not sort people into
         owners, so the main bot is the one bot known to be the user's. None:
-        only the window shows it. An outside tool has no pane: the main bot's
-        straight away."""
-        if prefer and prefer.get("channel"):
-            at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
+        only the window shows it, as for an outside tool, which has no pane. A
+        pairing knock (actor kind "chat") has no pane either: the main bot's
+        chat that last had a message in.
+
+        Asked from a chat (``prefer``), the card stays on that chat's platform:
+        only its main bot's direct chats, never another platform's (2026-12-17,
+        the user's choice). With no ``prefer``, any platform's, as in 0.2.57."""
+        platform = str(prefer.get("channel") or "") if prefer else ""
+        if platform:
+            at = Location(platform, str(prefer.get("account") or DEFAULT_ACCOUNT),
                           str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
             if self._card_chat(at):
                 return dict(prefer)
-        mains = [b for b in self._main_bot_chats() if self._card_chat(b.location())]
+        mains = [b for b in self._main_bot_chats()
+                 if (not platform or b.platform == platform) and self._card_chat(b.location())]
         directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
         cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""
         seen: set[str] = set()
+        in_group = False  # a main bot's group is bound up the chain
         while cur and cur not in seen:
             seen.add(cur)
             mine = next((b for b in mains if self._seams.resolve_pane(b.pane_id) == cur), None)
             if mine is not None:
                 return self._chat_ref(mine)
+            in_group = in_group or any(b.account == DEFAULT_ACCOUNT and self._seams.resolve_pane(b.pane_id) == cur
+                                       and self._chat_kind(b) == "group" for b in self.store.bindings())
             cur = str((directory.get(cur) or {}).get("spawned_by") or "")
-        if not mains:
+        # A chat's own knock (someone asking a bot to let them in) belongs to no pane;
+        # a pane bound to a main bot's group, where the card cannot go, is that bot's.
+        # Either: the main bot's direct chat that last had a message in, as in 0.2.57.
+        if (actor.get("kind") != "chat" and not in_group) or not mains:
             return None
 
         def recency(b: Binding) -> int:
@@ -6269,10 +6433,11 @@ class ChannelManager:
                 log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
     async def notify_webhook_paused(self, *, trigger_id: str, name: str, kind: str, count: int,
-                                    weak_key: bool) -> int:
+                                    weak_key: bool, workspace: str = "") -> int:
         """A webhook turned off for a flood of requests (webhook_service.pause_for_burst), to
-        the main bot's direct chats with Reopen; a GitHub trigger whose secret only file
-        permissions protect says so, and pressing Reopen is the acknowledgement."""
+        the direct chats bound to a pane of the trigger's ``workspace``, with Reopen; none:
+        only the window shows it (never the main bot's). A GitHub trigger whose secret only
+        file permissions protect says so, and pressing Reopen is the acknowledgement."""
         from ..change_gate_text import clean
 
         lang, name = await self._lang(), clean(name)
@@ -6282,15 +6447,14 @@ class ChannelManager:
         if weak_key:
             text += "\n" + notice_text.text(lang, "webhook_weak_key")
             kept += "\n" + notice_text.text(lang, "webhook_weak_key_late")
-        return await self._send_notice(self._main_bot_chats(), text,
+        return await self._send_notice(self._workspace_chats(workspace), text,
                                        [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice",
                                        kept_text=kept)
 
     def _user_dms_for(self, pane_id: str) -> list[Location]:
         """Where a notice an agent caused goes, by place, not by who the user is: the
-        direct chats bound to ``pane_id`` or to the pane that opened it; failing that,
-        the main bot's direct chat a message last came in on, if its sender is still on the
-        allowlist. Groups never."""
+        direct chats bound to ``pane_id`` or to the pane that opened it. None bound: no
+        chat (only a related one hears it). Groups never."""
         parent = next((str(p.get("spawned_by") or "") for p in self._seams.pane_directory()
                        if str(p.get("pane_id") or "") == pane_id), "") if pane_id else ""
         want = {p for p in (pane_id, parent) if p}
@@ -6302,20 +6466,7 @@ class ChannelManager:
                 continue
             seen.add(key)
             out.append(b.location())
-        if out:
-            return out
-        latest: tuple[int, Location] | None = None
-        for (platform, account), adapter in self._adapters.items():
-            if account != DEFAULT_ACCOUNT:
-                continue
-            # Checked against who the direct chat is with (on Discord and Slack its id is a
-            # channel's); one whose sender is unknown or no longer allowed hears nothing.
-            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if _direct_sender(platform, c)
-                         and self.gate.is_allowed(platform, _direct_sender(platform, c), DEFAULT_ACCOUNT)), None)
-            if chat is not None and (latest is None or int(chat.get("last_seen") or 0) > latest[0]):
-                latest = (int(chat.get("last_seen") or 0),
-                          Location(platform, DEFAULT_ACCOUNT, str(chat["chat_id"]), "", str(chat.get("title") or "")))
-        return [latest[1]] if latest else []
+        return out
 
     async def notify_plan_in_review(self, pane_id: str, *, title: str, summary: str, html: bytes,
                                     stem: str) -> int:
@@ -6352,7 +6503,8 @@ class ChannelManager:
                     log.warning("channels: a plan PDF to %s failed: %s", loc.platform, exc)
         return sent
 
-    async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "") -> bool:
+    async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "",
+                               pane_id: str = "") -> bool:
         """An error the app showed (an error toast) or a window main stopped reloading, to
         the main bot's direct chats; the same error at most once per APP_ERROR_REPEAT_S."""
         # The chat sees a toast's own words (cleaned) only when it is one of APP_TOAST_KEYS and
@@ -6364,8 +6516,11 @@ class ChannelManager:
         if code != APP_RELOAD_GAVE_UP:
             log.info("channels: app error %s (%s): %s", code, report_key or "no key",
                      redact.redact_text(message[:2000]))
+        said, where = APP_TOAST_NOTICES.get(report_key, ("", "")) if code != APP_RELOAD_GAVE_UP else ("", "")
+        if where == "told":
+            return False
         plain = bool(shown) and report_key in APP_TOAST_KEYS and locale == await self._lang()
-        key = (code, shown if plain else "")
+        key = (code, f"{said}@{pane_id}" if where == "pane" else said or (shown if plain else ""))
         now = self._clock()
         self._app_errors = {k: t for k, t in self._app_errors.items() if now - t < APP_ERROR_REPEAT_S}
         if key in self._app_errors:
@@ -6373,6 +6528,14 @@ class ChannelManager:
         self._app_errors[key] = now
         if code == APP_RELOAD_GAVE_UP:
             await self.notify_main_bot("app_reload_gave_up")
+        elif where == "pane":
+            if pane_id:
+                parent = next((str(p.get("spawned_by") or "") for p in self._seams.pane_directory()
+                               if str(p.get("pane_id") or "") == pane_id), "")
+                await self._notify_pane_chats(notices.text(await self._lang(), said), pane_id,
+                                              self._seams.pane_workspace(pane_id), parent)
+        elif said:
+            await self.notify_main_bot(said)
         else:
             await self.notify_main_bot("app_error", message=shown) if plain else await self.notify_main_bot(
                 "app_error_unclear")
@@ -6636,8 +6799,11 @@ class ChannelManager:
         lang = await self._lang()
         agent, _, profile_id = target.partition(":")
         opened = await identity_notice.request_sign_in(agent, profile_id) if agent and profile_id else False
-        await self._reply(msg, quick_menu.text(
-            lang, "identity_relogin_started" if opened else "identity_relogin_no_window"))
+        if not opened and not identity_notice.account_known(agent, profile_id):
+            key = "identity_relogin_no_account"  # removed since the notice: no window would help
+        else:
+            key = "identity_relogin_started" if opened else "identity_relogin_no_window"
+        await self._reply(msg, quick_menu.text(lang, key))
 
     async def notify_update_ready(self, version: str) -> None:
         """The main bot's direct chats: an update is downloaded, with a button that
@@ -6759,8 +6925,7 @@ class ChannelManager:
             if out.get("error") == "unavailable":
                 await self._reply(msg, quick_menu.text(lang, "resource_reclaim_unavailable"))
             else:
-                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_failed",
-                                                       error=str(out.get("error") or "?")))
+                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_failed"))
             return
         count = int(out.get("count") or 0)
         if count == 0:
@@ -6774,30 +6939,39 @@ class ChannelManager:
             await self._reply(msg, question, buttons)
 
     async def _resource_reclaim_answer(self, msg: InboundMessage, ok: bool) -> None:
-        """OK or Cancel on the question: the notice gets its button back; only OK reclaims."""
+        """OK or Cancel on the question. OK reclaims: once panes were reclaimed the notice
+        says so and keeps no button; otherwise (and on Cancel) it gets its button back."""
         lang = await self._lang()
-        restored = await self._resource_reclaim_edit(
-            msg, "", [[(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]])
-        if ok:
-            await self._resource_reclaim_press(msg)
-        elif not restored:
-            await self._reply(msg, quick_menu.text(lang, "resource_reclaim_cancelled"))
+        button = [[(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]]
+        if not ok:
+            if not await self._resource_reclaim_edit(msg, "", button):
+                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_cancelled"))
+            return
+        text, done = await self._resource_reclaim_press(msg)
+        if done:
+            if not await self._resource_reclaim_edit(msg, text, []):
+                await self._reply(msg, text)
+            self._reclaim_notices.pop(Location(msg.platform, msg.account, msg.chat_id, msg.thread_id).key(), None)
+            return
+        await self._resource_reclaim_edit(msg, "", button)
+        await self._reply(msg, text)
 
-    async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
+    async def _resource_reclaim_press(self, msg: InboundMessage) -> tuple[str, bool]:
+        """Reclaim the idle panes now: what the chat is told, and whether any were."""
         from .. import resource_monitor
 
         lang = await self._lang()
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
         names = [str(n) for n in result.get("reclaimed") or []]
         if result.get("ok") and names:
-            text = quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names))
-        elif result.get("ok"):
-            text = quick_menu.text(lang, "resource_reclaim_none")
-        elif result.get("error") == "unavailable":
-            text = quick_menu.text(lang, "resource_reclaim_unavailable")
-        else:
-            text = quick_menu.text(lang, "resource_reclaim_failed", error=str(result.get("error") or "?"))
-        await self._reply(msg, text)
+            return quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), True
+        if result.get("ok"):
+            return quick_menu.text(lang, "resource_reclaim_none"), False
+        if result.get("error") == "unavailable":
+            return quick_menu.text(lang, "resource_reclaim_unavailable"), False
+        # Its reason is the reclaimer's own word ("busy") or an exception's text: never shown.
+        key = "resource_reclaim_busy" if result.get("error") == "busy" else "resource_reclaim_failed"
+        return quick_menu.text(lang, key), False
 
     async def notify_mcp_never_connected(self, pane: str, pane_id: str = "", workspace_path: str = "",
                                          parent_pane_id: str = "") -> None:
@@ -6832,6 +7006,11 @@ class ChannelManager:
                                  buttons: list[tuple[str, str]] | None = None, *,
                                  keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
         """Returns how many chats it reached."""
+        chats = self._pane_chats(pane_id, workspace_path, parent_pane_id)
+        return await self._send_notice(chats, text, buttons, "a pane notice", keep=keep, kept_text=kept_text)
+
+    def _pane_chats(self, pane_id: str, workspace_path: str, parent_pane_id: str) -> list[Binding]:
+        """The direct chats bound to the pane, its commander or its workspace, each once."""
         parent = self._seams.resolve_pane(parent_pane_id) if parent_pane_id else ""
         seen: set[str] = set()
         chats: list[Binding] = []
@@ -6845,7 +7024,7 @@ class ChannelManager:
                 continue
             seen.add(chat)
             chats.append(b)
-        return await self._send_notice(chats, text, buttons, "a pane notice", keep=keep, kept_text=kept_text)
+        return chats
 
     async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
                            what: str, *, keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
@@ -6919,10 +7098,12 @@ class ChannelManager:
             if (agent_key == account_menu.SWITCH_AGENT and not needs_login and adapter.capabilities.buttons
                     and loc.platform == "telegram"):
                 # A Telegram direct chat's id is its one person's id: the menu's owner.
+                # It lasts as long as the other notice buttons: a press is re-checked against
+                # the live account, so after a later switch it only says it is out of date.
                 menu = self.accounts.create(
                     location_key=loc.key(), sender_id=loc.chat_id, lang=lang, agent_key=agent_key,
                     active_id=to_id,
-                    rows=[from_row, to_row],
+                    rows=[from_row, to_row], ttl=notice_buttons.TTL_S,
                 )
                 rows = self.accounts.render_single(menu, from_id, account_menu.text(lang, "switch_back", to=shown_from))
                 buttons = [row[0] for row in rows]
@@ -7380,6 +7561,20 @@ class ChannelManager:
         finally:
             self._awaiting_busy.discard(pane_id)
 
+    async def relay_pane_menu(self, pane_id: str, loc: Location) -> None:
+        """The menu a pane is parked on, sent to ``loc`` as the card a chat's own run gets
+        (_post_awaiting), for a pane no run from a chat watches: a rescue notice's pane,
+        which neither Bring back nor a reclaim can move off a menu only the user answers."""
+        if self._seams.pane_state(pane_id).get("display_status") == "awaiting":
+            await self._post_awaiting(pane_id, loc)
+
+    async def relay_pane_menu_to_chats(self, pane_id: str, workspace_path: str, parent_pane_id: str) -> None:
+        """relay_pane_menu to the first chat a pane notice reaches (_notify_pane_chats):
+        one card, since a pane keeps one live answer request (_retire_relay)."""
+        chats = self._pane_chats(pane_id, workspace_path, parent_pane_id)
+        if chats:
+            await self.relay_pane_menu(pane_id, chats[0].location())
+
     async def _follow_up(self, pane_id: str, loc: Location, child: str) -> None:
         """After an answer, relay the pane's next prompt even with no run probing it."""
         await asyncio.sleep(AWAITING_PROBE_EVERY_S)
@@ -7622,6 +7817,18 @@ class ChannelManager:
                                      **({} if usable else {"needs_approval": True})})
             if not pane["exists"]:
                 entry["orphans"].append(b.pane_id)
+        for b in self.store.group_chat_bindings():
+            entry = bot(b.platform, b.account)
+            chat = entry["chats"].setdefault(b.chat_id, {
+                "chat_id": b.chat_id, "title": "", "kind": "",
+                "supports_topics": bool(b.thread_id), "bindings": []})
+            group = self.group_chats.chat_now(b.group_chat_id)
+            usable = self._chat_usable(b.platform, b.account, b.chat_id, chat["kind"])
+            # A group chat's row: unbound from here like a pane's (unbind_many takes its id).
+            chat["bindings"].append({**b.public(), "created_at": b.created_at, "pane": {
+                "exists": True, "name": group.name if group is not None else b.title, "qualified_name": "",
+                "workspace_path": group.workspace if group is not None else "", "display_status": "",
+                "agent_key": ""}, **({} if usable else {"needs_approval": True})})
         return {"ok": True, "bots": [{**v, "chats": list(v["chats"].values())} for v in bots.values()]}
 
     async def unbind_many(self, pane_ids: list[str]) -> dict[str, Any]:
@@ -7633,6 +7840,10 @@ class ChannelManager:
         try:
             for pane_id in pane_ids:
                 try:
+                    if pane_id.startswith(GROUP_CHAT_PANE_PREFIX):
+                        res = await self.group_chats.unbind(pane_id.removeprefix(GROUP_CHAT_PANE_PREFIX))
+                        results.append({"pane_id": pane_id, "ok": True, "removed": bool(res.get("removed"))})
+                        continue
                     res = await self.unbind(pane_id, pane_name=names.get(self._seams.resolve_pane(pane_id), ""))
                     results.append({"pane_id": pane_id, "ok": True, "removed": bool(res.get("removed"))})
                 except Exception as exc:  # noqa: BLE001 — one bad row must not stop the rest

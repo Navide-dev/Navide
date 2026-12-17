@@ -82,6 +82,7 @@ from .log_readers import (
     TokenUsage,
 )
 from .log_readers.attribution import Attribution
+from .log_readers.base import FULL_OUTPUT
 from .log_readers.claude import encode_claude_cwd
 from .credential_vault import CredentialVault
 from .db_executor import run_in_db_thread
@@ -799,6 +800,20 @@ def plans_handoff_claimed(duty: str) -> bool:
     )
 
 
+def plans_agent_method_offered(method: str) -> bool | None:
+    """Whether the running Plans package offers ``method`` to agents, as an
+    authenticated Host session registered it. None when no Host session says
+    (none registered, or its Plans backend is not up): the call itself then
+    finds out, as it always has."""
+    said = [
+        session.plans_agent_methods for session in list(_SESSIONS)
+        if not session.dead and session.host_authenticated and session.plans_agent_methods is not None
+    ]
+    if not said:
+        return None
+    return any(method in methods for methods in said)
+
+
 def navide_window_proof_matches(challenge: str, proof: Any) -> bool:
     """Whether `proof` answers this connection's window challenge: main
     returns HMAC-SHA256(host token, "navide-window/v2\\0" + challenge) to its
@@ -893,6 +908,9 @@ class Session:
         self.disabled_plugins: frozenset[str] = frozenset()
         # Plans duties a first-party Plans package took over (plans_handoff).
         self.plans_handoff: frozenset[str] = frozenset()
+        # The agent methods the running Plans package offers, as the Host
+        # registered them (plans_agent_methods); None: the Host did not say.
+        self.plans_agent_methods: frozenset[str] | None = None
         # Set by `ui.invoke.ready`: only a main window runs the UI action bus,
         # while plugin, editor and manager windows share this server and never
         # answer a ui.invoke.request. unicast_any picks among these alone, the
@@ -1352,6 +1370,32 @@ def _cancel_pane_unregister(pane_id: str) -> None:
     handle = _PENDING_UNREGISTERS.pop(pane_id, None)
     if handle:
         handle.cancel()
+
+
+async def release_replaced_panes(pane_id: str, former_pane_ids: list[str]) -> list[str]:
+    """Hand a rebuilt pane the sessions its predecessors' exited CLIs held.
+
+    A rebuild resumes the old pane's session under a new pane id. When the old
+    CLI already exited, its claim only waits out the grace period above, and
+    meanwhile Codex's confirmed bind refuses the session as another pane's: the
+    new pane never learned its session and never saw a turn end. Release such a
+    claim now and retry the new pane's pending Codex start. A former id with no
+    pending release keeps its claim: its CLI still runs (a reload or detach).
+    Returns the former ids released."""
+    released: list[str] = []
+    for former in former_pane_ids:
+        handle = _PENDING_UNREGISTERS.pop(former, None)
+        if handle is None:
+            continue
+        handle.cancel()
+        attribution.unregister_pane(former)
+        forget_pane_live_sessions(former)
+        released.append(former)
+    if released:
+        for token, term in _live_codex_hook_terms().items():
+            if term.pane_id == pane_id:
+                await _retry_codex_session_start(token)
+    return released
 
 
 async def _active_emit(event: dict[str, Any] | bytes) -> None:
@@ -2829,7 +2873,8 @@ def _fold_history(
             kept = []
             for step in reversed(steps):
                 size += sum(len(str(v)) for v in step.values())
-                if size > _HISTORY_STEPS_MAX_CHARS and kept:
+                # One step read whole (FULL_OUTPUT) may be among the earliest.
+                if size > _HISTORY_STEPS_MAX_CHARS and kept and not FULL_OUTPUT.get():
                     turn["steps_dropped"] = len(steps) - len(kept)
                     break
                 kept.append(step)
@@ -2966,7 +3011,7 @@ async def record_rich_turn(
 async def scan_session_history(
     *, pane_id: str, before: int | None = None, limit: int = 50,
     full: bool = False, index: int | None = None, started_at: str = "", prompt: str = "",
-    record: bool = False, workspace_path: str = "", offset: int | None = None,
+    record: bool = False, workspace_path: str = "", offset: int | None = None, tool_id: str = "",
 ) -> dict[str, Any]:
     """A pane's recent turns read back from its CLI's own conversation log,
     for `rich.history` (the rich output view's backfill after a window opens).
@@ -3093,6 +3138,14 @@ async def scan_session_history(
     def _matches(turn: dict[str, Any]) -> bool:
         return (not started_at or turn["started_at"] == started_at) and (not prompt or turn["prompt"] == prompt)
 
+    def _pick(turn: dict[str, Any]) -> str | None:
+        """What a full read returns of the turn: its reply, or with
+        ``tool_id`` the output of that call (None: no such call in it)."""
+        if not tool_id:
+            return turn["reply"]
+        return next((str(s.get("output") or "") for s in turn.get("steps") or []
+                     if s.get("kind") == "tool_result" and s.get("id") == tool_id), None)
+
     def _span_full(path: Path) -> dict[str, Any] | None:
         """_find_history_turn's choice, read from the log's end: the turn
         that opens at byte ``index`` when it is the one named, else the
@@ -3107,7 +3160,7 @@ async def scan_session_history(
                     # A later turn has opened (or the log ends): this one is whole.
                     if len(turns) > 1 or end >= size:
                         if turns and turns[0]["index"] == index and _matches(turns[0]):
-                            return {"index": index, "reply": turns[0]["reply"]}
+                            return {"index": index, "reply": _pick(turns[0])}
                         break
                     width *= _HISTORY_TAIL_GROWTH
             if not started_at:
@@ -3118,17 +3171,22 @@ async def scan_session_history(
 
             turns, _start = _tail(path, fh, size, reply_max=None, enough=lambda ts: latest(ts) is not None)
             hit = latest(turns)
-            return None if hit is None else {"index": hit["index"], "reply": hit["reply"]}
+            return None if hit is None else {"index": hit["index"], "reply": _pick(hit)}
 
     def _scan_full() -> dict[str, Any] | None:
         path = _resolve_session_log(reader, workspace_path, session_id, session_file)
         if path is None:
             raise FileNotFoundError(session_id)
-        if spans:
-            return _span_full(path)
-        turns = _fold_history(_events(path), reply_max=None)
-        at = _find_history_turn(turns, index, started_at, prompt)
-        return None if at is None else {"index": at, "reply": turns[at]["reply"]}
+        # Set on this worker thread: the parse below runs here.
+        whole = FULL_OUTPUT.set(bool(tool_id))
+        try:
+            if spans:
+                return _span_full(path)
+            turns = _fold_history(_events(path), reply_max=None)
+            at = _find_history_turn(turns, index, started_at, prompt)
+            return None if at is None else {"index": at, "reply": _pick(turns[at])}
+        finally:
+            FULL_OUTPUT.reset(whole)
 
     if full:
         try:
@@ -3140,6 +3198,8 @@ async def scan_session_history(
             return {"ok": False, "error": "scan-failed", "detail": str(err)}
         if found_turn is None:
             return {"ok": False, "error": "turn-missing"}
+        if found_turn["reply"] is None:
+            return {"ok": False, "error": "step-missing"}
         return {"ok": True, "pane_id": pane_id, "session_id": session_id, **_full_segment(found_turn, offset)}
 
     def _cached(key: tuple, make: Callable[[], Any]) -> Any:
@@ -3766,8 +3826,16 @@ async def _start_log_watcher() -> None:
         from .claude_login_migration import run_at_startup
 
         await run_at_startup(credential_vault, cli_profiles_store)
+        # The same for codex and kimi: one config home per account.
+        from . import account_home_migration
+
+        await account_home_migration.run_at_startup(credential_vault, cli_profiles_store)
 
     asyncio.create_task(_promote_then_single_login())
+
+    # A stopped failover run waiting for the first spent account to reset
+    # keeps waiting across the restart.
+    quota_failover.restore_reset_waits()
 
     # One-time: erase what the removed portable-credential feature left on a
     # machine that used it. No vault call where it was never used.
@@ -4451,6 +4519,13 @@ _TOOL_KEYED_EVENTS = frozenset({"permission_request", "post_tool_use", "post_too
 # can land after Stop: they only release a permission hold and must never count
 # as the agent working, or a finished pane would read as mid-turn again.
 _TOOL_RESULT_EVENTS = frozenset({"post_tool_use", "post_tool_use_failure"})
+#: Notification types that block the turn until the user answers (the renderer's
+#: AWAITING_NOTIFICATION_TYPES in lib/cliAwaitingInput.ts): the only ones that are
+#: turn activity. Every other type only reports.
+_AWAITING_NOTIFICATIONS = frozenset({
+    "permission_prompt", "worker_permission_prompt", "elicitation_dialog",
+    "elicitation_url_dialog", "agent_needs_input",
+})
 
 
 # Tools whose answer is written into their input (AskUserQuestion's `answers`,
@@ -4779,7 +4854,15 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # cli_get_status would show a finished pane as active, with no turn text.
     # The broadcast below still carries it for the renderer to judge. A tool
     # result is left out for the same reason: it can arrive after Stop.
-    if pane_id and notification_type != "idle_prompt" and event_kind not in _TOOL_RESULT_EVENTS:
+    # Any other Notification that asks the user nothing (push_notification,
+    # agent_completed, ...) is no work either, and can land right after Stop too
+    # (12-17: a finished pane read as active for 30 minutes). Named in the log,
+    # being the rarer kind, so the next such pane says which one it was.
+    informational = event_kind == "notification" and notification_type not in _AWAITING_NOTIFICATIONS
+    if event_kind == "notification" and notification_type != "idle_prompt" and pane_id:
+        log.info("hook notification %r for pane %s", notification_type, pane_id)
+    if pane_id and notification_type != "idle_prompt" and not informational \
+            and event_kind not in _TOOL_RESULT_EVENTS:
         # The log-reader sink is not the only writer of _pane_activity any
         # more: for the hook vendors the Stop hook is the earliest and most
         # reliable end-of-turn signal there is, and cli_wait_idle could not see

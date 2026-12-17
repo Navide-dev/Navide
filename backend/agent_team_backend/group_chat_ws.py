@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, Callable
 
 from .group_chat_engine import GroupChatEngine, Seams
 from .group_chat_store import (
@@ -36,6 +36,9 @@ _TERMINAL_AGENT = "terminal"
 
 _ENGINE: GroupChatEngine | None = None
 _TICKER: asyncio.Task[None] | None = None
+#: Called with every event the engine emits, after the main windows have it (the
+#: channels bridge mirrors a bound chat's messages). Sync; must never raise.
+event_listeners: list[Callable[[dict[str, Any]], None]] = []
 
 
 # ── runtime seams ──────────────────────────────────────────────────────────
@@ -122,6 +125,11 @@ async def _emit(event: dict[str, Any]) -> None:
     body = dict(event)
     kind = str(body.pop("type"))
     await app.broadcast_main_windows(make_event(kind, body))
+    for listener in list(event_listeners):
+        try:
+            listener(event)
+        except Exception:  # noqa: BLE001 — a listener never breaks the chat
+            log.exception("group chat event listener failed")
 
 
 def engine() -> GroupChatEngine:

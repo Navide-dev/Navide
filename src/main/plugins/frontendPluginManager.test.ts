@@ -356,7 +356,6 @@ vi.mock('./pluginWebViewHost', async () => {
         },
         on: (event: string, listener: Listener) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]) },
         setWindowOpenHandler: () => {},
-        sendInputEvent: () => {},
         capturePage: async () => ({
           isEmpty: () => false,
           getSize: () => ({ width: 100, height: 50 }),
@@ -18017,6 +18016,58 @@ describe('agent capability requests the Host cannot serve', () => {
     } finally {
       warn.mockRestore()
       execute.mockRestore()
+    }
+  })
+
+  it('registers the agent methods of an available Plans backend, and withdraws them with it', async () => {
+    const mgr = new FrontendPluginManager()
+    const packageVersion = '1.0.0'
+    mgr.registerDescriptor({
+      id: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(), requires: ['fs'],
+      capabilityPolicy: manifestV2CapabilityPolicy({ system: ['fs'] }),
+      devUrl: '', entryFile: '/plugins/navide.plans/frontend/window/index.html', views: [],
+    }, { builtin: true })
+    mgr.registerBackendActivation({
+      pluginId: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(),
+      entryFile: '/plugins/navide.plans/backend/navide-plans', protocolVersion: 1, activation: 'startup',
+      approvedMethods: ['plans.list', 'plans.rename'], agentMethods: ['plans.rename', 'plans.list'],
+      approvedEvents: ['plans.changed'], approvedBridgePorts: ['filesystem'],
+    })
+    mgr.setCapabilityGrantResolver(() => ({ packageVersion, system: ['fs'], storage: true }))
+    mgr.setExecutionPolicyResolver(() => ({
+      policy: { schemaVersion: 1, mode: 'allowlist', system: ['fs'], shell: [] }, revision: 1, state: 'user',
+    }))
+    mgr.open(
+      asHost(new FakeBrowserWindow()),
+      { id: 'acme.agent-plans-methods', requires: ['terminal'], devUrl: '', entryFile: '/plugins/acme.agent-plans-methods/index.html' },
+      { x: 0, y: 0, width: 10, height: 10 },
+    )
+    mgr.setBackendHostToken('host-token')
+    mgr.setBackendWsUrl('ws://acme.agent-plans-methods')
+    const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+    socket.open()
+    const answered = new Set<string>()
+    const registrations = (): Array<{ features?: Record<string, unknown> }> => {
+      const sent = sentOf(socket).filter((message) => message.type === 'host.register')
+      for (const message of sent) {
+        if (answered.has(message.id)) continue
+        answered.add(message.id)
+        socket.receive({ id: message.id, type: 'host.register', ok: true, payload: { registered: true }, error: null, timestamp: '' })
+      }
+      return sent.map((message) => message.payload as { features?: Record<string, unknown> })
+    }
+    try {
+      expect(mgr.isPlansBackendAvailable()).toBe(true)
+      expect(mgr.plansAgentMethods()).toEqual(['plans.list', 'plans.rename'])
+      expect(registrations().at(-1)?.features?.plans_agent_methods).toEqual(['plans.list', 'plans.rename'])
+      await flush()
+      mgr.markPlansBackendUnavailable('child-unavailable')
+      await flush()
+      expect(mgr.plansAgentMethods()).toEqual([])
+      const last = registrations().at(-1)?.features ?? {}
+      expect('plans_agent_methods' in last).toBe(false)
+    } finally {
+      await mgr.closeBackendPlugins()
     }
   })
 

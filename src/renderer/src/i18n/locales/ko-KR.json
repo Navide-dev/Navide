@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "닫으면 이 CLI가 종료되고 터미널 기록이 사라져요. 닫을까요?",
       "minimize-tooltip": "사이드바로 최소화",
       "more-menu": {
-        "label": "pane 추가 제어"
+        "label": "pane 추가 제어",
+        "mute": "알림 끄기"
       },
       "muted-tooltip": "이 pane의 알림이 꺼져 있어요 — 클릭해서 켜기",
       "drag-to-tab-tooltip": "위의 탭으로 드래그하면 이 pane을 다른 탭으로 옮겨요",
@@ -799,8 +800,7 @@
         "unlimited": "턴 제한 없음",
         "is-default": "★ 기본 스킬",
         "send-once": "한 번 보내기"
-      },
-      "role-picker-tooltip": "이 pane의 역할 — 고르면 그 프롬프트를 실행 중인 CLI에 주입해요"
+      }
     },
     "prep": {
       "starting": "CLI 시작 중",
@@ -859,14 +859,11 @@
         "send-text": "보내기",
         "yes": "예",
         "no": "아니요",
-        "picked": "선택함: {label}"
+        "picked": "선택함: {label}",
+        "hint-menu": "옵션을 클릭하거나 ↑ ↓로 고르고 Enter로 확인, Esc로 취소합니다."
       },
       "live": {
-        "title": "실시간 화면",
-        "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다",
-        "expand": "화면 전체 보기",
-        "collapse": "줄이기",
-        "dismiss": "숨기기(화면이 바뀌면 다시 표시)"
+        "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다"
       },
       "steps": {
         "dropped": "화면을 가볍게 유지하려고 이 턴의 이전 단계는 생략했습니다.",
@@ -888,7 +885,24 @@
           "read": "파일 {count}개 읽음",
           "changed": "파일 {count}개 수정",
           "commands": "명령 {count}개 실행"
-        }
+        },
+        "full-output": "전체 출력 보기",
+        "full-output-loading": "전체 출력을 읽는 중…",
+        "full-output-failed": "전체 출력을 읽지 못했습니다. 다시 클릭해 재시도하세요.",
+        "thinking": "생각",
+        "thinking-redacted": "기록에 이 부분은 암호화되어 있어 표시할 수 없습니다.",
+        "take-over": "넘겨받기",
+        "take-over-title": "이 명령을 여기서 직접 조작",
+        "give-back": "돌려주기",
+        "take-over-hint": "키 입력은 터미널에서처럼 CLI로 바로 전달됩니다. 다른 곳을 클릭하면 돌려줍니다.",
+        "key-esc": "중단",
+        "key-ctrl-b": "백그라운드로",
+        "shot-open": "오른쪽에서 미리 보기",
+        "shots-title": "이번 차례의 화면",
+        "browser-card": "브라우저",
+        "browser-working": "실행 중",
+        "browser-done": "완료",
+        "browser-open": "브라우저 열기"
       },
       "your-prompt": {
         "show-all": "전체 보기",
@@ -902,7 +916,7 @@
         "continued": "계속함"
       },
       "progress": {
-        "title": "작업 중"
+        "screen-only": "이 CLI에는 읽을 수 있는 처리 기록이 없어 화면의 최신 내용을 보여 줍니다."
       },
       "model": {
         "default": "기본 모델",
@@ -911,6 +925,7 @@
         "title": "모델 전환",
         "wait": "이번 턴이 끝난 뒤 전환하세요",
         "used": "이 워크스페이스에서 사용한 모델",
+        "available": "사용 가능한 모델",
         "none": "아직 사용한 모델이 없습니다",
         "other": "다른 모델 이름 입력 후 Enter",
         "effort": "추론 강도",
@@ -920,6 +935,13 @@
         "error": "{model}(으)로 전환하지 못했습니다",
         "error-busy": "패널이 작업 중입니다. 이번 턴이 끝난 뒤 전환하세요",
         "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다"
+      },
+      "process": {
+        "title": "처리 과정",
+        "working": "처리 중",
+        "awaiting": "확인 대기",
+        "error": "오류",
+        "stopped": "중지됨"
       }
     },
     "routing": {
@@ -938,6 +960,10 @@
         "other": "지금은 사용할 수 없음"
       },
       "backup-toast": "“{pane}”({category})은(는) {skipped}을(를) 지금 사용할 수 없어 예비 {cli}(으)로 열었어요"
+    },
+    "favorite": {
+      "add": "즐겨찾기에 추가",
+      "remove": "즐겨찾기에서 제거"
     }
   },
   "action": {
@@ -1518,6 +1544,10 @@
         },
         "task-routing": {
           "summary": "작업 종류마다 사용할 CLI, 모델, 계정을 순서대로 정합니다."
+        },
+        "appearance-pane-text": {
+          "title": "창 텍스트",
+          "summary": "대화 텍스트와 코드·터미널의 크기, 글꼴, 색상."
         }
       },
       "no-results": "일치하는 설정이 없어요",
@@ -2414,7 +2444,7 @@
       "language-display": "표시 언어",
       "language-system": "시스템 따르기",
       "ui-scale": "인터페이스 크기",
-      "ui-scale-hint": "모든 창에서 텍스트, 아이콘, 간격 등 인터페이스 전체의 크기를 조정해요. 터미널과 편집기 글꼴 크기와는 별개이며, 그쪽은 자체 ⌘= / ⌘- 단축키를 써요.",
+      "ui-scale-hint": "모든 창에서 텍스트, 아이콘, 간격 등 인터페이스 전체의 크기를 조정해요. 패널과 편집기 글꼴 크기와는 별개이며, 서식 보기에서는 {keys}로 대화 글자를, 터미널과 편집기에서는 각자의 글꼴 크기를 조정해요.",
       "restore-windows": "창 복원",
       "restore-windows-hint": "마지막으로 종료할 때 열려 있던 작업 영역 창을 다시 열어요.",
       "restore-windows-label": "다음 실행 시 창 다시 열기",
@@ -2433,6 +2463,11 @@
       "resume-behavior-always": "항상 재개",
       "resume-behavior-never": "항상 새로 시작",
       "resume-behavior-ask": "매번 묻기",
+      "resume-menu-auto": "자동으로 깨울 때 이어가는 방식",
+      "resume-menu-auto-hint": "메시지, 예약 작업, 채팅으로 창을 깨웠을 때 \"요약에서 이어가기／전체 세션 이어가기\"를 물으면 어떻게 할지 정합니다. 직접 연 창은 항상 묻습니다.",
+      "resume-menu-auto-ask": "매번 묻기",
+      "resume-menu-auto-summary": "요약에서 자동으로 이어가기",
+      "resume-menu-auto-full": "전체 세션을 자동으로 이어가기",
       "restore-scope": "재개 범위",
       "restore-scope-hint": "항상 재개할 때 다시 열 CLI예요. CLI 하나, 현재 그리드 페이지, 활성 탭, 모든 CLI 또는 자동(마지막으로 닫을 때 실행 중이던 CLI) 중에서 고르세요.",
       "restore-scope-single": "CLI 하나",
@@ -2449,6 +2484,33 @@
         "dark-forest": "포레스트",
         "light": "라이트",
         "high-contrast": "고대비"
+      },
+      "pane-text-hint": "서식 보기에서는 {keys} 로 대화 텍스트를, 터미널 탭에서는 코드와 터미널 텍스트를 조절합니다. {reset} 은 기본값으로 되돌립니다.",
+      "pane-text-chat": "대화 텍스트",
+      "pane-text-chat-hint": "서식 보기의 대화와 실시간 화면.",
+      "pane-text-code": "코드와 터미널",
+      "pane-text-code-hint": "터미널 탭과 대화 속 코드.",
+      "pane-text-size": "크기",
+      "pane-text-smaller": "작게",
+      "pane-text-larger": "크게",
+      "pane-text-font": "글꼴",
+      "pane-text-font-default": "시스템 기본값",
+      "pane-text-font-other": "다른 글꼴…",
+      "pane-text-font-placeholder": "글꼴 이름 입력",
+      "pane-text-color": "글자 색",
+      "pane-text-code-color-hint": "CLI 자체의 색상 글자는 그대로 유지됩니다.",
+      "pane-text-background": "배경색",
+      "pane-text-follow-theme": "테마 따르기",
+      "pane-text-chat-sample": "네, 장바구니 페이지도 함께 확인할게요.",
+      "pane-text-label": {
+        "chat-size": "대화 글자 크기",
+        "chat-font": "대화 글꼴",
+        "chat-color": "대화 글자 색",
+        "chat-background": "대화 배경색",
+        "code-size": "코드·터미널 글자 크기",
+        "code-font": "코드·터미널 글꼴",
+        "code-color": "코드·터미널 글자 색",
+        "code-background": "코드·터미널 배경색"
       }
     },
     "roles": {
@@ -2979,7 +3041,7 @@
             }
           },
           "p3": "<em>종료할 때 업데이트 설치</em>는 일부러 기본값이 꺼짐이에요: <strong>설치하면 항상 앱이 다시 시작되므로</strong>, 꺼 두면 \"매번 직접 결정한다\"는 뜻이에요. 페이지에는 현재 버전, <em>업데이트 확인</em>, 확인 → 다운로드 → 설치 3단계 진행 표시가 있어요. 업데이트 채널 드롭다운은 현재 안정판만 제공하며 베타는 \"아직 사용할 수 없음\"으로 표시돼요.",
-          "p4": "상태 표시줄의 업데이트 배지는 <code>v{'{'}version{'}'} ready</code>, 다운로드 비율, <code>Update failed</code>, <code>Update check failed</code> 상태를 보여 줘요. <strong>공지 센터에서도 <em>다운로드</em>와 <em>다시 시작해서 설치</em>를 바로 제공해요</strong>(\"작업 영역 및 pane\" 주제의 6절 참고).",
+          "p4": "상태 표시줄의 업데이트 배지는 <code>v{'{'}version{'}'} ready</code>, <code>Update failed</code>, <code>Update check failed</code> 상태를 보여 줘요. 다운로드 비율은 종 아이콘 왼쪽의 진행 상황 영역에 표시되며, 열어서 <em>보기</em>를 누르면 이곳으로 돌아와요. <strong>공지 센터에서도 <em>다운로드</em>와 <em>다시 시작해서 설치</em>를 바로 제공해요</strong>(\"작업 영역 및 pane\" 주제의 6절 참고).",
           "h3": "분석기",
           "p5": "여기서 설정하는 것은 Navide가 pipeline의 의도를 읽는 데 쓰는 <strong>작은 로컬 모델</strong>이며, pane에서 쓰는 CLI agent와는 관계가 없어요. 세 부분으로 되어 있어요:",
           "analyzer": {
@@ -5188,12 +5250,12 @@
             "git": "Git 브랜치 이름이며, 커밋하지 않은 변경 사항이 있으면 <code>*</code>가 붙고, 이어서 원격보다 뒤처지고 앞선 정도가 <code>N↓ N↑</code>로 표시돼요(각각 0이 아닐 때만).",
             "backend": "<strong>백엔드 표시</strong> — 상태 표시등과 주소이며, 클릭할 수 있어요.",
             "resource": "<strong>리소스 표시</strong> — CPU와 메모리이며, pane이 실행 중일 때만 표시되고 클릭할 수 있어요.",
-            "update": "<strong>업데이트 배지</strong> — 새 버전 있음 / 다운로드 비율 / 다운로드 완료 후 재시작 대기 / 확인 실패이며, 클릭할 수 있어요."
+            "update": "<strong>업데이트 배지</strong> — 새 버전 있음 / 다운로드 완료 후 재시작 대기 / 확인 실패이며, 클릭할 수 있어요. 다운로드 중에는 진행 상황이 오른쪽 절반의 종 아이콘 왼쪽 진행 상황 영역에 표시돼요."
           },
           "h2": "오른쪽 절반: 진행 중인 작업",
           "right": {
-            "pipeline": "Pipeline 진행 상황, 예: <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ tidying token history… N file(s)</code> — 백그라운드 정리가 진행 중이에요.",
+            "pipeline": "Pipeline 진행 상황, 예: <code>Stage 2 / 5</code>. 종 아이콘 왼쪽의 진행 상황 영역에 표시되고, 승인을 기다리는 동안에는 어느 관문인지 알려 줘요.",
+            "tidying": "<code>tidying token history… N file(s)</code> — 백그라운드 정리가 진행 중이며, 종 아이콘 왼쪽의 진행 상황 영역에 표시돼요.",
             "leftover": "<code>⚠ N leftover</code> — 남은 고아 터미널 프로세스예요. 클릭하면 정리해요.",
             "disconnected": "<code>⚡ N conversation(s) may have been disconnected — click to recover</code> — 클릭하면 다시 연결 선택기가 열리고, <code>✕</code>를 누르면 무시해요.",
             "announcements": "<strong>📢 공지 배지</strong>와 버전 번호, 읽지 않은 수.",
@@ -5921,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>백그라운드에서 과거 token 사용량을 채우는 중</code>, <code>↻ token 기록 정리 중… 파일 N개</code>로 표시",
-              "where": "상태 표시줄 오른쪽 절반",
+              "name": "<code>백그라운드에서 과거 token 사용량을 채우는 중</code>, <code>token 기록 정리 중… 파일 N개</code>로 표시",
+              "where": "상태 표시줄 오른쪽 절반, 종 아이콘 왼쪽의 진행 상황 영역",
               "what": "표시 전용: 과거 사용량을 백그라운드에서 채우고 있어요. 따로 할 일은 없어요."
             },
             "leftover": {
@@ -7556,7 +7618,8 @@
       "other": "기타",
       "scheduler": "예약",
       "message-log": "메시지 기록",
-      "pipelines": "파이프라인"
+      "pipelines": "파이프라인",
+      "pane-text": "창 텍스트"
     },
     "p2p": {
       "title": "연결",
@@ -8241,7 +8304,8 @@
         "login-in-progress-error": "이 계정의 로그인이 아직 진행 중이에요. 먼저 로그인 pane을 완료하거나 닫으세요.",
         "account-dir-in-use-error": "실행 중인 pane {count}개가 이 계정의 전용 폴더를 사용하고 있어요. 계정을 삭제하기 전에 닫으세요.",
         "portable-removed-title": "‘자격 증명 붙여넣기’가 제거되었어요",
-        "portable-removed-text": "Navide는 더 이상 붙여넣은 자격 증명을 새 pane에 전달하지 않으며, 이 기기에 저장돼 있던 것도 업데이트 중에 지웠어요. 새 Claude pane은 이제 Claude 자체 로그인을 사용해요. 다른 계정일 수 있고, 그 계정의 사용량이 차감돼요."
+        "portable-removed-text": "Navide는 더 이상 붙여넣은 자격 증명을 새 pane에 전달하지 않으며, 이 기기에 저장돼 있던 것도 업데이트 중에 지웠어요. 새 Claude pane은 이제 Claude 자체 로그인을 사용해요. 다른 계정일 수 있고, 그 계정의 사용량이 차감돼요.",
+        "login-ends": "{days}일 후 만료"
       }
     },
     "color": {
@@ -8875,7 +8939,9 @@
     "remove-panes": "이 그룹의 CLI 제거({count})",
     "move-to-group": "다른 그룹으로 이동",
     "close-all-panes": "모든 pane 닫기",
-    "free-mode-untouched": "현재 작업 영역에만 적용됐어요. 다른 작업 영역의 pane {count}개는 그대로 두었어요."
+    "free-mode-untouched": "현재 작업 영역에만 적용됐어요. 다른 작업 영역의 pane {count}개는 그대로 두었어요.",
+    "favorites": "즐겨찾기",
+    "favorites-tooltip": "즐겨찾기한 pane만 보기"
   },
   "hint": {
     "pipelines-stored-locally": "작업 공간이 아니라 이 컴퓨터의 Navide 설정에 저장돼요. 다른 컴퓨터로 옮기려면 설정에서 설정 번들을 내보내세요.",
@@ -9221,6 +9287,7 @@
       },
       "excluded": {
         "current": "현재 계정",
+        "same-account": "현재 계정과 같은 계정",
         "signed-out": "로그인 안 됨",
         "expired": "로그인 만료",
         "login-pending": "로그인 중",
@@ -9393,7 +9460,20 @@
     "age-minutes": "{n}분",
     "age-hours": "{n}시간",
     "age-days": "{n}일",
-    "foreign-workspace": "다른 작업 영역"
+    "foreign-workspace": "다른 작업 영역",
+    "image-prev": "이전",
+    "image-next": "다음",
+    "browser": {
+      "title": "브라우저",
+      "working": "실행 중",
+      "done": "완료",
+      "taken": "직접 조작 중",
+      "stop": "중지",
+      "take-over": "넘겨받기",
+      "give-back": "돌려주기",
+      "live": "실시간 화면 · 매초 갱신",
+      "taken-hint": "이 페이지를 직접 조작하고 있습니다. \"돌려주기\"를 누르면 에이전트가 계속합니다"
+    }
   },
   "restore": {
     "dialog-title": "이전 session을 복원할까요?",
@@ -9978,6 +10058,7 @@
     "auto-switch-cancel": "대기 취소",
     "auto-switch-tag-queued": "대기 → {to}",
     "auto-switch-tag-next": "다음",
+    "auto-switch-tag-same": "같은 계정",
     "auto-switch-goto-accounts": "'계정' 페이지에서 상태와 전환 기록 보기 ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "전환",
@@ -10004,7 +10085,41 @@
     "api-key-chip": "API 키",
     "api-key-chip-tooltip": "이 패널은 API 키로 실행됩니다. 요금은 이 키로 청구됩니다.",
     "key-reopen": "다시 열기 ›",
-    "key-reopen-tooltip": "{account}(으)로 이 패널을 다시 열고 대화를 이어 갑니다"
+    "key-reopen-tooltip": "{account}(으)로 이 패널을 다시 열고 대화를 이어 갑니다",
+    "reset-at-weekday": "{date}({weekday}) {time} 초기화 ({city})",
+    "window-unlimited-note": "이 계정에는 5시간 한도가 없습니다",
+    "duration-hours": "{n}시간",
+    "duration-minutes": "{n}분",
+    "acct-resets-in": "{time} 후 초기화",
+    "acct-resets-at": "{date} {time} 초기화 ({city})",
+    "acct-recovers-in": "소진 · {time} 후 회복",
+    "acct-recovers-at": "소진 · {date} {time} ({city}) 회복",
+    "acct-used-up": "소진",
+    "acct-reset-passed": "초기화 시간이 지났습니다 · 회복되었을 것입니다",
+    "acct-reset-signed-out": "로그인하면 초기화 시간을 볼 수 있습니다",
+    "tz-city": {
+      "Asia-Taipei": "타이베이",
+      "Asia-Tokyo": "도쿄",
+      "Asia-Seoul": "서울",
+      "Asia-Shanghai": "상하이",
+      "Asia-Hong_Kong": "홍콩",
+      "Asia-Singapore": "싱가포르",
+      "Asia-Bangkok": "방콕",
+      "Asia-Ho_Chi_Minh": "호찌민",
+      "Asia-Kolkata": "콜카타",
+      "Asia-Dubai": "두바이",
+      "Europe-London": "런던",
+      "Europe-Paris": "파리",
+      "Europe-Berlin": "베를린",
+      "Europe-Madrid": "마드리드",
+      "Europe-Moscow": "모스크바",
+      "America-New_York": "뉴욕",
+      "America-Chicago": "시카고",
+      "America-Los_Angeles": "로스앤젤레스",
+      "America-Sao_Paulo": "상파울루",
+      "Australia-Sydney": "시드니"
+    },
+    "login-ends": "로그인이 {days}일 후 만료"
   },
   "onboard": {
     "step": {
@@ -10850,8 +10965,11 @@
       "search-placeholder": "이름, {'@'}핸들, id, pane, 작업 영역 검색",
       "search-empty": "일치하는 bot이 없어요",
       "search-clear": "지우기",
-      "bound-none": "연결된 pane이 없어요",
+      "bound-none": "연결된 pane이나 그룹 채팅이 없어요",
       "bound-many": "pane {n}개 ({workspaces})",
+      "bound-group": "그룹 채팅: {name}",
+      "bound-groups": "그룹 채팅 {n}개",
+      "bound-mixed": "pane {panes}개, 그룹 채팅 {groups}개",
       "flag-running": "작동 중",
       "flag-unbound": "연결 안 됨",
       "flag-pane-closed": "pane 닫힘",
@@ -10874,7 +10992,9 @@
       "section-chats": "채팅과 pane",
       "chats-empty": "아직 채팅이 없어요. bot이 연결되면 여기서 연결할 수 있어요.",
       "choose-platform": "새 bot의 플랫폼을 선택하세요.",
-      "remove-ask": "이 bot을 제거할까요? 이 bot으로 연결된 pane {n}개의 연결이 끊겨요."
+      "remove-ask": "이 bot을 제거할까요? 이 bot으로 연결된 pane {n}개의 연결이 끊겨요.",
+      "remove-ask-groups": "이 bot을 제거할까요? 이 bot으로 연결된 그룹 채팅 {n}개의 연결이 끊겨요.",
+      "remove-ask-mixed": "이 bot을 제거할까요? 이 bot으로 연결된 pane {panes}개와 그룹 채팅 {groups}개의 연결이 끊겨요."
     },
     "platform-summary": "bot {bots}개 · 채팅 {chats}개 · pane {panes}개 연결됨",
     "menu": {
@@ -10904,6 +11024,7 @@
       "batch-note": "채팅 {n}개에 각각 연결이 끊겼다고 알려요.",
       "partial": "{n}개를 해제하지 못했어요:",
       "bound-at": "{at}에 연결됨",
+      "group-chat": "그룹 채팅",
       "focus-no-window": "“{name}”이(가) 어떤 창에도 열려 있지 않아요.",
       "focus-failed": "pane으로 이동하지 못했어요: {error}"
     },
@@ -11007,6 +11128,10 @@
       "verbosity-minimal-hint": "이 컴퓨터에서 시작한 턴을 포함해 모든 턴의 결과와 확인 프롬프트도 보내요",
       "verbosity-standard-hint": "로컬에서 입력할 때 알리고, 진행 상황과 하위 pane의 전체 결과도 보내요",
       "verbosity-full-hint": "이 컴퓨터에서 입력한 내용, 모든 결과와 위임 텍스트까지 전부 채팅으로 보내요",
+      "group-verbosity-replies-hint": "결론과, 내가 말한 뒤 각 멤버의 첫 답변만 보내요.",
+      "group-verbosity-minimal-hint": "결론과 요약만 보내요. 멤버의 발언은 보내지 않아요.",
+      "group-verbosity-standard-hint": "각 멤버의 발언, Navide에서 입력한 메시지, 결론과 요약을 보내요.",
+      "group-verbosity-full-hint": "모두 보내요. 발언하지 않은 멤버, 시스템 메시지, 진행 구간 안내도 포함해요.",
       "redact-note": "미러링된 텍스트는 그대로 전송돼요. 가리기는 이 채널 bot의 자격 증명만 숨기며, 프롬프트나 결과에 있는 API 키 등 다른 비밀 정보는 숨기지 않아요.",
       "children": "하위 agent",
       "child-topic": "하위 agent 토픽"
@@ -11078,10 +11203,6 @@
   "guard": {
     "nav": "보안",
     "unavailable": "이 백엔드에서는 아직 Navide Guard를 사용할 수 없어요. 업데이트 후 Navide를 다시 시작하세요.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "위험도와 요청 주체에 따른 고정 규칙(AI가 아님)으로 위험한 CLI 동작을 멈추거나 먼저 물어봐요. 꺼져 있어도 터미널 명령 보호는 계속 작동해요."
-    },
     "counts": {
       "critical": "심각 {n}",
       "high": "높음 {n}",
@@ -11308,7 +11429,35 @@
     "error": {
       "generic": "문제가 발생했어요. 다시 시도하세요."
     },
-    "cancel": "취소"
+    "cancel": "취소",
+    "master": {
+      "title": "Guard 마스터 스위치",
+      "descOn": "켜져 있으면 아래 보호가 각자의 설정대로 동작하고, 끄면 모두 멈춰요. 이 컴퓨터에서만 바꿀 수 있어요. 꺼도 터미널 명령 보호는 계속 동작해요.",
+      "descOff": "꺼져 있어서 아래 보호가 모두 동작하지 않아요. 켜면 아래 설정대로 돌아와요. 꺼도 터미널 명령 보호는 계속 동작해요."
+    },
+    "commands": {
+      "title": "위험한 명령 검사",
+      "desc": "위험도와 요청 출처를 기준으로 고정 규칙(AI 아님)에 따라 위험한 CLI 동작을 막거나 먼저 확인을 요청해요."
+    },
+    "network": {
+      "title": "Navide 플러그인 네트워크",
+      "hint": "켠 Navide 플러그인은 선언한 호스트에만 연결할 수 있고, 다른 연결은 모두 거부하고 기록해요.",
+      "empty": "설정할 Navide 플러그인이 없어요."
+    },
+    "webhooks": {
+      "title": "Webhook 무인 실행",
+      "hint": "켠 트리거는 실행 중에 확인을 기다리지 않아요.",
+      "empty": "아직 Webhook 트리거가 없어요."
+    },
+    "place": {
+      "on": "켬",
+      "off": "끔",
+      "masterOff": "Guard 마스터 스위치가 꺼져 있어 지금은 동작하지 않아요",
+      "link": "Guard에서 설정"
+    },
+    "upgrade": {
+      "keptNetwork": "Navide 플러그인 네트워크 제한은 그대로 유지되고, 위험한 명령 검사는 꺼진 상태로 남아요. 설정 › 보안에서 바꿀 수 있어요."
+    }
   },
   "tour": {
     "progress": "{total}단계 중 {n}단계",
@@ -13071,7 +13220,6 @@
     "unattended": {
       "chip": "무인 실행",
       "title": "무인 실행",
-      "desc": "기본값은 꺼짐입니다. 이 트리거의 실행 패널은 권한 확인을 건너뜁니다. 켤 때 영향을 설명합니다.",
       "unsupported": "Windows에서는 아직 지원하지 않습니다.",
       "confirmTitle": "무인 실행을 켜기 전에",
       "skips": "에이전트가 권한 확인을 건너뜁니다. 도구 호출을 확인하는 사람이 없습니다.",
@@ -14013,6 +14161,8 @@
       "budget": "시간당 예산 (tokens)",
       "offline": "지휘가 오프라인일 때",
       "modes": "멤버별 수신 방식",
+      "channel": "메신저",
+      "channel-hint": "연결하면 여기의 발언이 그 채팅방에 표시되고, 거기서 보낸 메시지도 여기에 올라옵니다.",
       "delete": "채팅 삭제",
       "delete-confirm": "메시지 기록도 함께 삭제됩니다. 멤버 패널에는 영향이 없습니다.",
       "cancel": "취소",
@@ -14271,6 +14421,8 @@
     "minutes-ago": "{n}분 전",
     "error-failed": "실행하지 못했습니다.",
     "error-send": "보내지 못했습니다. 다시 시도하세요.",
+    "reason-plugin-update-required": "적용되지 않았습니다: Navide 플러그인 \"Plans\"를 업데이트해야 합니다. \"Navide 플러그인\" 페이지에서 업데이트한 뒤 다시 시도하세요.",
+    "reason-plugin-tool-unavailable": "적용되지 않았습니다: Navide 플러그인 \"Plans\"가 꺼져 있습니다. \"Navide 플러그인\" 페이지에서 켠 뒤 다시 시도하세요.",
     "open-document": "문서 열기"
   },
   "pipelineFlow": {
@@ -14322,6 +14474,34 @@
       "error": "전체 오류",
       "output": "출력",
       "summary": "요약"
+    }
+  },
+  "progressIsland": {
+    "heading": "진행 상황",
+    "running": "{count}개 진행 중",
+    "failedCount": "{count}개를 끝내지 못했어요",
+    "view": "보기",
+    "dismiss": "확인",
+    "close": "닫기",
+    "job": {
+      "updateRestart": "창 다시 여는 중 · {workspace}",
+      "backendRestart": "창 다시 여는 중",
+      "rebuild": "창 다시 빌드하는 중",
+      "rebuildDone": "창 {count}개를 다시 빌드했어요",
+      "rebuildFailed": "창 {count}개를 다시 빌드하지 못했어요",
+      "pluginInstall": "{name} 설치 중",
+      "pluginInstalled": "{name} 설치 완료",
+      "pluginInstallFailed": "{name}을(를) 설치하지 못했어요",
+      "skillUpload": "스킬 {name} 업로드 중",
+      "skillDownload": "스킬 {name} 다운로드 중",
+      "voiceModel": "음성 모델 다운로드 중",
+      "voiceModelDone": "음성 모델 다운로드 완료",
+      "voiceModelFailed": "음성 모델을 다운로드하지 못했어요",
+      "ollamaModel": "{name} 다운로드 중",
+      "ollamaModelDone": "{name} 다운로드 완료",
+      "ollamaModelFailed": "{name}을(를) 다운로드하지 못했어요",
+      "appUpdate": "업데이트 다운로드 중",
+      "appUpdateVersion": "v{version} 다운로드 중"
     }
   }
 }

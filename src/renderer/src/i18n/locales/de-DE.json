@@ -705,7 +705,8 @@
       "close-idle-confirm-body": "Beim Schließen wird diese CLI beendet und ihr Terminalverlauf verworfen. Schließen?",
       "minimize-tooltip": "In Seitenleiste minimieren",
       "more-menu": {
-        "label": "Weitere Bereichssteuerungen"
+        "label": "Weitere Bereichssteuerungen",
+        "mute": "Benachrichtigungen stummschalten"
       },
       "muted-tooltip": "Benachrichtigungen für diesen Bereich stummgeschaltet – zum Aufheben klicken",
       "drag-to-tab-tooltip": "Auf einen Tab oben ziehen, um diesen Bereich in einen anderen Tab zu verschieben",
@@ -799,8 +800,7 @@
         "unlimited": "Unbegrenzte Runden",
         "is-default": "★ Standard-Skill",
         "send-once": "Wird einmal gesendet"
-      },
-      "role-picker-tooltip": "Rolle dieses Bereichs – eine Auswahl fügt ihren Prompt in die laufende CLI ein"
+      }
     },
     "prep": {
       "starting": "CLI wird gestartet",
@@ -859,14 +859,11 @@
         "send-text": "Senden",
         "yes": "Ja",
         "no": "Nein",
-        "picked": "Gewählt: {label}"
+        "picked": "Gewählt: {label}",
+        "hint-menu": "Option anklicken oder mit ↑ ↓ wählen, Enter bestätigt, Esc bricht ab."
       },
       "live": {
-        "title": "Live-Bildschirm",
-        "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
-        "expand": "Ganzen Bildschirm zeigen",
-        "collapse": "Weniger zeigen",
-        "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
+        "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden"
       },
       "steps": {
         "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt.",
@@ -888,7 +885,24 @@
           "read": "{count} Datei gelesen | {count} Dateien gelesen",
           "changed": "{count} Datei geändert | {count} Dateien geändert",
           "commands": "{count} Befehl ausgeführt | {count} Befehle ausgeführt"
-        }
+        },
+        "full-output": "Ganze Ausgabe anzeigen",
+        "full-output-loading": "Ganze Ausgabe wird gelesen…",
+        "full-output-failed": "Die ganze Ausgabe ließ sich nicht lesen; zum erneuten Versuch klicken.",
+        "thinking": "Überlegung",
+        "thinking-redacted": "Das Protokoll speichert diesen Teil verschlüsselt, daher lässt er sich nicht anzeigen.",
+        "take-over": "Übernehmen",
+        "take-over-title": "Diesen Befehl direkt hier bedienen",
+        "give-back": "Zurückgeben",
+        "take-over-hint": "Tasten gehen direkt an die CLI, wie im Terminal. Klicke woanders hin, um zurückzugeben.",
+        "key-esc": "Unterbrechen",
+        "key-ctrl-b": "In den Hintergrund",
+        "shot-open": "In der Vorschau rechts zeigen",
+        "shots-title": "Bildschirme dieser Runde",
+        "browser-card": "Browser",
+        "browser-working": "Läuft",
+        "browser-done": "Fertig",
+        "browser-open": "Browser öffnen"
       },
       "your-prompt": {
         "show-all": "Alles anzeigen",
@@ -902,7 +916,7 @@
         "continued": "Weitergeführt"
       },
       "progress": {
-        "title": "In Arbeit"
+        "screen-only": "Diese CLI führt kein lesbares Protokoll, daher steht hier das Neueste von ihrem Bildschirm."
       },
       "model": {
         "default": "Standardmodell",
@@ -911,6 +925,7 @@
         "title": "Modell wechseln",
         "wait": "Zum Wechseln das Ende dieser Runde abwarten",
         "used": "In diesem Arbeitsbereich verwendete Modelle",
+        "available": "Verfügbare Modelle",
         "none": "Noch keine Modelle verwendet",
         "other": "Anderen Modellnamen eingeben, dann Enter",
         "effort": "Denkaufwand",
@@ -920,6 +935,13 @@
         "error": "Nicht zu {model} gewechselt",
         "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
         "error-unsupported": "Diese CLI kann {model} nicht verwenden"
+      },
+      "process": {
+        "title": "Ablauf",
+        "working": "In Arbeit",
+        "awaiting": "Wartet auf dich",
+        "error": "Fehler",
+        "stopped": "Gestoppt"
       }
     },
     "routing": {
@@ -938,6 +960,10 @@
         "other": "Derzeit nicht nutzbar"
       },
       "backup-toast": "„{pane}“ ({category}) wurde mit der Ersatz-CLI {cli} geöffnet, weil {skipped} derzeit nicht nutzbar ist"
+    },
+    "favorite": {
+      "add": "Zu Favoriten hinzufügen",
+      "remove": "Aus Favoriten entfernen"
     }
   },
   "action": {
@@ -1518,6 +1544,10 @@
         },
         "task-routing": {
           "summary": "Lege der Reihe nach fest, mit welcher CLI, welchem Modell und Konto jede Art von Aufgabe startet."
+        },
+        "appearance-pane-text": {
+          "title": "Bereichstext",
+          "summary": "Größe, Schrift und Farben von Gesprächstext sowie von Code und Terminal."
         }
       },
       "no-results": "Keine passenden Einstellungen",
@@ -2414,7 +2444,7 @@
       "language-display": "Anzeigesprache",
       "language-system": "Wie System",
       "ui-scale": "Oberflächenskalierung",
-      "ui-scale-hint": "Die gesamte Oberfläche – Text, Symbole und Abstände – in jedem Fenster skalieren. Unabhängig von den Schriftgrößen in Terminal und Editor, die ihre eigenen Tastenkombinationen ⌘= / ⌘- behalten.",
+      "ui-scale-hint": "Die gesamte Oberfläche – Text, Symbole und Abstände – in jedem Fenster skalieren. Unabhängig von den Schriftgrößen in Bereichen und Editor: {keys} ändert in der formatierten Ansicht den Gesprächstext, im Terminal und Editor jeweils deren eigene Größe.",
       "restore-windows": "Fenster wiederherstellen",
       "restore-windows-hint": "Die Arbeitsbereichsfenster wieder öffnen, die beim letzten Beenden geöffnet waren.",
       "restore-windows-label": "Fenster beim nächsten Start wieder öffnen",
@@ -2433,6 +2463,11 @@
       "resume-behavior-always": "Immer fortsetzen",
       "resume-behavior-never": "Immer neu starten",
       "resume-behavior-ask": "Jedes Mal fragen",
+      "resume-menu-auto": "Wenn ein Bereich automatisch geweckt wird",
+      "resume-menu-auto-hint": "Was passieren soll, wenn ein Bereich, der durch eine Nachricht, einen Zeitplan oder einen Chat geweckt wurde, fragt, ob er aus einer Zusammenfassung oder mit der ganzen Sitzung fortsetzen soll. Bereiche, die du selbst öffnest, fragen immer.",
+      "resume-menu-auto-ask": "Jedes Mal fragen",
+      "resume-menu-auto-summary": "Aus der Zusammenfassung fortsetzen",
+      "resume-menu-auto-full": "Ganze Sitzung fortsetzen",
       "restore-scope": "Umfang der Fortsetzung",
       "restore-scope-hint": "Welche CLIs bei „Immer fortsetzen“ wieder geöffnet werden. Zur Wahl stehen eine CLI, die aktuelle Grid-Seite, der aktive Tab, alle CLIs oder „Automatisch“ (die beim letzten Schließen liefen).",
       "restore-scope-single": "Eine CLI",
@@ -2449,6 +2484,33 @@
         "dark-forest": "Wald",
         "light": "Hell",
         "high-contrast": "Hoher Kontrast"
+      },
+      "pane-text-hint": "In der formatierten Ansicht ändern {keys} den Gesprächstext, im Terminal-Tab den Code- und Terminaltext. {reset} stellt den Standard wieder her.",
+      "pane-text-chat": "Gesprächstext",
+      "pane-text-chat-hint": "Gespräche und Live-Bildschirme in der formatierten Ansicht.",
+      "pane-text-code": "Code und Terminal",
+      "pane-text-code-hint": "Der Terminal-Tab und Code in Gesprächen.",
+      "pane-text-size": "Größe",
+      "pane-text-smaller": "Kleiner",
+      "pane-text-larger": "Größer",
+      "pane-text-font": "Schrift",
+      "pane-text-font-default": "Systemstandard",
+      "pane-text-font-other": "Andere Schrift…",
+      "pane-text-font-placeholder": "Schriftnamen eingeben",
+      "pane-text-color": "Textfarbe",
+      "pane-text-code-color-hint": "Die eigenen Farben einer CLI bleiben unverändert.",
+      "pane-text-background": "Hintergrund",
+      "pane-text-follow-theme": "Design folgen",
+      "pane-text-chat-sample": "Gut, ich prüfe die Warenkorbseite auch.",
+      "pane-text-label": {
+        "chat-size": "Größe des Gesprächstexts",
+        "chat-font": "Schrift des Gesprächstexts",
+        "chat-color": "Farbe des Gesprächstexts",
+        "chat-background": "Hintergrund des Gesprächs",
+        "code-size": "Größe von Code- und Terminaltext",
+        "code-font": "Schrift für Code und Terminal",
+        "code-color": "Farbe von Code- und Terminaltext",
+        "code-background": "Hintergrund von Code und Terminal"
       }
     },
     "roles": {
@@ -2979,7 +3041,7 @@
             }
           },
           "p3": "<em>Updates beim Beenden installieren</em> ist absichtlich standardmäßig aus: <strong>Eine Installation startet die App immer neu</strong>, ausgeschaltet bedeutet also „Ich entscheide jedes Mal selbst“. Die Seite zeigt die aktuelle Version, <em>Nach Updates suchen</em> und eine dreistufige Fortschrittsanzeige Prüfen → Herunterladen → Installieren. Das Dropdown für den Update-Kanal bietet derzeit nur Stable an; Beta ist als „noch nicht verfügbar“ markiert.",
-          "p4": "Das Update-Badge in der Statusleiste kennt diese Zustände: <code>v{'{'}version{'}'} bereit</code>, einen Download-Prozentsatz, <code>Update fehlgeschlagen</code> und <code>Updateprüfung fehlgeschlagen</code>. <strong>Auch das Mitteilungscenter bietet <em>Herunterladen</em> und <em>Neu starten und installieren</em> direkt an</strong> (siehe Abschnitt 6 des Themas „Arbeitsbereiche und Bereiche“).",
+          "p4": "Das Update-Badge in der Statusleiste kennt diese Zustände: <code>v{'{'}version{'}'} bereit</code>, <code>Update fehlgeschlagen</code> und <code>Updateprüfung fehlgeschlagen</code>. Der Download-Prozentsatz erscheint in der Fortschrittsanzeige links neben der Glocke; öffnen Sie sie und drücken Sie <em>Ansehen</em>, um hierher zurückzukehren. <strong>Auch das Mitteilungscenter bietet <em>Herunterladen</em> und <em>Neu starten und installieren</em> direkt an</strong> (siehe Abschnitt 6 des Themas „Arbeitsbereiche und Bereiche“).",
           "h3": "Analysator",
           "p5": "Hier konfigurieren Sie ein <strong>kleines lokales Modell</strong>, mit dem Navide die Absicht für Pipelines ermittelt; mit den CLI-Agents in Ihren Bereichen hat es nichts zu tun. Drei Teile:",
           "analyzer": {
@@ -5188,12 +5250,12 @@
             "git": "Der Name des Git-Branch, mit <code>*</code> bei nicht committeten Änderungen, gefolgt davon, wie weit er hinter und vor dem Remote liegt, als <code>N↓ N↑</code> (jeweils nur angezeigt, wenn nicht null).",
             "backend": "<strong>Backend-Pille</strong> – eine Statusleuchte plus Adresse; anklickbar.",
             "resource": "<strong>Ressourcen-Pille</strong> – CPU und Arbeitsspeicher, nur sichtbar, solange Bereiche laufen; anklickbar.",
-            "update": "<strong>Update-Badge</strong> – neue Version verfügbar / Download-Prozentsatz / heruntergeladen und wartet auf Neustart / Prüfung fehlgeschlagen; anklickbar."
+            "update": "<strong>Update-Badge</strong> – neue Version verfügbar / heruntergeladen und wartet auf Neustart / Prüfung fehlgeschlagen; anklickbar. Während des Downloads erscheint der Fortschritt in der Fortschrittsanzeige links neben der Glocke in der rechten Hälfte."
           },
           "h2": "Rechte Hälfte: was gerade läuft",
           "right": {
-            "pipeline": "Pipeline-Fortschritt, zum Beispiel <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ Token-Verlauf wird aufgeräumt … N Dateien</code> – Aufräumen im Hintergrund läuft.",
+            "pipeline": "Pipeline-Fortschritt, zum Beispiel <code>Stage 2 / 5</code>, angezeigt in der Fortschrittsanzeige links neben der Glocke; während auf Ihre Freigabe gewartet wird, nennt sie den Freigabeschritt.",
+            "tidying": "<code>Token-Verlauf wird aufgeräumt … N Dateien</code> – Aufräumen im Hintergrund läuft, angezeigt in der Fortschrittsanzeige links neben der Glocke.",
             "leftover": "<code>⚠ N übrig geblieben</code> – übrig gebliebene verwaiste Terminal-Prozesse; klicken Sie, um sie zu bereinigen.",
             "disconnected": "<code>⚡ N Unterhaltungen wurden möglicherweise getrennt – zum Wiederherstellen klicken</code> – klicken Sie, um die Auswahl zum Wiederverbinden zu öffnen, oder drücken Sie <code>✕</code>, um es zu ignorieren.",
             "announcements": "<strong>📢 Ankündigungs-Badge</strong> plus Versionsnummer und Anzahl ungelesener Einträge.",
@@ -5921,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Historische Token-Nutzung wird im Hintergrund nachgetragen</code>, angezeigt als <code>↻ Token-Verlauf wird aufgeräumt … N Dateien</code>",
-              "where": "Rechte Hälfte der Statusleiste",
+              "name": "<code>Historische Token-Nutzung wird im Hintergrund nachgetragen</code>, angezeigt als <code>Token-Verlauf wird aufgeräumt … N Dateien</code>",
+              "where": "Die Fortschrittsanzeige links neben der Glocke, rechte Hälfte der Statusleiste",
               "what": "Nur Anzeige: Der historische Verbrauch wird im Hintergrund nachgetragen. Nichts zu tun."
             },
             "leftover": {
@@ -7556,7 +7618,8 @@
       "other": "Sonstiges",
       "scheduler": "Zeitplan",
       "message-log": "Nachrichtenverlauf",
-      "pipelines": "Pipeline-Grenzen"
+      "pipelines": "Pipeline-Grenzen",
+      "pane-text": "Bereichstext"
     },
     "p2p": {
       "title": "Verbindung",
@@ -8241,7 +8304,8 @@
         "login-in-progress-error": "Eine Anmeldung für dieses Konto läuft noch. Schließen Sie zuerst die Anmeldung in ihrem Anmeldebereich ab oder schließen Sie diesen.",
         "account-dir-in-use-error": "{count} laufender Bereich verwendet den eigenen Ordner dieses Kontos. Schließen Sie ihn, bevor Sie das Konto löschen. | {count} laufende Bereiche verwenden den eigenen Ordner dieses Kontos. Schließen Sie sie, bevor Sie das Konto löschen.",
         "portable-removed-title": "„Anmeldeinformation einfügen“ wurde entfernt",
-        "portable-removed-text": "Navide übergibt eingefügte Anmeldeinformationen nicht mehr an neue Bereiche, und die auf diesem Gerät gespeicherten wurden beim Update gelöscht. Neue Claude-Bereiche verwenden jetzt die eigene Anmeldung von Claude – das kann ein anderes Konto sein, dessen Kontingent dann belastet wird."
+        "portable-removed-text": "Navide übergibt eingefügte Anmeldeinformationen nicht mehr an neue Bereiche, und die auf diesem Gerät gespeicherten wurden beim Update gelöscht. Neue Claude-Bereiche verwenden jetzt die eigene Anmeldung von Claude – das kann ein anderes Konto sein, dessen Kontingent dann belastet wird.",
+        "login-ends": "Anmeldung endet in {days} Tag | Anmeldung endet in {days} Tagen"
       }
     },
     "color": {
@@ -8875,7 +8939,9 @@
     "remove-panes": "CLIs dieser Gruppe entfernen ({count})",
     "move-to-group": "In andere Gruppe verschieben",
     "close-all-panes": "Alle Bereiche schließen",
-    "free-mode-untouched": "Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereich aus einem anderen Arbeitsbereich blieb unverändert. | Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereiche aus anderen Arbeitsbereichen blieben unverändert."
+    "free-mode-untouched": "Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereich aus einem anderen Arbeitsbereich blieb unverändert. | Nur der aktuelle Arbeitsbereich war betroffen: {count} Bereiche aus anderen Arbeitsbereichen blieben unverändert.",
+    "favorites": "Favoriten",
+    "favorites-tooltip": "Nur favorisierte Bereiche anzeigen"
   },
   "hint": {
     "pipelines-stored-locally": "Gespeichert auf diesem Computer bei den Navide-Einstellungen, nicht im Arbeitsbereich. Exportiere in den Einstellungen ein Einstellungspaket, um sie auf einen anderen Computer zu übertragen.",
@@ -9221,6 +9287,7 @@
       },
       "excluded": {
         "current": "aktuelles Konto",
+        "same-account": "gleiches Konto wie das aktuelle",
         "signed-out": "nicht angemeldet",
         "expired": "Anmeldung abgelaufen",
         "login-pending": "wird angemeldet",
@@ -9393,7 +9460,20 @@
     "age-minutes": "{n} Min.",
     "age-hours": "{n} Std.",
     "age-days": "{n} T.",
-    "foreign-workspace": "anderer Arbeitsbereich"
+    "foreign-workspace": "anderer Arbeitsbereich",
+    "image-prev": "Zurück",
+    "image-next": "Weiter",
+    "browser": {
+      "title": "Browser",
+      "working": "Läuft",
+      "done": "Fertig",
+      "taken": "Sie steuern",
+      "stop": "Stoppen",
+      "take-over": "Übernehmen",
+      "give-back": "Zurückgeben",
+      "live": "Live · jede Sekunde aktualisiert",
+      "taken-hint": "Sie bedienen diese Seite; mit „Zurückgeben“ macht der Agent weiter"
+    }
   },
   "restore": {
     "dialog-title": "Vorherige Session wiederherstellen?",
@@ -9978,6 +10058,7 @@
     "auto-switch-cancel": "Abbrechen",
     "auto-switch-tag-queued": "Wartet → {to}",
     "auto-switch-tag-next": "Nächstes",
+    "auto-switch-tag-same": "Gleiches Konto",
     "auto-switch-goto-accounts": "Status und Wechselprotokoll unter Konten ansehen ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Wechsel",
@@ -10004,7 +10085,41 @@
     "api-key-chip": "API-Schlüssel",
     "api-key-chip-tooltip": "Dieser Bereich läuft mit einem API-Schlüssel. Die Nutzung wird über den Schlüssel abgerechnet.",
     "key-reopen": "Neu öffnen ›",
-    "key-reopen-tooltip": "Diesen Bereich mit {account} neu öffnen und das Gespräch fortsetzen"
+    "key-reopen-tooltip": "Diesen Bereich mit {account} neu öffnen und das Gespräch fortsetzen",
+    "reset-at-weekday": "Zurückgesetzt {weekday}, {date} um {time} ({city})",
+    "window-unlimited-note": "Dieses Konto hat kein 5-Stunden-Limit",
+    "duration-hours": "{n} Std.",
+    "duration-minutes": "{n} Min.",
+    "acct-resets-in": "Zurückgesetzt in {time}",
+    "acct-resets-at": "Zurückgesetzt am {date} um {time} ({city})",
+    "acct-recovers-in": "Aufgebraucht · wieder verfügbar in {time}",
+    "acct-recovers-at": "Aufgebraucht · wieder verfügbar am {date} um {time} ({city})",
+    "acct-used-up": "Aufgebraucht",
+    "acct-reset-passed": "Rücksetzzeit vorbei · sollte wieder verfügbar sein",
+    "acct-reset-signed-out": "Anmelden, um die Rücksetzzeit zu sehen",
+    "tz-city": {
+      "Asia-Taipei": "Taipeh",
+      "Asia-Tokyo": "Tokio",
+      "Asia-Seoul": "Seoul",
+      "Asia-Shanghai": "Shanghai",
+      "Asia-Hong_Kong": "Hongkong",
+      "Asia-Singapore": "Singapur",
+      "Asia-Bangkok": "Bangkok",
+      "Asia-Ho_Chi_Minh": "Ho-Chi-Minh-Stadt",
+      "Asia-Kolkata": "Kolkata",
+      "Asia-Dubai": "Dubai",
+      "Europe-London": "London",
+      "Europe-Paris": "Paris",
+      "Europe-Berlin": "Berlin",
+      "Europe-Madrid": "Madrid",
+      "Europe-Moscow": "Moskau",
+      "America-New_York": "New York",
+      "America-Chicago": "Chicago",
+      "America-Los_Angeles": "Los Angeles",
+      "America-Sao_Paulo": "São Paulo",
+      "Australia-Sydney": "Sydney"
+    },
+    "login-ends": "Anmeldung endet in {days} Tag | Anmeldung endet in {days} Tagen"
   },
   "onboard": {
     "step": {
@@ -10850,8 +10965,11 @@
       "search-placeholder": "Name, {'@'}Handle, ID, Bereich oder Arbeitsbereich suchen",
       "search-empty": "Kein Bot gefunden",
       "search-clear": "Leeren",
-      "bound-none": "Mit keinem Bereich verbunden",
+      "bound-none": "Mit keinem Bereich und keinem Gruppenchat verbunden",
       "bound-many": "{n} Bereiche ({workspaces})",
+      "bound-group": "Gruppenchat: {name}",
+      "bound-groups": "{n} Gruppenchats",
+      "bound-mixed": "Bereiche: {panes}, Gruppenchats: {groups}",
       "flag-running": "Aktiv",
       "flag-unbound": "Nicht verbunden",
       "flag-pane-closed": "Bereich geschlossen",
@@ -10874,7 +10992,9 @@
       "section-chats": "Chats und Bereiche",
       "chats-empty": "Noch keine Chats. Sobald der Bot verbunden ist, kannst du hier einen verknüpfen.",
       "choose-platform": "Wähle eine Plattform für den neuen Bot.",
-      "remove-ask": "Diesen Bot entfernen? {n} darüber verbundener Bereich wird getrennt. | Diesen Bot entfernen? {n} darüber verbundene Bereiche werden getrennt."
+      "remove-ask": "Diesen Bot entfernen? {n} darüber verbundener Bereich wird getrennt. | Diesen Bot entfernen? {n} darüber verbundene Bereiche werden getrennt.",
+      "remove-ask-groups": "Diesen Bot entfernen? {n} darüber verbundener Gruppenchat wird getrennt. | Diesen Bot entfernen? {n} darüber verbundene Gruppenchats werden getrennt.",
+      "remove-ask-mixed": "Diesen Bot entfernen? Alles, was darüber verbunden ist, wird getrennt (Bereiche: {panes}, Gruppenchats: {groups})."
     },
     "platform-summary": "Bots: {bots} · Chats: {chats} · Gebundene Bereiche: {panes}",
     "menu": {
@@ -10904,6 +11024,7 @@
       "batch-note": "Der {n} Chat wird benachrichtigt, dass er getrennt wurde. | Jeder der {n} Chats wird benachrichtigt, dass er getrennt wurde.",
       "partial": "{n} konnten nicht gelöst werden:",
       "bound-at": "gebunden {at}",
+      "group-chat": "Gruppenchat",
       "focus-no-window": "„{name}“ ist in keinem Fenster geöffnet.",
       "focus-failed": "Sprung zum Bereich fehlgeschlagen: {error}"
     },
@@ -11007,6 +11128,10 @@
       "verbosity-minimal-hint": "Sendet außerdem das Ergebnis jeder Runde und Bestätigungsabfragen, auch für Runden, die Sie auf diesem Computer starten",
       "verbosity-standard-hint": "Meldet außerdem, wenn Sie lokal tippen, sowie Fortschritt und die vollständigen Ergebnisse von Unterbereichen",
       "verbosity-full-hint": "Sendet alles an den Chat: was Sie auf diesem Computer eingeben, jedes Ergebnis und jeden Delegationstext",
+      "group-verbosity-replies-hint": "Nur das Fazit und die erste Antwort jedes Mitglieds, nachdem Sie geschrieben haben",
+      "group-verbosity-minimal-hint": "Nur Fazit und Zusammenfassungen; Nachrichten der Mitglieder werden nicht gesendet",
+      "group-verbosity-standard-hint": "Jede Nachricht der Mitglieder, was Sie in Navide schreiben, Fazit und Zusammenfassungen",
+      "group-verbosity-full-hint": "Alles, auch Mitglieder ohne Beitrag, Systemhinweise und Hinweise zu Abschnitten",
       "redact-note": "Gespiegelter Text wird unverändert gesendet: Die Schwärzung maskiert nur die eigenen Bot-Anmeldeinformationen dieses Kanals, nicht API-Schlüssel oder andere Geheimnisse in Prompts oder Ergebnissen.",
       "children": "Sub-Agents",
       "child-topic": "Sub-Agent-Thema"
@@ -11078,10 +11203,6 @@
   "guard": {
     "nav": "Sicherheit",
     "unavailable": "Navide Guard ist über dieses Backend noch nicht verfügbar. Starten Sie Navide nach dem Update neu.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie einer AI), die beurteilen, wie riskant eine Aktion ist und wer sie angefordert hat. Auch wenn dies aus ist, arbeitet der Schutz vor Terminalbefehlen weiter."
-    },
     "counts": {
       "critical": "Kritisch {n}",
       "high": "Hoch {n}",
@@ -11308,7 +11429,35 @@
     "error": {
       "generic": "Etwas ist schiefgelaufen. Versuchen Sie es erneut."
     },
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "master": {
+      "title": "Guard-Hauptschalter",
+      "descOn": "Eingeschaltet folgt jeder Schutz unten seiner eigenen Einstellung; ausgeschaltet stoppen alle. Umschalten nur auf diesem Computer. Auch wenn er aus ist, bleibt der Schutz für Terminalbefehle aktiv.",
+      "descOff": "Aus, daher gilt keiner der Schutzmechanismen unten. Beim Einschalten gelten wieder die Einstellungen unten. Auch wenn er aus ist, bleibt der Schutz für Terminalbefehle aktiv."
+    },
+    "commands": {
+      "title": "Gefährliche Befehle prüfen",
+      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie per KI), je nach Risiko und Auftraggeber."
+    },
+    "network": {
+      "title": "Navide-Plugin-Netzwerk",
+      "hint": "Ein hier eingeschaltetes Navide-Plugin erreicht nur die Hosts, die es angibt; alles andere wird abgelehnt und protokolliert.",
+      "empty": "Keine Navide-Plugins zum Einstellen."
+    },
+    "webhooks": {
+      "title": "Webhooks unbeaufsichtigt",
+      "hint": "Ein hier eingeschalteter Trigger läuft, ohne anzuhalten und dich zu fragen.",
+      "empty": "Noch keine Webhook-Trigger."
+    },
+    "place": {
+      "on": "An",
+      "off": "Aus",
+      "masterOff": "Der Guard-Hauptschalter ist aus, daher wirkt dies gerade nicht",
+      "link": "In Guard einstellen"
+    },
+    "upgrade": {
+      "keptNetwork": "Die Netzwerkgrenzen deiner Navide-Plugins gelten weiter, und die Prüfung gefährlicher Befehle bleibt aus. Ändern kannst du das unter Einstellungen › Sicherheit."
+    }
   },
   "tour": {
     "progress": "Schritt {n} von {total}",
@@ -13071,7 +13220,6 @@
     "unattended": {
       "chip": "Unbeaufsichtigt",
       "title": "Unbeaufsichtigt ausführen",
-      "desc": "Standardmäßig aus. Panes der Läufe dieses Triggers überspringen Berechtigungsabfragen. Beim Einschalten wird erklärt, was das bedeutet.",
       "unsupported": "Unter Windows noch nicht verfügbar.",
       "confirmTitle": "Bevor du unbeaufsichtigt ausführst",
       "skips": "Der Agent überspringt Berechtigungsabfragen. Niemand bestätigt seine Tool-Aufrufe.",
@@ -14013,6 +14161,8 @@
       "budget": "Budget pro Stunde (Tokens)",
       "offline": "Wenn die Leitung offline ist",
       "modes": "Was jedes Mitglied empfängt",
+      "channel": "Messenger",
+      "channel-hint": "Nach dem Verbinden erscheinen die Nachrichten von hier in diesem Chat, und was du dort sendest, landet hier.",
       "delete": "Chat löschen",
       "delete-confirm": "Die Nachrichten des Chats werden entfernt. Die Bereiche der Mitglieder bleiben unberührt.",
       "cancel": "Abbrechen",
@@ -14271,6 +14421,8 @@
     "minutes-ago": "vor {n} Min.",
     "error-failed": "Die Änderung wurde nicht ausgeführt.",
     "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
+    "reason-plugin-update-required": "Nicht angewendet: Das Navide-Plug-in „Plans“ muss aktualisiert werden. Bitte auf der Seite „Navide-Plug-ins“ aktualisieren und erneut versuchen.",
+    "reason-plugin-tool-unavailable": "Nicht angewendet: Das Navide-Plug-in „Plans“ ist deaktiviert. Bitte auf der Seite „Navide-Plug-ins“ aktivieren und erneut versuchen.",
     "open-document": "Dokument öffnen"
   },
   "pipelineFlow": {
@@ -14322,6 +14474,34 @@
       "error": "Vollständiger Fehler",
       "output": "Ausgabe",
       "summary": "Zusammenfassung"
+    }
+  },
+  "progressIsland": {
+    "heading": "Fortschritt",
+    "running": "{count} laufen",
+    "failedCount": "{count} nicht abgeschlossen",
+    "view": "Ansehen",
+    "dismiss": "Ausblenden",
+    "close": "Schließen",
+    "job": {
+      "updateRestart": "Bereiche werden wieder geöffnet · {workspace}",
+      "backendRestart": "Bereiche werden wieder geöffnet",
+      "rebuild": "Bereiche werden neu aufgebaut",
+      "rebuildDone": "{count} Bereich neu aufgebaut | {count} Bereiche neu aufgebaut",
+      "rebuildFailed": "{count} Bereich nicht neu aufgebaut | {count} Bereiche nicht neu aufgebaut",
+      "pluginInstall": "{name} wird installiert",
+      "pluginInstalled": "{name} installiert",
+      "pluginInstallFailed": "{name} konnte nicht installiert werden",
+      "skillUpload": "Skill {name} wird hochgeladen",
+      "skillDownload": "Skill {name} wird heruntergeladen",
+      "voiceModel": "Sprachmodell wird heruntergeladen",
+      "voiceModelDone": "Sprachmodell heruntergeladen",
+      "voiceModelFailed": "Sprachmodell konnte nicht heruntergeladen werden",
+      "ollamaModel": "{name} wird heruntergeladen",
+      "ollamaModelDone": "{name} heruntergeladen",
+      "ollamaModelFailed": "{name} konnte nicht heruntergeladen werden",
+      "appUpdate": "Update wird heruntergeladen",
+      "appUpdateVersion": "v{version} wird heruntergeladen"
     }
   }
 }

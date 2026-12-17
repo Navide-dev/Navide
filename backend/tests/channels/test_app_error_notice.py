@@ -126,3 +126,99 @@ async def test_a_pairing_requests_name_is_cleaned_in_the_global_pending(clocked:
     await env.inbound("/pending", chat="7", thread="", direct=True)
     said = "\n".join(t for _, t in env.tg.sent)
     assert "Eve" in said and "‮" not in said and "](" not in said
+
+
+
+#: A pane losing (or never reaching) its Navide tools is said as it is, in the chat's
+#: language, whatever language the window showed it in (2026-12-17: told as an error the
+#: user's own action may not have survived, in English).
+MCP_TOASTS = [
+    ("pane.terminal.mcp-disconnected-title",
+     'Navide tools disconnected: lead: Pane "lead" lost its connection to the Navide tools.',
+     "⚠️ 有分格和 Navide 工具的連線中斷了，Navide 正在自動重新連線"),
+    ("pane.terminal.mcp-never-connected-title",
+     'Navide tools not connected: lead: Pane "lead" has been up for 3 minutes and its Navide tools never connected.',
+     "⚠️ 有分格還沒連上 Navide 工具，Navide 正在自動重新連線"),
+]
+#: Pane events: said as they are, only to chats related to that pane (2026-12-17: a pane
+#: of another project told the main bot it had lost its tools).
+PANE_TOASTS = MCP_TOASTS + [
+    ("restore.session-not-found", "Couldn't find claude's previous conversation — opened a new one instead.",
+     "⚠️ 有分格找不到先前的對話，已改開新對話"),
+    ("pane.terminal.unofficial-cli", "The Claude Code in lead is not the official version and may not work properly.",
+     "⚠️ 有分格用的 CLI 不是官方版本，可能無法正常運作"),
+]
+#: The whole computer's events: said as they are, to the main bot as before.
+MACHINE_TOASTS = [
+    ("label.plugin-backend-crash-loop", "The Navide plugin “Plans” keeps crashing. Navide keeps restarting it.",
+     "⚠️ 有一個 Navide 外掛一直當掉，Navide 會繼續重新啟動它"),
+    ("cli-health.override-missing", "The Claude Code install you chose (/opt/x) was not found, so Navide launches the default one.",
+     "⚠️ 找不到你選擇的 CLI 安裝位置，Navide 先改用預設的那一個"),
+]
+#: Events another notice of their own already tells the related chats: never twice.
+TOLD_TOASTS = [
+    ("pipelineErrors.run.stalled", "Pipeline Build kept getting the same result at review and was paused."),
+    ("cli-account.switch-interrupted", "Switching accounts interrupted the turn pane lead was running."),
+]
+
+
+@pytest.mark.parametrize(("report_key", "raw", "said"), PANE_TOASTS)
+@pytest.mark.parametrize("locale", ["en-US", "zh-TW", ""])
+async def test_a_pane_event_is_said_as_it_is_in_the_chats_language_to_that_panes_chat(
+    clocked: Env, report_key: str, raw: str, said: str, locale: str,
+) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", raw, report_key=report_key, locale=locale, pane_id="pane-dm")
+    assert env.tg.sent[-1] == (env.tg.sent[-1][0], said) and env.tg.sent[-1][0].chat_id == "7"
+
+
+@pytest.mark.parametrize(("report_key", "raw", "said"), PANE_TOASTS)
+async def test_a_pane_event_reaches_no_chat_the_pane_is_not_related_to(
+    clocked: Env, report_key: str, raw: str, said: str,
+) -> None:
+    env = clocked  # chat "7" is the main bot's direct chat, bound to pane-dm only
+    await env.m.notify_app_error("toast.error", raw, report_key=report_key, locale="zh-TW", pane_id="pane-other")
+    await env.m.notify_app_error("toast.error", raw, report_key=report_key, locale="zh-TW")
+    assert env.tg.sent == []
+
+
+async def test_a_pane_event_reaches_its_commanders_chat(clocked: Env) -> None:
+    env = clocked
+    env.m._seams.pane_directory = lambda: [{"pane_id": "pane-kid", "spawned_by": "pane-dm"}]  # noqa: SLF001
+    key, raw, said = PANE_TOASTS[0]
+    await env.m.notify_app_error("toast.error", raw, report_key=key, locale="zh-TW", pane_id="pane-kid")
+    assert [(loc.chat_id, text) for loc, text in env.tg.sent] == [("7", said)]
+
+
+async def test_each_pane_losing_its_tools_is_told(clocked: Env) -> None:
+    env = clocked
+    env.store.bind("pane-two", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    key, raw, _ = PANE_TOASTS[0]
+    assert await env.m.notify_app_error("toast.error", raw, report_key=key, locale="zh-TW", pane_id="pane-dm")
+    assert await env.m.notify_app_error("toast.error", raw, report_key=key, locale="zh-TW", pane_id="pane-two")
+    assert not await env.m.notify_app_error("toast.error", raw, report_key=key, locale="zh-TW", pane_id="pane-two")
+
+
+@pytest.mark.parametrize(("report_key", "raw", "said"), MACHINE_TOASTS)
+@pytest.mark.parametrize("locale", ["en-US", "zh-TW", ""])
+async def test_a_computer_event_is_said_as_it_is_to_the_main_bot(
+    clocked: Env, report_key: str, raw: str, said: str, locale: str,
+) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", raw, report_key=report_key, locale=locale)
+    assert [(loc.chat_id, text) for loc, text in env.tg.sent] == [("7", said)]
+
+
+@pytest.mark.parametrize(("report_key", "raw"), TOLD_TOASTS)
+async def test_an_event_its_own_notice_tells_is_not_told_twice(clocked: Env, report_key: str, raw: str) -> None:
+    env = clocked
+    await env.m.notify_app_error("toast.error", raw, report_key=report_key, locale="zh-TW", pane_id="pane-dm")
+    assert env.tg.sent == []
+
+
+async def test_a_lost_connection_is_said_in_english_to_an_english_chat(clocked: Env) -> None:
+    env = clocked
+    await env.m.set_chat_language("en-US")
+    key, raw, _ = MCP_TOASTS[0]
+    await env.m.notify_app_error("toast.error", raw, report_key=key, locale="zh-TW", pane_id="pane-dm")
+    assert env.tg.sent[-1][1] == "⚠️ A pane lost its connection to the Navide tools; Navide is reconnecting it automatically"

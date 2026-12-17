@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any
 
 from ..change_gate_text import clean
 from . import notice_text, quick_menu
-from .notice_buttons import action, button
+from .notice_buttons import REFUSED, action, button
 
 if TYPE_CHECKING:
-    from .base import InboundMessage
+    from .base import InboundMessage, Location
     from .manager import ChannelManager
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,10 @@ def rescue_buttons(lang: str, pane_id: str, workspace_path: str, pane: str, *,
     ]
 
 
+def open_now_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    return button(lang, "rescue_open_button", "ro", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
 def rebuild_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
     return button(lang, "rebuild_button", "rb", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
 
@@ -65,16 +69,20 @@ def reclaim_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> t
     return button(lang, "reclaim_button", "rk", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
 
 
+def reclaim_force_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    return button(lang, "reclaim_force_button", "rf", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
 _reconnecting: set[str] = set()
 
 
 @action("rc")
-async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | str | None:
     return await reconnect_pane(manager, msg, lang, args["pane_id"], args["workspace_path"], args["pane"])
 
 
 async def reconnect_pane(manager: "ChannelManager", msg: "InboundMessage", lang: str, pane_id: str, ws: str,
-                         pane: str) -> bool | None:
+                         pane: str) -> bool | str | None:
     """The same in-place reconnect Navide retries on its own (app._auto_reconnect_mcp), for
     the notice's Reconnect button and /reconnect alike: one at a time per pane (a second ask
     while it runs is told so), then how it went."""
@@ -95,18 +103,24 @@ async def reconnect_pane(manager: "ChannelManager", msg: "InboundMessage", lang:
         await manager._reply(msg, notice_text.text(lang, "reconnect_sent", pane=pane))
         return True
     reason = str(result.get("reason") or "")
+    outcome: str | None = REFUSED  # pressing Reconnect again cannot change these
     if reason in ("not-running", "not-open"):
         key, offer = "reconnect_not_running", reclaim_button
     elif reason == "unsupported-cli":
         # Only Claude Code takes `/mcp reconnect navide`; any other CLI dials Navide's tools
         # anew when it restarts on its own conversation (the window's Reconnect does the same).
         key, offer = "reconnect_unsupported", rebuild_button
+    elif manager._seams.pane_state(pane_id).get("display_status") == "awaiting":
+        # On a menu, not busy: the menu to answer, after which the card's own button works.
+        key, offer, outcome = "reconnect_on_menu", reclaim_force_button, None
     else:  # busy, held, or the type-in failed: worth another press
-        key, offer = "reconnect_busy", reconnect_button
+        key, offer, outcome = "reconnect_busy", reconnect_button, None
     text = notice_text.text(lang, key, pane=pane)
     if msg.is_direct:
         await manager._reply(msg, text, [offer(lang, pane_id, ws, pane)])
-        return
+        if key == "reconnect_on_menu":
+            await manager.relay_pane_menu(pane_id, _location(msg))
+        return outcome
     # Typed in a group, where a press is refused: no button, the command for a direct chat.
     from .manager import RECONNECT_WORDS, _words
 
@@ -160,7 +174,7 @@ async def _restart_tools(manager: "ChannelManager", msg: "InboundMessage", args:
 
 
 @action("rs")
-async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | str | None:
     """Bring the pane back the way Bring back in the window does (pane_rescue.request)."""
     from .. import pane_rescue
 
@@ -170,13 +184,85 @@ async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[s
         await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(answer) else "failed"))
         return
     row = answer["row"]
+    if row["reason"] == "pane-not-open":
+        # Reclaimed already: nothing to bring back in place, it opens on its conversation.
+        await manager._reply(msg, notice_text.text(lang, "rescue_reclaimed", pane=pane),
+                             [open_now_button(lang, pane_id, ws, pane)])
+        return REFUSED
     now = row["new_pane_id"] or pane_id
     if row["ok"] and not row["needs_user"] and not row["suggest_close"]:
         await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
         return True
     why = quick_menu.rescue_problems_text(lang, row["needs_user"] or row["problems"]) or "-"
+    if not row["needs_user"]:
+        await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
+                             rescue_buttons(lang, now, ws, pane))
+        return
+    # Only the user can settle it: bringing it back again cannot, so no button for that.
     await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
-                         rescue_buttons(lang, now, ws, pane))
+                         [reclaim_button(lang, now, ws, pane)])
+    if "resume-menu" in row["needs_user"]:
+        # Only the user picks a menu option: the menu itself, to answer here.
+        await manager.relay_pane_menu(now, _location(msg))
+    return REFUSED
+
+
+#: Why "Bring back now" did not open the pane (the window's RealizeOutcome, or the open's
+#: own refusal), in the user's words; any other reason may pass on another press.
+_OPEN_FAILED = {"unknown-pane-id": "open_failed_gone", "no-deferred": "open_failed_gone",
+                "session-unavailable": "open_failed_unresumable", "resume-unavailable": "open_failed_unresumable",
+                "session-open-elsewhere": "open_failed_elsewhere", "fresh-refused": "open_failed_fresh",
+                "foreign-workspace": "open_failed_workspace"}
+#: How long after "Bring back now" a resume menu on the pane is sent to the chat.
+OPEN_MENU_WATCH_S = 30.0
+OPEN_MENU_POLL_S = 1.0
+
+
+@action("ro")
+async def _open_now(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any],
+                    lang: str) -> bool | str | None:
+    """Open a reclaimed pane on its conversation, the way a message's open_target does
+    (_open_placeholder), as the user's own open: a resume menu is theirs to answer, so it
+    is sent here."""
+    from .. import agent_messaging
+    from ..mcp_server import server as mcp
+
+    pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
+    entry = agent_messaging.current(pane_id)
+    if entry is None:
+        await manager._reply(msg, notice_text.text(lang, "open_failed_gone", pane=pane))
+        return REFUSED
+    if getattr(entry, "realized", True):
+        await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
+        return True
+    opened = await mcp._open_placeholder(entry, require_resume=True, throttle=True, by_user=True)
+    if opened["ok"]:
+        await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
+        manager._spawn(_send_menu_when_up(manager, opened["pane"].pane_id, _location(msg)))
+        return True
+    reason = str(opened.get("reason") or "")
+    if reason in _NO_WINDOW:
+        await manager._reply(msg, notice_text.text(lang, "no_window"))
+        return None
+    key = _OPEN_FAILED.get(reason)
+    if key is None:
+        await manager._reply(msg, notice_text.text(lang, "open_failed_error", pane=pane))
+        return None  # may work on another press of this same button
+    await manager._reply(msg, notice_text.text(lang, key, pane=pane))
+    return REFUSED
+
+
+async def _send_menu_when_up(manager: "ChannelManager", pane_id: str, loc: "Location") -> None:
+    """A resume menu the just-opened pane stops on, sent to the chat that opened it."""
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + OPEN_MENU_WATCH_S
+    while loop.time() < deadline:
+        if manager._seams.pane_state(pane_id).get("display_status") == "awaiting":
+            await manager.relay_pane_menu(pane_id, loc)
+            return
+        await asyncio.sleep(OPEN_MENU_POLL_S)
 
 
 @action("rb")
@@ -193,19 +279,47 @@ async def _rebuild(manager: "ChannelManager", msg: "InboundMessage", args: dict[
     if row.get("ok"):
         await manager._reply(msg, notice_text.text(lang, "rebuild_ok", pane=pane))
         return True
-    if row.get("reason") in ("pane-busy", "pane-awaiting"):
+    if row.get("reason") == "pane-awaiting":
+        # On a menu, not busy: the menu to answer, after which the card's own button works.
+        await manager._reply(msg, notice_text.text(lang, "rebuild_on_menu", pane=pane),
+                             [reclaim_force_button(lang, pane_id, ws, pane)])
+        await manager.relay_pane_menu(pane_id, _location(msg))
+        return
+    if row.get("reason") == "pane-busy":
         await manager._reply(msg, notice_text.text(lang, "rebuild_busy", pane=pane),
                              [rebuild_button(lang, pane_id, ws, pane)])
         return
     await manager._reply(msg, notice_text.text(lang, "failed"))
 
 
+#: What a refused reclaim says, by the window's reason (lib/idleReclaim ReclaimBlock); any
+#: other reason keeps the general sentence. "not-idle" is told apart by the pane's badge.
+_RECLAIM_REFUSED = {"focused": "reclaim_refused_focused", "mid-turn": "reclaim_refused_running",
+                    "has-draft": "reclaim_refused_draft", "has-queued-messages": "reclaim_refused_queued",
+                    "no-resume-id": "reclaim_refused_unresumable"}
+#: The refusals "Reclaim anyway" may pass: a pane on a menu or on screen only.
+_FORCEABLE = {"reclaim_refused_menu", "reclaim_refused_focused"}
+
+
 @action("rk")
-async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | str | None:
     """End the pane's CLI and keep it as a card to resume, as cli_reclaim_agent does
     (ui.pane.reclaim, the status bar's guards unchanged)."""
+    return await _reclaim_pane(manager, msg, args, lang, {})
+
+
+@action("rf")
+async def _reclaim_anyway(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any],
+                          lang: str) -> bool | str | None:
+    """Reclaim a pane refused for being on a menu or on screen (ui.pane.reclaim with force
+    "chat"): those two guards give way, every other one still holds."""
+    return await _reclaim_pane(manager, msg, args, lang, {"force": "chat"})
+
+
+async def _reclaim_pane(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str,
+                        extra: dict[str, Any]) -> bool | str | None:
     pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
-    reply = await _ui(ws, "ui.pane.reclaim", {"paneId": pane_id}, route_pane_id=pane_id)
+    reply = await _ui(ws, "ui.pane.reclaim", {"paneId": pane_id, **extra}, route_pane_id=pane_id)
     payload = reply.get("result") if reply.get("ok") else None
     if not isinstance(payload, dict):
         await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
@@ -214,11 +328,34 @@ async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[
         await manager._reply(msg, notice_text.text(lang, "reclaim_ok", pane=pane))
         return True
     refused = next((r for r in payload.get("refused") or [] if isinstance(r, dict) and r.get("paneId") == pane_id), {})
-    if refused.get("reason") == "not-realized":
+    reason = str(refused.get("reason") or "")
+    if reason == "not-realized":
         await manager._reply(msg, notice_text.text(lang, "reclaim_already", pane=pane))
         return True
-    await manager._reply(msg, notice_text.text(lang, "reclaim_refused", pane=pane),
-                         [reclaim_button(lang, pane_id, ws, pane)])
+    if reason == "not-idle":
+        on_menu = manager._seams.pane_state(pane_id).get("display_status") == "awaiting"
+        key = "reclaim_refused_menu" if on_menu else "reclaim_refused_running"
+    else:
+        key = _RECLAIM_REFUSED.get(reason, "reclaim_refused")
+    if key == "reclaim_refused_unresumable":
+        # Never reclaimable: no button to press again.
+        await manager._reply(msg, notice_text.text(lang, key, pane=pane))
+        return REFUSED
+    if key in _FORCEABLE:
+        # Pressing Reclaim again cannot pass these: Reclaim anyway in its place.
+        await manager._reply(msg, notice_text.text(lang, key, pane=pane),
+                             [reclaim_force_button(lang, pane_id, ws, pane)])
+        if key == "reclaim_refused_menu":
+            await manager.relay_pane_menu(pane_id, _location(msg))
+        return REFUSED
+    await manager._reply(msg, notice_text.text(lang, key, pane=pane), [reclaim_button(lang, pane_id, ws, pane)])
+    return REFUSED  # the reply carries a fresh button: one live Reclaim, not two
+
+
+def _location(msg: "InboundMessage") -> "Location":
+    from .base import Location
+
+    return Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
 
 
 # ── 28/29: an app update ──────────────────────────────────────────────────
@@ -234,9 +371,10 @@ def download_button(lang: str, version: str) -> tuple[str, str]:
     return button(lang, "download_button", "ud", version=version)
 
 
-async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: str, what: str) -> bool:
+async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: str, what: str) -> bool | str | None:
     """Ask the Host for ``what``; True when it started. Otherwise says where the update
-    stands, with the button that state offers."""
+    stands, with the button that state offers: None when Navide is not open (worth
+    another press), else REFUSED (any button worth pressing is on the answer)."""
     from . import app_update, notices
 
     result = await app_update.request_action(what)
@@ -244,7 +382,7 @@ async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: st
         return True
     if result.get("error") == "no-host":
         await manager._reply(msg, notices.text(lang, "update_no_app"))
-        return False
+        return None
     state = result.get("state") if isinstance(result.get("state"), dict) else {}
     status = str(state.get("status") or "")
     version = str(state.get("availableVersion") or state.get("currentVersion") or "")
@@ -253,7 +391,7 @@ async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: st
     # With the Download button here, the text points at it rather than at Settings.
     key = "update_available_button" if status == "available" else _UPDATE_STATUS_KEYS.get(status, "update_none")
     await manager._reply(msg, notices.text(lang, key, version=version), buttons)
-    return False
+    return REFUSED
 
 
 async def _refresh_offer(manager: "ChannelManager", msg: "InboundMessage", lang: str) -> None:
@@ -269,10 +407,10 @@ async def _refresh_offer(manager: "ChannelManager", msg: "InboundMessage", lang:
 @action("ud", refresh=_refresh_offer)
 async def _update_download(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Download the offered update, as Settings → Updates' Download does."""
-    if await _ask_update(manager, msg, lang, "download"):
+    asked = await _ask_update(manager, msg, lang, "download")
+    if asked is True:
         await manager._reply(msg, notice_text.text(lang, "download_started", version=args["version"]))
-        return True
-    return False
+    return asked
 
 
 def retry_button(lang: str) -> tuple[str, str]:
@@ -286,10 +424,10 @@ def force_install_button(lang: str) -> tuple[str, str]:
 @action("ur")
 async def _update_retry(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """After an update error: download what was offered, or check again first."""
-    if await _ask_update(manager, msg, lang, "retry"):
+    asked = await _ask_update(manager, msg, lang, "retry")
+    if asked is True:
         await manager._reply(msg, notice_text.text(lang, "retry_started"))
-        return True
-    return False
+    return asked
 
 
 @action("uf")
@@ -303,7 +441,7 @@ async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: 
     registered = agent_messaging.list_panes()
     app_update.remember_request(str(state.get("currentVersion") or ""),
                                 [{"name": p.name, "workspace": p.workspace_path} for p in registered])
-    if await _ask_update(manager, msg, lang, "force-install"):
+    if await _ask_update(manager, msg, lang, "force-install") is True:
         await manager._reply(msg, notices.text(lang, "update_restarting", version=str(state.get("availableVersion") or "")))
         return True
     app_update.forget_request()
@@ -444,11 +582,11 @@ async def _schedule_set_pane(manager: "ChannelManager", msg: "InboundMessage", a
     pane = agent_messaging.current(args["pane_id"])
     if job is None or action_.get("kind") != "message":
         await manager._reply(msg, notice_text.text(lang, "schedule_gone", name=args["name"]))
-        return
+        return REFUSED
     if pane is None:
         await manager._reply(msg, notice_text.text(lang, "pick_pane_gone", pane=args["pane"]),
                              [pick_pane_button(lang, args["job_id"], args["name"], enable=args["enable"])])
-        return
+        return REFUSED
     service = scheduler.get_service()
     answer = await service.upsert({"id": args["job_id"], "action": {
         "kind": "message", "workspace": pane.workspace_path, "pane_id": pane.pane_id, "pane_name": pane.name,
@@ -498,11 +636,13 @@ async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args
     code, _message, details = refused
     if code == "NOT_FOUND":
         await manager._reply(msg, notice_text.text(lang, "webhook_gone", name=args["name"]))
-        return
+        return REFUSED
     reason = str(details.get("reason") or "")
     key = (f"webhook_{reason.replace('-', '_')}" if reason in ("pipeline-missing", "vendor-refused", "no-gate")
            else "failed")
+    # The answer carries a new Reopen: the pressed one is spent, so one card has one live button.
     await manager._reply(msg, notice_text.text(lang, key), [reopen_button(lang, args["trigger_id"], args["name"])])
+    return REFUSED
 
 
 # ── 33: a plugin acting unusually ─────────────────────────────────────────
@@ -555,9 +695,13 @@ async def _plugin_resume(manager: "ChannelManager", msg: "InboundMessage", args:
         return True
     elif answer.get("error_code") == "NOT_INSTALLED":
         await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
+        return REFUSED
     else:
+        # A new Enable comes with the answer: the pressed one is spent.
         await manager._reply(msg, notice_text.text(lang, "plugin_resume_failed", id=plugin_id),
                              [resume_plugin_button(lang, plugin_id)])
+        return REFUSED
+    return None
 
 
 @action("pd")
@@ -569,12 +713,15 @@ async def _plugin_disable(manager: "ChannelManager", msg: "InboundMessage", args
     answer = await plugin_stop.ask_host("stop", plugin_id)
     if answer is None:
         await manager._reply(msg, notice_text.text(lang, "no_window"))
-    elif answer.get("ok"):
+        return None
+    if answer.get("ok"):
         key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
         await manager._reply(msg, quick_menu.text(lang, key, id=clean(plugin_id)), [resume_plugin_button(lang, plugin_id)])
         return True
     if answer.get("error_code") == "NOT_INSTALLED":
         await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
     else:
+        # A new Disable comes with the answer: the pressed one is spent.
         await manager._reply(msg, notice_text.text(lang, "plugin_disable_failed", id=plugin_id),
                              [disable_plugin_button(lang, plugin_id)])
+    return REFUSED

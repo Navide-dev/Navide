@@ -187,6 +187,10 @@ modifier on a row that cannot take one. Keys the system keeps for itself
 
 ### Font Zoom
 
+Pressed in a pane's Formatted view (its transcript or input box), these change
+the conversation text size; anywhere else, the code and terminal text size.
+Both sizes are also in Settings → Appearance → Pane text.
+
 | Shortcut | Action |
 |----------|--------|
 | `⌘=` | Zoom in |

@@ -22,6 +22,11 @@ describe('resolveActiveTab', () => {
     expect(resolveActiveTab(groups, 'manual')).toBe('manual')
   })
 
+  it("keeps the special 'favorites' tab even with no groups", () => {
+    expect(resolveActiveTab([], 'favorites')).toBe('favorites')
+    expect(resolveActiveTab(groups, 'favorites')).toBe('favorites')
+  })
+
   it('falls back to the last remaining group when the current tab was deleted', () => {
     // simulates a peer window deleting the group this window was viewing
     expect(resolveActiveTab(groups, 'rg-removed')).toBe('rg-2')

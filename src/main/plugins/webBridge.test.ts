@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PlansBridgeError } from './plansBridge'
 import { PluginWebViewRegistry, type WebGuestSession, type WebGuestView } from './pluginWebViews'
 
@@ -8,11 +8,6 @@ import { dispatchWebBridge } from './webBridge'
 import type { WebViewInfo } from './webCapability'
 
 type Listener = (...args: unknown[]) => void
-/** An Electron input event: the Host may cancel it. */
-const inputEvent = (): { preventDefault(): void; prevented: boolean } => {
-  const event = { prevented: false, preventDefault(): void { event.prevented = true } }
-  return event
-}
 
 function fakeGuest(sent: string[]): WebGuestView & { emit(event: string, ...args: unknown[]): void } {
   const listeners = new Map<string, Listener[]>()
@@ -29,7 +24,6 @@ function fakeGuest(sent: string[]): WebGuestView & { emit(event: string, ...args
     close: () => { destroyed = true; for (const listener of listeners.get('destroyed') ?? []) listener() },
     on: (event: string, listener: Listener) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]) },
     setWindowOpenHandler: () => {},
-    sendInputEvent: () => {},
     capturePage: async () => { throw new Error('unused') },
     navigationHistory: { canGoBack: () => false, canGoForward: () => false, goBack: () => {}, goForward: () => {} },
     debugger: {
@@ -124,6 +118,32 @@ describe('dispatchWebBridge', () => {
     expect(registry.list('acme.web')[0]).toMatchObject({ url: 'https://mail.example.com/inbox/secret-thread', title: 'Secret thread - Mail' })
   })
 
+  it('lists a Space the user took over without where the user went', async () => {
+    const { registry, guests } = setup()
+    const agent = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
+    guests[0]!.webContents.getURL = () => 'https://bank.example.com/account'
+    guests[0]!.webContents.getTitle = () => 'My account'
+    registry.takeControl('acme.web', agent.viewId)
+    const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(listed.views[0]).toMatchObject({ viewId: agent.viewId, control: 'user', url: '', title: '' })
+    registry.returnControl('acme.web', agent.viewId)
+    const back = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(back.views[0]).toMatchObject({ control: 'agent', url: 'https://bank.example.com/account', title: 'My account' })
+  })
+
+  it('lists a Space holding a vault-filled password without its URL or title', async () => {
+    const { registry, guests } = setup()
+    const agent = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
+    guests[0]!.webContents.getURL = () => 'https://example.com/search?q=reflected'
+    guests[0]!.webContents.getTitle = () => 'reflected'
+    const filled = vi.spyOn(registry, 'credentialFilled').mockReturnValue(true)
+    const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(listed.views[0]).toMatchObject({ viewId: agent.viewId, url: '', title: '' })
+    filled.mockReturnValue(false)
+    const later = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(later.views[0]).toMatchObject({ url: 'https://example.com/search?q=reflected', title: 'reflected' })
+  })
+
   it('refuses invalid requests and another plugin\'s views', async () => {
     const { registry } = setup()
     const { viewId } = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
@@ -144,7 +164,7 @@ describe('dispatchWebBridge', () => {
   it('answers USER_IN_CONTROL with the reason while the user controls or owns the view', async () => {
     const { registry, sent, guests } = setup()
     const { viewId } = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
-    guests[0]!.emit('before-input-event', inputEvent(), { type: 'keyDown' })
+    guests[0]!.emit('before-input-event', {}, { type: 'keyDown' })
     const takeover = await bridgeError(dispatchWebBridge(registry, 'acme.web', 'cdp', { viewId, method: 'Page.getNavigationHistory' }))
     expect(takeover.code).toBe('USER_IN_CONTROL')
     expect(takeover.data).toEqual({ reason: 'manual_takeover' })
@@ -192,7 +212,8 @@ describe('dispatchWebBridge', () => {
     for (const viewId of [handed.viewId, taken.viewId]) {
       await dispatchWebBridge(registry, 'acme.web', 'cdp', { viewId, method: 'Page.getNavigationHistory' }, paneB)
     }
-    expect(sent).toEqual(['Page.enable', 'Page.getNavigationHistory', 'Page.enable', 'Page.getNavigationHistory'])
+    // Each hand-over first has the Host read the page to empty its password fields.
+    expect(sent).toEqual(['DOMSnapshot.captureSnapshot', 'DOMSnapshot.captureSnapshot', 'Page.enable', 'Page.getNavigationHistory', 'Page.enable', 'Page.getNavigationHistory'])
     const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}, paneB) as unknown as { views: WebViewInfo[] }
     expect(listed.views.map(view => view.viewId)).toEqual([handed.viewId, taken.viewId])
   })

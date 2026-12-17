@@ -197,12 +197,53 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: tokens.quota_exhausted asks before stamping the quota ledger, so a limit
 #: message repainted by a resume onto a new account does not stamp it.
 #: Detection, the ranking, the budget and the swap are unchanged.
+#: Both modules were updated deliberately in 0.2.58 for one config home per
+#: codex / kimi account (CLI credential standard, line B, user-approved
+#: 12-16): quota_failover.config_dir_switch adds codex / kimi to the agents
+#: whose switch moves no credential once account_home_migration has run, and
+#: _login_state reads the target account's own home (account_homes.signed_in).
+#: usage_service reads the active codex / kimi account's quota from that
+#: account's own home, in memory only (_active_account_home,
+#: _fetch_account_home), and a sign-in into an account home is watched by its
+#: login file (start_account_home_login_watch). A committed codex / kimi
+#: switch also repoints the real home's login link to the incoming account
+#: (account_homes.point_real_home), so the CLI run outside Navide follows it
+#: as it did when the switch rewrote the live file. Detection, ranking, the
+#: budget, the restart/resume transaction and every other vendor are unchanged.
+#: usage_service was updated deliberately in 0.2.58 (user, 12-16 16:06, Navide指揮
+#: dispatch fix/agy-usage-interval-30m-0258): CLI_USAGE_READ_INTERVAL, the wait
+#: after an ``agy usage`` read, goes from 15 to 30 minutes. Claude's panel read
+#: interval, the poll order, what is read and the failover notices are unchanged.
+#: usage_service was updated deliberately in 0.2.58 (user, 12-16 21:02, Navide指揮
+#: R7 a, feat/quota-reset-persist-0258): a successful read of another vendor's
+#: active account is saved to usage-cache.json through _cache_safe_snapshot
+#: (figures, reset times, plan name; never errors or tokens), and _load_cache
+#: restores every vendor's accounts instead of only Claude's. What is read,
+#: when, switch decisions, credentials and failover are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (user, 12-16 a, Navide指揮
+#: dispatch fix/failover-same-account-0258): candidates() reads each slot's
+#: account identity and marks a slot holding the account already in use
+#: excluded "same-account", so an automatic switch never targets the same
+#: login under another slot. A manual switch, detection, the budget and the
+#: restart/resume transaction are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (12-17, Navide指揮 dispatch
+#: feat/failover-earliest-reset-0258): after the user's own account order,
+#: accounts with quota rank by the soonest quota reset, then by headroom, and
+#: candidate rows carry resetsAt; with every account spent the stopped run
+#: arms a timer for the first reset and takes that account up then (auto
+#: policy only). Spent accounts stay excluded.
+#: quota_failover was updated deliberately in 0.2.58 (12-17, Navide指揮 dispatch
+#: fix/failover-reset-timer-persist-0258): that wait (account, the account it
+#: left, reset time) is kept in navide.db and armed again at startup, so a
+#: restart no longer drops it; it is dropped once taken or when the pool moved.
+#: Detection, the budget, manual switches and the restart/resume transaction
+#: are unchanged by both.
 MAIN_DIGESTS = {
     "usage_service": (
-        "46e269c9b88402dfbb2c27df56b8cc180e6c757a601d08effd8f78d98f194762", D7_LOGIN_FUNCTIONS,
+        "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "dda1bd3e58f0933e37a159a8f87868c7ef23fe39635cd417db32c3ea3bbd039f", frozenset(),
+        "a87784532823e1175e912ff25ca26fa286d83616b4775c53ed258ff1959b464e", frozenset(),
     ),
 }
 

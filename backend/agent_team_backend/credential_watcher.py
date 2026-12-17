@@ -315,6 +315,14 @@ def _navide_sign_in_pending(agent_key: str) -> bool:
 
 
 def _align_unless_signing_in(agent_key: str) -> None:
+    from . import app
+
+    single = getattr(app.credential_vault, "account_home_single_login", None)
+    if callable(single) and single(agent_key):
+        # The live file is one account's own home (codex / kimi with a home
+        # per account), not "the active account": other accounts run beside
+        # it, so a change there never moves which account is active.
+        return
     if not _navide_sign_in_pending(agent_key):
         align_default_to_live(agent_key)
 

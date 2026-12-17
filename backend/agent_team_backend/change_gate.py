@@ -74,6 +74,18 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            "plugin.web_credential_use", "plugin.web_credential_enter"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
+#: Kinds that lower a protection under Guard's master switch, as switching
+#: Guard off does (settings_changes.NEVER_FROM_A_CHAT): an instruction that
+#: came from a chat app is refused, and their card is the main window's
+#: only, never a chat's. An instruction typed on this computer carries them
+#: out; a source that is no chat app (the paired Navide app, once it has
+#: one) is not refused here.
+WINDOW_ONLY_KINDS = frozenset({"plugin.network_off", "webhook.unattended_on"})
+#: The receipt sources that are chat apps.
+CHAT_SOURCES = frozenset({"telegram", "discord", "slack"})
+WINDOW_ONLY_REFUSAL = ("this lowers a protection under Guard, which is changed only on this computer: an "
+                       "instruction from a chat cannot do it. Ask the user to tell you in the pane here, or "
+                       "to change it on the Guard page in Settings → Security")
 #: Kinds under a trust area that are not the user's alone: taking a person off
 #: a bot's allowed list is an ordinary removal; letting one in is asked by a card
 #: only the user's press confirms. Other trust kinds stay refused.
@@ -98,7 +110,9 @@ DELETE_VERBS = ("remove", "delete", "purge")
 #: Changes that cannot be undone: asked on the card even with the user's own
 #: instruction, so the person sees that before it happens.
 #: A yanked plugin version is not brought back: new installs never get it again.
-ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", "plugin_version.yank", *sorted(IRREVERSIBLE_DELETES))
+#: Deleting a plan moves it to the Trash, but is asked on the card all the same.
+ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", "plugin_version.yank", "plan.delete",
+              *sorted(IRREVERSIBLE_DELETES))
 NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
@@ -326,7 +340,7 @@ post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awai
 #: async (payload) -> None: tell the window an instruction was carried out.
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
-#: chat asked for (the pane's own, a parent's, else the main bot's latest).
+#: chat asked for (the pane's own or one above's; none: the window only).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
 
 
@@ -399,10 +413,17 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
             why = f"the instruction could not be used: {checked.detail}"
         else:
             receipt = checked
+    if receipt is not None and kind in WINDOW_ONLY_KINDS and (
+        receipt.source in CHAT_SOURCES or (receipt.chat_ref or {}).get("channel")
+    ):
+        await _audit_refused(kind, actor, targets, WINDOW_ONLY_REFUSAL)
+        return Decision("refuse", WINDOW_ONLY_REFUSAL)
     if receipt is not None and kind in BUTTON_ONLY_KINDS:
         why = "only the user's press on the card confirms this"
     elif receipt is not None:
-        if kind in ALWAYS_ASK:
+        if kind == "plan.delete":
+            why = "deleting a plan is asked on the card even with an instruction"
+        elif kind in ALWAYS_ASK:
             why = "this cannot be undone, so it is asked on the card even with an instruction"
         elif ask_why:
             why = ask_why
@@ -422,7 +443,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
-    if kind in DM_ONLY_KINDS or (not ref and rec.unasked):
+    if kind in WINDOW_ONLY_KINDS:
+        ref = None
+    elif kind in DM_ONLY_KINDS or (not ref and rec.unasked):
         # A direct-only card goes back to the chat it came from only when that
         # chat is direct; a group never sees it, the window always does.
         prefer, ref = (ref if kind in DM_ONLY_KINDS else None), None
@@ -805,7 +828,9 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         rec.status, rec.error = "failed", str(err)
         await run_in_db_thread(_audit_items, rec, "failed", chosen)
         await _announce(rec)
-        return {"ok": False, "error_code": "apply-failed", "error": str(err)}
+        reason = getattr(err, "code", "")
+        return {"ok": False, "error_code": "apply-failed", "error": str(err),
+                **({"reason_code": reason} if isinstance(reason, str) and reason else {})}
     if any(r.get("error") == STILL_WORKING for r in results):
         # Still being carried out elsewhere: settled from there, as a request
         # still pending (its buttons stay spent).
@@ -887,7 +912,7 @@ async def resend_all_to(chat_ref: dict[str, Any]) -> int:
     with new buttons; the request follows to that chat. The count sent."""
     if post_request_to_chat is None:
         return 0
-    waiting = requests.pending()
+    waiting = [rec for rec in requests.pending() if rec.kind not in WINDOW_ONLY_KINDS]
     for rec in waiting:
         rec.chat_ref = dict(chat_ref)
         _send_card(rec)

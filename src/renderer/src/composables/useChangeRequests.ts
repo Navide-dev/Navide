@@ -21,8 +21,8 @@ export const EXECUTED_NOTICE_MS = 8_000
 export interface ChangeExecuted {
   kind?: string
   pane_id?: string
-  /** The chat summary's own words, in both languages it has. */
-  text?: { 'zh-TW'?: string; en?: string }
+  /** The chat summary's own words, by UI locale ("en" for a backend from before every locale). */
+  text?: Record<string, string | undefined>
 }
 
 /** The card in the chat card's own words (backend change_gate_text.window_card). */
@@ -55,12 +55,31 @@ export interface ChangeRequest {
     detail?: { open_document?: { workspace_path: string; rel_path: string } }
   }[]
   status: string
+  /** How each chosen item went, once the change ran. */
+  result?: { ok?: boolean; error_code?: string }[] | null
   created_at: number
   expires_at: number
-  card?: { 'zh-TW'?: ChangeCard; en?: ChangeCard }
+  /** The card by UI locale ("en" for a backend from before every locale). */
+  card?: Record<string, ChangeCard | undefined>
 }
 
 export type ChangeRequestError = '' | 'failed' | 'send'
+
+/** Error codes a change can fail with that the user can do something about:
+ *  the locale key under change-card that says so (the chat card says the same). */
+export const CHANGE_FAILURE_REASONS: Readonly<Record<string, string>> = {
+  PLUGIN_UPDATE_REQUIRED: 'reason-plugin-update-required',
+  PLUGIN_TOOL_UNAVAILABLE: 'reason-plugin-tool-unavailable',
+}
+
+/** The first item of a carried-out request that did not go through, if any. */
+function failedResult(request: ChangeRequest): { ok?: boolean; error_code?: string } | undefined {
+  return (request.result ?? []).find((r) => r && typeof r === 'object' && r.ok !== true)
+}
+
+function knownReason(code: unknown): string {
+  return typeof code === 'string' && code in CHANGE_FAILURE_REASONS ? code : ''
+}
 
 export interface ChangeRequestEntry {
   request: ChangeRequest
@@ -69,6 +88,8 @@ export interface ChangeRequestEntry {
   expanded: boolean
   busy: boolean
   error: ChangeRequestError
+  /** Why it failed, when that is one of CHANGE_FAILURE_REASONS. */
+  reason?: string
 }
 
 /** What a card can ask of the list (callbacks, so a pane can pass them through). */
@@ -83,11 +104,10 @@ export const FAILED_NOTICE_MS = 10_000
 
 const OPEN = new Set(['pending', 'deciding'])
 
-/** The card in the UI language: Traditional Chinese for any zh locale, else
- *  English (the two languages the chat card has). Without a card (an older
+/** The card in the UI language, else English. Without a card (an older
  *  backend) the request's own summary and item names stand in. */
 export function cardFor(request: ChangeRequest, locale: string): ChangeCard {
-  const card = request.card?.[locale.startsWith('zh') ? 'zh-TW' : 'en'] ?? request.card?.en
+  const card = request.card?.[locale] ?? request.card?.['en-US'] ?? request.card?.en
   if (card) return card
   return {
     title: request.summary ?? '',
@@ -132,10 +152,12 @@ export function useChangeRequests(
     if (!OPEN.has(request.status)) {
       // A change this window asked for that could not be carried out says so
       // for a moment; anything else decided or ended simply goes.
-      if (known && request.status === 'failed' && (known.busy || known.error === 'failed')) {
+      const failedItem = request.status === 'completed' ? failedResult(request) : undefined
+      if (known && (request.status === 'failed' || failedItem) && (known.busy || known.error === 'failed')) {
         known.request = request
         known.busy = false
         known.error = 'failed'
+        if (failedItem) known.reason = knownReason(failedItem.error_code)
         dropLater(id, FAILED_NOTICE_MS)
       } else {
         drop(id)
@@ -196,9 +218,16 @@ export function useChangeRequests(
       entry.error = ''
       const payload: Record<string, unknown> = { request_id: requestId, approve }
       if (approve) payload.selected = [...entry.selected]
-      let reply: { ok?: boolean; error_code?: string } | undefined
+      type DecideReply = {
+        ok?: boolean
+        error_code?: string
+        reason_code?: string
+        status?: string
+        results?: { ok?: boolean; error_code?: string }[]
+      }
+      let reply: DecideReply | undefined
       try {
-        const res = await backend.send<{ ok?: boolean; error_code?: string }>('change_gate.request.decide', payload)
+        const res = await backend.send<DecideReply>('change_gate.request.decide', payload)
         reply = res.ok ? (res.payload ?? undefined) : undefined
       } catch {
         reply = undefined
@@ -206,13 +235,23 @@ export function useChangeRequests(
       const current = byId.get(requestId)
       if (!current) return
       current.busy = false
-      if (reply?.ok) {
+      const failedItem = reply?.ok && reply.status === 'completed'
+        ? failedResult({ ...current.request, result: reply.results ?? null })
+        : undefined
+      if (failedItem) {
+        current.error = 'failed'
+        current.reason = knownReason(failedItem.error_code)
+        dropLater(requestId, FAILED_NOTICE_MS)
+      } else if (current.error === 'failed') {
+        // Its outcome already came in (the request event) and says so.
+      } else if (reply?.ok) {
         drop(requestId)
       } else if (reply?.error_code === 'unknown-request' || reply?.error_code === 'not-pending') {
         // Already decided elsewhere, or gone.
         drop(requestId)
       } else if (reply?.error_code === 'no-apply' || reply?.error_code === 'apply-failed') {
         current.error = 'failed'
+        current.reason = knownReason(reply.reason_code)
         dropLater(requestId, FAILED_NOTICE_MS)
       } else {
         current.error = 'send'
@@ -247,7 +286,7 @@ export function useChangeRequests(
   const notify = useNotify()
   const offExecuted = backend.on(CHANGE_EXECUTED_EVENT, (raw) => {
     const done = raw as ChangeExecuted | null
-    const text = done?.text?.[String(i18n.global.locale.value).startsWith('zh') ? 'zh-TW' : 'en'] ?? done?.text?.en
+    const text = done?.text?.[String(i18n.global.locale.value)] ?? done?.text?.['en-US'] ?? done?.text?.en
     if (!text) return
     notify.toast(text, {
       type: 'success',

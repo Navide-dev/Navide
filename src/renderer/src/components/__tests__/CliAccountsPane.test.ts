@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { CLI_AGENT_SPECS } from '@navide/plugin-shell'
 import CliAccountsPane from '../CliAccountsPane.vue'
+import { expiringLogins } from '../../lib/identityNotices'
 import { i18n } from '@navide/plugin-ui/foundation'
 import {
   cliAccountDirActionsKey,
@@ -157,6 +158,7 @@ describe('CliAccountsPane', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
+    expiringLogins.clear()
     vi.clearAllMocks()
     usage.usageFor.mockReset()
     usage.accountUsageFor.mockReset()
@@ -324,7 +326,9 @@ describe('CliAccountsPane', () => {
       .findAll('.cli-card-id')
       .map((n) => n.text())
     // Row 0 is the built-in Default (no identity -> "Original login" label).
-    expect(names).toEqual(['Original login', 'me@example.com', 'Account 3', 'Not signed in'])
+    // A signed-out account keeps its saved name; "Not signed in" is the line below.
+    expect(names).toEqual(['Original login', 'me@example.com', 'Account 3', 'Account 4'])
+    expect(section(w, 0).findAll('.cli-card-meta').map((n) => n.text())).toContain('Not signed in')
   })
 
   // ── renaming a card ────────────────────────────────────────────────────────
@@ -477,6 +481,53 @@ describe('CliAccountsPane', () => {
     expect(cards[2].get('.cli-card-dup').text()).toContain('"Account 5" and Account 3')
     // Deleting stays the user's call — the existing Delete button, nothing new.
     expect(buttonByText(cards[1], 'Delete')).toBeDefined()
+  })
+
+  it('says when a sign-in ends and signs that account in again from its card', async () => {
+    expiringLogins.set('claude:p1', { days: 3 })
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 3'), profile('p2', 'claude', 'Account 5')],
+      identities: {
+        claude: {
+          __default__: { email: 'home@example.com', signedIn: true },
+          p1: { email: 'work@example.com', signedIn: true },
+          p2: { email: 'side@example.com', signedIn: true },
+        },
+      },
+    })
+    const w = mountPane(api)
+
+    const cards = section(w, 0).findAll('.cli-card')
+    expect(cards[0].find('[data-testid="account-login-expiry"]').exists()).toBe(false)
+    expect(cards[2].find('[data-testid="account-login-expiry"]').exists()).toBe(false)
+    const line = cards[1].get('[data-testid="account-login-expiry"]')
+    expect(line.text()).toContain('Sign-in ends in 3 days')
+    await line.findAll('button').find((b) => b.text() === 'Sign in again')!.trigger('click')
+    expect(w.emitted('login')).toEqual([['claude', 'p1']])
+
+    expiringLogins.delete('claude:p1')
+    await nextTick()
+    expect(cards[1].find('[data-testid="account-login-expiry"]').exists()).toBe(false)
+  })
+
+  it('signs the built-in Default in again the way its card always has', async () => {
+    expiringLogins.set('claude:__default__', { days: 2 })
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 3')],
+      identities: {
+        claude: {
+          __default__: { email: 'home@example.com', signedIn: true },
+          p1: { email: 'work@example.com', signedIn: true },
+        },
+      },
+    })
+    const w = mountPane(api)
+
+    const line = section(w, 0).findAll('.cli-card')[0].get('[data-testid="account-login-expiry"]')
+    expect(line.text()).toContain('Sign-in ends in 2 days')
+    await line.findAll('button').find((b) => b.text() === 'Sign in again')!.trigger('click')
+    await nextTick()
+    expect(w.emitted('login')).toEqual([['claude']])
   })
 
   it('shows no duplicate warning when every card holds its own account', () => {

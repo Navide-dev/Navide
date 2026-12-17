@@ -107,8 +107,9 @@ log = logging.getLogger(__name__)
 # poll interval; the badge's refresh button clears it via `request_refresh`.
 CLAUDE_CLI_READ_INTERVAL = 900.0
 # The same for another CLI whose usage read starts the CLI (``agy usage``): a
-# snapshot flagged ``costlyRead`` waits this long before the next read.
-CLI_USAGE_READ_INTERVAL = 900.0
+# snapshot flagged ``costlyRead`` waits this long (30 minutes) before the next
+# read.
+CLI_USAGE_READ_INTERVAL = 1800.0
 # Claude OAuth tokens are never minted here. Anthropic rotates refresh tokens,
 # so every exchange invalidates the previous one: whenever this app refreshed a
 # credential the CLI also owns, one of the two ended up holding a dead token and
@@ -351,6 +352,38 @@ async def _dead_dir_snapshot() -> dict:
     """The reading of an account whose own dir holds a dead login: nothing to
     ask the CLI, the answer is already known."""
     return _snapshot("claude", "expired", error="the login in this account's folder has ended")
+
+
+def _active_account_home(vault, agent_key: str) -> Path | None:
+    """The active account's own config home (codex / kimi after
+    ``account_home_migration``), else None: the poll then reads the real home
+    as it always did. Blocking."""
+    single = getattr(vault, "account_home_single_login", None)
+    if not callable(single) or not single(agent_key):
+        return None
+    slot = _active_profile_id(agent_key)
+    try:
+        if not vault.has_account_home(agent_key, slot):
+            return None
+        return vault.account_home_path(agent_key, slot)
+    except Exception:  # noqa: BLE001 — the real home then, as before
+        return None
+
+
+async def _fetch_account_home(agent_key: str, account_home: Path, home: Path) -> dict:
+    """The quota of the account whose login is in ``account_home``. The token
+    is read from the CLI's own file into memory for this one request; no copy
+    is kept, it is never refreshed here, and no other login is adopted in its
+    place. The real home is read where the CLI would read it."""
+    module = sys.modules[__name__]  # late-bound, so tests can monkeypatch
+    if agent_key == "codex":
+        settings = Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else home / ".codex"
+        own = settings if account_home == home / ".codex" else account_home
+        return await module.fetch_codex(settings, auth_home=own)
+    env = dict(os.environ)
+    if account_home != home / ".kimi-code":
+        env["KIMI_CODE_HOME"] = str(account_home)
+    return await module.fetch_kimi(home, env)
 
 
 def _active_profile_id(agent_key: str) -> str | None:
@@ -716,6 +749,11 @@ def start_login_watch(agent_key: str, profile_id: str) -> None:
         # and there is no login home to harvest — watch that login instead.
         start_account_dir_login_watch(profile_id)
         return
+    homes = getattr(vault, "account_home_single_login", None)
+    if callable(homes) and homes(agent_key):
+        # codex / kimi with one config home per account: the same, there.
+        start_account_home_login_watch(agent_key, profile_id)
+        return
     key = (agent_key, profile_id)
     task = _login_watches.get(key)
     if task is not None and not task.done():
@@ -789,6 +827,57 @@ async def _account_dir_login_watch(profile_id: str) -> None:
         # the account; wait for both so the confirmation can name it.
         if not signed_in or identity is None:
             continue
+        try:
+            from .ws_handlers import _broadcast_profiles_changed
+
+            await _broadcast_profiles_changed(
+                "login-harvest", harvested_profile_ids=[profile_id]
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return
+
+
+def start_account_home_login_watch(agent_key: str, profile_id: str) -> None:
+    """Watch a codex / kimi sign-in into the account's own config home and
+    announce it as a completed login (idempotent per profile)."""
+    key = (f"{agent_key}-account-home", profile_id)
+    task = _login_watches.get(key)
+    if task is not None and not task.done():
+        return
+    vault = _get_credential_vault()
+    try:
+        before = vault.account_home_stamp(agent_key, profile_id) if vault is not None else None
+    except Exception:  # noqa: BLE001
+        before = None
+    task = asyncio.create_task(_account_home_login_watch(agent_key, profile_id, before))
+    _login_watches[key] = task
+    task.add_done_callback(
+        lambda t, key=key: _login_watches.pop(key, None)
+        if _login_watches.get(key) is t
+        else None
+    )
+
+
+async def _account_home_login_watch(agent_key: str, profile_id: str, before: object) -> None:
+    """Poll until the account's home holds a new login (its file changed from
+    ``before``), then broadcast ``login-harvest`` like an isolated login.
+    Only the file's stat and the signed-in check are read; nothing is copied:
+    the CLI owns that login."""
+    deadline = time.monotonic() + LOGIN_WATCH_TIMEOUT_SEC
+    while time.monotonic() < deadline:
+        await asyncio.sleep(LOGIN_WATCH_INTERVAL_SEC)
+        vault = _get_credential_vault()
+        if vault is None:
+            continue
+        try:
+            stamp = await vault_to_thread(vault.account_home_stamp, agent_key, profile_id)
+            signed_in = await vault_to_thread(vault.account_home_signed_in, agent_key, profile_id)
+        except Exception:  # noqa: BLE001 — retry on the next tick
+            continue
+        if stamp is None or stamp == before or not signed_in:
+            continue
+        await _kill_completed_login_panes(agent_key, profile_id)
         try:
             from .ws_handlers import _broadcast_profiles_changed
 
@@ -918,30 +1007,37 @@ class UsageService:
         if not isinstance(raw, dict) or raw.get("schemaVersion") != USAGE_CACHE_SCHEMA_VERSION:
             return
         accounts = raw.get("accounts")
-        claude = accounts.get("claude") if isinstance(accounts, dict) else None
-        if not isinstance(claude, dict):
+        if not isinstance(accounts, dict):
             return
-        valid: dict[str, dict] = {}
-        for slot_id, snap in claude.items():
-            if (
-                isinstance(slot_id, str)
-                and isinstance(snap, dict)
-                and snap.get("provider") == "claude"
-                and snap.get("status") == "ok"
-                and isinstance(snap.get("windows"), list)
-                and all(isinstance(window, dict) for window in snap["windows"])
-                and isinstance(snap.get("fetchedAt"), str)
-            ):
-                valid[slot_id] = self._cache_safe_snapshot(snap)
-        if valid:
-            self._last_good["claude"] = valid
-            self.account_snapshots["claude"] = {
-                slot_id: self._merge_cached(snap, "not-refreshed", None)
-                for slot_id, snap in valid.items()
-            }
+        # Every vendor's accounts, so the switch list still knows each one's
+        # figures and reset times after a restart — not only Claude's.
+        for provider, slots in accounts.items():
+            if not isinstance(provider, str) or not isinstance(slots, dict):
+                continue
+            valid: dict[str, dict] = {}
+            for slot_id, snap in slots.items():
+                if (
+                    isinstance(slot_id, str)
+                    and isinstance(snap, dict)
+                    and snap.get("provider") == provider
+                    and snap.get("status") == "ok"
+                    and isinstance(snap.get("windows"), list)
+                    and all(isinstance(window, dict) for window in snap["windows"])
+                    and isinstance(snap.get("fetchedAt"), str)
+                ):
+                    valid[slot_id] = self._cache_safe_snapshot(snap, provider)
+            if valid:
+                self._last_good[provider] = valid
+                self.account_snapshots[provider] = {
+                    slot_id: self._merge_cached(snap, "not-refreshed", None)
+                    for slot_id, snap in valid.items()
+                }
 
     @staticmethod
-    def _cache_safe_snapshot(snap: dict) -> dict:
+    def _cache_safe_snapshot(snap: dict, provider: str = "claude") -> dict:
+        """The fields a reading may be saved with: figures, reset times and the
+        plan name. Anything else a reader attached — an error text, a token —
+        is left out, so the file can never hold a credential."""
         windows = []
         for window in snap.get("windows", []):
             kind = window.get("kind")
@@ -971,7 +1067,7 @@ class UsageService:
             windows.append(safe_window)
         plan_type = snap.get("planType")
         safe = {
-            "provider": "claude",
+            "provider": provider,
             "status": "ok",
             "planType": plan_type if isinstance(plan_type, str) else None,
             "windows": windows,
@@ -1533,7 +1629,13 @@ class UsageService:
                     return await adapter.fetch_usage_from_context(ctx)
                 tasks[provider] = asyncio.create_task(bound_fetch())
             else:
-                tasks[provider] = asyncio.create_task(fetch(home))
+                account_home = await vault_to_thread(_active_account_home, vault, provider)
+                if account_home is not None:
+                    tasks[provider] = asyncio.create_task(
+                        _fetch_account_home(provider, account_home, home)
+                    )
+                else:
+                    tasks[provider] = asyncio.create_task(fetch(home))
         for slot_id, task in claude_tasks.items():
             try:
                 snap = await task
@@ -1633,6 +1735,12 @@ class UsageService:
             account[active_slot] = {**copy.deepcopy(snap), "stale": False}
             if snap.get("status") == "ok":
                 account[active_slot]["lastSuccessAt"] = snap.get("fetchedAt")
+                # Saved like Claude's, so a parked account still shows its
+                # last figures and reset times after Navide restarts.
+                self._last_good.setdefault(provider, {})[active_slot] = (
+                    self._cache_safe_snapshot(snap, provider)
+                )
+                cache_changed = True
             self._notify_failover(provider, active_slot, snap)
         for provider, epoch in agent_epochs.items():
             if provider not in tasks and self._agent_epochs.get(provider, 0) == epoch:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import change_gate, change_gate_text, host_consent
+from . import change_gate, change_gate_text, host_consent, prompt_skills
 from .ipc import make_error, make_event, make_response
 
 
@@ -43,18 +43,23 @@ def install() -> None:
     change_gate.find_user_chat = user_chat
 
 
+def _every_language(word: Any) -> dict[str, Any]:
+    """``word(lang)`` for every App language, keyed by the renderer's locale
+    code, plus "en" (the English one) for a window from before there were more."""
+    out = {lang: word(lang) for lang in prompt_skills.LANGUAGES}
+    return {**out, "en": out["en-US"]}
+
+
 def with_card(request: dict[str, Any]) -> dict[str, Any]:
     """A request as a window receives it: with the confirmation card in the
-    chat card's own words, in both languages that card has."""
-    card = {lang: change_gate_text.window_card(request, lang) for lang in ("zh-TW", "en")}
-    return {**request, "card": card}
+    chat card's own words, in every App language."""
+    return {**request, "card": _every_language(lambda lang: change_gate_text.window_card(request, lang))}
 
 
 def with_text(payload: dict[str, Any]) -> dict[str, Any]:
     """A summary as a window receives it: in the chat summary's own words, in
-    both languages."""
-    text = {lang: change_gate_text.summary_text(payload, lang) for lang in ("zh-TW", "en")}
-    return {**payload, "text": text}
+    every App language."""
+    return {**payload, "text": _every_language(lambda lang: change_gate_text.summary_text(payload, lang))}
 
 
 async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:

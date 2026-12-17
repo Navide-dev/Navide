@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
 // The Formatted view's prompt card: the CLI's waiting prompt as buttons that
 // press exactly the keys Terminal would, and the screen's own text when the
-// prompt can't be read.
+// prompt can't be read (the screen card); a menu on the idle screen too.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import RichPromptCard from '../RichPromptCard.vue'
 import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
-import { liveScreenShownElsewhere } from '../../lib/richLiveScreen'
 
 const PERMISSION = [
   'Bash command',
@@ -32,14 +31,23 @@ let wrapper: VueWrapper | undefined
 
 function card(agent: string, screen: string, status = 'awaiting') {
   const typed: string[] = []
+  // Keys sent as typing a line: the card never uses that path.
+  const typedAsLine: string[] = []
   const state = { screen }
+  const listeners: Array<() => void> = []
   const displayStatus = ref(status)
   const bridge = {
     paneId: 'p1',
     agentKey: ref(agent),
     displayStatus,
-    typeKeys: (data: string) => typed.push(data),
+    typeKeys: (data: string) => typedAsLine.push(data),
+    answerKeys: (data: string) => typed.push(data),
     readScreenTail: () => state.screen,
+    readVisibleScreen: () => state.screen,
+    readStyledScreen: () => state.screen.split('\n').map((t) => ({ sig: t, runs: t ? [{ text: t, style: '' }] : [] })),
+    onScreenChange: (l: () => void) => { listeners.push(l); return () => listeners.splice(listeners.indexOf(l), 1) },
+    cursorKeysApplication: () => false,
+    insertText: () => true,
   } as unknown as PaneInputBridge
   // The card as RichOutputView docks it: inside one pane's .rich-view, above
   // that pane's input box.
@@ -51,7 +59,13 @@ function card(agent: string, screen: string, status = 'awaiting') {
     },
     { global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } }, attachTo: document.body }
   )
-  return { w: wrapper, typed, state, displayStatus }
+  const paint = async (next: string): Promise<void> => {
+    state.screen = next
+    listeners.forEach((l) => l())
+    await vi.advanceTimersToNextFrame()
+    await flushPromises()
+  }
+  return { w: wrapper, typed, typedAsLine, state, displayStatus, paint }
 }
 
 async function settle(): Promise<void> {
@@ -247,27 +261,49 @@ describe('RichPromptCard', () => {
     expect(typed).toEqual(['\r'])
   })
 
-  it('claims the live screen while it shows the screen raw, so the strip does not repeat it', async () => {
-    const { w, state, displayStatus } = card('gemini', 'Allow execution of: make?\n  ● Allow once\n  ○ Deny')
+  it('shows the screen card for a prompt it cannot read, until a prompt it can read replaces it', async () => {
+    const { w, state } = card('gemini', 'Allow execution of: make?\n  ● Allow once\n  ○ Deny')
     await nextTick()
-    expect(liveScreenShownElsewhere('p1')).toBe(true)
+    expect(w.find('[data-testid="rich-prompt-raw"]').text()).toContain('Allow once')
     state.screen = PERMISSION
     await settle()
-    expect(liveScreenShownElsewhere('p1')).toBe(false)
-    state.screen = 'Allow execution of: make?'
-    await settle()
-    expect(liveScreenShownElsewhere('p1')).toBe(true)
-    displayStatus.value = 'running'
-    await settle()
-    expect(liveScreenShownElsewhere('p1')).toBe(false)
-    state.screen = 'Allow execution of: make?'
-    displayStatus.value = 'awaiting'
-    await settle()
-    expect(liveScreenShownElsewhere('p1')).toBe(true)
-    w.unmount()
-    wrapper = undefined
-    expect(liveScreenShownElsewhere('p1')).toBe(false)
+    expect(w.find('[data-testid="rich-prompt-raw"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="rich-prompt-option"]').length).toBe(3)
   })
+
+  it('shows a menu on the idle screen (a slash command\'s picker) and answers it with the same keys', async () => {
+    const MODEL = ['Select model', '❯ 1. Default (recommended)', '  2. Opus', '  3. Haiku', '', 'Enter to confirm · Esc to exit'].join('\n')
+    const { w, typed, paint } = card('claude', 'done', 'idle')
+    await nextTick()
+    expect(w.find('[data-testid="rich-prompt-card"]').exists()).toBe(false)
+    await paint(MODEL)
+    const options = w.findAll('[data-testid="rich-prompt-option"]')
+    expect(options.map((o) => o.text())).toEqual([expect.stringContaining('Default'), expect.stringContaining('Opus'), expect.stringContaining('Haiku')])
+    await options[1].trigger('click')
+    await settle()
+    expect(typed.join('')).toContain('2')
+    await paint('done')
+    expect(w.find('[data-testid="rich-prompt-card"]').exists()).toBe(false)
+  })
+
+  it('shows nothing on an idle screen with no menu', async () => {
+    const { w } = card('claude', 'All done.\n> ', 'idle')
+    await nextTick()
+    expect(w.find('[data-testid="rich-prompt-card"]').exists()).toBe(false)
+  })
+
+  it('answers with prompt keys, never as a line being typed, so no draft is left in the input box', async () => {
+    const { w, typed, typedAsLine } = card('claude', MULTI)
+    await nextTick()
+    await w.findAll('[data-testid="rich-prompt-option"]')[0].trigger('click')
+    await settle()
+    await w.find('[data-testid="rich-prompt-submit"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="rich-prompt-card"]').trigger('keydown', { key: 'ArrowDown' })
+    expect(typed.length).toBeGreaterThan(0)
+    expect(typedAsLine).toEqual([])
+  })
+
   describe('what it picked', () => {
     const picked = (w: VueWrapper) => (w.findComponent(RichPromptCard).emitted('picked') ?? []).map((e) => e[0])
 

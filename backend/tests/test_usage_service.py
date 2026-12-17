@@ -1258,6 +1258,13 @@ async def test_poll_once_waits_the_cli_read_interval_after_agy_usage(tmp_path, m
     assert calls["antigravity"] == 2
 
 
+def test_agy_usage_read_waits_30_minutes_and_claude_15():
+    """``agy usage`` is read at most every 30 minutes; claude's ``/usage``
+    panel read keeps its own 15."""
+    assert us.CLI_USAGE_READ_INTERVAL == 1800.0
+    assert us.CLAUDE_CLI_READ_INTERVAL == 900.0
+
+
 # ── opencode fetch (aggregator over auth.json entries) ──────────────────────
 
 def _with_opencode_auth(monkeypatch, auth: dict | None):
@@ -4511,3 +4518,64 @@ async def test_the_reading_mark_carries_when_it_started(tmp_path, monkeypatch):
     svc.enabled = False
     svc.begin_switch_epoch("claude", "acct-b")
     assert "refreshPendingSince" not in svc.account_snapshots["claude"]["acct-b"]
+
+
+async def test_other_vendors_accounts_survive_a_restart_without_secrets(tmp_path, monkeypatch):
+    """A parked codex account kept its figures only in memory, so a restart
+    lost when it resets. They are saved like Claude's now — figures and reset
+    times only, never a token."""
+    cache = tmp_path / "usage-cache.json"
+    active = {"codex": "work"}
+
+    async def fake_codex(home):
+        snap = us._snapshot(
+            "codex", "ok",
+            windows=[us._window("weekly", "Weekly", 100, "2099-01-02T00:00:00Z")],
+            plan_type="plus",
+        )
+        snap["windows"][0]["accessToken"] = "must-not-persist"
+        return snap
+
+    async def fake_none(provider):
+        return us._snapshot(provider, "no-credentials")
+
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: None)
+    monkeypatch.setattr(us, "_active_profile_id", lambda agent: active.get(agent))
+    monkeypatch.setattr(us, "fetch_claude", lambda home: fake_none("claude"))
+    monkeypatch.setattr(codex_vendor, "fetch_codex", fake_codex)
+    for vendor, name in (
+        (kimi_vendor, "kimi"), (grok_vendor, "grok"), (opencode_vendor, "opencode"),
+        (qwen_vendor, "qwen"), (kilo_vendor, "kilo"), (pi_vendor, "pi"),
+        (copilot_vendor, "copilot"), (cursor_vendor, "cursor"),
+    ):
+        monkeypatch.setattr(vendor, f"fetch_{name}", lambda home, n=name: fake_none(n))
+    monkeypatch.setattr(antigravity_vendor, "fetch_antigravity", lambda home: fake_none("antigravity"))
+
+    first = us.UsageService(cache_path=cache)
+    await first.poll_once(tmp_path)
+
+    raw = cache.read_text(encoding="utf-8")
+    assert "must-not-persist" not in raw
+    assert "accessToken" not in raw
+    saved = json.loads(raw)["accounts"]
+    assert set(saved) == {"codex"}  # failed reads are not saved
+    assert saved["codex"]["work"]["windows"][0]["resetsAt"] == "2099-01-02T00:00:00Z"
+
+    reloaded = us.UsageService(cache_path=cache).payload()["accounts"]["codex"]["work"]
+    assert reloaded["provider"] == "codex"
+    assert reloaded["planType"] == "plus"
+    assert reloaded["windows"][0]["usedPercent"] == 100
+    assert reloaded["windows"][0]["resetsAt"] == "2099-01-02T00:00:00Z"
+    assert reloaded["stale"] is True
+
+
+def test_a_cached_account_filed_under_another_vendor_is_ignored(tmp_path):
+    cache = tmp_path / "usage-cache.json"
+    snap = {"provider": "claude", "status": "ok", "planType": None, "fetchedAt": "2026-12-16T00:00:00Z",
+            "error": None, "windows": [{"kind": "weekly", "label": "Weekly", "usedPercent": 5,
+                                        "resetsAt": "2099-01-01T00:00:00Z"}]}
+    cache.write_text(json.dumps({"schemaVersion": 1, "accounts": {"codex": {"x": snap}, "claude": {"y": snap}}}),
+                     encoding="utf-8")
+    accounts = us.UsageService(cache_path=cache).payload()["accounts"]
+    assert "codex" not in accounts
+    assert accounts["claude"]["y"]["windows"][0]["usedPercent"] == 5

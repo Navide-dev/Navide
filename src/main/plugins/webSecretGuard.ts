@@ -1,50 +1,15 @@
-/** Password-field guard for agent-driven web views.
- *
- * Once the user (or the credential vault) has put a secret into a page, the
- * agent's debugger must not get it back. The Host enforces that below the
- * plugin, on every bridge `cdp` call:
- *
- * - script (`Runtime.evaluate`, `Runtime.callFunctionOn`) is refused while a
- *   password field in the page holds a value: script could read it or send it
- *   anywhere, so nothing short of not running it is safe;
- * - results that can carry field values (script results, DOM snapshots, the
- *   accessibility tree) have every secret seen in the document replaced;
- * - screenshots are taken with those fields drawn as discs, even a field the
- *   page switched to `type=text` for "show password".
- *
- * Fields are found with the Host's own DOMSnapshot, which page script cannot
- * tamper with and which reaches into every shadow root (closed ones too) and
- * every frame of this target. Frames in another process (cross-origin
- * iframes) are out of the agent's debugger too: it only sees this target. */
+/** Sign-in fields of agent-driven web views, for the credential vault: the
+ * Host finds them with its own DOMSnapshot, which page script cannot tamper
+ * with and which reaches into every shadow root (closed ones too) and every
+ * frame of this target, and types into them through an isolated world. */
+
+const WORLD_NAME = 'navide-secret-guard'
+const SECRET_AUTOCOMPLETE = ['current-password', 'new-password']
 
 export const SECRET_MASK = '••••••'
 /** Values shorter than this are replaced only where they are a whole string:
  *  replacing every "ab" inside other text would wreck the result. */
 const MIN_SUBSTRING_SECRET = 4
-const SCAN_TIMEOUT_MS = 1500
-const WORLD_NAME = 'navide-secret-guard'
-const SECRET_AUTOCOMPLETE = ['current-password', 'new-password']
-
-/** Fields treated as secrets: password inputs, and inputs the page marks as a
- *  password (they keep the mark when "show password" turns them into text). */
-export const SECRET_FIELD_SELECTOR = [
-  'input[type="password" i]',
-  ...SECRET_AUTOCOMPLETE.map(token => `input[autocomplete~="${token}" i]`),
-].join(',')
-
-/** Methods whose result may contain a field's value. */
-export const SECRET_READ_METHODS: ReadonlySet<string> = new Set([
-  'Runtime.evaluate',
-  'Runtime.callFunctionOn',
-  'DOMSnapshot.captureSnapshot',
-  'Accessibility.getFullAXTree',
-  'DOM.resolveNode',
-])
-
-export const SECRET_SCRIPT_METHODS: ReadonlySet<string> = new Set([
-  'Runtime.evaluate',
-  'Runtime.callFunctionOn',
-])
 
 /** The Host's DOMSnapshot params (no styles: only nodes, attributes, values). */
 export const GUARD_SNAPSHOT_PARAMS: Readonly<Record<string, unknown>> = Object.freeze({
@@ -125,196 +90,6 @@ export function snapshotFields(snapshot: unknown): SnapshotField[] {
   return fields
 }
 
-async function timed<T>(promise: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new SecretScanError('secret-scan-timeout')), SCAN_TIMEOUT_MS)
-      }),
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-/** Fields holding a secret: password-like ones, and any field holding a value
- *  already seen in one (the page may have turned a password field into a
- *  text field, without a password `autocomplete`, to show it). */
-async function secretFields(send: SendCommand, known: readonly string[]): Promise<SnapshotField[]> {
-  const seen = new Set(known)
-  const fields = snapshotFields(await send('DOMSnapshot.captureSnapshot', { ...GUARD_SNAPSHOT_PARAMS }))
-  return fields.filter(field => field.secret || (field.value !== '' && seen.has(field.value)))
-}
-
-/** The current values of every password-like field in this target, `known`
- *  (values seen earlier in this document) included where a field still holds
- *  one. Throws SecretScanError when the page cannot be read in time. */
-export async function collectSecrets(send: SendCommand, known: readonly string[] = []): Promise<string[]> {
-  return timed((async () => {
-    const values = new Set<string>()
-    for (const field of await secretFields(send, known)) if (field.value) values.add(field.value)
-    return [...values]
-  })())
-}
-
-const MASK_FUNCTION = `function () {
-  const before = [this.style.getPropertyValue('-webkit-text-security'), this.style.getPropertyPriority('-webkit-text-security')]
-  this.style.setProperty('-webkit-text-security', 'disc', 'important')
-  return before
-}`
-
-const UNMASK_FUNCTION = `function (value, priority) {
-  if (value) this.style.setProperty('-webkit-text-security', value, priority)
-  else this.style.removeProperty('-webkit-text-security')
-}`
-
-interface Masked { objectId: string; before: unknown[] }
-
-/** Draw every secret field as discs while `capture` runs. Each field is
- *  reached in an isolated world of its own frame (shadow roots included). */
-export async function withFieldsMasked<T>(send: SendCommand, capture: () => Promise<T>, known: readonly string[] = []): Promise<T> {
-  const masked: Masked[] = []
-  try {
-    await timed(maskFields(send, known, masked))
-  } catch (error) {
-    await unmask(send, masked)
-    throw error
-  }
-  try {
-    return await capture()
-  } finally {
-    await unmask(send, masked)
-  }
-}
-
-async function maskFields(send: SendCommand, known: readonly string[], masked: Masked[]): Promise<void> {
-  const worlds = new Map<string, number | null>()
-  for (const field of await secretFields(send, known)) {
-    if (!worlds.has(field.frameId)) {
-      const world = await send('Page.createIsolatedWorld', { frameId: field.frameId, worldName: WORLD_NAME, grantUniveralAccess: false })
-        .catch(() => null)
-      const id = isRecord(world) ? world.executionContextId : undefined
-      worlds.set(field.frameId, typeof id === 'number' ? id : null)
-    }
-    const executionContextId = worlds.get(field.frameId)
-    if (executionContextId == null) throw new SecretScanError('mask-no-world')
-    const resolved = await send('DOM.resolveNode', { backendNodeId: field.backendNodeId, executionContextId })
-    const objectId = isRecord(resolved) && isRecord(resolved.object) ? resolved.object.objectId : undefined
-    if (typeof objectId !== 'string') throw new SecretScanError('mask-no-node')
-    const reply = await send('Runtime.callFunctionOn', { objectId, functionDeclaration: MASK_FUNCTION, returnByValue: true, silent: true })
-    const before = isRecord(reply) && isRecord(reply.result) && Array.isArray(reply.result.value) ? reply.result.value : ['', '']
-    masked.push({ objectId, before })
-  }
-}
-
-async function unmask(send: SendCommand, masked: Masked[]): Promise<void> {
-  for (const { objectId, before } of masked.splice(0)) {
-    await send('Runtime.callFunctionOn', {
-      objectId,
-      functionDeclaration: UNMASK_FUNCTION,
-      arguments: [0, 1].map(index => ({ value: typeof before[index] === 'string' ? before[index] : '' })),
-      silent: true,
-    }).catch(() => undefined)
-    await send('Runtime.releaseObject', { objectId }).catch(() => undefined)
-  }
-}
-
-function attributeMap(list: unknown): Record<string, string> {
-  const attrs: Record<string, string> = {}
-  if (!Array.isArray(list)) return attrs
-  for (let i = 0; i + 1 < list.length; i += 2) {
-    const name = list[i]
-    const value = list[i + 1]
-    if (typeof name === 'string' && typeof value === 'string') attrs[name.toLowerCase()] = value
-  }
-  return attrs
-}
-
-/** Whether the page point (view coordinates) is on a password-like field:
- *  the node Chromium's own hit test finds there, inside shadow roots and
- *  same-process frames alike. */
-export async function pointOnSecretField(send: SendCommand, x: number, y: number): Promise<boolean> {
-  return timed((async () => {
-    const hit = await send('DOM.getNodeForLocation', {
-      x: Math.round(Number.isFinite(x) ? x : 0),
-      y: Math.round(Number.isFinite(y) ? y : 0),
-      includeUserAgentShadowDOM: false,
-      ignorePointerEventsNone: true,
-    })
-    const backendNodeId = isRecord(hit) ? hit.backendNodeId : undefined
-    if (typeof backendNodeId !== 'number') return false
-    const described = await send('DOM.describeNode', { backendNodeId })
-    const node = isRecord(described) && isRecord(described.node) ? described.node : null
-    if (node === null || typeof node.nodeName !== 'string') return false
-    return isSecretField(node.nodeName, attributeMap(node.attributes))
-  })())
-}
-
-/** The focused element, through open shadow roots and same-origin frames:
- *  the frames script the agent ran in the top document can reach. */
-const FOCUSED_SECRET = `(() => {
-  const selector = ${JSON.stringify(SECRET_FIELD_SELECTOR)}
-  let node = document.activeElement
-  for (let depth = 0; node && depth < 32; depth += 1) {
-    if (node.matches?.(selector)) return true
-    if (node.shadowRoot?.activeElement) { node = node.shadowRoot.activeElement; continue }
-    if (node.tagName === 'IFRAME' || node.tagName === 'FRAME') {
-      let inner = null
-      try { inner = node.contentDocument } catch { inner = null }
-      if (inner?.activeElement) { node = inner.activeElement; continue }
-    }
-    return false
-  }
-  return false
-})()`
-
-/** Whether the focused element is a password-like field. */
-export async function focusOnSecretField(send: SendCommand): Promise<boolean> {
-  return timed((async () => {
-    const tree = await send('Page.getFrameTree')
-    const frameTree = isRecord(tree) && isRecord(tree.frameTree) ? tree.frameTree : null
-    const frameId = frameTree && isRecord(frameTree.frame) ? frameTree.frame.id : undefined
-    if (typeof frameId !== 'string') throw new SecretScanError('no-frame')
-    const world = await send('Page.createIsolatedWorld', { frameId, worldName: WORLD_NAME, grantUniveralAccess: false })
-    const contextId = isRecord(world) ? world.executionContextId : undefined
-    if (typeof contextId !== 'number') throw new SecretScanError('no-world')
-    const reply = await send('Runtime.evaluate', { expression: FOCUSED_SECRET, contextId, returnByValue: true, silent: true })
-    return isRecord(reply) && isRecord(reply.result) && reply.result.value === true
-  })())
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-/** `value` with every secret replaced by SECRET_MASK, deep through arrays and
- *  objects (keys included). */
-export function redactSecrets<T>(value: T, secrets: readonly string[]): T {
-  if (secrets.length === 0) return value
-  const whole = new Set(secrets)
-  const long = secrets.filter(secret => secret.length >= MIN_SUBSTRING_SECRET)
-    .sort((a, b) => b.length - a.length)
-    .map(escapeRegExp)
-  const pattern = long.length === 0 ? null : new RegExp(long.join('|'), 'g')
-  const text = (input: string): string => {
-    if (whole.has(input)) return SECRET_MASK
-    return pattern === null ? input : input.replace(pattern, SECRET_MASK)
-  }
-  const walk = (node: unknown): unknown => {
-    if (typeof node === 'string') return text(node)
-    if (Array.isArray(node)) return node.map(walk)
-    if (typeof node === 'object' && node !== null) {
-      const out: Record<string, unknown> = {}
-      for (const [key, child] of Object.entries(node)) out[text(key)] = walk(child)
-      return out
-    }
-    return node
-  }
-  return walk(value) as T
-}
-
 const USERNAME_TYPES = new Set(['', 'text', 'email', 'tel'])
 
 function autocompleteTokens(field: SnapshotField): string[] {
@@ -373,5 +148,199 @@ export async function typeIntoField(send: SendCommand, field: SnapshotField, tex
     await send('Input.insertText', { text })
   } finally {
     await send('Runtime.releaseObject', { objectId }).catch(() => undefined)
+  }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** `value` with every secret replaced by SECRET_MASK, deep through arrays and
+ *  objects (keys included). */
+export function redactSecrets<T>(value: T, secrets: readonly string[]): T {
+  if (secrets.length === 0) return value
+  const whole = new Set(secrets)
+  const long = secrets.filter(secret => secret.length >= MIN_SUBSTRING_SECRET)
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+  const pattern = long.length === 0 ? null : new RegExp(long.join('|'), 'g')
+  const text = (input: string): string => {
+    if (whole.has(input)) return SECRET_MASK
+    return pattern === null ? input : input.replace(pattern, SECRET_MASK)
+  }
+  const walk = (node: unknown): unknown => {
+    if (typeof node === 'string') return text(node)
+    if (Array.isArray(node)) return node.map(walk)
+    if (typeof node === 'object' && node !== null) {
+      const out: Record<string, unknown> = {}
+      for (const [key, child] of Object.entries(node)) out[text(key)] = walk(child)
+      return out
+    }
+    return node
+  }
+  return walk(value) as T
+}
+
+const CLEAR_FUNCTION = 'function () { this.value = ""; ' +
+  'this.dispatchEvent(new Event("input", { bubbles: true })); ' +
+  'this.dispatchEvent(new Event("change", { bubbles: true })) }'
+
+/** Empty every password-like field that holds a value, over the Host's own
+ *  CDP session: each field is reached in an isolated world of its frame, and
+ *  input/change events tell the page its value changed. Returns how many
+ *  fields were emptied; throws SecretScanError when one cannot be reached. */
+export async function clearSecretFields(send: SendCommand, fields: readonly SnapshotField[]): Promise<number> {
+  const filled = fields.filter(field => field.secret && field.value !== '')
+  const worlds = new Map<string, number>()
+  for (const field of filled) {
+    let executionContextId = worlds.get(field.frameId)
+    if (executionContextId === undefined) {
+      const world = await send('Page.createIsolatedWorld', { frameId: field.frameId, worldName: WORLD_NAME, grantUniveralAccess: false })
+      const id = isRecord(world) ? world.executionContextId : undefined
+      if (typeof id !== 'number') throw new SecretScanError('clear-no-world')
+      executionContextId = id
+      worlds.set(field.frameId, id)
+    }
+    const resolved = await send('DOM.resolveNode', { backendNodeId: field.backendNodeId, executionContextId })
+    const objectId = isRecord(resolved) && isRecord(resolved.object) ? resolved.object.objectId : undefined
+    if (typeof objectId !== 'string') throw new SecretScanError('clear-no-node')
+    try {
+      await send('Runtime.callFunctionOn', { objectId, functionDeclaration: CLEAR_FUNCTION, silent: true })
+    } finally {
+      await send('Runtime.releaseObject', { objectId }).catch(() => undefined)
+    }
+  }
+  return filled.length
+}
+
+/** The value attribute, inputValue and textValue of every password-like
+ *  field, and of every node in `filledNodes`, in a DOMSnapshot, replaced by
+ *  SECRET_MASK, and the node value, input value and text value of every node
+ *  under one (the text a field draws lives in its shadow tree). Chosen by
+ *  field, not by comparing text, so a value the page rewrote is masked too. */
+export function maskSnapshotSecrets(snapshot: unknown, filledNodes: ReadonlySet<number>): unknown {
+  if (!isRecord(snapshot) || !Array.isArray(snapshot.documents) || !Array.isArray(snapshot.strings)) return snapshot
+  const strings: unknown[] = [...snapshot.strings]
+  const str = (index: number): string => (typeof strings[index] === 'string' ? strings[index] as string : '')
+  let maskIndex = -1
+  const mask = (): number => {
+    if (maskIndex < 0) {
+      maskIndex = strings.length
+      strings.push(SECRET_MASK)
+    }
+    return maskIndex
+  }
+  const documents = snapshot.documents.map((document: unknown) => {
+    if (!isRecord(document) || !isRecord(document.nodes)) return document
+    const nodes = document.nodes
+    const ids = numbers(nodes.backendNodeId)
+    const attributes = Array.isArray(nodes.attributes) ? nodes.attributes : []
+    const secret = new Set<number>()
+    numbers(nodes.nodeName).forEach((nameIndex, node) => {
+      const pairs = numbers(attributes[node])
+      const attrs: Record<string, string> = {}
+      for (let i = 0; i + 1 < pairs.length; i += 2) attrs[str(pairs[i]).toLowerCase()] = str(pairs[i + 1])
+      if (filledNodes.has(ids[node] ?? -1) || isSecretField(str(nameIndex), attrs)) secret.add(node)
+    })
+    if (secret.size === 0) return document
+    const parents = numbers(nodes.parentIndex)
+    const under = new Map<number, boolean>()
+    // A loop, not recursion: a page can nest nodes deeper than the stack.
+    const inSecret = (start: number): boolean => {
+      const chain: number[] = []
+      const seen = new Set<number>()
+      let node = start
+      let result = false
+      while (node >= 0) {
+        const known = under.get(node)
+        if (known !== undefined) { result = known; break }
+        if (secret.has(node)) { result = true; break }
+        if (seen.has(node)) break
+        seen.add(node)
+        chain.push(node)
+        node = parents[node] ?? -1
+      }
+      for (const visited of chain) under.set(visited, result)
+      return result
+    }
+    const masked: Record<string, unknown> = { ...nodes }
+    for (const key of ['inputValue', 'textValue']) {
+      const rare = nodes[key]
+      if (!isRecord(rare) || !Array.isArray(rare.value)) continue
+      const at = numbers(rare.index)
+      masked[key] = { ...rare, value: rare.value.map((value, i) => (inSecret(at[i] ?? -1) ? mask() : value)) }
+    }
+    if (Array.isArray(nodes.nodeValue)) {
+      masked.nodeValue = nodes.nodeValue.map((value: unknown, node: number) =>
+        (!secret.has(node) && inSecret(node) && typeof value === 'number' && value >= 0 ? mask() : value))
+    }
+    // The layout tree draws the same text again: layout.text per layout node,
+    // and text boxes cut from it (their offsets point into the masked text).
+    const layout = document.layout
+    let maskedLayout: Record<string, unknown> | null = null
+    if (isRecord(layout) && Array.isArray(layout.text)) {
+      const owners = numbers(layout.nodeIndex)
+      maskedLayout = {
+        ...layout,
+        text: layout.text.map((value: unknown, i: number) =>
+          (typeof value === 'number' && value >= 0 && inSecret(owners[i] ?? -1) ? mask() : value)),
+      }
+    }
+    if (Array.isArray(nodes.attributes)) {
+      masked.attributes = nodes.attributes.map((pairs: unknown, node: number) => {
+        if (!secret.has(node) || !Array.isArray(pairs)) return pairs
+        const indexes = numbers(pairs)
+        return pairs.map((value, i) => (i % 2 === 1 && str(indexes[i - 1] ?? -1).toLowerCase() === 'value' ? mask() : value))
+      })
+    }
+    return { ...document, nodes: masked, ...(maskedLayout === null ? {} : { layout: maskedLayout }) }
+  })
+  return { ...snapshot, strings, documents }
+}
+
+/** The backend node ids of every password-like field and filled node. */
+export function secretNodeIds(fields: readonly SnapshotField[], filledNodes: ReadonlySet<number>): Set<number> {
+  return new Set(fields.filter(field => field.secret || filledNodes.has(field.backendNodeId)).map(field => field.backendNodeId))
+}
+
+/** An accessibility tree with the value of every node in `nodeIds` replaced
+ *  by SECRET_MASK, and the name and value of every node under one (a text
+ *  field's static text child carries its value as a name). */
+export function maskAxSecrets(tree: unknown, nodeIds: ReadonlySet<number>): unknown {
+  if (!isRecord(tree) || !Array.isArray(tree.nodes)) return tree
+  const nodes = tree.nodes
+  const byId = new Map<string, Record<string, unknown>>()
+  for (const node of nodes) if (isRecord(node) && typeof node.nodeId === 'string') byId.set(node.nodeId, node)
+  const field = new Set<unknown>()
+  const below = new Set<unknown>()
+  // A loop, not recursion: a page can nest nodes deeper than the stack.
+  const visit = (start: Record<string, unknown>): void => {
+    const stack = [start]
+    while (stack.length > 0) {
+      const node = stack.pop()!
+      if (!Array.isArray(node.childIds)) continue
+      for (const id of node.childIds) {
+        const child = typeof id === 'string' ? byId.get(id) : undefined
+        if (child === undefined || below.has(child)) continue
+        below.add(child)
+        stack.push(child)
+      }
+    }
+  }
+  for (const node of nodes) {
+    if (!isRecord(node) || typeof node.backendDOMNodeId !== 'number' || !nodeIds.has(node.backendDOMNodeId)) continue
+    field.add(node)
+    visit(node)
+  }
+  const masked = (property: unknown): unknown => (isRecord(property) ? { ...property, value: SECRET_MASK } : property)
+  return {
+    ...tree,
+    nodes: nodes.map((node: unknown) => {
+      if (!isRecord(node)) return node
+      if (below.has(node)) {
+        return { ...node, ...('name' in node ? { name: masked(node.name) } : {}), ...('value' in node ? { value: masked(node.value) } : {}) }
+      }
+      return field.has(node) && isRecord(node.value) ? { ...node, value: masked(node.value) } : node
+    }),
   }
 }

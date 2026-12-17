@@ -30,6 +30,7 @@ def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(pane_rescue, "_send_to_chats", to_chats)
     monkeypatch.setattr(pane_rescue, "_language", lambda: _async("zh-TW"))
     monkeypatch.setattr(pane_rescue, "_last_notice", {})
+    monkeypatch.setattr(pane_rescue, "_last_told", {})
     return sent
 
 
@@ -199,3 +200,31 @@ def test_a_pane_not_brought_back_offers_to_try_again_or_reclaim_it(_data_dir):
         [t("rescue_button"), t("reclaim_button")],
         [],
     ]
+
+
+async def test_the_same_user_only_finding_is_not_told_again_for_half_an_hour(_data_dir, monkeypatch):
+    # 12-17: reclaimed, woken by a message, back on the resume menu under a new
+    # pane id, told again every time: the user saw it as an endless loop.
+    clock = [pane_rescue.time.monotonic()]
+    monkeypatch.setattr(pane_rescue.time, "monotonic", lambda: clock[0])
+    menu = {"problems": ["resume-menu"], "needs_user": ["resume-menu"], "ok": False, "done": []}
+    await pane_rescue.record(_entry(pane_id="p1", **menu))
+    clock[0] += pane_rescue.NOTICE_GAP_S + 1
+    await pane_rescue.record(_entry(pane_id="p2", **menu))  # woken again under a new id
+    assert len(_data_dir["chats"]) == 1 and len(_data_dir["commander"]) == 1
+    clock[0] += pane_rescue.NOTICE_GAP_S + 1
+    await pane_rescue.record(_entry(pane_id="p3", problems=["login-expired"], needs_user=["login-expired"],
+                                    ok=False, done=[]))  # a different finding: told at once
+    assert len(_data_dir["chats"]) == 2
+    clock[0] += pane_rescue.RETELL_GAP_S + 1
+    await pane_rescue.record(_entry(pane_id="p4", **menu))  # half an hour on: told again
+    assert len(_data_dir["chats"]) == 3
+
+
+async def test_a_pane_that_came_back_is_still_told_every_time(_data_dir, monkeypatch):
+    clock = [pane_rescue.time.monotonic()]
+    monkeypatch.setattr(pane_rescue.time, "monotonic", lambda: clock[0])
+    await pane_rescue.record(_entry())
+    clock[0] += pane_rescue.NOTICE_GAP_S + 1
+    await pane_rescue.record(_entry())
+    assert len(_data_dir["chats"]) == 2

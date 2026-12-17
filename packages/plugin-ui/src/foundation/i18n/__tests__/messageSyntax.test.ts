@@ -18,6 +18,8 @@ const LOCALES = localesIn(localeDirs[0])
 
 // Keys that are meant to be plurals (called with a count).
 const PLURAL_KEYS = [
+  'progressIsland.job.rebuildDone',
+  'progressIsland.job.rebuildFailed',
   'pane.rich.steps.summary.total',
   'pane.rich.steps.summary.read',
   'pane.rich.steps.summary.changed',
@@ -29,6 +31,8 @@ const PLURAL_KEYS = [
   'settings.localAccounts.plugins.count',
   'settings.localAccounts.webhooks.count',
   'settings.skills.delivery-auto',
+  'settings.accounts.cli.login-ends',
+  'usage.login-ends',
   'time.ago-minutes',
   'time.ago-hours',
   'time.ago-days',
@@ -115,6 +119,7 @@ const PLURAL_KEYS = [
   'usage.follow-hint',
   'usage.pinned-hint',
   'channels.bot.remove-ask',
+  'channels.bot.remove-ask-groups',
   'channels.bindings.children',
   'channels.bindings.selected',
   'channels.bindings.batch-ask',

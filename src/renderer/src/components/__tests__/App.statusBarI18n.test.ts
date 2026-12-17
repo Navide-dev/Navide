@@ -34,7 +34,8 @@ describe('status bar — hard-coded strings', () => {
   })
 
   const popover = sliceBetween('<!-- Backend supervisor popover -->', '<!-- Announcements centre popover -->')
-  const pipelinePill = sliceBetween('class="sb-item sb-pipeline"', '</span>')
+  // The pipeline pill moved into the progress island (useStatusBarIslandJobs).
+  const pipelinePill = readFileSync(resolve(process.cwd(), 'src/renderer/src/composables/useStatusBarIslandJobs.ts'), 'utf8')
 
   it('the backend popover has no English literals left', () => {
     expect(popover).not.toBe('')
@@ -50,8 +51,9 @@ describe('status bar — hard-coded strings', () => {
   it('the pipeline pill has no English literals left', () => {
     expect(pipelinePill).not.toBe('')
     expect(pipelinePill).not.toContain('`Stage ')
-    expect(pipelinePill).toContain("$t('label.pipeline-pill-stage'")
-    expect(pipelinePill).toContain("$t('label.pipeline-pill-' + pipeline.state)")
+    expect(pipelinePill).toContain("t('label.pipeline-pill-stage'")
+    expect(pipelinePill).toContain("t('label.pipeline-pill-completed')")
+    expect(pipelinePill).toContain("t('label.pipeline-pill-aborted')")
   })
 
   // key → [en-US, zh-TW, ja-JP]
