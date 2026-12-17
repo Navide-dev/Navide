@@ -451,7 +451,7 @@ the tier shown.
 | | Resume sessions after the background service restarts | `agentTeam.autoResumeOnReconnect` — new | b |
 | | Resume working panes after restarting Navide | `agentTeam.resumeInterruptedOnLaunch` | b |
 | | Quota badge, refresh interval | `agentTeam.usageBadge.enabled`, `.refreshSec` — new | a |
-| resource-limits | Reclaim now (action) | renderer-only today — new backend call | b |
+| resource-limits | Reclaim now (action, `confirmText` "Close idle panes now?") | `resources.reclaimNow` | a |
 | | Reclaim idle panes / idle CLIs / after | `agentTeam.resources.autoReclaimIdlePanes`, `agentTeam.idleReclaim`, `agentTeam.idleReclaimMinutes` | b |
 | | Reclaim when memory is short / minimum idle | `agentTeam.resources.autoReclaim`, `.idleMinutes` | b |
 | | Live CLI cap (mode, number) | `agentTeam.resources.maxLiveClisMode`, `.maxLiveClis` | b |
@@ -493,8 +493,11 @@ messages per minute (`channels.chat_rate_max`, b, lower = a), each bot on/off
 bindings list with unbind (b) and mirror detail (a,
 `channels.set_binding_options`).
 
+**sharing** — share links: list, revoke (a, `share.revoke`), create (action,
+b, `share.create`). The list is empty when the server offers no share links.
+
 **cross-device** (Navide Cloud) — Sync now (action, a, `sync.now`), connection
-(`state`), share links: list, revoke (a, `share.revoke`).
+(`state`).
 
 **updates** — Check for updates, Download (actions, a), Install and restart
 (action, b). All three need the window.
