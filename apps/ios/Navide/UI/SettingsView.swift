@@ -3,6 +3,8 @@ import SwiftUI
 /// Settings: this phone first, then each paired computer's settings by section.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(CloudAccount.self) private var cloud
+    @State private var signingIn = false
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
     @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
     @AppStorage(TextSize.storageKey) private var textSize: TextSize = .system
@@ -25,6 +27,19 @@ struct SettingsView: View {
                 }
             }
             Section(L("settings_local_title")) {
+                if let c = cloud.credential {
+                    NavigationLink(value: SettingsRoute.cloud) {
+                        LabeledContent { Text(verbatim: c.email) } label: { Text(verbatim: "Navide Cloud") }
+                    }
+                } else {
+                    Button { signingIn = true } label: {
+                        HStack {
+                            LabeledContent { Text(L("cloud_signedOut")) } label: { Text(verbatim: "Navide Cloud") }
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .tint(.primary)
+                }
                 Picker(L("settings_local_appearance"), selection: $appearance) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
@@ -43,7 +58,7 @@ struct SettingsView: View {
                 }
                 NavigationLink(L("settings_local_read_replies_aloud")) { ReadAloudView() }
                 NavigationLink(value: SettingsRoute.agentWidgets) {
-                    LabeledContent(L("settings_local_agent_widgets"), value: "\(HeldAgentWidget.all().count)")
+                    LabeledContent(L("settings_local_agent_widgets"), value: cloud.signedIn ? "\(HeldAgentWidget.all().count)" : L("cloud_signedOut"))
                 }
             }
             ForEach(desktops, id: \.deviceId) { d in
@@ -80,9 +95,13 @@ struct SettingsView: View {
             }
         }
         .navigationTitle(L("tabs_settings"))
+        .sheet(isPresented: $signingIn) { CloudSignInView() }
         .onAppear(perform: loadMissing)
         #if DEBUG
-        .onAppear { if LaunchOptions.unpair { LaunchOptions.unpair = false; model.unpairFromPhone() } }
+        .onAppear {
+            if LaunchOptions.unpair { LaunchOptions.unpair = false; model.unpairFromPhone() }
+            if LaunchOptions.cloudScreen == "signin" { signingIn = true }
+        }
         #endif
         .onChange(of: model.connection) { _, _ in loadMissing() }
         #if DEBUG

@@ -46,6 +46,7 @@ struct RootView: View {
 
 private struct PairedView: View {
     @Environment(AppModel.self) private var model
+    @Environment(CloudAccount.self) private var cloud
     // Scene storage, so a language change (which redraws everything) stays on the same tab.
     @SceneStorage("navide.tab") private var tab: Tab = .panes
     /// The pane open in the panes tab, by paneKey.
@@ -84,7 +85,13 @@ private struct PairedView: View {
                         switch route {
                         case .agentWidgets: AgentWidgetsView()
                         case .agentWidget(let id): AgentWidgetPage(id: id)
+                        case .cloud: CloudAccountView()
+                        case .cloudDelete: CloudDeleteView()
                         }
+                    }
+                    // Signed out or deleted: the account's pages close.
+                    .onChange(of: cloud.signedIn) { _, signedIn in
+                        if !signedIn { settingsPath.removeAll { $0 == .cloud || $0 == .cloudDelete } }
                     }
             }
             .tabItem { Label(L("tabs_settings"), systemImage: "gearshape") }
@@ -111,6 +118,11 @@ private struct PairedView: View {
             if let t = LaunchOptions.tab { tab = t }
             if let dir = LaunchOptions.seedAgentWidgets { seedAgentWidgets(dir, by: model.credential?.desktops.first?.deviceId) }
             if LaunchOptions.agentWidgetsList { tab = .settings; settingsPath = [.agentWidgets] }
+            switch LaunchOptions.cloudScreen {
+            case "account", "signout": tab = .settings; settingsPath = [.cloud]
+            case "delete": tab = .settings; settingsPath = [.cloud, .cloudDelete]
+            default: break
+            }
             if let link = LaunchOptions.openLink { model.openLink = link }
         }
         #endif

@@ -42,6 +42,11 @@ enum LaunchOptions {
     static let openLink = defaults.string(forKey: "NavideOpenLink").flatMap(URL.init(string:))
     static let agentWidgetFixtures = defaults.string(forKey: "NavideAgentWidgetFixtures").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let settingsSection = defaults.string(forKey: "NavideSettingsSection")
+    /// `-NavideCloud fake` signs in to a stand-in Navide Cloud on the phone; `-NavideCloudSignedIn <email>`
+    /// starts signed in to it; `-NavideCloudScreen signin|account|signout|delete` opens that screen.
+    static let cloud = defaults.string(forKey: "NavideCloud")
+    static let cloudSignedIn = defaults.string(forKey: "NavideCloudSignedIn")
+    static let cloudScreen = defaults.string(forKey: "NavideCloudScreen")
     static let settingsList = defaults.string(forKey: "NavideSettingsList")
     static let demoSet = defaults.string(forKey: "NavideDemoSet")
     static let demoShare = defaults.string(forKey: "NavideDemoShare")

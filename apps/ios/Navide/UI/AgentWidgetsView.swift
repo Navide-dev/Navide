@@ -5,6 +5,8 @@ import WidgetKit
 enum SettingsRoute: Hashable {
     case agentWidgets
     case agentWidget(String)
+    case cloud
+    case cloudDelete
 }
 
 /// A widget this phone holds, for the list and the widget's page.
@@ -37,6 +39,15 @@ struct HeldAgentWidget: Identifiable {
 }
 
 /// Removes a widget from this phone and from the home screen.
+/// After signing out of Navide Cloud or deleting the account: the account's
+/// widgets and their key leave this phone and its home screen.
+func forgetAgentWidgets(_ store: SecureStore) {
+    let widgets = AgentWidgetStore()
+    for w in HeldAgentWidget.all() { widgets.remove(w.id) }
+    store.clearWidgetKey()
+    WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind)
+}
+
 func removeAgentWidget(_ id: String) {
     AgentWidgetStore().remove(id)
     WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind)
@@ -59,11 +70,19 @@ private func agentWidgetUpdated(_ meta: AgentWidgetMeta?) -> String? {
 /// Settings → Agent widgets: every widget agents made, by title, removable.
 struct AgentWidgetsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(CloudAccount.self) private var cloud
     @State private var held: [HeldAgentWidget] = HeldAgentWidget.all()
+    @State private var signingIn = false
 
     var body: some View {
         let desktops = model.credential?.desktops ?? []
         List {
+            if !cloud.signedIn {
+                Section {
+                    Text(L("agentWidgets_signedOut")).foregroundStyle(.secondary)
+                    Button(L("cloud_signIn_title")) { signingIn = true }
+                }
+            } else {
             Section {
                 if held.isEmpty {
                     Text(L("agentWidgets_empty")).foregroundStyle(.secondary)
@@ -93,9 +112,12 @@ struct AgentWidgetsView: View {
             } footer: {
                 Text(L("agentWidgets_footer"))
             }
+            }
         }
         .navigationTitle(L("settings_local_agent_widgets"))
         .onAppear { held = HeldAgentWidget.all() }
+        .onChange(of: cloud.signedIn) { _, _ in held = HeldAgentWidget.all() }
+        .sheet(isPresented: $signingIn) { CloudSignInView() }
     }
 }
 
