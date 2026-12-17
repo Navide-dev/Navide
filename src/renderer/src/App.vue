@@ -466,6 +466,7 @@ import {
   hasAwaitingPattern,
   holdOutlivedBox,
   isToolResultHook,
+  isInformationalNotice,
   matchAwaitingInput,
   notificationEndsAwaiting,
   notificationMeansAwaiting,
@@ -22298,8 +22299,11 @@ backend.on('agent.activity', (raw) => {
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
     // read a finished pane as mid-turn and hold its queued messages. A tool
     // result (async hook) can land after Stop for the same effect, and only
-    // releases a permission hold below.
-    const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)
+    // releases a permission hold below. So can any other Notification that asks
+    // the user nothing (push_notification, agent_completed, ...): 12-17 one
+    // fired 0.23 s after Stop and held a finished pane mid-turn for 30 minutes.
+    const work = !replayed && ev.notification_type !== 'idle_prompt'
+      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)
     if (work) {
       // First activity after the last turn end = this turn's start. The quota
       // failover's settle needs it: a turn that began under the old account and
