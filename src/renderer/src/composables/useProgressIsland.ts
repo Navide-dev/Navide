@@ -8,6 +8,7 @@ import { readonly, ref } from 'vue'
 //   const job = progress.start({ label, total })   // total omitted: spinner
 //   job.update({ done: 3 })
 //   job.finish({ summary })                        // shown briefly, then gone
+//   job.finish({ summary, sticky: true })          // stays until dismissed
 //   job.fail({ summary, details })                 // stays until dismissed
 //
 // A job may carry an `action` (start option): a button on its popover row
@@ -40,13 +41,16 @@ export interface ProgressJobState {
   action?: ProgressJobAction
   /** Hover text on the job's row, and on the chip while it is the only job running. */
   hint?: string
+  /** A finished job that stays, like a failed one, until dismissed. */
+  sticky?: boolean
 }
 
 export interface ProgressJob {
   readonly id: number
   update(patch: { done?: number; label?: string; total?: number }): void
-  /** Ends the job. With a summary it shows briefly; without one it goes at once. */
-  finish(result?: { summary?: string }): void
+  /** Ends the job. With a summary it shows briefly (until dismissed when
+   *  sticky); without one it goes at once. */
+  finish(result?: { summary?: string; sticky?: boolean }): void
   /** Ends the job as failed: it stays, with its details, until dismissed. */
   fail(result: { summary: string; details?: readonly string[] }): void
 }
@@ -95,7 +99,8 @@ function start(options: { label: string; total?: number; percent?: boolean; acti
       }
       job.status = 'done'
       job.summary = result.summary
-      setTimeout(() => remove(id), PROGRESS_FINISH_LINGER_MS)
+      if (result.sticky) job.sticky = true
+      else setTimeout(() => remove(id), PROGRESS_FINISH_LINGER_MS)
     }),
     fail: (result) => whileRunning(id, (job) => {
       job.status = 'failed'

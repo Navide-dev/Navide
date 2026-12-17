@@ -83,6 +83,17 @@ describe('useProgressIsland', () => {
     expect(jobs.value.map((job) => job.label)).toEqual(['B', 'C'])
   })
 
+  it('keeps a sticky finished job until it is dismissed', async () => {
+    const { progress, useProgressIsland, PROGRESS_FINISH_LINGER_MS } = await island()
+    const { jobs, dismiss } = useProgressIsland()
+    const job = progress.start({ label: 'Run' })
+    job.finish({ summary: 'completed', sticky: true })
+    vi.advanceTimersByTime(PROGRESS_FINISH_LINGER_MS * 10)
+    expect(jobs.value[0]).toMatchObject({ status: 'done', summary: 'completed', sticky: true })
+    dismiss(job.id)
+    expect(jobs.value).toHaveLength(0)
+  })
+
   it('keeps a job’s action, and starts one without it when none is given', async () => {
     const { progress, useProgressIsland } = await island()
     const { jobs } = useProgressIsland()

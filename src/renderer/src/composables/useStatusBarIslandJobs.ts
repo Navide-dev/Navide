@@ -69,13 +69,13 @@ export function useStatusBarIslandJobs(sources: StatusBarIslandSources): () => v
     { immediate: true },
   )
 
-  // A completed run shows briefly; an aborted one stays until dismissed or
-  // until the run is reset, resumed or its workspace closed.
+  // An ended run (completed or aborted) stays until dismissed or until the
+  // run is reset, restarted, resumed or its workspace closed.
   let pipelineJob: ProgressJob | null = null
-  let pipelineFailedId: number | null = null
-  const clearFailed = (): void => {
-    if (pipelineFailedId !== null) dismiss(pipelineFailedId)
-    pipelineFailedId = null
+  let pipelineEndedId: number | null = null
+  const clearEnded = (): void => {
+    if (pipelineEndedId !== null) dismiss(pipelineEndedId)
+    pipelineEndedId = null
   }
   const stopPipeline = watch(
     () => {
@@ -86,7 +86,7 @@ export function useStatusBarIslandJobs(sources: StatusBarIslandSources): () => v
       // An ended run shows once, whatever else changes while it stays ended.
       if (state === previous?.[0] && (state === 'completed' || state === 'aborted')) return
       if (state === 'running') {
-        clearFailed()
+        clearEnded()
         const label = gateLabel
           ? t('pipelineEditor.run.gate', { name: gateLabel })
           : t('label.pipeline-pill-stage', { current: stageIndex + 1, total: totalStages || '?' })
@@ -95,22 +95,24 @@ export function useStatusBarIslandJobs(sources: StatusBarIslandSources): () => v
         return
       }
       if (state === 'completed') {
-        clearFailed()
-        ;(pipelineJob ?? progress.start({ label: '' })).finish({ summary: t('label.pipeline-pill-completed') })
+        clearEnded()
+        const job = pipelineJob ?? progress.start({ label: '' })
+        job.finish({ summary: t('label.pipeline-pill-completed'), sticky: true })
+        pipelineEndedId = job.id
         pipelineJob = null
         return
       }
       if (state === 'aborted') {
-        clearFailed()
+        clearEnded()
         const job = pipelineJob ?? progress.start({ label: '' })
         job.fail({ summary: t('label.pipeline-pill-aborted') })
-        pipelineFailedId = job.id
+        pipelineEndedId = job.id
         pipelineJob = null
         return
       }
       pipelineJob?.finish()
       pipelineJob = null
-      clearFailed()
+      clearEnded()
     },
     { immediate: true },
   )
@@ -120,6 +122,6 @@ export function useStatusBarIslandJobs(sources: StatusBarIslandSources): () => v
     stopBackfill()
     stopPipeline()
     for (const job of [updateJob, backfillJob, pipelineJob]) job?.finish()
-    clearFailed()
+    clearEnded()
   }
 }

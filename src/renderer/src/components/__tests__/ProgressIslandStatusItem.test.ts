@@ -137,6 +137,20 @@ describe('ProgressIslandStatusItem', () => {
     expect(wrapper!.emitted('close')).toHaveLength(1)
   })
 
+  it('keeps a sticky finished job with its summary and lets it be dismissed in the popover', async () => {
+    const { progress, PROGRESS_FINISH_LINGER_MS } = await render(true)
+    progress.start({ label: 'Run' }).finish({ summary: 'completed', sticky: true })
+    progress.start({ label: 'Brief' }).finish({ summary: 'done briefly' })
+    await nextTick()
+    expect(wrapper!.findAll('[data-act="dismiss"]')).toHaveLength(1)
+    vi.advanceTimersByTime(PROGRESS_FINISH_LINGER_MS * 10)
+    await nextTick()
+    expect(wrapper!.find('.nv-sbi').classes()).toContain('nv-sbi--done')
+    expect(wrapper!.find('.nv-sbi-text').text()).toBe('completed')
+    await wrapper!.find('[data-act="dismiss"]').trigger('click')
+    expect(wrapper!.find('.nv-sbi').exists()).toBe(false)
+  })
+
   it('shows a job’s hint on hover: on its row, and on the chip while it runs alone', async () => {
     const { progress } = await render(true)
     progress.start({ label: 'Tidying', hint: 'Backfilling in the background' })

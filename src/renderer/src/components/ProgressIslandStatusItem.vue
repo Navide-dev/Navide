@@ -109,7 +109,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 @click="runAction(job.action.run)"
               >{{ job.action.label }}</button>
               <button
-                v-if="job.status === 'failed'"
+                v-if="job.status === 'failed' || (job.status === 'done' && job.sticky)"
                 class="nv-btn nv-btn--sm"
                 data-act="dismiss"
                 @click="dismiss(job.id)"

@@ -86,7 +86,7 @@ describe('useStatusBarIslandJobs', () => {
     expect(jobs.value).toHaveLength(0)
   })
 
-  it('follows a pipeline run stage by stage, shows a waiting gate, and shows completed briefly', async () => {
+  it('follows a pipeline run stage by stage, shows a waiting gate, and keeps completed until the run is reset', async () => {
     const s = setup()
     stop = s.stop
     Object.assign(s.pipeline, { state: 'running', stageIndex: 0, totalStages: 3 })
@@ -102,9 +102,29 @@ describe('useStatusBarIslandJobs', () => {
     expect(jobs.value[0].label).toBe('Stage 2 / 3')
     s.pipeline.state = 'completed'
     await nextTick()
-    expect(jobs.value[0]).toMatchObject({ status: 'done', summary: 'completed' })
-    vi.advanceTimersByTime(PROGRESS_FINISH_LINGER_MS)
+    expect(jobs.value[0]).toMatchObject({ status: 'done', summary: 'completed', sticky: true })
+    vi.advanceTimersByTime(PROGRESS_FINISH_LINGER_MS * 10)
+    expect(jobs.value).toHaveLength(1)
+    // Still completed: nothing new is listed.
+    s.pipeline.stageIndex = 2
+    await nextTick()
+    expect(jobs.value).toHaveLength(1)
+    // Reset or the workspace closed: it goes.
+    s.pipeline.state = 'idle'
+    await nextTick()
     expect(jobs.value).toHaveLength(0)
+  })
+
+  it('drops a kept completed run when a new run starts', async () => {
+    const s = setup()
+    stop = s.stop
+    Object.assign(s.pipeline, { state: 'running', stageIndex: 0, totalStages: 2 })
+    await nextTick()
+    s.pipeline.state = 'completed'
+    await nextTick()
+    Object.assign(s.pipeline, { state: 'running', stageIndex: 0 })
+    await nextTick()
+    expect(jobs.value.map((job) => job.status)).toEqual(['running'])
   })
 
   it('shows ? for the stage total until the stages load', async () => {
