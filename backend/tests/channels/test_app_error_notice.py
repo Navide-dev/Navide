@@ -126,3 +126,34 @@ async def test_a_pairing_requests_name_is_cleaned_in_the_global_pending(clocked:
     await env.inbound("/pending", chat="7", thread="", direct=True)
     said = "\n".join(t for _, t in env.tg.sent)
     assert "Eve" in said and "‮" not in said and "](" not in said
+
+
+#: A pane losing (or never reaching) its Navide tools is said as it is, in the chat's
+#: language, whatever language the window showed it in (2026-12-17: told as an error the
+#: user's own action may not have survived, in English).
+MCP_TOASTS = [
+    ("pane.terminal.mcp-disconnected-title",
+     'Navide tools disconnected: lead: Pane "lead" lost its connection to the Navide tools.',
+     "⚠️ 有分格和 Navide 工具的連線中斷了，Navide 正在自動重新連線"),
+    ("pane.terminal.mcp-never-connected-title",
+     'Navide tools not connected: lead: Pane "lead" has been up for 3 minutes and its Navide tools never connected.',
+     "⚠️ 有分格還沒連上 Navide 工具，Navide 正在自動重新連線"),
+]
+
+
+@pytest.mark.parametrize(("report_key", "raw", "said"), MCP_TOASTS)
+@pytest.mark.parametrize("locale", ["en-US", "zh-TW", ""])
+async def test_a_pane_losing_its_navide_tools_is_said_as_it_is_in_the_chats_language(
+    clocked: Env, report_key: str, raw: str, said: str, locale: str,
+) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", raw, report_key=report_key, locale=locale)
+    assert env.tg.sent[-1][1] == said
+
+
+async def test_a_lost_connection_is_said_in_english_to_an_english_chat(clocked: Env) -> None:
+    env = clocked
+    await env.m.set_chat_language("en-US")
+    key, raw, _ = MCP_TOASTS[0]
+    await env.m.notify_app_error("toast.error", raw, report_key=key, locale="zh-TW")
+    assert env.tg.sent[-1][1] == "⚠️ A pane lost its connection to the Navide tools; Navide is reconnecting it automatically"

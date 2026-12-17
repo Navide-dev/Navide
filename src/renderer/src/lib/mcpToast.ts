@@ -12,10 +12,15 @@ export function mcpToastKey(paneId: string): string {
   return `mcp:${paneId}`
 }
 
+/** ``reportKey``: the title's i18n key, so the user's chat says what happened in its own
+ *  words (backend APP_TOAST_NOTICES) instead of an error the user's action may not have survived. */
 export function showMcpToast(
   notify: Notify, paneId: string, title: string, body: string, reconnect: { label: string; run: () => void },
+  reportKey: string,
 ): void {
-  notify.toast(body, { type: 'error', title, duration: MCP_TOAST_MS, action: reconnect, key: mcpToastKey(paneId) })
+  notify.toast(body, {
+    type: 'error', title, duration: MCP_TOAST_MS, action: reconnect, key: mcpToastKey(paneId), report: { key: reportKey },
+  })
 }
 
 export function dismissMcpToast(notify: Notify, paneId: string): void {

@@ -22957,7 +22957,7 @@ backend.on('mcp.never_connected', (raw) => {
   const title = i18n.global.t('pane.terminal.mcp-never-connected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-never-connected-body', { name })
   showMcpToast(notifyRestore, paneId, title, body,
-    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } }, 'pane.terminal.mcp-never-connected-title')
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -22973,7 +22973,7 @@ backend.on('mcp.disconnected', (raw) => {
   const title = i18n.global.t('pane.terminal.mcp-disconnected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-disconnected-body', { name })
   showMcpToast(notifyRestore, paneId, title, body,
-    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } }, 'pane.terminal.mcp-disconnected-title')
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 

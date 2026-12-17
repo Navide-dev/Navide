@@ -120,6 +120,13 @@ APP_TOAST_KEYS = frozenset({
     "pane.plans.archive-item-failed",
     "pane.terminal.open-file-failed",
 })
+#: Error toasts that are no error of the user's: said in the chat's own words (notices key),
+#: whatever language the window showed them in. A pane losing its Navide tools is told as
+#: it is, never as an action of the user's that may not have finished.
+APP_TOAST_NOTICES = {
+    "pane.terminal.mcp-disconnected-title": "app_mcp_disconnected",
+    "pane.terminal.mcp-never-connected-title": "app_mcp_never_connected",
+}
 # The restore-scope card a wake gets with the resume setting "ask every time":
 # nv4:wks:<token>:<choice>, one card's buttons answering once.
 WAKE_SCOPE_PREFIX = "nv4:wks:"
@@ -6494,8 +6501,9 @@ class ChannelManager:
         if code != APP_RELOAD_GAVE_UP:
             log.info("channels: app error %s (%s): %s", code, report_key or "no key",
                      redact.redact_text(message[:2000]))
+        said = APP_TOAST_NOTICES.get(report_key, "") if code != APP_RELOAD_GAVE_UP else ""
         plain = bool(shown) and report_key in APP_TOAST_KEYS and locale == await self._lang()
-        key = (code, shown if plain else "")
+        key = (code, said or (shown if plain else ""))
         now = self._clock()
         self._app_errors = {k: t for k, t in self._app_errors.items() if now - t < APP_ERROR_REPEAT_S}
         if key in self._app_errors:
@@ -6503,6 +6511,8 @@ class ChannelManager:
         self._app_errors[key] = now
         if code == APP_RELOAD_GAVE_UP:
             await self.notify_main_bot("app_reload_gave_up")
+        elif said:
+            await self.notify_main_bot(said)
         else:
             await self.notify_main_bot("app_error", message=shown) if plain else await self.notify_main_bot(
                 "app_error_unclear")
