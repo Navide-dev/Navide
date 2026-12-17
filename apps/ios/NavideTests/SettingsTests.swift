@@ -104,6 +104,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(ConfirmCard(deviceId: "d", confirmId: "c", title: "T", body: "", items: items, expiresAt: 9).allows(["i0"]))
         XCTAssertEqual(card.selection(["i2", "i0"]), ["i0", "i2"])
         XCTAssertNil(card.selection(["i1", "i2", "i0"]))
+        XCTAssertTrue(card.canApprove(unticked: ["i0", "i1"]))
+        XCTAssertFalse(card.canApprove(unticked: ["i0", "i1", "i2"]))
+        let revokeAll = ConfirmCard(deviceId: "d", confirmId: "c", title: "T", body: "B", items: [], expiresAt: 9)
+        XCTAssertTrue(revokeAll.canApprove(unticked: []), "a card with no items can always be approved")
 
         let keys = PhoneKeys(secretKey: (0..<32).map { UInt8($0) })
         let f = try XCTUnwrap(parseFrame(SettingsRequest.confirm(reqId: "q", card: card, decision: .approve, selected: ["i0", "i2"])

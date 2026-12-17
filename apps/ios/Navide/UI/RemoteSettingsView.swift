@@ -94,7 +94,7 @@ struct ConfirmCardView: View {
                     model.answerConfirm(card, .approve, selected: unticked.isEmpty ? nil : picked)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(card.selectable && picked.isEmpty)
+                .disabled(!card.canApprove(unticked: unticked))
             }
             .disabled(sending)
             if card.selectable && !unticked.isEmpty {

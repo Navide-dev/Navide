@@ -256,6 +256,12 @@ struct ConfirmCard: Equatable {
         selectable && !selected.isEmpty && Set(selected).count == selected.count && Set(selected).isSubset(of: items.map(\.value))
     }
 
+    /// Whether Approve is on: a card with nothing to pick (revoke-all and other
+    /// one-shot confirms) always can; a selectable card needs one item ticked.
+    func canApprove(unticked: Set<String>) -> Bool {
+        !selectable || items.contains { !unticked.contains($0.value) }
+    }
+
     /// What goes in `selected` for an approval of these items: in card order,
     /// or nil when they are all of them (a plain approval).
     func selection(_ selected: [String]) -> [String]? {
