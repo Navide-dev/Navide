@@ -277,8 +277,8 @@ def test_the_button_reclaims_only_when_pressed_and_says_what_happened() -> None:
     replies: list = []
     fake = _fake_manager([], replies)
     msg = SimpleNamespace(platform="telegram")
-    asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, msg))
-    assert "還不能" in replies[-1]  # before R2 registers the action
+    text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, msg))
+    assert "還不能" in text and not done  # before R2 registers the action
 
     pressed: list[str] = []
 
@@ -287,8 +287,8 @@ def test_the_button_reclaims_only_when_pressed_and_says_what_happened() -> None:
         return {"ok": True, "reclaimed": ["甲", "乙"]}
 
     rm.set_reclaim_idle(reclaim)
-    asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, msg))
-    assert pressed == ["chat:telegram"] and "2" in replies[-1] and "甲, 乙" in replies[-1]
+    text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, msg))
+    assert pressed == ["chat:telegram"] and "2" in text and "甲, 乙" in text and done
 
 
 class _MenuAdapter:
@@ -375,7 +375,7 @@ def test_pressing_the_reclaim_button_asks_in_place_first_and_reclaims_nothing() 
                      ("取消", manager_mod.RESOURCE_RECLAIM_NO_CALLBACK)]]
 
 
-def test_ok_puts_the_notice_back_and_reclaims() -> None:
+def test_ok_reclaims_and_settles_the_notice_without_its_button() -> None:
     from agent_team_backend.channels import manager as manager_mod
 
     pressed = _counting(1)
@@ -383,8 +383,9 @@ def test_ok_puts_the_notice_back_and_reclaims() -> None:
     replies: list = []
     fake, msg = _confirm_manager(replies, adapter)
     asyncio.run(manager_mod.ChannelManager._resource_reclaim_answer(fake, msg, True))
-    assert pressed == ["chat:telegram"] and "甲" in replies[-1]
-    assert adapter.edits == [("41", "記憶體快用完了", [[("回收閒置分格", manager_mod.RESOURCE_RECLAIM_CALLBACK)]])]
+    assert pressed == ["chat:telegram"] and replies == []
+    (message_id, text, rows), = adapter.edits
+    assert message_id == "41" and text.startswith("記憶體快用完了") and "甲" in text and rows == []
 
 
 def test_cancel_puts_the_notice_back_and_reclaims_nothing() -> None:
@@ -454,7 +455,7 @@ def test_the_resource_strings_exist_in_every_language(lang: str) -> None:
     for key in ("resource_reclaim_button", "resource_reclaim_none", "resource_reclaim_unavailable"):
         assert quick_menu.text(lang, key)
     assert "N" in quick_menu.text(lang, "resource_reclaimed", count=2, names="N")
-    assert "E" in quick_menu.text(lang, "resource_reclaim_failed", error="E")
+    assert quick_menu.text(lang, "resource_reclaim_failed") and quick_menu.text(lang, "resource_reclaim_busy")
     assert "P" in quick_menu.text(lang, "app_unresponsive_reclaimable", panes="P")
     assert "7" in quick_menu.text(lang, "resource_reclaim_confirm", count=7)
     assert "1" in quick_menu.text(lang, "resource_reclaim_confirm_one", count=1)

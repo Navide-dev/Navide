@@ -684,6 +684,7 @@ async def test_a_webhook_paused_for_a_flood_can_be_reopened_from_the_chat(dm: En
     await press(dm, reopen)
     assert last(dm) == notice_text.text("zh-TW", "webhook_no_gate")
     assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reopen_button")]
+    reopen = card(dm, last(dm))[0][1]  # the refusal's own Reopen; the pressed one is spent
     hooks["answer"] = None
     await press(dm, reopen)
     assert hooks["asked"][-1] == ("t1", True, True)  # pressing Reopen is the weak-key acknowledgement
@@ -745,6 +746,7 @@ async def test_a_resource_card_shows_sizes_and_a_resume_the_host_refuses_is_said
     plugin_host["answers"]["resume"] = {"ok": False, "error_code": "NOT_INSTALLED"}
     await press(dm, resume)
     assert last(dm) == notice_text.text("zh-TW", "plugin_not_installed", id="acme.tool")
+    resume = notice_actions.resume_plugin_button("zh-TW", "acme.tool")[1]  # that one is spent
     plugin_host["answers"]["resume"] = {"ok": False, "error_code": "ACTION_FAILED", "error": "boom"}
     await press(dm, resume)
     assert last(dm) == notice_text.text("zh-TW", "plugin_resume_failed", id="acme.tool")

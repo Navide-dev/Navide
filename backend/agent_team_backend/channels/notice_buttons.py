@@ -52,6 +52,8 @@ STORE_NAME = "notice-buttons.json"
 #: as it is by True (the press did what the button stands for); anything else gives it back.
 REFUSED = "refused"
 
+#: Returns True when the press did what the button stands for, which spends its token
+#: (REFUSED spends it too); anything else gives it back for another press.
 Handler = Callable[["ChannelManager", "InboundMessage", dict[str, Any], str], Awaitable[bool | str | None]]
 Refresh = Callable[["ChannelManager", "InboundMessage", str], Awaitable[None]]
 

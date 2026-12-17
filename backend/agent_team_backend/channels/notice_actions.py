@@ -371,9 +371,10 @@ def download_button(lang: str, version: str) -> tuple[str, str]:
     return button(lang, "download_button", "ud", version=version)
 
 
-async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: str, what: str) -> bool:
+async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: str, what: str) -> bool | str | None:
     """Ask the Host for ``what``; True when it started. Otherwise says where the update
-    stands, with the button that state offers."""
+    stands, with the button that state offers: None when Navide is not open (worth
+    another press), else REFUSED (any button worth pressing is on the answer)."""
     from . import app_update, notices
 
     result = await app_update.request_action(what)
@@ -381,7 +382,7 @@ async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: st
         return True
     if result.get("error") == "no-host":
         await manager._reply(msg, notices.text(lang, "update_no_app"))
-        return False
+        return None
     state = result.get("state") if isinstance(result.get("state"), dict) else {}
     status = str(state.get("status") or "")
     version = str(state.get("availableVersion") or state.get("currentVersion") or "")
@@ -390,7 +391,7 @@ async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: st
     # With the Download button here, the text points at it rather than at Settings.
     key = "update_available_button" if status == "available" else _UPDATE_STATUS_KEYS.get(status, "update_none")
     await manager._reply(msg, notices.text(lang, key, version=version), buttons)
-    return False
+    return REFUSED
 
 
 async def _refresh_offer(manager: "ChannelManager", msg: "InboundMessage", lang: str) -> None:
@@ -406,10 +407,10 @@ async def _refresh_offer(manager: "ChannelManager", msg: "InboundMessage", lang:
 @action("ud", refresh=_refresh_offer)
 async def _update_download(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Download the offered update, as Settings → Updates' Download does."""
-    if await _ask_update(manager, msg, lang, "download"):
+    asked = await _ask_update(manager, msg, lang, "download")
+    if asked is True:
         await manager._reply(msg, notice_text.text(lang, "download_started", version=args["version"]))
-        return True
-    return False
+    return asked
 
 
 def retry_button(lang: str) -> tuple[str, str]:
@@ -423,10 +424,10 @@ def force_install_button(lang: str) -> tuple[str, str]:
 @action("ur")
 async def _update_retry(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """After an update error: download what was offered, or check again first."""
-    if await _ask_update(manager, msg, lang, "retry"):
+    asked = await _ask_update(manager, msg, lang, "retry")
+    if asked is True:
         await manager._reply(msg, notice_text.text(lang, "retry_started"))
-        return True
-    return False
+    return asked
 
 
 @action("uf")
@@ -440,7 +441,7 @@ async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: 
     registered = agent_messaging.list_panes()
     app_update.remember_request(str(state.get("currentVersion") or ""),
                                 [{"name": p.name, "workspace": p.workspace_path} for p in registered])
-    if await _ask_update(manager, msg, lang, "force-install"):
+    if await _ask_update(manager, msg, lang, "force-install") is True:
         await manager._reply(msg, notices.text(lang, "update_restarting", version=str(state.get("availableVersion") or "")))
         return True
     app_update.forget_request()
@@ -581,11 +582,11 @@ async def _schedule_set_pane(manager: "ChannelManager", msg: "InboundMessage", a
     pane = agent_messaging.current(args["pane_id"])
     if job is None or action_.get("kind") != "message":
         await manager._reply(msg, notice_text.text(lang, "schedule_gone", name=args["name"]))
-        return
+        return REFUSED
     if pane is None:
         await manager._reply(msg, notice_text.text(lang, "pick_pane_gone", pane=args["pane"]),
                              [pick_pane_button(lang, args["job_id"], args["name"], enable=args["enable"])])
-        return
+        return REFUSED
     service = scheduler.get_service()
     answer = await service.upsert({"id": args["job_id"], "action": {
         "kind": "message", "workspace": pane.workspace_path, "pane_id": pane.pane_id, "pane_name": pane.name,
@@ -635,11 +636,13 @@ async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args
     code, _message, details = refused
     if code == "NOT_FOUND":
         await manager._reply(msg, notice_text.text(lang, "webhook_gone", name=args["name"]))
-        return
+        return REFUSED
     reason = str(details.get("reason") or "")
     key = (f"webhook_{reason.replace('-', '_')}" if reason in ("pipeline-missing", "vendor-refused", "no-gate")
            else "failed")
+    # The answer carries a new Reopen: the pressed one is spent, so one card has one live button.
     await manager._reply(msg, notice_text.text(lang, key), [reopen_button(lang, args["trigger_id"], args["name"])])
+    return REFUSED
 
 
 # ── 33: a plugin acting unusually ─────────────────────────────────────────
@@ -692,9 +695,13 @@ async def _plugin_resume(manager: "ChannelManager", msg: "InboundMessage", args:
         return True
     elif answer.get("error_code") == "NOT_INSTALLED":
         await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
+        return REFUSED
     else:
+        # A new Enable comes with the answer: the pressed one is spent.
         await manager._reply(msg, notice_text.text(lang, "plugin_resume_failed", id=plugin_id),
                              [resume_plugin_button(lang, plugin_id)])
+        return REFUSED
+    return None
 
 
 @action("pd")
@@ -706,12 +713,15 @@ async def _plugin_disable(manager: "ChannelManager", msg: "InboundMessage", args
     answer = await plugin_stop.ask_host("stop", plugin_id)
     if answer is None:
         await manager._reply(msg, notice_text.text(lang, "no_window"))
-    elif answer.get("ok"):
+        return None
+    if answer.get("ok"):
         key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
         await manager._reply(msg, quick_menu.text(lang, key, id=clean(plugin_id)), [resume_plugin_button(lang, plugin_id)])
         return True
     if answer.get("error_code") == "NOT_INSTALLED":
         await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
     else:
+        # A new Disable comes with the answer: the pressed one is spent.
         await manager._reply(msg, notice_text.text(lang, "plugin_disable_failed", id=plugin_id),
                              [disable_plugin_button(lang, plugin_id)])
+    return REFUSED

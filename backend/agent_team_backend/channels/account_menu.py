@@ -18,7 +18,8 @@ a group chat gets the list without buttons. A Telegram client can send any
 callback data, so a button carries a random token and nothing else; it counts
 only from the chat it was sent to and from the person who opened the menu.
 Every render mints fresh tokens and kills the last ones, and a press freezes
-the menu, so a button works once; a menu dies after MENU_TTL_S.
+the menu, so a button works once; a menu dies after MENU_TTL_S (an offer made
+with a ``ttl`` of its own, after that).
 """
 
 from __future__ import annotations
@@ -941,6 +942,8 @@ class Menu:
     pane_profile: str = ""  # the account it runs on now when fixed
     scope: str = "all"  # all | pane: what an account button switches
     agent_label: str = "Claude"  # the CLI's name as the menu says it
+    ttl: float = MENU_TTL_S  # how long its buttons work
+    offline_workspace: str = ""  # opened for an offline pane: its workspace, the switch is by CLI
 
     def current_label(self, *, group: bool = False) -> str:
         return self.label_of(self.active_id, group=group)
@@ -975,13 +978,13 @@ class AccountMenus:
         self._tokens: dict[str, tuple[str, str, str]] = {}  # token -> (menu id, action, value)
 
     def create(self, *, location_key: str, sender_id: str, lang: str, agent_key: str,
-               active_id: str, rows: list[AccountRow], fixed_count: int = 0) -> Menu:
+               active_id: str, rows: list[AccountRow], fixed_count: int = 0, ttl: float = MENU_TTL_S) -> Menu:
         self._prune()
         while len(self._menus) >= MAX_MENUS:
             self.close(next(iter(self._menus.values())))
         menu = Menu(id=secrets.token_hex(6), location_key=location_key, sender_id=sender_id, lang=lang,
                     agent_key=agent_key, active_id=active_id, rows=rows, created=self._clock(),
-                    fixed_count=fixed_count)
+                    fixed_count=fixed_count, ttl=ttl)
         self._menus[menu.id] = menu
         return menu
 
@@ -1065,6 +1068,6 @@ class AccountMenus:
         return label[:BUTTON_MAX], f"{CALLBACK_PREFIX}{token}"
 
     def _prune(self) -> None:
-        cutoff = self._clock() - MENU_TTL_S
-        for menu in [m for m in self._menus.values() if m.created < cutoff]:
+        now = self._clock()
+        for menu in [m for m in self._menus.values() if now - m.created > m.ttl]:
             self.close(menu)

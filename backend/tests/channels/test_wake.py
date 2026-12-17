@@ -225,7 +225,7 @@ async def test_stop_on_an_offline_pane_is_not_kept(env: Env) -> None:
 
 
 @pytest.mark.parametrize(("result", "expected"), [
-    ({"ok": False, "code": "quota", "agent": "claude", "started": False}, _zh("quota", agent="claude")),
+    ({"ok": False, "code": "quota", "agent": "claude", "started": False}, _zh("quota_switch", agent="claude")),
     ({"ok": False, "code": "unknown-session-id", "started": False},
      _zh("unresumable", reason=_zh("reason_unavailable"))),
     ({"ok": False, "code": "fresh-refused", "started": True}, _zh("unresumable", reason=_zh("reason_fresh"))),

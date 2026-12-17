@@ -374,17 +374,24 @@ async def test_a_minor_update_is_offered_once_with_a_download_button(env: Env, h
 
 
 async def test_a_download_the_host_cannot_start_says_where_the_update_stands(env: Env, host: list[str], actions) -> None:
-    from agent_team_backend.channels import notice_text
+    from agent_team_backend.channels import notice_actions, notice_text
 
     await _push(AVAILABLE)
     data = env.tg.buttons[_texts(env)[-1]][0][1]
     actions["answer"] = {"ok": False, "state": {"status": "downloading", "availableVersion": "0.3.0"}}
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
     assert _texts(env)[-1] == notices.text("zh-TW", "update_downloading", version="0.3.0")
+    # Already downloading: that button is spent, not offered as the same dead end again.
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["download"]
+    assert notice_text.text("zh-TW", "expired") in _texts(env)
+    data = notice_actions.download_button("zh-TW", "0.3.0")[1]
     actions["answer"] = {"ok": False, "error": "no-host"}
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
     assert _texts(env)[-1] == notices.text("zh-TW", "update_no_app")
-    assert notice_text.text("zh-TW", "expired") not in _texts(env)
+    actions["answer"] = {"ok": True}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)  # Navide open again
+    assert _texts(env)[-1] == notice_text.text("zh-TW", "download_started", version="0.3.0")
 
 
 async def test_an_available_update_with_a_download_button_says_to_press_it(env: Env, host: list[str], actions) -> None:
