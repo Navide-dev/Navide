@@ -82,6 +82,26 @@ describe('ExtensionsPane', () => {
     expect(api.setDisabled).toHaveBeenCalledWith('acme.demo', false)
   })
 
+  it('shows a plugin\'s network switch read-only, with a link to the Guard page', async () => {
+    const setNetworkStrict = vi.fn()
+    mockPlugins({
+      listInstalled: vi.fn().mockResolvedValue([
+        { id: 'acme.demo', requires: [], sensitive: [], provenance: 'official-registry', disabled: false, networkStrict: true },
+      ]),
+      setNetworkStrict,
+    })
+    i18n.global.locale.value = 'en-US'
+    wrapper = mountExtensions()
+    await flushPromises()
+    const line = wrapper.get('[data-id="acme.demo"] [data-testid="ext-network-strict-status"]')
+    expect(line.text()).toContain('Only allow declared network hosts')
+    expect(line.text()).toContain('On')
+    expect(line.find('input').exists()).toBe(false)
+    await line.get('[data-testid="ext-network-strict-link"]').trigger('click')
+    expect(wrapper.emitted('openGuard')).toHaveLength(1)
+    expect(setNetworkStrict).not.toHaveBeenCalled()
+  })
+
   it('offers a per-extension pre-release switch for Registry installs, off by default', async () => {
     const listInstalled = vi
       .fn()

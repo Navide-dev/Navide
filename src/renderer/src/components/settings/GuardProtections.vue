@@ -92,7 +92,8 @@ onMounted(() => {
 
 <template>
   <div class="gp" data-testid="guard-protections">
-    <SettingsSection :label="t('guard.commands.title')">
+    <!-- The row names the check; a heading above it would only repeat it. -->
+    <SettingsSection>
       <SettingsCard>
         <div class="gd-item" data-testid="guard-commands-row">
           <div class="gd-item-text">

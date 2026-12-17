@@ -134,7 +134,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'webhooks', title: 'webhooks.enabled.title', description: 'webhooks.enabled.desc' },
   { tab: 'webhooks', title: 'webhooks.host.title', description: 'webhooks.host.desc' },
   { tab: 'security', title: 'guard.master.title', description: 'guard.master.descOn' },
-  { tab: 'security', section: 'guard.commands.title', title: 'guard.commands.title', description: 'guard.commands.desc' },
+  { tab: 'security', title: 'guard.commands.title', description: 'guard.commands.desc' },
   { tab: 'security', section: 'guard.network.title', title: 'settings.extensions.networkStrict', description: 'guard.network.hint' },
   { tab: 'security', section: 'guard.webhooks.title', title: 'webhooks.unattended.title', description: 'guard.webhooks.hint' },
   { tab: 'extensions', title: 'settings.extensions.developerMode.switch', description: 'settings.extensions.developerMode.hint' },
