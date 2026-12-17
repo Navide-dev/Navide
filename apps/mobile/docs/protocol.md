@@ -1020,8 +1020,8 @@ After `mobile.ready` the phone catches up:
 `{type:"mobile.widgets.sync", reqId, cursor}` (`cursor` 0 the first time) →
 `{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], dataKey}`
 with every envelope and value changed after `cursor` (all of them for 0) and
-the new `cursor` to keep. `Envelope` is `{wid, kind, rev, nonce, ct}` and
-`Value` is `{kid, rev, epk, nonce, ct}` exactly as published; `dataKey` is
+the new `cursor` to keep. `Envelope` is `{wid, ke, kind, rev, nonce, ct}` and
+`Value` is `{kid, ke, rev, epk, nonce, ct}` exactly as published; `dataKey` is
 present when it changed. A phone whose `cursor` is older than the relay keeps
 `removed` envelopes for gets `{…, reset:true}` and everything, and drops
 what it holds that is not in it.
