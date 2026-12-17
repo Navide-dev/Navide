@@ -23,6 +23,10 @@ describe('diskLowNotice', () => {
     expect(notice!.message).toContain('• cache +2.0 GB\n• npm +300 MB')
   })
 
+  it('names its i18n key to the error ledger, so the chat is not told it as an unclear error', () => {
+    expect(diskLowNotice({ path: '/w', free_bytes: GB })!.report).toEqual({ key: 'resource.disk-low-title' })
+  })
+
   it('leaves the folder list out when there is none', () => {
     const notice = diskLowNotice({ path: 'C:\\Users\\me\\AppData\\Local\\Temp', free_bytes: GB, total_bytes: 2 * GB, folders: [] })
     expect(notice!.message).not.toContain('•')
