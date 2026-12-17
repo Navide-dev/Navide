@@ -32,7 +32,11 @@ func groupedCode(_ code: String) -> String { "\(code.prefix(3)) \(code.dropFirst
 
 struct PairingView: View {
     @Environment(AppModel.self) private var model
+    @Environment(CloudAccount.self) private var cloud
     let notice: String?
+    /// Navide Cloud's account pages, pushed from the account row (signing in needs no computer).
+    @State private var cloudPath: [SettingsRoute] = []
+    @State private var signingIn = false
 
     @State private var step: Step = .start
     @State private var session: PairSession?
@@ -45,6 +49,18 @@ struct PairingView: View {
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
+        NavigationStack(path: $cloudPath) {
+            pairing
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: SettingsRoute.self) { route in
+                    if route == .cloudDelete { CloudDeleteView() } else { CloudAccountView() }
+                }
+        }
+        .sheet(isPresented: $signingIn) { CloudSignInView() }
+        .onChange(of: cloud.signedIn) { _, signedIn in if !signedIn { cloudPath = [] } }
+    }
+
+    private var pairing: some View {
         Group {
             if step == .scan && camera == .authorized && hasCamera {
                 scanner
@@ -63,6 +79,12 @@ struct PairingView: View {
             #if DEBUG
             if LaunchOptions.pairDemo, model.demo != nil, step == .start { begin(mockOffer) }
             if let offer = LaunchOptions.pairOffer, step == .start { begin(offer) }
+            switch LaunchOptions.cloudScreen {
+            case "signin": signingIn = true
+            case "account", "signout": cloudPath = [.cloud]
+            case "delete": cloudPath = [.cloud, .cloudDelete]
+            default: break
+            }
             #endif
             takeLink()
         }
@@ -98,6 +120,23 @@ struct PairingView: View {
             primary(L("pairing_scan")) {
                 scanned = false
                 step = .scan
+            }
+            if let c = cloud.credential {
+                NavigationLink(value: SettingsRoute.cloud) {
+                    HStack {
+                        Text(verbatim: "Navide Cloud").foregroundStyle(Color.primary)
+                        Spacer()
+                        Text(verbatim: c.email).foregroundStyle(Color.secondary).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(.gray)
+                .controlSize(.large)
+            } else {
+                Button { signingIn = true } label: { Text(L("cloud_signIn_title")).frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
             }
             if model.demo != nil { quiet(L("pairing_demo")) { begin(mockOffer) } }
         case .scan:
