@@ -232,12 +232,18 @@ WIDENING_KINDS = ["webhook.unattended_on", "webhook.create_unguarded", "plugin.n
 
 
 @pytest.mark.parametrize("kind", WIDENING_KINDS)
-async def test_a_trust_widening_kind_runs_with_a_receipt(gate, kind) -> None:
+@pytest.mark.parametrize("source", ["telegram", "local"])
+async def test_a_trust_widening_kind_runs_with_a_receipt(gate, kind, source) -> None:
+    """What lowers a protection under Guard's master switch is refused for a
+    chat's instruction, as switching Guard off is; typed here, it runs."""
     applied: list = []
-    rid = user_commands.issue("p-1", "telegram", "do it", TG)
+    rid = user_commands.issue("p-1", source, "do it", TG if source == "telegram" else None)
     out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "t"}], gate["ws"], rid,
                                 _applier(applied))
-    assert out["status"] == "executed" and applied == ["t"], out
+    if source == "telegram" and kind in change_gate.WINDOW_ONLY_KINDS:
+        assert out["code"] == "CHANGE_REFUSED" and applied == [], out
+    else:
+        assert out["status"] == "executed" and applied == ["t"], out
 
 
 @pytest.mark.parametrize("kind", WIDENING_KINDS)

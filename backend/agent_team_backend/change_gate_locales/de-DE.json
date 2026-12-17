@@ -1180,7 +1180,8 @@
   "plugin.install_file": "Plug-in konnte nicht aus einer lokalen Datei installiert werden"
  },
  "_SETTING_DONE": {
-  "guard.enabled=false": "Guard ist aus; Befehle, die Agents ausführen, prüft Guard nicht mehr.",
+  "guard.enabled=false": "Guard ist aus; Befehle, die Agents ausführen, werden nicht mehr geprüft, die Netzwerkgrenzen der Plugins gelten nicht mehr, und unbeaufsichtigte Webhook-Läufe werden nicht mehr geprüft.",
+  "guard.commands_enabled=false": "Die Prüfung gefährlicher Befehle ist aus; Befehle, die Agents ausführen, prüft Guard nicht mehr.",
   "agentTeam.yolo=true": "YOLO ist an; ab jetzt fragt keine CLI mehr nach Berechtigungen."
  },
  "_LEADS": {
@@ -1731,6 +1732,7 @@
  "settings_registry": {
   "NAMES": {
    "guard.enabled": "Guard",
+   "guard.commands_enabled": "Gefährliche Befehle prüfen",
    "agentTeam.yolo": "Berechtigungsabfragen standardmäßig überspringen",
    "agentTeam.cliPermission": "Berechtigungen umgehen",
    "guard.allow_prefixes": "Guard-Ausnahmen (erlaubt)",

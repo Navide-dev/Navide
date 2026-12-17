@@ -1887,6 +1887,7 @@ contextBridge.exposeInMainWorld('agentTeam', {
       ipcRenderer.invoke('plugins:setDisabled', { id, disabled }),
     setNetworkStrict: (id: string, strict: boolean): Promise<{ id: string; networkStrict: boolean }> =>
       ipcRenderer.invoke('plugins:setNetworkStrict', { id, strict }),
+    setGuardMaster: (on: boolean): Promise<{ on: boolean }> => ipcRenderer.invoke('plugins:setGuardMaster', on),
     marketplacePackMembers: (members: string[]): Promise<PackMemberSummary[]> =>
       ipcRenderer.invoke('plugins:marketplacePackMembers', { members }),
     preparePack: (args: { namespace: string; name: string }): Promise<PreparedPackSummary> =>

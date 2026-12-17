@@ -7,7 +7,7 @@
 // All privileged work is brokered through the main process via
 // `window.agentTeam.plugins`; this component holds no secrets and never touches
 // package bytes.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { revealInvisibleValue as reveal } from '../../../shared/pluginAgentTools'
 import type {
@@ -15,6 +15,7 @@ import type {
   PackageVersionGrantSummary,
 } from '../../../shared/executionPolicy'
 import { usePluginInventory } from '../composables/usePluginInventory'
+import { guardKey } from '../composables/useGuard'
 import { usePluginUpdates } from '../composables/usePluginUpdates'
 import { askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow } from '../composables/usePluginInstallFlow'
 import { devFolderLinkRequest, takeDevFolderLinkRequest } from '../devFolderDeepLink'
@@ -182,7 +183,9 @@ const updateFlow = usePluginInstallFlow()
 const notify = useNotify()
 // D-f: rows whose permissions section is open; the activity panel (and its
 // reads) exists only then.
-const emit = defineEmits<{ openDisclosureOverview: [id?: string]; developerOn: [switches: string[]]; openMarketplace: [] }>()
+const emit = defineEmits<{ openDisclosureOverview: [id?: string]; developerOn: [switches: string[]]; openMarketplace: []; openGuard: [] }>()
+// Guard's master switch: with it off, the network switch shown here does nothing.
+const guard = inject(guardKey, null)
 // Settings shows this pane on two of the Navide Plugins pages: the plugins
 // themselves, and Developer Mode with native backends. Everything stays
 // mounted; the page only decides what is shown.
@@ -480,22 +483,6 @@ async function setNotifyAgents(id: string, allowed: boolean): Promise<void> {
     busy.value = false
   }
 }
-// C1: the per-package "Only allow declared network hosts" switch.
-async function setNetworkStrict(id: string, strict: boolean): Promise<void> {
-  const api = pluginsApi()
-  if (!api?.setNetworkStrict) return
-  busy.value = true
-  error.value = ''
-  try {
-    await api.setNetworkStrict(id, strict)
-    await refreshInstalled()
-  } catch (err) {
-    error.value = pluginErrorMessage(err)
-  } finally {
-    busy.value = false
-  }
-}
-
 async function resetDisabledStore(): Promise<void> {
   const api = pluginsApi()
   if (!api?.resetDisabledStore) return
@@ -1329,16 +1316,19 @@ watch(installed, () => {
                   />
                   {{ $t('pluginNotify.switch') }}
                 </label>
-                <!-- C1: the per-package network switch (off by default: record, do not refuse). -->
-                <label v-if="p.networkStrict !== undefined" class="ext-network-strict" :title="$t('settings.extensions.networkStrictNote')">
-                  <input
-                    type="checkbox"
-                    :checked="p.networkStrict"
-                    :disabled="busy"
-                    @change="setNetworkStrict(p.id, ($event.target as HTMLInputElement).checked)"
-                  />
+                <!-- C1: the per-package network switch is set on the Guard page; this row only shows it. -->
+                <span
+                  v-if="p.networkStrict !== undefined"
+                  class="ext-network-strict"
+                  data-testid="ext-network-strict-status"
+                  :title="guard?.enabled.value === false ? $t('guard.place.masterOff') : $t('settings.extensions.networkStrictNote')"
+                >
                   {{ $t('settings.extensions.networkStrict') }}
-                </label>
+                  <span class="ext-network-strict-state">{{ p.networkStrict ? $t('guard.place.on') : $t('guard.place.off') }}</span>
+                  <button type="button" class="ext-network-strict-link" data-testid="ext-network-strict-link" @click="emit('openGuard')">
+                    {{ $t('guard.place.link') }}
+                  </button>
+                </span>
                 <!-- `navide.` packages ship with Navide: they are disabled, never removed.
                      A Marketplace first-party package (navide.browser) is the
                      exception: the Host offers its Disabled switch, and it is
@@ -1546,6 +1536,10 @@ watch(installed, () => {
 </template>
 
 <style scoped>
+/* The network switch is set on the Guard page: a read-only state and a link there. */
+.ext-network-strict-state { font-weight: 600; color: var(--text-primary); margin-left: 4px; }
+.ext-network-strict-link { margin-left: 6px; padding: 0; border: none; background: none; color: var(--accent-fg); font: inherit; cursor: pointer; }
+.ext-network-strict-link:hover { text-decoration: underline; }
 .ext-folder-info-toggle {
   padding: 0;
   border: 0;

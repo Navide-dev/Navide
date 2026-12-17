@@ -26,7 +26,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MESSAGE_TYPES = (
-    "guard.status", "guard.set_enabled", "guard.rules.list", "guard.rules.add", "guard.rules.remove",
+    "guard.status", "guard.set_enabled", "guard.set_commands_enabled", "guard.upgrade_notice.seen",
+    "guard.rules.list", "guard.rules.add", "guard.rules.remove",
     "guard.audit.list", "guard.taint.list", "guard.taint.events", "guard.taint.clear", "guard.test",
     "guard.terminal.get", "guard.terminal.set_category", "guard.terminal.add_pattern",
     "guard.terminal.remove_pattern", "guard.terminal.test",
@@ -188,7 +189,8 @@ def _builtin(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str,
 
 # Requests that write the guard store; handle() runs these on the db thread.
 _WRITES = frozenset({
-    "guard.set_enabled", "guard.rules.add", "guard.rules.remove", "guard.taint.clear",
+    "guard.set_enabled", "guard.set_commands_enabled", "guard.upgrade_notice.seen",
+    "guard.rules.add", "guard.rules.remove", "guard.taint.clear",
     "guard.terminal.set_category", "guard.terminal.add_pattern", "guard.terminal.remove_pattern",
     "guard.builtin.set_level", "guard.branches.add", "guard.branches.remove",
 })
@@ -199,7 +201,10 @@ def _dispatch(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str
     if msg_type == "guard.status":
         return {
             "ok": True,
-            "enabled": store.enabled(),
+            # The master switch; "commands_enabled" is the command check under it.
+            "enabled": store.master_enabled(),
+            "commands_enabled": store.commands_enabled(),
+            "upgrade_notice": store.upgrade_notice(),
             "counts": store.audit_counts(time.time() - 86400),
             "hook_support": dict(HOOK_SUPPORT),
         }
@@ -207,6 +212,14 @@ def _dispatch(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str
         if not isinstance(payload.get("enabled"), bool):
             raise ValueError("enabled must be a boolean")
         store.set_enabled(payload["enabled"])
+        return {"ok": True}
+    if msg_type == "guard.set_commands_enabled":
+        if not isinstance(payload.get("enabled"), bool):
+            raise ValueError("enabled must be a boolean")
+        store.set_commands_enabled(payload["enabled"])
+        return {"ok": True}
+    if msg_type == "guard.upgrade_notice.seen":
+        store.clear_upgrade_notice()
         return {"ok": True}
     if msg_type == "guard.rules.list":
         return {"ok": True, "rules": store.rules_list()}

@@ -11197,10 +11197,6 @@
   "guard": {
     "nav": "Seguridad",
     "unavailable": "Navide Guard aún no está disponible en este backend. Reinicia Navide después de actualizar.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Detiene o pregunta antes de las acciones peligrosas de la CLI, con reglas fijas (nunca una AI) que miran lo arriesgada que es cada una y quién la pidió. Aunque esto esté desactivado, la protección de comandos del terminal sigue activa."
-    },
     "counts": {
       "critical": "Críticas {n}",
       "high": "Altas {n}",
@@ -11427,7 +11423,35 @@
     "error": {
       "generic": "Algo ha fallado. Inténtalo de nuevo."
     },
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "master": {
+      "title": "Interruptor general de Guard",
+      "descOn": "Encendido, cada protección de abajo sigue su propio ajuste; al apagarlo se detienen todas. Solo se puede cambiar en este equipo. Aunque esté apagado, la protección de comandos de terminal sigue funcionando.",
+      "descOff": "Apagado, así que ninguna de las protecciones de abajo se aplica. Al encenderlo vuelven los ajustes de abajo. Aunque esté apagado, la protección de comandos de terminal sigue funcionando."
+    },
+    "commands": {
+      "title": "Revisar comandos peligrosos",
+      "desc": "Detiene o pregunta antes de acciones peligrosas de la CLI, con reglas fijas (nunca una IA) según su riesgo y quién las pidió."
+    },
+    "network": {
+      "title": "Red de los plugins de Navide",
+      "hint": "Un plugin de Navide activado aquí solo puede conectarse a los hosts que declara; lo demás se rechaza y se registra.",
+      "empty": "No hay plugins de Navide que ajustar."
+    },
+    "webhooks": {
+      "title": "Webhooks sin supervisión",
+      "hint": "Un disparador activado aquí se ejecuta sin detenerse a preguntarte.",
+      "empty": "Aún no hay disparadores de webhook."
+    },
+    "place": {
+      "on": "Activado",
+      "off": "Desactivado",
+      "masterOff": "El interruptor general de Guard está apagado, así que esto no hace nada por ahora",
+      "link": "Ajustar en Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Los límites de red de tus plugins de Navide siguen vigentes y la revisión de comandos peligrosos sigue desactivada. Puedes cambiarlo en Ajustes › Seguridad."
+    }
   },
   "tour": {
     "progress": "Paso {n} de {total}",
@@ -13190,7 +13214,6 @@
     "unattended": {
       "chip": "Desatendido",
       "title": "Ejecutar desatendido",
-      "desc": "Desactivado por defecto. Los paneles de las ejecuciones de este disparador omiten las solicitudes de permiso. Al activarlo se explica qué implica.",
       "unsupported": "Aún no disponible en Windows.",
       "confirmTitle": "Antes de ejecutar desatendido",
       "skips": "El agente omite las solicitudes de permiso. Nadie confirma sus llamadas a herramientas.",

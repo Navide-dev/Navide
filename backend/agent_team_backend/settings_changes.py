@@ -44,7 +44,7 @@ AREA = "settings"
 #: Settings never switched from a chat, on or off: an instruction from any
 #: chat is refused, one the user typed into the pane on this computer applies
 #: at once, and with none the card is the main window's only.
-NEVER_FROM_A_CHAT = ("guard.enabled",)
+NEVER_FROM_A_CHAT = ("guard.enabled", "guard.commands_enabled")
 GUARD_ONLY_HERE = ("Guard can only be switched on this computer: an instruction from a chat cannot "
                    "switch it. Ask the user to tell you in the pane here, or to switch it in Settings → Security.")
 

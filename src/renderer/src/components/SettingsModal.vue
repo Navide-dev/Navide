@@ -5553,6 +5553,7 @@ watch(activeTab, (tab) => {
               :page="pluginsPage === 'developer' ? 'developer' : 'plugins'"
               @open-disclosure-overview="openDisclosureOverview"
               @open-marketplace="activeTab = 'marketplace'"
+              @open-guard="activeTab = 'security'"
               @developer-on="(switches) => (developerSwitchesOn = switches)"
             />
             <!-- Plan B D5, D-f: records only, it changes nothing a Navide plugin may do. -->
@@ -5643,7 +5644,7 @@ watch(activeTab, (tab) => {
         </div>
         <div v-show="activeTab === 'webhooks'" class="s-body webhooks-body" data-settings-section="webhooks">
           <h1 class="s-page-title">{{ $t('webhooks.nav') }}</h1>
-          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" />
+          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" @open-guard="activeTab = 'security'" />
         </div>
 
         <!-- ── VOICE TAB ─────────────────────────────────────────────────── -->

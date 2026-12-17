@@ -15,7 +15,7 @@ from agent_team_backend import change_gate, gate_bridge
 from agent_team_backend import settings_changes as changes
 from agent_team_backend.guard import runtime as guard_runtime
 from agent_team_backend.mcp_server import settings_tools as tools
-from tests.gate_hooks_support import button, gate_hooks, where  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import button, gate_hooks, receipt, where  # noqa: F401 — gate_hooks is a fixture
 from tests.test_settings_mcp_tools import RECLAIM, Env, env  # noqa: F401 — env is a fixture
 
 #: The user's own direct chat, which find_user_chat picks for a card no chat asked for.
@@ -128,3 +128,55 @@ async def test_pending_in_a_direct_chat_leaves_out_what_lowers_protection(user_c
     assert await change_gate.resend_all_to(dict(DM)) == 1
     await change_gate.cards_sent()
     assert [card["kind"] for _, card in user_chat["chat"]] == ["plugin.network_on"]
+
+
+@pytest.mark.parametrize("kind", ["plugin.network_off", "webhook.unattended_on"])
+@pytest.mark.parametrize("source", ["telegram", "discord", "slack"])
+async def test_what_lowers_protection_is_refused_for_an_instruction_from_a_chat(user_chat, kind: str,
+                                                                                source: str) -> None:
+    """As switching Guard off: a chat's instruction cannot do it, and no card is filed."""
+    applied: list[Any] = []
+
+    async def apply(items):
+        applied.extend(items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    out = await change_gate.run(_actor(), kind, "x", [{"id": "t1", "label": "thing"}], "/ws",
+                                receipt("p-41", source), apply)
+    assert out["ok"] is False and out["code"] == "CHANGE_REFUSED" and applied == [], out
+    await change_gate.cards_sent()
+    assert user_chat["chat"] == [] and user_chat["announced"] == []
+
+
+@pytest.mark.parametrize("kind", ["plugin.network_off", "webhook.unattended_on"])
+async def test_what_lowers_protection_runs_on_an_instruction_typed_here(user_chat, kind: str) -> None:
+    applied: list[Any] = []
+
+    async def apply(items):
+        applied.extend(items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    out = await change_gate.run(_actor(), kind, "x", [{"id": "t1", "label": "thing"}], "/ws",
+                                receipt("p-41", "local"), apply)
+    assert out["ok"] is True and out["status"] == "executed" and [i["id"] for i in applied] == ["t1"], out
+
+
+@pytest.mark.parametrize("kind", ["plugin.network_on", "webhook.attended"])
+async def test_raising_protection_back_still_runs_on_a_chats_instruction(user_chat, kind: str) -> None:
+    applied: list[Any] = []
+
+    async def apply(items):
+        applied.extend(items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    out = await change_gate.run(_actor(), kind, "x", [{"id": "t1", "label": "thing"}], "/ws",
+                                receipt("p-41", "telegram"), apply)
+    assert out["ok"] is True and out["status"] == "executed" and applied, out
+
+
+async def test_the_command_check_is_never_switched_from_a_chat(env: Env, user_chat) -> None:
+    guard_runtime.store().set_commands_enabled(True)
+    out = await tools.settings_set("guard.commands_enabled", False, "the user asked", None,
+                                   user_instruction=receipt("p-41"))
+    assert out["ok"] is False and out["error_code"] == "not-from-a-chat", out
+    assert guard_runtime.store().commands_enabled() is True
