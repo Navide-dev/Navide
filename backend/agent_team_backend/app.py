@@ -4519,6 +4519,13 @@ _TOOL_KEYED_EVENTS = frozenset({"permission_request", "post_tool_use", "post_too
 # can land after Stop: they only release a permission hold and must never count
 # as the agent working, or a finished pane would read as mid-turn again.
 _TOOL_RESULT_EVENTS = frozenset({"post_tool_use", "post_tool_use_failure"})
+#: Notification types that block the turn until the user answers (the renderer's
+#: AWAITING_NOTIFICATION_TYPES in lib/cliAwaitingInput.ts): the only ones that are
+#: turn activity. Every other type only reports.
+_AWAITING_NOTIFICATIONS = frozenset({
+    "permission_prompt", "worker_permission_prompt", "elicitation_dialog",
+    "elicitation_url_dialog", "agent_needs_input",
+})
 
 
 # Tools whose answer is written into their input (AskUserQuestion's `answers`,
@@ -4847,7 +4854,15 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # cli_get_status would show a finished pane as active, with no turn text.
     # The broadcast below still carries it for the renderer to judge. A tool
     # result is left out for the same reason: it can arrive after Stop.
-    if pane_id and notification_type != "idle_prompt" and event_kind not in _TOOL_RESULT_EVENTS:
+    # Any other Notification that asks the user nothing (push_notification,
+    # agent_completed, ...) is no work either, and can land right after Stop too
+    # (12-17: a finished pane read as active for 30 minutes). Named in the log,
+    # being the rarer kind, so the next such pane says which one it was.
+    informational = event_kind == "notification" and notification_type not in _AWAITING_NOTIFICATIONS
+    if event_kind == "notification" and notification_type != "idle_prompt" and pane_id:
+        log.info("hook notification %r for pane %s", notification_type, pane_id)
+    if pane_id and notification_type != "idle_prompt" and not informational \
+            and event_kind not in _TOOL_RESULT_EVENTS:
         # The log-reader sink is not the only writer of _pane_activity any
         # more: for the hook vendors the Stop hook is the earliest and most
         # reliable end-of-turn signal there is, and cli_wait_idle could not see

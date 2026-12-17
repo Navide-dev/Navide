@@ -101,6 +101,15 @@ export function notificationMeansAwaiting(notificationType: string | undefined):
   return notificationType !== undefined && AWAITING_NOTIFICATION_TYPES.has(notificationType)
 }
 
+/** A Notification hook that asks the user nothing: idle_prompt, push_notification,
+ *  agent_completed, auth_success, an unknown type. It reports; it is no work in a
+ *  turn. One can land right after Stop, and stamped as activity it held a finished
+ *  pane mid-turn until QUIET_TURN_STALE_MS (12-17: a reclaim refused for 30 minutes).
+ *  The awaiting types still count: they block the turn they belong to. */
+export function isInformationalNotice(detail: string | undefined, notificationType: string | undefined): boolean {
+  return detail === 'hook:notification' && !notificationMeansAwaiting(notificationType)
+}
+
 /** True when a Notification hook payload means an earlier wait has ended.
  *
  *  Deliberately a whitelist and not `!notificationMeansAwaiting(...)`: an

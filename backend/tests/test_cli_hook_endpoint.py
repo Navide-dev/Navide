@@ -885,6 +885,49 @@ def test_idle_prompt_after_the_turn_ended_keeps_turn_complete(stepped_wall,
         app_module._pane_activity.clear()
 
 
+@pytest.mark.parametrize("kind", ["push_notification", "agent_completed", "auth_success", "", "some_future_type"])
+def test_a_notification_that_asks_nothing_after_stop_keeps_turn_complete(
+    client: TestClient, events: list[dict], monkeypatch, kind: str
+) -> None:
+    """12-17: a Notification other than idle_prompt landed 0.23 s after Stop and was
+    recorded as agent_active: the finished pane read as active (and the window held
+    it mid-turn, refusing a reclaim) for 30 minutes. Only the types that ask the user
+    something are turn activity."""
+    app_module._pane_activity.clear()
+    monkeypatch.setattr(
+        app_module.attribution, "pane_for_session", lambda _sid: ("pw", "/ws/alpha", "")
+    )
+    try:
+        client.post("/hooks/claude", headers={"X-Agent-Team-Event": "stop"},
+                    json={"session_id": "s-1", "cwd": "/ws/alpha"})
+        assert app_module._pane_activity["pw"]["event_type"] == "turn_complete"
+        client.post("/hooks/claude", headers={"X-Agent-Team-Event": "notification"},
+                    json={"session_id": "s-1", "cwd": "/ws/alpha", "notification_type": kind})
+        assert app_module._pane_activity["pw"]["event_type"] == "turn_complete"
+        last = [e for e in events if e["type"] == "agent.activity"][-1]["payload"]
+        assert last["notification_type"] == kind  # the window still hears it
+    finally:
+        app_module._pane_activity.clear()
+
+
+@pytest.mark.parametrize("kind", ["permission_prompt", "elicitation_dialog", "agent_needs_input"])
+def test_a_notification_that_waits_on_the_user_is_still_activity(
+    client: TestClient, events: list[dict], monkeypatch, kind: str
+) -> None:
+    app_module._pane_activity.clear()
+    monkeypatch.setattr(
+        app_module.attribution, "pane_for_session", lambda _sid: ("pw", "/ws/alpha", "")
+    )
+    try:
+        client.post("/hooks/claude", headers={"X-Agent-Team-Event": "stop"},
+                    json={"session_id": "s-1", "cwd": "/ws/alpha"})
+        client.post("/hooks/claude", headers={"X-Agent-Team-Event": "notification"},
+                    json={"session_id": "s-1", "cwd": "/ws/alpha", "notification_type": kind})
+        assert app_module._pane_activity["pw"]["event_type"] == "agent_active"
+    finally:
+        app_module._pane_activity.clear()
+
+
 def test_idle_prompt_still_reaches_the_frontend(
     client: TestClient, events: list[dict], monkeypatch
 ) -> None:
