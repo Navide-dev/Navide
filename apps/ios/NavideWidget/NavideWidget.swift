@@ -36,5 +36,8 @@ private struct FamilyReader: View {
 
 @main
 struct NavideWidgetBundle: WidgetBundle {
-    var body: some Widget { PanesWidget() }
+    var body: some Widget {
+        PanesWidget()
+        AgentWidget()
+    }
 }

@@ -19,6 +19,8 @@ struct RootView: View {
                 #if DEBUG
                 if LaunchOptions.widgetPreview {
                     WidgetPreview()
+                } else if let dir = LaunchOptions.agentWidgetFixtures {
+                    AgentWidgetPreview(directory: dir)
                 } else {
                     PairedView()
                 }

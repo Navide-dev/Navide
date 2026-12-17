@@ -9,6 +9,7 @@ import Foundation
 /// `-NavidePairDemo YES` starts pairing with the demo computer on the pairing screen,
 /// `-NavideFreshStart YES` forgets the stored credential first,
 /// `-NavideWidgetPreview YES` shows the widget faces for the current panes instead of the tabs,
+/// `-NavideAgentWidgetFixtures <dir>` draws every agent widget definition in that folder at each size, and keeps the drawable ones for the home screen,
 /// `-NavideDemoSend <text>` sends that text to the pane opened with `-NavideOpenPane` (any computer),
 /// `-NavideAnswer <n>` picks option n of the first prompt that opens in that pane.
 /// `-NavideSettingsSection <id>` opens that section of the computer's settings,
@@ -32,6 +33,7 @@ enum LaunchOptions {
     static let pairDemo = defaults.bool(forKey: "NavidePairDemo")
     static let demoStep = defaults.double(forKey: "NavideDemoStep")
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
+    static let agentWidgetFixtures = defaults.string(forKey: "NavideAgentWidgetFixtures").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let settingsSection = defaults.string(forKey: "NavideSettingsSection")
     static let settingsList = defaults.string(forKey: "NavideSettingsList")
     static let demoSet = defaults.string(forKey: "NavideDemoSet")

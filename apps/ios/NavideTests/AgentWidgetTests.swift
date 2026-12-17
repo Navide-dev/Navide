@@ -1,0 +1,141 @@
+import XCTest
+@testable import Navide
+
+/// The shared fixtures in apps/mobile/docs/widget-fixtures: every valid one
+/// draws, and each invalid one gets the phone's answer for it.
+final class AgentWidgetTests: XCTestCase {
+    private let fixtures = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("mobile/docs/widget-fixtures")
+
+    private func parse(_ folder: String, _ name: String) throws -> AgentWidgetParse {
+        parseAgentWidget(try Data(contentsOf: fixtures.appendingPathComponent(folder).appendingPathComponent(name)))
+    }
+
+    private func widget(_ p: AgentWidgetParse, file: StaticString = #filePath, line: UInt = #line) throws -> AgentWidgetDefinition {
+        guard case .widget(let w) = p else { XCTFail("not a widget: \(p)", file: file, line: line); throw XCTSkip() }
+        return w
+    }
+
+    func testEveryValidFixtureDrawsEverySizeItLaysOut() throws {
+        let names = try FileManager.default.contentsOfDirectory(atPath: fixtures.appendingPathComponent("valid").path).filter { $0.hasSuffix(".json") }
+        XCTAssertEqual(names.count, 5)
+        for name in names {
+            let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtures.appendingPathComponent("valid/\(name)"))) as? [String: Any]
+            let w = try widget(try parse("valid", name))
+            XCTAssertEqual(Set(w.layouts.keys.map(\.rawValue)), Set((raw?["layouts"] as? [String: Any])?.keys.map { $0 } ?? []), name)
+        }
+    }
+
+    func testTheBuildStatusFixtureBindsAndLeadsToItsOwnPage() throws {
+        let w = try widget(try parse("valid", "build-status.json"))
+        XCTAssertEqual(w.route.absoluteString, "navide://widget/build-status")
+        guard case .stack(.v, let children, .s, .start)? = w.layouts[.small] else { return XCTFail("small layout") }
+        XCTAssertEqual(children.count, 4)
+        guard case .progress(.bound(let path), true, .accent) = children[2] else { return XCTFail("progress") }
+        XCTAssertEqual(path.resolve(data: w.data, row: nil), .number(0.6))
+    }
+
+    func testTimelineThenKeyValueThenData() throws {
+        let w = try widget(try parse("valid", "countdown-timeline.json"))
+        XCTAssertEqual(w.dataInForce(now: 0, kvValue: nil)["left"], .number(3))
+        XCTAssertEqual(w.dataInForce(now: 0, kvValue: .object(["left": .number(9)]))["left"], .number(9))
+        XCTAssertEqual(w.dataInForce(now: 1797638400000, kvValue: .object(["left": .number(9)]))["left"], .number(1))
+        XCTAssertEqual(w.dataInForce(now: 9_999_999_999_999, kvValue: nil)["label"], .string("Release day"))
+        let kv = try widget(try parse("valid", "kv-ref.json"))
+        XCTAssertEqual(kv.dataRef, "kv:ci/main")
+    }
+
+    func testListRowsBindToTheRow() throws {
+        let w = try widget(try parse("valid", "task-list.json"))
+        guard case .stack(_, let children, _, _)? = w.layouts[.medium], case .list(let path, let item, 4) = children[2],
+              case .stack(.h, let cells, _, _) = item, case .text(.bound(let name), _, _, _, _) = cells[1] else { return XCTFail("list") }
+        let rows = path.resolve(data: w.data, row: nil)?.array ?? []
+        XCTAssertEqual(rows.map { name.resolve(data: w.data, row: $0) }, [.string("fake-codex"), .string("release")])
+    }
+
+    func testEachInvalidFixtureGetsThePhonesAnswer() throws {
+        func invalid(_ name: String, _ code: String, line: UInt = #line) throws {
+            XCTAssertEqual(try parse("invalid", name), .invalid(code), name, line: line)
+        }
+        try invalid("bad-id.json", "bad_id")
+        try invalid("no-layout.json", "no_layout")
+        try invalid("unknown-size.json", "no_layout")
+        // Left out on the phone, which leaves nothing to draw.
+        try invalid("bind-expression.json", "no_layout")
+        try invalid("image-url-node.json", "no_layout")
+        try invalid("text-and-bind.json", "no_layout")
+        try invalid("unknown-icon.json", "no_layout")
+        // Over a limit: nothing is drawn.
+        try invalid("chart-too-many-values.json", "too_large")
+        try invalid("list-too-many-rows.json", "too_large")
+        XCTAssertEqual(try parse("invalid", "version-2.json"), .needsUpdate(id: "x", title: "x"))
+        // A colour value or an outside route is ignored, the widget still draws.
+        let hex = try widget(try parse("invalid", "hex-color.json"))
+        guard case .text(_, _, .default, _, _)? = hex.layouts[.small] else { return XCTFail("colour") }
+        XCTAssertEqual(try widget(try parse("invalid", "external-route.json")).route.absoluteString, "navide://widget/x")
+    }
+
+    func testLimitsStopTheWholeWidget() {
+        func def(_ small: Any, extra: [String: Any] = [:]) -> Data {
+            var o: [String: Any] = ["v": 1, "id": "x", "title": "x", "layouts": ["small": small]]
+            o.merge(extra) { $1 }
+            return try! JSONSerialization.data(withJSONObject: o)
+        }
+        let leaf: [String: Any] = ["type": "spacer"]
+        let wide: [String: Any] = ["type": "vstack", "children": Array(repeating: ["type": "hstack", "children": Array(repeating: leaf, count: 4)], count: 12)]
+        XCTAssertEqual(parseAgentWidget(def(wide)), .invalid("too_many_nodes"))
+        var deep: [String: Any] = leaf
+        for _ in 0..<6 { deep = ["type": "vstack", "children": [deep]] }
+        XCTAssertEqual(parseAgentWidget(def(deep)), .invalid("too_deep"))
+        XCTAssertEqual(parseAgentWidget(def(["type": "text", "text": String(repeating: "a", count: 201)])), .invalid("too_large"))
+        XCTAssertEqual(parseAgentWidget(def(["type": "text", "text": "a\u{0007}"])), .invalid("too_large"))
+        XCTAssertEqual(parseAgentWidget(def(["type": "number", "value": 1, "unit": "123456789"])), .invalid("too_large"))
+        XCTAssertEqual(parseAgentWidget(def(leaf, extra: ["data": ["s": String(repeating: "a", count: 17 * 1024)]])), .invalid("too_large"))
+        XCTAssertEqual(parseAgentWidget(Data(repeating: 0x20, count: 32 * 1024 + 1)), .invalid("too_large"))
+        let late: [String: Any] = ["at": 2, "data": [:] as [String: Any]], early: [String: Any] = ["at": 1, "data": [:] as [String: Any]]
+        XCTAssertEqual(parseAgentWidget(def(leaf, extra: ["timeline": [late, early]])), .invalid("bad_timeline"))
+    }
+
+    func testBindPathsAreOnlyPaths() {
+        XCTAssertNotNil(WPath("$"))
+        XCTAssertNotNil(WPath("$.build.steps[0].label"))
+        XCTAssertNotNil(WPath("@.name"))
+        for bad in ["", "x", "$.", "$.1a", "$[100]", "$.a.b.c.d.e.f.g", "$.a+1", "$..a", "$[0", "$.a b"] {
+            XCTAssertNil(WPath(bad), bad)
+        }
+    }
+
+    func testOnlyInAppRoutes() {
+        for ok in ["navide://panes", "navide://notifications", "navide://pane/abc", "navide://widget/build-status"] {
+            XCTAssertNotNil(agentWidgetRoute(ok), ok)
+        }
+        for bad in ["https://example.test", "navide://settings", "navide://pair?x=1", "javascript:alert(1)", "navide://widget/Bad"] {
+            XCTAssertNil(agentWidgetRoute(bad), bad)
+        }
+    }
+
+    func testTheStoreKeepsDrawableWidgetsUpToTheLimit() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-widgets-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AgentWidgetStore(directory: dir)
+        XCTAssertTrue(store.save(try Data(contentsOf: fixtures.appendingPathComponent("valid/build-status.json"))))
+        XCTAssertFalse(store.save(try Data(contentsOf: fixtures.appendingPathComponent("invalid/bad-id.json"))))
+        XCTAssertNotNil(store.load("build-status"))
+        for i in 1..<AgentWidgetLimits.widgetsPerAccount {
+            XCTAssertTrue(store.save(Data("{\"v\":1,\"id\":\"w\(i)\",\"title\":\"w\",\"layouts\":{\"small\":{\"type\":\"spacer\"}}}".utf8)))
+        }
+        XCTAssertFalse(store.save(Data("{\"v\":1,\"id\":\"one-more\",\"title\":\"w\",\"layouts\":{\"small\":{\"type\":\"spacer\"}}}".utf8)))
+        XCTAssertTrue(store.save(try Data(contentsOf: fixtures.appendingPathComponent("valid/build-status.json"))), "replacing is not adding")
+        store.remove("build-status")
+        XCTAssertNil(store.load("build-status"))
+        XCTAssertEqual(store.all().count, AgentWidgetLimits.widgetsPerAccount - 1)
+    }
+
+    func testNumbersAreFormattedForTheirKind() {
+        XCTAssertEqual(agentWidgetNumber(0.6, .percent, decimals: 0, unit: nil).filter(\.isNumber), "60")
+        XCTAssertEqual(agentWidgetNumber(3, .plain, decimals: 0, unit: "days"), "3 days")
+        XCTAssertFalse(agentWidgetNumber(4800, .duration, decimals: 0, unit: nil).isEmpty)
+        XCTAssertTrue(agentWidgetNumber(1_834_000, .compact, decimals: 0, unit: nil).hasPrefix("1.8"))
+    }
+}
