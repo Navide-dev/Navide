@@ -599,7 +599,7 @@ wrong type is left out.
 | `badge` | `text` or `bind`, `color` | short label in a filled capsule |
 | `progress` | `value` or `bind` (0–1, clamped), `variant` `linear`/`circular`, `color` | |
 | `gauge` | `value` or `bind`, `min` (default 0), `max` (default 1), `label` (≤ 8 characters), `color` | circular; `min < max` |
-| `chart` | `kind` `line`/`bar`, `values` or `bind` (2–30 numbers), `min`, `max`, `color` | axes and labels are not drawn; `min`/`max` default to the data's |
+| `chart` | `kind` `line`/`bar`, `values` or `bind` (2–30 numbers), `min`, `max`, `color` | axes and labels are not drawn; `min`/`max` default to the data's, except that bars start at 0 unless a value is below it |
 | `list` | `bind` (an array), `item` (one node), `max` 1–10 | `item` binds with `@` to the row; rows that do not fit are dropped |
 
 `style` is one of `title`, `headline`, `body`, `caption`, `footnote`, in the
@@ -689,42 +689,66 @@ the account's widget content key (32 bytes, AES-256-GCM), held only on the
 user's computers and phones; a phone receives it from a computer it is paired
 with, over the paired session.
 
+Widget ids and key-value keys are names an agent chose and may say what a
+widget is about, so they never leave the user's devices in the clear. Outside
+a ciphertext every one is replaced by its hashed id:
+
+```
+hid(name) = base64url(HMAC-SHA256(Kid, name))
+Kid       = HKDF-SHA256(K, salt empty, info "navide/widget-id/v1", 32 bytes)
+```
+
+where `name` is `widget:<id>` for a widget and `kv:<key>` for a key-value
+key. The relay, the account store and the key-value store only ever see
+`hid` values, sizes and times.
+
 What a computer publishes, `kind` one of `def`, `data`, `removed`:
 
 ```
-{widgetId, kind, rev, nonce, ct}
+{wid, kind, rev, nonce, ct}
 ```
 
+- `wid` is `hid("widget:<id>")`.
 - `rev` never goes back for a widget (at least the computer's clock in ms);
   the phone ignores a `rev` not higher than the one it holds.
 - `ct` is AES-256-GCM under `K` with the 12-byte random `nonce`, over the
-  JSON text of `{body, by, sig}`, with additional data
-  `navide/widget/v1\n<widgetId>\n<kind>\n<rev>`. `nonce` and `ct` are
-  base64url.
+  JSON text of `{id, body, by, sig}`, with additional data
+  `navide/widget/v1\n<wid>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
+- `id` is the widget id in the clear; the phone drops the envelope unless
+  `hid("widget:<id>")` equals `wid`.
 - `body` is the definition (`def`), `{data}` (`data`) or `{}` (`removed`),
   as JSON text.
 - `by` is the publishing computer's `deviceId`; `sig` its Ed25519 signature
   (the pairing key, base64url) over
-  `navide/widget-sig/v1\n<by>\n<widgetId>\n<kind>\n<rev>\n<sha256hex(body)>`.
+  `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>`.
 
-The phone decrypts, checks `sig` with the key it pinned when it paired with
-`by`, and only then parses `body`. A widget signed by a computer it has not
-paired with shows "Pair with this computer to show this widget" (zh-TW
-「請先配對這台電腦才能顯示這個小工具」).
+The phone decrypts, checks `wid` against `id`, checks `sig` with the key it
+pinned when it paired with `by`, and only then parses `body`. A widget signed
+by a computer it has not paired with shows "Pair with this computer to show
+this widget" (zh-TW 「請先配對這台電腦才能顯示這個小工具」).
 
 Key-value values written by others (cloud agents, schedules, other systems
 with a write token) are sealed to the account's data public key instead: an
 X25519 key pair whose private half travels encrypted under `K`.
 
 ```
-{key, rev, epk, nonce, ct}
+{kid, rev, epk, nonce, ct}
 ```
 
-`epk` is a fresh X25519 public key; the AES-256-GCM key is
-HKDF-SHA256(X25519(epk, data private key), info
-`navide/widget-kv/v1\n<key>\n<rev>`); `ct` covers the value's JSON text. A
-writer can write but never read, so a value is replaced whole. Values are
-data, never layouts, and are checked against the `data` limits.
+- `kid` is `hid("kv:<key>")`. A writer never holds `K`: when the user makes a
+  write token on a computer, the computer works out the `kid` of each key the
+  token may write and binds them into the token's permission, and hands the
+  writer the `kid` values with the data public key. The store refuses a write
+  to a `kid` the token does not hold.
+- `epk` is a fresh X25519 public key; the AES-256-GCM key is
+  HKDF-SHA256(X25519(epk, data private key), info
+  `navide/widget-kv/v1\n<kid>\n<rev>`); `ct` covers the value's JSON text.
+- The phone finds a widget's value by `hid` of its `dataRef`. A writer can
+  write but never read, so a value is replaced whole. Values are data, never
+  layouts, and are checked against the `data` limits.
+
+`widget.schema.json` describes the definition, which travels only inside
+`ct`; it holds the clear `id` and is unchanged by this.
 
 ## Not in v1
 
