@@ -8465,6 +8465,10 @@
       "loadFailed": "Couldn't load your saved sign-ins.",
       "saved": "Saved {date}",
       "used": "Last used {date}",
+      "risk": {
+        "normal": "Normal",
+        "high": "High risk"
+      },
       "delete": "Delete",
       "confirm": {
         "title": "Delete this sign-in?",

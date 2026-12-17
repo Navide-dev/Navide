@@ -8465,6 +8465,10 @@
       "loadFailed": "저장된 로그인 정보를 불러오지 못했습니다.",
       "saved": "{date} 저장",
       "used": "{date} 사용",
+      "risk": {
+        "normal": "일반",
+        "high": "고위험"
+      },
       "delete": "삭제",
       "confirm": {
         "title": "이 로그인 정보를 삭제할까요?",

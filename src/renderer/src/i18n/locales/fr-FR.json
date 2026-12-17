@@ -8465,6 +8465,10 @@
       "loadFailed": "Impossible de charger les identifiants enregistrés.",
       "saved": "Enregistré le {date}",
       "used": "Utilisé le {date}",
+      "risk": {
+        "normal": "Standard",
+        "high": "Risque élevé"
+      },
       "delete": "Supprimer",
       "confirm": {
         "title": "Supprimer cet identifiant ?",

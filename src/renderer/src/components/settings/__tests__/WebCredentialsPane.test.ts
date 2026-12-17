@@ -7,7 +7,7 @@ import WebCredentialsPane from '../WebCredentialsPane.vue'
 
 const handle = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const entry = (n: number, origin: string, over: Partial<WebCredentialEntry> = {}): WebCredentialEntry => ({
-  handle: handle(n), origin, username: 'a•••@example.com', savedAt: '2026-12-01T10:00:00.000Z', ...over,
+  handle: handle(n), origin, username: 'a•••@example.com', risk: 'normal', savedAt: '2026-12-01T10:00:00.000Z', ...over,
 })
 
 async function mountPane(opts: {
@@ -49,6 +49,24 @@ describe('WebCredentialsPane', () => {
     expect(rows[0].find('.wc-when').text()).toBe('settings.webCredentials.used')
     expect(rows[1].find('.wc-when').text()).toBe('settings.webCredentials.saved')
     expect(wrapper.html()).not.toMatch(/type="password"/)
+  })
+
+  it('marks each row with its risk level before the date', async () => {
+    const { wrapper } = await mountPane({ items: [
+      entry(1, 'https://a.example'),
+      entry(2, 'https://b.example', { risk: 'high' }),
+    ] })
+    const rows = wrapper.findAll('.wc-row')
+    const normal = rows[0].find('[data-testid="web-credentials-risk"]')
+    const high = rows[1].find('[data-testid="web-credentials-risk"]')
+    expect(normal.text()).toBe('settings.webCredentials.risk.normal')
+    expect(normal.classes()).not.toContain('wc-risk--high')
+    expect(normal.find('svg').exists()).toBe(false)
+    expect(high.text()).toBe('settings.webCredentials.risk.high')
+    expect(high.classes()).toContain('wc-risk--high')
+    expect(high.find('svg').exists()).toBe(true)
+    // The badge sits right before the date.
+    expect(high.element.nextElementSibling?.classList.contains('wc-when')).toBe(true)
   })
 
   it('shows the empty state', async () => {

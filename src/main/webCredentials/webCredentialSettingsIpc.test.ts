@@ -4,7 +4,12 @@ import { join } from 'node:path'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CREDENTIAL_REMOVE_PRESENCE_STRINGS, credentialRemovePresenceStrings } from './credentialPromptStrings'
+import {
+  CREDENTIAL_REMOVE_PRESENCE_STRINGS,
+  CREDENTIAL_RISK_PRESENCE_STRINGS,
+  credentialRemovePresenceStrings,
+  credentialRiskPresenceStrings,
+} from './credentialPromptStrings'
 import { registerWebCredentialSettingsIpc } from './webCredentialSettingsIpc'
 import { WEB_CREDENTIAL_SERVICE, WebCredentialStore, type SecretItemStore } from './webCredentialStore'
 
@@ -31,7 +36,12 @@ let dir: string
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'web-cred-settings-')) })
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
-function setup(opts: { app?: boolean; present?: boolean | (() => Promise<boolean>); available?: boolean } = {}) {
+function setup(opts: {
+  app?: boolean
+  present?: boolean | (() => Promise<boolean>)
+  lowering?: boolean | (() => Promise<boolean>)
+  available?: boolean
+} = {}) {
   const secrets = new FakeSecrets()
   let available = opts.available ?? true
   const store = new WebCredentialStore({
@@ -42,13 +52,15 @@ function setup(opts: { app?: boolean; present?: boolean | (() => Promise<boolean
   })
   const present = opts.present ?? true
   const provePresence = vi.fn(typeof present === 'function' ? present : async () => present)
+  const lowering = opts.lowering ?? true
+  const proveRiskLowering = vi.fn(typeof lowering === 'function' ? lowering : async () => lowering)
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>()
   registerWebCredentialSettingsIpc(
     { handle: (channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>) => void handlers.set(channel, fn) } as unknown as Pick<IpcMain, 'handle'>,
-    { store, isAppWindow: () => opts.app ?? true, provePresence },
+    { store, isAppWindow: () => opts.app ?? true, provePresence, proveRiskLowering },
   )
   const invoke = (channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(channel)!({} as IpcMainInvokeEvent, ...args))
-  return { store, secrets, provePresence, invoke, setAvailable: (value: boolean) => { available = value } }
+  return { store, secrets, provePresence, proveRiskLowering, invoke, setAvailable: (value: boolean) => { available = value } }
 }
 
 describe('Settings › Saved sign-ins IPC', () => {
@@ -57,18 +69,20 @@ describe('Settings › Saved sign-ins IPC', () => {
     const saved = await store.save('https://example.com', { username: 'alice@example.com', password: fakePassword() })
     expect(await invoke('web-credentials:list')).toEqual({ ok: false, error: 'unauthorized sender' })
     expect(await invoke('web-credentials:remove', saved.handle)).toEqual({ ok: false, error: 'unauthorized sender' })
+    expect(await invoke('web-credentials:set-risk', saved.handle, 'high')).toEqual({ ok: false, error: 'unauthorized sender' })
     expect(provePresence).not.toHaveBeenCalled()
+    expect(store.record(saved.handle)?.risk).toBe('normal')
     expect(store.list()).toHaveLength(1)
   })
 
-  it('lists sites, masked user names and dates, never a password', async () => {
+  it('lists sites, masked user names, risk levels and dates, never a password', async () => {
     const { store, invoke } = setup()
     const password = fakePassword()
-    await store.save('https://example.com', { username: 'alice@example.com', password })
+    await store.save('https://example.com', { username: 'alice@example.com', password }, 'high')
     const resp = await invoke('web-credentials:list') as { ok: true; available: boolean; items: Record<string, unknown>[] }
     expect(resp.ok).toBe(true)
     expect(resp.available).toBe(true)
-    expect(resp.items).toEqual([{ handle: expect.any(String), origin: 'https://example.com', username: 'a•••@example.com', savedAt: '2026-12-15T12:00:00.000Z' }])
+    expect(resp.items).toEqual([{ handle: expect.any(String), origin: 'https://example.com', username: 'a•••@example.com', risk: 'high', savedAt: '2026-12-15T12:00:00.000Z' }])
     expect(JSON.stringify(resp)).not.toContain(password)
     expect(JSON.stringify(resp)).not.toContain('alice')
   })
@@ -131,6 +145,71 @@ describe('Settings › Saved sign-ins IPC', () => {
     secrets.failDelete = true
     expect(await invoke('web-credentials:remove', saved.handle)).toEqual({ ok: false, error: 'remove-failed' })
     expect(store.list()).toHaveLength(1)
+  })
+})
+
+describe('Settings › Saved sign-ins risk level IPC', () => {
+  it('raises a sign-in to high risk without asking', async () => {
+    const { store, invoke, provePresence, proveRiskLowering } = setup()
+    const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() })
+    expect(await invoke('web-credentials:set-risk', saved.handle, 'high')).toEqual({ ok: true })
+    expect(store.record(saved.handle)?.risk).toBe('high')
+    expect(proveRiskLowering).not.toHaveBeenCalled()
+    expect(provePresence).not.toHaveBeenCalled()
+  })
+
+  it('lowers a high-risk sign-in only after the person at this computer confirms', async () => {
+    const { store, invoke, proveRiskLowering } = setup()
+    const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() }, 'high')
+    expect(await invoke('web-credentials:set-risk', saved.handle, 'normal')).toEqual({ ok: true })
+    expect(proveRiskLowering).toHaveBeenCalledWith('https://example.com')
+    expect(store.record(saved.handle)?.risk).toBe('normal')
+  })
+
+  it('keeps it high when the confirmation is declined', async () => {
+    const { store, invoke } = setup({ lowering: false })
+    const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() }, 'high')
+    expect(await invoke('web-credentials:set-risk', saved.handle, 'normal')).toEqual({ ok: false, error: 'not-verified' })
+    expect(store.record(saved.handle)?.risk).toBe('high')
+  })
+
+  it('asks nothing when the level does not change', async () => {
+    const { store, invoke, proveRiskLowering } = setup()
+    const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() })
+    expect(await invoke('web-credentials:set-risk', saved.handle, 'normal')).toEqual({ ok: true })
+    expect(proveRiskLowering).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed handle, an unknown level or an unknown handle without asking', async () => {
+    const { store, invoke, proveRiskLowering } = setup()
+    const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() }, 'high')
+    expect(await invoke('web-credentials:set-risk', '../x', 'normal')).toEqual({ ok: false, error: 'invalid' })
+    expect(await invoke('web-credentials:set-risk', saved.handle, 'low')).toEqual({ ok: false, error: 'invalid' })
+    expect(await invoke('web-credentials:set-risk', '00000000-0000-4000-8000-000000000000', 'normal')).toEqual({ ok: false, error: 'not-found' })
+    expect(proveRiskLowering).not.toHaveBeenCalled()
+    expect(store.record(saved.handle)?.risk).toBe('high')
+  })
+
+  it('runs one lowering confirmation at a time', async () => {
+    let release: (value: boolean) => void = () => undefined
+    const { store, invoke, proveRiskLowering } = setup({ lowering: () => new Promise<boolean>((resolve) => { release = resolve }) })
+    const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() }, 'high')
+    const first = invoke('web-credentials:set-risk', saved.handle, 'normal')
+    await vi.waitFor(() => expect(proveRiskLowering).toHaveBeenCalledTimes(1))
+    expect(await invoke('web-credentials:set-risk', saved.handle, 'normal')).toEqual({ ok: false, error: 'busy' })
+    release(true)
+    expect(await first).toEqual({ ok: true })
+  })
+})
+
+describe('risk lowering confirmation strings', () => {
+  it('names the site in every language', () => {
+    expect(Object.keys(CREDENTIAL_RISK_PRESENCE_STRINGS)).toHaveLength(11)
+    for (const locale of Object.keys(CREDENTIAL_RISK_PRESENCE_STRINGS)) {
+      const s = credentialRiskPresenceStrings(locale, 'https://example.com')
+      expect(s.reason).toContain('https://example.com')
+      expect(s.confirmMessage).toContain('https://example.com')
+    }
   })
 })
 

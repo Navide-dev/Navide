@@ -8465,6 +8465,10 @@
       "loadFailed": "Gesicherte Anmeldungen konnten nicht geladen werden.",
       "saved": "Gesichert am {date}",
       "used": "Zuletzt verwendet am {date}",
+      "risk": {
+        "normal": "Standard",
+        "high": "Hohes Risiko"
+      },
       "delete": "Löschen",
       "confirm": {
         "title": "Diese Anmeldung löschen?",

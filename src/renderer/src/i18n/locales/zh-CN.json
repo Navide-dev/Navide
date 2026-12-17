@@ -8465,6 +8465,10 @@
       "loadFailed": "无法加载已保存的账号密码。",
       "saved": "{date} 保存",
       "used": "{date} 使用过",
+      "risk": {
+        "normal": "一般",
+        "high": "高风险"
+      },
       "delete": "删除",
       "confirm": {
         "title": "删除这组账号密码？",

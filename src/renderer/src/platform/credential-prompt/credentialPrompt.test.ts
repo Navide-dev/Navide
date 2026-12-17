@@ -8,6 +8,7 @@ const strings: CredentialPromptInit['strings'] = {
   title: 'Secure credential storage', subtitle: 'Enter password', site: 'Website', username: 'User name',
   usernamePlaceholder: 'Email', password: 'Password', showPassword: 'Show password', hidePassword: 'Hide password',
   save: 'Save to secure credential storage', saveUnavailable: 'Not saved here.', cancel: 'Cancel', enter: 'Enter', close: 'Close',
+  risk: 'Risk level', riskNormal: 'Normal', riskHigh: 'High risk', riskNormalHelp: 'Normal help.', riskHighHelp: 'High help.',
 }
 
 function init(canSave = true): CredentialPromptInit {
@@ -52,7 +53,7 @@ describe('credential prompt', () => {
     root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     expect(b.submit).toHaveBeenCalledTimes(1)
-    expect(b.submit).toHaveBeenCalledWith('p1', { username: 'alice', password: secret, save: false })
+    expect(b.submit).toHaveBeenCalledWith('p1', { username: 'alice', password: secret, save: false, risk: 'normal' })
     expect(password.value).toBe('')
     expect(username.value).toBe('')
   })
@@ -80,6 +81,46 @@ describe('credential prompt', () => {
     }
   })
 
+  it('offers a risk level below the save box: normal by default, its help following the choice', () => {
+    const b = bridge()
+    mountCredentialPrompt(root, b, init())
+    const group = root.querySelector('[role="radiogroup"]')!
+    expect(group.getAttribute('aria-label')).toBe('Risk level')
+    const [normal, high] = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+    expect(normal.textContent).toBe('Normal')
+    expect(high.textContent).toBe('High risk')
+    expect(high.querySelector('svg')).not.toBeNull()
+    expect(normal.getAttribute('aria-checked')).toBe('true')
+    expect(high.getAttribute('aria-checked')).toBe('false')
+    expect(root.querySelector('.cp-risk-help')!.textContent).toBe('Normal help.')
+    high.click()
+    expect(high.getAttribute('aria-checked')).toBe('true')
+    expect(normal.getAttribute('aria-checked')).toBe('false')
+    expect(root.querySelector('.cp-risk-help')!.textContent).toBe('High help.')
+    const password = inputs()[2]
+    password.value = fakePassword()
+    password.dispatchEvent(new Event('input'))
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    expect(b.submit.mock.calls[0][1]).toMatchObject({ save: true, risk: 'high' })
+  })
+
+  it('sends a normal level and turns the choice off when the sign-in is not saved', () => {
+    const b = bridge()
+    mountCredentialPrompt(root, b, init())
+    const [normal, high] = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+    high.click()
+    const save = inputs()[3]
+    save.checked = false
+    save.dispatchEvent(new Event('change'))
+    expect(normal.disabled).toBe(true)
+    expect(high.disabled).toBe(true)
+    const password = inputs()[2]
+    password.value = fakePassword()
+    password.dispatchEvent(new Event('input'))
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    expect(b.submit.mock.calls[0][1]).toMatchObject({ save: false, risk: 'normal' })
+  })
+
   it('turns save off, and says so, when this computer has no safe store', () => {
     const b = bridge()
     mountCredentialPrompt(root, b, init(false))
@@ -87,5 +128,6 @@ describe('credential prompt', () => {
     expect(save.checked).toBe(false)
     expect(save.disabled).toBe(true)
     expect(root.querySelector('.cp-note')!.textContent).toBe('Not saved here.')
+    expect([...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].every(button => button.disabled)).toBe(true)
   })
 })

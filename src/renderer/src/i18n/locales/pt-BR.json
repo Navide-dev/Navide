@@ -8465,6 +8465,10 @@
       "loadFailed": "Não foi possível carregar os logins salvos.",
       "saved": "Salvo em {date}",
       "used": "Usado em {date}",
+      "risk": {
+        "normal": "Padrão",
+        "high": "Risco alto"
+      },
       "delete": "Excluir",
       "confirm": {
         "title": "Excluir este login?",

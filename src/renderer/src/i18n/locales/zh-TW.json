@@ -8465,6 +8465,10 @@
       "loadFailed": "無法載入已存的帳密。",
       "saved": "{date} 儲存",
       "used": "{date} 使用過",
+      "risk": {
+        "normal": "一般",
+        "high": "高風險"
+      },
       "delete": "刪除",
       "confirm": {
         "title": "刪除這組帳密？",

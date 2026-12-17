@@ -94,6 +94,57 @@ describe('WebCredentialStore', () => {
   })
 })
 
+describe('WebCredentialStore risk levels', () => {
+  const handle = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+  it('reads a version 1 file as version 2: every sign-in kept, each one normal, the file rewritten', async () => {
+    const { store: vault, filePath } = store()
+    const { writeFileSync } = await import('node:fs')
+    const items = [1, 2, 3].map(n => ({
+      handle: handle(n),
+      origin: `https://site${n}.example`,
+      username: `u•••${n}`,
+      savedAt: '2026-12-01T00:00:00.000Z',
+      ...(n === 2 ? { usedAt: '2026-12-02T00:00:00.000Z' } : {}),
+    }))
+    writeFileSync(filePath, JSON.stringify({ version: 1, items }))
+    const listed = vault.list()
+    expect(listed).toEqual(items.map(item => ({ ...item, risk: 'normal' })))
+    const written = JSON.parse(readFileSync(filePath, 'utf-8')) as { version: number; items: unknown[] }
+    expect(written.version).toBe(2)
+    expect(written.items).toEqual(items.map(item => ({ ...item, risk: 'normal' })))
+  })
+
+  it('saves a sign-in as high risk, and defaults to normal', async () => {
+    const { store: vault } = store()
+    const high = await vault.save('https://bank.example', { username: 'a', password: fakePassword() }, 'high')
+    const plain = await vault.save('https://example.com', { username: 'b', password: fakePassword() })
+    expect(high.risk).toBe('high')
+    expect(plain.risk).toBe('normal')
+    expect(vault.record(high.handle)?.risk).toBe('high')
+  })
+
+  it('changes the risk level of a saved sign-in, and of no other', async () => {
+    const { store: vault } = store()
+    const one = await vault.save('https://example.com', { username: 'a', password: fakePassword() })
+    const two = await vault.save('https://example.com', { username: 'b', password: fakePassword() })
+    expect(vault.setRisk(one.handle, 'high')).toBe(true)
+    expect(vault.record(one.handle)?.risk).toBe('high')
+    expect(vault.record(two.handle)?.risk).toBe('normal')
+    expect(vault.setRisk(one.handle, 'normal')).toBe(true)
+    expect(vault.record(one.handle)?.risk).toBe('normal')
+    expect(vault.setRisk(handle(9), 'high')).toBe(false)
+  })
+
+  it('rejects a risk level it does not know', async () => {
+    const { store: vault } = store()
+    const record = await vault.save('https://example.com', { username: 'a', password: fakePassword() })
+    await expect(vault.save('https://example.com', { username: 'a', password: fakePassword() }, 'extreme' as never)).rejects.toThrow()
+    expect(() => vault.setRisk(record.handle, 'extreme' as never)).toThrow()
+    expect(vault.record(record.handle)?.risk).toBe('normal')
+  })
+})
+
 describe('credentialOrigin', () => {
   it('takes https origins only, without user info', () => {
     expect(credentialOrigin('https://example.com/login?next=1')).toBe('https://example.com')

@@ -13,6 +13,11 @@ export interface CredentialPromptStrings {
   hidePassword: string
   save: string
   saveUnavailable: string
+  risk: string
+  riskNormal: string
+  riskHigh: string
+  riskNormalHelp: string
+  riskHighHelp: string
   cancel: string
   enter: string
   close: string
@@ -28,10 +33,14 @@ export interface CredentialPromptInit {
   strings: CredentialPromptStrings
 }
 
+/** How a saved sign-in is guarded when filled; chosen when it is saved. */
+export type CredentialPromptRisk = 'normal' | 'high'
+
 export interface CredentialPromptSubmission {
   username: string
   password: string
   save: boolean
+  risk: CredentialPromptRisk
 }
 
 export interface CredentialPromptBridge {

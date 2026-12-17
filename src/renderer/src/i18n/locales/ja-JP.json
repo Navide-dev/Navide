@@ -8465,6 +8465,10 @@
       "loadFailed": "保存したログイン情報を読み込めませんでした。",
       "saved": "{date} に保存",
       "used": "{date} に使用",
+      "risk": {
+        "normal": "標準",
+        "high": "高リスク"
+      },
       "delete": "削除",
       "confirm": {
         "title": "このログイン情報を削除しますか？",

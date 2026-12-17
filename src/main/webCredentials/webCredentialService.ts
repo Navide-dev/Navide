@@ -16,7 +16,7 @@ import {
  * page only through the Host: typed by the user into the vault's dialog on
  * this computer, or filled from the system store after the user approves the
  * use (on the desktop card or in a chat: a button, never a password) and,
- * when the unlock window has run out or the site is a high-risk one, proves
+ * when the unlock window has run out or the site or sign-in is a high-risk one, proves
  * they are present with Touch ID, Windows Hello or a desktop confirmation.
  * The page must be on exactly the origin the sign-in was saved for, over
  * https; the fill itself is the view registry's (fillSecret). */
@@ -165,7 +165,7 @@ export class WebCredentialService {
     let record: WebCredentialRecord | null = null
     if (entered.save) {
       try {
-        record = await this.deps.store.save(origin, secret)
+        record = await this.deps.store.save(origin, secret, entered.risk)
       } catch (error) {
         // Entered anyway: the user asked for the sign-in, saving is extra.
         this.deps.log?.(`[web-credentials] not saved for ${origin}: ${error instanceof WebCredentialStoreUnavailableError ? 'store unavailable' : 'invalid'}`)
@@ -182,18 +182,21 @@ export class WebCredentialService {
   }
 
   private async runFill(context: CredentialCallContext, record: WebCredentialRecord): Promise<FillResult> {
+    // A sign-in the user marked high risk: chats only get a notice, and
+    // every fill needs proof of presence on this computer.
+    const highRiskRecord = record.risk === 'high'
     const answer = await this.deps.ask({
-      kind: 'plugin.web_credential_use',
+      kind: highRiskRecord ? 'plugin.web_credential_use_high' : 'plugin.web_credential_use',
       plugin: context.plugin,
       ...(context.caller?.workspace ? { workspace: context.caller.workspace } : {}),
       ...(context.caller?.paneId ? { paneId: context.caller.paneId } : {}),
       items: [{ id: record.handle, label: record.origin, lines: [record.username] }],
     })
     if (answer !== true) return { status: 'declined', username: record.username }
-    const highRisk = isHighRiskOrigin(record.origin)
+    const highRisk = highRiskRecord || isHighRiskOrigin(record.origin)
     if (highRisk || this.now() >= this.unlockedUntil) {
       if (!(await this.deps.provePresence(record.origin))) return { status: 'unverified', username: record.username }
-      // A high-risk site's proof covers that fill alone.
+      // A high-risk site's or sign-in's proof covers that fill alone.
       if (!highRisk) this.unlockedUntil = this.now() + UNLOCK_WINDOW_MS
     }
     let secret: WebCredentialSecret | null

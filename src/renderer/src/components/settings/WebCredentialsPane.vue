@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Settings › Saved sign-ins: the sign-ins Navide Browser saved in the system
-// keychain. Each row shows the site, the masked user name and a date — the
-// page never receives a password. Deleting asks here first, then main asks
+// keychain. Each row shows the site, the masked user name, its risk level and
+// a date — the page never receives a password. Deleting asks here first, then main asks
 // the person at this computer (Touch ID, Windows Hello or a system dialog)
 // before the keychain item goes. Styled after the sign-in dialog.
 import { computed, nextTick, onMounted, ref } from 'vue'
@@ -126,6 +126,10 @@ async function remove(): Promise<void> {
           <span class="wc-site" :title="item.origin">{{ host(item.origin) }}</span>
           <span class="wc-user">{{ item.username }}</span>
         </span>
+        <span class="wc-risk" :class="{ 'wc-risk--high': item.risk === 'high' }" data-testid="web-credentials-risk">
+          <svg v-if="item.risk === 'high'" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="7" height="5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>
+          {{ item.risk === 'high' ? $t('settings.webCredentials.risk.high') : $t('settings.webCredentials.risk.normal') }}
+        </span>
         <span class="wc-when">{{ when(item) }}</span>
         <button type="button" class="wc-delete" data-testid="web-credentials-delete" :disabled="!available" @click="askRemove(item)">
           {{ $t('settings.webCredentials.delete') }}
@@ -196,6 +200,21 @@ async function remove(): Promise<void> {
 .wc-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .wc-site { font-size: 14px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
 .wc-user { font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.wc-risk {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wc-risk--high { background: var(--danger-subtle); color: var(--danger-fg); }
 .wc-when { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
 .wc-delete {
   flex: none;

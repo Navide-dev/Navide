@@ -72,7 +72,7 @@ describe('request: the user types the sign-in on this computer', () => {
     const pending = h.service.request(h.context)
     await settle()
     expect(h.asks[0]).toMatchObject({ kind: 'plugin.web_credential_enter', items: [{ label: 'https://example.com' }], paneId: 'p1', workspace: '/ws' })
-    h.enter({ username: 'alice@example.com', password, save: true })
+    h.enter({ username: 'alice@example.com', password, save: true, risk: 'normal' })
     const result = await pending
     expect(result).toMatchObject({ status: 'filled', saved: true, username: 'a•••@example.com' })
     expect(h.fills).toEqual([{ origin: 'https://example.com', secret: { username: 'alice@example.com', password } }])
@@ -83,11 +83,20 @@ describe('request: the user types the sign-in on this computer', () => {
     expect(h.signals[0].aborted).toBe(true)
   })
 
+  it('saves the sign-in with the risk level chosen in the dialog', async () => {
+    const h = harness()
+    const pending = h.service.request(h.context)
+    await settle()
+    h.enter({ username: 'u', password: fakePassword(), save: true, risk: 'high' })
+    const result = await pending as { handle: string }
+    expect(h.store.record(result.handle)?.risk).toBe('high')
+  })
+
   it('fills without saving when the box is cleared or no safe store exists', async () => {
     const h = harness({ available: false })
     const pending = h.service.request(h.context)
     await settle()
-    h.enter({ username: 'u', password: fakePassword(), save: true })
+    h.enter({ username: 'u', password: fakePassword(), save: true, risk: 'normal' })
     expect(await pending).toEqual({ status: 'filled', saved: false })
     expect(h.store.list()).toEqual([])
   })
@@ -112,7 +121,7 @@ describe('request: the user types the sign-in on this computer', () => {
     await vi.advanceTimersByTimeAsync(CALL_WAIT_MS)
     expect(await first).toEqual({ status: 'waiting' })
     const second = h.service.request(h.context)
-    h.enter({ username: 'u', password: fakePassword(), save: false })
+    h.enter({ username: 'u', password: fakePassword(), save: false, risk: 'normal' })
     expect(await second).toEqual({ status: 'filled', saved: false })
     expect(h.asks).toHaveLength(1)
   })
@@ -144,6 +153,41 @@ describe('fill: a saved sign-in, once the user approves', () => {
     await h.service.fill(h.context, record.handle)
     await h.service.fill(h.context, record.handle)
     expect(h.presence).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks with the high-risk kind and proves presence on every fill of a high-risk sign-in', async () => {
+    const h = harness()
+    const record = await h.store.save('https://example.com', { username: 'alice@example.com', password: fakePassword() }, 'high')
+    expect(await h.service.fill(h.context, record.handle)).toEqual({ status: 'filled', username: 'a•••@example.com' })
+    expect(h.asks[0]).toMatchObject({ kind: 'plugin.web_credential_use_high', items: [{ id: record.handle, label: 'https://example.com', lines: ['a•••@example.com'] }] })
+    await h.service.fill(h.context, record.handle)
+    expect(h.presence).toHaveBeenCalledTimes(2)
+    expect(h.asks.map(ask => ask.kind)).toEqual(['plugin.web_credential_use_high', 'plugin.web_credential_use_high'])
+  })
+
+  it('neither opens nor uses the unlock window for a high-risk sign-in', async () => {
+    const h = harness()
+    const normal = await saved(h)
+    const high = await h.store.save('https://example.com', { username: 'bob', password: fakePassword() }, 'high')
+    await h.service.fill(h.context, high.handle)
+    expect(h.presence).toHaveBeenCalledTimes(1)
+    // The high-risk proof opened no window: the normal sign-in still asks.
+    await h.service.fill(h.context, normal.handle)
+    expect(h.presence).toHaveBeenCalledTimes(2)
+    expect(h.asks[1].kind).toBe('plugin.web_credential_use')
+    // The window the normal fill opened does not cover the high-risk sign-in.
+    await h.service.fill(h.context, high.handle)
+    expect(h.presence).toHaveBeenCalledTimes(3)
+    await h.service.fill(h.context, normal.handle)
+    expect(h.presence).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops a high-risk fill when presence is not proved', async () => {
+    const h = harness()
+    const record = await h.store.save('https://example.com', { username: 'a', password: fakePassword() }, 'high')
+    h.presence.mockResolvedValueOnce(false)
+    expect((await h.service.fill(h.context, record.handle)).status).toBe('unverified')
+    expect(h.fills).toEqual([])
   })
 
   it('fills nothing when the user declines, does not answer, or cannot prove presence', async () => {

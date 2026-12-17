@@ -134,8 +134,9 @@ export class CredentialPromptOverlay {
 
 export function parseSubmission(value: unknown, canSave: boolean): CredentialPromptSubmission | null {
   if (typeof value !== 'object' || value === null) return null
-  const { username, password, save } = value as Record<string, unknown>
+  const { username, password, save, risk = 'normal' } = value as Record<string, unknown>
   if (typeof username !== 'string' || typeof password !== 'string' || typeof save !== 'boolean') return null
   if (password === '' || password.length > MAX_FIELD || username.length > MAX_FIELD) return null
-  return { username, password, save: save && canSave }
+  if (risk !== 'normal' && risk !== 'high') return null
+  return { username, password, save: save && canSave, risk }
 }

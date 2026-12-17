@@ -8465,6 +8465,10 @@
       "loadFailed": "Không tải được thông tin đăng nhập đã lưu.",
       "saved": "Đã lưu {date}",
       "used": "Dùng lần cuối {date}",
+      "risk": {
+        "normal": "Thông thường",
+        "high": "Rủi ro cao"
+      },
       "delete": "Xóa",
       "confirm": {
         "title": "Xóa thông tin đăng nhập này?",

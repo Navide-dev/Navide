@@ -72,6 +72,7 @@ import {
   credentialPresenceStrings,
   credentialPromptStrings,
   credentialRemovePresenceStrings,
+  credentialRiskPresenceStrings,
   type CredentialPresenceStrings,
 } from './webCredentials/credentialPromptStrings'
 import { registerWebCredentialSettingsIpc } from './webCredentials/webCredentialSettingsIpc'
@@ -6967,6 +6968,7 @@ app.whenReady().then(async () => {
     store: webCredentialStore,
     isAppWindow: (event) => isAppWindowSender(event),
     provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
+    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
     log: logMain,
   })
   // Settings → App Lock, plus the lock screens themselves (see app-lock-ipc.ts).

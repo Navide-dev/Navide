@@ -7,13 +7,19 @@ const { parseSubmission } = await import('./credentialPromptOverlay')
 describe('parseSubmission', () => {
   const password = ['p', Math.random().toString(36).slice(2)].join('')
 
-  it('takes a user name, a password and the save choice', () => {
-    expect(parseSubmission({ username: 'u', password, save: true }, true)).toEqual({ username: 'u', password, save: true })
-    expect(parseSubmission({ username: '', password, save: false }, true)).toEqual({ username: '', password, save: false })
+  it('takes a user name, a password, the save choice and the risk level', () => {
+    expect(parseSubmission({ username: 'u', password, save: true, risk: 'high' }, true)).toEqual({ username: 'u', password, save: true, risk: 'high' })
+    expect(parseSubmission({ username: '', password, save: false, risk: 'normal' }, true)).toEqual({ username: '', password, save: false, risk: 'normal' })
+  })
+
+  it('takes a missing risk level as normal, and refuses one it does not know', () => {
+    expect(parseSubmission({ username: 'u', password, save: true }, true)).toEqual({ username: 'u', password, save: true, risk: 'normal' })
+    expect(parseSubmission({ username: 'u', password, save: true, risk: 'low' }, true)).toBeNull()
+    expect(parseSubmission({ username: 'u', password, save: true, risk: 1 }, true)).toBeNull()
   })
 
   it('never saves when this computer has no safe store', () => {
-    expect(parseSubmission({ username: 'u', password, save: true }, false)).toEqual({ username: 'u', password, save: false })
+    expect(parseSubmission({ username: 'u', password, save: true }, false)).toEqual({ username: 'u', password, save: false, risk: 'normal' })
   })
 
   it('refuses an empty password, an oversized field or a malformed value', () => {

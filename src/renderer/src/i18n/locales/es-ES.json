@@ -8465,6 +8465,10 @@
       "loadFailed": "No se pudieron cargar los inicios de sesión guardados.",
       "saved": "Guardado el {date}",
       "used": "Usado el {date}",
+      "risk": {
+        "normal": "Estándar",
+        "high": "Riesgo alto"
+      },
       "delete": "Eliminar",
       "confirm": {
         "title": "¿Eliminar este inicio de sesión?",
