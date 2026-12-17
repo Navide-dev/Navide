@@ -768,3 +768,122 @@ def test_parse_activity_resumes_after_an_append(fake_muse_root: Path, monkeypatc
     assert_resumes(MuseLogReader, path, [
         _intake("second", seq=7), _assistant("two", seq=8), _terminal(9),
     ], monkeypatch)
+
+
+# ── muse 1.5.0 (2026-12-17 recheck) ─────────────────────────────────────────
+
+def _user_intent(text: str, seq: int = 22, *, surface: str = "main",
+                 semantic: str = "chat") -> dict:
+    """1.4.28+ records the user's turn here (interactive and exec alike); the
+    intake record only says ``session_start``."""
+    return _envelope(seq, "runtime.user_intent.accepted", {
+        "bindings": [], "delivery_policy": "session_current",
+        "intent_id": _CMD,
+        "model_messages": [{"content": [{"kind": "text", "text": text}]}],
+        "refill_blocks": [{"kind": "text", "text": text}],
+        "semantic_kind": {"kind": semantic},
+        "source_session_id": _SID, "surface": surface, "wake_policy": "start_once",
+    })
+
+
+def _session_start_intake(seq: int = 4) -> dict:
+    return _envelope(seq, "runtime.command_intake.received", {
+        "kind": "command_intake",
+        "record": {"kind": "received", "command_id": _CMD,
+                   "command": {"kind": "session_start", "background_tasks": "keep"}},
+    })
+
+
+def test_user_intent_is_the_user_prompt_on_1_5_0(fake_muse_root: Path) -> None:
+    f = _session_file(fake_muse_root)
+    _write_jsonl(f, [
+        _metadata(), _session_start_intake(),
+        _user_intent("Reply with pong. at-pane:p1"),
+        _assistant("pong", 30), _terminal(40),
+    ])
+    events = MuseLogReader().parse_activity(f, set())
+    prompts = [e for e in events if e.detail == "user"]
+    assert [p.text for p in prompts] == ["Reply with pong. at-pane:p1"]
+    turns = [e for e in events if e.event_type == "turn_complete"]
+    assert [t.text for t in turns] == ["pong"]
+
+
+def test_user_intents_off_the_main_chat_are_not_user_prompts(fake_muse_root: Path) -> None:
+    f = _session_file(fake_muse_root)
+    _write_jsonl(f, [
+        _metadata(), _session_start_intake(),
+        _user_intent("side", 5, surface="side_chat"),
+        _user_intent("goal", 6, semantic="goal_continuation"),
+    ])
+    assert [e for e in MuseLogReader().parse_activity(f, set()) if e.detail == "user"] == []
+
+
+def test_reminder_usage_rows_are_not_counted(fake_muse_root: Path) -> None:
+    """1.5.0 writes the reminder child's usage into the main log too."""
+    f = _session_file(fake_muse_root)
+    _write_jsonl(f, [
+        _metadata(),
+        _usage_row("u-main", 10, input_tokens=41346, output_tokens=14, reasoning=6),
+        _usage_row("u-rem", 11, input_tokens=5017, output_tokens=115, requester_kind="reminder"),
+    ])
+    rows = MuseLogReader().parse_session_file(f, set())
+    assert [(r.input_tokens, r.output_tokens) for r in rows] == [(41346, 14)]
+
+
+def test_muse_sessions_dir_relocates_the_session_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend.cli_vendors import muse
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    custom = tmp_path / "elsewhere" / "sessions"
+    monkeypatch.setenv("MUSE_SESSIONS_DIR", str(custom))
+    assert muse.muse_sessions_root() == custom
+    f = _session_file(custom)
+    _write_jsonl(f, [_metadata()])
+    assert MuseLogReader().session_files() == [f]
+    assert MuseLogReader().has_session(_SID)
+
+
+@pytest.mark.parametrize("value", ["relative/sessions", "/abs/not-named-so", "  "])
+def test_a_muse_sessions_dir_muse_ignores_is_ignored(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend.cli_vendors import muse
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    monkeypatch.setenv("MUSE_SESSIONS_DIR", value)
+    assert muse.muse_sessions_root() == tmp_path / "share" / "muse" / "sessions"
+
+
+def test_spawn_keeps_the_meta_api_key_out_of_agent_commands() -> None:
+    assert ("MUSE_SHELL_DROP_META_API_KEY", "1") in SPEC.spawn_env_defaults
+    assert SPEC.cli_verified_version == "1.5.0"
+
+
+def test_model_list_is_read_one_id_per_line() -> None:
+    from agent_team_backend.cli_vendors.muse import parse_model_list
+
+    out = "muse-wonder-1.0\nmuse-ember-1.1\n\nmuse-spark-1.3\nmuse: a notice line\nmuse-spark-1.3\n"
+    assert parse_model_list(out) == ("muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3")
+
+
+def test_list_models_reads_the_cli_and_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.cli_vendors import muse
+
+    assert SPEC.list_models is muse.list_models
+    monkeypatch.setattr(muse, "_listed_models", None)
+    monkeypatch.setattr(muse, "_run_list_models", lambda: None)
+    fallback = muse.list_models()
+    assert {"muse-spark-1.3", "muse-wonder-1.0", "muse-ember-1.1"} <= set(fallback)
+
+    calls: list[int] = []
+
+    def listing() -> str:
+        calls.append(1)
+        return "muse-wonder-1.0\nmuse-ember-1.1\n"
+
+    monkeypatch.setattr(muse, "_run_list_models", listing)
+    assert muse.list_models() == ("muse-wonder-1.0", "muse-ember-1.1")
+    assert muse.list_models() == ("muse-wonder-1.0", "muse-ember-1.1")
+    assert calls == [1]  # kept, not re-run on every menu

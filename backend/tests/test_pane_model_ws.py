@@ -115,7 +115,20 @@ async def test_options_for_another_cli_are_the_models_used(monkeypatch: pytest.M
     })
     payload = (await _call("pane.model_options", pane_id="p1"))["payload"]
     assert payload["listed"] is False
+    assert payload["offered"] is False
     assert payload["models"] == [{"id": "gpt-x", "label": "gpt-x"}, {"id": "gpt-y", "label": "gpt-y"}]
+
+
+async def test_options_add_the_models_the_cli_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: SimpleNamespace(pane_id=pid))
+    monkeypatch.setattr(pane_model_tool, "pane_model_info", lambda pid: {
+        "agent_key": "muse", "model": "", "effort": "", "supports_model": True,
+        "efforts": [], "known": ["muse-spark-1.2"], "offered": ["muse-spark-1.3", "muse-spark-1.2"],
+    })
+    payload = (await _call("pane.model_options", pane_id="p1"))["payload"]
+    assert payload["listed"] is False  # a typed name is still taken
+    assert payload["offered"] is True
+    assert [m["id"] for m in payload["models"]] == ["muse-spark-1.2", "muse-spark-1.3"]
 
 
 @pytest.mark.parametrize(("agent", "restarts"), [("claude", False), ("codex", False), ("qwen", True), ("grok", True)])

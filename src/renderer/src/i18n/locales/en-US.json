@@ -925,6 +925,7 @@
         "title": "Switch model",
         "wait": "Wait for this turn to finish to switch",
         "used": "Models used in this workspace",
+        "available": "Available models",
         "none": "No models used yet",
         "other": "Other model name, then Enter",
         "effort": "Effort",

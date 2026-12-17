@@ -488,16 +488,17 @@ def current_row(rows: tuple[tuple[str, str], ...], model: str, running: str) -> 
 
 
 def model_options(agent_key: str, current: str, known: list[str],
-                  running: str = "") -> tuple[tuple[str, str], ...]:
+                  running: str = "", offered: list[str] | tuple[str, ...] = ()) -> tuple[tuple[str, str], ...]:
     """What the model step offers: claude's picker families, each named with the version
     the pane answered on or this workspace used, else its current one; for any other CLI, the
     models this workspace's panes of the same CLI were opened or switched on (no
-    maintained per-vendor list — it would go stale). The current one is kept first."""
+    maintained per-vendor list — it would go stale), then the ones the CLI itself lists
+    (`offered`, VendorSpec.list_models). The current one is kept first."""
     if agent_key == "claude":
         hints = [running, current, *known]
         return tuple((m, model_label(agent_key, m, hints)) for m, _, _ in CLAUDE_MODELS)
     seen: list[str] = []
-    for m in [current, *known]:
+    for m in [current, *known, *offered]:
         m = (m or "").strip()
         if m and m not in seen:
             seen.append(m)

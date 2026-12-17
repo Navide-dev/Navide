@@ -925,6 +925,7 @@
         "title": "Trocar modelo",
         "wait": "Espere este turno terminar para trocar",
         "used": "Modelos usados neste espaço de trabalho",
+        "available": "Modelos disponíveis",
         "none": "Nenhum modelo usado ainda",
         "other": "Outro nome de modelo e Enter",
         "effort": "Esforço",
