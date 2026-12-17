@@ -29,18 +29,24 @@ final class LocalizationToneTests: XCTestCase {
     }
 
     func testGermanSaysSie() throws {
-        try check("de", #"\b([Dd]u|[Dd]ein\w*|[Dd]ich|[Dd]ir)\b|\b(Versuche|Verwende|Melde|Tippe|Wähle|Öffne|Gib|Prüfe) (es|dich|dasselbe|\w+e\b)"#, "Sie, not du")
+        // Whole words only: "deinstallieren" is not "dein".
+        try check("de", #"(?<!\p{L})([Dd]u|[Dd]ich|[Dd]ir|[Dd]ein(e|er|es|em|en)?)(?!\p{L})"#
+                  + #"|(?<!\p{L})(Versuche|Verwende|Melde|Tippe|Wähle|Öffne|Gib|Prüfe|Hake) (es|dich|dasselbe|mindestens|\p{L}+e(?!\p{L}))"#,
+                  "Sie, not du")
+        try check("de", #"(?<!\p{L})Telefon(e|s)?(?!\p{L})"#, "Smartphone, as on the desktop")
     }
 
     func testJapaneseSaysComputer() throws {
         try check("ja", "パソコン", "コンピューター, as on the desktop")
+        try check("ja", "ログイン", "サインイン, as Navide Cloud says it")
     }
 
     func testKoreanEndsInHaeyo() throws {
-        try check("ko", "(니다|니까)[.?!]?$", "해요체, as on the desktop")
+        // Every sentence, not only the last.
+        try check("ko", #"(니다|니까)(?=[.?!]|\s|$)"#, "해요체, as on the desktop")
     }
 
     func testKoreanKeepsAgentAndPaneInEnglish() throws {
-        try check("ko", "에이전트|패널", "agent and pane stay in English, as on the desktop")
+        try check("ko", "에이전트|패널|패인", "agent and pane stay in English, as on the desktop")
     }
 }
