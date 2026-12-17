@@ -66,7 +66,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, boldMenuRow, CHOICE_ROW_LABELS, isChoiceRowVendor, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, readsBoldCursor, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptDisplay, awaitingPromptText, boldMenuRow, CHOICE_ROW_LABELS, isChoiceRowVendor, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, readsBoldCursor, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
 import { readSelectedChoice } from './platform/terminal/lib/selectedChoice'
 import type { ScreenRow } from './platform/terminal/lib/liveScreenRows'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
@@ -15840,6 +15840,8 @@ registerCommand('ui.pane.getStatus', (args) => {
   return {
     ...reply,
     awaitingPrompt: awaitingPromptText(screen),
+    // The same prompt from its box's start, for the chat status card and the phone to show.
+    awaitingPromptDisplay: awaitingPromptDisplay(paneScreenAgentKey(pane) ?? pane.agentKey, screen),
     ...(options.length ? { awaitingOptions: options } : {}),
     ...(scopes.some((s) => s !== null) ? { awaitingOptionScopes: scopes } : {}),
     ...(command ? { awaitingCommand: command.text, ...(command.cut ? { awaitingCommandCut: true } : {}) } : {}),

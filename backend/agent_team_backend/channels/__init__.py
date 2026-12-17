@@ -210,6 +210,8 @@ def default_seams() -> Seams:
         return {
             "kind": kind,
             "prompt": str(result.get("awaitingPrompt") or ""),
+            # The prompt from its box's start, for showing (the phone); answers check "prompt".
+            "display": str(result.get("awaitingPromptDisplay") or result.get("awaitingPrompt") or ""),
             # The whole permission box from its start, and whether that start was off screen.
             "command": str(result.get("awaitingCommand") or ""),
             "command_cut": bool(result.get("awaitingCommandCut")),
@@ -583,7 +585,7 @@ def default_seams() -> Seams:
             "status": str(ui.get("status") or ""),
         }
         if not login and card["status"] == "awaiting":
-            card["prompt"] = str(ui.get("awaitingPrompt") or "")
+            card["prompt"] = str(ui.get("awaitingPromptDisplay") or ui.get("awaitingPrompt") or "")
         last = mcp._activity_summary(pane.pane_id)  # leaves a sign-in pane's text out itself
         if last is not None:
             card["last"] = last
