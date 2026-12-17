@@ -6659,8 +6659,11 @@ class ChannelManager:
         lang = await self._lang()
         agent, _, profile_id = target.partition(":")
         opened = await identity_notice.request_sign_in(agent, profile_id) if agent and profile_id else False
-        await self._reply(msg, quick_menu.text(
-            lang, "identity_relogin_started" if opened else "identity_relogin_no_window"))
+        if not opened and not identity_notice.account_known(agent, profile_id):
+            key = "identity_relogin_no_account"  # removed since the notice: no window would help
+        else:
+            key = "identity_relogin_started" if opened else "identity_relogin_no_window"
+        await self._reply(msg, quick_menu.text(lang, key))
 
     async def notify_update_ready(self, version: str) -> None:
         """The main bot's direct chats: an update is downloaded, with a button that
@@ -6782,8 +6785,7 @@ class ChannelManager:
             if out.get("error") == "unavailable":
                 await self._reply(msg, quick_menu.text(lang, "resource_reclaim_unavailable"))
             else:
-                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_failed",
-                                                       error=str(out.get("error") or "?")))
+                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_failed"))
             return
         count = int(out.get("count") or 0)
         if count == 0:
@@ -6797,30 +6799,39 @@ class ChannelManager:
             await self._reply(msg, question, buttons)
 
     async def _resource_reclaim_answer(self, msg: InboundMessage, ok: bool) -> None:
-        """OK or Cancel on the question: the notice gets its button back; only OK reclaims."""
+        """OK or Cancel on the question. OK reclaims: once panes were reclaimed the notice
+        says so and keeps no button; otherwise (and on Cancel) it gets its button back."""
         lang = await self._lang()
-        restored = await self._resource_reclaim_edit(
-            msg, "", [[(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]])
-        if ok:
-            await self._resource_reclaim_press(msg)
-        elif not restored:
-            await self._reply(msg, quick_menu.text(lang, "resource_reclaim_cancelled"))
+        button = [[(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]]
+        if not ok:
+            if not await self._resource_reclaim_edit(msg, "", button):
+                await self._reply(msg, quick_menu.text(lang, "resource_reclaim_cancelled"))
+            return
+        text, done = await self._resource_reclaim_press(msg)
+        if done:
+            if not await self._resource_reclaim_edit(msg, text, []):
+                await self._reply(msg, text)
+            self._reclaim_notices.pop(Location(msg.platform, msg.account, msg.chat_id, msg.thread_id).key(), None)
+            return
+        await self._resource_reclaim_edit(msg, "", button)
+        await self._reply(msg, text)
 
-    async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
+    async def _resource_reclaim_press(self, msg: InboundMessage) -> tuple[str, bool]:
+        """Reclaim the idle panes now: what the chat is told, and whether any were."""
         from .. import resource_monitor
 
         lang = await self._lang()
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
         names = [str(n) for n in result.get("reclaimed") or []]
         if result.get("ok") and names:
-            text = quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names))
-        elif result.get("ok"):
-            text = quick_menu.text(lang, "resource_reclaim_none")
-        elif result.get("error") == "unavailable":
-            text = quick_menu.text(lang, "resource_reclaim_unavailable")
-        else:
-            text = quick_menu.text(lang, "resource_reclaim_failed", error=str(result.get("error") or "?"))
-        await self._reply(msg, text)
+            return quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), True
+        if result.get("ok"):
+            return quick_menu.text(lang, "resource_reclaim_none"), False
+        if result.get("error") == "unavailable":
+            return quick_menu.text(lang, "resource_reclaim_unavailable"), False
+        # Its reason is the reclaimer's own word ("busy") or an exception's text: never shown.
+        key = "resource_reclaim_busy" if result.get("error") == "busy" else "resource_reclaim_failed"
+        return quick_menu.text(lang, key), False
 
     async def notify_mcp_never_connected(self, pane: str, pane_id: str = "", workspace_path: str = "",
                                          parent_pane_id: str = "") -> None:
@@ -6947,10 +6958,12 @@ class ChannelManager:
             if (agent_key == account_menu.SWITCH_AGENT and not needs_login and adapter.capabilities.buttons
                     and loc.platform == "telegram"):
                 # A Telegram direct chat's id is its one person's id: the menu's owner.
+                # It lasts as long as the other notice buttons: a press is re-checked against
+                # the live account, so after a later switch it only says it is out of date.
                 menu = self.accounts.create(
                     location_key=loc.key(), sender_id=loc.chat_id, lang=lang, agent_key=agent_key,
                     active_id=to_id,
-                    rows=[from_row, to_row],
+                    rows=[from_row, to_row], ttl=notice_buttons.TTL_S,
                 )
                 rows = self.accounts.render_single(menu, from_id, account_menu.text(lang, "switch_back", to=shown_from))
                 buttons = [row[0] for row in rows]
