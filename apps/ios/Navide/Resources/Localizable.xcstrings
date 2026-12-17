@@ -9527,6 +9527,77 @@
         }
       }
     },
+    "settings_noLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbegrenzt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No limit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilimitado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Illimité"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無制限"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무제한"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilimitado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без ограничений"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không giới hạn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不限"
+          }
+        }
+      }
+    },
     "settings_none": {
       "extractionState": "manual",
       "localizations": {
@@ -9634,13 +9705,13 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "끔"
+            "value": "꺼짐"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desativado"
+            "value": "Desligado"
           }
         },
         "ru": {
@@ -9658,13 +9729,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭"
+            "value": "关"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "關閉"
+            "value": "關"
           }
         }
       }
@@ -9776,13 +9847,13 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "켬"
+            "value": "켜짐"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ativado"
+            "value": "Ligado"
           }
         },
         "ru": {
@@ -9800,13 +9871,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开启"
+            "value": "开"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟"
+            "value": "開"
           }
         }
       }
@@ -9888,25 +9959,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ bis %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ to %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "De %1$@ a %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "De %1$@ à %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "ja": {
@@ -9924,31 +9995,102 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "De %1$@ a %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "От %1$@ до %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Từ %1$@ đến %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ 到 %2$@"
+            "value": "%1$@–%2$@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ 到 %2$@"
+            "value": "%1$@–%2$@"
+          }
+        }
+      }
+    },
+    "settings_reason_bad_signature": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopplung dieses Smartphones ist nicht mehr gültig. Koppeln Sie es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone's pairing is no longer valid. Pair again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El emparejamiento de este teléfono ya no es válido. Vuelve a emparejarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appairage de ce téléphone n’est plus valide. Appairez-le à nouveau."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスマートフォンのペアリングは無効になりました。もう一度ペアリングしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 휴대폰의 페어링이 더 이상 유효하지 않아요. 다시 페어링하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O pareamento deste celular não é mais válido. Pareie de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связь этого телефона больше недействительна. Свяжите его заново."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghép đôi của điện thoại này không còn hợp lệ. Hãy ghép đôi lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机的配对已失效，请重新配对。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這台手機的配對已失效，請重新配對。"
           }
         }
       }
@@ -10030,67 +10172,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Anfrage hat sich geändert. Prüfen Sie sie erneut."
+            "value": "Diese Anfrage hat sich geändert. Versuchen Sie es erneut."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The request changed. Check it again."
+            "value": "This request changed. Try again."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La solicitud cambió. Vuelve a revisarla."
+            "value": "Esta solicitud cambió. Vuelve a intentarlo."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La demande a changé. Vérifiez-la à nouveau."
+            "value": "Cette demande a changé. Réessayez."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リクエストが変更されました。もう一度確認してください。"
+            "value": "このリクエストは変更されました。もう一度お試しください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "요청이 바뀌었어요. 다시 확인하세요."
+            "value": "이 요청이 바뀌었어요. 다시 시도하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A solicitação mudou. Confira de novo."
+            "value": "Esta solicitação mudou. Tente de novo."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Запрос изменился. Проверьте его ещё раз."
+            "value": "Этот запрос изменился. Повторите."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yêu cầu đã thay đổi. Hãy kiểm tra lại."
+            "value": "Yêu cầu này đã thay đổi. Hãy thử lại."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "内容已经变了，请重新确认。"
+            "value": "这个请求已变更，请再试一次。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "內容已經變了，請重新確認。"
+            "value": "內容已變更，請重新操作。"
           }
         }
       }
@@ -10107,7 +10249,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "That value isn't allowed."
+            "value": "This value can't be used."
           }
         },
         "es": {
@@ -10161,7 +10303,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這個值不能用。"
+            "value": "這個值不能使用。"
           }
         }
       }
@@ -10232,7 +10374,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "要先在電腦上打開 Navide 視窗。"
+            "value": "請先在電腦上打開 Navide 視窗。"
           }
         }
       }
@@ -10303,7 +10445,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "變更太頻繁，請稍後再試。"
+            "value": "操作太頻繁，請稍後再試。"
           }
         }
       }
@@ -10462,7 +10604,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The computer doesn't have this setting."
+            "value": "This setting isn't on the computer."
           }
         },
         "es": {
@@ -10516,7 +10658,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "電腦上沒有這項設定。"
+            "value": "電腦上沒有這個設定。"
           }
         }
       }
@@ -10876,73 +11018,144 @@
         }
       }
     },
+    "settings_state_expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht rechtzeitig bestätigt. Nichts wurde geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not confirmed in time. Nothing changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se confirmó a tiempo. No se cambió nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas confirmé à temps. Rien n’a changé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間内に確認されませんでした。何も変更されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제때 확인되지 않았어요. 바뀐 것은 없어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não confirmado a tempo. Nada mudou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не подтверждено вовремя. Ничего не изменилось."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không được xác nhận kịp. Không có gì thay đổi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有及时确认，没有更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認逾時，沒有變更。"
+          }
+        }
+      }
+    },
     "settings_state_failed": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht gesendet. Versuchen Sie es erneut."
+            "value": "Nicht geändert. Versuchen Sie es erneut."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not sent. Please try again."
+            "value": "Didn't change. Try again."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No enviado. Vuelve a intentarlo."
+            "value": "No se cambió. Vuelve a intentarlo."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non envoyé. Réessayez."
+            "value": "Aucune modification. Réessayez."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "送信できませんでした。もう一度お試しください。"
+            "value": "変更できませんでした。もう一度お試しください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "보내지 못했어요. 다시 시도하세요."
+            "value": "바뀌지 않았어요. 다시 시도하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não enviado. Tente de novo."
+            "value": "Não foi alterado. Tente de novo."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не отправлено. Повторите."
+            "value": "Не изменено. Повторите."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chưa gửi. Hãy thử lại."
+            "value": "Chưa thay đổi được. Hãy thử lại."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有发出，请再试一次。"
+            "value": "没有改成，请再试一次。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "沒有送出，請再試一次。"
+            "value": "沒有改成，請再試一次。"
           }
         }
       }
@@ -10953,67 +11166,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bereits entschieden oder abgelaufen."
+            "value": "Diese Anfrage ist nicht mehr offen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Already decided or expired."
+            "value": "This request is no longer open."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ya se decidió o caducó."
+            "value": "Esta solicitud ya no está abierta."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déjà traité ou expiré."
+            "value": "Cette demande n’est plus ouverte."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "すでに対応済みか、期限切れです。"
+            "value": "このリクエストはもう受け付けていません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이미 처리됐거나 만료됐어요."
+            "value": "이 요청은 더 이상 열려 있지 않아요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Já foi decidido ou expirou."
+            "value": "Esta solicitação não está mais aberta."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Уже решено или истекло."
+            "value": "Этот запрос больше не актуален."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã được xử lý hoặc đã hết hạn."
+            "value": "Yêu cầu này không còn mở."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已经处理过或已过期。"
+            "value": "这个请求已经失效。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已經處理過或過期了。"
+            "value": "這個確認已經失效。"
           }
         }
       }
@@ -11095,67 +11308,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ihr Computer ist offline; nicht gesendet."
+            "value": "Der Computer ist offline. Nichts wurde geändert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The computer is offline; nothing was sent."
+            "value": "The computer is offline. Nothing changed."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu ordenador está sin conexión; no enviado."
+            "value": "El ordenador está sin conexión. No se cambió nada."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Votre ordinateur est hors ligne ; non envoyé."
+            "value": "L’ordinateur est hors ligne. Rien n’a changé."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "コンピューターがオフラインのため、送信していません。"
+            "value": "コンピューターがオフラインです。何も変更されていません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "컴퓨터가 오프라인이라 보내지 못했어요."
+            "value": "컴퓨터가 오프라인이에요. 바뀐 것은 없어요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seu computador está offline; não enviado."
+            "value": "O computador está offline. Nada mudou."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Компьютер не в сети; не отправлено."
+            "value": "Компьютер не в сети. Ничего не изменилось."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Máy tính ngoại tuyến; chưa gửi."
+            "value": "Máy tính đang ngoại tuyến. Không có gì thay đổi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "电脑离线，没有发出。"
+            "value": "电脑离线，没有更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "電腦離線，沒有送出。"
+            "value": "電腦離線，沒有變更。"
           }
         }
       }
@@ -11237,67 +11450,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abgelehnt"
+            "value": "Abgelehnt. Nichts wurde geändert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rejected"
+            "value": "Rejected. Nothing changed."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rechazado"
+            "value": "Rechazado. No se cambió nada."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rejeté"
+            "value": "Rejeté. Rien n’a changé."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "拒否しました"
+            "value": "拒否しました。何も変更されていません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "거부됨"
+            "value": "거부했어요. 바뀐 것은 없어요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rejeitado"
+            "value": "Rejeitado. Nada mudou."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отклонено"
+            "value": "Отклонено. Ничего не изменилось."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã từ chối"
+            "value": "Đã từ chối. Không có gì thay đổi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已拒绝"
+            "value": "已拒绝，没有更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已拒絕"
+            "value": "已拒絕，沒有變更。"
           }
         }
       }
@@ -11598,7 +11811,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ h"
+            "value": "%1$@ hr"
           }
         },
         "es": {
@@ -11811,7 +12024,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ s"
+            "value": "%1$@ sec"
           }
         },
         "es": {

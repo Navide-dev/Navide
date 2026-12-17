@@ -1,11 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The computer's settings on the phone: one page per section, rows by type.
 
 /// A value with its unit, worded for the phone.
 func settingText(_ value: SettingValue, _ item: SettingItem) -> String {
     switch value {
-    case .null: return L("settings_none")
+    case .null: return item.type == .int || item.type == .limit ? L("settings_noLimit") : L("settings_none")
     case .bool(let b): return b ? L("settings_on") : L("settings_off")
     case .int(let i):
         let n = String(i)
@@ -18,7 +19,7 @@ func settingText(_ value: SettingValue, _ item: SettingItem) -> String {
     }
 }
 
-private let refusedReasons: Set<String> = ["read_only", "unknown", "invalid_value", "blocked", "no_window", "stale", "rate_limited"]
+private let refusedReasons: Set<String> = ["read_only", "unknown", "invalid_value", "blocked", "no_window", "stale", "rate_limited", "bad_signature"]
 
 /// The line under a row after a change or an action, or nil when there is nothing to say.
 func settingResultText(_ r: SettingsResult) -> String? {
@@ -29,12 +30,28 @@ func settingResultText(_ r: SettingsResult) -> String? {
     case "done", "started": return r.message ?? L("settings_state_done")
     case "offline": return L("settings_state_offline")
     case "rejected": return L("settings_state_rejected")
+    case "expired": return L("settings_state_expired")
     case "gone": return L("settings_state_gone")
     default:
         if r.reason == keyUnavailableReason { return L("pane_reason_key_unavailable") }
         if let reason = r.reason, refusedReasons.contains(reason) { return L("settings_reason_\(reason)") }
         if r.reason == "changed" { return L("settings_reason_changed") }
         return L("settings_state_failed")
+    }
+}
+
+/// Whether that line reports something that did not happen: shown in red.
+func settingResultFailed(_ r: SettingsResult) -> Bool {
+    !["pending", "needs_confirm", "applied", "unchanged", "approved", "done", "started"].contains(r.state)
+}
+
+/// The line under a row, red when it did not go through.
+struct SettingResultLine: View {
+    let result: SettingsResult
+    var body: some View {
+        if let text = settingResultText(result) {
+            Text(text).font(.footnote).foregroundStyle(settingResultFailed(result) ? NavideColor.danger : .secondary)
+        }
     }
 }
 
@@ -59,9 +76,7 @@ struct ConfirmCardView: View {
                     .buttonStyle(.borderedProminent)
             }
             .disabled(sending)
-            if let r = result, let text = settingResultText(r) {
-                Text(text).font(.footnote).foregroundStyle(.secondary)
-            }
+            if let r = result { SettingResultLine(result: r) }
         }
         .padding(.vertical, 4)
     }
@@ -127,9 +142,7 @@ struct SettingRowView: View {
         VStack(alignment: .leading, spacing: 4) {
             control
             if let help = item.help { Text(help).font(.footnote).foregroundStyle(.secondary) }
-            if let r = model.settingResults[settingKey(deviceId, item.actionId ?? item.id)], let text = settingResultText(r) {
-                Text(text).font(.footnote).foregroundStyle(r.state == "refused" || r.state == "failed" ? NavideColor.danger : .secondary)
-            }
+            if let r = model.settingResults[settingKey(deviceId, item.actionId ?? item.id)] { SettingResultLine(result: r) }
         }
         .disabled(!item.writable && item.type != .state && item.type != .list)
     }
@@ -224,7 +237,7 @@ struct ValueEditor: View {
                 }
             }
             if item.nullable {
-                Section { Button(L("settings_clear")) { save(.null) } }
+                Section { Button(item.type == .text ? L("settings_clear") : L("settings_noLimit")) { save(.null) } }
             }
         }
         .navigationTitle(title ?? item.label)
@@ -297,7 +310,7 @@ struct SettingListView: View {
                         model.setSetting(deviceId, id: listId, value: .strings(ids))
                     } : nil)
                 } footer: {
-                    if let r = model.settingResults[settingKey(deviceId, listId)], let text = settingResultText(r) { Text(text) }
+                    if let r = model.settingResults[settingKey(deviceId, listId)] { SettingResultLine(result: r) }
                 }
             }
         }
@@ -336,9 +349,7 @@ struct SettingRowEditor: View {
                                 Button(a.label) {
                                     if a.confirmText != nil { confirming = a } else { model.runAction(deviceId, actionId: a.actionId, rowId: rowId) }
                                 }
-                                if let r = model.settingResults[settingKey(deviceId, a.actionId, rowId)], let text = settingResultText(r) {
-                                    Text(text).font(.footnote).foregroundStyle(.secondary)
-                                }
+                                if let r = model.settingResults[settingKey(deviceId, a.actionId, rowId)] { SettingResultLine(result: r) }
                             }
                         }
                     }
@@ -379,9 +390,7 @@ struct SettingRowEditor: View {
             default:
                 LabeledContent(field.label, value: settingText(current.value, current))
             }
-            if let r = model.settingResults[settingKey(deviceId, id, rowId)], let text = settingResultText(r) {
-                Text(text).font(.footnote).foregroundStyle(.secondary)
-            }
+            if let r = model.settingResults[settingKey(deviceId, id, rowId)] { SettingResultLine(result: r) }
         }
         .disabled(!current.writable)
     }
@@ -431,7 +440,8 @@ struct CopyLinkButton: View {
 
     var body: some View {
         Button(copied ? L("settings_share_copied") : L("settings_share_copy")) {
-            UIPasteboard.general.string = link
+            // Kept on this phone only (no Universal Clipboard to other devices).
+            UIPasteboard.general.setItems([[UTType.plainText.identifier: link]], options: [.localOnly: true])
             copied = true
         }
         .frame(maxWidth: .infinity, alignment: .leading)

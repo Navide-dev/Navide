@@ -78,8 +78,15 @@ private struct PairedView: View {
                 SettingsView().withBanner(model.latest, open: open).tabBar(hidden: keyboardUp)
             }
             .tabItem { Label(L("tabs_settings"), systemImage: "gearshape") }
-            .badge(model.confirms.count)
+            .badge(model.waitingConfirms())
             .tag(Tab.settings)
+        }
+        // Cards past their time go on every tab, so the Settings count stays true.
+        .task(id: model.confirms.isEmpty) {
+            while !model.confirms.isEmpty, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                model.expireConfirms()
+            }
         }
         .tint(NavideColor.accent)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }

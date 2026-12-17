@@ -202,9 +202,7 @@ final class AppModel {
         case .confirmOpened(let card):
             confirms = confirms.filter { $0.confirmId != card.confirmId } + [card]
         case .confirmCleared(_, let confirmId, let outcome):
-            confirms = confirms.filter { $0.confirmId != confirmId }
-            // A share card that ends without approval: its key is no longer needed.
-            if outcome != "approved", let reqId = shareCards.removeValue(forKey: confirmId) { shareKeys[reqId] = nil }
+            dropConfirm(confirmId, outcome: outcome)
         case .revoked:
             revoked = true
             unpair()
@@ -304,6 +302,26 @@ final class AppModel {
            let url = pending.key.open(sealed, reqId: reqId, phoneId: phoneId, deviceId: pending.deviceId, signingKey: signingKey) {
             shareLinks[settingKey(pending.deviceId, shareCreateAction)] = url
         }
+    }
+
+    /// Cards still waiting for an answer at `now`: the count on the Settings tab.
+    func waitingConfirms(now: Int64 = nowMillis()) -> Int { confirms.filter { $0.expiresAt > now }.count }
+
+    /// Cards past their time are gone, the row they came from saying so.
+    func expireConfirms(now: Int64 = nowMillis()) {
+        for card in confirms where card.expiresAt <= now { dropConfirm(card.confirmId, outcome: "expired") }
+    }
+
+    private func dropConfirm(_ confirmId: String, outcome: String) {
+        confirms.removeAll { $0.confirmId == confirmId }
+        settingResults[confirmId] = nil
+        // Rejected or expired: the row that asked says nothing changed.
+        if outcome == "rejected" || outcome == "expired",
+           let (key, r) = settingResults.first(where: { $0.value.confirmId == confirmId && $0.value.state == "needs_confirm" }) {
+            settingResults[key] = SettingsResult(reqId: r.reqId, state: outcome)
+        }
+        // A share card that ends without approval: its key is no longer needed.
+        if outcome != "approved", let reqId = shareCards.removeValue(forKey: confirmId) { shareKeys[reqId] = nil }
     }
 
     func answerConfirm(_ card: ConfirmCard, _ decision: ConfirmDecision) {

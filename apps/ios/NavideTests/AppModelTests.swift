@@ -204,6 +204,51 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.settingResults[settingKey(d, "updates.check")]?.message)
     }
 
+    func testARejectedOrExpiredCardSaysNothingChangedAndLeavesTheCount() async throws {
+        let mock = MockTransport()
+        mock.stepSeconds = 60
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        model.paired(try await model.startPairing(mockOffer).approved())
+        await waitUntil { model.connection == .online }
+        let d = try XCTUnwrap(model.credential?.desktops.first?.deviceId)
+        model.loadSettings(d)
+        await waitUntil { model.settings[d] != nil }
+
+        // Rejected on the phone: the card goes, the row says nothing changed.
+        let rejected = settingKey(d, "agent_message_log.retention_days")
+        model.setSetting(d, id: "agent_message_log.retention_days", value: .int(90))
+        await waitUntil { !model.confirms.isEmpty }
+        XCTAssertEqual(model.waitingConfirms(), 1)
+        model.answerConfirm(try XCTUnwrap(model.confirms.first), .reject)
+        await waitUntil { model.confirms.isEmpty }
+        XCTAssertEqual(model.settingResults[rejected]?.state, "rejected")
+        XCTAssertEqual(settingResultText(try XCTUnwrap(model.settingResults[rejected])), L("settings_state_rejected"))
+        XCTAssertTrue(settingResultFailed(try XCTUnwrap(model.settingResults[rejected])))
+
+        // Past its time: not counted, then gone, and its row says so.
+        model.setSetting(d, id: "agent_message_log.retention_days", value: .int(30))
+        await waitUntil { !model.confirms.isEmpty }
+        let card = try XCTUnwrap(model.confirms.first)
+        XCTAssertEqual(model.waitingConfirms(now: card.expiresAt - 1), 1)
+        XCTAssertEqual(model.waitingConfirms(now: card.expiresAt), 0)
+        model.expireConfirms(now: card.expiresAt - 1)
+        XCTAssertEqual(model.confirms.count, 1)
+        model.expireConfirms(now: card.expiresAt)
+        XCTAssertTrue(model.confirms.isEmpty)
+        XCTAssertEqual(model.settingResults[rejected]?.state, "expired")
+        XCTAssertEqual(settingResultText(try XCTUnwrap(model.settingResults[rejected])), L("settings_state_expired"))
+    }
+
+    func testResultLinesInRedOnlyWhenNothingHappened() {
+        for state in ["pending", "needs_confirm", "applied", "unchanged", "approved", "done", "started"] {
+            XCTAssertFalse(settingResultFailed(SettingsResult(reqId: "r", state: state)), state)
+        }
+        for state in ["refused", "failed", "offline", "rejected", "expired", "gone"] {
+            XCTAssertTrue(settingResultFailed(SettingsResult(reqId: "r", state: state)), state)
+        }
+        XCTAssertEqual(settingResultText(SettingsResult(reqId: "r", state: "refused", reason: "bad_signature")), L("settings_reason_bad_signature"))
+    }
+
     func testSentMessagesAndRepliesSurviveARestartAndGoOnUnpair() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 60
