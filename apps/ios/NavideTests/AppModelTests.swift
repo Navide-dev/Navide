@@ -204,6 +204,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.settingResults[settingKey(d, "updates.check")]?.message)
     }
 
+    func testACardSentAgainUnderItsIdReplacesItInPlace() {
+        let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        let far = nowMillis() + 600_000
+        func card(_ id: String, _ title: String) -> ConfirmCard { ConfirmCard(deviceId: "d1", confirmId: id, title: title, body: "", items: [], expiresAt: far) }
+        model.handle(.confirmOpened(card("gate:a", "A")))
+        model.handle(.confirmOpened(card("gate:b", "B")))
+        // The computer reconnects and sends every open card again.
+        model.handle(.confirmOpened(card("gate:a", "A again")))
+        model.handle(.confirmOpened(card("gate:b", "B")))
+        XCTAssertEqual(model.confirms.map(\.confirmId), ["gate:a", "gate:b"])
+        XCTAssertEqual(model.confirms.first?.title, "A again")
+    }
+
     func testARejectedOrExpiredCardSaysNothingChangedAndLeavesTheCount() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 60

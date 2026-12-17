@@ -21,7 +21,7 @@ final class SettingsVectorTests: XCTestCase {
         let seed = bytes(try XCTUnwrap(str(file["seedHex"])))
         XCTAssertEqual(toBase64Url(Ed25519.publicKey(seed: seed)), str(file["publicKey"]))
         let cases = try XCTUnwrap(file["cases"] as? [JSONObject])
-        XCTAssertEqual(cases.count, 17)
+        XCTAssertEqual(cases.count, 18)
         for c in cases {
             let name = str(c["name"]) ?? "?"
             let i = try XCTUnwrap(c["inputs"] as? JSONObject, name)
@@ -78,14 +78,15 @@ final class SettingsVectorTests: XCTestCase {
                 XCTAssertEqual(sha256hex(argsJson), str(c["argsJsonSha256"]), name)
                 message = settingsActionMessage(reqId: str(i["reqId"])!, phoneId: str(i["phoneId"])!, deviceId: str(i["deviceId"])!,
                                                 actionId: str(i["actionId"])!, rowId: str(i["rowId"])!, sentAt: sentAt, argsJson: argsJson)
-            case "confirm":
+            case "confirm", "confirmPick":
                 let items = ((i["items"] as? [JSONObject]) ?? []).map { SettingOption(value: str($0["id"])!, label: str($0["label"])!) }
                 let card = ConfirmCard(deviceId: str(i["deviceId"])!, confirmId: str(i["confirmId"])!, title: str(i["title"])!,
                                        body: str(i["body"])!, items: items, expiresAt: try XCTUnwrap(millis(i["expiresAt"]), name))
                 XCTAssertEqual(sha256hex(try XCTUnwrap(str(c["digestInput"]))), str(c["confirmDigest"]), name)
                 XCTAssertEqual(card.digest, str(c["confirmDigest"]), name)
                 message = confirmMessage(confirmId: card.confirmId, phoneId: str(i["phoneId"])!, deviceId: card.deviceId,
-                                         decision: ConfirmDecision(rawValue: str(i["decision"])!)!, sentAt: sentAt, digest: card.digest)
+                                         decision: ConfirmDecision(rawValue: str(i["decision"])!)!, sentAt: sentAt, digest: card.digest,
+                                         selected: i["selected"] as? [String])
             default:
                 XCTFail("unknown kind in \(name)")
                 continue

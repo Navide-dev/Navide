@@ -200,7 +200,8 @@ final class AppModel {
             settingResults[key] = result
             takeShareResult(result, key: key)
         case .confirmOpened(let card):
-            confirms = confirms.filter { $0.confirmId != card.confirmId } + [card]
+            // Sent again on every reconnect under the same id: the card is replaced where it is.
+            if let i = confirms.firstIndex(where: { $0.confirmId == card.confirmId }) { confirms[i] = card } else { confirms.append(card) }
         case .confirmCleared(_, let confirmId, let outcome):
             dropConfirm(confirmId, outcome: outcome)
         case .revoked:
@@ -324,8 +325,15 @@ final class AppModel {
         if outcome != "approved", let reqId = shareCards.removeValue(forKey: confirmId) { shareKeys[reqId] = nil }
     }
 
-    func answerConfirm(_ card: ConfirmCard, _ decision: ConfirmDecision) {
-        sendSigned(.confirm(reqId: newNonce(), card: card, decision: decision), key: card.confirmId)
+    /// `selected`: the items to carry out when approving only some of a selectable
+    /// card; every item when nil or when it names them all.
+    func answerConfirm(_ card: ConfirmCard, _ decision: ConfirmDecision, selected: [String]? = nil) {
+        var chosen: [String]?
+        if let selected {
+            guard decision == .approve, card.allows(selected) else { return }
+            chosen = card.selection(selected)
+        }
+        sendSigned(.confirm(reqId: newNonce(), card: card, decision: decision, selected: chosen), key: card.confirmId)
     }
 
     /// Read from the Keychain for each use and not kept: the transport signs
