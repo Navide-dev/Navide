@@ -109,13 +109,10 @@
     <string name="settings_local_appearance_dark">다크</string>
     <string name="settings_local_language">앱 언어</string>
     <string name="settings_local_language_follow_phone">휴대폰 설정 따르기</string>
-    <string name="settings_local_language_en">English</string>
-    <string name="settings_local_language_zh_tw">繁體中文</string>
     <string name="settings_local_notification_kinds">알림 종류</string>
     <string name="settings_local_notify_approvals">승인</string>
     <string name="settings_local_notify_questions">질문</string>
     <string name="settings_local_notify_finished">완료</string>
-    <string name="settings_local_notify_errors">오류</string>
     <string name="settings_local_sound">소리</string>
     <string name="settings_local_vibration">진동</string>
     <string name="settings_local_text_size">글자 크기</string>

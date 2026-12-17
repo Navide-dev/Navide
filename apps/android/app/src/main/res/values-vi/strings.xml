@@ -109,13 +109,10 @@
     <string name="settings_local_appearance_dark">Tối</string>
     <string name="settings_local_language">Ngôn ngữ ứng dụng</string>
     <string name="settings_local_language_follow_phone">Theo điện thoại</string>
-    <string name="settings_local_language_en">English</string>
-    <string name="settings_local_language_zh_tw">繁體中文</string>
     <string name="settings_local_notification_kinds">Loại thông báo</string>
     <string name="settings_local_notify_approvals">Phê duyệt</string>
     <string name="settings_local_notify_questions">Câu hỏi</string>
     <string name="settings_local_notify_finished">Đã xong</string>
-    <string name="settings_local_notify_errors">Lỗi</string>
     <string name="settings_local_sound">Âm thanh</string>
     <string name="settings_local_vibration">Rung</string>
     <string name="settings_local_text_size">Cỡ chữ</string>

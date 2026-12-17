@@ -109,13 +109,10 @@
     <string name="settings_local_appearance_dark">ダーク</string>
     <string name="settings_local_language">アプリの言語</string>
     <string name="settings_local_language_follow_phone">スマートフォンに合わせる</string>
-    <string name="settings_local_language_en">English</string>
-    <string name="settings_local_language_zh_tw">繁體中文</string>
     <string name="settings_local_notification_kinds">通知の種類</string>
     <string name="settings_local_notify_approvals">承認</string>
     <string name="settings_local_notify_questions">質問</string>
     <string name="settings_local_notify_finished">完了</string>
-    <string name="settings_local_notify_errors">エラー</string>
     <string name="settings_local_sound">サウンド</string>
     <string name="settings_local_vibration">バイブレーション</string>
     <string name="settings_local_text_size">文字サイズ</string>

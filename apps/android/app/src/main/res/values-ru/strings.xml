@@ -109,13 +109,10 @@
     <string name="settings_local_appearance_dark">Тёмное</string>
     <string name="settings_local_language">Язык приложения</string>
     <string name="settings_local_language_follow_phone">Как на телефоне</string>
-    <string name="settings_local_language_en">English</string>
-    <string name="settings_local_language_zh_tw">繁體中文</string>
     <string name="settings_local_notification_kinds">Типы уведомлений</string>
     <string name="settings_local_notify_approvals">Одобрения</string>
     <string name="settings_local_notify_questions">Вопросы</string>
     <string name="settings_local_notify_finished">Завершение</string>
-    <string name="settings_local_notify_errors">Ошибки</string>
     <string name="settings_local_sound">Звук</string>
     <string name="settings_local_vibration">Вибрация</string>
     <string name="settings_local_text_size">Размер текста</string>

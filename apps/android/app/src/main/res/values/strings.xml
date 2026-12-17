@@ -111,13 +111,10 @@
     <string name="settings_local_appearance_dark">Dark</string>
     <string name="settings_local_language">App language</string>
     <string name="settings_local_language_follow_phone">Follow phone</string>
-    <string name="settings_local_language_en">English</string>
-    <string name="settings_local_language_zh_tw">繁體中文</string>
     <string name="settings_local_notification_kinds">Notification kinds</string>
     <string name="settings_local_notify_approvals">Approvals</string>
     <string name="settings_local_notify_questions">Questions</string>
     <string name="settings_local_notify_finished">Finished</string>
-    <string name="settings_local_notify_errors">Errors</string>
     <string name="settings_local_sound">Sound</string>
     <string name="settings_local_vibration">Vibration</string>
     <string name="settings_local_text_size">Text size</string>
