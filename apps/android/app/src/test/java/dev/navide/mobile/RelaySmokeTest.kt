@@ -150,6 +150,7 @@ class RelaySmokeTest {
         val computer = FakeComputer(desktopId)
         var transport: ServerTransport? = null
         var desktop: Desktop? = null
+        var deleted = false
         try {
             // The computer: register, hello with its pairing key.
             val d = Desktop(client, url).also { desktop = it }
@@ -189,8 +190,15 @@ class RelaySmokeTest {
                 step("unpaired mobile.account.status (after auth.login) -> mobile.account", signed0.isSuccess, store0.saved?.email == email)
                 val wf = runBlocking { RelayCloudTransport(t0.widgets).request(JsonObject(mapOf("type" to JsonPrimitive("mobile.widgets.sync"), "reqId" to JsonPrimitive("u1"), "cursor" to JsonPrimitive(0)))) }
                 step("unpaired widget frame -> not_found", wf.str("code") == "not_found", "${wf.str("type")} ${wf.str("code")}")
-                val pf = runBlocking { RelayCloudTransport(t0.widgets).request(JsonObject(mapOf("type" to JsonPrimitive("mobile.pair.redeem"), "reqId" to JsonPrimitive("u2")))) }
-                step("unpaired pairing frame -> unsupported", pf.str("code") == "unsupported", "${pf.str("type")} ${pf.str("code")}")
+                val seen = CopyOnWriteArrayList<String>()
+                val stopSeen = t0.widgets.subscribe { seen += it.toString() }
+                val pf = runCatching { runBlocking { RelayCloudTransport(t0.widgets, timeoutMs = 5_000).request(JsonObject(mapOf("type" to JsonPrimitive("mobile.pair.redeem"), "reqId" to JsonPrimitive("u2")))) } }
+                stopSeen()
+                step(
+                    "unpaired pairing frame -> unsupported",
+                    pf.getOrNull()?.str("code") == "unsupported",
+                    pf.getOrNull()?.let { "${it.str("type")} ${it.str("code")}" } ?: "no answer with reqId u2; events: $seen; connected after: ${t0.widgets.connected}",
+                )
                 runBlocking { acc0.signOut() }
                 step("unpaired mobile.account.logout -> loggedOut (nothing pending)", !acc0.signedIn && store0.pending == null)
                 t0.disconnect()
@@ -385,13 +393,32 @@ class RelaySmokeTest {
             step("sync after logout -> signed_out", after.str("code") == "signed_out", "${after.str("type")} ${after.str("code")}")
 
             // Clean up the throwaway account.
-            runBlocking { account.signIn(email, password) }
-            val del = runCatching { runBlocking { account.deleteAccount(password) } }
-            step("mobile.account.delete -> deleted", del.isSuccess && !account.signedIn, del.exceptionOrNull()?.let { (it as? CloudException)?.error })
+            val mark = frames.size
+            val relogin = runCatching { runBlocking { account.signIn(email, password) } }
+            step(
+                "mobile.account.login again (paired, after logout)",
+                relogin.isSuccess,
+                relogin.exceptionOrNull()?.let { "${(it as? CloudException)?.error} connected=${relay.connected} frames=${frames.drop(mark).map { JsonObject(it - "token" - "email") }}" },
+            )
+            if (relogin.isSuccess) {
+                val del = runCatching { runBlocking { account.deleteAccount(password) } }
+                step("mobile.account.delete -> deleted", del.isSuccess && !account.signedIn, del.exceptionOrNull()?.let { (it as? CloudException)?.error })
+                deleted = del.isSuccess
+            }
         } catch (e: Throwable) {
             step("exception", false, e.toString())
         } finally {
             transport?.disconnect()
+            if (!deleted) {
+                // Fallback: delete the throwaway account through a session of its own.
+                val t2 = ServerTransport(url, dev = true)
+                val store2 = MemoryCloudStore()
+                lateinit var acc2: CloudAccount
+                acc2 = CloudAccount(AccountCloudTransport(t2.widgets, { t2.paired }, t2::authLogin, t2::connectAccount, { acc2.accountToken }), store2) {}
+                val r = runCatching { runBlocking { acc2.signIn(email, password); acc2.deleteAccount(password) } }
+                step("clean-up: unpaired auth.login + mobile.account.delete -> deleted", r.isSuccess, r.exceptionOrNull()?.let { (it as? CloudException)?.error ?: it })
+                t2.disconnect()
+            }
             desktop?.close()
             client.dispatcher.executorService.shutdown()
             File("build/relay-smoke.txt").writeText(log.joinToString("\n") + "\n")
