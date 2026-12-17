@@ -3,14 +3,23 @@ package dev.navide.mobile
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
+import dev.navide.mobile.widgets.AGENT_WIDGETS_ROUTE
+import dev.navide.mobile.widgets.AgentWidgetParse
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.CertifiedComputer
+import dev.navide.mobile.widgets.HomeWidgetFace
 import dev.navide.mobile.widgets.WIDGET_RESYNC_AFTER_MS
 import dev.navide.mobile.widgets.WIDGET_ROTATING_RETRY_MS
+import dev.navide.mobile.widgets.WIDGET_SYNC_STATE
 import dev.navide.mobile.widgets.WidgetEnvelope
 import dev.navide.mobile.widgets.WidgetEnvelopeCheck
 import dev.navide.mobile.widgets.WidgetKeyRecord
+import dev.navide.mobile.widgets.WidgetResyncStatus
+import dev.navide.mobile.widgets.agentWidgetRoute
+import dev.navide.mobile.widgets.appRoute
+import dev.navide.mobile.widgets.homeWidgetFace
+import dev.navide.mobile.widgets.nextWidgetWakeAt
 import dev.navide.mobile.widgets.openWidgetEnvelope
 import dev.navide.mobile.widgets.widgetEnvelopeAad
 import dev.navide.mobile.widgets.widgetOpen
@@ -359,6 +368,85 @@ class WidgetKeyRotationTest {
         val again = sync()
         assertTrue(again.needsResync)
         assertEquals("mobile.widgetKey.fetch", again.start().last().s("type"))
+    }
+
+    /** The read-only view of the state [sync] saved, as the widget and the Agent widgets page read it. */
+    private fun status(heldKe: () -> Long? = { computer.record.ke }) = WidgetResyncStatus(dir, heldKe, now = { clock })
+
+    @Test
+    fun theReadOnlyStatusReadsWhatTheSyncSaved() {
+        val s = phoneAtEpoch1()
+        assertNull(status().dueAt())
+        s.handle(error("stale_key", "r", rotator.dataKeyNotice()))
+        val due = s.resyncDueAt()!!
+        assertEquals(due, status().dueAt())
+        // Without K nothing is pending, as in the sync.
+        assertNull(status { null }.dueAt())
+        // Nothing saved, or a state it cannot read: nothing pending.
+        val empty = Files.createTempDirectory("no-sync").toFile()
+        assertNull(WidgetResyncStatus(empty, { 1L }).dueAt())
+        empty.deleteRecursively()
+        File(dir, WIDGET_SYNC_STATE).writeText("{not json")
+        assertFalse(status().needsResync)
+    }
+
+    @Test
+    fun theAgentWidgetsPageCardFollowsNeedsResync() {
+        val s = phoneAtEpoch1()
+        var redrawn = 0
+        s.changed = { redrawn++ }
+        assertFalse(status().needsResync)
+        s.handle(error("stale_key", "r", rotator.dataKeyNotice()))
+        clock = s.resyncDueAt()!! - 1
+        assertFalse(status().needsResync)
+        clock += 1
+        assertTrue(status().needsResync)
+        assertEquals(s.needsResync, status().needsResync)
+        // The change-over clears it and redraws the widgets.
+        s.handle(rotator.rotationGrant(xpub, "phone-1"))
+        assertTrue(redrawn > 0)
+        assertFalse(status { savedKey?.ke }.needsResync)
+    }
+
+    @Test
+    fun theHomeWidgetShowsTheResyncNoticeExactlyWhenNeedsResync() {
+        val s = phoneAtEpoch1()
+        s.store.place(7, "build-status")
+        fun face() = homeWidgetFace(s.store, 7, status { if (savedKey != null) savedKey!!.ke else computer.record.ke })
+        assertTrue((face() as HomeWidgetFace.Placed).parse is AgentWidgetParse.Widget)
+        s.handle(error("stale_key", "r", rotator.dataKeyNotice()))
+        clock = s.resyncDueAt()!! - 1
+        assertTrue(face() is HomeWidgetFace.Placed)
+        clock += 1
+        assertEquals(HomeWidgetFace.Resync, face())
+        // Also on a widget nothing was picked for yet.
+        assertEquals(HomeWidgetFace.Resync, homeWidgetFace(s.store, 8, status()))
+        s.handle(rotator.rotationGrant(xpub, "phone-1"))
+        assertTrue(face() is HomeWidgetFace.Placed)
+        assertEquals(HomeWidgetFace.Placed(null), homeWidgetFace(s.store, 8, status()))
+    }
+
+    @Test
+    fun theWidgetsWakeWhenTheyNeedToSyncAgain() {
+        val s = phoneAtEpoch1()
+        s.handle(error("stale_key", "r", rotator.dataKeyNotice()))
+        val due = status().dueAt()!!
+        // Scheduled at resyncDueAt, unless a timeline entry begins first.
+        assertEquals(due, nextWidgetWakeAt(null, due, clock))
+        assertEquals(due, nextWidgetWakeAt(due + 5, due, clock))
+        assertEquals(clock + 5, nextWidgetWakeAt(clock + 5, due, clock))
+        // Once it has passed there is nothing to wake for.
+        assertNull(nextWidgetWakeAt(null, due, due))
+        assertEquals(due + 5, nextWidgetWakeAt(due + 5, due, due))
+        assertNull(nextWidgetWakeAt(null, null, clock))
+    }
+
+    @Test
+    fun theNoticeLeadsToTheAgentWidgetsPageWhichAgentWidgetsCannotUse() {
+        assertEquals(AGENT_WIDGETS_ROUTE, appRoute(AGENT_WIDGETS_ROUTE))
+        assertEquals("navide://panes", appRoute("navide://panes"))
+        assertNull(agentWidgetRoute(AGENT_WIDGETS_ROUTE))
+        assertNull(appRoute("navide://widgets/x"))
     }
 
     @Test

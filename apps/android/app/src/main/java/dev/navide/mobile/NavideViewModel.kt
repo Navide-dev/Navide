@@ -58,9 +58,10 @@ import dev.navide.mobile.settings.SettingsController
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.unpair.Unpairer
 import dev.navide.mobile.widgets.HeldAgentWidget
-import dev.navide.mobile.widgets.agentWidgetRoute
+import dev.navide.mobile.widgets.appRoute
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
+import dev.navide.mobile.widgets.glance.widgetResyncStatus
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -155,6 +156,11 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** The agent widgets this phone holds. */
     val agentWidgetStore = agentWidgetStore(app)
     var agentWidgets by mutableStateOf<List<HeldAgentWidget>>(emptyList())
+        private set
+    private val agentWidgetResync = widgetResyncStatus(app)
+
+    /** The widgets need to sync again: the Agent widgets page says so at the top. */
+    var agentWidgetsNeedResync by mutableStateOf(false)
         private set
 
     /** This phone's own Navide Cloud sign-in, apart from the pairing. */
@@ -442,7 +448,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     fun expireCards() = settingsControl.expire(System.currentTimeMillis())
 
     fun reloadAgentWidgets() {
-        viewModelScope.launch { agentWidgets = withContext(Dispatchers.IO) { agentWidgetStore.held() } }
+        viewModelScope.launch {
+            agentWidgets = withContext(Dispatchers.IO) { agentWidgetStore.held() }
+            agentWidgetsNeedResync = withContext(Dispatchers.IO) { agentWidgetResync.needsResync }
+        }
     }
 
     /** Removes a widget from this phone and from the home screen. */
@@ -485,7 +494,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A link a widget opened; only the routes a widget may lead to are kept. */
     fun openLink(link: String?) {
-        openRoute = link?.let(::agentWidgetRoute) ?: return
+        openRoute = link?.let(::appRoute) ?: return
     }
 
     fun routeOpened() {

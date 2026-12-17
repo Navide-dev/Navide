@@ -20,11 +20,17 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import dev.navide.mobile.MainActivity
+import dev.navide.mobile.identity.SecureStore
+import dev.navide.mobile.widgets.AGENT_WIDGETS_ROUTE
 import dev.navide.mobile.widgets.AgentWidgetParse
 import dev.navide.mobile.widgets.AgentWidgetStore
+import dev.navide.mobile.widgets.HomeWidgetFace
 import dev.navide.mobile.widgets.WidgetRefresher
+import dev.navide.mobile.widgets.WidgetResyncStatus
 import dev.navide.mobile.widgets.agentWidgetRoute
+import dev.navide.mobile.widgets.homeWidgetFace
 import dev.navide.mobile.widgets.nextTimelineAt
+import dev.navide.mobile.widgets.nextWidgetWakeAt
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,10 +40,17 @@ import kotlinx.serialization.json.JsonObject
 
 fun agentWidgetStore(context: Context) = AgentWidgetStore(File(context.filesDir, AgentWidgetStore.DIRECTORY))
 
-/** Opens one of the in-app routes a widget may lead to; anything else opens nothing. */
-fun routeAction(context: Context, route: String): Action? = agentWidgetRoute(route)?.let {
-    actionStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it), context, MainActivity::class.java))
+/** Whether the widgets need to sync again, read from what the sync saved. */
+fun widgetResyncStatus(context: Context): WidgetResyncStatus {
+    val app = context.applicationContext
+    return WidgetResyncStatus(File(app.filesDir, AgentWidgetStore.DIRECTORY), { SecureStore(app).loadWidgetKey()?.ke })
 }
+
+/** Opens one of the in-app routes a widget may lead to; anything else opens nothing. */
+fun routeAction(context: Context, route: String): Action? = agentWidgetRoute(route)?.let { routeTo(context, it) }
+
+private fun routeTo(context: Context, route: String): Action =
+    actionStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(route), context, MainActivity::class.java))
 
 /** The home-screen Agent widget: shows the agent widget the user picked for it. */
 class AgentGlanceWidget : GlanceAppWidget() {
@@ -48,15 +61,20 @@ class AgentGlanceWidget : GlanceAppWidget() {
         provideContent {
             // Read on every composition, so an update shows what the store holds now.
             val store = agentWidgetStore(context)
-            val parse = store.placements()[appWidgetId]?.let(store::load)
-            val data = (parse as? AgentWidgetParse.Widget)?.definition?.let { it.dataInForce(System.currentTimeMillis(), store.kvValue(it.dataRef)) }
-                ?: JsonObject(emptyMap())
-            val tap = when (parse) {
-                is AgentWidgetParse.Widget -> routeAction(context, parse.definition.route)
-                null -> actionStartActivity(pickIntent(context, appWidgetId))
-                else -> null
+            when (val face = homeWidgetFace(store, appWidgetId, widgetResyncStatus(context))) {
+                HomeWidgetFace.Resync -> GlanceTheme { ResyncFace(routeTo(context, AGENT_WIDGETS_ROUTE)) }
+                is HomeWidgetFace.Placed -> {
+                    val parse = face.parse
+                    val data = (parse as? AgentWidgetParse.Widget)?.definition?.let { it.dataInForce(System.currentTimeMillis(), store.kvValue(it.dataRef)) }
+                        ?: JsonObject(emptyMap())
+                    val tap = when (parse) {
+                        is AgentWidgetParse.Widget -> routeAction(context, parse.definition.route)
+                        null -> actionStartActivity(pickIntent(context, appWidgetId))
+                        else -> null
+                    }
+                    GlanceTheme { AgentWidgetFace(parse, data, tap) }
+                }
             }
-            GlanceTheme { AgentWidgetFace(parse, data, tap) }
         }
     }
 
@@ -120,6 +138,8 @@ fun scheduleTimeline(context: Context) {
         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
     val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-    val at = nextTimelineAt(definitions, System.currentTimeMillis())
+    val now = System.currentTimeMillis()
+    // Also when the widgets need to sync again, so the notice shows on time while the app is closed.
+    val at = nextWidgetWakeAt(nextTimelineAt(definitions, now), widgetResyncStatus(context).dueAt(), now)
     if (at == null || ids.isEmpty()) alarms.cancel(pending) else alarms.set(AlarmManager.RTC, at, pending)
 }
