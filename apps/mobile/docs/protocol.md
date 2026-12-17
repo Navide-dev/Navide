@@ -778,8 +778,11 @@ What a computer publishes, `kind` one of `def`, `data`, `removed`:
 ```
 
 - `wid` is `hid("widget:<id>")`.
-- `rev` never goes back for a widget (at least the computer's clock in ms);
-  the phone ignores a `rev` not higher than the one it holds.
+- `rev` never goes back for a widget (at least the publisher's clock in ms);
+  the phone ignores a `rev` not higher than the one it holds, and one more
+  than 24 hours ahead of its own clock (so no envelope can push a widget's
+  `rev` out of reach of every later update). It records a `rev` only for an
+  envelope that opened and checked out.
 - `ct` is AES-256-GCM under `K` with the 12-byte random `nonce`, over the
   JSON text of `{id, body, by, agent, sig}`, with additional data
   `navide/widget/v1\n<wid>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
@@ -787,16 +790,26 @@ What a computer publishes, `kind` one of `def`, `data`, `removed`:
   `hid("widget:<id>")` equals `wid`.
 - `body` is the definition (`def`), `{data}` (`data`) or `{}` (`removed`),
   as JSON text.
-- `by` is the publishing computer's `deviceId`.
+- `by` is the publishing computer's `deviceId`, or `phone:<phoneId>` for a
+  removal made on a phone (below); only `removed` may come from a phone.
 - `agent` names the pane and CLI that published it, as `<pane> · <cli>`
   (at most 80 characters; `""` when unknown). The computer fills it in from
   the pane that called the tool; an agent cannot set it. The phone shows it on
   the widget's page.
-- `sig` is the computer's Ed25519 signature (the pairing key, base64url) over
+- `sig` is the publisher's Ed25519 signature (its pairing key, base64url) over
   `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>\n<agent>`.
 
 The phone decrypts, checks `wid` against `id`, checks `sig` with the key it
-pinned when it paired with `by`, and only then parses `body`. A widget signed
+pinned when it paired with `by`, and only then parses `body`. A phone does
+not hold other phones' keys: it takes a `removed` envelope from
+`phone:<phoneId>` on the strength of `K` alone (it opened under `K` and its
+`wid` matches its `id`, which only the account's own devices can make), and a
+computer checks its `sig` against the key that phone paired with. Anything
+the relay could have made itself (an envelope with no `ct`, or one that does
+not open under `K`) is dropped, records no `rev`, and removes nothing.
+
+Apps keep each widget's files in a folder of their own, never beside their
+other files: every id that fits the pattern is valid, `kv-values` included. A widget signed
 by a computer it has not paired with shows "Pair with this computer to show
 this widget" (zh-TW 「請先配對這台電腦才能顯示這個小工具」).
 
@@ -816,7 +829,11 @@ X25519 key pair whose private half travels encrypted under `K`.
 - `epk` is a fresh X25519 public key; the AES-256-GCM key is
   HKDF-SHA256(X25519(epk, data private key), salt empty, info
   `navide/widget-kv/v1\n<kid>\n<rev>`), with the same text as additional
-  data; `ct` covers the value's JSON text.
+  data; `ct` covers the value's JSON text. A value whose `rev` is more than
+  24 hours ahead of the phone's clock is ignored.
+- The data public key is not secret, so the relay could seal a value too:
+  a value is only as trustworthy as the store that hands it over, and
+  phones show it as data, never as a layout or a link.
 - The phone finds a widget's value by `hid` of its `dataRef`. A writer can
   write but never read, so a value is replaced whole. Values are data, never
   layouts, and are checked against the `data` limits.
@@ -898,19 +915,20 @@ Nothing needs an ack: the cursor is the receipt.
 
 #### Removing from the phone
 
-`{type:"mobile.widget.remove", reqId, wid, sentAt, sig}`, `sig` the phone's
-pairing-key signature over
-`navide/mobile-widget-remove/v1\n<reqId>\n<phoneId>\n<wid>\n<sentAt>`.
-The relay stores a `removed` marker for `wid`, `{wid, kind:"removed", rev}`
-with no `nonce` or `ct` (it always goes through, quota or not), answers `{type:"mobile.widget.remove.accepted", reqId, wid}` once it
-is stored, forwards the change to the account's other phones, and sends the
-frame, stamped with `phoneId`, to every computer of the account, again on each
-reconnect until the computer answers `widget.removed.ack {reqId}` (kept 30
-days). A computer that holds that widget tells the agent it was removed. As
-for unpairing, only `accepted` proves the removal arrived; the phone keeps
-the frame and sends it again otherwise.
-Phones take that marker as it comes: the relay can already withhold any
-widget, so trusting its removals gives it nothing new.
+`{type:"mobile.widget.remove", reqId, envelope}`: a `removed` envelope the
+phone made itself, sealed under `K` like any other, with `by`
+`phone:<phoneId>`, `agent` `""`, `sig` the phone's pairing-key signature, and
+`rev` above every `rev` it holds for that widget (its own clock, or one more
+than the highest). The relay stores it as that `wid`'s latest envelope (it
+always goes through, quota or not), answers
+`{type:"mobile.widget.remove.accepted", reqId, wid}` once it is stored,
+forwards it to the account's other phones, and sends it, stamped with
+`phoneId`, to every computer of the account, again on each reconnect until
+the computer answers `widget.removed.ack {reqId}` (kept 30 days). A computer
+that pairs with that phone checks `sig` and then tells the agent the widget
+was removed; it ignores the envelope otherwise. As for unpairing, only
+`accepted` proves the removal arrived; the phone keeps the frame and sends it
+again otherwise. The relay never makes a removal of its own.
 
 #### Publishing from a computer
 
