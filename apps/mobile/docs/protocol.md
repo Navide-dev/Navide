@@ -675,12 +675,37 @@ draws nothing for a widget over any of them:
 - strings at most 200 characters (`title` 40, `unit` 8, `label` 8), no
   control characters except `\n`;
 - `list` at most 10 rows, `chart` at most 30 values;
-- at most 50 widgets per account.
+- at most 50 widgets held on a phone, whatever the account's quota.
 
 The computer also refuses a definition or data that its credential scan
 flags (a key, a token, a password). The refusal codes it gives the agent are
 `too_large`, `too_many_nodes`, `too_deep`, `bad_node`, `bad_bind`, `bad_icon`,
-`bad_color`, `bad_route`, `secret_found`, `too_many_widgets` and `quota_full`.
+`bad_color`, `bad_route`, `secret_found` and `quota_full` (below).
+
+### Quota
+
+Widgets and the key-value store cost nothing in v1: there is no purchase in
+the apps and no payment of any kind. Room beyond the free quota will later
+come with a Navide Cloud subscription, as one account-wide quota however it
+was bought.
+
+Every account has a free quota. Its numbers are settings on the server, not
+constants: the computer and the phone read the account's current values from
+the server and never build them in, and the server may raise them at any
+time. The values at launch:
+
+| setting | at launch |
+|---|---|
+| stored size: every widget's latest `def` and `data` envelope and every key-value value, counted as ciphertext (`ct`) bytes | 5 MB |
+| widgets | 10 |
+| writes (publish, data update, remove, key-value write), all writers together | 30 per minute |
+
+A write over any of them is refused and nothing is stored: the computer tells
+the agent `quota_full` with `which` one of `storage`, `widgets`, `writes`,
+and the user is told on the computer and the phone that the quota is full and
+how to get more room. A refused write never deletes or shortens anything:
+every widget already stored keeps showing its last content, and a write that
+fits goes through as before. A removal always goes through, quota or not.
 
 ### Envelope
 
@@ -712,15 +737,19 @@ What a computer publishes, `kind` one of `def`, `data`, `removed`:
 - `rev` never goes back for a widget (at least the computer's clock in ms);
   the phone ignores a `rev` not higher than the one it holds.
 - `ct` is AES-256-GCM under `K` with the 12-byte random `nonce`, over the
-  JSON text of `{id, body, by, sig}`, with additional data
+  JSON text of `{id, body, by, agent, sig}`, with additional data
   `navide/widget/v1\n<wid>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
 - `id` is the widget id in the clear; the phone drops the envelope unless
   `hid("widget:<id>")` equals `wid`.
 - `body` is the definition (`def`), `{data}` (`data`) or `{}` (`removed`),
   as JSON text.
-- `by` is the publishing computer's `deviceId`; `sig` its Ed25519 signature
-  (the pairing key, base64url) over
-  `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>`.
+- `by` is the publishing computer's `deviceId`.
+- `agent` names the pane and CLI that published it, as `<pane> · <cli>`
+  (at most 80 characters; `""` when unknown). The computer fills it in from
+  the pane that called the tool; an agent cannot set it. The phone shows it on
+  the widget's page.
+- `sig` is the computer's Ed25519 signature (the pairing key, base64url) over
+  `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>\n<agent>`.
 
 The phone decrypts, checks `wid` against `id`, checks `sig` with the key it
 pinned when it paired with `by`, and only then parses `body`. A widget signed
@@ -749,6 +778,114 @@ X25519 key pair whose private half travels encrypted under `K`.
 
 `widget.schema.json` describes the definition, which travels only inside
 `ct`; it holds the clear `id` and is unchanged by this.
+
+### Frames
+
+Widgets belong to the user's Navide Cloud account, not to one pairing: every
+computer and phone of the account publishes into, and reads from, one store
+of envelopes. The relay keeps, per account, the latest `def` and `data`
+envelope of each `wid` (a `removed` envelope replaces both and is kept 30
+days), the key-value values by `kid`, and an account `cursor` that goes up by
+one with every change. It forwards a change at once to every connected
+device of the account and pushes the others. It never sees an id, a key, a
+title or any content.
+
+All frames below need a session. Phone → relay frames carry `reqId` (1–64
+characters, new for every frame) and get `{type:"error", code, reqId}` on
+failure, `code` one of `bad_request`, `unavailable` (the relay could not
+store it; send it again), `desktop_offline` or `not_found`.
+
+#### The account's keys
+
+`K` and the data key pair never leave the user's devices unencrypted. The
+relay only stores and hands out the two blobs that hold them:
+
+- `dataKey`: the data private key as AES-256-GCM under `K`, with the data
+  public key in the clear, `{pub, nonce, ct}` (additional data
+  `navide/widget-datakey/v1\n<pub>`). Writers are given `pub`.
+- `recovery`: `K` wrapped with the recovery code (Argon2id, then AES-256-GCM),
+  `{salt, params, nonce, ct}`. Only a computer reads or replaces it.
+
+A phone gets `K` from a computer it is paired with. It makes an X25519 key
+pair for this and asks:
+
+`{type:"mobile.widgetKey.request", reqId, deviceId, xpub, sentAt, sig}`, `sig`
+the phone's pairing-key signature over
+`navide/mobile-widget-key/v1\n<reqId>\n<phoneId>\n<deviceId>\n<xpub>\n<sentAt>`.
+The relay forwards it to that computer (`desktop_offline` if it is not
+connected). The computer checks the signature as for any signed frame and
+answers through the relay:
+
+`{type:"mobile.widgetKey", reqId, deviceId, epk, nonce, ct, sig}`, where `ct`
+is `K` under HKDF-SHA256(X25519(epk, xpub's private half), info
+`navide/widget-key/v1\n<phoneId>\n<reqId>`), and `sig` the computer's
+pairing-key signature over
+`navide/mobile-widget-key-grant/v1\n<deviceId>\n<phoneId>\n<reqId>\n<xpub>\n<epk>\n<sha256hex(nonce + ct)>`.
+The phone checks `sig` with the key it pinned at pairing, opens `K`, keeps it
+in the Keychain (Android Keystore) and forgets the X25519 private half. An
+account with no `K` yet answers `{type:"error", code:"not_found", reqId}`:
+there are no widgets.
+
+#### Reading
+
+After `mobile.ready` the phone catches up:
+
+`{type:"mobile.widgets.sync", reqId, cursor}` (`cursor` 0 the first time) →
+`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], dataKey}`
+with every envelope and value changed after `cursor` (all of them for 0) and
+the new `cursor` to keep. `Envelope` is `{wid, kind, rev, nonce, ct}` and
+`Value` is `{kid, rev, epk, nonce, ct}` exactly as published; `dataKey` is
+present when it changed. A phone whose `cursor` is older than the relay keeps
+`removed` envelopes for gets `{…, reset:true}` and everything, and drops
+what it holds that is not in it.
+
+Later changes arrive as they happen:
+`{type:"mobile.widgets.changed", cursor, envelopes, values}`. A phone that
+sees a `cursor` more than one past its own syncs instead of applying it.
+Nothing needs an ack: the cursor is the receipt.
+
+#### Removing from the phone
+
+`{type:"mobile.widget.remove", reqId, wid, sentAt, sig}`, `sig` the phone's
+pairing-key signature over
+`navide/mobile-widget-remove/v1\n<reqId>\n<phoneId>\n<wid>\n<sentAt>`.
+The relay stores a `removed` marker for `wid` (it always goes through, quota
+or not), answers `{type:"mobile.widget.remove.accepted", reqId, wid}` once it
+is stored, forwards the change to the account's other phones, and sends the
+frame, stamped with `phoneId`, to every computer of the account, again on each
+reconnect until the computer answers `widget.removed.ack {reqId}` (kept 30
+days). A computer that holds that widget tells the agent it was removed. As
+for unpairing, only `accepted` proves the removal arrived; the phone keeps
+the frame and sends it again otherwise.
+
+#### Publishing from a computer
+
+`{type:"widget.put", reqId, envelope}` → `{type:"widget.put.result", reqId, cursor}`
+or `{type:"error", code:"quota_full", which, reqId}`. A `rev` not higher than
+the stored one for that `wid` and `kind` is answered with the stored
+`cursor` and changes nothing.
+`{type:"widget.kv.put", reqId, value}` and `{type:"widget.keys.put", reqId, dataKey?, recovery?}`
+work the same way; `widget.keys.get` returns both blobs.
+
+Writers other than the user's devices write `Value`s over HTTPS with a write
+token (see the server's own documentation); the relay forwards them like any
+other change.
+
+#### Quota and push
+
+`{type:"mobile.widgets.quota", limits:{storageBytes, widgets, writesPerMinute}, used:{storageBytes, widgets}}`
+arrives after `mobile.ready` and on change, on the phone and the computer
+(`widget.quota`), so neither builds the numbers in. When a write is refused
+for the quota the relay also sends `{type:"mobile.widgets.quotaFull", which}`
+to the account's phones (pushed when offline, at most once a day per `which`).
+
+A phone registers its WidgetKit push token beside its notification token:
+`mobile.push.register` may carry `widgetPushToken` (iOS 26 and later). When a
+change arrives for a phone that is not connected, the relay sends a widget
+push (iOS: `apns-push-type: widgets`, `{"aps":{"content-changed":true}}`;
+Android: an FCM data message `{kind:"widgets"}`), at most one per phone per
+minute; the phone wakes, syncs and reloads its widgets. Push carries nothing
+else.
 
 ## Not in v1
 
