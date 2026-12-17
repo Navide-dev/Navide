@@ -98,8 +98,9 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
+/** [cloudEntry]: the Navide Cloud sign-in button, or the signed-in account's row, below the scan button. */
 @Composable
-fun PairingScreen(vm: NavideViewModel, notice: String?) {
+fun PairingScreen(vm: NavideViewModel, notice: String?, cloudEntry: (@Composable () -> Unit)? = null) {
     val c = colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -230,6 +231,7 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                     step = Step.Scan
                 })
                 if (vm.demo != null) NavButton(stringResource(R.string.pairing_demo), { begin(MOCK_OFFER, linked = false) }, quiet = true)
+                cloudEntry?.invoke()
             }
             Step.Scan -> {
                 body(stringResource(R.string.pairing_cameraNeeded), false)
