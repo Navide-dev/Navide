@@ -1,0 +1,41 @@
+import XCTest
+
+/// The app's text follows the desktop app's translations
+/// (src/renderer/src/i18n/locales): French punctuation and quotes take a
+/// no-break space, German says Sie, Japanese says コンピューター, Korean ends in 해요체.
+final class LocalizationToneTests: XCTestCase {
+    private func values(_ lang: String) throws -> [(String, String)] {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Navide/Resources/Localizable.xcstrings")
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+        return strings.compactMap { key, entry in
+            guard let e = entry as? [String: Any], let l = (e["localizations"] as? [String: Any])?[lang] as? [String: Any],
+                  let v = (l["stringUnit"] as? [String: Any])?["value"] as? String else { return nil }
+            return (key, v)
+        }
+    }
+
+    private func check(_ lang: String, _ pattern: String, _ why: String) throws {
+        let re = try NSRegularExpression(pattern: pattern)
+        for (key, v) in try values(lang) where re.firstMatch(in: v, range: NSRange(v.startIndex..., in: v)) != nil {
+            XCTFail("\(lang) \(key): \(why): \(v)")
+        }
+    }
+
+    func testFrenchUsesANoBreakSpace() throws {
+        try check("fr", " [?!:;»]|« ", "a no-break space (U+00A0) before ? ! : ; » and after «")
+    }
+
+    func testGermanSaysSie() throws {
+        try check("de", #"\b([Dd]u|[Dd]ein\w*|[Dd]ich|[Dd]ir)\b|\b(Versuche|Verwende|Melde|Tippe|Wähle|Öffne|Gib|Prüfe) (es|dich|dasselbe|\w+e\b)"#, "Sie, not du")
+    }
+
+    func testJapaneseSaysComputer() throws {
+        try check("ja", "パソコン", "コンピューター, as on the desktop")
+    }
+
+    func testKoreanEndsInHaeyo() throws {
+        try check("ko", "(니다|니까)[.?!]?$", "해요체, as on the desktop")
+    }
+}

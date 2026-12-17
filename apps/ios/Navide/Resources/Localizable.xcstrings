@@ -168,7 +168,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les widgets créés par les agents de votre ordinateur apparaissent ici. Touchez longuement l’écran d’accueil et choisissez « Modifier le widget » pour choisir celui à afficher."
+            "value": "Les widgets créés par les agents de votre ordinateur apparaissent ici. Touchez longuement l’écran d’accueil et choisissez « Modifier le widget » pour choisir celui à afficher."
           }
         },
         "ja": {
@@ -665,7 +665,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer « %@ » ?"
+            "value": "Supprimer « %@ » ?"
           }
         },
         "ja": {
@@ -736,19 +736,19 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navide Cloud にサインインすると、パソコンのエージェントが作ったウィジェットがここに表示されます。"
+            "value": "Navide Cloud にサインインすると、コンピューターのエージェントが作ったウィジェットがここに表示されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navide Cloud에 로그인하면 컴퓨터의 에이전트가 만든 위젯이 여기에 표시됩니다."
+            "value": "Navide Cloud에 로그인하면 컴퓨터의 에이전트가 만든 위젯이 여기에 표시돼요."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Melde dich bei Navide Cloud an, um hier die Widgets der Agents auf deinem Computer zu sehen."
+            "value": "Melden Sie sich bei Navide Cloud an, um hier die Widgets der Agents auf Ihrem Computer zu sehen."
           }
         },
         "fr": {
@@ -1386,13 +1386,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "削除すると、この Navide Cloud アカウントとクラウド上のデータ（エージェントウィジェットを含む）は完全に削除され、元に戻せません。サインインしているすべてのパソコンと iPhone はサインアウトされます。"
+            "value": "削除すると、この Navide Cloud アカウントとクラウド上のデータ（エージェントウィジェットを含む）は完全に削除され、元に戻せません。サインインしているすべてのコンピューターと iPhone はサインアウトされます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "삭제하면 이 Navide Cloud 계정과 클라우드의 데이터(에이전트 위젯 포함)가 영구적으로 삭제되며 복구할 수 없습니다. 로그인된 모든 컴퓨터와 휴대폰이 로그아웃됩니다."
+            "value": "삭제하면 이 Navide Cloud 계정과 클라우드의 데이터(에이전트 위젯 포함)가 영구적으로 삭제되며 복구할 수 없어요. 로그인된 모든 컴퓨터와 휴대폰이 로그아웃돼요."
           }
         },
         "de": {
@@ -1605,7 +1605,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 계정으로 로그인할 수 있는 기기 수가 한도에 도달했습니다."
+            "value": "이 계정으로 로그인할 수 있는 기기 수가 한도에 도달했어요."
           }
         },
         "de": {
@@ -1676,7 +1676,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이메일 또는 비밀번호가 올바르지 않습니다."
+            "value": "이메일 또는 비밀번호가 올바르지 않아요."
           }
         },
         "de": {
@@ -1753,7 +1753,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zu viele Versuche. Versuche es später erneut."
+            "value": "Zu viele Versuche. Versuchen Sie es später erneut."
           }
         },
         "fr": {
@@ -1824,7 +1824,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navide Cloud ist nicht erreichbar. Versuche es später erneut."
+            "value": "Navide Cloud ist nicht erreichbar. Versuchen Sie es später erneut."
           }
         },
         "fr": {
@@ -1889,7 +1889,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "비밀번호가 올바르지 않습니다."
+            "value": "비밀번호가 올바르지 않아요."
           }
         },
         "de": {
@@ -2167,7 +2167,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "パソコンの Navide でサインインしているのと同じ Navide Cloud アカウントを使います。"
+            "value": "コンピューターの Navide でサインインしているのと同じ Navide Cloud アカウントを使います。"
           }
         },
         "ko": {
@@ -2179,7 +2179,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verwende dasselbe Navide Cloud-Konto wie in Navide auf deinem Computer."
+            "value": "Verwenden Sie dasselbe Navide Cloud-Konto wie in Navide auf Ihrem Computer."
           }
         },
         "fr": {
@@ -2386,7 +2386,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "에이전트 위젯이 이 휴대폰과 홈 화면에서 제거됩니다."
+            "value": "에이전트 위젯이 이 휴대폰과 홈 화면에서 제거돼요."
           }
         },
         "de": {
@@ -2469,7 +2469,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se déconnecter de Navide Cloud ?"
+            "value": "Se déconnecter de Navide Cloud ?"
           }
         },
         "es": {
@@ -2522,13 +2522,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "サインアウトすると、エージェントウィジェットはこの iPhone とホーム画面から削除されます。ペアリングしたパソコンとペインには影響しません。"
+            "value": "サインアウトすると、エージェントウィジェットはこの iPhone とホーム画面から削除されます。ペアリングしたコンピューターとペインには影響しません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로그아웃하면 에이전트 위젯이 이 휴대폰과 홈 화면에서 제거됩니다. 페어링된 컴퓨터와 패널에는 영향이 없습니다."
+            "value": "로그아웃하면 에이전트 위젯이 이 휴대폰과 홈 화면에서 제거돼요. 페어링된 컴퓨터와 패널에는 영향이 없어요."
           }
         },
         "de": {
