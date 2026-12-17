@@ -245,6 +245,19 @@ let widgetStaleKeyLimit = agentWidgetResyncAfter
 /// Keeps this phone's agent widgets in step with the account's store. Fed the
 /// relay's frames; answers with the frames to send. K is kept in the Keychain
 /// by the caller (`loadKey` / `saveKey`), never in the state file.
+/// Where a phone's agent widgets stand, for what the app shows.
+enum AgentWidgetSyncStatus: Equatable {
+    /// Not signed in to Navide Cloud, or the relay says the account let this phone go.
+    case signedOut
+    /// Signed in, still waiting for K from a paired computer.
+    case waitingForKey
+    /// A newer key epoch is known and its K has not come yet; the widgets keep their last content.
+    case changingOver
+    /// The same, for a day or more: the widgets say they need to sync again.
+    case needsResync
+    case current
+}
+
 final class AgentWidgetSync {
     let store: AgentWidgetStore
     private let stateURL: URL?
@@ -265,6 +278,8 @@ final class AgentWidgetSync {
     private var refusedRotating: [String: Int64] = [:]
     /// Widgets signed by a computer this phone has not paired with, by computer.
     private(set) var unknownComputers: Set<String> = []
+    /// The relay refused a widget frame with `signed_out`; cleared by the next `start()`.
+    private(set) var signedOut = false
     /// Called after anything the widgets show changed.
     var changed: () -> Void = {}
 
@@ -291,11 +306,19 @@ final class AgentWidgetSync {
     /// widgets' content may be out of date, and the phone says it needs to sync again.
     var needsResync: Bool { state.newerKeSince.map { now() - $0 >= widgetStaleKeyLimit } ?? false }
 
+    var status: AgentWidgetSyncStatus {
+        if signedOut { return .signedOut }
+        if key == nil { return .waitingForKey }
+        if needsResync { return .needsResync }
+        return state.newerKe == nil ? .current : .changingOver
+    }
+
     /// After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again.
     func start() -> [JSONObject] {
         // A request or fetch the last connection never answered blocks nothing on this one.
         keyRequest = nil
         fetch = nil
+        signedOut = false
         let removes = state.pendingRemoves.keys.sorted().compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
         guard key != nil else { return keyRequestFrame().map { [$0] } ?? [] }
         return removes + [syncFrame()] + (fetchFrame().map { [$0] } ?? [])
@@ -314,6 +337,13 @@ final class AgentWidgetSync {
         case "mobile.widgetKey": return takeKey(f)
         case "error":
             let reqId = str(f["reqId"]), code = str(f["code"])
+            // No widget store for this session: nothing more goes until the next start().
+            if code == "signed_out" {
+                signedOut = true
+                keyRequest = nil
+                fetch = nil
+                return []
+            }
             if let r = keyRequest, reqId == r.reqId { keyRequest = nil }
             // The relay holds no grant for this phone: ask a paired computer.
             if let r = fetch, reqId == r.reqId {
