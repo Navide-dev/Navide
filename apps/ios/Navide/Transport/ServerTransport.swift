@@ -272,6 +272,9 @@ final class ServerTransport: Transport {
                         done.resume(returning: f)
                         return self.receive(ws)
                     }
+                    if case .string(let text) = message, let f = parseFrame(text), isWidgetFrame(f) {
+                        self.emitter.emit(.widget(text))
+                    }
                     if case .string(let text) = message, let f = parseFrame(text), let event = sessionEvent(f) {
                         switch event {
                         case .revoked:

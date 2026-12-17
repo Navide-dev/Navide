@@ -150,6 +150,30 @@ final class AgentWidgetLinkTests: XCTestCase {
         XCTAssertEqual(relay.sent.last, "mobile.widget.remove")
     }
 
+    func testTheRelaySaysInReadyWhetherTheSessionCarriesTheAccount() throws {
+        relay.publish("build-status", body: try fixture("build-status"))
+        // Signed in on the phone, but the hello's token was not taken: nothing goes.
+        link.receive(["type": "mobile.ready", "signedIn": false])
+        pump()
+        XCTAssertEqual(relay.sent, [])
+        XCTAssertEqual(link.status, .signedOut)
+        // The next session carries it.
+        link.disconnected()
+        link.receive(["type": "mobile.ready", "signedIn": true])
+        pump()
+        XCTAssertEqual(relay.sent, ["mobile.widgetKey.request", "mobile.widgets.sync"])
+        XCTAssertEqual(held, ["build-status"])
+        XCTAssertEqual(link.status, .current)
+    }
+
+    func testHelloCarriesTheAccountTokenOnlyWhenSignedIn() throws {
+        let out = try XCTUnwrap(parseFrame(helloFrame(phoneId: "p", token: "t", locale: nil, accountToken: "a")))
+        XCTAssertEqual(str(out["accountToken"]), "a")
+        XCTAssertNil(try XCTUnwrap(parseFrame(helloFrame(phoneId: "p", token: "t", locale: nil)))["accountToken"])
+        XCTAssertTrue(isWidgetFrame(["type": "mobile.widgets.changed"]))
+        XCTAssertFalse(isWidgetFrame(["type": "mobile.roster"]))
+    }
+
     func testARemovalDuringARotationGoesAgainAndChangesOverToTheNewKey() throws {
         try synced()
         relay.rotating = true

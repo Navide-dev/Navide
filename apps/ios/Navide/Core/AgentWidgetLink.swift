@@ -7,6 +7,8 @@ final class AgentWidgetLink {
     private let signedIn: () -> Bool
     private let send: (JSONObject) -> Void
     private var connected = false
+    /// What the relay said in `mobile.ready`: whether this session carries the account.
+    private var relaySignedIn = true
 
     init(sync: AgentWidgetSync, signedIn: @escaping () -> Bool, send: @escaping (JSONObject) -> Void) {
         self.sync = sync
@@ -14,9 +16,9 @@ final class AgentWidgetLink {
         self.send = send
     }
 
-    var status: AgentWidgetSyncStatus { signedIn() ? sync.status : .signedOut }
+    var status: AgentWidgetSyncStatus { signedIn() && relaySignedIn ? sync.status : .signedOut }
 
-    private var open: Bool { connected && signedIn() && !sync.signedOut }
+    private var open: Bool { connected && signedIn() && relaySignedIn && !sync.signedOut }
 
     /// After `mobile.ready`.
     func ready() {
@@ -30,6 +32,10 @@ final class AgentWidgetLink {
     func signInChanged() { resume() }
 
     func receive(_ frame: JSONObject) {
+        if str(frame["type"]) == "mobile.ready" {
+            relaySignedIn = frame["signedIn"] as? Bool == true
+            return ready()
+        }
         guard connected else { return }
         sync.handle(frame).forEach(send)
     }
@@ -46,7 +52,7 @@ final class AgentWidgetLink {
     }
 
     private func resume() {
-        guard connected, signedIn() else { return }
+        guard connected, signedIn(), relaySignedIn else { return }
         sync.start().forEach(send)
     }
 }

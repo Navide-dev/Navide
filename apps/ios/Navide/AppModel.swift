@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import WidgetKit
 
 private let maxEvents = 100
 private let maxSent = 100
@@ -80,6 +81,11 @@ final class AppModel {
     /// Which messages each status question asked about.
     @ObservationIgnored private var statusQueries: [String: [String]] = [:]
     @ObservationIgnored private var unsubscribe: (() -> Void)?
+    /// The agent widget sync over this connection, while paired.
+    @ObservationIgnored private(set) var widgetLink: AgentWidgetLink?
+    @ObservationIgnored private var widgetTimer: Timer?
+    /// Whether the phone is signed in to Navide Cloud; set by the app.
+    @ObservationIgnored var cloudSignedIn: () -> Bool = { false }
 
     init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync(),
          conversation: ConversationStore = ConversationStore(), makeTransport: @escaping () -> Transport = createTransport) {
@@ -98,6 +104,7 @@ final class AppModel {
             replies = saved.replies
             restoredSending = Set(saved.sent.filter { $0.state == .pending }.map(\.msgKey))
             phase = .paired
+            startWidgetLink(c)
             transport.connect(c)
         } else {
             phase = .unpaired
@@ -111,6 +118,7 @@ final class AppModel {
         case .state(let state):
             connection = state
             if state != .online {
+                widgetLink?.disconnected()
                 // A fresh connection starts a fresh baseline, so a reconnect never
                 // replays changes that happened while the phone was away.
                 previous = nil
@@ -181,6 +189,8 @@ final class AppModel {
             }
             takenRevs[deviceId] = max(takenRevs[deviceId] ?? .min, rev)
             settings[deviceId] = current.applying(items, rev: rev)
+        case .widget(let text):
+            if let f = parseFrame(text) { widgetLink?.receive(f) }
         case .dispatchStatuses(let reqId, let items):
             statusQueries[reqId] = nil
             for item in items {
@@ -353,6 +363,7 @@ final class AppModel {
         revoked = false
         credential = c
         phase = .paired
+        startWidgetLink(c)
         transport.connect(c)
     }
 
@@ -431,7 +442,32 @@ final class AppModel {
         s.transport.disconnect()
     }
 
+    /// Signed in to or out of Navide Cloud: connect again so `mobile.hello` carries it.
+    func cloudSignInChanged() {
+        guard let c = credential else { return }
+        transport.disconnect()
+        transport.connect(c)
+    }
+
+    private func startWidgetLink(_ c: Credential) {
+        let keys = try? phoneKeys(), store = store
+        let sync = AgentWidgetSync(phoneId: c.phoneId, desktops: { [weak self] in self?.credential?.desktops ?? [] },
+                                   sign: { keys?.sign($0) ?? "" }, exchangeKey: store.loadOrCreateWidgetExchangeKey(),
+                                   loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) })
+        sync.changed = { WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind) }
+        widgetLink = AgentWidgetLink(sync: sync, signedIn: { [weak self] in self?.cloudSignedIn() ?? false }) { [weak self] f in
+            self?.transport.sendSigned([encodeFrame(f)])
+        }
+        widgetTimer?.invalidate()
+        widgetTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.widgetLink?.tick() }
+        }
+    }
+
     func unpair() {
+        widgetTimer?.invalidate()
+        widgetTimer = nil
+        widgetLink = nil
         transport.disconnect()
         store.clearCredential()
         // A phone that pairs again comes back with a new widget key-exchange key.

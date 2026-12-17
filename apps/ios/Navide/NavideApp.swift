@@ -23,7 +23,8 @@ struct NavideApp: App {
             ))
         }
         #endif
-        _model = State(initialValue: AppModel(transport: transport, store: store))
+        let model = AppModel(transport: transport, store: store)
+        _model = State(initialValue: model)
         let server = transport as? ServerTransport
         // The token mobile.hello carries: the sign-in, or one still to be logged out.
         server?.accountToken = { store.loadCloudCredential()?.token ?? store.loadCloudPendingLogout() }
@@ -43,6 +44,8 @@ struct NavideApp: App {
         _ = transport.subscribe { event in
             if case .state(.online) = event { Task { @MainActor in await account.finishLogout() } }
         }
+        account.signInChanged = { [weak model] in model?.cloudSignInChanged() }
+        model.cloudSignedIn = { [weak account] in account?.signedIn ?? false }
         _cloud = State(initialValue: account)
         shareLanguageWithWidgets()
     }
