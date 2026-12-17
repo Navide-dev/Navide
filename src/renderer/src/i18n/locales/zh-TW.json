@@ -3035,7 +3035,7 @@
             }
           },
           "p3": "<em>結束 App 時安裝更新</em> 預設關是刻意的：<strong>安裝一定會重開 app</strong>，所以留著關就是「每次自己決定」。頁面上有目前版本、<em>檢查更新</em>，以及一條 Check → Download → Install 的三段進度軌。更新頻道下拉目前只有 Stable 可選，Beta 標著「not available yet」。",
-          "p4": "狀態列的更新徽章對應這幾種狀態：<code>v{'{'}版本{'}'} ready</code>、下載中的百分比、<code>更新失敗</code>、<code>更新檢查失敗</code>。<strong>公告中心裡也能直接按 <em>下載</em> 或 <em>重新啟動以安裝</em></strong>（見本面板的「工作區與分格」分頁第 6 章）。",
+          "p4": "狀態列的更新徽章對應這幾種狀態：<code>v{'{'}版本{'}'} ready</code>、<code>更新失敗</code>、<code>更新檢查失敗</code>。下載中的百分比顯示在鈴鐺左邊的進度區，點開後按「查看」會回到這裡。<strong>公告中心裡也能直接按 <em>下載</em> 或 <em>重新啟動以安裝</em></strong>（見本面板的「工作區與分格」分頁第 6 章）。",
           "h3": "分析器",
           "p5": "這裡設定的是<strong>本機小模型</strong>，Navide 拿它做 pipeline 的意圖判讀，跟你在分格裡用的 CLI agent 無關。三段：",
           "analyzer": {
@@ -5244,12 +5244,12 @@
             "git": "Git 分支名，有未提交變更時加 <code>*</code>，後面接落後與超前遠端的數量 <code>N↓ N↑</code>（各自為 0 時不顯示）。",
             "backend": "<strong>Backend 藥丸</strong>——狀態燈加上位址，可點開。",
             "resource": "<strong>資源藥丸</strong>——CPU 與記憶體，有分格在跑時才出現，可點開。",
-            "update": "<strong>更新徽章</strong>——有新版／下載中百分比／已下載待重啟／檢查失敗，可點。"
+            "update": "<strong>更新徽章</strong>——有新版／已下載待重啟／檢查失敗，可點。下載中的進度顯示在右半鈴鐺左邊的進度區。"
           },
           "h2": "右半：進行中的事",
           "right": {
-            "pipeline": "流程進度，例如 <code>Stage 2 / 5</code>。",
-            "tidying": "<code>↻ 整理 token 歷史… 剩 N 檔</code>——背景整理中。",
+            "pipeline": "流程進度，例如 <code>Stage 2 / 5</code>，顯示在鈴鐺左邊的進度區；等待核准時會寫出是哪個關卡。",
+            "tidying": "<code>整理 token 歷史… 剩 N 檔</code>——背景整理中，顯示在鈴鐺左邊的進度區。",
             "leftover": "<code>⚠ N 殘留</code>——殘留的孤兒終端機行程，點一下清掉。",
             "disconnected": "<code>⚡ 偵測到 N 段對話可能已斷開，點此復原</code>——點開重連挑選器，或按 <code>✕</code> 忽略。",
             "announcements": "<strong>📢 公告徽章</strong>＋版本號＋未讀數。",
@@ -5977,8 +5977,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>背景整理歷史 token 用量</code>，顯示 <code>↻ 整理 token 歷史… 剩 N 檔</code>",
-              "where": "狀態列右半",
+              "name": "<code>背景整理歷史 token 用量</code>，顯示 <code>整理 token 歷史… 剩 N 檔</code>",
+              "where": "狀態列右半，鈴鐺左邊的進度區",
               "what": "純顯示：背景正在回填歷史用量。不必理它。"
             },
             "leftover": {

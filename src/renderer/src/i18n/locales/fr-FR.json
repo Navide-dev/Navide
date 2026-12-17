@@ -3035,7 +3035,7 @@
             }
           },
           "p3": "<em>Installer les mises à jour à la fermeture</em> est désactivé par défaut, et c’est voulu : <strong>l’installation redémarre toujours l’application</strong>, le laisser désactivé signifie donc « je décide à chaque fois ». La page affiche la version actuelle, <em>Rechercher des mises à jour</em> et un suivi de progression en trois étapes Vérifier → Télécharger → Installer. La liste déroulante du canal de mise à jour ne propose pour l’instant que Stable, Beta étant marqué « pas encore disponible ».",
-          "p4": "Le badge de mise à jour de la barre d’état couvre ces états : <code>v{'{'}version{'}'} prête</code>, un pourcentage de téléchargement, <code>Échec de la mise à jour</code> et <code>Échec de la recherche de mises à jour</code>. <strong>Le centre d’annonces propose aussi directement <em>Télécharger</em> et <em>Redémarrer pour installer</em></strong> (voir la section 6 de la rubrique « Espaces de travail et panes »).",
+          "p4": "Le badge de mise à jour de la barre d’état couvre ces états : <code>v{'{'}version{'}'} prête</code>, <code>Échec de la mise à jour</code> et <code>Échec de la recherche de mises à jour</code>. Le pourcentage de téléchargement s’affiche dans la zone Progression à gauche de la cloche ; ouvrez-la et appuyez sur <em>Voir</em> pour revenir ici. <strong>Le centre d’annonces propose aussi directement <em>Télécharger</em> et <em>Redémarrer pour installer</em></strong> (voir la section 6 de la rubrique « Espaces de travail et panes »).",
           "h3": "Analyzer",
           "p5": "Ce que vous configurez ici est un <strong>petit modèle local</strong> que Navide utilise pour interpréter l’intention dans les pipelines ; il n’a rien à voir avec les agents CLI que vous utilisez dans les panes. Trois parties :",
           "analyzer": {
@@ -5244,12 +5244,12 @@
             "git": "Le nom de la branche Git, suivi d’un <code>*</code> en cas de modifications non commitées, puis du retard et de l’avance par rapport au dépôt distant, sous la forme <code>N↓ N↑</code> (chacun n’étant affiché que s’il est non nul).",
             "backend": "<strong>Pastille du backend</strong> – un voyant d’état plus l’adresse ; cliquable.",
             "resource": "<strong>Pastille des ressources</strong> – processeur et mémoire, affichés uniquement quand des panes tournent ; cliquable.",
-            "update": "<strong>Badge de mise à jour</strong> – nouvelle version disponible / pourcentage de téléchargement / téléchargée et en attente de redémarrage / échec de la vérification ; cliquable."
+            "update": "<strong>Badge de mise à jour</strong> – nouvelle version disponible / téléchargée et en attente de redémarrage / échec de la vérification ; cliquable. Pendant le téléchargement, la progression s’affiche dans la zone Progression, à gauche de la cloche dans la moitié droite."
           },
           "h2": "Moitié droite : ce qui est en cours",
           "right": {
-            "pipeline": "La progression du pipeline, par exemple <code>Étape 2 / 5</code>.",
-            "tidying": "<code>↻ rangement de l’historique des tokens… N fichiers</code> – rangement en arrière-plan en cours.",
+            "pipeline": "La progression du pipeline, par exemple <code>Étape 2 / 5</code>, affichée dans la zone Progression à gauche de la cloche ; en attente de votre approbation, elle indique l’étape de validation concernée.",
+            "tidying": "<code>rangement de l’historique des tokens… N fichiers</code> – rangement en arrière-plan en cours, affiché dans la zone Progression à gauche de la cloche.",
             "leftover": "<code>⚠ N restants</code> – processus de terminal orphelins restants ; cliquez pour les nettoyer.",
             "disconnected": "<code>⚡ N conversations ont peut-être été déconnectées – cliquer pour récupérer</code> – cliquez pour ouvrir le sélecteur de reconnexion, ou sur <code>✕</code> pour l’ignorer.",
             "announcements": "<strong>Badge d’annonces 📢</strong>, avec le numéro de version et le nombre de non-lus.",
@@ -5977,8 +5977,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Rattrapage de l’historique d’utilisation des tokens en arrière-plan</code>, affiché sous la forme <code>↻ rangement de l’historique des tokens… N fichiers</code>",
-              "where": "Moitié droite de la barre d’état",
+              "name": "<code>Rattrapage de l’historique d’utilisation des tokens en arrière-plan</code>, affiché sous la forme <code>rangement de l’historique des tokens… N fichiers</code>",
+              "where": "La zone Progression à gauche de la cloche, moitié droite de la barre d’état",
               "what": "Affichage uniquement : l’historique d’utilisation est en cours de rattrapage en arrière-plan. Rien à faire."
             },
             "leftover": {

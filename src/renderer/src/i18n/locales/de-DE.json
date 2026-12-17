@@ -3035,7 +3035,7 @@
             }
           },
           "p3": "<em>Updates beim Beenden installieren</em> ist absichtlich standardmäßig aus: <strong>Eine Installation startet die App immer neu</strong>, ausgeschaltet bedeutet also „Ich entscheide jedes Mal selbst“. Die Seite zeigt die aktuelle Version, <em>Nach Updates suchen</em> und eine dreistufige Fortschrittsanzeige Prüfen → Herunterladen → Installieren. Das Dropdown für den Update-Kanal bietet derzeit nur Stable an; Beta ist als „noch nicht verfügbar“ markiert.",
-          "p4": "Das Update-Badge in der Statusleiste kennt diese Zustände: <code>v{'{'}version{'}'} bereit</code>, einen Download-Prozentsatz, <code>Update fehlgeschlagen</code> und <code>Updateprüfung fehlgeschlagen</code>. <strong>Auch das Mitteilungscenter bietet <em>Herunterladen</em> und <em>Neu starten und installieren</em> direkt an</strong> (siehe Abschnitt 6 des Themas „Arbeitsbereiche und Bereiche“).",
+          "p4": "Das Update-Badge in der Statusleiste kennt diese Zustände: <code>v{'{'}version{'}'} bereit</code>, <code>Update fehlgeschlagen</code> und <code>Updateprüfung fehlgeschlagen</code>. Der Download-Prozentsatz erscheint in der Fortschrittsanzeige links neben der Glocke; öffnen Sie sie und drücken Sie <em>Ansehen</em>, um hierher zurückzukehren. <strong>Auch das Mitteilungscenter bietet <em>Herunterladen</em> und <em>Neu starten und installieren</em> direkt an</strong> (siehe Abschnitt 6 des Themas „Arbeitsbereiche und Bereiche“).",
           "h3": "Analysator",
           "p5": "Hier konfigurieren Sie ein <strong>kleines lokales Modell</strong>, mit dem Navide die Absicht für Pipelines ermittelt; mit den CLI-Agents in Ihren Bereichen hat es nichts zu tun. Drei Teile:",
           "analyzer": {
@@ -5244,12 +5244,12 @@
             "git": "Der Name des Git-Branch, mit <code>*</code> bei nicht committeten Änderungen, gefolgt davon, wie weit er hinter und vor dem Remote liegt, als <code>N↓ N↑</code> (jeweils nur angezeigt, wenn nicht null).",
             "backend": "<strong>Backend-Pille</strong> – eine Statusleuchte plus Adresse; anklickbar.",
             "resource": "<strong>Ressourcen-Pille</strong> – CPU und Arbeitsspeicher, nur sichtbar, solange Bereiche laufen; anklickbar.",
-            "update": "<strong>Update-Badge</strong> – neue Version verfügbar / Download-Prozentsatz / heruntergeladen und wartet auf Neustart / Prüfung fehlgeschlagen; anklickbar."
+            "update": "<strong>Update-Badge</strong> – neue Version verfügbar / heruntergeladen und wartet auf Neustart / Prüfung fehlgeschlagen; anklickbar. Während des Downloads erscheint der Fortschritt in der Fortschrittsanzeige links neben der Glocke in der rechten Hälfte."
           },
           "h2": "Rechte Hälfte: was gerade läuft",
           "right": {
-            "pipeline": "Pipeline-Fortschritt, zum Beispiel <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ Token-Verlauf wird aufgeräumt … N Dateien</code> – Aufräumen im Hintergrund läuft.",
+            "pipeline": "Pipeline-Fortschritt, zum Beispiel <code>Stage 2 / 5</code>, angezeigt in der Fortschrittsanzeige links neben der Glocke; während auf Ihre Freigabe gewartet wird, nennt sie den Freigabeschritt.",
+            "tidying": "<code>Token-Verlauf wird aufgeräumt … N Dateien</code> – Aufräumen im Hintergrund läuft, angezeigt in der Fortschrittsanzeige links neben der Glocke.",
             "leftover": "<code>⚠ N übrig geblieben</code> – übrig gebliebene verwaiste Terminal-Prozesse; klicken Sie, um sie zu bereinigen.",
             "disconnected": "<code>⚡ N Unterhaltungen wurden möglicherweise getrennt – zum Wiederherstellen klicken</code> – klicken Sie, um die Auswahl zum Wiederverbinden zu öffnen, oder drücken Sie <code>✕</code>, um es zu ignorieren.",
             "announcements": "<strong>📢 Ankündigungs-Badge</strong> plus Versionsnummer und Anzahl ungelesener Einträge.",
@@ -5977,8 +5977,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Historische Token-Nutzung wird im Hintergrund nachgetragen</code>, angezeigt als <code>↻ Token-Verlauf wird aufgeräumt … N Dateien</code>",
-              "where": "Rechte Hälfte der Statusleiste",
+              "name": "<code>Historische Token-Nutzung wird im Hintergrund nachgetragen</code>, angezeigt als <code>Token-Verlauf wird aufgeräumt … N Dateien</code>",
+              "where": "Die Fortschrittsanzeige links neben der Glocke, rechte Hälfte der Statusleiste",
               "what": "Nur Anzeige: Der historische Verbrauch wird im Hintergrund nachgetragen. Nichts zu tun."
             },
             "leftover": {

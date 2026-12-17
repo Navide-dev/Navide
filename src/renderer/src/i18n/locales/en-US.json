@@ -3035,7 +3035,7 @@
             }
           },
           "p3": "<em>Install updates when you quit</em> defaults to off on purpose: <strong>installing always restarts the app</strong>, so leaving it off means \"I decide every time\". The page shows the current version, <em>Check for Updates</em>, and a three-stage Check → Download → Install progress track. The update channel dropdown currently offers Stable only, with Beta marked \"not available yet\".",
-          "p4": "The update badge in the status bar covers these states: <code>v{'{'}version{'}'} ready</code>, a download percentage, <code>Update failed</code> and <code>Update check failed</code>. <strong>The announcement center also offers <em>Download</em> and <em>Restart to Install</em> directly</strong> (see section 6 of the \"Workspaces & panes\" topic).",
+          "p4": "The update badge in the status bar covers these states: <code>v{'{'}version{'}'} ready</code>, <code>Update failed</code> and <code>Update check failed</code>. The download percentage shows in the progress area left of the bell; open it and press <em>View</em> to come back here. <strong>The announcement center also offers <em>Download</em> and <em>Restart to Install</em> directly</strong> (see section 6 of the \"Workspaces & panes\" topic).",
           "h3": "Analyzer",
           "p5": "What you configure here is a <strong>small local model</strong> that Navide uses to read intent for pipelines; it has nothing to do with the CLI agents you use in panes. Three parts:",
           "analyzer": {
@@ -5244,12 +5244,12 @@
             "git": "The Git branch name, with a <code>*</code> when there are uncommitted changes, followed by how far it is behind and ahead of the remote, as <code>N↓ N↑</code> (each shown only when it is not zero).",
             "backend": "<strong>Backend pill</strong> — a status light plus the address; clickable.",
             "resource": "<strong>Resource pill</strong> — CPU and memory, shown only while panes are running; clickable.",
-            "update": "<strong>Update badge</strong> — new version available / download percentage / downloaded and waiting for a restart / check failed; clickable."
+            "update": "<strong>Update badge</strong> — new version / downloaded, restart pending / check failed; clickable. While downloading, the progress shows in the progress area left of the bell on the right half."
           },
           "h2": "Right half: what is in progress",
           "right": {
-            "pipeline": "Pipeline progress, for example <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ tidying token history… N files</code> — background tidying in progress.",
+            "pipeline": "Pipeline progress, for example <code>Stage 2 / 5</code>, shown in the progress area left of the bell; while waiting for your approval it names the gate.",
+            "tidying": "<code>tidying token history… N files</code> — background tidying in progress, shown in the progress area left of the bell.",
             "leftover": "<code>⚠ N leftover</code> — leftover orphan terminal processes; click to clean them up.",
             "disconnected": "<code>⚡ N conversations may have been disconnected — click to recover</code> — click to open the reconnect picker, or press <code>✕</code> to ignore it.",
             "announcements": "<strong>📢 Announcement badge</strong> plus the version number and the unread count.",
@@ -5977,8 +5977,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Backfilling historical token usage in the background</code>, shown as <code>↻ tidying token history… N files</code>",
-              "where": "Right half of the status bar",
+              "name": "<code>Backfilling historical token usage in the background</code>, shown as <code>tidying token history… N files</code>",
+              "where": "The progress area left of the bell, right half of the status bar",
               "what": "Display only: historical usage is being backfilled in the background. Nothing to do."
             },
             "leftover": {
