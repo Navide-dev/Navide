@@ -442,8 +442,8 @@ def test_a_connection_reset_mid_download_is_resumed(key, store, tmp_path: Path, 
         def __exit__(self, *exc: Any) -> None:
             self.res.close()
 
-    def urlopen(req: Any, timeout: Any = None) -> Any:
-        res = real(req, timeout=timeout)
+    def urlopen(req: Any, timeout: Any = None, **kw: Any) -> Any:
+        res = real(req, timeout=timeout, **kw)
         if state["first"]:
             state["first"] = False
             return Resets(res)
