@@ -102,6 +102,10 @@ final class PairingCryptoTests: XCTestCase {
     }
 
     func testServerErrorCodesMapToPairingErrors() {
+        XCTAssertEqual(pairRejectedCode("bad_proof"), .badProof)
+        XCTAssertEqual(pairRejectedCode("declined"), .rejected)
+        XCTAssertEqual(pairRejectedCode(nil), .rejected)
+        XCTAssertEqual(pairRejectedCode("something_new"), .rejected)
         XCTAssertEqual(pairErrorCode("rate_limited", accepted: false), .rateLimited)
         XCTAssertEqual(pairErrorCode("invalid_code", accepted: false), .invalidCode)
         XCTAssertEqual(pairErrorCode("desktop_offline", accepted: false), .desktopOffline)

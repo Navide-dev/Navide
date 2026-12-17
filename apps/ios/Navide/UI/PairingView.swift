@@ -20,6 +20,7 @@ private func errorKey(_ code: PairErrorCode) -> String {
     case .timedOut: return "pairing_error_timed_out"
     case .desktopOffline: return "pairing_error_desktop_offline"
     case .rejected: return "pairing_error_rejected"
+    case .badProof: return "pairing_error_bad_proof"
     case .badApproval: return "pairing_error_bad_approval"
     case .network: return "pairing_error_network"
     case .keyUnavailable: return "pairing_error_key_unavailable"

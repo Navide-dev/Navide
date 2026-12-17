@@ -370,6 +370,23 @@
         }
       }
     },
+    "pairing_error_bad_proof": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This pairing code could not be verified. Create a new one on your computer."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配對碼驗證沒有通過，請在電腦上重新產生。"
+          }
+        }
+      }
+    },
     "pairing_error_desktop_offline": {
       "extractionState": "manual",
       "localizations": {

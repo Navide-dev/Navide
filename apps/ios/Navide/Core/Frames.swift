@@ -76,11 +76,16 @@ enum PairErrorCode: String, Error {
     /// The computer the code came from is not online right now.
     case desktopOffline = "desktop-offline"
     case rejected
+    /// The code check failed on the computer; the offer is used up, so a new code is needed.
+    case badProof = "bad-proof"
     case badApproval = "bad-approval"
     case network
     /// The phone key could not be read (for example the phone is locked).
     case keyUnavailable = "key-unavailable"
 }
+
+/// mobile.pair.rejected: "bad_proof" when the code check failed; "declined", or no reason, otherwise.
+func pairRejectedCode(_ reason: String?) -> PairErrorCode { reason == "bad_proof" ? .badProof : .rejected }
 
 /// The phone-side reason when nothing was sent because the key could not be read.
 let keyUnavailableReason = "key_unavailable"

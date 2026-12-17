@@ -72,7 +72,7 @@ final class ServerTransport: Transport {
                     ws.cancel(with: .normalClosure, reason: nil)
                     return
                 case "mobile.pair.rejected":
-                    fail(.rejected)
+                    fail(pairRejectedCode(str(f["reason"])))
                     ws.cancel(with: .normalClosure, reason: nil)
                     return
                 case "mobile.pair.approved":
