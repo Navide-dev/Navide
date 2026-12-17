@@ -14446,5 +14446,31 @@
       "output": "Saída",
       "summary": "Resumo"
     }
+  },
+  "progressIsland": {
+    "heading": "Progresso",
+    "running": "{count} em andamento",
+    "failedCount": "{count} com falha",
+    "view": "Ver",
+    "dismiss": "Dispensar",
+    "close": "Fechar",
+    "job": {
+      "updateRestart": "Reabrindo painéis · {workspace}",
+      "backendRestart": "Reabrindo painéis",
+      "rebuild": "Reconstruindo painéis",
+      "rebuildDone": "{count} painel reconstruído | {count} painéis reconstruídos",
+      "rebuildFailed": "{count} painel não foi reconstruído | {count} painéis não foram reconstruídos",
+      "pluginInstall": "Instalando {name}",
+      "pluginInstalled": "{name} instalado",
+      "pluginInstallFailed": "Não foi possível instalar {name}",
+      "skillUpload": "Enviando a skill {name}",
+      "skillDownload": "Baixando a skill {name}",
+      "voiceModel": "Baixando o modelo de voz",
+      "voiceModelDone": "Modelo de voz baixado",
+      "voiceModelFailed": "Não foi possível baixar o modelo de voz",
+      "ollamaModel": "Baixando {name}",
+      "ollamaModelDone": "{name} baixado",
+      "ollamaModelFailed": "Não foi possível baixar {name}"
+    }
   }
 }

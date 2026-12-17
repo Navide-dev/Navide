@@ -14446,5 +14446,31 @@
       "output": "Вывод",
       "summary": "Сводка"
     }
+  },
+  "progressIsland": {
+    "heading": "Ход выполнения",
+    "running": "Выполняется: {count}",
+    "failedCount": "Не завершено: {count}",
+    "view": "Подробнее",
+    "dismiss": "Скрыть",
+    "close": "Закрыть",
+    "job": {
+      "updateRestart": "Панели открываются снова · {workspace}",
+      "backendRestart": "Панели открываются снова",
+      "rebuild": "Панели пересобираются",
+      "rebuildDone": "Пересобрана {count} панель | Пересобраны {count} панели | Пересобрано {count} панелей",
+      "rebuildFailed": "Не удалось пересобрать {count} панель | Не удалось пересобрать {count} панели | Не удалось пересобрать {count} панелей",
+      "pluginInstall": "Установка {name}",
+      "pluginInstalled": "{name} установлен",
+      "pluginInstallFailed": "Не удалось установить {name}",
+      "skillUpload": "Отправка навыка {name}",
+      "skillDownload": "Загрузка навыка {name}",
+      "voiceModel": "Загрузка голосовой модели",
+      "voiceModelDone": "Голосовая модель загружена",
+      "voiceModelFailed": "Не удалось загрузить голосовую модель",
+      "ollamaModel": "Загрузка {name}",
+      "ollamaModelDone": "{name} загружена",
+      "ollamaModelFailed": "Не удалось загрузить {name}"
+    }
   }
 }

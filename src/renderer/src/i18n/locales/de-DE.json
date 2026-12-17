@@ -14446,5 +14446,31 @@
       "output": "Ausgabe",
       "summary": "Zusammenfassung"
     }
+  },
+  "progressIsland": {
+    "heading": "Fortschritt",
+    "running": "{count} laufen",
+    "failedCount": "{count} nicht abgeschlossen",
+    "view": "Ansehen",
+    "dismiss": "Ausblenden",
+    "close": "Schließen",
+    "job": {
+      "updateRestart": "Bereiche werden wieder geöffnet · {workspace}",
+      "backendRestart": "Bereiche werden wieder geöffnet",
+      "rebuild": "Bereiche werden neu aufgebaut",
+      "rebuildDone": "{count} Bereich neu aufgebaut | {count} Bereiche neu aufgebaut",
+      "rebuildFailed": "{count} Bereich nicht neu aufgebaut | {count} Bereiche nicht neu aufgebaut",
+      "pluginInstall": "{name} wird installiert",
+      "pluginInstalled": "{name} installiert",
+      "pluginInstallFailed": "{name} konnte nicht installiert werden",
+      "skillUpload": "Skill {name} wird hochgeladen",
+      "skillDownload": "Skill {name} wird heruntergeladen",
+      "voiceModel": "Sprachmodell wird heruntergeladen",
+      "voiceModelDone": "Sprachmodell heruntergeladen",
+      "voiceModelFailed": "Sprachmodell konnte nicht heruntergeladen werden",
+      "ollamaModel": "{name} wird heruntergeladen",
+      "ollamaModelDone": "{name} heruntergeladen",
+      "ollamaModelFailed": "{name} konnte nicht heruntergeladen werden"
+    }
   }
 }

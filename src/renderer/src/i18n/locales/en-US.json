@@ -14446,5 +14446,31 @@
       "output": "Output",
       "summary": "Summary"
     }
+  },
+  "progressIsland": {
+    "heading": "Progress",
+    "running": "{count} in progress",
+    "failedCount": "{count} did not finish",
+    "view": "View",
+    "dismiss": "Dismiss",
+    "close": "Close",
+    "job": {
+      "updateRestart": "Reopening panes · {workspace}",
+      "backendRestart": "Reopening panes",
+      "rebuild": "Rebuilding panes",
+      "rebuildDone": "Rebuilt {count} pane | Rebuilt {count} panes",
+      "rebuildFailed": "{count} pane was not rebuilt | {count} panes were not rebuilt",
+      "pluginInstall": "Installing {name}",
+      "pluginInstalled": "Installed {name}",
+      "pluginInstallFailed": "Could not install {name}",
+      "skillUpload": "Uploading skill {name}",
+      "skillDownload": "Downloading skill {name}",
+      "voiceModel": "Downloading the voice model",
+      "voiceModelDone": "Voice model downloaded",
+      "voiceModelFailed": "Voice model download failed",
+      "ollamaModel": "Downloading {name}",
+      "ollamaModelDone": "Downloaded {name}",
+      "ollamaModelFailed": "Could not download {name}"
+    }
   }
 }

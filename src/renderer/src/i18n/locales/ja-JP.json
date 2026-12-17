@@ -14446,5 +14446,31 @@
       "output": "出力",
       "summary": "要約"
     }
+  },
+  "progressIsland": {
+    "heading": "進行状況",
+    "running": "{count} 件を実行中",
+    "failedCount": "{count} 件が完了しませんでした",
+    "view": "詳細",
+    "dismiss": "閉じる",
+    "close": "閉じる",
+    "job": {
+      "updateRestart": "ペインを再開中 · {workspace}",
+      "backendRestart": "ペインを再開中",
+      "rebuild": "ペインを再構築中",
+      "rebuildDone": "{count} 個のペインを再構築しました",
+      "rebuildFailed": "{count} 個のペインを再構築できませんでした",
+      "pluginInstall": "{name} をインストール中",
+      "pluginInstalled": "{name} をインストールしました",
+      "pluginInstallFailed": "{name} をインストールできませんでした",
+      "skillUpload": "スキル {name} をアップロード中",
+      "skillDownload": "スキル {name} をダウンロード中",
+      "voiceModel": "音声モデルをダウンロード中",
+      "voiceModelDone": "音声モデルのダウンロードが完了しました",
+      "voiceModelFailed": "音声モデルをダウンロードできませんでした",
+      "ollamaModel": "{name} をダウンロード中",
+      "ollamaModelDone": "{name} のダウンロードが完了しました",
+      "ollamaModelFailed": "{name} をダウンロードできませんでした"
+    }
   }
 }

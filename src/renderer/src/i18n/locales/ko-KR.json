@@ -14446,5 +14446,31 @@
       "output": "출력",
       "summary": "요약"
     }
+  },
+  "progressIsland": {
+    "heading": "진행 상황",
+    "running": "{count}개 진행 중",
+    "failedCount": "{count}개를 끝내지 못했어요",
+    "view": "보기",
+    "dismiss": "확인",
+    "close": "닫기",
+    "job": {
+      "updateRestart": "창 다시 여는 중 · {workspace}",
+      "backendRestart": "창 다시 여는 중",
+      "rebuild": "창 다시 빌드하는 중",
+      "rebuildDone": "창 {count}개를 다시 빌드했어요",
+      "rebuildFailed": "창 {count}개를 다시 빌드하지 못했어요",
+      "pluginInstall": "{name} 설치 중",
+      "pluginInstalled": "{name} 설치 완료",
+      "pluginInstallFailed": "{name}을(를) 설치하지 못했어요",
+      "skillUpload": "스킬 {name} 업로드 중",
+      "skillDownload": "스킬 {name} 다운로드 중",
+      "voiceModel": "음성 모델 다운로드 중",
+      "voiceModelDone": "음성 모델 다운로드 완료",
+      "voiceModelFailed": "음성 모델을 다운로드하지 못했어요",
+      "ollamaModel": "{name} 다운로드 중",
+      "ollamaModelDone": "{name} 다운로드 완료",
+      "ollamaModelFailed": "{name}을(를) 다운로드하지 못했어요"
+    }
   }
 }

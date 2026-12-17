@@ -587,6 +587,8 @@ import {
 import type { FollowDialogRow } from './components/AccountFollowSwitchDialog.vue'
 import { plaintextTokenStoreMessage, tLogin } from './composables/useCliProfiles'
 import { useStatusBarPopover } from './composables/useStatusBarPopover'
+import { progress, type ProgressJob } from './composables/useProgressIsland'
+import { useProgressIslandFeeds } from './composables/useProgressIslandFeeds'
 import { UNSUPPORTED_REASON as MCP_RESTART_UNSUPPORTED, useMcpHealth } from './composables/useMcpHealth'
 import { notifySoundOn, setNotifySoundOn, setSystemNotifyOn, systemNotifyOn } from './composables/useNotifyPrefs'
 import { usePermissions } from './composables/usePermissions'
@@ -648,6 +650,8 @@ const NotifyPanel = defineAsyncComponent(() => import('./components/NotifyPanel.
 // Plan P2: the status bar's Navide plugins item and its Stop popover.
 const PluginStopStatusItem = defineAsyncComponent(() => import('./components/PluginStopStatusItem.vue'))
 const ResourceLevelStatusItem = defineAsyncComponent(() => import('./components/ResourceLevelStatusItem.vue'))
+// The status bar's progress island (plan 102303), left of the bell.
+const ProgressIslandStatusItem = defineAsyncComponent(() => import('./components/ProgressIslandStatusItem.vue'))
 
 const backend = useBackend()
 // Agent panes (spec kind 'agent'): identities, turn clock, schedules — read by
@@ -751,6 +755,8 @@ const pipelineDag = usePipelineDag({
   },
 })
 const analyzerApi = useAnalyzer(backend)
+// Skill file syncs and the voice model download, shown in the status bar's progress island.
+useProgressIslandFeeds(backend)
 const { recent: recentWorkspaces, touch: touchRecentWorkspace } = useRecentWorkspaces(backend)
 // Every surface that names a workspace reads this instead of taking the last
 // path segment for itself — there used to be six separate basename derivations,
@@ -11258,6 +11264,10 @@ async function flushPtyLostResumes(): Promise<void> {
   // here reads error while it waits for its next try. Released at once if the
   // wave throws, since its retries would never run to release it.
   const revival = revivalHolds.hold([...plan.resume, ...plan.notResumed.filter((p) => p.reason === 'over-limit').map((p) => p.id)])
+  // The status bar's progress island counts the wave; its toasts stay as they are.
+  const job = plan.resume.length
+    ? progress.start({ label: i18n.global.t('progressIsland.job.backendRestart'), total: plan.resume.length })
+    : null
   await heldThrough(revival, () => runWithConcurrency(plan.resume, ALL_SCOPE_RESTORE_CONCURRENCY, async (paneId) => {
     const failure = await rebuildPaneViaResume(paneId, {
       suppressBusyToast: true,
@@ -11285,7 +11295,19 @@ async function flushPtyLostResumes(): Promise<void> {
         persistPaneReportDebt(revived)
       }
     }
-  }))
+    job?.update({ done: resumed + failed })
+  })).catch((err: unknown) => {
+    job?.finish()
+    throw err
+  })
+  if (failed > 0) {
+    job?.fail({
+      summary: i18n.global.t('pane.terminal.session-resume-failed', { count: failed }),
+      details: failedIds.map((id) => names.get(id) ?? id),
+    })
+  } else {
+    job?.finish({ summary: i18n.global.t('pane.terminal.session-resumed', { count: resumed }) })
+  }
   // The panes the wave brought back are looked at once they had time to boot.
   if (replacedIds.size) schedulePaneRecoveryCheck('backend-restart', { paneIds: replacedIds.values() })
   if (resumed > 0) {
@@ -13328,17 +13350,36 @@ async function rebuildPanesViaResume(
     `↻ rebuilding ${ids.length} CLI pane(s) in ${onlyPaneIds ? 'one run group' : scope === 'all' ? 'all tabs' : 'the active tab'}`
   )
   let busyCount = 0
+  // The status bar's progress island counts the batch; names are read before
+  // a rebuild retires the old pane id.
+  const job = progress.start({ label: i18n.global.t('progressIsland.job.rebuild'), total: ids.length })
+  const nameOf = new Map(ids.map((id) => {
+    const pane = panes.value.find((p) => p.id === id)
+    return [id, pane ? revealInvisibleText(pane.messagingName || pane.customName || pane.autoName || pane.agentLabel) : id]
+  }))
+  const notRebuilt: string[] = []
+  let rebuilt = 0
   try {
-    for (const id of ids) {
+    for (const [index, id] of ids.entries()) {
       try {
-        if ((await rebuildPaneViaResume(id, { suppressBusyToast: true, forceWhenRunning })) === 'busy') busyCount++
+        const failure = await rebuildPaneViaResume(id, { suppressBusyToast: true, forceWhenRunning })
+        if (failure === 'busy') busyCount++
+        else if (failure) notRebuilt.push(nameOf.get(id) ?? id)
+        else rebuilt++
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         pipelineLog(`⚠ rebuild pane ${id.slice(0, 8)} failed: ${message}`)
+        notRebuilt.push(nameOf.get(id) ?? id)
       }
+      job.update({ done: index + 1 })
     }
   } finally {
     rebuildingTabPanes.value = false
+    if (notRebuilt.length) {
+      job.fail({ summary: i18n.global.t('progressIsland.job.rebuildFailed', { count: notRebuilt.length }), details: notRebuilt })
+    } else {
+      job.finish({ summary: i18n.global.t('progressIsland.job.rebuildDone', { count: rebuilt }) })
+    }
   }
   noteUntouched()
   if (busyCount > 0) {
@@ -18857,10 +18898,15 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   for (const id of ids) scheduledRestoreIds.add(id)
   // The chat's report waits for every workspace that has started (app_update.py).
   if (rows.size > 0) void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, pending: true })
+  // The status bar's progress island counts the panes as they come back.
+  const job = rows.size > 0
+    ? progress.start({ label: i18n.global.t('progressIsland.job.updateRestart', { workspace: wsDisplayName(workspacePath) }), total: ids.length })
+    : null
   // Not awaited: the held workspaces are restored one after another, and
   // waiting here kept a later workspace's working panes behind an earlier
   // one's idle panes. The window's shared gate paces them all instead.
-  void resumeAfterUpdate(workspacePath, rows, ids, onScreen).catch((err: unknown) => {
+  void resumeAfterUpdate(workspacePath, rows, ids, onScreen, job).catch((err: unknown) => {
+    job?.finish()
     diagLog(terminalPort, 'update-restart', `restore failed workspace=${workspacePath}: ${err instanceof Error ? err.message : String(err)}`)
   })
 }
@@ -18879,6 +18925,7 @@ async function resumeAfterUpdate(
   rows: ReadonlyMap<string, { name: string; manual: boolean; interrupted: boolean }>,
   ids: readonly string[],
   onScreen: boolean,
+  job: ProgressJob | null = null,
 ): Promise<void> {
   const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
   try {
@@ -18905,6 +18952,7 @@ async function resumeAfterUpdate(
             UPDATE_RESTART_SLOT_HOLD_MS, 500)
         }
         results.set(id, { outcome, newId })
+        job?.update({ done: results.size })
       } finally {
         release()
       }
@@ -18946,9 +18994,15 @@ async function resumeAfterUpdate(
       : f.reason === 'fresh' ? t('update-restart.reason-fresh')
         : f.detail ? t('update-restart.reason-failed-detail', { detail: f.detail })
           : t('update-restart.reason-failed')
+  const summary = t('update-restart.panes-back', { back: outcome.resumed.length, total: report.length })
+  const problems = outcome.failed.map((f) => t('update-restart.problem', { name: f.name, reason: reason(f) }))
+  if (problems.length) job?.fail({ summary, details: problems })
+  else job?.finish({ summary })
+  // With the status bar shown, the island carries the result (a failure stays
+  // there with the same reasons); without it, the toast as before.
+  if (job && shellLayout.value.chrome.statusbar) return
   notifyRestore.toast(
-    [t('update-restart.panes-back', { back: outcome.resumed.length, total: report.length }),
-      ...outcome.failed.map((f) => `• ${t('update-restart.problem', { name: f.name, reason: reason(f) })}`)].join('\n'),
+    [summary, ...problems.map((line) => `• ${line}`)].join('\n'),
     {
       // Restore progress, not an error: an error toast reaches the chat as
       // "something went wrong", and the chat gets the full report anyway.
@@ -33081,6 +33135,11 @@ function paneIsCommander(p: ActivePane): boolean {
           @toggle="togglePopover('plugins')"
           @close="closePopover()"
           @open-settings="closePopover(); openSettingsAt('extensions')"
+        />
+        <ProgressIslandStatusItem
+          :open="openPopover === 'progress'"
+          @toggle="togglePopover('progress')"
+          @close="closePopover()"
         />
         <span
           class="sb-item sb-clickable sb-notify"
