@@ -4274,6 +4274,25 @@ class ChannelManager:
             return []
         if not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
             return []
+        # A large file can take minutes to fetch: keep the chat's typing indicator up meanwhile.
+        pulse = (asyncio.ensure_future(self._typing_pulse(adapter, Location(
+                     msg.platform, msg.account, msg.chat_id, msg.thread_id)))
+                 if adapter.capabilities.typing else None)
+        try:
+            return await self._download_attachments(msg, pane_id, adapter, lang)
+        finally:
+            if pulse is not None:
+                pulse.cancel()
+
+    @staticmethod
+    async def _typing_pulse(adapter: Any, loc: Location) -> None:
+        while True:
+            with contextlib.suppress(Exception):
+                await adapter.send_typing(loc)
+            await asyncio.sleep(TYPING_EVERY_S)
+
+    async def _download_attachments(self, msg: InboundMessage, pane_id: str, adapter: Any,
+                                    lang: str) -> list[str]:
         root = self._seams.media_root()
         await self._prune_media(root)
         limit = media.human_size(media.INBOUND_MAX_BYTES)
