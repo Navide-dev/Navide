@@ -712,6 +712,148 @@
         }
       }
     },
+    "agentWidgets_resync_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets may not show the latest content. Connect your paired computer to the internet and Navide syncs again on its own."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小工具顯示的可能不是最新內容。讓配對的電腦連上網路，Navide 會自動重新同步。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小组件显示的可能不是最新内容。让配对的电脑连上网络，Navide 会自动重新同步。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィジェットに最新の内容が表示されていない可能性があります。ペアリングしたコンピューターをインターネットに接続すると、Navide が自動で再同期します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위젯에 최신 내용이 표시되지 않을 수 있어요. 페어링된 컴퓨터를 인터넷에 연결하면 Navide가 자동으로 다시 동기화해요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets zeigen möglicherweise nicht den neuesten Inhalt. Sobald der gekoppelte Computer mit dem Internet verbunden ist, synchronisiert Navide automatisch erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les widgets n’affichent peut-être pas le contenu le plus récent. Connectez l’ordinateur jumelé à Internet et Navide se resynchronisera automatiquement."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es posible que los widgets no muestren el contenido más reciente. Conecta a internet el ordenador vinculado y Navide volverá a sincronizar automáticamente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os widgets podem não mostrar o conteúdo mais recente. Conecte o computador pareado à internet e o Navide vai sincronizar de novo automaticamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виджеты могут показывать не самые свежие данные. Подключите сопряжённый компьютер к интернету, и Navide синхронизируется автоматически."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiện ích có thể chưa hiển thị nội dung mới nhất. Hãy kết nối máy tính đã ghép đôi với internet, Navide sẽ tự đồng bộ lại."
+          }
+        }
+      }
+    },
+    "agentWidgets_resync_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs to Sync Again"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新同步"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新同步"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再同期が必要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 동기화해야 해요"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneute Synchronisierung nötig"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelle synchronisation requise"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay que volver a sincronizar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização necessária"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужна повторная синхронизация"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần đồng bộ lại"
+          }
+        }
+      }
+    },
     "agentWidgets_signedOut": {
       "extractionState": "manual",
       "localizations": {

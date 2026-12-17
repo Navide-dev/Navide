@@ -40,6 +40,7 @@ struct AgentEntry: TimelineEntry {
     let date: Date
     let parse: AgentWidgetParse?
     let data: WJSON
+    var resync = false
 }
 
 struct AgentProvider: AppIntentTimelineProvider {
@@ -67,7 +68,10 @@ struct AgentProvider: AppIntentTimelineProvider {
         let later = w.timeline.filter { $0.at > now }.map {
             AgentEntry(date: Date(timeIntervalSince1970: Double($0.at) / 1000), parse: parse, data: $0.data)
         }
-        return [first] + later
+        // From a day after a newer key epoch showed up with no key for it, every entry says so.
+        guard let from = store.resyncFrom() else { return [first] + later }
+        let resync = AgentEntry(date: max(from, .now), parse: parse, data: .object([:]), resync: true)
+        return from <= .now ? [resync] : ([first] + later).filter { $0.date < from } + [resync]
     }
 }
 
@@ -87,7 +91,7 @@ private struct AgentFamilyReader: View {
     let entry: AgentEntry
 
     var body: some View {
-        AgentWidgetView(parse: entry.parse, size: agentWidgetSize(family), data: entry.data)
+        AgentWidgetView(parse: entry.parse, size: agentWidgetSize(family), data: entry.data, resync: entry.resync)
             .widgetURL(route)
             .containerBackground(.fill.tertiary, for: .widget)
     }

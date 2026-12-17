@@ -456,6 +456,9 @@ final class WidgetEnvelopeTests: XCTestCase {
         _ = s.handle(["type": "mobile.widgets", "cursor": 2, "dataKeyNotice": far.notice()])
         XCTAssertEqual(s.state.newerKe, 99)
         XCTAssertFalse(s.needsResync)
+        // The widgets read when it started, to say they need to sync a day later.
+        XCTAssertEqual(s.store.resyncSince(), clock)
+        XCTAssertEqual(s.store.resyncFrom(), Date(timeIntervalSince1970: Double(clock + agentWidgetResyncAfter) / 1000))
         clock += widgetStaleKeyLimit - 1
         XCTAssertFalse(s.needsResync)
         clock += 1
@@ -464,6 +467,7 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertFalse(s.needsResync)
         XCTAssertNil(s.state.newerKe)
         XCTAssertNil(s.state.newerKeSince)
+        XCTAssertNil(s.store.resyncSince())
     }
 
     func testAReconnectAsksAgainWhateverTheLastConnectionLeftUnanswered() throws {

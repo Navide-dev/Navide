@@ -6,10 +6,12 @@ import XCTest
 /// and keeps agent and pane in English.
 final class LocalizationToneTests: XCTestCase {
     private func values(_ lang: String) throws -> [(String, String)] {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Navide/Resources/Localizable.xcstrings")
-        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        var strings: [String: Any] = [:]
+        for file in ["Navide/Resources/Localizable.xcstrings", "Shared/Widget.xcstrings"] {
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: app.appendingPathComponent(file))) as? [String: Any])
+            strings.merge(try XCTUnwrap(root["strings"] as? [String: Any])) { a, _ in a }
+        }
         return strings.compactMap { key, entry in
             guard let e = entry as? [String: Any], let l = (e["localizations"] as? [String: Any])?[lang] as? [String: Any],
                   let v = (l["stringUnit"] as? [String: Any])?["value"] as? String else { return nil }

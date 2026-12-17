@@ -163,6 +163,9 @@ enum AgentWidgetLimits {
 }
 
 /// A widget id as the format allows it; nothing else is ever used as a file name.
+/// How long (ms) widgets keep their last content after a newer key epoch shows up with no grant for it.
+let agentWidgetResyncAfter: Int64 = 24 * 60 * 60 * 1000
+
 func isAgentWidgetId(_ id: String) -> Bool { id.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil }
 
 func parseAgentWidget(_ bytes: Data) -> AgentWidgetParse {
@@ -367,6 +370,7 @@ struct AgentWidgetStore {
     private func metaFile(_ id: String) -> URL? { isAgentWidgetId(id) ? widgetsDirectory?.appendingPathComponent("\(id).meta") : nil }
     private func dataFile(_ id: String) -> URL? { isAgentWidgetId(id) ? widgetsDirectory?.appendingPathComponent("\(id).data") : nil }
     private var kvFile: URL? { directory?.appendingPathComponent("kv-values.json") }
+    private var resyncFile: URL? { directory?.appendingPathComponent("resync-since") }
 
     /// Every widget held, in title order, with how each parsed.
     func all() -> [AgentWidgetParse] {
@@ -396,6 +400,23 @@ struct AgentWidgetStore {
         guard let directory = widgetsDirectory, let url = dataFile(id) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Since when (ms) the phone has known of a newer key epoch it holds no grant for; nil when none.
+    func resyncSince() -> Int64? {
+        resyncFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }.flatMap { Int64($0) }
+    }
+
+    func saveResyncSince(_ since: Int64?) {
+        guard let directory, let url = resyncFile else { return }
+        guard let since else { try? FileManager.default.removeItem(at: url); return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? Data(String(since).utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// When the widgets start saying they need to sync again; nil when they need not.
+    func resyncFrom() -> Date? {
+        resyncSince().map { Date(timeIntervalSince1970: Double($0 + agentWidgetResyncAfter) / 1000) }
     }
 
     /// Replaces every key-value value the widgets read, by key (without `kv:`).
