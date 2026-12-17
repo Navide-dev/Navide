@@ -6288,13 +6288,19 @@ class ChannelManager:
         owners, so the main bot is the one bot known to be the user's. None:
         only the window shows it, as for an outside tool, which has no pane. A
         pairing knock (actor kind "chat") has no pane either: the main bot's
-        chat that last had a message in."""
-        if prefer and prefer.get("channel"):
-            at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
+        chat that last had a message in.
+
+        Asked from a chat (``prefer``), the card stays on that chat's platform:
+        only its main bot's direct chats, never another platform's (2026-12-17,
+        the user's choice). With no ``prefer``, any platform's, as in 0.2.57."""
+        platform = str(prefer.get("channel") or "") if prefer else ""
+        if platform:
+            at = Location(platform, str(prefer.get("account") or DEFAULT_ACCOUNT),
                           str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
             if self._card_chat(at):
                 return dict(prefer)
-        mains = [b for b in self._main_bot_chats() if self._card_chat(b.location())]
+        mains = [b for b in self._main_bot_chats()
+                 if (not platform or b.platform == platform) and self._card_chat(b.location())]
         directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
         cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""
         seen: set[str] = set()
