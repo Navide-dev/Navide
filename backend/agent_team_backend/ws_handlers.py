@@ -14763,6 +14763,7 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
         # A pane rebuilt around a CLI mid-turn: keep what the old id knew, so
         # it does not read idle until that CLI's next event.
         agent_messaging.adopt_status(pane_id, aliased)
+        await app.release_replaced_panes(pane_id, aliased)
         if app.adopt_pane_activity(pane_id, aliased):
             activity = app.pane_activity_clock(pane_id)
             background_tasks = app.pane_background_tasks(pane_id)
