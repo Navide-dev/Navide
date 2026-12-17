@@ -3035,7 +3035,7 @@
             }
           },
           "p3": "<em>Instalar atualizações ao sair</em> vem desativado de propósito: <strong>a instalação sempre reinicia o aplicativo</strong>, então deixá-la desativada significa “eu decido toda vez”. A página mostra a versão atual, <em>Verificar atualizações</em> e um indicador de progresso em três etapas Verificar → Baixar → Instalar. A lista suspensa do canal de atualização oferece por enquanto apenas Stable, com Beta marcado como “ainda não disponível”.",
-          "p4": "O selo de atualização na barra de status cobre estes estados: <code>v{'{'}version{'}'} pronta</code>, uma porcentagem de download, <code>Falha na atualização</code> e <code>Falha ao verificar atualizações</code>. <strong>A central de anúncios também oferece diretamente <em>Baixar</em> e <em>Reiniciar para instalar</em></strong> (veja a seção 6 do tópico “Workspaces e panes”).",
+          "p4": "O selo de atualização na barra de status cobre estes estados: <code>v{'{'}version{'}'} pronta</code>, <code>Falha na atualização</code> e <code>Falha ao verificar atualizações</code>. A porcentagem de download aparece na área de progresso à esquerda do sino; abra-a e toque em <em>Ver</em> para voltar aqui. <strong>A central de anúncios também oferece diretamente <em>Baixar</em> e <em>Reiniciar para instalar</em></strong> (veja a seção 6 do tópico “Workspaces e panes”).",
           "h3": "Analisador",
           "p5": "O que você configura aqui é um <strong>pequeno modelo local</strong> que o Navide usa para interpretar a intenção nos pipelines; ele não tem nada a ver com os agents de CLI que você usa nos panes. Três partes:",
           "analyzer": {
@@ -5244,12 +5244,12 @@
             "git": "O nome do branch do Git, com um <code>*</code> quando há alterações sem commit, seguido de quanto ele está atrás e à frente do remoto, como <code>N↓ N↑</code> (cada um só aparece quando não é zero).",
             "backend": "<strong>Pílula do back-end</strong>: uma luz de status mais o endereço; clicável.",
             "resource": "<strong>Pílula de recursos</strong>: CPU e memória, só aparece enquanto há panes em execução; clicável.",
-            "update": "<strong>Selo de atualização</strong>: nova versão disponível / porcentagem de download / baixada e aguardando reinicialização / falha na verificação; clicável."
+            "update": "<strong>Selo de atualização</strong>: nova versão disponível / baixada e aguardando reinicialização / falha na verificação; clicável. Durante o download, o progresso aparece na área de progresso, à esquerda do sino na metade direita."
           },
           "h2": "Metade direita: o que está em andamento",
           "right": {
-            "pipeline": "Progresso do pipeline, por exemplo <code>Etapa 2 / 5</code>.",
-            "tidying": "<code>↻ organizando histórico de tokens… N arquivos</code>: organização em segundo plano em andamento.",
+            "pipeline": "Progresso do pipeline, por exemplo <code>Etapa 2 / 5</code>, mostrado na área de progresso à esquerda do sino; enquanto aguarda sua aprovação, indica qual é a etapa de aprovação.",
+            "tidying": "<code>organizando histórico de tokens… N arquivos</code>: organização em segundo plano em andamento, mostrada na área de progresso à esquerda do sino.",
             "leftover": "<code>⚠ N restantes</code>: processos de terminal órfãos que sobraram; clique para limpá-los.",
             "disconnected": "<code>⚡ N conversas podem ter sido desconectadas — clique para recuperar</code>: clique para abrir o seletor de reconexão ou pressione <code>✕</code> para ignorar.",
             "announcements": "<strong>Selo de anúncios 📢</strong> mais o número da versão e a contagem de não lidos.",
@@ -5977,8 +5977,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Preenchendo em segundo plano o histórico de uso de tokens</code>, mostrado como <code>↻ organizando histórico de tokens… N arquivos</code>",
-              "where": "Metade direita da barra de status",
+              "name": "<code>Preenchendo em segundo plano o histórico de uso de tokens</code>, mostrado como <code>organizando histórico de tokens… N arquivos</code>",
+              "where": "A área de progresso à esquerda do sino, na metade direita da barra de status",
               "what": "Só exibição: o uso histórico está sendo preenchido em segundo plano. Nada a fazer."
             },
             "leftover": {
@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "Não foi possível baixar o modelo de voz",
       "ollamaModel": "Baixando {name}",
       "ollamaModelDone": "{name} baixado",
-      "ollamaModelFailed": "Não foi possível baixar {name}"
+      "ollamaModelFailed": "Não foi possível baixar {name}",
+      "appUpdate": "Baixando atualização",
+      "appUpdateVersion": "Baixando v{version}"
     }
   }
 }

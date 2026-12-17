@@ -3035,7 +3035,7 @@
             }
           },
           "p3": "<em>Cài bản cập nhật khi bạn thoát</em> được cố ý tắt theo mặc định: <strong>cài đặt luôn khởi động lại ứng dụng</strong>, nên để tắt nghĩa là “lần nào tôi cũng tự quyết”. Trang hiển thị phiên bản hiện tại, <em>Kiểm tra cập nhật</em> và thanh tiến trình ba giai đoạn Kiểm tra → Tải về → Cài đặt. Danh sách kênh cập nhật hiện chỉ có Stable, còn Beta được đánh dấu “chưa có”.",
-          "p4": "Huy hiệu cập nhật trên thanh trạng thái thể hiện các trạng thái sau: <code>v{'{'}version{'}'} đã sẵn sàng</code>, phần trăm tải về, <code>Không cập nhật được</code> và <code>Không kiểm tra được bản cập nhật</code>. <strong>Trung tâm thông báo cũng có sẵn <em>Tải về</em> và <em>Khởi động lại để cài</em></strong> (xem mục 6 của chủ đề “Workspace và pane”).",
+          "p4": "Huy hiệu cập nhật trên thanh trạng thái thể hiện các trạng thái sau: <code>v{'{'}version{'}'} đã sẵn sàng</code>, <code>Không cập nhật được</code> và <code>Không kiểm tra được bản cập nhật</code>. Phần trăm tải về hiển thị ở vùng Tiến độ bên trái biểu tượng chuông; mở ra và bấm <em>Xem</em> để quay lại đây. <strong>Trung tâm thông báo cũng có sẵn <em>Tải về</em> và <em>Khởi động lại để cài</em></strong> (xem mục 6 của chủ đề “Workspace và pane”).",
           "h3": "Analyzer",
           "p5": "Thứ bạn cấu hình ở đây là một <strong>model cục bộ nhỏ</strong> mà Navide dùng để hiểu ý định cho pipeline; nó không liên quan gì đến các CLI agent bạn dùng trong pane. Gồm ba phần:",
           "analyzer": {
@@ -5244,12 +5244,12 @@
             "git": "Tên nhánh Git, có dấu <code>*</code> khi có thay đổi chưa commit, kèm theo số commit chậm hơn và nhanh hơn remote, dạng <code>N↓ N↑</code> (mỗi số chỉ hiện khi khác 0).",
             "backend": "<strong>Nhãn backend</strong> — đèn trạng thái cùng địa chỉ; nhấp được.",
             "resource": "<strong>Nhãn tài nguyên</strong> — CPU và bộ nhớ, chỉ hiện khi có pane đang chạy; nhấp được.",
-            "update": "<strong>Huy hiệu cập nhật</strong> — có phiên bản mới / phần trăm tải xuống / đã tải và chờ khởi động lại / kiểm tra thất bại; nhấp được."
+            "update": "<strong>Huy hiệu cập nhật</strong> — có phiên bản mới / đã tải và chờ khởi động lại / kiểm tra thất bại; nhấp được. Khi đang tải, tiến độ hiển thị ở vùng Tiến độ bên trái biểu tượng chuông ở nửa phải."
           },
           "h2": "Nửa phải: những gì đang diễn ra",
           "right": {
-            "pipeline": "Tiến độ pipeline, ví dụ <code>Giai đoạn 2 / 5</code>.",
-            "tidying": "<code>↻ đang sắp xếp lịch sử token… N tệp</code> — đang dọn dẹp ngầm.",
+            "pipeline": "Tiến độ pipeline, ví dụ <code>Giai đoạn 2 / 5</code>, hiển thị ở vùng Tiến độ bên trái biểu tượng chuông; khi đang chờ bạn duyệt sẽ ghi rõ là bước duyệt nào.",
+            "tidying": "<code>đang sắp xếp lịch sử token… N tệp</code> — đang dọn dẹp ngầm, hiển thị ở vùng Tiến độ bên trái biểu tượng chuông.",
             "leftover": "<code>⚠ còn sót N</code> — còn sót tiến trình terminal mồ côi; nhấp để dọn chúng.",
             "disconnected": "<code>⚡ N cuộc trò chuyện có thể đã mất kết nối — nhấp để khôi phục</code> — nhấp để mở bộ chọn kết nối lại, hoặc nhấn <code>✕</code> để bỏ qua.",
             "announcements": "<strong>Huy hiệu thông báo 📢</strong> kèm số phiên bản và số mục chưa đọc.",
@@ -5977,8 +5977,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Đang bổ sung dữ liệu sử dụng token cũ ở chế độ nền</code>, hiển thị là <code>↻ đang sắp xếp lịch sử token… N tệp</code>",
-              "where": "Nửa phải thanh trạng thái",
+              "name": "<code>Đang bổ sung dữ liệu sử dụng token cũ ở chế độ nền</code>, hiển thị là <code>đang sắp xếp lịch sử token… N tệp</code>",
+              "where": "Vùng Tiến độ bên trái biểu tượng chuông, nửa phải thanh trạng thái",
               "what": "Chỉ hiển thị: lịch sử sử dụng đang được bổ sung ngầm. Không cần làm gì."
             },
             "leftover": {
@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "Không tải được mô hình giọng nói",
       "ollamaModel": "Đang tải {name}",
       "ollamaModelDone": "Đã tải xong {name}",
-      "ollamaModelFailed": "Không tải được {name}"
+      "ollamaModelFailed": "Không tải được {name}",
+      "appUpdate": "Đang tải bản cập nhật",
+      "appUpdateVersion": "Đang tải v{version}"
     }
   }
 }

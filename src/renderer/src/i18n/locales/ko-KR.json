@@ -3035,7 +3035,7 @@
             }
           },
           "p3": "<em>종료할 때 업데이트 설치</em>는 일부러 기본값이 꺼짐이에요: <strong>설치하면 항상 앱이 다시 시작되므로</strong>, 꺼 두면 \"매번 직접 결정한다\"는 뜻이에요. 페이지에는 현재 버전, <em>업데이트 확인</em>, 확인 → 다운로드 → 설치 3단계 진행 표시가 있어요. 업데이트 채널 드롭다운은 현재 안정판만 제공하며 베타는 \"아직 사용할 수 없음\"으로 표시돼요.",
-          "p4": "상태 표시줄의 업데이트 배지는 <code>v{'{'}version{'}'} ready</code>, 다운로드 비율, <code>Update failed</code>, <code>Update check failed</code> 상태를 보여 줘요. <strong>공지 센터에서도 <em>다운로드</em>와 <em>다시 시작해서 설치</em>를 바로 제공해요</strong>(\"작업 영역 및 pane\" 주제의 6절 참고).",
+          "p4": "상태 표시줄의 업데이트 배지는 <code>v{'{'}version{'}'} ready</code>, <code>Update failed</code>, <code>Update check failed</code> 상태를 보여 줘요. 다운로드 비율은 종 아이콘 왼쪽의 진행 상황 영역에 표시되며, 열어서 <em>보기</em>를 누르면 이곳으로 돌아와요. <strong>공지 센터에서도 <em>다운로드</em>와 <em>다시 시작해서 설치</em>를 바로 제공해요</strong>(\"작업 영역 및 pane\" 주제의 6절 참고).",
           "h3": "분석기",
           "p5": "여기서 설정하는 것은 Navide가 pipeline의 의도를 읽는 데 쓰는 <strong>작은 로컬 모델</strong>이며, pane에서 쓰는 CLI agent와는 관계가 없어요. 세 부분으로 되어 있어요:",
           "analyzer": {
@@ -5244,12 +5244,12 @@
             "git": "Git 브랜치 이름이며, 커밋하지 않은 변경 사항이 있으면 <code>*</code>가 붙고, 이어서 원격보다 뒤처지고 앞선 정도가 <code>N↓ N↑</code>로 표시돼요(각각 0이 아닐 때만).",
             "backend": "<strong>백엔드 표시</strong> — 상태 표시등과 주소이며, 클릭할 수 있어요.",
             "resource": "<strong>리소스 표시</strong> — CPU와 메모리이며, pane이 실행 중일 때만 표시되고 클릭할 수 있어요.",
-            "update": "<strong>업데이트 배지</strong> — 새 버전 있음 / 다운로드 비율 / 다운로드 완료 후 재시작 대기 / 확인 실패이며, 클릭할 수 있어요."
+            "update": "<strong>업데이트 배지</strong> — 새 버전 있음 / 다운로드 완료 후 재시작 대기 / 확인 실패이며, 클릭할 수 있어요. 다운로드 중에는 진행 상황이 오른쪽 절반의 종 아이콘 왼쪽 진행 상황 영역에 표시돼요."
           },
           "h2": "오른쪽 절반: 진행 중인 작업",
           "right": {
-            "pipeline": "Pipeline 진행 상황, 예: <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ tidying token history… N file(s)</code> — 백그라운드 정리가 진행 중이에요.",
+            "pipeline": "Pipeline 진행 상황, 예: <code>Stage 2 / 5</code>. 종 아이콘 왼쪽의 진행 상황 영역에 표시되고, 승인을 기다리는 동안에는 어느 관문인지 알려 줘요.",
+            "tidying": "<code>tidying token history… N file(s)</code> — 백그라운드 정리가 진행 중이며, 종 아이콘 왼쪽의 진행 상황 영역에 표시돼요.",
             "leftover": "<code>⚠ N leftover</code> — 남은 고아 터미널 프로세스예요. 클릭하면 정리해요.",
             "disconnected": "<code>⚡ N conversation(s) may have been disconnected — click to recover</code> — 클릭하면 다시 연결 선택기가 열리고, <code>✕</code>를 누르면 무시해요.",
             "announcements": "<strong>📢 공지 배지</strong>와 버전 번호, 읽지 않은 수.",
@@ -5977,8 +5977,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>백그라운드에서 과거 token 사용량을 채우는 중</code>, <code>↻ token 기록 정리 중… 파일 N개</code>로 표시",
-              "where": "상태 표시줄 오른쪽 절반",
+              "name": "<code>백그라운드에서 과거 token 사용량을 채우는 중</code>, <code>token 기록 정리 중… 파일 N개</code>로 표시",
+              "where": "상태 표시줄 오른쪽 절반, 종 아이콘 왼쪽의 진행 상황 영역",
               "what": "표시 전용: 과거 사용량을 백그라운드에서 채우고 있어요. 따로 할 일은 없어요."
             },
             "leftover": {
@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "음성 모델을 다운로드하지 못했어요",
       "ollamaModel": "{name} 다운로드 중",
       "ollamaModelDone": "{name} 다운로드 완료",
-      "ollamaModelFailed": "{name}을(를) 다운로드하지 못했어요"
+      "ollamaModelFailed": "{name}을(를) 다운로드하지 못했어요",
+      "appUpdate": "업데이트 다운로드 중",
+      "appUpdateVersion": "v{version} 다운로드 중"
     }
   }
 }

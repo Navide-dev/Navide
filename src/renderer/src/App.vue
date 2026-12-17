@@ -589,6 +589,7 @@ import { plaintextTokenStoreMessage, tLogin } from './composables/useCliProfiles
 import { useStatusBarPopover } from './composables/useStatusBarPopover'
 import { progress, type ProgressJob } from './composables/useProgressIsland'
 import { useProgressIslandFeeds } from './composables/useProgressIslandFeeds'
+import { useStatusBarIslandJobs } from './composables/useStatusBarIslandJobs'
 import { UNSUPPORTED_REASON as MCP_RESTART_UNSUPPORTED, useMcpHealth } from './composables/useMcpHealth'
 import { notifySoundOn, setNotifySoundOn, setSystemNotifyOn, systemNotifyOn } from './composables/useNotifyPrefs'
 import { usePermissions } from './composables/usePermissions'
@@ -19770,6 +19771,19 @@ const backfill = reactive({ active: false, count: 0 })
 // events would otherwise never arrive and the pill would stick on. Switching
 // back to a still-backfilling workspace re-lights it on the next broadcast.
 watch(currentWorkspace, () => { backfill.active = false; backfill.count = 0 })
+// The update download, this backfill and the pipeline run report to the
+// status bar's progress island rather than items of their own.
+useStatusBarIslandJobs({
+  update: () => updateState.value,
+  openUpdates: () => { void onUpdateBadgeClick() },
+  backfill: () => backfill,
+  pipeline: () => ({
+    state: pipeline.state,
+    stageIndex: pipeline.stageIndex,
+    totalStages: stagesApi.stages.value.length,
+    gateLabel: pipelineDag.awaitingGate.value?.label || pipelineDag.awaitingGate.value?.gateId || null,
+  }),
+})
 
 async function refreshOrphanCount(): Promise<void> {
   if (isDetachedWindow) return
@@ -33055,7 +33069,7 @@ function paneIsCommander(p: ActivePane): boolean {
           </span>
         </span>
         <span
-          v-if="['available', 'downloading', 'downloaded', 'error'].includes(updateState.status)"
+          v-if="['available', 'downloaded', 'error'].includes(updateState.status)"
           class="sb-item sb-update sb-clickable"
           :class="'sb-update-' + updateState.status"
           role="button"
@@ -33064,22 +33078,19 @@ function paneIsCommander(p: ActivePane): boolean {
             ? updateState.message
             : updateState.status === 'downloaded'
               ? (updateState.availableVersion ? `v${updateState.availableVersion} — ${$t('updater.install')}` : $t('updater.install'))
-              : updateState.status === 'available'
-                ? (updateState.availableVersion ? `v${updateState.availableVersion} — ${$t('updater.download')}` : $t('updater.download'))
-                : (updateState.availableVersion ? `v${updateState.availableVersion}` : undefined)"
+              : (updateState.availableVersion ? `v${updateState.availableVersion} — ${$t('updater.download')}` : $t('updater.download'))"
           @click="onUpdateBadgeClick"
           @keydown.enter="onUpdateBadgeClick"
         >
           <span class="sb-dot" />
-          <template v-if="updateState.status === 'downloading'">↓{{ updateState.percent ?? 0 }}%</template>
-          <template v-else-if="updateState.status === 'downloaded'">
+          <template v-if="updateState.status === 'downloaded'">
             {{ updateState.quitInstallArmed ? $t('updater.restart-on-quit') : $t('updater.restart') }}
           </template>
           <template v-else-if="updateState.status === 'error'">{{ $t('updater.badge-error') }}</template>
           <template v-else>↑{{ updateState.availableVersion }}</template>
         </span>
         <span
-          v-else-if="showUpdateCheckFailure"
+          v-else-if="showUpdateCheckFailure && updateState.status !== 'downloading'"
           class="sb-item sb-update sb-update-check-failed sb-clickable"
           role="button"
           tabindex="0"
@@ -33102,16 +33113,6 @@ function paneIsCommander(p: ActivePane): boolean {
           @click="runPluginCommand(item.commandId)"
           @keydown.enter="runPluginCommand(item.commandId)"
         >{{ pluginSlotLabel(item) }}</span>
-        <span v-if="pipeline.state !== 'idle'" class="sb-item sb-pipeline" :class="'sb-' + pipeline.state">
-          {{ pipeline.state === 'running'
-            ? $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: stagesApi.stages.value.length || '?' })
-            : $t('label.pipeline-pill-' + pipeline.state) }}
-        </span>
-        <span
-          v-if="backfill.active"
-          class="sb-item sb-backfill"
-          :title="$t('backfill.title')"
-        >↻ {{ $t('backfill.tidying', { count: backfill.count }) }}</span>
         <span
           v-if="orphanCount > 0"
           class="sb-item sb-orphans"
@@ -33889,16 +33890,11 @@ function paneIsCommander(p: ActivePane): boolean {
   box-shadow: inset 0 0 0 1px var(--danger-fg);
   background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
 }
-.sb-pipeline.sb-running { color: var(--accent-fg); }
-.sb-pipeline.sb-completed { color: var(--success-fg); }
-.sb-pipeline.sb-aborted { color: var(--danger-fg); }
 
 /* Same weight as the agent count beside it — this is an ambient reading, not
    an alert, even when it is offering something to reclaim. */
 .sb-resource { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.sb-backfill { color: var(--text-secondary); opacity: 0.85; }
 .sb-update-available .sb-dot { background: var(--accent-fg); }
-.sb-update-downloading .sb-dot { background: var(--attention-fg); }
 .sb-update-downloaded .sb-dot { background: var(--success-fg); }
 .sb-update-error .sb-dot { background: var(--danger-fg); }
 .sb-update-check-failed { color: var(--text-muted); }
