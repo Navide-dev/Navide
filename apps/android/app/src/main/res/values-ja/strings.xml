@@ -197,12 +197,12 @@
     <string name="agent_invalid">このウィジェットは表示できません。</string>
     <string name="agent_needsUpdate">このウィジェットを表示するには Navide をアップデートしてください。</string>
     <string name="agent_noSize">このサイズでは表示できません。</string>
-    <string name="cloud_signedOut">未ログイン</string>
+    <string name="cloud_signedOut">未サインイン</string>
     <string name="cloud_signIn_title">Navide Cloud にサインイン</string>
     <string name="cloud_email">メールアドレス</string>
     <string name="cloud_password">パスワード</string>
     <string name="cloud_signIn">サインイン</string>
-    <string name="cloud_signIn_footer">パソコンの Navide でサインインしているのと同じ Navide Cloud アカウントを使います。</string>
+    <string name="cloud_signIn_footer">コンピューターの Navide でサインインしているのと同じ Navide Cloud アカウントを使います。</string>
     <string name="cloud_error_rejected">メールアドレスまたはパスワードが正しくありません。</string>
     <string name="cloud_error_tooManyTries">試行回数が多すぎます。しばらくしてからもう一度お試しください。</string>
     <string name="cloud_error_deviceLimit">このアカウントでサインインできるデバイスの上限に達しています。</string>
@@ -211,12 +211,12 @@
     <string name="cloud_account">アカウント</string>
     <string name="cloud_name">名前</string>
     <string name="cloud_signOut">サインアウト</string>
-    <string name="cloud_signOut_footer">サインアウトすると、エージェントウィジェットはこのスマートフォンとホーム画面から削除されます。ペアリングしたパソコンとペインには影響しません。</string>
+    <string name="cloud_signOut_footer">サインアウトすると、エージェントウィジェットはこのスマートフォンとホーム画面から削除されます。ペアリングしたコンピューターとペインには影響しません。</string>
     <string name="cloud_signOut_confirmTitle">Navide Cloud からサインアウトしますか？</string>
     <string name="cloud_signOut_confirmMessage">エージェントウィジェットはこのスマートフォンとホーム画面から削除されます。</string>
     <string name="cloud_delete">アカウントを削除</string>
     <string name="cloud_delete_header">確認のためパスワードを入力</string>
-    <string name="cloud_delete_footer">削除すると、この Navide Cloud アカウントとクラウド上のデータ（エージェントウィジェットを含む）は完全に削除され、元に戻せません。サインインしているすべてのパソコンとスマートフォンはサインアウトされます。</string>
+    <string name="cloud_delete_footer">削除すると、この Navide Cloud アカウントとクラウド上のデータ（エージェントウィジェットを含む）は完全に削除され、元に戻せません。サインインしているすべてのコンピューターとスマートフォンはサインアウトされます。</string>
     <string name="cloud_delete_button">アカウントを完全に削除</string>
-    <string name="agentWidgets_signedOut">Navide Cloud にサインインすると、パソコンのエージェントが作ったウィジェットがここに表示されます。</string>
+    <string name="agentWidgets_signedOut">Navide Cloud にサインインすると、コンピューターのエージェントが作ったウィジェットがここに表示されます。</string>
 </resources>
