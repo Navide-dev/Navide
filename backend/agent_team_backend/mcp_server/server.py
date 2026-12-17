@@ -11784,6 +11784,17 @@ async def _share_run(call: Callable[[Any], Awaitable[dict]]) -> dict:
         return {"ok": False, "error": str(err), "code": "SHARE_FAILED"}
 
 
+def _project_name(folder: Path) -> str:
+    """A project as Navide names it: its display name, else its folder's name."""
+    from agent_team_backend import app
+
+    try:
+        known = app.project_store.peek(str(folder))
+    except Exception:  # noqa: BLE001 - no project store (tests, early start): the folder's name
+        known = None
+    return str(getattr(known, "display_name", "") or "").strip() or folder.name
+
+
 @server.tool()
 async def share_create(
     path: str,
@@ -11894,6 +11905,14 @@ async def share_create(
         detail["open_document"] = {"workspace_path": str(real.parent.parent.parent),
                                    "rel_path": f".agent-team/plans/{real.name}"}
     target = {"id": str(real), "label": prepared.title, "detail": detail}
+    # Every kind's file sits two folders down its workspace (share_links.KINDS).
+    # One outside the pane's own workspace is asked on the card, even with an
+    # instruction, and the card says so.
+    own = os.path.realpath(str(actor.get("workspace") or "")) if actor.get("workspace") else ""
+    if not own or os.path.commonpath([own, str(real)]) != own:
+        project = real.parent.parent.parent
+        target["workspace"] = str(project)
+        detail["share_outside"] = _project_name(project)
     answer = await change_gate.run(actor, "share.create", f"Share {real.name}", [target],
                                    str(actor.get("workspace") or ""), user_instruction or "", apply)
     if answer.get("status") == "executed":

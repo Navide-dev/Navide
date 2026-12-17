@@ -1550,7 +1550,8 @@
   "share_days": "S’ouvre pendant : {v} jours",
   "share_login": "Il faut se connecter pour l’ouvrir",
   "share_no_login": "Sans connexion : toute personne ayant le lien peut l’ouvrir",
-  "share_to_chat": "Le lien est aussi envoyé à la discussion privée liée à ce pane"
+  "share_to_chat": "Le lien est aussi envoyé à la discussion privée liée à ce pane",
+  "share_outside": "C’est un autre projet : {v}"
  },
  "_VALUES": {
   "mode": {

@@ -183,3 +183,50 @@ async def test_revoke_of_a_link_not_of_this_account_is_refused(ring, home, conne
     out = await mcp.share_revoke(link_id="zz" * 16, ctx=None, user_instruction=_receipt())
     assert out["ok"] is False and out["error_code"] == "NOT_FOUND" and gate["announced"] == []
 
+
+# ── 3. a document outside the pane's own workspace is asked on the card ─────
+
+
+def _elsewhere(home: Path) -> Path:
+    path = home / "other" / ".agent-team" / "plans" / "theirs_abc123.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('<html><script id="plan-meta" type="application/json">{"name": "Their plan"}</script></html>\n')
+    return path
+
+
+async def test_a_document_in_another_workspace_is_asked_even_with_an_instruction(ring, home, connected, gate) -> None:
+    path = _elsewhere(home)
+    out = await mcp.share_create(path=str(path), ctx=None, user_instruction=_receipt())
+    assert out["status"] == "pending_confirmation" and "outside" in out["reason"]
+    assert _made(connected) == []
+    [card] = gate["announced"]
+    [item] = card["items"]
+    assert item["workspace"] == str((home / "other").resolve()) and item["detail"]["share_outside"] == "other"
+    assert "  這是另一個專案：other" in change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert "  This is another project: other" in change_gate_text.card_text(card, "en").split("\n")
+    await change_gate.decide(out["request_id"], True)
+    assert _made(connected) == ["create", "commit"]
+
+
+async def test_a_document_in_the_panes_own_workspace_says_nothing_of_it(ring, home, connected, gate) -> None:
+    await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None)
+    [card] = gate["announced"]
+    assert "share_outside" not in card["items"][0]["detail"] and "workspace" not in card["items"][0]
+
+
+async def test_a_sibling_folder_with_the_same_prefix_is_not_the_workspace(ring, home, connected, gate) -> None:
+    path = home / "work-copy" / ".agent-team" / "plans" / "copy_abc123.html"
+    path.parent.mkdir(parents=True)
+    path.write_text("<html></html>\n")
+    out = await mcp.share_create(path=str(path), ctx=None, user_instruction=_receipt())
+    assert out["status"] == "pending_confirmation"
+
+
+async def test_the_other_project_is_named_as_navide_names_it(ring, home, connected, gate, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    named = {str((home / "other").resolve()): SimpleNamespace(display_name="官網")}
+    monkeypatch.setattr(app.project_store, "peek", lambda path: named.get(path))
+    await mcp.share_create(path=str(_elsewhere(home)), ctx=None)
+    [card] = gate["announced"]
+    assert "  這是另一個專案：官網" in change_gate_text.card_text(card, "zh-TW").split("\n")

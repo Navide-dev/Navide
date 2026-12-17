@@ -1094,7 +1094,8 @@
   "share_days": "Mở được trong: {v} ngày",
   "share_login": "Người mở phải đăng nhập",
   "share_no_login": "Không cần đăng nhập: ai có liên kết cũng mở được",
-  "share_to_chat": "Liên kết cũng được gửi tới tin nhắn riêng gắn với pane này"
+  "share_to_chat": "Liên kết cũng được gửi tới tin nhắn riêng gắn với pane này",
+  "share_outside": "Đây là một dự án khác: {v}"
  },
  "_VALUES": {
   "mode": {

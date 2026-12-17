@@ -1094,7 +1094,8 @@
   "share_days": "有效期：{v} 天",
   "share_login": "打开的人要先登录",
   "share_no_login": "无需登录：拿到网址的人都能打开",
-  "share_to_chat": "也会把链接发到这个分格绑定的私信"
+  "share_to_chat": "也会把链接发到这个分格绑定的私信",
+  "share_outside": "这是另一个项目：{v}"
  },
  "_VALUES": {
   "mode": {

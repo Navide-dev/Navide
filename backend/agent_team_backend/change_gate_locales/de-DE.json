@@ -1550,7 +1550,8 @@
   "share_days": "Öffnet sich: {v} Tage",
   "share_login": "Zum Öffnen ist eine Anmeldung nötig",
   "share_no_login": "Ohne Anmeldung: Wer den Link hat, kann ihn öffnen",
-  "share_to_chat": "Der Link geht auch an den Direktchat, der mit diesem Bereich verbunden ist"
+  "share_to_chat": "Der Link geht auch an den Direktchat, der mit diesem Bereich verbunden ist",
+  "share_outside": "Das ist ein anderes Projekt: {v}"
  },
  "_VALUES": {
   "mode": {

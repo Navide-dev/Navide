@@ -1094,7 +1094,8 @@
   "share_days": "유효 기간: {v}일",
   "share_login": "열려면 로그인해야 해요",
   "share_no_login": "로그인 없음: 링크를 가진 사람은 누구나 열 수 있어요",
-  "share_to_chat": "이 pane에 연결된 1:1 채팅에도 링크를 보내요"
+  "share_to_chat": "이 pane에 연결된 1:1 채팅에도 링크를 보내요",
+  "share_outside": "다른 프로젝트예요: {v}"
  },
  "_VALUES": {
   "mode": {

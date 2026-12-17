@@ -1550,7 +1550,8 @@
   "share_days": "Abre por: {v} dias",
   "share_login": "É preciso entrar na conta para abrir",
   "share_no_login": "Sem login: qualquer pessoa com o link pode abrir",
-  "share_to_chat": "O link também vai para a conversa direta vinculada a este painel"
+  "share_to_chat": "O link também vai para a conversa direta vinculada a este painel",
+  "share_outside": "Este é outro projeto: {v}"
  },
  "_VALUES": {
   "mode": {
