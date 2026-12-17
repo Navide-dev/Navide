@@ -197,4 +197,26 @@
     <string name="agent_invalid">Не удаётся показать этот виджет.</string>
     <string name="agent_needsUpdate">Обновите Navide, чтобы показать этот виджет.</string>
     <string name="agent_noSize">Недоступно в этом размере.</string>
+    <string name="cloud_signedOut">Вход не выполнен</string>
+    <string name="cloud_signIn_title">Войти в Navide Cloud</string>
+    <string name="cloud_email">Эл. почта</string>
+    <string name="cloud_password">Пароль</string>
+    <string name="cloud_signIn">Войти</string>
+    <string name="cloud_signIn_footer">Используйте ту же учётную запись Navide Cloud, что и в Navide на компьютере.</string>
+    <string name="cloud_error_rejected">Неверная эл. почта или пароль.</string>
+    <string name="cloud_error_tooManyTries">Слишком много попыток. Повторите позже.</string>
+    <string name="cloud_error_deviceLimit">Эта учётная запись уже используется на максимальном числе устройств.</string>
+    <string name="cloud_error_unreachable">Не удаётся подключиться к Navide Cloud. Повторите позже.</string>
+    <string name="cloud_error_wrongPassword">Неверный пароль.</string>
+    <string name="cloud_account">Учётная запись</string>
+    <string name="cloud_name">Имя</string>
+    <string name="cloud_signOut">Выйти</string>
+    <string name="cloud_signOut_footer">После выхода виджеты агентов будут удалены с этого телефона и экрана «Домой». Сопряжённые компьютеры и панели не затрагиваются.</string>
+    <string name="cloud_signOut_confirmTitle">Выйти из Navide Cloud?</string>
+    <string name="cloud_signOut_confirmMessage">Виджеты агентов будут удалены с этого телефона и экрана «Домой».</string>
+    <string name="cloud_delete">Удалить учётную запись</string>
+    <string name="cloud_delete_header">Введите пароль для подтверждения</string>
+    <string name="cloud_delete_footer">Эта учётная запись Navide Cloud и её данные в облаке (включая виджеты агентов) будут удалены навсегда без возможности восстановления. На всех компьютерах и телефонах будет выполнен выход.</string>
+    <string name="cloud_delete_button">Удалить учётную запись навсегда</string>
+    <string name="agentWidgets_signedOut">Войдите в Navide Cloud, чтобы видеть здесь виджеты, созданные агентами на компьютере.</string>
 </resources>

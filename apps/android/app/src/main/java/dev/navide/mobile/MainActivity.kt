@@ -32,6 +32,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("debugInAppLanguage", false) == true) vm.debugInAppLanguage = true
+        // Debug builds, for screenshots with the stand-in Navide Cloud: start signed in or out, on one of its pages.
+        if (BuildConfig.DEBUG && savedInstanceState == null) {
+            intent?.getStringExtra("cloudSignedIn")?.let { if (vm.cloud == null) vm.cloudSignIn(it, "demo") {} }
+            if (intent?.getBooleanExtra("cloudSignedOut", false) == true) vm.cloudSignOut()
+            vm.debugCloudScreen = intent?.getStringExtra("cloudScreen")
+        }
         // Before the first frame: the window behind the UI takes the app's
         // theme, not the system's, and the system learns it for next launch.
         vm.appearance.applyNightMode(this)

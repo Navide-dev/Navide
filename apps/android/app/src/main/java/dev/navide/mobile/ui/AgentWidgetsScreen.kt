@@ -112,23 +112,25 @@ private fun Header(title: String, onBack: () -> Unit) {
     }
 }
 
-/** Settings → This phone: the row that opens the agent widgets, with how many there are. */
+/** Settings → This phone: the row that opens the agent widgets, with how many there are (or "Not signed in"). */
 @Composable
-fun AgentWidgetsRow(count: Int, onClick: () -> Unit) {
+fun AgentWidgetsRow(count: Int, signedIn: Boolean, onClick: () -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().card(c).clickable(role = Role.Button, onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.settings_local_agent_widgets), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
-        Text(count.toString(), fontSize = 15.sp, color = c.muted, modifier = Modifier.padding(end = 10.dp))
+        Text(if (signedIn) count.toString() else stringResource(R.string.cloud_signedOut), fontSize = 15.sp, color = c.muted, modifier = Modifier.padding(end = 10.dp))
         Text("▸", fontSize = 16.sp, color = c.muted)
     }
 }
 
-/** Settings → Agent widgets: every widget agents made, by title. */
+/** Settings → Agent widgets: every widget agents made, by title; signed out, the way to sign in. */
 @Composable
 fun AgentWidgetsList(
+    signedIn: Boolean,
+    onSignIn: () -> Unit,
     held: List<HeldAgentWidget>,
     desktops: List<PairedDesktop>,
     kvValue: (String?) -> JsonElement?,
@@ -139,6 +141,10 @@ fun AgentWidgetsList(
     Column(Modifier.fillMaxSize()) {
         Header(stringResource(R.string.settings_local_agent_widgets), onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!signedIn) {
+                AgentWidgetsSignedOut(onSignIn)
+                return@Column
+            }
             if (held.isEmpty()) {
                 Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
             } else {

@@ -199,4 +199,26 @@
     <string name="agent_invalid">This widget can\'t be shown.</string>
     <string name="agent_needsUpdate">Update Navide to show this widget.</string>
     <string name="agent_noSize">Not available in this size.</string>
+    <string name="cloud_signedOut">Not signed in</string>
+    <string name="cloud_signIn_title">Sign In to Navide Cloud</string>
+    <string name="cloud_email">Email</string>
+    <string name="cloud_password">Password</string>
+    <string name="cloud_signIn">Sign In</string>
+    <string name="cloud_signIn_footer">Use the same Navide Cloud account you signed in with in Navide on your computer.</string>
+    <string name="cloud_error_rejected">The email or password is incorrect.</string>
+    <string name="cloud_error_tooManyTries">Too many tries. Try again later.</string>
+    <string name="cloud_error_deviceLimit">This account is already signed in on as many devices as it can be.</string>
+    <string name="cloud_error_unreachable">Can’t reach Navide Cloud. Try again later.</string>
+    <string name="cloud_error_wrongPassword">The password is incorrect.</string>
+    <string name="cloud_account">Account</string>
+    <string name="cloud_name">Name</string>
+    <string name="cloud_signOut">Sign Out</string>
+    <string name="cloud_signOut_footer">After you sign out, agent widgets are removed from this phone and its Home Screen. Paired computers and panes are not affected.</string>
+    <string name="cloud_signOut_confirmTitle">Sign out of Navide Cloud?</string>
+    <string name="cloud_signOut_confirmMessage">Agent widgets will be removed from this phone and its Home Screen.</string>
+    <string name="cloud_delete">Delete Account</string>
+    <string name="cloud_delete_header">Enter your password to confirm</string>
+    <string name="cloud_delete_footer">This Navide Cloud account and its data in the cloud (including agent widgets) will be deleted for good and cannot be recovered. Every computer and phone signed in to it will be signed out.</string>
+    <string name="cloud_delete_button">Delete Account for Good</string>
+    <string name="agentWidgets_signedOut">Sign in to Navide Cloud to see the widgets agents on your computer make here.</string>
 </resources>

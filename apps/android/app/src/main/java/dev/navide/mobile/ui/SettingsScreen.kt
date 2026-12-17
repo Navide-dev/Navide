@@ -36,6 +36,7 @@ fun SettingsScreen(
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
     onUnpair: () -> Unit,
+    cloudRow: @Composable () -> Unit = {},
     phoneRows: @Composable () -> Unit = {},
     agentWidgets: @Composable () -> Unit = {},
     computerSettings: @Composable () -> Unit = {},
@@ -61,6 +62,7 @@ fun SettingsScreen(
     ) {
         Text(stringResource(R.string.settings_local_title).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
         Column(Modifier.fillMaxWidth().card(c)) {
+            cloudRow()
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.settings_local_appearance), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -197,4 +197,26 @@
     <string name="agent_invalid">Không thể hiển thị tiện ích này.</string>
     <string name="agent_needsUpdate">Hãy cập nhật Navide để hiển thị tiện ích này.</string>
     <string name="agent_noSize">Không có ở kích thước này.</string>
+    <string name="cloud_signedOut">Chưa đăng nhập</string>
+    <string name="cloud_signIn_title">Đăng nhập Navide Cloud</string>
+    <string name="cloud_email">Email</string>
+    <string name="cloud_password">Mật khẩu</string>
+    <string name="cloud_signIn">Đăng nhập</string>
+    <string name="cloud_signIn_footer">Dùng cùng tài khoản Navide Cloud bạn đã đăng nhập trong Navide trên máy tính.</string>
+    <string name="cloud_error_rejected">Email hoặc mật khẩu không đúng.</string>
+    <string name="cloud_error_tooManyTries">Thử quá nhiều lần. Hãy thử lại sau.</string>
+    <string name="cloud_error_deviceLimit">Tài khoản này đã đăng nhập trên số thiết bị tối đa.</string>
+    <string name="cloud_error_unreachable">Không kết nối được Navide Cloud. Hãy thử lại sau.</string>
+    <string name="cloud_error_wrongPassword">Mật khẩu không đúng.</string>
+    <string name="cloud_account">Tài khoản</string>
+    <string name="cloud_name">Tên</string>
+    <string name="cloud_signOut">Đăng xuất</string>
+    <string name="cloud_signOut_footer">Sau khi đăng xuất, tiện ích agent sẽ bị gỡ khỏi điện thoại này và Màn hình chính. Máy tính đã ghép đôi và các khung không bị ảnh hưởng.</string>
+    <string name="cloud_signOut_confirmTitle">Đăng xuất khỏi Navide Cloud?</string>
+    <string name="cloud_signOut_confirmMessage">Tiện ích agent sẽ bị gỡ khỏi điện thoại này và Màn hình chính.</string>
+    <string name="cloud_delete">Xóa tài khoản</string>
+    <string name="cloud_delete_header">Nhập mật khẩu để xác nhận</string>
+    <string name="cloud_delete_footer">Tài khoản Navide Cloud này và dữ liệu trên đám mây (bao gồm tiện ích agent) sẽ bị xóa vĩnh viễn, không thể khôi phục. Mọi máy tính và điện thoại đã đăng nhập sẽ bị đăng xuất.</string>
+    <string name="cloud_delete_button">Xóa vĩnh viễn tài khoản</string>
+    <string name="agentWidgets_signedOut">Đăng nhập Navide Cloud để xem tại đây các tiện ích do agent trên máy tính tạo.</string>
 </resources>
