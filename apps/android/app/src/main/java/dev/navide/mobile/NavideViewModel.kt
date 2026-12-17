@@ -364,8 +364,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settingsControl.createShare(deviceId, actionId, target, noteKey, keys()) }
     }
 
-    fun answerCard(card: ConfirmCard, decision: ConfirmDecision) {
-        viewModelScope.launch { settingsControl.answer(card, decision, keys()) }
+    fun answerCard(card: ConfirmCard, decision: ConfirmDecision, selected: List<String>? = null) {
+        viewModelScope.launch { settingsControl.answer(card, decision, keys(), selected) }
     }
 
     fun expireCards() = settingsControl.expire(System.currentTimeMillis())

@@ -79,7 +79,15 @@ data class SettingsActionRequest(val reqId: String, val deviceId: String, val ac
     override fun toString(): String = "SettingsActionRequest($reqId, $actionId)"
 }
 
-data class ConfirmAnswerRequest(val reqId: String, val deviceId: String, val confirmId: String, val decision: ConfirmDecision, val digest: String)
+/** [selected]: the ticked item ids of a selectable card, in card order; null approves (or rejects) every item. */
+data class ConfirmAnswerRequest(
+    val reqId: String,
+    val deviceId: String,
+    val confirmId: String,
+    val decision: ConfirmDecision,
+    val digest: String,
+    val selected: List<String>? = null,
+)
 
 /** The settings frames; results arrive as settings events. */
 interface SettingsLink {

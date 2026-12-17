@@ -147,6 +147,9 @@
     <string name="settings_copied">已复制</string>
     <string name="settings_approve">核准</string>
     <string name="settings_reject">拒绝</string>
+    <string name="settings_approve_selected">核准所选 %1$d 项</string>
+    <string name="settings_card_unticked">没勾的项目不会应用。</string>
+    <string name="settings_card_pick_one">至少选一项才能核准。</string>
     <string name="settings_reason_read_only">只能在电脑上更改。</string>
     <string name="settings_reason_unknown">电脑上没有这个设置。</string>
     <string name="settings_reason_invalid_value">这个值不能使用。</string>

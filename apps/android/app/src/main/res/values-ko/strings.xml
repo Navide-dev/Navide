@@ -147,6 +147,9 @@
     <string name="settings_copied">복사됨</string>
     <string name="settings_approve">승인</string>
     <string name="settings_reject">거부</string>
+    <string name="settings_approve_selected">선택한 %1$d개 승인</string>
+    <string name="settings_card_unticked">체크하지 않은 항목은 적용되지 않습니다.</string>
+    <string name="settings_card_pick_one">승인하려면 하나 이상 선택하세요.</string>
     <string name="settings_reason_read_only">컴퓨터에서만 바꿀 수 있어요.</string>
     <string name="settings_reason_unknown">컴퓨터에 없는 설정이에요.</string>
     <string name="settings_reason_invalid_value">사용할 수 없는 값이에요.</string>

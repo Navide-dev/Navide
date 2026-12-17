@@ -360,6 +360,20 @@ async def test_revoke_all_is_a_tier_b_action_in_the_share_group(link, phone_key)
     assert action is not None and action.tier == "b" and action.card is not None
 
 
+async def test_only_revoke_all_is_marked_destructive_in_the_signed_catalog(link, phone_key, shares) -> None:
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": "en-US"})
+    # _sent checks the catalog's signature before opening it.
+    catalog = _sent(link, "mobile.settings.catalog")[-1]
+    items = [i for s in catalog["sections"] for g in s["groups"] for i in g["items"]]
+    marked = [i["id"] for i in items if "destructive" in i]
+    assert marked == ["share.revoke_all"]
+    revoke_all = next(i for i in items if i["id"] == "share.revoke_all")
+    assert revoke_all["destructive"] is True
+    assert set(revoke_all) == {"id", "label", "type", "value", "writable", "tier", "actionId", "destructive"}
+    row_actions = [a for i in items for r in i.get("rows", []) for a in r["actions"]]
+    assert row_actions and all("destructive" not in a for a in row_actions)
+
+
 # ── a new connection sends the open cards again ───────────────────────────
 
 

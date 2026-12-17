@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
@@ -146,8 +147,9 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
                 val o = raw as? JsonObject ?: return null
                 ConfirmItem(o["id"].str() ?: return null, o["label"].str() ?: return null)
             }
+            val selectable = (f["selectable"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true && items.size > 1
             TransportEvent.Confirm(
-                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null),
+                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null, selectable),
             )
         }
         type == "mobile.confirm.cleared" -> TransportEvent.ConfirmCleared(
@@ -279,4 +281,5 @@ fun confirmAnswerFrame(r: ConfirmAnswerRequest, sentAt: Long, sig: String): Stri
     put("decision", r.decision.wire)
     put("sentAt", sentAt)
     put("sig", sig)
+    r.selected?.let { ids -> putJsonArray("selected") { ids.forEach { add(JsonPrimitive(it)) } } }
 }.toString()

@@ -361,7 +361,8 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             val confirmId = o.str("confirmId") ?: continue
             if (confirmId in cards) continue
             val items = o["items"]?.jsonArray.orEmpty().map { val i = it.jsonObject; ConfirmItem(i.str("id")!!, t(i.str("label")!!)) }
-            cards[confirmId] = DemoCard(ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000), {})
+            val selectable = (o["selectable"] as? JsonPrimitive)?.content == "true" && items.size > 1
+            cards[confirmId] = DemoCard(ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000, selectable), {})
         }
     }
 
@@ -554,7 +555,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
 
     override fun confirmAnswer(request: ConfirmAnswerRequest, keys: PhoneKeys) {
         scope.launch {
-            keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, MOCK_PHONE, request.deviceId, request.decision, System.currentTimeMillis(), request.digest)))
+            keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, MOCK_PHONE, request.deviceId, request.decision, System.currentTimeMillis(), request.digest, request.selected)))
             delay(400)
             val card = cards.remove(request.confirmId)
             if (card == null) {

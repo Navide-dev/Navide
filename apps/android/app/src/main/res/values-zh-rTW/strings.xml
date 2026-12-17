@@ -148,6 +148,9 @@
     <string name="settings_copied">已複製</string>
     <string name="settings_approve">核准</string>
     <string name="settings_reject">拒絕</string>
+    <string name="settings_approve_selected">核准所選 %1$d 項</string>
+    <string name="settings_card_unticked">沒勾的項目不會套用。</string>
+    <string name="settings_card_pick_one">至少選一項才能核准。</string>
     <string name="settings_reason_read_only">只能在電腦上更改。</string>
     <string name="settings_reason_unknown">電腦上沒有這個設定。</string>
     <string name="settings_reason_invalid_value">這個值不能使用。</string>

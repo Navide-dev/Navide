@@ -271,7 +271,7 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
                 return@execute
             }
             val sentAt = System.currentTimeMillis()
-            val sig = keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, c.phoneId, request.deviceId, request.decision, sentAt, request.digest)))
+            val sig = keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, c.phoneId, request.deviceId, request.decision, sentAt, request.digest, request.selected)))
             ws.send(confirmAnswerFrame(request, sentAt, sig))
         }
     }

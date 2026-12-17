@@ -147,6 +147,9 @@
     <string name="settings_copied">Đã sao chép</string>
     <string name="settings_approve">Phê duyệt</string>
     <string name="settings_reject">Từ chối</string>
+    <string name="settings_approve_selected">Phê duyệt %1$d mục đã chọn</string>
+    <string name="settings_card_unticked">Các mục không được đánh dấu sẽ không được áp dụng.</string>
+    <string name="settings_card_pick_one">Chọn ít nhất một mục để phê duyệt.</string>
     <string name="settings_reason_read_only">Chỉ có thể thay đổi trên máy tính.</string>
     <string name="settings_reason_unknown">Máy tính không có cài đặt này.</string>
     <string name="settings_reason_invalid_value">Không dùng được giá trị này.</string>
