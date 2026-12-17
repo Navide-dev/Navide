@@ -209,6 +209,8 @@ data class ConfirmCard(
     val expiresAt: Long,
     /** The user may untick items before approving (a change card with more than one item). */
     val selectable: Boolean = false,
+    /** Approving runs a destructive action: Approve is shown in the error colour. Display only, not in [digest]. */
+    val destructive: Boolean = false,
 ) {
     val digest: String get() = confirmDigest(title, body, items, expiresAt)
 }

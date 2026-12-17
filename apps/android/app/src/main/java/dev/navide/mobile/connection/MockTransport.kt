@@ -362,7 +362,8 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             if (confirmId in cards) continue
             val items = o["items"]?.jsonArray.orEmpty().map { val i = it.jsonObject; ConfirmItem(i.str("id")!!, t(i.str("label")!!)) }
             val selectable = (o["selectable"] as? JsonPrimitive)?.content == "true" && items.size > 1
-            cards[confirmId] = DemoCard(ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000, selectable), {})
+            val destructive = (o["destructive"] as? JsonPrimitive)?.content == "true"
+            cards[confirmId] = DemoCard(ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000, selectable, destructive), {})
         }
     }
 
