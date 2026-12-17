@@ -342,6 +342,10 @@ notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
 #: chat asked for (the pane's own, a parent's, else the main bot's latest).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
+#: async (request_public) -> None, each time a request the window shows is
+#: filed or settled, beside announce_request: the paired phones' cards
+#: (server_link). A listener must not wait on anything slow: decide awaits it.
+request_listeners: list[Callable[[dict[str, Any]], Awaitable[None]]] = []
 
 
 # ── deciding ────────────────────────────────────────────────────────────────
@@ -1009,12 +1013,18 @@ async def _audit_refused(kind: str, actor: dict[str, Any], targets: list[dict[st
 
 
 async def _announce(rec: _Request) -> None:
-    if announce_request is None or not rec.window:
+    if not rec.window:
         return
-    try:
-        await announce_request(rec.public())
-    except Exception as err:  # noqa: BLE001
-        log.warning("change_gate: announce failed: %s", err)
+    if announce_request is not None:
+        try:
+            await announce_request(rec.public())
+        except Exception as err:  # noqa: BLE001
+            log.warning("change_gate: announce failed: %s", err)
+    for listener in list(request_listeners):
+        try:
+            await listener(rec.public())
+        except Exception as err:  # noqa: BLE001 — the window has it either way
+            log.warning("change_gate: a request listener failed: %s", err)
 
 
 #: request id -> the task that writes its expiry to the audit when it lapses.

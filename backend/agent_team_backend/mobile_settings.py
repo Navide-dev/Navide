@@ -10,7 +10,8 @@ what a phone can touch.
 
 Every pending tier b settings request, whoever filed it, is also sent to the
 paired phones as a card; the first answer (window or phone) wins and the other
-side is cleared.
+side is cleared. So is every change request an agent files through the change
+gate (mobile_gate_cards), its card id starting with ``gate:``.
 
 Labels are the window's own i18n keys, read from ``mobile_settings_labels.json``
 (generated from the renderer's locale files; see ``write_labels``) in the
@@ -730,6 +731,8 @@ CATALOG: tuple[Section, ...] = (
             ListItem("share.links", "settings.cloud.share.title", "a", L.share_rows, pushed=False),
             Action("share.create", "share-create", "b", L.create_share, card=L.share_card,
                    choices=L.share_choices),
+            Action("share.revoke_all", "settings.cloud.share.revoke-all", "b", L.revoke_all_shares,
+                   card=L.revoke_all_card),
         )),
     )),
     Section("cross-device", "settings.nav.crossDevice", (
@@ -1068,6 +1071,10 @@ class Card:
     expires_at: int
     #: The settings request behind it (decided through settings_changes), or "".
     approval_id: str = ""
+    #: An agent's change request behind it (decided through change_gate), or "";
+    #: ``gate_items`` maps the card's item ids to the request's.
+    gate_id: str = ""
+    gate_items: dict[str, str] = field(default_factory=dict)
     #: An action card's work, run on approval.
     action: Action | None = None
     context: ActionContext | None = None
@@ -1087,6 +1094,9 @@ class Card:
     def payload(self) -> dict[str, Any]:
         out: dict[str, Any] = {"confirmId": self.confirm_id, "title": self.title, "body": self.body,
                                "items": self.items, "expiresAt": self.expires_at}
+        if self.gate_id and len(self.items) > 1:
+            # Items can be ticked: an approval may name the ones to carry out.
+            out["selectable"] = True
         if self.phone_id:
             out["phoneId"] = self.phone_id
         return out
@@ -1475,6 +1485,9 @@ class MobileSettings:
                 card = await self._action_card(action, ctx)
             except ValueError:
                 return {"state": "refused", "reason": "invalid_value"}
+            except Exception:  # noqa: BLE001 - e.g. the share list could not be read
+                log.warning("the card for phone action %s could not be made", action.id, exc_info=True)
+                return {"state": "refused", "reason": "failed"}
             if card is None:
                 return {"state": "refused", "reason": "failed"}
             return {"state": "needs_confirm", "confirmId": card.confirm_id}
@@ -1532,6 +1545,12 @@ class MobileSettings:
             record = settings_changes.requests.get(card.approval_id)
             if record is None or record.get("status") in _SETTLED:
                 await self.clear(card, _outcome(record or {"status": "expired"}, card))
+        if card.gate_id:
+            from . import change_gate, mobile_gate_cards
+
+            rec = change_gate.requests.get(card.gate_id)
+            if rec is None or rec.status != "pending":
+                await self.clear(card, mobile_gate_cards.outcome(rec.status if rec else "expired", card.answering))
         return True
 
     async def _expire_later(self, card: Card) -> None:
@@ -1542,6 +1561,12 @@ class MobileSettings:
 
                 record = settings_changes.requests.get(card.approval_id)
                 if record is not None and record["status"] not in ("pending", "expired"):
+                    return  # decided: the announcement clears it
+            if card.gate_id:
+                from . import change_gate
+
+                rec = change_gate.requests.get(card.gate_id)
+                if rec is not None and rec.status not in ("pending", "expired"):
                     return  # decided: the announcement clears it
             await self.clear(card, "expired")
 
@@ -1620,6 +1645,62 @@ class MobileSettings:
             card.error = "refused"
         return card
 
+    async def on_gate_event(self, request: dict[str, Any]) -> None:
+        """change_gate listener: an agent's change request filed or settled.
+        Nothing here waits on the relay: the decide that called us does not."""
+        from . import mobile_gate_cards
+
+        request_id = str(request.get("request_id") or "")
+        card = next((c for c in self.cards.values() if c.gate_id == request_id), None)
+        status = str(request.get("status") or "")
+        if status == "pending":
+            if (card is None and f"gate:{request_id}" not in self._carding
+                    and mobile_gate_cards.phone_may_decide(request)):
+                self._carding.add(f"gate:{request_id}")
+                self._spawn(self._gate_card(request))
+            return
+        if card is not None:
+            self._spawn(self.clear(card, mobile_gate_cards.outcome(status, card.answering)))
+
+    async def _gate_card(self, request: dict[str, Any]) -> "Card | None":
+        from . import mobile_gate_cards
+
+        request_id = str(request.get("request_id") or "")
+        try:
+            trusted = [p["phoneId"] for p in await asyncio.to_thread(mobile_pairing.load_trusted)]
+            if not trusted:
+                return None
+            title, body, items, ids = mobile_gate_cards.card_words(
+                request, prompt_language(trusted, desktop_language()))
+            card = Card(confirm_id=mobile_gate_cards.new_confirm_id(), title=title, body=body, items=items,
+                        expires_at=int(float(request.get("expires_at") or time.time()) * 1000),
+                        gate_id=request_id, gate_items=ids)
+            await self._publish(card)
+            return card
+        finally:
+            self._carding.discard(f"gate:{request_id}")
+
+    async def _gate_answer(self, card: Card, approve: bool, selected: list[str] | None) -> tuple[str, str]:
+        """A phone's answer to an agent's change request, decided as the
+        window's or a chat's press is: the first decision wins."""
+        from . import change_gate
+
+        chosen = None if selected is None else [card.gate_items[i] for i in selected]
+        card.answering.append(approve)
+        try:
+            out = await change_gate.decide(card.gate_id, approve, chosen)
+        finally:
+            card.answering.remove(approve)
+        if not out.get("ok"):
+            if out.get("error_code") in ("apply-failed", "no-apply"):
+                return "refused", "failed"
+            return "gone", ""
+        if out.get("status") == "waiting":
+            # Being carried out; settled from there. The phones' card goes now.
+            await self.clear(card, "approved")
+            return "approved", ""
+        return ("approved", "") if out.get("status") == "completed" else ("rejected", "")
+
     async def on_confirm_answer(self, data: dict[str, Any]) -> None:
         phone_id, req_id = str(data.get("phoneId") or ""), data.get("reqId")
         confirm_id = data.get("confirmId")
@@ -1638,19 +1719,31 @@ class MobileSettings:
         decision = data.get("decision")
         if decision not in ("approve", "reject"):
             return "refused", "bad_request"
+        selected = data.get("selected")
+        if selected is not None and (
+            decision != "approve" or not isinstance(selected, list) or not selected
+            or not all(isinstance(i, str) for i in selected) or len(set(selected)) != len(selected)
+        ):
+            return "refused", "bad_request"
         card = self.cards.get(confirm_id)
         if card is None:
             # Still checked, so a forged answer to a card that is gone tells nothing.
             return "gone", ""
         if card.phone_id and card.phone_id != phone_id:
             return "refused", "bad_signature"
+        if selected is not None and ("selectable" not in card.payload()
+                                     or any(i not in card.gate_items for i in selected)):
+            return "refused", "bad_request"
         message = mobile_pairing.confirm_message(
-            confirm_id, phone_id, str(data.get("deviceId") or ""), decision, data.get("sentAt"), card.digest()
+            confirm_id, phone_id, str(data.get("deviceId") or ""), decision, data.get("sentAt"), card.digest(),
+            selected,
         )
         verdict = await self._check(data, message, f"confirm:{phone_id}:{confirm_id}")
         if verdict:
             return "refused", verdict
         approve = decision == "approve"
+        if card.gate_id:
+            return await self._gate_answer(card, approve, selected)
         if card.approval_id:
             from . import settings_changes
 

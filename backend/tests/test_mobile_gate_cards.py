@@ -1,0 +1,360 @@
+"""Agents' change requests (change_gate) as confirmation cards on the paired
+phones, and the phone's Revoke All (protocol.md "Confirmation cards", "sharing")."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from agent_team_backend import change_gate, change_gate_text, mobile_gate_cards, mobile_pairing, mobile_settings
+from agent_team_backend import mobile_settings_lists, server_link, share_links, user_commands
+from agent_team_backend import settings_changes as changes
+
+from .test_mobile_settings import (  # noqa: F401 - env, link and phone_key are fixtures
+    DEVICE, OTHER, PHONE, _action_frame, _answer_frame, _sent, _trust, env, link, phone_key,
+)
+
+TG = {"channel": "telegram", "chat_id": "42", "lang": "en"}
+
+
+@pytest.fixture
+def gate(env, link, monkeypatch):
+    from agent_team_backend import app
+
+    change_gate._reset_for_test()
+    user_commands._reset_for_test()
+    change_gate._set_audit_for_test(change_gate.ChangeAudit(app.database))
+    seen: dict[str, list[Any]] = {"announced": [], "chat": []}
+
+    async def announce(req: dict) -> None:
+        seen["announced"].append(req)
+
+    async def to_chat(ref: dict, req: dict) -> bool:
+        seen["chat"].append((ref, req))
+        return True
+
+    change_gate.announce_request = announce
+    change_gate.post_request_to_chat = to_chat
+
+    async def listener(request: dict) -> None:
+        # The phones' pushes run in the background; wait for them here.
+        await server_link._on_gate_request(request)
+        await link._mobile_settings.drain()
+
+    monkeypatch.setattr(change_gate, "request_listeners", [listener])
+    yield seen
+    change_gate._reset_for_test()
+    change_gate._set_audit_for_test(None)
+    user_commands._reset_for_test()
+
+
+def _actor() -> dict[str, Any]:
+    return {"kind": "pane", "pane_id": "p-1", "pane_name": "lead", "workspace": "/ws"}
+
+
+def _applier(applied: list):
+    async def apply(items: list[dict]) -> list[dict]:
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+    return apply
+
+
+async def _request(applied: list, targets: list[dict] | None = None, kind: str = "scheduler.delete",
+                   **kwargs: Any) -> str:
+    out = await change_gate.run(_actor(), kind, "x", targets or [{"id": "job-1", "label": "Nightly build"}],
+                                "/ws", "", _applier(applied), **kwargs)
+    assert out["status"] == "pending_confirmation", out
+    return out["request_id"]
+
+
+def _gate_cards(link) -> list[dict]:
+    return [c for c in _sent(link, "mobile.confirm") if c["confirmId"].startswith(mobile_gate_cards.ID_PREFIX)]
+
+
+def _pick_frame(key: Ed25519PrivateKey, card: dict[str, Any], selected: list[str], *,
+                signed: list[str] | None = None) -> dict[str, Any]:
+    sent_at = int(time.time() * 1000)
+    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"])
+    message = mobile_pairing.confirm_message(card["confirmId"], PHONE, DEVICE, "approve", sent_at, digest,
+                                             selected if signed is None else signed or None)
+    return {"reqId": "c-1", "phoneId": PHONE, "deviceId": DEVICE, "confirmId": card["confirmId"],
+            "decision": "approve", "sentAt": sent_at, "selected": selected,
+            "sig": mobile_pairing.b64url(key.sign(message))}
+
+
+def _result(link) -> dict:
+    return _sent(link, "mobile.confirm.answer.result")[-1]
+
+
+# ── cards out ─────────────────────────────────────────────────────────────
+
+
+async def test_a_pending_request_sends_the_window_card_to_every_phone(gate, link, phone_key) -> None:
+    rid = await _request([])
+    [card] = _gate_cards(link)
+    words = change_gate_text.window_card(change_gate.requests.get(rid).public(), "en-US")
+    assert card["confirmId"].startswith("gate:") and "phoneId" not in card
+    assert card["title"] == words["title"]
+    assert card["items"] == [{"id": "i0", "label": "\n".join(words["items"][0]["lines"])}]
+    assert "selectable" not in card
+    assert card["expiresAt"] == int(change_gate.requests.get(rid).expires_at * 1000)
+
+
+async def test_the_card_follows_the_phones_language(gate, link, phone_key) -> None:
+    mobile_settings.set_phone_locale(PHONE, "zh-Hant-TW")
+    rid = await _request([])
+    [card] = _gate_cards(link)
+    assert card["title"] == change_gate_text.window_card(change_gate.requests.get(rid).public(), "zh-TW")["title"]
+
+
+async def test_no_card_without_a_paired_phone(gate, link, env) -> None:
+    await _request([])
+    assert _gate_cards(link) == []
+
+
+@pytest.mark.parametrize("kind", ["pairing.remove", "plugin.network_off", "developer.apply", "channel.bind_group"])
+async def test_trust_window_only_and_direct_chat_only_kinds_send_no_card(gate, link, phone_key, kind) -> None:
+    await _request([], kind=kind)
+    assert _gate_cards(link) == []
+
+
+async def test_a_request_the_window_does_not_show_sends_no_card(gate, link, phone_key) -> None:
+    await _request([], window=False)
+    assert _gate_cards(link) == []
+
+
+# ── decided elsewhere ─────────────────────────────────────────────────────
+
+
+async def test_the_window_deciding_clears_the_phone_card(gate, link, phone_key) -> None:
+    applied: list = []
+    rid = await _request(applied)
+    [card] = _gate_cards(link)
+    await change_gate.decide(rid, True)
+    assert applied == ["job-1"]
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"], "outcome": "decided_elsewhere"}
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "reject"))
+    assert _result(link)["state"] == "gone"
+
+
+async def test_a_chat_button_clears_the_phone_card(gate, link, phone_key) -> None:
+    applied: list = []
+    rid = await _request(applied)
+    [card] = _gate_cards(link)
+    rec = change_gate.requests.get(rid)
+    rec.chat_ref = dict(TG)
+    assert await change_gate.resend_in_chat(lambda ref: ref is rec.chat_ref) == 1
+    await change_gate.cards_sent()
+    token = next(t for t, d in rec.button_tokens.items() if d == "reject")
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=TG)
+    assert out["status"] == "rejected" and applied == []
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"], "outcome": "decided_elsewhere"}
+
+
+async def test_an_expired_request_clears_the_card_as_expired(gate, link, phone_key) -> None:
+    decision = await change_gate.authorize(_actor(), "scheduler.delete", "x", [{"id": "job-1"}], "/ws",
+                                           apply=_applier([]), ttl_s=0.3)
+    assert decision.decision == "request"
+    await link._mobile_settings.drain()
+    [card] = _gate_cards(link)
+    await asyncio.sleep(0.6)
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"], "outcome": "expired"}
+    assert link._mobile_settings.cards == {}
+
+
+async def test_a_request_settled_as_expired_elsewhere_clears_as_expired(gate, link, phone_key) -> None:
+    rid = await _request([])
+    [card] = _gate_cards(link)
+    assert await change_gate.settle(rid, "expired")
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"], "outcome": "expired"}
+
+
+# ── the phone's answer ────────────────────────────────────────────────────
+
+
+async def test_a_phone_approval_carries_it_out_and_clears_the_window_and_chat(gate, link, phone_key) -> None:
+    applied: list = []
+    rid = await _request(applied)
+    rec = change_gate.requests.get(rid)
+    rec.chat_ref = dict(TG)
+    await change_gate.resend_in_chat(lambda ref: ref is rec.chat_ref)
+    await change_gate.cards_sent()
+    tokens = list(rec.button_tokens)
+    [card] = _gate_cards(link)
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _result(link)["state"] == "approved" and applied == ["job-1"]
+    assert rec.status == "completed"
+    # The window hears it settled, as for its own decision; the chat's buttons answer nothing now.
+    assert gate["announced"][-1]["status"] == "completed"
+    out = await change_gate.decide_by_button(tokens[0], presser_is_allowed=True, pressed_in=TG)
+    assert out["error_code"] == "spent"
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"], "outcome": "approved"}
+
+
+async def test_a_phone_rejection_turns_it_down(gate, link, phone_key) -> None:
+    applied: list = []
+    rid = await _request(applied)
+    [card] = _gate_cards(link)
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "reject"))
+    assert _result(link)["state"] == "rejected" and applied == []
+    assert change_gate.requests.get(rid).status == "rejected"
+    assert gate["announced"][-1]["status"] == "rejected"
+    assert _sent(link, "mobile.confirm.cleared")[-1]["outcome"] == "rejected"
+
+
+async def test_any_trusted_phone_may_answer_the_first_wins(gate, link, phone_key) -> None:
+    other = _trust(OTHER, "iPad")
+    applied: list = []
+    await _request(applied)
+    [card] = _gate_cards(link)
+    await link._mobile_settings.on_confirm_answer(_answer_frame(other, card, "approve", phone_id=OTHER))
+    assert _result(link)["state"] == "approved"
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "reject", req_id="c-2"))
+    assert _result(link)["state"] == "gone" and applied == ["job-1"]
+
+
+async def test_ticked_items_alone_are_carried_out(gate, link, phone_key) -> None:
+    applied: list = []
+    await _request(applied, [{"id": f"job-{n}", "label": f"Job {n}"} for n in range(3)])
+    [card] = _gate_cards(link)
+    assert card["selectable"] is True and [i["id"] for i in card["items"]] == ["i0", "i1", "i2"]
+    await link._mobile_settings.on_confirm_answer(_pick_frame(phone_key, card, ["i0", "i2"]))
+    assert _result(link)["state"] == "approved"
+    assert applied == ["job-0", "job-2"]
+
+
+@pytest.mark.parametrize("case", ["v1-signature", "unknown-id", "empty", "repeated"])
+async def test_a_bad_selection_is_refused(gate, link, phone_key, case: str) -> None:
+    applied: list = []
+    rid = await _request(applied, [{"id": f"job-{n}"} for n in range(2)])
+    [card] = _gate_cards(link)
+    frame = {
+        "v1-signature": lambda: _pick_frame(phone_key, card, ["i0"], signed=[]),
+        "unknown-id": lambda: _pick_frame(phone_key, card, ["i9"]),
+        "empty": lambda: _pick_frame(phone_key, card, []),
+        "repeated": lambda: _pick_frame(phone_key, card, ["i0", "i0"]),
+    }[case]()
+    await link._mobile_settings.on_confirm_answer(frame)
+    result = _result(link)
+    assert result["state"] == "refused" and result["reason"] == (
+        "bad_signature" if case == "v1-signature" else "bad_request")
+    assert applied == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_a_selection_on_a_one_item_card_is_refused(gate, link, phone_key) -> None:
+    await _request([])
+    [card] = _gate_cards(link)
+    await link._mobile_settings.on_confirm_answer(_pick_frame(phone_key, card, ["i0"]))
+    assert _result(link)["reason"] == "bad_request"
+
+
+async def test_untrusted_and_unsigned_answers_are_refused(gate, link, phone_key) -> None:
+    applied: list = []
+    rid = await _request(applied)
+    [card] = _gate_cards(link)
+    stranger = Ed25519PrivateKey.generate()
+    await link._mobile_settings.on_confirm_answer(_answer_frame(stranger, card, "approve", phone_id="ph-x"))
+    assert _result(link) == {"phoneId": "ph-x", "reqId": "c-1", "confirmId": card["confirmId"],
+                             "state": "refused", "reason": "bad_signature"}
+    forged = _answer_frame(Ed25519PrivateKey.generate(), card, "approve")
+    await link._mobile_settings.on_confirm_answer(forged)
+    assert _result(link)["reason"] == "bad_signature"
+    unsigned = {k: v for k, v in _answer_frame(phone_key, card, "approve").items() if k != "sig"}
+    await link._mobile_settings.on_confirm_answer(unsigned)
+    assert _result(link)["reason"] == "bad_signature"
+    assert applied == [] and change_gate.requests.get(rid).status == "pending"
+
+
+# ── nothing leaks ─────────────────────────────────────────────────────────
+
+
+async def test_a_share_link_never_reaches_the_phone(gate, link, phone_key) -> None:
+    # Built at runtime: a link of the real shape, with a made-up key.
+    url = f"{share_links.SHARE_BASE}/s/{'L' * 22}#k={'q' * 43}"
+    path = "/Users/someone/ws/.agent-team/plans/secret-plan_abc123.html"
+    targets = [{"id": path, "label": f"Plan {url}", "detail": {"url": url}},
+               {"id": "lnk-2", "label": f"Old link {url}"}]
+    await change_gate.run(_actor(), "share.create", f"Share {url}", targets, "/ws", "", _applier([]))
+    await change_gate.run(_actor(), "share.revoke", f"Revoke {url}", targets[1:], "/ws", "", _applier([]))
+    cards = _gate_cards(link)
+    assert len(cards) == 2
+    sent = json.dumps(cards, ensure_ascii=False)
+    assert url not in sent and "#k=" not in sent and "q" * 43 not in sent and "L" * 22 not in sent
+    assert path not in sent  # item ids stay on the computer
+
+
+# ── settings cards are unchanged ──────────────────────────────────────────
+
+
+async def test_settings_cards_keep_their_own_ids_and_flow(gate, link, phone_key) -> None:
+    await _request([])
+    out = await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    assert out["status"] == "needs-user"
+    settings_card = [c for c in _sent(link, "mobile.confirm") if not c["confirmId"].startswith("gate:")][-1]
+    assert ":" not in settings_card["confirmId"] and "selectable" not in settings_card
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, settings_card, "approve"))
+    assert _result(link)["state"] == "approved"
+    assert changes.requests.pending() == []
+    assert len(change_gate.requests.pending()) == 1  # the agent's change request still waits
+
+
+# ── Revoke All from the phone ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def shares(monkeypatch):
+    state: dict[str, Any] = {"links": [{"linkId": "a", "title": "Plan A", "active": True},
+                                       {"linkId": "b", "title": "Plan B", "active": True}], "revoked_all": 0}
+
+    async def client() -> object:
+        return object()
+
+    async def list_links(_client: Any) -> list[dict]:
+        return list(state["links"])
+
+    async def revoke_all(_client: Any, device_id: str = "") -> dict:
+        state["revoked_all"] += 1
+        return {"ok": True}
+
+    monkeypatch.setattr(mobile_settings_lists, "_share_client", client)
+    monkeypatch.setattr(share_links, "list_links", list_links)
+    monkeypatch.setattr(share_links, "revoke_all", revoke_all)
+    return state
+
+
+async def test_revoke_all_only_asks_on_a_card(link, phone_key, shares) -> None:
+    await link._mobile_settings.on_action(_action_frame(phone_key, "share.revoke_all"))
+    result = _sent(link, "mobile.settings.action.result")[-1]
+    assert result["state"] == "needs_confirm" and shares["revoked_all"] == 0
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["confirmId"] == result["confirmId"] and card["phoneId"] == PHONE
+    assert card["title"] == mobile_settings.text("settings.cloud.share.revoke-all", "en-US")
+    assert card["body"] == "Revoke all 2 active share links? This can't be undone."
+    assert card["items"] == []
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "approved"
+    assert shares["revoked_all"] == 1
+
+
+async def test_revoke_all_turned_down_revokes_nothing(link, phone_key, shares) -> None:
+    await link._mobile_settings.on_action(_action_frame(phone_key, "share.revoke_all"))
+    card = _sent(link, "mobile.confirm")[-1]
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "reject"))
+    assert shares["revoked_all"] == 0
+
+
+async def test_revoke_all_with_no_link_is_refused(link, phone_key, shares) -> None:
+    shares["links"] = []
+    await link._mobile_settings.on_action(_action_frame(phone_key, "share.revoke_all"))
+    assert _sent(link, "mobile.settings.action.result")[-1]["reason"] == "invalid_value"
+    assert _sent(link, "mobile.confirm") == []
+
+
+async def test_revoke_all_is_a_tier_b_action_in_the_share_group(link, phone_key) -> None:
+    action = mobile_settings.action_by_id("share.revoke_all")
+    assert action is not None and action.tier == "b" and action.card is not None

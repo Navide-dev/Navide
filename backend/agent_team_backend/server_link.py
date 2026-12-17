@@ -6378,6 +6378,14 @@ async def _on_settings_event(event: str, record: dict[str, Any]) -> None:
         await link._mobile_settings.on_settings_event(event, record)  # noqa: SLF001 - same module
 
 
+async def _on_gate_request(request: dict[str, Any]) -> None:
+    """An agent's change request filed or settled: the paired phones' cards
+    follow (mobile_settings.on_gate_event)."""
+    link = _link
+    if link is not None:
+        await link._mobile_settings.on_gate_event(request)  # noqa: SLF001 - same module
+
+
 def _on_ui_settings_changed(_keys: set[str]) -> None:
     """Any write to the settings document, from any thread: phones re-read."""
     link, loop = _link, _listener_loop
@@ -6397,6 +6405,10 @@ async def start() -> None:
 
     if _on_settings_event not in settings_changes.listeners:
         settings_changes.listeners.append(_on_settings_event)
+    from . import change_gate
+
+    if _on_gate_request not in change_gate.request_listeners:
+        change_gate.request_listeners.append(_on_gate_request)
     if _on_ui_settings_changed not in ui_settings.change_listeners:
         ui_settings.change_listeners.append(_on_ui_settings_changed)
     link = ServerLink()
