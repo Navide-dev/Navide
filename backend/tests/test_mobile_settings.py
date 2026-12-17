@@ -757,6 +757,32 @@ async def test_a_card_push_is_retried_after_a_dropped_link(link, phone_key, monk
     assert len(link._mobile_settings.cards) == 1
 
 
+async def test_a_resend_retry_never_follows_the_cards_cleared(link, monkeypatch) -> None:
+    # The resend's first try fails; clear runs during the backoff. The retry
+    # must not put the card back on a phone that was already told it is gone.
+    monkeypatch.setattr(mobile_settings, "PUSH_BACKOFF_S", (0.05,))
+    ms = link._mobile_settings
+    card = _held_card("c-race", PHONE)
+    ms.cards[card.confirm_id] = card
+    first_failed = asyncio.Event()
+    real_carry = link._carry
+
+    async def gated_carry(msg_type: str, payload: dict) -> dict:
+        if msg_type == "mobile.confirm" and not first_failed.is_set():
+            link.sent.append((msg_type, payload))
+            first_failed.set()
+            return {"ok": False, "error": {"code": "LINK_OFFLINE", "message": "x"}}
+        return await real_carry(msg_type, payload)
+
+    monkeypatch.setattr(link, "_carry", gated_carry)
+    resend = asyncio.ensure_future(ms.resend_open())
+    await asyncio.wait_for(first_failed.wait(), 1)
+    await ms.clear(card, "expired")
+    await asyncio.wait_for(resend, 1)
+    verbs = [t for t, _ in link.sent if t.startswith("mobile.confirm")]
+    assert verbs == ["mobile.confirm", "mobile.confirm.cleared"]
+
+
 async def test_a_phone_that_loses_the_race_hears_gone_not_its_own_answer(link, phone_key, monkeypatch) -> None:
     card = await _needs_confirm(link, phone_key)
     approval_id = changes.requests.pending()[0]["approval_id"]
