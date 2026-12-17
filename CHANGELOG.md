@@ -46,6 +46,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Changed
 
+- Navide Cloud account pages moved to cloud.navide.dev; the old teams and developers addresses redirect there.
 - The CLI sign-in copies Navide keeps now live in the macOS Keychain or the Linux secret store in the installed app. They move once, after a read-back check, and the old files go to the Trash. Without secret-tool on Linux they stay in a file only you can read. Windows is unchanged.
 - Codex and Kimi get one folder per account; switching account swaps a link instead of copying sign-in files, and codex or kimi started outside Navide follows the current account.
 - Antigravity quota is always read through agy itself, at most every 30 minutes (Refresh reads it now), and shown per model group; Navide no longer reads Antigravity credentials.
