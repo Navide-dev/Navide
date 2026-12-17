@@ -293,6 +293,9 @@ final class AgentWidgetSync {
 
     /// After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again.
     func start() -> [JSONObject] {
+        // A request or fetch the last connection never answered blocks nothing on this one.
+        keyRequest = nil
+        fetch = nil
         let removes = state.pendingRemoves.keys.sorted().compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
         guard key != nil else { return keyRequestFrame().map { [$0] } ?? [] }
         return removes + [syncFrame()] + (fetchFrame().map { [$0] } ?? [])

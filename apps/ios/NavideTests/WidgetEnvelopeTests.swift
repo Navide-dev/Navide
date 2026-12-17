@@ -466,6 +466,29 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertNil(s.state.newerKeSince)
     }
 
+    func testAReconnectAsksAgainWhateverTheLastConnectionLeftUnanswered() throws {
+        let s = sync(key: heldKey)
+        let r = computer.rotated()
+        let first = s.handle(["type": "mobile.widgets", "cursor": 1, "dataKeyNotice": r.notice()])
+        XCTAssertEqual(first.map { str($0["type"]) }, ["mobile.widgetKey.fetch"])
+        // The connection drops before the relay answers; the next one fetches again.
+        let again = s.start().filter { str($0["type"]) == "mobile.widgetKey.fetch" }
+        XCTAssertEqual(again.count, 1)
+        XCTAssertNotEqual(str(again[0]["reqId"]), str(first[0]["reqId"]))
+        XCTAssertEqual(millis(again[0]["ke"]), 2)
+
+        // The same for a key request to a computer.
+        let fresh = sync()
+        let request = fresh.start()
+        XCTAssertEqual(request.map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        let retry = fresh.start()
+        XCTAssertEqual(retry.map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        XCTAssertNotEqual(str(retry[0]["reqId"]), str(request[0]["reqId"]))
+        // The answer to the old one is no longer taken; the new one is.
+        XCTAssertTrue(fresh.handle(computer.grant(request[0], phoneId: "phone-1")).isEmpty)
+        XCTAssertFalse(fresh.handle(computer.grant(retry[0], phoneId: "phone-1")).isEmpty)
+    }
+
     func testARemovalRefusedDuringARotationGoesAgainAfterAMinute() throws {
         var clock: Int64 = 1_797_000_000_000
         let s = sync(key: heldKey, now: { clock })
