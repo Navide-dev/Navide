@@ -389,6 +389,41 @@ async def test_only_destructive_actions_are_marked_in_the_signed_catalog(link, p
             assert "destructive" not in a
 
 
+async def test_revoke_all_card_is_destructive_and_signed_without_it(link, phone_key, shares) -> None:
+    await link._mobile_settings.on_action(_action_frame(phone_key, "share.revoke_all"))
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["destructive"] is True
+    assert set(card) == {"confirmId", "title", "body", "items", "expiresAt", "phoneId", "destructive"}
+    # _answer_frame signs the digest of title, body, items and expiresAt alone.
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _result(link)["state"] == "approved" and shares["revoked_all"] == 1
+
+
+def test_the_gate_kinds_map_to_destructive_catalog_actions() -> None:
+    for kind, action_id in mobile_gate_cards.KIND_ACTIONS.items():
+        action = mobile_settings.action_by_id(action_id)
+        assert action is not None and action.destructive, kind
+        assert mobile_gate_cards.destructive({"kind": kind}) is True
+    assert mobile_gate_cards.destructive({"kind": "scheduler.delete"}) is False
+    assert mobile_gate_cards.destructive({}) is False
+
+
+async def test_a_gate_card_is_destructive_only_for_a_destructive_kind(gate, link, phone_key) -> None:
+    await _request([])
+    assert "destructive" not in _gate_cards(link)[-1]
+    await _request([], [{"id": "a", "label": "Plan A"}, {"id": "b", "label": "Plan B"}], kind="share.revoke")
+    card = _gate_cards(link)[-1]
+    assert card["destructive"] is True and card["selectable"] is True
+    await link._mobile_settings.on_confirm_answer(_pick_frame(phone_key, card, ["i1"]))
+    assert _result(link)["state"] == "approved"
+
+
+async def test_a_reconnect_sends_the_destructive_mark_again(gate, link, phone_key) -> None:
+    await _request([], kind="share.revoke")
+    [again] = await _reconnect(link)
+    assert again["destructive"] is True
+
+
 # ── a new connection sends the open cards again ───────────────────────────
 
 

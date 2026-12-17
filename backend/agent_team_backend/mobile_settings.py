@@ -1093,6 +1093,9 @@ class Card:
     answering: list[bool] = field(default_factory=list)
     #: Why the relay did not take it, when it did not.
     error: str = ""
+    #: What it runs is a destructive catalog action: the phone shows Approve in
+    #: the warning colour. Display only, never in digest(); sent only when true.
+    destructive: bool = False
     timer: asyncio.Task | None = field(default=None, repr=False)
 
     def digest(self) -> str:
@@ -1106,6 +1109,8 @@ class Card:
             out["selectable"] = True
         if self.phone_id:
             out["phoneId"] = self.phone_id
+        if self.destructive:
+            out["destructive"] = True
         return out
 
 
@@ -1523,7 +1528,7 @@ class MobileSettings:
             body = text("updater.restart-confirm-body", lang, version=state.get("availableVersion", ""))
         card = Card(confirm_id=secrets.token_urlsafe(16), title=title, body=body, items=items,
                     expires_at=int((time.time() + ACTION_CARD_TTL_S) * 1000), action=action, context=ctx,
-                    phone_id=ctx.phone_id)
+                    phone_id=ctx.phone_id, destructive=action.destructive)
         return card if await self._publish(card) else None
 
     # -- cards ---------------------------------------------------------------
@@ -1681,7 +1686,8 @@ class MobileSettings:
                 request, prompt_language(trusted, desktop_language()))
             card = Card(confirm_id=mobile_gate_cards.new_confirm_id(), title=title, body=body, items=items,
                         expires_at=int(float(request.get("expires_at") or time.time()) * 1000),
-                        gate_id=request_id, gate_items=ids)
+                        gate_id=request_id, gate_items=ids,
+                        destructive=mobile_gate_cards.destructive(request))
             await self._publish(card)
             return card
         finally:
