@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "Sprachmodell konnte nicht heruntergeladen werden",
       "ollamaModel": "{name} wird heruntergeladen",
       "ollamaModelDone": "{name} heruntergeladen",
-      "ollamaModelFailed": "{name} konnte nicht heruntergeladen werden"
+      "ollamaModelFailed": "{name} konnte nicht heruntergeladen werden",
+      "appUpdate": "Update wird heruntergeladen",
+      "appUpdateVersion": "v{version} wird heruntergeladen"
     }
   }
 }

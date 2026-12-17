@@ -82,4 +82,16 @@ describe('useProgressIsland', () => {
     a.finish()
     expect(jobs.value.map((job) => job.label)).toEqual(['B', 'C'])
   })
+
+  it('keeps a job’s action, and starts one without it when none is given', async () => {
+    const { progress, useProgressIsland } = await island()
+    const { jobs } = useProgressIsland()
+    const run = vi.fn()
+    progress.start({ label: 'Downloading update', total: 100, percent: true, action: { label: 'View', run } })
+    progress.start({ label: 'B' })
+    expect(jobs.value[0].action?.label).toBe('View')
+    jobs.value[0].action?.run()
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(jobs.value[1]).not.toHaveProperty('action')
+  })
 })

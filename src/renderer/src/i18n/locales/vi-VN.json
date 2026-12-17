@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "Không tải được mô hình giọng nói",
       "ollamaModel": "Đang tải {name}",
       "ollamaModelDone": "Đã tải xong {name}",
-      "ollamaModelFailed": "Không tải được {name}"
+      "ollamaModelFailed": "Không tải được {name}",
+      "appUpdate": "Đang tải bản cập nhật",
+      "appUpdateVersion": "Đang tải v{version}"
     }
   }
 }

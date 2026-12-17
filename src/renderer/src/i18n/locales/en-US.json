@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "Voice model download failed",
       "ollamaModel": "Downloading {name}",
       "ollamaModelDone": "Downloaded {name}",
-      "ollamaModelFailed": "Could not download {name}"
+      "ollamaModelFailed": "Could not download {name}",
+      "appUpdate": "Downloading update",
+      "appUpdateVersion": "Downloading v{version}"
     }
   }
 }

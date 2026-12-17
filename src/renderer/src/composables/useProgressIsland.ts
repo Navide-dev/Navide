@@ -9,11 +9,20 @@ import { readonly, ref } from 'vue'
 //   job.update({ done: 3 })
 //   job.finish({ summary })                        // shown briefly, then gone
 //   job.fail({ summary, details })                 // stays until dismissed
+//
+// A job may carry an `action` (start option): a button on its popover row
+// that takes the user where the job's work can be followed or acted on; and a
+// `hint`: hover text explaining what the job is.
 
 /** How long a finished job's summary stays in the status bar. */
 export const PROGRESS_FINISH_LINGER_MS = 4_000
 
 export type ProgressJobStatus = 'running' | 'done' | 'failed'
+
+export interface ProgressJobAction {
+  label: string
+  run: () => void
+}
 
 export interface ProgressJobState {
   id: number
@@ -27,6 +36,10 @@ export interface ProgressJobState {
   summary?: string
   /** A failed job's reasons, listed in its popover. */
   details: string[]
+  /** A button on the job's popover row. */
+  action?: ProgressJobAction
+  /** Hover text on the job's row, and on the chip while it is the only job running. */
+  hint?: string
 }
 
 export interface ProgressJob {
@@ -55,7 +68,7 @@ function whileRunning(id: number, fn: (job: ProgressJobState) => void): void {
   if (job?.status === 'running') fn(job)
 }
 
-function start(options: { label: string; total?: number; percent?: boolean }): ProgressJob {
+function start(options: { label: string; total?: number; percent?: boolean; action?: ProgressJobAction; hint?: string }): ProgressJob {
   const id = nextId++
   jobs.value.push({
     id,
@@ -65,6 +78,8 @@ function start(options: { label: string; total?: number; percent?: boolean }): P
     percent: options.percent === true,
     status: 'running',
     details: [],
+    ...(options.action ? { action: options.action } : {}),
+    ...(options.hint ? { hint: options.hint } : {}),
   })
   return {
     id,

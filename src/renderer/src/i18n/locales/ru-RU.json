@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "Не удалось загрузить голосовую модель",
       "ollamaModel": "Загрузка {name}",
       "ollamaModelDone": "{name} загружена",
-      "ollamaModelFailed": "Не удалось загрузить {name}"
+      "ollamaModelFailed": "Не удалось загрузить {name}",
+      "appUpdate": "Загрузка обновления",
+      "appUpdateVersion": "Загрузка v{version}"
     }
   }
 }

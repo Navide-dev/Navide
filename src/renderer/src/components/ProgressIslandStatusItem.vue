@@ -41,6 +41,12 @@ const chipText = computed(() => {
 const state = computed<'running' | 'failed' | 'done'>(() =>
   running.value.length ? 'running' : failed.value.length ? 'failed' : 'done')
 
+// The action leads somewhere else (a settings page, a pane), so the popover goes.
+function runAction(run: () => void): void {
+  emit('close')
+  run()
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && props.open) emit('close')
 }
@@ -68,6 +74,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       role="button"
       tabindex="0"
       :aria-label="chipText"
+      :title="running.length === 1 ? running[0].hint : undefined"
       @click="emit('toggle')"
       @keydown.enter="emit('toggle')"
     >
@@ -93,8 +100,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <div class="nv-sbp-line">
               <span v-if="job.status === 'done'" class="nv-sbi-mark nv-sbp-ok" aria-hidden="true">✓</span>
               <span v-else-if="job.status === 'failed'" class="nv-sbi-mark nv-sbp-bad" aria-hidden="true">⚠</span>
-              <span class="nv-sbp-label">{{ job.status === 'running' ? job.label : job.summary }}</span>
+              <span class="nv-sbp-label" :title="job.hint">{{ job.status === 'running' ? job.label : job.summary }}</span>
               <span v-if="job.status === 'running'" class="nv-sbi-count">{{ countText(job) }}</span>
+              <button
+                v-if="job.action"
+                class="nv-btn nv-btn--sm"
+                data-act="action"
+                @click="runAction(job.action.run)"
+              >{{ job.action.label }}</button>
               <button
                 v-if="job.status === 'failed'"
                 class="nv-btn nv-btn--sm"

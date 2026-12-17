@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "음성 모델을 다운로드하지 못했어요",
       "ollamaModel": "{name} 다운로드 중",
       "ollamaModelDone": "{name} 다운로드 완료",
-      "ollamaModelFailed": "{name}을(를) 다운로드하지 못했어요"
+      "ollamaModelFailed": "{name}을(를) 다운로드하지 못했어요",
+      "appUpdate": "업데이트 다운로드 중",
+      "appUpdateVersion": "v{version} 다운로드 중"
     }
   }
 }

@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "Échec du téléchargement du modèle vocal",
       "ollamaModel": "Téléchargement de {name}",
       "ollamaModelDone": "{name} téléchargé",
-      "ollamaModelFailed": "Impossible de télécharger {name}"
+      "ollamaModelFailed": "Impossible de télécharger {name}",
+      "appUpdate": "Téléchargement de la mise à jour",
+      "appUpdateVersion": "Téléchargement de la v{version}"
     }
   }
 }

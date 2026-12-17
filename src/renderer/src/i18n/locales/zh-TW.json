@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "語音模型下載失敗",
       "ollamaModel": "正在下載 {name}",
       "ollamaModelDone": "{name} 下載完成",
-      "ollamaModelFailed": "{name} 沒有下載成功"
+      "ollamaModelFailed": "{name} 沒有下載成功",
+      "appUpdate": "正在下載更新",
+      "appUpdateVersion": "正在下載 v{version}"
     }
   }
 }

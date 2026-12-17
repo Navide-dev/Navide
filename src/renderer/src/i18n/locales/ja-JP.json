@@ -14470,7 +14470,9 @@
       "voiceModelFailed": "音声モデルをダウンロードできませんでした",
       "ollamaModel": "{name} をダウンロード中",
       "ollamaModelDone": "{name} のダウンロードが完了しました",
-      "ollamaModelFailed": "{name} をダウンロードできませんでした"
+      "ollamaModelFailed": "{name} をダウンロードできませんでした",
+      "appUpdate": "アップデートをダウンロード中",
+      "appUpdateVersion": "v{version} をダウンロード中"
     }
   }
 }
