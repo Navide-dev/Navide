@@ -813,7 +813,9 @@ What a computer publishes, `kind` one of `def`, `data`, `removed`:
   the pane that called the tool; an agent cannot set it. The phone shows it on
   the widget's page.
 - `sig` is the publisher's Ed25519 signature (its pairing key, base64url) over
-  `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>\n<agent>`.
+  `navide/widget-sig/v1\n<by>\n<wid>\n<ke>\n<kind>\n<rev>\n<sha256hex(body)>\n<agent>`
+  (`ke` is signed as well as bound in the additional data, so a signature
+  never stands for another epoch's envelope, whoever holds that epoch's `K`).
 
 The phone decrypts, checks `wid` against `id`, checks `sig` with the key it
 pinned when it paired with `by` (or the key a rotation certified for that
@@ -880,7 +882,11 @@ title or any content.
 All frames below need a session. Phone → relay frames carry `reqId` (1–64
 characters, new for every frame) and get `{type:"error", code, reqId}` on
 failure, `code` one of `bad_request`, `unavailable` (the relay could not
-store it; send it again), `desktop_offline` or `not_found`.
+store it; send it again), `desktop_offline`, `not_found`, `signed_out`,
+`rotating` (a key rotation is under way; see "Key rotation") or `stale_key`
+(written for an older key epoch). Every error has this one shape; `stale_key`
+adds `ke` and `dataKeyNotice`: `{type:"error", code:"stale_key", reqId, ke,
+dataKeyNotice}`.
 
 #### The account's keys
 
@@ -1001,8 +1007,11 @@ rotation replaces only `K` and the data key pair.
    minutes; it lapses 10 minutes after the last renewal. While a rotation is
    under way, every write for the old epoch, phone removals included, is
    refused with `rotating`; the writer retries after the change-over. A
-   removal a phone still holds unsent (or that came back `rotating` or
-   `stale_key`) is sealed again after the change-over, under the new `K`
+   rotation can also end without a commit (its lock lapses), so a phone
+   does not wait for one: it sends a removal that came back `rotating`
+   again after 60 seconds while connected, and on every reconnect, under the
+   `K` it holds then. A removal a phone still holds unsent (or that came
+   back `rotating` or `stale_key`) is sealed again after a change-over, under the new `K`
    and its new `wid`, before it is sent: the relay never has to work out a
    new `wid`. A removal the relay stored before `begin` is an envelope like
    any other: the rotating computer sees it as the widget's latest and
@@ -1044,14 +1053,30 @@ rotation replaces only `K` and the data key pair.
    does not count against the account's quota. A commit that does not
    arrive leaves everything as it was; the next computer starts over. After
    the commit, an envelope, value or removal for an old `ke` is refused with
-   `{error:"stale_key", ke, dataKeyNotice}`: a computer reads the new keyring
-   and publishes again, a phone fetches its grant.
+   `{type:"error", code:"stale_key", reqId, ke, dataKeyNotice}`: a computer
+   reads the new keyring and publishes again, a phone fetches its grant
+   (step 6) once the notice checks out.
 6. **Phones change over.** Each remaining phone gets its grant as
    `mobile.widgetKey` (pushed as a widget push when it is not connected, and
-   sent after `mobile.ready` until it syncs with the new epoch), opens `K'`,
-   erases the old `K`, then syncs with `reset:true`. Its widgets keep
+   sent after `mobile.ready` until it syncs with the new epoch). A phone can
+   also ask for it: `{type:"mobile.widgetKey.fetch", reqId, ke}` gets the
+   grant the relay holds for this phone and epoch `ke` (its own `reqId` is
+   still `rotate:<ke>`), or `not_found`, after which the phone asks a paired
+   computer with `mobile.widgetKey.request`. It opens `K'`, erases the old
+   `K`, then syncs from scratch:
+   `{type:"mobile.widgets.sync", reqId, cursor:0, reset:true}`, which the
+   relay answers with `reset:true` and everything.
+
+   A phone learns that a newer epoch exists only from a `dataKeyNotice` whose
+   signature checks out against the `accountSignPub` it holds and whose `ke`
+   is higher than its own (in a `stale_key`, or in `mobile.widgets`, which
+   carries the current `dataKeyNotice`); envelopes, values and data keys of
+   another epoch are dropped and prove nothing, since the relay can write
+   any `ke` on them. That signed notice is what it records, with the time
+   it first saw it, and what makes it fetch its grant. Every successful
+   change-over clears both. Its widgets keep
    showing their last content until then, but not for ever: a phone that
-   has seen a newer `ke` (in an envelope or a `stale_key`) and still
+   has recorded a newer `ke` and still
    holds no grant for it 24 hours
    later shows a notice in place of each agent widget's content saying it
    needs to sync again (wording and look to be approved with a mockup
@@ -1076,13 +1101,15 @@ delay).
 After `mobile.ready` the phone catches up:
 
 `{type:"mobile.widgets.sync", reqId, cursor}` (`cursor` 0 the first time) →
-`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], dataKey}`
+`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], dataKey, dataKeyNotice}`
 with every envelope and value changed after `cursor` (all of them for 0) and
-the new `cursor` to keep. `Envelope` is `{wid, kind, rev, nonce, ct}` and
-`Value` is `{kid, rev, epk, nonce, ct}` exactly as published; `dataKey` is
-present when it changed. A phone whose `cursor` is older than the relay keeps
-`removed` envelopes for gets `{…, reset:true}` and everything, and drops
-what it holds that is not in it.
+the new `cursor` to keep. `Envelope` is `{wid, ke, kind, rev, nonce, ct}` and
+`Value` is `{kid, ke, rev, epk, nonce, ct}` exactly as published (one
+without `ke` is dropped); `dataKey` is present when it changed, and
+`dataKeyNotice` is the account's current one. A phone whose `cursor` is older
+than the relay keeps `removed` envelopes for gets `{…, reset:true}` and
+everything, and drops what it holds that is not in it; a phone asks for the
+same with `reset:true` in its `mobile.widgets.sync` (after a change-over).
 
 Later changes arrive as they happen:
 `{type:"mobile.widgets.changed", cursor, envelopes, values}`. A phone that
