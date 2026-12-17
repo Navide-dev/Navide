@@ -9,8 +9,8 @@ import { dirname, join } from 'node:path'
  * synchronized to iCloud), the Windows Credential Manager (DPAPI) or the
  * Linux Secret Service. Nothing else holds them: not this file, not the
  * backend, not a log. This file keeps only what may be shown: the handle the
- * agent refers to a sign-in by, the site it belongs to, a masked user name and
- * when it was saved and last used. */
+ * agent refers to a sign-in by, the site it belongs to, a masked user name,
+ * the risk level the user gave it and when it was saved and last used. */
 
 export const WEB_CREDENTIAL_SERVICE = 'navide.web-cred'
 export const WEB_CREDENTIALS_FILE = 'web-credentials.json'
@@ -22,12 +22,17 @@ export interface SecretItemStore {
   delete(service: string, account: string): Promise<boolean>
 }
 
+/** Set by the user per sign-in, never guessed from the site. */
+export type WebCredentialRisk = 'normal' | 'high'
+export const WEB_CREDENTIAL_RISKS: readonly WebCredentialRisk[] = ['normal', 'high']
+
 export interface WebCredentialRecord {
   handle: string
   /** Exactly the origin it was saved on (https only). */
   origin: string
   /** For display: never the user name itself. */
   username: string
+  risk: WebCredentialRisk
   savedAt: string
   usedAt?: string
 }
@@ -45,7 +50,7 @@ export class WebCredentialStoreUnavailableError extends Error {
 }
 
 interface Doc {
-  version: 1
+  version: 2
   items: WebCredentialRecord[]
 }
 
@@ -107,9 +112,10 @@ export class WebCredentialStore {
   }
 
   /** Save a sign-in for `origin`; returns its record (with the new handle). */
-  async save(origin: string, secret: WebCredentialSecret): Promise<WebCredentialRecord> {
+  async save(origin: string, secret: WebCredentialSecret, risk: WebCredentialRisk = 'normal'): Promise<WebCredentialRecord> {
     if (!this.available()) throw new WebCredentialStoreUnavailableError()
     if (credentialOrigin(origin) !== origin) throw new Error('not an https origin')
+    if (!WEB_CREDENTIAL_RISKS.includes(risk)) throw new Error('invalid risk level')
     if (secret.password === '' || secret.password.length > MAX_FIELD || secret.username.length > MAX_FIELD) {
       throw new Error('invalid sign-in')
     }
@@ -127,6 +133,7 @@ export class WebCredentialStore {
       handle,
       origin,
       username: maskUsername(secret.username),
+      risk,
       savedAt: this.now().toISOString(),
     }
     const doc = this.read()
@@ -153,6 +160,17 @@ export class WebCredentialStore {
     } catch {
       return null
     }
+  }
+
+  /** Change the risk level of a saved sign-in. */
+  setRisk(handle: string, risk: WebCredentialRisk): boolean {
+    if (!WEB_CREDENTIAL_RISKS.includes(risk)) throw new Error('invalid risk level')
+    const doc = this.read()
+    const item = doc.items.find(entry => entry.handle === handle)
+    if (!item) return false
+    item.risk = risk
+    this.write(doc)
+    return true
   }
 
   markUsed(handle: string): void {
@@ -183,15 +201,24 @@ export class WebCredentialStore {
     try {
       text = readFileSync(this.options.filePath, 'utf-8')
     } catch {
-      return { version: 1, items: [] }
+      return { version: 2, items: [] }
     }
+    let data: { version?: unknown; items?: unknown }
     try {
-      const data = JSON.parse(text) as { items?: unknown }
-      const items = Array.isArray(data.items) ? data.items.filter(isRecord) : []
-      return { version: 1, items }
+      data = JSON.parse(text) as { version?: unknown; items?: unknown }
     } catch {
-      return { version: 1, items: [] }
+      return { version: 2, items: [] }
     }
+    const raw = Array.isArray(data.items) ? data.items : []
+    // Sign-ins saved before risk levels existed are "normal": written back
+    // once, so the file says what the list shows.
+    const migrate = data.version !== 2
+    const items = raw
+      .map(item => (migrate && isObject(item) && item.risk === undefined ? { ...item, risk: 'normal' } : item))
+      .filter(isRecord)
+    const doc: Doc = { version: 2, items }
+    if (migrate && items.length > 0) this.write(doc)
+    return doc
   }
 
   /** Atomic write: sibling tmp + rename, owner-only. */
@@ -204,11 +231,16 @@ export class WebCredentialStore {
   }
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
 function isRecord(value: unknown): value is WebCredentialRecord {
-  if (typeof value !== 'object' || value === null) return false
-  const item = value as Record<string, unknown>
+  if (!isObject(value)) return false
+  const item = value
   return isHandle(item.handle) && typeof item.origin === 'string' && credentialOrigin(item.origin) === item.origin
     && typeof item.username === 'string' && typeof item.savedAt === 'string'
+    && WEB_CREDENTIAL_RISKS.includes(item.risk as WebCredentialRisk)
     && (item.usedAt === undefined || typeof item.usedAt === 'string')
 }
 
