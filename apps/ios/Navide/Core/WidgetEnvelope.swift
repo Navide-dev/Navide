@@ -38,8 +38,8 @@ func widgetUnseal(_ priv: Curve25519.KeyAgreement.PrivateKey, epk: String, nonce
     return widgetOpen(key, nonce: nonce, ct: ct, aad: info)
 }
 
-/// `{wid, kind, rev, nonce, ct}` as published. A `removed` marker the relay
-/// stored for a phone's removal has no `nonce` or `ct`.
+/// `{wid, kind, rev, nonce, ct}` as published. One without `nonce` and `ct`
+/// could have been made by the relay and is never applied.
 struct WidgetEnvelope: Codable, Equatable {
     let wid: String
     let kind: String
@@ -142,6 +142,11 @@ func openWidgetEnvelope(_ e: WidgetEnvelope, key: WidgetContentKey, desktops: [P
           key.hid("widget:" + id) == e.wid else { return .rejected }
     let agent = str(o["agent"]) ?? ""
     guard agent.count <= 80 else { return .rejected }
+    // A removal made on a phone: this phone holds no other phone's key, and
+    // only the account's own devices hold K, which the envelope opened under.
+    if by.hasPrefix("phone:") {
+        return e.kind == "removed" ? .opened(OpenedWidgetEnvelope(id: id, kind: e.kind, body: body, by: by, agent: agent)) : .rejected
+    }
     guard let desktop = desktops.first(where: { $0.deviceId == by }) else { return .unknownComputer(by) }
     guard verifySignature(publicKey: desktop.signingKey, message: widgetSignedMessage(by: by, wid: e.wid, kind: e.kind, rev: e.rev, body: body, agent: agent),
                           signature: sig) else { return .rejected }
@@ -161,9 +166,17 @@ func widgetKeyInfo(phoneId: String, reqId: String) -> String { "navide/widget-ke
 
 func widgetKVInfo(kid: String, rev: Int64) -> String { "navide/widget-kv/v1\n\(kid)\n\(rev)" }
 
-func widgetRemoveMessage(reqId: String, phoneId: String, wid: String, sentAt: Int64) -> [UInt8] {
-    utf8(["navide/mobile-widget-remove/v1", reqId, phoneId, wid, String(sentAt)].joined(separator: "\n"))
+/// The phone's own `removed` envelope, sealed under K and signed with its pairing key.
+func sealWidgetRemoval(id: String, rev: Int64, key: WidgetContentKey, phoneId: String, sign: ([UInt8]) -> String) -> JSONObject? {
+    let wid = key.hid("widget:" + id), by = "phone:" + phoneId, body = "{}"
+    let sig = sign(widgetSignedMessage(by: by, wid: wid, kind: "removed", rev: rev, body: body, agent: ""))
+    guard let payload = try? JSONSerialization.data(withJSONObject: ["id": id, "body": body, "by": by, "agent": "", "sig": sig]),
+          let box = try? AES.GCM.seal(payload, using: key.key, authenticating: Data("navide/widget/v1\n\(wid)\nremoved\n\(rev)".utf8)) else { return nil }
+    return ["wid": wid, "kind": "removed", "rev": rev, "nonce": toBase64Url(Array(box.nonce)), "ct": toBase64Url(Array(box.ciphertext + box.tag))]
 }
+
+/// How far ahead of this phone's clock a `rev` may be.
+let widgetRevAhead: Int64 = 24 * 60 * 60 * 1000
 
 /// What the sync keeps between launches. Nothing in it is secret: hashed ids,
 /// revisions, the cursor, values still sealed, and signed removal frames.
@@ -254,9 +267,12 @@ final class AgentWidgetSync {
         changed()
         guard let key else { return nil }
         let wid = key.hid("widget:" + id)
-        let reqId = newNonce(), sentAt = now()
-        let frame: JSONObject = ["type": "mobile.widget.remove", "reqId": reqId, "wid": wid, "sentAt": sentAt,
-                                 "sig": sign(widgetRemoveMessage(reqId: reqId, phoneId: phoneId, wid: wid, sentAt: sentAt))]
+        let held = ["def", "data", "removed"].compactMap { state.revs["\(wid)/\($0)"] }.max() ?? -1
+        let rev = max(now(), held + 1)
+        guard let envelope = sealWidgetRemoval(id: id, rev: rev, key: key, phoneId: phoneId, sign: sign) else { return nil }
+        state.revs["\(wid)/removed"] = rev
+        let reqId = newNonce()
+        let frame: JSONObject = ["type": "mobile.widget.remove", "reqId": reqId, "envelope": envelope]
         state.pendingRemoves[reqId] = encodeFrame(frame)
         save()
         return frame
@@ -295,7 +311,7 @@ final class AgentWidgetSync {
         if let blob = WidgetDataKeyBlob(json: f["dataKey"]) { state.dataKey = blob }
         let envelopes = ((f["envelopes"] as? [Any]) ?? []).compactMap(WidgetEnvelope.init(json:)).sorted { $0.rev < $1.rev }
         for e in envelopes { applyEnvelope(e, key) }
-        for v in ((f["values"] as? [Any]) ?? []).compactMap(WidgetSealedValue.init(json:)) where v.rev > (state.values[v.kid]?.rev ?? -1) {
+        for v in ((f["values"] as? [Any]) ?? []).compactMap(WidgetSealedValue.init(json:)) where v.rev > (state.values[v.kid]?.rev ?? -1) && v.rev <= now() + widgetRevAhead {
             state.values[v.kid] = v
         }
         writeValues(key)
@@ -305,13 +321,7 @@ final class AgentWidgetSync {
     private func applyEnvelope(_ e: WidgetEnvelope, _ key: WidgetContentKey) {
         let rev = { (kind: String) in self.state.revs["\(e.wid)/\(kind)"] ?? -1 }
         let newest = e.kind == "removed" ? max(rev("def"), rev("data"), rev("removed")) : max(rev(e.kind), rev("removed"))
-        guard e.rev > newest else { return }
-        if e.kind == "removed" && e.ct == nil {
-            // The relay's marker for a removal made on a phone.
-            if let id = state.ids[e.wid] { store.remove(id) }
-            state.revs["\(e.wid)/removed"] = e.rev
-            return
-        }
+        guard e.rev > newest, e.rev <= now() + widgetRevAhead else { return }
         switch openWidgetEnvelope(e, key: key, desktops: desktops()) {
         case .rejected: return
         case .unknownComputer(let by): unknownComputers.insert(by); return

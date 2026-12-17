@@ -143,7 +143,7 @@ final class AgentWidgetTests: XCTestCase {
         store.remove("build-status")
         XCTAssertNil(store.meta("build-status"))
         XCTAssertTrue(HeldAgentWidget.all(store).isEmpty)
-        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("widgets").path).isEmpty)
     }
 
     func testNumbersAreFormattedForTheirKind() {

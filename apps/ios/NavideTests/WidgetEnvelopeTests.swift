@@ -182,34 +182,70 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(held(s).isEmpty)
     }
 
-    func testRemovingOnThePhoneIsSentUntilTheRelayHoldsIt() throws {
+    func testRemovingOnThePhoneIsASignedEnvelopeSentUntilTheRelayHoldsIt() throws {
         let s = sync(key: computer.k)
         _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status"))]])
         let frame = try XCTUnwrap(s.remove("build-status"))
         XCTAssertTrue(held(s).isEmpty)
-        let wid = computer.key.hid("widget:build-status")
-        XCTAssertEqual(str(frame["wid"]), wid)
-        XCTAssertTrue(verifySignature(publicKey: toBase64Url(Ed25519.publicKey(seed: phoneSeed)),
-                                      message: widgetRemoveMessage(reqId: str(frame["reqId"])!, phoneId: "phone-1", wid: wid, sentAt: millis(frame["sentAt"])!),
-                                      signature: str(frame["sig"])!))
+        let e = try XCTUnwrap(WidgetEnvelope(json: frame["envelope"]))
+        XCTAssertEqual(e.wid, computer.key.hid("widget:build-status"))
+        XCTAssertEqual(e.kind, "removed")
+        XCTAssertGreaterThan(e.rev, 1)
+        // What a computer does: open it under K and check the phone's own key.
+        let phone = PairedDesktop(deviceId: "phone:phone-1", deviceName: "", signingKey: toBase64Url(Ed25519.publicKey(seed: phoneSeed)))
+        guard case .opened(let w) = openWidgetEnvelope(e, key: computer.key, desktops: []) else { return XCTFail() }
+        XCTAssertEqual(w.by, "phone:phone-1")
+        XCTAssertTrue(verifySignature(publicKey: phone.signingKey,
+                                      message: widgetSignedMessage(by: w.by, wid: e.wid, kind: "removed", rev: e.rev, body: w.body, agent: w.agent),
+                                      signature: str(((try JSONSerialization.jsonObject(with: Data(widgetOpen(computer.key.key, nonce: e.nonce!, ct: e.ct!,
+                                          aad: "navide/widget/v1\n\(e.wid)\nremoved\n\(e.rev)")!))) as! JSONObject)["sig"])!))
         // Not yet accepted: sent again on the next connection, also after a restart.
         let again = sync(key: computer.k).start()
         XCTAssertEqual(again.map { str($0["type"]) }, ["mobile.widget.remove", "mobile.widgets.sync"])
         XCTAssertEqual(str(again[0]["reqId"]), str(frame["reqId"]))
-        _ = s.handle(["type": "mobile.widget.remove.accepted", "reqId": str(frame["reqId"])!, "wid": wid])
+        _ = s.handle(["type": "mobile.widget.remove.accepted", "reqId": str(frame["reqId"])!, "wid": e.wid])
         XCTAssertEqual(sync(key: computer.k).start().map { str($0["type"]) }, ["mobile.widgets.sync"])
     }
 
-    func testTheRelaysRemovalMarkerAndAResetDropWidgets() throws {
+    func testOnlyRemovalsMadeWithTheKeyRemoveAndNoRevRunsAhead() throws {
+        let s = sync(key: computer.k)
+        let tasks = try fixture("task-list")
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status")),
+            computer.envelope(id: "waiting-panes", kind: "def", rev: 1, body: tasks),
+        ]])
+        let wid = computer.key.hid("widget:waiting-panes")
+        // A marker the relay could have made itself: no ciphertext, so nothing happens and no rev is kept.
+        _ = s.handle(["type": "mobile.widgets.changed", "cursor": 2, "envelopes": [["wid": wid, "kind": "removed", "rev": 9_000_000_000_000_000]]])
+        XCTAssertEqual(held(s), ["build-status", "waiting-panes"])
+        XCTAssertNil(s.state.revs["\(wid)/removed"])
+        // A rev more than a day ahead of the phone's clock is ignored, even sealed and signed.
+        let now: Int64 = 1_797_000_000_000
+        _ = s.handle(["type": "mobile.widgets.changed", "cursor": 3, "envelopes": [computer.envelope(id: "waiting-panes", kind: "removed", rev: now + widgetRevAhead + 1, body: "{}")]])
+        XCTAssertEqual(held(s), ["build-status", "waiting-panes"])
+        // A phone may only remove: a definition "from a phone" is dropped.
+        let other = randomBytes(32)
+        let fake = computer.envelope(id: "build-status", kind: "def", rev: 5, body: tasks, by: "phone:phone-2")
+        _ = s.handle(["type": "mobile.widgets.changed", "cursor": 4, "envelopes": [fake]])
+        XCTAssertEqual(s.store.meta("build-status")?.updatedAt, 1)
+        // Another phone of the account removed it: sealed under K, so it is taken.
+        let removal = try XCTUnwrap(sealWidgetRemoval(id: "waiting-panes", rev: 7, key: computer.key, phoneId: "phone-2",
+                                                      sign: { toBase64Url(Ed25519.sign(seed: other, message: $0)) }))
+        _ = s.handle(["type": "mobile.widgets.changed", "cursor": 5, "envelopes": [removal]])
+        XCTAssertEqual(held(s), ["build-status"])
+        // The same made under another account's K is not.
+        let foreign = try XCTUnwrap(sealWidgetRemoval(id: "build-status", rev: 8, key: WidgetContentKey(randomBytes(32))!, phoneId: "phone-2",
+                                                      sign: { toBase64Url(Ed25519.sign(seed: other, message: $0)) }))
+        _ = s.handle(["type": "mobile.widgets.changed", "cursor": 6, "envelopes": [foreign]])
+        XCTAssertEqual(held(s), ["build-status"])
+    }
+
+    func testAResetDropsWhatIsGoneButNeverRollsBack() throws {
         let s = sync(key: computer.k)
         _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [
             computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status")),
             computer.envelope(id: "waiting-panes", kind: "def", rev: 1, body: try fixture("task-list")),
         ]])
-        XCTAssertEqual(held(s), ["build-status", "waiting-panes"])
-        // Another phone removed it: the relay's marker carries no ciphertext.
-        _ = s.handle(["type": "mobile.widgets.changed", "cursor": 2, "envelopes": [["wid": computer.key.hid("widget:waiting-panes"), "kind": "removed", "rev": 2]]])
-        XCTAssertEqual(held(s), ["build-status"])
         // Too far behind: the relay resends everything, and what is not in it goes.
         _ = s.handle(["type": "mobile.widgets", "cursor": 90, "reset": true, "envelopes": [
             computer.envelope(id: "waiting-panes", kind: "def", rev: 50, body: try fixture("task-list")),
@@ -222,6 +258,16 @@ final class WidgetEnvelopeTests: XCTestCase {
             computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status")),
         ]])
         XCTAssertEqual(held(s), ["waiting-panes"])
+    }
+
+    func testAWidgetNamedLikeAStoreFileCannotOverwriteIt() throws {
+        let store = AgentWidgetStore(directory: dir)
+        store.saveKVValues(["ci/main": ["state": "Passing"]])
+        var def = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try fixture("build-status").utf8)) as? JSONObject)
+        def["id"] = "kv-values"
+        XCTAssertTrue(store.save(try JSONSerialization.data(withJSONObject: def)))
+        XCTAssertEqual(store.kvValue("kv:ci/main")?["state"], .string("Passing"))
+        XCTAssertEqual(HeldAgentWidget.all(store).map(\.id), ["kv-values"])
     }
 
     func testNothingIsAppliedBeforeThePhoneHasTheKey() throws {

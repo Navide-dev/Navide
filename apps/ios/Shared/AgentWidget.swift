@@ -357,15 +357,18 @@ struct AgentWidgetStore {
         self.directory = directory
     }
 
-    private func file(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).json") }
-    private func metaFile(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).meta") }
-    private func dataFile(_ id: String) -> URL? { directory?.appendingPathComponent("\(id).data") }
+    /// Each widget's files live in a folder of their own, apart from the store's
+    /// other files: any id that fits the pattern is valid, `kv-values` too.
+    private var widgetsDirectory: URL? { directory?.appendingPathComponent("widgets", isDirectory: true) }
+    private func file(_ id: String) -> URL? { widgetsDirectory?.appendingPathComponent("\(id).json") }
+    private func metaFile(_ id: String) -> URL? { widgetsDirectory?.appendingPathComponent("\(id).meta") }
+    private func dataFile(_ id: String) -> URL? { widgetsDirectory?.appendingPathComponent("\(id).data") }
     private var kvFile: URL? { directory?.appendingPathComponent("kv-values.json") }
 
     /// Every widget held, in title order, with how each parsed.
     func all() -> [AgentWidgetParse] {
-        guard let directory, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
-        return names.filter { $0.hasSuffix(".json") && $0 != "kv-values.json" }.sorted()
+        guard let directory = widgetsDirectory, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
+        return names.filter { $0.hasSuffix(".json") }.sorted()
             .compactMap { name in (try? Data(contentsOf: directory.appendingPathComponent(name))).map { withData($0, String(name.dropLast(5))) } }
             .map(parseAgentWidget)
     }
@@ -387,7 +390,7 @@ struct AgentWidgetStore {
     /// Keeps a widget's latest data update (the JSON text of its `data` object);
     /// a newer definition replaces it.
     func saveData(_ id: String, _ data: Data) {
-        guard let directory, let url = dataFile(id) else { return }
+        guard let directory = widgetsDirectory, let url = dataFile(id) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
@@ -408,7 +411,7 @@ struct AgentWidgetStore {
         case .needsUpdate(let i, _): id = i
         case .invalid: return false
         }
-        guard let directory, let url = file(id) else { return false }
+        guard let directory = widgetsDirectory, let url = file(id) else { return false }
         let exists = FileManager.default.fileExists(atPath: url.path)
         if !exists && all().count >= AgentWidgetLimits.widgetsPerAccount { return false }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
