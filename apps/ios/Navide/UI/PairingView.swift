@@ -62,6 +62,7 @@ struct PairingView: View {
         .onAppear {
             #if DEBUG
             if LaunchOptions.pairDemo, model.demo != nil, step == .start { begin(mockOffer) }
+            if let offer = LaunchOptions.pairOffer, step == .start { begin(offer) }
             #endif
             takeLink()
         }

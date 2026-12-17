@@ -78,6 +78,9 @@ struct SettingsView: View {
         }
         .navigationTitle(L("tabs_settings"))
         .onAppear(perform: loadMissing)
+        #if DEBUG
+        .onAppear { if LaunchOptions.unpair { LaunchOptions.unpair = false; model.unpairFromPhone() } }
+        #endif
         .onChange(of: model.connection) { _, _ in loadMissing() }
         #if DEBUG
         .onChange(of: model.settings.isEmpty) { _, empty in
@@ -86,11 +89,18 @@ struct SettingsView: View {
                 let parts = set.split(separator: "=", maxSplits: 1).map(String.init)
                 if parts.count == 2, let n = Int64(parts[1]) { model.setSetting(d, id: parts[0], value: .int(n)) }
             }
+            if let set = LaunchOptions.set {
+                let parts = set.split(separator: "=", maxSplits: 1).map(String.init)
+                if parts.count == 2 {
+                    if let b = Bool(parts[1]) { model.setSetting(d, id: parts[0], value: .bool(b)) }
+                    else if let n = Int64(parts[1]) { model.setSetting(d, id: parts[0], value: .int(n)) }
+                }
+            }
             if let target = LaunchOptions.demoShare, model.demo != nil { model.createShareLink(d, target: target) }
             debugSection = LaunchOptions.settingsSection
         }
         .onChange(of: model.confirms.count) { _, _ in
-            if LaunchOptions.demoApprove, model.demo != nil, let card = model.confirms.first { model.answerConfirm(card, .approve) }
+            if LaunchOptions.demoApprove, let card = model.confirms.first { model.answerConfirm(card, .approve) }
         }
         .navigationDestination(isPresented: Binding(get: { debugSection != nil }, set: { if !$0 { debugSection = nil } })) {
             if let d = model.credential?.desktops.first?.deviceId, let s = debugSection {

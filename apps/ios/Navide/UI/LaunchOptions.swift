@@ -14,9 +14,14 @@ import Foundation
 /// `-NavideSettingsList <id>` opens that list setting inside it,
 /// `-NavideDemoSet <id>=<number>` changes that setting once the settings are loaded (demo computer only).
 /// `-NavideDemoShare <choice>` asks the demo computer for a share link to that choice once the settings are loaded,
-/// `-NavideDemoApprove YES` approves the demo computer's cards as they open,
+/// `-NavideDemoApprove YES` approves the cards as they open (any computer),
 /// `-NavideLinkConnect YES` chooses Connect on that link's confirm screen (demo computer only),
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
+/// For end-to-end runs against a real relay (any transport):
+/// `-NavidePairOffer <url>` pairs with that navide://pair link as a scan would (digits shown, nothing typed),
+/// `-NavideBadProof YES` signs the code proof with a wrong code, so the computer refuses it,
+/// `-NavideSet <id>=<true|false|number>` changes that setting once the settings are loaded,
+/// `-NavideUnpair YES` unpairs from the phone once the settings tab appears.
 /// Compiled into debug builds only: a release build contains none of this, nor any code that reads it.
 #if DEBUG
 enum LaunchOptions {
@@ -33,6 +38,10 @@ enum LaunchOptions {
     static let demoApprove = defaults.bool(forKey: "NavideDemoApprove")
     static let linkConnect = defaults.bool(forKey: "NavideLinkConnect")
     static let pairLink = defaults.string(forKey: "NavidePairLink").flatMap(URL.init(string:))
+    static let pairOffer = defaults.string(forKey: "NavidePairOffer").flatMap(parseOffer)
+    static let badProof = defaults.bool(forKey: "NavideBadProof")
+    static let set = defaults.string(forKey: "NavideSet")
+    static var unpair = defaults.bool(forKey: "NavideUnpair")
     static let tab: Tab? = {
         switch defaults.string(forKey: "NavideTab") {
         case "notifications": return .notifications

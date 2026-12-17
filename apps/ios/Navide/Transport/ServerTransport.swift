@@ -90,10 +90,14 @@ final class ServerTransport: Transport {
             }
         }
         ws.resume()
+        var proofCode = offer.code
+        #if DEBUG
+        if LaunchOptions.badProof { proofCode = String(offer.code.reversed()) == offer.code ? "000000" : String(offer.code.reversed()) }
+        #endif
         let redeem = encodeFrame([
             "type": "mobile.pair.redeem",
             "codeHash": codeHash(offer.code),
-            "proof": codeProof(code: offer.code, phoneKey: keys.publicKey, phoneNonce: phoneNonce),
+            "proof": codeProof(code: proofCode, phoneKey: keys.publicKey, phoneNonce: phoneNonce),
             "desktopId": offer.desktopId,
             "phoneKey": keys.publicKey,
             "phoneNonce": phoneNonce,
