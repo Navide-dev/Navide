@@ -59,23 +59,47 @@ struct SettingResultLine: View {
 struct ConfirmCardView: View {
     @Environment(AppModel.self) private var model
     let card: ConfirmCard
+    /// Items the user unticked on a selectable card; every item starts ticked.
+    @State private var unticked: Set<String> = []
 
     var body: some View {
         let result = model.settingResults[card.confirmId]
         let sending = result?.state == "pending"
+        let picked = card.items.map(\.value).filter { !unticked.contains($0) }
         VStack(alignment: .leading, spacing: 8) {
             Text(card.title).font(.headline)
             if !card.body.isEmpty { Text(card.body).font(.subheadline).foregroundStyle(.secondary) }
             ForEach(Array(card.items.enumerated()), id: \.offset) { _, item in
-                Text(item.label).font(.subheadline)
+                if card.selectable {
+                    let on = !unticked.contains(item.value)
+                    Button {
+                        if on { unticked.insert(item.value) } else { unticked.remove(item.value) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(on ? Color.accentColor : .secondary)
+                            Text(item.label).font(.subheadline).foregroundStyle(on ? .primary : .secondary).strikethrough(!on)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                } else {
+                    Text(item.label).font(.subheadline)
+                }
             }
             HStack {
                 Button(L("settings_confirm_reject")) { model.answerConfirm(card, .reject) }
                     .buttonStyle(.bordered)
-                Button(L("settings_confirm_approve")) { model.answerConfirm(card, .approve) }
-                    .buttonStyle(.borderedProminent)
+                Button(unticked.isEmpty ? L("settings_confirm_approve") : L("settings_confirm_approveSome", String(picked.count))) {
+                    model.answerConfirm(card, .approve, selected: unticked.isEmpty ? nil : picked)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!card.canApprove(unticked: unticked))
             }
             .disabled(sending)
+            if card.selectable && !unticked.isEmpty {
+                Text(L(picked.isEmpty ? "settings_confirm_pickOne" : "settings_confirm_untickedSkipped")).font(.footnote).foregroundStyle(.secondary)
+            }
             if let r = result { SettingResultLine(result: r) }
         }
         .padding(.vertical, 4)
@@ -176,7 +200,7 @@ struct SettingRowView: View {
                 ShareChoicesView(deviceId: deviceId, item: item)
             }
         case .action:
-            Button(item.label) {
+            Button(item.label, role: item.destructive ? .destructive : nil) {
                 if item.confirmText != nil { confirming = true } else { model.runAction(deviceId, actionId: item.actionId ?? "") }
             }
             .confirmationDialog(item.confirmText ?? "", isPresented: $confirming, titleVisibility: .visible) {
@@ -346,7 +370,7 @@ struct SettingRowEditor: View {
                     Section {
                         ForEach(Array(row.actions.enumerated()), id: \.offset) { _, a in
                             VStack(alignment: .leading, spacing: 4) {
-                                Button(a.label) {
+                                Button(a.label, role: a.destructive ? .destructive : nil) {
                                     if a.confirmText != nil { confirming = a } else { model.runAction(deviceId, actionId: a.actionId, rowId: rowId) }
                                 }
                                 if let r = model.settingResults[settingKey(deviceId, a.actionId, rowId)] { SettingResultLine(result: r) }
