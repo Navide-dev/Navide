@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // with `mobile.account.*` frames on its relay session.
 
 /** Where a forgotten Navide Cloud password is reset. */
-const val PASSWORD_RESET_URL = "https://developers.navide.dev/account/reset"
+const val PASSWORD_RESET_URL = "https://cloud.navide.dev/account/reset"
 
 /** Why a call to Navide Cloud did not go through. */
 enum class CloudError {
