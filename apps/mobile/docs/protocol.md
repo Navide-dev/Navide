@@ -582,6 +582,365 @@ Not on the phone: editor, layout, keybindings, terminal, analyzer, MCP and
 skills installs, memory, Navide plugin limits, session archive, experimental,
 update channel.
 
+## Agent widgets (v2, draft)
+
+An agent on the computer describes a home-screen widget as data; the phone
+draws it with its own native views (WidgetKit on iOS, Glance on Android). The
+phone never runs code, loads a URL or opens a web page for a widget. Anything
+it does not recognise it leaves out. This section is the widget format and the
+envelope it travels in; the frames that carry it, the account store and the
+key-value store are written up separately and only refer to this.
+
+The JSON Schema is `widget.schema.json` beside this file; examples are in
+`widget-fixtures/valid` and `widget-fixtures/invalid`. Every producer and
+renderer checks against both the schema and the limits below.
+
+### Definition
+
+```
+{v:1, id, title, layouts:{small?, medium?, lockRect?}, data?, dataRef?, timeline?, tap?}
+```
+
+- `v` is the format version, `1`. A phone that knows only lower versions
+  draws "Update Navide to show this widget" (zh-TW 「請更新 Navide 才能顯示這個小工具」)
+  instead of the layout.
+- `id` matches `^[a-z0-9][a-z0-9-]{0,39}$`, unique per account. Publishing
+  the same `id` again replaces the widget.
+- `title` (1–40 characters) names the widget where the user picks one.
+- `layouts` has at least one of `small` (iOS `systemSmall`, Android about 2×2
+  cells), `medium` (`systemMedium`, about 4×2) and `lockRect` (iOS
+  `accessoryRectangular`; Android has no lock-screen widgets and ignores it).
+  Each is a node tree. A size with no layout is not offered for that widget;
+  a widget placed at a size it later loses shows "Not available in this size"
+  (zh-TW 「這個尺寸沒有可顯示的內容」).
+- `data` is any JSON object the layouts bind to.
+- `dataRef` is `"kv:<key>"`, `<key>` matching `^[a-z0-9][a-z0-9._/-]{0,63}$`:
+  the widget reads its data from that key in the user's cloud key-value store
+  and falls back to `data` while nothing has been read.
+- `timeline` is up to 24 entries `{at, data}` (`at` in ms, strictly
+  increasing). The data in force is that of the last entry whose `at` has
+  passed, else the key-value value, else `data`. It lets a widget change on
+  its own (countdowns, a day's schedule) while the computer is off.
+- `tap` is where the whole widget leads (below); without it, the widget opens
+  its own page in the app.
+
+Data replaces, never merges: an update sends the whole `data` object.
+
+### Nodes
+
+Every node is `{type, …}`. An unknown `type` is left out with its children;
+an unknown field is ignored. A node whose bound value is missing or of the
+wrong type is left out.
+
+| type | fields | notes |
+|---|---|---|
+| `vstack`, `hstack`, `zstack` | `children` (1–12 nodes), `spacing` `none`/`s`/`m`/`l`, `align` `start`/`center`/`end` | `zstack` children are layered, first at the back |
+| `spacer` | — | takes the free space along its stack |
+| `divider` | — | thin line across its stack |
+| `text` | `text` or `bind`, `style`, `color`, `lines` 1–3, `align` | plain text, never turned into links |
+| `number` | `value` or `bind`, `format` `plain`/`percent`/`compact`/`duration`, `decimals` 0–2, `unit` (≤ 8 characters), `style`, `color` | `percent` takes 0–1; `duration` takes seconds; formatted in the phone's language |
+| `icon` | `name`, `size` `s`/`m`/`l`, `color` | `name` from the icon set below |
+| `badge` | `text` or `bind`, `color` | short label in a filled capsule |
+| `progress` | `value` or `bind` (0–1, clamped), `variant` `linear`/`circular`, `color` | |
+| `gauge` | `value` or `bind`, `min` (default 0), `max` (default 1), `label` (≤ 8 characters), `color` | circular; `min < max` |
+| `chart` | `kind` `line`/`bar`, `values` or `bind` (2–30 numbers), `min`, `max`, `color` | axes and labels are not drawn; `min`/`max` default to the data's, except that bars start at 0 unless a value is below it |
+| `list` | `bind` (an array), `item` (one node), `max` 1–10 | `item` binds with `@` to the row; rows that do not fit are dropped |
+
+`style` is one of `title`, `headline`, `body`, `caption`, `footnote`, in the
+phone's system font at the user's text size. `align` on `text` is
+`start`/`center`/`end`.
+
+`color` is a palette name, never a colour value: `default`, `secondary`,
+`accent`, `success`, `warning`, `danger`. Each platform maps them to its own
+light, dark, tinted (iOS) and dynamic (Android 12+) colours. On the lock
+screen every colour draws in the system's single tint.
+
+### Binding
+
+`bind` is a path into the data in force: `$` then up to 6 steps, each
+`.name` (`[A-Za-z_][A-Za-z0-9_]{0,39}`) or `[n]` (0–99), e.g.
+`$.build.steps[0].label`. Inside a `list` item the root is the row, written
+`@` (`@.name`). Nothing else: no expressions, filters or functions.
+
+### Icons
+
+| name | iOS SF Symbol | Android Material Symbol |
+|---|---|---|
+| `check` | `checkmark.circle` | `check_circle` |
+| `cross` | `xmark.circle` | `cancel` |
+| `warning` | `exclamationmark.triangle` | `warning` |
+| `info` | `info.circle` | `info` |
+| `clock` | `clock` | `schedule` |
+| `calendar` | `calendar` | `calendar_today` |
+| `bolt` | `bolt` | `bolt` |
+| `flame` | `flame` | `local_fire_department` |
+| `star` | `star` | `star` |
+| `heart` | `heart` | `favorite` |
+| `bell` | `bell` | `notifications` |
+| `chart` | `chart.bar` | `bar_chart` |
+| `list` | `list.bullet` | `list` |
+| `terminal` | `terminal` | `terminal` |
+| `cloud` | `cloud` | `cloud` |
+| `download` | `arrow.down.circle` | `download` |
+| `upload` | `arrow.up.circle` | `upload` |
+| `play` | `play.circle` | `play_circle` |
+| `pause` | `pause.circle` | `pause_circle` |
+| `stop` | `stop.circle` | `stop_circle` |
+| `person` | `person` | `person` |
+| `folder` | `folder` | `folder` |
+| `cpu` | `cpu` | `memory` |
+| `battery` | `battery.75percent` | `battery_5_bar` |
+
+A name outside the set is a validation error at the producer; a phone that
+meets one anyway leaves the icon out.
+
+### Tap
+
+`tap` is `{route}`, where `route` is one of:
+
+- `navide://panes`: the panes tab;
+- `navide://pane/<paneKey>`: one pane, as the existing widgets open it;
+- `navide://notifications`: the notifications tab;
+- `navide://widget/<id>`: the widget's own page (title, the computer and
+  agent that made it, when it was updated, a Remove button).
+
+Anything else is refused at the producer and treated as absent on the phone.
+Taps never run anything on their own; actions that change something are not
+in v1.
+
+### Limits
+
+Checked by the computer before it publishes and again by the phone, which
+draws nothing for a widget over any of them:
+
+- definition JSON (UTF-8, as sent) at most 32 KiB, `data` at most 16 KiB,
+  `timeline` at most 24 entries and 32 KiB;
+- per layout at most 50 nodes and 6 levels of nesting;
+- strings at most 200 characters (`title` 40, `unit` 8, `label` 8), no
+  control characters except `\n`;
+- `list` at most 10 rows, `chart` at most 30 values;
+- at most 50 widgets held on a phone, whatever the account's quota.
+
+The computer also refuses a definition or data that its credential scan
+flags (a key, a token, a password). The refusal codes it gives the agent are
+`too_large`, `too_many_nodes`, `too_deep`, `bad_node`, `bad_bind`, `bad_icon`,
+`bad_color`, `bad_route`, `secret_found` and `quota_full` (below).
+
+### Quota
+
+Widgets and the key-value store cost nothing in v1: there is no purchase in
+the apps and no payment of any kind. Room beyond the free quota will later
+come with a Navide Cloud subscription, as one account-wide quota however it
+was bought.
+
+Every account has a free quota. Its numbers are settings on the server, not
+constants: the computer and the phone read the account's current values from
+the server and never build them in, and the server may raise them at any
+time. The values at launch:
+
+| setting | at launch |
+|---|---|
+| stored size: every widget's latest `def` and `data` envelope and every key-value value, counted as ciphertext (`ct`) bytes | 5 MB |
+| widgets | 10 |
+| writes (publish, data update, remove, key-value write), all writers together | 30 per minute |
+
+A write over any of them is refused and nothing is stored: the computer tells
+the agent `quota_full` with `which` one of `storage`, `widgets`, `writes`,
+and the user is told on the computer and the phone that the quota is full and
+how to get more room. A refused write never deletes or shortens anything:
+every widget already stored keeps showing its last content, and a write that
+fits goes through as before. A removal always goes through, quota or not.
+
+### Envelope
+
+The relay and the account store carry widgets end-to-end encrypted. `K` is
+the account's widget content key (32 bytes, AES-256-GCM), held only on the
+user's computers and phones; a phone receives it from a computer it is paired
+with, over the paired session.
+
+Widget ids and key-value keys are names an agent chose and may say what a
+widget is about, so they never leave the user's devices in the clear. Outside
+a ciphertext every one is replaced by its hashed id:
+
+```
+hid(name) = base64url(HMAC-SHA256(Kid, name))
+Kid       = HKDF-SHA256(K, salt empty, info "navide/widget-id/v1", 32 bytes)
+```
+
+where `name` is `widget:<id>` for a widget and `kv:<key>` for a key-value
+key. The relay, the account store and the key-value store only ever see
+`hid` values, sizes and times.
+
+What a computer publishes, `kind` one of `def`, `data`, `removed`:
+
+```
+{wid, kind, rev, nonce, ct}
+```
+
+- `wid` is `hid("widget:<id>")`.
+- `rev` never goes back for a widget (at least the computer's clock in ms);
+  the phone ignores a `rev` not higher than the one it holds.
+- `ct` is AES-256-GCM under `K` with the 12-byte random `nonce`, over the
+  JSON text of `{id, body, by, agent, sig}`, with additional data
+  `navide/widget/v1\n<wid>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
+- `id` is the widget id in the clear; the phone drops the envelope unless
+  `hid("widget:<id>")` equals `wid`.
+- `body` is the definition (`def`), `{data}` (`data`) or `{}` (`removed`),
+  as JSON text.
+- `by` is the publishing computer's `deviceId`.
+- `agent` names the pane and CLI that published it, as `<pane> · <cli>`
+  (at most 80 characters; `""` when unknown). The computer fills it in from
+  the pane that called the tool; an agent cannot set it. The phone shows it on
+  the widget's page.
+- `sig` is the computer's Ed25519 signature (the pairing key, base64url) over
+  `navide/widget-sig/v1\n<by>\n<wid>\n<kind>\n<rev>\n<sha256hex(body)>\n<agent>`.
+
+The phone decrypts, checks `wid` against `id`, checks `sig` with the key it
+pinned when it paired with `by`, and only then parses `body`. A widget signed
+by a computer it has not paired with shows "Pair with this computer to show
+this widget" (zh-TW 「請先配對這台電腦才能顯示這個小工具」).
+
+Key-value values written by others (cloud agents, schedules, other systems
+with a write token) are sealed to the account's data public key instead: an
+X25519 key pair whose private half travels encrypted under `K`.
+
+```
+{kid, rev, epk, nonce, ct}
+```
+
+- `kid` is `hid("kv:<key>")`. A writer never holds `K`: when the user makes a
+  write token on a computer, the computer works out the `kid` of each key the
+  token may write and binds them into the token's permission, and hands the
+  writer the `kid` values with the data public key. The store refuses a write
+  to a `kid` the token does not hold.
+- `epk` is a fresh X25519 public key; the AES-256-GCM key is
+  HKDF-SHA256(X25519(epk, data private key), salt empty, info
+  `navide/widget-kv/v1\n<kid>\n<rev>`), with the same text as additional
+  data; `ct` covers the value's JSON text.
+- The phone finds a widget's value by `hid` of its `dataRef`. A writer can
+  write but never read, so a value is replaced whole. Values are data, never
+  layouts, and are checked against the `data` limits.
+
+`widget.schema.json` describes the definition, which travels only inside
+`ct`; it holds the clear `id` and is unchanged by this.
+
+### Frames
+
+Widgets belong to the user's Navide Cloud account, not to one pairing: every
+computer and phone of the account publishes into, and reads from, one store
+of envelopes. The user signs in to Navide Cloud on the phone itself, and the
+phone connects to the relay as that account; which account a phone belongs to
+comes from that sign-in, never from the computers it is paired with. A phone
+that is not signed in has no widget store: the widget frames below are
+refused with `{type:"error", code:"signed_out", reqId}`. Signing in gives the
+relay nothing to read: K still comes only from a paired computer of the same
+account (below). The relay keeps, per account, the latest `def` and `data`
+envelope of each `wid` (a `removed` envelope replaces both and is kept 30
+days), the key-value values by `kid`, and an account `cursor` that goes up by
+one with every change. It forwards a change at once to every connected
+device of the account and pushes the others. It never sees an id, a key, a
+title or any content.
+
+All frames below need a session. Phone → relay frames carry `reqId` (1–64
+characters, new for every frame) and get `{type:"error", code, reqId}` on
+failure, `code` one of `bad_request`, `unavailable` (the relay could not
+store it; send it again), `desktop_offline` or `not_found`.
+
+#### The account's keys
+
+`K` and the data key pair never leave the user's devices unencrypted. The
+relay only stores and hands out the two blobs that hold them:
+
+- `dataKey`: the data private key as AES-256-GCM under `K`, with the data
+  public key in the clear, `{pub, nonce, ct}` (additional data
+  `navide/widget-datakey/v1\n<pub>`). Writers are given `pub`.
+- `recovery`: `K` wrapped with the recovery code (Argon2id, then AES-256-GCM),
+  `{salt, params, nonce, ct}`. Only a computer reads or replaces it.
+
+A phone gets `K` from a computer it is paired with. It makes an X25519 key
+pair for this and asks:
+
+`{type:"mobile.widgetKey.request", reqId, deviceId, xpub, sentAt, sig}`, `sig`
+the phone's pairing-key signature over
+`navide/mobile-widget-key/v1\n<reqId>\n<phoneId>\n<deviceId>\n<xpub>\n<sentAt>`.
+The relay forwards it to that computer (`desktop_offline` if it is not
+connected). The computer checks the signature as for any signed frame and
+answers through the relay:
+
+`{type:"mobile.widgetKey", reqId, deviceId, epk, nonce, ct, sig}`, where `ct`
+is `K` under HKDF-SHA256(X25519(epk, xpub's private half), salt empty, info
+`navide/widget-key/v1\n<phoneId>\n<reqId>`) with the same text as additional
+data, and `sig` the computer's
+pairing-key signature over
+`navide/mobile-widget-key-grant/v1\n<deviceId>\n<phoneId>\n<reqId>\n<xpub>\n<epk>\n<sha256hex(nonce + ct)>`.
+The phone checks `sig` with the key it pinned at pairing, opens `K`, keeps it
+in the Keychain (Android Keystore) and forgets the X25519 private half. An
+account with no `K` yet answers `{type:"error", code:"not_found", reqId}`:
+there are no widgets.
+
+#### Reading
+
+After `mobile.ready` the phone catches up:
+
+`{type:"mobile.widgets.sync", reqId, cursor}` (`cursor` 0 the first time) →
+`{type:"mobile.widgets", reqId, cursor, envelopes:[Envelope], values:[Value], dataKey}`
+with every envelope and value changed after `cursor` (all of them for 0) and
+the new `cursor` to keep. `Envelope` is `{wid, kind, rev, nonce, ct}` and
+`Value` is `{kid, rev, epk, nonce, ct}` exactly as published; `dataKey` is
+present when it changed. A phone whose `cursor` is older than the relay keeps
+`removed` envelopes for gets `{…, reset:true}` and everything, and drops
+what it holds that is not in it.
+
+Later changes arrive as they happen:
+`{type:"mobile.widgets.changed", cursor, envelopes, values}`. A phone that
+sees a `cursor` more than one past its own syncs instead of applying it.
+Nothing needs an ack: the cursor is the receipt.
+
+#### Removing from the phone
+
+`{type:"mobile.widget.remove", reqId, wid, sentAt, sig}`, `sig` the phone's
+pairing-key signature over
+`navide/mobile-widget-remove/v1\n<reqId>\n<phoneId>\n<wid>\n<sentAt>`.
+The relay stores a `removed` marker for `wid`, `{wid, kind:"removed", rev}`
+with no `nonce` or `ct` (it always goes through, quota or not), answers `{type:"mobile.widget.remove.accepted", reqId, wid}` once it
+is stored, forwards the change to the account's other phones, and sends the
+frame, stamped with `phoneId`, to every computer of the account, again on each
+reconnect until the computer answers `widget.removed.ack {reqId}` (kept 30
+days). A computer that holds that widget tells the agent it was removed. As
+for unpairing, only `accepted` proves the removal arrived; the phone keeps
+the frame and sends it again otherwise.
+Phones take that marker as it comes: the relay can already withhold any
+widget, so trusting its removals gives it nothing new.
+
+#### Publishing from a computer
+
+`{type:"widget.put", reqId, envelope}` → `{type:"widget.put.result", reqId, cursor}`
+or `{type:"error", code:"quota_full", which, reqId}`. A `rev` not higher than
+the stored one for that `wid` and `kind` is answered with the stored
+`cursor` and changes nothing.
+`{type:"widget.kv.put", reqId, value}` and `{type:"widget.keys.put", reqId, dataKey?, recovery?}`
+work the same way; `widget.keys.get` returns both blobs.
+
+Writers other than the user's devices write `Value`s over HTTPS with a write
+token (see the server's own documentation); the relay forwards them like any
+other change.
+
+#### Quota and push
+
+`{type:"mobile.widgets.quota", limits:{storageBytes, widgets, writesPerMinute}, used:{storageBytes, widgets}}`
+arrives after `mobile.ready` and on change, on the phone and the computer
+(`widget.quota`), so neither builds the numbers in. When a write is refused
+for the quota the relay also sends `{type:"mobile.widgets.quotaFull", which}`
+to the account's phones (pushed when offline, at most once a day per `which`).
+
+A phone registers its WidgetKit push token beside its notification token:
+`mobile.push.register` may carry `widgetPushToken` (iOS 26 and later). When a
+change arrives for a phone that is not connected, the relay sends a widget
+push (iOS: `apns-push-type: widgets`, `{"aps":{"content-changed":true}}`;
+Android: an FCM data message `{kind:"widgets"}`), at most one per phone per
+minute; the phone wakes, syncs and reloads its widgets. Push carries nothing
+else.
+
 ## Not in v1
 
 Push notifications, dispatching work, answering prompts, and pane output.
