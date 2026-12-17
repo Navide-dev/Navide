@@ -23,6 +23,7 @@ import dev.navide.mobile.connection.DispatchRequest
 import dev.navide.mobile.connection.DispatchState
 import dev.navide.mobile.connection.MockTransport
 import dev.navide.mobile.connection.PairSession
+import dev.navide.mobile.connection.ServerTransport
 import dev.navide.mobile.connection.TransportEvent
 import dev.navide.mobile.connection.createTransport
 import dev.navide.mobile.crypto.newNonce
@@ -60,8 +61,9 @@ import dev.navide.mobile.unpair.Unpairer
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.FakeWidgetRelay
 import dev.navide.mobile.widgets.HeldAgentWidget
-import dev.navide.mobile.widgets.ServerWidgetRelay
+import dev.navide.mobile.widgets.NoWidgetRelay
 import dev.navide.mobile.widgets.WidgetRelay
+import dev.navide.mobile.widgets.WidgetRelayEvent
 import dev.navide.mobile.widgets.WidgetSyncController
 import dev.navide.mobile.widgets.WidgetSyncStatus
 import dev.navide.mobile.widgets.WidgetTicker
@@ -174,8 +176,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** The widget sync and the relay it talks to run here, one step at a time. */
     private val widgetIo = Dispatchers.IO.limitedParallelism(1)
 
-    /** The demo computer's stand-in relay in debug builds; the real one is not finished yet. */
-    private val widgetRelay: WidgetRelay = if (BuildConfig.DEBUG && demo != null) FakeWidgetRelay() else ServerWidgetRelay()
+    /** The widget and account frames: the server session, or the demo computer's stand-in relay in debug builds. */
+    private val widgetRelay: WidgetRelay = (transport as? ServerTransport)?.widgets
+        ?: if (BuildConfig.DEBUG && demo != null) FakeWidgetRelay() else NoWidgetRelay
     private val widgetTicker = WidgetTicker { ms, block ->
         val job = viewModelScope.launch(widgetIo) {
             while (true) {
@@ -200,14 +203,18 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The phoneId the running widget sync was made for; read and written on [widgetIo] only. */
     private var widgetSyncFor: String? = null
-    private val unsubscribeWidgets = widgetRelay.subscribe { e -> viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) } }
+    private val unsubscribeWidgets = widgetRelay.subscribe { e ->
+        viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) }
+        // A sign-out the relay did not hear is told now, on the session that carried its token.
+        if (e is WidgetRelayEvent.Connection && e.connected) viewModelScope.launch(Dispatchers.IO) { cloudAccount.logOutPending() }
+    }
 
     /** The widget sync as data (quota, no key from this account…); no screen shows the new parts yet. */
     var widgetSync by mutableStateOf(WidgetSyncStatus())
         private set
 
     /** This phone's own Navide Cloud sign-in, apart from the pairing. */
-    private val cloudAccount = CloudAccount(createCloudTransport(), store, "navide-android" to BuildConfig.VERSION_NAME, ::deviceName) {
+    private val cloudAccount = CloudAccount(createCloudTransport(widgetRelay), store) {
         stopWidgetSync()
         forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys)
     }
@@ -237,6 +244,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val unsubscribe = transport.subscribe { event -> main.post { handle(event) } }
 
     init {
+        (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
         reloadAgentWidgets()
         viewModelScope.launch {
             val c = withContext(Dispatchers.IO) { store.loadCredential() }

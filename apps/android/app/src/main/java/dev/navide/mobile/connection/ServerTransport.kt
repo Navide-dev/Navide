@@ -23,6 +23,9 @@ import dev.navide.mobile.settings.settingsSetMessage
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairOutcome
 import dev.navide.mobile.unpair.UnpairReply
+import dev.navide.mobile.widgets.WidgetRelay
+import dev.navide.mobile.widgets.WidgetRelayEvent
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -30,6 +33,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
@@ -74,6 +80,45 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
     private var lastFrameAt = 0L
 
     override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
+
+    /** The Navide Cloud token `mobile.hello` carries, read at every connection. */
+    @Volatile
+    var accountToken: () -> String? = { null }
+
+    private val widgetListeners = CopyOnWriteArraySet<(WidgetRelayEvent) -> Unit>()
+
+    @Volatile
+    private var widgetsReady = false
+
+    /** The widget and account frames, on this same session. */
+    val widgets: WidgetRelay = object : WidgetRelay {
+        override val connected: Boolean get() = widgetsReady
+
+        override fun send(frame: JsonObject) {
+            exec.execute {
+                val ws = socket
+                if (widgetsReady && ws != null) ws.send(frame.toString())
+            }
+        }
+
+        override fun subscribe(listener: (WidgetRelayEvent) -> Unit): () -> Unit {
+            widgetListeners += listener
+            return { widgetListeners -= listener }
+        }
+    }
+
+    private fun widgetEvent(e: WidgetRelayEvent) = widgetListeners.forEach { it(e) }
+
+    /** What goes to the widget sync and the account: its own frames, and every error (matched by reqId). */
+    private fun forWidgets(f: JsonObject) {
+        val type = f["type"].str() ?: return
+        if (type == "mobile.ready") {
+            widgetsReady = true
+            widgetEvent(WidgetRelayEvent.Connection(true, (f["signedIn"] as? JsonPrimitive)?.booleanOrNull))
+        } else if (type == "error" || type.startsWith("mobile.widget") || type.startsWith("mobile.account")) {
+            widgetEvent(WidgetRelayEvent.Frame(f))
+        }
+    }
 
     override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession {
         val phoneNonce = newNonce()
@@ -329,7 +374,7 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
                     if (socket !== ws) return@execute
                     socketOpen = true
                     lastFrameAt = System.currentTimeMillis()
-                    ws.send(helloFrame(c.phoneId, c.token, locale))
+                    ws.send(helloFrame(c.phoneId, c.token, locale, accountToken()))
                     heartbeat = exec.scheduleWithFixedDelay(
                         {
                             if (socket === ws) {
@@ -347,6 +392,7 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
                     if (socket !== ws) return@execute
                     lastFrameAt = System.currentTimeMillis()
                     val f = parseFrame(text) ?: return@execute
+                    forWidgets(f)
                     when (val event = sessionEvent(f)) {
                         null -> Unit
                         TransportEvent.Revoked -> revoked()
@@ -399,5 +445,9 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
         socket = null
         socketOpen = false
         if (ws != null && !ws.close(1000, null)) ws.cancel()
+        if (widgetsReady) {
+            widgetsReady = false
+            widgetEvent(WidgetRelayEvent.Connection(false))
+        }
     }
 }

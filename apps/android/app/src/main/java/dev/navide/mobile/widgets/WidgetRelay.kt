@@ -7,8 +7,12 @@ import kotlinx.serialization.json.JsonObject
 // `mobile.ready`), as the account the phone signed in to Navide Cloud with.
 
 sealed interface WidgetRelayEvent {
-    /** The session is ready (`mobile.ready`), or it ended. */
-    data class Connection(val connected: Boolean) : WidgetRelayEvent
+    /**
+     * The session is ready (`mobile.ready`), or it ended. [signedIn]: what
+     * `mobile.ready` said of the `accountToken` in `mobile.hello`; null when
+     * none was sent.
+     */
+    data class Connection(val connected: Boolean, val signedIn: Boolean? = null) : WidgetRelayEvent
 
     /** A frame from the relay. */
     data class Frame(val frame: JsonObject) : WidgetRelayEvent
@@ -25,11 +29,8 @@ interface WidgetRelay {
     fun subscribe(listener: (WidgetRelayEvent) -> Unit): () -> Unit
 }
 
-/**
- * The relay's real connection, still to be finished: until the relay serves
- * widget frames it never connects and sends nothing.
- */
-class ServerWidgetRelay : WidgetRelay {
+/** No relay (the demo computer in a release build): never connects, sends nothing. */
+object NoWidgetRelay : WidgetRelay {
     override val connected: Boolean = false
 
     override fun send(frame: JsonObject) = Unit

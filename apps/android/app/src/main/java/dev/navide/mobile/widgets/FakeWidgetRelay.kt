@@ -39,8 +39,16 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
     /** The phone is signed in to Navide Cloud; otherwise every widget frame gets `signed_out`. */
     var signedIn = true
 
-    /** Account tokens this relay issued; one in `mobile.hello` signs the session in. */
-    private val accountTokens = mutableSetOf<String>()
+    private class Account(val memberId: String, val password: String, val displayName: String)
+
+    /** The accounts, by email; [register] adds one. */
+    private val accounts = mutableMapOf<String, Account>()
+
+    /** Account tokens this relay issued and has not ended, with their account's email. */
+    private val accountTokens = mutableMapOf<String, String>()
+
+    /** The token the session is signed in with, when it came from a sign-in or `mobile.hello`. */
+    private var sessionToken: String? = null
 
     /** At most this many envelopes and values per `mobile.widgets`, the rest follow with `more`; null for one answer. */
     var pageSize: Int? = null
@@ -119,18 +127,31 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
     }
 
     /** An account token, as `mobile.account.login` would give one. */
-    fun issueAccountToken(): String = newNonce().also(accountTokens::add)
+    fun issueAccountToken(email: String = "a@example.test"): String = newNonce().also { accountTokens[it] = email }
+
+    /** An account the phone can sign in to, as `auth.register` makes one on a computer. */
+    fun register(email: String, password: String, displayName: String = email.substringBefore('@')) {
+        accounts[email] = Account("m_" + newNonce(), password, displayName)
+    }
+
+    /** Whether [token] still signs a session in (not logged out, account not deleted). */
+    fun tokenValid(token: String): Boolean = token in accountTokens
 
     /**
      * `mobile.hello` answered by `mobile.ready`, with the [accountToken] the
-     * phone kept from signing in (none: as signed in as before). Then the quota,
-     * then a grant still waiting for this phone.
+     * phone kept from signing in: `signedIn` says whether it still works (a bad
+     * one does not refuse the phone). Without one the session stays as
+     * [signedIn] is set (for tests that do not sign in). Then the quota, then
+     * a grant still waiting for this phone.
      */
     fun connect(accountToken: String? = null) {
         if (connected) return
-        if (accountToken != null) signedIn = accountToken in accountTokens
+        if (accountToken != null) {
+            signedIn = accountToken in accountTokens
+            sessionToken = accountToken.takeIf { signedIn }
+        }
         connected = true
-        emit(WidgetRelayEvent.Connection(true))
+        emit(WidgetRelayEvent.Connection(true, if (accountToken != null) signedIn else null))
         if (!signedIn) return
         toPhone(quotaFrame())
         pendingGrant?.let(::toPhone)
@@ -156,8 +177,9 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         val type = frame.str("type") ?: return
         val reqId = frame.str("reqId")
         if (reqId == null || reqId.length > 64) return
-        if (!signedIn) return toPhone(error("signed_out", reqId))
         failNext[type]?.removeFirstOrNull()?.let { return toPhone(error(it, reqId)) }
+        if (type.startsWith("mobile.account.")) return account(type, frame, reqId)
+        if (!signedIn) return toPhone(error("signed_out", reqId))
         when (type) {
             "mobile.widgets.sync" -> sync(frame, reqId)
             "mobile.widget.remove" -> remove(frame, reqId)
@@ -173,11 +195,72 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         }
     }
 
+    /** `mobile.account.*`: login binds the session at once, the others need it signed in. */
+    private fun account(type: String, frame: JsonObject, reqId: String) {
+        val email = sessionToken?.let(accountTokens::get)
+        when (type) {
+            "mobile.account.login" -> {
+                val e = frame.str("email")
+                val password = frame.str("password")
+                if (e == null || password == null) return toPhone(error("bad_request", reqId))
+                val a = accounts[e]
+                if (a == null || a.password != password) return toPhone(error("auth_rejected", reqId))
+                // Signed in to another account before: that token is ended first.
+                sessionToken?.let(accountTokens::remove)
+                val token = issueAccountToken(e)
+                sessionToken = token
+                signedIn = true
+                toPhone(accountFrame(reqId, e, a, token))
+                toPhone(quotaFrame())
+            }
+            "mobile.account.status" -> {
+                val a = email?.let(accounts::get) ?: return toPhone(error("signed_out", reqId))
+                toPhone(accountFrame(reqId, email, a, null))
+            }
+            "mobile.account.logout" -> {
+                if (email == null) return toPhone(error("signed_out", reqId))
+                endSession()
+                toPhone(buildJsonObject { put("type", "mobile.account.loggedOut"); put("reqId", reqId) })
+            }
+            "mobile.account.delete" -> {
+                val a = email?.let(accounts::get) ?: return toPhone(error("signed_out", reqId))
+                if (frame.str("password") != a.password) return toPhone(error("auth_rejected", reqId))
+                accounts.remove(email)
+                accountTokens.values.removeAll { it == email }
+                endSession()
+                // The account's widget data goes with it.
+                slots.clear()
+                values.clear()
+                toPhone(buildJsonObject { put("type", "mobile.account.deleted"); put("reqId", reqId) })
+            }
+            else -> toPhone(error("bad_request", reqId))
+        }
+    }
+
+    private fun endSession() {
+        sessionToken?.let(accountTokens::remove)
+        sessionToken = null
+        signedIn = false
+    }
+
+    private fun accountFrame(reqId: String, email: String, a: Account, token: String?) = buildJsonObject {
+        put("type", "mobile.account")
+        put("reqId", reqId)
+        put("memberId", a.memberId)
+        put("email", email)
+        put("displayName", a.displayName)
+        put("emailVerified", false)
+        if (token != null) {
+            put("token", token)
+            put("tokenId", "t_" + token.take(6))
+        }
+    }
+
     private fun sync(frame: JsonObject, reqId: String) {
         val from = frame.num("cursor") ?: return toPhone(error("bad_request", reqId))
         val asked = (frame["reset"] as? JsonPrimitive)?.booleanOrNull == true
         val continued = if (asked) null else continuations.remove(from)
-        val everything = asked || (continued == null && from < floor)
+        val everything = asked || (continued == null && (from < floor || from > cursor))
         if (asked) pendingGrant = null
         val after = if (everything) -1 else from
         val items = (slots.values.flatMap { listOfNotNull(it.def, it.data, it.removed) }.map { it to true } + values.values.map { it to false })
@@ -209,14 +292,20 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         val wid = e?.str("wid")
         val eke = e?.num("ke")
         val rev = e?.num("rev")
-        if (e == null || wid == null || eke == null || rev == null || e.str("kind") != "removed" || e.str("nonce") == null || e.str("ct") == null) {
+        val ct = e?.str("ct")
+        val nonce = e?.str("nonce")
+        // Exactly the six fields; a removal's body is {} so its ct stays small.
+        if (e == null || e.keys != ENVELOPE_FIELDS || wid?.length != 43 || nonce?.length != 16 || eke == null || rev == null ||
+            e.str("kind") != "removed" || ct == null || ctBytes(e) > REMOVAL_CT_MAX
+        ) {
             return toPhone(error("bad_request", reqId))
         }
         if (eke < ke) return toPhone(staleKey(reqId))
         if (rotating) return toPhone(error("rotating", reqId))
         if (eke > ke) return toPhone(error("bad_request", reqId))
-        val slot = slots.getOrPut(wid) { Slot() }
-        if (rev > (slot.removed?.rev ?: -1)) {
+        // A wid the store does not hold is accepted, and nothing is kept.
+        val slot = slots[wid]
+        if (slot != null && rev > (slot.removed?.rev ?: -1)) {
             cursor += 1
             slot.removed = Stored(e, rev, cursor)
             slot.def = null
@@ -459,6 +548,9 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         notice?.let { put("dataKeyNotice", it) }
     }
 }
+
+private val ENVELOPE_FIELDS = setOf("wid", "ke", "kind", "rev", "nonce", "ct")
+private const val REMOVAL_CT_MAX = 4096
 
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 private fun JsonObject.num(key: String): Long? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
