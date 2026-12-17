@@ -39,6 +39,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Telegram keeps showing "typing…" while Navide downloads a large file you sent.
 - A notification that asks you nothing no longer counts as work, so idle panes can be reclaimed.
 - A rebuilt Codex pane binds the session it resumed.
+- On Windows on ARM, installing for all users puts Navide in Program Files instead of Program Files (x86). An existing installation keeps its folder when it updates; `/D=`, per-user installs and the x64 installer are unchanged.
 
 ### Changed
 
@@ -55,6 +56,7 @@ All notable released changes to Navide will be documented in this file. The form
 - The critical-memory card is sent once while memory stays critical, at least 30 minutes apart.
 - Muse Code support follows 1.5.0: the model menu adds the models `muse exec --list-models` reports, a custom `MUSE_SESSIONS_DIR` is read, and `MUSE_SHELL_DROP_META_API_KEY=1` is set by default so commands an agent runs do not see the Meta API key.
 - The off state of toggle switches is darker in the light theme.
+- Navide Browser plugin (bundled) 1.2.0, which the Navide Browser sign-in vault needs.
 - Navide plugin developers: the public packages are now `plugin-packages-1.0.4`, which makes public what Navide 0.2.53 and later already run (plugin API 1.5.0):
   - The validator and schemas know the API 1.5.0 manifest fields: `backend.channelAdapters` (a plugin that provides a chat platform), `permissions.network.backend`, `backend.sandbox`, `agentInstructions`, the `share` system permission, and `sidebar` / `launcher` placement for views. The capability catalog adds the public `aiCli.dispatch`, the Git sidebar capabilities and Host-reviewed keybinding writes.
   - `navide.plans` may declare its seven newer core tools (`plan_delete`, `plan_set_archived`, `plan_rename`, `plan_edit_note`, `plan_delete_note`, `plan_edit_todo`, `plan_delete_todo`), so the Plans package passes `navide-plugin check` again.
