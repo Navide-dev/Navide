@@ -108,13 +108,25 @@ struct PaneView: View {
         .onAppear {
             remember(prompts)
             #if DEBUG
-            if model.demo != nil, let text = LaunchOptions.demoSend, let desk, let pane {
+            if let text = LaunchOptions.demoSend, let desk, let pane {
                 LaunchOptions.demoSend = nil
                 model.send(deviceId: desk.deviceId, pane: pane, text: text, mode: .queue)
             }
+            if let n = LaunchOptions.answer, let p = prompts.first, p.options.indices.contains(n - 1) {
+                LaunchOptions.answer = nil
+                model.answer(p, .option(p.options[n - 1].id))
+            }
             #endif
         }
-        .onChange(of: prompts.map(\.promptId)) { _, _ in remember(prompts) }
+        .onChange(of: prompts.map(\.promptId)) { _, _ in
+            remember(prompts)
+            #if DEBUG
+            if let n = LaunchOptions.answer, let p = prompts.first, p.options.indices.contains(n - 1) {
+                LaunchOptions.answer = nil
+                model.answer(p, .option(p.options[n - 1].id))
+            }
+            #endif
+        }
     }
 
     private func remember(_ prompts: [Prompt]) {

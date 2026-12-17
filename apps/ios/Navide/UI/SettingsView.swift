@@ -101,6 +101,7 @@ struct SettingsView: View {
         }
         .onChange(of: model.confirms.count) { _, _ in
             if LaunchOptions.demoApprove, let card = model.confirms.first { model.answerConfirm(card, .approve) }
+            if LaunchOptions.demoReject, let card = model.confirms.first { model.answerConfirm(card, .reject) }
         }
         .navigationDestination(isPresented: Binding(get: { debugSection != nil }, set: { if !$0 { debugSection = nil } })) {
             if let d = model.credential?.desktops.first?.deviceId, let s = debugSection {

@@ -9,12 +9,13 @@ import Foundation
 /// `-NavidePairDemo YES` starts pairing with the demo computer on the pairing screen,
 /// `-NavideFreshStart YES` forgets the stored credential first,
 /// `-NavideWidgetPreview YES` shows the widget faces for the current panes instead of the tabs,
-/// `-NavideDemoSend <text>` sends that text to the pane opened with `-NavideOpenPane` (demo computer only).
+/// `-NavideDemoSend <text>` sends that text to the pane opened with `-NavideOpenPane` (any computer),
+/// `-NavideAnswer <n>` picks option n of the first prompt that opens in that pane.
 /// `-NavideSettingsSection <id>` opens that section of the computer's settings,
 /// `-NavideSettingsList <id>` opens that list setting inside it,
 /// `-NavideDemoSet <id>=<number>` changes that setting once the settings are loaded (demo computer only).
 /// `-NavideDemoShare <choice>` asks the demo computer for a share link to that choice once the settings are loaded,
-/// `-NavideDemoApprove YES` approves the cards as they open (any computer),
+/// `-NavideDemoApprove YES` approves the cards as they open (any computer), `-NavideDemoReject YES` rejects them,
 /// `-NavideLinkConnect YES` chooses Connect on that link's confirm screen (demo computer only),
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
 /// For end-to-end runs against a real relay (any transport):
@@ -36,6 +37,7 @@ enum LaunchOptions {
     static let demoSet = defaults.string(forKey: "NavideDemoSet")
     static let demoShare = defaults.string(forKey: "NavideDemoShare")
     static let demoApprove = defaults.bool(forKey: "NavideDemoApprove")
+    static let demoReject = defaults.bool(forKey: "NavideDemoReject")
     static let linkConnect = defaults.bool(forKey: "NavideLinkConnect")
     static let pairLink = defaults.string(forKey: "NavidePairLink").flatMap(URL.init(string:))
     static let pairOffer = defaults.string(forKey: "NavidePairOffer").flatMap(parseOffer)
@@ -52,5 +54,6 @@ enum LaunchOptions {
     }()
     static var openPane: String? = defaults.string(forKey: "NavideOpenPane")
     static var demoSend: String? = defaults.string(forKey: "NavideDemoSend")
+    static var answer: Int? = defaults.object(forKey: "NavideAnswer") as? Int ?? Int(defaults.string(forKey: "NavideAnswer") ?? "")
 }
 #endif
