@@ -10,6 +10,9 @@ import Observation
 // signs in with `auth.login` and makes the other calls on a connection of their
 // own whose `mobile.hello` carries only the `accountToken`.
 
+/// Where a forgotten Navide Cloud password is reset, on the domain of the sign-in page.
+let passwordResetURL = URL(string: "https://developers.navide.dev/account/reset")!
+
 /// Why a call to Navide Cloud did not go through.
 enum CloudError: Error, Equatable {
     /// auth_rejected: a wrong email or password, or a token that no longer works.
