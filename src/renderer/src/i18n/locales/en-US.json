@@ -8469,6 +8469,14 @@
         "normal": "Normal",
         "high": "High risk"
       },
+      "filter": {
+        "all": "All",
+        "label": "Filter by risk level"
+      },
+      "filterEmpty": {
+        "normal": "No normal sign-ins.",
+        "high": "No high-risk sign-ins."
+      },
       "add": "Add",
       "edit": "Edit",
       "delete": "Delete",
