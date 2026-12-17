@@ -89,4 +89,14 @@ describe('mirrorMessagingHandle hands back background tasks', () => {
     const body = appSource.slice(start, appSource.indexOf('\n}\n', start))
     expect(body).toContain('forgetBackgroundTasks(paneId)')
   })
+
+  // The replacement registers only after the old id is let go (so its handle
+  // comes back unsuffixed); the backend must keep what the old id knew until
+  // then, or a reloaded pane's background task and turn read idle.
+  it('tells the backend which pane replaces the id it lets go', () => {
+    const start = appSource.indexOf('function unregisterPaneMessaging(')
+    const body = appSource.slice(start, appSource.indexOf('\n}\n', start))
+    expect(body).toContain('...(opts.replacedBy ? { replaced_by: opts.replacedBy } : {})')
+    expect(appSource).toMatch(/unregisterPaneMessaging\(opts\.replacePaneId, \{\s*keepPersisted: true,\s*replacedBy: opts\.formerPaneIds\?\.includes\(opts\.replacePaneId\) \? id : undefined,/)
+  })
 })

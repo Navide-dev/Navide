@@ -71,13 +71,12 @@ describe('TerminalPane – commander chips', () => {
     expect(state.classes()).toContain('is-stalled')
   })
 
-  it('sits right after the title, ahead of the header buttons', async () => {
+  it('leads the hint row under the first row', async () => {
     await bindStore()
     wrapper = mountPane('dev')
-    const order = [...wrapper.find('.header-main').element.children].map((el) => el.className)
-    const title = order.findIndex((c) => c.includes('title'))
-    expect(order[title + 1]).toContain('commander-chip')
-    expect(order[title + 2]).toContain('commander-state-chip')
+    const order = [...wrapper.get('[data-testid="pane-header-hints"]').element.children].map((el) => el.className)
+    expect(order[0]).toContain('commander-chip')
+    expect(order[1]).toContain('commander-state-chip')
   })
 
   it('opens the commander detail without focusing the pane', async () => {

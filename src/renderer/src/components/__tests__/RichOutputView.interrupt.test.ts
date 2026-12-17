@@ -22,6 +22,7 @@ function bridge(status: string) {
     agentKey: ref('claude'),
     displayStatus,
     typeKeys: vi.fn(),
+    answerKeys: vi.fn(),
     typeNewline: vi.fn(),
     insertText: vi.fn(() => true),
     interrupt: vi.fn(async () => true),

@@ -520,7 +520,11 @@ export function createUpdaterService(
     })
     const installTimeoutMs = resolveInstallTimeoutMs()
     try {
-      client.quitAndInstall(false, true)
+      // Silent: the Windows installer is the assisted (oneClick: false) one, and run
+      // without /S it stops on its install-options page until someone clicks Next, so
+      // an update started from a chat with nobody at the desk never came back. Silent,
+      // it reuses the existing installation's choices. macOS and Linux ignore the flag.
+      client.quitAndInstall(true, true)
       // quitAndInstall can return without throwing and without the installer
       // ever taking over. Nothing else clears 'installing', and that status
       // blocks check() and the updater-cache cleanup indefinitely.

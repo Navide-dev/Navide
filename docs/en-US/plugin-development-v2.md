@@ -2568,6 +2568,9 @@ belongs to no pane: every pane sees it, and may drive it while `owner` and
 | `close` | `{viewId}` | Only a view whose `owner` is `agent` |
 | `cdp` | `{viewId, method, params?}` → `{result}` | One Chrome DevTools Protocol command (`Domain.method`, at most 128 characters; `params` a plain object) from the Host allowlist (see [Host-enforced boundaries](#host-enforced-boundaries)); any other method is `CAPABILITY_DENIED`. The debugger attaches to that one view only. Refused with `USER_IN_CONTROL` while `owner` or `control` is `user`, with `reason` `user-owned`, `manual_takeover`, `agent_handoff` (the agent's own `setState` `need-action`) or `permission` |
 | `setState` | `{viewId, state, note?}` | `note` at most 500 characters; `need-action` also sets `control` to `user`, and reloads the page first when `agentScriptSinceLoad` is set |
+| `credentials` | `{viewId}` → `{origin, items: [{handle, username, savedAt}]}` | Navide Browser only (any other package: `CAPABILITY_DENIED`). The sign-ins the user saved in the credential vault for the view's exact origin; `username` is masked, passwords are never returned. `origin` is `""` when the page is not on https. See [Credential vault](#credential-vault) |
+| `requestCredential` | `{viewId}` → `{status, handle?, username?, saved?}` | Navide Browser only. Opens the vault's sign-in dialog on this computer; the user types the user name and password there and the Host fills them into the page. `status`: `filled`, `cancelled`, `not-https`, `origin-mismatch`, `no-field`, or `waiting` (the dialog is still open after 100 seconds: call again for the same dialog). `handle` when the user kept "save" checked |
+| `fillCredential` | `{viewId, handle}` → `{status, username?}` | Navide Browser only. Fills a saved sign-in after the user approves this use. `status`: `filled`, `declined`, `not-found`, `origin-mismatch`, `not-https`, `no-field`, `unverified` (no proof of presence), `unavailable` (the system store could not be read), or `waiting` (no answer yet after 100 seconds: call again with the same handle) |
 
 #### Host-enforced boundaries
 
@@ -2646,11 +2649,25 @@ someone it is not.
   first certificate in the store, the first device found).
 - **The user always wins.** Any keyboard or mouse input from the user on an
   agent-controlled view sets `control` to `user` (reason `manual_takeover`);
-  the agent cannot drive the view again until the user returns control. Every
+  the agent cannot drive the view again until the user returns control. While
+  the user is in control the agent is paused, not queued: every bridge `cdp`
+  (input, navigation, script, snapshots, screenshots) and the agent's `close`
+  answer `USER_IN_CONTROL` at once with the reason, and nothing reaches the
+  page; a command already in flight when the user takes over answers
+  `USER_IN_CONTROL` instead of what it read. The agent's `list` shows the view
+  with `control: "user"` but no URL, title or dialog. Taking over never
+  reloads the page and does not depend on what any field holds. Every
   takeover (input, `web.navigate`, `web.takeControl`, a permission request,
   `need-action`) and `web.setOwner` to `user` also detaches the agent's
   debugger from the view; the agent's next `cdp` after control returns
-  attaches it again. Residual risk: script the agent already started in the
+  attaches it again. When the user hands the view back (`web.returnControl`,
+  or `web.setOwner` to `agent` on a Space the user drove), the Host first
+  empties every password-like field that holds a value, over its own
+  debugger session in an isolated world (input and change events tell the
+  page), so the agent cannot read what the user typed; the agent's next `cdp`
+  or fill waits for that. A page that cannot be read or emptied within 5
+  seconds is reloaded instead, and the agent waits for the new document; if
+  none commits, the view stays with the user. Residual risk: script the agent already started in the
   page (for example a timer from `Runtime.evaluate`) keeps running after the
   detach, because the page itself is not reloaded. A new document (a reload
   or another full navigation; not an in-page one) clears it, and the
@@ -2662,6 +2679,59 @@ someone it is not.
   request) never reloads, so nothing the user typed is lost; while the user
   is in control with the flag set, Navide Browser shows a warning with
   "Reload" (`web.navigate {action: "reload"}`) and "Keep page".
+  That script is the one way left for an agent to see what the user types
+  while in control: a key or input listener it added before the takeover
+  keeps running and can record keystrokes, and a value it copied before the
+  return survives the emptying. The Host cannot remove such a listener
+  without a reload (script the agent ran with `Runtime.evaluate` lives in
+  the page's own world, not in a world the Host can drop), so the warning and
+  its "Reload" are the protection, and the disclosure says so.
+- <a id="credential-vault"></a>**Credential vault.** Sign-ins for agents are
+  typed by the user and kept by the Host, never by a package or an agent.
+  The secret lives in the system store (macOS Keychain as a generic password
+  that does not sync to iCloud, Windows Credential Manager, the Secret
+  Service on Linux) under the service `navide.web-cred`; the Host keeps only
+  an index of handles, origins and masked user names (`web-credentials.json`,
+  mode 0600). Where the only store would keep plain text (Linux without a
+  keyring, or a downgraded one) nothing is saved: the dialog's "save" box is
+  off and the sign-in is filled once. A user name or password never reaches
+  the Python backend, a log, an agent or a chat: a chat sees a card saying
+  to go to the computer (`plugin.web_credential_enter`; "no" closes the
+  dialog) and a card to approve each fill (`plugin.web_credential_use`). The
+  first approved fill, and every fill on a payment, bank or cloud console
+  site, also asks for Touch ID or Windows Hello (a desktop confirmation where
+  neither exists); after that, fills need no new proof for 10 minutes. The
+  Host fills only a page whose origin is exactly the saved one, over https,
+  and only fields in documents of that origin (never a frame of another
+  site); it types with `Input.insertText` through an isolated world, only
+  into a field that holds the focus, and reloads the page first when
+  `agentScriptSinceLoad` is set. While it fills, the agent's `cdp` on that view is
+  `CDP_ERROR` (`credential-fill-in-progress`), and the fill stops if script
+  runs in the page or the page leaves the site. Once filled, the agent reads the
+  password back nowhere: until the page is replaced (a submit that loads a
+  new document, a reload), only commands that drive the page run (`Input.*`,
+  `DOM.focus`, `DOM.getBoxModel`, `DOM.resolveNode`,
+  `DOM.scrollIntoViewIfNeeded`, `DOM.setFileInputFiles` and `Page.navigate`,
+  `Page.navigateToHistoryEntry`, `Page.handleJavaScriptDialog`), none of
+  which answers with a string the page controls. Everything that can carry
+  the page's text back (`DOMSnapshot.captureSnapshot`,
+  `Accessibility.getFullAXTree`, script, `Page.captureScreenshot`,
+  `Page.getNavigationHistory` with its URLs and titles, and any read method
+  added later) is
+  `CAPABILITY_DENIED` (`credential-filled`), and so is a read already in
+  flight when the fill landed; `web.capture` returns an empty image, and
+  the agent's `list` shows the view without its URL or title and a dialog
+  without its text (a revealed value pasted where the page reflects it
+  would otherwise come back). This is
+  an allowlist on purpose: masking reads field by field kept missing places
+  a page draws the value (a "show password" button, shadow text, layout
+  text, pixels), and the agent's own input can alter the value past any text
+  match. The masking stays as a second layer: password-like and filled
+  fields by node, then the filled password text replaced by `••••••` in
+  every result. A form that signs in without loading a new document keeps
+  these refused until the agent or the user reloads. The saved origin is kept in
+  the system store item too, so an edited index cannot send a sign-in to
+  another site.
 - **Views follow the package.** Disabling or removing the package destroys all
   its views. Closing the package's window does not: views keep running in the
   background until the package closes them.

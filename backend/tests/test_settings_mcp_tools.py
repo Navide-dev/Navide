@@ -388,6 +388,8 @@ def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
     ("agent_message_log.retention_days", "b"),
     ("guard.enabled", "b"),
     ("agent-team:language", "a"),
+    ("paneText.chat.fontSize", "a"),
+    ("paneText.code.color", "a"),
     ("agentTeam.resources.diskFreeGb", "b"),
     ("agentTeam.systemNotifyEnabled", "b"),
     ("agentTeam.voiceInputEnabled", "a"),
@@ -429,6 +431,24 @@ async def test_the_ui_language_is_read_set_and_cleared_to_follow_the_system(env:
     assert (cleared["status"], cleared["value"]) == ("applied", None)
     assert key not in env.ui.get()
     assert env.broadcasts[-1]["payload"]["settings"] == {key: None}
+
+
+async def test_pane_text_is_set_by_an_agent_and_cleared_to_follow_the_theme(env: Env) -> None:
+    size, font, color = "paneText.chat.fontSize", "paneText.code.fontFamily", "paneText.code.background"
+    assert (await tools.settings_get(size, None))["setting"]["value"] == 14
+    assert (await tools.settings_get("paneText.code.fontSize", None))["setting"]["value"] == 12
+    out = await tools.settings_set(size, 16, "the user wants bigger text", None)
+    assert (out["status"], out["value"]) == ("applied", 16)
+    out = await tools.settings_set(font, " JetBrains Mono ", "r", None)
+    assert (out["status"], out["value"]) == ("applied", "JetBrains Mono")
+    out = await tools.settings_set(color, "#F6F8FA", "r", None)
+    assert (out["status"], out["value"]) == ("applied", "#f6f8fa")
+    assert {k: env.ui.get()[k] for k in (size, font, color)} == {size: 16, font: "JetBrains Mono", color: "#f6f8fa"}
+    for key, bad in ((color, "red"), (color, "#fff"), (font, 'Evil"; }'), (font, ""), (size, 0)):
+        assert (await tools.settings_set(key, bad, "x", None))["error_code"] == "invalid-value", (key, bad)
+    cleared = await tools.settings_set(color, None, "the user wants the theme colour back", None)
+    assert (cleared["status"], cleared["value"]) == ("applied", None)
+    assert color not in env.ui.get()
 
 
 async def test_list_filters_and_get_shows_recent_changes(env: Env) -> None:
@@ -532,9 +552,10 @@ async def test_guard_is_switched_at_once_on_what_the_user_typed_here(
     assert gate_hooks["chat"] == [] and gate_hooks["summary"] == []
     [payload] = shown
     assert [i.get("disclose", False) for i in payload["items"]] == [not to]
-    off_line = "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。"
+    off_line = "Guard 已關閉：agent 執行的指令不再檢查，外掛的網路限制停用，無人值守的 Webhook 也不再經過檢查。"
     assert (off_line in change_gate_text.summary_text(payload, "zh-TW").splitlines()) is (not to)
-    assert ("Guard is off; commands agents run are no longer checked by Guard."
+    assert ("Guard is off; commands agents run are no longer checked, plugins' network limits no longer apply, "
+            "and unattended webhook runs go unchecked."
             in change_gate_text.summary_text(payload, "en").splitlines()) is (not to)
 
 
@@ -866,6 +887,88 @@ async def test_a_cancelled_approval_is_settled_by_whether_the_value_was_written(
     # The main window hears it without a refresh.
     assert [(e["type"], e["payload"]["status"]) for e in env.events] == [
         (changes.REQUEST_EVENT, record["status"])]
+
+
+NO_RECORD = {"zh-TW": "已套用，但沒有留下變更紀錄。", "en": "Applied, but no change record was kept."}
+
+
+class _BrokenAudit:
+    def add(self, **kwargs: Any) -> dict[str, Any]:
+        raise RuntimeError("database is locked")
+
+
+async def test_an_audit_failure_after_the_write_is_completed_with_no_record(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    monkeypatch.setattr(changes, "audit", lambda: _BrokenAudit())
+    env.events.clear()
+    decided = await changes.decide(out["approval_id"], True)
+    assert decided == {"ok": True, "status": "completed", "change_id": None, "no_record": True}, decided
+    record = changes.requests.get(out["approval_id"])
+    assert (record["status"], record["change_id"], record["no_record"]) == ("completed", None, True)
+    assert env.ui.get()[RECLAIM] is False
+    [event] = env.events
+    assert event["type"] == changes.REQUEST_EVENT
+    assert (event["payload"]["status"], event["payload"]["no_record"]) == ("completed", True)
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_approval_whose_audit_failed_says_no_record_was_kept(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    env.main_window = False
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    monkeypatch.setattr(changes, "audit", lambda: _BrokenAudit())
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True,
+                                                 pressed_in=where(gate_hooks))
+    await change_gate.flush_all_summaries()
+    assert change_gate_text.result_text(pressed, lang) == change_gate_text.s("decided_ok", lang), pressed
+    assert changes.requests.get(out["approval_id"])["status"] == "completed"
+    assert env.ui.get()[RECLAIM] is False
+    [(_ref, text, _items)] = gate_hooks["summary"]
+    assert text.splitlines()[-1] == NO_RECORD[lang], text
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_cancel_after_the_write_before_the_audit_says_no_record_was_kept(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    from agent_team_backend import db_executor
+
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    real, go = db_executor.run_in_db_thread, asyncio.Event()
+
+    async def held_audit(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        if getattr(fn, "__qualname__", "").startswith("_apply."):
+            await go.wait()  # the value is written; its audit row is not yet
+        return await real(fn, *args, **kwargs)
+
+    monkeypatch.setattr(db_executor, "run_in_db_thread", held_audit)
+    window = asyncio.ensure_future(changes.decide(out["approval_id"], True))
+    for _ in range(20):
+        await asyncio.sleep(0.01)
+    # The chat turns it down while the computer is carrying it out.
+    pressed = await change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True,
+                                                 pressed_in=where(gate_hooks))
+    assert pressed["error_code"] == "not-pending", pressed
+    env.events.clear()
+    window.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await window
+    await change_gate.flush_all_summaries()
+    record = changes.requests.get(out["approval_id"])
+    assert (record["status"], record["change_id"], record["no_record"]) == ("completed", None, True)
+    assert env.ui.get()[RECLAIM] is False
+    assert [(e["payload"]["status"], e["payload"]["no_record"]) for e in env.events] == [("completed", True)]
+    [(_ref, text, _items)] = gate_hooks["summary"]
+    assert text == ON_THE_COMPUTER[(lang, "completed")] + "\n" + NO_RECORD[lang], text
 
 
 # ── no main window: a change the user can decide in a chat still goes through ─

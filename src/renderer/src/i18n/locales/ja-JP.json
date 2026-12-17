@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "選択済み：{label}",
       "unconfirmed": "未確認",
       "unsent": "未送信",
       "mark-tooltip": "この pane は Agent Client Protocol（ACP）で agent を実行します。会話は CLI 自身の画面ではなく Navide が描画します。",
@@ -704,7 +705,8 @@
       "close-idle-confirm-body": "閉じると、この CLI が終了し、ターミナルの履歴が破棄されます。閉じますか？",
       "minimize-tooltip": "サイドバーに最小化",
       "more-menu": {
-        "label": "ペインのその他の操作"
+        "label": "ペインのその他の操作",
+        "mute": "通知をミュート"
       },
       "muted-tooltip": "このペインの通知はミュートされています。クリックで解除します",
       "drag-to-tab-tooltip": "上のタブにドラッグすると、このペインを別のタブに移動できます",
@@ -798,8 +800,7 @@
         "unlimited": "ターン数の上限なし",
         "is-default": "★ 既定のスキル",
         "send-once": "1 回送信"
-      },
-      "role-picker-tooltip": "このペインのロール — 選ぶと、そのプロンプトを実行中の CLI に注入します"
+      }
     },
     "prep": {
       "starting": "CLI を起動中",
@@ -857,14 +858,12 @@
         "text-placeholder": "回答を入力",
         "send-text": "送信",
         "yes": "はい",
-        "no": "いいえ"
+        "no": "いいえ",
+        "picked": "選択済み：{label}",
+        "hint-menu": "選択肢をクリックするか、↑ ↓ で選んで Enter で確定、Esc でキャンセルします。"
       },
       "live": {
-        "title": "ライブ画面",
-        "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます",
-        "expand": "画面全体を表示",
-        "collapse": "縮小",
-        "dismiss": "閉じる（画面が変わると再表示）"
+        "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます"
       },
       "steps": {
         "dropped": "このターンの前半のステップは表示を軽くするため省略しました。",
@@ -886,7 +885,24 @@
           "read": "{count} ファイルを読み取り",
           "changed": "{count} ファイルを変更",
           "commands": "{count} コマンドを実行"
-        }
+        },
+        "full-output": "出力をすべて表示",
+        "full-output-loading": "出力全体を読み込んでいます…",
+        "full-output-failed": "出力全体を読み込めませんでした。もう一度クリックして再試行してください。",
+        "thinking": "思考",
+        "thinking-redacted": "ログではこの部分が暗号化されているため、表示できません。",
+        "take-over": "引き継ぐ",
+        "take-over-title": "このコマンドをここで操作",
+        "give-back": "戻す",
+        "take-over-hint": "キー入力はターミナルと同じように CLI へ直接送られます。ほかの場所をクリックすると戻します。",
+        "key-esc": "中断",
+        "key-ctrl-b": "バックグラウンドへ",
+        "shot-open": "右側でプレビュー",
+        "shots-title": "このターンの画面",
+        "browser-card": "ブラウザー",
+        "browser-working": "実行中",
+        "browser-done": "完了",
+        "browser-open": "ブラウザーを開く"
       },
       "your-prompt": {
         "show-all": "全文を表示",
@@ -900,7 +916,7 @@
         "continued": "続行済み"
       },
       "progress": {
-        "title": "作業中"
+        "screen-only": "この CLI には読める処理ログがないため、画面の最新の内容を表示しています。"
       },
       "model": {
         "default": "デフォルトのモデル",
@@ -918,6 +934,13 @@
         "error": "{model} に切り替えられませんでした",
         "error-busy": "ペインが作業中です。このターンの後に切り替えてください",
         "error-unsupported": "この CLI では {model} を使えません"
+      },
+      "process": {
+        "title": "処理の流れ",
+        "working": "処理中",
+        "awaiting": "確認待ち",
+        "error": "エラー",
+        "stopped": "停止"
       }
     },
     "routing": {
@@ -936,6 +959,10 @@
         "other": "現在は使えません"
       },
       "backup-toast": "「{pane}」（{category}）は {skipped} が使えないため、予備の {cli} で開きました"
+    },
+    "favorite": {
+      "add": "お気に入りに追加",
+      "remove": "お気に入りから外す"
     }
   },
   "action": {
@@ -1506,12 +1533,20 @@
           "title": "ローカルアカウント",
           "summary": "このコンピューターの CLI アカウント、Git、チャット bot、Navide プラグインと Webhook のキーを一覧表示：状態と保存場所。キーはクラウドに送られません。"
         },
+        "web-credentials": {
+          "title": "保存したログイン情報",
+          "summary": "Navide Browser で保存したログイン情報：保存済みのサイトを確認して削除できます。パスワードは表示されません。"
+        },
         "general-pipeline-limits": {
           "title": "パイプラインの上限",
           "summary": "ループ、再試行、待ち時間、サブパイプラインの階層"
         },
         "task-routing": {
           "summary": "作業の種類ごとに、使う CLI・モデル・アカウントを順番に選びます。"
+        },
+        "appearance-pane-text": {
+          "title": "ペインの文字",
+          "summary": "会話の文字と、コードとターミナルのサイズ・フォント・色。"
         }
       },
       "no-results": "一致する設定はありません",
@@ -2409,7 +2444,7 @@
       "language-display": "表示言語",
       "language-system": "システムに従う",
       "ui-scale": "表示倍率",
-      "ui-scale-hint": "すべてのウィンドウで、文字、アイコン、余白を含むインターフェース全体の倍率を変更します。ターミナルとエディターのフォントサイズは個別の設定で、従来どおり ⌘= / ⌘- のショートカットで調整できます。",
+      "ui-scale-hint": "すべてのウィンドウで、文字、アイコン、余白を含むインターフェース全体の倍率を変更します。ペインとエディターのフォントサイズとは別で、整形ビューでは {keys} で会話の文字を、ターミナルとエディターではそれぞれの文字サイズを調整します。",
       "restore-windows": "ウィンドウの復元",
       "restore-windows-hint": "前回の終了時に開いていたワークスペースのウィンドウを再び開きます。",
       "restore-windows-label": "次回起動時にウィンドウを再度開く",
@@ -2428,6 +2463,11 @@
       "resume-behavior-always": "常に再開",
       "resume-behavior-never": "常に新しく開始",
       "resume-behavior-ask": "毎回確認",
+      "resume-menu-auto": "自動で起こしたときの再開方法",
+      "resume-menu-auto-hint": "メッセージ、スケジュール、チャットでペインを起こしたときに「要約から再開／セッション全体を再開」を聞かれたらどうするか。自分で開いたペインは毎回確認します。",
+      "resume-menu-auto-ask": "毎回確認する",
+      "resume-menu-auto-summary": "要約から自動で再開",
+      "resume-menu-auto-full": "セッション全体を自動で再開",
       "restore-scope": "再開する範囲",
       "restore-scope-hint": "常に再開する場合に開き直す CLI を選びます。1 つの CLI、現在のグリッドページ、選択中のタブ、すべての CLI、または自動（前回閉じたときに実行中だった CLI）から選べます。",
       "restore-scope-single": "1 つの CLI",
@@ -2444,6 +2484,33 @@
         "dark-forest": "フォレスト",
         "light": "ライト",
         "high-contrast": "ハイコントラスト"
+      },
+      "pane-text-hint": "整形ビューでは {keys} で会話の文字、ターミナルタブではコードとターミナルの文字を拡大・縮小します。{reset} で元に戻ります。",
+      "pane-text-chat": "会話の文字",
+      "pane-text-chat-hint": "整形ビューの会話とライブ画面。",
+      "pane-text-code": "コードとターミナル",
+      "pane-text-code-hint": "ターミナルタブと、会話内のコード。",
+      "pane-text-size": "サイズ",
+      "pane-text-smaller": "小さく",
+      "pane-text-larger": "大きく",
+      "pane-text-font": "フォント",
+      "pane-text-font-default": "システム標準",
+      "pane-text-font-other": "その他のフォント…",
+      "pane-text-font-placeholder": "フォント名を入力",
+      "pane-text-color": "文字色",
+      "pane-text-code-color-hint": "CLI 自身の色付き文字はそのままです。",
+      "pane-text-background": "背景色",
+      "pane-text-follow-theme": "テーマに合わせる",
+      "pane-text-chat-sample": "はい、カートページも一緒に確認します。",
+      "pane-text-label": {
+        "chat-size": "会話の文字サイズ",
+        "chat-font": "会話のフォント",
+        "chat-color": "会話の文字色",
+        "chat-background": "会話の背景色",
+        "code-size": "コードとターミナルの文字サイズ",
+        "code-font": "コードとターミナルのフォント",
+        "code-color": "コードとターミナルの文字色",
+        "code-background": "コードとターミナルの背景色"
       }
     },
     "roles": {
@@ -2524,7 +2591,8 @@
       "keybindings": "ショートカット",
       "updates": "更新",
       "help": "ヘルプ",
-      "localAccounts": "ローカルアカウント"
+      "localAccounts": "ローカルアカウント",
+      "webCredentials": "保存したログイン情報"
     },
     "help": {
       "settingsSystem": {
@@ -2718,6 +2786,10 @@
             "localAccounts": {
               "what": "このコンピューターが保管する認証情報の一覧：CLI アカウント、Git、チャット bot、Navide プラグインの secrets、Webhook キー。名前・状態・保存場所のみ",
               "more": "各グループのボタンから管理ページへ"
+            },
+            "webCredentials": {
+              "what": "Navide Browser がサイト用に保存したログイン情報：サイト、伏せ字のユーザー名、日付。パスワードは表示されません",
+              "more": "削除するときは、ここで確認したあと、このコンピュータでも確認します（Touch ID、Windows Hello、またはシステムのダイアログ）"
             }
           },
           "note": "「ヘルプ」タブには設定項目はありません。<strong>トピックタブ</strong>が横に並び、トピックごとに 1 ページあります。現在のページは「設定とシステム」です。<strong>個々の設定タブに専用のヘルプはなく</strong>、すべてここにまとめられています。設定の検索でヘルプ項目に一致すると、「ヘルプ」タブに切り替わり、<strong>対応するトピックに移動します</strong>。メインウィンドウやネイティブメニューから直接開く項目はないため、設定から開いてください。設定一式を別のマシンに移す機能は、ウィンドウ下部ではなく、<strong>一般 ▸ 設定管理</strong>（セクション 2）にあります。"
@@ -2969,7 +3041,7 @@
             }
           },
           "p3": "<em>終了時に更新をインストール</em>は、意図的に既定でオフになっています。<strong>インストールすると必ずアプリが再起動する</strong>ため、オフなら毎回自分でタイミングを決められます。ページには現在のバージョン、<em>更新を確認</em>、確認 → ダウンロード → インストールの 3 段階の進捗が表示されます。更新チャンネルのドロップダウンは現在安定版のみで、ベータ版は「まだ利用できません」と表示されます。",
-          "p4": "ステータスバーの更新バッジは、<code>v{'{'}version{'}'} 準備完了</code>、ダウンロードの進捗率、<code>更新に失敗しました</code>、<code>更新の確認に失敗しました</code>の状態を表示します。<strong>お知らせセンターからも<em>ダウンロード</em>と<em>再起動してインストール</em>を直接実行できます</strong>（「ワークスペースとペイン」のセクション 6 を参照）。",
+          "p4": "ステータスバーの更新バッジは、<code>v{'{'}version{'}'} 準備完了</code>、<code>更新に失敗しました</code>、<code>更新の確認に失敗しました</code>の状態を表示します。ダウンロードの進捗率はベルの左にある進行状況エリアに表示され、開いて<em>詳細</em>を押すとここに戻ります。<strong>お知らせセンターからも<em>ダウンロード</em>と<em>再起動してインストール</em>を直接実行できます</strong>（「ワークスペースとペイン」のセクション 6 を参照）。",
           "h3": "アナライザー",
           "p5": "ここでは、Navide がパイプラインの意図を読み取るために使う<strong>小型のローカルモデル</strong>を設定します。ペインで使う CLI エージェントとは関係ありません。次の 3 つで構成されています。",
           "analyzer": {
@@ -5074,7 +5146,7 @@
           "slots": {
             "main": "<code>main</code> は常に CLI ステージで、移動や折りたたみはできません。",
             "left": "<code>left</code> にはエージェント、パイプライン、エクスプローラー、Git、Plans を配置できます。",
-            "right": "<code>right</code> には履歴、時間、トークン、スケジュール、メッセージ、プレビューを配置できます。",
+            "right": "<code>right</code> には履歴、時間、トークン、フロー、スケジュール、メッセージ、プレビューを配置できます。",
             "updown": "<code>up</code> と <code>down</code> には履歴、スケジュール、メッセージを配置できます。"
           },
           "p5": "各スロットにはタブ列と折りたたみ矢印があります。折りたたむと幅 36px のバーになり、アイコンをクリックすると再び展開します。スロット間の境界をドラッグしてサイズを変更できます。",
@@ -5178,12 +5250,12 @@
             "git": "Git のブランチ名を表示し、未コミットの変更があると <code>*</code> が付きます。その後にリモートとの差を <code>N↓ N↑</code> で表示します（それぞれ 0 でない場合のみ）。",
             "backend": "<strong>バックエンドの表示</strong> — 状態ランプとアドレスです。クリックできます。",
             "resource": "<strong>リソースの表示</strong> — CPU とメモリです。ペインの実行中のみ表示され、クリックできます。",
-            "update": "<strong>アップデートバッジ</strong> — 新バージョンあり / ダウンロード率 / ダウンロード済みで再起動待ち / 確認失敗を表示します。クリックできます。"
+            "update": "<strong>アップデートバッジ</strong> — 新バージョンあり / ダウンロード済みで再起動待ち / 確認失敗を表示します。クリックできます。ダウンロード中の進捗は、右半分のベルの左にある進行状況エリアに表示されます。"
           },
           "h2": "右半分：進行中の処理",
           "right": {
-            "pipeline": "パイプラインの進捗です。例：<code>ステージ 2 / 5</code>。",
-            "tidying": "<code>↻ トークン履歴を整理中… N ファイル</code> — バックグラウンドで整理中です。",
+            "pipeline": "パイプラインの進捗です。例：<code>ステージ 2 / 5</code>。ベルの左にある進行状況エリアに表示され、承認待ちのときはどの関門で待っているかを示します。",
+            "tidying": "<code>トークン履歴を整理中… N ファイル</code> — バックグラウンドで整理中です。ベルの左にある進行状況エリアに表示されます。",
             "leftover": "<code>⚠ N 個の残存プロセス</code> — 残存する孤立したターミナルプロセスです。クリックして終了できます。",
             "disconnected": "<code>⚡ N 件の会話の接続が切れた可能性があります — クリックで復旧</code> — クリックして再接続の選択画面を開くか、<code>✕</code> で無視します。",
             "announcements": "<strong>📢 お知らせバッジ</strong>に、バージョン番号と未読数を表示します。",
@@ -5911,8 +5983,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>過去のトークン使用量をバックグラウンドで補完中</code>。表示は <code>↻ トークン履歴を整理中… N ファイル</code>",
-              "where": "ステータスバーの右半分",
+              "name": "<code>過去のトークン使用量をバックグラウンドで補完中</code>。表示は <code>トークン履歴を整理中… N ファイル</code>",
+              "where": "ステータスバーの右半分、ベルの左にある進行状況エリア",
               "what": "過去の使用量データをバックグラウンドで補完していることを示します。操作は不要です。"
             },
             "leftover": {
@@ -6505,7 +6577,7 @@
               },
               "rail": {
                 "label": "第 7 章 · 右側のレールとメッセージ",
-                "text": "右側のパネルを折りたたんだレールです。履歴、トークン、スケジュール、メッセージ、プレビューがあります。"
+                "text": "右側のパネルを折りたたんだレールです。履歴、トークン、フロー、スケジュール、メッセージ、プレビューがあります。"
               }
             }
           },
@@ -7546,7 +7618,8 @@
       "other": "その他",
       "scheduler": "スケジュール",
       "message-log": "メッセージ履歴",
-      "pipelines": "パイプライン"
+      "pipelines": "パイプライン",
+      "pane-text": "ペインの文字"
     },
     "p2p": {
       "title": "接続",
@@ -8166,6 +8239,8 @@
         "title": "CLI アカウント",
         "hint": "「ログイン」または「+ 新しいアカウント」で一時的なログイン用ペインが開き、ブラウザーで認証すると自動で閉じます。「このアカウントに切り替え」はこの CLI の現在のログインをそのアカウントに切り替え、新しいペインはそれを使います。実行中のペインは今のターンが終わってから、会話を引き継いだまま新しいアカウントで再起動します。",
         "hint-detail": "すべてのアカウントはホームディレクトリを共有し、セッションと履歴も共通です。切り替え時は保存済みの認証情報をその場で入れ替え、ログインしても使用中のアカウントには影響しません。",
+        "plain-file-notice": "このコンピューターにはシステムのパスワード保管庫がないため、アカウント情報はローカルファイルにのみ保存されます。",
+        "sign-ins-trashed": "古いサインイン情報のコピーをゴミ箱に移動しました。完全に削除するにはゴミ箱を空にしてください。",
         "hint-more": "詳細",
         "login-no-workspace": "先にワークスペースを開いてください。ログインには一時的なログイン用ペインを起動します。",
         "login-spawn-failed": "ログイン用ペインを起動できませんでした。",
@@ -8258,7 +8333,8 @@
         "global-login-title": "有効な認証情報でログインしますか？",
         "global-login-body": "{agent} には分離されたログインがありません。ログイン中は有効な認証情報が一時的に新しいアカウントに置き換わり、完了すると現在のアカウント（{current}）が復元されます。新しいアカウントは切り替えたときにだけ使われます。実行中の {agent} ペインがあると実行できないため、先に閉じるか完了させてください。",
         "global-login-confirm": "ログイン",
-        "global-login-cancel": "キャンセル"
+        "global-login-cancel": "キャンセル",
+        "login-ends": "{days} 日後に期限切れ"
       }
     },
     "color": {
@@ -8408,6 +8484,32 @@
         "dpapi": "Windows DPAPI · クラウドに送らない",
         "file": "本人のみ読めるファイル · クラウドに送らない",
         "safeStorage": "暗号化ファイル · クラウドに送らない"
+      }
+    },
+    "webCredentials": {
+      "intro": "Navide Browser で保存したログイン情報です。このコンピュータのキーチェーンにだけ保存されます。",
+      "loading": "読み込み中…",
+      "empty": "保存したログイン情報はまだありません。",
+      "unavailable": "このコンピュータのキーチェーンが現在使えないため、削除できません。",
+      "loadFailed": "保存したログイン情報を読み込めませんでした。",
+      "saved": "{date} に保存",
+      "used": "{date} に使用",
+      "delete": "削除",
+      "confirm": {
+        "title": "このログイン情報を削除しますか？",
+        "subtitle": "次回は入力し直す必要があります。",
+        "site": "サイト",
+        "username": "ユーザー名",
+        "cancel": "キャンセル",
+        "delete": "削除",
+        "verifying": "コンピュータで確認してください…",
+        "close": "閉じる"
+      },
+      "error": {
+        "notVerified": "確認されなかったため、削除していません。",
+        "unavailable": "キーチェーンが現在使えないため、削除していません。",
+        "busy": "開いている確認を先に完了してください。",
+        "failed": "削除できませんでした。もう一度お試しください。"
       }
     },
     "pipelineLimits": {
@@ -8784,7 +8886,8 @@
     "view-mode-persona": "ペルソナ — 各ペインがオフィスの人物になり、動作で状態がわかります",
     "plugin-backend-crash-loop": "Navide プラグイン「{name}」がクラッシュを繰り返しています。Navide は再起動を続けます。",
     "all-types": "全種類",
-    "confirm-title": "確認"
+    "confirm-title": "確認",
+    "flow": "フロー"
   },
   "layout": {
     "expand": "パネルを展開",
@@ -8865,7 +8968,9 @@
     "remove-panes": "このグループの CLI を削除 ({count})",
     "move-to-group": "別のグループに移動",
     "close-all-panes": "すべてのペインを閉じる",
-    "free-mode-untouched": "現在のワークスペースにのみ適用しました。他のワークスペースの {count} 個のペインはそのままです。"
+    "free-mode-untouched": "現在のワークスペースにのみ適用しました。他のワークスペースの {count} 個のペインはそのままです。",
+    "favorites": "お気に入り",
+    "favorites-tooltip": "お気に入りのペインだけを表示"
   },
   "hint": {
     "pipelines-stored-locally": "ワークスペースではなく、このコンピューターの Navide の設定に保存されます。別のコンピューターへ移すには、設定の「設定一式をエクスポート」を使ってください。",
@@ -9211,6 +9316,7 @@
       },
       "excluded": {
         "current": "現在のアカウント",
+        "same-account": "現在と同じアカウント",
         "signed-out": "未サインイン",
         "expired": "サインイン期限切れ",
         "login-pending": "サインイン中",
@@ -9383,7 +9489,20 @@
     "age-minutes": "{n} 分",
     "age-hours": "{n} 時間",
     "age-days": "{n} 日",
-    "foreign-workspace": "別のワークスペース"
+    "foreign-workspace": "別のワークスペース",
+    "image-prev": "前へ",
+    "image-next": "次へ",
+    "browser": {
+      "title": "ブラウザー",
+      "working": "実行中",
+      "done": "完了",
+      "taken": "操作中",
+      "stop": "停止",
+      "take-over": "操作を代わる",
+      "give-back": "戻す",
+      "live": "ライブ表示 · 毎秒更新",
+      "taken-hint": "このページを操作中です。「戻す」でエージェントが再開します"
+    }
   },
   "restore": {
     "dialog-title": "前回のセッションを復元しますか？",
@@ -9975,6 +10094,7 @@
     "auto-switch-cancel": "待機を取り消す",
     "auto-switch-tag-queued": "待機中→{to}",
     "auto-switch-tag-next": "次",
+    "auto-switch-tag-same": "同じアカウント",
     "auto-switch-goto-accounts": "「アカウント」ページで状態と切り替え履歴を見る ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "切り替え",
@@ -9994,7 +10114,41 @@
     "api-key-chip": "API キー",
     "api-key-chip-tooltip": "このペインは API キーで動いています。料金はこのキーに請求されます。",
     "key-reopen": "開き直す ›",
-    "key-reopen-tooltip": "{account} でこのペインを開き直し、会話を続けます"
+    "key-reopen-tooltip": "{account} でこのペインを開き直し、会話を続けます",
+    "reset-at-weekday": "{date}（{weekday}）{time} にリセット（{city}）",
+    "window-unlimited-note": "このアカウントには 5 時間の上限がありません",
+    "duration-hours": "{n} 時間",
+    "duration-minutes": "{n} 分",
+    "acct-resets-in": "{time}後にリセット",
+    "acct-resets-at": "{date} {time} にリセット（{city}）",
+    "acct-recovers-in": "使い切り・{time}後に回復",
+    "acct-recovers-at": "使い切り・{date} {time}（{city}）に回復",
+    "acct-used-up": "使い切り",
+    "acct-reset-passed": "リセット時刻を過ぎました・回復しているはずです",
+    "acct-reset-signed-out": "ログインするとリセット時刻を確認できます",
+    "tz-city": {
+      "Asia-Taipei": "台北",
+      "Asia-Tokyo": "東京",
+      "Asia-Seoul": "ソウル",
+      "Asia-Shanghai": "上海",
+      "Asia-Hong_Kong": "香港",
+      "Asia-Singapore": "シンガポール",
+      "Asia-Bangkok": "バンコク",
+      "Asia-Ho_Chi_Minh": "ホーチミン",
+      "Asia-Kolkata": "コルカタ",
+      "Asia-Dubai": "ドバイ",
+      "Europe-London": "ロンドン",
+      "Europe-Paris": "パリ",
+      "Europe-Berlin": "ベルリン",
+      "Europe-Madrid": "マドリード",
+      "Europe-Moscow": "モスクワ",
+      "America-New_York": "ニューヨーク",
+      "America-Chicago": "シカゴ",
+      "America-Los_Angeles": "ロサンゼルス",
+      "America-Sao_Paulo": "サンパウロ",
+      "Australia-Sydney": "シドニー"
+    },
+    "login-ends": "ログインは {days} 日後に期限切れ"
   },
   "onboard": {
     "step": {
@@ -10580,6 +10734,9 @@
     "disk-scanning": "スキャン中…",
     "disk-failed": "スキャンを実行できませんでした。",
     "reclaimable-hint": "{count} 個を休止可能",
+    "reclaim-confirm": "待機中のペイン {count} 個を今すぐ閉じますか？",
+    "reclaim-confirm-ok": "はい",
+    "reclaim-confirm-cancel": "キャンセル",
     "unnamed-pane": "ターミナル",
     "storage": {
       "title": "ストレージ",
@@ -10838,8 +10995,11 @@
       "search-placeholder": "名前、{'@'}ハンドル、id、pane、ワークスペースで検索",
       "search-empty": "一致する bot はありません",
       "search-clear": "クリア",
-      "bound-none": "どの pane にも接続されていません",
+      "bound-none": "どの pane にもグループチャットにも接続されていません",
       "bound-many": "{n} 個の pane（{workspaces}）",
+      "bound-group": "グループチャット：{name}",
+      "bound-groups": "{n} 個のグループチャット",
+      "bound-mixed": "{panes} 個の pane、{groups} 個のグループチャット",
       "flag-running": "稼働中",
       "flag-unbound": "未接続",
       "flag-pane-closed": "pane が閉じています",
@@ -10862,7 +11022,9 @@
       "section-chats": "チャットと pane",
       "chats-empty": "チャットはまだありません。bot の接続後にここからリンクできます。",
       "choose-platform": "新しい bot のプラットフォームを選択してください。",
-      "remove-ask": "この bot を削除しますか？この bot 経由で接続している {n} 個の pane は切断されます。"
+      "remove-ask": "この bot を削除しますか？この bot 経由で接続している {n} 個の pane は切断されます。",
+      "remove-ask-groups": "この bot を削除しますか？この bot 経由で接続している {n} 個のグループチャットは切断されます。",
+      "remove-ask-mixed": "この bot を削除しますか？この bot 経由で接続している {panes} 個の pane と {groups} 個のグループチャットは切断されます。"
     },
     "platform-summary": "bot {bots} 個 · チャット {chats} 件 · 接続中の pane {panes} 個",
     "menu": {
@@ -10892,6 +11054,7 @@
       "batch-note": "{n} 件のチャットに切断を通知します。",
       "partial": "{n} 件を解除できませんでした：",
       "bound-at": "{at} に接続",
+      "group-chat": "グループチャット",
       "focus-no-window": "「{name}」はどのウィンドウにも開かれていません。",
       "focus-failed": "pane へ移動できませんでした：{error}"
     },
@@ -10995,6 +11158,10 @@
       "verbosity-minimal-hint": "さらに各ターンの結果と確認プロンプトも送る（このマシンで始めたターンを含む）",
       "verbosity-standard-hint": "さらにローカルで入力があったことを知らせ、進捗と子ペインの結果全文も送る",
       "verbosity-full-hint": "すべてチャットに送る：このマシンで入力した内容、各結果、委任内容",
+      "group-verbosity-replies-hint": "結論と、あなたの発言後の各メンバーの最初の返信のみ送る",
+      "group-verbosity-minimal-hint": "結論と要約のみ送る。メンバーの発言は送らない",
+      "group-verbosity-standard-hint": "各メンバーの発言、Navide で入力したメッセージ、結論と要約を送る",
+      "group-verbosity-full-hint": "すべて送る。発言の見送り、システムメッセージ、司会区間の通知も含む",
       "redact-note": "ミラーの内容はそのまま送信されます。マスクされるのはこのチャンネル自身のボット認証情報だけで、プロンプトや結果に含まれる API キーなどの秘密情報はマスクされません。",
       "children": "サブエージェント",
       "child-topic": "サブエージェントのトピック"
@@ -11066,10 +11233,6 @@
   "guard": {
     "nav": "セキュリティ",
     "unavailable": "このバックエンドにはまだ Navide Guard がありません。更新後に Navide を再起動してください。",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "危険度と依頼元にもとづく固定ルール（AI は使いません）で、危険な CLI 操作を止めるか実行前に確認します。オフにしても、ターミナルコマンド保護は働き続けます。"
-    },
     "counts": {
       "critical": "重大 {n}",
       "high": "高 {n}",
@@ -11296,7 +11459,35 @@
     "error": {
       "generic": "エラーが発生しました。もう一度お試しください。"
     },
-    "cancel": "キャンセル"
+    "cancel": "キャンセル",
+    "master": {
+      "title": "Guard のメインスイッチ",
+      "descOn": "オンの間は、下の各保護がそれぞれの設定どおりに動きます。オフにするとすべて止まります。切り替えはこのコンピューターでのみできます。オフでも、ターミナルのコマンド保護は動き続けます。",
+      "descOff": "オフのため、下の保護はどれも働きません。オンにすると下の設定どおりに戻ります。オフでも、ターミナルのコマンド保護は動き続けます。"
+    },
+    "commands": {
+      "title": "危険なコマンドを確認",
+      "desc": "危険度と依頼元をもとに、固定ルール（AI は使いません）で危険な CLI 操作を止めるか、先に確認を求めます。"
+    },
+    "network": {
+      "title": "Navide プラグインのネットワーク",
+      "hint": "オンにした Navide プラグインは宣言したホストにだけ接続でき、それ以外は拒否して記録します。",
+      "empty": "設定できる Navide プラグインはありません。"
+    },
+    "webhooks": {
+      "title": "Webhook の無人実行",
+      "hint": "オンにしたトリガーは、確認を待たずに実行します。",
+      "empty": "Webhook トリガーはまだありません。"
+    },
+    "place": {
+      "on": "オン",
+      "off": "オフ",
+      "masterOff": "Guard のメインスイッチがオフのため、今は働きません",
+      "link": "Guard で設定"
+    },
+    "upgrade": {
+      "keptNetwork": "Navide プラグインのネットワーク制限はそのまま有効で、危険なコマンドの確認はオフのままです。「設定 › セキュリティ」で変更できます。"
+    }
   },
   "tour": {
     "progress": "ステップ {n} / {total}",
@@ -13059,7 +13250,6 @@
     "unattended": {
       "chip": "無人実行",
       "title": "無人実行",
-      "desc": "既定はオフです。このトリガーの実行のペインは権限確認をスキップします。オンにするときに影響を説明します。",
       "unsupported": "Windows ではまだ使えません。",
       "confirmTitle": "無人実行をオンにする前に",
       "skips": "エージェントは権限確認をスキップします。ツール呼び出しを確認する人はいません。",
@@ -14001,6 +14191,8 @@
       "budget": "1 時間あたりの予算（tokens）",
       "offline": "指揮がオフラインのとき",
       "modes": "メンバーの受信方法",
+      "channel": "メッセージアプリ",
+      "channel-hint": "接続すると、ここの発言がそのチャットに届き、そこで送ったメッセージもここに投稿されます。",
       "delete": "チャットを削除",
       "delete-confirm": "メッセージ履歴も削除されます。メンバーのペインには影響しません。",
       "cancel": "キャンセル",
@@ -14259,6 +14451,87 @@
     "minutes-ago": "{n} 分前",
     "error-failed": "実行できませんでした。",
     "error-send": "送信できませんでした。もう一度お試しください。",
+    "reason-plugin-update-required": "適用されませんでした：Navide プラグイン「Plans」の更新が必要です。「Navide プラグイン」ページで更新してから、もう一度お試しください。",
+    "reason-plugin-tool-unavailable": "適用されませんでした：Navide プラグイン「Plans」が無効になっています。「Navide プラグイン」ページで有効にしてから、もう一度お試しください。",
     "open-document": "ドキュメントを開く"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} ステップを並行実行",
+    "load-failed": "このパイプラインのステップを読み込めませんでした",
+    "reload": "再試行",
+    "empty-starting": "実行を開始しています",
+    "empty-title": "ここではまだパイプラインを実行していません",
+    "empty-hint": "「パイプライン」タブから開始すると、進み具合がここに表示されます。",
+    "retry": "このステップを再実行",
+    "retry-wait": "再実行できるのは、実行が止まってからです。",
+    "open-pane": "ペインを開く",
+    "open-graph": "全体図を開く",
+    "next-failure": "次の失敗ステップ",
+    "view": "表示",
+    "view-graph": "ステップ",
+    "view-time": "時間",
+    "minutes": "分",
+    "headline": {
+      "gate": "{name}：承認待ちです",
+      "failed-one": "{name}：失敗しました",
+      "failed-in": "{name}：{count} 件失敗",
+      "failed-many": "{count} ステップが失敗しました",
+      "done": "すべて完了しました",
+      "stopped": "途中で止まりました",
+      "finishing": "仕上げ中です",
+      "running": "{name}：実行中です"
+    },
+    "sub": {
+      "done": "全 {total} ステップ、所要時間 {time}。",
+      "longest": "最長は「{name}」。",
+      "total": "全 {total} ステップ。",
+      "step": "{total} ステップ中 {n} 番目。",
+      "passed": "{count} ステップ中 {ok} 件が完了。",
+      "gate-elsewhere": "このパイプラインを実行しているウィンドウで承認してください。"
+    },
+    "count": {
+      "bad": "失敗 {n}",
+      "live": "実行中 {n}",
+      "await": "承認待ち {n}",
+      "todo": "未開始 {n}",
+      "ok": "完了 {n}",
+      "off": "スキップ {n}"
+    },
+    "detail": {
+      "status": "状態",
+      "tries": "試行回数",
+      "took": "所要時間",
+      "error": "エラー全文",
+      "output": "出力",
+      "summary": "要約"
+    }
+  },
+  "progressIsland": {
+    "heading": "進行状況",
+    "running": "{count} 件を実行中",
+    "failedCount": "{count} 件が完了しませんでした",
+    "view": "詳細",
+    "dismiss": "閉じる",
+    "close": "閉じる",
+    "job": {
+      "updateRestart": "ペインを再開中 · {workspace}",
+      "backendRestart": "ペインを再開中",
+      "rebuild": "ペインを再構築中",
+      "rebuildDone": "{count} 個のペインを再構築しました",
+      "rebuildFailed": "{count} 個のペインを再構築できませんでした",
+      "pluginInstall": "{name} をインストール中",
+      "pluginInstalled": "{name} をインストールしました",
+      "pluginInstallFailed": "{name} をインストールできませんでした",
+      "skillUpload": "スキル {name} をアップロード中",
+      "skillDownload": "スキル {name} をダウンロード中",
+      "voiceModel": "音声モデルをダウンロード中",
+      "voiceModelDone": "音声モデルのダウンロードが完了しました",
+      "voiceModelFailed": "音声モデルをダウンロードできませんでした",
+      "ollamaModel": "{name} をダウンロード中",
+      "ollamaModelDone": "{name} のダウンロードが完了しました",
+      "ollamaModelFailed": "{name} をダウンロードできませんでした",
+      "appUpdate": "アップデートをダウンロード中",
+      "appUpdateVersion": "v{version} をダウンロード中"
+    }
   }
 }

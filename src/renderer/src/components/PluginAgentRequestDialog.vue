@@ -420,7 +420,8 @@ async function runAuto(): Promise<void> {
   try {
     do {
       autoAgain = false
-      for (const record of await requests.claimAuto()) {
+      // The backend connection may be gone (the window unmounting): nothing to claim.
+      for (const record of await requests.claimAuto().catch(() => [])) {
         drop(record.approval_id)
         // The display name (the backend cleaned it), never the id.
         const plugin = record.target.displayName || record.target.name

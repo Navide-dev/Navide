@@ -1367,6 +1367,17 @@ export function awaitingCommandText(agentKey: string | undefined, screen: string
   return { text, cut: start < 0 }
 }
 
+/** The prompt as shown to a person (the chat status card, the phone): for a
+ *  menu vendor, its box from where it starts, so nothing above the box (the
+ *  conversation, a dispatched message) reads as the prompt. awaitingPromptText
+ *  when the start is not on screen or the box is longer than it allows, and
+ *  for a vendor that draws no box. Display only: answers are still checked
+ *  against awaitingPromptText. */
+export function awaitingPromptDisplay(agentKey: string | undefined, screen: string): string {
+  const box = awaitingCommandText(agentKey, screen)
+  return box.cut || box.text.length > 800 ? awaitingPromptText(screen) : box.text
+}
+
 // Equal up to whitespace, as relay.same_prompt and the MCP prompt fingerprint
 // compare: a re-rendered screen re-wraps the same prompt.
 const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(' ')

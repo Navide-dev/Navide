@@ -76,7 +76,7 @@ export interface WebViewInfo {
   uploads?: WebViewUpload[]
 }
 
-export const WEB_BRIDGE_OPERATIONS = ['list', 'create', 'close', 'cdp', 'setState'] as const
+export const WEB_BRIDGE_OPERATIONS = ['list', 'create', 'close', 'cdp', 'setState', 'credentials', 'requestCredential', 'fillCredential'] as const
 export type WebBridgeOperation = typeof WEB_BRIDGE_OPERATIONS[number]
 
 const MAX_URL_LENGTH = 8192
@@ -242,6 +242,11 @@ export function validateWebBridgeRequest(operation: string, value: unknown): val
       return hasOnlyKeys(value, ['viewId', 'state', 'note']) && isId(value.viewId) &&
         STATES.includes(value.state as string) &&
         (value.note === undefined || (typeof value.note === 'string' && value.note.length <= MAX_NOTE_LENGTH))
+    case 'credentials':
+    case 'requestCredential':
+      return isViewIdRequest(value)
+    case 'fillCredential':
+      return hasOnlyKeys(value, ['viewId', 'handle']) && isId(value.viewId) && isId(value.handle)
     default:
       return false
   }

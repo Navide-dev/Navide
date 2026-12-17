@@ -41,7 +41,7 @@ export interface SlotLimits {
  */
 export const SLOT_LIMITS: Record<SlotId, SlotLimits> = {
   left: { min: 240, max: 560, initial: 360 },
-  right: { min: 180, max: 520, initial: 300 },
+  right: { min: 180, max: 960, initial: 300 },
   up: { min: 80, max: 480, initial: 180 },
   down: { min: 80, max: 480, initial: 220 },
 }

@@ -12,7 +12,7 @@ export interface SettingsRowEntry {
   description?: string
 }
 
-export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'cross-device' | 'extensions'
+export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'webCredentials' | 'cross-device' | 'extensions'
 
 export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'confirm-close.setting-title', description: 'confirm-close.setting-hint' },
@@ -21,6 +21,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.idle-reclaim', description: 'settings.general.idle-reclaim-moved' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.idle-reclaim-now' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.resume-behavior', description: 'settings.appearance.resume-behavior-hint' },
+  { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.resume-menu-auto', description: 'settings.appearance.resume-menu-auto-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.restore-scope', description: 'settings.appearance.restore-scope-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.auto-resume-reconnect', description: 'settings.general.auto-resume-reconnect-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.resume-interrupted-on-launch', description: 'settings.general.resume-interrupted-on-launch-hint' },
@@ -133,8 +134,10 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'channels', title: 'channels.chatLanguage.title', description: 'channels.chatLanguage.desc' },
   { tab: 'webhooks', title: 'webhooks.enabled.title', description: 'webhooks.enabled.desc' },
   { tab: 'webhooks', title: 'webhooks.host.title', description: 'webhooks.host.desc' },
-  { tab: 'webhooks', section: 'webhooks.triggers', title: 'webhooks.unattended.title' },
-  { tab: 'security', title: 'guard.enabled.title', description: 'guard.enabled.desc' },
+  { tab: 'security', title: 'guard.master.title', description: 'guard.master.descOn' },
+  { tab: 'security', title: 'guard.commands.title', description: 'guard.commands.desc' },
+  { tab: 'security', section: 'guard.network.title', title: 'settings.extensions.networkStrict', description: 'guard.network.hint' },
+  { tab: 'security', section: 'guard.webhooks.title', title: 'webhooks.unattended.title', description: 'guard.webhooks.hint' },
   { tab: 'extensions', title: 'settings.extensions.developerMode.switch', description: 'settings.extensions.developerMode.hint' },
   { tab: 'extensions', title: 'settings.extensions.nativeBackends.enable' },
   { tab: 'extensions', title: 'settings.extensions.nativeBackends.agentTools.firstParty', description: 'settings.extensions.nativeBackends.agentTools.firstPartyDescription' },

@@ -273,7 +273,7 @@ describe('moving views between slots', () => {
     const s = useLayoutStore()
     s.applyPreset('bottom-panel')
     expect(s.layout.value.slots.down.views).toEqual(['history', 'messages'])
-    expect(s.layout.value.slots.right.views).toEqual(['time', 'tokens', 'tasker', 'preview'])
+    expect(s.layout.value.slots.right.views).toEqual(['time', 'tokens', 'flow', 'tasker', 'preview'])
     expect(s.layout.value.slots.right.active).toBe('time')
     expect(s.slotOf('history')).toBe('down')
   })
@@ -331,7 +331,7 @@ describe('v1 → v2: the shipped tab order finally reaches an existing install',
     reset({ [LAYOUT_SETTINGS_KEY]: v1(V1_RIGHT) })
 
     expect(useLayoutStore().layout.value.slots.right.views).toEqual([
-      'history', 'time', 'tokens', 'tasker', 'messages', 'preview',
+      'history', 'time', 'tokens', 'flow', 'tasker', 'messages', 'preview',
     ])
   })
 
@@ -402,7 +402,7 @@ describe('v1 → v2: the shipped tab order finally reaches an existing install',
     expect(layout.value.slots.right.size).not.toBe(321)
     expect(layout.value.chrome.titlebar).toBe(true)
     expect(layout.value.slots.right.views).toEqual(
-      ['history', 'time', 'tokens', 'tasker', 'messages', 'preview'],
+      ['history', 'time', 'tokens', 'flow', 'tasker', 'messages', 'preview'],
     )
   })
 })

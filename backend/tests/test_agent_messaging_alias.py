@@ -419,6 +419,62 @@ async def test_a_reloaded_pane_gets_back_its_running_background_tasks() -> None:
     assert tasks[0]["age_ms"] >= 0
 
 
+async def _replace_placeholder(session: app.Session, replaced_by: str = "new") -> dict[str, Any]:
+    """The order a window replaces a pane in (App.vue spawnPane, replacePaneId):
+    the old id is unregistered first, so the replacement gets its handle back
+    unsuffixed, and only then is the new id registered with the old one as its
+    former id."""
+    await app.handle_message(session, {
+        "id": "u1",
+        "type": "agent_msg.unregister",
+        "payload": {"pane_id": "old", **({"replaced_by": replaced_by} if replaced_by else {})},
+    })
+    return await _register_with_former(session, ["old"])
+
+
+@pytest.mark.asyncio
+async def test_a_replaced_pane_hands_its_turn_and_background_tasks_to_the_new_id() -> None:
+    """Windows VM 2026-12-15: after a reload a pane with a background task read
+    idle. The unregister forgot the old id's activity before the new id could
+    adopt it, so neither the running task nor a long turn came back."""
+    session = _session()
+    await app.handle_message(session, {
+        "id": "r0",
+        "type": "agent_msg.register",
+        "payload": {"pane_id": "old", "name": "reviewer", "workspace_path": "/ws/alpha", "agent_key": "claude"},
+    })
+    app._record_pane_activity("old", "agent_active", "", source="hook")
+    app._record_pane_activity("old", "agent_active", "bsleep1", detail="background:start", source="log")
+
+    payload = await _replace_placeholder(session)
+
+    # The background task, from the same answer the window seeds its terminal with.
+    assert [t["id"] for t in payload["background_tasks"]] == ["bsleep1"]
+    assert set(app._pane_background_tasks.get("new", {})) == {"bsleep1"}
+    assert "old" not in app._pane_background_tasks
+    # The long turn (activity only): the window rebuilds its turn clocks from it.
+    assert payload["activity"]["event_type"] == "agent_active"
+    assert payload["activity"]["turn_started_age_ms"] >= payload["activity"]["age_ms"]
+    assert app.pane_activity("new")["event_type"] == "agent_active"  # type: ignore[index]
+    assert "old" not in app._pane_activity
+
+
+@pytest.mark.asyncio
+async def test_a_closed_pane_still_drops_its_activity() -> None:
+    session = _session()
+    await app.handle_message(session, {
+        "id": "r0",
+        "type": "agent_msg.register",
+        "payload": {"pane_id": "old", "name": "reviewer", "workspace_path": "/ws/alpha", "agent_key": "claude"},
+    })
+    app._record_pane_activity("old", "agent_active", "bsleep1", detail="background:start", source="log")
+
+    await app.handle_message(session, {"id": "u1", "type": "agent_msg.unregister", "payload": {"pane_id": "old"}})
+
+    assert "old" not in app._pane_activity
+    assert "old" not in app._pane_background_tasks
+
+
 @pytest.mark.asyncio
 async def test_a_finished_background_task_is_not_handed_back() -> None:
     _vacated_pane_with_background_task("b1\na2")

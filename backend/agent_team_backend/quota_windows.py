@@ -22,7 +22,7 @@ WINDOW_SECONDS: dict[str, dict[str, int]] = {
     "kimi": {"session": 5 * _HOUR, "weekly": 7 * _DAY},
     "opencode": {"session": 5 * _HOUR, "weekly": 7 * _DAY},
     "qwen": {"session": 5 * _HOUR, "weekly": 7 * _DAY},
-    "antigravity": {"session": 5 * _HOUR, "weekly": 7 * _DAY},
+    "antigravity": {"session-model": 5 * _HOUR, "weekly-model": 7 * _DAY},
     "pi": {"session": 5 * _HOUR, "weekly": 7 * _DAY},
 }
 

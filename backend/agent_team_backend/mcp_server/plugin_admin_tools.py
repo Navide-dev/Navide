@@ -211,17 +211,21 @@ async def plugins_enable_all(ctx: Context, include_user_stopped: bool = False, u
 async def plugins_set_network_strict(plugin_id: str, strict: bool, ctx: Context,
                                      user_instruction: str = "") -> dict:
     """Turn a Navide plugin's "Only allow declared network hosts" on or
-    off, as its row in Settings does. plugin_id: <namespace>.<name>
-    (plugins_list_installed). Turning it off lets the plugin connect to any
-    website; the card says so. Both directions follow user_instruction as
-    below.
-    Returns {ok, status: "executed", pluginId, before, networkStrict} or {ok:
-    false, error, error_code}.
+    off, as its row on the Guard page (Settings → Security) does.
+    plugin_id: <namespace>.<name> (plugins_list_installed). Turning it off
+    lets the plugin connect to any website; the card says so. The switch is
+    kept either way, but it limits the plugin only while Guard's master
+    switch is on: with Guard off the answer says so (guard_master: false).
+    Returns {ok, status: "executed", pluginId, before, networkStrict,
+    guard_master} or {ok: false, error, error_code}.
 
     user_instruction: the receipt id of the user's instruction that asked
-    for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
-    asked to confirm in Navide and the answer is {ok: true, status:
-    "pending_confirmation", request_id}: follow it with change_request_status.
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm in
+    Navide and the answer is {ok: true, status: "pending_confirmation",
+    request_id}: follow it with change_request_status. Turning it off is
+    refused for an instruction from a chat (Telegram, Discord, Slack), as
+    switching Guard off is; its card is shown in Navide's window only.
     """
     caller, failure = _caller(ctx)
     if failure:
@@ -233,9 +237,18 @@ async def plugins_set_network_strict(plugin_id: str, strict: bool, ctx: Context,
         return failure
     # Turning it off: the card says what follows.
     kind, extra = ("plugin.network_on", {}) if strict else ("plugin.network_off", {"network_warning": True})
-    return await _switch(item, kind, f"Turn {'on' if strict else 'off'} declared network hosts only for {item['id']}",
-                         "networkStrict", {"strict": strict}, "change the network rule", caller, user_instruction,
-                         **extra)
+    answer = await _switch(item, kind, f"Turn {'on' if strict else 'off'} declared network hosts only for {item['id']}",
+                           "networkStrict", {"strict": strict}, "change the network rule", caller, user_instruction,
+                           **extra)
+    if answer.get("status") == "executed":
+        from ..db_executor import run_in_db_thread
+        from ..guard import runtime
+
+        answer["guard_master"] = await run_in_db_thread(lambda: runtime.store().master_enabled())
+        if not answer["guard_master"]:
+            answer["note"] = ("Guard's master switch is off, so no plugin's network limit applies until the user "
+                              "turns it on again on the Guard page.")
+    return answer
 
 
 @core.server.tool()

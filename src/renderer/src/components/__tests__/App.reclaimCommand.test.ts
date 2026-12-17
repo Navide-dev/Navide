@@ -26,7 +26,7 @@ describe('reclaimPanesNow', () => {
   )
 
   it('keeps its existing callers on the same signature and guards', () => {
-    expect(fn).toContain('async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force = false): Promise<number> {')
+    expect(fn).toContain("async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force: boolean | 'chat' = false): Promise<number> {")
     expect(fn).toContain('namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())')
     expect(fn).toContain('reclaimBlockedBy(reclaimCandidate(pane), RECLAIM_NOW_THRESHOLD_MS, Date.now())')
   })
@@ -76,9 +76,17 @@ describe('ui.pane.reclaim wiring', () => {
 
   it('forces only on an explicit force flag, with the forced guard and no retrospective', () => {
     // The backend stopping a webhook run whose pane is still on a prompt.
-    expect(cmd).toContain('?.force === true')
+    expect(cmd).toContain('?.force')
+    expect(cmd).toContain('if (force === true) {')
     expect(cmd).toContain('await reclaimPanesNow(ids, false, outcome, undefined, true)')
     expect(block('async function reclaimPanesNow(', '\n/** The reclaimable count per workspace')).toContain('forcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())')
+  })
+
+  it('a chat\'s "Reclaim anyway" (force "chat") takes the narrower guard and no retrospective', () => {
+    expect(cmd).toContain("} else if (force === 'chat') {")
+    expect(cmd).toContain("await reclaimPanesNow(ids, false, outcome, undefined, 'chat')")
+    const fn = block('async function reclaimPanesNow(', '\n/** The reclaimable count per workspace')
+    expect(fn).toContain("force === 'chat'\n      ? chatForcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())")
   })
 
   it('answers which panes went and why the others stayed', () => {

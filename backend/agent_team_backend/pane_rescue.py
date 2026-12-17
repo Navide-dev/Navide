@@ -190,6 +190,17 @@ async def _send_to_chats(text: str, pane_id: str, workspace_path: str,
                                      buttons)
 
 
+async def _send_menu_to_chats(pane_id: str, workspace_path: str) -> None:
+    """The menu only the user can answer, to the chats the notice went to."""
+    from . import agent_messaging, channels
+
+    manager = channels.get_manager()
+    if manager is None:
+        return
+    entry = agent_messaging.current(pane_id)
+    await manager.relay_pane_menu_to_chats(pane_id, workspace_path, entry.spawned_by if entry is not None else "")
+
+
 def notice_buttons(lang: str, row: dict[str, Any], pane_id: str) -> list[tuple[str, str]] | None:
     """A stopped pane the watch could not bring back, or a finished one: try again, or
     reclaim it, from the chat. None for a pane that came back."""
@@ -207,6 +218,11 @@ def notice_buttons(lang: str, row: dict[str, Any], pane_id: str) -> list[tuple[s
 # window that records in a loop from flooding the commander and the chats.
 NOTICE_GAP_S = 60.0
 _last_notice: dict[str, float] = {}
+# The same finding only the user can settle, on the same pane, is not told again
+# for this long (12-17: a pane reclaimed and woken landed on the resume menu
+# again and again, each time told anew). A different finding is told at once.
+RETELL_GAP_S = 30 * 60.0
+_last_told: dict[str, tuple[str, float]] = {}
 
 
 async def record(entry: dict[str, Any]) -> dict[str, Any]:
@@ -227,6 +243,13 @@ async def record(entry: dict[str, Any]) -> dict[str, Any]:
         del _last_notice[old]
     if key in _last_notice:
         return row
+    for old_key in [k for k, (_f, at) in _last_told.items() if now - at >= RETELL_GAP_S]:
+        del _last_told[old_key]
+    finding = ",".join(sorted(row["needs_user"])) if row["needs_user"] else ""
+    if finding:
+        if _last_told.get(key, ("", 0.0))[0] == finding:
+            return row
+        _last_told[key] = (finding, now)
     _last_notice[key] = now
     lang = await _language()
     text = notice_text(lang, row)
@@ -237,4 +260,9 @@ async def record(entry: dict[str, Any]) -> dict[str, Any]:
             await send
         except Exception:  # noqa: BLE001 — a notice must never fail the record
             log.warning("pane rescue: notice failed", exc_info=True)
+    if "resume-menu" in row["needs_user"]:
+        try:
+            await _send_menu_to_chats(pane_id, row["workspace_path"] or "")
+        except Exception:  # noqa: BLE001
+            log.warning("pane rescue: menu card failed", exc_info=True)
     return row

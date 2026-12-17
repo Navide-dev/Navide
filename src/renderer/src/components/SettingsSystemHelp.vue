@@ -55,8 +55,9 @@ const tabs: TabRow[] = [
   { key: 'notifications', navKey: 'settings.nav.notifications' },
   { key: 'voice', navKey: 'settings.nav.voice' },
   { key: 'appLock', navKey: 'settings.nav.appLock' },
-  { key: 'accounts', groupKey: 'settings.nav.group.accountsAgents', groupSpan: 9, navKey: 'settings.nav.accounts' },
+  { key: 'accounts', groupKey: 'settings.nav.group.accountsAgents', groupSpan: 10, navKey: 'settings.nav.accounts' },
   { key: 'localAccounts', navKey: 'settings.nav.localAccounts' },
+  { key: 'webCredentials', navKey: 'settings.nav.webCredentials' },
   { key: 'cliAgents', navKey: 'settings.nav.cliAgents' },
   { key: 'agents', navKey: 'settings.nav.agents' },
   { key: 'taskRouting', navKey: 'taskRouting.nav' },
@@ -382,6 +383,7 @@ const settingsGroups = computed(() => [
     items: [
       { label: t('settings.nav.accounts') },
       { label: t('settings.nav.localAccounts') },
+      { label: t('settings.nav.webCredentials') },
       { label: t('settings.nav.cliAgents') },
       { label: t('settings.nav.agents') },
       { label: t('taskRouting.nav') },

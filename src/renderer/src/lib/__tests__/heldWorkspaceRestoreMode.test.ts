@@ -6,24 +6,22 @@ import {
   type ResumeBehavior,
 } from '../resumeBehavior'
 
-// After an update restart a held workspace brings back only the panes live at
-// the last close; idle-reclaimed placeholders stay placeholders. 114 of 175
-// panes were reclaimed on 2026-12-11 — taking them all would start ~150 CLIs.
+// After an update restart every workspace — the one on screen and the held
+// ones — brings back only the panes live at the last close; idle-reclaimed
+// placeholders stay placeholders. 114 of 175 panes were reclaimed on 2026-12-11
+// — taking them all would start ~150 CLIs; the workspace on screen resumed its
+// put-away panes too on 2026-12-15 (VM: pending=4 resuming=4).
 describe('updateRestartPendingIds', () => {
   const pending = ['live-1', 'reclaimed-1', 'live-2', 'reclaimed-2']
   const live = new Set(['live-1', 'live-2', 'not-pending'])
 
-  it('keeps only the panes live at the last close for a held workspace', () => {
-    expect(updateRestartPendingIds(pending, { liveOnly: true, liveAtLastLaunchIds: live }))
+  it('keeps only the panes live at the last close', () => {
+    expect(updateRestartPendingIds(pending, { liveAtLastLaunchIds: live }))
       .toEqual(['live-1', 'live-2'])
   })
 
   it('brings back nothing when no pane was live', () => {
-    expect(updateRestartPendingIds(pending, { liveOnly: true, liveAtLastLaunchIds: new Set() })).toEqual([])
-  })
-
-  it('leaves the workspace on screen taking every placeholder', () => {
-    expect(updateRestartPendingIds(pending, { liveOnly: false, liveAtLastLaunchIds: live })).toEqual(pending)
+    expect(updateRestartPendingIds(pending, { liveAtLastLaunchIds: new Set() })).toEqual([])
   })
 })
 

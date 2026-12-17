@@ -20,10 +20,12 @@ import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
 import TerminalProtectionSection from './TerminalProtectionSection.vue'
+import GuardProtections from './GuardProtections.vue'
 import { leadSentence } from '../../lib/leadSentence'
 
 /**
- * Settings → Security: Navide Guard. The on/off switch, what Guard does per
+ * Settings → Security: Navide Guard. The master switch and the protections
+ * under it (GuardProtections), what Guard does per
  * request source × danger level (read-only), which CLIs it can actually block,
  * the level of each built-in rule and the protected branches, the user's own
  * allow/deny patterns, recent decisions, panes marked as influenced by external
@@ -173,26 +175,37 @@ async function runTest(): Promise<void> {
     <p v-if="!store.available.value" class="gd-hint" data-testid="guard-unavailable">{{ t('guard.unavailable') }}</p>
 
     <SettingsCard>
-      <SettingRow :title="t('guard.enabled.title')" :description="t('guard.enabled.desc')" fold-description>
+      <SettingRow
+        :title="t('guard.master.title')"
+        :description="t(store.enabled.value ? 'guard.master.descOn' : 'guard.master.descOff')"
+        fold-description
+      >
         <template #control>
           <ToggleSwitch
             data-testid="guard-enabled-toggle"
             :model-value="store.enabled.value"
             :disabled="busy || !store.available.value"
-            :aria-label="t('guard.enabled.title')"
+            :aria-label="t('guard.master.title')"
             @update:model-value="(v: boolean) => run(() => store.setEnabled(v))"
           />
         </template>
       </SettingRow>
-      <div v-if="store.available.value" class="gd-counts" data-testid="guard-counts">
-        <!-- A counter takes its colour only once something was counted: zero is neutral. -->
-        <span class="gd-pill" :class="{ bad: store.counts.value.critical > 0 }">{{ t('guard.counts.critical', { n: store.counts.value.critical }) }}</span>
-        <span class="gd-pill" :class="{ warn: store.counts.value.high > 0 }">{{ t('guard.counts.high', { n: store.counts.value.high }) }}</span>
-        <span class="gd-pill" :class="{ warn: store.counts.value.asks > 0 }">{{ t('guard.counts.asks', { n: store.counts.value.asks }) }}</span>
-        <span class="gd-pill" :class="{ bad: store.counts.value.denies_24h > 0 }">{{ t('guard.counts.denies', { n: store.counts.value.denies_24h }) }}</span>
-      </div>
     </SettingsCard>
     <p v-if="actionError || store.error.value" class="gd-error" role="alert">{{ actionError || store.error.value }}</p>
+
+    <!-- With the master off, everything it covers greys out and keeps its own settings. -->
+    <div class="gd-under-master" :class="{ 'gd-off': !store.enabled.value }" :inert="!store.enabled.value || undefined" data-testid="guard-under-master">
+    <GuardProtections :backend="backend" :busy="busy" @run="run">
+      <template #counts>
+        <div v-if="store.available.value" class="gd-counts" data-testid="guard-counts">
+          <!-- A counter takes its colour only once something was counted: zero is neutral. -->
+          <span class="gd-pill" :class="{ bad: store.counts.value.critical > 0 }">{{ t('guard.counts.critical', { n: store.counts.value.critical }) }}</span>
+          <span class="gd-pill" :class="{ warn: store.counts.value.high > 0 }">{{ t('guard.counts.high', { n: store.counts.value.high }) }}</span>
+          <span class="gd-pill" :class="{ warn: store.counts.value.asks > 0 }">{{ t('guard.counts.asks', { n: store.counts.value.asks }) }}</span>
+          <span class="gd-pill" :class="{ bad: store.counts.value.denies_24h > 0 }">{{ t('guard.counts.denies', { n: store.counts.value.denies_24h }) }}</span>
+        </div>
+      </template>
+    </GuardProtections>
 
     <SettingsSection :label="t('guard.policy.title')">
       <p class="gd-hint">{{ t('guard.policy.hint') }}</p>
@@ -313,6 +326,8 @@ async function runTest(): Promise<void> {
       </SettingsCard>
     </SettingsSection>
 
+    </div>
+
     <TerminalProtectionSection :backend="backend" />
 
     <SettingsSection :label="t('guard.test.title')">
@@ -380,6 +395,8 @@ async function runTest(): Promise<void> {
 .gd-error { margin: 8px 0 0; font-size: var(--font-2xs); color: var(--danger-fg); overflow-wrap: anywhere; }
 .gd-inset { margin: 0; padding: 0 var(--space-row-x) 8px; }
 .gd-counts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px var(--space-row-x); }
+/* Master off: what it covers stays visible with its settings, greyed and inert. */
+.gd-off { opacity: 0.45; }
 
 /* Status pill: same shape as the Channels page's. */
 .gd-pill {

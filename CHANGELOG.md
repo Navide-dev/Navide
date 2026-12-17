@@ -2,6 +2,99 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Connect a group chat to a Telegram topic (or a whole group) from the group chat's settings. Its messages appear there, each headed by who said it, at one of the same four levels as a pane's chat (standard by default: every member's message, no PASS or system lines); you can change the level later from the same place or with **/verbosity** in the topic. What someone you let in writes there is posted as you, sent on by @-mention like a message typed in the window.
+
+- The right panel has a **Flow** tab: the running pipeline as one column of linked steps, with a headline that says what needs you. A layer of many parallel steps is a block of cells, one per step, with the failed ones and their reasons listed under it. Open a step to read its error and output, retry it or approve it; once the run is over, the tab shows how long each step took.
+
+### Fixed
+
+- A run that has ended no longer shows as running in the Pipeline Manager and in other windows.
+- A run whose current stage lost every pane is now recorded as stopped, so Executions shows it and it can be resumed. It used to stay "running" until the next start.
+
+### Changed
+
+- Navide plugin developers: the public packages are now `plugin-packages-1.0.4`, which makes public what Navide 0.2.53 and later already run (plugin API 1.5.0):
+  - The validator and schemas know the API 1.5.0 manifest fields: `backend.channelAdapters` (a plugin that provides a chat platform), `permissions.network.backend`, `backend.sandbox`, `agentInstructions`, the `share` system permission, and `sidebar` / `launcher` placement for views. The capability catalog adds the public `aiCli.dispatch`, the Git sidebar capabilities and Host-reviewed keybinding writes.
+  - `navide.plans` may declare its seven newer core tools (`plan_delete`, `plan_set_archived`, `plan_rename`, `plan_edit_note`, `plan_delete_note`, `plan_edit_todo`, `plan_delete_todo`), so the Plans package passes `navide-plugin check` again.
+  - Agent tool names now also reserve the `change_`, `devices_`, `guard_` and `settings_` prefixes and the core tool names added since 1.0.3; a package that used one of them must rename that tool.
+  - plugin-sdk adds `navide-plugin dev <folder>`, which loads a plugin folder into the running Navide through its Developer Mode consent dialog, without packaging or installing it.
+  - plugin-ui keeps a terminal view at least 24 columns by 12 rows, keeps the truncation tooltip below the window controls, and adds the `--commander-accent` token.
+  - The Developer page's command, the guides, `examples/hello-plugin`, the bundled `plugin-authoring` skill and the Navide Marketplace website's commands name 1.0.4 and its SHA-256 sums. The Python SDK wheel stays at `plugin-packages-1.0.0`.
+
+## [0.2.57] — 2026-12-15
+
+### Added
+
+- Confirm an agent's changes on a card. When an agent asks to change something for you (settings, plugins, chat bots, skills, schedules, plans, share links, accounts, devices or Marketplace publishing), a card appears on top of the pane that asked, or in the notification bell, and in your own direct chat on Telegram, Slack or Discord. It says in plain words what will change, lets you untick items, and a decision in one place closes it everywhere. What you asked for yourself, typed into the pane or sent from your direct chat, runs at once; a deletion that cannot be undone always asks. Afterwards a short summary appears on the desktop and in the chat.
+- Agents can now do more of what the window offers, with your approval: rename and reorder accounts and panes, rename a project, extend or revoke share links, change plugin settings, pin plans, turn the built-in plugins off and on, create a commander, change Guard's rules, publish or withdraw a plugin version, sign in as a Marketplace developer, and block, unblock or unpair devices.
+- A skill, MCP server or prompt synced in from another of your devices gets a confirmation card in your direct chat, showing which device it came from and everything that decides what it runs, so you can approve it from Telegram.
+- Answer more CLI prompts from a chat:
+  - Codex's trust and update menus, Antigravity's questionnaire one question at a time, and the questions and approvals of Goose, OpenCode, Kilo, Copilot, Qwen, Kimi and MCode, including multiple choice and typed answers.
+  - In your private chat you can pick the CLI's own "don't ask again" choices and approve a command at any Guard level, with the whole command shown. What a group chat may not allow is confirmed in your private chat.
+  - Approval prompts from Cursor, Droid, Muse, Pi, Hermes, Kiro, Devin and OpenClaw are recognized, so a pane waiting on one shows as waiting, is relayed to your chat and is not put away.
+  - An agent answering a prompt for you can tick boxes and type into a free-text row; Guard checks the typed text.
+- Chat commands:
+  - **/cli** opens a button menu to switch CLI, and **/account** links to it.
+  - **/account** shows every account's quota and reset times, switches any CLI that can switch accounts, and can switch only the pane bound to that chat.
+  - **/reconnect** reconnects a pane to Navide's tools and **/restart_tools** restarts them; both also work without the leading "/". A CLI that cannot reconnect in place is offered a restart.
+  - **/diff** sends the bound pane's uncommitted changes, **/pending** in your direct chat lists everything waiting for you with its buttons, and **/verbosity** sets how much of a pane the chat receives.
+- Buttons on chat notices: reconnect, restart, rescue or reclaim a pane; Continue, Approve or Send back at a pipeline step; download or retry an update; reopen a paused webhook; pick a pane or turn a schedule back on; and turn off a plugin that tripped an anomaly rule, then turn it back on.
+- Waking and switching from a chat: **/wake** opens a Navide window when none is open, you can pick what to restore from the chat when Navide asks each time, and the wake button says when it uses a paid API key. A switch that would start new conversations asks in the chat first, an interrupted or stuck switch offers a button to carry on, and a sign-in Navide cannot verify is confirmed on a card.
+- Letting someone talk to your bot is now a card you press in your own direct messages.
+- Settings → Channels → **Chat message language** sets the language of chat messages, buttons and the Telegram "/" menu, separately from the App.
+- Telegram shows pictures and videos inline, files can be sent to Mattermost, Matrix, DingTalk and Feishu, and iMessage says when it cannot send a file. Chat messages that fail to send are kept and sent again.
+- Error notices and a crashed window are reported to the main bot's direct chat, and your chat is told when an agent puts a plan up for review.
+- Confirm or ignore a detected deploy command from the Shipped Log by replying in the chat.
+- Switch CLI and Switch model from a pane's title bar, in the terminal view too. The model is named with its version.
+- A message sent to a pane that was put away opens it first, from another pane, Ask several, a group chat @-mention or **Resend** in the Messages panel.
+- The Schedule panel has a **Deleted** tab: deleted schedules can be restored for 24 hours, and an **Undo** notice appears right after a deletion.
+
+### Changed
+
+- Guard can be turned on or off only on this computer, never from a chat. Turning on YOLO or one CLI's permission bypass, or allowing more commands in Guard, needs your approval; narrowing them applies at once.
+- A plugin install or update you approved on the chat card does not ask again in the window. If the package asks for more permissions than the card listed, nothing is installed and you get a new card listing them.
+- A plugin that trips an anomaly rule keeps running: you are told, with a **Disable this plugin** button.
+- The Formatted view is restyled: tool steps, question cards, the input box and tables, with plain state bars and a lighter failed step. The pane header uses icon buttons and, below 560px wide, moves the less used ones into a menu. **Continue** sits in the input box's row.
+- Sidebar cards show the status beside the name and the CLI's mark, and the project you are viewing is marked.
+- Each commander is a card with counts per dispatch state, stalled first; the detail page leads with the dispatch status.
+- The Navide Marketplace and plugin pages use a card grid and simpler detail pages, and the channel monitor is restyled.
+- Questions in Skills, Memory, Keyboard Shortcuts and the quota badge use Navide's own dialog, so the window no longer freezes while one is open.
+- Long chat replies arrive in full as ordered messages instead of a preview with an attached file, and a long prompt is sent whole as a .txt file.
+- The "pane has reported nothing for 15 minutes" chat notice is gone.
+- With Guard off, webhooks can be turned on, reopened and triggered, and their unattended runs go through.
+- A setting change approved from a chat is applied even when no Navide window is open.
+- The approve button on an agent's plugin request shows a spinner while it applies.
+
+### Fixed
+
+- After an update restart, panes in every open workspace come back, not only the one on screen; panes that were put away before the update stay put away.
+- The update restart notice counts a pane only once its CLI keeps running, so a CLI that exits right after resuming is no longer counted as reconnected.
+- Reloading the window keeps each pane's working state and background tasks, so a busy pane is no longer treated as idle and restarted.
+- After several quick account switches from a chat, panes stopped at the usage limit come back, and messages to a pane waiting to switch wait until it has switched instead of hitting the limit again. The usage-limit notice waits while an automatic switch carries on.
+- Claude's resume-from-summary menu and "Resume this conversation?" are shown as waiting for you.
+- A pane is no longer held as working for up to 30 minutes after its turn ended.
+- Chat replies are labelled with the chat, replies written just before a turn ends reach the chat, a mirrored reply names the pane that wrote it, and messages wait in order while the window reconnects.
+- A chat message to a pane that was put away offers a wake instead of waiting forever.
+- **/reconnect** never guesses between panes with the same name.
+- Passwords, secrets and tokens in chat messages are always masked.
+- The chat account giving instructions cannot remove itself from the allowed list.
+- A Slack or Discord direct message is no longer taken for a group when binding, and approving or declining a pairing in Settings closes its chat card.
+- Copilot's folder-trust prompt is recognized in a narrow pane.
+- A Telegram photo or video that timed out is no longer sent again as a document.
+- The Git recovery panel's **Reinstall** works again.
+- An agent's web view keeps running when a page refuses to be attached.
+- On Windows, an update installs on its own and the app opens again, instead of stopping on the installer's options page until someone clicks Next.
+
+### Known limitations
+
+- Windows installers are still unsigned.
+- If you updated to the first 0.2.57 build (published 2026-12-15 08:46 UTC+8), the fixes for put-away panes after an update and background tasks after a reload reach you with the next version: an update does not offer the same version again.
+- On Windows, an installation for all users asks once for Windows' permission when it updates; if nobody answers, that update is cancelled and the app opens again on the version you had.
+
 ## [0.2.56] — 2026-12-11
 
 ### Added

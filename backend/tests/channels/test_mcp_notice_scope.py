@@ -43,7 +43,7 @@ def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
         mirror=SimpleNamespace(send=send),
     )
     for name in ("notify_mcp_never_connected", "notify_mcp_disconnected", "_notify_mcp_connection",
-                 "_notify_pane_chats", "_send_notice", "notify_routing_fallback"):
+                 "_notify_pane_chats", "_pane_chats", "_send_notice", "notify_routing_fallback"):
         setattr(fake, name, MethodType(getattr(ChannelManager, name), fake))
     return fake
 

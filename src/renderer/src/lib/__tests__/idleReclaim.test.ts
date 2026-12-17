@@ -19,6 +19,7 @@ import {
   idleReclaimThresholdMs,
   namedReclaimBlockedBy,
   forcedReclaimBlockedBy,
+  chatForcedReclaimBlockedBy,
   reclaimBlockedBy,
   reclaimDraftHeld,
   RECLAIM_NOW_THRESHOLD_MS,
@@ -315,6 +316,31 @@ describe('forcedReclaimBlockedBy', () => {
     ['stage-watched', { stageWatched: true }],
   ] as const)('still refuses a pane that is %s', (reason, over) => {
     expect(forcedReclaimBlockedBy(idleForHours({ displayStatus: 'awaiting', ...over }), NOW)).toBe(reason)
+  })
+})
+
+// A chat's "Reclaim anyway" (12-17: a pane on Claude Code's resume menu could
+// be neither brought back nor reclaimed from the chat): only being on a menu
+// or on screen gives way.
+describe('chatForcedReclaimBlockedBy', () => {
+  it.each([
+    ['on a menu', { displayStatus: 'awaiting' }],
+    ['on screen', { focused: true }],
+    ['on a menu and on screen', { displayStatus: 'awaiting', focused: true }],
+  ] as const)('reclaims a pane that is %s', (_label, over) => {
+    expect(chatForcedReclaimBlockedBy(idleForHours({ lastTouchedAt: NOW - 1_000, ...over }), NOW)).toBeNull()
+  })
+
+  it.each([
+    ['not-idle', { displayStatus: 'running' }],
+    ['mid-turn', { displayStatus: 'awaiting', turnInFlight: true }],
+    ['has-draft', { focused: true, hasDraft: true }],
+    ['has-queued-messages', { displayStatus: 'awaiting', hasQueuedMessages: true }],
+    ['rebuilding', { displayStatus: 'awaiting', rebuilding: true }],
+    ['stage-watched', { displayStatus: 'awaiting', stageWatched: true }],
+    ['no-resume-id', { displayStatus: 'awaiting', resumeSessionId: '' }],
+  ] as const)('still refuses a pane that is %s', (reason, over) => {
+    expect(chatForcedReclaimBlockedBy(idleForHours(over), NOW)).toBe(reason)
   })
 })
 

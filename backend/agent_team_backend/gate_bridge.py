@@ -86,9 +86,10 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
     own; ``via_area(area_id, items)`` approves the area's request (the user
     pressed approve in a chat); ``reject_area(area_id)`` turns it down, False
     when it could not (another decider is carrying it out).
-    ``chat_ref`` asks that chat even with no instruction (a card sent again).
+    ``chat_ref`` asks that chat (a card sent again). With neither, the
+    gate's card goes to the user's own chat as any unasked change's does.
     """
-    if (not user_instruction and not chat_ref) or change_gate.is_trust_kind(kind):
+    if change_gate.is_trust_kind(kind):
         return None
     routed = Routed(area=area)
 
@@ -119,12 +120,14 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
     return routed
 
 
-async def settled(area: str, area_id: str, status: str, error: str | None = None) -> None:
-    """The area's request was decided, finished or lapsed: end the gate's."""
+async def settled(area: str, area_id: str, status: str, error: str | None = None, *,
+                  no_record: bool = False) -> None:
+    """The area's request was decided, finished or lapsed: end the gate's.
+    ``no_record``: applied, but no change record was kept."""
     with _lock:
         gate_id = _links.pop(f"{area}:{area_id}", None)
     if gate_id:
-        await change_gate.settle(gate_id, status, error)
+        await change_gate.settle(gate_id, status, error, no_record=no_record)
 
 
 def on_finish(area: str, area_id: str, hook: Callable[[str, str | None, Any], Awaitable[bool]]) -> None:

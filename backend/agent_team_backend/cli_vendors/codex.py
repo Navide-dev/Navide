@@ -53,6 +53,7 @@ from ..log_readers.base import (
     prompt_entry,
     set_activity_high_water,
     text_entry,
+    thinking_entry,
     tool_call_entry,
     tool_result_entry,
     turn_excerpt,
@@ -68,9 +69,31 @@ _TOOL_CALL_ITEMS = ("function_call", "custom_tool_call", "local_shell_call")
 _TOOL_OUTPUT_ITEMS = ("function_call_output", "custom_tool_call_output")
 
 
+def _reasoning_entry(payload: dict) -> dict | None:
+    """A rollout reasoning item as a Formatted-view step: its summary as
+    logged, else its reasoning text; with only encrypted content, a step that
+    says so; nothing for an empty one. (The event_msg agent_reasoning lines
+    repeat the summary and are not used.)"""
+    def texts(items: object, kinds: tuple[str, ...]) -> str:
+        if not isinstance(items, list):
+            return ""
+        return "\n\n".join(str(i.get("text") or "").strip() for i in items
+                             if isinstance(i, dict) and i.get("type") in kinds and str(i.get("text") or "").strip())
+
+    text = texts(payload.get("summary"), ("summary_text",)) or texts(payload.get("content"), ("reasoning_text", "text"))
+    if text:
+        return thinking_entry(text)
+    if payload.get("encrypted_content"):
+        return thinking_entry("", redacted=True)
+    return None
+
+
 def _tool_item_entry(payload: dict) -> dict | None:
-    """A rollout tool call or its output as a Formatted-view step."""
+    """A rollout tool call or its output (or its reasoning) as a
+    Formatted-view step."""
     ptype = str(payload.get("type") or "")
+    if ptype == "reasoning":
+        return _reasoning_entry(payload)
     call_id = str(payload.get("call_id") or payload.get("id") or "")
     if ptype in _TOOL_CALL_ITEMS:
         name = str(payload.get("name") or ("shell" if ptype == "local_shell_call" else ""))
@@ -97,9 +120,22 @@ def _tool_item_entry(payload: dict) -> dict | None:
                     output = str(parsed.get("output") or "")
             except ValueError:
                 pass
+        # Newer rollouts write content items: input_text, and input_image for
+        # what a tool showed the model (a view_image screenshot).
+        image = ""
+        if isinstance(output, list):
+            texts = []
+            for item in output:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "input_text":
+                    texts.append(str(item.get("text") or ""))
+                elif item.get("type") == "input_image" and isinstance(item.get("image_url"), str):
+                    image = rich_images.store_data_url(item["image_url"]) or image
+            output = "\n".join(texts)
         exit_code = meta.get("exit_code") if isinstance(meta, dict) else None
         failed = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0
-        return tool_result_entry(call_id, str(output or ""), is_error=failed)
+        return tool_result_entry(call_id, str(output or ""), is_error=failed, image=image)
     return None
 
 # Sentinel prefix for storing the file's prior cumulative totals inside the
@@ -1024,11 +1060,16 @@ class CodexHomeManager:
         self.managed_skills_root = managed_skills_root or (app_data_dir() / "runtime" / "skills")
         self._refresh_managed_skills = managed_skills_root is None
 
-    def prepare(self, home_id: str, *, source_home: Path | None = None) -> Path:
+    def prepare(
+        self, home_id: str, *, source_home: Path | None = None, auth_source: Path | None = None,
+    ) -> Path:
         """Create the per-pane home, symlinking shared entries from
-        ``source_home`` (a CLI account profile home) or the real ~/.codex."""
+        ``source_home`` (a CLI account profile home) or the real ~/.codex.
+        ``auth_source`` is the ``auth.json`` of the account the pane runs on
+        (its own CODEX_HOME's): the pane's ``auth.json`` links there instead
+        of to the shared login, so codex refreshes that account's file."""
         source = source_home or self.real_home
-        if source_home is None:
+        if source_home is None and auth_source is None:
             # A prior in-pane login may sit stranded in another pane's home
             # (fresh install: no real auth.json existed to symlink at that
             # pane's spawn). Adopt it first so this pane seeds logged-in.
@@ -1039,19 +1080,44 @@ class CodexHomeManager:
         from ..convenience_wiring import note
 
         note("codex.pane-homes", self.panes_root, detail="per-pane CODEX_HOME directories")
-        self._share_config_entries(pane_home, source)
+        if auth_source is not None:
+            self.link_pane_auth(pane_home, auth_source)
+        self._share_config_entries(pane_home, source, own_auth=auth_source is not None)
         self._prepare_skills_view(pane_home, source / "skills")
         return pane_home
 
-    def relink_shared(self, pane_home: Path) -> None:
+    def relink_shared(self, pane_home: Path, auth_source: Path | None = None) -> None:
         """Link the shared entries a pane home is missing — the login, after an
-        API key was taken out of it."""
-        self._share_config_entries(pane_home, self.real_home)
+        API key was taken out of it (``auth_source``: the pane's account's)."""
+        if auth_source is not None:
+            self.link_pane_auth(pane_home, auth_source)
+        self._share_config_entries(pane_home, self.real_home, own_auth=auth_source is not None)
 
-    def _share_config_entries(self, pane_home: Path, source: Path) -> None:
+    @staticmethod
+    def link_pane_auth(pane_home: Path, auth_source: Path) -> None:
+        """Point the pane's ``auth.json`` at ``auth_source``. A link to any
+        other login is replaced; a real file (the pane's own API key, or a
+        sign-in made inside the pane) is left alone."""
+        auth = pane_home / "auth.json"
+        if auth.exists() and not auth.is_symlink():
+            return
+        from ..credential_vault import _link_target
+
+        try:
+            if auth.is_symlink():
+                if Path(_link_target(os.readlink(auth))) == auth_source:
+                    return
+                auth.unlink()
+            auth.symlink_to(auth_source)
+        except OSError as err:
+            log.warning("codex pane login link %s -> %s failed: %s", auth, auth_source, err)
+
+    def _share_config_entries(self, pane_home: Path, source: Path, *, own_auth: bool = False) -> None:
         if not source.is_dir():
             return
         for src in source.iterdir():
+            if own_auth and src.name == "auth.json":
+                continue
             if (
                 src.name in _HOME_RUNTIME_ENTRIES
                 or _HOME_RUNTIME_DATABASE.fullmatch(src.name)
@@ -2022,9 +2088,11 @@ def codex_base_url(codex_home: Path) -> str:
 
 
 
-async def fetch_codex(codex_home: Path) -> dict:
-    creds = read_codex_credentials(codex_home)
-    if creds is None:
+async def fetch_codex(codex_home: Path, auth_home: Path | None = None) -> dict:
+    """``auth_home``: the CODEX_HOME of the account to read (its own login),
+    read in memory only; settings still come from ``codex_home``."""
+    creds = read_codex_credentials(auth_home or codex_home)
+    if creds is None and auth_home is None:
         # Fresh-install rescue: an OAuth login completed inside a manual pane
         # sits stranded in ~/.codex-panes/<pane>/auth.json (no real auth.json
         # existed to symlink at spawn). Adopt it so the credential is shared

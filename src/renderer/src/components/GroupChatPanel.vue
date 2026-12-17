@@ -7,13 +7,15 @@
 //
 // The chat relays only: nothing here changes a member pane's permissions,
 // account or mode — "mention" mode is which messages reach it, nothing more.
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useGroupChats } from '../composables/useGroupChats'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import { planSaveErrorText } from '../lib/planSaveError'
 import GroupChatMessage from './GroupChatMessage.vue'
+import PaneChannelButton from './PaneChannelButton.vue'
+import { channelsKey } from '../composables/useChannels'
 import LimitField from './LimitField.vue'
 import {
   USER_SENDER,
@@ -43,13 +45,17 @@ const confirmDelete = ref(false)
 const mentionIndex = ref(0)
 
 const chat = store.current
+// Chat channels, when the app provides them: the drawer connects this chat to one.
+const channels = inject(channelsKey, null)
+const channelBound = computed(() => !!chat.value && !!channels?.bindingForGroupChat(chat.value.id))
 const open = computed(() => !!chat.value)
 useDialogFocus(root, () => input.value)
 
 const names = computed(() => new Map((chat.value?.members ?? []).map((m) => [m.pane_id, m.name])))
 
 function senderName(m: GroupMessage): string {
-  if (m.sender === USER_SENDER) return t('groupChat.thread.you')
+  // A chat's sender ("telegram:alice") is named; the window's own messages are "you".
+  if (m.sender === USER_SENDER) return m.sender_name || t('groupChat.thread.you')
   if (!m.sender) return t('groupChat.thread.system')
   return m.sender_name || names.value.get(m.sender) || m.sender
 }
@@ -370,6 +376,13 @@ async function removeChat(): Promise<void> {
               </li>
             </ul>
           </div>
+          <div v-if="channels" class="gcp-field" data-testid="group-chat-settings-channel">
+            <span class="gcp-lb">{{ t('groupChat.settings.channel') }}</span>
+            <div class="gcp-channel">
+              <PaneChannelButton :pane-id="`groupchat:${chat.id}`" :pane-name="chat.name" :group-chat-id="chat.id" />
+              <span v-if="!channelBound" class="gcp-hint">{{ t('groupChat.settings.channel-hint') }}</span>
+            </div>
+          </div>
           <div class="gcp-actions">
             <button v-if="!confirmDelete" type="button" class="gcp-btn gcp-btn--danger" data-testid="group-chat-delete" @click="confirmDelete = true">{{ t('groupChat.settings.delete') }}</button>
             <template v-else>
@@ -474,6 +487,11 @@ async function removeChat(): Promise<void> {
 .gcp-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
 .gcp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .gcp-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gcp-channel { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The connect button takes its skin from where it sits (TerminalPane styles it in a pane header). */
+.gcp-channel :deep(.pch-btn) { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 26px; height: 24px; padding: 0; color: var(--text-secondary); background: var(--bg-base); border: 1px solid var(--border-default); border-radius: 4px; cursor: pointer; }
+.gcp-channel :deep(.pch-btn:hover) { color: var(--text-bright); border-color: var(--accent-emphasis); }
+.gcp-channel :deep(.pch-btn .pch-icon) { width: 14px; height: 14px; }
 .gcp-lb { color: var(--text-muted); font-size: var(--font-3xs); }
 .gcp-settings input, .gcp-settings select, .gcp-composer textarea { background: var(--bg-base); border: 1px solid var(--border-default); color: var(--text-bright); padding: 5px 8px; border-radius: 4px; font-family: inherit; font-size: var(--font-xs); box-sizing: border-box; width: 100%; }
 .gcp-settings input:focus, .gcp-settings select:focus, .gcp-composer textarea:focus { outline: none; border-color: var(--accent-emphasis); }
@@ -518,4 +536,9 @@ async function removeChat(): Promise<void> {
 .gcp-btn--primary:not(:disabled):hover { background: var(--success-strong); }
 .gcp-btn--danger { color: var(--danger-fg); }
 .gcp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>
+
+<style>
+/* The chat picker's popover is teleported to <body>: above this dialog while it is open. */
+body:has(.gcp-backdrop) > .pch-pop { z-index: calc(var(--z-modal) + 130); }
 </style>

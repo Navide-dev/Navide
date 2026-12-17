@@ -60,7 +60,10 @@
       "browser.dialog",
       "browser.upload",
       "browser.takeover",
-      "browser.cdp"
+      "browser.cdp",
+      "browser.credentials",
+      "browser.credential.request",
+      "browser.credential.fill"
     ],
     "agentTools": [
       {
@@ -613,6 +616,91 @@
             "params": {
               "type": "object",
               "description": "The method's parameters."
+            },
+            "viewId": {
+              "type": "string",
+              "description": "Defaults to this pane's Space."
+            },
+            "space": {
+              "type": "string",
+              "description": "Space name given to browser_open, when it was not this pane's default."
+            },
+            "tab": {
+              "type": "string",
+              "description": "A tab's viewId from browser_tabs; defaults to the Space's active tab."
+            }
+          }
+        }
+      },
+      {
+        "name": "browser_credentials",
+        "method": "browser.credentials",
+        "risk": "read",
+        "title": "List saved sign-ins for the page",
+        "description": "List the sign-ins the user saved in Navide for the website open in the tab, and only that website: its origin and, for each sign-in, a handle, the masked username and when it was saved. Passwords are never returned. To sign in, pass a handle to browser_fill_credential; when the list is empty, use browser_credential_request.",
+        "timeoutMs": 10000,
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "viewId": {
+              "type": "string",
+              "description": "Defaults to this pane's Space."
+            },
+            "space": {
+              "type": "string",
+              "description": "Space name given to browser_open, when it was not this pane's default."
+            },
+            "tab": {
+              "type": "string",
+              "description": "A tab's viewId from browser_tabs; defaults to the Space's active tab."
+            }
+          }
+        }
+      },
+      {
+        "name": "browser_credential_request",
+        "method": "browser.credential.request",
+        "risk": "write",
+        "title": "Ask the user to sign in",
+        "description": "Use this when the page asks to sign in and browser_credentials has nothing for this site. A dialog opens on the user's computer where the user types the account and password into the page; this call waits for the user's answer. Never ask the user for a password in chat and never type a password yourself. status says what happened: filled, cancelled, not-https, origin-mismatch (the page left the site meanwhile), no-field, or waiting: the dialog is still open, so call this tool again to keep waiting for the same dialog. When the user chose to save the sign-in, the result has its handle for browser_fill_credential next time. The result comes from Navide unchanged.",
+        "timeoutMs": 120000,
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "viewId": {
+              "type": "string",
+              "description": "Defaults to this pane's Space."
+            },
+            "space": {
+              "type": "string",
+              "description": "Space name given to browser_open, when it was not this pane's default."
+            },
+            "tab": {
+              "type": "string",
+              "description": "A tab's viewId from browser_tabs; defaults to the Space's active tab."
+            }
+          }
+        }
+      },
+      {
+        "name": "browser_fill_credential",
+        "method": "browser.credential.fill",
+        "risk": "write",
+        "title": "Fill a saved sign-in",
+        "description": "Fill a saved sign-in, by its handle from browser_credentials or browser_credential_request, into the sign-in form of the tab's page. It works only on the exact site the sign-in was saved for, over HTTPS, and the user approves each use on their computer, so this call waits for that answer. The password goes from Navide into the page and is never returned. status says what happened: filled, declined, not-found, origin-mismatch, not-https, no-field, unverified, unavailable, or waiting: the user has not answered yet, so call this tool again with the same handle to keep waiting. The result comes from Navide unchanged.",
+        "timeoutMs": 120000,
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "handle"
+          ],
+          "properties": {
+            "handle": {
+              "type": "string",
+              "description": "A handle from browser_credentials or browser_credential_request."
             },
             "viewId": {
               "type": "string",

@@ -20,7 +20,7 @@ import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 import uuid
 
 from . import osplat
@@ -61,8 +61,11 @@ def _download(url: str, limit: int) -> bytes:
 
     Standard urllib proxy settings still apply to the connection.
     """
+    from . import server_link
+
     try:
-        with build_opener(_NoRedirect()).open(
+        # The trust store a packaged build can find (server_link._tls_context).
+        with build_opener(_NoRedirect(), HTTPSHandler(context=server_link._tls_context())).open(
             Request(url, headers={"User-Agent": "Navide-Skills", "Accept": "application/vnd.github+json"}),
             timeout=20,
         ) as response:

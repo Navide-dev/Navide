@@ -389,3 +389,14 @@ def test_scheduled_panes_are_the_targets_of_enabled_jobs_only(tmp_path, monkeypa
         assert asyncio.run(ar.scheduled_pane_ids()) == {"p-name", "by-id"}
     finally:
         agent_messaging._reset_for_test()
+
+
+def test_the_reclaim_now_count_matches_what_the_button_would_take_and_reclaims_nothing() -> None:
+    r, windows, _clock = make([row("a", 2), row("b", 1), row("c", 3)], scheduled={"c"})
+    rm.set_reclaim_now_count(r.count_now)
+    assert asyncio.run(rm.reclaim_now_count()) == {"ok": True, "count": 2, "skipped": []}
+    assert windows.reclaims == []
+
+
+def test_the_reclaim_now_count_is_unavailable_until_registered() -> None:
+    assert asyncio.run(rm.reclaim_now_count())["error"] == "unavailable"

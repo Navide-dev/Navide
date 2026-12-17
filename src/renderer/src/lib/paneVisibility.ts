@@ -42,6 +42,8 @@ export interface TabFilter {
   activeTab: string
   /** Run-group ids that exist in the workspace on screen. */
   groupIds: readonly string[]
+  /** The hearted panes, read when activeTab is the synthetic 'favorites'. */
+  favoriteIds?: ReadonlySet<string>
 }
 
 /** Narrow a workspace's panes to the selected tab.
@@ -52,12 +54,14 @@ export interface TabFilter {
  */
 export function panesOfActiveTab<P extends VisibilityPane>(
   panes: readonly P[],
-  { hasTabs, activeTab, groupIds }: TabFilter,
+  { hasTabs, activeTab, groupIds, favoriteIds }: TabFilter,
 ): Set<string> {
   const all = (): Set<string> => new Set(panes.map((p) => p.id))
   if (!hasTabs) return all()
   // The synthetic tab for panes that belong to no run group.
   if (activeTab === 'manual') return new Set(panes.filter((p) => !p.runGroupId).map((p) => p.id))
+  // The synthetic tab for the hearted panes, from whatever run group they are in.
+  if (activeTab === 'favorites') return new Set(panes.filter((p) => favoriteIds?.has(p.id)).map((p) => p.id))
   if (activeTab && groupIds.includes(activeTab)) {
     return new Set(panes.filter((p) => p.runGroupId === activeTab).map((p) => p.id))
   }

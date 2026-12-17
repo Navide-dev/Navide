@@ -45,7 +45,7 @@ import PipelineCanvas from './PipelineCanvas.vue'
 import PipelinePalette from './PipelinePalette.vue'
 import PipelineInspector from './PipelineInspector.vue'
 import PipelineExecutions from './PipelineExecutions.vue'
-import { LIVE_STATUSES, nodeTitle, stagesByLayer, type PaletteItem, type RunSnapshot } from './pipelineEditorModel'
+import { LIVE_STATUSES, nodeTitle, retryAction, stagesByLayer, type PaletteItem, type RunSnapshot } from './pipelineEditorModel'
 
 const props = defineProps<{
   backend: ReturnType<typeof useBackend>
@@ -422,17 +422,9 @@ async function startRun(): Promise<void> {
 const decideGate = (nodeId: string, decision: 'approve' | 'reject', comment: string): Promise<void> =>
   command(decision === 'approve' ? 'ui.pipeline.gate_pass' : 'ui.pipeline.gate_reject', decision === 'reject' ? { nodeId, comment, confirm: true } : { nodeId })
 const restartFrom = (nodeId: string): Promise<void> => command('ui.pipeline.restart_from', { nodeId })
-/** Retry a failed step of a stopped run: a resume when it sits in the first
- *  unfinished layer (the stage the run resumes at, panes and context kept),
- *  otherwise a restart from it (earlier outputs reused). */
 function retryNode(nodeId: string): Promise<void> {
-  const g = graph.value
-  if (!g) return Promise.resolve()
-  const { layers } = layerGraph(g)
-  const at = layers.findIndex((l) => l.includes(nodeId))
-  const finished = (id: string): boolean => byId.value.get(id)?.kind !== 'slot' || ['done', 'skipped'].includes(props.run.nodes[id]?.status ?? '')
-  const firstOpen = layers.findIndex((l) => !l.every(finished))
-  return at >= 0 && at === firstOpen ? control('resume') : restartFrom(nodeId)
+  if (!graph.value) return Promise.resolve()
+  return retryAction(graph.value, props.run.nodes, nodeId) === 'resume' ? control('resume') : restartFrom(nodeId)
 }
 async function openPane(paneId: string): Promise<void> {
   await command('ui.pane.focus', { paneId })

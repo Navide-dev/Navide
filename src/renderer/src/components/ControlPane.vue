@@ -72,6 +72,7 @@ import { useNotify } from '@navide/plugin-ui/foundation'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { vIconTip } from '../lib/iconTip'
 import MenuIcon from './MenuIcon.vue'
+import PaneFavoriteHeart from './PaneFavoriteHeart.vue'
 
 // The legacy pane is a recovery adapter only. Normal Plans composition is the
 // Manifest v2 contribution below, so one active package version owns both
@@ -233,6 +234,8 @@ export interface ActivePaneView {
   isMinimized?: boolean
   /** True when the user muted this pane's notification and sound (Dock badge still counts). */
   isMuted?: boolean
+  /** True when the user hearted this pane: it shows in the favorites tab. */
+  isFavorite?: boolean
   /** True while the pane's loop is active — shown as an ∞ badge next to status. */
   loopActive?: boolean
   /** Epoch ms of the scheduled loop auto-resume; null/undefined when not waiting. */
@@ -1174,6 +1177,8 @@ const emit = defineEmits<{
   /** Fold/unfold this pane's lineage subtree. App owns the state so every
    *  list stays in step and the choice can be persisted. */
   (e: 'toggle-collapsed', paneId: string): void
+  /** The row's heart: add the pane to the favorites, or take it out. */
+  (e: 'toggle-favorite', paneId: string): void
   /** Fold/unfold a whole workspace section. */
   (e: 'toggle-workspace', path: string): void
   /** Fold/unfold every lineage subtree inside one workspace, leaving the
@@ -4514,6 +4519,11 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
               :title="`${p.agentLabel}\n${$t('action.rename')}`"
               @dblclick.stop="startRename(p)"
             >{{ p.agentLabel }}</span>
+            <PaneFavoriteHeart
+              v-if="renamingPaneId !== p.id"
+              :on="!!p.isFavorite"
+              @toggle="emit('toggle-favorite', p.id)"
+            />
             <span
               v-if="p.autoNamed && renamingPaneId !== p.id"
               class="auto-name-mark"
@@ -7784,6 +7794,10 @@ button.icon-btn.muted:hover {
 }
 .agent-line:hover {
   background: var(--bg-hover);
+}
+/* An unhearted pane's heart shows only while the pointer is over its row. */
+.agent-line:hover :deep(.pane-fav-heart) {
+  opacity: 1;
 }
 /* A dot is foreground-only, so it takes --status-badge-fg where the pill takes
    both variables. Each rule below is that status's DEFAULT colour and stays the

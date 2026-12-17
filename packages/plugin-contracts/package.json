@@ -1,6 +1,6 @@
 {
   "name": "@navide/plugin-contracts",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Public manifest, capability, error, and schema contracts for Navide plugins.",
   "license": "MIT",
   "keywords": ["navide", "plugin", "manifest", "contracts", "json-schema"],

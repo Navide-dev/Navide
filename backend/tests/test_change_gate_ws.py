@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend import app as app_module
-from agent_team_backend import change_gate, change_gate_ws
+from agent_team_backend import change_gate, change_gate_ws, prompt_skills
 from agent_team_backend import scheduler as sched_mod
 from agent_team_backend.db import Database
 from agent_team_backend.scheduler import SchedulerService
@@ -234,6 +234,9 @@ async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, m
                                             "lines": ["這不是你下的指令，是 lead 自己提出的。"],
                                             "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
         assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
+        # Every App language by its renderer locale, and "en" for an older window.
+        assert set(request["card"]) == {*prompt_skills.LANGUAGES, "en"}
+        assert request["card"]["en-US"] == request["card"]["en"]
     # Audit and chat read the request without it.
     assert "card" not in change_gate.requests.get(d.request_id).public()
 

@@ -62,10 +62,9 @@ async def _ask(session: _Session, payload: dict[str, Any]) -> dict:
     return session.response()
 
 
-async def _decided(session: _Session) -> list[dict]:
-    for _ in range(200):
-        if session.decided():
-            break
+async def _decided(session: _Session, timeout: float = 10.0) -> list[dict]:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not session.decided() and asyncio.get_running_loop().time() < deadline:
         await asyncio.sleep(0.01)
     return session.decided()
 
@@ -254,3 +253,43 @@ async def test_a_card_filed_after_its_host_left_is_withdrawn_at_once(env, monkey
     out = await change_gate.decide(rid, True)
     assert change_gate.requests.get(rid).status != "completed"
     assert out.get("error_code") == "not-pending"
+
+
+CREDENTIAL_KINDS = ("plugin.web_credential_use", "plugin.web_credential_enter")
+
+
+@pytest.mark.parametrize("kind", CREDENTIAL_KINDS)
+async def test_a_site_credential_card_is_accepted(env, monkeypatch, kind) -> None:
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({kind}))
+    session = _Session(host=True)
+    frame = await _ask(session, _payload(kind=kind, items=[
+        {"id": "c", "label": "https://example.com", "lines": ["ne***@example.com"]}]))
+    assert frame["payload"]["ok"] is True
+    rec = change_gate.requests.get(frame["payload"]["request_id"])
+    assert rec.kind == kind
+
+
+@pytest.mark.parametrize("kind", CREDENTIAL_KINDS)
+def test_a_site_credential_card_is_a_host_kind_for_direct_chats_only(kind) -> None:
+    assert kind in host_consent.KINDS
+    assert kind in change_gate.DM_ONLY_KINDS
+    assert not change_gate.is_trust_kind(kind)
+
+
+@pytest.mark.parametrize("kind", CREDENTIAL_KINDS)
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_a_site_credential_card_has_every_wording_browser_write_has(kind, lang) -> None:
+    for table in (change_gate_text._AREA_VERBS, change_gate_text._NOTES, change_gate_text._ASKS):
+        assert set(table[kind]) == set(table["plugin.browser_write"])
+        assert table[kind][lang]
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_the_enter_card_sends_the_user_to_the_computer(lang) -> None:
+    request = {"kind": "plugin.web_credential_enter", "requester": {"pane_name": "Acme"},
+               "items": [{"id": "c", "label": "https://example.com"}]}
+    text = change_gate_text.card_text(request, lang)
+    assert ("電腦" in text) if lang == "zh-TW" else ("on the computer" in text)
+    done = change_gate_text.summary_text({"kind": "plugin.web_credential_enter",
+                                          "items": [{"id": "c", "label": "https://example.com"}]}, lang)
+    assert change_gate_text._NOTES["plugin.web_credential_enter"][lang] not in done

@@ -90,7 +90,7 @@ function windowLabel(kind: string, label?: string): string {
   if (label) return label
   const [base, model] = kind.split(':')
   const t = i18n.global.t
-  const name = base === 'session' ? t('token-views.window-session')
+  const name = base.startsWith('session') ? t('token-views.window-session')
     : base.startsWith('weekly') ? t('token-views.window-weekly') : base
   return model ? `${name} (${model})` : name
 }

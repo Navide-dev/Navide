@@ -42,6 +42,16 @@ async def test_untrusted_report_cannot_veto_a_healthy_slot(h):
     assert slot not in h.service._ledger_vetoes("codex", [slot])
 
 
+@pytest.mark.parametrize(("kind", "vetoed"), [("weekly", True), ("weekly-model", False), ("session-model", False)])
+async def test_only_a_spent_account_window_vetoes_a_slot(h, kind, vetoed):
+    slot = h.profile("antigravity", "Second")
+    reading = snap("antigravity", [window(kind, 100, 3600)], fetched_at=h.clock.now())
+    h.ledger.observe("antigravity", slot, reading, now=h.clock.now())
+    cycles = h.ledger.cycles("antigravity", slot, now=h.clock.now())
+    assert any(c.get("exhausted_at") for c in cycles)
+    assert (slot in h.service._ledger_vetoes("antigravity", [slot])) is vetoed
+
+
 @pytest.mark.usefixtures("claude_hot")
 async def test_missing_weekly_window_cannot_confirm_switched_claude_account(h):
     await h.service.set_policy("auto")
@@ -237,3 +247,33 @@ async def test_restart_switch_moves_history_and_next_exhaustion_leaves_the_targe
     h.exhausted_reading("claude", target)
     second, _ = await h.service.report(h.report_payload("claude", "pane-1", idempotency_key="new-slot"))
     assert second.outgoing_slot_id == target
+
+
+def _weekly_reading(agent: str, used: float, resets_at: float, fetched_at: float) -> dict:
+    return snap(agent, [window("weekly", used, resets_at - fetched_at, now=fetched_at)], fetched_at=fetched_at)
+
+
+@pytest.mark.parametrize(("read_after_stamp", "eligible"), [(True, True), (False, False)])
+async def test_a_newer_headroom_reading_lifts_a_cli_exhaustion_stamp(h, read_after_stamp, eligible):
+    # 12-15 incident 593effc65c1c: a pane's limit message stamped Account 5's
+    # open weekly cycle exhausted on 12-14, every usage read since then said
+    # 16-18 %, yet the stamp kept vetoing the account until the cycle's reset
+    # days later, so the run stopped with no candidate. A stamp newer than the
+    # last reading still vetoes; a reading taken after the stamp decides.
+    slot = h.profile("codex", "Second")
+    t0 = h.clock.now()
+    resets_at = t0 + 3 * 86400
+    first = _weekly_reading("codex", 15, resets_at, t0)
+    h.ledger.observe("codex", slot, first, now=t0)
+    h.usage.account_snapshots.setdefault("codex", {})[slot] = first
+    h.clock.advance(600)
+    stamped = h.ledger.mark_exhausted("codex", slot, at=h.clock.now(), resets_at=resets_at,
+                                      window_kind="weekly", reset_precision="exact")
+    assert stamped == ["weekly"]
+    if read_after_stamp:
+        h.clock.advance(600)
+        later = _weekly_reading("codex", 16, resets_at, h.clock.now())
+        h.ledger.observe("codex", slot, later, now=h.clock.now())
+        h.usage.account_snapshots["codex"][slot] = later
+    row = next(r for r in await h.service.candidates("codex") if r["slotId"] == slot)
+    assert (row["excluded"] is None) is eligible, row

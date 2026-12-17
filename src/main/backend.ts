@@ -306,6 +306,26 @@ export function bindBackendDisabledBuiltins(
   return env
 }
 
+/** The env var that tells a starting backend which plugins keep "Only allow
+ *  declared network hosts" on, read once by Guard's upgrade (guard/store.py
+ *  _v6) so a user with Guard off does not lose those limits. */
+export const NETWORK_STRICT_PLUGINS_ENV = 'NAVIDE_NETWORK_STRICT_PLUGINS'
+
+let networkStrictPluginsAtSpawn: () => readonly string[] = () => []
+
+/** Main installs this before the first backend start. */
+export function setBackendNetworkStrictProvider(provider: () => readonly string[]): void {
+  networkStrictPluginsAtSpawn = provider
+}
+
+/** Set (or, with none, remove) the network-limited plugins in a spawn env. */
+export function bindBackendNetworkStrict(base: NodeJS.ProcessEnv, ids: readonly string[]): NodeJS.ProcessEnv {
+  const env = { ...base }
+  if (ids.length > 0) env[NETWORK_STRICT_PLUGINS_ENV] = [...ids].sort().join(',')
+  else delete env[NETWORK_STRICT_PLUGINS_ENV]
+  return env
+}
+
 /** The env var that tells a starting backend the OS language, so bot and
  *  channel text follow it while the user has not picked one. */
 export const SYSTEM_LOCALE_ENV = 'NAVIDE_SYSTEM_LOCALE'
@@ -406,9 +426,12 @@ export async function startBackend(
       { schemaVersion: 1, packages: [] }
     )
   const env = bindBackendSystemLocale(
-    bindBackendDisabledBuiltins(
-      bindBackendPluginActivationCatalog(process.env, catalog),
-      disabledBuiltinPluginsAtSpawn(),
+    bindBackendNetworkStrict(
+      bindBackendDisabledBuiltins(
+        bindBackendPluginActivationCatalog(process.env, catalog),
+        disabledBuiltinPluginsAtSpawn(),
+      ),
+      networkStrictPluginsAtSpawn(),
     ),
     systemLocaleAtSpawn(),
   )

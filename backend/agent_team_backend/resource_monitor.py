@@ -529,7 +529,8 @@ HANDLERS = {
 
 
 def _reset_for_tests() -> None:
-    global _level, _since, _sample, _enabled, _reclaim_idle, _reclaimable, _reclaim_now_count, _lower_streak, _alerted_at, _snapshot_at
+    global _level, _since, _sample, _enabled, _reclaim_idle, _reclaimable, _reclaim_now_count
+    global _lower_streak, _alerted_at, _snapshot_at
     _listeners.clear()
     _level, _since, _sample, _enabled = NORMAL, 0.0, None, True
     _reclaim_idle = _reclaimable = _reclaim_now_count = None
@@ -539,5 +540,6 @@ def _reset_for_tests() -> None:
 
 __all__ = [
     "CRITICAL", "LEVELS", "NORMAL", "WARNING", "Sample", "add_listener", "classify", "current", "current_level",
-    "pane_usage", "reclaim_idle", "reclaim_now_count", "reclaimable_panes", "set_reclaim_idle", "set_reclaimable", "start", "stop",
+    "pane_usage", "reclaim_idle", "reclaim_now_count", "reclaimable_panes", "set_reclaim_idle", "set_reclaim_now_count",
+    "set_reclaimable", "start", "stop",
 ]

@@ -32,11 +32,13 @@ FAKE_DISCORD = ".".join(["M" + "T" * 24, "F" * 6, "fake" * 7])
 TOKEN_SHAPE = re.compile(r"\d+:[A-Za-z0-9_-]{30,}")
 #: sha256 of the channels_* tools' names and parameter schemas. A tool added
 #: or changed on purpose updates it: print _surface()'s digest and paste it here.
+#: 0.2.58: group_chat_id on channels_bind, channels_unbind and
+#: channels_set_verbosity (a group chat as the binding's target; previous pin 0ef99666…).
 #: 0.2.58: user_instruction on channels_bind and channels_bot_remove_request;
 #: channels_allowed and channels_allow_remove added (previous pin f555f10d…).
 #: 0.2.57: channels_unbind_many added (gated_system_tools.py); without it the
 #: surface hashes to the previous pin f48bd710…, so no other tool changed.
-CHANNEL_SURFACE_SHA256 = "0ef9966696a69dfa3c97740d5c05b270f5e7e66bb8b8ef43da8b9ee0dbb878e5"
+CHANNEL_SURFACE_SHA256 = "a8895c67ebf3fd07dc63d19a9ac0dcd355bbf3cf4887d9dade743f416e4f61be"
 
 
 def _tools() -> dict:

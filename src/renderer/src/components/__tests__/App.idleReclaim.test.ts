@@ -237,7 +237,7 @@ describe('idle reclaim wiring', () => {
   // to watch the machine get its resources back.
   it('re-measures after an explicit reclaim from the panel', () => {
     const fn = block('async function onResourceReclaim(', 'function openResourceManager(')
-    expect(fn).toContain('await reclaimPanesNow()')
+    expect(fn).toContain('await reclaimNowAfterConfirm()')
     expect(fn).toContain('void resourceUsage.refresh()')
   })
 

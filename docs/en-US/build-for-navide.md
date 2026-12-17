@@ -45,17 +45,17 @@ form.
 The public packages (`@navide/plugin-contracts`, `@navide/plugin-sdk`,
 `@navide/plugin-ui`) are distributed only as GitHub Release files, not through
 npm or PyPI. Install them from the newest
-[`plugin-packages-1.0.3`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.3)
+[`plugin-packages-1.0.4`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.4)
 release, the same files Navide's own plugins build against (every
 `plugin-packages-*` release is listed on the
 [Releases page](https://github.com/Navide-dev/Navide/releases?q=plugin-packages)):
 
 ```bash
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.3
-npx --yes --package $R/navide-plugin-contracts-1.0.3.tgz --package $R/navide-plugin-sdk-1.0.3.tgz \
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz \
   navide-plugin init acme-hello --id acme.hello --template vue
 cd acme-hello
-npm install $R/navide-plugin-contracts-1.0.3.tgz $R/navide-plugin-sdk-1.0.3.tgz
+npm install $R/navide-plugin-contracts-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz
 npm install
 npm run build        # writes dist/package, then npm run check validates it
 ```
@@ -67,9 +67,9 @@ the template names the release it came from). After that
 release's SHA-256 sums, to compare with `shasum -a 256` on a downloaded file:
 
 ```text
-2c7352c4840777ad7a244ee2a72f447233a65a168fe084ef0b28fe46a7c6b118  navide-plugin-contracts-1.0.3.tgz
-d03f671ee07abd7f62ca7351da880069360b5561dbfc80333b0c94bdf3464a4f  navide-plugin-sdk-1.0.3.tgz
-b6fa52bdc9c289dc01c5ad377c005542ae5aa8f65772b2f4ff27d3c25d5bf452  navide-plugin-ui-1.0.3.tgz
+9de827779f2f1723355108394abd2c7d6871d0f87e74c6871df7812b3b6547cf  navide-plugin-contracts-1.0.4.tgz
+1c9761b383acb7d396b9e717d13b1fb3ccce528b4d731292fa71ae6e311eaff5  navide-plugin-sdk-1.0.4.tgz
+2b17aa639c585bbab014df4fa7e8048457582713c7cb2cb41ab57766ac2856c9  navide-plugin-ui-1.0.4.tgz
 ```
 
 A Python backend needs no package: the `vue` template's backend uses only the
@@ -225,8 +225,8 @@ process of [§4](#4-publishing-is-the-business-process).
    files with the CLI straight from the release:
 
    ```bash
-   R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.3
-   npx --yes --package $R/navide-plugin-contracts-1.0.3.tgz --package $R/navide-plugin-sdk-1.0.3.tgz \
+   R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+   npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz \
      navide-plugin init acme-hello --id acme.hello
    cd acme-hello
    ```

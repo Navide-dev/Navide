@@ -150,7 +150,7 @@ export interface QuotaCandidateOffer {
 
 /** Why the backend left a slot out: its Candidate.excluded value, or the
  *  finer-grained reasons of the pure ranker. */
-export type QuotaExcludedReason = ExclusionReason | 'exhausted'
+export type QuotaExcludedReason = ExclusionReason | 'exhausted' | 'same-account'
 
 export interface QuotaExcludedOffer {
   label: string
@@ -1189,6 +1189,7 @@ const QUOTA_TIER_FALLBACK: Record<CandidateTier, string> = {
 
 const QUOTA_EXCLUDED_FALLBACK: Record<QuotaExcludedReason, string> = {
   current: 'current account',
+  'same-account': 'same account as the current one',
   'signed-out': 'not signed in',
   expired: 'sign-in expired',
   'login-pending': 'signing in',

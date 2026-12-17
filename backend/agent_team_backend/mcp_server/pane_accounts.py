@@ -42,6 +42,9 @@ def _account_dir_profile(pane_id: str) -> tuple[str, bool]:
         if getattr(term, "agent_key", "") == "claude" and not metadata.get("login_profile_id"):
             fixed = str(metadata.get("credential_source") or "") == "account-dir"
             return str(metadata.get("profile_id") or in_dir), fixed
+        if str(metadata.get("credential_source") or "") == "account-dir" and not metadata.get("login_profile_id"):
+            # A codex / kimi pane fixed to another account's own config home.
+            return str(metadata.get("profile_id") or ""), True
         return in_dir, bool(in_dir)
     return "", False
 

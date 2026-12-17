@@ -435,6 +435,17 @@ class AutoReclaimer:
         chosen, skipped = await self._now_plan()
         return {"ok": True, "count": len(chosen), "skipped": _skipped_rows(skipped)}
 
+    async def _choose(self, need: int | None, idle_minutes: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The candidates, and the ones a round for ``need`` would take."""
+        candidates = await self.windows.candidates(idle_minutes)
+        protected = await self._scheduled()
+        open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
+        window_ids = {
+            str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in candidates
+        }
+        protected |= await self._live_work(open_ids, windows=window_ids)
+        return candidates, pick(candidates, protected, need)
+
     async def reclaim_now(self, source: str) -> dict[str, Any]:
         """Reclaim now: the window's button, the phone and the chat notice's
         button. No idle minutes and no notice; the window judges each pane
@@ -462,14 +473,7 @@ class AutoReclaimer:
         if self._busy.locked():
             return {"ok": False, "reclaimed": [], "error": "busy"}
         async with self._busy:
-            candidates = await self.windows.candidates(idle_minutes)
-            protected = await self._scheduled()
-            open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
-            window_ids = {
-                str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in candidates
-            }
-            protected |= await self._live_work(open_ids, windows=window_ids)
-            chosen = pick(candidates, protected, need)
+            candidates, chosen = await self._choose(need, idle_minutes)
             self._last = pick(candidates, set(), None)
             by_window: dict[int, tuple[Any, list[str]]] = {}
             for row in chosen:

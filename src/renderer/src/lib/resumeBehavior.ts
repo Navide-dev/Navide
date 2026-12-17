@@ -146,17 +146,15 @@ export function heldWorkspaceRestoreMode(opts: {
   return opts.scope === 'auto' && opts.behavior === 'always' ? 'restore' : 'on-switch'
 }
 
-/** The placeholders an update restart brings back. The workspace on screen
- *  takes all of them; a held one (`liveOnly`) only those live at the last
- *  close — a reclaimed placeholder stays one and is not counted as missing.
- *  Every held workspace at once otherwise started ~150 CLIs on 2026-12-11. */
+/** The placeholders an update restart brings back: in every workspace, on
+ *  screen or held, only those live at the last close — a reclaimed placeholder
+ *  stays one and is not counted as missing. Every held workspace at once
+ *  otherwise started ~150 CLIs on 2026-12-11. */
 export function updateRestartPendingIds(
   pendingPaneIds: readonly string[],
-  opts: { liveOnly: boolean; liveAtLastLaunchIds: ReadonlySet<string> },
+  opts: { liveAtLastLaunchIds: ReadonlySet<string> },
 ): string[] {
-  return opts.liveOnly
-    ? pendingPaneIds.filter((id) => opts.liveAtLastLaunchIds.has(id))
-    : [...pendingPaneIds]
+  return pendingPaneIds.filter((id) => opts.liveAtLastLaunchIds.has(id))
 }
 
 /** sessionStorage key: per workspace, the launch in which this window last ran

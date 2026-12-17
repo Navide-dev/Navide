@@ -602,9 +602,9 @@ opens it with that bot selected.
 | `channels_chats` | `platform=""`, `account=""` | The chats a running bot knows, for `channels_bind`: `{ok, bots: [{platform, account, chats: [{chat_id, title, kind, supports_topics, …}]}]}`. With no platform, every running bot's |
 | `channels_pairing_requests` | `platform=""` | People waiting to be let in: `{ok, requests: [{platform, account, code, sender_id, sender_name, created_at, source}]}`, `source` `invite` (a redeemed link code) or `pairing` |
 | `channels_link_code` | `platform`, `account=""`, `target="direct"` | A one-time code (10 minutes, at most 5 per bot) whose sender becomes a pairing request: `{ok, platform, code, target, expires_at, url, id}`. The code alone lets nobody in; `id` follows it in `channels_request_status` |
-| `channels_bind` | `platform`, `chat_id`, `pane=""`, `pane_id=""`, `account=""`, `mode="existing"`, `thread_id=""`, `title=""`, `verbosity=""`, `reason=""` | Bind a chat to a pane (the caller itself when no pane is named). A pane in the caller's own workspace, on a chat the bot knows and someone was let in from, is bound at once: `{ok, binding}`. Anything else — another workspace's pane, a chat the bot has not seen, one nobody there was let in from — becomes a request: `{ok, id, status: "pending", why, expires_at, note}`. `mode` `new` makes a topic where the platform can. The chat is told which pane it drives; a chat bound elsewhere is refused |
-| `channels_unbind` | `pane=""`, `pane_id=""` | Unbind a pane in the caller's own workspace: `{ok, removed}`. The chat is told |
-| `channels_set_verbosity` | `verbosity`, `pane=""`, `pane_id=""` | How much of the pane its chat receives: `replies`, `minimal`, `standard` or `full`; child topics follow |
+| `channels_bind` | `platform`, `chat_id`, `pane=""`, `pane_id=""`, `account=""`, `mode="existing"`, `thread_id=""`, `title=""`, `verbosity=""`, `reason=""`, `group_chat_id=""` | Bind a chat to a pane (the caller itself when no pane is named). A pane in the caller's own workspace, on a chat the bot knows and someone was let in from, is bound at once: `{ok, binding}`. Anything else — another workspace's pane, a chat the bot has not seen, one nobody there was let in from — becomes a request: `{ok, id, status: "pending", why, expires_at, note}`. `mode` `new` makes a topic where the platform can. The chat is told which pane it drives; a chat bound elsewhere is refused. With `group_chat_id` the chat follows that group chat instead: it receives the group chat's messages at `verbosity` (`standard` for a new binding), and what an allowed sender writes there is the user speaking in the group chat |
+| `channels_unbind` | `pane=""`, `pane_id=""`, `group_chat_id=""` | Unbind a pane in the caller's own workspace (or, with `group_chat_id`, that group chat): `{ok, removed}`. The chat is told |
+| `channels_set_verbosity` | `verbosity`, `pane=""`, `pane_id=""`, `group_chat_id=""` | How much of the pane (or, with `group_chat_id`, the group chat) its chat receives: `replies`, `minimal`, `standard` or `full`; child topics follow |
 | `channels_bot_rename` | `platform`, `account`, `name` | The bot's label in Navide only |
 | `channels_bot_set_enabled` | `platform`, `account`, `enabled` | Connect or disconnect one bot; nothing is deleted |
 | `channels_pairing_reject` | `platform`, `code` | Turn down a pairing request |
@@ -1105,7 +1105,7 @@ instruction. No answer carries a webhook key or GitHub secret.
 | `pipeline_webhook_list` | — | List the webhook triggers with their state, and whether Navide accepts webhooks. No key is listed |
 | `pipeline_webhook_create` | `name`, `pipeline_id`, `kind="webhook"`, `workspace_path=""`, `events?`, `fields?`, `per_minute?`, `per_day?`, `approval_timeout_min?`, `no_gate=false`, `form_public=false`, `user_instruction` | Create a trigger, turned off, whose runs wait for the user at every tool call. With `no_gate` (start without approval) the card says that messages from outside start the agent without asking; with `form_public` (a form that opens from outside this computer), that anyone with the URL can fill it in. The key is not returned: the user replaces it in Navide's Webhook settings to see one. Answers `trigger`, `problem` and `note` |
 | `pipeline_webhook_set_enabled` | `id`, `enabled`, `user_instruction` | Turn a trigger on (needs a pipeline it can run, `BINDING_REFUSED`) or off |
-| `pipeline_webhook_set_unattended` | `id`, `unattended`, `user_instruction` | Turn "Run unattended" on or off. Turning it on (`webhook.unattended_on`): the card says that messages from outside start the agent without asking |
+| `pipeline_webhook_set_unattended` | `id`, `unattended`, `user_instruction` | Turn "Run unattended" on or off. Turning it on (`webhook.unattended_on`): the card says that messages from outside start the agent without asking; refused for an instruction from a chat, and its card is shown in Navide's window only |
 | `pipeline_webhook_rotate` | `id`, `user_instruction` | Replace a trigger's key or GitHub secret; the old one stops working. The new one is not returned |
 | `channels_unbind_many` | `pane_ids`, `user_instruction` | Unbind several panes from their chats. Each binding is one item the user may approve or not, and each counts toward the deletions one instruction may make |
 | `cli_failover_set_policy` | `mode`, `user_instruction` | Set the account switch when quota runs out: `off`, `notify` or `auto`. Answers `policy` |
@@ -1123,7 +1123,7 @@ Each change is done by the same function as the window's own button.
 | Tool | Parameters | What it does |
 |---|---|---|
 | `plugins_enable_all` | `include_user_stopped`, `user_instruction` | Settings' Resume all: put the switches back as they were before the stop and enable the plugins it stopped. By default only the plugins the user did not stop themselves; `include_user_stopped: true` also resumes the ones the user stopped, and the card lists them apart. Answers `resumed` and `failed` (plugin ids) |
-| `plugins_set_network_strict` | `plugin_id`, `strict`, `user_instruction` | Turn a plugin's "Only allow declared network hosts" on or off. Turning it off (`plugin.network_off`): the card says that the plugin can connect to any website |
+| `plugins_set_network_strict` | `plugin_id`, `strict`, `user_instruction` | Turn a plugin's "Only allow declared network hosts" on or off. Turning it off (`plugin.network_off`): the card says that the plugin can connect to any website; refused for an instruction from a chat, and its card is shown in Navide's window only. The switch limits the plugin only while Guard's master switch is on; the answer carries `guard_master` |
 | `plugins_set_prerelease` | `plugin_id`, `enabled`, `user_instruction` | Turn a plugin's "Get pre-releases" on or off; nothing is installed |
 | `plugins_set_notify_agents` | `plugin_id`, `allowed`, `user_instruction` | Turn a plugin's "Notify agent panes" on or off; only for a plugin that declares `agentNotify`. Turning it on (`plugin.notify_agents_on`): the card says that the plugin can send messages into agents; off is `plugin.notify_agents_off` |
 | `plugins_restart` | `plugin_id`, `user_instruction` | Restart a plugin; an update waiting for a restart switches in |
@@ -1222,10 +1222,14 @@ is required, and it is shown to them.
 - **Tier c** — trust, pairing and keys (trusted SSH hosts and containers,
   devices, credentials, App Lock). No tool changes them and no value is ever
   returned; open the page for the user with `ui_invoke` `ui.settings.open`.
-- **Guard** (`guard.enabled`) is switched only on this computer, on or off:
-  an instruction from any chat is refused (`not-from-a-chat`), the user's
-  instruction typed into your pane switches it at once, and without one the
-  user confirms it in Navide's window, never in a chat.
+- **Guard** (`guard.enabled`) is Guard's master switch: off, the commands
+  agents run are not checked, plugins' network limits do not apply, and
+  unattended webhook runs go unchecked. Under it, **Check dangerous
+  commands** (`guard.commands_enabled`) switches the command check on its
+  own. Both are switched only on this computer, on or off: an instruction
+  from any chat is refused (`not-from-a-chat`), the user's instruction typed
+  into your pane switches it at once, and without one the user confirms it
+  in Navide's window, never in a chat.
 
 A setting with `safer` is tiered by direction: a change toward the safer end
 (a lower cap, a longer retention) is applied at once as tier a, and a

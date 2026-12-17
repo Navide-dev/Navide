@@ -3,14 +3,19 @@ carried out and the confirmation card. Only what the user needs to read."""
 
 from __future__ import annotations
 
+import json
 import re
+import string
 import unicodedata
+from pathlib import Path
 from typing import Any, Callable
 
 #: How many item names a summary lists before it says "and N more".
 LIST_MAX = 30
-#: What the user replies, in the chat a card went to, to have it sent again.
-RESEND_WORDS = frozenset({"重送", "resend"})
+#: What the user replies, in the chat a card went to, to have it sent again
+#: (casefolded): every language's ``resend_word``, set once the locale files
+#: are loaded at the end of this module.
+RESEND_WORDS: frozenset[str] = frozenset({"重送", "resend"})
 #: What a cut line goes on with: indented as a detail line is.
 CONTINUED_INDENT = "  "
 
@@ -54,6 +59,8 @@ _AREA_VERBS = {
     "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
     "plugin.web_port": {"zh-TW": "已允許外掛操作網頁", "en": "Allowed plugin to operate web pages"},
     "plugin.browser_write": {"zh-TW": "已允許 agent 使用會操作網頁的工具", "en": "Allowed agents to use a tool that operates web pages"},
+    "plugin.web_credential_use": {"zh-TW": "已把存好的帳密填進網站", "en": "Filled in saved sign-in details on a site"},
+    "plugin.web_credential_enter": {"zh-TW": "請到電腦上的視窗輸入帳號密碼", "en": "Enter the sign-in details in the window on the computer"},
     "plugin.git_account_add": {"zh-TW": "已允許外掛新增 Git 帳號", "en": "Allowed plugin to add a Git account"},
     "plugin.git_account_bind": {"zh-TW": "已允許外掛綁定 Git 帳號", "en": "Allowed plugin to bind a Git account"},
     "plugin.git_account_use": {"zh-TW": "已允許外掛使用 Git 帳號", "en": "Allowed plugin to use a Git account"},
@@ -78,7 +85,7 @@ _AREA_VERBS = {
 #: Deletions there is no getting back: every card for one says so.
 IRREVERSIBLE_DELETES = frozenset({
     "channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove", "plugin.purge",
-    "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete",
+    "share.purge", "plan_note.delete", "plan_todo.delete",
 })
 _NOTES = {
     "developer.sign_in": {
@@ -145,6 +152,16 @@ _NOTES = {
               "allowed, this version is not asked again for this workspace; you are asked again after an update "
               "or a new permission. You can take it back in Settings.",
     },
+    "plugin.web_credential_use": {
+        "zh-TW": "這是 agent 自己提出的。允許後會把你存在這台電腦的帳密填進這個網站，密碼不會出現在這裡。",
+        "en": "An agent asked for this. Once allowed, the sign-in details you saved on this computer are "
+              "filled in on this site; the password is never shown here.",
+    },
+    "plugin.web_credential_enter": {
+        "zh-TW": "請到電腦上的視窗輸入帳號密碼，這裡不能輸入。按「執行」表示你會到電腦輸入；按「不要」會關掉那個視窗。",
+        "en": "Enter the sign-in details in the window on the computer; they can't be typed here. Go ahead "
+              "means you'll enter them there; Don't closes that window.",
+    },
     "plugin.web_port": {
         "zh-TW": "你的回答會記下來，之後不會再問；可以在設定裡更改。",
         "en": "Your answer is kept and not asked again; you can change it in Settings.",
@@ -183,6 +200,10 @@ _NOTES = {
     "pane.wake_elsewhere": {
         "zh-TW": "這段對話已經在另一個視窗開著，喚醒後兩邊會接著同一段對話。",
         "en": "This conversation is already open in another window; once woken, both continue the same conversation.",
+    },
+    "pane.wake_key_unclear": {
+        "zh-TW": "無法確認這把金鑰是否屬於這個分格。",
+        "en": "Navide cannot confirm this key belongs to this pane.",
     },
     "pane.new_conversation": {
         "zh-TW": "會開新對話，原本的對話脈絡不會帶過去。",
@@ -226,7 +247,7 @@ _NOTES = {
 
 #: Notes that only hold before the change is made: on the card, never in the summary.
 _CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
-                              "plugin.purge"})
+                              "plugin.purge", "plugin.web_credential_use", "plugin.web_credential_enter"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
@@ -270,10 +291,11 @@ _VERBS = {
         "scheduler.enable": "已啟用排程", "scheduler.disable": "已停用排程",
         "scheduler.run_now": "已立即執行排程", "plan.approve": "已核准計畫",
         "share.extend": "已延長分享連結", "share.purge": "已撤銷分享連結",
+        "share.create": "已建立分享連結", "share.revoke": "已撤銷分享連結",
         "account.rename": "已重新命名帳號", "account.reorder": "已調整帳號順序",
         "workspace.rename": "已修改工作區名稱", "pane.reorder": "已移動分格",
         "plugin.setting": "已修改外掛設定", "plan.pin": "已變更計畫釘選",
-        "plan.delete": "已刪除計畫", "plan.archive": "已變更計畫封存",
+        "plan.delete": "已將計畫移至垃圾桶", "plan.archive": "已變更計畫封存",
         "plan.rename": "已重新命名計畫", "plan_note.edit": "已修改審查留言",
         "plan_note.delete": "已刪除審查留言", "plan_todo.edit": "已修改待辦",
         "plan_todo.delete": "已刪除待辦",
@@ -343,7 +365,6 @@ _VERBS = {
         "workspace.pin": "已在最近的工作區固定",
         "workspace.unpin": "已在最近的工作區取消固定",
         "workspace.remove": "已從最近的工作區移除",
-        "sync.approve_incoming": "已套用同步來的項目",
         **{k: v["zh-TW"] for k, v in _AREA_VERBS.items()},
     },
     "en": {
@@ -351,10 +372,11 @@ _VERBS = {
         "scheduler.enable": "Enabled schedules", "scheduler.disable": "Disabled schedules",
         "scheduler.run_now": "Ran schedules now", "plan.approve": "Approved plan",
         "share.extend": "Extended share links", "share.purge": "Revoked share links",
+        "share.create": "Created share links", "share.revoke": "Revoked share links",
         "account.rename": "Renamed accounts", "account.reorder": "Reordered accounts",
         "workspace.rename": "Renamed workspace", "pane.reorder": "Moved pane",
         "plugin.setting": "Changed plugin settings", "plan.pin": "Changed plan pins",
-        "plan.delete": "Deleted plans", "plan.archive": "Changed plan archiving",
+        "plan.delete": "Moved plans to the Trash", "plan.archive": "Changed plan archiving",
         "plan.rename": "Renamed plans", "plan_note.edit": "Edited review notes",
         "plan_note.delete": "Deleted review notes", "plan_todo.edit": "Edited todos",
         "plan_todo.delete": "Deleted todos",
@@ -424,7 +446,6 @@ _VERBS = {
         "workspace.pin": "Pinned recent workspaces",
         "workspace.unpin": "Unpinned recent workspaces",
         "workspace.remove": "Removed workspaces from the recent list",
-        "sync.approve_incoming": "Applied synced item",
         **{k: v["en"] for k, v in _AREA_VERBS.items()},
     },
 }
@@ -443,11 +464,13 @@ _STRINGS = {
         "wrong_chat": "這張卡片不在這個聊天。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
-        "decided_failed": "沒有套用：{reason}", "not_applied": "沒有套用。",
+        "not_applied": "沒有套用。", "not_applied_why": "沒有套用：{reason}。",
         "elsewhere_completed": "這項變更已經在電腦上核准並套用。",
         "elsewhere_failed": "這項變更已經在電腦上核准，但沒能套用。",
         "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
         "still_working": "電腦還在處理，有結果會再通知你。",
+        "no_record": "已套用，但沒有留下變更紀錄。",
+        "resend_word": "重送",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -464,17 +487,59 @@ _STRINGS = {
         "wrong_chat": "This card isn't in this chat.",
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
-        "decided_failed": "Not applied: {reason}", "not_applied": "Not applied.",
+        "not_applied": "Not applied.", "not_applied_why": "Not applied: {reason}.",
         "elsewhere_completed": "This change was approved and applied on the computer.",
         "elsewhere_failed": "This change was approved on the computer but could not be applied.",
         "elsewhere_rejected": "This change was turned down on the computer.",
         "still_working": "The computer is still working on this; you'll get the result when it's done.",
+        "no_record": "Applied, but no change record was kept.",
+        "resend_word": "resend",
     },
 }
+#: Punctuation and phrasing the code puts around values, per language.
+#: ``cjk_spacing``: a space goes where a Latin word or digit meets CJK text.
+#: ``of``: how a title phrase's ``{of}`` (whose items, a CLI name) is put in,
+#: with whatever word goes with it ("{of}" here; " von {of}" in German);
+#: with no name the whole of it is left out. zh-TW and en word it in code.
+_GRAMMAR = {
+    "zh-TW": {
+        "colon": "：", "list_sep": "、", "value_hidden": "（值不顯示）", "unknown_workspace": "不明的工作區",
+        "workspace_pair": "{pane}（{workspace}）", "pair": "{key}：{value}",
+        "could_not": "沒能完成變更", "reason": "原因：{reason}",
+        "hidden_args_one": "第 {v} 個參數的值不顯示", "hidden_args_many": "第 {first}、{last} 個參數的值不顯示",
+        "cjk_spacing": True, "of": "{of}",
+    },
+    "en": {
+        "colon": ": ", "list_sep": ", ", "value_hidden": "(value hidden)", "unknown_workspace": "an unknown workspace",
+        "workspace_pair": "{pane} ({workspace})", "pair": "{key}: {value}",
+        "could_not": "Could not make the change", "reason": "Reason: {reason}",
+        "hidden_args_one": "The value of argument {v} is hidden",
+        "hidden_args_many": "The values of arguments {first} and {last} are hidden",
+        "cjk_spacing": False, "of": "{of}",
+    },
+}
+#: How a card's title is put together in the languages that word it from
+#: locale data (every language but zh-TW and en): ``title`` holds
+#: ``{subject}`` (who asks) and ``{phrases}`` (what, joined with ``sep``
+#: and, before the last, ``last``).
+_ASK_WRAP = {"en": {"title": "{subject} wants to {phrases}. Go ahead?", "sep": ", ", "last": " and "}}
+
+#: The card languages: zh-TW and en are worded here, the rest in
+#: change_gate_locales/<code>.json (en is the renderer's en-US).
+LOCALES = ("zh-TW", "zh-CN", "en", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU", "vi-VN")
+_BY_PREFIX = {"en": "en", "ja": "ja-JP", "ko": "ko-KR", "de": "de-DE", "fr": "fr-FR", "es": "es-ES",
+              "pt": "pt-BR", "ru": "ru-RU", "vi": "vi-VN"}
 
 
 def _lang(lang: str) -> str:
-    return "zh-TW" if str(lang or "").lower().startswith("zh") else "en"
+    """The card language for a locale: Traditional Chinese for zh-TW, zh-HK,
+    zh-MO and zh-Hant, Simplified for any other zh, else by its language
+    (English when unknown or empty)."""
+    raw = str(lang or "").strip().replace("_", "-").lower()
+    if raw.startswith("zh"):
+        traditional = raw.split("-")[1:2] in (["tw"], ["hk"], ["mo"], ["hant"])
+        return "zh-TW" if traditional else "zh-CN"
+    return _BY_PREFIX.get(raw.split("-")[0], "en")
 
 
 _SPEAKER_REFUSAL = {
@@ -494,8 +559,13 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
 
 # What a carried-out change means, said once under the summary the user reads.
 _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
-    ("guard.enabled", False): {"zh-TW": "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。",
-                               "en": "Guard is off; commands agents run are no longer checked by Guard."},
+    ("guard.enabled", False): {"zh-TW": "Guard 已關閉：agent 執行的指令不再檢查，外掛的網路限制停用，"
+                                        "無人值守的 Webhook 也不再經過檢查。",
+                               "en": "Guard is off; commands agents run are no longer checked, plugins' network "
+                                     "limits no longer apply, and unattended webhook runs go unchecked."},
+    ("guard.commands_enabled", False): {"zh-TW": "已關閉危險指令檢查，之後 agent 執行的指令不會再經過 Guard 檢查。",
+                                        "en": "The dangerous-command check is off; commands agents run are no "
+                                              "longer checked by Guard."},
     ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
                                "en": "YOLO is on; no CLI will ask for permission from now on."},
 }
@@ -511,7 +581,15 @@ def discloses(key: str, value: Any) -> bool:
     on is disclosed as YOLO is."""
     if key.startswith(_CLI_PERMISSION) and value == "force-on":
         return True
-    return (key, value) in _SETTING_DONE
+    return _setting_done(key, value) is not None
+
+
+def _setting_done(key: str, value: Any) -> dict[str, str] | None:
+    """The carried-out note for ``key`` set to ``value``; notes are keyed by
+    plain values, so a list or a mapping has none (and cannot be looked up)."""
+    if not isinstance(value, (bool, int, float, str, type(None))):
+        return None
+    return _SETTING_DONE.get((key, value))
 
 
 def _setting_done_lines(items: list[Any], code: str) -> list[str]:
@@ -521,7 +599,7 @@ def _setting_done_lines(items: list[Any], code: str) -> list[str]:
         if not isinstance(detail, dict) or not detail.get("setting"):
             continue
         key = str(detail["setting"])
-        done = _SETTING_DONE.get((key, detail.get("to")))
+        done = _setting_done(key, detail.get("to"))
         line = done[code] if done else ""
         if key.startswith(_CLI_PERMISSION) and detail.get("to") == "force-on":
             line = _CLI_FORCE_ON[code].format(cli=clean(key.removeprefix(_CLI_PERMISSION)))
@@ -559,9 +637,11 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
     if kind == "scheduler.remove":
         lines.append(s("restore", code))
     if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
-        lines.append(_NOTES[kind][code])
+        lines.append(_note(kind, items, code))
     if kind == "setting.set":
         lines.extend(_setting_done_lines(items, code))
+    if any(item.get("no_record") is True for item in items):
+        lines.append(s("no_record", code))  # nothing in the record to undo it from
     return "\n".join(lines)
 
 
@@ -610,8 +690,8 @@ def failure_reason(error: str) -> str:
 def change_failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
     """What the chat is told when a change it approved could not be carried out."""
     code = _lang(lang)
-    head = (_AREA_FAILED.get(kind) or {}).get(code) or ("沒能完成變更" if code == "zh-TW" else "Could not make the change")
-    why = ("原因：" if code == "zh-TW" else "Reason: ") + _FAILURE_REASONS[code][failure_reason(error)]
+    head = (_AREA_FAILED.get(kind) or {}).get(code) or _GRAMMAR[code]["could_not"]
+    why = _GRAMMAR[code]["reason"].format(reason=_FAILURE_REASONS[code][failure_reason(error)])
     return f"{head}\n\u2022 {_name(item, code)}\n{why}"
 
 
@@ -796,10 +876,27 @@ DEVELOPER_TERMS_URL = "https://navide.dev/developer-terms/"
 _NOTE_LINKS = {"developer.apply": DEVELOPER_TERMS_URL}
 
 
+#: A chat bound to a group chat rather than a pane: what binding it lets people see and do.
+_GROUP_CHAT_BIND_NOTE = {
+    "zh-TW": "綁定後，群組裡的人都看得到這個群組頻道的討論，白名單上的人也能插話。",
+    "en": "Once bound, everyone in the chat reads this group chat's discussion, and people on the allowed list "
+          "can join in.",
+}
+
+
+def _note(kind: str, items: list[dict[str, Any]], code: str) -> str:
+    """A kind's note; a chat bound to a group chat has its own."""
+    if kind.startswith("channel.bind") and any(
+            isinstance(item, dict) and isinstance(item.get("detail"), dict) and item["detail"].get("group_chat")
+            for item in items):
+        return _GROUP_CHAT_BIND_NOTE[code]
+    return _NOTES[kind][code]
+
+
 def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
     """The lines after a card's items: its kind's note and the page it names,
     that the deletion cannot be undone, and that only a press confirms it."""
-    return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
+    return ([_note(kind, request.get("items") or [], code)] if kind in _NOTES else []) + (
         [_NOTE_LINKS[kind]] if kind in _NOTE_LINKS else []) + (
         [s("irreversible", code)] if kind in IRREVERSIBLE_DELETES else []) + (
         [s("button_only", code)] if request.get("button_only") else [])
@@ -863,11 +960,42 @@ def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
         # A space only after a Latin name ("lead 想"), none after Chinese ("規劃想").
         gap = " " if subject[-1].isascii() and subject[-1].isalnum() else ""
         return f"{subject}{gap}想{'、'.join(phrases)}，要執行嗎？"
+    if code != "en":
+        wrap = _ASK_WRAP[code]
+        joined = phrases[0] if len(phrases) == 1 else wrap["sep"].join(phrases[:-1]) + wrap["last"] + phrases[-1]
+        return _fill(wrap["title"], code, subject=subject, phrases=joined)
     joined = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
     return f"{subject} wants to {joined}. Go ahead?"
 
 
+#: How many plural forms a counted title phrase has in a locale that tells
+#: them apart; a locale not listed has one form, a plain string.
+PLURAL_FORMS = {"de-DE": 2, "es-ES": 2, "fr-FR": 2, "pt-BR": 2, "ru-RU": 3}
+
+
+def _plural_form(code: str, n: int) -> int:
+    """Which of a locale's counted forms ``n`` takes (CLDR cardinal rules):
+    one/other for de, es, fr and pt (fr and pt count 0 as one too), and
+    one/few/many for ru."""
+    if code == "ru-RU":
+        if n % 10 == 1 and n % 100 != 11:
+            return 0
+        return 1 if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else 2
+    if code in ("fr-FR", "pt-BR"):
+        return 0 if n in (0, 1) else 1
+    return 0 if n == 1 else 1
+
+
 def _ask_phrase(kind: str, n: int, code: str, counted: bool, of: str = "") -> str:
+    if code not in ("zh-TW", "en"):
+        # Locale data: (one, counted, sub); "counted" holds {n}, either may hold {of}.
+        one_text, counted_text, _sub = _ASKS[kind][code]
+        of = _GRAMMAR[code]["of"].format(of=of) if of else ""
+        if not (n > 1 or counted):
+            return _fill(one_text, code, n=n, of=of)
+        if isinstance(counted_text, tuple):
+            counted_text = counted_text[_plural_form(code, n)]
+        return _fill(counted_text, code, n=n, of=of)
     zh_verb, measure, zh_noun, zh_tail, _zh_sub = _ASKS[kind]["zh-TW"]
     en_verb, article, one, many, en_tail, _en_sub = _ASKS[kind]["en"]
     if of and of[0].isascii() and of[0].isalnum():
@@ -882,6 +1010,29 @@ def _ask_phrase(kind: str, n: int, code: str, counted: bool, of: str = "") -> st
     if countable:
         return f"{en_verb} {n} {one if n == 1 else many}{en_tail}"
     return " ".join(part for part in (en_verb, article, one) if part) + en_tail
+
+
+def _fill(template: str, code: str, **values: Any) -> str:
+    """``template`` with its placeholders filled; in a language with
+    ``cjk_spacing``, a space where a filled-in Latin word or digit meets CJK
+    text ("删除 3 个排程", "lead 想")."""
+    spaced = _GRAMMAR[code]["cjk_spacing"]
+    out = ""
+    edge = False  # whether the text before is a filled-in value
+    for literal, field_name, _spec, _conv in string.Formatter().parse(template):
+        if literal:
+            if spaced and edge and out and _latin_edge(out[-1], literal[0]):
+                out += " "
+            out += literal
+        edge = False
+        if field_name is not None:
+            value = str(values.get(field_name, ""))
+            if value:
+                if spaced and out and _latin_edge(out[-1], value[0]):
+                    out += " "
+                out += value
+                edge = True
+    return out
 
 
 def _zh_join(*parts: str) -> str:
@@ -968,10 +1119,16 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                      "en": ("extend", "a", "share link", "share links", "", "")},
     "share.purge": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),
                     "en": ("revoke", "a", "share link", "share links", "", "")},
+    "share.revoke": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),
+                     "en": ("revoke", "a", "share link", "share links", "", "")},
+    "share.create": {"zh-TW": ("用分享連結公開", "份", "文件", "", ""),
+                     "en": ("share", "a", "document", "documents", " by link", "")},
     "account.rename": {"zh-TW": ("重新命名", "個", "帳號", "", ""),
                        "en": ("rename", "an", "account", "accounts", "", "")},
     "pane.wake_elsewhere": {"zh-TW": ("喚醒", "", "這個分格", "", ""),
                             "en": ("wake", "this", "pane", "", "", "")},
+    "pane.wake_key_unclear": {"zh-TW": ("喚醒", "", "這個分格", "", ""),
+                              "en": ("wake", "this", "pane", "", "", "")},
     "pane.new_conversation": {"zh-TW": ("改用", "", "新對話接續，帳號切換到下面這個", "", ""),
                               "en": ("continue in", "a", "new conversation on the account below", "", "", "")},
     "account.switch": {"zh-TW": ("切換到", "", "下面這個帳號", "", ""),
@@ -990,7 +1147,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                      "en": ("archive", "a", "plan", "plans", "", "Archive:")},
     "plan.unarchive": {"zh-TW": ("取消封存", "個", "計畫", "", "取消封存："),
                        "en": ("unarchive", "a", "plan", "plans", "", "Unarchive:")},
-    "plan.delete": {"zh-TW": ("刪除", "個", "計畫", "", ""), "en": ("delete", "a", "plan", "plans", "", "")},
+    "plan.delete": {"zh-TW": ("把", "個", "計畫", "移至垃圾桶", ""),
+                    "en": ("move", "a", "plan", "plans", " to the Trash", "")},
     "plan.rename": {"zh-TW": ("重新命名", "個", "計畫", "", ""), "en": ("rename", "a", "plan", "plans", "", "")},
     "plan.approve": {"zh-TW": ("核准", "個", "計畫", "", ""), "en": ("approve", "a", "plan", "plans", "", "")},
     "plan_note.edit": {"zh-TW": ("修改", "則", "審查留言", "", ""),
@@ -1053,6 +1211,11 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.browser_write": {"zh-TW": ("讓 agent 使用", "個", "會操作網頁的工具", "", ""),
                              "en": ("let agents use", "a", "tool that operates web pages",
                                     "tools that operate web pages", "", "")},
+    "plugin.web_credential_use": {"zh-TW": ("用存好的帳密登入", "個", "網站", "", ""),
+                                  "en": ("sign in to", "a", "site", "sites", " with saved sign-in details", "")},
+    "plugin.web_credential_enter": {"zh-TW": ("請你到電腦上輸入", "個", "網站", "的帳號密碼", ""),
+                                    "en": ("have you enter the sign-in details for", "a", "site", "sites",
+                                           " on the computer", "")},
     "plugin.web_port": {"zh-TW": ("操作", "個", "網頁", "", ""),
                         "en": ("operate", "signed-in", "web pages", "web pages", "", "")},
     "plugin.backend_run": {"zh-TW": ("執行", "個", "外掛背景程式", "", ""),
@@ -1331,7 +1494,8 @@ def clean(text: Any, limit: int | None = NAME_MAX) -> str:
 
 #: Detail keys item_text words itself: a setting change, a chat, what tells
 #: a same-named item apart.
-_WORDED_DETAIL = {"setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot"}
+_WORDED_DETAIL = {"setting", "from", "to", "qualifier", "same_name", "pane", "group_chat", "chat", "chat_kind",
+                  "bot"}
 _TELL_APART = {
     "zh-TW": {"group": "群組", "direct": "私訊", "chat": "聊天室", "open": "（", "close": "）"},
     "en": {"group": "group", "direct": "DM", "chat": "chat", "open": " (", "close": ")"},
@@ -1348,7 +1512,7 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
         from .settings_registry import display_name, display_value
 
         key = str(detail["setting"])
-        colon = "：" if code == "zh-TW" else ": "
+        colon = _GRAMMAR[code]["colon"]
         return (f"{display_name(key, code)}{colon}{clean(display_value(key, detail.get('from'), code))}"
                 f" → {clean(display_value(key, detail.get('to'), code))}")
     words = _TELL_APART[code]
@@ -1365,7 +1529,7 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
             chat = told(clean(detail["chat"]), [kind, bot] + same)
         else:  # an untitled chat: what kind it is and whose
             chat = told(kind or words["chat"], [bot] + same)
-        return f"{clean(detail.get('pane') or '')} → {chat}"
+        return f"{clean(detail.get('pane') or detail.get('group_chat') or '')} → {chat}"
     name = clean(item.get("label") or "") or _NAMES[code]["unnamed"]
     return told(name, [clean(detail.get("qualifier") or "")] + same)
 
@@ -1402,7 +1566,7 @@ def _setting_note_lines(key: str, old: Any, new: Any, code: str) -> list[str]:
     """What a setting's new value means, under its line."""
     if isinstance(new, list):
         added = [clean(v) for v in new if not isinstance(old, list) or v not in old]
-        return [_SETTING_ADDED[code] + ("、" if code == "zh-TW" else ", ").join(added)] if added else []
+        return [_SETTING_ADDED[code] + _GRAMMAR[code]["list_sep"].join(added)] if added else []
     base = "agentTeam.cliPermission" if key.startswith("agentTeam.cliPermission.") else key
     lines = [note[code]] if isinstance(new, (bool, str)) and (note := _SETTING_NOTES.get((base, new))) else []
     if base in ("agentTeam.yolo", "agentTeam.cliPermission"):
@@ -1612,7 +1776,8 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
 #: list their detail field by field (_FIELD_KINDS). A boolean flag field is
 #: its line alone.
 _FIELDS = {
-    "zh-TW": {"type": "類型：{v}", "action": "匯入後：{v}", "cli": "CLI：{v}", "provider": "供應商：{v}", "command": "指令：{v}",
+    # First: a share from another project is marked before anything else on its card.
+    "zh-TW": {"share_outside": "這是另一個專案：{v}", "type": "類型：{v}", "action": "匯入後：{v}", "cli": "CLI：{v}", "provider": "供應商：{v}", "command": "指令：{v}",
               "url": "位址：{v}", "env": "環境變數：{v}（值不顯示）", "headers": "標頭：{v}（值不顯示）", "schedule": "排程：{v}",
               "location": "位置：{v}", "workspace": "工作區：{v}", "description": "說明：{v}", "content": "內容：{v}",
               "members": "成員：{v}", "add": "加入：{v}", "remove": "移出：{v}", "receive": "成員收訊方式：{v}",
@@ -1633,8 +1798,10 @@ _FIELDS = {
               "recent_note": "只會從最近的工作區清單移除，資料夾和裡面的檔案都不會動。", "resume_note": "把各開關恢復成停止前的狀態，並重新啟用這次停止的 Navide 外掛。",
               "reload_note": "如果在你核准前權限或背景程式有變動，就不會重新載入。", "folder_note": "只從 Navide 移除，資料夾和裡面的檔案都會留在電腦上。",
               "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。",
-              "promote_note": "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。"},
-    "en": {"type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
+              "promote_note": "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。",
+              "share_days": "有效期限：{v} 天", "share_login": "開啟的人要先登入",
+              "share_no_login": "不用登入：拿到網址的人都能開啟", "share_to_chat": "也會把連結傳到這個分格綁定的私訊"},
+    "en": {"share_outside": "This is another project: {v}", "type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
            "command": "Command: {v}", "url": "URL: {v}", "env": "Environment variables: {v} (values hidden)",
            "headers": "Headers: {v} (values hidden)", "schedule": "Schedule: {v}", "location": "Location: {v}",
            "workspace": "Workspace: {v}", "description": "Description: {v}", "content": "Content: {v}",
@@ -1667,7 +1834,10 @@ _FIELDS = {
            "leave_note": "The installed build stays, but you will get no new test builds.",
            "revoke_note": "No one new can join with it; testers who already joined keep their access.",
            "promote_note": "Sends this version to Navide Marketplace review; once approved, anyone can install it "
-                           "from the Marketplace."},
+                           "from the Marketplace.",
+           "share_days": "Opens for: {v} days", "share_login": "Viewers must sign in to open it",
+           "share_no_login": "No sign-in: anyone with the link can open it",
+           "share_to_chat": "The link is also sent to the direct chat bound to this pane"},
 }
 #: Fixed values a detail field can carry, in the window's words.
 _VALUES = {
@@ -1721,7 +1891,7 @@ _LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.res
                  "testplace.join": "label", "app_update.settings": "label", "app_update.channel_beta": "label"}
 #: Kinds whose detail is read through _FIELDS (gated_admin_tools,
 #: gated_system_tools, plugin_admin_tools, window_admin_tools).
-_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.create", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
 #: What a masked value reads as (mcp_settings.REDACTED_SECRET).
 REDACTED = "***"
 
@@ -1752,30 +1922,30 @@ def _field_lines(rest: dict[str, Any], code: str) -> list[str]:
                 lines.append(template)
             continue
         if field_name == "env_values" and isinstance(value, dict):
-            hidden = "（值不顯示）" if code == "zh-TW" else "(value hidden)"
+            hidden = _GRAMMAR[code]["value_hidden"]
             value = [f"{clean(k)}={hidden if v in (REDACTED, '') else clean(v, None)}" for k, v in value.items()]
         if field_name == "elsewhere" and isinstance(value, list):
-            unknown, opening, closing = ("不明的工作區", "（", "）") if code == "zh-TW" else (
-                "an unknown workspace", " (", ")")
-            value = [f"{clean(pair[0])}{opening}{clean(pair[1]) if pair[1] else unknown}{closing}"
+            unknown = _GRAMMAR[code]["unknown_workspace"]
+            value = [_GRAMMAR[code]["workspace_pair"].format(pane=clean(pair[0]),
+                                                             workspace=clean(pair[1]) if pair[1] else unknown)
                      for pair in value if isinstance(pair, (list, tuple)) and len(pair) == 2]
         if isinstance(value, dict):
-            pair = "{}：{}" if code == "zh-TW" else "{}: {}"
+            pair = _GRAMMAR[code]["pair"]
             names = _VALUES[code]["update_setting"] if field_name == "update_settings" else {}
-            values = [pair.format(names.get(k, clean(k)), words.get(str(v), clean(v))) for k, v in value.items()]
+            values = [pair.format(key=names.get(k, clean(k)), value=words.get(str(v), clean(v)))
+                      for k, v in value.items()]
         else:
             values = [words.get(str(v), clean(v, None)) for v in (value if isinstance(value, list) else [value])]
-        line = template.format(v=("、" if code == "zh-TW" else ", ").join(values))
+        line = template.format(v=_GRAMMAR[code]["list_sep"].join(values))
         lines.append(line)
     return lines
 
 
 def _hidden_args_line(positions: list[str], code: str) -> str:
-    if code == "zh-TW":
-        return _FIELDS[code]["hidden_args"].format(v="、".join(positions))
+    g = _GRAMMAR[code]
     if len(positions) == 1:
-        return f"The value of argument {positions[0]} is hidden"
-    return f"The values of arguments {', '.join(positions[:-1])} and {positions[-1]} are hidden"
+        return g["hidden_args_one"].format(v=positions[0])
+    return g["hidden_args_many"].format(first=g["list_sep"].join(positions[:-1]), last=positions[-1])
 
 
 #: The parts of a schedule change each line words, as the job validator
@@ -2162,12 +2332,6 @@ _SYNC_TEXT = {
         "partial": "部分內容沒有顯示，核准會套用完整內容。",
         "runs": "提醒：核准後會在這台電腦執行這個指令。",
         "executable": "提醒：含可執行檔：{v}",
-        "offline": "這台電腦沒有連上 Navide Cloud，這一項還在等核准。",
-        "moved_on": "有更新的版本，請看新的確認卡。",
-        "local_changed": "這台的版本在詢問之後改過了，這一項已經不適用。",
-        "cannot_show": "這一項的內容無法完整顯示，沒有套用，可以到設定的同步頁拒絕。",
-        "not_written": "這台沒能寫入這一項，它還在等核准。",
-        "deferred": "已核准，檔案下載完成後就會套用。",
         "fields": {"command": "指令", "args": "參數", "env": "環境變數", "headers": "標頭",
                    "transport": "連線方式", "url": "網址", "cwd": "工作目錄", "enabled": "啟用"},
     },
@@ -2189,13 +2353,6 @@ _SYNC_TEXT = {
         "partial": "Part of this item isn't shown; approving applies all of it.",
         "runs": "Note: once approved, this command runs on this computer.",
         "executable": "Note: contains executable files: {v}",
-        "offline": "This computer is not connected to Navide Cloud; the item is still waiting.",
-        "moved_on": "A newer version arrived; see its new card.",
-        "local_changed": "The copy on this computer changed since you were asked; this no longer applies.",
-        "cannot_show": "This item cannot be shown in full, so it was not applied. You can turn it down "
-                       "in Settings > Sync.",
-        "not_written": "This computer could not write it; it is still waiting.",
-        "deferred": "Approved. It is applied once its files finish downloading.",
         "fields": {"command": "command", "args": "arguments", "env": "environment variables",
                    "headers": "headers", "transport": "transport", "url": "URL", "cwd": "working folder",
                    "enabled": "on/off"},
@@ -2261,7 +2418,7 @@ def _sync_head(request: dict[str, Any], code: str) -> list[str]:
     device = clean(d.get("device") or "")
     who = t["from"].format(device=device) if device else t["from_unknown"]
     what = _SYNC_WHAT[code].get(str(d.get("scope") or ""), _SYNC_WHAT[code]["mcp"])
-    if code == "zh-TW" and what[:1].isascii():
+    if _GRAMMAR[code]["cjk_spacing"] and what[:1].isascii():
         what = " " + what  # 「一個 MCP 伺服器」: a space before a Latin word, as elsewhere
     change = str(d.get("change") or "new")
     head = [t.get(change, t["new"]).format(who=who, what=what, name=_sync_label(item, code)[0])]
@@ -2337,33 +2494,51 @@ REJECTED_ELSEWHERE = "rejected-elsewhere"
 STILL_WORKING = "still-working"
 
 
-def decided_elsewhere_text(status: str, lang: str = "") -> str:
+def decided_elsewhere_text(status: str, lang: str = "", no_record: bool = False) -> str:
     """What a chat whose answer came too late is told once the computer's
-    decision is done (``status``: completed, failed or rejected)."""
-    return s(f"elsewhere_{status}", lang)
+    decision is done (``status``: completed, failed or rejected);
+    ``no_record``: applied, but no change record was kept."""
+    text = s(f"elsewhere_{status}", lang)
+    return text + "\n" + s("no_record", lang) if no_record and status == "completed" else text
 
 
-def failure_text(error: Any, lang: str = "") -> str:
-    """What a chat is told when an approved change was not carried out. A
-    synced record's reason comes as a code (``sync:<why>``) and is worded;
-    any other error is told only as not applied, never in its own words."""
+#: Error codes an approved change can fail with that the person can do
+#: something about, and what they are told. The desktop card says the same
+#: (change-card.reason-* in the renderer's locales).
+_FAILURE_CODES = {
+    "zh-TW": {
+        "PLUGIN_UPDATE_REQUIRED": "需要先更新 Navide 外掛「Plans」，到「Navide 外掛」頁更新後再試一次",
+        "PLUGIN_TOOL_UNAVAILABLE": "Navide 外掛「Plans」已停用，到「Navide 外掛」頁啟用後再試一次",
+    },
+    "en": {
+        "PLUGIN_UPDATE_REQUIRED": "the Navide plugin Plans needs an update. Update it on the Navide Plugins page, "
+                                  "then try again",
+        "PLUGIN_TOOL_UNAVAILABLE": "the Navide plugin Plans is turned off. Turn it on on the Navide Plugins page, "
+                                   "then try again",
+    },
+}
+#: The error codes :data:`_FAILURE_CODES` words.
+FAILURE_CODES = frozenset(_FAILURE_CODES["en"])
+
+
+def failure_text(error: Any, lang: str = "", error_code: Any = "") -> str:
+    """What a chat is told when an approved change was not carried out: that
+    it was not applied, with the reason when its error code is one the person
+    can act on; never the error in its own words."""
     code = _lang(lang)
-    text = str(error or "")
-    if text == REJECTED_ELSEWHERE:
+    if str(error or "") == REJECTED_ELSEWHERE:
         return decided_elsewhere_text("rejected", code)
-    if not text.startswith("sync:"):
-        return s("not_applied", code)
-    reason = _SYNC_TEXT[code].get(text[len("sync:"):]) or _SYNC_TEXT[code]["not_written"]
-    return s("decided_failed", code, reason=reason)
+    reason = _FAILURE_CODES[code].get(str(error_code or ""))
+    return s("not_applied_why", code, reason=reason) if reason else s("not_applied", code)
 
 
 def result_text(out: dict[str, Any], lang: str = "") -> str:
     """What a chat is told once a card's button was pressed and the change
-    ran: done, not applied (and why), or a synced record approved whose files
-    are still downloading."""
+    ran: done, or not applied."""
     code = _lang(lang)
     if out.get("error_code") == "apply-failed":
-        return s("not_applied", code)  # it crashed: not "cancelled", and not its error text
+        # It crashed: not "cancelled", and not its error text.
+        return failure_text(out.get("error"), code, out.get("reason_code"))
     if out.get("status") == "waiting":
         return s("still_working", code)
     if out.get("status") != "completed":
@@ -2371,7 +2546,148 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     results = [r for r in out.get("results") or [] if isinstance(r, dict)]
     failed = [r for r in results if not r.get("ok")]
     if failed:
-        return failure_text(failed[0].get("error"), code)
-    if any((r.get("after") or {}).get("status") == "approved" for r in results):
-        return _SYNC_TEXT[code]["deferred"]
+        return failure_text(failed[0].get("error"), code, failed[0].get("error_code"))
     return s("decided_ok", code)
+
+
+# ── the other card languages (change_gate_locales/<code>.json) ─────────────
+#
+# One JSON object per language, keyed by table name. Each table takes the
+# shape of its "en" side: a language-first table ({code: {key: text}}) gives
+# {key: text}, a one-line table ({code: text}) the text, a kind-first table
+# ({kind: {code: text}}) {kind: text}. A tuple is a JSON list. A dict key
+# that is not a string is written as JSON-safe text: True/False/None as
+# "true"/"false"/"null", a tuple as its parts joined by "=" (so
+# ("guard.enabled", False) is "guard.enabled=false" and ("plan.pin", True)
+# "plan.pin=true"). Two tables differ from the en side:
+#   _ASKS     {kind: [one, counted]}, or [one, counted, sub] for a kind with a
+#             sub-line (plan.pin and its kin): ``one`` names a single item,
+#             ``counted`` holds {n} and is used for more than one or when a
+#             title has several parts; either may hold {of}. In a locale of
+#             PLURAL_FORMS ``counted`` is a list of that many forms, in CLDR
+#             order (one, other; ru: one, few, many).
+#   _ASK_WRAP {title, sep, last}: title holds {subject} and {phrases}.
+# _VERBS leaves out the kinds _AREA_VERBS words (it takes them from there)
+# and _FIELDS leaves out hidden_args (worded through _GRAMMAR). The
+# "settings_registry" section is read by settings_registry.py. Whatever a
+# file lacks is English.
+
+_LOCALE_DIR = Path(__file__).with_name("change_gate_locales")
+_KIND_FIRST = ("_AREA_VERBS", "_NOTES", "_AREA_FAILED", "_SETTING_DONE", "_LEADS", "_BUILTIN_PLUGIN_NOTES",
+               "_SETTING_NOTES", "_WARNINGS")
+_LANGUAGE_FIRST = (
+    "_FAILURE_REASONS", "_VERBS", "_STRINGS", "_GRAMMAR", "_ASK_WRAP", "_SPEAKER_REFUSAL", "_CLI_FORCE_ON",
+    "_CORRECTION", "_MOVES", "_GROUP_CHAT_BIND_NOTE", "_VERBS_WAY", "_NAMES", "_DETAIL", "_TELL_APART",
+    "_NAMESPACE_LINE", "_BUILTIN_KEEPS_SECRETS", "_BIND_ON_APPROVE", "_RESTART_NOTE", "_SETTING_ADDED",
+    "_APPLICATION_FIELDS", "_APPLICATION_VALUES", "_APPLICATION_LINE", "_BY_AGENT", "_FIELDS", "_VALUES", "_CAPS",
+    "_RISK", "_LOCAL_PATH", "_OTHER_CAPS", "_NEW_PERMISSIONS", "_GAVE_PERMISSIONS", "_UNTRUSTED_FOLDER", "_FOLDER",
+    "_UNSIGNED", "_UNLISTED", "_REPLACES", "_REPLACED_SOURCE", "_REPLACES_STAGED", "_ADDED", "_ROLLBACK",
+    "_SYNC_WHAT", "_SYNC_TEXT", "_HIDDEN", "_FAILURE_CODES",
+)
+#: Keys of the en side a locale file leaves out.
+_LEFT_OUT = {"_VERBS": frozenset(_AREA_VERBS), "_FIELDS": frozenset({"hidden_args"})}
+
+
+def locale_key(key: Any) -> str:
+    """A table key as a locale file writes it."""
+    if isinstance(key, tuple):
+        return "=".join(locale_key(part) for part in key)
+    if key is True or key is False or key is None:
+        return json.dumps(key)
+    return str(key)
+
+
+def _export(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {locale_key(k): _export(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_export(v) for v in value]
+    return value
+
+
+def _merge(en: Any, given: Any) -> Any:
+    """``en`` with what a locale file gives in its place, shape for shape;
+    whatever is missing, empty or of another shape stays English."""
+    if isinstance(en, dict):
+        given = given if isinstance(given, dict) else {}
+        return {k: _merge(v, given.get(locale_key(k))) for k, v in en.items()}
+    if isinstance(en, tuple):
+        ok = isinstance(given, list) and len(given) == len(en)
+        return tuple(_merge(v, given[i] if ok else None) for i, v in enumerate(en))
+    if isinstance(en, bool):
+        return given if isinstance(given, bool) else en
+    if isinstance(en, str):
+        return given if isinstance(given, str) and (given or not en) else en
+    return en
+
+
+def _ask_reference(kind: str) -> tuple[str, ...]:
+    """A kind's title phrases in English, as a locale file gives them."""
+    verb, article, one, many, tail, sub = _ASKS[kind]["en"]
+    single = " ".join(part for part in (verb, article, one.replace("{of}", "{of} ")) if part) + tail
+    counted = f"{verb} {{n}} {many}{tail}" if _ASKS[kind]["zh-TW"][1] else single
+    return (single, counted, sub) if sub else (single, counted)
+
+
+def locale_reference(code: str = "") -> dict[str, Any]:
+    """What a locale file holds, in English: the skeleton translators start
+    from. For a locale of PLURAL_FORMS each counted title phrase is a list of
+    its forms."""
+    from . import settings_registry
+
+    def ask(kind: str) -> list[Any]:
+        entry: list[Any] = list(_ask_reference(kind))
+        if code in PLURAL_FORMS:
+            entry[1] = [entry[1]] * PLURAL_FORMS[code]
+        return entry
+
+    out: dict[str, Any] = {"_ASKS": {kind: ask(kind) for kind in _ASKS}}
+    for name in _KIND_FIRST:
+        out[name] = {locale_key(kind): _export(entry["en"]) for kind, entry in globals()[name].items()}
+    for name in _LANGUAGE_FIRST:
+        en = globals()[name]["en"]
+        left_out = _LEFT_OUT.get(name, frozenset())
+        out[name] = _export({k: v for k, v in en.items() if k not in left_out} if isinstance(en, dict) else en)
+    out["settings_registry"] = settings_registry.locale_reference()
+    return out
+
+
+def _read_locale(code: str) -> dict[str, Any]:
+    try:
+        data = json.loads((_LOCALE_DIR / f"{code}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+#: Each locale file as read, for settings_registry's section.
+LOCALE_FILES: dict[str, dict[str, Any]] = {}
+
+
+def _load_locales() -> None:
+    for code in LOCALES:
+        if code in ("zh-TW", "en"):
+            continue
+        data = LOCALE_FILES[code] = _read_locale(code)
+        for name in _KIND_FIRST:
+            given = data.get(name) if isinstance(data.get(name), dict) else {}
+            for kind, entry in globals()[name].items():
+                entry[code] = _merge(entry["en"], given.get(locale_key(kind)))
+        asks = data.get("_ASKS") if isinstance(data.get("_ASKS"), dict) else {}
+        for kind, entry in _ASKS.items():
+            given = asks.get(kind)
+            one, counted, *sub = _merge(_ask_reference(kind), given)
+            forms = given[1] if isinstance(given, list) and len(given) > 1 else None
+            if (code in PLURAL_FORMS and isinstance(forms, list) and len(forms) == PLURAL_FORMS[code]
+                    and all(isinstance(form, str) and form for form in forms)):
+                counted = tuple(forms)
+            entry[code] = (one, counted, sub[0] if sub else "")
+        for name in _LANGUAGE_FIRST:
+            table = globals()[name]
+            table[code] = _merge(table["en"], data.get(name))
+        # Left out of the file: the en side's words, or _AREA_VERBS' own.
+        _VERBS[code].update({k: v[code] for k, v in _AREA_VERBS.items()})
+
+
+_load_locales()
+RESEND_WORDS = frozenset(_STRINGS[code]["resend_word"].casefold() for code in LOCALES)

@@ -290,11 +290,12 @@ async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat
     window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
         {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
     await press(dm, rescue)
-    assert "api" in last(dm) and labels(dm, last(dm))[1] == notice_text.text("zh-TW", "reclaim_button")
+    # Only the user can settle a login: bringing it back again is not offered.
+    assert "api" in last(dm) and labels(dm, last(dm)) == [notice_text.text("zh-TW", "reclaim_button")]
 
     window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
         {"paneId": "pane-dm", "ok": True, "rescued": True, "newPaneId": "pane-new"}]}}
-    await press(dm, rescue)
+    await press(dm, notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api"))
     assert window["asked"][-1]["args"] == {"paneIds": ["pane-dm"], "trigger": "manual", "by": "chat:telegram"}
     assert last(dm) == notice_text.text("zh-TW", "rescue_ok", pane="api")
 
@@ -303,10 +304,126 @@ async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat
     await press(dm, reclaim)
     assert window["asked"][-1]["action"] == "ui.pane.reclaim"
     assert window["asked"][-1]["args"] == {"paneId": "pane-dm"}
-    assert last(dm) == notice_text.text("zh-TW", "reclaim_refused", pane="api")
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_refused_running", pane="api")
+    again = card(dm, last(dm))[0][1]  # the reply's own button: the card's is spent, one live at a time
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
-    await press(dm, reclaim)
+    await press(dm, again)
     assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
+
+
+MENU_OPTIONS = ["Resume from summary (instant, recommended)", "Resume full session as-is"]
+
+
+def _on_menu(dm: Env, pane_id: str = "pane-dm") -> None:
+    """The pane parked on Claude Code's resume-from-summary menu."""
+    dm.fake.states[pane_id] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    dm.fake.kind = "question"
+    dm.fake.prompt = "This session is 12h 3m old and 354.4k tokens."
+    dm.fake.options = list(MENU_OPTIONS)
+
+
+def test_the_resume_menu_has_a_label_in_every_language() -> None:
+    from agent_team_backend.channels import quick_menu
+
+    for lang in quick_menu.STRINGS:
+        assert quick_menu.rescue_problems_text(lang, ["resume-menu"]), lang
+
+
+async def test_a_pane_on_a_menu_says_why_it_is_not_back_and_its_menu_is_sent_to_answer(dm: Env, window) -> None:
+    # 12-17: "還沒接回（-）" with the menu nowhere in the chat: nothing to press but a
+    # rescue that cannot answer a menu and a reclaim that a menu refuses.
+    _on_menu(dm)
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "problems": ["resume-menu"], "needsUser": ["resume-menu"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    texts = dm.tg.texts()
+    assert notice_text.text("zh-TW", "rescue_not_yet", pane="api", why="停在選單等回答") in texts
+    assert not any("（-）" in t for t in texts)
+    menu = texts[-1]
+    assert menu.startswith("⏸ 分格需要確認")
+    assert [label for label, _ in card(dm, menu)] == [f"1. {MENU_OPTIONS[0]}"[:40], f"2. {MENU_OPTIONS[1]}"]
+
+
+async def test_a_pane_not_on_a_menu_gets_no_menu_card(dm: Env, window) -> None:
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert not any(t.startswith("⏸ 分格需要確認") for t in dm.tg.texts())
+
+
+async def test_the_watchs_notice_of_a_pane_on_a_menu_sends_its_menu_too(dm: Env, window, tmp_path,
+                                                                         monkeypatch) -> None:
+    from agent_team_backend import pane_rescue
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(pane_rescue, "_last_notice", {})
+    monkeypatch.setattr(pane_rescue, "_last_told", {})
+    _on_menu(dm)
+    await pane_rescue.record({"trigger": "auto", "pane_id": "pane-dm", "name": "api", "workspace_path": "/ws",
+                              "problems": ["resume-menu"], "needs_user": ["resume-menu"], "ok": False})
+    texts = dm.tg.texts()
+    assert quick_menu_text("pane_rescue_needs_user", pane="api", why="停在選單等回答") in texts
+    assert texts[-1].startswith("⏸ 分格需要確認")
+
+
+def quick_menu_text(key: str, **kw: Any) -> str:
+    from agent_team_backend.channels import quick_menu
+
+    return quick_menu.text("zh-TW", key, **kw)
+
+
+async def _reclaim_refused(dm: Env, window, reason: str) -> str:
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
+        {"paneId": "pane-dm", "reason": reason}]}}
+    await press(dm, notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api"))
+    return next(t for t in reversed(dm.tg.texts()) if "不能回收：" in t)
+
+
+@pytest.mark.parametrize(("reason", "status", "key", "force"), [
+    ("not-idle", "awaiting", "reclaim_refused_menu", True),
+    ("focused", "idle", "reclaim_refused_focused", True),
+    ("not-idle", "running", "reclaim_refused_running", False),
+    ("mid-turn", "idle", "reclaim_refused_running", False),
+    ("has-draft", "idle", "reclaim_refused_draft", False),
+    ("has-queued-messages", "idle", "reclaim_refused_queued", False),
+    ("rebuilding", "idle", "reclaim_refused", False),
+    ("stage-watched", "idle", "reclaim_refused", False),
+])
+async def test_a_refused_reclaim_says_the_real_reason(dm: Env, window, reason, status, key, force) -> None:
+    dm.fake.states["pane-dm"] = {"exists": True, "busy": False, "display_status": status}
+    text = await _reclaim_refused(dm, window, reason)
+    assert text == notice_text.text("zh-TW", key, pane="api")
+    want = "reclaim_force_button" if force else "reclaim_button"
+    assert labels(dm, text) == [notice_text.text("zh-TW", want)]
+
+
+async def test_reclaim_anyway_forces_past_the_menu_or_the_screen_only(dm: Env, window) -> None:
+    _on_menu(dm)
+    text = await _reclaim_refused(dm, window, "not-idle")
+    assert dm.tg.texts()[-1].startswith("⏸ 分格需要確認")  # the menu, to answer instead
+    anyway = card(dm, text)[0][1]
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
+        {"paneId": "pane-dm", "reason": "has-draft"}]}}
+    await press(dm, anyway)
+    assert window["asked"][-1]["args"] == {"paneId": "pane-dm", "force": "chat"}
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_refused_draft", pane="api")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reclaim_button")]
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
+    text = await _reclaim_refused(dm, window, "focused")
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
+    await press(dm, card(dm, text)[0][1])
+    assert window["asked"][-1]["args"] == {"paneId": "pane-dm", "force": "chat"}
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
+
+
+def test_every_new_reclaim_text_is_in_every_language() -> None:
+    keys = ("reclaim_refused_menu", "reclaim_refused_focused", "reclaim_refused_running", "reclaim_refused_draft",
+            "reclaim_refused_queued", "reclaim_force_button")
+    for lang, strings in notice_text.STRINGS.items():
+        for key in keys:
+            assert key in strings, (lang, key)
 
 
 # ── 30: a pipeline run ────────────────────────────────────────────────────
@@ -567,6 +684,7 @@ async def test_a_webhook_paused_for_a_flood_can_be_reopened_from_the_chat(dm: En
     await press(dm, reopen)
     assert last(dm) == notice_text.text("zh-TW", "webhook_no_gate")
     assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reopen_button")]
+    reopen = card(dm, last(dm))[0][1]  # the refusal's own Reopen; the pressed one is spent
     hooks["answer"] = None
     await press(dm, reopen)
     assert hooks["asked"][-1] == ("t1", True, True)  # pressing Reopen is the weak-key acknowledgement
@@ -628,6 +746,7 @@ async def test_a_resource_card_shows_sizes_and_a_resume_the_host_refuses_is_said
     plugin_host["answers"]["resume"] = {"ok": False, "error_code": "NOT_INSTALLED"}
     await press(dm, resume)
     assert last(dm) == notice_text.text("zh-TW", "plugin_not_installed", id="acme.tool")
+    resume = notice_actions.resume_plugin_button("zh-TW", "acme.tool")[1]  # that one is spent
     plugin_host["answers"]["resume"] = {"ok": False, "error_code": "ACTION_FAILED", "error": "boom"}
     await press(dm, resume)
     assert last(dm) == notice_text.text("zh-TW", "plugin_resume_failed", id="acme.tool")
@@ -729,3 +848,221 @@ async def test_a_picked_pane_and_a_plugin_id_are_made_safe_in_the_replies(dm: En
     assert {p for _a, p in plugin_host["asked"]} == {plugin}  # the actions keep the raw id
     for text in dm.tg.texts()[start:]:
         assert _unsafe(text) == [], text
+
+
+# ── no dead ends: a refusal pressing again cannot change (12-17 review) ────
+
+
+async def test_bring_back_on_a_user_only_finding_offers_reclaim_not_itself_again(dm: Env, window) -> None:
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reclaim_button")]
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None  # spent: no second dead-end press
+
+
+async def test_bring_back_that_failed_on_its_own_still_offers_another_try(dm: Env, window) -> None:
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "problems": ["exited"]}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "rescue_again_button"),
+                                    notice_text.text("zh-TW", "reclaim_button")]
+
+
+@pytest.mark.parametrize("reason", ["not-idle", "focused", "mid-turn", "has-draft", "no-resume-id"])
+async def test_a_refused_reclaim_leaves_at_most_one_live_reclaim(dm: Env, window, reason) -> None:
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
+        {"paneId": "pane-dm", "reason": reason}]}}
+    data = notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None
+
+
+async def test_a_pane_that_cannot_be_resumed_is_not_offered_reclaim_again(dm: Env, window) -> None:
+    text = await _reclaim_refused(dm, window, "no-resume-id")
+    assert text == notice_text.text("zh-TW", "reclaim_refused_unresumable", pane="api")
+    assert labels(dm, text) == []
+
+
+async def test_restart_on_a_menu_says_so_and_sends_the_menu_not_busy(dm: Env, window) -> None:
+    _on_menu(dm)
+    window["answers"]["ui.pane.rebuild"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "reason": "pane-awaiting"}]}}
+    data = notice_buttons.REGISTRY.issue("rb", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    said = notice_text.text("zh-TW", "rebuild_on_menu", pane="api")
+    assert said in dm.tg.texts() and notice_text.text("zh-TW", "rebuild_busy", pane="api") not in dm.tg.texts()
+    assert labels(dm, said) == [notice_text.text("zh-TW", "reclaim_force_button")]
+    assert dm.tg.texts()[-1].startswith("⏸ 分格需要確認")
+    assert notice_buttons.REGISTRY.lookup(data)[1] is not None  # works once the menu is answered
+
+
+async def test_reconnect_on_a_menu_says_so_and_sends_the_menu_not_busy(dm: Env, window) -> None:
+    _on_menu(dm)
+    window["answers"]["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": False, "reason": "busy"}}
+    data = notice_buttons.REGISTRY.issue("rc", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    said = notice_text.text("zh-TW", "reconnect_on_menu", pane="api")
+    assert said in dm.tg.texts()
+    assert labels(dm, said) == [notice_text.text("zh-TW", "reclaim_force_button")]
+    assert dm.tg.texts()[-1].startswith("⏸ 分格需要確認")
+
+
+@pytest.mark.parametrize("reason", ["not-running", "unsupported-cli"])
+async def test_reconnect_that_cannot_work_spends_its_button(dm: Env, window, reason) -> None:
+    window["answers"]["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": False, "reason": reason}}
+    data = notice_buttons.REGISTRY.issue("rc", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None
+    assert notice_text.text("zh-TW", "reconnect_button") not in labels(dm, last(dm))
+
+
+def test_every_menu_and_unresumable_text_is_in_every_language() -> None:
+    for lang, strings in notice_text.STRINGS.items():
+        for key in ("reconnect_on_menu", "rebuild_on_menu", "reclaim_refused_unresumable"):
+            assert key in strings, (lang, key)
+
+
+# ── a pane's health buttons survive a backend restart (12-17 review) ──────
+
+
+async def test_a_pane_health_button_still_works_after_a_restart(dm: Env, window, tmp_path, monkeypatch) -> None:
+    store = tmp_path / notice_buttons.STORE_NAME
+    before = notice_buttons.Registry(store=lambda: store)
+    monkeypatch.setattr(notice_buttons, "REGISTRY", before)
+    data = notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    other = notice_buttons.REGISTRY.issue("ud", version="9.9.9")
+    assert oct(store.stat().st_mode & 0o777) == "0o600"
+    monkeypatch.setattr(notice_buttons, "REGISTRY", notice_buttons.Registry(store=lambda: store))  # restarted
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
+    await press(dm, data)
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None  # spent, on disk too
+    assert notice_buttons.REGISTRY.lookup(other)[1] is None  # only a pane's health buttons are kept
+
+
+def test_a_kept_button_expires_with_the_rest(tmp_path) -> None:
+    store = tmp_path / notice_buttons.STORE_NAME
+    wall = [1_000_000.0]
+    reg = notice_buttons.Registry(store=lambda: store, wall=lambda: wall[0])
+    data = reg.issue("rs", pane_id="p", workspace_path="/ws", pane="api")
+    wall[0] += notice_buttons.TTL_S + 1
+    assert notice_buttons.Registry(store=lambda: store, wall=lambda: wall[0]).lookup(data)[1] is None
+
+
+# ── a reclaimed pane: "Bring back now" (D3, 12-17 user's pick b) ──────────
+
+
+class _Held:
+    def __init__(self, pane_id: str, realized: bool) -> None:
+        self.pane_id, self.realized, self.workspace_path = pane_id, realized, "/ws"
+        self.qualified_name = "ws/api"
+
+
+@pytest.fixture
+def held(monkeypatch) -> dict[str, Any]:
+    """The registry's entries by pane id (agent_messaging.current)."""
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.channels import notice_actions
+
+    entries: dict[str, Any] = {"pane-dm": _Held("pane-dm", False)}
+    monkeypatch.setattr(agent_messaging, "current", lambda pane_id: entries.get(pane_id))
+    monkeypatch.setattr(notice_actions, "OPEN_MENU_POLL_S", 0.01)
+    monkeypatch.setattr(notice_actions, "OPEN_MENU_WATCH_S", 0.5)
+    return entries
+
+
+async def _bring_back_offer(dm: Env, window) -> str:
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "reason": "pane-not-open"}]}}
+    data = notice_buttons.REGISTRY.issue("rs", pane_id="pane-dm", workspace_path="/ws", pane="api")
+    await press(dm, data)
+    assert notice_buttons.REGISTRY.lookup(data)[1] is None  # spent: it cannot answer otherwise
+    return card(dm, last(dm))[0][1]
+
+
+async def test_bring_back_on_a_reclaimed_pane_says_so_and_offers_to_open_it(dm: Env, window, held) -> None:
+    # 12-17: "還沒接回（-）" for a pane that was simply reclaimed.
+    await _bring_back_offer(dm, window)
+    assert last(dm) == notice_text.text("zh-TW", "rescue_reclaimed", pane="api")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "rescue_open_button")]
+    assert "（-）" not in last(dm)
+
+
+async def test_bring_back_now_opens_it_like_a_messages_open_as_the_users_own(dm: Env, window, held) -> None:
+    import asyncio
+
+    ro = await _bring_back_offer(dm, window)
+    window["answers"]["ui.pane.open"] = {"ok": True, "result": {"realized": True, "reason": "opened"}}
+    await press(dm, ro)
+    opened = window["asked"][-1]
+    assert opened["action"] == "ui.pane.open"
+    assert opened["args"] == {"paneId": "pane-dm", "requireResume": True, "throttle": True, "byUser": True}
+    assert last(dm) == notice_text.text("zh-TW", "rescue_ok", pane="api")
+    assert notice_buttons.REGISTRY.lookup(ro)[1] is None
+    # It stops on the resume menu: the user's own open, so the menu comes to the chat.
+    _on_menu(dm)
+    await asyncio.sleep(0.05)
+    assert dm.tg.texts()[-1].startswith("⏸ 分格需要確認")
+
+
+async def test_bring_back_now_without_a_menu_sends_no_menu(dm: Env, window, held) -> None:
+    import asyncio
+
+    ro = await _bring_back_offer(dm, window)
+    window["answers"]["ui.pane.open"] = {"ok": True, "result": {"realized": True, "reason": "opened"}}
+    await press(dm, ro)
+    await asyncio.sleep(0.6)
+    assert not any(t.startswith("⏸ 分格需要確認") for t in dm.tg.texts())
+
+
+@pytest.mark.parametrize("reason, key", [
+    ("session-unavailable", "open_failed_unresumable"), ("resume-unavailable", "open_failed_unresumable"),
+    ("session-open-elsewhere", "open_failed_elsewhere"), ("fresh-refused", "open_failed_fresh"),
+    ("foreign-workspace", "open_failed_workspace"), ("no-deferred", "open_failed_gone")])
+async def test_bring_back_now_that_cannot_work_says_why_with_no_button_again(dm: Env, window, held,
+                                                                              reason, key) -> None:
+    ro = await _bring_back_offer(dm, window)
+    window["answers"]["ui.pane.open"] = {"ok": True, "result": {"realized": False, "reason": reason}}
+    await press(dm, ro)
+    assert last(dm) == notice_text.text("zh-TW", key, pane="api")
+    assert card(dm, last(dm)) == []
+    assert notice_buttons.REGISTRY.lookup(ro)[1] is None
+
+
+async def test_bring_back_now_that_failed_for_a_passing_reason_can_be_pressed_again(dm: Env, window, held) -> None:
+    ro = await _bring_back_offer(dm, window)
+    window["answers"]["ui.pane.open"] = {"ok": True, "result": {"realized": False, "reason": "cancelled"}}
+    await press(dm, ro)
+    assert last(dm) == notice_text.text("zh-TW", "open_failed_error", pane="api")
+    assert card(dm, last(dm)) == []  # no second copy of the button: the first still works
+    assert notice_buttons.REGISTRY.lookup(ro)[1] is not None
+
+
+async def test_bring_back_now_without_a_window_says_so(dm: Env, window, held) -> None:
+    ro = await _bring_back_offer(dm, window)
+    window["answers"].pop("ui.pane.open", None)
+    await press(dm, ro)
+    assert last(dm) == notice_text.text("zh-TW", "no_window")
+
+
+async def test_bring_back_now_on_a_pane_already_back_or_gone(dm: Env, window, held) -> None:
+    ro = await _bring_back_offer(dm, window)
+    held["pane-dm"] = _Held("pane-dm", True)
+    await press(dm, ro)
+    assert last(dm) == notice_text.text("zh-TW", "rescue_ok", pane="api")
+    assert not any(a["action"] == "ui.pane.open" for a in window["asked"])
+    ro = notice_buttons.REGISTRY.issue("ro", pane_id="pane-gone", workspace_path="/ws", pane="old")
+    await press(dm, ro)
+    assert last(dm) == notice_text.text("zh-TW", "open_failed_gone", pane="old")
+
+
+def test_every_bring_back_now_text_is_in_every_language() -> None:
+    keys = ["rescue_reclaimed", "rescue_open_button", "open_failed_gone", "open_failed_unresumable",
+            "open_failed_elsewhere", "open_failed_fresh", "open_failed_workspace", "open_failed_error"]
+    for lang in notice_text.STRINGS:
+        for key in keys:
+            assert key in notice_text.STRINGS[lang], (lang, key)
+    assert "ro" in notice_buttons.PERSISTED
