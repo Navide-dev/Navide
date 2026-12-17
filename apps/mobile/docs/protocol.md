@@ -63,7 +63,9 @@ What the phone sends and expects. JSON text frames over one WebSocket.
 
 ## Session
 
-- `{type:"mobile.hello", phoneId, token}` → `{type:"mobile.ready"}`
+- `{type:"mobile.hello", phoneId, token}` → `{type:"mobile.ready"}` (v2 adds
+  `accountToken` to the hello and `signedIn`, `paired` to the ready; see
+  "The phone's account")
 - `{type:"mobile.roster", desktops:[{deviceId, deviceName, panes:[PaneSummary]}]}`
   — a full snapshot on every change. `PaneSummary` is exactly
   `{name, agentKey, status, awaitingKind, workspace}`; the app ignores any
@@ -844,8 +846,18 @@ It keeps `token` in the Keychain (Android Keystore). After a successful
 `mobile.widgets.quota`; if it was signed in to another account, that
 account's token is revoked first. On every reconnect `mobile.hello` carries
 the token as `accountToken`, and `mobile.ready` carries `signedIn` (`true`
-or `false`); a bad `accountToken` does not block the hello, it only gives
-`signedIn:false`.
+or `false`) and `paired` (`true` or `false`); a bad `accountToken` does not
+block the hello, it only gives `signedIn:false`.
+
+A phone that is not paired with any computer (a store reviewer, say) signs
+in with `auth.login` on `/ws` (no hello before it, never `auth.hello`), and
+on later connections sends `{type:"mobile.hello", accountToken}` without
+`phoneId` or `token` → `{type:"mobile.ready", signedIn:true, paired:false}`.
+Such a connection may use only `mobile.account.status`, `login`, `logout`,
+`delete` and `ping`: widget frames get `not_found`, pairing frames get
+`unsupported` (pairing needs a new connection), and an invalid
+`accountToken` closes it with 4401. Once paired the phone sends
+`{type:"mobile.hello", phoneId, token, accountToken}`.
 
 - `{type:"mobile.account.status", reqId}` →
   `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified}`
@@ -1019,7 +1031,8 @@ on the keyring (Draft)".
    `{type:"widget.rotate.needed", leaving}` to every computer of the account
    that is connected, and to each one that connects later until a rotation
    is committed: this is how an unpair made while every computer was off is
-   caught up. Until then the relay keeps the old envelopes but serves them
+   caught up. `widget.rotate.status` (asked by a computer) and the relay
+   event `widget.rotated` (after a commit) exist too: shape pending. Until then the relay keeps the old envelopes but serves them
    only to devices that still have access.
 2. **One computer takes it.** `{type:"widget.rotate.begin", reqId, ke}` with
    `ke` the next epoch. The relay grants it to one computer at a time
@@ -1066,12 +1079,16 @@ on the keyring (Draft)".
    holds, then `sig` against the certified key. For epoch `ke` it accepts
    envelope signatures from the computers it pinned and from that certified
    key.
-5. **It commits, all at once.** `{type:"widget.rotate.commit", reqId, ke,
-   keyring, dataKey, dataKeyNotice, grants:[{phoneId, grant}],
-   envelopes:[Envelope], values:[Value], tokens:[{tokenId, kids}]}`. The
-   relay checks that `ke` is the next epoch and that the grant is this
-   computer's, then in one step replaces every envelope and value of the
-   account with the new ones (old `wid`s and `kid`s are dropped), stores the
+5. **It stages, then commits all at once.** A whole store does not fit in
+   one 1 MiB frame, so the new envelopes and values go first, in batches:
+   `{type:"widget.rotate.stage", reqId, ke, envelopes?:[Envelope],
+   values?:[Value]}`, sent as many times as needed. Then
+   `{type:"widget.rotate.commit", reqId, ke, keyring, dataKey,
+   dataKeyNotice, grants:[{phoneId, grant}], tokens?:[{tokenId, kids}],
+   counts:{envelopes, values}}`, `counts` the totals it staged. The
+   relay checks that `ke` is the next epoch, that the grant is this
+   computer's and that `counts` matches what was staged, then in one step
+   replaces every envelope and value of the account with the staged ones (old `wid`s and `kid`s are dropped), stores the
    blobs and grants, clears `rotation`, and moves the cursor on. The rewrite
    does not count against the account's quota. A commit that does not
    arrive leaves everything as it was; the next computer starts over. After
@@ -1081,8 +1098,11 @@ on the keyring (Draft)".
    gets `{ok:false, reqId, error:{code:"STALE_KEY", message,
    details:{ke, notice}}}`, reads the new keyring and publishes again.
 6. **Phones change over.** Each remaining phone gets its grant as
-   `mobile.widgetKey` (pushed as a widget push when it is not connected, and
-   sent after `mobile.ready` until it syncs with the new epoch). A phone can
+   `mobile.widgetKey` with `reqId` `rotate:<ke>`: at once when it is
+   connected (a widget push when it is not), and again after every
+   `mobile.ready` until the phone sends
+   `{type:"mobile.widgets.sync", reqId, cursor:0, reset:true}`; that reset
+   sync is what stops the resending. A phone can
    also ask for it: `{type:"mobile.widgetKey.fetch", reqId, ke}` gets the
    grant the relay holds for this phone and epoch `ke` (its own `reqId` is
    still `rotate:<ke>`), or `not_found`, after which the phone asks a paired
@@ -1190,9 +1210,9 @@ the rotation (`widget.rotate.begin` as usual) and does, in its one commit:
    `grantBy` is signed with the new account signing key.
 
 `{type:"widget.rotate.commit", reqId, ke, keyring, dataKey, dataKeyNotice,
-grants, envelopes, values, tokens, computers:[cert], root:{recovery,
-removed:[deviceId], rootGrants:[{deviceId, epk, nonce, ct, sig}]}}`. Each
-`removed` lists `deviceId`s, those of `leavingComputers`. Each
+grants, tokens?, counts, computers:[cert], root:{recovery,
+removed:[deviceId], rootGrants:[{deviceId, epk, nonce, ct, sig}]}}`, after
+the `widget.rotate.stage` batches. `removed` lists `deviceId`s, those of `leavingComputers`. Each
 `ct` is `R'` under HKDF-SHA256(X25519(epk, xpub's private half), salt
 empty, info `navide/widget-root/v1\n<deviceId>\n<ke>`), the same text as
 additional data; `sig` the committing computer's pairing-key signature over
