@@ -599,7 +599,7 @@ wrong type is left out.
 | `badge` | `text` or `bind`, `color` | short label in a filled capsule |
 | `progress` | `value` or `bind` (0–1, clamped), `variant` `linear`/`circular`, `color` | |
 | `gauge` | `value` or `bind`, `min` (default 0), `max` (default 1), `label` (≤ 8 characters), `color` | circular; `min < max` |
-| `chart` | `kind` `line`/`bar`, `values` or `bind` (2–30 numbers), `min`, `max`, `color` | axes and labels are not drawn; `min`/`max` default to the data's |
+| `chart` | `kind` `line`/`bar`, `values` or `bind` (2–30 numbers), `min`, `max`, `color` | axes and labels are not drawn; `min`/`max` default to the data's, except that bars start at 0 unless a value is below it |
 | `list` | `bind` (an array), `item` (one node), `max` 1–10 | `item` binds with `@` to the row; rows that do not fit are dropped |
 
 `style` is one of `title`, `headline`, `body`, `caption`, `footnote`, in the
