@@ -405,7 +405,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cooldown": "⚠️ Réveillé il y a un instant\u00a0; réessayez dans {wait} s",
         "quota": "⚠️ Le quota de {agent} est épuisé et il ne pourrait pas répondre, le pane n’a donc pas été réveillé",
         "quota_switch": "⚠️ Le quota de {agent} est épuisé, le pane n’a donc pas été réveillé. Passez à un compte qui a encore du quota, puis réveillez-le",
-        "dm_first": "⚠️ Cela se confirme dans votre conversation privée : envoyez d’abord un message direct à ce bot, puis réveillez-le de nouveau",
+        "dm_first": "⚠️ Cela se confirme dans votre conversation privée : envoyez d’abord un message direct à ce bot, puis réveillez-le de nouveau",
         "key_account": "⚠️ Réveiller ce pane maintenant pourrait le faire passer sur une clé API ou le sortir de son compte, il n’a donc pas été réveillé\u00a0; ouvrez-le sur l’ordinateur",
         "unresumable": "⚠️ Sa propre conversation ne peut pas être reprise ({reason}), le pane n’a donc pas été réveillé. Vous pouvez démarrer une nouvelle conversation (même CLI, même espace de travail) ou dissocier",
         "failed": "⚠️ Échec du réveil ({reason})\u00a0; le pane n’est toujours pas en ligne",
