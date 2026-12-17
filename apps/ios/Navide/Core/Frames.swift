@@ -212,9 +212,11 @@ func replyAckFrame(for f: JSONObject) -> String? {
     return encodeFrame(["type": "mobile.reply.ack", "replyId": replyId])
 }
 
-func helloFrame(phoneId: String, token: String, locale: String?) -> String {
+/// `accountToken`: the phone's own Navide Cloud sign-in (or a token still to be logged out).
+func helloFrame(phoneId: String, token: String, locale: String?, accountToken: String? = nil) -> String {
     var f: JSONObject = ["type": "mobile.hello", "phoneId": phoneId, "token": token]
     if let locale { f["locale"] = locale }
+    if let accountToken { f["accountToken"] = accountToken }
     return encodeFrame(f)
 }
 

@@ -24,7 +24,10 @@ struct NavideApp: App {
         }
         #endif
         _model = State(initialValue: AppModel(transport: transport, store: store))
-        var cloudTransport: CloudTransport = WebSocketCloudTransport()
+        let server = transport as? ServerTransport
+        // The token mobile.hello carries: the sign-in, or one still to be logged out.
+        server?.accountToken = { store.loadCloudCredential()?.token ?? store.loadCloudPendingLogout() }
+        var cloudTransport: CloudTransport = SessionCloudTransport(server)
         #if DEBUG
         if LaunchOptions.cloud == "fake" { cloudTransport = FakeCloudTransport() }
         if let email = LaunchOptions.cloudSignedIn {
@@ -35,6 +38,11 @@ struct NavideApp: App {
         #endif
         let account = CloudAccount(transport: cloudTransport, store: store)
         account.forget = { forgetAgentWidgets(store) }
+        // A sign-out made offline is finished now if it can be, and on the next session.
+        Task { @MainActor in await account.finishLogout() }
+        _ = transport.subscribe { event in
+            if case .state(.online) = event { Task { @MainActor in await account.finishLogout() } }
+        }
         _cloud = State(initialValue: account)
         shareLanguageWithWidgets()
     }
