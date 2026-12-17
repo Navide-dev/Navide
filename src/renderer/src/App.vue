@@ -264,7 +264,7 @@ import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/s
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
 import { recordDiagnostic, readDiagnostics, diagnosticsNextSeq, setDiagnosticSink, injectFailedMessage } from './lib/uiDiagnostics'
-import { reportErrorToasts } from './lib/errorToastLedger'
+import { reportErrorToasts, toastForPane } from './lib/errorToastLedger'
 import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnostics'
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
@@ -936,7 +936,9 @@ async function checkOnboarding(): Promise<void> {
       if (!entry.candidates.some((candidate) => candidate.path === selectedPath)) {
         // Kept: an unmounted volume can bring the install back next launch.
         console.warn(`[onboarding] ${entry.agent_key} binary override ${selectedPath} not found; not migrated`)
-        notifyRestore.toast(i18n.global.t('cli-health.override-missing', notice), { type: 'error' })
+        notifyRestore.toast(i18n.global.t('cli-health.override-missing', notice), {
+          type: 'error', report: { key: 'cli-health.override-missing' }
+        })
         continue
       }
       let persisted: Awaited<ReturnType<typeof backend.send<{ ok: boolean; error?: string }>>>
@@ -8651,7 +8653,9 @@ onMounted(() => {
     notifyRestore.toast(plansBackendStoppedNotice(workspacePath), { type: 'error' })
   }) ?? null
   stopPluginBackendCrashLoop = window.agentTeam?.onPluginBackendCrashLoop?.(({ name }) => {
-    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), { type: 'error' })
+    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), {
+      type: 'error', report: { key: 'label.plugin-backend-crash-loop' }
+    })
   }) ?? null
   stopMiniIdeUnavailable = window.agentTeam?.onMiniIdeUnavailable?.((notice) => {
     miniIdeUnavailable.value = notice
@@ -12815,7 +12819,9 @@ function announceSwitchInterrupted(agentKey: string, paneId: string, previousPan
   const profileId = cliProfilesApi.defaultProfileId(agentKey)
   const account = accountLabel(cliProfilesApi, agentKey, profileId, i18n.global.t)
   markSwitchInterrupted(paneId, account)
-  notifyRestore.toast(i18n.global.t('cli-account.switch-interrupted', { pane: name, account }), { type: 'error' })
+  notifyRestore.toast(i18n.global.t('cli-account.switch-interrupted', { pane: name, account }), {
+    type: 'error', report: { key: 'cli-account.switch-interrupted' }
+  })
   pipelineLog(`⚠ account-switch restart interrupted a running turn in ${previousPaneId.slice(0, 8)} → ${paneId.slice(0, 8)}`)
   void sendQuiet('cli_profiles.switch_interrupted', {
     pane_id: paneId,
@@ -19476,7 +19482,9 @@ async function performRealizeRestoredPane(
     if (ghostConfirmed && !reconnectId) {
       wasDisconnected = supportsGhostReconnect(saved.agent)
       pipelineLog(`⚠ ${saved.agent}: previous conversation ${sessionId} not found at ${batch.workspacePath}; opened a fresh one`)
-      notifyRestore.toast(i18n.global.t('restore.session-not-found', { agent: saved.agent }), { type: 'error', duration: 8000 })
+      toastForPane(paneId, () => notifyRestore.toast(i18n.global.t('restore.session-not-found', { agent: saved.agent }), {
+        type: 'error', duration: 8000, report: { key: 'restore.session-not-found' }
+      }))
     }
     const isResume = !!resumeCmd
     const effectiveResumeId = reconnectId || sessionId
@@ -21231,7 +21239,9 @@ async function pauseStalledRun(step: string, why: string): Promise<void> {
   pipelineLog(`⏸ ${why} — no progress, pipeline paused`)
   const workspacePath = pipeline.workspacePath
   await onPipelineAbort('user', false)
-  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), { type: 'error' })
+  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), {
+    type: 'error', report: { key: 'pipelineErrors.run.stalled' }
+  })
   announcements.notePipelineStalled({ id, name, step })
   void sendQuiet('pipeline.stalled_notice', { name, step, workspace_path: workspacePath })
 }

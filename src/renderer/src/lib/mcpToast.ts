@@ -2,6 +2,7 @@
 // mcp.disconnected): a repeat replaces it in place, and the pane reaching the
 // tool server again takes it down at once instead of leaving it to time out.
 import type { useNotify } from '@navide/plugin-ui/foundation'
+import { toastForPane } from './errorToastLedger'
 
 type Notify = Pick<ReturnType<typeof useNotify>, 'toast' | 'toasts' | 'dismissToast'>
 
@@ -18,9 +19,9 @@ export function showMcpToast(
   notify: Notify, paneId: string, title: string, body: string, reconnect: { label: string; run: () => void },
   reportKey: string,
 ): void {
-  notify.toast(body, {
+  toastForPane(paneId, () => notify.toast(body, {
     type: 'error', title, duration: MCP_TOAST_MS, action: reconnect, key: mcpToastKey(paneId), report: { key: reportKey },
-  })
+  }))
 }
 
 export function dismissMcpToast(notify: Notify, paneId: string): void {
