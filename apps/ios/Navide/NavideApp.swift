@@ -11,6 +11,8 @@ struct NavideApp: App {
 
     init() {
         let store = SecureStore()
+        // Before anything reads the Keychain: an app installed again starts unpaired.
+        store.clearIfNewInstall(.standard)
         let transport = createTransport()
         #if DEBUG
         if LaunchOptions.freshStart { store.clearCredential() }

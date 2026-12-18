@@ -76,6 +76,41 @@ final class SecureStoreTests: XCTestCase {
         }
     }
 
+    private func freshDefaults() -> UserDefaults {
+        let name = "dev.navide.mobile.tests.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    func testANewInstallStartsUnpairedAndOnlyOnce() throws {
+        let defaults = freshDefaults()
+        _ = try store.loadOrCreateKeys()
+        store.saveCredential(Credential(phoneId: "phone-" + "1", token: "fake-" + "token", desktops: []))
+        XCTAssertTrue(store.clearIfNewInstall(defaults))
+        XCTAssertNil(store.loadCredential())
+        // Paired again in this install: the next launch keeps it.
+        let c = Credential(phoneId: "phone-" + "2", token: "fake-" + "token", desktops: [])
+        store.saveCredential(c)
+        XCTAssertFalse(store.clearIfNewInstall(defaults))
+        XCTAssertEqual(store.loadCredential(), c)
+    }
+
+    func testALockedPhoneClearsNothingAndTriesAgainNextLaunch() {
+        let fake = FakeKeychain()
+        let locked = SecureStore(service: "s", keychain: fake)
+        let defaults = freshDefaults()
+        fake.items["navide.phone.credential"] = Data("{}".utf8)
+        fake.readStatus = errSecInteractionNotAllowed
+        XCTAssertFalse(locked.clearIfNewInstall(defaults))
+        XCTAssertEqual(fake.deletes, 0)
+        XCTAssertFalse(defaults.bool(forKey: SecureStore.installedFlag))
+        // Unlocked on the next launch: cleared then.
+        fake.readStatus = nil
+        XCTAssertTrue(locked.clearIfNewInstall(defaults))
+        XCTAssertTrue(fake.items.isEmpty)
+    }
+
     func testALockedKeychainNeitherSignsNorTouchesTheStoredKey() {
         let fake = FakeKeychain()
         let seed = Data((0..<32).map { UInt8($0) })

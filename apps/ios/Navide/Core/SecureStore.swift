@@ -147,15 +147,32 @@ struct SecureStore {
 
     func clearCloudPendingLogout() { _ = keychain.delete(base(Self.cloudLogoutKey)) }
 
+    private static let allKeys = [secretKey, credentialKey, unpairKey, widgetKeyName, exchangeKeyName, cloudKey, cloudLogoutKey]
+
     /// Removes everything this store holds (tests only).
     func clearAll() {
-        _ = keychain.delete(base(Self.secretKey))
-        _ = keychain.delete(base(Self.credentialKey))
-        _ = keychain.delete(base(Self.unpairKey))
-        _ = keychain.delete(base(Self.widgetKeyName))
-        _ = keychain.delete(base(Self.exchangeKeyName))
-        _ = keychain.delete(base(Self.cloudKey))
-        _ = keychain.delete(base(Self.cloudLogoutKey))
+        for key in Self.allKeys { _ = keychain.delete(base(key)) }
+    }
+
+    static let installedFlag = "navide.installed"
+
+    /// Keychain items outlive the app: after it is deleted and installed again they would
+    /// bring back the old pairing and sign-in. On the first launch of an install (no flag in
+    /// this install's defaults) everything here is removed, so the phone starts unpaired, as
+    /// on Android. A locked phone (an item that cannot be read) clears nothing and sets no
+    /// flag: it is tried again on the next launch. True when it cleared.
+    @discardableResult
+    func clearIfNewInstall(_ defaults: UserDefaults) -> Bool {
+        guard !defaults.bool(forKey: Self.installedFlag) else { return false }
+        for key in Self.allKeys {
+            if case .failed = read(key) { return false }
+        }
+        for key in Self.allKeys {
+            let status = keychain.delete(base(key))
+            guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+        }
+        defaults.set(true, forKey: Self.installedFlag)
+        return true
     }
 
     private func base(_ account: String) -> [String: Any] {
