@@ -1,9 +1,12 @@
 package dev.navide.mobile.widgets
 
+import dev.navide.mobile.crypto.newNonce
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 // Runs AgentWidgetSync on the relay connection: starts it on every
 // `mobile.ready`, ticks it while connected, and reports what the phone could
@@ -35,6 +38,13 @@ sealed interface WidgetSyncProblem {
      * with another computer. Not set yet (the frames are still a draft).
      */
     data object NeedsAnotherComputer : WidgetSyncProblem
+
+    /**
+     * Signed out and back in to the same account: the relay refuses the widget
+     * frames until a computer commits the next key rotation, then a paired
+     * computer gives K again. The widgets keep their last content meanwhile.
+     */
+    data object WaitingForComputer : WidgetSyncProblem
 }
 
 data class WidgetSyncStatus(
@@ -64,6 +74,11 @@ class WidgetSyncController(
     private val onStatus: (WidgetSyncStatus) -> Unit = {},
     /** What the widgets show changed: redraw the home-screen widgets and the Agent widgets page. */
     private val onChanged: () -> Unit = {},
+    /**
+     * A widget frame got `signed_out` and so did `mobile.account.status`: this
+     * phone is signed out. The caller signs out here, as for a 4401.
+     */
+    private val onSignedOut: () -> Unit = {},
 ) {
     var sync: AgentWidgetSync? = null
         private set
@@ -72,6 +87,12 @@ class WidgetSyncController(
     private var quotaFull: String? = null
     private var stopTicking: (() -> Unit)? = null
     private var needsResync = false
+
+    /** The reqIds of the last widget frames sent, to tell their `signed_out` from an account frame's. */
+    private val sentReqIds = LinkedHashSet<String>()
+
+    /** The `mobile.account.status` sent after a widget frame got `signed_out`. */
+    private var statusReqId: String? = null
     var status = WidgetSyncStatus()
         private set
 
@@ -98,6 +119,7 @@ class WidgetSyncController(
         stopTicking = null
         sync?.forgetKey()
         sync = null
+        statusReqId = null
     }
 
     /** A widget push: catch up now when connected (otherwise the next connection does). */
@@ -127,6 +149,8 @@ class WidgetSyncController(
                 } else {
                     stopTicking?.invoke()
                     stopTicking = null
+                    sentReqIds.clear()
+                    statusReqId = null
                 }
             }
             is WidgetRelayEvent.Frame -> handle(e.frame)
@@ -143,15 +167,53 @@ class WidgetSyncController(
     }
 
     private fun handle(f: JsonObject) {
+        val reqId = (f["reqId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (reqId != null && reqId == statusReqId) return answered(f)
         when ((f["type"] as? JsonPrimitive)?.content) {
             "mobile.widgets.quota" -> quota = widgetQuota(f) ?: quota
             "mobile.widgets.quotaFull" -> quotaFull = (f["which"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            else -> sync?.let { send(it.handle(f)) }
+            else -> sync?.let {
+                send(it.handle(f))
+                if (f.isSignedOut() && reqId != null && reqId in sentReqIds) checkAccount()
+            }
         }
     }
 
+    /** A widget frame got `signed_out`: ask the account frames whether this phone is still signed in. */
+    private fun checkAccount() {
+        // Asked again while waiting too: the account may have been signed out meanwhile.
+        if (statusReqId != null || !connected) return
+        val reqId = newNonce()
+        statusReqId = reqId
+        relay.send(
+            buildJsonObject {
+                put("type", "mobile.account.status")
+                put("reqId", reqId)
+            },
+        )
+    }
+
+    /** The answer to [checkAccount]: signed in, so wait for the rotation; signed out, so sign out here. */
+    private fun answered(f: JsonObject) {
+        statusReqId = null
+        when {
+            (f["type"] as? JsonPrimitive)?.content == "mobile.account" -> sync?.waitForComputer()
+            f.isSignedOut() -> onSignedOut()
+        }
+    }
+
+    private fun JsonObject.isSignedOut(): Boolean =
+        (this["type"] as? JsonPrimitive)?.content == "error" && (this["code"] as? JsonPrimitive)?.content == "signed_out"
+
     private fun send(frames: List<JsonObject>) {
-        if (connected) frames.forEach(relay::send)
+        if (!connected) return
+        for (f in frames) {
+            (f["reqId"] as? JsonPrimitive)?.content?.let { id ->
+                sentReqIds += id
+                if (sentReqIds.size > SENT_REQ_IDS) sentReqIds.remove(sentReqIds.first())
+            }
+            relay.send(f)
+        }
     }
 
     /** The resync notice turns on with time, not with a frame. */
@@ -168,6 +230,7 @@ class WidgetSyncController(
         val problems = buildSet {
             if (s?.noKeyFromAccount == true) add(WidgetSyncProblem.NoKeyFromAccount)
             if (s?.needsResync == true) add(WidgetSyncProblem.NeedsResync)
+            if (s?.waitingForComputer == true) add(WidgetSyncProblem.WaitingForComputer)
         }
         val next = WidgetSyncStatus(s != null, connected, s?.epoch ?: 0, problems, quota, quotaFull)
         if (next != status) {
@@ -176,6 +239,9 @@ class WidgetSyncController(
         }
     }
 }
+
+/** How many widget frames' reqIds are remembered for telling their `signed_out` apart. */
+private const val SENT_REQ_IDS = 64
 
 private fun JsonElement?.count(): Long? = (this as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 }
 

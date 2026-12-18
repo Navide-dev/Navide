@@ -1,11 +1,14 @@
 package dev.navide.mobile
 
+import dev.navide.mobile.cloud.forgetAccountWidgets
+import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.FakeWidgetRelay
 import dev.navide.mobile.widgets.WIDGET_RESYNC_AFTER_MS
+import dev.navide.mobile.widgets.WIDGET_ROTATING_RETRY_MS
 import dev.navide.mobile.widgets.WIDGET_TICK_MS
 import dev.navide.mobile.widgets.WidgetKeyRecord
 import dev.navide.mobile.widgets.WidgetPushHandler
@@ -19,8 +22,10 @@ import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,7 +60,14 @@ class WidgetSyncFlowTest {
 
     private val ticker = ManualTicker()
     private var redraws = 0
-    private val control = WidgetSyncController(relay, ticker, onChanged = { redraws += 1 })
+    private var signedOuts = 0
+
+    /** What the app does when the relay holds the phone as signed out (the 4401 path); nothing by default. */
+    private var whenSignedOut: () -> Unit = {}
+    private val control = WidgetSyncController(relay, ticker, onChanged = { redraws += 1 }, onSignedOut = {
+        signedOuts += 1
+        whenSignedOut()
+    })
 
     @Before
     fun setUp() {
@@ -451,9 +463,157 @@ class WidgetSyncFlowTest {
         relay.signedIn = false
         control.start(sync())
         relay.connect()
-        val errors = relay.received.size
-        assertEquals(1, errors)
+        // The refused sync, then the account frames are asked: signed out there too.
+        assertEquals(listOf("mobile.widgets.sync", "mobile.account.status"), relay.received.map { it.s("type") })
+        assertEquals(1, signedOuts)
         assertNull(control.status.quota)
         assertTrue(held().isEmpty())
+    }
+
+    // Signed out and back in to the same account: still leaving until the next rotation's commit.
+
+    private fun account(type: String, vararg fields: Pair<String, String>) = relay.send(
+        buildJsonObject {
+            put("type", type)
+            put("reqId", newNonce())
+            fields.forEach { (k, v) -> put(k, v) }
+        },
+    )
+
+    private fun signIn() = account("mobile.account.login", "email" to EMAIL, "password" to PASSWORD)
+
+    /** Signed in through the account frames and running with K, holding [ids]. */
+    private fun signedInAndRunning(vararg ids: String) {
+        relay.register(EMAIL, PASSWORD)
+        relay.connect()
+        signIn()
+        running(*ids)
+    }
+
+    /** Signed out and back in on the relay; this phone kept K and its widgets. A refused widget frame follows. */
+    private fun signedOutAndBackIn() {
+        account("mobile.account.logout")
+        signIn()
+        assertTrue(relay.leaving)
+        control.syncNow()
+    }
+
+    @Test
+    fun aSignedOutWidgetFrameWhileTheAccountIsSignedInWaitsForAComputer() {
+        signedInAndRunning("build-status", "weekly-tokens")
+        val k = control.sync!!.key!!
+        val saved = savedKey
+        val before = relay.received.size
+        signedOutAndBackIn()
+
+        assertEquals(
+            "the refused sync, then the account frames are asked",
+            listOf("mobile.account.logout", "mobile.account.login", "mobile.widgets.sync", "mobile.account.status"),
+            relay.received.drop(before).map { it.s("type") },
+        )
+        assertEquals(setOf(WidgetSyncProblem.WaitingForComputer), control.status.problems)
+        assertEquals(0, signedOuts)
+        // Nothing is dropped: the widgets keep their last content, K stays.
+        assertEquals(listOf("build-status", "weekly-tokens"), held())
+        assertFalse("K is not erased", k.key.all { it == 0.toByte() })
+        assertEquals(1L, control.status.epoch)
+        assertEquals(saved, savedKey)
+        assertTrue(control.status.running)
+    }
+
+    @Test
+    fun afterTheRotationCommitsKIsAskedForAgainAndTheSyncStartsOver() {
+        signedInAndRunning("build-status", "weekly-tokens")
+        val oldKey = control.sync!!.key!!
+        signedOutAndBackIn()
+        assertEquals(setOf(WidgetSyncProblem.WaitingForComputer), control.status.problems)
+
+        // Asked again while the phone is still leaving: refused, still waiting.
+        clock += WIDGET_ROTATING_RETRY_MS
+        ticker.block!!()
+        assertEquals(1, sent("mobile.widgetKey.request").size)
+        assertEquals(setOf(WidgetSyncProblem.WaitingForComputer), control.status.problems)
+
+        // A computer commits the next rotation; this phone, leaving, got no grant.
+        computer.rotate()
+        relay.commitRotation(2, listOf(computer.envelope("build-status", "def", 50, body("build-status"))), emptyList(), computer.dataKey, computer.dataKeyNotice(), grant = null)
+        assertFalse(relay.leaving)
+        assertEquals(1L, control.status.epoch)
+
+        val syncs = sent("mobile.widgets.sync").size
+        clock += WIDGET_ROTATING_RETRY_MS
+        ticker.block!!()
+        val request = sent("mobile.widgetKey.request")
+        assertEquals(2, request.size)
+        assertEquals(computer.deviceId, request.last().s("deviceId"))
+        assertEquals(2L, control.status.epoch)
+        assertEquals(2L, savedKey?.ke)
+        assertTrue("the old K is erased", oldKey.key.all { it == 0.toByte() })
+        assertTrue(control.status.problems.isEmpty())
+        // Then a sync from scratch: only what the new epoch holds is kept.
+        val reset = sent("mobile.widgets.sync").drop(syncs).single()
+        assertEquals(0L, reset.l("cursor"))
+        assertEquals(true, reset["reset"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(listOf("build-status"), held())
+        assertEquals(50L, AgentWidgetStore(dir).meta("build-status")?.updatedAt)
+        assertEquals(relay.cursor, control.sync!!.state.cursor)
+        assertEquals(0, signedOuts)
+    }
+
+    @Test
+    fun aSignedOutAccountTooIsARealSignOut() {
+        signedInAndRunning("build-status")
+        val k = control.sync!!.key!!
+        // What the app does for a sign-out the relay holds (as for a 4401).
+        whenSignedOut = {
+            control.stop()
+            forgetAccountWidgets(AgentWidgetStore(dir)) { savedKey = null }
+        }
+        account("mobile.account.logout")
+        control.syncNow()
+
+        assertEquals(listOf("mobile.widgets.sync", "mobile.account.status"), relay.received.takeLast(2).map { it.s("type") })
+        assertEquals(1, signedOuts)
+        assertTrue("the widgets are cleared", held().isEmpty())
+        assertNull("K and its epoch are cleared", savedKey)
+        assertTrue("K's bytes are erased", k.key.all { it == 0.toByte() })
+        assertNull(control.sync)
+        assertFalse(WidgetSyncProblem.WaitingForComputer in control.status.problems)
+    }
+
+    @Test
+    fun whileWaitingKIsAskedForAtMostEverySixtySecondsAndOnEveryConnection() {
+        signedInAndRunning("build-status")
+        signedOutAndBackIn()
+        fun requests() = sent("mobile.widgetKey.request").size
+
+        clock += WIDGET_ROTATING_RETRY_MS - 1_000
+        ticker.block!!()
+        assertEquals("not before 60 seconds", 0, requests())
+        clock += 1_000
+        ticker.block!!()
+        assertEquals(1, requests())
+        ticker.block!!()
+        clock += 30_000
+        ticker.block!!()
+        assertEquals("not twice within 60 seconds", 1, requests())
+        clock += 30_000
+        ticker.block!!()
+        assertEquals(2, requests())
+
+        // Every reconnect asks at once, and only for K: the rest would be refused too.
+        val before = relay.received.size
+        relay.disconnect()
+        relay.connect()
+        assertEquals(listOf("mobile.widgetKey.request", "mobile.account.status"), relay.received.drop(before).map { it.s("type") })
+        assertEquals(3, requests())
+        assertEquals(setOf(WidgetSyncProblem.WaitingForComputer), control.status.problems)
+        assertEquals(listOf("build-status"), held())
+        assertEquals(0, signedOuts)
+    }
+
+    private companion object {
+        const val EMAIL = "a@example.com"
+        const val PASSWORD = "correct horse"
     }
 }

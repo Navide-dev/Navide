@@ -383,6 +383,20 @@ class AgentWidgetSync(
     var noKeyFromAccount: Boolean = false
         private set
 
+    /**
+     * The relay answered `signed_out` to a widget frame while the account
+     * frames say this phone is signed in: it signed out and back in to the same
+     * account and is still leaving until a computer commits the next key
+     * rotation. K and the widgets are kept; K is asked for again on every
+     * connection and at most every [WIDGET_ROTATING_RETRY_MS] while connected.
+     * Cleared once the relay answers a key request with anything else.
+     */
+    var waitingForComputer: Boolean = false
+        private set
+
+    /** When K was last asked for while [waitingForComputer]. */
+    private var waitingAskedAt = 0L
+
     /** Widgets signed by a computer this phone has not paired with, by computer. */
     val unknownComputers = mutableSetOf<String>()
 
@@ -405,6 +419,7 @@ class AgentWidgetSync(
      * catch up, and fetch the grant for a newer epoch recorded.
      */
     fun start(): List<JsonObject> {
+        if (waitingForComputer) return askAgain()
         if (key == null) return listOfNotNull(keyRequestFrame())
         // A new connection: nothing asked on the last one will be answered.
         refusedRotating.clear()
@@ -420,9 +435,34 @@ class AgentWidgetSync(
      * can end without a commit).
      */
     fun tick(): List<JsonObject> {
+        if (waitingForComputer) return if (now() - waitingAskedAt >= WIDGET_ROTATING_RETRY_MS) askAgain() else emptyList()
         val due = refusedRotating.filterValues { now() - it >= WIDGET_ROTATING_RETRY_MS }.keys.sorted()
         due.forEach(refusedRotating::remove)
         return due.mapNotNull(::removalFrame)
+    }
+
+    /**
+     * A widget frame got `signed_out` and `mobile.account.status` says this
+     * phone is signed in: wait for the next rotation's commit, asking a paired
+     * computer for K again from time to time. Nothing held is dropped.
+     */
+    fun waitForComputer() {
+        if (waitingForComputer) return
+        waitingForComputer = true
+        // The refused frame just went: the next ask is a full interval away.
+        waitingAskedAt = now()
+        keyRequest = null
+        fetchReqId = null
+        paging = null
+    }
+
+    /** While [waitingForComputer]: `mobile.widgetKey.request` to a paired computer, and nothing else (the rest would be refused too). */
+    private fun askAgain(): List<JsonObject> {
+        waitingAskedAt = now()
+        refusedRotating.clear()
+        fetchReqId = null
+        paging = null
+        return listOfNotNull(keyRequestFrame())
     }
 
     private fun removalFrame(reqId: String): JsonObject? =
@@ -545,6 +585,8 @@ class AgentWidgetSync(
         if (reqId != null && keyRequest?.reqId == reqId) {
             keyRequest = null
             if (code == "not_found") noKeyFromAccount = true
+            // The relay passed the request on: this phone is no longer leaving.
+            if (code != "signed_out") waitingForComputer = false
         }
         // The relay holds no grant for this phone: ask a paired computer.
         if (reqId != null && reqId == fetchReqId) {
@@ -636,6 +678,8 @@ class AgentWidgetSync(
     private fun takeKey(f: JsonObject): List<JsonObject> {
         val r = keyRequest ?: return emptyList()
         if (f["reqId"].s() != r.reqId || f["deviceId"].s() != r.deviceId) return emptyList()
+        // The relay passed the request on: this phone is no longer leaving.
+        waitingForComputer = false
         val desktop = desktops().firstOrNull { it.deviceId == r.deviceId } ?: return emptyList()
         val ke = f["ke"].ms() ?: return emptyList()
         val accountSignPub = f["accountSignPub"].s() ?: return emptyList()
@@ -686,6 +730,7 @@ class AgentWidgetSync(
         paging = null
         refusedRotating.clear()
         noKeyFromAccount = false
+        waitingForComputer = false
         var pending = state.pendingRemovals
         val resealed = mutableListOf<JsonObject>()
         for ((reqId, p) in state.pendingRemovals.entries.sortedBy { it.key }) {
@@ -726,6 +771,7 @@ class AgentWidgetSync(
         paging = null
         refusedRotating.clear()
         noKeyFromAccount = false
+        waitingForComputer = false
         changed = {}
     }
 
