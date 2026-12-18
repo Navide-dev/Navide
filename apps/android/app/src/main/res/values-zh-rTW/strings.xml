@@ -223,4 +223,9 @@
     <string name="cloud_delete_footer">刪除後，這個 Navide Cloud 帳號和雲端上的資料（包括 Agent 小工具）都會永久刪除，無法復原。所有已登入的電腦和手機都會登出。</string>
     <string name="cloud_delete_button">永久刪除帳號</string>
     <string name="agentWidgets_signedOut">登入 Navide Cloud 後，電腦上的 agent 做的小工具會出現在這裡。</string>
+    <string name="desktopTooOld_title">請更新電腦上的 Navide</string>
+    <string name="desktopTooOld_body">「%1$s」上的 Navide 版本太舊，需要 %2$s 以上。更新前可以查看分格，但無法傳訊息或回應。</string>
+    <string name="pane_desktopTooOld">「%1$s」上的 Navide 更新後，才能在這裡傳訊息和回應。</string>
+    <string name="pairing_error_desktop_too_old">這支手機需要電腦上的 Navide %1$s 以上。請把電腦上的 Navide 更新到最新版，再重新掃碼。</string>
+    <string name="desktopTooOld_settings">電腦上的 Navide 更新後，就能再使用電腦設定。</string>
 </resources>

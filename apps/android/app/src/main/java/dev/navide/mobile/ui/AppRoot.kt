@@ -240,7 +240,7 @@ private fun Paired(vm: NavideViewModel) {
         Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
             when {
                 tab == Tab.Panes && openPane == null ->
-                    PanesScreen(vm.roster, vm.connection, vm.statusLabels) { openPane = it }
+                    PanesScreen(vm.roster, vm.connection, vm.statusLabels, vm.tooOld) { openPane = it }
                 tab == Tab.Panes -> {
                     val desk = open?.first
                     val pane = open?.second
@@ -261,6 +261,7 @@ private fun Paired(vm: NavideViewModel) {
                         onAnswer = vm::answer,
                         onBack = { openPane = null },
                         banner = banner,
+                        tooOld = desk != null && desk.deviceId in vm.tooOld,
                     )
                 }
                 tab == Tab.Notifications -> NotificationsScreen(vm.events) {

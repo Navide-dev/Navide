@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import dev.navide.mobile.connection.MIN_MOBILE_PROTOCOL
 import dev.navide.mobile.local.inPickedLanguage
 import dev.navide.mobile.ui.AppRoot
 import dev.navide.mobile.ui.Appearance
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
             if (intent?.getBooleanExtra("cloudSignedOut", false) == true) vm.cloudSignOut()
             vm.debugCloudScreen = intent?.getStringExtra("cloudScreen")
         }
+        debugDemoDesktop(intent)
         // Before the first frame: the window behind the UI takes the app's
         // theme, not the system's, and the system learns it for next launch.
         vm.appearance.applyNightMode(this)
@@ -78,8 +80,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        debugDemoDesktop(intent)
         vm.offerLink(intent.dataString)
         vm.openLink(intent.dataString)
+    }
+
+    /**
+     * Debug builds, for screenshots: `demoDesktopOld` true makes the demo computer
+     * report no mobileProtocol (Navide too old), false the current one again.
+     */
+    private fun debugDemoDesktop(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent?.hasExtra("demoDesktopOld") != true) return
+        vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL
     }
 
     private companion object {

@@ -158,6 +158,10 @@ fun ComputerSettingsList(vm: NavideViewModel) {
 private fun ComputerBlock(ctx: Ctx, deviceName: String) {
     val c = colors
     Text(deviceName.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
+    if (ctx.deviceId in ctx.vm.tooOld) {
+        DesktopTooOldSettings()
+        return
+    }
     val sections = ctx.computer.sections
     if (sections == null) {
         Text(

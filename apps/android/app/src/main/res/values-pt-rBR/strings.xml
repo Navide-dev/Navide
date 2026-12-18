@@ -222,4 +222,9 @@
     <string name="cloud_delete_footer">Esta conta do Navide Cloud e seus dados na nuvem (incluindo widgets de agente) serão excluídos para sempre e não poderão ser recuperados. Todos os computadores e telefones conectados sairão da conta.</string>
     <string name="cloud_delete_button">Excluir conta para sempre</string>
     <string name="agentWidgets_signedOut">Entre no Navide Cloud para ver aqui os widgets criados pelos agentes do seu computador.</string>
+    <string name="desktopTooOld_title">Atualize o Navide no seu computador</string>
+    <string name="desktopTooOld_body">O Navide em “%1$s” está desatualizado; é preciso a versão %2$s ou mais recente. Até atualizar, você pode ver os panes, mas não enviar mensagens nem responder.</string>
+    <string name="pane_desktopTooOld">Depois de atualizar o Navide em “%1$s”, você poderá enviar mensagens e responder aqui.</string>
+    <string name="pairing_error_desktop_too_old">Este celular precisa do Navide %1$s ou mais recente no computador. Atualize o Navide no computador para a versão mais recente e escaneie de novo.</string>
+    <string name="desktopTooOld_settings">As configurações do computador voltam depois que o Navide no computador for atualizado.</string>
 </resources>

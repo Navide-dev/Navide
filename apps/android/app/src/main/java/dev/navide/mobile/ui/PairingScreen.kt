@@ -51,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.navide.mobile.NavideViewModel
 import dev.navide.mobile.R
+import dev.navide.mobile.connection.MIN_DESKTOP_VERSION
 import dev.navide.mobile.connection.MOCK_OFFER
 import dev.navide.mobile.connection.PairError
 import dev.navide.mobile.connection.PairErrorCode
@@ -89,6 +90,7 @@ private fun errorText(code: PairErrorCode): Int = when (code) {
     PairErrorCode.DesktopOffline -> R.string.pairing_error_desktop_offline
     PairErrorCode.Rejected -> R.string.pairing_error_rejected
     PairErrorCode.BadApproval -> R.string.pairing_error_bad_approval
+    PairErrorCode.DesktopTooOld -> R.string.pairing_error_desktop_too_old
     PairErrorCode.Network -> R.string.pairing_error_network
 }
 
@@ -302,7 +304,8 @@ fun PairingScreen(vm: NavideViewModel, notice: String?, cloudEntry: (@Composable
                 NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
             }
             is Step.Error -> {
-                body(stringResource(s.message), true)
+                // Only the too-old message names a version; the others take no argument.
+                body(stringResource(s.message, MIN_DESKTOP_VERSION), true)
                 NavButton(stringResource(R.string.pairing_tryAgain), { step = Step.Start })
             }
         }

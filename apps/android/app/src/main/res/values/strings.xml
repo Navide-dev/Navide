@@ -224,4 +224,9 @@
     <string name="cloud_delete_footer">This Navide Cloud account and its data in the cloud (including agent widgets) will be deleted for good and cannot be recovered. Every computer and phone signed in to it will be signed out.</string>
     <string name="cloud_delete_button">Delete Account for Good</string>
     <string name="agentWidgets_signedOut">Sign in to Navide Cloud to see the widgets agents on your computer make here.</string>
+    <string name="desktopTooOld_title">Update Navide on Your Computer</string>
+    <string name="desktopTooOld_body">Navide on “%1$s” is too old; it needs %2$s or later. Until it’s updated, you can view panes but can’t send messages or respond.</string>
+    <string name="pane_desktopTooOld">Once Navide on “%1$s” is updated, you can send messages and respond here.</string>
+    <string name="pairing_error_desktop_too_old">This phone needs Navide %1$s or later on the computer. Update Navide on the computer to the latest version, then scan again.</string>
+    <string name="desktopTooOld_settings">Computer settings come back once Navide on the computer is updated.</string>
 </resources>

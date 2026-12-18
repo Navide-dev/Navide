@@ -222,4 +222,9 @@
     <string name="cloud_delete_footer">削除すると、この Navide Cloud アカウントとクラウド上のデータ（エージェントウィジェットを含む）は完全に削除され、元に戻せません。サインインしているすべてのコンピューターとスマートフォンはサインアウトされます。</string>
     <string name="cloud_delete_button">アカウントを完全に削除</string>
     <string name="agentWidgets_signedOut">Navide Cloud にサインインすると、コンピューターのエージェントが作ったウィジェットがここに表示されます。</string>
+    <string name="desktopTooOld_title">コンピューターの Navide を更新してください</string>
+    <string name="desktopTooOld_body">「%1$s」の Navide が古すぎます。%2$s 以降が必要です。更新するまで、ペインは表示できますが、メッセージの送信や応答はできません。</string>
+    <string name="pane_desktopTooOld">「%1$s」の Navide を更新すると、ここでメッセージの送信や応答ができるようになります。</string>
+    <string name="pairing_error_desktop_too_old">このスマートフォンには、コンピューターの Navide %1$s 以降が必要です。コンピューターの Navide を最新版に更新してから、もう一度スキャンしてください。</string>
+    <string name="desktopTooOld_settings">コンピューターの Navide を更新すると、コンピューターの設定をまた使えるようになります。</string>
 </resources>

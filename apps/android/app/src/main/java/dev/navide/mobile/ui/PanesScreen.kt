@@ -75,7 +75,14 @@ fun paneDetail(pane: PaneSummary, labels: StatusLabels): String =
     }
 
 @Composable
-fun PanesScreen(roster: List<DesktopRoster>, connection: ConnectionState, labels: StatusLabels, onOpen: (String) -> Unit) {
+fun PanesScreen(
+    roster: List<DesktopRoster>,
+    connection: ConnectionState,
+    labels: StatusLabels,
+    /** Computers whose Navide is too old: a card each at the top; their panes still open. */
+    tooOld: Set<String> = emptySet(),
+    onOpen: (String) -> Unit,
+) {
     val c = colors
     val sections = paneSections(roster)
     Column(Modifier.fillMaxSize()) {
@@ -85,6 +92,9 @@ fun PanesScreen(roster: List<DesktopRoster>, connection: ConnectionState, labels
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            for (d in roster.filter { it.deviceId in tooOld }) {
+                item(key = "tooOld:${d.deviceId}") { DesktopTooOldCard(d.deviceName) }
+            }
             if (sections.isEmpty() && connection == ConnectionState.Online) {
                 item {
                     Text(
