@@ -149,7 +149,8 @@ fun AgentWidgetsList(
     Column(Modifier.fillMaxSize()) {
         Header(stringResource(R.string.settings_local_agent_widgets), onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (agentWidgetsNotice(needsResync, needsAnotherComputer)) {
+            val notice = agentWidgetsNotice(needsResync, needsAnotherComputer)
+            when (notice) {
                 AgentWidgetsNotice.NeedsAnotherComputer -> NeedsAnotherComputerCard(onPairAnotherComputer)
                 AgentWidgetsNotice.Resync -> ResyncCard()
                 null -> {}
@@ -159,7 +160,7 @@ fun AgentWidgetsList(
                 return@Column
             }
             if (held.isEmpty()) {
-                Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
+                if (showsEmptyNote(notice)) Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
             } else {
                 Column(Modifier.fillMaxWidth().card(c)) {
                     held.forEachIndexed { i, w ->
@@ -182,6 +183,9 @@ fun agentWidgetsNotice(needsResync: Boolean, needsAnotherComputer: Boolean): Age
     needsResync -> AgentWidgetsNotice.Resync
     else -> null
 }
+
+/** "No widgets yet" under [notice]: left out under the needs-another-computer card, which already says why. */
+fun showsEmptyNote(notice: AgentWidgetsNotice?): Boolean = notice != AgentWidgetsNotice.NeedsAnotherComputer
 
 /** At the top of the Agent widgets page while this phone needs to pair another computer. */
 @Composable

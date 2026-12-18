@@ -3,6 +3,7 @@ package dev.navide.mobile
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.ui.AgentWidgetsNotice
 import dev.navide.mobile.ui.agentWidgetsNotice
+import dev.navide.mobile.ui.showsEmptyNote
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.HomeWidgetFace
@@ -46,6 +47,14 @@ class NeedsAnotherComputerTest {
         assertEquals(AgentWidgetsNotice.Resync, agentWidgetsNotice(needsResync = true, needsAnotherComputer = false))
         assertEquals(AgentWidgetsNotice.NeedsAnotherComputer, agentWidgetsNotice(needsResync = false, needsAnotherComputer = true))
         assertEquals(AgentWidgetsNotice.NeedsAnotherComputer, agentWidgetsNotice(needsResync = true, needsAnotherComputer = true))
+    }
+
+    @Test
+    fun theEmptyNoteIsLeftOutOnlyUnderTheNeedsAnotherComputerCard() {
+        assertFalse(showsEmptyNote(AgentWidgetsNotice.NeedsAnotherComputer))
+        assertTrue(showsEmptyNote(AgentWidgetsNotice.Resync))
+        assertTrue(showsEmptyNote(null))
+        assertFalse(showsEmptyNote(agentWidgetsNotice(needsResync = true, needsAnotherComputer = true)))
     }
 
     @Test
