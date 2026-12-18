@@ -200,6 +200,11 @@
     <string name="agent_needsUpdate">Mettez Navide à jour pour afficher ce widget.</string>
     <string name="agent_noSize">Non disponible dans cette taille.</string>
     <string name="agent_resyncBody">Ouvrez Navide et connectez l’ordinateur jumelé à Internet.</string>
+    <string name="agentWidgets_pairAnotherTitle">Appairage d’un autre ordinateur requis</string>
+    <string name="agentWidgets_pairAnotherBody">L’ordinateur appairé a été retiré du compte. Appairez un autre ordinateur connecté au même compte et les widgets reviendront.</string>
+    <string name="agentWidgets_pairAnotherAction">Appairer un autre ordinateur</string>
+    <string name="agent_pairAnotherTitle">Nouvel appairage requis</string>
+    <string name="agent_pairAnotherBody">Appairez ce téléphone sur un autre ordinateur.</string>
     <string name="cloud_signedOut">Non connecté</string>
     <string name="cloud_signIn_title">Se connecter à Navide Cloud</string>
     <string name="cloud_email">E-mail</string>

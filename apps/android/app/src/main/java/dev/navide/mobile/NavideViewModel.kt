@@ -181,6 +181,21 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var agentWidgetsNeedResync by mutableStateOf(false)
         private set
 
+    /** This phone needs to pair another computer: the Agent widgets page says so at the top. */
+    var agentWidgetsNeedAnotherComputer by mutableStateOf(false)
+        private set
+
+    /** Agent widgets → Pair another computer. */
+    fun pairAnotherComputer() {
+        // Does nothing yet: an entry to pair another computer while paired is being designed.
+    }
+
+    /** Debug builds, for screenshots: puts the demo computer's widgets in or out of needing another computer. */
+    fun debugNeedsAnotherComputer(on: Boolean) {
+        if (!BuildConfig.DEBUG || demo == null) return
+        viewModelScope.launch(widgetIo) { widgetControl.debugNeedsAnotherComputer(on) }
+    }
+
     /** The widget sync and the relay it talks to run here, one step at a time. */
     private val widgetIo = Dispatchers.IO.limitedParallelism(1)
 
@@ -569,6 +584,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             agentWidgets = withContext(Dispatchers.IO) { agentWidgetStore.held() }
             agentWidgetsNeedResync = withContext(Dispatchers.IO) { agentWidgetResync.needsResync }
+            agentWidgetsNeedAnotherComputer = withContext(Dispatchers.IO) { agentWidgetResync.needsAnotherComputer }
         }
     }
 

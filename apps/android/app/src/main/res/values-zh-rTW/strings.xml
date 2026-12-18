@@ -201,6 +201,11 @@
     <string name="agent_needsUpdate">請更新 Navide 才能顯示這個小工具。</string>
     <string name="agent_noSize">這個尺寸沒有可顯示的內容。</string>
     <string name="agent_resyncBody">打開 Navide，並讓配對的電腦連上網路。</string>
+    <string name="agentWidgets_pairAnotherTitle">需要重新配對另一台電腦</string>
+    <string name="agentWidgets_pairAnotherBody">原本配對的電腦已從帳號移除。和另一台登入同一個帳號的電腦配對後，小工具會回來。</string>
+    <string name="agentWidgets_pairAnotherAction">配對另一台電腦</string>
+    <string name="agent_pairAnotherTitle">需要重新配對</string>
+    <string name="agent_pairAnotherBody">在另一台電腦上配對這支手機</string>
     <string name="cloud_signedOut">未登入</string>
     <string name="cloud_signIn_title">登入 Navide Cloud</string>
     <string name="cloud_email">Email</string>

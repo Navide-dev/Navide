@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -138,18 +142,25 @@ fun AgentWidgetsList(
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
     needsResync: Boolean,
+    needsAnotherComputer: Boolean,
+    onPairAnotherComputer: () -> Unit,
 ) {
     val c = colors
     Column(Modifier.fillMaxSize()) {
         Header(stringResource(R.string.settings_local_agent_widgets), onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (needsResync) ResyncCard()
+            val notice = agentWidgetsNotice(needsResync, needsAnotherComputer)
+            when (notice) {
+                AgentWidgetsNotice.NeedsAnotherComputer -> NeedsAnotherComputerCard(onPairAnotherComputer)
+                AgentWidgetsNotice.Resync -> ResyncCard()
+                null -> {}
+            }
             if (!signedIn) {
                 AgentWidgetsSignedOut(onSignIn)
                 return@Column
             }
             if (held.isEmpty()) {
-                Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
+                if (showsEmptyNote(notice)) Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
             } else {
                 Column(Modifier.fillMaxWidth().card(c)) {
                     held.forEachIndexed { i, w ->
@@ -159,6 +170,39 @@ fun AgentWidgetsList(
                 }
             }
             Text(stringResource(R.string.agentWidgets_footer), fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+    }
+}
+
+/** The notice at the top of the Agent widgets page. */
+enum class AgentWidgetsNotice { NeedsAnotherComputer, Resync }
+
+/** Needing another computer is shown over needing to sync again: only pairing another computer can end it. */
+fun agentWidgetsNotice(needsResync: Boolean, needsAnotherComputer: Boolean): AgentWidgetsNotice? = when {
+    needsAnotherComputer -> AgentWidgetsNotice.NeedsAnotherComputer
+    needsResync -> AgentWidgetsNotice.Resync
+    else -> null
+}
+
+/** "No widgets yet" under [notice]: left out under the needs-another-computer card, which already says why. */
+fun showsEmptyNote(notice: AgentWidgetsNotice?): Boolean = notice != AgentWidgetsNotice.NeedsAnotherComputer
+
+/** At the top of the Agent widgets page while this phone needs to pair another computer. */
+@Composable
+private fun NeedsAnotherComputerCard(onPair: () -> Unit) {
+    val c = colors
+    Column(
+        Modifier.fillMaxWidth().card(c).padding(horizontal = 20.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(painterResource(R.drawable.aw_icon_warning), contentDescription = null, tint = c.attention, modifier = Modifier.size(40.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(R.string.agentWidgets_pairAnotherTitle), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.agentWidgets_pairAnotherBody), fontSize = 15.sp, color = c.muted, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onPair, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.agentWidgets_pairAnotherAction), fontWeight = FontWeight.SemiBold)
         }
     }
 }

@@ -215,7 +215,16 @@ fun AgentWidgetFace(parse: AgentWidgetParse?, data: JsonElement, tap: Action?) {
  * widgets page; null for previews.
  */
 @Composable
-fun ResyncFace(tap: Action?) {
+fun ResyncFace(tap: Action?) =
+    NoticeFace(R.drawable.aw_icon_sync, R.string.agentWidgets_resyncTitle, R.string.agent_resyncBody, titleLines = 1, tap)
+
+/** In place of the widget's content while this phone needs to pair another computer; as [ResyncFace]. */
+@Composable
+fun NeedsAnotherComputerFace(tap: Action?) =
+    NoticeFace(R.drawable.aw_icon_warning, R.string.agent_pairAnotherTitle, R.string.agent_pairAnotherBody, titleLines = 2, tap)
+
+@Composable
+private fun NoticeFace(icon: Int, title: Int, body: Int, titleLines: Int, tap: Action?) {
     val context = LocalContext.current
     val small = LocalSize.current.width < AgentGlanceWidget.MEDIUM.width
     val base = GlanceModifier.fillMaxSize().appWidgetBackground().background(WidgetPalette.background()).cornerRadius(20.dp)
@@ -226,15 +235,15 @@ fun ResyncFace(tap: Action?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val muted = WidgetPalette.color(WColor.Secondary)
-        Image(ImageProvider(R.drawable.aw_icon_sync), null, GlanceModifier.size(if (small) 20.dp else 24.dp), colorFilter = ColorFilter.tint(muted))
+        Image(ImageProvider(icon), null, GlanceModifier.size(if (small) 20.dp else 24.dp), colorFilter = ColorFilter.tint(muted))
         Text(
-            context.getString(R.string.agentWidgets_resyncTitle),
+            context.getString(title),
             GlanceModifier.padding(top = if (small) 4.dp else 6.dp),
             style = textStyle(WTextStyle.Headline, WidgetPalette.color(WColor.Default), WAlign.Center).copy(fontSize = if (small) 14.sp else 16.sp),
-            maxLines = 1,
+            maxLines = titleLines,
         )
         Text(
-            context.getString(R.string.agent_resyncBody),
+            context.getString(body),
             GlanceModifier.padding(top = 2.dp),
             style = textStyle(if (small) WTextStyle.Footnote else WTextStyle.Caption, muted, WAlign.Center),
             maxLines = if (small) 3 else 2,

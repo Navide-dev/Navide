@@ -202,6 +202,11 @@
     <string name="agent_needsUpdate">Update Navide to show this widget.</string>
     <string name="agent_noSize">Not available in this size.</string>
     <string name="agent_resyncBody">Open Navide and connect your paired computer to the internet.</string>
+    <string name="agentWidgets_pairAnotherTitle">Needs to Pair Another Computer</string>
+    <string name="agentWidgets_pairAnotherBody">The computer this phone was paired with was removed from the account. Pair with another computer signed in to the same account, and your widgets come back.</string>
+    <string name="agentWidgets_pairAnotherAction">Pair Another Computer</string>
+    <string name="agent_pairAnotherTitle">Needs to Pair Again</string>
+    <string name="agent_pairAnotherBody">Pair this phone on another computer.</string>
     <string name="cloud_signedOut">Not signed in</string>
     <string name="cloud_signIn_title">Sign In to Navide Cloud</string>
     <string name="cloud_email">Email</string>
