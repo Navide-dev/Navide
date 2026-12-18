@@ -1503,7 +1503,12 @@ A phone whose pinned computers are all in `removed` cannot take
 `accountSignPub'` (accepted). It enters a "needs to pair another computer"
 state as soon as one of these holds:
 
-1. it refuses a grant for a higher `ke` on that ground;
+1. it gets a grant whose `ke` is higher than the one it holds, whose
+   `accountSignPub` differs from the one it holds, and that no computer it
+   pinned signed (the grant carries no `removed` list, so this is how the
+   phone tells it was left out of a removal rotation). Taking
+   `accountSignPub'` from a pinned computer's grant is not implemented yet;
+   until it is, the phone checks only these three points;
 2. the relay ended its last credential with `mobile.revoked` or 4401 (the
    relay revokes every credential a computer approved when that computer is
    removed from the account, and every credential of the account when its
