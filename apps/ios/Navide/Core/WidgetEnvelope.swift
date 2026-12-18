@@ -596,13 +596,9 @@ final class AgentWidgetSync {
             let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
             let message = widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
                                                 nonce: nonce, ct: ct, accountSignPub: accountSignPub)
-            let by = f["grantBy"] as? JSONObject
-            let byMessage = widgetGrantByMessage(ke: ke, deviceId: str(by?["deviceId"]) ?? "", signingKey: str(by?["signingKey"]) ?? "")
-            // The deviceIds are the relay's to fill in: only a signature under a pinned key counts.
-            let pinnedSigned = desktops().contains { d in
-                verifySignature(publicKey: d.signingKey, message: message, signature: sig)
-                    || (str(by?["sig"]).map { verifySignature(publicKey: d.signingKey, message: byMessage, signature: $0) } ?? false)
-            }
+            // The deviceIds are the relay's to fill in: only `sig` under a pinned key counts
+            // (`grantBy.sig` is the account signing key's, so it says nothing about the sender).
+            let pinnedSigned = desktops().contains { verifySignature(publicKey: $0.signingKey, message: message, signature: sig) }
             if !pinnedSigned { enterNeedsAnotherComputer() }
             return []
         }
