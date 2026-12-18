@@ -159,15 +159,28 @@ How the phone compares:
   text only.
 - A computer is too old when its `mobileProtocol` is missing or lower than
   `MIN_MOBILE_PROTOCOL`. Missing counts as too old: every desktop before
-  0.2.59 lacks the field, and app 1.0.0 needs what 0.2.59 brings.
+  0.2.59 lacks the field, and app 1.0.0 needs what 0.2.59 brings. The one
+  exception is a computer that is offline in the roster (status
+  `disconnected`) with no `mobileProtocol`: the relay may simply not have
+  seen it since it learned the field, so the phone shows it as offline only
+  and decides when it next comes online. The relay keeps the stored value
+  across restarts.
 - A higher value than the phone knows is fine: the computer side stays
   compatible with every `mobileProtocol` it ever shipped.
 - At pairing, a too-old computer's approval is not stored: the phone sends
   nothing more, discards `token`, and tells the user to update Navide on the
   computer and scan again.
-- In a session, a too-old computer stays paired; the phone shows that it
-  needs an update and sends it nothing new until a roster shows a
-  `mobileProtocol` high enough, at which point the notice goes away by itself.
+- In a session, a too-old computer stays paired and the phone shows, for
+  that computer only, that it needs an update. Until then the phone does not
+  send it work, prompt answers, setting changes or share-link requests.
+  Viewing goes on as before (roster, pane status), and removing the computer
+  (`mobile.unpair`) always works, so an old computer can still be removed.
+  Agent widgets are not affected: they come through the phone's Navide Cloud
+  account, not through that computer.
+- The phone decides again on every `mobile.pair.approved` and every
+  `mobile.roster`; once a roster shows a `mobileProtocol` high enough, the
+  notice goes away by itself. A pairing refused as too old is not retried:
+  the user scans again after updating.
 - The notice says what to do ("Update Navide on your computer", naming the
   minimum desktop version), never the field names or numbers above.
 
