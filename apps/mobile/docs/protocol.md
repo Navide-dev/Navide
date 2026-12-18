@@ -973,8 +973,9 @@ When that leaving ends: if the phone signed out before a computer sent
 relay then forwards its `mobile.widgetKey.request` as usual, and the computer
 answers it like any phone that is not leaving. If it signed out after
 `begin`, that commit does not clear it: it stays leaving until the next
-rotation commits. The same holds if the relay restarts between `begin` and
-`commit`. A leaving phone gets no `rotate:<ke>` grant (the commit refuses one
+rotation commits. If the relay restarts between `begin` and `commit`, that
+commit clears no phone: every phone that was leaving stays leaving until the
+next rotation commits. A leaving phone gets no `rotate:<ke>` grant (the commit refuses one
 with `BAD_REQUEST {leaving}`), and `mobile.widgetKey.fetch` answers
 `not_found`. It gets K back only by sending `mobile.widgetKey.request` itself.
 So a phone that gets `signed_out` on a widget frame while
