@@ -400,6 +400,8 @@ final class WidgetEnvelopeTests: XCTestCase {
 
     func testAGrantNoPinnedComputerSignedForANewAccountKeyNeedsAnotherComputer() throws {
         let s = try leftOut()
+        let revs = s.state.revs
+        XCTAssertFalse(revs.isEmpty)
         var other = computer.rotated()
         other.deviceId = "dev-9"
         other.seed = randomBytes(32)
@@ -411,6 +413,10 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(keyCleared)
         XCTAssertEqual(held(s), [])
         XCTAssertEqual(s.state.resetNext, true)
+        XCTAssertEqual(s.state.cursor, 0)
+        XCTAssertTrue(s.state.values.isEmpty)
+        // Kept: the newest rev seen per widget, so an older envelope is still ignored after pairing again.
+        XCTAssertEqual(s.state.revs, revs)
     }
 
     func testAPinnedComputersDeviceIdOnAGrantItDidNotSignProvesNothing() throws {
