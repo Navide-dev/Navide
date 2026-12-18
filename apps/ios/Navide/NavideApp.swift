@@ -14,6 +14,7 @@ struct NavideApp: App {
         let transport = createTransport()
         #if DEBUG
         if LaunchOptions.freshStart { store.clearCredential() }
+        if LaunchOptions.needsAnotherComputer { AgentWidgetStore().saveNeedsAnotherComputer(true) }
         if LaunchOptions.demoStep > 0, let mock = transport as? MockTransport { mock.stepSeconds = LaunchOptions.demoStep }
         if let p = LaunchOptions.demoDesktopProtocol, let mock = transport as? MockTransport { mock.desktopProtocol = Int(p) }
         if LaunchOptions.demoPaired, transport is MockTransport {
@@ -25,6 +26,16 @@ struct NavideApp: App {
         }
         #endif
         let model = AppModel(transport: transport, store: store)
+        #if DEBUG
+        if LaunchOptions.widgetNoKey { model.widgetStatus = .noKeyFromAccount }
+        if let room = LaunchOptions.widgetRoom?.split(separator: " ").map(String.init), room.count >= 4 {
+            let n = room.prefix(4).compactMap { Int64($0) }
+            if n.count == 4 {
+                model.widgetQuota = AgentWidgetQuota(limits: ["widgets": n[1], "storageBytes": n[3]],
+                                                     used: ["widgets": n[0], "storageBytes": n[2]], full: Set(room.dropFirst(4)))
+            }
+        }
+        #endif
         _model = State(initialValue: model)
         let server = transport as? ServerTransport
         // The token mobile.hello carries: the sign-in, or one still to be logged out.

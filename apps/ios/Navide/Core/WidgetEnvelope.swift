@@ -248,10 +248,14 @@ enum AgentWidgetSyncStatus: Equatable {
     case signedOut
     /// Signed in, still waiting for K from a paired computer.
     case waitingForKey
+    /// A paired computer holds no widget key for the account this phone is signed in to.
+    case noKeyFromAccount
     /// A newer key epoch is known and its K has not come yet; the widgets keep their last content.
     case changingOver
     /// The same, for a day or more: the widgets say they need to sync again.
     case needsResync
+    /// Every computer this phone paired with left the account: it has to pair with another one.
+    case needsAnotherComputer
     case current
 }
 
@@ -265,6 +269,15 @@ struct AgentWidgetQuota: Equatable {
     var limits: [String: Int64] = [:]
     var used: [String: Int64] = [:]
     var full: Set<String> = []
+
+    /// Limits and use have arrived (`mobile.widgets.quota`), not only a refused write.
+    var known: Bool { limits["widgets"] != nil && limits["storageBytes"] != nil }
+    func fraction(_ name: String) -> Double {
+        guard let limit = limits[name], limit > 0 else { return 0 }
+        return min(1, Double(used[name] ?? 0) / Double(limit))
+    }
+    var widgetsFull: Bool { full.contains("widgets") || (known && fraction("widgets") >= 1) }
+    var storageFull: Bool { full.contains("storage") || full.contains("storageBytes") || (known && fraction("storageBytes") >= 1) }
 }
 
 /// Keeps this phone's agent widgets in step with the account's store. Fed the
@@ -298,6 +311,9 @@ final class AgentWidgetSync {
     private var resetting: (wids: Set<String>, kids: Set<String>)?
     /// The relay refused a widget frame with `signed_out`; cleared by the next `start()`.
     private(set) var signedOut = false
+    /// A paired computer answered the key request `not_found`: none made yet, or it is on
+    /// another account. Cleared once K is taken.
+    private(set) var noKeyFromAccount = false
     /// Called after anything the widgets show changed.
     var changed: () -> Void = {}
 
@@ -326,7 +342,9 @@ final class AgentWidgetSync {
 
     var status: AgentWidgetSyncStatus {
         if signedOut { return .signedOut }
-        if key == nil { return .waitingForKey }
+        // Set once the removal frames are final (protocol.md "Removing"); nothing sets it yet.
+        if store.needsAnotherComputer() { return .needsAnotherComputer }
+        if key == nil { return noKeyFromAccount ? .noKeyFromAccount : .waitingForKey }
         if needsResync { return .needsResync }
         return state.newerKe == nil ? .current : .changingOver
     }
@@ -364,7 +382,13 @@ final class AgentWidgetSync {
                 fetch = nil
                 return []
             }
-            if let r = keyRequest, reqId == r.reqId { keyRequest = nil }
+            if let r = keyRequest, reqId == r.reqId {
+                keyRequest = nil
+                if code == "not_found", !noKeyFromAccount {
+                    noKeyFromAccount = true
+                    changed()
+                }
+            }
             // The relay holds no grant for this phone: ask a paired computer.
             if let r = fetch, reqId == r.reqId {
                 fetch = nil
@@ -404,6 +428,8 @@ final class AgentWidgetSync {
                 dropAllBut(wids: r.wids, kids: r.kids)
                 resetting = nil
                 state.resetNext = nil
+                // Caught up from scratch with K in hand: the widgets no longer wait for another computer.
+                if key != nil { store.saveNeedsAnotherComputer(false) }
             }
             save()
             return newer ? fetchFrame().map { [$0] } ?? [] : []
@@ -536,6 +562,7 @@ final class AgentWidgetSync {
         // The old K is gone from here on: nothing sealed under it is opened again.
         held = HeldWidgetKey(k: Array(raw), ke: ke, accountSignPub: accountSignPub, certified: certified)
         saveKey(held!)
+        noKeyFromAccount = false
         state.newerKe = nil
         state.newerKeSince = nil
         if changingOver {

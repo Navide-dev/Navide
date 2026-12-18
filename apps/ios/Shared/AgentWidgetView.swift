@@ -10,21 +10,29 @@ struct AgentWidgetView: View {
     let data: WJSON
     /// A newer key epoch has waited a day for its key: the content may be out of date.
     var resync = false
+    /// Every computer this phone paired with left the account: pair with another one.
+    var anotherComputer = false
 
     var body: some View {
-        if resync { resyncNotice } else { face }
+        if anotherComputer {
+            stateNotice(WL("agent_anotherComputer_title"), WL("agent_anotherComputer_body"), icon: "exclamationmark.triangle")
+        } else if resync {
+            stateNotice(WL("agent_resync_title"), WL("agent_resync_body"), icon: "arrow.triangle.2.circlepath")
+        } else {
+            face
+        }
     }
 
-    @ViewBuilder private var resyncNotice: some View {
+    @ViewBuilder private func stateNotice(_ title: String, _ body: String, icon: String) -> some View {
         if size == .lockRect {
-            Label(WL("agent_resync_title"), systemImage: "arrow.triangle.2.circlepath")
+            Label(title, systemImage: icon)
                 .font(.headline)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
             VStack(spacing: 6) {
-                Image(systemName: "arrow.triangle.2.circlepath").font(.title2).foregroundStyle(.secondary)
-                Text(WL("agent_resync_title")).font(.headline)
-                Text(WL("agent_resync_body")).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Image(systemName: icon).font(.title2).foregroundStyle(.secondary)
+                Text(title).font(.headline)
+                Text(body).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
