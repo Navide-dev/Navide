@@ -968,6 +968,21 @@ account, it is still leaving, so widget frames get `signed_out` until a
 computer commits the next key rotation; the phone then asks for K again with
 `mobile.widgetKey.request`.
 
+When that leaving ends: if the phone signed out before a computer sent
+`widget.rotate.begin`, it stops being leaving when that rotation commits. The
+relay then forwards its `mobile.widgetKey.request` as usual, and the computer
+answers it like any phone that is not leaving. If it signed out after
+`begin`, that commit does not clear it: it stays leaving until the next
+rotation commits. The same holds if the relay restarts between `begin` and
+`commit`. A leaving phone gets no `rotate:<ke>` grant (the commit refuses one
+with `BAD_REQUEST {leaving}`), and `mobile.widgetKey.fetch` answers
+`not_found`. It gets K back only by sending `mobile.widgetKey.request` itself.
+So a phone that gets `signed_out` on a widget frame while
+`mobile.account.status` says it is signed in keeps what it has, waits, and
+sends the request again on every connection and at most once a minute while
+connected. If `mobile.account.status` says `signed_out` too, it is signed out:
+it clears its widgets and K, as for a 4401.
+
 All frames below need a session. Phone → relay frames carry `reqId` (1–64
 characters, new for every frame) and get `{type:"error", code, reqId}` on
 failure, `code` one of `bad_request`, `unavailable` (the relay could not
