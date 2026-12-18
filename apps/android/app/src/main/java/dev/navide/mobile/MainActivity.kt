@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
             vm.debugCloudScreen = intent?.getStringExtra("cloudScreen")
             vm.debugWidgetSpace = intent?.getStringExtra("demoWidgetSpace")
             vm.debugNoKey = intent?.getBooleanExtra("demoNoKey", false) == true
+            vm.debugHideDemo = intent?.getBooleanExtra("demoHideRows", false) == true
         }
         debugDemoDesktop(intent)
         // Before the first frame: the window behind the UI takes the app's
@@ -96,6 +97,9 @@ class MainActivity : ComponentActivity() {
     private fun debugDemoDesktop(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
         if (intent.hasExtra("demoNeedsAnotherComputer")) vm.debugNeedsAnotherComputer(intent.getBooleanExtra("demoNeedsAnotherComputer", false))
+        intent.getStringExtra("demoSecondComputer")?.let(vm::debugSecondComputer)
+        intent.getStringExtra("demoRemovedComputer")?.let(vm::debugRemovedComputer)
+        if (intent.getBooleanExtra("demoPairAnother", false)) vm.pairAnotherComputer()
         if (!intent.hasExtra("demoDesktopOld")) return
         vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL
     }

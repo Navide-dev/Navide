@@ -192,12 +192,18 @@ class WidgetKeyRotationTest {
         savedKey = null
 
         val s = phoneAtEpoch1()
-        // A rotation certified by another account signing key.
+        // A rotation certified by another account signing key. Higher, under another key and signed by no
+        // pinned computer, it also means the phone needs to pair another computer (condition 1): K goes.
         assertTrue(s.handle(attacker.rotationGrant(xpub, "phone-1", ke = 2)).isEmpty())
-        // A grant whose accountSignPub differs from the one held, even with grantBy signed by the real account key.
-        assertTrue(s.handle(rotator.rotationGrant(xpub, "phone-1", accountSignPub = attacker.accountSignPub)).isEmpty())
         assertNull(savedKey)
-        assertEquals(1L, s.epoch)
+        assertTrue(s.needsAnotherComputer)
+        assertEquals(0L, s.epoch)
+        // A grant whose accountSignPub differs from the one held, even with grantBy signed by the real account key.
+        val t = sync(at = File(dir, "other"))
+        assertEquals(1L, t.epoch)
+        assertTrue(t.handle(rotator.rotationGrant(xpub, "phone-1", accountSignPub = attacker.accountSignPub)).isEmpty())
+        assertNull(savedKey)
+        assertTrue(t.needsAnotherComputer)
     }
 
     @Test

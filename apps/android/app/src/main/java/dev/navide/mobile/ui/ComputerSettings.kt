@@ -129,10 +129,10 @@ private fun NoteLine(note: RowNote?) {
 /** The settings of every paired computer, below the phone's own. */
 @Composable
 fun ComputerSettingsList(vm: NavideViewModel) {
-    val credential = vm.credential ?: return
+    val computers = vm.pairedComputers.takeIf { it.isNotEmpty() } ?: return
     val state = vm.settings
     var pending by remember { mutableStateOf<Pending?>(null) }
-    for (d in credential.desktops) {
+    for (d in computers) {
         ComputerBlock(Ctx(vm, d.deviceId, state.computers[d.deviceId] ?: ComputerSettings(), state) { pending = it }, d.deviceName)
     }
     pending?.let { p ->

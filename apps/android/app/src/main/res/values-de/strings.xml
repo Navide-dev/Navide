@@ -19,6 +19,10 @@
     <string name="pairing_digitsField">6 Ziffern</string>
     <string name="pairing_codeMismatch">Die Ziffern stimmen nicht mit Ihrem Computer überein. Koppeln Sie erneut.</string>
     <string name="pairing_done">Mit %1$s gekoppelt</string>
+    <string name="pairing_anotherTitle">Weiteren Computer koppeln</string>
+    <string name="pairing_keepsOthers">Bereits gekoppelte Computer bleiben gekoppelt.</string>
+    <string name="pairing_doneKeepsOthers">Ihre anderen Computer bleiben gekoppelt. Sie finden sie in den Einstellungen.</string>
+    <string name="pairing_finish">Fertig</string>
     <string name="pairing_tryAgain">Erneut versuchen</string>
     <string name="pairing_error_rate_limited">Zu viele Versuche. Bitte warten Sie ein paar Minuten und versuchen Sie es erneut.</string>
     <string name="pairing_error_invalid_code">Dieser Kopplungscode ist ungültig. Erstellen Sie auf Ihrem Computer einen neuen.</string>
@@ -27,6 +31,7 @@
     <string name="pairing_error_bad_approval">Die Bestätigung kam nicht von dem Computer, den Sie gescannt haben. Koppeln Sie erneut.</string>
     <string name="pairing_error_network">Der Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.</string>
     <string name="pairing_error_desktop_offline">Ihr Computer ist gerade offline. Öffnen Sie dort Navide und versuchen Sie es erneut.</string>
+    <string name="pairing_error_phone_limit">Mit diesem Konto sind zu viele Smartphones gekoppelt. Entfernen Sie auf Ihrem Computer unter Konto → Smartphone-App ein Smartphone, das Sie nicht mehr nutzen, und versuchen Sie es erneut.</string>
     <string name="pairing_error_timed_out">Zeitüberschreitung beim Koppeln. Scannen Sie den Code erneut.</string>
     <string name="panes_empty">Auf Ihren Computern sind keine Bereiche geöffnet.</string>
     <string name="panes_state_busy">Arbeitet</string>
@@ -46,7 +51,15 @@
     <string name="notifications_openWhileRunning">Benachrichtigungen erscheinen, solange die App geöffnet ist.</string>
     <string name="settings_pairedWith">Gekoppelte Computer</string>
     <string name="settings_unpair">Kopplung dieses Smartphones aufheben</string>
+    <string name="settings_unpairAll">Kopplung dieses Smartphones mit allen Computern aufheben</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">Entkoppeln</string>
+    <string name="settings_unpairOne_confirmTitle">Kopplung mit %1$s aufheben?</string>
+    <string name="settings_unpairOne_confirmMessage">Dieses Smartphone sieht die Agents dieses Computers nicht mehr und erhält keine Mitteilungen mehr von ihm. Andere gekoppelte Computer bleiben gekoppelt.</string>
+    <string name="settings_unpairOne_confirm">Entkoppeln</string>
+    <string name="settings_pairAnother">+ Weiteren Computer koppeln</string>
     <string name="settings_revoked">Dieses Smartphone wurde auf Ihrem Computer entfernt. Koppeln Sie erneut, um fortzufahren.</string>
+    <string name="settings_revokedOne">Dieses Smartphone wurde auf %1$s entfernt.</string>
     <string name="settings_demoRevoke">Entfernen simulieren (Demo)</string>
     <string name="settings_demoMode">Demomodus: Es werden erfundene Bereiche angezeigt, nicht Ihre Computer.</string>
     <string name="settings_version">Version %1$s</string>

@@ -8,6 +8,7 @@ import dev.navide.mobile.dispatch.dispatchMessage
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.model.AnswerState
+import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.str
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.checkApproval
@@ -56,12 +57,22 @@ private const val STALE_MS = 50_000L
 /** Close code the server uses after this phone was removed on a desktop. */
 private const val CLOSE_REVOKED = 4401
 
+/** Back in the foreground, the connections reopen this far apart, so they do not all say hello at once. */
+private const val RESUME_STAGGER_MS = 300L
+
 /**
- * The real connection: one WebSocket to the Navide server. All state lives on
- * one thread ([exec]); socket callbacks from a socket that is no longer
- * current are ignored.
+ * The real connection: one WebSocket to the Navide server per pairing
+ * credential, each bound to one computer, all open at once; or, while not
+ * paired, one for the account frames only. All state lives on one thread
+ * ([exec]); socket callbacks from a socket that is no longer current are
+ * ignored.
  */
-class ServerTransport(private val url: String, dev: Boolean) : Transport {
+class ServerTransport(
+    private val url: String,
+    dev: Boolean,
+    /** Opens a socket; tests pass their own. */
+    private val connector: ((Request, WebSocketListener) -> WebSocket)? = null,
+) : Transport {
     init {
         require(isAllowedServerUrl(url, dev)) { "the Navide server address must use wss://" }
     }
@@ -70,22 +81,51 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
     private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "navide-transport").apply { isDaemon = true } }
     private val emitter = Emitter()
 
-    private var socket: WebSocket? = null
-    private var socketOpen = false
-    @Volatile
-    private var credential: Credential? = null
+    private fun newSocket(listener: WebSocketListener): WebSocket {
+        val request = Request.Builder().url(url).build()
+        return connector?.invoke(request, listener) ?: client.newWebSocket(request, listener)
+    }
 
-    /** The account token of a session without pairing (`mobile.hello {accountToken}`); null otherwise. */
-    @Volatile
-    private var accountOnly: String? = null
+    /** One connection: a pairing credential's, or, with [accountOnly] and no [credential], the account's own. */
+    private class Session(val credential: Credential?, val accountOnly: String? = null) {
+        var socket: WebSocket? = null
+        var socketOpen = false
+        var attempt = 0
+        var retry: ScheduledFuture<*>? = null
+        var heartbeat: ScheduledFuture<*>? = null
+        var lastFrameAt = 0L
+        var state = ConnectionState.Offline
 
-    /** Paired: the session says hello with the pairing credential. */
-    val paired: Boolean get() = credential != null
+        /** The last roster this connection had; null before its first. */
+        var roster: List<DesktopRoster>? = null
+
+        /** The last `sameAccount` seen for this credential; null while not known. */
+        var sameAccount: Boolean? = null
+        val phoneId: String? get() = credential?.phoneId
+    }
+
+    /** By phoneId, in pairing order. */
+    private val sessions = LinkedHashMap<String, Session>()
+
+    /** The session of a phone that is not paired (`mobile.hello {accountToken}`). */
+    private var account: Session? = null
+
+    /** The phoneId whose connection sends `accountToken` and carries the widget and account frames. */
+    private var carrier: String? = null
+
+    /** The account token the `sameAccount` values were seen with. */
+    private var sameAccountToken: String? = null
+    private var aggregate = ConnectionState.Offline
+
+    /** Which connection each reply came on, until it is acknowledged. */
+    private val replyOn = HashMap<String, String>()
+
+    @Volatile
+    private var anyPaired = false
+
+    /** Paired: there is at least one credential. */
+    val paired: Boolean get() = anyPaired
     private var locale = ""
-    private var attempt = 0
-    private var retry: ScheduledFuture<*>? = null
-    private var heartbeat: ScheduledFuture<*>? = null
-    private var lastFrameAt = 0L
 
     override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
 
@@ -98,13 +138,16 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
     @Volatile
     private var widgetsReady = false
 
-    /** The widget and account frames, on this same session. */
+    /** The session the widget and account frames go on while [widgetsReady]. */
+    private var widgetSession: Session? = null
+
+    /** The widget and account frames, on the session that carries the account token. */
     val widgets: WidgetRelay = object : WidgetRelay {
         override val connected: Boolean get() = widgetsReady
 
         override fun send(frame: JsonObject) {
             exec.execute {
-                val ws = socket
+                val ws = widgetSession?.socket
                 if (widgetsReady && ws != null) ws.send(frame.toString())
             }
         }
@@ -118,10 +161,13 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
     private fun widgetEvent(e: WidgetRelayEvent) = widgetListeners.forEach { it(e) }
 
     /** What goes to the widget sync and the account: its own frames, and every error (matched by reqId). */
-    private fun forWidgets(f: JsonObject) {
+    private fun forWidgets(s: Session, f: JsonObject) {
         val type = f["type"].str() ?: return
         if (type == "mobile.ready") {
+            // Not this account's computer: the token moves on (see noteSameAccount).
+            if (s.credential != null && f.sameAccount() == false) return
             widgetsReady = true
+            widgetSession = s
             widgetEvent(WidgetRelayEvent.Connection(true, (f["signedIn"] as? JsonPrimitive)?.booleanOrNull))
         } else if (type == "error" || type.startsWith("mobile.widget") || type.startsWith("mobile.account")) {
             widgetEvent(WidgetRelayEvent.Frame(f))
@@ -213,10 +259,11 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
      */
     fun connectAccount(token: String) {
         exec.execute {
-            if (credential != null) return@execute
-            accountOnly = token
-            attempt = 0
-            open()
+            if (sessions.isNotEmpty()) return@execute
+            account?.let(::teardown)
+            val s = Session(null, token)
+            account = s
+            open(s)
         }
     }
 
@@ -262,40 +309,77 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
         }
     }
 
-    override fun connect(credential: Credential, locale: String) {
+    override fun connect(credentials: List<Credential>, locale: String) {
         exec.execute {
-            accountOnly = null
-            this.credential = credential
+            account?.let(::teardown)
+            account = null
+            val relocale = locale != this.locale
             this.locale = locale
-            attempt = 0
-            open()
+            val next = LinkedHashMap<String, Session>()
+            for (c in credentials) {
+                val old = sessions[c.phoneId]
+                next[c.phoneId] = if (old != null && old.credential == c) old else Session(c)
+            }
+            for (old in sessions.values) if (next[old.phoneId] !== old) end(old)
+            sessions.clear()
+            sessions.putAll(next)
+            anyPaired = sessions.isNotEmpty()
+            replyOn.values.retainAll(sessions.keys)
+            repickCarrier(reopen = !relocale)
+            for (s in sessions.values) {
+                if (relocale || (s.socket == null && s.retry == null)) {
+                    s.attempt = 0
+                    open(s)
+                }
+            }
+            emitState()
+            emitRoster()
         }
     }
 
     override fun disconnect() {
         exec.execute {
-            credential = null
-            accountOnly = null
-            teardown()
+            for (s in sessions.values) end(s)
+            sessions.clear()
+            anyPaired = false
+            account?.let(::teardown)
+            account = null
+            carrier = null
+            replyOn.clear()
+            aggregate = ConnectionState.Offline
             emitter.emit(TransportEvent.State(ConnectionState.Offline))
         }
     }
 
-    /** Called when the app returns to the foreground: skip the backoff wait. */
+    /** Signed in, out or to another account: which connection carries the token is decided again. */
+    fun accountChanged() {
+        exec.execute { repickCarrier(reopen = true) }
+    }
+
+    /** Called when the app returns to the foreground: skip the backoff wait, a few hundred milliseconds apart. */
     override fun resume() {
         exec.execute {
-            if (credential != null && !(socket != null && socketOpen)) {
-                attempt = 0
-                open()
+            var delay = 0L
+            for (s in sessions.values) {
+                if (s.socket != null && s.socketOpen) continue
+                s.attempt = 0
+                s.retry?.cancel(false)
+                s.retry = exec.schedule({ if (current(s) && !(s.socket != null && s.socketOpen)) open(s) }, delay, TimeUnit.MILLISECONDS)
+                delay += RESUME_STAGGER_MS
             }
         }
     }
 
+    /** The open connection of the credential [deviceId] belongs to, or null. */
+    private fun liveFor(deviceId: String): Session? =
+        sessions.values.firstOrNull { s -> s.credential!!.desktops.any { it.deviceId == deviceId } }?.takeIf { it.socket != null && it.socketOpen }
+
     override fun dispatch(request: DispatchRequest, keys: PhoneKeys) {
         exec.execute {
-            val ws = socket
-            val c = credential
-            if (ws == null || !socketOpen || c == null) {
+            val s = liveFor(request.deviceId)
+            val ws = s?.socket
+            val c = s?.credential
+            if (ws == null || c == null) {
                 emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Offline))
                 return@execute
             }
@@ -312,9 +396,10 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
 
     override fun answer(request: AnswerRequest, keys: PhoneKeys) {
         exec.execute {
-            val ws = socket
-            val c = credential
-            if (ws == null || !socketOpen || c == null) {
+            val s = liveFor(request.deviceId)
+            val ws = s?.socket
+            val c = s?.credential
+            if (ws == null || c == null) {
                 emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Offline))
                 return@execute
             }
@@ -326,31 +411,30 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
     }
 
     override fun dispatchStatus(reqId: String, deviceId: String, msgKeys: List<String>) {
-        exec.execute {
-            val ws = socket
-            if (ws != null && socketOpen) ws.send(dispatchStatusFrame(reqId, deviceId, msgKeys))
-        }
+        exec.execute { liveFor(deviceId)?.socket?.send(dispatchStatusFrame(reqId, deviceId, msgKeys)) }
     }
 
     override fun ackReply(replyId: String) {
         exec.execute {
-            val ws = socket
-            if (ws != null && socketOpen) ws.send(replyAckFrame(replyId))
+            val s = replyOn.remove(replyId)?.let(sessions::get) ?: return@execute
+            val ws = s.socket
+            if (ws != null && s.socketOpen) ws.send(replyAckFrame(replyId))
         }
     }
 
     override fun settingsList(reqId: String, deviceId: String) {
         exec.execute {
-            val ws = socket
-            if (ws != null && socketOpen) ws.send(settingsListFrame(reqId, deviceId)) else emitter.emit(TransportEvent.RequestError(reqId, "offline"))
+            val ws = liveFor(deviceId)?.socket
+            if (ws != null) ws.send(settingsListFrame(reqId, deviceId)) else emitter.emit(TransportEvent.RequestError(reqId, "offline"))
         }
     }
 
     override fun settingsSet(request: SettingsSetRequest, keys: PhoneKeys) {
         exec.execute {
-            val ws = socket
-            val c = credential
-            if (ws == null || !socketOpen || c == null) {
+            val s = liveFor(request.deviceId)
+            val ws = s?.socket
+            val c = s?.credential
+            if (ws == null || c == null) {
                 emitter.emit(TransportEvent.RequestError(request.reqId, "offline"))
                 return@execute
             }
@@ -362,9 +446,10 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
 
     override fun settingsAction(request: SettingsActionRequest, keys: PhoneKeys) {
         exec.execute {
-            val ws = socket
-            val c = credential
-            if (ws == null || !socketOpen || c == null) {
+            val s = liveFor(request.deviceId)
+            val ws = s?.socket
+            val c = s?.credential
+            if (ws == null || c == null) {
                 emitter.emit(TransportEvent.RequestError(request.reqId, "offline"))
                 return@execute
             }
@@ -378,9 +463,10 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
 
     override fun confirmAnswer(request: ConfirmAnswerRequest, keys: PhoneKeys) {
         exec.execute {
-            val ws = socket
-            val c = credential
-            if (ws == null || !socketOpen || c == null) {
+            val s = liveFor(request.deviceId)
+            val ws = s?.socket
+            val c = s?.credential
+            if (ws == null || c == null) {
                 emitter.emit(TransportEvent.RequestError(request.reqId, "offline"))
                 return@execute
             }
@@ -431,25 +517,27 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
         }
     }
 
-    private fun open() {
-        val c = credential
-        val only = accountOnly
-        if (c == null && only == null) return
-        teardown()
-        if (c != null) emitter.emit(TransportEvent.State(if (attempt == 0) ConnectionState.Connecting else ConnectionState.Reconnecting))
+    private fun current(s: Session): Boolean = s === account || (s.phoneId != null && sessions[s.phoneId] === s)
+
+    private fun open(s: Session) {
+        if (!current(s)) return
+        teardown(s)
+        val c = s.credential
+        if (c != null) setState(s, if (s.attempt == 0) ConnectionState.Connecting else ConnectionState.Reconnecting)
         lateinit var ws: WebSocket
-        ws = client.newWebSocket(
-            Request.Builder().url(url).build(),
+        ws = newSocket(
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) = exec.execute {
-                    if (socket !== ws) return@execute
-                    socketOpen = true
-                    lastFrameAt = System.currentTimeMillis()
-                    ws.send(if (c != null) helloFrame(c.phoneId, c.token, locale, accountToken()) else accountHelloFrame(only!!))
-                    heartbeat = exec.scheduleWithFixedDelay(
+                    if (s.socket !== ws) return@execute
+                    s.socketOpen = true
+                    s.lastFrameAt = System.currentTimeMillis()
+                    // Only the connection that carries the widget sync says who is signed in.
+                    val token = if (c != null && c.phoneId == carrier) accountToken() else null
+                    ws.send(if (c != null) helloFrame(c.phoneId, c.token, locale, token) else accountHelloFrame(s.accountOnly!!))
+                    s.heartbeat = exec.scheduleWithFixedDelay(
                         {
-                            if (socket === ws) {
-                                if (System.currentTimeMillis() - lastFrameAt > STALE_MS) scheduleReconnect()
+                            if (s.socket === ws) {
+                                if (System.currentTimeMillis() - s.lastFrameAt > STALE_MS) scheduleReconnect(s)
                                 else ws.send("""{"type":"ping"}""")
                             }
                         },
@@ -460,75 +548,203 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) = exec.execute {
-                    if (socket !== ws) return@execute
-                    lastFrameAt = System.currentTimeMillis()
+                    if (s.socket !== ws) return@execute
+                    s.lastFrameAt = System.currentTimeMillis()
                     val f = parseFrame(text) ?: return@execute
-                    forWidgets(f)
-                    // A session without pairing carries account frames only.
-                    if (c == null) return@execute
-                    when (val event = sessionEvent(f)) {
-                        null -> Unit
-                        TransportEvent.Revoked -> revoked()
-                        is TransportEvent.State -> {
-                            attempt = 0
-                            emitter.emit(event)
-                        }
-                        else -> emitter.emit(event)
-                    }
+                    onFrame(s, f)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = exec.execute {
-                    if (socket !== ws) return@execute
-                    if (code == CLOSE_REVOKED) (if (c == null) accountRejected() else revoked()) else scheduleReconnect()
+                    if (s.socket !== ws) return@execute
+                    closed(s, code)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = exec.execute {
-                    if (socket !== ws) return@execute
-                    if (code == CLOSE_REVOKED) (if (c == null) accountRejected() else revoked()) else scheduleReconnect()
+                    if (s.socket !== ws) return@execute
+                    closed(s, code)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = exec.execute {
-                    if (socket === ws) scheduleReconnect()
+                    if (s.socket === ws) scheduleReconnect(s)
                 }
             },
         )
-        socket = ws
-        socketOpen = false
+        s.socket = ws
+        s.socketOpen = false
     }
 
-    private fun revoked() {
-        credential = null
-        teardown()
-        emitter.emit(TransportEvent.Revoked)
+    /** 4401 ends this connection's own credential (or, without pairing, its account token); anything else reconnects. */
+    private fun closed(s: Session, code: Int) {
+        when {
+            code != CLOSE_REVOKED -> scheduleReconnect(s)
+            s.credential == null -> accountRejected(s)
+            else -> revoked(s, null)
+        }
+    }
+
+    private fun onFrame(s: Session, f: JsonObject) {
+        if (s === account || (s.phoneId != null && s.phoneId == carrier)) forWidgets(s, f)
+        // A session without pairing carries account frames only.
+        if (s.credential == null) return
+        when (val event = sessionEvent(f)) {
+            null -> Unit
+            is TransportEvent.Revoked -> return revoked(s, event.deviceId)
+            is TransportEvent.State -> {
+                s.attempt = 0
+                setState(s, event.state)
+            }
+            is TransportEvent.Roster -> {
+                s.roster = event.desktops
+                emitRoster()
+            }
+            is TransportEvent.Reply -> {
+                replyOn[event.reply.replyId] = s.phoneId!!
+                emitter.emit(event)
+            }
+            else -> emitter.emit(event)
+        }
+        val type = f["type"].str()
+        if (type == "mobile.ready" || type == "mobile.account") noteSameAccount(s, f.sameAccount())
+    }
+
+    private fun JsonObject.sameAccount(): Boolean? = (this["sameAccount"] as? JsonPrimitive)?.booleanOrNull
+
+    /** The relay said whether this credential's computer is on the signed-in account. */
+    private fun noteSameAccount(s: Session, value: Boolean?) {
+        if (value == null || !current(s) || s.sameAccount == value) return
+        s.sameAccount = value
+        repickCarrier(reopen = true)
+    }
+
+    /**
+     * The connection that carries the account token: the first credential whose
+     * last `sameAccount` is not false (protocol.md, "Which connection carries
+     * it"). When it moves, the connections it left and joined say hello again
+     * ([reopen]), so only one sends the token. The values are forgotten when the
+     * phone signs in, out or to another account.
+     */
+    private fun repickCarrier(reopen: Boolean) {
+        val token = accountToken()
+        if (token != sameAccountToken) {
+            sessions.values.forEach { it.sameAccount = null }
+            sameAccountToken = token
+        }
+        val old = carrier
+        carrier = sessions.values.firstOrNull { it.sameAccount != false }?.phoneId
+        if (reopen && old != carrier) {
+            for (s in listOfNotNull(old, carrier).mapNotNull(sessions::get)) {
+                if (s.socket == null && s.retry == null) continue
+                s.attempt = 0
+                open(s)
+            }
+        }
+        emitter.emit(
+            TransportEvent.WidgetCarrier(
+                carrier,
+                sessions.values.filter { it.sameAccount != false }.mapNotNull { it.phoneId },
+                otherAccountOnly = token != null && sessions.isNotEmpty() && sessions.values.all { it.sameAccount == false },
+            ),
+        )
+    }
+
+    private fun setState(s: Session, state: ConnectionState) {
+        val wasLive = s.state == ConnectionState.Online
+        s.state = state
+        emitter.emit(TransportEvent.PairingState(s.phoneId!!, state))
+        emitState()
+        if (sessions.size > 1 && wasLive != (state == ConnectionState.Online)) emitRoster()
+    }
+
+    /** Online while any connection is; otherwise the most hopeful of the others. */
+    private fun emitState() {
+        val states = sessions.values.map { it.state }
+        val next = listOf(ConnectionState.Online, ConnectionState.Connecting, ConnectionState.Reconnecting).firstOrNull { it in states }
+            ?: ConnectionState.Offline
+        if (next == aggregate) return
+        aggregate = next
+        emitter.emit(TransportEvent.State(next))
+    }
+
+    /**
+     * Every connection's computers, each once. With more than one connection,
+     * the computers of one that is down show their panes offline; with one,
+     * the roster stays as it was, as before more than one computer could pair.
+     */
+    private fun emitRoster() {
+        if (sessions.isEmpty()) return
+        emitter.emit(mergeRosters(sessions.values.mapNotNull { s -> s.roster?.let { it to (s.state == ConnectionState.Online || sessions.size == 1) } }))
+    }
+
+    /** A credential has ended: the one [deviceId] belongs to when the relay named it (ended while online), else [s]'s own. */
+    private fun revoked(s: Session, deviceId: String?) {
+        val target = deviceId?.let { id -> sessions.values.firstOrNull { o -> o.credential!!.desktops.any { it.deviceId == id } } } ?: s
+        end(target)
+        sessions.remove(target.phoneId)
+        anyPaired = sessions.isNotEmpty()
+        replyOn.values.removeAll { it == target.phoneId }
+        emitter.emit(TransportEvent.Revoked(deviceId, target.phoneId))
+        repickCarrier(reopen = true)
+        emitState()
+        emitRoster()
     }
 
     /** 4401 on a session without pairing: its account token no longer works. */
-    private fun accountRejected() {
-        accountOnly = null
-        teardown()
+    private fun accountRejected(s: Session) {
+        teardown(s)
+        if (account === s) account = null
         widgetEvent(WidgetRelayEvent.Connection(false, signedIn = false))
     }
 
-    private fun scheduleReconnect() {
-        teardown()
-        accountOnly = null
-        if (credential == null) return
-        emitter.emit(TransportEvent.State(ConnectionState.Reconnecting))
-        retry = exec.schedule({ open() }, reconnectDelay(attempt++), TimeUnit.MILLISECONDS)
+    private fun scheduleReconnect(s: Session) {
+        teardown(s)
+        // A session without pairing is not reconnected.
+        if (s === account) account = null
+        if (s.credential == null || !current(s)) return
+        setState(s, ConnectionState.Reconnecting)
+        s.retry = exec.schedule({ open(s) }, reconnectDelay(s.attempt++), TimeUnit.MILLISECONDS)
     }
 
-    private fun teardown() {
-        retry?.cancel(false)
-        heartbeat?.cancel(false)
-        retry = null
-        heartbeat = null
-        val ws = socket
-        socket = null
-        socketOpen = false
+    /** Closed for good: the credential is no longer used here. */
+    private fun end(s: Session) {
+        teardown(s)
+        s.state = ConnectionState.Offline
+        s.roster = null
+    }
+
+    private fun teardown(s: Session) {
+        s.retry?.cancel(false)
+        s.heartbeat?.cancel(false)
+        s.retry = null
+        s.heartbeat = null
+        val ws = s.socket
+        s.socket = null
+        s.socketOpen = false
         if (ws != null && !ws.close(1000, null)) ws.cancel()
-        if (widgetsReady) {
-            widgetsReady = false
-            widgetEvent(WidgetRelayEvent.Connection(false))
+        if (widgetSession === s) {
+            widgetSession = null
+            if (widgetsReady) {
+                widgetsReady = false
+                widgetEvent(WidgetRelayEvent.Connection(false))
+            }
         }
     }
+}
+
+/**
+ * The rosters of every connection as one, each computer once (the first
+ * credential's wins while the same computer is paired twice). A roster whose
+ * connection is not live ([Pair.second] false) shows its panes offline and is
+ * listed in [TransportEvent.Roster.offline].
+ */
+fun mergeRosters(rosters: List<Pair<List<DesktopRoster>, Boolean>>): TransportEvent.Roster {
+    val merged = LinkedHashMap<String, DesktopRoster>()
+    val offline = HashSet<String>()
+    for ((roster, live) in rosters) {
+        for (d in roster) {
+            if (d.deviceId in merged) continue
+            merged[d.deviceId] = if (live) d else d.copy(panes = d.panes.map { it.copy(status = "disconnected", awaitingKind = null) })
+            if (!live) offline += d.deviceId
+        }
+    }
+    return TransportEvent.Roster(merged.values.toList(), offline)
 }

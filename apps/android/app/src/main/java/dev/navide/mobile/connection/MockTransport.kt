@@ -171,6 +171,9 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     private val answered = HashSet<String>()
     private var deviceId = "mock-desktop"
 
+    /** The credential the demo computer answers on. */
+    private var phoneId: String? = null
+
     /** What the demo computer reports as its `mobileProtocol`; debug builds set it lower or null for screenshots. */
     @Volatile
     var desktopProtocol: Int? = MIN_MOBILE_PROTOCOL
@@ -183,6 +186,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             "rate-limited" -> throw PairError(PairErrorCode.RateLimited)
             "expired" -> throw PairError(PairErrorCode.Expired)
             "desktop-offline" -> throw PairError(PairErrorCode.DesktopOffline)
+            "phone-limit" -> throw PairError(PairErrorCode.PhoneLimit)
         }
         val approved = CompletableDeferred<Credential>()
         val timer = scope.launch {
@@ -207,16 +211,21 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
         )
     }
 
-    override fun connect(credential: Credential, locale: String) {
+    /** The demo has one computer: it answers on the first credential's connection. */
+    override fun connect(credentials: List<Credential>, locale: String) {
+        val credential = credentials.firstOrNull() ?: return disconnect()
         scope.launch {
             if (locale != this@MockTransport.locale) forgetSettings()
             this@MockTransport.locale = locale
             stop()
+            phoneId = credential.phoneId
             emitter.emit(TransportEvent.State(ConnectionState.Connecting))
+            emitter.emit(TransportEvent.PairingState(credential.phoneId, ConnectionState.Connecting))
             deviceId = credential.desktops.firstOrNull()?.deviceId ?: "mock-desktop"
             running = scope.launch {
                 delay(300)
                 emitter.emit(TransportEvent.State(ConnectionState.Online))
+                emitter.emit(TransportEvent.PairingState(credential.phoneId, ConnectionState.Online))
                 openDebugCards()
                 cards.values.forEach { emitter.emit(TransportEvent.Confirm(it.card)) }
                 while (true) {
@@ -588,7 +597,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     fun simulateRevoke() {
         scope.launch {
             stop()
-            emitter.emit(TransportEvent.Revoked)
+            emitter.emit(TransportEvent.Revoked(phoneId = phoneId))
         }
     }
 }

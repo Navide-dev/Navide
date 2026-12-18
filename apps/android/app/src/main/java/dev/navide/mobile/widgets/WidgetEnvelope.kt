@@ -346,6 +346,8 @@ class AgentWidgetSync(
     /** The phone's X25519 widget key-exchange private key: made once, the same `xpub` every time. */
     private val exchangeKey: () -> ByteArray,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Erases K kept in Keystore: this phone needs to pair another computer. */
+    private val dropKey: () -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
 ) {
     private val stateFile = File(store.directory, WIDGET_SYNC_STATE)
@@ -415,9 +417,11 @@ class AgentWidgetSync(
 
     /**
      * Needs to pair another computer (protocol.md, the rotation that removes
-     * computers): every computer this phone pinned left the account. The UI
-     * shows a notice in place of each agent widget's content. Nothing sets it
-     * yet: the frames are still a draft.
+     * computers): no computer this phone pinned can give it the account's key.
+     * Set here by a grant this phone refuses ([refusesForAnotherComputer]), and
+     * by the app when its last credential ends or no credential is on the
+     * signed-in account ([markNeedsAnotherComputer]). The UI shows a notice in
+     * place of each agent widget's content. Ends when a new K is taken.
      */
     val needsAnotherComputer: Boolean get() = state.needsAnotherComputer
 
@@ -487,7 +491,13 @@ class AgentWidgetSync(
 
     fun handle(f: JsonObject): List<JsonObject> {
         when (f["type"].s()) {
-            "mobile.widgetKey" -> return if (f["reqId"].s()?.startsWith(ROTATION_GRANT_PREFIX) == true) takeRotationGrant(f) else takeKey(f)
+            "mobile.widgetKey" -> {
+                if (refusesForAnotherComputer(f)) {
+                    enterNeedsAnotherComputer()
+                    return emptyList()
+                }
+                return if (f["reqId"].s()?.startsWith(ROTATION_GRANT_PREFIX) == true) takeRotationGrant(f) else takeKey(f)
+            }
             "error" -> return handleError(f)
             "mobile.widgets" -> {
                 val cursor = f["cursor"].ms()
@@ -691,6 +701,58 @@ class AgentWidgetSync(
         return widgetUnseal(exchangeKey(), epk, nonce, ct, widgetKeyInfo(phoneId, reqId, ke))?.takeIf { it.size == 32 }
     }
 
+    /**
+     * Needs to pair another computer, condition 1: a grant for an epoch above
+     * the one held, under an account signing key other than the one held, that
+     * no computer this phone pinned signed. Who signed is decided by checking
+     * `sig` (and `grantBy.sig`) against each pinned computer's key, never by the
+     * `deviceId`s, which the relay fills in or passes on unchecked.
+     */
+    private fun refusesForAnotherComputer(f: JsonObject): Boolean {
+        val held = record ?: return false
+        if (key == null) return false
+        val ke = f["ke"].ms() ?: return false
+        val accountSignPub = f["accountSignPub"].s() ?: return false
+        if (ke <= epoch || accountSignPub == held.accountSignPub) return false
+        return !signedByPinned(f, ke, accountSignPub)
+    }
+
+    private fun signedByPinned(f: JsonObject, ke: Long, accountSignPub: String): Boolean {
+        val reqId = f["reqId"].s() ?: ""
+        val epk = f["epk"].s() ?: ""
+        val nonce = f["nonce"].s() ?: ""
+        val ct = f["ct"].s() ?: ""
+        val sig = f["sig"].s()
+        val grantBy = f["grantBy"] as? JsonObject
+        val xpub = xpub()
+        return desktops().any { d ->
+            val grantSigned = sig != null &&
+                verify(d.signingKey, widgetKeyGrantMessage(d.deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub), sig)
+            val byDevice = grantBy?.get("deviceId").s()
+            val byKey = grantBy?.get("signingKey").s()
+            val bySig = grantBy?.get("sig").s()
+            val grantBySigned = byDevice != null && byKey != null && bySig != null &&
+                verify(d.signingKey, widgetGrantByMessage(ke, byDevice, byKey), bySig)
+            grantSigned || grantBySigned
+        }
+    }
+
+    /** No pinned computer can give this phone K: K goes and the widgets show the notice until another computer's grant is taken. */
+    private fun enterNeedsAnotherComputer() {
+        key?.erase()
+        key = null
+        record = null
+        dropKey()
+        keyRequest = null
+        fetchReqId = null
+        paging = null
+        // Every envelope and value goes with K; the notice and the highest revs stay.
+        store.clear()
+        state = WidgetSyncState(revs = state.revs, needsAnotherComputer = true)
+        save()
+        changed()
+    }
+
     /** The answer to this phone's own request, from the computer it asked, which it pinned at pairing. */
     private fun takeKey(f: JsonObject): List<JsonObject> {
         val r = keyRequest ?: return emptyList()
@@ -766,6 +828,7 @@ class AgentWidgetSync(
             resetPending = true,
             newerKe = null,
             newerKeSeenAt = null,
+            needsAnotherComputer = false,
         )
         save()
         // The widgets no longer need to sync again.

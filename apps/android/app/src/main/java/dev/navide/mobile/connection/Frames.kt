@@ -79,7 +79,7 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
     return when {
         type == "mobile.ready" -> TransportEvent.State(ConnectionState.Online)
         type == "mobile.roster" -> TransportEvent.Roster(parseRoster(f["desktops"]))
-        type == "mobile.revoked" -> TransportEvent.Revoked
+        type == "mobile.revoked" -> TransportEvent.Revoked(f["deviceId"].str())
         type == "mobile.dispatch.result" -> {
             val msgKey = f["msgKey"].str() ?: return null
             val state = DispatchState.entries.firstOrNull { it.wire == f["state"].str() && it != DispatchState.Offline && it != DispatchState.Unknown }

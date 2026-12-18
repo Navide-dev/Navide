@@ -166,7 +166,7 @@ fun agentWidgetsShowEmpty(held: Int, notices: List<AgentWidgetsNotice>): Boolean
 fun noKeyBody(email: String?): Int = if (email.isNullOrBlank()) R.string.agentWidgets_noKeyBodyNoEmail else R.string.agentWidgets_noKeyBody
 
 @Composable
-private fun Header(title: String, onBack: () -> Unit) {
+internal fun Header(title: String, onBack: () -> Unit) {
     val c = colors
     Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {

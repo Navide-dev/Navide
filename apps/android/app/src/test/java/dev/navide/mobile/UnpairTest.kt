@@ -53,6 +53,11 @@ class UnpairTest {
             history = null
             records = pending
         }
+        var kept: List<Credential>? = null
+        override fun keepPairings(credentials: List<Credential>, pending: List<PendingUnpair>) {
+            kept = credentials
+            records = pending
+        }
         override fun loadPendingUnpairs() = records
         override fun savePendingUnpairs(pending: List<PendingUnpair>) {
             records = pending
@@ -184,14 +189,41 @@ class UnpairTest {
     }
 
     @Test
-    fun pairingAgainWithAComputerDropsItsOldFrame() = runBlocking {
+    fun unpairingEveryComputerKeepsOneRecordPerCredential() = runBlocking {
+        val store = FakeStore()
+        val a = single("dev-a", "phone-a", "t" + n)
+        val b = single("dev-b", "phone-b", "t" + (n + 1))
+        Unpairer(store, FakeSender(offline)).beginAll(listOf(a, b), phone, 1, newReqId)
+        assertNull(store.credential)
+        assertEquals(listOf("phone-a", "phone-b"), store.records.map { it.phoneId })
+        assertEquals(listOf("dev-a", "dev-b"), store.records.map { it.frames.single().deviceId })
+    }
+
+    @Test
+    fun theSameComputerPairedAgainUnpairsOnlyItsOldCredential() = runBlocking {
         val store = FakeStore()
         val u = Unpairer(store, FakeSender(offline))
-        u.begin(credential, phone, 1, newReqId)
-        u.forget(listOf("dev-1"))
-        assertEquals(listOf("dev-2"), store.pending!!.frames.map { it.deviceId })
-        u.forget(listOf("dev-2"))
-        assertNull(store.pending)
+        val other = single("dev-b", "phone-b", "t" + n)
+        val old = single("dev-a", "phone-old", "t" + (n + 1))
+        val new = single("dev-a", "phone-new", "t" + (n + 2))
+        u.begin(single("dev-c", "phone-c", "t" + (n + 3)), phone, 1, newReqId)
+        u.replace(listOf(old), listOf(new, other), phone, 2, newReqId)
+        assertEquals(listOf(new, other), store.kept)
+        // The record from before stays, and the old credential's frame names only its own pairing.
+        assertEquals(listOf("phone-c", "phone-old"), store.records.map { it.phoneId })
+        val frame = store.records.last().frames.single()
+        assertEquals("dev-a" to "pair-dev-a", frame.deviceId to frame.pairingId)
+    }
+
+    @Test
+    fun unpairingOneOfTwoComputersKeepsTheOtherCredential() = runBlocking {
+        val store = FakeStore()
+        val a = single("dev-a", "phone-a", "t" + n)
+        val b = single("dev-b", "phone-b", "t" + (n + 1))
+        Unpairer(store, FakeSender(offline)).replace(listOf(b), listOf(a), phone, 1, newReqId)
+        assertEquals(listOf(a), store.kept)
+        assertEquals(listOf("phone-b"), store.records.map { it.phoneId })
+        assertEquals("dev-b", store.records.single().frames.single().deviceId)
     }
 
     private fun single(deviceId: String, phoneId: String, token: String) =

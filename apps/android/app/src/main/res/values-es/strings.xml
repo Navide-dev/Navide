@@ -19,6 +19,10 @@
     <string name="pairing_digitsField">6 dígitos</string>
     <string name="pairing_codeMismatch">Los dígitos no coinciden con tu ordenador. Vuelve a emparejar.</string>
     <string name="pairing_done">Emparejado con %1$s</string>
+    <string name="pairing_anotherTitle">Emparejar otro ordenador</string>
+    <string name="pairing_keepsOthers">Los ordenadores ya emparejados siguen emparejados.</string>
+    <string name="pairing_doneKeepsOthers">Tus otros ordenadores siguen emparejados. Puedes verlos en Ajustes.</string>
+    <string name="pairing_finish">Listo</string>
     <string name="pairing_tryAgain">Reintentar</string>
     <string name="pairing_error_rate_limited">Demasiados intentos. Espera unos minutos y vuelve a intentarlo.</string>
     <string name="pairing_error_invalid_code">Este código de emparejamiento no es válido. Crea uno nuevo en tu ordenador.</string>
@@ -27,6 +31,7 @@
     <string name="pairing_error_bad_approval">La confirmación no vino del ordenador que escaneaste. Vuelve a emparejar.</string>
     <string name="pairing_error_network">No se pudo conectar con el servidor. Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="pairing_error_desktop_offline">Tu ordenador está sin conexión ahora mismo. Abre Navide en él y vuelve a intentarlo.</string>
+    <string name="pairing_error_phone_limit">Esta cuenta tiene demasiados teléfonos emparejados. En tu ordenador, ve a Cuenta → App móvil, quita un teléfono que ya no uses y vuelve a intentarlo.</string>
     <string name="pairing_error_timed_out">Se agotó el tiempo de emparejamiento. Vuelve a escanear el código.</string>
     <string name="panes_empty">No hay panes abiertos en tus ordenadores.</string>
     <string name="panes_state_busy">Trabajando</string>
@@ -46,7 +51,15 @@
     <string name="notifications_openWhileRunning">Las notificaciones aparecen mientras la app está abierta.</string>
     <string name="settings_pairedWith">Ordenadores emparejados</string>
     <string name="settings_unpair">Desemparejar este teléfono</string>
+    <string name="settings_unpairAll">Desemparejar este teléfono de todos los ordenadores</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">Desemparejar</string>
+    <string name="settings_unpairOne_confirmTitle">¿Desemparejar de %1$s?</string>
+    <string name="settings_unpairOne_confirmMessage">Este teléfono dejará de ver los agentes de este ordenador y de recibir sus notificaciones. Los demás ordenadores emparejados siguen emparejados.</string>
+    <string name="settings_unpairOne_confirm">Desemparejar</string>
+    <string name="settings_pairAnother">+ Emparejar otro ordenador</string>
     <string name="settings_revoked">Este teléfono se quitó en tu ordenador. Vuelve a emparejarlo para continuar.</string>
+    <string name="settings_revokedOne">Este teléfono se quitó en %1$s.</string>
     <string name="settings_demoRevoke">Simular eliminación (demo)</string>
     <string name="settings_demoMode">Modo demo: se muestran panes ficticios, no tus ordenadores.</string>
     <string name="settings_version">Versión %1$s</string>

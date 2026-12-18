@@ -168,7 +168,7 @@ class DesktopVersionTest {
         val emitter = Emitter()
         val sent = mutableListOf<String>()
         override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession = error("unused")
-        override fun connect(credential: Credential, locale: String) = Unit
+        override fun connect(credentials: List<Credential>, locale: String) = Unit
         override fun disconnect() = Unit
         override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
         override fun resume() = Unit
@@ -276,7 +276,7 @@ class DesktopVersionTest {
                 first.countDown()
             }
         }
-        demo.connect(Credential("p", "t", listOf(PairedDesktop("mock-desktop", "Studio Mac", "k"))), "en")
+        demo.connect(listOf(Credential("p", "t", listOf(PairedDesktop("mock-desktop", "Studio Mac", "k")))), "en")
         assertTrue(first.await(5, TimeUnit.SECONDS))
         assertEquals(MIN_MOBILE_PROTOCOL, rosters.first().single().mobileProtocol)
         assertFalse(desktopTooOld(rosters.first().single()))

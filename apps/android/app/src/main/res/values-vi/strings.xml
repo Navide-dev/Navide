@@ -19,6 +19,10 @@
     <string name="pairing_digitsField">6 chữ số</string>
     <string name="pairing_codeMismatch">Các chữ số không khớp với máy tính. Hãy ghép đôi lại.</string>
     <string name="pairing_done">Đã ghép đôi với %1$s</string>
+    <string name="pairing_anotherTitle">Ghép đôi máy tính khác</string>
+    <string name="pairing_keepsOthers">Các máy tính đã ghép đôi vẫn được giữ nguyên.</string>
+    <string name="pairing_doneKeepsOthers">Các máy tính khác vẫn được ghép đôi. Bạn có thể xem trong Cài đặt.</string>
+    <string name="pairing_finish">Xong</string>
     <string name="pairing_tryAgain">Thử lại</string>
     <string name="pairing_error_rate_limited">Thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.</string>
     <string name="pairing_error_invalid_code">Mã ghép đôi này không hợp lệ. Hãy tạo mã mới trên máy tính.</string>
@@ -27,6 +31,7 @@
     <string name="pairing_error_bad_approval">Xác nhận không đến từ máy tính bạn đã quét. Hãy ghép đôi lại.</string>
     <string name="pairing_error_network">Không kết nối được máy chủ. Kiểm tra kết nối rồi thử lại.</string>
     <string name="pairing_error_desktop_offline">Máy tính hiện đang ngoại tuyến. Mở Navide trên máy tính rồi thử lại.</string>
+    <string name="pairing_error_phone_limit">Tài khoản này đã ghép đôi quá nhiều điện thoại. Trên máy tính, vào Tài khoản → Ứng dụng di động, xóa điện thoại bạn không dùng nữa rồi thử lại.</string>
     <string name="pairing_error_timed_out">Ghép đôi quá thời gian. Hãy quét mã lại.</string>
     <string name="panes_empty">Không có pane nào đang mở trên máy tính của bạn.</string>
     <string name="panes_state_busy">Đang làm việc</string>
@@ -46,7 +51,15 @@
     <string name="notifications_openWhileRunning">Thông báo hiện khi ứng dụng đang mở.</string>
     <string name="settings_pairedWith">Máy tính đã ghép đôi</string>
     <string name="settings_unpair">Hủy ghép đôi điện thoại này</string>
+    <string name="settings_unpairAll">Hủy ghép đôi điện thoại này với mọi máy tính</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">Hủy ghép đôi</string>
+    <string name="settings_unpairOne_confirmTitle">Hủy ghép đôi với %1$s?</string>
+    <string name="settings_unpairOne_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên máy tính này và không nhận thông báo từ máy tính này nữa. Các máy tính đã ghép đôi khác vẫn được giữ nguyên.</string>
+    <string name="settings_unpairOne_confirm">Hủy ghép đôi</string>
+    <string name="settings_pairAnother">+ Ghép đôi máy tính khác</string>
     <string name="settings_revoked">Điện thoại này đã bị gỡ trên máy tính. Hãy ghép đôi lại để tiếp tục.</string>
+    <string name="settings_revokedOne">Điện thoại này đã bị gỡ trên %1$s.</string>
     <string name="settings_demoRevoke">Mô phỏng bị gỡ (minh họa)</string>
     <string name="settings_demoMode">Chế độ minh họa: đang hiện các pane giả định, không phải máy tính của bạn.</string>
     <string name="settings_version">Phiên bản %1$s</string>

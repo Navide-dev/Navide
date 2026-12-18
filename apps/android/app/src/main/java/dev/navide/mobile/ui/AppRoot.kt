@@ -141,6 +141,10 @@ private fun Paired(vm: NavideViewModel) {
     BackHandler(enabled = tab == Tab.Settings && localPage != null) { localPage = null }
     BackHandler(enabled = tab == Tab.Settings && widgetPage != null) { widgetPage = if (widgetPage == "") null else "" }
     BackHandler(enabled = tab == Tab.Settings && cloudPage != null) { cloudPage = if (cloudPage == CloudPage.Delete) CloudPage.Account else null }
+    BackHandler(enabled = tab == Tab.Settings && vm.pairingAnother) { vm.closePairAnother() }
+
+    // Pair another computer opens over Settings, also from a navide://pair link on another tab.
+    LaunchedEffect(vm.pairingAnother) { if (vm.pairingAnother) tab = Tab.Settings }
 
     // Signed in: the sign-in page closes. Signed out or deleted: the account's pages close.
     val signedIn = vm.cloud != null
@@ -268,6 +272,7 @@ private fun Paired(vm: NavideViewModel) {
                     openPane = it
                     tab = Tab.Panes
                 }
+                vm.pairingAnother -> PairingScreen(vm, null, another = true, onClose = vm::closePairAnother)
                 cloudPage == CloudPage.SignIn -> CloudSignInPage(vm.cloudBusy, vm::cloudSignIn) { cloudPage = null }
                 cloudPage == CloudPage.Account -> CloudAccountPage(
                     vm.cloud,
@@ -293,7 +298,7 @@ private fun Paired(vm: NavideViewModel) {
                     signedIn,
                     { cloudPage = CloudPage.SignIn },
                     vm.agentWidgets,
-                    vm.credential?.desktops.orEmpty(),
+                    vm.pairedComputers,
                     vm.agentWidgetStore::kvValue,
                     onBack = { widgetPage = null },
                     onOpen = { widgetPage = it },
@@ -305,7 +310,7 @@ private fun Paired(vm: NavideViewModel) {
                 )
                 widgetPage != null -> AgentWidgetPage(
                     vm.agentWidgets.firstOrNull { it.id == widgetPage },
-                    vm.credential?.desktops.orEmpty(),
+                    vm.pairedComputers,
                     vm.agentWidgetStore::kvValue,
                     onBack = { widgetPage = "" },
                     onRemove = {
@@ -314,11 +319,14 @@ private fun Paired(vm: NavideViewModel) {
                     },
                 )
                 else -> SettingsScreen(
-                    vm.credential,
-                    vm.demo,
+                    vm.pairedComputers,
+                    vm.demo.takeUnless { vm.debugHideDemo },
                     vm.appearance,
                     vm::chooseAppearance,
                     vm::unpair,
+                    vm::pairAnotherComputer,
+                    vm::unpairComputer,
+                    vm.removedComputers,
                     cloudRow = { CloudRow(vm.cloud) { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn } },
                     phoneRows = { LocalSettingsRows(vm) { localPage = it } },
                     agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size, signedIn) { widgetPage = "" } },

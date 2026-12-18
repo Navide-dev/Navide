@@ -216,7 +216,7 @@ class VersionHandshakeSmokeTest {
                 events += e
                 if (e is TransportEvent.Roster) rosters += e.desktops
             }
-            gate.connect(cred, "en")
+            gate.connect(listOf(cred), "en")
             val gotRoster = waitUntil { rosters.isNotEmpty() }
             step("2 mobile.hello sent: appVersion=${BuildConfig.VERSION_NAME}, mobileProtocol=1", gotRoster, "roster received=$gotRoster")
             val pv = waitUntil { d.events.any { it.str("type") == "mobile.phone.version" } }
@@ -309,7 +309,7 @@ class VersionHandshakeSmokeTest {
             rawPhone.close(1000, null)
             Thread.sleep(500)
             rosters.clear()
-            gate.connect(cred, "en")
+            gate.connect(listOf(cred), "en")
             waitUntil { rosters.isNotEmpty() }
             val pvBack = waitUntil { d.events.drop(mark).any { (it["payload"] as? JsonObject)?.str("mobileProtocol") == "1" && it.str("type") == "mobile.phone.version" } }
             step("6 app reconnects: mobile.phone.version mobileProtocol 1 again", pvBack, mask(d.events.lastOrNull { it.str("type") == "mobile.phone.version" }))

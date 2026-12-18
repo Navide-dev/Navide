@@ -19,6 +19,10 @@
     <string name="pairing_digitsField">6 桁の数字</string>
     <string name="pairing_codeMismatch">数字がコンピューターの表示と一致しません。もう一度ペアリングしてください。</string>
     <string name="pairing_done">%1$s とペアリングしました</string>
+    <string name="pairing_anotherTitle">別のコンピューターとペアリング</string>
+    <string name="pairing_keepsOthers">ペアリング済みのコンピューターはそのまま残ります。</string>
+    <string name="pairing_doneKeepsOthers">ほかのコンピューターとのペアリングもそのままです。「設定」で確認できます。</string>
+    <string name="pairing_finish">完了</string>
     <string name="pairing_tryAgain">もう一度試す</string>
     <string name="pairing_error_rate_limited">試行回数が多すぎます。数分待ってからもう一度お試しください。</string>
     <string name="pairing_error_invalid_code">このペアリングコードは無効です。コンピューターで新しいコードを作成してください。</string>
@@ -27,6 +31,7 @@
     <string name="pairing_error_bad_approval">確認がスキャンしたコンピューターから届いていません。もう一度ペアリングしてください。</string>
     <string name="pairing_error_network">サーバーに接続できません。接続を確認してもう一度お試しください。</string>
     <string name="pairing_error_desktop_offline">コンピューターは現在オフラインです。コンピューターで Navide を開いてから、もう一度お試しください。</string>
+    <string name="pairing_error_phone_limit">このアカウントにペアリングされたスマートフォンが多すぎます。コンピューターの「アカウント → モバイルアプリ」で使っていないスマートフォンを削除してから、もう一度お試しください。</string>
     <string name="pairing_error_timed_out">ペアリングがタイムアウトしました。もう一度コードをスキャンしてください。</string>
     <string name="panes_empty">コンピューターで開いているペインはありません。</string>
     <string name="panes_state_busy">作業中</string>
@@ -46,7 +51,15 @@
     <string name="notifications_openWhileRunning">通知はアプリを開いている間に表示されます。</string>
     <string name="settings_pairedWith">ペアリング済みのコンピューター</string>
     <string name="settings_unpair">このスマートフォンのペアリングを解除</string>
+    <string name="settings_unpairAll">すべてのコンピューターとのペアリングを解除</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">ペアリングを解除</string>
+    <string name="settings_unpairOne_confirmTitle">「%1$s」とのペアリングを解除しますか？</string>
+    <string name="settings_unpairOne_confirmMessage">このスマートフォンでは、このコンピューターのエージェントが表示されず、通知も届かなくなります。ほかのコンピューターとのペアリングはそのまま残ります。</string>
+    <string name="settings_unpairOne_confirm">解除</string>
+    <string name="settings_pairAnother">＋ 別のコンピューターとペアリング</string>
     <string name="settings_revoked">このスマートフォンはコンピューターで削除されました。続けるにはもう一度ペアリングしてください。</string>
+    <string name="settings_revokedOne">「%1$s」でこのスマートフォンが削除されました。</string>
     <string name="settings_demoRevoke">削除をシミュレート（デモ）</string>
     <string name="settings_demoMode">デモモード：架空のペインを表示しています。あなたのコンピューターではありません。</string>
     <string name="settings_version">バージョン %1$s</string>

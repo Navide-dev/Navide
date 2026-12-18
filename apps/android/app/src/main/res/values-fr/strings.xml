@@ -19,6 +19,10 @@
     <string name="pairing_digitsField">6 chiffres</string>
     <string name="pairing_codeMismatch">Les chiffres ne correspondent pas à votre ordinateur. Appairez à nouveau.</string>
     <string name="pairing_done">Appairé avec %1$s</string>
+    <string name="pairing_anotherTitle">Appairer un autre ordinateur</string>
+    <string name="pairing_keepsOthers">Les ordinateurs déjà appairés le restent.</string>
+    <string name="pairing_doneKeepsOthers">Vos autres ordinateurs restent appairés. Vous les retrouvez dans Paramètres.</string>
+    <string name="pairing_finish">Terminé</string>
     <string name="pairing_tryAgain">Réessayer</string>
     <string name="pairing_error_rate_limited">Trop de tentatives. Patientez quelques minutes, puis réessayez.</string>
     <string name="pairing_error_invalid_code">Ce code d’appairage n’est pas valide. Créez-en un nouveau sur votre ordinateur.</string>
@@ -27,6 +31,7 @@
     <string name="pairing_error_bad_approval">La confirmation ne vient pas de l’ordinateur que vous avez scanné. Appairez à nouveau.</string>
     <string name="pairing_error_network">Impossible de joindre le serveur. Vérifiez votre connexion, puis réessayez.</string>
     <string name="pairing_error_desktop_offline">Votre ordinateur est hors ligne pour le moment. Ouvrez-y Navide, puis réessayez.</string>
+    <string name="pairing_error_phone_limit">Ce compte a trop de téléphones appairés. Sur votre ordinateur, dans Compte → App mobile, retirez un téléphone que vous n’utilisez plus, puis réessayez.</string>
     <string name="pairing_error_timed_out">L’appairage a expiré. Scannez à nouveau le code.</string>
     <string name="panes_empty">Aucun pane n’est ouvert sur vos ordinateurs.</string>
     <string name="panes_state_busy">En cours</string>
@@ -46,7 +51,15 @@
     <string name="notifications_openWhileRunning">Les notifications s’affichent tant que l’app est ouverte.</string>
     <string name="settings_pairedWith">Ordinateurs appairés</string>
     <string name="settings_unpair">Dissocier ce téléphone</string>
+    <string name="settings_unpairAll">Dissocier ce téléphone de tous les ordinateurs</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">Dissocier</string>
+    <string name="settings_unpairOne_confirmTitle">Dissocier de %1$s ?</string>
+    <string name="settings_unpairOne_confirmMessage">Ce téléphone ne verra plus les agents de cet ordinateur et ne recevra plus ses notifications. Les autres ordinateurs appairés le restent.</string>
+    <string name="settings_unpairOne_confirm">Dissocier</string>
+    <string name="settings_pairAnother">+ Appairer un autre ordinateur</string>
     <string name="settings_revoked">Ce téléphone a été retiré sur votre ordinateur. Appairez-le à nouveau pour continuer.</string>
+    <string name="settings_revokedOne">Ce téléphone a été retiré sur %1$s.</string>
     <string name="settings_demoRevoke">Simuler le retrait (démo)</string>
     <string name="settings_demoMode">Mode démo : panes fictifs affichés, pas vos ordinateurs.</string>
     <string name="settings_version">Version %1$s</string>

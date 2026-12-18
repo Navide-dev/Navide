@@ -49,6 +49,23 @@ class WidgetResyncStatus(
     val needsAnotherComputer: Boolean get() = state()?.needsAnotherComputer == true
 }
 
+/**
+ * Enters "needs to pair another computer" while no sync runs (the last
+ * credential ended, or none is on the signed-in account): the store is
+ * emptied and the saved state keeps only the highest revs and the flag. Returns whether the flag
+ * was newly set.
+ */
+fun markNeedsAnotherComputer(directory: File): Boolean {
+    val json = Json { ignoreUnknownKeys = true }
+    val file = File(directory, WIDGET_SYNC_STATE)
+    val old = runCatching { json.decodeFromString(WidgetSyncState.serializer(), file.readText()) }.getOrNull()
+    // Every envelope and value goes; the placements, the highest revs and the notice's flag stay.
+    AgentWidgetStore(directory).clear()
+    directory.mkdirs()
+    file.writeText(json.encodeToString(WidgetSyncState.serializer(), WidgetSyncState(revs = old?.revs.orEmpty(), needsAnotherComputer = true)))
+    return old?.needsAnotherComputer != true
+}
+
 /** What a home-screen agent widget shows. */
 sealed interface HomeWidgetFace {
     /** The widgets need to sync again: a notice in place of the content. */
