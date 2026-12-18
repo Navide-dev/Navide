@@ -251,8 +251,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds, for screenshots: the room the Agent widgets page shows (usage, widgetsFull, storageFull, both). */
     var debugWidgetSpace by mutableStateOf<String?>(null)
 
-    /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet. */
-    var debugNoKey by mutableStateOf(false)
+    /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet (true), or not (false). */
+    var debugNoKey by mutableStateOf<Boolean?>(null)
 
     /** The widget sync as the Agent widgets page shows it. */
     val agentWidgetsSync: WidgetSyncStatus
@@ -650,7 +650,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** Debug builds, for screenshots: [status] with a made-up room and "nothing from this account yet". */
-private fun debugWidgetSync(status: WidgetSyncStatus, space: String?, noKey: Boolean): WidgetSyncStatus {
+private fun debugWidgetSync(status: WidgetSyncStatus, space: String?, noKey: Boolean?): WidgetSyncStatus {
     val limit = 5_000_000L
     var s = when (space) {
         "usage" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit * 62 / 100, 8), quotaFull = emptySet())
@@ -659,6 +659,10 @@ private fun debugWidgetSync(status: WidgetSyncStatus, space: String?, noKey: Boo
         "both" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit, 10), quotaFull = setOf("widgets", "storage"))
         else -> status
     }
-    if (noKey) s = s.copy(problems = s.problems + WidgetSyncProblem.NoKeyFromAccount)
+    when (noKey) {
+        true -> s = s.copy(problems = s.problems + WidgetSyncProblem.NoKeyFromAccount)
+        false -> s = s.copy(problems = s.problems - WidgetSyncProblem.NoKeyFromAccount)
+        null -> {}
+    }
     return s
 }
