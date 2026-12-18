@@ -22,6 +22,7 @@ private func errorKey(_ code: PairErrorCode) -> String {
     case .rejected: return "pairing_error_rejected"
     case .badProof: return "pairing_error_bad_proof"
     case .badApproval: return "pairing_error_bad_approval"
+    case .desktopTooOld: return "pairing_error_desktop_too_old"
     case .network: return "pairing_error_network"
     case .keyUnavailable: return "pairing_error_key_unavailable"
     }
@@ -263,7 +264,8 @@ struct PairingView: View {
                 session = nil
                 gate = nil
                 if Task.isCancelled { return }
-                step = .error(L(errorKey((error as? PairErrorCode) ?? .network)))
+                let code = (error as? PairErrorCode) ?? .network
+                step = .error(code == .desktopTooOld ? L(errorKey(code), minDesktopVersion) : L(errorKey(code)))
             }
         }
     }

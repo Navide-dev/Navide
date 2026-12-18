@@ -25,6 +25,15 @@ final class VersionHandshakeTests: XCTestCase {
         XCTAssertEqual(roster.map(\.needsUpdate), [false, true])
     }
 
+    func testAnOfflineComputerWithNoVersionIsOnlyOffline() {
+        let off = PaneSummary(name: "a", agentKey: "", status: "disconnected", awaitingKind: nil, workspace: "w")
+        let on = PaneSummary(name: "b", agentKey: "", status: "idle", awaitingKind: nil, workspace: "w")
+        XCTAssertFalse(DesktopRoster(deviceId: "d", deviceName: "D", panes: [off, off]).needsUpdate)
+        XCTAssertTrue(DesktopRoster(deviceId: "d", deviceName: "D", panes: [off, on]).needsUpdate)
+        XCTAssertTrue(DesktopRoster(deviceId: "d", deviceName: "D", panes: [off], mobileProtocol: 0).needsUpdate)
+        XCTAssertFalse(DesktopRoster(deviceId: "d", deviceName: "D", panes: [on], mobileProtocol: 1).needsUpdate)
+    }
+
     func testHelloSaysWhatThePhoneIs() throws {
         let hello = try XCTUnwrap(parseFrame(helloFrame(phoneId: "p", token: "t", locale: nil)))
         XCTAssertEqual(hello["mobileProtocol"] as? Int, phoneMobileProtocol)

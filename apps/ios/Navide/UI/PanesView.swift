@@ -39,7 +39,21 @@ struct PanesView: View {
 
     var body: some View {
         let sections = paneSections(model.roster)
+        let tooOld = model.roster.filter(\.needsUpdate)
         List {
+            // One card per computer whose Navide is too old; its panes can still be opened.
+            ForEach(tooOld, id: \.deviceId) { d in
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L("desktopTooOld_title")).font(.headline)
+                            Text(L("desktopTooOld_body", d.deviceName, minDesktopVersion)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(NavideColor.state(.attention))
+                    }
+                }
+            }
             if sections.isEmpty && model.connection == .online {
                 Text(L("panes_empty"))
                     .foregroundStyle(.secondary)

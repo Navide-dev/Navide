@@ -330,6 +330,13 @@ enum SettingsRequest: Equatable {
         }
     }
 
+    var deviceId: String {
+        switch self {
+        case .list(_, let d), .set(_, let d, _, _, _), .action(_, let d, _, _, _): return d
+        case .confirm(_, let card, _, _): return card.deviceId
+        }
+    }
+
     var signed: Bool { if case .list = self { return false } else { return true } }
 
     /// The frame for this request; `phoneId` and `sign` are needed for every request but a list.

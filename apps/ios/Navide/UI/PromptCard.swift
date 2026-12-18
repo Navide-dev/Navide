@@ -33,13 +33,15 @@ struct PromptCard: View {
     let prompt: Prompt
     let answer: AnswerStatus?
     let onAnswer: (AnswerChoice) -> Void
+    /// The computer's Navide is too old to take an answer: everything shows, nothing can be chosen.
+    var locked = false
 
     @State private var text = ""
     @State private var picked: Set<String> = []
     @State private var keys: [String] = []
     @State private var typed = ""
 
-    private var disabled: Bool { answer?.state == .pending || answer?.state == .delivered }
+    private var disabled: Bool { locked || answer?.state == .pending || answer?.state == .delivered }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

@@ -28,8 +28,12 @@ struct DesktopRoster: Equatable {
     var navideVersion: String? = nil
     var mobileProtocol: Int? = nil
 
-    /// Navide on this computer is older than this app needs.
-    var needsUpdate: Bool { desktopTooOld(mobileProtocol) }
+    /// Every pane arrives as `disconnected` while the computer is offline.
+    var offline: Bool { !panes.isEmpty && panes.allSatisfy { $0.status == "disconnected" } }
+
+    /// Navide on this computer is older than this app needs. An offline computer with no
+    /// `mobileProtocol` is only offline: the relay may not have seen it since it learned the field.
+    var needsUpdate: Bool { mobileProtocol == nil && offline ? false : desktopTooOld(mobileProtocol) }
 }
 
 /// How the app groups the desktop's many status words.

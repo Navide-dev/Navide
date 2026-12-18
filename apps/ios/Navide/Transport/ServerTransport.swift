@@ -78,7 +78,8 @@ final class ServerTransport: Transport {
                     return
                 case "mobile.pair.approved":
                     if let c = acceptApproval(offer: offer, phoneKey: phoneKey, phoneNonce: phoneNonce, frame: f, now: nowMillis()) {
-                        approved.complete(.success(c))
+                        // Too old: nothing is stored and the token is dropped; the user scans again after updating.
+                        if approvalFromTooOldDesktop(f) { fail(.desktopTooOld) } else { approved.complete(.success(c)) }
                     } else {
                         fail(.badApproval)
                     }
