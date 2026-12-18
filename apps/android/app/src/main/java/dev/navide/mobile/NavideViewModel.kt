@@ -251,12 +251,19 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds, for screenshots: the room the Agent widgets page shows (usage, widgetsFull, storageFull, both). */
     var debugWidgetSpace by mutableStateOf<String?>(null)
 
-    /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet (true), or not (false). */
-    var debugNoKey by mutableStateOf<Boolean?>(null)
+    /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet. */
+    var debugNoKey by mutableStateOf(false)
+
+    /** The demo: what the widgets the phone holds take up, in bytes. */
+    private var demoHeldBytes by mutableStateOf(0L)
 
     /** The widget sync as the Agent widgets page shows it. */
     val agentWidgetsSync: WidgetSyncStatus
-        get() = if (BuildConfig.DEBUG) debugWidgetSync(widgetSync, debugWidgetSpace, debugNoKey) else widgetSync
+        get() = if (BuildConfig.DEBUG && demo != null) {
+            demoWidgetSync(widgetSync, agentWidgets.size.toLong(), demoHeldBytes, debugWidgetSpace, debugNoKey)
+        } else {
+            widgetSync
+        }
 
     /** An in-app route a widget was tapped for (navide://…), waiting for the screen to open it. */
     var openRoute by mutableStateOf<String?>(null)
@@ -580,6 +587,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     fun reloadAgentWidgets() {
         viewModelScope.launch {
             agentWidgets = withContext(Dispatchers.IO) { agentWidgetStore.held() }
+            if (BuildConfig.DEBUG && demo != null) demoHeldBytes = withContext(Dispatchers.IO) { agentWidgetStore.heldBytes() }
             agentWidgetsNeedResync = withContext(Dispatchers.IO) { agentWidgetResync.needsResync }
         }
     }
@@ -649,20 +657,26 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** Debug builds, for screenshots: [status] with a made-up room and "nothing from this account yet". */
-private fun debugWidgetSync(status: WidgetSyncStatus, space: String?, noKey: Boolean?): WidgetSyncStatus {
+/**
+ * The demo in debug builds. Its stand-in relay holds no keys, so it answers a
+ * key request with `not_found`; the demo computer stands for a working computer
+ * of the same account, so the page never says nothing came from it, and the
+ * room counts what the phone holds. For screenshots: a made-up room, and
+ * "nothing from this account yet" on purpose.
+ */
+internal fun demoWidgetSync(status: WidgetSyncStatus, held: Long, heldBytes: Long, space: String?, noKey: Boolean): WidgetSyncStatus {
     val limit = 5_000_000L
+    val demo = status.copy(
+        problems = status.problems - WidgetSyncProblem.NoKeyFromAccount,
+        quota = status.quota?.copy(usedWidgets = held, usedStorageBytes = heldBytes),
+    )
     var s = when (space) {
-        "usage" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit * 62 / 100, 8), quotaFull = emptySet())
-        "widgetsFull" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit * 71 / 100, 10), quotaFull = setOf("widgets"))
-        "storageFull" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit, 7), quotaFull = setOf("storage"))
-        "both" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit, 10), quotaFull = setOf("widgets", "storage"))
-        else -> status
+        "usage" -> demo.copy(quota = WidgetQuota(limit, 10, 30, limit * 62 / 100, 8), quotaFull = emptySet())
+        "widgetsFull" -> demo.copy(quota = WidgetQuota(limit, 10, 30, limit * 71 / 100, 10), quotaFull = setOf("widgets"))
+        "storageFull" -> demo.copy(quota = WidgetQuota(limit, 10, 30, limit, 7), quotaFull = setOf("storage"))
+        "both" -> demo.copy(quota = WidgetQuota(limit, 10, 30, limit, 10), quotaFull = setOf("widgets", "storage"))
+        else -> demo
     }
-    when (noKey) {
-        true -> s = s.copy(problems = s.problems + WidgetSyncProblem.NoKeyFromAccount)
-        false -> s = s.copy(problems = s.problems - WidgetSyncProblem.NoKeyFromAccount)
-        null -> {}
-    }
+    if (noKey) s = s.copy(problems = s.problems + WidgetSyncProblem.NoKeyFromAccount)
     return s
 }

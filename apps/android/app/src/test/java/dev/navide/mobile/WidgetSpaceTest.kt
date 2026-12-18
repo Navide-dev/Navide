@@ -39,7 +39,7 @@ class WidgetSpaceTest {
 
     private fun frame(f: JsonObject) = control.onEvent(WidgetRelayEvent.Frame(f))
 
-    private fun notices(status: WidgetSyncStatus = control.status, resync: Boolean = false) = agentWidgetsNotices(status, resync)
+    private fun notices(status: WidgetSyncStatus = control.status, resync: Boolean = false, held: Int = 0) = agentWidgetsNotices(status, resync, held)
 
     @Test
     fun theQuotaFrameIsParsed() {
@@ -185,8 +185,34 @@ class WidgetSpaceTest {
         // Widgets already held keep showing with the notice above them.
         assertEquals(false, agentWidgetsShowEmpty(2, listOf(AgentWidgetsNotice.NoKeyFromAccount)))
         // The page follows the sync: no key from this account and nothing held, no empty line.
-        val notices = agentWidgetsNotices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount)), needsResync = false)
+        val notices = agentWidgetsNotices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount)), needsResync = false, held = 0)
         assertEquals(false, agentWidgetsShowEmpty(0, notices))
+    }
+
+    @Test
+    fun nothingFromThisAccountOnlyWhileNoWidgetIsHeld() {
+        val status = WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount), quota = WidgetQuota(5_000_000, 10, 30, 5_000_000, 3), quotaFull = setOf("storage"))
+        assertEquals(listOf(AgentWidgetsNotice.NoKeyFromAccount, AgentWidgetsNotice.StorageFull), notices(status, held = 0))
+        assertEquals(listOf(AgentWidgetsNotice.NeedsResync, AgentWidgetsNotice.StorageFull), notices(status, resync = true, held = 3))
+        // With widgets held the empty line stays hidden as before.
+        assertEquals(false, agentWidgetsShowEmpty(3, notices(status, held = 3)))
+    }
+
+    @Test
+    fun theDemoComputerHoldsAKeyAndCountsWhatThePhoneHolds() {
+        val relay = WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount), quota = WidgetQuota(5_000_000, 10, 30, 0, 0))
+        val demo = demoWidgetSync(relay, held = 3, heldBytes = 6_000, space = null, noKey = false)
+        assertEquals(emptySet<WidgetSyncProblem>(), demo.problems)
+        assertEquals(WidgetSpace(3, 10, 1, widgetsFull = false, storageFull = false), widgetSpace(demo))
+        assertEquals(emptyList<AgentWidgetsNotice>(), notices(demo, held = 0))
+        // No quota yet: still no card.
+        assertNull(widgetSpace(demoWidgetSync(WidgetSyncStatus(), held = 3, heldBytes = 6_000, space = null, noKey = false)))
+        // The screenshot switches.
+        assertEquals(WidgetSpace(8, 10, 62, widgetsFull = false, storageFull = false), widgetSpace(demoWidgetSync(relay, 3, 6_000, "usage", false)))
+        assertEquals(listOf(AgentWidgetsNotice.WidgetsFull), notices(demoWidgetSync(relay, 3, 6_000, "widgetsFull", false), held = 3))
+        assertEquals(listOf(AgentWidgetsNotice.StorageFull), notices(demoWidgetSync(relay, 3, 6_000, "storageFull", false), held = 3))
+        assertEquals(listOf(AgentWidgetsNotice.WidgetsFull, AgentWidgetsNotice.StorageFull), notices(demoWidgetSync(relay, 3, 6_000, "both", false), held = 3))
+        assertEquals(listOf(AgentWidgetsNotice.NoKeyFromAccount), notices(demoWidgetSync(relay, 0, 0, null, true), held = 0))
     }
 
     @Test

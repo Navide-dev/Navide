@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
             if (intent?.getBooleanExtra("cloudSignedOut", false) == true) vm.cloudSignOut()
             vm.debugCloudScreen = intent?.getStringExtra("cloudScreen")
             vm.debugWidgetSpace = intent?.getStringExtra("demoWidgetSpace")
-            vm.debugNoKey = if (intent?.hasExtra("demoNoKey") == true) intent.getBooleanExtra("demoNoKey", false) else null
+            vm.debugNoKey = intent?.getBooleanExtra("demoNoKey", false) == true
         }
         debugDemoDesktop(intent)
         // Before the first frame: the window behind the UI takes the app's

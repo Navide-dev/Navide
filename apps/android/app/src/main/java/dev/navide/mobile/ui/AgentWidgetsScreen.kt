@@ -142,9 +142,12 @@ enum class AgentWidgetsNotice { NoKeyFromAccount, NeedsResync, WidgetsFull, Stor
 /**
  * The notices at the top of the Agent widgets page, in order: nothing from this
  * account yet and the resync, as the sync lists its problems, then the room.
+ * "Nothing from this account yet" only while the phone holds no widget: held
+ * widgets came from this account (signing out removes them), so the notice
+ * would be wrong above them.
  */
-fun agentWidgetsNotices(status: WidgetSyncStatus, needsResync: Boolean): List<AgentWidgetsNotice> = buildList {
-    if (WidgetSyncProblem.NoKeyFromAccount in status.problems) add(AgentWidgetsNotice.NoKeyFromAccount)
+fun agentWidgetsNotices(status: WidgetSyncStatus, needsResync: Boolean, held: Int): List<AgentWidgetsNotice> = buildList {
+    if (held == 0 && WidgetSyncProblem.NoKeyFromAccount in status.problems) add(AgentWidgetsNotice.NoKeyFromAccount)
     if (needsResync) add(AgentWidgetsNotice.NeedsResync)
     if (status.quota.widgetsFull(status)) add(AgentWidgetsNotice.WidgetsFull)
     if (status.quota.storageFull(status)) add(AgentWidgetsNotice.StorageFull)
@@ -199,7 +202,7 @@ fun AgentWidgetsList(
     Column(Modifier.fillMaxSize()) {
         Header(stringResource(R.string.settings_local_agent_widgets), onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val notices = agentWidgetsNotices(sync, needsResync)
+            val notices = agentWidgetsNotices(sync, needsResync, held.size)
             for (n in notices) {
                 when (n) {
                     AgentWidgetsNotice.NoKeyFromAccount -> NoticeCard(
