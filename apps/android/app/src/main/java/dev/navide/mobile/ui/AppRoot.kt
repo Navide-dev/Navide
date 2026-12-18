@@ -300,6 +300,8 @@ private fun Paired(vm: NavideViewModel) {
                     needsResync = vm.agentWidgetsNeedResync,
                     needsAnotherComputer = vm.agentWidgetsNeedAnotherComputer,
                     onPairAnotherComputer = vm::pairAnotherComputer,
+                    sync = vm.agentWidgetsSync,
+                    email = vm.cloud?.email,
                 )
                 widgetPage != null -> AgentWidgetPage(
                     vm.agentWidgets.firstOrNull { it.id == widgetPage },

@@ -193,6 +193,16 @@
     <string name="agentWidgets_size_medium">Moyen</string>
     <string name="agentWidgets_resyncTitle">Nouvelle synchronisation requise</string>
     <string name="agentWidgets_resyncBody">Les widgets n’affichent peut-être pas le contenu le plus récent. Connectez l’ordinateur jumelé à Internet et Navide se resynchronisera automatiquement.</string>
+    <string name="agentWidgets_spaceTitle">Espace</string>
+    <string name="agentWidgets_spaceWidgets">Widgets : %1$d sur %2$d</string>
+    <string name="agentWidgets_spaceStorage">Contenu : %1$d %% utilisé</string>
+    <string name="agentWidgets_widgetsFullTitle">Limite de widgets atteinte</string>
+    <string name="agentWidgets_widgetsFullBody">Les agents de votre ordinateur ne peuvent pas ajouter de widgets pour l’instant. Supprimez les widgets inutiles pour faire de la place aux nouveaux. Les widgets existants continuent de se mettre à jour.</string>
+    <string name="agentWidgets_storageFullTitle">L’espace des widgets est plein</string>
+    <string name="agentWidgets_storageFullBody">Les agents de votre ordinateur ne peuvent pas mettre à jour le contenu pour l’instant. Supprimez les widgets inutiles pour libérer de l’espace.</string>
+    <string name="agentWidgets_noKeyTitle">Aucun widget de votre ordinateur pour l’instant</string>
+    <string name="agentWidgets_noKeyBody">Sur votre ordinateur, ouvrez Navide et connectez-vous au même compte Navide Cloud (%1$s).</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">Sur votre ordinateur, ouvrez Navide et connectez-vous au même compte Navide Cloud.</string>
     <string name="agent_widget_name">Widget d’agent</string>
     <string name="agent_widget_description">Affiche un widget créé par un agent sur votre ordinateur.</string>
     <string name="agent_choose">Touchez pour choisir un widget.</string>

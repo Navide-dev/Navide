@@ -193,6 +193,16 @@
     <string name="agentWidgets_size_medium">中</string>
     <string name="agentWidgets_resyncTitle">再同期が必要です</string>
     <string name="agentWidgets_resyncBody">ウィジェットに最新の内容が表示されていない可能性があります。ペアリングしたコンピューターをインターネットに接続すると、Navide が自動で再同期します。</string>
+    <string name="agentWidgets_spaceTitle">容量</string>
+    <string name="agentWidgets_spaceWidgets">ウィジェット %1$d / %2$d 個</string>
+    <string name="agentWidgets_spaceStorage">コンテンツ %1$d%% 使用</string>
+    <string name="agentWidgets_widgetsFullTitle">ウィジェットが上限に達しました</string>
+    <string name="agentWidgets_widgetsFullBody">コンピューターのエージェントは、しばらくウィジェットを追加できません。使わないウィジェットを削除すると、新しいウィジェットを置けます。今あるウィジェットは引き続き更新されます。</string>
+    <string name="agentWidgets_storageFullTitle">ウィジェットの容量がいっぱいです</string>
+    <string name="agentWidgets_storageFullBody">コンピューターのエージェントは、しばらく内容を更新できません。使わないウィジェットを削除すると、空きができます。</string>
+    <string name="agentWidgets_noKeyTitle">コンピューターからのウィジェットはまだありません</string>
+    <string name="agentWidgets_noKeyBody">コンピューターで Navide を開き、同じ Navide Cloud アカウント（%1$s）にサインインしてください。</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">コンピューターで Navide を開き、同じ Navide Cloud アカウントにサインインしてください。</string>
     <string name="agent_widget_name">エージェントウィジェット</string>
     <string name="agent_widget_description">コンピューターのエージェントが作ったウィジェットを表示します。</string>
     <string name="agent_choose">タップしてウィジェットを選択してください。</string>

@@ -71,6 +71,9 @@ class AgentWidgetStore(val directory: File) {
         return parseAgentWidget(withData(bytes, id))
     }
 
+    /** What the widgets held take up on this phone, in bytes (the demo's room). */
+    fun heldBytes(): Long = widgets.walk().filter { it.isFile }.sumOf { it.length() }
+
     /** Every widget held as the list shows it, in title order. */
     fun held(locale: Locale = Locale.getDefault()): List<HeldAgentWidget> {
         val collator = Collator.getInstance(locale)

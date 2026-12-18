@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -60,6 +63,9 @@ import dev.navide.mobile.widgets.AgentWidgetMeta
 import dev.navide.mobile.widgets.AgentWidgetParse
 import dev.navide.mobile.widgets.AgentWidgetSize
 import dev.navide.mobile.widgets.HeldAgentWidget
+import dev.navide.mobile.widgets.WidgetQuota
+import dev.navide.mobile.widgets.WidgetSyncProblem
+import dev.navide.mobile.widgets.WidgetSyncStatus
 import dev.navide.mobile.widgets.glance.AgentWidgetFace
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -106,6 +112,59 @@ fun agentWidgetSource(meta: AgentWidgetMeta?, desktops: List<PairedDesktop>): St
     return listOfNotNull(computer, meta?.agent).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
+/** The account's room, as the Space card shows it. */
+data class WidgetSpace(
+    val widgets: Long,
+    val widgetLimit: Long,
+    /** Content used, as a whole percent of the limit: 1 to 99 while there is room, 100 only at the limit. */
+    val storagePercent: Int,
+    val widgetsFull: Boolean,
+    val storageFull: Boolean,
+)
+
+/** Content used as a percent of [limit], rounded down; any content shows at least 1, and 100 means at the limit. */
+fun storagePercent(used: Long, limit: Long): Int = when {
+    used <= 0 -> 0
+    used >= limit -> 100
+    else -> (used * 100 / limit).toInt().coerceIn(1, 99)
+}
+
+/** The Space card; null (hidden) until a quota has come. */
+fun widgetSpace(status: WidgetSyncStatus): WidgetSpace? {
+    val q = status.quota ?: return null
+    return WidgetSpace(q.usedWidgets, q.widgets, storagePercent(q.usedStorageBytes, q.storageBytes), q.widgetsFull(status), q.storageFull(status))
+}
+
+private fun WidgetQuota?.widgetsFull(status: WidgetSyncStatus) = "widgets" in status.quotaFull || (this != null && usedWidgets >= widgets)
+
+private fun WidgetQuota?.storageFull(status: WidgetSyncStatus) = "storage" in status.quotaFull || (this != null && usedStorageBytes >= storageBytes)
+
+
+/**
+ * The notices at the top of the Agent widgets page, in order: nothing from this
+ * account yet and the resync, as the sync lists its problems, then the room.
+ * "Nothing from this account yet" only while the phone holds no widget: held
+ * widgets came from this account (signing out removes them), so the notice
+ * would be wrong above them.
+ */
+fun agentWidgetsNotices(status: WidgetSyncStatus, needsResync: Boolean, needsAnotherComputer: Boolean, held: Int): List<AgentWidgetsNotice> = buildList {
+    // Needing another computer and nothing from this account share the top slot. Needing
+    // another computer shows alone, as it always has: nothing else applies until then.
+    val top = agentWidgetsNotice(needsResync, needsAnotherComputer)
+    if (top == AgentWidgetsNotice.NeedsAnotherComputer) return listOf(top)
+    if (held == 0 && WidgetSyncProblem.NoKeyFromAccount in status.problems) add(AgentWidgetsNotice.NoKeyFromAccount)
+    if (top == AgentWidgetsNotice.Resync) add(top)
+    if (status.quota.widgetsFull(status)) add(AgentWidgetsNotice.WidgetsFull)
+    if (status.quota.storageFull(status)) add(AgentWidgetsNotice.StorageFull)
+}
+
+/** "No widgets yet" under the notices: not while the "nothing from this account yet" notice already says so. */
+fun agentWidgetsShowEmpty(held: Int, notices: List<AgentWidgetsNotice>): Boolean =
+    held == 0 && AgentWidgetsNotice.NoKeyFromAccount !in notices && notices.all(::showsEmptyNote)
+
+/** The body of the "nothing from this account yet" notice: with the account's email when known. */
+fun noKeyBody(email: String?): Int = if (email.isNullOrBlank()) R.string.agentWidgets_noKeyBodyNoEmail else R.string.agentWidgets_noKeyBody
+
 @Composable
 private fun Header(title: String, onBack: () -> Unit) {
     val c = colors
@@ -144,23 +203,44 @@ fun AgentWidgetsList(
     needsResync: Boolean,
     needsAnotherComputer: Boolean,
     onPairAnotherComputer: () -> Unit,
+    sync: WidgetSyncStatus = WidgetSyncStatus(),
+    email: String? = null,
 ) {
     val c = colors
     Column(Modifier.fillMaxSize()) {
         Header(stringResource(R.string.settings_local_agent_widgets), onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val notice = agentWidgetsNotice(needsResync, needsAnotherComputer)
-            when (notice) {
-                AgentWidgetsNotice.NeedsAnotherComputer -> NeedsAnotherComputerCard(onPairAnotherComputer)
-                AgentWidgetsNotice.Resync -> ResyncCard()
-                null -> {}
+            val notices = agentWidgetsNotices(sync, needsResync, needsAnotherComputer, held.size)
+            for (n in notices) {
+                when (n) {
+                    AgentWidgetsNotice.NoKeyFromAccount -> NoticeCard(
+                        R.drawable.aw_icon_info,
+                        c.accent,
+                        stringResource(R.string.agentWidgets_noKeyTitle),
+                        stringResource(noKeyBody(email), email.orEmpty()),
+                    )
+                    AgentWidgetsNotice.NeedsAnotherComputer -> NeedsAnotherComputerCard(onPairAnotherComputer)
+                    AgentWidgetsNotice.Resync -> ResyncCard()
+                    AgentWidgetsNotice.WidgetsFull -> NoticeCard(
+                        R.drawable.aw_icon_warning,
+                        c.attention,
+                        stringResource(R.string.agentWidgets_widgetsFullTitle),
+                        stringResource(R.string.agentWidgets_widgetsFullBody),
+                    )
+                    AgentWidgetsNotice.StorageFull -> NoticeCard(
+                        R.drawable.aw_icon_warning,
+                        c.attention,
+                        stringResource(R.string.agentWidgets_storageFullTitle),
+                        stringResource(R.string.agentWidgets_storageFullBody),
+                    )
+                }
             }
             if (!signedIn) {
                 AgentWidgetsSignedOut(onSignIn)
                 return@Column
             }
             if (held.isEmpty()) {
-                if (showsEmptyNote(notice)) Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
+                if (agentWidgetsShowEmpty(held.size, notices)) Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
             } else {
                 Column(Modifier.fillMaxWidth().card(c)) {
                     held.forEachIndexed { i, w ->
@@ -169,13 +249,14 @@ fun AgentWidgetsList(
                     }
                 }
             }
+            if (AgentWidgetsNotice.NeedsAnotherComputer !in notices) widgetSpace(sync)?.let { SpaceCard(it) }
             Text(stringResource(R.string.agentWidgets_footer), fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }
 
-/** The notice at the top of the Agent widgets page. */
-enum class AgentWidgetsNotice { NeedsAnotherComputer, Resync }
+/** A notice at the top of the Agent widgets page. */
+enum class AgentWidgetsNotice { NoKeyFromAccount, NeedsAnotherComputer, Resync, WidgetsFull, StorageFull }
 
 /** Needing another computer is shown over needing to sync again: only pairing another computer can end it. */
 fun agentWidgetsNotice(needsResync: Boolean, needsAnotherComputer: Boolean): AgentWidgetsNotice? = when {
@@ -210,17 +291,54 @@ private fun NeedsAnotherComputerCard(onPair: () -> Unit) {
 /** At the top of the Agent widgets page while the widgets need to sync again. */
 @Composable
 private fun ResyncCard() {
+    NoticeCard(R.drawable.aw_icon_sync, colors.attention, stringResource(R.string.agentWidgets_resyncTitle), stringResource(R.string.agentWidgets_resyncBody))
+}
+
+/** A notice at the top of the Agent widgets page: an icon, a title and a line or two. */
+@Composable
+private fun NoticeCard(icon: Int, tint: Color, title: String, body: String) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().card(c).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(painterResource(R.drawable.aw_icon_sync), contentDescription = null, tint = c.attention, modifier = Modifier.size(28.dp))
+        Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.agentWidgets_resyncTitle), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-            Text(stringResource(R.string.agentWidgets_resyncBody), fontSize = 14.sp, color = c.muted)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(body, fontSize = 14.sp, color = c.muted)
         }
+    }
+}
+
+/** Under the list: how many widgets and how much content the account holds, against its limits. */
+@Composable
+private fun SpaceCard(space: WidgetSpace) {
+    val c = colors
+    Column(Modifier.fillMaxWidth().card(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.agentWidgets_spaceTitle), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Meter(
+            stringResource(R.string.agentWidgets_spaceWidgets, space.widgets, space.widgetLimit),
+            if (space.widgetLimit > 0) space.widgets.toFloat() / space.widgetLimit else 1f,
+            space.widgetsFull,
+        )
+        Meter(stringResource(R.string.agentWidgets_spaceStorage, space.storagePercent), space.storagePercent / 100f, space.storageFull)
+    }
+}
+
+/** One bar of the Space card; full, it turns the attention color. */
+@Composable
+private fun Meter(label: String, fraction: Float, full: Boolean) {
+    val c = colors
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontSize = 14.sp, color = if (full) c.attention else c.muted)
+        LinearProgressIndicator(
+            progress = { fraction.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+            color = if (full) c.attention else c.accent,
+            trackColor = c.border,
+            drawStopIndicator = {},
+        )
     }
 }
 

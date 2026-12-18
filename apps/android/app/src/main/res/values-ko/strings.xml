@@ -193,6 +193,16 @@
     <string name="agentWidgets_size_medium">중간</string>
     <string name="agentWidgets_resyncTitle">다시 동기화해야 해요</string>
     <string name="agentWidgets_resyncBody">위젯에 최신 내용이 표시되지 않을 수 있어요. 페어링된 컴퓨터를 인터넷에 연결하면 Navide가 자동으로 다시 동기화해요.</string>
+    <string name="agentWidgets_spaceTitle">공간</string>
+    <string name="agentWidgets_spaceWidgets">위젯 %1$d / %2$d개</string>
+    <string name="agentWidgets_spaceStorage">콘텐츠 %1$d%% 사용</string>
+    <string name="agentWidgets_widgetsFullTitle">위젯 한도에 도달했어요</string>
+    <string name="agentWidgets_widgetsFullBody">컴퓨터의 agent가 당분간 위젯을 추가할 수 없어요. 쓰지 않는 위젯을 제거하면 새 위젯을 넣을 수 있어요. 지금 있는 위젯은 계속 업데이트돼요.</string>
+    <string name="agentWidgets_storageFullTitle">위젯 공간이 가득 찼어요</string>
+    <string name="agentWidgets_storageFullBody">컴퓨터의 agent가 당분간 내용을 업데이트할 수 없어요. 쓰지 않는 위젯을 제거하면 공간이 생겨요.</string>
+    <string name="agentWidgets_noKeyTitle">아직 컴퓨터에서 받은 위젯이 없어요</string>
+    <string name="agentWidgets_noKeyBody">컴퓨터에서 Navide를 열고 같은 Navide Cloud 계정(%1$s)으로 로그인하세요.</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">컴퓨터에서 Navide를 열고 같은 Navide Cloud 계정으로 로그인하세요.</string>
     <string name="agent_widget_name">Agent 위젯</string>
     <string name="agent_widget_description">컴퓨터의 agent가 만든 위젯을 보여줘요.</string>
     <string name="agent_choose">탭해서 위젯을 선택하세요.</string>
