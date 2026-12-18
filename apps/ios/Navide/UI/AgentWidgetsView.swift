@@ -7,6 +7,8 @@ enum SettingsRoute: Hashable {
     case agentWidget(String)
     case cloud
     case cloudDelete
+    /// Pairing a further computer while paired.
+    case pairAnother
 }
 
 /// A widget this phone holds, for the list and the widget's page.
@@ -81,7 +83,7 @@ struct AgentWidgetsView: View {
     @State private var signingIn = false
 
     var body: some View {
-        let desktops = model.credential?.desktops ?? []
+        let desktops = model.desktops
         List {
             if !cloud.signedIn {
                 Section {
@@ -96,7 +98,7 @@ struct AgentWidgetsView: View {
                         Text(L("agentWidgets_anotherComputer_title")).font(.headline).multilineTextAlignment(.center)
                         Text(L("agentWidgets_anotherComputer_body")).font(.subheadline).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                        Button { pairAnother() } label: { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
+                        NavigationLink(value: SettingsRoute.pairAnother) { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
                             .tint(NavideColor.accent)
@@ -188,9 +190,6 @@ struct AgentWidgetsView: View {
         .sheet(isPresented: $signingIn) { CloudSignInView() }
     }
 
-    /// Pairing a further computer while paired is still being designed; does nothing yet.
-    private func pairAnother() {}
-
     private func fullCard(_ title: String, _ body: String) -> some View {
         Section {
             Label {
@@ -237,7 +236,7 @@ struct AgentWidgetPage: View {
     @State private var asking = false
 
     var body: some View {
-        let desktops = model.credential?.desktops ?? []
+        let desktops = model.desktops
         if let w = HeldAgentWidget.all().first(where: { $0.id == id }) {
             List {
                 Section {

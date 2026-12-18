@@ -24,7 +24,10 @@ struct AnswerStatus: Equatable {
 
 enum Phase { case loading, unpaired, paired }
 
-/// App-wide state: the credential, the live roster and in-app notifications.
+/// App-wide state: the pairings, the live roster and in-app notifications.
+/// One connection per pairing (each computer gives the phone its own credential). `transport`
+/// is the one that carries the Navide Cloud sign-in and the agent widget sync; it connects
+/// with the pairing chosen for that (`widgetPhoneId`), the others each with a connection of their own.
 @MainActor
 @Observable
 final class AppModel {
@@ -36,12 +39,31 @@ final class AppModel {
     @ObservationIgnored private let conversationStore: ConversationStore
 
     private(set) var phase: Phase = .loading
-    private(set) var credential: Credential?
-    private(set) var connection: ConnectionState = .offline
+    /// Every pairing, in the order made.
+    private(set) var pairings: [Credential] = []
+    /// The first pairing.
+    var credential: Credential? { pairings.first }
+    /// Every paired computer, in the order paired.
+    var desktops: [PairedDesktop] { pairings.flatMap(\.desktops) }
+    /// The pairing whose connection is `transport`: the one that carries the sign-in and the widget sync.
+    private(set) var widgetPhoneId: String?
+    /// Each pairing's connection state, by phoneId.
+    private(set) var linkStates: [String: ConnectionState] = [:]
+    /// Online when any connection is; otherwise the first pairing's state.
+    var connection: ConnectionState {
+        if pairings.contains(where: { linkStates[$0.phoneId] == .online }) { return .online }
+        return pairings.first.flatMap { linkStates[$0.phoneId] } ?? .offline
+    }
+    /// Whether the connection to this computer is up.
+    func isOnline(_ deviceId: String) -> Bool {
+        pairing(of: deviceId).map { linkStates[$0.phoneId] == .online } ?? false
+    }
     private(set) var roster: [DesktopRoster] = []
     private(set) var events: [PaneEvent] = []
     private(set) var latest: PaneEvent?
     private(set) var revoked = false
+    /// Computers that removed this phone while others stay paired, one notice each; memory only.
+    private(set) var revokedComputers: [String] = []
     private(set) var sent: [SentMessage] = []
     private(set) var prompts: [Prompt] = []
     /// What became of each answer this phone sent, by promptId.
@@ -73,7 +95,11 @@ final class AppModel {
     /// Changes waiting for the user's decision.
     private(set) var confirms: [ConfirmCard] = []
 
-    @ObservationIgnored private var previous: [DesktopRoster]?
+    /// Each connection's last roster and its baseline for notifications, by phoneId.
+    @ObservationIgnored private var rosters: [String: [DesktopRoster]] = [:]
+    @ObservationIgnored private var previous: [String: [DesktopRoster]] = [:]
+    /// The connections of the pairings other than `widgetPhoneId`'s, by phoneId.
+    @ObservationIgnored private var links: [String: (transport: Transport, unsubscribe: () -> Void)] = [:]
     /// Which setting, action or card each request in flight is about.
     @ObservationIgnored private var requestKeys: [String: String] = [:]
     /// Messages that were still sending when the app last closed, until the computer says what became of them.
@@ -98,46 +124,85 @@ final class AppModel {
         self.widgets = widgets
         self.conversationStore = conversation
         unsubscribe = transport.subscribe { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event) }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.handle(event, from: self.widgetPhoneId)
+            }
         }
-        if let c = store.loadCredential() {
-            credential = c
-            let saved = conversation.load()
+        loadPairings()
+        for pending in store.loadPendingUnpairs() { sendUnpair(pending) }
+    }
+
+    /// Reads the pairings; a Keychain that cannot be read now (locked) leaves the app loading,
+    /// and it is read again when the app comes back to the foreground.
+    private func loadPairings() {
+        switch store.loadPairings() {
+        case .found(let all):
+            pairings = all
+            let saved = conversationStore.load()
             sent = saved.sent
             replies = saved.replies
             restoredSending = Set(saved.sent.filter { $0.state == .pending }.map(\.msgKey))
             phase = .paired
-            startWidgetLink(c)
-            transport.connect(c)
-        } else {
+            arrangeLinks()
+        case .none:
             phase = .unpaired
             widgets.update(.unpaired)
+        case .failed:
+            phase = .loading
         }
-        for pending in store.loadPendingUnpairs() { sendUnpair(pending) }
     }
 
-    func handle(_ event: TransportEvent) {
+    /// The pairing that holds this computer.
+    private func pairing(of deviceId: String) -> Credential? {
+        pairings.first { $0.desktops.contains { $0.deviceId == deviceId } }
+    }
+
+    /// The connection to this computer; the main one for a computer not paired (it answers offline).
+    private func link(for deviceId: String) -> Transport {
+        guard let c = pairing(of: deviceId), c.phoneId != widgetPhoneId, let l = links[c.phoneId] else { return transport }
+        return l.transport
+    }
+
+    private func deviceIds(of phoneId: String) -> Set<String> {
+        Set(pairings.first { $0.phoneId == phoneId }?.desktops.map(\.deviceId) ?? [])
+    }
+
+    /// Every connection's roster, in pairing order, each computer once.
+    private func mergedRoster() -> [DesktopRoster] {
+        var seen = Set<String>()
+        return pairings.flatMap { rosters[$0.phoneId] ?? [] }.filter { seen.insert($0.deviceId).inserted }
+    }
+
+    /// `from`: the pairing whose connection sent it; nil means the main connection's.
+    func handle(_ event: TransportEvent, from phoneId: String? = nil) {
+        let from = phoneId ?? widgetPhoneId
         switch event {
         case .state(let state):
-            connection = state
+            guard let from else { return }
+            linkStates[from] = state
+            let mine = deviceIds(of: from)
             if state != .online {
-                widgetLink?.disconnected()
+                if from == widgetPhoneId { widgetLink?.disconnected() }
                 // A fresh connection starts a fresh baseline, so a reconnect never
                 // replays changes that happened while the phone was away.
-                previous = nil
+                previous[from] = nil
                 // Open prompts and cards are sent again once the connection is ready.
-                prompts = []
-                confirms = []
+                prompts.removeAll { mine.contains($0.deviceId) }
+                confirms.removeAll { mine.contains($0.deviceId) }
             } else {
                 // A reconnect reads the settings again (changes may have been missed).
-                for deviceId in settings.keys { loadSettings(deviceId) }
-                askAboutRestoredSending()
+                for deviceId in settings.keys where mine.contains(deviceId) { loadSettings(deviceId) }
+                // The main connection also asks for computers no longer paired (they answer offline).
+                askAboutRestoredSending(mine, unpaired: from == widgetPhoneId)
             }
         case .roster(let desktops):
-            let fresh = diffRosters(previous, desktops)
-            previous = desktops
-            roster = desktops
-            widgets.update(widgetSnapshot(roster: desktops, paired: credential != nil))
+            guard let from else { return }
+            let fresh = diffRosters(previous[from], desktops)
+            previous[from] = desktops
+            rosters[from] = desktops
+            roster = mergedRoster()
+            widgets.update(widgetSnapshot(roster: roster, paired: !pairings.isEmpty))
             if !fresh.isEmpty {
                 events = Array((fresh.reversed() + events).prefix(maxEvents))
                 // The banner, sound and vibration only for the kinds the user keeps on.
@@ -168,8 +233,9 @@ final class AppModel {
             if isNew && ReplyReader.enabled { ReplyReader.shared.speak(reply.text) }
         case .settingsView(let view):
             // Only the key pinned at pairing, never one sent later.
-            let key = credential?.desktops.first { $0.deviceId == view.deviceId }?.signingKey
-            guard let key, let phoneId = credential?.phoneId, let opened = view.open(key: key, phoneId: phoneId) else {
+            let c = pairing(of: view.deviceId)
+            let key = c?.desktops.first { $0.deviceId == view.deviceId }?.signingKey
+            guard let key, let phoneId = c?.phoneId, let opened = view.open(key: key, phoneId: phoneId) else {
                 if settings[view.deviceId] == nil { unconfirmedSettings.insert(view.deviceId) }
                 return
             }
@@ -193,10 +259,12 @@ final class AppModel {
             takenRevs[deviceId] = max(takenRevs[deviceId] ?? .min, rev)
             settings[deviceId] = current.applying(items, rev: rev)
         case .widget(let text):
-            if let f = parseFrame(text) {
-                widgetLink?.receive(f)
-                widgetStateChanged()
-            }
+            guard let f = parseFrame(text), let from else { return }
+            noteSameAccount(f, from: from)
+            // Only the connection that carries the widget sync feeds it.
+            guard from == widgetPhoneId else { return }
+            widgetLink?.receive(f)
+            widgetStateChanged()
         case .dispatchStatuses(let reqId, let items):
             statusQueries[reqId] = nil
             for item in items {
@@ -220,25 +288,26 @@ final class AppModel {
             if let i = confirms.firstIndex(where: { $0.confirmId == card.confirmId }) { confirms[i] = card } else { confirms.append(card) }
         case .confirmCleared(_, let confirmId, let outcome):
             dropConfirm(confirmId, outcome: outcome)
-        case .revoked:
-            revoked = true
-            unpair()
+        case .revoked(let deviceId):
+            // That computer's pairing; without a computer named, this connection's own.
+            let gone = deviceId.map { d in pairings.filter { $0.desktops.contains { $0.deviceId == d } }.map(\.phoneId) } ?? from.map { [$0] } ?? []
+            removePairings(Set(gone), revoked: true)
         case .unpairAccepted:
             break // Only on the unpair sender's own connection.
         }
     }
 
-    /// Asks each computer about the messages still shown as sending since before the restart.
-    private func askAboutRestoredSending() {
+    /// Asks each of these computers about the messages still shown as sending since before the restart.
+    private func askAboutRestoredSending(_ devices: Set<String>, unpaired: Bool) {
         let waiting = sent.filter { restoredSending.contains($0.msgKey) && $0.state == .pending }
-        let byDevice = Dictionary(grouping: waiting) { String($0.paneKey.split(separator: "\u{0}", omittingEmptySubsequences: false).first ?? "") }
-        for (deviceId, messages) in byDevice {
+        let byDevice = Dictionary(grouping: waiting) { paneDevice($0.paneKey) }
+        for (deviceId, messages) in byDevice where devices.contains(deviceId) || (unpaired && pairing(of: deviceId) == nil) {
             let keys = messages.map(\.msgKey)
             for start in stride(from: 0, to: keys.count, by: maxStatusKeys) {
                 let chunk = Array(keys[start..<min(start + maxStatusKeys, keys.count)])
                 let reqId = newNonce()
                 statusQueries[reqId] = chunk
-                transport.dispatchStatus(reqId: reqId, deviceId: deviceId, msgKeys: chunk)
+                link(for: deviceId).dispatchStatus(reqId: reqId, deviceId: deviceId, msgKeys: chunk)
             }
         }
     }
@@ -253,9 +322,10 @@ final class AppModel {
     /// A pairing offer opened as a navide://pair link, waiting for the pairing screen.
     private(set) var linkedOffer: PairOffer?
 
-    /// The same offer a scan would give; ignored once paired or when it is not an offer.
+    /// The same offer a scan would give; ignored when it is not an offer. Once paired it
+    /// opens "Pair another computer", where the digits are still compared.
     func offerLink(_ url: URL) {
-        guard phase != .paired, let offer = parseOffer(url.absoluteString) else { return }
+        guard let offer = parseOffer(url.absoluteString) else { return }
         linkedOffer = offer
     }
 
@@ -272,7 +342,7 @@ final class AppModel {
     func loadSettings(_ deviceId: String) {
         let reqId = newNonce()
         settingsReads.insert(reqId)
-        transport.settings(.list(reqId: reqId, deviceId: deviceId), keys: nil)
+        link(for: deviceId).settings(.list(reqId: reqId, deviceId: deviceId), keys: nil)
     }
 
     private func sendSigned(_ request: SettingsRequest, key: String) {
@@ -285,7 +355,7 @@ final class AppModel {
         guard let keys = try? phoneKeys() else {
             return handle(.settingsResult(SettingsResult(reqId: request.reqId, state: "failed", reason: keyUnavailableReason)))
         }
-        transport.settings(request, keys: keys)
+        link(for: request.deviceId).settings(request, keys: keys)
     }
 
     func setSetting(_ deviceId: String, id: String, rowId: String = "", value: SettingValue) {
@@ -321,8 +391,8 @@ final class AppModel {
         shareKeys[reqId] = nil
         shareCards = shareCards.filter { $0.value != reqId }
         // A link only comes with a made link: done at once, or approved on a card.
-        if ["done", "approved"].contains(result.state), let sealed = result.sealed, let phoneId = credential?.phoneId,
-           let signingKey = credential?.desktops.first(where: { $0.deviceId == pending.deviceId })?.signingKey,
+        if ["done", "approved"].contains(result.state), let sealed = result.sealed, let c = pairing(of: pending.deviceId),
+           let phoneId = Optional(c.phoneId), let signingKey = c.desktops.first(where: { $0.deviceId == pending.deviceId })?.signingKey,
            let url = pending.key.open(sealed, reqId: reqId, phoneId: phoneId, deviceId: pending.deviceId, signingKey: signingKey) {
             shareLinks[settingKey(pending.deviceId, shareCreateAction)] = url
         }
@@ -371,30 +441,169 @@ final class AppModel {
         return try await transport.pair(offer: offer, keys: keys, deviceName: UIDevice.current.name)
     }
 
+    /// A new pairing joins the others. Paired again with a computer it already has, the new
+    /// pairing takes the old one's place and the old one is unpaired (that computer is told).
     func paired(_ c: Credential) {
-        store.saveCredential(c)
         revoked = false
-        credential = c
+        let computers = Set(c.desktops.map(\.deviceId))
+        let replaced = pairings.filter { $0.desktops.contains { computers.contains($0.deviceId) } }
+        if let i = pairings.firstIndex(where: { p in replaced.contains { $0.phoneId == p.phoneId } }) {
+            pairings[i] = c
+            pairings.removeAll { p in p.phoneId != c.phoneId && replaced.contains { $0.phoneId == p.phoneId } }
+        } else {
+            pairings.append(c)
+        }
+        store.savePairings(pairings)
+        for old in replaced {
+            forgetLink(old.phoneId)
+            tellUnpaired(old)
+        }
         phase = .paired
-        startWidgetLink(c)
-        transport.connect(c)
+        arrangeLinks()
     }
 
     /// The user unpairs this phone: every paired computer is told (signed by this phone's key),
     /// and the phone's data is cleared at once, online or not. Until the relay holds each notice
-    /// the phone keeps only the old credential and the signed frames, and sends them when it can.
+    /// the phone keeps only the old credentials and the signed frames, and sends them when it can.
     func unpairFromPhone() {
-        guard let c = credential else { return unpair() }
+        guard !pairings.isEmpty else { return unpair() }
         // The notices are signed when sent; checked here so a locked phone clears nothing yet.
         guard (try? phoneKeys()) != nil else {
             unpairFailed = true
             return
         }
         unpairFailed = false
+        let all = pairings
+        unpair()
+        for c in all { tellUnpaired(c) }
+    }
+
+    /// Keeps the notices for every computer of this old credential and sends them.
+    private func tellUnpaired(_ c: Credential) {
         let pending = PendingUnpair(credential: c)
         store.savePendingUnpairs(store.loadPendingUnpairs().filter { $0.credential.phoneId != c.phoneId } + [pending])
-        unpair()
         sendUnpair(pending)
+    }
+
+    // MARK: - Connections
+
+    /// The pairing to carry the sign-in and the widget sync: the first whose computer is on the
+    /// signed-in account or not yet known to be (protocol.md "Which connection carries it").
+    private func widgetCandidate() -> Credential? {
+        if let c = pairings.first(where: { $0.sameAccount != false }) { return c }
+        // None is: stay where it is rather than connect again for nothing.
+        return pairings.first { $0.phoneId == widgetPhoneId } ?? pairings.first
+    }
+
+    /// One connection per pairing: the main one for `widgetCandidate()`, one of its own for each other.
+    private func arrangeLinks() {
+        let want = widgetCandidate()
+        if want?.phoneId != widgetPhoneId {
+            if let old = widgetPhoneId { previous[old] = nil; linkStates[old] = nil }
+            stopWidgetLink()
+            if widgetPhoneId != nil { transport.disconnect() }
+            widgetPhoneId = want?.phoneId
+            if let want {
+                closeLink(want.phoneId)
+                previous[want.phoneId] = nil
+                startWidgetLink(want)
+                transport.connect(want)
+            }
+        }
+        for c in pairings where c.phoneId != widgetPhoneId && links[c.phoneId] == nil { openLink(c) }
+        let ids = Set(pairings.map(\.phoneId))
+        for id in Array(links.keys) where !ids.contains(id) || id == widgetPhoneId { closeLink(id) }
+    }
+
+    private func openLink(_ c: Credential) {
+        let id = c.phoneId, t = makeTransport()
+        let unsubscribe = t.subscribe { [weak self, weak t] event in
+            MainActor.assumeIsolated {
+                guard let self, let t, self.links[id]?.transport === t else { return }
+                self.handle(event, from: id)
+            }
+        }
+        links[id] = (t, unsubscribe)
+        t.connect(c)
+    }
+
+    private func closeLink(_ phoneId: String) {
+        guard let l = links.removeValue(forKey: phoneId) else { return }
+        l.unsubscribe()
+        l.transport.disconnect()
+        linkStates[phoneId] = nil
+    }
+
+    /// A pairing that is gone: its connection, roster and baseline.
+    private func forgetLink(_ phoneId: String) {
+        closeLink(phoneId)
+        linkStates[phoneId] = nil
+        rosters[phoneId] = nil
+        previous[phoneId] = nil
+    }
+
+    /// `mobile.ready` says, while signed in, whether this pairing's computer is on the signed-in
+    /// account. Kept per pairing; the widget sync moves to one that is, and a phone none of whose
+    /// computers is needs to pair another one.
+    private func noteSameAccount(_ f: JSONObject, from phoneId: String) {
+        guard str(f["type"]) == "mobile.ready", f["signedIn"] as? Bool == true, let same = f["sameAccount"] as? Bool,
+              let i = pairings.firstIndex(where: { $0.phoneId == phoneId }) else { return }
+        if pairings[i].sameAccount != same {
+            pairings[i].sameAccount = same
+            store.savePairings(pairings)
+        }
+        if pairings.allSatisfy({ $0.sameAccount == false }), let sync = widgetLink?.sync, !sync.store.needsAnotherComputer() {
+            sync.enterNeedsAnotherComputer()
+        }
+        arrangeLinks()
+    }
+
+    /// The user unpairs one computer: only its pairing goes, and that computer is told. The last
+    /// one is the same as unpairing the phone.
+    func unpairComputer(_ phoneId: String) {
+        guard let c = pairings.first(where: { $0.phoneId == phoneId }) else { return }
+        guard pairings.count > 1 else { return unpairFromPhone() }
+        guard (try? phoneKeys()) != nil else {
+            unpairFailed = true
+            return
+        }
+        unpairFailed = false
+        removePairings([phoneId], revoked: false)
+        tellUnpaired(c)
+    }
+
+    /// Computers removed this phone (`revoked`), or the user unpaired them: only their pairings go.
+    /// The last one removed, the app is unpaired as before, and the widgets say it needs to pair
+    /// another computer.
+    private func removePairings(_ ids: Set<String>, revoked byComputer: Bool) {
+        guard !ids.isEmpty else { return }
+        let left = pairings.filter { !ids.contains($0.phoneId) }
+        guard !left.isEmpty else {
+            revoked = true
+            widgetLink?.sync.enterNeedsAnotherComputer()
+            return unpair()
+        }
+        let removed = pairings.filter { ids.contains($0.phoneId) }.flatMap(\.desktops)
+        let gone = Set(removed.map(\.deviceId))
+        if byComputer { revokedComputers += removed.map(\.deviceName) }
+        pairings = left
+        store.savePairings(left)
+        for id in ids { forgetLink(id) }
+        arrangeLinks()
+        roster = mergedRoster()
+        widgets.update(widgetSnapshot(roster: roster, paired: true))
+        events.removeAll { gone.contains(paneDevice($0.paneKey)) }
+        if let l = latest, gone.contains(paneDevice(l.paneKey)) { latest = nil }
+        sent.removeAll { gone.contains(paneDevice($0.paneKey)) }
+        replies.removeAll { gone.contains($0.deviceId) }
+        saveConversation()
+        prompts.removeAll { gone.contains($0.deviceId) }
+        confirms.removeAll { gone.contains($0.deviceId) }
+        for d in gone {
+            settings[d] = nil
+            unconfirmedSettings.remove(d)
+            takenRevs[d] = nil
+        }
     }
 
     /// Opens a connection of its own with the old credential (a new pairing may use the main one)
@@ -455,10 +664,16 @@ final class AppModel {
         s.transport.disconnect()
     }
 
-    /// Signed in to or out of Navide Cloud: connect again so `mobile.hello` carries it.
+    /// Signed in to or out of Navide Cloud: connect again so `mobile.hello` carries it. Which
+    /// computers are on the account is asked again, from the first pairing on.
     func cloudSignInChanged() {
         widgetStateChanged()
-        guard let c = credential else { return }
+        guard !pairings.isEmpty else { return }
+        for i in pairings.indices { pairings[i].sameAccount = nil }
+        store.savePairings(pairings)
+        let before = widgetPhoneId
+        arrangeLinks()
+        guard widgetPhoneId == before, let c = pairings.first(where: { $0.phoneId == before }) else { return }
         transport.disconnect()
         transport.connect(c)
     }
@@ -472,10 +687,16 @@ final class AppModel {
     }
 
     private func startWidgetLink(_ c: Credential) {
-        let keys = try? phoneKeys(), store = store
-        let sync = AgentWidgetSync(phoneId: c.phoneId, desktops: { [weak self] in self?.credential?.desktops ?? [] },
+        let keys = try? phoneKeys(), store = store, phoneId = c.phoneId
+        // Every computer pinned at pairing; K is asked of this connection's own computer first.
+        let sync = AgentWidgetSync(phoneId: phoneId, desktops: { [weak self] in
+                                       guard let self else { return [] }
+                                       return self.pairings.filter { $0.phoneId == phoneId }.flatMap(\.desktops)
+                                           + self.pairings.filter { $0.phoneId != phoneId }.flatMap(\.desktops)
+                                   },
                                    sign: { keys?.sign($0) ?? "" }, exchangeKey: store.loadOrCreateWidgetExchangeKey(),
-                                   loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) })
+                                   loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) },
+                                   clearKey: { store.clearWidgetKey() })
         sync.changed = { [weak self] in
             WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind)
             self?.widgetStateChanged()
@@ -489,16 +710,25 @@ final class AppModel {
         }
     }
 
-    func unpair() {
+    private func stopWidgetLink() {
         widgetTimer?.invalidate()
         widgetTimer = nil
         widgetLink = nil
+    }
+
+    func unpair() {
+        stopWidgetLink()
         transport.disconnect()
+        for id in Array(links.keys) { closeLink(id) }
         store.clearCredential()
         // A phone that pairs again comes back with a new widget key-exchange key.
         store.clearWidgetExchangeKey()
-        previous = nil
-        credential = nil
+        widgetPhoneId = nil
+        revokedComputers = []
+        linkStates = [:]
+        rosters = [:]
+        previous = [:]
+        pairings = []
         roster = []
         events = []
         latest = nil
@@ -520,7 +750,17 @@ final class AppModel {
         widgets.update(.unpaired)
     }
 
-    func resume() { transport.resume() }
+    #if DEBUG
+    /// Debug only: show that computer as having removed this phone.
+    func debugRevoked(_ name: String) { revokedComputers.append(name) }
+    #endif
+
+    func resume() {
+        // Locked at launch: the pairings are read now.
+        if phase == .loading { loadPairings() }
+        transport.resume()
+        for l in links.values { l.transport.resume() }
+    }
 
     func dismissLatest() { latest = nil }
 
@@ -536,7 +776,7 @@ final class AppModel {
             handle(.dispatch(msgKey: msgKey, state: .failed, reason: keyUnavailableReason))
             return
         }
-        transport.dispatch(
+        link(for: deviceId).dispatch(
             DispatchRequest(msgKey: msgKey, deviceId: deviceId, workspace: pane.workspace, paneName: pane.name, text: text, mode: mode),
             keys: keys
         )
@@ -551,8 +791,13 @@ final class AppModel {
             answers[prompt.promptId] = AnswerStatus(state: .failed, reason: keyUnavailableReason)
             return
         }
-        transport.answer(AnswerRequest(deviceId: prompt.deviceId, promptId: prompt.promptId, answer: choice, digest: prompt.digest), keys: keys)
+        link(for: prompt.deviceId).answer(AnswerRequest(deviceId: prompt.deviceId, promptId: prompt.promptId, answer: choice, digest: prompt.digest), keys: keys)
     }
+}
+
+/// The computer a pane key belongs to.
+func paneDevice(_ paneKey: String) -> String {
+    String(paneKey.split(separator: "\u{0}", omittingEmptySubsequences: false).first ?? "")
 }
 
 /// Where a setting's (or an action's) last result is kept.

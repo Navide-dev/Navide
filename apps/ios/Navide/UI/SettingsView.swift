@@ -5,6 +5,13 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(CloudAccount.self) private var cloud
     @State private var signingIn = false
+    #if DEBUG
+    private static let hidesDemoRevoke = LaunchOptions.hideDemoRevoke
+    #else
+    private static let hidesDemoRevoke = false
+    #endif
+    /// The pairing whose "Unpair" was pressed, waiting for the user to confirm.
+    @State private var unpairing: Credential?
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
     @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
     @AppStorage(TextSize.storageKey) private var textSize: TextSize = .system
@@ -16,7 +23,8 @@ struct SettingsView: View {
     #endif
 
     var body: some View {
-        let desktops = model.credential?.desktops ?? []
+        let desktops = model.desktops
+        ScrollViewReader { proxy in
         List {
             if model.demo != nil {
                 Section { } footer: { Text(L("settings_demoMode")) }
@@ -72,29 +80,57 @@ struct SettingsView: View {
                     } else if model.unconfirmedSettings.contains(d.deviceId) {
                         Text(L("settings_unconfirmed")).foregroundStyle(.secondary)
                     } else {
-                        Text(model.connection == .online ? L("settings_loading") : L("settings_offline"))
+                        Text(model.isOnline(d.deviceId) ? L("settings_loading") : L("settings_offline"))
                             .foregroundStyle(.secondary)
                     }
                 }
             }
             Section {
-                ForEach(desktops, id: \.deviceId) { d in
-                    Text(d.deviceName).font(.body.weight(.semibold))
+                ForEach(model.revokedComputers.indices, id: \.self) { i in
+                    Text(L("settings_revokedOne", model.revokedComputers[i]))
+                        .font(.subheadline)
+                        .listRowBackground(NavideColor.accent.opacity(0.12))
+                }
+                ForEach(model.pairings, id: \.phoneId) { c in
+                    ForEach(c.desktops, id: \.deviceId) { d in
+                        HStack {
+                            Text(d.deviceName).font(.body.weight(.semibold))
+                            if model.pairings.count > 1 {
+                                Spacer()
+                                Button(L("settings_unpairOne")) { unpairing = c }
+                                    .buttonStyle(.borderless)
+                                    .foregroundStyle(NavideColor.danger)
+                            }
+                        }
+                    }
+                }
+                NavigationLink(value: SettingsRoute.pairAnother) {
+                    Label(L("settings_pairAnother"), systemImage: "plus")
                 }
             } header: {
                 Text(L("settings_pairedWith"))
             }
+            .id("paired")
             Section {
-                Button(L("settings_unpair"), role: .destructive) { model.unpairFromPhone() }
+                Button(L(model.pairings.count > 1 ? "settings_unpairAll" : "settings_unpair"), role: .destructive) { model.unpairFromPhone() }
                 if model.unpairFailed {
                     Text(L("pane_reason_key_unavailable")).font(.footnote).foregroundStyle(NavideColor.danger)
                 }
-                if let demo = model.demo {
+                if let demo = model.demo, !Self.hidesDemoRevoke {
                     Button(L("settings_demoRevoke")) { demo.simulateRevoke() }
                 }
             } footer: {
                 Text(L("settings_version", (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""))
             }
+        }
+        #if DEBUG
+        .task {
+            guard LaunchOptions.settingsPaired else { return }
+            try? await Task.sleep(for: .seconds(1))
+            proxy.scrollTo("paired", anchor: .top)
+            if let name = LaunchOptions.unpairOneAsk { unpairing = model.pairings.first { $0.desktops.first?.deviceName == name } }
+        }
+        #endif
         }
         .navigationTitle(L("tabs_settings"))
         .sheet(isPresented: $signingIn) { CloudSignInView() }
@@ -105,10 +141,17 @@ struct SettingsView: View {
             if LaunchOptions.cloudScreen == "signin" { signingIn = true }
         }
         #endif
-        .onChange(of: model.connection) { _, _ in loadMissing() }
+        .alert(L("settings_unpairOne_confirmTitle", unpairing?.desktops.first?.deviceName ?? ""),
+               isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }), presenting: unpairing) { c in
+            Button(L("settings_unpairOne_confirm"), role: .destructive) { model.unpairComputer(c.phoneId) }
+            Button(L("pairing_cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L("settings_unpairOne_confirmMessage"))
+        }
+        .onChange(of: model.linkStates) { _, _ in loadMissing() }
         #if DEBUG
         .onChange(of: model.settings.isEmpty) { _, empty in
-            guard !empty, let d = model.credential?.desktops.first?.deviceId else { return }
+            guard !empty, let d = model.desktops.first?.deviceId else { return }
             if let set = LaunchOptions.demoSet, model.demo != nil {
                 let parts = set.split(separator: "=", maxSplits: 1).map(String.init)
                 if parts.count == 2, let n = Int64(parts[1]) { model.setSetting(d, id: parts[0], value: .int(n)) }
@@ -128,7 +171,7 @@ struct SettingsView: View {
             if LaunchOptions.demoReject, let card = model.confirms.first { model.answerConfirm(card, .reject) }
         }
         .navigationDestination(isPresented: Binding(get: { debugSection != nil }, set: { if !$0 { debugSection = nil } })) {
-            if let d = model.credential?.desktops.first?.deviceId, let s = debugSection {
+            if let d = model.desktops.first?.deviceId, let s = debugSection {
                 SettingsSectionView(deviceId: d, sectionId: s, openList: LaunchOptions.settingsList)
             }
         }
@@ -137,8 +180,7 @@ struct SettingsView: View {
 
     /// Asks each computer for its settings the first time they are needed.
     private func loadMissing() {
-        guard model.connection == .online else { return }
-        for d in model.credential?.desktops ?? [] where model.settings[d.deviceId] == nil {
+        for d in model.desktops where model.settings[d.deviceId] == nil && model.isOnline(d.deviceId) {
             model.loadSettings(d.deviceId)
         }
     }

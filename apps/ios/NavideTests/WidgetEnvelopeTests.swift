@@ -97,6 +97,7 @@ final class WidgetEnvelopeTests: XCTestCase {
     private let computer = FakeComputer()
     private let phoneSeed = randomBytes(32)
     private var savedKey: HeldWidgetKey?
+    private var keyCleared = false
     private let exchange = Curve25519.KeyAgreement.PrivateKey()
     private var xpub: String { toBase64Url(Array(exchange.publicKey.rawRepresentation)) }
 
@@ -116,7 +117,8 @@ final class WidgetEnvelopeTests: XCTestCase {
         let paired = desktops ?? [computer.desktop], seed = phoneSeed
         return AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: "phone-1", desktops: { paired },
                                sign: { toBase64Url(Ed25519.sign(seed: seed, message: $0)) }, exchangeKey: exchange,
-                               loadKey: { key }, saveKey: { [weak self] in self?.savedKey = $0 }, now: now)
+                               loadKey: { key }, saveKey: { [weak self] in self?.savedKey = $0 },
+                               clearKey: { [weak self] in self?.keyCleared = true }, now: now)
     }
 
     private func held(_ s: AgentWidgetSync) -> [String] { HeldAgentWidget.all(s.store).map(\.id).sorted() }
@@ -384,6 +386,94 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertEqual(held(s), ["build-status"])
         XCTAssertEqual(s.store.meta("build-status")?.updatedAt, 2)
         XCTAssertEqual(s.state.dataKey?.ke, 2)
+    }
+
+    /// A phone left out of a removal rotation: a newer grant, a new account key, signed by no pinned computer.
+    private func leftOut() throws -> AgentWidgetSync {
+        let s = sync(key: heldKey)
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status")),
+        ]])
+        XCTAssertEqual(held(s), ["build-status"])
+        return s
+    }
+
+    func testAGrantNoPinnedComputerSignedForANewAccountKeyNeedsAnotherComputer() throws {
+        let s = try leftOut()
+        let revs = s.state.revs
+        XCTAssertFalse(revs.isEmpty)
+        var other = computer.rotated()
+        other.deviceId = "dev-9"
+        other.seed = randomBytes(32)
+        other.accountSeed = randomBytes(32)
+        XCTAssertTrue(s.handle(other.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertEqual(s.status, .needsAnotherComputer)
+        XCTAssertTrue(s.store.needsAnotherComputer())
+        XCTAssertNil(s.ke)
+        XCTAssertTrue(keyCleared)
+        XCTAssertEqual(held(s), [])
+        XCTAssertEqual(s.state.resetNext, true)
+        XCTAssertEqual(s.state.cursor, 0)
+        XCTAssertTrue(s.state.values.isEmpty)
+        // Kept: the newest rev seen per widget, so an older envelope is still ignored after pairing again.
+        XCTAssertEqual(s.state.revs, revs)
+    }
+
+    func testAPinnedComputersDeviceIdOnAGrantItDidNotSignProvesNothing() throws {
+        let s = try leftOut()
+        // The relay names the pinned computer, but neither signature is that computer's.
+        var spoofed = computer.rotated()
+        spoofed.seed = randomBytes(32)
+        spoofed.accountSeed = randomBytes(32)
+        XCTAssertEqual(spoofed.deviceId, computer.deviceId)
+        XCTAssertTrue(s.handle(spoofed.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertTrue(s.store.needsAnotherComputer())
+        XCTAssertEqual(held(s), [])
+    }
+
+    func testANewAccountKeyFromAPinnedComputerIsRefusedButIsNotLeftOut() throws {
+        let s = try leftOut()
+        var r = computer.rotated()
+        r.accountSeed = randomBytes(32)
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        XCTAssertFalse(keyCleared)
+        XCTAssertEqual(s.ke, 1)
+        XCTAssertEqual(held(s), ["build-status"])
+    }
+
+    func testPairingAnotherComputerAndCatchingUpEndsNeedingAnotherComputer() throws {
+        let s = sync()
+        s.enterNeedsAnotherComputer()
+        XCTAssertEqual(s.status, .needsAnotherComputer)
+        let request = try XCTUnwrap(s.start().first)
+        let out = s.handle(computer.grant(request, phoneId: "phone-1"))
+        let ask = try XCTUnwrap(out.first { str($0["type"]) == "mobile.widgets.sync" })
+        XCTAssertEqual(ask["reset"] as? Bool, true)
+        _ = s.handle(["type": "mobile.widgets", "cursor": 3, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status")),
+        ]])
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        XCTAssertEqual(held(s), ["build-status"])
+    }
+
+    func testAfterNeedingAnotherComputerAnOlderEnvelopeIsStillIgnoredAndANewerOneShows() throws {
+        let s = sync()
+        let first = try XCTUnwrap(s.start().first)
+        _ = s.handle(computer.grant(first, phoneId: "phone-1"))
+        let body = try fixture("build-status")
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 5, body: body)]])
+        XCTAssertEqual(held(s), ["build-status"])
+
+        s.enterNeedsAnotherComputer()
+        XCTAssertEqual(held(s), [])
+        // Paired with the same computer again.
+        let again = try XCTUnwrap(s.start().first)
+        _ = s.handle(computer.grant(again, phoneId: "phone-1"))
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 3, body: body)]])
+        XCTAssertEqual(held(s), [])
+        _ = s.handle(["type": "mobile.widgets", "cursor": 3, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 7, body: body)]])
+        XCTAssertEqual(held(s), ["build-status"])
     }
 
     func testRotationGrantsThatDoNotCheckOutAreRefused() throws {

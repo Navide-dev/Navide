@@ -332,7 +332,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(conversationStore.load(), ConversationStore.Saved(sent: [], replies: []))
     }
 
-    func testAPairLinkStartsPairingOnlyWhileUnpaired() async throws {
+    func testAPairLinkStartsPairingAndOncePairedPairsAnotherComputer() async throws {
         let model = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         model.offerLink(try XCTUnwrap(URL(string: "https://example.com/pair")))
         XCTAssertNil(model.linkedOffer)
@@ -345,7 +345,7 @@ final class AppModelTests: XCTestCase {
 
         model.paired(try await model.startPairing(mockOffer).approved())
         model.offerLink(link)
-        XCTAssertNil(model.linkedOffer)
+        XCTAssertEqual(model.linkedOffer?.desktopId, "desk")
     }
 
     /// Records status questions and lets the test answer them.
@@ -353,14 +353,20 @@ final class AppModelTests: XCTestCase {
         var listener: ((TransportEvent) -> Void)?
         var asked: [(reqId: String, deviceId: String, msgKeys: [String])] = []
         func pair(offer: PairOffer, keys: PhoneKeys, deviceName: String) async throws -> PairSession { throw PairErrorCode.network }
-        func connect(_ credential: Credential) { connectedWith = credential }
+        func connect(_ credential: Credential) { connectedWith = credential; connects += 1 }
         func disconnect() { disconnected = true }
+        var connects = 0
         func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { self.listener = listener; return {} }
         func resume() {}
-        func dispatch(_ request: DispatchRequest, keys: PhoneKeys) {}
-        func answer(_ request: AnswerRequest, keys: PhoneKeys) {}
+        var dispatched: [String] = []
+        func dispatch(_ request: DispatchRequest, keys: PhoneKeys) { dispatched.append(request.deviceId) }
+        var answered: [String] = []
+        func answer(_ request: AnswerRequest, keys: PhoneKeys) { answered.append(request.deviceId) }
         var reads: [String] = []
-        func settings(_ request: SettingsRequest, keys: PhoneKeys?) { if case .list(let reqId, _) = request { reads.append(reqId) } }
+        var readFrom: [String] = []
+        func settings(_ request: SettingsRequest, keys: PhoneKeys?) {
+            if case .list(let reqId, let deviceId) = request { reads.append(reqId); readFrom.append(deviceId) }
+        }
         func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) { asked.append((reqId, deviceId, msgKeys)) }
         var connectedWith: Credential?
         var disconnected = false
@@ -471,7 +477,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(senders.compactMap(\.connectedWith?.phoneId), ["pa", "pb"])
 
         // The relay closes B's session as unpaired: B is done, A is kept.
-        senders[1].listener?(.revoked)
+        senders[1].listener?(.revoked(deviceId: nil))
         XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["pa"])
         XCTAssertTrue(senders[1].disconnected)
         XCTAssertFalse(senders[0].disconnected)
@@ -563,5 +569,193 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(t.asked.flatMap(\.msgKeys).contains("m0"))
         XCTAssertFalse(t.asked.flatMap(\.msgKeys).contains("x"))
     }
-}
 
+    // MARK: - More than one computer
+
+    private func pairing(_ n: String, sameAccount: Bool? = nil) -> Credential {
+        var c = Credential(phoneId: "phone-" + n, token: "fake-" + n, desktops: [PairedDesktop(deviceId: "d" + n, deviceName: "Desk " + n, signingKey: "k" + n)])
+        c.sameAccount = sameAccount
+        return c
+    }
+
+    private func prompt(_ deviceId: String, _ promptId: String) -> Prompt {
+        Prompt(deviceId: deviceId, workspace: "w", paneName: "p", promptId: promptId, kind: .question, title: "t", body: "",
+               options: [], allowText: true, multiSelect: false, allowKeys: false)
+    }
+
+    private func roster(_ n: String, _ status: String = "running") -> [DesktopRoster] {
+        [DesktopRoster(deviceId: "d" + n, deviceName: "Desk " + n, panes: [PaneSummary(name: "p" + n, agentKey: "claude", status: status, awaitingKind: nil, workspace: "w")],
+                       mobileProtocol: phoneMobileProtocol)]
+    }
+
+    /// A model with these pairings stored: the main connection and the ones it opened.
+    private func multi(_ stored: [Credential]) -> (AppModel, StatusTransport, () -> [StatusTransport]) {
+        store.savePairings(stored)
+        var made: [StatusTransport] = []
+        let main = StatusTransport()
+        let model = AppModel(transport: main, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore,
+                             makeTransport: { let t = StatusTransport(); made.append(t); return t })
+        return (model, main, { made })
+    }
+
+    func testOnePairingIsOneConnectionAsBefore() {
+        let (model, main, made) = multi([pairing("1")])
+        XCTAssertEqual(model.pairings.count, 1)
+        XCTAssertEqual(main.connectedWith?.phoneId, "phone-1")
+        XCTAssertTrue(made().isEmpty)
+    }
+
+    func testPairingAnotherComputerAddsAConnectionAndLeavesTheFirstAlone() throws {
+        let (model, main, made) = multi([pairing("1")])
+        model.paired(pairing("2"))
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1", "phone-2"])
+        XCTAssertEqual(store.loadPairings(), .found([pairing("1"), pairing("2")]))
+        XCTAssertEqual(main.connects, 1)
+        XCTAssertFalse(main.disconnected)
+        XCTAssertEqual(made().count, 1)
+        XCTAssertEqual(made().first?.connectedWith?.phoneId, "phone-2")
+        XCTAssertEqual(model.desktops.map(\.deviceId), ["d1", "d2"])
+    }
+
+    func testEachComputerIsReachedOverItsOwnConnection() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.state(.online))
+        second.listener?(.state(.online))
+        main.listener?(.roster(roster("1")))
+        second.listener?(.roster(roster("2")))
+        let pane2 = try XCTUnwrap(model.roster.first { $0.deviceId == "d2" }?.panes.first)
+        model.send(deviceId: "d2", pane: pane2, text: "hi", mode: .queue)
+        model.answer(prompt("d2", "q"), .text("yes"))
+        model.loadSettings("d2")
+        model.loadSettings("d1")
+        XCTAssertEqual(second.dispatched, ["d2"])
+        XCTAssertEqual(second.answered, ["d2"])
+        XCTAssertEqual(second.readFrom, ["d2"])
+        XCTAssertEqual(main.readFrom, ["d1"])
+        XCTAssertTrue(main.dispatched.isEmpty)
+    }
+
+    func testTheRostersAreMergedEachComputerOnce() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.roster(roster("1")))
+        second.listener?(.roster(roster("2") + roster("1")))
+        XCTAssertEqual(model.roster.map(\.deviceId), ["d1", "d2"])
+    }
+
+    func testALostConnectionTouchesOnlyItsComputer() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.state(.online))
+        second.listener?(.state(.online))
+        second.listener?(.promptOpened(prompt("d2", "q2")))
+        main.listener?(.promptOpened(prompt("d1", "q1")))
+        second.listener?(.state(.reconnecting))
+        XCTAssertEqual(model.connection, .online)
+        XCTAssertTrue(model.isOnline("d1"))
+        XCTAssertFalse(model.isOnline("d2"))
+        XCTAssertEqual(model.prompts.map(\.promptId), ["q1"])
+    }
+
+    func testAComputerThatRemovesThePhoneTakesOnlyItsPairing() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2"), pairing("3")])
+        let links = made()
+        // Named by the relay on any connection: that computer's pairing.
+        links[0].listener?(.revoked(deviceId: "d3"))
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1", "phone-2"])
+        XCTAssertTrue(links[1].disconnected)
+        XCTAssertEqual(model.revokedComputers, ["Desk 3"])
+        // A connection's own credential refused (4401): that one.
+        links[0].listener?(.revoked(deviceId: nil))
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1"])
+        XCTAssertEqual(store.loadPairings(), .found([pairing("1")]))
+        XCTAssertEqual(model.revokedComputers, ["Desk 3", "Desk 2"])
+        XCTAssertEqual(model.phase, .paired)
+        XCTAssertFalse(model.revoked)
+        XCTAssertFalse(main.disconnected)
+    }
+
+    func testTheLastComputerRemovingThePhoneNeedsAnotherComputer() {
+        let widgets = AgentWidgetStore()
+        defer { widgets.saveNeedsAnotherComputer(false) }
+        widgets.saveNeedsAnotherComputer(false)
+        let (model, main, _) = multi([pairing("1")])
+        main.listener?(.revoked(deviceId: nil))
+        XCTAssertEqual(model.phase, .unpaired)
+        XCTAssertTrue(model.revoked)
+        XCTAssertTrue(widgets.needsAnotherComputer())
+        XCTAssertEqual(store.loadPairings(), .none)
+    }
+
+    func testUnpairingTheFirstOfTwoComputersByThePhoneNeedsNoOtherComputer() {
+        let widgets = AgentWidgetStore()
+        defer { widgets.saveNeedsAnotherComputer(false) }
+        widgets.saveNeedsAnotherComputer(false)
+        let (model, _, _) = multi([pairing("1"), pairing("2")])
+        model.unpairFromPhone()
+        XCTAssertEqual(model.phase, .unpaired)
+        XCTAssertFalse(widgets.needsAnotherComputer())
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-1", "phone-2"])
+    }
+
+    func testUnpairingOneComputerTellsItAndKeepsTheOthers() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        let second = try XCTUnwrap(made().first)
+        model.unpairComputer("phone-2")
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1"])
+        XCTAssertTrue(second.disconnected)
+        XCTAssertFalse(main.disconnected)
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-2"])
+        XCTAssertTrue(model.revokedComputers.isEmpty)
+        XCTAssertFalse(model.revoked)
+        // The last one: the phone is unpaired as before.
+        model.unpairComputer("phone-1")
+        XCTAssertEqual(model.phase, .unpaired)
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-2", "phone-1"])
+    }
+
+    func testPairingTheSameComputerAgainReplacesTheOldPairingAndUnpairsIt() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        var again = pairing("1")
+        again = Credential(phoneId: "phone-1b", token: "fake-" + "1b", desktops: again.desktops)
+        model.paired(again)
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1b", "phone-2"])
+        XCTAssertEqual(model.desktops.map(\.deviceId), ["d1", "d2"])
+        XCTAssertEqual(main.connectedWith?.phoneId, "phone-1b")
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-1"])
+        XCTAssertEqual(made().first?.connectedWith?.phoneId, "phone-2")
+    }
+
+    func testTheSignInMovesToAComputerOnTheSignedInAccount() throws {
+        let widgets = AgentWidgetStore()
+        defer { widgets.saveNeedsAnotherComputer(false) }
+        widgets.saveNeedsAnotherComputer(false)
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        XCTAssertEqual(model.widgetPhoneId, "phone-1")
+        main.listener?(.widget(#"{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":false}"#))
+        // The main connection now carries the second pairing; the first gets one of its own.
+        XCTAssertEqual(model.widgetPhoneId, "phone-2")
+        XCTAssertEqual(main.connectedWith?.phoneId, "phone-2")
+        XCTAssertEqual(made().last?.connectedWith?.phoneId, "phone-1")
+        if case .found(let all) = store.loadPairings() { XCTAssertEqual(all.map(\.sameAccount), [false, nil]) } else { XCTFail("not stored") }
+        XCTAssertFalse(widgets.needsAnotherComputer())
+        // Neither is: the phone needs to pair another computer, and stays where it is.
+        main.listener?(.widget(#"{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":false}"#))
+        XCTAssertTrue(widgets.needsAnotherComputer())
+        XCTAssertEqual(model.widgetPhoneId, "phone-2")
+    }
+
+    func testALockedKeychainLeavesTheAppLoadingAndWritesNothing() {
+        struct Locked: KeychainBackend {
+            func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus { errSecInteractionNotAllowed }
+            func add(_ attributes: [String: Any]) -> OSStatus { XCTFail("written while locked"); return errSecInteractionNotAllowed }
+            func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus { XCTFail("written while locked"); return errSecInteractionNotAllowed }
+            func delete(_ query: [String: Any]) -> OSStatus { XCTFail("deleted while locked"); return errSecInteractionNotAllowed }
+        }
+        let model = AppModel(transport: StatusTransport(), store: SecureStore(service: "s", keychain: Locked()),
+                             widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        XCTAssertEqual(model.phase, .loading)
+        XCTAssertTrue(model.pairings.isEmpty)
+    }
+}

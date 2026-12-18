@@ -109,6 +109,8 @@ final class PairingCryptoTests: XCTestCase {
         XCTAssertEqual(pairErrorCode("rate_limited", accepted: false), .rateLimited)
         XCTAssertEqual(pairErrorCode("invalid_code", accepted: false), .invalidCode)
         XCTAssertEqual(pairErrorCode("desktop_offline", accepted: false), .desktopOffline)
+        XCTAssertEqual(pairErrorCode("phone_limit", accepted: false), .phoneLimit)
+        XCTAssertEqual(pairErrorCode("phone_limit", accepted: true), .phoneLimit)
         XCTAssertEqual(pairErrorCode("something_new", accepted: false), .network)
         XCTAssertEqual(pairErrorCode("expired", accepted: false), .expired)
         XCTAssertEqual(pairErrorCode("expired", accepted: true), .timedOut)

@@ -17,6 +17,23 @@ struct SystemKeychain: KeychainBackend {
     func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
 }
 
+/// What the Keychain holds of this phone's pairings.
+enum PairingsRead: Equatable {
+    case found([Credential])
+    case none
+    /// Could not be read now (for example the phone is locked).
+    case failed
+}
+
+/// The stored shape of the pairings (protocol: one item, `pairings` for all but the first).
+private struct StoredPairings: Codable {
+    let phoneId: String
+    let token: String
+    let desktops: [PairedDesktop]
+    var sameAccount: Bool?
+    var pairings: [Credential]?
+}
+
 /// The phone key could not be read or stored right now (for example the phone
 /// is locked). Nothing was changed; the user can try again.
 struct KeyUnavailable: Error, Equatable {
@@ -71,17 +88,38 @@ struct SecureStore {
         }
     }
 
-    func loadCredential() -> Credential? {
-        guard case .found(let raw) = read(Self.credentialKey) else { return nil }
-        return try? JSONDecoder().decode(Credential.self, from: Data(raw))
+    /// Every pairing, in the order made. `.failed` when the Keychain cannot be read now (the phone
+    /// is locked): that is not "unpaired", and nothing may be written back over what it holds.
+    func loadPairings() -> PairingsRead {
+        switch read(Self.credentialKey) {
+        case .notFound: return .none
+        case .failed: return .failed
+        case .found(let raw):
+            guard let s = try? JSONDecoder().decode(StoredPairings.self, from: Data(raw)) else { return .none }
+            return .found([Credential(phoneId: s.phoneId, token: s.token, desktops: s.desktops, sameAccount: s.sameAccount)] + (s.pairings ?? []))
+        }
     }
 
-    func saveCredential(_ credential: Credential) {
-        guard let data = try? JSONEncoder().encode(credential) else { return }
+    /// One item for every pairing, so each write is whole: the first pairing's fields at the
+    /// top (as when there was only one), the others in `pairings`. None left removes the item.
+    func savePairings(_ all: [Credential]) {
+        guard let first = all.first else { return clearCredential() }
+        let s = StoredPairings(phoneId: first.phoneId, token: first.token, desktops: first.desktops, sameAccount: first.sameAccount,
+                               pairings: all.count > 1 ? Array(all.dropFirst()) : nil)
+        guard let data = try? JSONEncoder().encode(s) else { return }
         _ = write(Self.credentialKey, [UInt8](data))
     }
 
-    /// Used on unpair and when a desktop removes this phone. The phone key stays.
+    /// The first pairing; nil when there is none or it cannot be read.
+    func loadCredential() -> Credential? {
+        guard case .found(let all) = loadPairings() else { return nil }
+        return all.first
+    }
+
+    /// Stores `credential` as the only pairing.
+    func saveCredential(_ credential: Credential) { savePairings([credential]) }
+
+    /// Used on unpairing the last computer and when it removes this phone. The phone key stays.
     func clearCredential() { _ = keychain.delete(base(Self.credentialKey)) }
 
     /// Unpair notices not yet held by the relay, one entry per old credential (each computer

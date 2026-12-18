@@ -30,6 +30,43 @@ final class SecureStoreTests: XCTestCase {
         XCTAssertEqual(try store.loadOrCreateKeys().publicKey, key)
     }
 
+    func testEveryPairingIsKeptInTheOneItemTheFirstAtTheTop() throws {
+        let fake = FakeKeychain()
+        let s = SecureStore(service: "s", keychain: fake)
+        let a = Credential(phoneId: "phone-" + "a", token: "fake-" + "a", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k1")])
+        var b = Credential(phoneId: "phone-" + "b", token: "fake-" + "b", desktops: [PairedDesktop(deviceId: "d2", deviceName: "B", signingKey: "k2")])
+        b.sameAccount = false
+        s.savePairings([a, b])
+        XCTAssertEqual(s.loadPairings(), .found([a, b]))
+        XCTAssertEqual(fake.items.count, 1)
+        let top = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(fake.items["navide.phone.credential"])) as? [String: Any])
+        XCTAssertEqual(top["phoneId"] as? String, "phone-a")
+        XCTAssertEqual((top["pairings"] as? [[String: Any]])?.map { $0["phoneId"] as? String }, ["phone-b"])
+        // One left: stored as before, without `pairings`; none left removes the item.
+        s.savePairings([b])
+        XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(fake.items["navide.phone.credential"])) as? [String: Any])["pairings"])
+        XCTAssertEqual(s.loadPairings(), .found([b]))
+        s.savePairings([])
+        XCTAssertEqual(s.loadPairings(), .none)
+    }
+
+    func testAnItemFromBeforeMorePairingsReadsAsOne() throws {
+        let fake = FakeKeychain()
+        let s = SecureStore(service: "s", keychain: fake)
+        let old = Credential(phoneId: "phone-" + "a", token: "fake-" + "a", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k1")])
+        fake.items["navide.phone.credential"] = try JSONEncoder().encode(old)
+        XCTAssertEqual(s.loadPairings(), .found([old]))
+    }
+
+    func testALockedKeychainIsNotReadAsUnpaired() {
+        let fake = FakeKeychain()
+        let s = SecureStore(service: "s", keychain: fake)
+        fake.items["navide.phone.credential"] = Data("{}".utf8)
+        fake.readStatus = errSecInteractionNotAllowed
+        XCTAssertEqual(s.loadPairings(), .failed)
+        XCTAssertEqual(fake.adds + fake.updates + fake.deletes, 0)
+    }
+
     func testDescriptionsNeverPrintSecrets() {
         let c = Credential(phoneId: "p", token: "fake-" + "token", desktops: [])
         XCTAssertFalse(String(describing: c).contains("token"))

@@ -20,16 +20,22 @@ struct NavideApp: App {
         if LaunchOptions.demoStep > 0, let mock = transport as? MockTransport { mock.stepSeconds = LaunchOptions.demoStep }
         if let p = LaunchOptions.demoDesktopProtocol, let mock = transport as? MockTransport { mock.desktopProtocol = Int(p) }
         if LaunchOptions.demoPaired, transport is MockTransport {
-            store.saveCredential(Credential(
+            var demo = [Credential(
                 phoneId: "mock-phone",
                 token: "mock",
                 desktops: [PairedDesktop(deviceId: mockOffer.desktopId, deviceName: "Studio Mac", signingKey: mockOffer.desktopKey)]
-            ))
+            )]
+            if let name = LaunchOptions.demoSecondComputer {
+                demo.append(Credential(phoneId: "mock-phone-2", token: "mock",
+                                       desktops: [PairedDesktop(deviceId: "mock-desk-2", deviceName: name, signingKey: mockOffer.desktopKey)]))
+            }
+            store.savePairings(demo)
         }
         #endif
         let model = AppModel(transport: transport, store: store)
         #if DEBUG
         if LaunchOptions.widgetNoKey { model.widgetStatus = .noKeyFromAccount }
+        if let name = LaunchOptions.demoRevokedOne { model.debugRevoked(name) }
         if let room = LaunchOptions.widgetRoom?.split(separator: " ").map(String.init), room.count >= 4 {
             let n = room.prefix(4).compactMap { Int64($0) }
             if n.count == 4 {
