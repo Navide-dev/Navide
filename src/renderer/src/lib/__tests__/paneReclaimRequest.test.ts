@@ -24,7 +24,7 @@ describe('reclaimRefusalReason', () => {
     'not-realized', 'restoring', 'focused', 'no-resume-id', 'rebuilding', 'loop-active',
     'preparing', 'injecting', 'spawn-report-pending', 'no-ref', 'manager-routing',
     'global-manager-routing', 'stage-watched', 'has-queued-messages', 'not-idle',
-    'has-draft', 'never-touched', 'too-recent',
+    'has-draft', 'never-touched', 'too-recent', 'ended',
   ]
 
   it('explains every guard in words, not just its code', () => {
@@ -43,5 +43,7 @@ describe('reclaimRefusalReason', () => {
     expect(reclaimRefusalReason('not-found')).toMatch(/no pane/i)
     expect(reclaimRefusalReason('gone-after-kill')).toMatch(/stopped/i)
     expect(reclaimRefusalReason('error')).toMatch(/fail/i)
+    expect(reclaimRefusalReason('ended')).toMatch(/rebuild/i)
+    expect(reclaimRefusalReason('ended')).not.toMatch(/starting up/i)
   })
 })

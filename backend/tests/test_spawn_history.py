@@ -1562,3 +1562,32 @@ async def test_set_ui_state_merge_only_keeps_mirror(
     project = store.peek(str(tmp_path))
     assert project is not None
     assert [e["paneId"] for e in project.ui_spawn_history or []] == ["p0", "p1", "p2"]
+
+
+def test_delete_entries_keeps_the_log_a_live_pane_is_writing(tmp_path: Path) -> None:
+    """Deleting a live pane's history entry must not unlink the transcript its
+    PTY still appends to: the writes would go to a deleted inode and the whole
+    log would be lost. The entry goes; the file stays (and shows up as an
+    orphan in the storage page once the pane is gone)."""
+    from agent_team_backend import terminals
+
+    store = SpawnHistoryStore()
+    store.merge(str(tmp_path), [_entry("aaaa1111-2222"), _entry("bbbb3333-4444")])
+    live = _manual_log(tmp_path, "20260101", "claude-aaaa1111.log", 100)
+    dead = _manual_log(tmp_path, "20260101", "claude-bbbb3333.log", 40)
+    terminals._register_live_log("sess-live", str(live))
+    try:
+        preview = store.delete_entries(
+            str(tmp_path), mode="ids", pane_ids=["aaaa1111-2222", "bbbb3333-4444"], dry_run=True
+        )
+        result = store.delete_entries(
+            str(tmp_path), mode="ids", pane_ids=["aaaa1111-2222", "bbbb3333-4444"]
+        )
+    finally:
+        terminals._forget_live_log("sess-live")
+
+    assert (preview.freed_bytes, preview.removed_log_files) == (40, 1)
+    assert result.deleted_ids == ["aaaa1111-2222", "bbbb3333-4444"]
+    assert (result.freed_bytes, result.removed_log_files) == (40, 1)
+    assert live.exists()
+    assert not dead.exists()
