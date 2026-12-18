@@ -62,14 +62,19 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    after `pending`, which the app shows as a timeout ("scan the code again").
 
 A phone pairs several computers by pairing each one. The relay takes
-`mobile.pair.redeem` only on a connection that is not paired; on a paired
-one it answers `{type:"error", code:"unsupported"}`. Every approval issues a
+`mobile.pair.redeem` only on a connection that has sent no `mobile.hello`
+and has no pairing request pending. On any other connection (one with a
+paired hello, one with an `accountToken`-only hello, a computer's, or one
+already waiting on a redeem) it answers `{type:"error", code:"unsupported"}`;
+a failed hello closes the connection. Every approval issues a
 new random `phoneId` and `token`; the phone's existing credentials stay valid
-and untouched. A phone may hold at most 10 active credentials per account
+and untouched. A phone may use one `phoneKey` for all its pairings (each
+signature binds the `phoneId` or nonce, so none can be replayed across
+credentials). A phone may hold at most 10 active credentials per account
 (`PHONE_LIMIT`, set by `NAVIDE_MOBILE_MAX_PHONES` on the relay). The relay
-checks it at `mobile.pair.redeem`, after it has verified the pairing code and
-proof and before the request goes to the computer, so nobody without a valid
-code can learn how many phones an account has. When the limit is reached it
+checks it at `mobile.pair.redeem`, after it has matched the pairing code
+(the computer verifies `proof`) and before the request goes to the computer,
+so nobody without a valid code can learn how many phones an account has. When the limit is reached it
 answers `{type:"error", code:"phone_limit"}`, does not disturb the computer
 and does not use up the pairing code. It checks again when the computer
 approves (two phones pairing at once): the computer gets `PHONE_LIMIT`, the
@@ -972,7 +977,8 @@ on later connections sends `{type:"mobile.hello", accountToken}` without
 `phoneId` or `token` → `{type:"mobile.ready", signedIn:true, paired:false}`.
 Such a connection may use only `mobile.account.status`, `login`, `logout`,
 `delete` and `ping`: widget frames get `not_found`, pairing frames get
-`unsupported` (pairing needs a new connection), and an invalid
+`unsupported` (`mobile.pair.redeem` only on a connection that has sent no
+`mobile.hello` and has no pairing request pending, see "Pairing"), and an invalid
 `accountToken` closes it with 4401. Once paired the phone sends
 `{type:"mobile.hello", phoneId, token, accountToken}`.
 
@@ -1042,7 +1048,8 @@ store it; send it again), `desktop_offline`, `not_found`, `signed_out`,
 (written for an older key epoch). Every error has this one shape; `stale_key`
 adds `ke` and `dataKeyNotice`: `{type:"error", code:"stale_key", reqId, ke,
 dataKeyNotice}`. Every error on a phone connection, including `unsupported`
-for a pairing frame on an unpaired connection, carries the `reqId` of the
+for a pairing frame on a connection that has sent a `mobile.hello` or has a
+pairing request pending, carries the `reqId` of the
 frame it answers; only a frame sent without `reqId` gets an error without one.
 
 An envelope a phone sends has exactly the fields `wid`, `ke`, `kind`, `rev`,
@@ -1184,7 +1191,10 @@ on the keyring (Draft)".
    `widget.rotate.needed`. The phone's other `phoneId`s in the same account
    (which share its exchange key) are not leaving: after the rotation they
    get the new `K` as usual, by a `rotate:<ke>` grant or by sending
-   `mobile.widgetKey.request`. The relay also learns of every such event (the
+   `mobile.widgetKey.request`. A computer should expect this: after one
+   `phoneId` leaves, the same phone's other `phoneId`s may still rightly
+   receive `K` under the shared `xpub`, because that phone still pairs other
+   computers. The relay also learns of every such event (the
    unpair frame, the sign-out, the revocation), stops serving widgets to that
    device at once, and records `rotation: {needed: true, since,
    leaving:[phoneId…]}` for the account. It sends
