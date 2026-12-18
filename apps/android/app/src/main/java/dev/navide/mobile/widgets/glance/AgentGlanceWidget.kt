@@ -31,6 +31,7 @@ import dev.navide.mobile.widgets.agentWidgetRoute
 import dev.navide.mobile.widgets.homeWidgetFace
 import dev.navide.mobile.widgets.nextTimelineAt
 import dev.navide.mobile.widgets.nextWidgetWakeAt
+import dev.navide.mobile.widgets.requestWidgetRedraw
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,8 @@ class AgentWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AgentGlanceWidget()
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        // The timeline wake, also when the resync notice turns on with time while the app is closed.
+        requestWidgetRedraw()
         super.onUpdate(context, appWidgetManager, appWidgetIds)
         scheduleTimeline(context)
     }
@@ -111,6 +114,7 @@ class AgentWidgetReceiver : GlanceAppWidgetReceiver() {
 /** Redraws every Agent widget on the home screen, and wakes them again at the next timeline entry. */
 class GlanceWidgetRefresher(private val context: Context) : WidgetRefresher {
     override suspend fun refresh() {
+        requestWidgetRedraw()
         AgentGlanceWidget().updateAll(context)
         scheduleTimeline(context)
     }

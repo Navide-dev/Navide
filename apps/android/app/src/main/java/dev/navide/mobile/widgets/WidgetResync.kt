@@ -1,5 +1,7 @@
 package dev.navide.mobile.widgets
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import java.io.File
 import kotlinx.serialization.json.Json
 
@@ -59,10 +61,25 @@ sealed interface HomeWidgetFace {
     data class Placed(val parse: AgentWidgetParse?) : HomeWidgetFace
 }
 
-fun homeWidgetFace(store: AgentWidgetStore, appWidgetId: Int, resync: WidgetResyncStatus): HomeWidgetFace = when {
-    resync.needsAnotherComputer -> HomeWidgetFace.NeedsAnotherComputer
-    resync.needsResync -> HomeWidgetFace.Resync
-    else -> HomeWidgetFace.Placed(store.placements()[appWidgetId]?.let(store::load))
+/**
+ * Bumped by [requestWidgetRedraw]. A home-screen widget keeps its composition
+ * alive and an update alone does not recompose it, while its face is read from
+ * files; [homeWidgetFace] reads this so a redraw request recomposes it.
+ */
+private val widgetRedraws = mutableLongStateOf(0L)
+
+/** The store or the sync state changed: widgets already drawn work out their face again. */
+fun requestWidgetRedraw() {
+    Snapshot.withMutableSnapshot { widgetRedraws.longValue++ }
+}
+
+fun homeWidgetFace(store: AgentWidgetStore, appWidgetId: Int, resync: WidgetResyncStatus): HomeWidgetFace {
+    widgetRedraws.longValue
+    return when {
+        resync.needsAnotherComputer -> HomeWidgetFace.NeedsAnotherComputer
+        resync.needsResync -> HomeWidgetFace.Resync
+        else -> HomeWidgetFace.Placed(store.placements()[appWidgetId]?.let(store::load))
+    }
 }
 
 /**
