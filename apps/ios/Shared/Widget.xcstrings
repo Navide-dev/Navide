@@ -1,6 +1,28 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "agent_anotherComputer_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在另一台電腦上配對這支手機"
+          }
+        }
+      }
+    },
+    "agent_anotherComputer_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新配對"
+          }
+        }
+      }
+    },
     "agent_choose": {
       "extractionState": "manual",
       "localizations": {

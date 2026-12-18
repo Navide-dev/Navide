@@ -371,6 +371,7 @@ struct AgentWidgetStore {
     private func dataFile(_ id: String) -> URL? { isAgentWidgetId(id) ? widgetsDirectory?.appendingPathComponent("\(id).data") : nil }
     private var kvFile: URL? { directory?.appendingPathComponent("kv-values.json") }
     private var resyncFile: URL? { directory?.appendingPathComponent("resync-since") }
+    private var anotherComputerFile: URL? { directory?.appendingPathComponent("needs-another-computer") }
 
     /// Every widget held, in title order, with how each parsed.
     func all() -> [AgentWidgetParse] {
@@ -412,6 +413,18 @@ struct AgentWidgetStore {
         guard let since else { try? FileManager.default.removeItem(at: url); return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? Data(String(since).utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Every computer this phone paired with left the account: the widgets wait for another one to be paired.
+    func needsAnotherComputer() -> Bool {
+        anotherComputerFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
+
+    func saveNeedsAnotherComputer(_ needs: Bool) {
+        guard let directory, let url = anotherComputerFile else { return }
+        guard needs else { try? FileManager.default.removeItem(at: url); return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? Data().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// When the widgets start saying they need to sync again; nil when they need not.

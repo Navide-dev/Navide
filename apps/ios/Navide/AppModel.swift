@@ -83,6 +83,9 @@ final class AppModel {
     @ObservationIgnored private var unsubscribe: (() -> Void)?
     /// The agent widget sync over this connection, while paired.
     @ObservationIgnored private(set) var widgetLink: AgentWidgetLink?
+    /// What the Agent widgets page shows above the list, kept in step with the widget sync.
+    var widgetStatus: AgentWidgetSyncStatus = .signedOut
+    var widgetQuota: AgentWidgetQuota?
     @ObservationIgnored private var widgetTimer: Timer?
     /// Whether the phone is signed in to Navide Cloud; set by the app.
     @ObservationIgnored var cloudSignedIn: () -> Bool = { false }
@@ -190,7 +193,10 @@ final class AppModel {
             takenRevs[deviceId] = max(takenRevs[deviceId] ?? .min, rev)
             settings[deviceId] = current.applying(items, rev: rev)
         case .widget(let text):
-            if let f = parseFrame(text) { widgetLink?.receive(f) }
+            if let f = parseFrame(text) {
+                widgetLink?.receive(f)
+                widgetStateChanged()
+            }
         case .dispatchStatuses(let reqId, let items):
             statusQueries[reqId] = nil
             for item in items {
@@ -451,9 +457,18 @@ final class AppModel {
 
     /// Signed in to or out of Navide Cloud: connect again so `mobile.hello` carries it.
     func cloudSignInChanged() {
+        widgetStateChanged()
         guard let c = credential else { return }
         transport.disconnect()
         transport.connect(c)
+    }
+
+    func widgetStateChanged() {
+        #if DEBUG
+        if LaunchOptions.widgetStatusOverride { return }
+        #endif
+        widgetStatus = widgetLink?.status ?? .signedOut
+        widgetQuota = widgetLink?.sync.quota
     }
 
     private func startWidgetLink(_ c: Credential) {
@@ -461,7 +476,10 @@ final class AppModel {
         let sync = AgentWidgetSync(phoneId: c.phoneId, desktops: { [weak self] in self?.credential?.desktops ?? [] },
                                    sign: { keys?.sign($0) ?? "" }, exchangeKey: store.loadOrCreateWidgetExchangeKey(),
                                    loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) })
-        sync.changed = { WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind) }
+        sync.changed = { [weak self] in
+            WidgetCenter.shared.reloadTimelines(ofKind: AgentWidgetStore.widgetKind)
+            self?.widgetStateChanged()
+        }
         widgetLink = AgentWidgetLink(sync: sync, signedIn: { [weak self] in self?.cloudSignedIn() ?? false }) { [weak self] f in
             self?.transport.sendSigned([encodeFrame(f)])
         }

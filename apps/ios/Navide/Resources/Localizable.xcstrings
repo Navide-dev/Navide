@@ -73,6 +73,39 @@
         }
       }
     },
+    "agentWidgets_anotherComputer_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原本配對的電腦已從帳號移除。和另一台登入同一個帳號的電腦配對後，小工具會回來。"
+          }
+        }
+      }
+    },
+    "agentWidgets_anotherComputer_pair": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配對另一台電腦"
+          }
+        }
+      }
+    },
+    "agentWidgets_anotherComputer_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新配對另一台電腦"
+          }
+        }
+      }
+    },
     "agentWidgets_empty": {
       "extractionState": "manual",
       "localizations": {
@@ -353,6 +386,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個小工具已經移除了。"
+          }
+        }
+      }
+    },
+    "agentWidgets_noKey_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在電腦上打開 Navide，登入同一個 Navide Cloud 帳號（%@）。"
+          }
+        }
+      }
+    },
+    "agentWidgets_noKey_bodyNoEmail": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在電腦上打開 Navide，登入同一個 Navide Cloud 帳號。"
+          }
+        }
+      }
+    },
+    "agentWidgets_noKey_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒收到電腦的小工具"
           }
         }
       }
@@ -854,6 +920,39 @@
         }
       }
     },
+    "agentWidgets_room_storage": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內容 已用 %@%%"
+          }
+        }
+      }
+    },
+    "agentWidgets_room_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空間"
+          }
+        }
+      }
+    },
+    "agentWidgets_room_widgets": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小工具 %1$@ / %2$@ 個"
+          }
+        }
+      }
+    },
     "agentWidgets_signedOut": {
       "extractionState": "manual",
       "localizations": {
@@ -1138,6 +1237,28 @@
         }
       }
     },
+    "agentWidgets_storageFull_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦上的 agent 暫時無法更新內容。移除用不到的小工具，就能騰出空間。"
+          }
+        }
+      }
+    },
+    "agentWidgets_storageFull_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小工具空間已滿"
+          }
+        }
+      }
+    },
     "agentWidgets_updated": {
       "extractionState": "manual",
       "localizations": {
@@ -1276,6 +1397,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新時間"
+          }
+        }
+      }
+    },
+    "agentWidgets_widgetsFull_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦上的 agent 暫時無法新增小工具。移除用不到的小工具，就能放新的。現有的小工具照常更新。"
+          }
+        }
+      }
+    },
+    "agentWidgets_widgetsFull_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小工具已達上限"
           }
         }
       }

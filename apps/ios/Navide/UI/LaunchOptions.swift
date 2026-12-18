@@ -49,6 +49,13 @@ enum LaunchOptions {
     static let cloud = defaults.string(forKey: "NavideCloud")
     static let cloudSignedIn = defaults.string(forKey: "NavideCloudSignedIn")
     static let cloudScreen = defaults.string(forKey: "NavideCloudScreen")
+    /// `-NavideNeedsAnotherComputer YES` shows the widgets as waiting for another computer to be paired.
+    static let needsAnotherComputer = defaults.bool(forKey: "NavideNeedsAnotherComputer")
+    /// `-NavideWidgetNoKey YES` shows the widgets as having nothing from this account yet.
+    static let widgetNoKey = defaults.bool(forKey: "NavideWidgetNoKey")
+    /// `-NavideWidgetRoom "<widgets used> <widgets limit> <storage used> <storage limit> [<full>…]"`.
+    static let widgetRoom = defaults.string(forKey: "NavideWidgetRoom")
+    static var widgetStatusOverride: Bool { widgetNoKey || widgetRoom != nil }
     /// `-NavideCloudSignInFill "<email> <password>"` fills the sign-in sheet and signs in.
     static let cloudSignInFill = defaults.string(forKey: "NavideCloudSignInFill")
     static let settingsList = defaults.string(forKey: "NavideSettingsList")

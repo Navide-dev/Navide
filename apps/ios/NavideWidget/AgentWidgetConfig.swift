@@ -41,6 +41,7 @@ struct AgentEntry: TimelineEntry {
     let parse: AgentWidgetParse?
     let data: WJSON
     var resync = false
+    var anotherComputer = false
 }
 
 struct AgentProvider: AppIntentTimelineProvider {
@@ -58,6 +59,9 @@ struct AgentProvider: AppIntentTimelineProvider {
 
     private func entries(for configuration: SelectAgentWidget) -> [AgentEntry] {
         let store = AgentWidgetStore()
+        // Every computer this phone paired with left the account: its widgets were dropped, so each one
+        // says what to do instead of sitting empty.
+        if store.needsAnotherComputer() { return [AgentEntry(date: .now, parse: nil, data: .object([:]), anotherComputer: true)] }
         guard let id = configuration.widget?.id, let parse = store.load(id) else {
             return [AgentEntry(date: .now, parse: nil, data: .object([:]))]
         }
@@ -91,7 +95,8 @@ private struct AgentFamilyReader: View {
     let entry: AgentEntry
 
     var body: some View {
-        AgentWidgetView(parse: entry.parse, size: agentWidgetSize(family), data: entry.data, resync: entry.resync)
+        AgentWidgetView(parse: entry.parse, size: agentWidgetSize(family), data: entry.data, resync: entry.resync,
+                        anotherComputer: entry.anotherComputer)
             .widgetURL(route)
             .containerBackground(.fill.tertiary, for: .widget)
     }

@@ -83,7 +83,40 @@ struct AgentWidgetsView: View {
                     Button(L("cloud_signIn_title")) { signingIn = true }
                 }
             } else {
-            if AgentWidgetStore().resyncFrom().map({ $0 <= .now }) ?? false {
+            if AgentWidgetStore().needsAnotherComputer() {
+                Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(NavideColor.attention)
+                        Text(L("agentWidgets_anotherComputer_title")).font(.headline).multilineTextAlignment(.center)
+                        Text(L("agentWidgets_anotherComputer_body")).font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button { pairAnother() } label: { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .tint(NavideColor.accent)
+                            .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+            } else if model.widgetStatus == .noKeyFromAccount {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L("agentWidgets_noKey_title")).font(.headline)
+                            Text(cloud.credential.map { L("agentWidgets_noKey_body", $0.email) } ?? L("agentWidgets_noKey_bodyNoEmail"))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "info.circle.fill").foregroundStyle(NavideColor.accent)
+                    }
+                }
+            }
+            if !AgentWidgetStore().needsAnotherComputer(), let q = model.widgetQuota {
+                if q.widgetsFull { fullCard(L("agentWidgets_widgetsFull_title"), L("agentWidgets_widgetsFull_body")) }
+                if q.storageFull { fullCard(L("agentWidgets_storageFull_title"), L("agentWidgets_storageFull_body")) }
+            }
+            if !AgentWidgetStore().needsAnotherComputer(), AgentWidgetStore().resyncFrom().map({ $0 <= .now }) ?? false {
                 Section {
                     Label {
                         VStack(alignment: .leading, spacing: 4) {
@@ -96,7 +129,8 @@ struct AgentWidgetsView: View {
                 }
             }
             Section {
-                if held.isEmpty {
+                // The card above already says why there are none.
+                if held.isEmpty, !AgentWidgetStore().needsAnotherComputer(), model.widgetStatus != .noKeyFromAccount {
                     Text(L("agentWidgets_empty")).foregroundStyle(.secondary)
                 }
                 ForEach(held) { w in
@@ -122,7 +156,21 @@ struct AgentWidgetsView: View {
                     }
                 }
             } footer: {
-                Text(L("agentWidgets_footer"))
+                if model.widgetQuota?.known != true { Text(L("agentWidgets_footer")) }
+            }
+            if let q = model.widgetQuota, q.known {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(L("agentWidgets_room_title")).font(.headline)
+                        roomBar(L("agentWidgets_room_widgets", String(q.used["widgets"] ?? 0), String(q.limits["widgets"] ?? 0)),
+                                q.fraction("widgets"), full: q.widgetsFull)
+                        roomBar(L("agentWidgets_room_storage", String(Int((q.fraction("storageBytes") * 100).rounded()))),
+                                q.fraction("storageBytes"), full: q.storageFull)
+                    }
+                    .padding(.vertical, 6)
+                } footer: {
+                    Text(L("agentWidgets_footer"))
+                }
             }
             }
         }
@@ -130,6 +178,29 @@ struct AgentWidgetsView: View {
         .onAppear { held = HeldAgentWidget.all() }
         .onChange(of: cloud.signedIn) { _, _ in held = HeldAgentWidget.all() }
         .sheet(isPresented: $signingIn) { CloudSignInView() }
+    }
+
+    /// Pairing a further computer while paired is still being designed; does nothing yet.
+    private func pairAnother() {}
+
+    private func fullCard(_ title: String, _ body: String) -> some View {
+        Section {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(body).font(.subheadline).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(NavideColor.attention)
+            }
+        }
+    }
+
+    private func roomBar(_ label: String, _ fraction: Double, full: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            ProgressView(value: fraction).tint(full ? NavideColor.attention : NavideColor.accent)
+        }
     }
 }
 
