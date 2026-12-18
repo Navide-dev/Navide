@@ -39,6 +39,7 @@ final class WidgetRelayE2ETests: XCTestCase {
             let session = try await server.pair(offer: offer, keys: keys, deviceName: "iOS e2e")
             credential = try await session.approved()
         } catch { return XCTFail("pairing: \(error)") }
+        // Pairing went through, so the approval named a new enough computer (a missing value refuses it).
 
         var log: [Logged] = []
         func note(_ dir: String, _ f: JSONObject) {
@@ -60,7 +61,9 @@ final class WidgetRelayE2ETests: XCTestCase {
         // Until the phone has seen stale_key, the rotation's own grant is dropped as if its push
         // were lost, so the change-over goes through stale_key and fetch.
         var sawStaleKey = false
+        var rosters: [[DesktopRoster]] = []
         let unsubscribe = server.subscribe { event in
+            if case .roster(let desktops) = event { rosters.append(desktops) }
             guard case .widget(let text) = event, let f = parseFrame(text) else {
                 if case .state(let s) = event, s != .online { link.disconnected() }
                 return
@@ -88,9 +91,16 @@ final class WidgetRelayE2ETests: XCTestCase {
         let five = ["build-status", "ci-status", "release-countdown", "waiting-panes", "weekly-tokens"]
         func syncs() -> Int { log.filter { $0.dir == "out" && $0.type == "mobile.widgets.sync" }.count }
 
-        // K from the computer, then the catch-up, a page per envelope.
-        try await until("K and the paged catch-up") { sync.ke == 1 && held() == five }
-        XCTAssertGreaterThanOrEqual(syncs(), 5)
+        // The relay names the computer's Navide in the roster, and the phone finds it new enough.
+        try await until("a roster with the computer's version") { rosters.last?.contains { $0.mobileProtocol != nil } == true }
+        let desk = try XCTUnwrap(rosters.last?.first { $0.deviceId == credential.desktops.first?.deviceId })
+        XCTAssertGreaterThanOrEqual(desk.mobileProtocol ?? 0, minMobileProtocol)
+        XCTAssertNotNil(desk.navideVersion)
+        XCTAssertFalse(desk.needsUpdate)
+
+        // K from the computer, then the catch-up. How many pages it takes depends on whether the
+        // computer published before or after the phone came online; paging is checked on the resets.
+        try await until("K and the catch-up") { sync.ke == 1 && held() == five }
         XCTAssertTrue(log.contains { $0.dir == "in" && $0.type == "mobile.widgets.quota" })
         XCTAssertNotNil(sync.quota)
         XCTAssertEqual(link.status, .current)
@@ -116,6 +126,7 @@ final class WidgetRelayE2ETests: XCTestCase {
         // It commits; a minute later the removal goes again under K 1: stale_key, fetch, the grant,
         // the removal sealed again under K 2, and a paged catch-up from scratch.
         touch("rotate-commit-2")
+        let syncsBeforeReset = syncs()
         try await Task.sleep(for: .seconds(3))
         offset = 61_000
         link.tick()
@@ -124,6 +135,7 @@ final class WidgetRelayE2ETests: XCTestCase {
             sync.ke == 2 && sync.state.pendingRemoves.isEmpty && sync.state.resetNext == nil && held() == kept
         }
         XCTAssertTrue(sawStaleKey)
+        XCTAssertGreaterThan(syncs() - syncsBeforeReset, 1, "the reset came in more than one page")
         XCTAssertTrue(log.contains { $0.dir == "out" && $0.type == "mobile.widgetKey.fetch" && $0.ke == 2 })
 
         // Rotation to 3 commits while the phone is away: its grant comes again after mobile.ready.
@@ -140,5 +152,14 @@ final class WidgetRelayE2ETests: XCTestCase {
         XCTAssertEqual(log.filter { $0.type == "mobile.widgetKey.fetch" }.count, fetchesBefore, "no fetch: the grant came with ready")
         XCTAssertEqual(link.status, .current)
         XCTAssertNil(sync.store.resyncSince())
+
+        // The computer comes back without mobileProtocol: the relay forgets it, and the phone
+        // now finds that computer too old (it is online, so not merely offline).
+        let deviceId = credential.desktops.first?.deviceId
+        touch("old-hello")
+        try await until("a roster without the computer's protocol", 30) {
+            rosters.last?.first { $0.deviceId == deviceId }.map { $0.mobileProtocol == nil && $0.needsUpdate } == true
+        }
+        XCTAssertEqual(rosters.last?.first { $0.deviceId == deviceId }?.navideVersion, "0.2.59")
     }
 }
