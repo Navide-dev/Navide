@@ -125,13 +125,16 @@ fun SettingsScreen(
             for (d in computers) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(d.deviceName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
-                    Text(
-                        stringResource(R.string.settings_unpairOne),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.danger,
-                        modifier = Modifier.clickable(role = Role.Button) { unpairing = d },
-                    )
+                    // With one computer the row at the bottom already unpairs it.
+                    if (computers.size > 1) {
+                        Text(
+                            stringResource(R.string.settings_unpairOne),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.danger,
+                            modifier = Modifier.clickable(role = Role.Button) { unpairing = d },
+                        )
+                    }
                 }
                 HorizontalDivider(color = c.border)
             }
