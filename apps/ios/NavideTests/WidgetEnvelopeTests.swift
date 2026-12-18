@@ -457,6 +457,25 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertEqual(held(s), ["build-status"])
     }
 
+    func testAfterNeedingAnotherComputerAnOlderEnvelopeIsStillIgnoredAndANewerOneShows() throws {
+        let s = sync()
+        let first = try XCTUnwrap(s.start().first)
+        _ = s.handle(computer.grant(first, phoneId: "phone-1"))
+        let body = try fixture("build-status")
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 5, body: body)]])
+        XCTAssertEqual(held(s), ["build-status"])
+
+        s.enterNeedsAnotherComputer()
+        XCTAssertEqual(held(s), [])
+        // Paired with the same computer again.
+        let again = try XCTUnwrap(s.start().first)
+        _ = s.handle(computer.grant(again, phoneId: "phone-1"))
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 3, body: body)]])
+        XCTAssertEqual(held(s), [])
+        _ = s.handle(["type": "mobile.widgets", "cursor": 3, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 7, body: body)]])
+        XCTAssertEqual(held(s), ["build-status"])
+    }
+
     func testRotationGrantsThatDoNotCheckOutAreRefused() throws {
         let s = sync(key: heldKey)
         let r = computer.rotated()
