@@ -67,6 +67,12 @@ private func agentWidgetUpdated(_ meta: AgentWidgetMeta?) -> String? {
     return L("agentWidgets_updated", f.localizedString(for: Date(timeIntervalSince1970: Double(ms) / 1000), relativeTo: .now))
 }
 
+/// The room the page shows (the full warnings and the Space card); none while the phone
+/// needs another computer, whose card shows alone until then.
+func agentWidgetsRoom(_ quota: AgentWidgetQuota?, needsAnotherComputer: Bool) -> AgentWidgetQuota? {
+    needsAnotherComputer ? nil : quota
+}
+
 /// Settings → Agent widgets: every widget agents made, by title, removable.
 struct AgentWidgetsView: View {
     @Environment(AppModel.self) private var model
@@ -124,7 +130,7 @@ struct AgentWidgetsView: View {
                     }
                 }
             }
-            if !AgentWidgetStore().needsAnotherComputer(), let q = model.widgetQuota {
+            if let q = agentWidgetsRoom(model.widgetQuota, needsAnotherComputer: AgentWidgetStore().needsAnotherComputer()) {
                 if q.widgetsFull { fullCard(L("agentWidgets_widgetsFull_title"), L("agentWidgets_widgetsFull_body")) }
                 if q.storageFull { fullCard(L("agentWidgets_storageFull_title"), L("agentWidgets_storageFull_body")) }
             }
@@ -156,9 +162,11 @@ struct AgentWidgetsView: View {
                     }
                 }
             } footer: {
-                if model.widgetQuota?.known != true { Text(L("agentWidgets_footer")) }
+                if agentWidgetsRoom(model.widgetQuota, needsAnotherComputer: AgentWidgetStore().needsAnotherComputer())?.known != true {
+                    Text(L("agentWidgets_footer"))
+                }
             }
-            if let q = model.widgetQuota, q.known {
+            if let q = agentWidgetsRoom(model.widgetQuota, needsAnotherComputer: AgentWidgetStore().needsAnotherComputer()), q.known {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(L("agentWidgets_room_title")).font(.headline)
