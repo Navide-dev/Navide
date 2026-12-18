@@ -5,6 +5,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(CloudAccount.self) private var cloud
     @State private var signingIn = false
+    /// The pairing whose "Unpair" was pressed, waiting for the user to confirm.
+    @State private var unpairing: Credential?
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
     @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
     @AppStorage(TextSize.storageKey) private var textSize: TextSize = .system
@@ -78,14 +80,32 @@ struct SettingsView: View {
                 }
             }
             Section {
-                ForEach(desktops, id: \.deviceId) { d in
-                    Text(d.deviceName).font(.body.weight(.semibold))
+                ForEach(model.revokedComputers.indices, id: \.self) { i in
+                    Text(L("settings_revokedOne", model.revokedComputers[i]))
+                        .font(.subheadline)
+                        .listRowBackground(NavideColor.accent.opacity(0.12))
+                }
+                ForEach(model.pairings, id: \.phoneId) { c in
+                    ForEach(c.desktops, id: \.deviceId) { d in
+                        HStack {
+                            Text(d.deviceName).font(.body.weight(.semibold))
+                            if model.pairings.count > 1 {
+                                Spacer()
+                                Button(L("settings_unpairOne")) { unpairing = c }
+                                    .buttonStyle(.borderless)
+                                    .foregroundStyle(NavideColor.danger)
+                            }
+                        }
+                    }
+                }
+                NavigationLink(value: SettingsRoute.pairAnother) {
+                    Label(L("settings_pairAnother"), systemImage: "plus")
                 }
             } header: {
                 Text(L("settings_pairedWith"))
             }
             Section {
-                Button(L("settings_unpair"), role: .destructive) { model.unpairFromPhone() }
+                Button(L(model.pairings.count > 1 ? "settings_unpairAll" : "settings_unpair"), role: .destructive) { model.unpairFromPhone() }
                 if model.unpairFailed {
                     Text(L("pane_reason_key_unavailable")).font(.footnote).foregroundStyle(NavideColor.danger)
                 }
@@ -105,6 +125,13 @@ struct SettingsView: View {
             if LaunchOptions.cloudScreen == "signin" { signingIn = true }
         }
         #endif
+        .alert(L("settings_unpairOne_confirmTitle", unpairing?.desktops.first?.deviceName ?? ""),
+               isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }), presenting: unpairing) { c in
+            Button(L("settings_unpairOne_confirm"), role: .destructive) { model.unpairComputer(c.phoneId) }
+            Button(L("pairing_cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L("settings_unpairOne_confirmMessage"))
+        }
         .onChange(of: model.linkStates) { _, _ in loadMissing() }
         #if DEBUG
         .onChange(of: model.settings.isEmpty) { _, empty in

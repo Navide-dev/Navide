@@ -291,7 +291,7 @@ final class AppModel {
         case .revoked(let deviceId):
             // That computer's pairing; without a computer named, this connection's own.
             let gone = deviceId.map { d in pairings.filter { $0.desktops.contains { $0.deviceId == d } }.map(\.phoneId) } ?? from.map { [$0] } ?? []
-            removePairings(Set(gone))
+            removePairings(Set(gone), revoked: true)
         case .unpairAccepted:
             break // Only on the unpair sender's own connection.
         }
@@ -558,9 +558,24 @@ final class AppModel {
         arrangeLinks()
     }
 
-    /// Computers removed this phone: only their pairings go. The last one gone, the app is
-    /// unpaired as before, and the widgets say it needs to pair another computer.
-    private func removePairings(_ ids: Set<String>) {
+    /// The user unpairs one computer: only its pairing goes, and that computer is told. The last
+    /// one is the same as unpairing the phone.
+    func unpairComputer(_ phoneId: String) {
+        guard let c = pairings.first(where: { $0.phoneId == phoneId }) else { return }
+        guard pairings.count > 1 else { return unpairFromPhone() }
+        guard (try? phoneKeys()) != nil else {
+            unpairFailed = true
+            return
+        }
+        unpairFailed = false
+        removePairings([phoneId], revoked: false)
+        tellUnpaired(c)
+    }
+
+    /// Computers removed this phone (`revoked`), or the user unpaired them: only their pairings go.
+    /// The last one removed, the app is unpaired as before, and the widgets say it needs to pair
+    /// another computer.
+    private func removePairings(_ ids: Set<String>, revoked byComputer: Bool) {
         guard !ids.isEmpty else { return }
         let left = pairings.filter { !ids.contains($0.phoneId) }
         guard !left.isEmpty else {
@@ -570,7 +585,7 @@ final class AppModel {
         }
         let removed = pairings.filter { ids.contains($0.phoneId) }.flatMap(\.desktops)
         let gone = Set(removed.map(\.deviceId))
-        revokedComputers += removed.map(\.deviceName)
+        if byComputer { revokedComputers += removed.map(\.deviceName) }
         pairings = left
         store.savePairings(left)
         for id in ids { forgetLink(id) }
@@ -734,6 +749,11 @@ final class AppModel {
         phase = .unpaired
         widgets.update(.unpaired)
     }
+
+    #if DEBUG
+    /// Debug only: show that computer as having removed this phone.
+    func debugRevoked(_ name: String) { revokedComputers.append(name) }
+    #endif
 
     func resume() {
         // Locked at launch: the pairings are read now.

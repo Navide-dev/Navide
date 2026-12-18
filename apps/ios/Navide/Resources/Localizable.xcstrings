@@ -4770,6 +4770,57 @@
         }
       }
     },
+    "pairing_anotherDone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Your other computers stay paired. You can see them in Settings."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "原本配對的電腦也都保留，可以在「設定」查看。"
+          }
+        }
+      }
+    },
+    "pairing_anotherKeep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Computers already paired stay paired."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "已配對的電腦都會保留。"
+          }
+        }
+      }
+    },
+    "pairing_anotherTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Pair another computer"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配對另一台電腦"
+          }
+        }
+      }
+    },
     "pairing_cameraNeeded": {
       "extractionState": "manual",
       "localizations": {
@@ -5977,6 +6028,23 @@
         }
       }
     },
+    "pairing_error_phone_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "This account has as many phones as it can pair."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "這個帳號配對的手機已達上限。"
+          }
+        }
+      }
+    },
     "pairing_error_rate_limited": {
       "extractionState": "manual",
       "localizations": {
@@ -6186,6 +6254,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "配對逾時，請重新掃碼。"
+          }
+        }
+      }
+    },
+    "pairing_finish": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Done"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "完成"
           }
         }
       }
@@ -14284,6 +14369,23 @@
         }
       }
     },
+    "settings_pairAnother": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Pair another computer"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配對另一台電腦"
+          }
+        }
+      }
+    },
     "settings_pairedWith": {
       "extractionState": "manual",
       "localizations": {
@@ -15132,6 +15234,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "這台手機已在電腦上被移除，重新配對後就能繼續使用。"
+          }
+        }
+      }
+    },
+    "settings_revokedOne": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ removed this phone."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」已移除這支手機。"
           }
         }
       }
@@ -16552,6 +16671,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "解除這台手機的配對"
+          }
+        }
+      }
+    },
+    "settings_unpairAll": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unpair this phone from all computers"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "解除這台手機的所有配對"
+          }
+        }
+      }
+    },
+    "settings_unpairOne": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unpair"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "解除配對"
+          }
+        }
+      }
+    },
+    "settings_unpairOne_confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unpair"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "解除配對"
+          }
+        }
+      }
+    },
+    "settings_unpairOne_confirmMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Your other computers stay paired."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "其他已配對的電腦會保留。"
+          }
+        }
+      }
+    },
+    "settings_unpairOne_confirmTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unpair %1$@?"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "要解除和「%1$@」的配對嗎？"
           }
         }
       }

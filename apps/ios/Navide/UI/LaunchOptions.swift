@@ -2,7 +2,9 @@ import Foundation
 
 /// Debug-only launch arguments, so the simulator can be put on a given screen
 /// for screenshots without driving its UI:
-/// `-NavideDemoPaired YES` pairs with the demo computer at launch,
+/// `-NavideDemoPaired YES` pairs with the demo computer at launch, `-NavideDemoSecondComputer <name>` with a
+/// second one of that name too, `-NavideDemoRevokedOne <name>` shows that computer as having removed the phone,
+/// `-NavidePairAnother YES` opens Settings → Pair another computer,
 /// `-NavideTab notifications|settings` picks the tab,
 /// `-NavideOpenPane <name>` opens that pane once it appears,
 /// `-NavideDemoStep <seconds>` speeds up the demo script,
@@ -32,6 +34,9 @@ import Foundation
 enum LaunchOptions {
     private static let defaults = UserDefaults.standard
     static let demoPaired = defaults.bool(forKey: "NavideDemoPaired")
+    static let demoSecondComputer = defaults.string(forKey: "NavideDemoSecondComputer")
+    static let demoRevokedOne = defaults.string(forKey: "NavideDemoRevokedOne")
+    static let pairAnother = defaults.bool(forKey: "NavidePairAnother")
     static let freshStart = defaults.bool(forKey: "NavideFreshStart")
     static let pairDemo = defaults.bool(forKey: "NavidePairDemo")
     static let demoStep = defaults.double(forKey: "NavideDemoStep")

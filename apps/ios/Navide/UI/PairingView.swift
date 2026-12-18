@@ -10,6 +10,8 @@ private enum Step: Equatable {
     case confirm(PairOffer)
     /// A pairing started from a link: the user types the digits their computer shows.
     case enterCode(String)
+    /// Paired with another computer (named) while the others stay.
+    case done(String)
 }
 
 private func errorKey(_ code: PairErrorCode) -> String {
@@ -25,6 +27,7 @@ private func errorKey(_ code: PairErrorCode) -> String {
     case .desktopTooOld: return "pairing_error_desktop_too_old"
     case .network: return "pairing_error_network"
     case .keyUnavailable: return "pairing_error_key_unavailable"
+    case .phoneLimit: return "pairing_error_phone_limit"
     }
 }
 
@@ -34,7 +37,10 @@ func groupedCode(_ code: String) -> String { "\(code.prefix(3)) \(code.dropFirst
 struct PairingView: View {
     @Environment(AppModel.self) private var model
     @Environment(CloudAccount.self) private var cloud
+    @Environment(\.dismiss) private var dismiss
     let notice: String?
+    /// Opened from a paired phone ("Pair another computer"): the computers already paired stay.
+    var another = false
     /// Navide Cloud's account pages, pushed from the account row (signing in needs no computer).
     @State private var cloudPath: [SettingsRoute] = []
     @State private var signingIn = false
@@ -50,6 +56,16 @@ struct PairingView: View {
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
+        if another {
+            pairing
+                .navigationTitle(L("pairing_anotherTitle"))
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            unpaired
+        }
+    }
+
+    private var unpaired: some View {
         NavigationStack(path: $cloudPath) {
             pairing
                 .toolbar(.hidden, for: .navigationBar)
@@ -114,6 +130,19 @@ struct PairingView: View {
 
     @ViewBuilder private var content: some View {
         switch step {
+        case .start where another:
+            para(L("pairing_intro"))
+            para(L("pairing_anotherKeep"))
+            primary(L("pairing_scan")) {
+                scanned = false
+                step = .scan
+            }
+            quiet(L("pairing_cancel")) { dismiss() }
+        case .done(let name):
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(NavideColor.accent)
+            title(L("pairing_done", name))
+            para(L("pairing_anotherDone"))
+            primary(L("pairing_finish")) { dismiss() }
         case .start:
             title(L("pairing_title"))
             if let notice { para(notice, danger: true) }
@@ -251,11 +280,11 @@ struct PairingView: View {
                 // Ended meanwhile (wrong digits, Cancel, left): nothing is stored.
                 guard !Task.isCancelled else { return }
                 if !fromLink {
-                    model.paired(credential)
+                    paired(credential)
                 } else if let ready = gate?.approved(credential) {
                     // From a link: stored only once the typed digits matched; a missing gate (the
                     // pairing ended) or unmatched digits never store it.
-                    model.paired(ready)
+                    paired(ready)
                 }
             } catch is CancellationError {
                 session = nil
@@ -283,6 +312,11 @@ struct PairingView: View {
         #endif
     }
 
+    private func paired(_ credential: Credential) {
+        model.paired(credential)
+        if another { step = .done(credential.desktops.first?.deviceName ?? "") }
+    }
+
     private func cancel() {
         session?.cancel()
         task?.cancel()
@@ -296,7 +330,7 @@ struct PairingView: View {
         if digits != value { typed = digits; return }
         switch gate?.type(digits) {
         case .matched:
-            if let credential = gate?.release() { model.paired(credential) }
+            if let credential = gate?.release() { paired(credential) }
         case .mismatch:
             session?.cancel()
             task?.cancel()

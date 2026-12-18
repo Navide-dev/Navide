@@ -98,6 +98,8 @@ enum PairErrorCode: String, Error {
     case network
     /// The phone key could not be read (for example the phone is locked).
     case keyUnavailable = "key-unavailable"
+    /// The account already has as many phones as the relay allows; the code is not used up.
+    case phoneLimit = "phone-limit"
 }
 
 /// mobile.pair.rejected: "bad_proof" when the code check failed; "declined", or no reason, otherwise.
@@ -111,6 +113,7 @@ private let pairErrors: [String: PairErrorCode] = [
     "invalid_code": .invalidCode,
     "expired": .expired,
     "desktop_offline": .desktopOffline,
+    "phone_limit": .phoneLimit,
 ]
 
 /// An error frame as a pairing failure. `expired` after the request was

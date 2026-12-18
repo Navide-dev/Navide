@@ -699,6 +699,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-1", "phone-2"])
     }
 
+    func testUnpairingOneComputerTellsItAndKeepsTheOthers() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        let second = try XCTUnwrap(made().first)
+        model.unpairComputer("phone-2")
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1"])
+        XCTAssertTrue(second.disconnected)
+        XCTAssertFalse(main.disconnected)
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-2"])
+        XCTAssertTrue(model.revokedComputers.isEmpty)
+        XCTAssertFalse(model.revoked)
+        // The last one: the phone is unpaired as before.
+        model.unpairComputer("phone-1")
+        XCTAssertEqual(model.phase, .unpaired)
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-2", "phone-1"])
+    }
+
     func testPairingTheSameComputerAgainReplacesTheOldPairingAndUnpairsIt() throws {
         let (model, main, made) = multi([pairing("1"), pairing("2")])
         var again = pairing("1")

@@ -87,6 +87,7 @@ private struct PairedView: View {
                         case .agentWidget(let id): AgentWidgetPage(id: id)
                         case .cloud: CloudAccountView()
                         case .cloudDelete: CloudDeleteView()
+                        case .pairAnother: PairingView(notice: nil, another: true)
                         }
                     }
                     // Signed out or deleted: the account's pages close.
@@ -118,6 +119,7 @@ private struct PairedView: View {
             if let t = LaunchOptions.tab { tab = t }
             if let dir = LaunchOptions.seedAgentWidgets { seedAgentWidgets(dir, by: model.desktops.first?.deviceId) }
             if LaunchOptions.agentWidgetsList { tab = .settings; settingsPath = [.agentWidgets] }
+            if LaunchOptions.pairAnother { tab = .settings; settingsPath = [.pairAnother] }
             switch LaunchOptions.cloudScreen {
             case "account", "signout": tab = .settings; settingsPath = [.cloud]
             case "delete": tab = .settings; settingsPath = [.cloud, .cloudDelete]
@@ -126,6 +128,13 @@ private struct PairedView: View {
             if let link = LaunchOptions.openLink { model.openLink = link }
         }
         #endif
+        .onAppear { if model.linkedOffer != nil { tab = .settings; settingsPath = [.pairAnother] } }
+        // A pairing link opened while paired: pair another computer (the digits are still compared).
+        .onChange(of: model.linkedOffer) { _, offer in
+            guard offer != nil, settingsPath.last != .pairAnother else { return }
+            tab = .settings
+            settingsPath = [.pairAnother]
+        }
         .onChange(of: model.openLink) { _, url in
             // A widget was tapped: open its pane, its own page, the notifications, or the overview.
             guard let url else { return }
