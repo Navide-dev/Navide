@@ -306,7 +306,8 @@ final class AgentWidgetSync {
     private var held: HeldWidgetKey?
     private var key: WidgetContentKey? { held.flatMap { WidgetContentKey($0.k) } }
     private let phoneId: String
-    private let desktops: () -> [PairedDesktop]
+    /// The computers whose signatures count: the pinned ones of the account.
+    let desktops: () -> [PairedDesktop]
     private let sign: ([UInt8]) -> String
     /// The widget key-exchange key: the same every time, so a rotation can seal the next K to it.
     private let exchange: Curve25519.KeyAgreement.PrivateKey
@@ -392,6 +393,17 @@ final class AgentWidgetSync {
         store.saveNeedsAnotherComputer(true)
         save()
         changed()
+    }
+
+    /// A computer of the account was newly paired: what it signed was refused before, so the
+    /// phone catches up from scratch, kept across reconnects until answered. Nothing without K
+    /// (taking K starts from the beginning anyway).
+    func resetSync() -> [JSONObject] {
+        guard key != nil else { return [] }
+        state.resetNext = true
+        save()
+        resetting = nil
+        return [syncFrame()]
     }
 
     /// After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again.

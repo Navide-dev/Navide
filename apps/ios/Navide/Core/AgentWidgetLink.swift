@@ -46,6 +46,12 @@ final class AgentWidgetLink {
         sync.tick().forEach(send)
     }
 
+    /// A computer of the account was newly paired: catch up from scratch.
+    func resync() {
+        let frames = sync.resetSync()
+        if open { frames.forEach(send) }
+    }
+
     func remove(_ id: String) {
         let frame = sync.remove(id)
         if open, let frame { send(frame) }
