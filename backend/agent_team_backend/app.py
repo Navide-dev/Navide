@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import signal
+import sqlite3
 import subprocess
 import threading
 import time
@@ -6165,6 +6166,20 @@ def _redact_home(text: str) -> str:
     return _HOME_RE.sub("~", text)
 
 
+# sqlite primary result codes for a storage fault that clears on its own once
+# the disk does (a momentarily full volume, an I/O error under pressure).
+_SQLITE_TRANSIENT_CODES = frozenset({10, 13})  # SQLITE_IOERR, SQLITE_FULL
+_SQLITE_TRANSIENT_MESSAGES = ("disk i/o error", "database or disk is full")
+
+
+def _is_transient_storage_error(err: sqlite3.OperationalError) -> bool:
+    code = getattr(err, "sqlite_errorcode", None)
+    if isinstance(code, int) and (code & 0xFF) in _SQLITE_TRANSIENT_CODES:
+        return True
+    text = str(err).lower()
+    return any(m in text for m in _SQLITE_TRANSIENT_MESSAGES)
+
+
 async def handle_message(session: Session, msg: dict[str, Any]) -> None:
     msg_id: str = msg.get("id", "")
     msg_type: str = msg.get("type", "")
@@ -6193,6 +6208,24 @@ async def handle_message(session: Session, msg: dict[str, Any]) -> None:
         await session.send_json(
             make_error(msg_id, msg_type, "BAD_REQUEST", f"missing field: {err}")
         )
+    except sqlite3.OperationalError as err:
+        if not _is_transient_storage_error(err):
+            log.exception("handle_message failed for type=%s", msg_type)
+            error_ledger.record("backend", "error", "ws.internal_error", f"{msg_type}: {type(err).__name__}: {err}")
+            if not session.dead:
+                await session.send_json(
+                    make_error(msg_id, msg_type, "INTERNAL_ERROR", _redact_home(str(err)))
+                )
+            return
+        # Still a fault worth a ledger row, but the caller may try again:
+        # a pane spawn that gave up here stayed in error long after the disk
+        # had space again.
+        log.warning("handle_message storage fault for type=%s: %s", msg_type, err)
+        error_ledger.record("backend", "error", "ws.storage_unavailable", f"{msg_type}: {type(err).__name__}: {err}")
+        if not session.dead:
+            await session.send_json(
+                make_error(msg_id, msg_type, "STORAGE_UNAVAILABLE", _redact_home(str(err)), {"retryable": True})
+            )
     except Exception as err:  # noqa: BLE001
         log.exception("handle_message failed for type=%s", msg_type)
         error_ledger.record("backend", "error", "ws.internal_error", f"{msg_type}: {type(err).__name__}: {err}")
