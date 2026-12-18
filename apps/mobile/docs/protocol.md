@@ -121,23 +121,36 @@ decided by one integer, never by comparing version strings.
   needs something new from it. The first value is `1`, shipped with desktop
   Navide 0.2.59. It is not this document's "v1"/"v2", which name feature sets.
 - `navideVersion`: the desktop Navide version, e.g. `"0.2.59"`. Shown to the
-  user only; never compared.
+  user only; never compared. It is the `clientVersion` the computer already
+  sends in `auth.hello`, under the name the phone sees.
 
 Where they travel:
 
-- Pairing: the computer adds both to `mobile.pair.approved`
-  (`{…, navideVersion, mobileProtocol}`). They are not covered by
-  `signature`: a relay that changes them can only make the phone show or hide
-  the notice below, nothing more.
-- Session: a computer puts both in its own `auth.hello`
-  (`{…, client:"navide-desktop", navideVersion, mobileProtocol}`). The relay
-  keeps the last values it saw for each computer, also while it is offline,
-  and adds them to that computer's entry in `mobile.roster`:
+- The computer: `auth.hello` keeps its `clientVersion` (sent since 0.2.20;
+  the relay keeps the last value when a later hello lacks it) and adds
+  `mobileProtocol`, an integer 1–1000. A malformed value counts as absent
+  (dropped, the connection is not refused). Unlike `clientVersion`, a hello
+  without `mobileProtocol` clears the stored value: a computer moved back to
+  a version before 0.2.59 must not still look like it supports 1, and every
+  version that knows the field sends it on every hello.
+- Session: the relay builds `mobile.roster` itself and adds both, when it has
+  them, to each computer's entry:
   `desktops:[{deviceId, deviceName, navideVersion?, mobileProtocol?, panes}]`.
-- The phone sends its own in `mobile.hello` (`appVersion`, e.g. `"1.0.0"`, and
-  `mobileProtocol`, the value it was built for). The relay passes them on to
-  the phone's computers with the next roster it sends them, for display
-  (Accounts → Mobile app); computers do not refuse an older phone.
+  The computer sends nothing new for this.
+- Pairing: the relay builds `mobile.pair.approved` itself and adds the
+  approving computer's `navideVersion` and `mobileProtocol` the same way.
+  Neither is covered by `signature`: a relay that changes them can only make
+  the phone show or hide the notice below, nothing more.
+- The phone: `mobile.hello` may carry `appVersion` (e.g. `"1.0.0"`, checked
+  like `clientVersion`) and `mobileProtocol` (the value it was built for,
+  checked as above); malformed values are dropped. The relay stores them for
+  the phone and tells its computers with
+  `{type:"mobile.phone.version", phoneId, appVersion?, mobileProtocol?}` when
+  the phone connects and when the values change, and again for each online
+  phone when a computer reconnects (as for `mobile.phone.locale`). Each row of
+  `mobile.devices.list` also carries the phone's last `appVersion` and
+  `mobileProtocol`, so a computer can show them while the phone is offline.
+  This is for display only: computers never refuse an older phone.
 
 How the phone compares:
 
