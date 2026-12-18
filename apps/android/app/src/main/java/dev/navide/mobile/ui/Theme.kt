@@ -13,7 +13,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import dev.navide.mobile.model.PaneState
 
-/** Same colors as apps/mobile/src/ui/theme.ts. */
+/** Same colors as apps/mobile/src/ui/theme.ts in the removed Expo app (see git history). */
 data class NavideColors(
     val bg: Color,
     val card: Color,
