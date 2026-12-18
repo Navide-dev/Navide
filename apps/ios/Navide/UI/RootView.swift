@@ -83,7 +83,7 @@ private struct PairedView: View {
                 SettingsView().withBanner(model.latest, open: open).tabBar(hidden: keyboardUp)
                     .navigationDestination(for: SettingsRoute.self) { route in
                         switch route {
-                        case .agentWidgets: AgentWidgetsView()
+                        case .agentWidgets: AgentWidgetsView { settingsPath = pairingAnother(from: settingsPath) }
                         case .agentWidget(let id): AgentWidgetPage(id: id)
                         case .cloud: CloudAccountView()
                         case .cloudDelete: CloudDeleteView()

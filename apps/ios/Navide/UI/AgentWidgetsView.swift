@@ -11,6 +11,11 @@ enum SettingsRoute: Hashable {
     case pairAnother
 }
 
+/// The Settings path once a button opens pairing another computer.
+func pairingAnother(from path: [SettingsRoute]) -> [SettingsRoute] {
+    path.last == .pairAnother ? path : path + [.pairAnother]
+}
+
 /// A widget this phone holds, for the list and the widget's page.
 struct HeldAgentWidget: Identifiable {
     let id: String
@@ -81,6 +86,12 @@ struct AgentWidgetsView: View {
     @Environment(CloudAccount.self) private var cloud
     @State private var held: [HeldAgentWidget] = HeldAgentWidget.all()
     @State private var signingIn = false
+    /// Opens pairing another computer.
+    private let pairAnother: () -> Void
+
+    init(pairAnother: @escaping () -> Void = {}) {
+        self.pairAnother = pairAnother
+    }
 
     var body: some View {
         let desktops = model.desktops
@@ -98,7 +109,8 @@ struct AgentWidgetsView: View {
                         Text(L("agentWidgets_anotherComputer_title")).font(.headline).multilineTextAlignment(.center)
                         Text(L("agentWidgets_anotherComputer_body")).font(.subheadline).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                        NavigationLink(value: SettingsRoute.pairAnother) { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
+                        // A button, not a NavigationLink: a link in a list is drawn as a row and drops this style.
+                        Button { pairAnother() } label: { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
                             .tint(NavideColor.accent)
