@@ -47,11 +47,13 @@ func appHelloLocale(_ language: AppLanguage = .current, preferred: [String] = Lo
 
 /// Hands the picked language to the widgets (they cannot read the app's own
 /// defaults) and redraws them in it.
-func shareLanguageWithWidgets() {
+func shareLanguageWithWidgets(reload: (String) -> Void = { WidgetCenter.shared.reloadTimelines(ofKind: $0) }) {
     let shared = UserDefaults(suiteName: WidgetSnapshot.appGroup)
     let language = AppLanguage.current
     if language == .system { shared?.removeObject(forKey: WidgetSnapshot.languageKey) } else { shared?.set(language.rawValue, forKey: WidgetSnapshot.languageKey) }
-    WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
+    // Both kinds show WL text and never refresh on their own.
+    reload(WidgetSnapshot.widgetKind)
+    reload(AgentWidgetStore.widgetKind)
 }
 
 /// The bundle the app's text comes from.

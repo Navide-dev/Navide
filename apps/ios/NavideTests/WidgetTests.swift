@@ -73,5 +73,11 @@ final class WidgetTests: XCTestCase {
         shareLanguageWithWidgets()
         XCTAssertNil(shared?.string(forKey: WidgetSnapshot.languageKey))
     }
+
+    func testPickingALanguageRedrawsEveryWidgetKind() {
+        var reloaded: [String] = []
+        shareLanguageWithWidgets(reload: { reloaded.append($0) })
+        XCTAssertEqual(Set(reloaded), [WidgetSnapshot.widgetKind, AgentWidgetStore.widgetKind])
+    }
 }
 
