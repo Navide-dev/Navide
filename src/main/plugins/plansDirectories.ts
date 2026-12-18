@@ -302,6 +302,13 @@ export function isAllowedPlanDocumentPath(relPath: string, workspaceRoot: string
  * it: exactly the storm this filter exists to stop. */
 const PLAN_DIRECTORY_PATHS: readonly string[] = PLAN_DOC_DIRS
 
+/** Whether a watcher path names a plan directory itself (at the root or in a
+ * nested repository), not a document inside it. */
+export function isPlanDirectoryPath(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/')
+  return PLAN_DIRECTORY_PATHS.some((dir) => normalized === dir || normalized.endsWith(`/${dir}`))
+}
+
 /**
  * Decide whether a watcher event names a plan document, or a directory whose
  * move would add or remove documents wholesale. The common case — storm
@@ -311,10 +318,8 @@ const PLAN_DIRECTORY_PATHS: readonly string[] = PLAN_DOC_DIRS
  * `isAllowedPlanDocumentPath`.
  */
 export function isPlanDocumentChangePath(relPath: string, workspaceRoot: string): boolean {
+  if (isPlanDirectoryPath(relPath)) return true
   const normalized = relPath.replace(/\\/g, '/')
-  if (PLAN_DIRECTORY_PATHS.some((dir) => normalized === dir || normalized.endsWith(`/${dir}`))) {
-    return true
-  }
   const segments = normalized.split('/')
   if (segments.length < 2 || !isPlanDocName(segments[segments.length - 1])) return false
   const parent = segments.slice(0, -1).join('/')
