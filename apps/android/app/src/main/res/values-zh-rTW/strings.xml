@@ -194,6 +194,16 @@
     <string name="agentWidgets_size_medium">中</string>
     <string name="agentWidgets_resyncTitle">需要重新同步</string>
     <string name="agentWidgets_resyncBody">小工具顯示的可能不是最新內容。讓配對的電腦連上網路，Navide 會自動重新同步。</string>
+    <string name="agentWidgets_spaceTitle">空間</string>
+    <string name="agentWidgets_spaceWidgets">小工具 %1$d / %2$d 個</string>
+    <string name="agentWidgets_spaceStorage">內容 已用 %1$d%%</string>
+    <string name="agentWidgets_widgetsFullTitle">小工具已達上限</string>
+    <string name="agentWidgets_widgetsFullBody">電腦上的 agent 暫時無法新增小工具。移除用不到的小工具，就能放新的。現有的小工具照常更新。</string>
+    <string name="agentWidgets_storageFullTitle">小工具空間已滿</string>
+    <string name="agentWidgets_storageFullBody">電腦上的 agent 暫時無法更新內容。移除用不到的小工具，就能騰出空間。</string>
+    <string name="agentWidgets_noKeyTitle">還沒收到電腦的小工具</string>
+    <string name="agentWidgets_noKeyBody">在電腦上打開 Navide，登入同一個 Navide Cloud 帳號（%1$s）。</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">在電腦上打開 Navide，登入同一個 Navide Cloud 帳號。</string>
     <string name="agent_widget_name">Agent 小工具</string>
     <string name="agent_widget_description">顯示電腦上的 agent 做的小工具。</string>
     <string name="agent_choose">點一下以選擇小工具。</string>

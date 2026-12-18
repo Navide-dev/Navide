@@ -298,6 +298,8 @@ private fun Paired(vm: NavideViewModel) {
                     onBack = { widgetPage = null },
                     onOpen = { widgetPage = it },
                     needsResync = vm.agentWidgetsNeedResync,
+                    sync = vm.agentWidgetsSync,
+                    email = vm.cloud?.email,
                 )
                 widgetPage != null -> AgentWidgetPage(
                     vm.agentWidgets.firstOrNull { it.id == widgetPage },

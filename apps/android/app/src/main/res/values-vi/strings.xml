@@ -193,6 +193,16 @@
     <string name="agentWidgets_size_medium">Vừa</string>
     <string name="agentWidgets_resyncTitle">Cần đồng bộ lại</string>
     <string name="agentWidgets_resyncBody">Tiện ích có thể chưa hiển thị nội dung mới nhất. Hãy kết nối máy tính đã ghép đôi với internet, Navide sẽ tự đồng bộ lại.</string>
+    <string name="agentWidgets_spaceTitle">Dung lượng</string>
+    <string name="agentWidgets_spaceWidgets">Tiện ích: %1$d / %2$d</string>
+    <string name="agentWidgets_spaceStorage">Nội dung: đã dùng %1$d%%</string>
+    <string name="agentWidgets_widgetsFullTitle">Đã đạt giới hạn tiện ích</string>
+    <string name="agentWidgets_widgetsFullBody">Agent trên máy tính của bạn tạm thời không thể thêm tiện ích. Hãy xóa các tiện ích không dùng đến để có chỗ cho tiện ích mới. Các tiện ích hiện có vẫn cập nhật như thường.</string>
+    <string name="agentWidgets_storageFullTitle">Dung lượng tiện ích đã đầy</string>
+    <string name="agentWidgets_storageFullBody">Agent trên máy tính của bạn tạm thời không thể cập nhật nội dung. Hãy xóa các tiện ích không dùng đến để giải phóng dung lượng.</string>
+    <string name="agentWidgets_noKeyTitle">Chưa nhận được tiện ích nào từ máy tính</string>
+    <string name="agentWidgets_noKeyBody">Trên máy tính, hãy mở Navide và đăng nhập cùng tài khoản Navide Cloud (%1$s).</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">Trên máy tính, hãy mở Navide và đăng nhập cùng tài khoản Navide Cloud.</string>
     <string name="agent_widget_name">Tiện ích agent</string>
     <string name="agent_widget_description">Hiển thị tiện ích do agent trên máy tính của bạn tạo.</string>
     <string name="agent_choose">Chạm để chọn tiện ích.</string>

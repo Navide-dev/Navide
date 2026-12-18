@@ -24,7 +24,7 @@ data class WidgetQuota(
     val usedWidgets: Long,
 )
 
-/** Why the widgets cannot show the account's current content. Data only: no screen shows these yet. */
+/** Why the widgets cannot show the account's current content. The Agent widgets page shows [NoKeyFromAccount]. */
 sealed interface WidgetSyncProblem {
     /** A paired computer holds no widget key for the account this phone is signed in to (none yet, or another account). */
     data object NoKeyFromAccount : WidgetSyncProblem
@@ -55,8 +55,12 @@ data class WidgetSyncStatus(
     val epoch: Long = 0,
     val problems: Set<WidgetSyncProblem> = emptySet(),
     val quota: WidgetQuota? = null,
-    /** The last `mobile.widgets.quotaFull`: `storage`, `widgets` or `writes`. */
-    val quotaFull: String? = null,
+    /**
+     * Which `mobile.widgets.quotaFull` still hold (`storage`, `widgets` or
+     * `writes`): each clears when a later `mobile.widgets.quota` shows more
+     * room than when it came.
+     */
+    val quotaFull: Set<String> = emptySet(),
 )
 
 /** Runs [block] every [ms] until the returned function is called. */
@@ -84,7 +88,8 @@ class WidgetSyncController(
         private set
     private var connected = relay.connected
     private var quota: WidgetQuota? = null
-    private var quotaFull: String? = null
+    /** Each `which` still full, with the room left when it came (null: no quota known then). */
+    private val quotaFull = mutableMapOf<String, Long?>()
     private var stopTicking: (() -> Unit)? = null
     private var needsResync = false
 
@@ -110,7 +115,7 @@ class WidgetSyncController(
     fun stop() {
         drop()
         quota = null
-        quotaFull = null
+        quotaFull.clear()
         publish()
     }
 
@@ -170,11 +175,23 @@ class WidgetSyncController(
         val reqId = (f["reqId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (reqId != null && reqId == statusReqId) return answered(f)
         when ((f["type"] as? JsonPrimitive)?.content) {
-            "mobile.widgets.quota" -> quota = widgetQuota(f) ?: quota
-            "mobile.widgets.quotaFull" -> quotaFull = (f["which"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            "mobile.widgets.quota" -> widgetQuota(f)?.let(::quotaChanged)
+            "mobile.widgets.quotaFull" -> (f["which"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { quotaFull[it] = if (it == "widgets") 0 else quota?.room(it) }
             else -> sync?.let {
                 send(it.handle(f))
                 if (f.isSignedOut() && reqId != null && reqId in sentReqIds) checkAccount()
+            }
+        }
+    }
+
+    /** A full warning clears once the quota shows more room than when it came (something removed, or the limit raised). */
+    private fun quotaChanged(q: WidgetQuota) {
+        quota = q
+        for ((which, before) in quotaFull.toMap()) {
+            val room = q.room(which)
+            when {
+                room == null || (before != null && room > before) -> quotaFull.remove(which)
+                before == null -> quotaFull[which] = room
             }
         }
     }
@@ -232,7 +249,7 @@ class WidgetSyncController(
             if (s?.needsResync == true) add(WidgetSyncProblem.NeedsResync)
             if (s?.waitingForComputer == true) add(WidgetSyncProblem.WaitingForComputer)
         }
-        val next = WidgetSyncStatus(s != null, connected, s?.epoch ?: 0, problems, quota, quotaFull)
+        val next = WidgetSyncStatus(s != null, connected, s?.epoch ?: 0, problems, quota, quotaFull.keys.toSet())
         if (next != status) {
             status = next
             onStatus(next)
@@ -244,6 +261,13 @@ class WidgetSyncController(
 private const val SENT_REQ_IDS = 64
 
 private fun JsonElement?.count(): Long? = (this as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 }
+
+/** The room left for [which]; null for `writes`, which frees itself within a minute (so the next quota clears it). */
+private fun WidgetQuota.room(which: String): Long? = when (which) {
+    "widgets" -> widgets - usedWidgets
+    "storage" -> storageBytes - usedStorageBytes
+    else -> null
+}
 
 /** `{limits:{storageBytes, widgets, writesPerMinute}, used:{storageBytes, widgets}}`; null when a number is missing. */
 fun widgetQuota(f: JsonObject): WidgetQuota? {

@@ -193,6 +193,16 @@
     <string name="agentWidgets_size_medium">Mittel</string>
     <string name="agentWidgets_resyncTitle">Erneute Synchronisierung nötig</string>
     <string name="agentWidgets_resyncBody">Widgets zeigen möglicherweise nicht den neuesten Inhalt. Sobald der gekoppelte Computer mit dem Internet verbunden ist, synchronisiert Navide automatisch erneut.</string>
+    <string name="agentWidgets_spaceTitle">Speicher</string>
+    <string name="agentWidgets_spaceWidgets">Widgets: %1$d von %2$d</string>
+    <string name="agentWidgets_spaceStorage">Inhalt: %1$d %% belegt</string>
+    <string name="agentWidgets_widgetsFullTitle">Widget-Limit erreicht</string>
+    <string name="agentWidgets_widgetsFullBody">Agents auf Ihrem Computer können vorerst keine Widgets hinzufügen. Entfernen Sie Widgets, die Sie nicht brauchen, um Platz für neue zu schaffen. Ihre vorhandenen Widgets werden weiterhin aktualisiert.</string>
+    <string name="agentWidgets_storageFullTitle">Widget-Speicher ist voll</string>
+    <string name="agentWidgets_storageFullBody">Agents auf Ihrem Computer können Inhalte vorerst nicht aktualisieren. Entfernen Sie Widgets, die Sie nicht brauchen, um Platz zu schaffen.</string>
+    <string name="agentWidgets_noKeyTitle">Noch keine Widgets von Ihrem Computer</string>
+    <string name="agentWidgets_noKeyBody">Öffnen Sie Navide auf Ihrem Computer und melden Sie sich beim selben Navide Cloud-Konto an (%1$s).</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">Öffnen Sie Navide auf Ihrem Computer und melden Sie sich beim selben Navide Cloud-Konto an.</string>
     <string name="agent_widget_name">Agent-Widget</string>
     <string name="agent_widget_description">Zeigt ein Widget, das ein Agent auf Ihrem Computer erstellt hat.</string>
     <string name="agent_choose">Tippen Sie, um ein Widget auszuwählen.</string>

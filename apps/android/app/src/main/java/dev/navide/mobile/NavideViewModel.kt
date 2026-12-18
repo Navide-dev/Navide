@@ -66,7 +66,9 @@ import dev.navide.mobile.widgets.HeldAgentWidget
 import dev.navide.mobile.widgets.NoWidgetRelay
 import dev.navide.mobile.widgets.WidgetRelay
 import dev.navide.mobile.widgets.WidgetRelayEvent
+import dev.navide.mobile.widgets.WidgetQuota
 import dev.navide.mobile.widgets.WidgetSyncController
+import dev.navide.mobile.widgets.WidgetSyncProblem
 import dev.navide.mobile.widgets.WidgetSyncStatus
 import dev.navide.mobile.widgets.WidgetTicker
 import dev.navide.mobile.widgets.appRoute
@@ -229,7 +231,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The widget sync as data (quota, no key from this account…); no screen shows the new parts yet. */
+    /** The widget sync as data; the Agent widgets page shows its quota and "nothing from this account yet". */
     var widgetSync by mutableStateOf(WidgetSyncStatus())
         private set
 
@@ -245,6 +247,16 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Debug builds, for screenshots: the Navide Cloud page to open (signin, account, signout, delete, widgets). */
     var debugCloudScreen: String? = null
+
+    /** Debug builds, for screenshots: the room the Agent widgets page shows (usage, widgetsFull, storageFull, both). */
+    var debugWidgetSpace by mutableStateOf<String?>(null)
+
+    /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet. */
+    var debugNoKey by mutableStateOf(false)
+
+    /** The widget sync as the Agent widgets page shows it. */
+    val agentWidgetsSync: WidgetSyncStatus
+        get() = if (BuildConfig.DEBUG) debugWidgetSync(widgetSync, debugWidgetSpace, debugNoKey) else widgetSync
 
     /** An in-app route a widget was tapped for (navide://…), waiting for the screen to open it. */
     var openRoute by mutableStateOf<String?>(null)
@@ -635,4 +647,18 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         transport.disconnect()
         replyReader.shutdown()
     }
+}
+
+/** Debug builds, for screenshots: [status] with a made-up room and "nothing from this account yet". */
+private fun debugWidgetSync(status: WidgetSyncStatus, space: String?, noKey: Boolean): WidgetSyncStatus {
+    val limit = 5_000_000L
+    var s = when (space) {
+        "usage" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit * 62 / 100, 8), quotaFull = emptySet())
+        "widgetsFull" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit * 71 / 100, 10), quotaFull = setOf("widgets"))
+        "storageFull" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit, 7), quotaFull = setOf("storage"))
+        "both" -> status.copy(quota = WidgetQuota(limit, 10, 30, limit, 10), quotaFull = setOf("widgets", "storage"))
+        else -> status
+    }
+    if (noKey) s = s.copy(problems = s.problems + WidgetSyncProblem.NoKeyFromAccount)
+    return s
 }

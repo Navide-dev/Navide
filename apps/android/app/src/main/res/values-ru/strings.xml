@@ -193,6 +193,16 @@
     <string name="agentWidgets_size_medium">Средний</string>
     <string name="agentWidgets_resyncTitle">Нужна повторная синхронизация</string>
     <string name="agentWidgets_resyncBody">Виджеты могут показывать не самые свежие данные. Подключите сопряжённый компьютер к интернету, и Navide синхронизируется автоматически.</string>
+    <string name="agentWidgets_spaceTitle">Место</string>
+    <string name="agentWidgets_spaceWidgets">Виджеты: %1$d из %2$d</string>
+    <string name="agentWidgets_spaceStorage">Содержимое: занято %1$d%%</string>
+    <string name="agentWidgets_widgetsFullTitle">Достигнут предел виджетов</string>
+    <string name="agentWidgets_widgetsFullBody">Агенты на вашем компьютере пока не могут добавлять виджеты. Удалите ненужные виджеты, чтобы освободить место для новых. Текущие виджеты продолжают обновляться.</string>
+    <string name="agentWidgets_storageFullTitle">Место для виджетов закончилось</string>
+    <string name="agentWidgets_storageFullBody">Агенты на вашем компьютере пока не могут обновлять содержимое. Удалите ненужные виджеты, чтобы освободить место.</string>
+    <string name="agentWidgets_noKeyTitle">С компьютера пока не пришло ни одного виджета</string>
+    <string name="agentWidgets_noKeyBody">Откройте Navide на компьютере и войдите в ту же учётную запись Navide Cloud (%1$s).</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">Откройте Navide на компьютере и войдите в ту же учётную запись Navide Cloud.</string>
     <string name="agent_widget_name">Виджет агента</string>
     <string name="agent_widget_description">Показывает виджет, созданный агентом на вашем компьютере.</string>
     <string name="agent_choose">Нажмите, чтобы выбрать виджет.</string>

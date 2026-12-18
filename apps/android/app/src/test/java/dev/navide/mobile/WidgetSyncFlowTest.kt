@@ -294,13 +294,15 @@ class WidgetSyncFlowTest {
         val error = refused["error"]!!.jsonObject
         assertEquals("QUOTA_FULL", error.s("code"))
         assertEquals("widgets", error["details"]!!.jsonObject.s("which"))
-        assertEquals("widgets", control.status.quotaFull)
+        assertEquals(setOf("widgets"), control.status.quotaFull)
         assertEquals(listOf("build-status", "weekly-tokens"), held())
 
         // A removal always goes through.
         control.remove("build-status")
         assertTrue(control.sync!!.state.pendingRemovals.isEmpty())
         assertEquals(1L, control.status.quota!!.usedWidgets)
+        // The room it freed clears the warning.
+        assertEquals(emptySet<String>(), control.status.quotaFull)
     }
 
     @Test

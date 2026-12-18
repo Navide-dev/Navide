@@ -193,6 +193,16 @@
     <string name="agentWidgets_size_medium">中</string>
     <string name="agentWidgets_resyncTitle">需要重新同步</string>
     <string name="agentWidgets_resyncBody">小组件显示的可能不是最新内容。让配对的电脑连上网络，Navide 会自动重新同步。</string>
+    <string name="agentWidgets_spaceTitle">空间</string>
+    <string name="agentWidgets_spaceWidgets">小组件 %1$d / %2$d 个</string>
+    <string name="agentWidgets_spaceStorage">内容 已用 %1$d%%</string>
+    <string name="agentWidgets_widgetsFullTitle">小组件已达上限</string>
+    <string name="agentWidgets_widgetsFullBody">电脑上的 agent 暂时无法新增小组件。移除用不到的小组件，就能放新的。现有的小组件照常更新。</string>
+    <string name="agentWidgets_storageFullTitle">小组件空间已满</string>
+    <string name="agentWidgets_storageFullBody">电脑上的 agent 暂时无法更新内容。移除用不到的小组件，就能腾出空间。</string>
+    <string name="agentWidgets_noKeyTitle">还没收到电脑的小组件</string>
+    <string name="agentWidgets_noKeyBody">在电脑上打开 Navide，登录同一个 Navide Cloud 账号（%1$s）。</string>
+    <string name="agentWidgets_noKeyBodyNoEmail">在电脑上打开 Navide，登录同一个 Navide Cloud 账号。</string>
     <string name="agent_widget_name">Agent 小组件</string>
     <string name="agent_widget_description">显示电脑上的 agent 做的小组件。</string>
     <string name="agent_choose">点一下以选择小组件。</string>
