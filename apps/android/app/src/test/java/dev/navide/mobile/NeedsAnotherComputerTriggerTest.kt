@@ -135,16 +135,21 @@ class NeedsAnotherComputerTriggerTest {
         s.store.place(7, "build-status")
         assertEquals(listOf("build-status"), s.store.all().map { (it as AgentWidgetParse.Widget).definition.id })
         assertTrue(s.state.dataKey != null)
+        assertTrue(s.state.revs.isNotEmpty())
+        held = s.state.revs
         return s
     }
 
-    /** Only the notice is left: no widget, no value, no data key; placed widgets draw the notice. */
+    /** The highest rev per widget before 4B. */
+    private var held: Map<String, Long> = emptyMap()
+
+    /** Only the notice and the highest revs are left: no widget, value, data key or cursor; placed widgets draw the notice. */
     private fun assertOnlyTheNoticeLeft() {
         val store = AgentWidgetStore(dir)
         assertTrue(store.all().isEmpty())
         assertNull(store.kvValue("kv:build"))
         val left = sync(null)
-        assertEquals(WidgetSyncState(needsAnotherComputer = true), left.state)
+        assertEquals(WidgetSyncState(revs = held, needsAnotherComputer = true), left.state)
         assertEquals(mapOf(7 to "build-status"), store.placements())
         assertEquals(HomeWidgetFace.NeedsAnotherComputer, homeWidgetFace(store, 7, WidgetResyncStatus(dir, { null })))
     }

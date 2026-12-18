@@ -746,9 +746,9 @@ class AgentWidgetSync(
         keyRequest = null
         fetchReqId = null
         paging = null
-        // Every envelope and value goes with K; only the notice stays.
+        // Every envelope and value goes with K; the notice and the highest revs stay.
         store.clear()
-        state = WidgetSyncState(needsAnotherComputer = true)
+        state = WidgetSyncState(revs = state.revs, needsAnotherComputer = true)
         save()
         changed()
     }
