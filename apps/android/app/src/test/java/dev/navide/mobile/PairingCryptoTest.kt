@@ -23,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Expected values were produced by the TypeScript client (apps/mobile) from the
+ * Expected values were produced by the TypeScript client (apps/mobile, the removed Expo app; see git history) from the
  * same inputs, so both implementations agree byte for byte. The keys come from
  * obviously fake fixed seeds (1..32 and 0xa0..0xbf), never real keys.
  */
