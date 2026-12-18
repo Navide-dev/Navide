@@ -49,6 +49,8 @@ enum LaunchOptions {
     static let cloud = defaults.string(forKey: "NavideCloud")
     static let cloudSignedIn = defaults.string(forKey: "NavideCloudSignedIn")
     static let cloudScreen = defaults.string(forKey: "NavideCloudScreen")
+    /// `-NavideCloudSignInFill "<email> <password>"` fills the sign-in sheet and signs in.
+    static let cloudSignInFill = defaults.string(forKey: "NavideCloudSignInFill")
     static let settingsList = defaults.string(forKey: "NavideSettingsList")
     static let demoSet = defaults.string(forKey: "NavideDemoSet")
     static let demoShare = defaults.string(forKey: "NavideDemoShare")

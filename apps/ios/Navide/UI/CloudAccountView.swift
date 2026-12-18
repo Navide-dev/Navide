@@ -24,24 +24,41 @@ struct CloudSignInView: View {
                     }
                 }
                 Section {
-                    Button {
-                        Task {
-                            do {
-                                try await cloud.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password)
-                                dismiss()
-                            } catch {
-                                self.error = (error as? CloudError) ?? .unreachable
-                            }
-                        }
-                    } label: {
+                    Button(action: signIn) {
                         if cloud.busy { ProgressView().frame(maxWidth: .infinity) } else { Text(L("cloud_signIn")).frame(maxWidth: .infinity) }
                     }
                     .disabled(cloud.busy || email.isEmpty || password.isEmpty)
+                } footer: {
+                    // Opens in the browser, never inside the app.
+                    Link(L("cloud_forgotPassword"), destination: passwordResetURL)
+                        .font(.subheadline)
+                        .tint(NavideColor.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
             .navigationTitle(L("cloud_signIn_title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("pairing_cancel")) { dismiss() } } }
+        }
+        #if DEBUG
+        .onAppear {
+            if let fill = LaunchOptions.cloudSignInFill?.split(separator: " ", maxSplits: 1), fill.count == 2 {
+                email = String(fill[0])
+                password = String(fill[1])
+                signIn()
+            }
+        }
+        #endif
+    }
+
+    private func signIn() {
+        Task {
+            do {
+                try await cloud.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password)
+                dismiss()
+            } catch {
+                self.error = (error as? CloudError) ?? .unreachable
+            }
         }
     }
 }
