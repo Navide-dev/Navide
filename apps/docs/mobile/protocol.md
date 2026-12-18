@@ -1534,7 +1534,10 @@ answers, settings) get `desktop_offline` until it returns or is removed. No
 new frame is needed.
 
 In that state the phone erases `K`, drops every envelope
-and value, and shows a notice in place of each agent widget's content
+and value (widgets, their data and its sync cursor included), keeping only
+the highest `rev` it recorded per widget (so an older envelope is still
+ignored after it pairs again) and which home-screen widget shows which
+widget (so placed widgets come back in place), and shows a notice in place of each agent widget's content
 saying it needs to pair another computer (wording and look to be approved
 with a mockup first). Its widgets never sit empty without that notice. The
 state ends when it pairs with a remaining computer and takes its grant, then
