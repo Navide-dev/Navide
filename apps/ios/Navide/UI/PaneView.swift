@@ -70,7 +70,8 @@ struct PaneView: View {
             }
             ForEach(prompts, id: \.promptId) { p in
                 Section {
-                    PromptCard(prompt: p, answer: model.answers[p.promptId]) { model.answer(p, $0) }
+                    PromptCard(prompt: p, answer: model.answers[p.promptId], onAnswer: { model.answer(p, $0) },
+                               locked: desk.map { model.tooOld.contains($0.deviceId) } ?? false)
                 }
             }
             ForEach(closed, id: \.promptId) { p in
@@ -102,7 +103,7 @@ struct PaneView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner(state: model.connection) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer(pane) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { composer(pane, tooOld: desk.map { model.tooOld.contains($0.deviceId) } ?? false) }
         .navigationTitle(pane?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -133,14 +134,17 @@ struct PaneView: View {
         seen = seen.filter { p in !prompts.contains { $0.promptId == p.promptId } } + prompts
     }
 
-    @ViewBuilder private func composer(_ pane: PaneSummary?) -> some View {
+    /// `tooOld`: the computer's Navide is too old; nothing can be sent until it is updated.
+    @ViewBuilder private func composer(_ pane: PaneSummary?, tooOld: Bool) -> some View {
         let state = pane.map(paneState) ?? .offline
-        let busy = state == .busy
+        let busy = state == .busy && !tooOld
         let tooLong = textTooLong(text)
-        let canSend = pane != nil && model.connection == .online && state != .offline
+        let canSend = pane != nil && !tooOld && model.connection == .online && state != .offline
             && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !tooLong
         VStack(alignment: .leading, spacing: 8) {
-            if pane != nil && state == .offline {
+            if tooOld, let desk = open?.0 {
+                Text(L("pane_desktopTooOld", desk.deviceName)).font(.footnote).foregroundStyle(.secondary)
+            } else if pane != nil && state == .offline {
                 Text(L("pane_offline")).font(.footnote).foregroundStyle(.secondary)
             }
             if busy {
@@ -160,6 +164,7 @@ struct PaneView: View {
                     .lineLimit(1...6)
                     .textFieldStyle(.roundedBorder)
                     .focused($composing)
+                    .disabled(tooOld)
                 Button(L("pane_send")) {
                     guard canSend, let desk = open?.0, let pane else { return }
                     model.send(deviceId: desk.deviceId, pane: pane, text: text, mode: busy ? mode : .queue)

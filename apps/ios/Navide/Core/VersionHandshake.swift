@@ -26,5 +26,8 @@ func mobileProtocolValue(_ raw: Any?) -> Int? {
     return Int(d)
 }
 
+/// The reason a request held for a too-old computer fails with.
+let desktopTooOldReason = "desktop_too_old"
+
 /// The computer that sent this `mobile.pair.approved` is too old to pair with.
 func approvalFromTooOldDesktop(_ frame: JSONObject) -> Bool { desktopTooOld(mobileProtocolValue(frame["mobileProtocol"])) }

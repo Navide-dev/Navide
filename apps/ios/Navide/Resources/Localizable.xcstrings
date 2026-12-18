@@ -3066,6 +3066,219 @@
         }
       }
     },
+    "desktopTooOld_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide auf „%1$@“ ist zu alt; benötigt wird %2$@ oder neuer. Bis zum Update können Sie Bereiche ansehen, aber keine Nachrichten senden oder antworten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide on “%1$@” is too old; it needs %2$@ or later. Until it’s updated, you can view panes but can’t send messages or respond."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide en «%1$@» es demasiado antiguo; se necesita %2$@ o posterior. Hasta que lo actualices, puedes ver los panes, pero no enviar mensajes ni responder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide sur « %1$@ » est trop ancien : la version %2$@ ou ultérieure est requise. D’ici là, vous pouvez consulter les panes, mais pas envoyer de messages ni répondre."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」の Navide が古すぎます。%2$@ 以降が必要です。更新するまで、ペインは表示できますが、メッセージの送信や応答はできません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'%1$@'의 Navide 버전이 너무 오래됐어요. %2$@ 이상이 필요해요. 업데이트 전에도 pane은 볼 수 있지만 메시지를 보내거나 응답할 수는 없어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Navide em “%1$@” está desatualizado; é preciso a versão %2$@ ou mais recente. Até atualizar, você pode ver os panes, mas não enviar mensagens nem responder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide на «%1$@» устарел: нужна версия %2$@ или новее. До обновления можно смотреть панели, но нельзя отправлять сообщения и отвечать."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide trên “%1$@” đã quá cũ, cần bản %2$@ trở lên. Trước khi cập nhật, bạn vẫn xem được các pane nhưng không gửi tin nhắn hay phản hồi được."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」上的 Navide 版本太旧，需要 %2$@ 或以上。更新前可以查看分格，但无法发送消息或回应。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」上的 Navide 版本太舊，需要 %2$@ 以上。更新前可以查看分格，但無法傳訊息或回應。"
+          }
+        }
+      }
+    },
+    "desktopTooOld_settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Computereinstellungen sind wieder verfügbar, sobald Navide auf dem Computer aktualisiert ist."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Computer settings come back once Navide on the computer is updated."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los ajustes del ordenador volverán cuando actualices Navide en el ordenador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les paramètres de l’ordinateur reviendront une fois Navide mis à jour sur l’ordinateur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターの Navide を更新すると、コンピューターの設定をまた使えるようになります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 Navide를 업데이트하면 컴퓨터 설정을 다시 사용할 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As configurações do computador voltam depois que o Navide no computador for atualizado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки компьютера снова станут доступны после обновления Navide на компьютере."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sau khi cập nhật Navide trên máy tính, bạn có thể dùng lại phần cài đặt máy tính."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑上的 Navide 更新后，就能再使用电脑设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦上的 Navide 更新後，就能再使用電腦設定。"
+          }
+        }
+      }
+    },
+    "desktopTooOld_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisieren Sie Navide auf Ihrem Computer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Navide on Your Computer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiza Navide en tu ordenador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettez à jour Navide sur votre ordinateur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターの Navide を更新してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 Navide를 업데이트하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize o Navide no seu computador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновите Navide на компьютере"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hãy cập nhật Navide trên máy tính"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请更新电脑上的 Navide"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請更新電腦上的 Navide"
+          }
+        }
+      }
+    },
     "notifications_approval": {
       "extractionState": "manual",
       "localizations": {
@@ -4415,6 +4628,77 @@
         }
       }
     },
+    "pairing_error_desktop_too_old": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Smartphone benötigt Navide %1$@ oder neuer auf dem Computer. Aktualisieren Sie Navide auf dem Computer auf die neueste Version und scannen Sie dann erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone needs Navide %1$@ or later on the computer. Update Navide on the computer to the latest version, then scan again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este teléfono necesita Navide %1$@ o posterior en el ordenador. Actualiza Navide en el ordenador a la última versión y vuelve a escanear."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce téléphone nécessite Navide %1$@ ou ultérieur sur l’ordinateur. Mettez Navide à jour vers la dernière version sur l’ordinateur, puis scannez à nouveau."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスマートフォンには、コンピューターの Navide %1$@ 以降が必要です。コンピューターの Navide を最新版に更新してから、もう一度スキャンしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 휴대폰에는 컴퓨터의 Navide %1$@ 이상이 필요해요. 컴퓨터의 Navide를 최신 버전으로 업데이트한 뒤 다시 스캔하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este celular precisa do Navide %1$@ ou mais recente no computador. Atualize o Navide no computador para a versão mais recente e escaneie de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этому телефону нужен Navide %1$@ или новее на компьютере. Обновите Navide на компьютере до последней версии и отсканируйте код снова."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điện thoại này cần Navide %1$@ trở lên trên máy tính. Hãy cập nhật Navide trên máy tính lên bản mới nhất rồi quét lại mã."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机需要电脑上的 Navide %1$@ 或以上。请把电脑上的 Navide 更新到最新版，再重新扫码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這支手機需要電腦上的 Navide %1$@ 以上。請把電腦上的 Navide 更新到最新版，再重新掃碼。"
+          }
+        }
+      }
+    },
     "pairing_error_expired": {
       "extractionState": "manual",
       "localizations": {
@@ -5760,6 +6044,77 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個分格已經關閉。"
+          }
+        }
+      }
+    },
+    "pane_desktopTooOld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sobald Navide auf „%1$@“ aktualisiert ist, können Sie hier Nachrichten senden und antworten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once Navide on “%1$@” is updated, you can send messages and respond here."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando actualices Navide en «%1$@», podrás enviar mensajes y responder aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois Navide mis à jour sur « %1$@ », vous pourrez envoyer des messages et répondre ici."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」の Navide を更新すると、ここでメッセージの送信や応答ができるようになります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'%1$@'의 Navide를 업데이트하면 여기서 메시지를 보내고 응답할 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois de atualizar o Navide em “%1$@”, você poderá enviar mensagens e responder aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "После обновления Navide на «%1$@» здесь можно будет отправлять сообщения и отвечать."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sau khi cập nhật Navide trên “%1$@”, bạn có thể gửi tin nhắn và phản hồi tại đây."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」上的 Navide 更新后，才能在这里发送消息和回应。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」上的 Navide 更新後，才能在這裡傳訊息和回應。"
           }
         }
       }

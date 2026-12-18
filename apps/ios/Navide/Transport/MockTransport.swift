@@ -106,6 +106,8 @@ final class MockTransport: Transport {
     private var deviceId = "mock-desktop"
     /// Seconds between roster steps (tests shorten it).
     var stepSeconds = 6.0
+    /// The demo computer's `mobileProtocol`; nil plays a computer whose Navide is too old.
+    var desktopProtocol: Int? = phoneMobileProtocol
 
     func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { emitter.subscribe(listener) }
 
@@ -128,6 +130,7 @@ final class MockTransport: Transport {
             switch offer.code {
             case "rejected": approved.complete(.failure(PairErrorCode.rejected))
             case "timed-out": approved.complete(.failure(PairErrorCode.timedOut))
+            case _ where desktopTooOld(self.desktopProtocol): approved.complete(.failure(PairErrorCode.desktopTooOld))
             default:
                 approved.complete(.success(Credential(
                     phoneId: mockPhone,
@@ -180,7 +183,7 @@ final class MockTransport: Transport {
     private func publish() {
         let panes = scriptAt(step).map(withPrompt)
         step += 1
-        emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: phoneMobileProtocol)]))
+        emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: desktopProtocol)]))
     }
 
     /// Keeps a pane waiting while its prompt is open, and opens one when the script parks it.

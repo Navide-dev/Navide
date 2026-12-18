@@ -260,6 +260,9 @@ final class AppModel {
 
     // MARK: - Settings
 
+    /// Computers in the roster whose Navide is too old for this app; none before the first roster.
+    var tooOld: Set<String> { Set(roster.filter(\.needsUpdate).map(\.deviceId)) }
+
     func loadSettings(_ deviceId: String) {
         let reqId = newNonce()
         settingsReads.insert(reqId)
@@ -269,6 +272,10 @@ final class AppModel {
     private func sendSigned(_ request: SettingsRequest, key: String) {
         requestKeys[request.reqId] = key
         settingResults[key] = SettingsResult(reqId: request.reqId, state: "pending")
+        // A computer whose Navide is too old has no code for these: fail at once rather than wait.
+        if tooOld.contains(request.deviceId) {
+            return handle(.settingsResult(SettingsResult(reqId: request.reqId, state: "failed", reason: desktopTooOldReason)))
+        }
         guard let keys = try? phoneKeys() else {
             return handle(.settingsResult(SettingsResult(reqId: request.reqId, state: "failed", reason: keyUnavailableReason)))
         }
@@ -503,6 +510,10 @@ final class AppModel {
         let msgKey = newNonce()
         sent = Array(([SentMessage(msgKey: msgKey, paneKey: paneKey(deviceId, pane), text: text, mode: mode, state: .pending, at: nowMillis())] + sent).prefix(maxSent))
         saveConversation()
+        if tooOld.contains(deviceId) {
+            handle(.dispatch(msgKey: msgKey, state: .failed, reason: desktopTooOldReason))
+            return
+        }
         guard let keys = try? phoneKeys() else {
             handle(.dispatch(msgKey: msgKey, state: .failed, reason: keyUnavailableReason))
             return
@@ -514,6 +525,10 @@ final class AppModel {
     }
 
     func answer(_ prompt: Prompt, _ choice: AnswerChoice) {
+        if tooOld.contains(prompt.deviceId) {
+            answers[prompt.promptId] = AnswerStatus(state: .failed, reason: desktopTooOldReason)
+            return
+        }
         guard let keys = try? phoneKeys() else {
             answers[prompt.promptId] = AnswerStatus(state: .failed, reason: keyUnavailableReason)
             return

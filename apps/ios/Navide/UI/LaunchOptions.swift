@@ -35,6 +35,8 @@ enum LaunchOptions {
     static let freshStart = defaults.bool(forKey: "NavideFreshStart")
     static let pairDemo = defaults.bool(forKey: "NavidePairDemo")
     static let demoStep = defaults.double(forKey: "NavideDemoStep")
+    /// `-NavideDemoDesktopProtocol none` (or a number) sets the demo computer's `mobileProtocol`.
+    static let demoDesktopProtocol = defaults.string(forKey: "NavideDemoDesktopProtocol")
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
     static let seedAgentWidgets = defaults.string(forKey: "NavideSeedAgentWidgets").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let agentWidgetsList = defaults.bool(forKey: "NavideAgentWidgetsList")

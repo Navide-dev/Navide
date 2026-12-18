@@ -22,6 +22,56 @@ final class AppModelTests: XCTestCase {
         while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 50_000_000) }
     }
 
+    func testAComputerWhoseNavideIsTooOldIsNotPairedWith() async throws {
+        let mock = MockTransport()
+        mock.desktopProtocol = nil
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        let session = try await model.startPairing(mockOffer)
+        do {
+            _ = try await session.approved()
+            XCTFail("paired with a computer whose Navide is too old")
+        } catch {
+            XCTAssertEqual(error as? PairErrorCode, .desktopTooOld)
+        }
+        XCTAssertNil(store.loadCredential())
+    }
+
+    func testNothingIsSentToAComputerWhoseNavideIsTooOldUntilItIsUpdated() async throws {
+        let mock = MockTransport()
+        mock.stepSeconds = 0.2
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        XCTAssertTrue(model.tooOld.isEmpty)
+        model.paired(try await model.startPairing(mockOffer).approved())
+        await waitUntil { model.connection == .online && !model.roster.isEmpty }
+        XCTAssertTrue(model.tooOld.isEmpty)
+
+        mock.desktopProtocol = nil
+        await waitUntil { !model.tooOld.isEmpty }
+        let desk = try XCTUnwrap(model.roster.first)
+        XCTAssertEqual(model.tooOld, [desk.deviceId])
+        // Viewing goes on: the panes and their prompts are still there.
+        XCTAssertFalse(desk.panes.isEmpty)
+        await waitUntil { !model.prompts.isEmpty }
+
+        // Every request that needs the newer computer fails at once instead of waiting.
+        let pane = try XCTUnwrap(desk.panes.first)
+        model.send(deviceId: desk.deviceId, pane: pane, text: "run the tests", mode: .queue)
+        XCTAssertEqual(model.sent.first?.state, .failed)
+        XCTAssertEqual(model.sent.first?.reason, desktopTooOldReason)
+        let prompt = try XCTUnwrap(model.prompts.first)
+        model.answer(prompt, .option(prompt.options.first?.id ?? "1"))
+        XCTAssertEqual(model.answers[prompt.promptId]?.state, .failed)
+        model.setSetting(desk.deviceId, id: "x", value: .bool(true))
+        XCTAssertEqual(model.settingResults[settingKey(desk.deviceId, "x")]?.state, "failed")
+        model.createShareLink(desk.deviceId, target: "pane")
+        XCTAssertEqual(model.settingResults[settingKey(desk.deviceId, shareCreateAction)]?.state, "failed")
+
+        // Updated: the next roster lifts it by itself.
+        mock.desktopProtocol = 1
+        await waitUntil { model.tooOld.isEmpty }
+        XCTAssertTrue(model.tooOld.isEmpty)
+    }
+
     func testDemoPairingRosterPromptsAndRevoke() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 0.2

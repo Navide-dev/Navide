@@ -92,6 +92,8 @@ enum PairErrorCode: String, Error {
     /// The code check failed on the computer; the offer is used up, so a new code is needed.
     case badProof = "bad-proof"
     case badApproval = "bad-approval"
+    /// The computer's Navide is too old for this app; the approval is not stored.
+    case desktopTooOld = "desktop-too-old"
     case network
     /// The phone key could not be read (for example the phone is locked).
     case keyUnavailable = "key-unavailable"

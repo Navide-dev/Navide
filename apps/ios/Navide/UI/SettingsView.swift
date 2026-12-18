@@ -63,7 +63,9 @@ struct SettingsView: View {
             }
             ForEach(desktops, id: \.deviceId) { d in
                 Section(d.deviceName) {
-                    if let catalog = model.settings[d.deviceId] {
+                    if model.tooOld.contains(d.deviceId) {
+                        Text(L("desktopTooOld_settings")).foregroundStyle(.secondary)
+                    } else if let catalog = model.settings[d.deviceId] {
                         ForEach(Array(catalog.sections.enumerated()), id: \.offset) { _, s in
                             NavigationLink(s.label) { SettingsSectionView(deviceId: d.deviceId, sectionId: s.id) }
                         }
