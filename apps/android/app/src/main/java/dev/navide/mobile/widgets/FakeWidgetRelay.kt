@@ -39,6 +39,14 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
     /** The phone is signed in to Navide Cloud; otherwise every widget frame gets `signed_out`. */
     var signedIn = true
 
+    /**
+     * The phone signed out (`mobile.account.logout`) and no rotation has been
+     * committed since: signed in again, its widget frames still get
+     * `signed_out`, and a rotation leaves it out (no grant).
+     */
+    var leaving = false
+        private set
+
     private class Account(val memberId: String, val password: String, val displayName: String)
 
     /** The accounts, by email; [register] adds one. */
@@ -160,7 +168,7 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         emit(WidgetRelayEvent.Connection(true, if (accountToken != null) signedIn else null))
         if (!signedIn) return
         toPhone(quotaFrame())
-        pendingGrant?.let(::toPhone)
+        if (!leaving) pendingGrant?.let(::toPhone)
     }
 
     /** Whether the session said hello with a pairing; a session without one carries account frames only. */
@@ -245,7 +253,7 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
         if (type.startsWith("mobile.account.")) return account(type, frame, reqId)
         // Without a pairing the session carries account frames only: pair on a new connection.
         if (!paired) return toPhone(error(if (type.startsWith("mobile.pair")) "unsupported" else "not_found", reqId))
-        if (!signedIn) return toPhone(error("signed_out", reqId))
+        if (!signedIn || leaving) return toPhone(error("signed_out", reqId))
         when (type) {
             "mobile.widgets.sync" -> sync(frame, reqId)
             "mobile.widget.remove" -> remove(frame, reqId)
@@ -286,6 +294,8 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
             "mobile.account.logout" -> {
                 if (email == null) return toPhone(error("signed_out", reqId))
                 endSession()
+                // A sign-out starts a rotation; the phone gets widgets again only after its commit.
+                leaving = true
                 toPhone(buildJsonObject { put("type", "mobile.account.loggedOut"); put("reqId", reqId) })
             }
             "mobile.account.delete" -> {
@@ -443,7 +453,7 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
 
     /** Sends the change to the phone, or pushes it when the phone is not connected. */
     private fun changed(envelopes: List<JsonObject>, values: List<JsonObject>) {
-        if (!signedIn) return
+        if (!signedIn || leaving) return
         if (!connected) return push()
         if (loseChanged > 0) {
             loseChanged -= 1
@@ -495,9 +505,12 @@ class FakeWidgetRelay(private val now: () -> Long = System::currentTimeMillis) :
     /**
      * `widget.rotate.commit`: every envelope and value replaced by the new
      * epoch's, the blobs stored, [grant] kept for this phone (null: it was left
-     * out) and sent at once when it is connected.
+     * out) and sent at once when it is connected. A leaving phone is left out,
+     * and no longer leaving: it asks a paired computer for K again.
      */
     fun commitRotation(ke: Long, envelopes: List<JsonObject>, values: List<JsonObject>, dataKey: JsonObject, dataKeyNotice: JsonObject, grant: JsonObject?) {
+        require(grant == null || !leaving) { "no grant for a leaving phone" }
+        leaving = false
         rotating = false
         this.ke = ke
         cursor += 1

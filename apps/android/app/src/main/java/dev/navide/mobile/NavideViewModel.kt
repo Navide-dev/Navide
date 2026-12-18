@@ -207,6 +207,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 refreshAgentWidgets(getApplication())
             }
         },
+        // The relay refused a widget frame and the account frames say signed out too: as for a 4401.
+        onSignedOut = { accountSignedOut() },
     )
 
     /** The phoneId the running widget sync was made for; read and written on [widgetIo] only. */
@@ -216,11 +218,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         // A sign-out the relay did not hear is told now, on the session that carried its token.
         if (e is WidgetRelayEvent.Connection && e.connected) viewModelScope.launch(Dispatchers.IO) { cloudAccount.logOutPending() }
         // 4401 on a session without pairing: the account token no longer works.
-        if (e is WidgetRelayEvent.Connection && !e.connected && e.signedIn == false) {
-            viewModelScope.launch {
-                withContext(Dispatchers.IO) { cloudAccount.tokenRejected() }
-                cloudChanged()
-            }
+        if (e is WidgetRelayEvent.Connection && !e.connected && e.signedIn == false) accountSignedOut()
+    }
+
+    /** The relay holds this phone as signed out: signed out here too, with nothing left to log out. */
+    private fun accountSignedOut() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { cloudAccount.tokenRejected() }
+            cloudChanged()
         }
     }
 
