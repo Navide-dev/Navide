@@ -1029,6 +1029,17 @@ dispatch, prompts, events and the roster need only the pairing credential.
 A connection without an `accountToken` gets no widget grants and is not
 affected by signing out.
 
+Which connection carries it: one whose credential has `sameAccount:true`.
+`sameAccount` compares the signed-in account with the account the credential
+was paired under, fixed at pairing; it never changes when the computer signs
+out or signs in to another account. The phone keeps the last `sameAccount`
+it saw per credential. When the widget-sync connection gets
+`sameAccount:false`, the phone moves `accountToken` to the next credential
+whose value is `true` or not yet known, and stops sending it on the first.
+One `accountToken` may be used on several `phoneId`s (no relay limit); every
+`phoneId` it was used on is marked leaving when it is revoked, so trying
+credentials in turn costs a rotation only on sign-out, as before.
+
 A phone that is not paired with any computer (a store reviewer, say) signs
 in with `auth.login` on `/ws` (no hello before it, never `auth.hello`), and
 on later connections sends `{type:"mobile.hello", accountToken}` without
@@ -1490,8 +1501,25 @@ is refused.
 
 A phone whose pinned computers are all in `removed` cannot take
 `accountSignPub'` (accepted). It enters a "needs to pair another computer"
-state as soon as it refuses a grant for a higher `ke` on that ground, or
-sees every computer it pinned removed: it erases `K`, drops every envelope
+state as soon as one of these holds:
+
+1. it refuses a grant for a higher `ke` on that ground;
+2. the relay ended its last credential with `mobile.revoked` or 4401 (the
+   relay revokes every credential a computer approved when that computer is
+   removed from the account, and tells an online connection at once with
+   `mobile.revoked {deviceId}`). The app returns to the pairing screen as for
+   any 4401; agent widgets already placed show the notice below, not empty;
+3. it is signed in, holds at least one credential, and every credential's
+   last `sameAccount` is `false` (each tried as above): no computer it paired
+   with is on the signed-in account.
+
+A computer that only signs out, has its token revoked, or signs in to
+another account is none of these: its phone credentials stay valid, the
+relay pushes `mobile.roster` with its panes `disconnected`, and dispatch
+gets `desktop_offline` until it returns or is removed. No new frame is
+needed; the relay sends nothing else when a computer leaves.
+
+In that state the phone erases `K`, drops every envelope
 and value, and shows a notice in place of each agent widget's content
 saying it needs to pair another computer (wording and look to be approved
 with a mockup first). Its widgets never sit empty without that notice. The
