@@ -374,10 +374,14 @@ interface WebViewEntry {
   uploads: WebViewUpload[]
   /** Last time anyone used the view (created, shown, driven, typed into). */
   usedAt: number
+  /** Order of that last use among all views: two uses within one clock tick
+   *  (Windows' clock moves in steps of up to ~16 ms) share a usedAt. */
+  usedOrder: number
 }
 
 export class PluginWebViewRegistry {
   private readonly views = new Map<string, WebViewEntry>()
+  private uses = 0
   private readonly guardedSessions = new Set<string>()
   private readonly pendingChanges = new Set<string>()
 
@@ -480,6 +484,7 @@ export class PluginWebViewRegistry {
       uploadDir: null,
       uploads: [],
       usedAt: this.now(),
+      usedOrder: ++this.uses,
     }
     this.views.set(entry.viewId, entry)
     this.wireGuest(entry)
@@ -513,6 +518,7 @@ export class PluginWebViewRegistry {
     const most = this.limits().attachedViews
     if (!entry.host && most !== null && this.countViews(pluginId, true) >= most) throw new WebViewError('LIMIT_REACHED')
     entry.usedAt = this.now()
+    entry.usedOrder = ++this.uses
     if (entry.host && entry.host.key !== surface.key) this.detachEntry(entry)
     if (!entry.host) {
       surface.addChildView(entry.view)
@@ -554,6 +560,7 @@ export class PluginWebViewRegistry {
     const entry = this.entry(pluginId, request.viewId)
     if (request.url !== undefined && !isAllowedWebUrl(request.url)) throw new WebViewError('INVALID_ARGUMENT')
     entry.usedAt = this.now()
+    entry.usedOrder = ++this.uses
     this.takeOver(entry, 'manual_takeover')
     const contents = entry.view.webContents
     if (request.url !== undefined) void contents.loadURL(request.url).catch(() => undefined)
@@ -646,6 +653,7 @@ export class PluginWebViewRegistry {
     // and the typing of a sign-in.
     if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: try again once the sign-in is filled' })
     entry.usedAt = this.now()
+    entry.usedOrder = ++this.uses
     if (!CDP_ALLOWED_METHODS.has(method)) throw new WebViewError('CAPABILITY_DENIED')
     if (method === 'Page.navigate' && !isAllowedWebUrl(params?.url)) throw new WebViewError('INVALID_ARGUMENT')
     let uploaded: WebViewUpload[] | null = null
@@ -774,6 +782,7 @@ export class PluginWebViewRegistry {
     const before = here()
     if (before !== null) return before
     entry.usedAt = this.now()
+    entry.usedOrder = ++this.uses
     entry.filling = true
     try {
       if (entry.agentScriptSinceLoad) {
@@ -973,7 +982,7 @@ export class PluginWebViewRegistry {
     let latest: WebViewEntry | null = null
     for (const entry of this.views.values()) {
       if (entry.agentPane?.paneId !== paneId) continue
-      if (!latest || entry.usedAt > latest.usedAt) latest = entry
+      if (!latest || entry.usedOrder > latest.usedOrder) latest = entry
     }
     return latest
   }
@@ -1354,6 +1363,7 @@ export class PluginWebViewRegistry {
 
   private userInput(entry: WebViewEntry): void {
     entry.usedAt = this.now()
+    entry.usedOrder = ++this.uses
     if (entry.agentInput > 0 || entry.owner !== 'agent' || entry.control === 'user') return
     this.takeOver(entry, 'manual_takeover')
     this.changed(entry.pluginId)
