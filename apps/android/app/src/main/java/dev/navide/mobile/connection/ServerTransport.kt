@@ -617,11 +617,11 @@ class ServerTransport(
     }
 
     /**
-     * The connection that carries the account token: the first credential whose
-     * last `sameAccount` is not false (protocol.md, "Which connection carries
-     * it"). When it moves, the connections it left and joined say hello again
-     * ([reopen]), so only one sends the token. The values are forgotten when the
-     * phone signs in, out or to another account.
+     * The connection that carries the account token ([pickWidgetCarrier]).
+     * When it moves, the connections it left and joined that already said hello
+     * say it again ([reopen]), so only one sends the token; one not open yet
+     * decides when it opens. The values are forgotten when the phone signs in,
+     * out or to another account.
      */
     private fun repickCarrier(reopen: Boolean) {
         val token = accountToken()
@@ -630,10 +630,10 @@ class ServerTransport(
             sameAccountToken = token
         }
         val old = carrier
-        carrier = sessions.values.firstOrNull { it.sameAccount != false }?.phoneId
+        carrier = pickWidgetCarrier(sessions.values.map { CarrierCandidate(it.phoneId!!, it.sameAccount, it.state) }, old)
         if (reopen && old != carrier) {
             for (s in listOfNotNull(old, carrier).mapNotNull(sessions::get)) {
-                if (s.socket == null && s.retry == null) continue
+                if (!s.socketOpen) continue
                 s.attempt = 0
                 open(s)
             }
@@ -653,6 +653,11 @@ class ServerTransport(
         emitter.emit(TransportEvent.PairingState(s.phoneId!!, state))
         emitState()
         if (sessions.size > 1 && wasLive != (state == ConnectionState.Online)) emitRoster()
+        // The carrying connection dropped, or one came online while it is down: the widget sync hands over.
+        val held = carrier?.let(sessions::get)
+        if (held != null && (if (held === s) !state.carries() else state == ConnectionState.Online && !held.state.carries())) {
+            repickCarrier(reopen = true)
+        }
     }
 
     /** Online while any connection is; otherwise the most hopeful of the others. */
@@ -728,6 +733,34 @@ class ServerTransport(
             }
         }
     }
+}
+
+/** A connection as [pickWidgetCarrier] sees it: its last `sameAccount` (null while not known) and its state. */
+data class CarrierCandidate(val phoneId: String, val sameAccount: Boolean?, val state: ConnectionState)
+
+/** Up or on its way: a carrier in this state keeps the widget sync. */
+private fun ConnectionState.carries(): Boolean = this == ConnectionState.Online || this == ConnectionState.Connecting
+
+/**
+ * Which connection carries the account token and the widget sync
+ * (protocol.md, "Which connection carries it"). Candidates are the
+ * [connections], in pairing order, whose last `sameAccount` is `true` or not
+ * yet known; one that said `false` never carries it. The [current] carrier
+ * keeps it while it is a candidate and up; otherwise the first online
+ * candidate takes over, else the first connecting one, else the current one
+ * stays (nothing better is up), else the first candidate. Null when there is
+ * no candidate.
+ */
+fun pickWidgetCarrier(connections: List<CarrierCandidate>, current: String?): String? {
+    val candidates = connections.filter { it.sameAccount != false }
+    val held = candidates.firstOrNull { it.phoneId == current }
+    if (held != null && held.state.carries()) return held.phoneId
+    return (
+        candidates.firstOrNull { it.state == ConnectionState.Online }
+            ?: candidates.firstOrNull { it.state == ConnectionState.Connecting }
+            ?: held
+            ?: candidates.firstOrNull()
+        )?.phoneId
 }
 
 /**

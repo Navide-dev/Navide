@@ -13,11 +13,23 @@ import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
 import dev.navide.mobile.model.str
+import dev.navide.mobile.widgets.AgentWidgetStore
+import dev.navide.mobile.widgets.AgentWidgetSync
+import dev.navide.mobile.widgets.WidgetKeyRecord
+import dev.navide.mobile.widgets.WidgetSyncController
+import dev.navide.mobile.widgets.WidgetTicker
+import dev.navide.mobile.widgets.markNeedsAnotherComputer
+import java.io.File
+import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -70,7 +82,11 @@ class MultiConnectionTest {
     }
 
     @After
-    fun tearDown() = transport.disconnect()
+    fun tearDown() {
+        transport.disconnect()
+        io.shutdownNow()
+        dir.deleteRecursively()
+    }
 
     /** Made at run time; never a real token. */
     private fun fakeToken() = "t-" + UUID.randomUUID()
@@ -227,5 +243,200 @@ class MultiConnectionTest {
         twoOnline()
         val text = events.joinToString()
         assertFalse(text.contains(a.token) || text.contains(b.token))
+    }
+
+    // Widgets across several pairings (plan app_c53e82, section 4; protocol.md "Which connection carries it").
+
+    private val dir: File = Files.createTempDirectory("multi-widgets").toFile()
+    private val exchange = X25519PrivateKeyParameters(testRandom).encoded
+
+    /** The widget sync runs here one step at a time, as on the app's widgetIo. */
+    private val io = Executors.newSingleThreadExecutor()
+    private fun <T> onIo(block: () -> T): T = io.submit(block).get()
+    private val control = WidgetSyncController(transport.widgets, WidgetTicker { _, _ -> {} })
+
+    init {
+        transport.widgets.subscribe { e -> io.execute { control.onEvent(e) } }
+    }
+
+    private fun widgetSync(phoneId: String, desktops: () -> List<PairedDesktop>, key: WidgetKeyRecord?) = AgentWidgetSync(
+        AgentWidgetStore(dir),
+        phoneId,
+        desktops,
+        phone::sign,
+        loadKey = { key },
+        saveKey = {},
+        exchangeKey = { exchange },
+    )
+
+    private fun body(name: String) = fixture("valid", "$name.json").toString(Charsets.UTF_8)
+
+    /** Widget and account frames the phone sent on [s]. */
+    private fun widgetFrames(s: FakeSocket) = s.sent.mapNotNull(::parseFrame).filter {
+        val type = it["type"].str() ?: ""
+        type.startsWith("mobile.widget") || type.startsWith("mobile.account")
+    }
+
+    private fun readySame(same: Boolean) = """{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":$same}"""
+    private val readyNoToken = """{"type":"mobile.ready","signedIn":false,"paired":true}"""
+
+    private fun lastCarrier() = events.filterIsInstance<TransportEvent.WidgetCarrier>().last()
+
+    /** Signed in, paired with [credentials], every socket open and said hello. */
+    private fun signedInWith(vararg credentials: Credential): String {
+        val token = fakeToken()
+        transport.accountToken = { token }
+        transport.connect(credentials.toList(), "en")
+        await("sockets") { sockets.size == credentials.size }
+        sockets.forEach { it.open() }
+        await("hellos") { sockets.all { it.hello() != null } }
+        return token
+    }
+
+    private fun widgetSyncFrame(reqId: String) = buildJsonObject {
+        put("type", "mobile.widgets.sync")
+        put("reqId", reqId)
+        put("cursor", 0)
+    }
+
+    @Test
+    fun withTwoSameAccountPairingsWidgetFramesGoOutOnOneConnectionOnly() {
+        val token = signedInWith(a, b)
+        // Only the carrier sent the token, so only it learns sameAccount; the other is not yet known.
+        sockets[0].frame(readySame(true))
+        sockets[1].frame(readyNoToken)
+        await("widgets ready") { transport.widgets.connected }
+        assertEquals(TransportEvent.WidgetCarrier("phone-a", listOf("phone-a", "phone-b"), otherAccountOnly = false), lastCarrier())
+        transport.widgets.send(widgetSyncFrame("r-1"))
+        transport.widgets.send(buildJsonObject { put("type", "mobile.account.status"); put("reqId", "r-2") })
+        await("sent on a") { widgetFrames(sockets[0]).size == 2 }
+        assertTrue(widgetFrames(sockets[1]).isEmpty())
+        assertEquals(token, sockets[0].hello()!!["accountToken"].str())
+        assertNull(sockets[1].hello()!!["accountToken"])
+        assertEquals(2, sockets.size)
+    }
+
+    @Test
+    fun whenTheCarryingConnectionDropsAnotherTakesOverWithNoDuplicateAndNothingMissed() {
+        val ca = FakeComputer("dev-a")
+        val cb = FakeComputer("dev-b", ca.account).follow(ca)
+        val desktops = { listOf(ca.desktop, cb.desktop) }
+        onIo { control.start(widgetSync("phone-a", desktops, ca.record)) }
+        val token = signedInWith(a, b)
+        sockets[0].frame(readySame(true))
+        sockets[1].frame(readyNoToken)
+        await("sync on a") { sockets[0].frames("mobile.widgets.sync").isNotEmpty() }
+        val first = sockets[0].frames("mobile.widgets.sync").single()
+        assertEquals(0L, (first["cursor"] as JsonPrimitive).long)
+        val w1 = ca.envelope("build-status", "def", 10, body("build-status"))
+        sockets[0].frame(JsonObject(frame("mobile.widgets", 1, listOf(w1)) + ("reqId" to first["reqId"]!!)).toString())
+        await("cursor 1") { onIo { control.sync!!.state.cursor } == 1L }
+
+        // a drops: b, online, takes over and says hello again with the token.
+        sockets[0].listener.onFailure(sockets[0], java.io.IOException("gone"), null)
+        await("carrier b") { lastCarrier().phoneId == "phone-b" }
+        await("b reopened") { sockets.size >= 3 }
+        val nb = sockets[2]
+        assertTrue(sockets[1].closed)
+        // The app restarts the sync for the new carrier; what was kept is read from disk.
+        onIo { control.start(widgetSync("phone-b", desktops, ca.record)) }
+
+        // A late frame on the dropped connection is not taken.
+        val w2 = cb.envelope("weekly-tokens", "def", 11, body("weekly-chart"))
+        sockets[0].frame(frame("mobile.widgets.changed", 2, listOf(w2)).toString())
+        assertEquals(1L, onIo { control.sync!!.state.cursor })
+
+        nb.open()
+        await("hello on b") { nb.hello() != null }
+        assertEquals("phone-b", nb.hello()!!["phoneId"].str())
+        assertEquals(token, nb.hello()!!["accountToken"].str())
+        nb.frame(readySame(true))
+        await("sync on b") { nb.frames("mobile.widgets.sync").isNotEmpty() }
+        val again = nb.frames("mobile.widgets.sync").single()
+        // Caught up from where a left off; w1 comes again and is not applied twice.
+        assertEquals(1L, (again["cursor"] as JsonPrimitive).long)
+        nb.frame(JsonObject(frame("mobile.widgets", 2, listOf(w1, w2)) + ("reqId" to again["reqId"]!!)).toString())
+        await("cursor 2") { onIo { control.sync!!.state.cursor } == 2L }
+        assertEquals(listOf("build-status", "weekly-tokens"), onIo { AgentWidgetStore(dir).held().map { it.id }.sorted() })
+        assertEquals(10L, onIo { control.sync!!.state.revs.getValue("${w1["wid"]!!.str()}/def") })
+
+        // a comes back without the token: one carrier only.
+        await("a reconnects") { sockets.size >= 4 }
+        val na = sockets[3]
+        na.open()
+        await("hello on a") { na.hello() != null }
+        assertEquals("phone-a", na.hello()!!["phoneId"].str())
+        assertNull(na.hello()!!["accountToken"])
+        na.frame(readyNoToken)
+        assertEquals("phone-b", lastCarrier().phoneId)
+        assertEquals(1, sockets[0].frames("mobile.widgets.sync").size)
+        assertTrue(widgetFrames(sockets[1]).isEmpty())
+        assertTrue(widgetFrames(na).isEmpty())
+    }
+
+    @Test
+    fun aConnectionWhoseComputerIsOnAnotherAccountSendsNoWidgetFrame() {
+        signedInWith(a, b)
+        sockets[0].frame(readySame(false))
+        await("reopened") { sockets.size == 4 }
+        sockets.drop(2).forEach { it.open() }
+        await("new hellos") { sockets.drop(2).all { it.hello() != null } }
+        val byPhone = sockets.drop(2).associateBy { it.hello()!!["phoneId"].str() }
+        byPhone["phone-a"]!!.frame(readyNoToken)
+        byPhone["phone-b"]!!.frame(readySame(true))
+        await("widgets ready") { transport.widgets.connected }
+        transport.widgets.send(widgetSyncFrame("r-1"))
+        await("sent on b") { widgetFrames(byPhone["phone-b"]!!).isNotEmpty() }
+        assertTrue(widgetFrames(sockets[0]).isEmpty() && widgetFrames(byPhone["phone-a"]!!).isEmpty())
+
+        // b is on another account too: no connection carries widget frames.
+        byPhone["phone-b"]!!.frame(readySame(false))
+        await("other account only") { lastCarrier().otherAccountOnly }
+        await("not ready") { !transport.widgets.connected }
+        val before = sockets.sumOf { widgetFrames(it).size }
+        transport.widgets.send(widgetSyncFrame("r-2"))
+        transport.widgets.send(buildJsonObject { put("type", "mobile.account.status"); put("reqId", "r-3") })
+        // Sent after the two above: once it arrives, they would have too.
+        transport.ackReply("none")
+        Thread.sleep(50)
+        assertEquals(before, sockets.sumOf { widgetFrames(it).size })
+    }
+
+    @Test
+    fun needingAnotherComputerEndsOnceTheNewComputersGrantIsTaken() {
+        // Every credential is on another account: the app enters the state (4B, condition 3).
+        signedInWith(a)
+        sockets[0].frame(readySame(false))
+        await("other account only") { lastCarrier().otherAccountOnly }
+        assertNull(lastCarrier().phoneId)
+        assertTrue(markNeedsAnotherComputer(dir))
+
+        // A computer of the account is paired: its connection carries the widget sync.
+        val cd = FakeComputer("dev-d")
+        val d = Credential("phone-d", fakeToken(), listOf(cd.desktop))
+        transport.connect(listOf(a, d), "en")
+        await("carrier d") { lastCarrier().phoneId == "phone-d" }
+        assertEquals(TransportEvent.WidgetCarrier("phone-d", listOf("phone-d"), otherAccountOnly = false), lastCarrier())
+        val sync = widgetSync("phone-d", { listOf(cd.desktop) }, null)
+        assertTrue(sync.needsAnotherComputer)
+        onIo { control.start(sync) }
+        // sockets: a, a again without the token, d.
+        await("d's socket") { sockets.size == 3 }
+        val sd = sockets[2]
+        sd.open()
+        await("hello on d") { sd.hello() != null }
+        assertEquals("phone-d", sd.hello()!!["phoneId"].str())
+        assertTrue(sd.hello()!!["accountToken"] != null)
+        sd.frame(readySame(true))
+
+        // K is asked of the new computer, on its own connection, and its grant ends the state.
+        await("key request") { sd.frames("mobile.widgetKey.request").isNotEmpty() }
+        val request = sd.frames("mobile.widgetKey.request").single()
+        assertEquals("dev-d", request["deviceId"].str())
+        sd.frame(cd.grant(request, "phone-d").toString())
+        await("state cleared") { onIo { !sync.needsAnotherComputer } }
+        assertEquals(cd.ke, onIo { sync.epoch })
+        await("reset sync") { sd.frames("mobile.widgets.sync").any { (it["reset"] as? JsonPrimitive)?.content == "true" } }
+        assertTrue(sockets.filter { it !== sd }.all { widgetFrames(it).isEmpty() })
     }
 }
