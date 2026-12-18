@@ -1453,7 +1453,10 @@ state as soon as one of these holds:
    `removed` list, so this is how the
    phone tells it was left out of a removal rotation). Taking
    `accountSignPub'` from a pinned computer's grant is not implemented yet;
-   until it is, the phone checks only these three points;
+   until it is, the phone checks only these three points. A relay can
+   forge such a grant and make the phone drop `K` and enter this state;
+   that is accepted: it costs availability only, which a relay can take by
+   closing the connection anyway, and neither `K` nor any content leaks;
 2. the relay ended its last credential with `mobile.revoked` or 4401 (the
    relay revokes every credential a computer approved when that computer is
    removed from the account, and every credential of the account when its
