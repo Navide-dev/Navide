@@ -205,6 +205,7 @@
     <string name="cloud_email">Email</string>
     <string name="cloud_password">Mật khẩu</string>
     <string name="cloud_signIn">Đăng nhập</string>
+    <string name="cloud_forgotPassword">Quên mật khẩu?</string>
     <string name="cloud_signIn_footer">Dùng cùng tài khoản Navide Cloud bạn đã đăng nhập trong Navide trên máy tính.</string>
     <string name="cloud_error_rejected">Email hoặc mật khẩu không đúng.</string>
     <string name="cloud_error_tooManyTries">Thử quá nhiều lần. Hãy thử lại sau.</string>

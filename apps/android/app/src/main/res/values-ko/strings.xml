@@ -205,6 +205,7 @@
     <string name="cloud_email">이메일</string>
     <string name="cloud_password">비밀번호</string>
     <string name="cloud_signIn">로그인</string>
+    <string name="cloud_forgotPassword">비밀번호를 잊으셨나요?</string>
     <string name="cloud_signIn_footer">컴퓨터의 Navide에서 로그인한 것과 같은 Navide Cloud 계정을 사용하세요.</string>
     <string name="cloud_error_rejected">이메일 또는 비밀번호가 올바르지 않아요.</string>
     <string name="cloud_error_tooManyTries">시도 횟수가 너무 많아요. 나중에 다시 시도하세요.</string>

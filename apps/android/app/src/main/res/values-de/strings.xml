@@ -205,6 +205,7 @@
     <string name="cloud_email">E-Mail</string>
     <string name="cloud_password">Passwort</string>
     <string name="cloud_signIn">Anmelden</string>
+    <string name="cloud_forgotPassword">Passwort vergessen?</string>
     <string name="cloud_signIn_footer">Verwenden Sie dasselbe Navide Cloud-Konto wie in Navide auf Ihrem Computer.</string>
     <string name="cloud_error_rejected">E-Mail oder Passwort ist falsch.</string>
     <string name="cloud_error_tooManyTries">Zu viele Versuche. Versuchen Sie es später erneut.</string>

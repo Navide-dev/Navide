@@ -1,5 +1,8 @@
 package dev.navide.mobile.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import dev.navide.mobile.R
 import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudError
+import dev.navide.mobile.cloud.PASSWORD_RESET_URL
 import dev.navide.mobile.cloud.cloudErrorMessage
 
 /** Settings → This phone → Navide Cloud: sign in when signed out, the account when signed in. */
@@ -175,9 +180,27 @@ fun CloudSignInPage(busy: Boolean, onSignIn: (String, String, (CloudError?) -> U
             Button(onClick = signIn, enabled = canSignIn, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 BusyLabel(busy, stringResource(R.string.cloud_signIn))
             }
+            val context = LocalContext.current
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(
+                    onClick = {
+                        val (action, url) = forgotPasswordLink()
+                        try {
+                            context.startActivity(Intent(action, Uri.parse(url)))
+                        } catch (_: ActivityNotFoundException) {
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.cloud_forgotPassword), fontSize = 15.sp, color = c.accent)
+                }
+            }
         }
     }
 }
+
+/** What "Forgot password?" opens: the reset page, in the browser (an ACTION_VIEW intent). */
+fun forgotPasswordLink(): Pair<String, String> = Intent.ACTION_VIEW to PASSWORD_RESET_URL
 
 /** Settings → Navide Cloud, when signed in: the account, Sign Out (with a confirm) and Delete Account. */
 @Composable

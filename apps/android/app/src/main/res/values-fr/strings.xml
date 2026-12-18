@@ -205,6 +205,7 @@
     <string name="cloud_email">E-mail</string>
     <string name="cloud_password">Mot de passe</string>
     <string name="cloud_signIn">Se connecter</string>
+    <string name="cloud_forgotPassword">Mot de passe oublié ?</string>
     <string name="cloud_signIn_footer">Utilisez le même compte Navide Cloud que dans Navide sur votre ordinateur.</string>
     <string name="cloud_error_rejected">L’e-mail ou le mot de passe est incorrect.</string>
     <string name="cloud_error_tooManyTries">Trop de tentatives. Réessayez plus tard.</string>

@@ -205,6 +205,7 @@
     <string name="cloud_email">Эл. почта</string>
     <string name="cloud_password">Пароль</string>
     <string name="cloud_signIn">Войти</string>
+    <string name="cloud_forgotPassword">Забыли пароль?</string>
     <string name="cloud_signIn_footer">Используйте ту же учётную запись Navide Cloud, что и в Navide на компьютере.</string>
     <string name="cloud_error_rejected">Неверная эл. почта или пароль.</string>
     <string name="cloud_error_tooManyTries">Слишком много попыток. Повторите позже.</string>

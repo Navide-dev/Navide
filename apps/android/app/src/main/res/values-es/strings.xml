@@ -205,6 +205,7 @@
     <string name="cloud_email">Correo electrónico</string>
     <string name="cloud_password">Contraseña</string>
     <string name="cloud_signIn">Iniciar sesión</string>
+    <string name="cloud_forgotPassword">¿Olvidaste tu contraseña?</string>
     <string name="cloud_signIn_footer">Usa la misma cuenta de Navide Cloud con la que iniciaste sesión en Navide en tu ordenador.</string>
     <string name="cloud_error_rejected">El correo o la contraseña no son correctos.</string>
     <string name="cloud_error_tooManyTries">Demasiados intentos. Inténtalo más tarde.</string>
