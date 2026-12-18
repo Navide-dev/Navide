@@ -241,7 +241,9 @@ final class ServerTransport: Transport {
         socket = ws
         socketOpen = false
         ws.resume()
-        let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: appHelloLocale(), accountToken: accountToken())
+        // Not on a credential of another account: that connection carries no widget sync.
+        let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: appHelloLocale(),
+                               accountToken: c.sameAccount == false ? nil : accountToken())
         ws.send(.string(hello)) { [weak self] error in
             guard let self else { return }
             self.queue.async {

@@ -158,6 +158,29 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(s.handle(computer.grant(request, phoneId: "phone-1")).isEmpty)
     }
 
+    func testAWidgetANewlyPairedComputerSignedShowsAfterTheResetSync() throws {
+        var other = FakeComputer()
+        other.deviceId = "dev-2"
+        other.k = computer.k
+        var paired = [computer.desktop]
+        let seed = phoneSeed
+        let s = AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: "phone-1", desktops: { paired },
+                                sign: { toBase64Url(Ed25519.sign(seed: seed, message: $0)) }, exchangeKey: exchange,
+                                loadKey: { self.heldKey }, saveKey: { _ in }, clearKey: {})
+        let e = other.envelope(id: "build-status", kind: "def", rev: 10, body: try fixture("build-status"))
+        // Signed by a computer this phone has not paired with: refused, though the cursor moves on.
+        _ = s.handle(["type": "mobile.widgets", "reqId": "r", "cursor": 3, "envelopes": [e]])
+        XCTAssertEqual(held(s), [])
+        XCTAssertEqual(s.state.cursor, 3)
+        paired.append(other.desktop)
+        let out = s.resetSync()
+        XCTAssertEqual(out.map { str($0["type"]) }, ["mobile.widgets.sync"])
+        XCTAssertEqual(out.first?["reset"] as? Bool, true)
+        _ = s.handle(["type": "mobile.widgets", "reqId": "r2", "cursor": 3, "reset": true, "envelopes": [e]])
+        XCTAssertEqual(held(s), ["build-status"])
+        XCTAssertNil(s.state.resetNext)
+    }
+
     func testSyncOpensDefinitionsDataAndValues() throws {
         let s = sync(key: heldKey)
         _ = s.handle(["type": "mobile.widgets", "reqId": "r", "cursor": 7, "dataKey": computer.dataKey,

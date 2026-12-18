@@ -37,6 +37,23 @@ final class HelloLocaleTests: XCTestCase {
         XCTAssertNotEqual(hello(0)["locale"] as? String, hello(1)["locale"] as? String)
     }
 
+    func testACredentialOfAnotherAccountSaysHelloWithoutTheAccountToken() throws {
+        let port = try startRelay()
+        let transport = ServerTransport(url: URL(string: "ws://127.0.0.1:\(port)/ws")!)
+        defer { transport.disconnect() }
+        let token = "fake-" + "account"
+        transport.accountToken = { token }
+        var other = Credential(phoneId: "p", token: "fake-" + "t", desktops: [])
+        other.sameAccount = false
+        transport.connect(other)
+        try waitForHellos(1)
+        XCTAssertNil(hello(0)["accountToken"])
+        other.sameAccount = nil
+        transport.connect(other)
+        try waitForHellos(2)
+        XCTAssertEqual(hello(1)["accountToken"] as? String, token)
+    }
+
     private func hello(_ i: Int) -> JSONObject { lock.withLock { hellos[i] } }
 
     private func waitForHellos(_ n: Int) throws {

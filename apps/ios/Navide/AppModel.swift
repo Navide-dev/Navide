@@ -36,6 +36,7 @@ final class AppModel {
     let statusLabels = StatusLabels()
     @ObservationIgnored private let store: SecureStore
     @ObservationIgnored private let widgets: WidgetSync
+    @ObservationIgnored private let widgetStore: AgentWidgetStore
     @ObservationIgnored private let conversationStore: ConversationStore
 
     private(set) var phase: Phase = .loading
@@ -117,8 +118,10 @@ final class AppModel {
     @ObservationIgnored var cloudSignedIn: () -> Bool = { false }
 
     init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync(),
-         conversation: ConversationStore = ConversationStore(), makeTransport: @escaping () -> Transport = createTransport) {
+         conversation: ConversationStore = ConversationStore(), makeTransport: @escaping () -> Transport = createTransport,
+         widgetStore: AgentWidgetStore = AgentWidgetStore()) {
         self.transport = transport
+        self.widgetStore = widgetStore
         self.makeTransport = makeTransport
         self.store = store
         self.widgets = widgets
@@ -196,6 +199,8 @@ final class AppModel {
                 // The main connection also asks for computers no longer paired (they answer offline).
                 askAboutRestoredSending(mine, unpaired: from == widgetPhoneId)
             }
+            // The widget sync's connection lost and another of the account up: it takes over.
+            if widgetCandidate()?.phoneId != widgetPhoneId { arrangeLinks() }
         case .roster(let desktops):
             guard let from else { return }
             let fresh = diffRosters(previous[from], desktops)
@@ -261,8 +266,8 @@ final class AppModel {
         case .widget(let text):
             guard let f = parseFrame(text), let from else { return }
             noteSameAccount(f, from: from)
-            // Only the connection that carries the widget sync feeds it.
-            guard from == widgetPhoneId else { return }
+            // Only the connection that carries the widget sync feeds it, and never one of another account.
+            guard from == widgetPhoneId, pairings.first(where: { $0.phoneId == from })?.sameAccount != false else { return }
             widgetLink?.receive(f)
             widgetStateChanged()
         case .dispatchStatuses(let reqId, let items):
@@ -447,6 +452,8 @@ final class AppModel {
         revoked = false
         let computers = Set(c.desktops.map(\.deviceId))
         let replaced = pairings.filter { $0.desktops.contains { computers.contains($0.deviceId) } }
+        // Another computer joins pairings that stay.
+        let joining = pairings.count > replaced.count
         if let i = pairings.firstIndex(where: { p in replaced.contains { $0.phoneId == p.phoneId } }) {
             pairings[i] = c
             pairings.removeAll { p in p.phoneId != c.phoneId && replaced.contains { $0.phoneId == p.phoneId } }
@@ -460,6 +467,8 @@ final class AppModel {
         }
         phase = .paired
         arrangeLinks()
+        // A computer that joins the others while signed in: what it signed is taken from scratch.
+        if joining, cloudSignedIn() { widgetLink?.resync() }
     }
 
     /// The user unpairs this phone: every paired computer is told (signed by this phone's key),
@@ -487,10 +496,18 @@ final class AppModel {
 
     // MARK: - Connections
 
-    /// The pairing to carry the sign-in and the widget sync: the first whose computer is on the
-    /// signed-in account or not yet known to be (protocol.md "Which connection carries it").
+    /// The pairing to carry the sign-in and the widget sync: one whose computer is on the
+    /// signed-in account or not yet known to be (protocol.md "Which connection carries it"). It
+    /// stays where it is while its connection is up or on its way; lost, the first such one
+    /// online takes over, else the first connecting, else it stays. It is not taken back later.
+    /// (Lost is `reconnecting`: the main connection says `offline` only when this model closes it.)
     private func widgetCandidate() -> Credential? {
-        if let c = pairings.first(where: { $0.sameAccount != false }) { return c }
+        let ours = pairings.filter { $0.sameAccount != false }
+        if let current = ours.first(where: { $0.phoneId == widgetPhoneId }) {
+            guard linkStates[current.phoneId] == .reconnecting else { return current }
+            return ours.first { linkStates[$0.phoneId] == .online } ?? ours.first { linkStates[$0.phoneId] == .connecting } ?? current
+        }
+        if let c = ours.first { return c }
         // None is: stay where it is rather than connect again for nothing.
         return pairings.first { $0.phoneId == widgetPhoneId } ?? pairings.first
     }
@@ -548,14 +565,22 @@ final class AppModel {
     private func noteSameAccount(_ f: JSONObject, from phoneId: String) {
         guard str(f["type"]) == "mobile.ready", f["signedIn"] as? Bool == true, let same = f["sameAccount"] as? Bool,
               let i = pairings.firstIndex(where: { $0.phoneId == phoneId }) else { return }
-        if pairings[i].sameAccount != same {
+        let changed = pairings[i].sameAccount != same
+        if changed {
             pairings[i].sameAccount = same
             store.savePairings(pairings)
         }
         if pairings.allSatisfy({ $0.sameAccount == false }), let sync = widgetLink?.sync, !sync.store.needsAnotherComputer() {
             sync.enterNeedsAnotherComputer()
         }
+        let before = widgetPhoneId
         arrangeLinks()
+        // None is and the sync stays here: say hello again without the account token.
+        if changed, !same, phoneId == before, widgetPhoneId == before {
+            widgetLink?.disconnected()
+            transport.disconnect()
+            transport.connect(pairings[i])
+        }
     }
 
     /// The user unpairs one computer: only its pairing goes, and that computer is told. The last
@@ -688,11 +713,12 @@ final class AppModel {
 
     private func startWidgetLink(_ c: Credential) {
         let keys = try? phoneKeys(), store = store, phoneId = c.phoneId
-        // Every computer pinned at pairing; K is asked of this connection's own computer first.
-        let sync = AgentWidgetSync(phoneId: phoneId, desktops: { [weak self] in
+        // The computers pinned at pairing under the signed-in account (or not yet known not to be);
+        // K is asked of this connection's own computer first.
+        let sync = AgentWidgetSync(store: widgetStore, phoneId: phoneId, desktops: { [weak self] in
                                        guard let self else { return [] }
                                        return self.pairings.filter { $0.phoneId == phoneId }.flatMap(\.desktops)
-                                           + self.pairings.filter { $0.phoneId != phoneId }.flatMap(\.desktops)
+                                           + self.pairings.filter { $0.phoneId != phoneId && $0.sameAccount != false }.flatMap(\.desktops)
                                    },
                                    sign: { keys?.sign($0) ?? "" }, exchangeKey: store.loadOrCreateWidgetExchangeKey(),
                                    loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) },

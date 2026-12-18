@@ -758,4 +758,160 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .loading)
         XCTAssertTrue(model.pairings.isEmpty)
     }
+
+    // MARK: - Agent widgets across pairings
+
+    /// A model signed in to Navide Cloud (holding K when `key`), its widget store in a folder of its own.
+    private func widgetMulti(_ stored: [Credential], key: Bool = true) -> (AppModel, StatusTransport, () -> [StatusTransport], AgentWidgetStore) {
+        store.savePairings(stored)
+        if key { store.saveWidgetKey(HeldWidgetKey(k: randomBytes(32), ke: 1, accountSignPub: "acct", certified: [:])) }
+        let widgetStore = AgentWidgetStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("widgets-\(UUID().uuidString)"))
+        var made: [StatusTransport] = []
+        let main = StatusTransport()
+        let model = AppModel(transport: main, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore,
+                             makeTransport: { let t = StatusTransport(); made.append(t); return t }, widgetStore: widgetStore)
+        model.cloudSignedIn = { true }
+        return (model, main, { made }, widgetStore)
+    }
+
+    private let readyOnAccount = #"{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":true}"#
+    /// What a connection without the account token is told.
+    private let readyWithoutAccount = #"{"type":"mobile.ready","signedIn":false,"paired":true}"#
+
+    private func widgetFrames(_ t: StatusTransport) -> [JSONObject] {
+        t.signedSent.compactMap(parseFrame).filter { (str($0["type"]) ?? "").hasPrefix("mobile.widget") }
+    }
+
+    func testWithTwoPairingsOfTheAccountWidgetFramesGoOverOneConnectionOnly() throws {
+        let (model, main, made, _) = widgetMulti([pairing("1", sameAccount: true), pairing("2", sameAccount: true)])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.state(.online))
+        second.listener?(.state(.online))
+        main.listener?(.widget(readyOnAccount))
+        second.listener?(.widget(readyWithoutAccount))
+        XCTAssertEqual(widgetFrames(main).map { str($0["type"]) }, ["mobile.widgets.sync"])
+        XCTAssertTrue(second.signedSent.isEmpty)
+        // Nor is anything that comes over the other one taken.
+        second.listener?(.widget(#"{"type":"mobile.widgets","reqId":"r","cursor":9}"#))
+        XCTAssertEqual(model.widgetLink?.sync.state.cursor, 0)
+    }
+
+    func testWhenTheWidgetConnectionIsLostAnotherOfTheAccountTakesOverFromTheSameCursor() throws {
+        let (model, main, made, _) = widgetMulti([pairing("1"), pairing("2")])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.state(.online))
+        second.listener?(.state(.online))
+        main.listener?(.widget(readyOnAccount))
+        main.listener?(.widget(#"{"type":"mobile.widgets","reqId":"r","cursor":7}"#))
+        main.signedSent = []
+        main.listener?(.state(.reconnecting))
+        // The main connection now carries the second pairing; the first gets one of its own.
+        XCTAssertEqual(model.widgetPhoneId, "phone-2")
+        XCTAssertEqual(main.connectedWith?.phoneId, "phone-2")
+        XCTAssertTrue(second.disconnected)
+        let first = try XCTUnwrap(made().last)
+        XCTAssertEqual(first.connectedWith?.phoneId, "phone-1")
+        main.listener?(.state(.online))
+        main.listener?(.widget(readyOnAccount))
+        // It goes on from where the lost one was: nothing again, nothing skipped.
+        let sync = widgetFrames(main)
+        XCTAssertEqual(sync.map { str($0["type"]) }, ["mobile.widgets.sync"])
+        XCTAssertEqual(millis(sync.first?["cursor"]), 7)
+        XCTAssertNil(sync.first?["reset"])
+        // The first one back: the sync stays where it is, and nothing goes over the first.
+        first.listener?(.state(.online))
+        first.listener?(.widget(readyWithoutAccount))
+        XCTAssertEqual(model.widgetPhoneId, "phone-2")
+        XCTAssertTrue(first.signedSent.isEmpty)
+    }
+
+    func testALostWidgetConnectionStaysWhenNoOtherOfTheAccountIsUp() throws {
+        let (model, main, made, _) = widgetMulti([pairing("1"), pairing("2", sameAccount: false)])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.state(.online))
+        second.listener?(.state(.online))
+        main.listener?(.state(.reconnecting))
+        XCTAssertEqual(model.widgetPhoneId, "phone-1")
+        XCTAssertEqual(main.connects, 1)
+    }
+
+    func testALostWidgetConnectionGoesToOneConnectingWhenNoneOfTheAccountIsOnline() throws {
+        let (model, main, made, _) = widgetMulti([pairing("1"), pairing("2", sameAccount: false), pairing("3")])
+        let links = made()
+        main.listener?(.state(.online))
+        links[0].listener?(.state(.online))
+        links[1].listener?(.state(.connecting))
+        main.listener?(.state(.reconnecting))
+        XCTAssertEqual(model.widgetPhoneId, "phone-3")
+        XCTAssertEqual(main.connectedWith?.phoneId, "phone-3")
+    }
+
+    func testPairingAnotherComputerSignedOutOrWithoutKAsksForNoReset() throws {
+        let (model, main, _, _) = widgetMulti([pairing("1", sameAccount: true)])
+        model.cloudSignedIn = { false }
+        model.paired(pairing("2"))
+        XCTAssertNil(model.widgetLink?.sync.state.resetNext)
+        XCTAssertTrue(widgetFrames(main).isEmpty)
+        store.clearAll()
+        let (noKey, _, _, _) = widgetMulti([pairing("1", sameAccount: true)], key: false)
+        noKey.paired(pairing("2"))
+        XCTAssertNil(noKey.widgetLink?.sync.state.resetNext)
+    }
+
+    func testOnlyTheComputersOfTheAccountArePinnedForTheWidgets() {
+        let (model, _, _, _) = widgetMulti([pairing("1", sameAccount: true), pairing("2", sameAccount: false), pairing("3")])
+        XCTAssertEqual(model.widgetLink?.sync.desktops().map(\.deviceId), ["d1", "d3"])
+    }
+
+    func testANewComputerOfTheAccountIsCaughtUpFromScratch() throws {
+        let (model, main, _, _) = widgetMulti([pairing("1", sameAccount: true)])
+        main.listener?(.state(.online))
+        main.listener?(.widget(readyOnAccount))
+        main.signedSent = []
+        model.paired(pairing("2"))
+        let sync = widgetFrames(main)
+        XCTAssertEqual(sync.map { str($0["type"]) }, ["mobile.widgets.sync"])
+        XCTAssertEqual(sync.first?["reset"] as? Bool, true)
+        XCTAssertEqual(model.widgetLink?.sync.desktops().map(\.deviceId), ["d1", "d2"])
+    }
+
+    func testAConnectionOfAnotherAccountSendsNoWidgetFrame() throws {
+        let (model, main, _, _) = widgetMulti([pairing("1"), pairing("2")])
+        main.listener?(.state(.online))
+        main.listener?(.widget(#"{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":false}"#))
+        main.listener?(.state(.online))
+        main.listener?(.widget(#"{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":false}"#))
+        // Neither is: the sync stays, and says hello again without the account token.
+        XCTAssertEqual(model.widgetPhoneId, "phone-2")
+        XCTAssertEqual(main.connectedWith?.phoneId, "phone-2")
+        XCTAssertEqual(main.connectedWith?.sameAccount, false)
+        main.listener?(.state(.online))
+        main.listener?(.widget(#"{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":false}"#))
+        model.widgetLink?.tick()
+        XCTAssertTrue(widgetFrames(main).isEmpty)
+    }
+
+    func testPairingAnotherComputerOfTheAccountEndsNeedingOne() throws {
+        let (model, main, _, widgetStore) = widgetMulti([pairing("1")], key: false)
+        main.listener?(.state(.online))
+        main.listener?(.widget(#"{"type":"mobile.ready","signedIn":true,"paired":true,"sameAccount":false}"#))
+        XCTAssertTrue(widgetStore.needsAnotherComputer())
+        main.signedSent = []
+        let computer = FakeComputer()
+        model.paired(Credential(phoneId: "phone-new", token: "fake-" + "new", desktops: [computer.desktop]))
+        XCTAssertEqual(model.widgetPhoneId, "phone-new")
+        main.listener?(.state(.online))
+        main.listener?(.widget(readyOnAccount))
+        let request = try XCTUnwrap(widgetFrames(main).last)
+        XCTAssertEqual(str(request["type"]), "mobile.widgetKey.request")
+        XCTAssertEqual(str(request["deviceId"]), computer.deviceId)
+        main.listener?(.widget(encodeFrame(computer.grant(request, phoneId: "phone-new"))))
+        let sync = try XCTUnwrap(widgetFrames(main).last)
+        XCTAssertEqual(str(sync["type"]), "mobile.widgets.sync")
+        XCTAssertEqual(sync["reset"] as? Bool, true)
+        XCTAssertTrue(widgetStore.needsAnotherComputer())
+        main.listener?(.widget(#"{"type":"mobile.widgets","reqId":"r","cursor":1,"reset":true}"#))
+        XCTAssertFalse(widgetStore.needsAnotherComputer())
+        XCTAssertEqual(model.widgetLink?.sync.status, .current)
+    }
 }
