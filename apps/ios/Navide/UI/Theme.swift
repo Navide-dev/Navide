@@ -17,7 +17,7 @@ private func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
     return Color(UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) })
 }
 
-/// Same colors as the Android app (apps/mobile/src/ui/theme.ts), light and dark.
+/// Same colors as the Android app (apps/mobile/src/ui/theme.ts in the removed Expo app, see git history), light and dark.
 enum NavideColor {
     static let accent = dynamic(0x2F6FED, 0x6B9BFF)
     static let danger = dynamic(0xC8382F, 0xFF6B5E)

@@ -92,7 +92,7 @@ struct FakeComputer {
 
 final class WidgetEnvelopeTests: XCTestCase {
     private let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("mobile/docs/widget-fixtures/valid")
+        .deletingLastPathComponent().appendingPathComponent("docs/mobile/widget-fixtures/valid")
     private var dir: URL!
     private let computer = FakeComputer()
     private let phoneSeed = randomBytes(32)

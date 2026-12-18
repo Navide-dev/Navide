@@ -90,7 +90,7 @@ private final class FakeWidgetRelay {
 
 final class AgentWidgetLinkTests: XCTestCase {
     private let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("mobile/docs/widget-fixtures/valid")
+        .deletingLastPathComponent().appendingPathComponent("docs/mobile/widget-fixtures/valid")
     private var dir: URL!
     private var relay: FakeWidgetRelay!
     private var link: AgentWidgetLink!

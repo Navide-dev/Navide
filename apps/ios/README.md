@@ -2,7 +2,7 @@
 
 The native iOS app (Swift, SwiftUI, WidgetKit). It speaks the same protocol as
 the native Android app in `apps/android` and shows the same screens and copy;
-`apps/mobile/docs/protocol.md` is the protocol reference.
+`apps/docs/mobile/protocol.md` is the protocol reference.
 
 - iOS 17 or later, iPhone. Xcode 16 or later opens `Navide.xcodeproj`
   (folders are synchronized, so new files need no project edits).
