@@ -661,7 +661,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             val changed = withContext(widgetIo) {
                 widgetControl.stop()
                 widgetSyncFor = null
-                markNeedsAnotherComputer(agentWidgetStore.directory).also { if (it) store.clearWidgetContentKey() }
+                store.clearWidgetContentKey()
+                markNeedsAnotherComputer(agentWidgetStore.directory)
             }
             if (changed) refreshWidgetFaces()
         }

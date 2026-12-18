@@ -746,7 +746,9 @@ class AgentWidgetSync(
         keyRequest = null
         fetchReqId = null
         paging = null
-        state = state.copy(needsAnotherComputer = true, values = emptyMap(), dataKey = null)
+        // Every envelope and value goes with K; only the notice stays.
+        store.clear()
+        state = WidgetSyncState(needsAnotherComputer = true)
         save()
         changed()
     }

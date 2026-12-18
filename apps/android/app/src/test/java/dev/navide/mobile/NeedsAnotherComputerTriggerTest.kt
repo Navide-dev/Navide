@@ -2,11 +2,13 @@ package dev.navide.mobile
 
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.identity.PhoneKeys
+import dev.navide.mobile.widgets.AgentWidgetParse
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.HomeWidgetFace
 import dev.navide.mobile.widgets.WidgetKeyRecord
 import dev.navide.mobile.widgets.WidgetResyncStatus
+import dev.navide.mobile.widgets.WidgetSyncState
 import dev.navide.mobile.widgets.homeWidgetFace
 import dev.navide.mobile.widgets.markNeedsAnotherComputer
 import dev.navide.mobile.widgets.x25519Public
@@ -124,12 +126,45 @@ class NeedsAnotherComputerTriggerTest {
         assertFalse(WidgetResyncStatus(dir, { null }).needsAnotherComputer)
     }
 
-    @Test
-    fun withNoSyncRunningTheMarkIsSavedOnceAndPlacedWidgetsShowTheNotice() {
+    /** A phone holding build-status (placed on home-screen widget 7), its data key and a key-value value. */
+    private fun holding(): AgentWidgetSync {
+        val s = sync()
+        val body = fixture("valid", "build-status.json").toString(Charsets.UTF_8)
+        s.handle(frame("mobile.widgets", 1, listOf(computer.envelope("build-status", "def", 1, body)), "dataKey" to computer.dataKey))
+        s.store.saveKVValues(mapOf("build" to JsonPrimitive("green")))
+        s.store.place(7, "build-status")
+        assertEquals(listOf("build-status"), s.store.all().map { (it as AgentWidgetParse.Widget).definition.id })
+        assertTrue(s.state.dataKey != null)
+        return s
+    }
+
+    /** Only the notice is left: no widget, no value, no data key; placed widgets draw the notice. */
+    private fun assertOnlyTheNoticeLeft() {
         val store = AgentWidgetStore(dir)
-        assertTrue(markNeedsAnotherComputer(dir))
-        assertFalse(markNeedsAnotherComputer(dir))
+        assertTrue(store.all().isEmpty())
+        assertNull(store.kvValue("kv:build"))
+        val left = sync(null)
+        assertEquals(WidgetSyncState(needsAnotherComputer = true), left.state)
+        assertEquals(mapOf(7 to "build-status"), store.placements())
         assertEquals(HomeWidgetFace.NeedsAnotherComputer, homeWidgetFace(store, 7, WidgetResyncStatus(dir, { null })))
-        assertNull(sync(null).state.dataKey)
+    }
+
+    @Test
+    fun enteringItFromAGrantErasesKAndEveryWidgetAndValue() {
+        val s = holding()
+        s.handle(stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount))
+        assertTrue(keyDropped)
+        assertEquals(0L, s.epoch)
+        assertOnlyTheNoticeLeft()
+    }
+
+    @Test
+    fun enteringItWithNoSyncRunningErasesEveryWidgetAndValue() {
+        // The last credential ended, or every computer is on another account: the app drops K and marks it.
+        holding()
+        assertTrue(markNeedsAnotherComputer(dir))
+        assertOnlyTheNoticeLeft()
+        assertFalse(markNeedsAnotherComputer(dir))
+        assertOnlyTheNoticeLeft()
     }
 }
