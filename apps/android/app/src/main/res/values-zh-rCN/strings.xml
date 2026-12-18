@@ -205,6 +205,7 @@
     <string name="cloud_email">邮箱</string>
     <string name="cloud_password">密码</string>
     <string name="cloud_signIn">登录</string>
+    <string name="cloud_forgotPassword">忘记密码？</string>
     <string name="cloud_signIn_footer">使用电脑上 Navide 登录的同一个 Navide Cloud 账号。</string>
     <string name="cloud_error_rejected">邮箱或密码不正确。</string>
     <string name="cloud_error_tooManyTries">尝试次数过多，请稍后再试。</string>

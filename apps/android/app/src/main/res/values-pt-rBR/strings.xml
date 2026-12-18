@@ -205,6 +205,7 @@
     <string name="cloud_email">E-mail</string>
     <string name="cloud_password">Senha</string>
     <string name="cloud_signIn">Entrar</string>
+    <string name="cloud_forgotPassword">Esqueceu a senha?</string>
     <string name="cloud_signIn_footer">Use a mesma conta do Navide Cloud com que você entrou no Navide no computador.</string>
     <string name="cloud_error_rejected">O e-mail ou a senha está incorreto.</string>
     <string name="cloud_error_tooManyTries">Tentativas demais. Tente novamente mais tarde.</string>

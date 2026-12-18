@@ -4,7 +4,9 @@ import dev.navide.mobile.cloud.AccountCloudTransport
 import dev.navide.mobile.cloud.CloudAccount
 import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudStore
+import dev.navide.mobile.cloud.PASSWORD_RESET_URL
 import dev.navide.mobile.ui.CloudPage
+import dev.navide.mobile.ui.forgotPasswordLink
 import dev.navide.mobile.ui.PairingCloudEntry
 import dev.navide.mobile.ui.pairingCloudEntry
 import dev.navide.mobile.ui.pairingCloudPageAfter
@@ -132,5 +134,12 @@ class PairingCloudEntryTest {
         assertTrue(types.toString(), types.isNotEmpty())
         assertTrue(types.toString(), types.none { it.startsWith("auth.") })
         assertFalse(phone.relay.paired)
+    }
+
+    @Test
+    fun forgotPasswordOpensTheResetPageInTheBrowser() {
+        // The same sign-in page serves Settings and the unpaired pairing screen.
+        assertEquals("android.intent.action.VIEW" to PASSWORD_RESET_URL, forgotPasswordLink())
+        assertEquals("https://cloud.navide.dev/account/reset", PASSWORD_RESET_URL)
     }
 }

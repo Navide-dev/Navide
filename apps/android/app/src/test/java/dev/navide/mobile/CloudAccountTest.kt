@@ -230,7 +230,7 @@ class CloudAccountTest {
         assertEquals("The password is incorrect.", en["cloud_error_wrongPassword"])
         assertEquals("Email 或密碼不正確。", strings("values-zh-rTW")["cloud_error_rejected"])
         val keys = en.keys.filter { it.startsWith("cloud_") } + "agentWidgets_signedOut"
-        assertEquals(22, keys.size)
+        assertEquals(23, keys.size)
         for (dir in res.list()!!.filter { File(res, "$it/strings.xml").isFile }) {
             val s = strings(dir)
             for (k in keys) assertTrue("$dir lacks $k", !s[k].isNullOrBlank())
