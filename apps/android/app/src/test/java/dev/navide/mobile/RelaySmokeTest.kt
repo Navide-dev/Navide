@@ -60,7 +60,7 @@ class RelaySmokeTest {
     }
 
     /** The computer link's envelope `{id, type, payload}`; anything not answering a call is kept as an event. */
-    private class Desktop(client: OkHttpClient, url: String) {
+    internal class Desktop(client: OkHttpClient, url: String) {
         private val pending = ConcurrentHashMap<String, CompletableFuture<JsonObject>>()
         val events = CopyOnWriteArrayList<JsonObject>()
         var onEvent: (JsonObject) -> Unit = {}
