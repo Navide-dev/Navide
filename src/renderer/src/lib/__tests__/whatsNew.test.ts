@@ -166,8 +166,8 @@ describe('0.2.26 — wake, Auto resume, file and folder installs', () => {
     expect(pickWhatsNew('0.2.26', '0.2.25')?.version).toBe('0.2.26')
     expect(pickWhatsNew('0.2.26', '0.2.26')).toBeNull()
     expect(pickWhatsNewOnDemand('0.2.26', false)?.version).toBe('0.2.26')
-    expect(WHATS_NEW[31].version).toBe('0.2.26')
-    expect(WHATS_NEW[32].version).toBe('0.2.25')
+    expect(WHATS_NEW[32].version).toBe('0.2.26')
+    expect(WHATS_NEW[33].version).toBe('0.2.25')
   })
 })
 
@@ -193,7 +193,7 @@ describe('0.2.27 — Navide Browser and blocked local installs', () => {
   it('shows once to someone updating from 0.2.26, and not to a build still running 0.2.26', () => {
     expect(pickWhatsNew('0.2.27', '0.2.26')?.version).toBe('0.2.27')
     expect(pickWhatsNew('0.2.27', '0.2.27')).toBeNull()
-    expect(WHATS_NEW[30].version).toBe('0.2.27')
+    expect(WHATS_NEW[31].version).toBe('0.2.27')
     expect(pickWhatsNew('0.2.26', '0.2.25')?.version).toBe('0.2.26')
   })
 })
@@ -242,7 +242,7 @@ describe('0.2.29 — six more languages', () => {
   it('shows once to someone updating from 0.2.28, and not to a build still running 0.2.28', () => {
     expect(pickWhatsNew('0.2.29', '0.2.28')?.version).toBe('0.2.29')
     expect(pickWhatsNew('0.2.29', '0.2.29')).toBeNull()
-    expect(WHATS_NEW[28].version).toBe('0.2.29')
+    expect(WHATS_NEW[29].version).toBe('0.2.29')
     expect(pickWhatsNew('0.2.28', '0.2.27')?.version).toBe('0.2.28')
   })
 })
@@ -270,7 +270,7 @@ describe('0.2.30 — pipelines no longer stall silently', () => {
   it('shows once to someone updating from 0.2.29, and not to a build still running 0.2.29', () => {
     expect(pickWhatsNew('0.2.30', '0.2.29')?.version).toBe('0.2.30')
     expect(pickWhatsNew('0.2.30', '0.2.30')).toBeNull()
-    expect(WHATS_NEW[27].version).toBe('0.2.30')
+    expect(WHATS_NEW[28].version).toBe('0.2.30')
     expect(pickWhatsNew('0.2.29', '0.2.28')?.version).toBe('0.2.29')
   })
 })
@@ -282,8 +282,8 @@ describe('0.2.37 to 0.2.40 — backfilled announcements', () => {
   const versions = ['0.2.40', '0.2.39', '0.2.38', '0.2.37'] as const
   const en = (version: string) => whatsNewFor(version)!.highlights.map((text) => text['en-US']).join('\n')
 
-  it('are the four entries under 0.2.57, 0.2.56, 0.2.55, 0.2.54, 0.2.53, 0.2.52, 0.2.51, 0.2.50, 0.2.49, 0.2.48, 0.2.47, 0.2.46, 0.2.45, 0.2.44, 0.2.43, 0.2.42 and the 0.2.41 hotfix, in order', () => {
-    expect(WHATS_NEW.slice(17, 21).map((entry) => entry.version)).toEqual([...versions])
+  it('are the four entries under 0.2.58, 0.2.57, 0.2.56, 0.2.55, 0.2.54, 0.2.53, 0.2.52, 0.2.51, 0.2.50, 0.2.49, 0.2.48, 0.2.47, 0.2.46, 0.2.45, 0.2.44, 0.2.43, 0.2.42 and the 0.2.41 hotfix, in order', () => {
+    expect(WHATS_NEW.slice(18, 22).map((entry) => entry.version)).toEqual([...versions])
   })
 
   it('are authored in every UI language', () => {
@@ -317,12 +317,65 @@ describe('0.2.37 to 0.2.40 — backfilled announcements', () => {
   })
 })
 
+describe('0.2.58 — saved sign-ins kept by Navide, the Formatted view as one conversation, group chats in Telegram', () => {
+  const locales = ['zh-TW', 'en-US', 'ja-JP', 'zh-CN', 'ko-KR', 'es-ES', 'fr-FR', 'de-DE', 'pt-BR', 'ru-RU', 'vi-VN'] as const
+  const entry = whatsNewFor('0.2.58')
+
+  it('is the newest entry, authored in every UI language', () => {
+    expect(WHATS_NEW[0].version).toBe('0.2.58')
+    for (const text of [entry!.title, ...entry!.highlights]) {
+      for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
+    }
+  })
+
+  it('translates every line instead of repeating the English', () => {
+    for (const text of [entry!.title, ...entry!.highlights]) {
+      for (const locale of locales) {
+        if (locale !== 'en-US') expect(text[locale], `${locale}: ${text['en-US']}`).not.toBe(text['en-US'])
+      }
+    }
+  })
+
+  it('leads with saved sign-ins and names the rest of the release', () => {
+    expect(entry!.title['en-US']).toMatch(/^Saved Sign-ins Kept by Navide/)
+    expect(entry!.highlights[0]['en-US']).toMatch(/^Saved sign-ins: /)
+    const en = entry!.highlights.map((text) => text['en-US']).join('\n')
+    expect(en).toContain('Guard master switch')
+    expect(en).toContain('/sync')
+    expect(en).toContain('cloud.navide.dev')
+    const zh = entry!.highlights.map((text) => text['zh-TW']).join('\n')
+    expect(zh).toContain('已存帳密')
+    expect(zh).toContain('Guard 總開關')
+  })
+
+  it('ends with the known limitations', () => {
+    const known = entry!.highlights[entry!.highlights.length - 1]
+    expect(known['en-US']).toMatch(/^Known limitations: /)
+    expect(known['zh-TW']).toMatch(/^已知限制：/)
+  })
+
+  it('keeps to the 4 to 6 highlights the release asks for', () => {
+    expect(entry!.highlights.length).toBeGreaterThanOrEqual(4)
+    expect(entry!.highlights.length).toBeLessThanOrEqual(6)
+  })
+
+  it('puts a no-break space before French : ; ? !', () => {
+    for (const text of [entry!.title, ...entry!.highlights]) expect(text['fr-FR']).not.toMatch(/ [:;?!»]|« /)
+  })
+
+  it('shows once to someone updating from 0.2.57, and Help reopens it', () => {
+    expect(pickWhatsNew('0.2.58', '0.2.57')?.version).toBe('0.2.58')
+    expect(pickWhatsNew('0.2.58', '0.2.58')).toBeNull()
+    expect(pickWhatsNewOnDemand('0.2.58', false)?.version).toBe('0.2.58')
+  })
+})
+
 describe('0.2.57 — confirming agents’ changes on a card, answering more CLI prompts from a chat, more chat commands', () => {
   const locales = ['zh-TW', 'en-US', 'ja-JP', 'zh-CN', 'ko-KR', 'es-ES', 'fr-FR', 'de-DE', 'pt-BR', 'ru-RU', 'vi-VN'] as const
   const entry = whatsNewFor('0.2.57')
 
-  it('is the newest entry, authored in every UI language', () => {
-    expect(WHATS_NEW[0].version).toBe('0.2.57')
+  it('sits right under 0.2.58, authored in every UI language', () => {
+    expect(WHATS_NEW[1].version).toBe('0.2.57')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -375,7 +428,7 @@ describe('0.2.56 — the Formatted view as one conversation, approving updates f
   const entry = whatsNewFor('0.2.56')
 
   it('sits right under 0.2.57, authored in every UI language', () => {
-    expect(WHATS_NEW[1].version).toBe('0.2.56')
+    expect(WHATS_NEW[2].version).toBe('0.2.56')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -428,7 +481,7 @@ describe('0.2.55 — install any version, the right CLI for each kind of work, A
   const entry = whatsNewFor('0.2.55')
 
   it('sits right under 0.2.56, authored in every UI language', () => {
-    expect(WHATS_NEW[2].version).toBe('0.2.55')
+    expect(WHATS_NEW[3].version).toBe('0.2.55')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -483,7 +536,7 @@ describe('0.2.54 — agents change settings, low disk alert, schedules that end,
   const entry = whatsNewFor('0.2.54')
 
   it('sits right under 0.2.55, authored in every UI language', () => {
-    expect(WHATS_NEW[3].version).toBe('0.2.54')
+    expect(WHATS_NEW[4].version).toBe('0.2.54')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -539,7 +592,7 @@ describe('0.2.53 — stronger third-party plugins', () => {
   const entry = whatsNewFor('0.2.53')
 
   it('sits right under 0.2.54, authored in every UI language', () => {
-    expect(WHATS_NEW[4].version).toBe('0.2.53')
+    expect(WHATS_NEW[5].version).toBe('0.2.53')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -587,7 +640,7 @@ describe('0.2.52 — panes working together: group chats, Ask several, Plans as 
   const entry = whatsNewFor('0.2.52')
 
   it('sits right under 0.2.53, authored in every UI language', () => {
-    expect(WHATS_NEW[5].version).toBe('0.2.52')
+    expect(WHATS_NEW[6].version).toBe('0.2.52')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -647,7 +700,7 @@ describe('0.2.51 — Navide bot commanders, the formatted view like Terminal, on
   const entry = whatsNewFor('0.2.51')
 
   it('sits right under 0.2.52, authored in every UI language', () => {
-    expect(WHATS_NEW[6].version).toBe('0.2.51')
+    expect(WHATS_NEW[7].version).toBe('0.2.51')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -699,7 +752,7 @@ describe('0.2.51 — Navide bot commanders, the formatted view like Terminal, on
     expect(pickWhatsNew('0.2.51', '0.2.51')).toBeNull()
     expect(pickWhatsNew('0.2.50', '0.2.49')?.version).toBe('0.2.50')
     expect(pickWhatsNewOnDemand('0.2.51', false)?.version).toBe('0.2.51')
-    expect(pickWhatsNewOnDemand('0.2.50', true)?.version).toBe('0.2.57')
+    expect(pickWhatsNewOnDemand('0.2.50', true)?.version).toBe('0.2.58')
   })
 })
 
@@ -708,7 +761,7 @@ describe('0.2.50 — the formatted view, the Telegram proxy stall, the privacy p
   const entry = whatsNewFor('0.2.50')
 
   it('sits right under 0.2.51, authored in every UI language', () => {
-    expect(WHATS_NEW[7].version).toBe('0.2.50')
+    expect(WHATS_NEW[8].version).toBe('0.2.50')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -757,7 +810,7 @@ describe('0.2.49 — MCP health, SSH Remote in tmux, Kiro models and Guard, the 
   const entry = whatsNewFor('0.2.49')
 
   it('sits right under 0.2.50, authored in every UI language', () => {
-    expect(WHATS_NEW[8].version).toBe('0.2.49')
+    expect(WHATS_NEW[9].version).toBe('0.2.49')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -799,7 +852,7 @@ describe('0.2.48 — persona mode, CLIs over SSH Remote and per-pane /status car
   const entry = whatsNewFor('0.2.48')
 
   it('sits right under 0.2.49, authored in every UI language', () => {
-    expect(WHATS_NEW[9].version).toBe('0.2.48')
+    expect(WHATS_NEW[10].version).toBe('0.2.48')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -838,7 +891,7 @@ describe('0.2.47 — Organization Cloud and SSH Remote terminal panes', () => {
   const entry = whatsNewFor('0.2.47')
 
   it('sits right under 0.2.48, authored in every UI language', () => {
-    expect(WHATS_NEW[10].version).toBe('0.2.47')
+    expect(WHATS_NEW[11].version).toBe('0.2.47')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -882,7 +935,7 @@ describe('0.2.46 — launch prompts, plugin views after a restart, automatic pro
   const en = () => entry!.highlights.map((text) => text['en-US']).join('\n')
 
   it('sits right under 0.2.47, authored in every UI language', () => {
-    expect(WHATS_NEW[11].version).toBe('0.2.46')
+    expect(WHATS_NEW[12].version).toBe('0.2.46')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -922,7 +975,7 @@ describe('0.2.45 — Electron 45, official plugins follow the Marketplace, messa
   const en = () => entry!.highlights.map((text) => text['en-US']).join('\n')
 
   it('sits under 0.2.46, authored in every UI language', () => {
-    expect(WHATS_NEW[12].version).toBe('0.2.45')
+    expect(WHATS_NEW[13].version).toBe('0.2.45')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -962,7 +1015,7 @@ describe('0.2.44 — message delivery, MCP reconnect in place, remote container 
   const en = () => entry!.highlights.map((text) => text['en-US']).join('\n')
 
   it('sits under 0.2.45, authored in every UI language', () => {
-    expect(WHATS_NEW[13].version).toBe('0.2.44')
+    expect(WHATS_NEW[14].version).toBe('0.2.44')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -1005,7 +1058,7 @@ describe('0.2.43 — MCP connection fixes, Cloud developer sign-in, Guard edges,
   const entry = whatsNewFor('0.2.43')
 
   it('sits under 0.2.44, authored in every UI language', () => {
-    expect(WHATS_NEW[14].version).toBe('0.2.43')
+    expect(WHATS_NEW[15].version).toBe('0.2.43')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -1072,7 +1125,7 @@ describe('0.2.42 — model switching from Telegram, quota bars, closed windows',
   const entry = whatsNewFor('0.2.42')
 
   it('sits under 0.2.43, authored in every UI language', () => {
-    expect(WHATS_NEW[15].version).toBe('0.2.42')
+    expect(WHATS_NEW[16].version).toBe('0.2.42')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -1095,7 +1148,7 @@ describe('0.2.41 — hotfix: Git and shell calls on macOS and Linux', () => {
   const entry = whatsNewFor('0.2.41')
 
   it('sits under 0.2.42, authored in every UI language', () => {
-    expect(WHATS_NEW[16].version).toBe('0.2.41')
+    expect(WHATS_NEW[17].version).toBe('0.2.41')
     for (const text of [entry!.title, ...entry!.highlights]) {
       for (const locale of locales) expect(text[locale], `${locale}: ${text['en-US']}`).toBeTruthy()
     }
@@ -1142,7 +1195,7 @@ describe('0.2.36 — API key accounts, workbench and plugin commands', () => {
   it('shows once to someone updating from 0.2.35, and not to a build still running 0.2.35', () => {
     expect(pickWhatsNew('0.2.36', '0.2.35')?.version).toBe('0.2.36')
     expect(pickWhatsNew('0.2.36', '0.2.36')).toBeNull()
-    expect(WHATS_NEW[21].version).toBe('0.2.36')
+    expect(WHATS_NEW[22].version).toBe('0.2.36')
     expect(pickWhatsNew('0.2.35', '0.2.34')?.version).toBe('0.2.35')
   })
 
@@ -1194,7 +1247,7 @@ describe('0.2.31 — Linux memory growth and Navide Plugins settings pages', () 
   it('shows once to someone updating from 0.2.30, and not to a build still running 0.2.30', () => {
     expect(pickWhatsNew('0.2.31', '0.2.30')?.version).toBe('0.2.31')
     expect(pickWhatsNew('0.2.31', '0.2.31')).toBeNull()
-    expect(WHATS_NEW[26].version).toBe('0.2.31')
+    expect(WHATS_NEW[27].version).toBe('0.2.31')
     expect(pickWhatsNew('0.2.30', '0.2.29')?.version).toBe('0.2.30')
   })
 })
@@ -1238,7 +1291,7 @@ describe('0.2.32 — secrets stay on this machine, Paste Credential removed', ()
   it('shows once to someone updating from 0.2.31, and not to a build still running 0.2.31', () => {
     expect(pickWhatsNew('0.2.32', '0.2.31')?.version).toBe('0.2.32')
     expect(pickWhatsNew('0.2.32', '0.2.32')).toBeNull()
-    expect(WHATS_NEW[25].version).toBe('0.2.32')
+    expect(WHATS_NEW[26].version).toBe('0.2.32')
     expect(pickWhatsNew('0.2.31', '0.2.30')?.version).toBe('0.2.31')
   })
 })
@@ -1276,7 +1329,7 @@ describe('0.2.33 — chat wake brings back the conversation, in all 11 languages
   it('shows once to someone updating from 0.2.32, and not to a build still running 0.2.32', () => {
     expect(pickWhatsNew('0.2.33', '0.2.32')?.version).toBe('0.2.33')
     expect(pickWhatsNew('0.2.33', '0.2.33')).toBeNull()
-    expect(WHATS_NEW[24].version).toBe('0.2.33')
+    expect(WHATS_NEW[25].version).toBe('0.2.33')
     expect(pickWhatsNew('0.2.32', '0.2.31')?.version).toBe('0.2.32')
   })
 })
@@ -1311,7 +1364,7 @@ describe('0.2.34 — App Lock and Import from n8n', () => {
   it('shows once to someone updating from 0.2.33, and not to a build still running 0.2.33', () => {
     expect(pickWhatsNew('0.2.34', '0.2.33')?.version).toBe('0.2.34')
     expect(pickWhatsNew('0.2.34', '0.2.34')).toBeNull()
-    expect(WHATS_NEW[23].version).toBe('0.2.34')
+    expect(WHATS_NEW[24].version).toBe('0.2.34')
     expect(pickWhatsNew('0.2.33', '0.2.32')?.version).toBe('0.2.33')
   })
 })
@@ -1359,7 +1412,7 @@ describe('0.2.35 — Navide Browser built in, Plans editing, Windows Hello and T
   it('shows once to someone updating from 0.2.34, and not to a build still running 0.2.34', () => {
     expect(pickWhatsNew('0.2.35', '0.2.34')?.version).toBe('0.2.35')
     expect(pickWhatsNew('0.2.35', '0.2.35')).toBeNull()
-    expect(WHATS_NEW[22].version).toBe('0.2.35')
+    expect(WHATS_NEW[23].version).toBe('0.2.35')
     expect(pickWhatsNew('0.2.34', '0.2.33')?.version).toBe('0.2.34')
   })
 })
