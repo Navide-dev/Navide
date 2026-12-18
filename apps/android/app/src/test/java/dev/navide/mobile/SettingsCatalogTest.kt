@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** The demo catalog follows the Settings (v2) shapes in apps/mobile/docs/protocol.md. */
+/** The demo catalog follows the Settings (v2) shapes in apps/docs/mobile/protocol.md. */
 class SettingsCatalogTest {
     private val catalog = Json.parseToJsonElement(File("src/main/assets/demo-settings-catalog.json").readText()).jsonObject
     private val sections = catalog["sections"]!!.jsonArray.map { it.jsonObject }

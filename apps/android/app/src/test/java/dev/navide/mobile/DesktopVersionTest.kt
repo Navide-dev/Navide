@@ -54,7 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** "Version handshake" in apps/mobile/docs/protocol.md: when a computer's Navide is too old for this app. */
+/** "Version handshake" in apps/docs/mobile/protocol.md: when a computer's Navide is too old for this app. */
 class DesktopVersionTest {
     private fun pane(status: String) = PaneSummary("Refactor", "claude", status, null, "demo-site")
     private fun desk(id: String, protocol: Int?, status: String = "idle") = DesktopRoster(id, "Studio $id", listOf(pane(status)), null, protocol)

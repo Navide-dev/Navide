@@ -8,7 +8,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The desktop's own words for pane statuses, copied from the desktop catalogs
- * into assets/paneStatus.json (same file as apps/mobile/src/i18n/generated).
+ * into assets/paneStatus.json (same file as apps/mobile/src/i18n/generated in the removed Expo app; see git history).
  */
 class StatusLabels(context: Context) {
     private val table: Map<String, Map<String, String>> = context.assets.open("paneStatus.json").use { input ->

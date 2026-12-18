@@ -1,6 +1,6 @@
 """Agents' change requests (change_gate) as confirmation cards on the paired phones.
 
-apps/mobile/docs/protocol.md, "Confirmation cards". Every request the gate
+apps/docs/mobile/protocol.md, "Confirmation cards". Every request the gate
 files and shows in the window becomes one ``mobile.confirm`` for every
 trusted phone, worded as the window's card (change_gate_text.window_card).
 The first decision wins wherever it is made: a phone's answer goes through

@@ -38,9 +38,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** apps/mobile/docs/widget-fixtures, shared with iOS and the desktop. */
+/** apps/docs/mobile/widget-fixtures, shared with iOS and the desktop. */
 val widgetFixtures: File = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
-    .map { File(it, "apps/mobile/docs/widget-fixtures") }
+    .map { File(it, "apps/docs/mobile/widget-fixtures") }
     .firstOrNull { it.isDirectory } ?: error("widget fixtures not found")
 
 fun fixture(folder: String, name: String): ByteArray = File(widgetFixtures, "$folder/$name").readBytes()
