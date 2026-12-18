@@ -132,7 +132,7 @@ struct PairingView: View {
         switch step {
         case .start where another:
             para(L("pairing_intro"))
-            para(L("pairing_anotherKeep"))
+            para(L("pairing_keepsOthers"))
             primary(L("pairing_scan")) {
                 scanned = false
                 step = .scan
@@ -141,7 +141,7 @@ struct PairingView: View {
         case .done(let name):
             Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(NavideColor.accent)
             title(L("pairing_done", name))
-            para(L("pairing_anotherDone"))
+            para(L("pairing_doneKeepsOthers"))
             primary(L("pairing_finish")) { dismiss() }
         case .start:
             title(L("pairing_title"))

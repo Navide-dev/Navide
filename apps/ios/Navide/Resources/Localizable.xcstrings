@@ -4770,40 +4770,6 @@
         }
       }
     },
-    "pairing_anotherDone": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Your other computers stay paired. You can see them in Settings."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "原本配對的電腦也都保留，可以在「設定」查看。"
-          }
-        }
-      }
-    },
-    "pairing_anotherKeep": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Computers already paired stay paired."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "已配對的電腦都會保留。"
-          }
-        }
-      }
-    },
     "pairing_anotherTitle": {
       "extractionState": "manual",
       "localizations": {
@@ -5314,6 +5280,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已和 %1$@ 配對"
+          }
+        }
+      }
+    },
+    "pairing_doneKeepsOthers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Your other computers stay paired. You can see them in Settings."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "原本配對的電腦也都保留，可以在「設定」查看。"
           }
         }
       }
@@ -6342,6 +6325,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在電腦上打開 Navide，到「帳號 → 行動 App」選「新增手機」，再掃描畫面上的配對碼。"
+          }
+        }
+      }
+    },
+    "pairing_keepsOthers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Computers already paired stay paired."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "已配對的電腦都會保留。"
           }
         }
       }
