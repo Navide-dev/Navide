@@ -278,6 +278,22 @@ struct AgentWidgetQuota: Equatable {
     }
     var widgetsFull: Bool { full.contains("widgets") || (known && fraction("widgets") >= 1) }
     var storageFull: Bool { full.contains("storage") || full.contains("storageBytes") || (known && fraction("storageBytes") >= 1) }
+    /// Content used as a whole percent, rounded down: any content shows at least 1, and 100 only at the limit.
+    var storagePercent: Int {
+        let used = used["storageBytes"] ?? 0, limit = limits["storageBytes"] ?? 0
+        if used <= 0 { return 0 }
+        if used >= limit { return 100 }
+        return min(99, max(1, Int(used * 100 / limit)))
+    }
+
+    /// The room left for a limit a write hit; nil for `writes`, which frees itself within a minute.
+    func room(_ which: String) -> Int64? {
+        switch which {
+        case "widgets": return limits["widgets"].map { $0 - (used["widgets"] ?? 0) }
+        case "storage", "storageBytes": return limits["storageBytes"].map { $0 - (used["storageBytes"] ?? 0) }
+        default: return nil
+        }
+    }
 }
 
 /// Keeps this phone's agent widgets in step with the account's store. Fed the
@@ -305,6 +321,9 @@ final class AgentWidgetSync {
     private(set) var unknownComputers: Set<String> = []
     /// The store's limits as the relay last said; nil before it has.
     private(set) var quota: AgentWidgetQuota?
+    /// Each limit still full, with the room left when the relay said so (nil: no quota known then).
+    /// The relay says so at most once a day, so a warning clears only once there is more room than then.
+    private var fullRoom: [String: Int64?] = [:]
     /// The cursor the last mobile.widgets.sync asked from.
     private var askedFrom: Int64?
     /// What the pages of a catch-up from scratch hold so far (wids, kids); nil when none is under way.
@@ -434,15 +453,25 @@ final class AgentWidgetSync {
             save()
             return newer ? fetchFrame().map { [$0] } ?? [] : []
         case "mobile.widgets.quota":
-            let limits = int64s(f["limits"]), used = int64s(f["used"])
-            let full = (quota?.full ?? []).filter { name in used[name].map { u in limits[name].map { u >= $0 } ?? true } ?? true }
-            quota = AgentWidgetQuota(limits: limits, used: used, full: full)
+            var q = AgentWidgetQuota(limits: int64s(f["limits"]), used: int64s(f["used"]))
+            for (which, before) in fullRoom {
+                let room = q.room(which)
+                if room == nil || (before != nil && room! > before!) {
+                    fullRoom[which] = nil
+                } else if before == nil {
+                    fullRoom[which] = .some(room)
+                }
+            }
+            q.full = Set(fullRoom.keys)
+            quota = q
             changed()
             return []
         case "mobile.widgets.quotaFull":
             guard let which = str(f["which"]) else { return [] }
+            // Widgets are full at no room; storage keeps the room left then, to clear once more is free.
+            fullRoom[which] = .some(which == "widgets" ? 0 : quota?.room(which))
             var q = quota ?? AgentWidgetQuota()
-            q.full.insert(which)
+            q.full = Set(fullRoom.keys)
             quota = q
             changed()
             return []

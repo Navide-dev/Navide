@@ -578,6 +578,66 @@
             "state": "translated",
             "value": "在電腦上打開 Navide，登入同一個 Navide Cloud 帳號（%@）。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your computer, open Navide and sign in to the same Navide Cloud account (%1$@)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie Navide auf Ihrem Computer und melden Sie sich beim selben Navide Cloud-Konto an (%1$@)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En tu ordenador, abre Navide e inicia sesión en la misma cuenta de Navide Cloud (%1$@)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur votre ordinateur, ouvrez Navide et connectez-vous au même compte Navide Cloud (%1$@)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターで Navide を開き、同じ Navide Cloud アカウント（%1$@）にサインインしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터에서 Navide를 열고 같은 Navide Cloud 계정(%1$@)으로 로그인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No computador, abra o Navide e entre na mesma conta do Navide Cloud (%1$@)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте Navide на компьютере и войдите в ту же учётную запись Navide Cloud (%1$@)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trên máy tính, hãy mở Navide và đăng nhập cùng tài khoản Navide Cloud (%1$@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑上打开 Navide，登录同一个 Navide Cloud 账号（%1$@）。"
+          }
         }
       }
     },
@@ -589,6 +649,66 @@
             "state": "translated",
             "value": "在電腦上打開 Navide，登入同一個 Navide Cloud 帳號。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your computer, open Navide and sign in to the same Navide Cloud account."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie Navide auf Ihrem Computer und melden Sie sich beim selben Navide Cloud-Konto an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En tu ordenador, abre Navide e inicia sesión en la misma cuenta de Navide Cloud."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur votre ordinateur, ouvrez Navide et connectez-vous au même compte Navide Cloud."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターで Navide を開き、同じ Navide Cloud アカウントにサインインしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터에서 Navide를 열고 같은 Navide Cloud 계정으로 로그인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No computador, abra o Navide e entre na mesma conta do Navide Cloud."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте Navide на компьютере и войдите в ту же учётную запись Navide Cloud."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trên máy tính, hãy mở Navide và đăng nhập cùng tài khoản Navide Cloud."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑上打开 Navide，登录同一个 Navide Cloud 账号。"
+          }
         }
       }
     },
@@ -599,6 +719,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "還沒收到電腦的小工具"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Widgets From Your Computer Yet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Widgets von Ihrem Computer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay widgets de tu ordenador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun widget de votre ordinateur pour l’instant"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターからのウィジェットはまだありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 컴퓨터에서 받은 위젯이 없어요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há widgets do seu computador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С компьютера пока не пришло ни одного виджета"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa nhận được tiện ích nào từ máy tính"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没收到电脑的小组件"
           }
         }
       }
@@ -1108,6 +1288,66 @@
             "state": "translated",
             "value": "內容 已用 %@%%"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content: %1$@%% used"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inhalt: %1$@ %% belegt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenido: %1$@ %% usado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenu : %1$@ %% utilisé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンテンツ %1$@%% 使用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "콘텐츠 %1$@%% 사용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conteúdo: %1$@%% usado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Содержимое: занято %1$@%%"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nội dung: đã dùng %1$@%%"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容 已用 %1$@%%"
+          }
         }
       }
     },
@@ -1119,6 +1359,66 @@
             "state": "translated",
             "value": "空間"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speicher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容量"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공간"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Место"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dung lượng"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空间"
+          }
         }
       }
     },
@@ -1129,6 +1429,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "小工具 %1$@ / %2$@ 個"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets: %1$@ of %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets: %1$@ von %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets: %1$@ de %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets : %1$@ sur %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィジェット %1$@ / %2$@ 個"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위젯 %1$@ / %2$@개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets: %1$@ de %2$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виджеты: %1$@ из %2$@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiện ích: %1$@ / %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小组件 %1$@ / %2$@ 个"
           }
         }
       }
@@ -1425,6 +1785,66 @@
             "state": "translated",
             "value": "電腦上的 agent 暫時無法更新內容。移除用不到的小工具，就能騰出空間。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents on your computer can’t update content for now. Remove widgets you don’t need to free up space."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents auf Ihrem Computer können Inhalte vorerst nicht aktualisieren. Entfernen Sie Widgets, die Sie nicht brauchen, um Platz zu schaffen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes de tu ordenador no pueden actualizar el contenido por ahora. Elimina los widgets que no necesites para liberar espacio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les agents de votre ordinateur ne peuvent pas mettre à jour le contenu pour l’instant. Supprimez les widgets inutiles pour libérer de l’espace."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターのエージェントは、しばらく内容を更新できません。使わないウィジェットを削除すると、空きができます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 agent가 당분간 내용을 업데이트할 수 없어요. 쓰지 않는 위젯을 제거하면 공간이 생겨요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os agentes do seu computador não podem atualizar o conteúdo por enquanto. Remova os widgets de que você não precisa para liberar espaço."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агенты на вашем компьютере пока не могут обновлять содержимое. Удалите ненужные виджеты, чтобы освободить место."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent trên máy tính của bạn tạm thời không thể cập nhật nội dung. Hãy xóa các tiện ích không dùng đến để giải phóng dung lượng."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑上的 agent 暂时无法更新内容。移除用不到的小组件，就能腾出空间。"
+          }
         }
       }
     },
@@ -1435,6 +1855,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "小工具空間已滿"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widget Space Is Full"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widget-Speicher ist voll"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El espacio de widgets está lleno"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’espace des widgets est plein"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィジェットの容量がいっぱいです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위젯 공간이 가득 찼어요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O espaço dos widgets está cheio"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Место для виджетов закончилось"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dung lượng tiện ích đã đầy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小组件空间已满"
           }
         }
       }
@@ -1589,6 +2069,66 @@
             "state": "translated",
             "value": "電腦上的 agent 暫時無法新增小工具。移除用不到的小工具，就能放新的。現有的小工具照常更新。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents on your computer can’t add widgets for now. Remove widgets you don’t need to make room for new ones. Your current widgets keep updating."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents auf Ihrem Computer können vorerst keine Widgets hinzufügen. Entfernen Sie Widgets, die Sie nicht brauchen, um Platz für neue zu schaffen. Ihre vorhandenen Widgets werden weiterhin aktualisiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes de tu ordenador no pueden añadir widgets por ahora. Elimina los widgets que no necesites para dejar sitio a otros nuevos. Los widgets actuales se siguen actualizando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les agents de votre ordinateur ne peuvent pas ajouter de widgets pour l’instant. Supprimez les widgets inutiles pour faire de la place aux nouveaux. Les widgets existants continuent de se mettre à jour."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターのエージェントは、しばらくウィジェットを追加できません。使わないウィジェットを削除すると、新しいウィジェットを置けます。今あるウィジェットは引き続き更新されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 agent가 당분간 위젯을 추가할 수 없어요. 쓰지 않는 위젯을 제거하면 새 위젯을 넣을 수 있어요. 지금 있는 위젯은 계속 업데이트돼요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os agentes do seu computador não podem adicionar widgets por enquanto. Remova os widgets de que você não precisa para abrir espaço para novos. Os widgets atuais continuam sendo atualizados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агенты на вашем компьютере пока не могут добавлять виджеты. Удалите ненужные виджеты, чтобы освободить место для новых. Текущие виджеты продолжают обновляться."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent trên máy tính của bạn tạm thời không thể thêm tiện ích. Hãy xóa các tiện ích không dùng đến để có chỗ cho tiện ích mới. Các tiện ích hiện có vẫn cập nhật như thường."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑上的 agent 暂时无法新增小组件。移除用不到的小组件，就能放新的。现有的小组件照常更新。"
+          }
         }
       }
     },
@@ -1599,6 +2139,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "小工具已達上限"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widget Limit Reached"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widget-Limit erreicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite de widgets alcanzado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de widgets atteinte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィジェットが上限に達しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위젯 한도에 도달했어요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de widgets atingido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Достигнут предел виджетов"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đạt giới hạn tiện ích"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小组件已达上限"
           }
         }
       }

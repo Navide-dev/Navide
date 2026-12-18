@@ -323,6 +323,46 @@ final class AgentWidgetLinkTests: XCTestCase {
         XCTAssertTrue(isWidgetFrame(["type": "mobile.widgets.quotaFull"]))
     }
 
+    /// The relay says a limit is full at most once a day: a storage warning stays until there is
+    /// more room than when it came, and one that came before any quota counts from the next.
+    func testAStorageWarningClearsOnlyOnceThereIsMoreRoomThanWhenItCame() {
+        link.ready()
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 1000], "used": ["widgets": 3, "storageBytes": 900]])
+        link.receive(["type": "mobile.widgets.quotaFull", "which": "storage"])
+        XCTAssertEqual(link.sync.quota?.full, ["storage"])
+        XCTAssertEqual(link.sync.quota?.storageFull, true)
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 1000], "used": ["widgets": 3, "storageBytes": 950]])
+        XCTAssertEqual(link.sync.quota?.full, ["storage"], "less room than then")
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 1000], "used": ["widgets": 3, "storageBytes": 900]])
+        XCTAssertEqual(link.sync.quota?.full, ["storage"], "the same room as then")
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 1000], "used": ["widgets": 2, "storageBytes": 899]])
+        XCTAssertEqual(link.sync.quota?.full, [])
+        XCTAssertEqual(link.sync.quota?.storageFull, false)
+    }
+
+    func testAWarningBeforeAnyQuotaCountsFromTheNextAndWritesClearAtOnce() {
+        link.ready()
+        link.receive(["type": "mobile.widgets.quotaFull", "which": "storage"])
+        link.receive(["type": "mobile.widgets.quotaFull", "which": "writes"])
+        XCTAssertEqual(link.sync.quota?.full, ["storage", "writes"])
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 1000], "used": ["widgets": 3, "storageBytes": 990]])
+        XCTAssertEqual(link.sync.quota?.full, ["storage"], "writes free themselves within a minute")
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 1000], "used": ["widgets": 3, "storageBytes": 990]])
+        XCTAssertEqual(link.sync.quota?.full, ["storage"])
+        // The limit raised is more room too.
+        link.receive(["type": "mobile.widgets.quota", "limits": ["widgets": 10, "storageBytes": 2000], "used": ["widgets": 3, "storageBytes": 990]])
+        XCTAssertEqual(link.sync.quota?.full, [])
+    }
+
+    func testContentUsedIsRoundedDownButNeverZeroOrFullWhileThereIsRoom() {
+        func percent(_ used: Int64) -> Int { AgentWidgetQuota(limits: ["storageBytes": 1000], used: ["storageBytes": used]).storagePercent }
+        XCTAssertEqual(percent(0), 0)
+        XCTAssertEqual(percent(1), 1)
+        XCTAssertEqual(percent(505), 50)
+        XCTAssertEqual(percent(999), 99)
+        XCTAssertEqual(percent(1000), 100)
+    }
+
     func testAPageThatGoesNowhereIsNotAskedForAgain() throws {
         try synced()
         reconnect()

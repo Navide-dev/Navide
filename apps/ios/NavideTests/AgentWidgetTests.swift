@@ -152,4 +152,13 @@ final class AgentWidgetTests: XCTestCase {
         XCTAssertFalse(agentWidgetNumber(4800, .duration, decimals: 0, unit: nil).isEmpty)
         XCTAssertTrue(agentWidgetNumber(1_834_000, .compact, decimals: 0, unit: nil).hasPrefix("1.8"))
     }
+
+    /// While the phone needs another computer, its card shows alone: no full warning, no Space card.
+    func testNeedingAnotherComputerHidesTheRoomAndTheFullWarnings() {
+        let full = AgentWidgetQuota(limits: ["widgets": 10, "storageBytes": 1000], used: ["widgets": 10, "storageBytes": 1000], full: ["widgets", "storage"])
+        XCTAssertNil(agentWidgetsRoom(full, needsAnotherComputer: true))
+        XCTAssertEqual(agentWidgetsRoom(full, needsAnotherComputer: false), full)
+        XCTAssertEqual(agentWidgetsRoom(full, needsAnotherComputer: false)?.widgetsFull, true)
+        XCTAssertEqual(agentWidgetsRoom(full, needsAnotherComputer: false)?.storageFull, true)
+    }
 }
