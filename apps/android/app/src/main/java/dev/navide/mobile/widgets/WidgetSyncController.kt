@@ -139,6 +139,12 @@ class WidgetSyncController(
         if (connected) sync?.let { send(it.start()) }
     }
 
+    /** A computer of the account was paired: see [AgentWidgetSync.requestReset]; sent now or on the next connection. */
+    fun resetSync() {
+        val frames = sync?.requestReset() ?: return
+        send(frames)
+    }
+
     /** Removes a widget on this phone and tells the account; sent now or on the next connection. */
     fun remove(id: String) {
         val f = sync?.remove(id) ?: return

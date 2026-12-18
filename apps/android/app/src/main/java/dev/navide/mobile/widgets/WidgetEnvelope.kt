@@ -451,6 +451,20 @@ class AgentWidgetSync(
     }
 
     /**
+     * A computer of the account was paired: catch up again from 0 with
+     * `reset:true`, so widgets it signed that were skipped before it was pinned
+     * come back. Kept across reconnects until answered; nothing without K (the
+     * change-over that takes K resets anyway).
+     */
+    fun requestReset(): List<JsonObject> {
+        if (key == null || waitingForComputer) return emptyList()
+        paging = null
+        state = state.copy(resetPending = true)
+        save()
+        return listOf(resetSyncFrame())
+    }
+
+    /**
      * Called about once a minute while connected: a removal refused with
      * `rotating` goes again 60 seconds later, under the K held then (a rotation
      * can end without a commit).

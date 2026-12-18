@@ -263,6 +263,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** The last [TransportEvent.WidgetCarrier]; null until the connections said (the demo never does). */
     private var carrier: TransportEvent.WidgetCarrier? = null
 
+    /** A credential just paired next to others while signed in: the sync resets once its computers are pinned. */
+    private var resetAfterPairing: String? = null
+
     /**
      * The computers whose widgets this phone takes: the carrying credential's
      * first, then those of every other credential that may be on the same
@@ -410,6 +413,11 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             is TransportEvent.WidgetCarrier -> {
                 carrier = event
                 runWidgetSync()
+                // Its computers are pinned now: widgets it signed that were skipped before come back.
+                if (resetAfterPairing != null && resetAfterPairing in event.pinned) {
+                    resetAfterPairing = null
+                    viewModelScope.launch(widgetIo) { widgetControl.resetSync() }
+                }
                 if (event.otherAccountOnly && cloud != null) needsAnotherComputer()
             }
             is TransportEvent.Roster -> {
@@ -547,6 +555,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun paired(c: Credential) {
         viewModelScope.launch {
+            val another = pairings.isNotEmpty()
             val added = addPairing(pairings, c)
             withContext(historyIo) {
                 if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
@@ -556,6 +565,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             revoked = false
             pairings = added.credentials
             phase = Phase.Paired
+            // Another computer that may be on the account: read the widgets again once it is pinned.
+            if (another && cloud != null) resetAfterPairing = c.phoneId
             transport.connect(added.credentials, locale)
             if (added.replaced.isNotEmpty()) sendUnpair()
             runWidgetSync()
@@ -609,8 +620,6 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         val pinned = if (choice == null) pairings.take(1) else pairings.filter { it.phoneId in choice.pinned }
         widgetDesktops = pairedDesktops(listOfNotNull(c) + pinned)
         val signedIn = cloud != null
-        // Phase 2 hooks in here: a carrier that only went offline hands over to the next one, and a newly
-        // paired computer of the same account syncs with reset:true.
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
             if (c == null || !signedIn) {
@@ -689,6 +698,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             pairings = emptyList()
             removedComputers = emptyList()
             carrier = null
+            resetAfterPairing = null
             pairingAnother = false
             roster = emptyList()
             events = emptyList()
