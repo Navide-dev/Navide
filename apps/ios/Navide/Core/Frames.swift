@@ -131,7 +131,8 @@ func parseRoster(_ raw: Any?) -> [DesktopRoster] {
     guard let list = raw as? [Any] else { return [] }
     return list.compactMap { d in
         guard let r = d as? JSONObject, let deviceId = str(r["deviceId"]), let panes = r["panes"] as? [Any] else { return nil }
-        return DesktopRoster(deviceId: deviceId, deviceName: str(r["deviceName"]) ?? deviceId, panes: panes.compactMap(pickPaneSummary))
+        return DesktopRoster(deviceId: deviceId, deviceName: str(r["deviceName"]) ?? deviceId, panes: panes.compactMap(pickPaneSummary),
+                             navideVersion: str(r["navideVersion"]), mobileProtocol: mobileProtocolValue(r["mobileProtocol"]))
     }
 }
 
@@ -227,7 +228,8 @@ func replyAckFrame(for f: JSONObject) -> String? {
 
 /// `accountToken`: the phone's own Navide Cloud sign-in (or a token still to be logged out).
 func helloFrame(phoneId: String, token: String, locale: String?, accountToken: String? = nil) -> String {
-    var f: JSONObject = ["type": "mobile.hello", "phoneId": phoneId, "token": token]
+    var f: JSONObject = ["type": "mobile.hello", "phoneId": phoneId, "token": token, "mobileProtocol": phoneMobileProtocol]
+    if let phoneAppVersion { f["appVersion"] = phoneAppVersion }
     if let locale { f["locale"] = locale }
     if let accountToken { f["accountToken"] = accountToken }
     return encodeFrame(f)

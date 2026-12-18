@@ -180,7 +180,7 @@ final class MockTransport: Transport {
     private func publish() {
         let panes = scriptAt(step).map(withPrompt)
         step += 1
-        emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes)]))
+        emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: phoneMobileProtocol)]))
     }
 
     /// Keeps a pane waiting while its prompt is open, and opens one when the script parks it.
