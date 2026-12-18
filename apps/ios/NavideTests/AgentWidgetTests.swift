@@ -161,4 +161,10 @@ final class AgentWidgetTests: XCTestCase {
         XCTAssertEqual(agentWidgetsRoom(full, needsAnotherComputer: false)?.widgetsFull, true)
         XCTAssertEqual(agentWidgetsRoom(full, needsAnotherComputer: false)?.storageFull, true)
     }
+
+    func testPairAnotherComputerOpensPairingOnTopOfTheWidgetsPage() {
+        XCTAssertEqual(pairingAnother(from: [.agentWidgets]), [.agentWidgets, .pairAnother])
+        // Pressed twice: still one pairing page.
+        XCTAssertEqual(pairingAnother(from: [.agentWidgets, .pairAnother]), [.agentWidgets, .pairAnother])
+    }
 }
