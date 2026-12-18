@@ -200,6 +200,11 @@
     <string name="agent_needsUpdate">Hãy cập nhật Navide để hiển thị tiện ích này.</string>
     <string name="agent_noSize">Không có ở kích thước này.</string>
     <string name="agent_resyncBody">Mở Navide và kết nối máy tính đã ghép đôi với internet.</string>
+    <string name="agentWidgets_pairAnotherTitle">Cần ghép đôi máy tính khác</string>
+    <string name="agentWidgets_pairAnotherBody">Máy tính đã ghép đôi đã bị gỡ khỏi tài khoản. Hãy ghép đôi với một máy tính khác đăng nhập cùng tài khoản, tiện ích sẽ hiện lại.</string>
+    <string name="agentWidgets_pairAnotherAction">Ghép đôi máy tính khác</string>
+    <string name="agent_pairAnotherTitle">Cần ghép đôi lại</string>
+    <string name="agent_pairAnotherBody">Ghép đôi điện thoại này trên một máy tính khác.</string>
     <string name="cloud_signedOut">Chưa đăng nhập</string>
     <string name="cloud_signIn_title">Đăng nhập Navide Cloud</string>
     <string name="cloud_email">Email</string>

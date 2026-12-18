@@ -63,6 +63,7 @@ class AgentGlanceWidget : GlanceAppWidget() {
             val store = agentWidgetStore(context)
             when (val face = homeWidgetFace(store, appWidgetId, widgetResyncStatus(context))) {
                 HomeWidgetFace.Resync -> GlanceTheme { ResyncFace(routeTo(context, AGENT_WIDGETS_ROUTE)) }
+                HomeWidgetFace.NeedsAnotherComputer -> GlanceTheme { NeedsAnotherComputerFace(routeTo(context, AGENT_WIDGETS_ROUTE)) }
                 is HomeWidgetFace.Placed -> {
                     val parse = face.parse
                     val data = (parse as? AgentWidgetParse.Widget)?.definition?.let { it.dataInForce(System.currentTimeMillis(), store.kvValue(it.dataRef)) }

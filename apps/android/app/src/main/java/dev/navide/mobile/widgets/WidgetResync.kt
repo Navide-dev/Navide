@@ -31,14 +31,20 @@ class WidgetResyncStatus(
     private val json = Json { ignoreUnknownKeys = true }
 
     /** As [AgentWidgetSync.resyncDueAt]. */
+    private fun state(): WidgetSyncState? =
+        runCatching { json.decodeFromString(WidgetSyncState.serializer(), File(directory, WIDGET_SYNC_STATE).readText()) }.getOrNull()
+
     fun dueAt(): Long? {
-        val state = runCatching { json.decodeFromString(WidgetSyncState.serializer(), File(directory, WIDGET_SYNC_STATE).readText()) }.getOrNull()
+        val state = state()
         if (state?.newerKe == null) return null
         return widgetResyncDueAt(state, heldKe())
     }
 
     /** As [AgentWidgetSync.needsResync]. */
     val needsResync: Boolean get() = dueAt()?.let { now() >= it } == true
+
+    /** As [AgentWidgetSync.needsAnotherComputer]. */
+    val needsAnotherComputer: Boolean get() = state()?.needsAnotherComputer == true
 }
 
 /** What a home-screen agent widget shows. */
@@ -46,12 +52,18 @@ sealed interface HomeWidgetFace {
     /** The widgets need to sync again: a notice in place of the content. */
     data object Resync : HomeWidgetFace
 
+    /** This phone needs to pair another computer: a notice in place of the content. Shown over [Resync]. */
+    data object NeedsAnotherComputer : HomeWidgetFace
+
     /** The widget placed in it; null before one was picked. */
     data class Placed(val parse: AgentWidgetParse?) : HomeWidgetFace
 }
 
-fun homeWidgetFace(store: AgentWidgetStore, appWidgetId: Int, resync: WidgetResyncStatus): HomeWidgetFace =
-    if (resync.needsResync) HomeWidgetFace.Resync else HomeWidgetFace.Placed(store.placements()[appWidgetId]?.let(store::load))
+fun homeWidgetFace(store: AgentWidgetStore, appWidgetId: Int, resync: WidgetResyncStatus): HomeWidgetFace = when {
+    resync.needsAnotherComputer -> HomeWidgetFace.NeedsAnotherComputer
+    resync.needsResync -> HomeWidgetFace.Resync
+    else -> HomeWidgetFace.Placed(store.placements()[appWidgetId]?.let(store::load))
+}
 
 /**
  * When to wake the home-screen widgets next: the next timeline entry, or the

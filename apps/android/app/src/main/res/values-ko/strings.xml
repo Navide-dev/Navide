@@ -200,6 +200,11 @@
     <string name="agent_needsUpdate">이 위젯을 표시하려면 Navide를 업데이트하세요.</string>
     <string name="agent_noSize">이 크기에서는 표시할 수 없어요.</string>
     <string name="agent_resyncBody">Navide를 열고 페어링된 컴퓨터를 인터넷에 연결하세요.</string>
+    <string name="agentWidgets_pairAnotherTitle">다른 컴퓨터와 페어링해야 해요</string>
+    <string name="agentWidgets_pairAnotherBody">페어링된 컴퓨터가 계정에서 제거됐어요. 같은 계정에 로그인한 다른 컴퓨터와 페어링하면 위젯이 다시 나타나요.</string>
+    <string name="agentWidgets_pairAnotherAction">다른 컴퓨터와 페어링</string>
+    <string name="agent_pairAnotherTitle">다시 페어링해야 해요</string>
+    <string name="agent_pairAnotherBody">다른 컴퓨터에서 이 휴대폰을 페어링하세요.</string>
     <string name="cloud_signedOut">로그인 안 됨</string>
     <string name="cloud_signIn_title">Navide Cloud에 로그인</string>
     <string name="cloud_email">이메일</string>

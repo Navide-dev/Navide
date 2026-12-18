@@ -200,6 +200,11 @@
     <string name="agent_needsUpdate">Обновите Navide, чтобы показать этот виджет.</string>
     <string name="agent_noSize">Недоступно в этом размере.</string>
     <string name="agent_resyncBody">Откройте Navide и подключите сопряжённый компьютер к интернету.</string>
+    <string name="agentWidgets_pairAnotherTitle">Нужно связать другой компьютер</string>
+    <string name="agentWidgets_pairAnotherBody">Связанный компьютер удалён из аккаунта. Свяжите другой компьютер, на котором выполнен вход в тот же аккаунт, и виджеты вернутся.</string>
+    <string name="agentWidgets_pairAnotherAction">Связать другой компьютер</string>
+    <string name="agent_pairAnotherTitle">Нужно связать заново</string>
+    <string name="agent_pairAnotherBody">Свяжите этот телефон на другом компьютере.</string>
     <string name="cloud_signedOut">Вход не выполнен</string>
     <string name="cloud_signIn_title">Войти в Navide Cloud</string>
     <string name="cloud_email">Эл. почта</string>

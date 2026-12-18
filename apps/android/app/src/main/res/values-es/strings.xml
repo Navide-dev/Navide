@@ -200,6 +200,11 @@
     <string name="agent_needsUpdate">Actualiza Navide para ver este widget.</string>
     <string name="agent_noSize">No disponible en este tamaño.</string>
     <string name="agent_resyncBody">Abre Navide y conecta a internet el ordenador vinculado.</string>
+    <string name="agentWidgets_pairAnotherTitle">Hay que emparejar otro ordenador</string>
+    <string name="agentWidgets_pairAnotherBody">El ordenador emparejado se quitó de la cuenta. Empareja otro ordenador con la sesión iniciada en la misma cuenta y los widgets volverán.</string>
+    <string name="agentWidgets_pairAnotherAction">Emparejar otro ordenador</string>
+    <string name="agent_pairAnotherTitle">Hay que volver a emparejar</string>
+    <string name="agent_pairAnotherBody">Empareja este teléfono en otro ordenador.</string>
     <string name="cloud_signedOut">Sin iniciar sesión</string>
     <string name="cloud_signIn_title">Iniciar sesión en Navide Cloud</string>
     <string name="cloud_email">Correo electrónico</string>
