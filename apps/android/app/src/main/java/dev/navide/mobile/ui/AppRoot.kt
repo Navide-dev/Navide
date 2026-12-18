@@ -298,6 +298,8 @@ private fun Paired(vm: NavideViewModel) {
                     onBack = { widgetPage = null },
                     onOpen = { widgetPage = it },
                     needsResync = vm.agentWidgetsNeedResync,
+                    needsAnotherComputer = vm.agentWidgetsNeedAnotherComputer,
+                    onPairAnotherComputer = vm::pairAnotherComputer,
                     sync = vm.agentWidgetsSync,
                     email = vm.cloud?.email,
                 )

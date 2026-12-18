@@ -210,11 +210,17 @@
     <string name="agent_needsUpdate">请更新 Navide 才能显示这个小组件。</string>
     <string name="agent_noSize">这个尺寸没有可显示的内容。</string>
     <string name="agent_resyncBody">打开 Navide，并让配对的电脑连上网络。</string>
+    <string name="agentWidgets_pairAnotherTitle">需要重新配对另一台电脑</string>
+    <string name="agentWidgets_pairAnotherBody">原本配对的电脑已从账号移除。和另一台登录同一个账号的电脑配对后，小组件会回来。</string>
+    <string name="agentWidgets_pairAnotherAction">配对另一台电脑</string>
+    <string name="agent_pairAnotherTitle">需要重新配对</string>
+    <string name="agent_pairAnotherBody">在另一台电脑上配对这台手机</string>
     <string name="cloud_signedOut">未登录</string>
     <string name="cloud_signIn_title">登录 Navide Cloud</string>
     <string name="cloud_email">邮箱</string>
     <string name="cloud_password">密码</string>
     <string name="cloud_signIn">登录</string>
+    <string name="cloud_forgotPassword">忘记密码？</string>
     <string name="cloud_signIn_footer">使用电脑上 Navide 登录的同一个 Navide Cloud 账号。</string>
     <string name="cloud_error_rejected">邮箱或密码不正确。</string>
     <string name="cloud_error_tooManyTries">尝试次数过多，请稍后再试。</string>

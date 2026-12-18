@@ -210,11 +210,17 @@
     <string name="agent_needsUpdate">Обновите Navide, чтобы показать этот виджет.</string>
     <string name="agent_noSize">Недоступно в этом размере.</string>
     <string name="agent_resyncBody">Откройте Navide и подключите сопряжённый компьютер к интернету.</string>
+    <string name="agentWidgets_pairAnotherTitle">Нужно связать другой компьютер</string>
+    <string name="agentWidgets_pairAnotherBody">Связанный компьютер удалён из аккаунта. Свяжите другой компьютер, на котором выполнен вход в тот же аккаунт, и виджеты вернутся.</string>
+    <string name="agentWidgets_pairAnotherAction">Связать другой компьютер</string>
+    <string name="agent_pairAnotherTitle">Нужно связать заново</string>
+    <string name="agent_pairAnotherBody">Свяжите этот телефон на другом компьютере.</string>
     <string name="cloud_signedOut">Вход не выполнен</string>
     <string name="cloud_signIn_title">Войти в Navide Cloud</string>
     <string name="cloud_email">Эл. почта</string>
     <string name="cloud_password">Пароль</string>
     <string name="cloud_signIn">Войти</string>
+    <string name="cloud_forgotPassword">Забыли пароль?</string>
     <string name="cloud_signIn_footer">Используйте ту же учётную запись Navide Cloud, что и в Navide на компьютере.</string>
     <string name="cloud_error_rejected">Неверная эл. почта или пароль.</string>
     <string name="cloud_error_tooManyTries">Слишком много попыток. Повторите позже.</string>

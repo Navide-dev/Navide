@@ -39,7 +39,8 @@ class WidgetSpaceTest {
 
     private fun frame(f: JsonObject) = control.onEvent(WidgetRelayEvent.Frame(f))
 
-    private fun notices(status: WidgetSyncStatus = control.status, resync: Boolean = false, held: Int = 0) = agentWidgetsNotices(status, resync, held)
+    private fun notices(status: WidgetSyncStatus = control.status, resync: Boolean = false, held: Int = 0, another: Boolean = false) =
+        agentWidgetsNotices(status, resync, another, held)
 
     @Test
     fun theQuotaFrameIsParsed() {
@@ -169,23 +170,23 @@ class WidgetSpaceTest {
     fun nothingFromThisAccountComesFirst() {
         val status = WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount), quota = WidgetQuota(5_000_000, 10, 30, 5_000_000, 10), quotaFull = setOf("storage"))
         assertEquals(
-            listOf(AgentWidgetsNotice.NoKeyFromAccount, AgentWidgetsNotice.NeedsResync, AgentWidgetsNotice.WidgetsFull, AgentWidgetsNotice.StorageFull),
+            listOf(AgentWidgetsNotice.NoKeyFromAccount, AgentWidgetsNotice.Resync, AgentWidgetsNotice.WidgetsFull, AgentWidgetsNotice.StorageFull),
             notices(status, resync = true),
         )
         assertEquals(listOf(AgentWidgetsNotice.NoKeyFromAccount), notices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount))))
-        assertEquals(listOf(AgentWidgetsNotice.NeedsResync), notices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.WaitingForComputer)), resync = true))
+        assertEquals(listOf(AgentWidgetsNotice.Resync), notices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.WaitingForComputer)), resync = true))
     }
 
     @Test
     fun nothingFromThisAccountHidesTheEmptyList() {
         assertEquals(true, agentWidgetsShowEmpty(0, emptyList()))
-        assertEquals(true, agentWidgetsShowEmpty(0, listOf(AgentWidgetsNotice.NeedsResync, AgentWidgetsNotice.StorageFull)))
+        assertEquals(true, agentWidgetsShowEmpty(0, listOf(AgentWidgetsNotice.Resync, AgentWidgetsNotice.StorageFull)))
         assertEquals(false, agentWidgetsShowEmpty(0, listOf(AgentWidgetsNotice.NoKeyFromAccount)))
         assertEquals(false, agentWidgetsShowEmpty(2, emptyList()))
         // Widgets already held keep showing with the notice above them.
         assertEquals(false, agentWidgetsShowEmpty(2, listOf(AgentWidgetsNotice.NoKeyFromAccount)))
         // The page follows the sync: no key from this account and nothing held, no empty line.
-        val notices = agentWidgetsNotices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount)), needsResync = false, held = 0)
+        val notices = agentWidgetsNotices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount)), needsResync = false, needsAnotherComputer = false, held = 0)
         assertEquals(false, agentWidgetsShowEmpty(0, notices))
     }
 
@@ -193,7 +194,7 @@ class WidgetSpaceTest {
     fun nothingFromThisAccountOnlyWhileNoWidgetIsHeld() {
         val status = WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount), quota = WidgetQuota(5_000_000, 10, 30, 5_000_000, 3), quotaFull = setOf("storage"))
         assertEquals(listOf(AgentWidgetsNotice.NoKeyFromAccount, AgentWidgetsNotice.StorageFull), notices(status, held = 0))
-        assertEquals(listOf(AgentWidgetsNotice.NeedsResync, AgentWidgetsNotice.StorageFull), notices(status, resync = true, held = 3))
+        assertEquals(listOf(AgentWidgetsNotice.Resync, AgentWidgetsNotice.StorageFull), notices(status, resync = true, held = 3))
         // With widgets held the empty line stays hidden as before.
         assertEquals(false, agentWidgetsShowEmpty(3, notices(status, held = 3)))
     }
@@ -213,6 +214,21 @@ class WidgetSpaceTest {
         assertEquals(listOf(AgentWidgetsNotice.StorageFull), notices(demoWidgetSync(relay, 3, 6_000, "storageFull", false), held = 3))
         assertEquals(listOf(AgentWidgetsNotice.WidgetsFull, AgentWidgetsNotice.StorageFull), notices(demoWidgetSync(relay, 3, 6_000, "both", false), held = 3))
         assertEquals(listOf(AgentWidgetsNotice.NoKeyFromAccount), notices(demoWidgetSync(relay, 0, 0, null, true), held = 0))
+    }
+
+    @Test
+    fun needingAnotherComputerKeepsItsTopSlotAndRules() {
+        val status = WidgetSyncStatus(quota = WidgetQuota(5_000_000, 10, 30, 100, 10))
+        // As on its own: shown alone over the resync and the room, with or without widgets held.
+        assertEquals(listOf(AgentWidgetsNotice.NeedsAnotherComputer), notices(status, resync = true, another = true, held = 0))
+        assertEquals(listOf(AgentWidgetsNotice.NeedsAnotherComputer), notices(status, resync = true, another = true, held = 3))
+        assertEquals(listOf(AgentWidgetsNotice.NeedsAnotherComputer), notices(WidgetSyncStatus(), another = true, held = 3))
+        // It and "nothing from this account yet" share the slot.
+        val noKey = WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount))
+        assertEquals(listOf(AgentWidgetsNotice.NeedsAnotherComputer), notices(noKey, another = true, held = 0))
+        // Its own empty-line rule stays.
+        assertEquals(false, agentWidgetsShowEmpty(0, notices(WidgetSyncStatus(), another = true)))
+        assertEquals(true, agentWidgetsShowEmpty(0, notices(WidgetSyncStatus(), resync = true)))
     }
 
     @Test

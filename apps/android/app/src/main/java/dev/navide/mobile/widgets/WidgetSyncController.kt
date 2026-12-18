@@ -35,7 +35,8 @@ sealed interface WidgetSyncProblem {
     /**
      * A rotation replaced the account signing key and every computer this phone
      * pinned left the account, so it cannot take the new key: it has to pair
-     * with another computer. Not set yet (the frames are still a draft).
+     * with another computer. Not set yet (the frames are still a draft); debug
+     * builds set it for screenshots.
      */
     data object NeedsAnotherComputer : WidgetSyncProblem
 
@@ -108,6 +109,12 @@ class WidgetSyncController(
         sync = s
         needsResync = s.needsResync
         if (connected) begin()
+        publish()
+    }
+
+    /** Debug builds only: see [AgentWidgetSync.debugNeedsAnotherComputer]. */
+    fun debugNeedsAnotherComputer(on: Boolean) {
+        sync?.debugNeedsAnotherComputer(on)
         publish()
     }
 
@@ -247,6 +254,7 @@ class WidgetSyncController(
         val problems = buildSet {
             if (s?.noKeyFromAccount == true) add(WidgetSyncProblem.NoKeyFromAccount)
             if (s?.needsResync == true) add(WidgetSyncProblem.NeedsResync)
+            if (s?.needsAnotherComputer == true) add(WidgetSyncProblem.NeedsAnotherComputer)
             if (s?.waitingForComputer == true) add(WidgetSyncProblem.WaitingForComputer)
         }
         val next = WidgetSyncStatus(s != null, connected, s?.epoch ?: 0, problems, quota, quotaFull.keys.toSet())

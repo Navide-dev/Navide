@@ -326,6 +326,8 @@ data class WidgetSyncState(
     /** A newer epoch shown by a `dataKeyNotice` the account signing key signed, with no grant for it yet, and when it was first seen. */
     val newerKe: Long? = null,
     val newerKeSeenAt: Long? = null,
+    /** [AgentWidgetSync.needsAnotherComputer]. */
+    val needsAnotherComputer: Boolean = false,
 )
 
 /**
@@ -410,6 +412,21 @@ class AgentWidgetSync(
      * content.
      */
     val needsResync: Boolean get() = resyncDueAt()?.let { now() >= it } == true
+
+    /**
+     * Needs to pair another computer (protocol.md, the rotation that removes
+     * computers): every computer this phone pinned left the account. The UI
+     * shows a notice in place of each agent widget's content. Nothing sets it
+     * yet: the frames are still a draft.
+     */
+    val needsAnotherComputer: Boolean get() = state.needsAnotherComputer
+
+    /** Debug builds only, for screenshots of [needsAnotherComputer] until the frames that set it are final. */
+    fun debugNeedsAnotherComputer(on: Boolean) {
+        state = state.copy(needsAnotherComputer = on)
+        save()
+        changed()
+    }
 
     /** When [needsResync] turns on if no grant arrives first; null when nothing is pending. */
     fun resyncDueAt(): Long? = widgetResyncDueAt(state, if (key != null) epoch else null)

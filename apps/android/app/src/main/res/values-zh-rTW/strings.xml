@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copied from apps/mobile/src/i18n/locales/zh-TW.json. -->
+<!-- Copied from apps/mobile/src/i18n/locales/zh-TW.json in the removed Expo app (see git history). -->
 <resources>
     <string name="tabs_panes">分格</string>
     <string name="tabs_notifications">通知</string>
@@ -211,11 +211,17 @@
     <string name="agent_needsUpdate">請更新 Navide 才能顯示這個小工具。</string>
     <string name="agent_noSize">這個尺寸沒有可顯示的內容。</string>
     <string name="agent_resyncBody">打開 Navide，並讓配對的電腦連上網路。</string>
+    <string name="agentWidgets_pairAnotherTitle">需要重新配對另一台電腦</string>
+    <string name="agentWidgets_pairAnotherBody">原本配對的電腦已從帳號移除。和另一台登入同一個帳號的電腦配對後，小工具會回來。</string>
+    <string name="agentWidgets_pairAnotherAction">配對另一台電腦</string>
+    <string name="agent_pairAnotherTitle">需要重新配對</string>
+    <string name="agent_pairAnotherBody">在另一台電腦上配對這支手機</string>
     <string name="cloud_signedOut">未登入</string>
     <string name="cloud_signIn_title">登入 Navide Cloud</string>
     <string name="cloud_email">Email</string>
     <string name="cloud_password">密碼</string>
     <string name="cloud_signIn">登入</string>
+    <string name="cloud_forgotPassword">忘記密碼？</string>
     <string name="cloud_signIn_footer">用電腦上 Navide 登入的同一個 Navide Cloud 帳號。</string>
     <string name="cloud_error_rejected">Email 或密碼不正確。</string>
     <string name="cloud_error_tooManyTries">嘗試太多次，請稍後再試。</string>

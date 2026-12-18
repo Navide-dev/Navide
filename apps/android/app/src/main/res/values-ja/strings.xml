@@ -210,11 +210,17 @@
     <string name="agent_needsUpdate">このウィジェットを表示するには Navide をアップデートしてください。</string>
     <string name="agent_noSize">このサイズでは表示できません。</string>
     <string name="agent_resyncBody">Navide を開き、ペアリングしたコンピューターをインターネットに接続してください。</string>
+    <string name="agentWidgets_pairAnotherTitle">別のコンピューターとのペアリングが必要です</string>
+    <string name="agentWidgets_pairAnotherBody">ペアリングしていたコンピューターがアカウントから削除されました。同じアカウントにサインインしている別のコンピューターとペアリングすると、ウィジェットが戻ります。</string>
+    <string name="agentWidgets_pairAnotherAction">別のコンピューターとペアリング</string>
+    <string name="agent_pairAnotherTitle">再ペアリングが必要です</string>
+    <string name="agent_pairAnotherBody">別のコンピューターでこのスマートフォンをペアリングしてください。</string>
     <string name="cloud_signedOut">未サインイン</string>
     <string name="cloud_signIn_title">Navide Cloud にサインイン</string>
     <string name="cloud_email">メールアドレス</string>
     <string name="cloud_password">パスワード</string>
     <string name="cloud_signIn">サインイン</string>
+    <string name="cloud_forgotPassword">パスワードをお忘れですか？</string>
     <string name="cloud_signIn_footer">コンピューターの Navide でサインインしているのと同じ Navide Cloud アカウントを使います。</string>
     <string name="cloud_error_rejected">メールアドレスまたはパスワードが正しくありません。</string>
     <string name="cloud_error_tooManyTries">試行回数が多すぎます。しばらくしてからもう一度お試しください。</string>

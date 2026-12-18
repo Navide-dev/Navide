@@ -2,7 +2,8 @@
 trusted-phone list, and the ws handlers around them.
 
 The phone computes the same digits and verifies the same signature
-(apps/mobile/src/features/pairing/sas.ts), so the test vector here is the one
+(apps/mobile/src/features/pairing/sas.ts in the Expo app, since removed; see git
+history), so the test vector here is the one
 both sides are held to byte for byte.
 """
 
@@ -140,7 +141,7 @@ def _scan(offer: mobile_pairing.Offer, **overrides: Any) -> dict[str, Any]:
 
 
 def test_the_proof_matches_the_shared_test_vector() -> None:
-    # Shared with apps/mobile sas.test.ts.
+    # Shared with apps/mobile sas.test.ts (the removed Expo app; see git history).
     assert mobile_pairing.code_proof(
         "one-time-code", mobile_pairing.b64url(bytes(range(32, 64))), "phone-nonce"
     ) == PROOF_VECTOR

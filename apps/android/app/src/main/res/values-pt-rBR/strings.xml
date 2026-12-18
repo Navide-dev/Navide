@@ -210,11 +210,17 @@
     <string name="agent_needsUpdate">Atualize o Navide para mostrar este widget.</string>
     <string name="agent_noSize">Não disponível neste tamanho.</string>
     <string name="agent_resyncBody">Abra o Navide e conecte o computador pareado à internet.</string>
+    <string name="agentWidgets_pairAnotherTitle">Pareie outro computador</string>
+    <string name="agentWidgets_pairAnotherBody">O computador pareado foi removido da conta. Pareie outro computador conectado à mesma conta e os widgets voltam.</string>
+    <string name="agentWidgets_pairAnotherAction">Parear outro computador</string>
+    <string name="agent_pairAnotherTitle">Pareie de novo</string>
+    <string name="agent_pairAnotherBody">Pareie este celular em outro computador.</string>
     <string name="cloud_signedOut">Não conectado</string>
     <string name="cloud_signIn_title">Entrar no Navide Cloud</string>
     <string name="cloud_email">E-mail</string>
     <string name="cloud_password">Senha</string>
     <string name="cloud_signIn">Entrar</string>
+    <string name="cloud_forgotPassword">Esqueceu a senha?</string>
     <string name="cloud_signIn_footer">Use a mesma conta do Navide Cloud com que você entrou no Navide no computador.</string>
     <string name="cloud_error_rejected">O e-mail ou a senha está incorreto.</string>
     <string name="cloud_error_tooManyTries">Tentativas demais. Tente novamente mais tarde.</string>

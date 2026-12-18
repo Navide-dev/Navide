@@ -210,11 +210,17 @@
     <string name="agent_needsUpdate">Mettez Navide à jour pour afficher ce widget.</string>
     <string name="agent_noSize">Non disponible dans cette taille.</string>
     <string name="agent_resyncBody">Ouvrez Navide et connectez l’ordinateur jumelé à Internet.</string>
+    <string name="agentWidgets_pairAnotherTitle">Appairage d’un autre ordinateur requis</string>
+    <string name="agentWidgets_pairAnotherBody">L’ordinateur appairé a été retiré du compte. Appairez un autre ordinateur connecté au même compte et les widgets reviendront.</string>
+    <string name="agentWidgets_pairAnotherAction">Appairer un autre ordinateur</string>
+    <string name="agent_pairAnotherTitle">Nouvel appairage requis</string>
+    <string name="agent_pairAnotherBody">Appairez ce téléphone sur un autre ordinateur.</string>
     <string name="cloud_signedOut">Non connecté</string>
     <string name="cloud_signIn_title">Se connecter à Navide Cloud</string>
     <string name="cloud_email">E-mail</string>
     <string name="cloud_password">Mot de passe</string>
     <string name="cloud_signIn">Se connecter</string>
+    <string name="cloud_forgotPassword">Mot de passe oublié ?</string>
     <string name="cloud_signIn_footer">Utilisez le même compte Navide Cloud que dans Navide sur votre ordinateur.</string>
     <string name="cloud_error_rejected">L’e-mail ou le mot de passe est incorrect.</string>
     <string name="cloud_error_tooManyTries">Trop de tentatives. Réessayez plus tard.</string>
