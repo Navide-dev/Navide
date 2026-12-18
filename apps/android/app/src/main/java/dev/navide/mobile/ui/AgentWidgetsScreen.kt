@@ -150,6 +150,9 @@ fun agentWidgetsNotices(status: WidgetSyncStatus, needsResync: Boolean): List<Ag
     if (status.quota.storageFull(status)) add(AgentWidgetsNotice.StorageFull)
 }
 
+/** "No widgets yet" under the notices: not while the "nothing from this account yet" notice already says so. */
+fun agentWidgetsShowEmpty(held: Int, notices: List<AgentWidgetsNotice>): Boolean = held == 0 && AgentWidgetsNotice.NoKeyFromAccount !in notices
+
 /** The body of the "nothing from this account yet" notice: with the account's email when known. */
 fun noKeyBody(email: String?): Int = if (email.isNullOrBlank()) R.string.agentWidgets_noKeyBodyNoEmail else R.string.agentWidgets_noKeyBody
 
@@ -196,7 +199,8 @@ fun AgentWidgetsList(
     Column(Modifier.fillMaxSize()) {
         Header(stringResource(R.string.settings_local_agent_widgets), onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (n in agentWidgetsNotices(sync, needsResync)) {
+            val notices = agentWidgetsNotices(sync, needsResync)
+            for (n in notices) {
                 when (n) {
                     AgentWidgetsNotice.NoKeyFromAccount -> NoticeCard(
                         R.drawable.aw_icon_info,
@@ -223,7 +227,7 @@ fun AgentWidgetsList(
                 AgentWidgetsSignedOut(onSignIn)
                 return@Column
             }
-            if (held.isEmpty()) {
+            if (agentWidgetsShowEmpty(held.size, notices)) {
                 Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
             } else {
                 Column(Modifier.fillMaxWidth().card(c)) {

@@ -3,6 +3,7 @@ package dev.navide.mobile
 import dev.navide.mobile.ui.AgentWidgetsNotice
 import dev.navide.mobile.ui.WidgetSpace
 import dev.navide.mobile.ui.agentWidgetsNotices
+import dev.navide.mobile.ui.agentWidgetsShowEmpty
 import dev.navide.mobile.ui.noKeyBody
 import dev.navide.mobile.ui.storagePercent
 import dev.navide.mobile.ui.widgetSpace
@@ -173,6 +174,19 @@ class WidgetSpaceTest {
         )
         assertEquals(listOf(AgentWidgetsNotice.NoKeyFromAccount), notices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount))))
         assertEquals(listOf(AgentWidgetsNotice.NeedsResync), notices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.WaitingForComputer)), resync = true))
+    }
+
+    @Test
+    fun nothingFromThisAccountHidesTheEmptyList() {
+        assertEquals(true, agentWidgetsShowEmpty(0, emptyList()))
+        assertEquals(true, agentWidgetsShowEmpty(0, listOf(AgentWidgetsNotice.NeedsResync, AgentWidgetsNotice.StorageFull)))
+        assertEquals(false, agentWidgetsShowEmpty(0, listOf(AgentWidgetsNotice.NoKeyFromAccount)))
+        assertEquals(false, agentWidgetsShowEmpty(2, emptyList()))
+        // Widgets already held keep showing with the notice above them.
+        assertEquals(false, agentWidgetsShowEmpty(2, listOf(AgentWidgetsNotice.NoKeyFromAccount)))
+        // The page follows the sync: no key from this account and nothing held, no empty line.
+        val notices = agentWidgetsNotices(WidgetSyncStatus(problems = setOf(WidgetSyncProblem.NoKeyFromAccount)), needsResync = false)
+        assertEquals(false, agentWidgetsShowEmpty(0, notices))
     }
 
     @Test
