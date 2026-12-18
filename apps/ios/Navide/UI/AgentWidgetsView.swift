@@ -129,7 +129,8 @@ struct AgentWidgetsView: View {
                 }
             }
             Section {
-                if held.isEmpty {
+                // The card above already says why there are none.
+                if held.isEmpty, !AgentWidgetStore().needsAnotherComputer(), model.widgetStatus != .noKeyFromAccount {
                     Text(L("agentWidgets_empty")).foregroundStyle(.secondary)
                 }
                 ForEach(held) { w in
