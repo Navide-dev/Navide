@@ -19,6 +19,7 @@ struct SettingsView: View {
 
     var body: some View {
         let desktops = model.desktops
+        ScrollViewReader { proxy in
         List {
             if model.demo != nil {
                 Section { } footer: { Text(L("settings_demoMode")) }
@@ -104,6 +105,7 @@ struct SettingsView: View {
             } header: {
                 Text(L("settings_pairedWith"))
             }
+            .id("paired")
             Section {
                 Button(L(model.pairings.count > 1 ? "settings_unpairAll" : "settings_unpair"), role: .destructive) { model.unpairFromPhone() }
                 if model.unpairFailed {
@@ -115,6 +117,15 @@ struct SettingsView: View {
             } footer: {
                 Text(L("settings_version", (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""))
             }
+        }
+        #if DEBUG
+        .task {
+            guard LaunchOptions.settingsPaired else { return }
+            try? await Task.sleep(for: .seconds(1))
+            proxy.scrollTo("paired", anchor: .top)
+            if let name = LaunchOptions.unpairOneAsk { unpairing = model.pairings.first { $0.desktops.first?.deviceName == name } }
+        }
+        #endif
         }
         .navigationTitle(L("tabs_settings"))
         .sheet(isPresented: $signingIn) { CloudSignInView() }
