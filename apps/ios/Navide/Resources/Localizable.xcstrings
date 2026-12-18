@@ -81,6 +81,66 @@
             "state": "translated",
             "value": "原本配對的電腦已從帳號移除。和另一台登入同一個帳號的電腦配對後，小工具會回來。"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The computer this phone was paired with was removed from the account. Pair with another computer signed in to the same account, and your widgets come back."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der gekoppelte Computer wurde aus dem Konto entfernt. Koppeln Sie einen anderen Computer, der mit demselben Konto angemeldet ist, dann erscheinen die Widgets wieder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El ordenador emparejado se quitó de la cuenta. Empareja otro ordenador con la sesión iniciada en la misma cuenta y los widgets volverán."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ordinateur appairé a été retiré du compte. Appairez un autre ordinateur connecté au même compte et les widgets reviendront."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングしていたコンピューターがアカウントから削除されました。同じアカウントにサインインしている別のコンピューターとペアリングすると、ウィジェットが戻ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페어링된 컴퓨터가 계정에서 제거됐어요. 같은 계정에 로그인한 다른 컴퓨터와 페어링하면 위젯이 다시 나타나요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O computador pareado foi removido da conta. Pareie outro computador conectado à mesma conta e os widgets voltam."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связанный компьютер удалён из аккаунта. Свяжите другой компьютер, на котором выполнен вход в тот же аккаунт, и виджеты вернутся."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy tính đã ghép đôi đã bị gỡ khỏi tài khoản. Hãy ghép đôi với một máy tính khác đăng nhập cùng tài khoản, tiện ích sẽ hiện lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原本配对的电脑已从账号移除。和另一台登录同一个账号的电脑配对后，小组件会回来。"
+          }
         }
       }
     },
@@ -92,6 +152,66 @@
             "state": "translated",
             "value": "配對另一台電腦"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair Another Computer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anderen Computer koppeln"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emparejar otro ordenador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appairer un autre ordinateur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のコンピューターとペアリング"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 컴퓨터와 페어링"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parear outro computador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связать другой компьютер"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghép đôi máy tính khác"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对另一台电脑"
+          }
         }
       }
     },
@@ -102,6 +222,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "需要重新配對另一台電腦"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs to Pair Another Computer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopplung mit anderem Computer nötig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay que emparejar otro ordenador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appairage d’un autre ordinateur requis"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のコンピューターとのペアリングが必要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 컴퓨터와 페어링해야 해요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pareie outro computador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужно связать другой компьютер"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần ghép đôi máy tính khác"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新配对另一台电脑"
           }
         }
       }
