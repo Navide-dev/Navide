@@ -81,7 +81,7 @@ struct AgentWidgetsView: View {
     @State private var signingIn = false
 
     var body: some View {
-        let desktops = model.credential?.desktops ?? []
+        let desktops = model.desktops
         List {
             if !cloud.signedIn {
                 Section {
@@ -237,7 +237,7 @@ struct AgentWidgetPage: View {
     @State private var asking = false
 
     var body: some View {
-        let desktops = model.credential?.desktops ?? []
+        let desktops = model.desktops
         if let w = HeldAgentWidget.all().first(where: { $0.id == id }) {
             List {
                 Section {

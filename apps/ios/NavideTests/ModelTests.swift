@@ -123,7 +123,8 @@ final class ModelTests: XCTestCase {
     func testSessionFramesBecomeEvents() {
         func ev(_ json: String) -> TransportEvent? { sessionEvent(frame(json), now: 42) }
         XCTAssertEqual(ev(#"{"type":"mobile.ready"}"#), .state(.online))
-        XCTAssertEqual(ev(#"{"type":"mobile.revoked"}"#), .revoked)
+        XCTAssertEqual(ev(#"{"type":"mobile.revoked"}"#), .revoked(deviceId: nil))
+        XCTAssertEqual(ev(#"{"type":"mobile.revoked","deviceId":"d2"}"#), .revoked(deviceId: "d2"))
         XCTAssertEqual(
             ev(#"{"type":"mobile.roster","desktops":[{"deviceId":"d","panes":[{"name":"a","status":"idle"}]},{"deviceName":"x"}]}"#),
             .roster([DesktopRoster(deviceId: "d", deviceName: "d", panes: [PaneSummary(name: "a", agentKey: "", status: "idle", awaitingKind: nil, workspace: "")])])

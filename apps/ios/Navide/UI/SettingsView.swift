@@ -16,7 +16,7 @@ struct SettingsView: View {
     #endif
 
     var body: some View {
-        let desktops = model.credential?.desktops ?? []
+        let desktops = model.desktops
         List {
             if model.demo != nil {
                 Section { } footer: { Text(L("settings_demoMode")) }
@@ -72,7 +72,7 @@ struct SettingsView: View {
                     } else if model.unconfirmedSettings.contains(d.deviceId) {
                         Text(L("settings_unconfirmed")).foregroundStyle(.secondary)
                     } else {
-                        Text(model.connection == .online ? L("settings_loading") : L("settings_offline"))
+                        Text(model.isOnline(d.deviceId) ? L("settings_loading") : L("settings_offline"))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -105,10 +105,10 @@ struct SettingsView: View {
             if LaunchOptions.cloudScreen == "signin" { signingIn = true }
         }
         #endif
-        .onChange(of: model.connection) { _, _ in loadMissing() }
+        .onChange(of: model.linkStates) { _, _ in loadMissing() }
         #if DEBUG
         .onChange(of: model.settings.isEmpty) { _, empty in
-            guard !empty, let d = model.credential?.desktops.first?.deviceId else { return }
+            guard !empty, let d = model.desktops.first?.deviceId else { return }
             if let set = LaunchOptions.demoSet, model.demo != nil {
                 let parts = set.split(separator: "=", maxSplits: 1).map(String.init)
                 if parts.count == 2, let n = Int64(parts[1]) { model.setSetting(d, id: parts[0], value: .int(n)) }
@@ -128,7 +128,7 @@ struct SettingsView: View {
             if LaunchOptions.demoReject, let card = model.confirms.first { model.answerConfirm(card, .reject) }
         }
         .navigationDestination(isPresented: Binding(get: { debugSection != nil }, set: { if !$0 { debugSection = nil } })) {
-            if let d = model.credential?.desktops.first?.deviceId, let s = debugSection {
+            if let d = model.desktops.first?.deviceId, let s = debugSection {
                 SettingsSectionView(deviceId: d, sectionId: s, openList: LaunchOptions.settingsList)
             }
         }
@@ -137,8 +137,7 @@ struct SettingsView: View {
 
     /// Asks each computer for its settings the first time they are needed.
     private func loadMissing() {
-        guard model.connection == .online else { return }
-        for d in model.credential?.desktops ?? [] where model.settings[d.deviceId] == nil {
+        for d in model.desktops where model.settings[d.deviceId] == nil && model.isOnline(d.deviceId) {
             model.loadSettings(d.deviceId)
         }
     }

@@ -114,7 +114,7 @@ final class AgentWidgetLinkTests: XCTestCase {
         let seed = randomBytes(32), desktop = relay.computer.desktop, key = savedKey
         let sync = AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: relay.phoneId, desktops: { [desktop] },
                                    sign: { toBase64Url(Ed25519.sign(seed: seed, message: $0)) }, exchangeKey: exchange,
-                                   loadKey: { key }, saveKey: { [weak self] in self?.savedKey = $0 },
+                                   loadKey: { key }, saveKey: { [weak self] in self?.savedKey = $0 }, clearKey: { [weak self] in self?.savedKey = nil },
                                    now: { [weak self] in self?.clock ?? 0 })
         link = AgentWidgetLink(sync: sync, signedIn: { [weak self] in self?.signedIn ?? false }, send: { [weak self] in self?.outbox.append($0) })
     }

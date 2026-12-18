@@ -28,8 +28,9 @@ func dispatchStatusFrame(reqId: String, deviceId: String, msgKeys: [String]) -> 
 enum TransportEvent: Equatable {
     case state(ConnectionState)
     case roster([DesktopRoster])
-    /// A desktop removed this phone. The app forgets its credential.
-    case revoked
+    /// A desktop removed this phone: the credentials it approved are void. `deviceId` names
+    /// that computer when the relay says so; without it, this connection's own credential.
+    case revoked(deviceId: String?)
     /// The relay holds this phone's unpair notice for that computer.
     case unpairAccepted(reqId: String, deviceId: String)
     case dispatch(msgKey: String, state: DispatchState, reason: String?)
@@ -156,7 +157,7 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
     case "mobile.roster":
         return .roster(parseRoster(f["desktops"]))
     case "mobile.revoked":
-        return .revoked
+        return .revoked(deviceId: str(f["deviceId"]))
     case "mobile.unpair.accepted":
         guard let reqId = str(f["reqId"]), let deviceId = str(f["deviceId"]) else { return nil }
         return .unpairAccepted(reqId: reqId, deviceId: deviceId)

@@ -339,7 +339,7 @@ final class AgentWidgetSync {
 
     init(store: AgentWidgetStore = AgentWidgetStore(), phoneId: String, desktops: @escaping () -> [PairedDesktop],
          sign: @escaping ([UInt8]) -> String, exchangeKey: Curve25519.KeyAgreement.PrivateKey,
-         loadKey: () -> HeldWidgetKey?, saveKey: @escaping (HeldWidgetKey) -> Void, clearKey: @escaping () -> Void = {},
+         loadKey: () -> HeldWidgetKey?, saveKey: @escaping (HeldWidgetKey) -> Void, clearKey: @escaping () -> Void,
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.store = store
         stateURL = store.directory?.appendingPathComponent("sync.state")

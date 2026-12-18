@@ -52,7 +52,7 @@ final class WidgetRelayE2ETests: XCTestCase {
         var offset: Int64 = 0
         let sync = AgentWidgetSync(store: AgentWidgetStore(directory: widgetDir), phoneId: credential.phoneId, desktops: { credential.desktops },
                                    sign: { keys.sign($0) }, exchangeKey: store.loadOrCreateWidgetExchangeKey(),
-                                   loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) },
+                                   loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) }, clearKey: { store.clearWidgetKey() },
                                    now: { Int64(Date().timeIntervalSince1970 * 1000) + offset })
         let link = AgentWidgetLink(sync: sync, signedIn: { account.signedIn }) { f in
             note("out", f)

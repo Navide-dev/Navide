@@ -116,7 +116,7 @@ private struct PairedView: View {
         #if DEBUG
         .onAppear {
             if let t = LaunchOptions.tab { tab = t }
-            if let dir = LaunchOptions.seedAgentWidgets { seedAgentWidgets(dir, by: model.credential?.desktops.first?.deviceId) }
+            if let dir = LaunchOptions.seedAgentWidgets { seedAgentWidgets(dir, by: model.desktops.first?.deviceId) }
             if LaunchOptions.agentWidgetsList { tab = .settings; settingsPath = [.agentWidgets] }
             switch LaunchOptions.cloudScreen {
             case "account", "signout": tab = .settings; settingsPath = [.cloud]

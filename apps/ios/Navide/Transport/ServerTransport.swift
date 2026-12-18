@@ -278,8 +278,13 @@ final class ServerTransport: Transport {
                     }
                     if case .string(let text) = message, let f = parseFrame(text), let event = sessionEvent(f) {
                         switch event {
-                        case .revoked:
-                            return self.revoked()
+                        case .revoked(let deviceId):
+                            // Another computer's credentials: this one stays.
+                            if let deviceId, self.credential?.desktops.contains(where: { $0.deviceId == deviceId }) == false {
+                                self.emitter.emit(event)
+                            } else {
+                                return self.revoked()
+                            }
                         case .state:
                             self.attempt = 0
                             self.emitter.emit(event)
@@ -315,7 +320,7 @@ final class ServerTransport: Transport {
     private func revoked() {
         credential = nil
         teardown()
-        emitter.emit(.revoked)
+        emitter.emit(.revoked(deviceId: nil))
     }
 
     private func scheduleReconnect() {

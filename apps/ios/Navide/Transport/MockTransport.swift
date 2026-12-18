@@ -413,7 +413,7 @@ final class MockTransport: Transport {
     func simulateRevoke() {
         queue.async {
             self.stop()
-            self.emitter.emit(.revoked)
+            self.emitter.emit(.revoked(deviceId: nil))
         }
     }
 }

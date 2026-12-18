@@ -97,6 +97,7 @@ final class WidgetEnvelopeTests: XCTestCase {
     private let computer = FakeComputer()
     private let phoneSeed = randomBytes(32)
     private var savedKey: HeldWidgetKey?
+    private var keyCleared = false
     private let exchange = Curve25519.KeyAgreement.PrivateKey()
     private var xpub: String { toBase64Url(Array(exchange.publicKey.rawRepresentation)) }
 
@@ -116,7 +117,8 @@ final class WidgetEnvelopeTests: XCTestCase {
         let paired = desktops ?? [computer.desktop], seed = phoneSeed
         return AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: "phone-1", desktops: { paired },
                                sign: { toBase64Url(Ed25519.sign(seed: seed, message: $0)) }, exchangeKey: exchange,
-                               loadKey: { key }, saveKey: { [weak self] in self?.savedKey = $0 }, now: now)
+                               loadKey: { key }, saveKey: { [weak self] in self?.savedKey = $0 },
+                               clearKey: { [weak self] in self?.keyCleared = true }, now: now)
     }
 
     private func held(_ s: AgentWidgetSync) -> [String] { HeldAgentWidget.all(s.store).map(\.id).sorted() }
@@ -406,6 +408,7 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertEqual(s.status, .needsAnotherComputer)
         XCTAssertTrue(s.store.needsAnotherComputer())
         XCTAssertNil(s.ke)
+        XCTAssertTrue(keyCleared)
         XCTAssertEqual(held(s), [])
         XCTAssertEqual(s.state.resetNext, true)
     }
@@ -428,6 +431,7 @@ final class WidgetEnvelopeTests: XCTestCase {
         r.accountSeed = randomBytes(32)
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
         XCTAssertFalse(s.store.needsAnotherComputer())
+        XCTAssertFalse(keyCleared)
         XCTAssertEqual(s.ke, 1)
         XCTAssertEqual(held(s), ["build-status"])
     }

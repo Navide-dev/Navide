@@ -139,7 +139,7 @@ struct PaneView: View {
         let state = pane.map(paneState) ?? .offline
         let busy = state == .busy && !tooOld
         let tooLong = textTooLong(text)
-        let canSend = pane != nil && !tooOld && model.connection == .online && state != .offline
+        let canSend = pane != nil && !tooOld && (open.map { model.isOnline($0.0.deviceId) } ?? false) && state != .offline
             && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !tooLong
         VStack(alignment: .leading, spacing: 8) {
             if tooOld, let desk = open?.0 {
