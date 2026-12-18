@@ -1506,7 +1506,8 @@ state as soon as one of these holds:
 1. it refuses a grant for a higher `ke` on that ground;
 2. the relay ended its last credential with `mobile.revoked` or 4401 (the
    relay revokes every credential a computer approved when that computer is
-   removed from the account, and tells an online connection at once with
+   removed from the account, and every credential of the account when its
+   password is changed or reset, and tells an online connection at once with
    `mobile.revoked {deviceId}`). The app returns to the pairing screen as for
    any 4401; agent widgets already placed show the notice below, not empty;
 3. it is signed in, holds at least one credential, and every credential's
@@ -1515,9 +1516,10 @@ state as soon as one of these holds:
 
 A computer that only signs out, has its token revoked, or signs in to
 another account is none of these: its phone credentials stay valid, the
-relay pushes `mobile.roster` with its panes `disconnected`, and dispatch
-gets `desktop_offline` until it returns or is removed. No new frame is
-needed; the relay sends nothing else when a computer leaves.
+relay pushes `mobile.roster` with its panes `disconnected`, clears its open
+prompts with `mobile.prompt.cleared`, and frames for it (dispatch, prompt
+answers, settings) get `desktop_offline` until it returns or is removed. No
+new frame is needed.
 
 In that state the phone erases `K`, drops every envelope
 and value, and shows a notice in place of each agent widget's content
