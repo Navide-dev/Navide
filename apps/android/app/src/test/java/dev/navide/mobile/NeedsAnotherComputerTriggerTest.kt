@@ -172,4 +172,31 @@ class NeedsAnotherComputerTriggerTest {
         assertFalse(markNeedsAnotherComputer(dir))
         assertOnlyTheNoticeLeft()
     }
+
+    @Test
+    fun pairedAgainWithTheSameComputerOnlyAHigherRevThanRememberedIsTaken() {
+        val s = holding()
+        val body = fixture("valid", "build-status.json").toString(Charsets.UTF_8)
+        s.handle(frame("mobile.widgets.changed", 2, listOf(computer.envelope("build-status", "def", 3, body))))
+        val rev = s.state.revs.values.single()
+        assertEquals(3L, rev)
+        // The last credential ended: the app drops K and marks it.
+        assertTrue(markNeedsAnotherComputer(dir))
+
+        // Paired again with the same computer: it grants the same K.
+        val again = sync(null)
+        assertEquals(mapOf(s.state.revs.keys.single() to rev), again.state.revs)
+        val reset = again.handle(computer.grant(again.start().single(), "phone-1")).single()
+        assertFalse(again.needsAnotherComputer)
+        // A rev lower than the one remembered is ignored; the sync goes on.
+        again.handle(JsonObject(frame("mobile.widgets", 5, listOf(computer.envelope("build-status", "def", 2, body))) + ("reqId" to reset["reqId"]!!)))
+        assertTrue(again.store.all().isEmpty())
+        assertEquals(5L, again.state.cursor)
+        assertEquals(rev, again.state.revs.values.single())
+        // A higher one shows the widget again.
+        again.handle(frame("mobile.widgets.changed", 6, listOf(computer.envelope("build-status", "def", 4, body))))
+        assertEquals(listOf("build-status"), again.store.all().map { (it as AgentWidgetParse.Widget).definition.id })
+        assertEquals(4L, again.state.revs.values.single())
+        assertEquals(HomeWidgetFace.Placed(again.store.load("build-status")), homeWidgetFace(again.store, 7, WidgetResyncStatus(dir, { null })))
+    }
 }
