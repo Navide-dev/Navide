@@ -3,6 +3,7 @@ press, and what an expired button answers. Fake adapters and seams; no real bot.
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pytest
@@ -943,7 +944,8 @@ async def test_a_pane_health_button_still_works_after_a_restart(dm: Env, window,
     monkeypatch.setattr(notice_buttons, "REGISTRY", before)
     data = notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api")
     other = notice_buttons.REGISTRY.issue("ud", version="9.9.9")
-    assert oct(store.stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # NTFS has no POSIX mode bits
+        assert oct(store.stat().st_mode & 0o777) == "0o600"
     monkeypatch.setattr(notice_buttons, "REGISTRY", notice_buttons.Registry(store=lambda: store))  # restarted
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
     await press(dm, data)
