@@ -75,7 +75,12 @@ struct NavideApp: App {
                 .id(language)
                 .environment(\.locale, language.lproj.map { Locale(identifier: $0) } ?? .current)
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { model.resume() }
+                    if phase == .active {
+                        // Launched while locked, the first-launch clear could not run; it runs
+                        // as soon as the app is in use (reads while locked found nothing to keep).
+                        SecureStore().clearIfNewInstall(.standard)
+                        model.resume()
+                    }
                 }
         }
     }
