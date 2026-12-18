@@ -99,7 +99,7 @@ struct AgentWidgetsView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                 }
-            } else if model.widgetStatus == .noKeyFromAccount {
+            } else if held.isEmpty, model.widgetStatus == .noKeyFromAccount {
                 Section {
                     Label {
                         VStack(alignment: .leading, spacing: 4) {
@@ -112,10 +112,6 @@ struct AgentWidgetsView: View {
                     }
                 }
             }
-            if !AgentWidgetStore().needsAnotherComputer(), let q = model.widgetQuota {
-                if q.widgetsFull { fullCard(L("agentWidgets_widgetsFull_title"), L("agentWidgets_widgetsFull_body")) }
-                if q.storageFull { fullCard(L("agentWidgets_storageFull_title"), L("agentWidgets_storageFull_body")) }
-            }
             if !AgentWidgetStore().needsAnotherComputer(), AgentWidgetStore().resyncFrom().map({ $0 <= .now }) ?? false {
                 Section {
                     Label {
@@ -127,6 +123,10 @@ struct AgentWidgetsView: View {
                         Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
                     }
                 }
+            }
+            if !AgentWidgetStore().needsAnotherComputer(), let q = model.widgetQuota {
+                if q.widgetsFull { fullCard(L("agentWidgets_widgetsFull_title"), L("agentWidgets_widgetsFull_body")) }
+                if q.storageFull { fullCard(L("agentWidgets_storageFull_title"), L("agentWidgets_storageFull_body")) }
             }
             Section {
                 // The card above already says why there are none.
@@ -164,8 +164,8 @@ struct AgentWidgetsView: View {
                         Text(L("agentWidgets_room_title")).font(.headline)
                         roomBar(L("agentWidgets_room_widgets", String(q.used["widgets"] ?? 0), String(q.limits["widgets"] ?? 0)),
                                 q.fraction("widgets"), full: q.widgetsFull)
-                        roomBar(L("agentWidgets_room_storage", String(Int((q.fraction("storageBytes") * 100).rounded()))),
-                                q.fraction("storageBytes"), full: q.storageFull)
+                        roomBar(L("agentWidgets_room_storage", String(q.storagePercent)),
+                                Double(q.storagePercent) / 100, full: q.storageFull)
                     }
                     .padding(.vertical, 6)
                 } footer: {
@@ -198,7 +198,7 @@ struct AgentWidgetsView: View {
 
     private func roomBar(_ label: String, _ fraction: Double, full: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundStyle(full ? NavideColor.attention : .secondary)
             ProgressView(value: fraction).tint(full ? NavideColor.attention : NavideColor.accent)
         }
     }
