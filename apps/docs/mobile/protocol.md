@@ -911,7 +911,9 @@ What a computer publishes, `kind` one of `def`, `data`, `removed`:
   the phone ignores a `rev` not higher than the one it holds, and one more
   than 24 hours ahead of its own clock (so no envelope can push a widget's
   `rev` out of reach of every later update). It records a `rev` only for an
-  envelope that opened and checked out.
+  envelope that opened and checked out. A computer never publishes a `rev`
+  lower than the newest one the relay holds for that `wid` (it reads it
+  first), so a computer whose clock is behind still moves a widget on.
 - `ct` is AES-256-GCM under `K` with the 12-byte random `nonce`, over the
   JSON text of `{id, body, by, agent, sig}`, with additional data
   `navide/widget/v1\n<wid>\n<ke>\n<kind>\n<rev>`. `nonce` and `ct` are base64url.
