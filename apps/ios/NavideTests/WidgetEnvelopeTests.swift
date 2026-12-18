@@ -299,6 +299,18 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertEqual(held(s), ["waiting-panes"])
     }
 
+    func testCatchingUpFromScratchClearsAnotherComputerBeforeTheWidgetsRedraw() throws {
+        let s = sync(key: heldKey)
+        s.store.saveNeedsAnotherComputer(true)
+        var seen: [Bool] = []
+        s.changed = { seen.append(s.store.needsAnotherComputer()) }
+        _ = s.handle(["type": "mobile.widgets", "cursor": 90, "reset": true, "envelopes": [
+            computer.envelope(id: "waiting-panes", kind: "def", rev: 50, body: try fixture("task-list")),
+        ]])
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        XCTAssertEqual(seen.last, false)
+    }
+
     func testAWidgetNamedLikeAStoreFileCannotOverwriteIt() throws {
         let store = AgentWidgetStore(directory: dir)
         store.saveKVValues(["ci/main": ["state": "Passing"]])
