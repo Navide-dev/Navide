@@ -311,6 +311,7 @@ final class AgentWidgetSync {
     /// The widget key-exchange key: the same every time, so a rotation can seal the next K to it.
     private let exchange: Curve25519.KeyAgreement.PrivateKey
     private let saveKey: (HeldWidgetKey) -> Void
+    private let clearKey: () -> Void
     private let now: () -> Int64
     /// The one open key request to a computer, and the one open grant fetch from the relay.
     private var keyRequest: (reqId: String, deviceId: String)?
@@ -338,7 +339,7 @@ final class AgentWidgetSync {
 
     init(store: AgentWidgetStore = AgentWidgetStore(), phoneId: String, desktops: @escaping () -> [PairedDesktop],
          sign: @escaping ([UInt8]) -> String, exchangeKey: Curve25519.KeyAgreement.PrivateKey,
-         loadKey: () -> HeldWidgetKey?, saveKey: @escaping (HeldWidgetKey) -> Void,
+         loadKey: () -> HeldWidgetKey?, saveKey: @escaping (HeldWidgetKey) -> Void, clearKey: @escaping () -> Void = {},
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.store = store
         stateURL = store.directory?.appendingPathComponent("sync.state")
@@ -349,6 +350,7 @@ final class AgentWidgetSync {
         self.sign = sign
         exchange = exchangeKey
         self.saveKey = saveKey
+        self.clearKey = clearKey
         self.now = now
     }
 
@@ -361,11 +363,35 @@ final class AgentWidgetSync {
 
     var status: AgentWidgetSyncStatus {
         if signedOut { return .signedOut }
-        // Set once the removal frames are final (protocol.md "Removing"); nothing sets it yet.
         if store.needsAnotherComputer() { return .needsAnotherComputer }
         if key == nil { return noKeyFromAccount ? .noKeyFromAccount : .waitingForKey }
         if needsResync { return .needsResync }
         return state.newerKe == nil ? .current : .changingOver
+    }
+
+    /// No computer this phone paired with can give it K any more (protocol.md "needs to pair
+    /// another computer"): K, every widget and value go, and the widgets say so. The next K is
+    /// followed by a catch-up from scratch, which ends this state.
+    func enterNeedsAnotherComputer() {
+        held = nil
+        clearKey()
+        keyRequest = nil
+        fetch = nil
+        resetting = nil
+        refusedRotating = [:]
+        state.values = [:]
+        state.dataKey = nil
+        state.cursor = 0
+        state.resetNext = true
+        state.pendingRemoves = [:]
+        state.removeIds = nil
+        state.newerKe = nil
+        state.newerKeSince = nil
+        for w in HeldAgentWidget.all(store) { store.remove(w.id) }
+        store.saveKVValues([:])
+        store.saveNeedsAnotherComputer(true)
+        save()
+        changed()
     }
 
     /// After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again.
@@ -563,7 +589,23 @@ final class AgentWidgetSync {
     private func takeKey(_ f: JSONObject) -> [JSONObject] {
         guard let reqId = str(f["reqId"]), let deviceId = str(f["deviceId"]), let ke = millis(f["ke"]), ke > (held?.ke ?? 0),
               let epk = str(f["epk"]), let nonce = str(f["nonce"]), let ct = str(f["ct"]), let sig = str(f["sig"]),
-              let accountSignPub = str(f["accountSignPub"]), held.map({ $0.accountSignPub == accountSignPub }) ?? true else { return [] }
+              let accountSignPub = str(f["accountSignPub"]) else { return [] }
+        if let h = held, accountSignPub != h.accountSignPub {
+            // Taking a new account signing key is not implemented: such a grant is refused, and one
+            // no pinned computer signed means this phone was left out of a removal rotation.
+            let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
+            let message = widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
+                                                nonce: nonce, ct: ct, accountSignPub: accountSignPub)
+            let by = f["grantBy"] as? JSONObject
+            let byMessage = widgetGrantByMessage(ke: ke, deviceId: str(by?["deviceId"]) ?? "", signingKey: str(by?["signingKey"]) ?? "")
+            // The deviceIds are the relay's to fill in: only a signature under a pinned key counts.
+            let pinnedSigned = desktops().contains { d in
+                verifySignature(publicKey: d.signingKey, message: message, signature: sig)
+                    || (str(by?["sig"]).map { verifySignature(publicKey: d.signingKey, message: byMessage, signature: $0) } ?? false)
+            }
+            if !pinnedSigned { enterNeedsAnotherComputer() }
+            return []
+        }
         let signer: String
         var certified: [String: String] = [:]
         if let r = keyRequest, r.reqId == reqId, r.deviceId == deviceId {

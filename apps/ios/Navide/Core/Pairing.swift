@@ -129,6 +129,9 @@ struct Credential: Codable, Equatable, CustomStringConvertible {
     let phoneId: String
     let token: String
     let desktops: [PairedDesktop]
+    /// Whether the computer's account is the one this phone is signed in to, as `mobile.ready`
+    /// last said; nil until it has said (protocol.md "Which connection carries it").
+    var sameAccount: Bool? = nil
 
     var description: String { "Credential(phoneId=\(phoneId), desktops=\(desktops.count))" }
 }
