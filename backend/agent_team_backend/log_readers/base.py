@@ -183,11 +183,12 @@ def screenshot_file(shown: str) -> str:
         path = os.path.expanduser(match.group(1))
         if os.path.isfile(path):
             return path
-    if os.name == "nt":
-        for match in _WIN_SHOT_PATH.finditer(shown):
-            path = match.group(1).replace("\\\\", "\\")
-            if os.path.isfile(path):
-                return path
+    # Asked everywhere rather than on Windows alone: elsewhere a drive path
+    # names no file, so it falls through.
+    for match in _WIN_SHOT_PATH.finditer(shown):
+        path = match.group(1).replace("\\\\", "\\")
+        if os.path.isfile(path):
+            return path
     return ""
 
 
