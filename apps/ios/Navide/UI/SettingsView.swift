@@ -5,6 +5,11 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(CloudAccount.self) private var cloud
     @State private var signingIn = false
+    #if DEBUG
+    private static let hidesDemoRevoke = LaunchOptions.hideDemoRevoke
+    #else
+    private static let hidesDemoRevoke = false
+    #endif
     /// The pairing whose "Unpair" was pressed, waiting for the user to confirm.
     @State private var unpairing: Credential?
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
@@ -111,7 +116,7 @@ struct SettingsView: View {
                 if model.unpairFailed {
                     Text(L("pane_reason_key_unavailable")).font(.footnote).foregroundStyle(NavideColor.danger)
                 }
-                if let demo = model.demo {
+                if let demo = model.demo, !Self.hidesDemoRevoke {
                     Button(L("settings_demoRevoke")) { demo.simulateRevoke() }
                 }
             } footer: {

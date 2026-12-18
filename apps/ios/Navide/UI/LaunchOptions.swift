@@ -40,6 +40,8 @@ enum LaunchOptions {
     /// `-NavideSettingsPaired YES` scrolls Settings to the paired computers; `-NavideUnpairOneAsk <name>` then asks to unpair that one.
     static let settingsPaired = defaults.bool(forKey: "NavideSettingsPaired")
     static let unpairOneAsk = defaults.string(forKey: "NavideUnpairOneAsk")
+    /// `-NavideHideDemoRevoke YES` leaves the demo-only "simulate removal" row out, for screenshots.
+    static let hideDemoRevoke = defaults.bool(forKey: "NavideHideDemoRevoke")
     static let freshStart = defaults.bool(forKey: "NavideFreshStart")
     static let pairDemo = defaults.bool(forKey: "NavidePairDemo")
     static let demoStep = defaults.double(forKey: "NavideDemoStep")
