@@ -27,9 +27,9 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    come from a phone that scanned the QR code never reaches the screen.
    Replies: `{type:"mobile.pair.pending"}`, or
    `{type:"error", code}` with `code` one of `rate_limited` (too many
-   attempts), `invalid_code`, `expired` (the code is stale) or
+   attempts), `invalid_code`, `expired` (the code is stale),
    `desktop_offline` (the computer is not online; shown as such, not as a
-   network error).
+   network error) or `phone_limit` (see below).
 3. Both screens show six digits:
    `sha256("navide/mobile-pair/v1" ‖ desktopKey ‖ phoneKey ‖ desktopNonce ‖ phoneNonce)`,
    first four bytes as a big-endian integer, mod 1,000,000. The desktop key
@@ -61,13 +61,41 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    nobody answers within five minutes ends with `{type:"error", code:"expired"}`
    after `pending`, which the app shows as a timeout ("scan the code again").
 
+A phone pairs several computers by pairing each one. The relay takes
+`mobile.pair.redeem` only on a connection that has sent no `mobile.hello`
+and has no pairing request pending. On any other connection (one with a
+paired hello, one with an `accountToken`-only hello, a computer's, or one
+already waiting on a redeem) it answers `{type:"error", code:"unsupported"}`;
+a failed hello closes the connection. Every approval issues a
+new random `phoneId` and `token`; the phone's existing credentials stay valid
+and untouched. A phone may use one `phoneKey` for all its pairings (each
+signature binds the `phoneId` or nonce, so none can be replayed across
+credentials). A phone may hold at most 10 active credentials per account
+(`PHONE_LIMIT`, set by `NAVIDE_MOBILE_MAX_PHONES` on the relay). The relay
+checks it at `mobile.pair.redeem`, after it has matched the pairing code
+(the computer verifies `proof`) and before the request goes to the computer,
+so nobody without a valid code can learn how many phones an account has. When the limit is reached it
+answers `{type:"error", code:"phone_limit"}`, does not disturb the computer
+and does not use up the pairing code. It checks again when the computer
+approves (two phones pairing at once): the computer gets `PHONE_LIMIT`, the
+phone gets the same `{type:"error", code:"phone_limit"}` and the request is
+dropped, so the phone does not wait out the five minutes.
+
 ## Session
+
+One credential (`phoneId` and `token`) is bound to exactly one computer
+(`desktopId`). A phone that pairs N computers holds N independent
+credentials, each with its own `phoneId` and `token`; the relay does not link
+them by the phone key. A session reaches only its credential's computer:
+dispatch, prompts and events go to that computer alone, and a frame aimed at
+another one gets `not_found` or `gone`.
 
 - `{type:"mobile.hello", phoneId, token}` → `{type:"mobile.ready"}` (v2 adds
   `accountToken` to the hello and `signedIn`, `paired` to the ready; see
   "The phone's account")
 - `{type:"mobile.roster", desktops:[{deviceId, deviceName, panes:[PaneSummary]}]}`
-  — a full snapshot on every change. `PaneSummary` is exactly
+  — a full snapshot on every change. It lists only the credential's
+  computer, so `desktops` has 0 or 1 entries. `PaneSummary` is exactly
   `{name, agentKey, status, awaitingKind, workspace}`; the app ignores any
   other field. While a computer is offline its panes arrive with status
   `disconnected`, shown as Offline.
@@ -76,7 +104,13 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   immediately when the app returns to the foreground.
 - Removal on the desktop: `{type:"mobile.revoked"}` or close code 4401. The
   app deletes its stored credential and returns to the pairing screen.
-- Unpairing on the phone: for each paired computer the phone sends
+  When the credential of a connection that is already online is revoked,
+  `mobile.revoked` carries `deviceId` (the computer). A `mobile.revoked` sent
+  at hello for a bad token carries no `deviceId` (it would reveal which
+  computer a `phoneId` belongs to before authentication); a phone that gets
+  one without `deviceId` applies it to that connection's own credential.
+- Unpairing on the phone: one credential per computer, so for each paired
+  computer the phone sends, on that computer's connection,
   `{type:"mobile.unpair", reqId, deviceId, pairingId, sentAt, sig}`, `sig`
   the phone's Ed25519 signature (its pairing key) over
   `navide/mobile-unpair/v2, reqId, phoneId, deviceId, pairingId, sentAt`
@@ -91,9 +125,10 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   Accounts → Mobile app and revokes its key; anything else changes nothing.
   Either way it answers the relay with `mobile.unpair.ack {phoneId}`; the
   relay sends the frame again on each reconnect until then (kept 30 days).
-  After `accepted` the relay ends the phone's credential (a later `hello`
-  gets 4401) and closes the connection with code 1000, reason `unpaired`,
-  without `mobile.revoked`.
+  After `accepted` the relay ends only that credential, i.e. that one
+  computer (a later `hello` with it gets 4401), and closes the connection
+  with code 1000, reason `unpaired`, without `mobile.revoked`. The phone's
+  other credentials are unaffected.
   The relay sends `accepted` only after the frame is stored for the
   computer, so it is the one signal that the unpair arrived: the phone
   deletes a pending frame only when it receives `mobile.unpair.accepted`
@@ -144,7 +179,7 @@ Where they travel:
 - The phone: `mobile.hello` may carry `appVersion` (e.g. `"1.0.0"`, checked
   like `clientVersion`) and `mobileProtocol` (the value it was built for,
   checked as above); malformed values are dropped. The relay stores them for
-  the phone and tells its computers with
+  the phone and tells its computer with
   `{type:"mobile.phone.version", phoneId, appVersion?, mobileProtocol?}` when
   the phone connects and when the values change, and again for each online
   phone when a computer reconnects (as for `mobile.phone.locale`). Each row of
@@ -971,17 +1006,28 @@ The phone signs in in one of two ways:
   followed by `auth.hello`.
 - after a completed `mobile.hello`, as a flat frame:
   `{type:"mobile.account.login", reqId, email, password}` →
-  `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified, token, tokenId}`,
-  which binds the connection to the account at once.
+  `{type:"mobile.account", reqId, memberId, email, displayName, emailVerified, token, tokenId, sameAccount?}`,
+  which binds the connection to the account at once (`sameAccount` as in
+  `mobile.ready`, below).
 
 Both give the same kind of token, used as `accountToken` in later hellos.
 It keeps `token` in the Keychain (Android Keystore). After a successful
 `mobile.account.login` the connection acts as that account at once and gets
 `mobile.widgets.quota`; if it was signed in to another account, that
 account's token is revoked first. On every reconnect `mobile.hello` carries
-the token as `accountToken`, and `mobile.ready` carries `signedIn` (`true`
+the token as `accountToken` (on one connection only, below), and `mobile.ready` carries `signedIn` (`true`
 or `false`) and `paired` (`true` or `false`); a bad `accountToken` does not
-block the hello, it only gives `signedIn:false`.
+block the hello, it only gives `signedIn:false`. When `signedIn` is `true`,
+`mobile.ready` also carries `sameAccount` (`true` or `false`): whether this
+credential's account is the signed-in account. A connection that is not
+paired never carries it, and the relay never reveals a `memberId` or email
+of the credential's account.
+
+The phone sends `accountToken` in `mobile.hello` on one connection only,
+the one that carries widget sync; its other connections send none, since
+dispatch, prompts, events and the roster need only the pairing credential.
+A connection without an `accountToken` gets no widget grants and is not
+affected by signing out.
 
 A phone that is not paired with any computer (a store reviewer, say) signs
 in with `auth.login` on `/ws` (no hello before it, never `auth.hello`), and
@@ -989,7 +1035,8 @@ on later connections sends `{type:"mobile.hello", accountToken}` without
 `phoneId` or `token` → `{type:"mobile.ready", signedIn:true, paired:false}`.
 Such a connection may use only `mobile.account.status`, `login`, `logout`,
 `delete` and `ping`: widget frames get `not_found`, pairing frames get
-`unsupported` (pairing needs a new connection), and an invalid
+`unsupported` (`mobile.pair.redeem` only on a connection that has sent no
+`mobile.hello` and has no pairing request pending, see "Pairing"), and an invalid
 `accountToken` closes it with 4401. Once paired the phone sends
 `{type:"mobile.hello", phoneId, token, accountToken}`.
 
@@ -999,21 +1046,29 @@ Such a connection may use only `mobile.account.status`, `login`, `logout`,
 - `{type:"mobile.account.logout", reqId}` →
   `{type:"mobile.account.loggedOut", reqId}`;
 - `{type:"mobile.account.delete", reqId, password}` →
-  `{type:"mobile.account.deleted", reqId}`. It also deletes the account's
-  widget data; when a paired computer belongs to the same account, the
+  `{type:"mobile.account.deleted", reqId}`. It invalidates every token of
+  the account and also deletes the account's widget data; when a paired computer belongs to the same account, the
   relay closes that pairing's connection after the answer.
 
 Every `mobile.account.*` frame needs a completed `mobile.hello`. Errors are
 `{type:"error", code, reqId}` with `code` one of `auth_rejected` (wrong
 password), `rate_limited`, `signed_out` (`status`, `logout` or `delete`
 while not signed in) or `bad_request`. A phone never sends `auth.hello`: it
-registers the device as a computer. It never opens a second connection for
-its account either.
+registers the device as a computer.
+
+A phone may hold several connections at once, one per credential, in the
+same account or in different accounts. Two connections on the same
+credential are also allowed, and both receive pushes. The relay allows at
+most 120 `mobile.hello` per 5 minutes per source address, and 120 frames
+per minute per connection, counting phone → relay frames only.
 
 Signing out: a phone signs out only by sending `mobile.account.logout`.
 Leaving `accountToken` out of the next hello is not a sign-out (the token
-stays valid). Logout revokes the token and marks the phone as leaving, which
-starts a key rotation (see "Key rotation"). A phone that signs out while
+stays valid). Logout revokes that `accountToken` itself and marks every
+`phoneId` that used it as leaving; their computers get
+`widget.rotate.needed`, which starts a key rotation (see "Key rotation").
+Other connections using the same token get `signed_out` on their next frame
+that needs the account (widget frames, `mobile.account.*`), with no push. A phone that signs out while
 offline clears its widgets and keys at once and keeps the token only as a
 pending logout; on its next connection it sends `mobile.hello` with that
 `accountToken`, then `mobile.account.logout`, and deletes the token after
@@ -1026,6 +1081,22 @@ account, it is still leaving, so widget frames get `signed_out` until a
 computer commits the next key rotation; the phone then asks for K again with
 `mobile.widgetKey.request`.
 
+When that leaving ends: if the phone signed out before a computer sent
+`widget.rotate.begin`, it stops being leaving when that rotation commits. The
+relay then forwards its `mobile.widgetKey.request` as usual, and the computer
+answers it like any phone that is not leaving. If it signed out after
+`begin`, that commit does not clear it: it stays leaving until the next
+rotation commits. If the relay restarts between `begin` and `commit`, that
+commit clears no phone: every phone that was leaving stays leaving until the
+next rotation commits. A leaving phone gets no `rotate:<ke>` grant (the commit refuses one
+with `BAD_REQUEST {leaving}`), and `mobile.widgetKey.fetch` answers
+`not_found`. It gets K back only by sending `mobile.widgetKey.request` itself.
+So a phone that gets `signed_out` on a widget frame while
+`mobile.account.status` says it is signed in keeps what it has, waits, and
+sends the request again on every connection and at most once a minute while
+connected. If `mobile.account.status` says `signed_out` too, it is signed out:
+it clears its widgets and K, as for a 4401.
+
 All frames below need a session. Phone → relay frames carry `reqId` (1–64
 characters, new for every frame) and get `{type:"error", code, reqId}` on
 failure, `code` one of `bad_request`, `unavailable` (the relay could not
@@ -1035,7 +1106,8 @@ store it; send it again), `desktop_offline`, `not_found`, `signed_out`,
 (written for an older key epoch). Every error has this one shape; `stale_key`
 adds `ke` and `dataKeyNotice`: `{type:"error", code:"stale_key", reqId, ke,
 dataKeyNotice}`. Every error on a phone connection, including `unsupported`
-for a pairing frame on an unpaired connection, carries the `reqId` of the
+for a pairing frame on a connection that has sent a `mobile.hello` or has a
+pairing request pending, carries the `reqId` of the
 frame it answers; only a frame sent without `reqId` gets an error without one.
 
 An envelope a phone sends has exactly the fields `wid`, `ke`, `kind`, `rev`,
@@ -1112,11 +1184,14 @@ Every device keeps the highest `ke` it has accepted and never goes back:
 A phone gets `K` from a computer it is paired with. It makes one X25519 key
 pair for this, its widget key-exchange key, keeps it in the Keychain (Android
 Keystore) and uses the same `xpub` every time, so that a rotation can seal
-the new `K` to it ahead of time; a phone that pairs again makes a new one.
+the new `K` to it ahead of time; a phone that pairs again with no pairing
+left makes a new one. A phone uses this one exchange key for all its pairings, so its several
+`phoneId`s share one `xpub`; the relay does not link them by it.
 It asks:
 
 `{type:"mobile.widgetKey.request", reqId, deviceId, xpub, sentAt, sig}`
-(`deviceId` the computer asked), `sig` the phone's pairing-key signature over
+(`deviceId` the computer asked, the one this connection's credential is
+paired with), `sig` the phone's pairing-key signature over
 `navide/mobile-widget-key/v1\n<reqId>\n<phoneId>\n<deviceId>\n<xpub>\n<sentAt>`,
 where `phoneId` is the phone's id from pairing; the relay stamps it from the
 authenticated connection, never from the frame. The relay forwards it to
@@ -1168,7 +1243,16 @@ on the keyring (Draft)".
    receives an unpair, or sees a phone's revocation, records that phone as
    leaving itself, starts a rotation and never takes the phone back from
    anything the relay says; a phone that pairs again comes back as a new
-   entry with a new `xpub`. The relay also learns of every such event (the
+   entry with a new `phoneId` (and a new `xpub` when it held no other
+   pairing). Leaving is per `phoneId`: unpairing or revoking
+   one credential marks only that `phoneId` leaving, and its computer gets
+   `widget.rotate.needed`. The phone's other `phoneId`s in the same account
+   (which share its exchange key) are not leaving: after the rotation they
+   get the new `K` as usual, by a `rotate:<ke>` grant or by sending
+   `mobile.widgetKey.request`. A computer should expect this: after one
+   `phoneId` leaves, the same phone's other `phoneId`s may still rightly
+   receive `K` under the shared `xpub`, because that phone still pairs other
+   computers. The relay also learns of every such event (the
    unpair frame, the sign-out, the revocation), stops serving widgets to that
    device at once, and records `rotation: {needed: true, since,
    leaving:[phoneId…]}` for the account. It sends
@@ -1268,10 +1352,13 @@ on the keyring (Draft)".
    details:{ke, notice}}}`, reads the new keyring and publishes again.
 6. **Phones change over.** Each remaining phone gets its grant as
    `mobile.widgetKey` with `reqId` `rotate:<ke>`: at once when it is
-   connected (a widget push when it is not), and again after every
-   `mobile.ready` until the phone sends
+   connected (a widget push when it is not), and again once per
+   `mobile.ready` (each time a connection comes online) until the phone sends
    `{type:"mobile.widgets.sync", reqId, cursor:0, reset:true}`; that reset
-   sync is what stops the resending. A phone can
+   sync is what stops the resending. The relay re-sends it only on a
+   connection that signed in with an `accountToken` of the pairing's account
+   and whose `phoneId` has a grant not yet synced. Relay → phone frames do not
+   count toward the 120 frames per minute limit. A phone can
    also ask for it: `{type:"mobile.widgetKey.fetch", reqId, ke}` gets the
    grant the relay holds for this phone and epoch `ke` (its own `reqId` is
    still `rotate:<ke>`), or `not_found`, after which the phone asks a paired
