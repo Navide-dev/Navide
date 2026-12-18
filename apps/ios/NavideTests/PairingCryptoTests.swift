@@ -1,7 +1,7 @@
 import XCTest
 @testable import Navide
 
-/// Expected values were produced by the TypeScript client (apps/mobile) from the
+/// Expected values were produced by the TypeScript client (apps/mobile, the removed Expo app, see git history) from the
 /// same inputs (the Android PairingCryptoTest vectors). The keys come from
 /// obviously fake fixed seeds (1..32 and 0xa0..0xbf), never real keys.
 final class PairingCryptoTests: XCTestCase {

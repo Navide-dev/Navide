@@ -1,7 +1,7 @@
 import Foundation
 
 /// The desktop's own words for pane statuses, copied from the desktop catalogs
-/// into paneStatus.json (same file as apps/mobile/src/i18n/generated).
+/// into paneStatus.json (same file as apps/mobile/src/i18n/generated in the removed Expo app, see git history).
 struct StatusLabels {
     private let table: [String: [String: String]]
     private static let fallback = "en-US"

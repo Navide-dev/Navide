@@ -1,5 +1,5 @@
 """A paired phone viewing and changing this computer's settings
-(apps/mobile/docs/protocol.md, "Settings (v2)"): signatures (shared vectors),
+(apps/docs/mobile/protocol.md, "Settings (v2)"): signatures (shared vectors),
 the catalog and its labels, tiers, Guard refused, confirmation cards both
 ways, the phone's language, and the phone's dispatch status.
 

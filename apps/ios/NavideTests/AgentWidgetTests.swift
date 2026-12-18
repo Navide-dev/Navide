@@ -1,12 +1,12 @@
 import XCTest
 @testable import Navide
 
-/// The shared fixtures in apps/mobile/docs/widget-fixtures: every valid one
+/// The shared fixtures in apps/docs/mobile/widget-fixtures: every valid one
 /// draws, and each invalid one gets the phone's answer for it.
 final class AgentWidgetTests: XCTestCase {
     private let fixtures = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("mobile/docs/widget-fixtures")
+        .appendingPathComponent("docs/mobile/widget-fixtures")
 
     private func parse(_ folder: String, _ name: String) throws -> AgentWidgetParse {
         parseAgentWidget(try Data(contentsOf: fixtures.appendingPathComponent(folder).appendingPathComponent(name)))

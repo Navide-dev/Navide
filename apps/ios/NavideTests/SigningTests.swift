@@ -1,7 +1,7 @@
 import XCTest
 @testable import Navide
 
-/// Expected values were produced by the TypeScript client (apps/mobile), the same
+/// Expected values were produced by the TypeScript client (apps/mobile, the removed Expo app, see git history), the same
 /// vectors as the Android SigningTest, so all three agree byte for byte. The key
 /// comes from an obviously fake fixed seed (0xa0..0xbf), never a real key.
 final class SigningTests: XCTestCase {

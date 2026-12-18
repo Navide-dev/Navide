@@ -1,6 +1,6 @@
 """A paired phone viewing and changing this computer's settings.
 
-apps/mobile/docs/protocol.md, "Settings (v2)". A phone is the user in person
+apps/docs/mobile/protocol.md, "Settings (v2)". A phone is the user in person
 and is decided like the user's own private chat: every write goes through the
 settings registry's tiers (settings_changes.propose with a phone actor), a
 tier b change is confirmed on a card the phone can answer, and a tier c
