@@ -209,6 +209,46 @@ describe('useTerminal — automatic create retry', () => {
     scope.stop()
   })
 
+  it('retries a create that hit a passing storage fault and runs once the disk recovers', async () => {
+    const useTerminal = await freshUseTerminal()
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', null, {
+      ok: false,
+      error: { code: 'STORAGE_UNAVAILABLE', message: 'disk I/O error', details: { retryable: true } },
+    })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend))
+
+    void result.spawn({ ...FRESH_SPAWN })
+    await settle()
+    expect(result.status.value).toBe('starting')
+    mock.setResponse('terminal.create', { terminal_session_id: 'sess-3', pid: 9 })
+    await vi.advanceTimersByTimeAsync(5_000)
+    await settle()
+    expect(result.status.value).toBe('running')
+    expect(sentOf(mock, 'terminal.create')).toHaveLength(2)
+    expect(written.lines.some((l) => l.includes('disk I/O error'))).toBe(false)
+    scope.stop()
+  })
+
+  it('gives up on a storage fault that outlasts every retry and offers Restart', async () => {
+    const useTerminal = await freshUseTerminal()
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', null, {
+      ok: false,
+      error: { code: 'STORAGE_UNAVAILABLE', message: 'disk I/O error', details: { retryable: true } },
+    })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend))
+
+    void result.spawn({ ...FRESH_SPAWN })
+    await vi.advanceTimersByTimeAsync(70_000)
+    await settle()
+    expect(result.status.value).toBe('error')
+    expect(result.spawnGaveUp.value).toBe(true)
+    expect(result.spawnRetry.value).toBeNull()
+    expect(sentOf(mock, 'terminal.create')).toHaveLength(4)
+    scope.stop()
+  })
+
   it('does not retry a failure a retry cannot fix', async () => {
     const useTerminal = await freshUseTerminal()
     const mock = createMockBackend()

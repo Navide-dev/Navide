@@ -3444,6 +3444,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       if (!resp.ok || !resp.payload) {
         if (resp.error?.code === 'CREATE_REAP_TIMEOUT'
           && scheduleSpawnRetry(opts, createGeneration, 'reap-timeout', false)) return
+        // A full disk or an sqlite I/O error clears once the volume does; one
+        // failed create must not leave the pane in error for good.
+        const storageFault = resp.error?.code === 'STORAGE_UNAVAILABLE'
+        if (storageFault && scheduleSpawnRetry(opts, createGeneration, 'storage-unavailable', false)) return
         clearSpawnRetry()
         activeCreateGeneration = null
         void requestCreateCancel(createGeneration)
@@ -3452,6 +3456,13 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         const failureReason = typeof failureDetails.reason === 'string' ? failureDetails.reason : ''
         const described = failureReason ? describeStartupFailure?.(failureReason, failureDetails) : undefined
         error.value = described ?? resp.error?.message ?? 'spawn failed'
+        if (storageFault) {
+          // Same ending as a transport give-up: the pane's Restart card, and
+          // the raw backend text for diagnostics only.
+          spawnGaveUp.value = true
+          diagLog(terminalPort, 'spawn-retry', `pane=${paneId} gave up after ${SPAWN_RETRY_DELAYS_MS.length} retries: ${error.value}`, 'warning')
+          return
+        }
         const binaryPath = String(resp.error?.details?.binary_path ?? '')
         if (described) {
           // The user's words alone on screen; the backend's own wording and
