@@ -24,6 +24,12 @@ struct DesktopRoster: Equatable {
     let deviceId: String
     let deviceName: String
     let panes: [PaneSummary]
+    /// The computer's Navide version, shown only (protocol.md "Version handshake").
+    var navideVersion: String? = nil
+    var mobileProtocol: Int? = nil
+
+    /// Navide on this computer is older than this app needs.
+    var needsUpdate: Bool { desktopTooOld(mobileProtocol) }
 }
 
 /// How the app groups the desktop's many status words.
