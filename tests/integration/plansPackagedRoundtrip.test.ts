@@ -1397,10 +1397,18 @@ describe('Plans packaged backend composition', () => {
         expect(readFileSync(planPath, 'utf8')).toMatch(/"anchor":\s*"Goals"/)
         await vi.waitFor(() => expect(get('[data-test="review-note-input"]').attributes('disabled')).toBeUndefined())
         const diskBeforeDenied = readFileSync(planPath, 'utf8')
-        for (const method of ['review_note_add', 'review_note_edit', 'review_note_delete', 'review_note_resolve', 'read_document', 'write_document', 'list_directory']) {
+        for (const method of ['review_note_add', 'review_note_resolve', 'read_document', 'write_document', 'list_directory']) {
           expect(await manager.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, workspace, {
             reqId: `agent-denied-${method}`, name: `plans.${method}`, args: { rel_path: relPath },
           })).toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
+        }
+        // Plans 1.4.0 declares these two as agent tools (plan_edit_note,
+        // plan_delete_note): they reach the package, which refuses a call
+        // naming no note, and the document is left as it was.
+        for (const method of ['review_note_edit', 'review_note_delete']) {
+          expect(await manager.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, workspace, {
+            reqId: `agent-no-note-${method}`, name: `plans.${method}`, args: { rel_path: relPath },
+          })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
         }
         expect(readFileSync(planPath, 'utf8')).toBe(diskBeforeDenied)
         manager.destroyInstance(handle.instanceId)
