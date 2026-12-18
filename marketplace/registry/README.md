@@ -11,7 +11,7 @@ See [`FORMAT.md`](./FORMAT.md) for the `.vsix`-style package format.
 > `https://server.navide.dev/registry` (a path prefix on the Navide server
 > host); packaged App builds point there by default. The website is at
 > `https://marketplace.navide.dev` (storefront) and
-> `https://developers.navide.dev` (developer console); see Host routing. See
+> `https://cloud.navide.dev` (developer console); see Host routing. See
 > [Deployment](#deployment-official-registry-at-servernavidedevregistry) for
 > the container, secrets and operational requirements. Known limit before
 > wider use: package blobs live on the local data volume
@@ -330,8 +330,8 @@ unchanged, and the `Host` header picks the role (`registry/host_routing.py`):
 | Host | Serves | Redirects (GET/HEAD only, 301) | `X-Robots-Tag` |
 |---|---|---|---|
 | Storefront, e.g. `https://marketplace.navide.dev` | `/`, `/extensions/{ns}/{name}` and its `/report`, `/removed`, package assets, rating and report forms, `/login`, `/auth/*`, `/logout`, `/static/*`, `/robots.txt` (allow); pages carry `<link rel="canonical">` | console pages → the console, same path | none |
-| Developer console, e.g. `https://developers.navide.dev` | `/publish`, `/publisher*`, `/developer/apply`, `/cli/authorize`, `/admin/*` (Testplace included), their forms, `/login`, `/auth/*`, `/logout`, `/static/*`, `/robots.txt` (disallow) | storefront pages → the storefront, same path; `/` → `/publisher` | `noindex, nofollow` |
-| Legacy, `REGISTRY_LEGACY_HOSTS` (e.g. `server.navide.dev`), under `REGISTRY_ROOT_PATH` | the API, downloads, package assets, `/auth/*`, `/api/health`, every POST, `/robots.txt` | console pages (`/login`, `/publish`, `/publisher*`, `/developer*`, `/cli/authorize`, `/admin/*`) → the same path on the console with its query (older Apps and CLIs open them); storefront pages → `REGISTRY_LEGACY_REDIRECT_TO` | `noindex, nofollow` |
+| Developer console, e.g. `https://cloud.navide.dev` | `/publish`, `/publisher*`, `/developer/apply`, `/cli/authorize`, `/admin/*` (Testplace included), `/account/reset`, `/account/delete`, their forms, `/login`, `/auth/*`, `/logout`, `/static/*`, `/robots.txt` (disallow) | storefront pages → the storefront, same path; `/` → `/publisher` | `noindex, nofollow` |
+| Legacy, `REGISTRY_LEGACY_HOSTS` (e.g. `server.navide.dev`), under `REGISTRY_ROOT_PATH` | the API, downloads, package assets, `/auth/*`, `/api/health`, every POST, `/robots.txt` | console pages (`/login`, `/publish`, `/publisher*`, `/developer*`, `/cli/authorize`, `/admin/*`, `/account/reset`, `/account/delete`) → the same path on the console with its query (older Apps and CLIs open them); storefront pages → `REGISTRY_LEGACY_REDIRECT_TO` | `noindex, nofollow` |
 | Any other host (health checks by IP, the container healthcheck) | everything, as with routing off | none | `noindex, nofollow` |
 
 Neither the storefront nor the console serves `/api/*` (404 there). Each of the
@@ -455,7 +455,7 @@ settings below are set; without them the registry behaves exactly as before
 (admin-created publishers only).
 
 - **Sign in** (`/publish`, `/login`, `/auth/callback`): the registry is the
-  `registry` client of navide-auth (developers.navide.dev/navide-auth). It signs the
+  `registry` client of navide-auth (cloud.navide.dev/navide-auth). It signs the
   request with its own client secret, checks the returned signature, `client`,
   nonce (bound to a 10-minute login-state cookie), freshness and
   `email_verified`, then sets its own HttpOnly, Secure, SameSite=Lax session
@@ -612,15 +612,16 @@ approved by default.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `REGISTRY_AUTH_URL` | _(unset)_ | navide-auth base, e.g. `https://developers.navide.dev/navide-auth`. |
+| `REGISTRY_AUTH_URL` | _(unset)_ | navide-auth base, e.g. `https://cloud.navide.dev/navide-auth`. |
 | `REGISTRY_AUTH_SECRET` / `_FILE` | _(unset)_ | This registry's navide-auth client secret (≥ 32 chars; equals navide-auth's `REGISTRY_CONNECT_SECRET`, never the Discourse secret). |
 | `REGISTRY_AUTH_UPSTREAM` | _(unset)_ | navide-auth's address as this container reaches it, e.g. `http://172.17.0.1:18790`. Set, the storefront and the console serve the sign-in page on their own host (needs host routing, and `REGISTRY_AUTH_URL` ending in `/navide-auth`). Unset, the browser goes to `REGISTRY_AUTH_URL`. |
+| `REGISTRY_ACCOUNT_UPSTREAM` | _(unset)_ | navide-server's address as this container reaches it, e.g. `http://172.17.0.1:8080`. Set, the registry serves the Navide Cloud password-reset and account-deletion pages (`/account/reset`, `/account/delete`, script-free) and relays their forms server to server to navide-server's `/api/account/*`, as JSON with no `Origin` and with `X-Forwarded-For` set to the visitor's address; navide-server must list this container's address in `NAVIDE_TRUST_PROXY` so its per-address limits key on the visitor. Unset, those pages are `404`. |
 | `REGISTRY_AUTH_RETURN_URL` | _(unset)_ | Exact callback, e.g. `https://server.navide.dev/registry/auth/callback`; must be in navide-auth's `REGISTRY_RETURN_URLS`. |
 | `REGISTRY_SESSION_SECRET` / `_FILE` | _(unset)_ | Signs the session and login-state cookies (≥ 32 chars, different from the auth secret). |
 | `REGISTRY_ADMIN_MEMBER_IDS` | _(empty)_ | Comma-separated Navide member ids allowed into the review queue and blocklist UI. |
 | `REGISTRY_COOKIE_SECURE` | `true` | `false` only for a plain-http local run (then http auth URLs are accepted). |
 | `REGISTRY_STORE_ORIGIN` | _(unset)_ | Storefront origin, e.g. `https://marketplace.navide.dev`; set with `REGISTRY_DEVELOPER_ORIGIN` to turn on [host routing](#deployment-official-registry-at-servernavidedevregistry). |
-| `REGISTRY_DEVELOPER_ORIGIN` | _(unset)_ | Developer console origin, e.g. `https://developers.navide.dev`. |
+| `REGISTRY_DEVELOPER_ORIGIN` | _(unset)_ | Developer console origin, e.g. `https://cloud.navide.dev`. |
 | `REGISTRY_LEGACY_HOSTS` | _(empty)_ | Comma-separated hosts that keep the API under `REGISTRY_ROOT_PATH`, e.g. `server.navide.dev`; the first one is the API address the website shows. |
 | `REGISTRY_LEGACY_REDIRECT_TO` | `https://navide.dev/` | Where website pages on a legacy host redirect. |
 | `REGISTRY_LEGACY_ROBOTS_DISALLOW` | `false` | `true` makes the legacy `/robots.txt` disallow crawling. |

@@ -2,7 +2,7 @@
 developer console's own host.
 
 With REGISTRY_AUTH_UPSTREAM set, /login on marketplace.navide.dev or
-developers.navide.dev sends the browser to /navide-auth/registry/sso on that
+cloud.navide.dev sends the browser to /navide-auth/registry/sso on that
 same host, and this module relays exactly those two paths (the page and its
 form post) to navide-auth. Nothing else under /navide-auth is relayed.
 
