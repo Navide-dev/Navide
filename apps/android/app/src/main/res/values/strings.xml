@@ -21,6 +21,10 @@
     <string name="pairing_digitsField">6 digits</string>
     <string name="pairing_codeMismatch">The digits don\'t match your computer. Pair again.</string>
     <string name="pairing_done">Paired with %1$s</string>
+    <string name="pairing_anotherTitle">Pair Another Computer</string>
+    <string name="pairing_keepsOthers">Your paired computers stay paired.</string>
+    <string name="pairing_doneKeepsOthers">Your other computers stay paired. You can see them in Settings.</string>
+    <string name="pairing_finish">Done</string>
     <string name="pairing_tryAgain">Try again</string>
     <string name="pairing_error_rate_limited">Too many attempts. Please wait a few minutes and try again.</string>
     <string name="pairing_error_invalid_code">This pairing code is not valid. Create a new one on your computer.</string>
@@ -29,6 +33,7 @@
     <string name="pairing_error_bad_approval">The confirmation did not come from the computer you scanned. Pair again.</string>
     <string name="pairing_error_network">Could not reach the server. Check your connection and try again.</string>
     <string name="pairing_error_desktop_offline">Your computer is offline right now. Open Navide on it and try again.</string>
+    <string name="pairing_error_phone_limit">This account has too many paired phones. Remove a phone you no longer use in Account → Mobile App on your computer, then try again.</string>
     <string name="pairing_error_timed_out">Pairing timed out. Scan the code again.</string>
     <string name="panes_empty">No panes are open on your computers.</string>
     <string name="panes_state_busy">Working</string>
@@ -48,7 +53,15 @@
     <string name="notifications_openWhileRunning">Notifications appear while the app is open.</string>
     <string name="settings_pairedWith">Paired computers</string>
     <string name="settings_unpair">Unpair this phone</string>
+    <string name="settings_unpairAll">Unpair This Phone From All Computers</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">Unpair</string>
+    <string name="settings_unpairOne_confirmTitle">Unpair from %1$s?</string>
+    <string name="settings_unpairOne_confirmMessage">This phone will no longer see this computer\'s agents or get its notifications. Your other paired computers stay paired.</string>
+    <string name="settings_unpairOne_confirm">Unpair</string>
+    <string name="settings_pairAnother">+ Pair Another Computer</string>
     <string name="settings_revoked">This phone was removed on your computer. Pair again to continue.</string>
+    <string name="settings_revokedOne">%1$s removed this phone.</string>
     <string name="settings_demoRevoke">Simulate removal (demo)</string>
     <string name="settings_demoMode">Demo mode: showing fictional panes, not your computers.</string>
     <string name="settings_version">Version %1$s</string>

@@ -1,5 +1,6 @@
 package dev.navide.mobile.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,8 +14,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,21 +35,27 @@ import androidx.compose.ui.unit.sp
 import dev.navide.mobile.BuildConfig
 import dev.navide.mobile.R
 import dev.navide.mobile.connection.MockTransport
-import dev.navide.mobile.identity.Credential
+import dev.navide.mobile.identity.PairedDesktop
 
 @Composable
 fun SettingsScreen(
-    credential: Credential?,
+    computers: List<PairedDesktop>,
     demo: MockTransport?,
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
     onUnpair: () -> Unit,
+    onPairAnother: () -> Unit,
+    /** Unpairs one computer, by deviceId; the last one goes through [onUnpair]'s flow. */
+    onUnpairOne: (String) -> Unit = {},
+    /** Computers that removed this phone since the app opened: a notice each under the heading. */
+    removed: List<String> = emptyList(),
     cloudRow: @Composable () -> Unit = {},
     phoneRows: @Composable () -> Unit = {},
     agentWidgets: @Composable () -> Unit = {},
     computerSettings: @Composable () -> Unit = {},
 ) {
     val c = colors
+    var unpairing by remember { mutableStateOf<PairedDesktop?>(null) }
     val hint = @Composable { text: String -> Text(text, fontSize = 13.sp, color = c.muted) }
     val row = @Composable { text: String, color: Color, onClick: (() -> Unit)? ->
         Text(
@@ -97,10 +111,58 @@ fun SettingsScreen(
         if (demo != null) hint(stringResource(R.string.settings_demoMode))
         computerSettings()
         Text(stringResource(R.string.settings_pairedWith).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
-        credential?.desktops?.forEach { row(it.deviceName, c.text, null) }
-        row(stringResource(R.string.settings_unpair), c.danger, onUnpair)
+        for (name in removed) {
+            Text(
+                stringResource(R.string.settings_revokedOne, name),
+                fontSize = 16.sp,
+                color = c.text,
+                modifier = Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)))
+                    .background(c.accent.copy(alpha = 0.12f)).padding(14.dp),
+            )
+        }
+        // Every paired computer and "pair another" in one card.
+        Column(Modifier.fillMaxWidth().card(c)) {
+            for (d in computers) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(d.deviceName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                    Text(
+                        stringResource(R.string.settings_unpairOne),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.danger,
+                        modifier = Modifier.clickable(role = Role.Button) { unpairing = d },
+                    )
+                }
+                HorizontalDivider(color = c.border)
+            }
+            Text(
+                stringResource(R.string.settings_pairAnother),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.accent,
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onPairAnother).padding(14.dp),
+            )
+        }
+        row(stringResource(if (computers.size > 1) R.string.settings_unpairAll else R.string.settings_unpair), c.danger, onUnpair)
         if (demo != null) row(stringResource(R.string.settings_demoRevoke), c.accent) { demo.simulateRevoke() }
         hint(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
+    }
+    unpairing?.let { d ->
+        AlertDialog(
+            onDismissRequest = { unpairing = null },
+            containerColor = c.card,
+            title = { Text(stringResource(R.string.settings_unpairOne_confirmTitle, d.deviceName), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+            text = { Text(stringResource(R.string.settings_unpairOne_confirmMessage), color = c.muted, fontSize = 15.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    unpairing = null
+                    onUnpairOne(d.deviceId)
+                }) { Text(stringResource(R.string.settings_unpairOne_confirm), color = c.danger, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { unpairing = null }) { Text(stringResource(R.string.settings_dialog_cancel), color = c.accent) }
+            },
+        )
     }
 }
 

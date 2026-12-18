@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.navide.mobile.R
 import dev.navide.mobile.identity.SecureStore
+import dev.navide.mobile.identity.pairedDesktops
 import dev.navide.mobile.ui.AgentWidgetListRow
 import dev.navide.mobile.ui.NavideTheme
 import dev.navide.mobile.ui.card
@@ -47,7 +48,7 @@ class AgentWidgetPickActivity : ComponentActivity() {
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         val store = agentWidgetStore(this)
         val held = store.held(resources.configuration.locales[0])
-        val desktops = SecureStore(this).loadCredential()?.desktops.orEmpty()
+        val desktops = pairedDesktops(SecureStore(this).loadCredentials())
         enableEdgeToEdge()
         setContent {
             NavideTheme {

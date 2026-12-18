@@ -8,6 +8,7 @@ import dev.navide.mobile.connection.TransportEvent
 import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.identity.Credential
+import dev.navide.mobile.identity.credentialFor
 import dev.navide.mobile.identity.PhoneKeys
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -108,7 +109,10 @@ class SettingsController(
     var state = SettingsState()
         private set
 
-    private var credential: Credential? = null
+    /** Each connected credential, by phoneId: a computer's views are checked with the phoneId of the credential it belongs to. */
+    private val credentials = LinkedHashMap<String, Credential>()
+
+    private fun owner(deviceId: String): Credential? = credentialFor(credentials.values, deviceId)
 
     /** reqId → deviceId of a catalog or values request still open. */
     private val pendingViews = HashMap<String, String>()
@@ -132,9 +136,9 @@ class SettingsController(
     private fun note(deviceId: String, key: String, note: RowNote?) =
         computer(deviceId) { it.copy(notes = if (note == null) it.notes - key else it.notes + (key to note)) }
 
-    /** Connected (or reconnected): read every paired computer's settings again. */
+    /** [c]'s connection is up (again): read its computers' settings again. */
     fun refresh(c: Credential) {
-        credential = c
+        credentials[c.phoneId] = c
         for (d in c.desktops) {
             val reqId = newReqId()
             pendingViews[reqId] = d.deviceId
@@ -143,23 +147,39 @@ class SettingsController(
         }
     }
 
-    /** The connection dropped: open requests will not be answered. Open cards are sent again after reconnecting. */
-    fun offline() {
-        pendingViews.clear()
-        pendingOps.clear()
-        answering.clear()
-        shares.values.removeAll { it.confirmId == null }
+    /**
+     * A connection dropped: open requests to its computers ([deviceIds]; null
+     * for every computer) will not be answered. Open cards are sent again after
+     * reconnecting.
+     */
+    fun offline(deviceIds: Set<String>? = null) {
+        val hit = { id: String -> deviceIds == null || id in deviceIds }
+        val gone = state.cards.filter { hit(it.deviceId) }.map { it.confirmId }.toSet()
+        pendingViews.values.removeAll(hit)
+        pendingOps.values.removeAll { hit(it.deviceId) }
+        if (deviceIds == null) answering.clear() else answering.values.removeAll { it in gone }
+        shares.values.removeAll { it.confirmId == null && hit(it.deviceId) }
         update { s ->
             s.copy(
-                computers = s.computers.mapValues { (_, v) -> v.copy(loading = false, notes = v.notes.filterValues { it != RowNote.Sending }) },
-                cards = emptyList(),
-                cardNotes = emptyMap(),
+                computers = s.computers.mapValues { (id, v) -> if (hit(id)) v.copy(loading = false, notes = v.notes.filterValues { it != RowNote.Sending }) else v },
+                cards = s.cards.filterNot { it.confirmId in gone },
+                cardNotes = if (deviceIds == null) emptyMap() else s.cardNotes - gone,
             )
         }
     }
 
+    /** The credential [c] has ended: its computers' settings and cards go. */
+    fun forget(c: Credential) {
+        credentials.remove(c.phoneId)
+        val ids = c.desktops.map { it.deviceId }.toSet()
+        offline(ids)
+        shares.values.removeAll { it.deviceId in ids }
+        ids.forEach(revs::remove)
+        update { s -> s.copy(computers = s.computers - ids) }
+    }
+
     fun clear() {
-        credential = null
+        credentials.clear()
         pendingViews.clear()
         revs.clear()
         pendingOps.clear()
@@ -183,7 +203,7 @@ class SettingsController(
     }
 
     private fun onView(e: TransportEvent.SettingsView) {
-        val c = credential ?: return
+        val c = owner(e.deviceId) ?: return
         val desktop = c.desktops.firstOrNull { it.deviceId == e.deviceId } ?: return
         val reqId = if (e.verb == SettingsViewVerb.Changed) "" else e.reqId
         if (requireSignature) {
@@ -301,7 +321,7 @@ class SettingsController(
 
     /** Keeps a link only once it is verified, opened and on the share site; the key pair is dropped either way. */
     private fun takeLink(share: ShareRequest, sealed: SealedShareUrl?, demoUrl: String?) {
-        val c = credential ?: return
+        val c = owner(share.deviceId) ?: return
         val url = when {
             sealed != null -> {
                 val key = c.desktops.firstOrNull { it.deviceId == share.deviceId }?.signingKey ?: return
@@ -314,7 +334,7 @@ class SettingsController(
     }
 
     private fun onCard(card: ConfirmCard) {
-        if (credential?.desktops?.any { it.deviceId == card.deviceId } != true) return
+        if (owner(card.deviceId) == null) return
         shares.values.filter { it.confirmId == card.confirmId }.forEach { it.expiresAt = card.expiresAt }
         // A card sent again (each reconnect) replaces itself where it is, never a second one.
         update { s ->

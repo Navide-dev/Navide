@@ -21,7 +21,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,6 +84,9 @@ private sealed interface Step {
     /** The typed digits matched; waiting for Trust on the computer. */
     data object Confirming : Step
     data class Error(val message: Int) : Step
+
+    /** Paired with another computer while already paired: [name] is the new one. */
+    data class Done(val name: String) : Step
 }
 
 private fun errorText(code: PairErrorCode): Int = when (code) {
@@ -91,6 +98,7 @@ private fun errorText(code: PairErrorCode): Int = when (code) {
     PairErrorCode.Rejected -> R.string.pairing_error_rejected
     PairErrorCode.BadApproval -> R.string.pairing_error_bad_approval
     PairErrorCode.DesktopTooOld -> R.string.pairing_error_desktop_too_old
+    PairErrorCode.PhoneLimit -> R.string.pairing_error_phone_limit
     PairErrorCode.Network -> R.string.pairing_error_network
 }
 
@@ -100,9 +108,18 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
-/** [cloudEntry]: the Navide Cloud sign-in button, or the signed-in account's row, below the scan button. */
+/**
+ * [cloudEntry]: the Navide Cloud sign-in button, or the signed-in account's row, below the scan button.
+ * [another]: already paired, pairing another computer; [onClose] goes back to where it was opened.
+ */
 @Composable
-fun PairingScreen(vm: NavideViewModel, notice: String?, cloudEntry: (@Composable () -> Unit)? = null) {
+fun PairingScreen(
+    vm: NavideViewModel,
+    notice: String?,
+    another: Boolean = false,
+    onClose: () -> Unit = {},
+    cloudEntry: (@Composable () -> Unit)? = null,
+) {
     val c = colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -154,7 +171,10 @@ fun PairingScreen(vm: NavideViewModel, notice: String?, cloudEntry: (@Composable
             try {
                 val s = vm.startPairing(offer)
                 session = s
-                val g = PairingGate(s.code, entryRequired = linked, store = vm::paired)
+                val g = PairingGate(s.code, entryRequired = linked) { c ->
+                    vm.paired(c)
+                    if (another) step = Step.Done(c.desktops.firstOrNull()?.deviceName.orEmpty())
+                }
                 gate = g
                 entry = ""
                 step = if (linked) Step.EnterDigits else Step.Waiting(s.code)
@@ -212,101 +232,123 @@ fun PairingScreen(vm: NavideViewModel, notice: String?, cloudEntry: (@Composable
         return
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val title = @Composable { text: String ->
-            Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.text, textAlign = TextAlign.Center)
+    Column(Modifier.fillMaxSize()) {
+        if (another && step !is Step.Done) {
+            Header(stringResource(R.string.pairing_anotherTitle)) {
+                cancel()
+                onClose()
+            }
         }
-        val body = @Composable { text: String, danger: Boolean ->
-            Text(text, fontSize = 16.sp, lineHeight = 23.sp, color = if (danger) c.danger else c.muted, textAlign = TextAlign.Center)
-        }
-        when (val s = step) {
-            Step.Start -> {
-                title(stringResource(R.string.pairing_title))
-                if (notice != null) body(notice, true)
-                body(stringResource(R.string.pairing_intro), false)
-                NavButton(stringResource(R.string.pairing_scan), {
-                    scanned = false
-                    step = Step.Scan
-                })
-                if (vm.demo != null) NavButton(stringResource(R.string.pairing_demo), { begin(MOCK_OFFER, linked = false) }, quiet = true)
-                cloudEntry?.invoke()
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val title = @Composable { text: String ->
+                Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.text, textAlign = TextAlign.Center)
             }
-            Step.Scan -> {
-                body(stringResource(R.string.pairing_cameraNeeded), false)
-                NavButton(stringResource(R.string.pairing_allowCamera), {
-                    if (cameraRefused) {
-                        openAppSettings()
-                    } else {
-                        rationaleBefore = rationale()
-                        askCamera.launch(Manifest.permission.CAMERA)
-                    }
-                })
-                NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
+            val body = @Composable { text: String, danger: Boolean ->
+                Text(text, fontSize = 16.sp, lineHeight = 23.sp, color = if (danger) c.danger else c.muted, textAlign = TextAlign.Center)
             }
-            is Step.Confirm -> {
-                title(stringResource(R.string.pairing_title))
-                Text(s.offer.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
-                NavButton(stringResource(R.string.pairing_linkConnect), {
-                    scanned = true
-                    begin(s.offer, linked = true)
-                })
-                NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
-            }
-            Step.Contacting -> {
-                CircularProgressIndicator(color = c.accent)
-                body(stringResource(R.string.pairing_connecting), false)
-            }
-            is Step.Waiting -> {
-                title(stringResource(R.string.pairing_waitingTitle))
-                Text(
-                    "${s.code.take(3)} ${s.code.drop(3)}",
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 6.sp,
-                    color = c.text,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                    modifier = Modifier.semantics { contentDescription = s.code.toList().joinToString(" ") },
-                )
-                body(stringResource(R.string.pairing_waitingBody), false)
-                CircularProgressIndicator(color = c.accent)
-                NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
-            }
-            Step.EnterDigits -> {
-                title(stringResource(R.string.pairing_enterDigits))
-                NavTextField(
-                    entry,
-                    { typed ->
-                        entry = typed.filter(Char::isDigit).take(6)
-                        if (entry.length == 6) {
-                            if (gate?.enter(entry) == true) {
-                                step = Step.Confirming
-                            } else {
-                                // Wrong digits end this pairing; say so and offer Try again.
-                                cancel()
-                                step = Step.Error(R.string.pairing_codeMismatch)
-                            }
-                            entry = ""
+            when (val s = step) {
+                Step.Start -> if (another) {
+                    body(stringResource(R.string.pairing_intro), false)
+                    body(stringResource(R.string.pairing_keepsOthers), false)
+                    NavButton(stringResource(R.string.pairing_scan), {
+                        scanned = false
+                        step = Step.Scan
+                    })
+                    NavButton(stringResource(R.string.pairing_cancel), onClose, quiet = true)
+                } else {
+                    title(stringResource(R.string.pairing_title))
+                    if (notice != null) body(notice, true)
+                    body(stringResource(R.string.pairing_intro), false)
+                    NavButton(stringResource(R.string.pairing_scan), {
+                        scanned = false
+                        step = Step.Scan
+                    })
+                    if (vm.demo != null) NavButton(stringResource(R.string.pairing_demo), { begin(MOCK_OFFER, linked = false) }, quiet = true)
+                    cloudEntry?.invoke()
+                }
+                Step.Scan -> {
+                    body(stringResource(R.string.pairing_cameraNeeded), false)
+                    NavButton(stringResource(R.string.pairing_allowCamera), {
+                        if (cameraRefused) {
+                            openAppSettings()
+                        } else {
+                            rationaleBefore = rationale()
+                            askCamera.launch(Manifest.permission.CAMERA)
                         }
-                    },
-                    stringResource(R.string.pairing_digitsField),
-                    Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                )
-                NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
-            }
-            Step.Confirming -> {
-                title(stringResource(R.string.pairing_waitingTitle))
-                CircularProgressIndicator(color = c.accent)
-                NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
-            }
-            is Step.Error -> {
-                // Only the too-old message names a version; the others take no argument.
-                body(stringResource(s.message, MIN_DESKTOP_VERSION), true)
-                NavButton(stringResource(R.string.pairing_tryAgain), { step = Step.Start })
+                    })
+                    NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
+                }
+                is Step.Confirm -> {
+                    title(stringResource(R.string.pairing_title))
+                    Text(s.offer.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+                    NavButton(stringResource(R.string.pairing_linkConnect), {
+                        scanned = true
+                        begin(s.offer, linked = true)
+                    })
+                    NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
+                }
+                Step.Contacting -> {
+                    CircularProgressIndicator(color = c.accent)
+                    body(stringResource(R.string.pairing_connecting), false)
+                }
+                is Step.Waiting -> {
+                    title(stringResource(R.string.pairing_waitingTitle))
+                    Text(
+                        "${s.code.take(3)} ${s.code.drop(3)}",
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 6.sp,
+                        color = c.text,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.semantics { contentDescription = s.code.toList().joinToString(" ") },
+                    )
+                    body(stringResource(R.string.pairing_waitingBody), false)
+                    CircularProgressIndicator(color = c.accent)
+                    NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
+                }
+                Step.EnterDigits -> {
+                    title(stringResource(R.string.pairing_enterDigits))
+                    NavTextField(
+                        entry,
+                        { typed ->
+                            entry = typed.filter(Char::isDigit).take(6)
+                            if (entry.length == 6) {
+                                if (gate?.enter(entry) == true) {
+                                    step = Step.Confirming
+                                } else {
+                                    // Wrong digits end this pairing; say so and offer Try again.
+                                    cancel()
+                                    step = Step.Error(R.string.pairing_codeMismatch)
+                                }
+                                entry = ""
+                            }
+                        },
+                        stringResource(R.string.pairing_digitsField),
+                        Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    )
+                    NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
+                }
+                Step.Confirming -> {
+                    title(stringResource(R.string.pairing_waitingTitle))
+                    CircularProgressIndicator(color = c.accent)
+                    NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
+                }
+                is Step.Error -> {
+                    // Only the too-old message names a version; the others take no argument.
+                    body(stringResource(s.message, MIN_DESKTOP_VERSION), true)
+                    NavButton(stringResource(R.string.pairing_tryAgain), { step = Step.Start })
+                }
+                is Step.Done -> {
+                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = c.accent, modifier = Modifier.size(56.dp))
+                    title(stringResource(R.string.pairing_done, s.name))
+                    body(stringResource(R.string.pairing_doneKeepsOthers), false)
+                    NavButton(stringResource(R.string.pairing_finish), onClose)
+                }
             }
         }
     }

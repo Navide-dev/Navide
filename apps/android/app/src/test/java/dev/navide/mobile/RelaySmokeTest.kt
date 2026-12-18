@@ -239,7 +239,7 @@ class RelaySmokeTest {
             val store = MemoryCloudStore()
             val account = CloudAccount(RelayCloudTransport(relay), store) {}
             t.accountToken = { account.accountToken }
-            t.connect(cred, "en")
+            t.connect(listOf(cred), "en")
             step("mobile.hello -> mobile.ready", waitUntil { relay.connected }, "signedIn=${readies.firstOrNull()?.signedIn}")
 
             val cloud = RelayCloudTransport(relay)
@@ -347,7 +347,7 @@ class RelaySmokeTest {
                 t.disconnect()
                 waitUntil(3_000) { !relay.connected }
                 val mark = frames.size
-                t.connect(cred, "en")
+                t.connect(listOf(cred), "en")
                 waitUntil { relay.connected }
                 Thread.sleep(1_500)
                 step("next ready: no rotate:2 grant sent again", frames.drop(mark).none { it.str("type") == "mobile.widgetKey" }, frames.drop(mark).map { it.str("type") })
@@ -384,7 +384,7 @@ class RelaySmokeTest {
             t.disconnect()
             waitUntil(3_000) { !relay.connected }
             readies.clear()
-            t.connect(cred, "en")
+            t.connect(listOf(cred), "en")
             step("reconnect: mobile.hello with accountToken -> ready signedIn:true", waitUntil { readies.isNotEmpty() } && readies.first().signedIn == true, "signedIn=${readies.firstOrNull()?.signedIn}")
 
             runBlocking { account.signOut() }

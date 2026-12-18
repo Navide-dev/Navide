@@ -5,6 +5,7 @@ private val PAIR_ERRORS = mapOf(
     "invalid_code" to PairErrorCode.InvalidCode,
     "expired" to PairErrorCode.Expired,
     "desktop_offline" to PairErrorCode.DesktopOffline,
+    "phone_limit" to PairErrorCode.PhoneLimit,
 )
 
 /**

@@ -33,6 +33,10 @@ import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
 import dev.navide.mobile.i18n.StatusLabels
 import dev.navide.mobile.identity.Credential
+import dev.navide.mobile.identity.PairedDesktop
+import dev.navide.mobile.identity.addPairing
+import dev.navide.mobile.identity.credentialFor
+import dev.navide.mobile.identity.pairedDesktops
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.local.LOCAL_PREFS
@@ -72,6 +76,7 @@ import dev.navide.mobile.widgets.WidgetSyncProblem
 import dev.navide.mobile.widgets.WidgetSyncStatus
 import dev.navide.mobile.widgets.WidgetTicker
 import dev.navide.mobile.widgets.appRoute
+import dev.navide.mobile.widgets.markNeedsAnotherComputer
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import dev.navide.mobile.widgets.glance.widgetResyncStatus
@@ -142,7 +147,21 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     var phase by mutableStateOf(Phase.Loading)
         private set
-    var credential by mutableStateOf<Credential?>(null)
+    /** Every credential this phone holds, one per computer, in pairing order. */
+    var pairings by mutableStateOf<List<Credential>>(emptyList())
+        private set
+
+    /** The first credential. */
+    val credential: Credential? get() = pairings.firstOrNull()
+
+    /** Every paired computer, each once. */
+    val pairedComputers: List<PairedDesktop> get() = pairedDesktops(pairings)
+
+    /**
+     * Computers that removed this phone while others stay paired, by name, for
+     * a notice in Settings. Kept in memory only: gone the next time the app opens.
+     */
+    var removedComputers by mutableStateOf<List<String>>(emptyList())
         private set
     var connection by mutableStateOf(ConnectionState.Offline)
         private set
@@ -187,9 +206,19 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var agentWidgetsNeedAnotherComputer by mutableStateOf(false)
         private set
 
-    /** Agent widgets → Pair another computer. */
+    /** The pairing screen is open over the app to pair another computer. */
+    var pairingAnother by mutableStateOf(false)
+        private set
+
+    /** Settings → Pair Another Computer, and Agent widgets → Pair another computer. */
     fun pairAnotherComputer() {
-        // Does nothing yet: an entry to pair another computer while paired is being designed.
+        pairingAnother = true
+    }
+
+    /** The pairing screen for another computer closed (back, cancel or done). */
+    fun closePairAnother() {
+        pairingAnother = false
+        linkedOffer = null
     }
 
     /** Debug builds, for screenshots: puts the demo computer's widgets in or out of needing another computer. */
@@ -230,6 +259,17 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The phoneId the running widget sync was made for; read and written on [widgetIo] only. */
     private var widgetSyncFor: String? = null
+
+    /** The last [TransportEvent.WidgetCarrier]; null until the connections said (the demo never does). */
+    private var carrier: TransportEvent.WidgetCarrier? = null
+
+    /**
+     * The computers whose widgets this phone takes: the carrying credential's
+     * first, then those of every other credential that may be on the same
+     * account. Read by the sync on [widgetIo].
+     */
+    @Volatile
+    private var widgetDesktops: List<PairedDesktop> = emptyList()
     private val unsubscribeWidgets = widgetRelay.subscribe { e ->
         viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) }
         // A sign-out the relay did not hear is told now, on the session that carried its token.
@@ -269,6 +309,23 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet. */
     var debugNoKey by mutableStateOf(false)
 
+    /** Debug builds, for screenshots: Settings without the demo's own rows. */
+    var debugHideDemo by mutableStateOf(false)
+
+    /** Debug builds, for screenshots: the demo shows a second paired computer named [name] (not saved, never connected). */
+    fun debugSecondComputer(name: String) {
+        if (!BuildConfig.DEBUG || demo == null || pairings.isEmpty()) return
+        val id = "demo-second"
+        if (pairings.any { c -> c.desktops.any { it.deviceId == id } }) return
+        pairings = pairings + Credential("demo-phone-2", "demo-" + newNonce(), listOf(PairedDesktop(id, name, "", newNonce())))
+    }
+
+    /** Debug builds, for screenshots: Settings says [name] removed this phone. */
+    fun debugRemovedComputer(name: String) {
+        if (!BuildConfig.DEBUG || demo == null) return
+        removedComputers = removedComputers + name
+    }
+
     /** The demo: what the widgets the phone holds take up, in bytes. */
     private var demoHeldBytes by mutableStateOf(0L)
 
@@ -301,16 +358,16 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
         reloadAgentWidgets()
         viewModelScope.launch {
-            val c = withContext(Dispatchers.IO) { store.loadCredential() }
-            if (c != null) {
+            val all = withContext(Dispatchers.IO) { store.loadCredentials() }
+            if (all.isNotEmpty()) {
                 val h = withContext(historyIo) { decodeHistory(store.loadHistory()) }
                 sent = h.sent
                 replies = h.replies
                 statusPending = statusRequests(h.sent)
                 keepHistory = true
-                credential = c
+                pairings = all
                 phase = Phase.Paired
-                transport.connect(c, locale)
+                transport.connect(all, locale)
                 runWidgetSync()
             } else {
                 phase = Phase.Unpaired
@@ -333,20 +390,32 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                     val online = event.state == ConnectionState.Online
                     viewModelScope.launch(widgetIo) { if (online) fake.connect() else fake.disconnect() }
                 }
-                if (event.state == ConnectionState.Online) askStatuses()
-                if (event.state == ConnectionState.Online) sendUnpair()
-                if (event.state == ConnectionState.Online) credential?.let(settingsControl::refresh) else settingsControl.offline()
-                if (event.state != ConnectionState.Online) {
+            }
+            is TransportEvent.PairingState -> {
+                val c = pairings.firstOrNull { it.phoneId == event.phoneId } ?: return
+                val ids = c.desktops.map { it.deviceId }.toSet()
+                if (event.state == ConnectionState.Online) {
+                    askStatuses(ids)
+                    sendUnpair()
+                    settingsControl.refresh(c)
+                } else {
+                    settingsControl.offline(ids)
                     // A fresh connection starts a fresh baseline, so a reconnect never
                     // replays changes that happened while the phone was away.
-                    previous = null
+                    previous = previous?.filterNot { it.deviceId in ids }
                     // Open prompts are sent again once the connection is ready.
-                    prompts = emptyList()
+                    prompts = prompts.filterNot { it.deviceId in ids }
                 }
+            }
+            is TransportEvent.WidgetCarrier -> {
+                carrier = event
+                runWidgetSync()
+                if (event.otherAccountOnly && cloud != null) needsAnotherComputer()
             }
             is TransportEvent.Roster -> {
                 val fresh = diffRosters(previous, event.desktops)
-                previous = event.desktops
+                // A computer whose connection is down is shown offline, never compared.
+                previous = event.desktops.filterNot { it.deviceId in event.offline }
                 roster = event.desktops
                 if (fresh.isNotEmpty()) {
                     events = (fresh.reversed() + events).take(MAX_EVENTS)
@@ -388,17 +457,29 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             is TransportEvent.SettingsView, is TransportEvent.SettingsSetResult, is TransportEvent.SettingsActionResult,
             is TransportEvent.Confirm, is TransportEvent.ConfirmCleared, is TransportEvent.ConfirmAnswerResult,
             -> settingsControl.handle(event)
-            TransportEvent.Revoked -> {
-                revoked = true
-                forget { store.clearCredential() }
+            is TransportEvent.Revoked -> {
+                val gone = pairings.firstOrNull { it.phoneId == event.phoneId } ?: return
+                val left = pairings - gone
+                if (left.isEmpty()) {
+                    // The last one: back to the pairing screen, and the widgets say to pair another computer.
+                    revoked = true
+                    forget {
+                        store.clearCredential()
+                        markNeedsAnotherComputer(agentWidgetStore.directory)
+                        refreshWidgetFaces()
+                    }
+                } else {
+                    removedComputers = withRemovedComputer(removedComputers, gone)
+                    dropPairing(gone, left)
+                }
             }
         }
     }
 
-    /** Once per launch: ask each computer about the messages that were still sending when the app stopped. */
-    private fun askStatuses() {
-        val requests = statusPending
-        statusPending = emptyList()
+    /** Once per launch, as each connection comes up: ask its computers about the messages that were still sending when the app stopped. */
+    private fun askStatuses(deviceIds: Set<String>) {
+        val requests = statusPending.filter { it.first in deviceIds }
+        statusPending = statusPending - requests.toSet()
         for ((deviceId, msgKeys) in requests) {
             val reqId = newNonce()
             statusAsked[reqId] = msgKeys
@@ -449,29 +530,72 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var linkedOffer by mutableStateOf<PairOffer?>(null)
         private set
 
-    /** Same offer as a scan would produce; ignored once paired or when not an offer. */
+    /** Same offer as a scan would produce; ignored when not an offer. Once paired it opens the pairing screen for another computer. */
     fun offerLink(link: String?) {
-        if (link == null || phase == Phase.Paired) return
+        if (link == null) return
         linkedOffer = parseOffer(link) ?: return
+        if (phase == Phase.Paired) pairingAnother = true
     }
 
     fun takeLinkedOffer(): PairOffer? = linkedOffer.also { linkedOffer = null }
 
     suspend fun startPairing(offer: PairOffer): PairSession = transport.pair(offer, keys(), deviceName())
 
+    /**
+     * A computer trusted this phone: its credential joins the others. The same
+     * computer paired again replaces its old credential, which is unpaired.
+     */
     fun paired(c: Credential) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                unpairer.forget(c.desktops.map { it.deviceId })
-                store.saveCredential(c)
+            val added = addPairing(pairings, c)
+            withContext(historyIo) {
+                if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
+                else unpairer.replace(added.replaced, added.credentials, keys(), System.currentTimeMillis(), ::newNonce)
             }
             keepHistory = true
             revoked = false
-            credential = c
+            pairings = added.credentials
             phase = Phase.Paired
-            transport.connect(c, locale)
+            transport.connect(added.credentials, locale)
+            if (added.replaced.isNotEmpty()) sendUnpair()
             runWidgetSync()
         }
+    }
+
+    /**
+     * Unpairs one computer only; the others stay. No screen offers it yet: a
+     * button per computer waits for the user's decision.
+     */
+    fun unpairComputer(deviceId: String) {
+        val step = unpairOneStep(pairings, deviceId)
+        if (step == UnpairOneStep.All) return unpair()
+        val (gone, left) = (step as? UnpairOneStep.One) ?: return
+        dropPairing(gone, left) {
+            unpairer.replace(listOf(gone), left, keys(), System.currentTimeMillis(), ::newNonce)
+            sendUnpair()
+        }
+    }
+
+    /**
+     * A computer removed this phone, or the user unpaired one, and other
+     * computers stay paired: only [gone] goes, with its conversations.
+     * [persist] writes what stays.
+     */
+    private fun dropPairing(gone: Credential, left: List<Credential>, persist: suspend () -> Unit = { store.saveCredentials(left) }) {
+        val ids = gone.desktops.map { it.deviceId }.toSet()
+        pairings = left
+        settingsControl.forget(gone)
+        statusPending = statusPending.filterNot { it.first in ids }
+        prompts = prompts.filterNot { it.deviceId in ids }
+        previous = previous?.filterNot { it.deviceId in ids }
+        sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
+        replies = replies.filterNot { it.deviceId in ids }
+        viewModelScope.launch {
+            withContext(historyIo) { persist() }
+            saveHistory()
+        }
+        transport.connect(left, locale)
+        runWidgetSync()
     }
 
     /**
@@ -479,8 +603,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      * Cloud: with K it catches up, without it asks a paired computer for one.
      */
     private fun runWidgetSync() {
-        val c = credential
+        // Until the connections say which one carries it (and always for the demo), the first credential.
+        val choice = carrier
+        val c = if (choice == null) credential else pairings.firstOrNull { it.phoneId == choice.phoneId }
+        val pinned = if (choice == null) pairings.take(1) else pairings.filter { it.phoneId in choice.pinned }
+        widgetDesktops = pairedDesktops(listOfNotNull(c) + pinned)
         val signedIn = cloud != null
+        // Phase 2 hooks in here: a carrier that only went offline hands over to the next one, and a newly
+        // paired computer of the same account syncs with reset:true.
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
             if (c == null || !signedIn) {
@@ -494,11 +624,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 AgentWidgetSync(
                     agentWidgetStore,
                     c.phoneId,
-                    { c.desktops },
+                    { widgetDesktops },
                     k::sign,
                     store::loadWidgetKey,
                     store::saveWidgetKey,
                     store::loadOrCreateWidgetExchangeKey,
+                    dropKey = store::clearWidgetContentKey,
                 ),
             )
             widgetSyncFor = c.phoneId
@@ -513,10 +644,34 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The user unpaired: every computer is told, and nothing of the pairing stays but those frames until sent. */
     fun unpair() {
-        val c = credential ?: return
+        val all = pairings.takeIf { it.isNotEmpty() } ?: return
         forget {
-            unpairer.begin(c, keys(), System.currentTimeMillis(), ::newNonce)
+            unpairer.beginAll(all, keys(), System.currentTimeMillis(), ::newNonce)
             sendUnpair()
+        }
+    }
+
+    /**
+     * Needs to pair another computer, with no sync to take a grant: the last
+     * credential ended, or none is on the signed-in account. K goes and the
+     * placed widgets show the notice.
+     */
+    private fun needsAnotherComputer() {
+        viewModelScope.launch {
+            val changed = withContext(widgetIo) {
+                widgetControl.stop()
+                widgetSyncFor = null
+                markNeedsAnotherComputer(agentWidgetStore.directory).also { if (it) store.clearWidgetContentKey() }
+            }
+            if (changed) refreshWidgetFaces()
+        }
+    }
+
+    /** The widgets page and the placed widgets read their face again. */
+    private fun refreshWidgetFaces() {
+        main.post {
+            reloadAgentWidgets()
+            refreshAgentWidgets(getApplication())
         }
     }
 
@@ -530,7 +685,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             previous = null
             statusPending = emptyList()
             statusAsked.clear()
-            credential = null
+            pairings = emptyList()
+            removedComputers = emptyList()
+            carrier = null
+            pairingAnother = false
             roster = emptyList()
             events = emptyList()
             latest = null
@@ -578,7 +736,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         val tag = helloLocale(value)
         if (tag == locale) return
         locale = tag
-        credential?.let { transport.connect(it, tag) }
+        if (pairings.isNotEmpty()) transport.connect(pairings, tag)
     }
 
     fun setSetting(deviceId: String, id: String, rowId: String, valueJson: String, noteKey: String) {
@@ -638,6 +796,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private fun cloudChanged() {
         val signedOut = cloud != null && cloudAccount.credential == null
         cloud = cloudAccount.credential
+        (transport as? ServerTransport)?.accountChanged()
         runWidgetSync()
         if (signedOut) {
             reloadAgentWidgets()
@@ -695,4 +854,21 @@ internal fun demoWidgetSync(status: WidgetSyncStatus, held: Long, heldBytes: Lon
     }
     if (noKey) s = s.copy(problems = s.problems + WidgetSyncProblem.NoKeyFromAccount)
     return s
+}
+
+/** One notice per computer that removed this phone, in the order they did. */
+internal fun withRemovedComputer(names: List<String>, gone: Credential): List<String> =
+    names + gone.desktops.map { it.deviceName }.filterNot { it in names }
+
+/** What unpairing one computer does: only its credential, or, for the last one, the full unpair. */
+internal sealed interface UnpairOneStep {
+    data object None : UnpairOneStep
+    data object All : UnpairOneStep
+    data class One(val gone: Credential, val left: List<Credential>) : UnpairOneStep
+}
+
+internal fun unpairOneStep(pairings: List<Credential>, deviceId: String): UnpairOneStep {
+    val gone = credentialFor(pairings, deviceId) ?: return UnpairOneStep.None
+    val left = pairings - gone
+    return if (left.isEmpty()) UnpairOneStep.All else UnpairOneStep.One(gone, left)
 }

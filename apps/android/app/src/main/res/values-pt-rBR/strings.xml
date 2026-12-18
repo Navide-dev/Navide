@@ -19,6 +19,10 @@
     <string name="pairing_digitsField">6 dígitos</string>
     <string name="pairing_codeMismatch">Os dígitos não batem com os do seu computador. Pareie de novo.</string>
     <string name="pairing_done">Pareado com %1$s</string>
+    <string name="pairing_anotherTitle">Parear outro computador</string>
+    <string name="pairing_keepsOthers">Os computadores já pareados continuam pareados.</string>
+    <string name="pairing_doneKeepsOthers">Seus outros computadores continuam pareados. Você pode vê-los em Configurações.</string>
+    <string name="pairing_finish">Concluído</string>
     <string name="pairing_tryAgain">Tentar de novo</string>
     <string name="pairing_error_rate_limited">Tentativas demais. Aguarde alguns minutos e tente de novo.</string>
     <string name="pairing_error_invalid_code">Este código de pareamento não é válido. Crie um novo no seu computador.</string>
@@ -27,6 +31,7 @@
     <string name="pairing_error_bad_approval">A confirmação não veio do computador que você escaneou. Pareie de novo.</string>
     <string name="pairing_error_network">Não foi possível acessar o servidor. Verifique sua conexão e tente de novo.</string>
     <string name="pairing_error_desktop_offline">Seu computador está offline agora. Abra o Navide nele e tente de novo.</string>
+    <string name="pairing_error_phone_limit">Esta conta tem celulares pareados demais. No seu computador, em Conta → App móvel, remova um celular que você não usa mais e tente de novo.</string>
     <string name="pairing_error_timed_out">O pareamento expirou. Escaneie o código de novo.</string>
     <string name="panes_empty">Nenhum pane aberto nos seus computadores.</string>
     <string name="panes_state_busy">Trabalhando</string>
@@ -46,7 +51,15 @@
     <string name="notifications_openWhileRunning">As notificações aparecem enquanto o app está aberto.</string>
     <string name="settings_pairedWith">Computadores pareados</string>
     <string name="settings_unpair">Desfazer pareamento deste celular</string>
+    <string name="settings_unpairAll">Desfazer pareamento deste celular com todos os computadores</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">Desfazer pareamento</string>
+    <string name="settings_unpairOne_confirmTitle">Desfazer pareamento com %1$s?</string>
+    <string name="settings_unpairOne_confirmMessage">Este celular não verá mais os agentes deste computador nem receberá as notificações dele. Os outros computadores pareados continuam pareados.</string>
+    <string name="settings_unpairOne_confirm">Desfazer pareamento</string>
+    <string name="settings_pairAnother">+ Parear outro computador</string>
     <string name="settings_revoked">Este celular foi removido no seu computador. Pareie de novo para continuar.</string>
+    <string name="settings_revokedOne">Este celular foi removido em %1$s.</string>
     <string name="settings_demoRevoke">Simular remoção (demo)</string>
     <string name="settings_demoMode">Modo demo: mostrando panes fictícios, não seus computadores.</string>
     <string name="settings_version">Versão %1$s</string>

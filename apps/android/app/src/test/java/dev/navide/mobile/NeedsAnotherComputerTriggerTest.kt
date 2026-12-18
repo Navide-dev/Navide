@@ -1,0 +1,135 @@
+package dev.navide.mobile
+
+import dev.navide.mobile.crypto.toBase64Url
+import dev.navide.mobile.identity.PhoneKeys
+import dev.navide.mobile.widgets.AgentWidgetStore
+import dev.navide.mobile.widgets.AgentWidgetSync
+import dev.navide.mobile.widgets.HomeWidgetFace
+import dev.navide.mobile.widgets.WidgetKeyRecord
+import dev.navide.mobile.widgets.WidgetResyncStatus
+import dev.navide.mobile.widgets.homeWidgetFace
+import dev.navide.mobile.widgets.markNeedsAnotherComputer
+import dev.navide.mobile.widgets.x25519Public
+import java.io.File
+import java.nio.file.Files
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** protocol.md "needs to pair another computer": when the phone enters it, and how it ends. */
+class NeedsAnotherComputerTriggerTest {
+    private val dir: File = Files.createTempDirectory("needs-another").toFile()
+    private val phone = PhoneKeys(randomBytes(32))
+    private val exchange = X25519PrivateKeyParameters(testRandom).encoded
+    private val xpub = toBase64Url(x25519Public(exchange))
+
+    /** The computer this phone paired with (pinned), at epoch 1. */
+    private val computer = FakeComputer()
+
+    /** The account signing key after a rotation that removed computers. */
+    private val newAccount = PhoneKeys(randomBytes(32))
+    private var keyDropped = false
+
+    @After
+    fun tearDown() {
+        dir.deleteRecursively()
+    }
+
+    private fun sync(key: WidgetKeyRecord? = computer.record) = AgentWidgetSync(
+        AgentWidgetStore(dir),
+        phoneId = "phone-1",
+        desktops = { listOf(computer.desktop) },
+        sign = phone::sign,
+        loadKey = { key },
+        saveKey = {},
+        exchangeKey = { exchange },
+        dropKey = { keyDropped = true },
+    )
+
+    /** A computer this phone never paired with, at epoch 2 under [account]. */
+    private fun stranger(deviceId: String = "dev-9", account: PhoneKeys = newAccount) = FakeComputer(deviceId, account).follow(computer).rotate()
+
+    private fun enters(grant: JsonObject): Boolean {
+        val s = sync()
+        assertEquals(1L, s.epoch)
+        s.handle(grant)
+        return s.needsAnotherComputer
+    }
+
+    @Test
+    fun aHigherGrantUnderANewAccountKeyFromAnUnpinnedSignerEntersIt() {
+        val s = sync()
+        assertTrue(s.handle(stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount)).isEmpty())
+        assertTrue(s.needsAnotherComputer)
+        assertEquals(0L, s.epoch)
+        assertTrue(keyDropped)
+        assertTrue(WidgetResyncStatus(dir, { null }).needsAnotherComputer)
+    }
+
+    @Test
+    fun aGrantNotForAHigherEpochDoesNotEnterIt() {
+        val old = FakeComputer("dev-9", newAccount).follow(computer)
+        assertFalse(enters(old.rotationGrant(xpub, "phone-1", certifyWith = newAccount)))
+    }
+
+    @Test
+    fun aGrantUnderTheAccountKeyHeldDoesNotEnterIt() {
+        assertFalse(enters(stranger(account = computer.account).rotationGrant(xpub, "phone-1")))
+    }
+
+    @Test
+    fun aGrantAPinnedComputerSignedDoesNotEnterIt() {
+        val pinned = FakeComputer(computer.deviceId, computer.account).follow(computer).rotate()
+        val grant = pinned.rotationGrant(
+            xpub,
+            "phone-1",
+            signWith = computer.signer,
+            certifyWith = newAccount,
+            certifiedKey = computer.signer.publicKey,
+            accountSignPub = newAccount.publicKey,
+        )
+        assertFalse(enters(grant))
+    }
+
+    @Test
+    fun aGrantNamingAPinnedComputerItWasNotSignedByStillEntersIt() {
+        // The relay fills in deviceId and passes grantBy on unchecked: only the signatures count.
+        val forged = stranger(deviceId = computer.deviceId).rotationGrant(
+            xpub,
+            "phone-1",
+            certifyWith = newAccount,
+            certifiedDevice = computer.deviceId,
+            certifiedKey = computer.desktop.signingKey,
+        )
+        assertEquals(computer.deviceId, (forged["deviceId"] as JsonPrimitive).content)
+        assertTrue(enters(forged))
+    }
+
+    @Test
+    fun takingAnotherComputersKeyEndsIt() {
+        val s = sync()
+        s.handle(stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount))
+        assertTrue(s.needsAnotherComputer)
+        // A newly paired computer answers the key request.
+        val request = s.start().single()
+        computer.rotate()
+        s.handle(computer.grant(request, "phone-1"))
+        assertFalse(s.needsAnotherComputer)
+        assertFalse(WidgetResyncStatus(dir, { null }).needsAnotherComputer)
+    }
+
+    @Test
+    fun withNoSyncRunningTheMarkIsSavedOnceAndPlacedWidgetsShowTheNotice() {
+        val store = AgentWidgetStore(dir)
+        assertTrue(markNeedsAnotherComputer(dir))
+        assertFalse(markNeedsAnotherComputer(dir))
+        assertEquals(HomeWidgetFace.NeedsAnotherComputer, homeWidgetFace(store, 7, WidgetResyncStatus(dir, { null })))
+        assertNull(sync(null).state.dataKey)
+    }
+}

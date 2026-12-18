@@ -152,7 +152,7 @@ class AgentWidgetDebugActivity : ComponentActivity() {
     private fun seed(dir: File) {
         val store = agentWidgetStore(this)
         store.held().forEach { store.remove(it.id) }
-        val by = SecureStore(this).loadCredential()?.desktops?.firstOrNull()?.deviceId
+        val by = SecureStore(this).loadCredentials().firstOrNull()?.desktops?.firstOrNull()?.deviceId
         val now = System.currentTimeMillis()
         val ago = listOf(3L, 12L, 40L, 58L, 120L)
         (dir.listFiles() ?: emptyArray()).filter { it.name.endsWith(".json") }.sortedBy { it.name }.forEachIndexed { i, f ->

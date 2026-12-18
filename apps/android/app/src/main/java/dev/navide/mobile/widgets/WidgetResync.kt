@@ -49,6 +49,21 @@ class WidgetResyncStatus(
     val needsAnotherComputer: Boolean get() = state()?.needsAnotherComputer == true
 }
 
+/**
+ * Enters "needs to pair another computer" while no sync runs (the last
+ * credential ended, or none is on the signed-in account): kept in the saved
+ * state with the sealed values dropped. Returns whether it changed.
+ */
+fun markNeedsAnotherComputer(directory: File): Boolean {
+    val json = Json { ignoreUnknownKeys = true }
+    val file = File(directory, WIDGET_SYNC_STATE)
+    val state = runCatching { json.decodeFromString(WidgetSyncState.serializer(), file.readText()) }.getOrDefault(WidgetSyncState())
+    if (state.needsAnotherComputer) return false
+    directory.mkdirs()
+    file.writeText(json.encodeToString(WidgetSyncState.serializer(), state.copy(needsAnotherComputer = true, values = emptyMap(), dataKey = null)))
+    return true
+}
+
 /** What a home-screen agent widget shows. */
 sealed interface HomeWidgetFace {
     /** The widgets need to sync again: a notice in place of the content. */

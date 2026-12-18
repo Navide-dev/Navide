@@ -20,6 +20,10 @@
     <string name="pairing_digitsField">6 位數字</string>
     <string name="pairing_codeMismatch">數字和電腦上的不一樣，請重新配對。</string>
     <string name="pairing_done">已和 %1$s 配對</string>
+    <string name="pairing_anotherTitle">配對另一台電腦</string>
+    <string name="pairing_keepsOthers">已配對的電腦都會保留。</string>
+    <string name="pairing_doneKeepsOthers">原本配對的電腦也都保留，可以在「設定」查看。</string>
+    <string name="pairing_finish">完成</string>
     <string name="pairing_tryAgain">再試一次</string>
     <string name="pairing_error_rate_limited">嘗試太多次，請稍後再試。</string>
     <string name="pairing_error_invalid_code">這組配對碼無效，請在電腦上重新產生。</string>
@@ -28,6 +32,7 @@
     <string name="pairing_error_bad_approval">確認訊息不是來自你掃描的那台電腦，請重新配對。</string>
     <string name="pairing_error_network">連不上伺服器，請檢查網路後再試。</string>
     <string name="pairing_error_desktop_offline">電腦目前離線，請在電腦上打開 Navide 後再試一次。</string>
+    <string name="pairing_error_phone_limit">這個帳號已配對太多手機。請先在電腦上的「帳號 → 行動 App」移除不用的手機，再試一次。</string>
     <string name="pairing_error_timed_out">配對逾時，請重新掃碼。</string>
     <string name="panes_empty">你的電腦目前沒有開啟的分格。</string>
     <string name="panes_state_busy">工作中</string>
@@ -47,7 +52,15 @@
     <string name="notifications_openWhileRunning">App 開著時會顯示通知。</string>
     <string name="settings_pairedWith">已配對的電腦</string>
     <string name="settings_unpair">解除這台手機的配對</string>
+    <string name="settings_unpairAll">解除這台手機的所有配對</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">解除配對</string>
+    <string name="settings_unpairOne_confirmTitle">解除與「%1$s」的配對？</string>
+    <string name="settings_unpairOne_confirmMessage">這支手機將看不到這台電腦上的 Agent，也收不到它的通知。其他電腦的配對會保留。</string>
+    <string name="settings_unpairOne_confirm">解除配對</string>
+    <string name="settings_pairAnother">＋ 配對另一台電腦</string>
     <string name="settings_revoked">這台手機已在電腦上被移除，重新配對後就能繼續使用。</string>
+    <string name="settings_revokedOne">「%1$s」已移除這支手機。</string>
     <string name="settings_demoRevoke">模擬被移除（示範）</string>
     <string name="settings_demoMode">示範模式：顯示的是虛構的分格，不是你的電腦。</string>
     <string name="settings_version">版本 %1$s</string>

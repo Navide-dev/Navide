@@ -27,6 +27,13 @@ import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
  * issued and its conversations — is encrypted with an AES-GCM key that lives in Android Keystore and
  * never leaves the device. App data is excluded from backup and transfer.
  */
+private val pairingsJson = Json { ignoreUnknownKeys = true }
+
+/** Unreadable data is no credential. */
+fun decodePairings(raw: String): List<Credential> = runCatching { pairingsJson.decodeFromString<StoredPairings>(raw).all }.getOrDefault(emptyList())
+
+fun encodePairings(stored: StoredPairings): String = pairingsJson.encodeToString(stored)
+
 class SecureStore(context: Context) : UnpairStore, CloudStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val random = SecureRandom()
@@ -38,17 +45,16 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         return PhoneKeys(secret)
     }
 
-    fun loadCredential(): Credential? {
-        val raw = read(CREDENTIAL) ?: return null
-        return try {
-            Json.decodeFromString<Credential>(raw.toString(Charsets.UTF_8))
-        } catch (_: Exception) {
-            null
-        }
+    /** Every credential, first one first; empty when none or unreadable. One stored without `pairings` reads as one. */
+    fun loadCredentials(): List<Credential> {
+        val raw = read(CREDENTIAL) ?: return emptyList()
+        return decodePairings(raw.toString(Charsets.UTF_8))
     }
 
-    fun saveCredential(credential: Credential) {
-        write(CREDENTIAL, Json.encodeToString(credential).toByteArray(Charsets.UTF_8))
+    /** An empty list deletes the item. */
+    fun saveCredentials(credentials: List<Credential>) {
+        val stored = StoredPairings.of(credentials)
+        if (stored == null) prefs.edit().remove(CREDENTIAL).commit() else write(CREDENTIAL, encodePairings(stored).toByteArray(Charsets.UTF_8))
     }
 
     /** The conversations kept on this phone, as JSON; null when none or unreadable. */
@@ -83,6 +89,11 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
     fun clearCredential() {
         prefs.edit().remove(CREDENTIAL).remove(HISTORY).withoutWidgetKeys().commit()
+    }
+
+    /** Needs to pair another computer: K with its epoch goes; the X25519 widget key stays. */
+    fun clearWidgetContentKey() {
+        prefs.edit().remove(WIDGET_KEY).commit()
     }
 
     /** After signing out of Navide Cloud or deleting the account: K with its epoch and the X25519 widget key go. */
@@ -124,6 +135,14 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     override fun replacePairing(pending: List<PendingUnpair>) {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
             .remove(CREDENTIAL).remove(HISTORY).withoutWidgetKeys().commit()
+    }
+
+    /** In one write: the credentials left and the pending unpair records. */
+    override fun keepPairings(credentials: List<Credential>, pending: List<PendingUnpair>) {
+        val stored = StoredPairings.of(credentials)
+        prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8))).apply {
+            if (stored == null) remove(CREDENTIAL) else putString(CREDENTIAL, seal(encodePairings(stored).toByteArray(Charsets.UTF_8)))
+        }.commit()
     }
 
     override fun loadPendingUnpairs(): List<PendingUnpair> = decodePendingUnpairs(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))

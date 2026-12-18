@@ -19,6 +19,10 @@
     <string name="pairing_digitsField">6 цифр</string>
     <string name="pairing_codeMismatch">Цифры не совпадают с компьютером. Свяжите заново.</string>
     <string name="pairing_done">Связано с %1$s</string>
+    <string name="pairing_anotherTitle">Связать другой компьютер</string>
+    <string name="pairing_keepsOthers">Уже связанные компьютеры останутся связанными.</string>
+    <string name="pairing_doneKeepsOthers">Другие компьютеры остаются связанными. Их можно посмотреть в «Настройках».</string>
+    <string name="pairing_finish">Готово</string>
     <string name="pairing_tryAgain">Повторить</string>
     <string name="pairing_error_rate_limited">Слишком много попыток. Подождите несколько минут и повторите.</string>
     <string name="pairing_error_invalid_code">Этот код связывания недействителен. Создайте новый на компьютере.</string>
@@ -27,6 +31,7 @@
     <string name="pairing_error_bad_approval">Подтверждение пришло не с того компьютера, код которого вы сканировали. Свяжите заново.</string>
     <string name="pairing_error_network">Не удалось связаться с сервером. Проверьте подключение и повторите.</string>
     <string name="pairing_error_desktop_offline">Компьютер сейчас не в сети. Откройте на нём Navide и повторите.</string>
+    <string name="pairing_error_phone_limit">К этому аккаунту привязано слишком много телефонов. На компьютере в «Аккаунт → Мобильное приложение» удалите телефон, которым больше не пользуетесь, и повторите.</string>
     <string name="pairing_error_timed_out">Время связывания истекло. Отсканируйте код ещё раз.</string>
     <string name="panes_empty">На ваших компьютерах нет открытых панелей.</string>
     <string name="panes_state_busy">Работает</string>
@@ -46,7 +51,15 @@
     <string name="notifications_openWhileRunning">Уведомления приходят, пока приложение открыто.</string>
     <string name="settings_pairedWith">Связанные компьютеры</string>
     <string name="settings_unpair">Отвязать этот телефон</string>
+    <string name="settings_unpairAll">Отвязать этот телефон от всех компьютеров</string>
+    <!-- PLACEHOLDER: pending review -->
+    <string name="settings_unpairOne">Отвязать</string>
+    <string name="settings_unpairOne_confirmTitle">Отвязать от компьютера %1$s?</string>
+    <string name="settings_unpairOne_confirmMessage">Этот телефон больше не будет видеть агентов этого компьютера и получать его уведомления. Другие связанные компьютеры останутся связанными.</string>
+    <string name="settings_unpairOne_confirm">Отвязать</string>
+    <string name="settings_pairAnother">+ Связать другой компьютер</string>
     <string name="settings_revoked">Этот телефон удалён на компьютере. Чтобы продолжить, свяжите его заново.</string>
+    <string name="settings_revokedOne">Этот телефон удалён на компьютере %1$s.</string>
     <string name="settings_demoRevoke">Имитировать удаление (демо)</string>
     <string name="settings_demoMode">Демо-режим: показаны вымышленные панели, а не ваши компьютеры.</string>
     <string name="settings_version">Версия %1$s</string>
