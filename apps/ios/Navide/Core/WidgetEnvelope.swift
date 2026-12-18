@@ -444,11 +444,12 @@ final class AgentWidgetSync {
                 return [syncFrame()] + (newer ? fetchFrame().map { [$0] } ?? [] : [])
             }
             if let r = resetting {
+                // Caught up from scratch with K in hand: the widgets no longer wait for another computer.
+                // Cleared before dropAllBut, whose changed() redraws them.
+                if key != nil { store.saveNeedsAnotherComputer(false) }
                 dropAllBut(wids: r.wids, kids: r.kids)
                 resetting = nil
                 state.resetNext = nil
-                // Caught up from scratch with K in hand: the widgets no longer wait for another computer.
-                if key != nil { store.saveNeedsAnotherComputer(false) }
             }
             save()
             return newer ? fetchFrame().map { [$0] } ?? [] : []
