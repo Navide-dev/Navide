@@ -1504,8 +1504,11 @@ A phone whose pinned computers are all in `removed` cannot take
 state as soon as one of these holds:
 
 1. it gets a grant whose `ke` is higher than the one it holds, whose
-   `accountSignPub` differs from the one it holds, and that no computer it
-   pinned signed (the grant carries no `removed` list, so this is how the
+   `accountSignPub` differs from the one it holds, and whose `sig` (and
+   `grantBy.sig`, if present) verifies under none of the signing keys it
+   pinned; the frame's `deviceId` and `grantBy.deviceId` are filled in or
+   passed on by the relay and prove nothing alone (the grant carries no
+   `removed` list, so this is how the
    phone tells it was left out of a removal rotation). Taking
    `accountSignPub'` from a pinned computer's grant is not implemented yet;
    until it is, the phone checks only these three points;
