@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -101,6 +102,8 @@ fun PaneScreen(
     onBack: () -> Unit,
     /** The in-app banner, shown under the header so it never covers the back button. */
     banner: (@Composable () -> Unit)? = null,
+    /** The computer's Navide is too old: the pane can be read, but nothing is sent to it. */
+    tooOld: Boolean = false,
 ) {
     val c = colors
     var text by rememberSaveable { mutableStateOf("") }
@@ -115,7 +118,7 @@ fun PaneScreen(
     val state = pane?.let(::paneState) ?: PaneState.Offline
     val busy = state == PaneState.Busy
     val tooLong = textTooLong(text)
-    val canSend = pane != null && connection == ConnectionState.Online && state != PaneState.Offline && text.isNotBlank() && !tooLong
+    val canSend = pane != null && !tooOld && connection == ConnectionState.Online && state != PaneState.Offline && text.isNotBlank() && !tooLong
 
     Column(Modifier.fillMaxSize()) {
         ConnectionBanner(connection)
@@ -144,7 +147,7 @@ fun PaneScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(prompts, key = { "prompt:${it.promptId}" }) { p ->
-                    PromptCard(p, answers[p.promptId]) { onAnswer(p, it) }
+                    PromptCard(p, answers[p.promptId], locked = tooOld) { onAnswer(p, it) }
                 }
                 items(closed, key = { "closed:${it.promptId}" }) { p ->
                     Column(Modifier.fillMaxWidth().card(c).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -193,8 +196,9 @@ fun PaneScreen(
 
         HorizontalDivider(color = c.border)
         Column(Modifier.fillMaxWidth().background(c.card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (tooOld) Text(stringResource(R.string.pane_desktopTooOld, deviceName), color = c.muted, fontSize = 13.sp)
             if (pane != null && state == PaneState.Offline) Text(stringResource(R.string.pane_offline), color = c.muted, fontSize = 13.sp)
-            if (busy) {
+            if (busy && !tooOld) {
                 Text(stringResource(R.string.pane_busyHint), color = c.muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (m in DispatchMode.entries) {
@@ -218,7 +222,7 @@ fun PaneScreen(
             }
             if (tooLong) Text(stringResource(R.string.pane_tooLong), color = c.danger, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                NavTextField(text, { text = it }, stringResource(R.string.pane_placeholder), Modifier.weight(1f), singleLine = false)
+                NavTextField(text, { text = it }, stringResource(R.string.pane_placeholder), Modifier.weight(1f).alpha(if (tooOld) 0.5f else 1f), enabled = !tooOld, singleLine = false)
                 SmallButton(stringResource(R.string.pane_send), {
                     if (canSend) {
                         onSend(text, if (busy) mode else DispatchMode.Queue)

@@ -1,6 +1,10 @@
 package dev.navide.mobile.pairing
 
+import dev.navide.mobile.connection.PairError
+import dev.navide.mobile.connection.PairErrorCode
 import dev.navide.mobile.connection.millis
+import dev.navide.mobile.connection.mobileProtocol
+import dev.navide.mobile.connection.protocolTooOld
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.verify
@@ -32,4 +36,14 @@ fun acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, f: Js
         token = token,
         desktops = listOf(PairedDesktop(offer.desktopId, f["deviceName"].str() ?: offer.desktopId, offer.desktopKey, f["pairingId"].str().orEmpty())),
     )
+}
+
+/**
+ * [acceptApproval], then the version check: an approval from a computer whose
+ * Navide is too old is refused like a bad one, and its token is dropped.
+ */
+fun checkApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, f: JsonObject, now: Long): Credential {
+    val c = acceptApproval(offer, phoneKey, phoneNonce, f, now) ?: throw PairError(PairErrorCode.BadApproval)
+    if (protocolTooOld(f["mobileProtocol"].mobileProtocol())) throw PairError(PairErrorCode.DesktopTooOld)
+    return c
 }

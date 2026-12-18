@@ -222,4 +222,9 @@
     <string name="cloud_delete_footer">Tài khoản Navide Cloud này và dữ liệu trên đám mây (bao gồm tiện ích agent) sẽ bị xóa vĩnh viễn, không thể khôi phục. Mọi máy tính và điện thoại đã đăng nhập sẽ bị đăng xuất.</string>
     <string name="cloud_delete_button">Xóa vĩnh viễn tài khoản</string>
     <string name="agentWidgets_signedOut">Đăng nhập Navide Cloud để xem tại đây các tiện ích do agent trên máy tính tạo.</string>
+    <string name="desktopTooOld_title">Hãy cập nhật Navide trên máy tính</string>
+    <string name="desktopTooOld_body">Navide trên “%1$s” đã quá cũ, cần bản %2$s trở lên. Trước khi cập nhật, bạn vẫn xem được các pane nhưng không gửi tin nhắn hay phản hồi được.</string>
+    <string name="pane_desktopTooOld">Sau khi cập nhật Navide trên “%1$s”, bạn có thể gửi tin nhắn và phản hồi tại đây.</string>
+    <string name="pairing_error_desktop_too_old">Điện thoại này cần Navide %1$s trở lên trên máy tính. Hãy cập nhật Navide trên máy tính lên bản mới nhất rồi quét lại mã.</string>
+    <string name="desktopTooOld_settings">Sau khi cập nhật Navide trên máy tính, bạn có thể dùng lại phần cài đặt máy tính.</string>
 </resources>

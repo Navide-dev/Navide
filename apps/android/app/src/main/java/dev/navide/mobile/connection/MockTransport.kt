@@ -171,6 +171,10 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     private val answered = HashSet<String>()
     private var deviceId = "mock-desktop"
 
+    /** What the demo computer reports as its `mobileProtocol`; debug builds set it lower or null for screenshots. */
+    @Volatile
+    var desktopProtocol: Int? = MIN_MOBILE_PROTOCOL
+
     override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
 
     override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession {
@@ -186,9 +190,14 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             when (offer.code) {
                 "rejected" -> approved.completeExceptionally(PairError(PairErrorCode.Rejected))
                 "timed-out" -> approved.completeExceptionally(PairError(PairErrorCode.TimedOut))
-                else -> approved.complete(
-                    Credential(MOCK_PHONE, "mock", listOf(PairedDesktop(offer.desktopId, DEMO_COMPUTER, offer.desktopKey, newNonce()))),
-                )
+                // The real relay adds the computer's mobileProtocol to the approval; too old is refused.
+                else -> if (protocolTooOld(desktopProtocol)) {
+                    approved.completeExceptionally(PairError(PairErrorCode.DesktopTooOld))
+                } else {
+                    approved.complete(
+                        Credential(MOCK_PHONE, "mock", listOf(PairedDesktop(offer.desktopId, DEMO_COMPUTER, offer.desktopKey, newNonce()))),
+                    )
+                }
             }
         }
         return PairSession(
@@ -253,7 +262,8 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     private fun publish() {
         val panes = scriptAt(step).map(::withPrompt)
         step++
-        emitter.emit(TransportEvent.Roster(listOf(DesktopRoster(deviceId, DEMO_COMPUTER, panes))))
+        val protocol = desktopProtocol
+        emitter.emit(TransportEvent.Roster(listOf(DesktopRoster(deviceId, DEMO_COMPUTER, panes, if (protocol == null) null else MIN_DESKTOP_VERSION, protocol))))
     }
 
     /** Keeps a pane waiting while its prompt is open, and opens one when the script parks it. */

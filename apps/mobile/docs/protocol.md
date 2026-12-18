@@ -111,6 +111,82 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   its next connection, then deletes those too; the app shows the computer as
   removed meanwhile.
 
+## Version handshake
+
+The phone apps (iOS and Android, one shared version from 1.0.0) ship on their
+own schedule; the computer side ships with desktop Navide. Compatibility is
+decided by one integer, never by comparing version strings.
+
+- `mobileProtocol`: an integer the computer side raises whenever a phone
+  needs something new from it. The first value is `1`, shipped with desktop
+  Navide 0.2.59. It is not this document's "v1"/"v2", which name feature sets.
+- `navideVersion`: the desktop Navide version, e.g. `"0.2.59"`. Shown to the
+  user only; never compared. It is the `clientVersion` the computer already
+  sends in `auth.hello`, under the name the phone sees.
+
+Where they travel:
+
+- The computer: `auth.hello` keeps its `clientVersion` (sent since 0.2.20;
+  the relay keeps the last value when a later hello lacks it) and adds
+  `mobileProtocol`, an integer 1–1000. A malformed value counts as absent
+  (dropped, the connection is not refused). Unlike `clientVersion`, a hello
+  without `mobileProtocol` clears the stored value: a computer moved back to
+  a version before 0.2.59 must not still look like it supports 1, and every
+  version that knows the field sends it on every hello.
+- Session: the relay builds `mobile.roster` itself and adds both, when it has
+  them, to each computer's entry:
+  `desktops:[{deviceId, deviceName, navideVersion?, mobileProtocol?, panes}]`.
+  The computer sends nothing new for this.
+- Pairing: the relay builds `mobile.pair.approved` itself and adds the
+  approving computer's `navideVersion` and `mobileProtocol` the same way.
+  Neither is covered by `signature`: a relay that changes them can only make
+  the phone show or hide the notice below, nothing more.
+- The phone: `mobile.hello` may carry `appVersion` (e.g. `"1.0.0"`, checked
+  like `clientVersion`) and `mobileProtocol` (the value it was built for,
+  checked as above); malformed values are dropped. The relay stores them for
+  the phone and tells its computers with
+  `{type:"mobile.phone.version", phoneId, appVersion?, mobileProtocol?}` when
+  the phone connects and when the values change, and again for each online
+  phone when a computer reconnects (as for `mobile.phone.locale`). Each row of
+  `mobile.devices.list` also carries the phone's last `appVersion` and
+  `mobileProtocol`, so a computer can show them while the phone is offline.
+  This is for display only: computers never refuse an older phone.
+
+How the phone compares:
+
+- Each app build has a constant `MIN_MOBILE_PROTOCOL` (1 for app 1.0.0) and
+  the desktop version that first shipped it (`"0.2.59"`), for the notice
+  text only.
+- A computer is too old when its `mobileProtocol` is missing or lower than
+  `MIN_MOBILE_PROTOCOL`. Missing counts as too old: every desktop before
+  0.2.59 lacks the field, and app 1.0.0 needs what 0.2.59 brings. The one
+  exception is a computer that is offline in the roster (status
+  `disconnected`) with no `mobileProtocol`: the relay may simply not have
+  seen it since it learned the field, so the phone shows it as offline only
+  and decides when it next comes online. The relay keeps the stored value
+  across restarts.
+- A higher value than the phone knows is fine: the computer side stays
+  compatible with every `mobileProtocol` it ever shipped.
+- At pairing, a too-old computer's approval is not stored: the phone sends
+  nothing more, discards `token`, and tells the user to update Navide on the
+  computer and scan again.
+- In a session, a too-old computer stays paired and the phone shows, for
+  that computer only, that it needs an update. Until then the phone does not
+  send it work, prompt answers, setting changes or share-link requests.
+  This takes nothing away: desktops before 0.2.59 have no code that handles
+  these frames, so they would fail silently; the phone says so plainly
+  instead.
+  Viewing goes on as before (roster, pane status), and removing the computer
+  (`mobile.unpair`) always works, so an old computer can still be removed.
+  Agent widgets are not affected: they come through the phone's Navide Cloud
+  account, not through that computer.
+- The phone decides again on every `mobile.pair.approved` and every
+  `mobile.roster`; once a roster shows a `mobileProtocol` high enough, the
+  notice goes away by itself. A pairing refused as too old is not retried:
+  the user scans again after updating.
+- The notice says what to do ("Update Navide on your computer", naming the
+  minimum desktop version), never the field names or numbers above.
+
 ## v2 (in progress)
 
 All times are integer milliseconds since the epoch. All frames below need a
@@ -943,6 +1019,13 @@ pending logout; on its next connection it sends `mobile.hello` with that
 `accountToken`, then `mobile.account.logout`, and deletes the token after
 `mobile.account.loggedOut` or `signed_out`.
 
+Signing in again on the same connection needs no new `mobile.hello`: after
+`mobile.account.login` the connection is signed in, and `status`, `logout` and
+`delete` work at once. If the phone signed out and back in to the same
+account, it is still leaving, so widget frames get `signed_out` until a
+computer commits the next key rotation; the phone then asks for K again with
+`mobile.widgetKey.request`.
+
 All frames below need a session. Phone → relay frames carry `reqId` (1–64
 characters, new for every frame) and get `{type:"error", code, reqId}` on
 failure, `code` one of `bad_request`, `unavailable` (the relay could not
@@ -951,7 +1034,9 @@ store it; send it again), `desktop_offline`, `not_found`, `signed_out`,
 `rotating` (a key rotation is under way; see "Key rotation") or `stale_key`
 (written for an older key epoch). Every error has this one shape; `stale_key`
 adds `ke` and `dataKeyNotice`: `{type:"error", code:"stale_key", reqId, ke,
-dataKeyNotice}`.
+dataKeyNotice}`. Every error on a phone connection, including `unsupported`
+for a pairing frame on an unpaired connection, carries the `reqId` of the
+frame it answers; only a frame sent without `reqId` gets an error without one.
 
 An envelope a phone sends has exactly the fields `wid`, `ke`, `kind`, `rev`,
 `nonce`, `ct`; any other is `bad_request`. `wid` is 43 base64url characters,

@@ -1,5 +1,6 @@
 package dev.navide.mobile.connection
 
+import dev.navide.mobile.BuildConfig
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
@@ -44,7 +45,13 @@ fun parseRoster(raw: JsonElement?): List<DesktopRoster> {
         val r = d as? JsonObject ?: return@mapNotNull null
         val deviceId = r["deviceId"].str() ?: return@mapNotNull null
         val panes = r["panes"] as? JsonArray ?: return@mapNotNull null
-        DesktopRoster(deviceId, r["deviceName"].str() ?: deviceId, panes.mapNotNull(::pickPaneSummary))
+        DesktopRoster(
+            deviceId,
+            r["deviceName"].str() ?: deviceId,
+            panes.mapNotNull(::pickPaneSummary),
+            r["navideVersion"].str(),
+            r["mobileProtocol"].mobileProtocol(),
+        )
     }
 }
 
@@ -239,13 +246,18 @@ fun helloLocale(locale: Locale): String {
     return if (short.length <= 35) short else locale.language.take(35)
 }
 
-/** [accountToken]: the phone's Navide Cloud sign-in, sent again on every connection. */
-fun helloFrame(phoneId: String, token: String, locale: String, accountToken: String? = null): String = buildJsonObject {
+/**
+ * [accountToken]: the phone's Navide Cloud sign-in, sent again on every connection.
+ * [appVersion] and `mobileProtocol` tell the computers which app this is.
+ */
+fun helloFrame(phoneId: String, token: String, locale: String, accountToken: String? = null, appVersion: String = BuildConfig.VERSION_NAME): String = buildJsonObject {
     put("type", "mobile.hello")
     put("phoneId", phoneId)
     put("token", token)
     put("locale", locale)
     if (accountToken != null) put("accountToken", accountToken)
+    put("appVersion", appVersion)
+    put("mobileProtocol", MIN_MOBILE_PROTOCOL)
 }.toString()
 
 /** A phone that is not paired: a session for its account frames only. */

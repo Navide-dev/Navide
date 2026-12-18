@@ -25,6 +25,8 @@ import dev.navide.mobile.connection.MockTransport
 import dev.navide.mobile.connection.PairSession
 import dev.navide.mobile.connection.ServerTransport
 import dev.navide.mobile.connection.TransportEvent
+import dev.navide.mobile.connection.VersionGate
+import dev.navide.mobile.connection.tooOldDesktops
 import dev.navide.mobile.connection.createTransport
 import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.dispatch.AnswerChoice
@@ -104,6 +106,9 @@ enum class Phase { Loading, Unpaired, Paired }
 class NavideViewModel(app: Application) : AndroidViewModel(app) {
     val transport = createTransport(app)
     val demo: MockTransport? = transport as? MockTransport
+
+    /** What goes to a computer whose Navide is too old is held here; everything else passes. */
+    private val gate = VersionGate(transport)
     val statusLabels = StatusLabels(app)
     private val store = SecureStore(app)
     private val main = Handler(Looper.getMainLooper())
@@ -141,6 +146,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var roster by mutableStateOf<List<DesktopRoster>>(emptyList())
         private set
+
+    /** The computers whose Navide is too old for this app, decided again on every roster. */
+    val tooOld: Set<String> get() = tooOldDesktops(roster)
     var events by mutableStateOf<List<PaneEvent>>(emptyList())
         private set
     var latest by mutableStateOf<PaneEvent?>(null)
@@ -161,7 +169,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Each paired computer's settings and open confirmation cards. */
     var settings by mutableStateOf(SettingsState())
         private set
-    private val settingsControl = SettingsController(transport, requireSignature = demo == null, onState = { settings = it })
+    private val settingsControl = SettingsController(gate, requireSignature = demo == null, onState = { settings = it })
 
     /** The agent widgets this phone holds. */
     val agentWidgetStore = agentWidgetStore(app)
@@ -248,7 +256,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val unpairer = Unpairer(store) { pending, timeoutMs -> transport.unpair(pending, locale, timeoutMs) }
 
     private var previous: List<DesktopRoster>? = null
-    private val unsubscribe = transport.subscribe { event -> main.post { handle(event) } }
+    private val unsubscribe = gate.subscribe { event -> main.post { handle(event) } }
 
     init {
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
@@ -475,7 +483,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Clears the pairing on this phone; [wipe] runs after pending history writes. */
     private fun forget(wipe: suspend () -> Unit) {
-        transport.disconnect()
+        gate.disconnect()
         keepHistory = false
         viewModelScope.launch {
             stopWidgetSync()
@@ -515,13 +523,13 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 MAX_SENT,
             ) { it.paneKey }
             saveHistory()
-            transport.dispatch(DispatchRequest(msgKey, deviceId, pane.workspace, pane.name, text, mode), k)
+            gate.dispatch(DispatchRequest(msgKey, deviceId, pane.workspace, pane.name, text, mode), k)
         }
     }
 
     fun answer(prompt: Prompt, choice: AnswerChoice) {
         viewModelScope.launch {
-            transport.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest), keys())
+            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest), keys())
         }
     }
 

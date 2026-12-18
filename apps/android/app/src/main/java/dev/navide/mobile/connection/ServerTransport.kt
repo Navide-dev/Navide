@@ -10,7 +10,7 @@ import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.str
 import dev.navide.mobile.pairing.PairOffer
-import dev.navide.mobile.pairing.acceptApproval
+import dev.navide.mobile.pairing.checkApproval
 import dev.navide.mobile.pairing.codeHash
 import dev.navide.mobile.pairing.codeProof
 import dev.navide.mobile.pairing.pairingCode
@@ -170,8 +170,11 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
                             webSocket.close(1000, null)
                         }
                         "mobile.pair.approved" -> {
-                            val c = acceptApproval(offer, keys.publicKey, phoneNonce, f, System.currentTimeMillis())
-                            if (c == null) fail(PairError(PairErrorCode.BadApproval)) else approved.complete(c)
+                            try {
+                                approved.complete(checkApproval(offer, keys.publicKey, phoneNonce, f, System.currentTimeMillis()))
+                            } catch (e: PairError) {
+                                fail(e)
+                            }
                             webSocket.close(1000, null)
                         }
                     }

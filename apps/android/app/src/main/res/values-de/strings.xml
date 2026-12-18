@@ -222,4 +222,9 @@
     <string name="cloud_delete_footer">Dieses Navide Cloud-Konto und seine Daten in der Cloud (einschließlich Agent-Widgets) werden endgültig gelöscht und können nicht wiederhergestellt werden. Alle angemeldeten Computer und Smartphones werden abgemeldet.</string>
     <string name="cloud_delete_button">Konto endgültig löschen</string>
     <string name="agentWidgets_signedOut">Melden Sie sich bei Navide Cloud an, um hier die Widgets der Agents auf Ihrem Computer zu sehen.</string>
+    <string name="desktopTooOld_title">Aktualisieren Sie Navide auf Ihrem Computer</string>
+    <string name="desktopTooOld_body">Navide auf „%1$s“ ist zu alt; benötigt wird %2$s oder neuer. Bis zum Update können Sie Bereiche ansehen, aber keine Nachrichten senden oder antworten.</string>
+    <string name="pane_desktopTooOld">Sobald Navide auf „%1$s“ aktualisiert ist, können Sie hier Nachrichten senden und antworten.</string>
+    <string name="pairing_error_desktop_too_old">Dieses Smartphone benötigt Navide %1$s oder neuer auf dem Computer. Aktualisieren Sie Navide auf dem Computer auf die neueste Version und scannen Sie dann erneut.</string>
+    <string name="desktopTooOld_settings">Die Computereinstellungen sind wieder verfügbar, sobald Navide auf dem Computer aktualisiert ist.</string>
 </resources>

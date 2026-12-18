@@ -222,4 +222,9 @@
     <string name="cloud_delete_footer">Эта учётная запись Navide Cloud и её данные в облаке (включая виджеты агентов) будут удалены навсегда без возможности восстановления. На всех компьютерах и телефонах будет выполнен выход.</string>
     <string name="cloud_delete_button">Удалить учётную запись навсегда</string>
     <string name="agentWidgets_signedOut">Войдите в Navide Cloud, чтобы видеть здесь виджеты, созданные агентами на компьютере.</string>
+    <string name="desktopTooOld_title">Обновите Navide на компьютере</string>
+    <string name="desktopTooOld_body">Navide на «%1$s» устарел: нужна версия %2$s или новее. До обновления можно смотреть панели, но нельзя отправлять сообщения и отвечать.</string>
+    <string name="pane_desktopTooOld">После обновления Navide на «%1$s» здесь можно будет отправлять сообщения и отвечать.</string>
+    <string name="pairing_error_desktop_too_old">Этому телефону нужен Navide %1$s или новее на компьютере. Обновите Navide на компьютере до последней версии и отсканируйте код снова.</string>
+    <string name="desktopTooOld_settings">Настройки компьютера снова станут доступны после обновления Navide на компьютере.</string>
 </resources>

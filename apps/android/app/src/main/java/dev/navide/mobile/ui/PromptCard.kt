@@ -103,13 +103,13 @@ fun answerText(status: AnswerStatus): String {
 /** A pane waiting on the user: its question and the pane's own choices. Choosing one here is the same as on the computer. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PromptCard(prompt: Prompt, answer: AnswerStatus?, onAnswer: (AnswerChoice) -> Unit) {
+fun PromptCard(prompt: Prompt, answer: AnswerStatus?, locked: Boolean = false, onAnswer: (AnswerChoice) -> Unit) {
     val c = colors
     var text by rememberSaveable(prompt.promptId) { mutableStateOf("") }
     var picked by rememberSaveable(prompt.promptId) { mutableStateOf(listOf<String>()) }
     var keys by rememberSaveable(prompt.promptId) { mutableStateOf(listOf<String>()) }
     var typed by rememberSaveable(prompt.promptId) { mutableStateOf("") }
-    val disabled = answer?.state == AnswerState.Pending || answer?.state == AnswerState.Delivered
+    val disabled = locked || answer?.state == AnswerState.Pending || answer?.state == AnswerState.Delivered
     val attention = c.attention
 
     Column(

@@ -126,6 +126,9 @@ enum class PairErrorCode(val key: String) {
     DesktopOffline("desktop-offline"),
     Rejected("rejected"),
     BadApproval("bad-approval"),
+
+    /** The computer's Navide is too old for this app; its approval was not kept. */
+    DesktopTooOld("desktop-too-old"),
     Network("network"),
 }
 
