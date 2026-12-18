@@ -111,7 +111,7 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   its next connection, then deletes those too; the app shows the computer as
   removed meanwhile.
 
-## Version handshake (Draft)
+## Version handshake
 
 The phone apps (iOS and Android, one shared version from 1.0.0) ship on their
 own schedule; the computer side ships with desktop Navide. Compatibility is
@@ -173,6 +173,9 @@ How the phone compares:
 - In a session, a too-old computer stays paired and the phone shows, for
   that computer only, that it needs an update. Until then the phone does not
   send it work, prompt answers, setting changes or share-link requests.
+  This takes nothing away: desktops before 0.2.59 have no code that handles
+  these frames, so they would fail silently; the phone says so plainly
+  instead.
   Viewing goes on as before (roster, pane status), and removing the computer
   (`mobile.unpair`) always works, so an old computer can still be removed.
   Agent widgets are not affected: they come through the phone's Navide Cloud
