@@ -316,3 +316,22 @@ async def test_marks_a_message_that_has_waited_too_long_as_stale(
 
     assert message["stale"] is True
     assert "hold" not in message
+
+
+@pytest.mark.asyncio
+async def test_listing_queued_text_voids_the_receipts_the_pane_holds(
+    msg_log: AgentMessageLog,
+) -> None:
+    """An excerpt is message text in front of the agent: it voids what the
+    pane held, as an injection does (queuing alone no longer does)."""
+    from agent_team_backend import user_commands
+
+    _seed()
+    user_commands._reset_for_test()
+    held = user_commands.issue("pa", "telegram", "核准", {"chat_id": "7"})
+    msg_log.append([_row("waiting", 1000)])
+
+    await plan_mcp.cli_pending_incoming(_ctx())
+
+    assert isinstance(user_commands.verify(held, "pa"), user_commands.Refusal)
+    user_commands._reset_for_test()

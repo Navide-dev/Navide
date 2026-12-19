@@ -4096,6 +4096,15 @@ def _threading_of(row: Any) -> tuple[str, str]:
 _INCOMING_EXCERPT_CHARS = 200
 
 
+def _void_held_receipts(pane_id: str, texts: list[str]) -> None:
+    """Message text read off the queue is in front of the agent as surely as
+    an injection: what the pane held no longer vouches (user_commands)."""
+    if texts:
+        from agent_team_backend import user_commands
+
+        user_commands.injected(pane_id, "\n".join(texts), f"read:{secrets.token_hex(8)}")
+
+
 @server.tool()
 async def cli_pending_incoming(ctx: Context, limit: int = 20) -> dict[str, Any]:
     """List the messages waiting to be delivered *to you*.
@@ -4198,6 +4207,7 @@ async def cli_pending_incoming(ctx: Context, limit: int = 20) -> dict[str, Any]:
             message["in_reply_to"] = in_reply_to
         message.update(_incoming_hold(row, correlation))
         messages.append(message)
+    _void_held_receipts(caller.pane_id, [m["excerpt"] for m in messages])
     return {"ok": True, "count": len(messages), "messages": messages}
 
 
@@ -4369,6 +4379,7 @@ async def cli_read_incoming(
         message.update(_incoming_hold(row, correlation))
         messages.append(message)
 
+    _void_held_receipts(caller.pane_id, [m["content"] for m in messages])
     answer: dict[str, Any] = {"ok": True, "count": len(messages), "messages": messages}
     if degraded:
         answer["note"] = (

@@ -421,3 +421,22 @@ async def test_the_degraded_log_read_still_carries_the_threading(
     assert result["messages"][0]["correlation_id"] == "pb:mcp:abc"
     assert result["messages"][0]["in_reply_to"] == "mine:3"
     assert "note" in result
+
+
+@pytest.mark.asyncio
+async def test_reading_queued_text_voids_the_receipts_the_pane_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Queuing a message voids nothing (user_commands.carried); reading it off
+    the queue puts it in front of the agent, so it voids like an injection."""
+    from agent_team_backend import user_commands
+
+    _seed()
+    user_commands._reset_for_test()
+    held = user_commands.issue("pa", "telegram", "核准", {"chat_id": "7"})
+    _fake_ui(monkeypatch, [{"ok": True, "result": {"messages": [_row()], "reserved": []}}])
+
+    await plan_mcp.cli_read_incoming(_pane_ctx(), peek=True)
+
+    assert isinstance(user_commands.verify(held, "pa"), user_commands.Refusal)
+    user_commands._reset_for_test()
