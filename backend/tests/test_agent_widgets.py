@@ -251,3 +251,26 @@ def test_the_stores_are_owner_only() -> None:
 
     keys.save(keys.AccountKeys(ke=1, k=crypto.random_key(), data_private=X25519PrivateKey.generate()))
     assert stat.S_IMODE(keys.keys_path().stat().st_mode) == 0o600
+
+
+async def test_the_switch_off_refuses_new_writes_but_not_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+    await service.publish(_small(), "")
+    async def off() -> bool:
+        return False
+    monkeypatch.setattr(service, "publishing_enabled", off)
+    for call in (service.publish(_small("other"), ""), service.update_data("build-status", {}, "")):
+        with pytest.raises(WidgetRefused) as refused:
+            await call
+        assert refused.value.code == "disabled"
+    listed = await service.list_widgets()
+    assert listed["enabled"] is False and [w["id"] for w in listed["widgets"]] == ["build-status"]
+    assert (await service.remove("build-status", ""))["removed"] is True
+
+
+async def test_the_switch_reads_only_an_explicit_false_as_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend import app
+
+    for stored, expected in (({}, True), ({service.ENABLED_SETTING: True}, True),
+                             ({service.ENABLED_SETTING: False}, False), ({service.ENABLED_SETTING: "no"}, True)):
+        monkeypatch.setattr(app.ui_settings_store, "get", lambda stored=stored: stored)
+        assert await service.publishing_enabled() is expected

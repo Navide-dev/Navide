@@ -102,7 +102,8 @@ async def widget_publish(definition: dict[str, Any], ctx: Context) -> dict[str, 
     `waiting_reason`). A refusal is {ok: false, error_code, error, where?}:
     error_code one of bad_definition, bad_node, bad_bind, bad_icon,
     bad_color, bad_route, too_large, too_many_nodes, too_deep, secret_found,
-    quota_full (with `which`: storage, widgets or writes).
+    quota_full (with `which`: storage, widgets or writes), or disabled (the
+    user turned off widgets made by agents: tell them, do not retry).
     """
     return await _run(ctx, lambda agent: service.publish(definition, agent))
 
@@ -131,7 +132,8 @@ async def widget_remove(id: str, ctx: Context) -> dict[str, Any]:
 @core.server.tool()
 async def widget_list(ctx: Context) -> dict[str, Any]:
     """The widgets published from this computer that are not removed:
-    {ok, relay ("linked" or "not_linked"), widgets: [{id, title, sizes,
+    {ok, enabled (false while the user has turned off widgets made by
+    agents), relay ("linked" or "not_linked"), widgets: [{id, title, sizes,
     agent, updated_at, rev, delivery}], quota?: {limits: {storageBytes,
     widgets, writesPerMinute}, used: {storageBytes, widgets}}}."""
     try:

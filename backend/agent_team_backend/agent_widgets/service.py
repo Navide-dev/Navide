@@ -31,6 +31,9 @@ from .schema import WidgetRefused, check_data, check_definition, check_id, encod
 log = logging.getLogger(__name__)
 
 STORE_FILENAME = "agent-widgets.json"
+#: The UI settings key of "Let agents make phone widgets". Only an explicit
+#: False turns publishing off: the switch is on by default.
+ENABLED_SETTING = "agentTeam.agentWidgets.enabled"
 #: A phone holds at most 50 widgets whatever the account's quota (protocol "Limits").
 MAX_WIDGETS = 50
 
@@ -64,6 +67,24 @@ def _load() -> dict[str, Any]:
 def _save(doc: dict[str, Any]) -> None:
     with _file_lock:
         secret_files.write_private(store_path(), json.dumps(doc, ensure_ascii=False).encode("utf-8"))
+
+
+async def publishing_enabled() -> bool:
+    try:
+        from agent_team_backend import app
+        from agent_team_backend.db_executor import run_in_db_thread
+
+        settings = await run_in_db_thread(app.ui_settings_store.get)
+    except Exception as err:  # noqa: BLE001 - unreadable settings keep the default
+        log.warning("agent widgets: reading ui settings failed: %s", type(err).__name__)
+        return True
+    return settings.get(ENABLED_SETTING) is not False
+
+
+async def _require_enabled() -> None:
+    if not await publishing_enabled():
+        raise WidgetRefused("disabled", "the user turned off widgets made by agents in Navide; widgets already "
+                            "on the phone stay as they are, and widget_remove still works")
 
 
 def scan_for_secrets(value: Any) -> None:
@@ -184,6 +205,7 @@ async def _commit(widget_id: str, change: Any) -> dict[str, Any]:
 
 
 async def publish(definition: Any, agent: str) -> dict[str, Any]:
+    await _require_enabled()
     check_definition(definition)
     scan_for_secrets(definition)
     widget_id = definition["id"]
@@ -211,6 +233,7 @@ async def publish(definition: Any, agent: str) -> dict[str, Any]:
 
 
 async def update_data(widget_id: Any, data: Any, agent: str) -> dict[str, Any]:
+    await _require_enabled()
     check_id(widget_id, "/id")
     check_data(data)
     scan_for_secrets(data)
@@ -244,7 +267,8 @@ async def list_widgets() -> dict[str, Any]:
     relay = current_relay()
     quota = await relay.quota() if relay is not None else None
     widgets = [_summary(wid, rec) for wid, rec in sorted(doc["widgets"].items()) if not rec.get("removed")]
-    out: dict[str, Any] = {"ok": True, "relay": "linked" if relay is not None else "not_linked", "widgets": widgets}
+    out: dict[str, Any] = {"ok": True, "enabled": await publishing_enabled(),
+                           "relay": "linked" if relay is not None else "not_linked", "widgets": widgets}
     if quota is not None:
         out["quota"] = quota
     return out
