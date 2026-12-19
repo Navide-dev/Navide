@@ -35,8 +35,16 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 DATA_REF_RE = re.compile(r"^kv:[a-z0-9][a-z0-9._/-]{0,63}$")
 BIND_RE = re.compile(r"^[$@](\.[A-Za-z_][A-Za-z0-9_]{0,39}|\[[0-9]{1,2}\]){0,6}$")
 ROUTE_RE = re.compile(r"^navide://(panes|notifications|pane/[^\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$")
-#: Control characters other than "\n" (U+0000–U+0009, U+000B–U+001F, U+007F).
-_CONTROL_RE = re.compile(r"[\u0000-\u0009\u000B-\u001F\u007F]")
+#: Control characters other than "\n" (U+0000–U+0009, U+000B–U+001F, U+007F),
+#: and the invisible ones that can hide or reorder text: zero-width space,
+#: bidi marks and controls, word joiners, the BOM. The zero-width joiner and
+#: non-joiner (U+200C, U+200D) stay allowed: emoji sequences and several
+#: scripts need them.
+_CONTROL_RE = re.compile(
+    r"[\u0000-\u0009\u000B-\u001F\u007F\u00AD\u180E\u200B\u200E\u200F\u202A-\u202E"
+    r"\u2060-\u2064\u2066-\u206F\uFEFF]")
+
+_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 
 LAYOUT_SIZES = ("small", "medium", "lockRect")
 COLORS = frozenset({"default", "secondary", "accent", "success", "warning", "danger"})
@@ -99,13 +107,15 @@ def _check_strings(value: Any, where: str) -> None:
         if len(value) > MAX_STRING:
             raise WidgetRefused("too_large", f"a string is longer than {MAX_STRING} characters", where)
         if _CONTROL_RE.search(value):
-            raise WidgetRefused("bad_node", "a string holds a control character", where)
+            raise WidgetRefused("bad_node", "a string holds a control or invisible character", where)
     elif isinstance(value, dict):
         for key, item in value.items():
             if not isinstance(key, str):
                 raise WidgetRefused("bad_definition", "object keys must be strings", where)
-            _check_strings(key, f"{where}/{key}")
-            _check_strings(item, f"{where}/{key}")
+            # A key outside the bind grammar is not echoed in where.
+            step = f"{where}/{key if _KEY_RE.match(key) else '*'}"
+            _check_strings(key, step)
+            _check_strings(item, step)
     elif isinstance(value, list):
         for index, item in enumerate(value):
             _check_strings(item, f"{where}/{index}")
@@ -147,7 +157,7 @@ class _LayoutWalk:
             raise WidgetRefused("bad_node", "a node must be an object", where)
         kind = node.get("type")
         if kind not in NODE_TYPES:
-            raise WidgetRefused("bad_node", f"unknown node type {kind!r}", where,
+            raise WidgetRefused("bad_node", "unknown node type", where,
                                 allowed=sorted(NODE_TYPES))
         if "color" in node and node["color"] not in COLORS:
             raise WidgetRefused("bad_color", "color must be a palette name", f"{where}/color",
@@ -291,8 +301,8 @@ def check_definition(definition: Any) -> dict[str, Any]:
         raise WidgetRefused("bad_definition", "layouts needs at least one of small, medium, lockRect", "/layouts")
     for size, tree in layouts.items():
         if size not in LAYOUT_SIZES:
-            raise WidgetRefused("bad_definition", f"layout size {size!r} is not one of small, medium, lockRect",
-                                f"/layouts/{size}")
+            raise WidgetRefused("bad_definition", "a layout size is not one of small, medium, lockRect",
+                                "/layouts")
         _LayoutWalk(f"/layouts/{size}").node(tree, f"/layouts/{size}", 1, False)
     if "data" in definition:
         check_data(definition["data"])

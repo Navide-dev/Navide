@@ -274,3 +274,236 @@ async def test_the_switch_reads_only_an_explicit_false_as_off(monkeypatch: pytes
                              ({service.ENABLED_SETTING: False}, False), ({service.ENABLED_SETTING: "no"}, True)):
         monkeypatch.setattr(app.ui_settings_store, "get", lambda stored=stored: stored)
         assert await service.publishing_enabled() is expected
+
+
+# ---- security review 12-20: credential scan ----------------------------------------
+
+
+def _gh_token() -> str:
+    return "ghp_" + "Ab1" * 12
+
+
+def _jwt() -> str:
+    return "eyJ" + "hbGciOiJI" + "." + "eyJzdWIi" + "OjEyMyJ9" + "." + "sig" + "XyZ12345abc"
+
+
+@pytest.mark.parametrize("hide", [
+    pytest.param(lambda t: {"name": t[:6] + "​" + t[6:]}, id="zero-width inside"),
+    pytest.param(lambda t: {"name": t[:6] + "‮" + t[6:]}, id="bidi control inside"),
+    pytest.param(lambda t: {"name": t[:6] + " " + t[6:16] + "\n" + t[16:]}, id="whitespace inside"),
+    pytest.param(lambda t: {"parts": [t[:8], t[8:20], t[20:]]}, id="split across a list"),
+    pytest.param(lambda t: {"chars": list(t)}, id="array of characters"),
+    pytest.param(lambda t: {"a": t[:10], "b": t[10:]}, id="split across object values"),
+    pytest.param(lambda t: {t: 1}, id="in an object key"),
+    pytest.param(lambda t: {"aws": "AKIA" + "QWER" * 4}, id="AKIA prefix"),
+    pytest.param(lambda t: {"openai": "sk-" + "proj" + "Ab1" * 8}, id="sk- prefix"),
+    pytest.param(lambda t: {"jwt": _jwt()}, id="JWT"),
+    pytest.param(lambda t: {"auth": "Bearer " + "Ab1Cd2" * 4}, id="bearer token"),
+])
+async def test_a_hidden_credential_is_still_refused(hide) -> None:
+    with pytest.raises(WidgetRefused) as refused:
+        await service.update_data("build-status", hide(_gh_token()), "")
+    assert refused.value.code == "secret_found"
+    with pytest.raises(WidgetRefused) as refused:
+        await service.publish(_small(data=hide(_gh_token())), "")
+    assert refused.value.code == "secret_found"
+
+
+@pytest.mark.parametrize("value", [
+    "3f" * 32,  # a git SHA-256
+    "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",  # a git SHA-1
+    "task-runner finished",
+    "Bearer authentication is required here",
+    "零寬連接字 👩‍💻 可以",
+])
+async def test_ordinary_text_is_not_taken_for_a_credential(value: str) -> None:
+    assert (await service.publish(_small(data={"name": value, "pct": 0.1}), ""))["ok"]
+
+
+@pytest.mark.parametrize("where", ["type", "key", "size"])
+async def test_a_refusal_never_echoes_a_secret_hidden_in_a_type_or_key(where: str) -> None:
+    token = _gh_token()
+    definition = _small()
+    if where == "type":
+        definition["layouts"]["small"]["children"][0]["type"] = token
+    elif where == "key":
+        definition["layouts"]["small"][token] = 1
+    else:
+        definition["layouts"][token] = definition["layouts"].pop("small")
+    with pytest.raises(WidgetRefused) as refused:
+        await service.publish(definition, "")
+    assert token not in json.dumps(refused.value.to_dict()) and token not in str(refused.value)
+
+
+@pytest.mark.parametrize("where", ["type", "size"])
+def test_a_format_refusal_does_not_echo_the_value(where: str) -> None:
+    marker = "zz-marker-value"
+    definition = _small()
+    if where == "type":
+        definition["layouts"]["small"]["children"][0]["type"] = marker
+    else:
+        definition["layouts"][marker] = definition["layouts"].pop("small")
+    with pytest.raises(WidgetRefused) as refused:
+        check_definition(definition)
+    assert marker not in json.dumps(refused.value.to_dict())
+
+
+def test_invisible_characters_are_refused_by_the_format_check() -> None:
+    for ch in ("​", "‮", "⁦", "﻿"):
+        with pytest.raises(WidgetRefused) as refused:
+            check_definition(_small(title="Bu" + ch + "ild"))
+        assert refused.value.code == "bad_node"
+
+
+# ---- security review 12-20: envelopes ----------------------------------------------
+
+
+def _sealed(k: bytes, **extra):
+    fields = dict(k=k, ke=1, kind="def", rev=7, widget_id="build-status", body="{}", by="device-1",
+                  agent="a", signer=device_signing.private_key())
+    fields.update(extra)
+    return crypto.seal_envelope(**fields)
+
+
+def test_a_signature_by_another_key_or_over_other_fields_is_refused() -> None:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    k = crypto.random_key()
+    mine = Ed25519PublicKey.from_public_bytes(base64.b64decode(device_signing.public_key()))
+    other = Ed25519PrivateKey.generate()
+    envelope = _sealed(k, signer=other)
+    inner = crypto.open_envelope(k, envelope)
+    assert not crypto.check_signature(mine, envelope, inner)  # signed by another device
+    assert crypto.check_signature(other.public_key(), envelope, inner)
+    good = _sealed(k)
+    inner = crypto.open_envelope(k, good)
+    assert not crypto.check_signature(mine, good, {**inner, "sig": crypto.b64url(b"\0" * 64)})
+    assert not crypto.check_signature(mine, good, {**inner, "by": "device-2"})
+    assert not crypto.check_signature(mine, good, {**inner, "body": "{\"x\":1}"})
+    assert not crypto.check_signature(mine, good, {**inner, "sig": inner["sig"] + "="})
+
+
+@pytest.mark.parametrize("change", [
+    pytest.param(lambda e, k: {**e, "wid": crypto.widget_hid(k, "other")}, id="wid"),
+    pytest.param(lambda e, k: {**e, "kind": "data"}, id="kind"),
+    pytest.param(lambda e, k: {**e, "ke": 2}, id="ke"),
+    pytest.param(lambda e, k: {**e, "nonce": crypto.b64url(b"\1" * 13)}, id="nonce length"),
+    pytest.param(lambda e, k: {**e, "nonce": crypto.b64url(b"\1" * 8)}, id="short nonce"),
+])
+def test_a_tampered_envelope_does_not_open(change) -> None:
+    k = crypto.random_key()
+    with pytest.raises(Exception):
+        crypto.open_envelope(k, change(_sealed(k), k))
+
+
+def test_an_inner_id_that_does_not_match_wid_is_refused() -> None:
+    k = crypto.random_key()
+    wid = crypto.widget_hid(k, "build-status")
+    inner = json.dumps({"id": "other", "body": "{}", "by": "d", "agent": "", "sig": ""}).encode()
+    nonce, ct = crypto._seal(k, inner, crypto.envelope_aad(wid, 1, "def", 1))
+    with pytest.raises(ValueError):
+        crypto.open_envelope(k, {"wid": wid, "ke": 1, "kind": "def", "rev": 1, "nonce": nonce, "ct": ct})
+
+
+@pytest.mark.parametrize("text", ["QUJD=", "QU+D", "QU/D", "QUJ", "A", "QR", "QUJD\n", "QU JD"])
+def test_from_b64url_is_strict(text: str) -> None:
+    with pytest.raises(ValueError):
+        crypto.from_b64url(text)
+    assert crypto.from_b64url(crypto.b64url(b"ABC")) == b"ABC"
+
+
+# ---- security review 12-20: keys -------------------------------------------------------
+
+
+async def test_an_older_keyring_epoch_is_refused() -> None:
+    from dataclasses import replace
+
+    relay = MemoryRelay()
+    made = await keys.ensure(relay)
+    with pytest.raises(ValueError):
+        await keys.refresh(relay, replace(made, ke=2))
+
+
+async def test_a_keyring_under_another_root_key_needs_the_recovery_code() -> None:
+    from dataclasses import replace
+
+    relay = MemoryRelay()
+    made = await keys.ensure(relay)
+    with pytest.raises(keys.NeedsRecoveryCode):
+        await keys.refresh(relay, replace(made, r=crypto.random_key()))
+
+
+@pytest.mark.parametrize("tamper", ["sig", "pub", "other_root"])
+async def test_a_tampered_data_key_notice_is_refused(tamper: str) -> None:
+    relay = MemoryRelay()
+    made = await keys.ensure(relay)
+    notice = dict(relay.blobs["dataKeyNotice"])
+    if tamper == "sig":
+        notice["sig"] = crypto.b64url(b"\0" * 64)
+    elif tamper == "pub":
+        notice["pub"] = crypto.data_key_public(X25519PrivateKey.generate())
+    else:
+        notice = crypto.data_key_notice(crypto.random_key(), 1, notice["pub"])
+    relay.blobs["dataKeyNotice"] = notice
+    with pytest.raises(ValueError):
+        await keys.refresh(relay, made)
+
+
+def test_load_refuses_a_key_of_the_wrong_length() -> None:
+    from agent_team_backend.osplat import secret_files
+
+    doc = {"ke": 1, "k": crypto.b64url(b"\1" * 16), "dataKey": crypto.b64url(b"\2" * 32)}
+    secret_files.write_private(keys.keys_path(), json.dumps(doc).encode())
+    assert keys.load() is None
+    doc["k"] = crypto.b64url(b"\1" * 32)
+    secret_files.write_private(keys.keys_path(), json.dumps(doc).encode())
+    assert keys.load() is not None
+    keys._reset_for_test()
+
+
+async def test_a_create_that_fails_before_the_keys_are_saved_recovers_them(monkeypatch) -> None:
+    relay = MemoryRelay()
+    real_save = keys.save
+
+    def broken(_keys) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(keys, "save", broken)
+    with pytest.raises(OSError):
+        await keys.ensure(relay)
+    assert relay.blobs.get("keyring") and keys.load() is None and keys.pending_path().exists()
+    monkeypatch.setattr(keys, "save", real_save)
+    held = await keys.ensure(relay)
+    contents = crypto.open_keyring(held.r, relay.blobs["keyring"])
+    assert crypto.from_b64url(contents["K"]) == held.k
+    assert not keys.pending_path().exists()
+
+
+async def test_a_create_whose_answer_was_lost_recovers_the_keys() -> None:
+    from agent_team_backend.agent_widgets.relay import RelayError
+
+    relay = MemoryRelay()
+    put = relay.keys_put
+
+    async def lost(frame):
+        await put(frame)
+        raise RelayError("BUSY", "connection dropped")
+
+    relay.keys_put = lost
+    with pytest.raises(RelayError):
+        await keys.ensure(relay)
+    relay.keys_put = put
+    held = await keys.ensure(relay)
+    assert crypto.from_b64url(crypto.open_keyring(held.r, relay.blobs["keyring"])["K"]) == held.k
+
+
+async def test_a_pending_create_that_lost_the_race_is_erased() -> None:
+    relay = MemoryRelay()
+    await keys.ensure(relay)
+    keys._reset_for_test()
+    keys._write(keys.pending_path(), keys.AccountKeys(ke=1, k=crypto.random_key(),
+                                                     data_private=X25519PrivateKey.generate(),
+                                                     r=crypto.random_key()))
+    with pytest.raises(keys.NeedsRecoveryCode):
+        await keys.ensure(relay)
+    assert not keys.pending_path().exists() and keys.load() is None

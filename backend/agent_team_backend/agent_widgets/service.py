@@ -21,10 +21,10 @@ from typing import Any
 
 from agent_team_backend import device_signing
 from agent_team_backend.applog import app_data_dir
-from agent_team_backend.channels.redact import redact_secret_strict
 from agent_team_backend.osplat import secret_files
 
 from . import crypto, keys
+from .secret_scan import holds_secret
 from .relay import RelayError, WidgetRelay, current_relay
 from .schema import WidgetRefused, check_data, check_definition, check_id, encoded
 
@@ -88,10 +88,10 @@ async def _require_enabled() -> None:
 
 
 def scan_for_secrets(value: Any) -> None:
-    """Refuse anything the credential redaction would mask: a key, a token, a
-    password, a private key block. The value itself is never echoed back."""
-    text = encoded(value).decode("utf-8")
-    if redact_secret_strict(text) != text:
+    """Refuse anything that looks like a credential: a key, a token, a
+    password, a private key block. Runs before the format check, so no
+    refusal ever echoes a value it holds."""
+    if holds_secret(value):
         raise WidgetRefused("secret_found", "it holds what looks like a credential (a key, a token or a "
                             "password); leave it out and publish again")
 
@@ -162,7 +162,7 @@ async def flush() -> dict[str, Any]:
         try:
             for widget_id in waiting:
                 await _send(relay, widget_id, doc["widgets"][widget_id])
-        except (RelayError, keys.NeedsRecoveryCode) as exc:
+        except (RelayError, keys.NeedsRecoveryCode, ValueError) as exc:
             log.info("agent widgets: %d still waiting (%s)", len(waiting),
                      getattr(exc, "code", type(exc).__name__))
         finally:
@@ -195,6 +195,10 @@ async def _commit(widget_id: str, change: Any) -> dict[str, Any]:
                 note = exc.code.lower()
             except keys.NeedsRecoveryCode:
                 note = "needs_recovery_code"
+            except ValueError:
+                # The relay handed over keys that do not check out: nothing is
+                # sealed under them; the write waits.
+                note = "keys_unverified"
         else:
             note = "no_relay"
         await asyncio.to_thread(_save, doc)
@@ -206,8 +210,8 @@ async def _commit(widget_id: str, change: Any) -> dict[str, Any]:
 
 async def publish(definition: Any, agent: str) -> dict[str, Any]:
     await _require_enabled()
-    check_definition(definition)
     scan_for_secrets(definition)
+    check_definition(definition)
     widget_id = definition["id"]
 
     def change(doc: dict[str, Any]) -> None:
@@ -234,9 +238,9 @@ async def publish(definition: Any, agent: str) -> dict[str, Any]:
 
 async def update_data(widget_id: Any, data: Any, agent: str) -> dict[str, Any]:
     await _require_enabled()
+    scan_for_secrets({"id": widget_id, "data": data})
     check_id(widget_id, "/id")
     check_data(data)
-    scan_for_secrets(data)
 
     def change(doc: dict[str, Any]) -> None:
         record = doc["widgets"].get(widget_id)

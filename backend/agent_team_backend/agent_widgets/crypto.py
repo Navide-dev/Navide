@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from typing import Any
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -32,8 +33,18 @@ def b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
+_B64URL_RE = re.compile(r"^[A-Za-z0-9_-]*$")
+
+
 def from_b64url(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    """Strict: base64url without padding, canonical (no stray bits), nothing
+    else; raises ValueError otherwise."""
+    if not isinstance(text, str) or not _B64URL_RE.match(text) or len(text) % 4 == 1:
+        raise ValueError("not base64url")
+    raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    if b64url(raw) != text:
+        raise ValueError("not canonical base64url")
+    return raw
 
 
 def sha256hex(data: bytes | str) -> str:
