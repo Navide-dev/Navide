@@ -158,9 +158,12 @@ fun agentWidgetsNotices(status: WidgetSyncStatus, needsResync: Boolean, needsAno
     if (status.quota.storageFull(status)) add(AgentWidgetsNotice.StorageFull)
 }
 
-/** "No widgets yet" under the notices: not while the "nothing from this account yet" notice already says so. */
-fun agentWidgetsShowEmpty(held: Int, notices: List<AgentWidgetsNotice>): Boolean =
-    held == 0 && AgentWidgetsNotice.NoKeyFromAccount !in notices && notices.all(::showsEmptyNote)
+/**
+ * "No widgets yet" under the notices: not while the "nothing from this account yet" notice already says so,
+ * nor while widgets wait for their computer to be paired ([unknownComputers] cards).
+ */
+fun agentWidgetsShowEmpty(held: Int, notices: List<AgentWidgetsNotice>, unknownComputers: Int = 0): Boolean =
+    held == 0 && unknownComputers == 0 && AgentWidgetsNotice.NoKeyFromAccount !in notices && notices.all(::showsEmptyNote)
 
 /** The body of the "nothing from this account yet" notice: with the account's email when known. */
 fun noKeyBody(email: String?): Int = if (email.isNullOrBlank()) R.string.agentWidgets_noKeyBodyNoEmail else R.string.agentWidgets_noKeyBody
@@ -205,6 +208,7 @@ fun AgentWidgetsList(
     onPairAnotherComputer: () -> Unit,
     sync: WidgetSyncStatus = WidgetSyncStatus(),
     email: String? = null,
+    unknownComputers: Int = 0,
 ) {
     val c = colors
     Column(Modifier.fillMaxSize()) {
@@ -240,7 +244,7 @@ fun AgentWidgetsList(
                 return@Column
             }
             if (held.isEmpty()) {
-                if (agentWidgetsShowEmpty(held.size, notices)) Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
+                if (agentWidgetsShowEmpty(held.size, notices, unknownComputers)) Text(stringResource(R.string.agentWidgets_empty), fontSize = 16.sp, color = c.muted, modifier = Modifier.fillMaxWidth().card(c).padding(14.dp))
             } else {
                 Column(Modifier.fillMaxWidth().card(c)) {
                     held.forEachIndexed { i, w ->
@@ -249,6 +253,7 @@ fun AgentWidgetsList(
                     }
                 }
             }
+            repeat(unknownComputers) { UnknownComputerCard(onPairAnotherComputer) }
             if (AgentWidgetsNotice.NeedsAnotherComputer !in notices) widgetSpace(sync)?.let { SpaceCard(it) }
             Text(stringResource(R.string.agentWidgets_footer), fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
         }
@@ -281,6 +286,25 @@ private fun NeedsAnotherComputerCard(onPair: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.agentWidgets_pairAnotherTitle), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
         Text(stringResource(R.string.agentWidgets_pairAnotherBody), fontSize = 15.sp, color = c.muted, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onPair, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.agentWidgets_pairAnotherAction), fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** After the widget list: widgets signed by a computer this phone has not paired with, one card per computer. */
+@Composable
+private fun UnknownComputerCard(onPair: () -> Unit) {
+    val c = colors
+    Column(
+        Modifier.fillMaxWidth().card(c).padding(horizontal = 20.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(painterResource(R.drawable.aw_icon_warning), contentDescription = null, tint = c.attention, modifier = Modifier.size(40.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(R.string.agentWidgets_unknownComputer), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Button(onClick = onPair, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.agentWidgets_pairAnotherAction), fontWeight = FontWeight.SemiBold)

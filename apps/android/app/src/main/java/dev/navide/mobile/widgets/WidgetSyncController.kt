@@ -118,6 +118,12 @@ class WidgetSyncController(
         publish()
     }
 
+    /** Debug builds only: see [AgentWidgetSync.debugUnknownComputer]. */
+    fun debugUnknownComputer(id: String?) {
+        sync?.debugUnknownComputer(id)
+        publish()
+    }
+
     /** Signing out, deleting the account or unpairing: the sync stops and its K leaves memory. */
     fun stop() {
         drop()

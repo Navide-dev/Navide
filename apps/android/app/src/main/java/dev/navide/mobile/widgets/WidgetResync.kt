@@ -47,7 +47,13 @@ class WidgetResyncStatus(
 
     /** As [AgentWidgetSync.needsAnotherComputer]. */
     val needsAnotherComputer: Boolean get() = state()?.needsAnotherComputer == true
+
+    /** As [WidgetSyncState.unknownWidgets]: by widget id, the computer this phone has not paired with that signed it. */
+    val unknownWidgets: Map<String, String> get() = state()?.unknownWidgets.orEmpty()
 }
+
+/** The "pair with this computer" cards on the Agent widgets page: one per computer, however many widgets it signed. */
+fun unknownComputerCards(unknownWidgets: Map<String, String>): Int = unknownWidgets.values.toSet().size
 
 /**
  * Enters "needs to pair another computer" while no sync runs (the last
@@ -74,6 +80,9 @@ sealed interface HomeWidgetFace {
     /** This phone needs to pair another computer: a notice in place of the content. Shown over [Resync]. */
     data object NeedsAnotherComputer : HomeWidgetFace
 
+    /** The widget placed in it was signed by a computer this phone has not paired with: a notice in place of the content. */
+    data object UnknownComputer : HomeWidgetFace
+
     /** The widget placed in it; null before one was picked. */
     data class Placed(val parse: AgentWidgetParse?) : HomeWidgetFace
 }
@@ -95,7 +104,10 @@ fun homeWidgetFace(store: AgentWidgetStore, appWidgetId: Int, resync: WidgetResy
     return when {
         resync.needsAnotherComputer -> HomeWidgetFace.NeedsAnotherComputer
         resync.needsResync -> HomeWidgetFace.Resync
-        else -> HomeWidgetFace.Placed(store.placements()[appWidgetId]?.let(store::load))
+        else -> {
+            val id = store.placements()[appWidgetId]
+            if (id != null && id in resync.unknownWidgets) HomeWidgetFace.UnknownComputer else HomeWidgetFace.Placed(id?.let(store::load))
+        }
     }
 }
 
@@ -109,5 +121,8 @@ fun nextWidgetWakeAt(timelineAt: Long?, resyncDueAt: Long?, now: Long): Long? =
 /** The Agent widgets page: where the resync notice leads. In the app only; agent widgets cannot lead there. */
 const val AGENT_WIDGETS_ROUTE = "navide://widgets"
 
-/** A route the app opens: one a widget may lead to, or [AGENT_WIDGETS_ROUTE]. */
-fun appRoute(text: String): String? = agentWidgetRoute(text) ?: text.takeIf { it == AGENT_WIDGETS_ROUTE }
+/** Pair another computer: where the notice for a widget from a computer not paired yet leads. In the app only, as [AGENT_WIDGETS_ROUTE]. */
+const val PAIR_ANOTHER_ROUTE = "navide://pair-another"
+
+/** A route the app opens: one a widget may lead to, [AGENT_WIDGETS_ROUTE] or [PAIR_ANOTHER_ROUTE]. */
+fun appRoute(text: String): String? = agentWidgetRoute(text) ?: text.takeIf { it == AGENT_WIDGETS_ROUTE || it == PAIR_ANOTHER_ROUTE }

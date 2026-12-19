@@ -228,6 +228,9 @@
     <string name="agentWidgets_pairAnotherAction">配對另一台電腦</string>
     <string name="agent_pairAnotherTitle">需要重新配對</string>
     <string name="agent_pairAnotherBody">在另一台電腦上配對這支手機</string>
+    <string name="agentWidgets_unknownComputer">請先配對這台電腦才能顯示這個小工具</string>
+    <string name="agent_unknownComputerTitle">請先配對這台電腦</string>
+    <string name="agent_unknownComputerBody">才能顯示這個小工具</string>
     <string name="cloud_signedOut">未登入</string>
     <string name="cloud_signIn_title">登入 Navide Cloud</string>
     <string name="cloud_email">Email</string>

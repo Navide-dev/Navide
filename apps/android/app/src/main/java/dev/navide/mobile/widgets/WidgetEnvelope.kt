@@ -191,8 +191,8 @@ data class OpenedWidgetEnvelope(val id: String, val kind: String, val body: Stri
 
 sealed interface WidgetEnvelopeCheck {
     data class Opened(val envelope: OpenedWidgetEnvelope) : WidgetEnvelopeCheck
-    /** Signed by a computer this phone has not paired with. */
-    data class UnknownComputer(val deviceId: String) : WidgetEnvelopeCheck
+    /** Signed by a computer this phone has not paired with; [id] is the widget's id, read under K. */
+    data class UnknownComputer(val deviceId: String, val id: String) : WidgetEnvelopeCheck
     data object Rejected : WidgetEnvelopeCheck
 }
 
@@ -248,7 +248,7 @@ fun openWidgetEnvelope(
         return if (e.kind == "removed") WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent)) else WidgetEnvelopeCheck.Rejected
     }
     val keys = listOfNotNull(desktops.firstOrNull { it.deviceId == by }?.signingKey, certified?.takeIf { it.deviceId == by }?.signingKey)
-    if (keys.isEmpty()) return WidgetEnvelopeCheck.UnknownComputer(by)
+    if (keys.isEmpty()) return WidgetEnvelopeCheck.UnknownComputer(by, id)
     val message = widgetSignedMessage(by, e.wid, e.ke, e.kind, e.rev, body, agent)
     if (keys.none { verify(it, message, sig) }) return WidgetEnvelopeCheck.Rejected
     return WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent))
@@ -328,6 +328,12 @@ data class WidgetSyncState(
     val newerKeSeenAt: Long? = null,
     /** [AgentWidgetSync.needsAnotherComputer]. */
     val needsAnotherComputer: Boolean = false,
+    /**
+     * Widgets signed by a computer this phone has not paired with: the
+     * computer's deviceId, by widget id. Each shows "pair with this computer"
+     * until that computer is paired or a removal of the widget arrives.
+     */
+    val unknownWidgets: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -402,7 +408,7 @@ class AgentWidgetSync(
     private var waitingAskedAt = 0L
 
     /** Widgets signed by a computer this phone has not paired with, by computer. */
-    val unknownComputers = mutableSetOf<String>()
+    val unknownComputers: Set<String> get() = state.unknownWidgets.values.toSet()
 
     /** Called after anything the widgets show changed. */
     var changed: () -> Unit = {}
@@ -432,6 +438,16 @@ class AgentWidgetSync(
         changed()
     }
 
+    /**
+     * Debug builds only, for screenshots: marks widget [id] as signed by a
+     * computer this phone has not paired with, or with null, clears every mark.
+     */
+    fun debugUnknownComputer(id: String?) {
+        state = state.copy(unknownWidgets = if (id == null) emptyMap() else state.unknownWidgets + (id to "demo-unknown"))
+        save()
+        changed()
+    }
+
     /** When [needsResync] turns on if no grant arrives first; null when nothing is pending. */
     fun resyncDueAt(): Long? = widgetResyncDueAt(state, if (key != null) epoch else null)
 
@@ -457,6 +473,10 @@ class AgentWidgetSync(
      * change-over that takes K resets anyway).
      */
     fun requestReset(): List<JsonObject> {
+        if (forgetPinned()) {
+            save()
+            changed()
+        }
         if (key == null || waitingForComputer) return emptyList()
         paging = null
         state = state.copy(resetPending = true)
@@ -869,8 +889,21 @@ class AgentWidgetSync(
         changed = {}
     }
 
+    /**
+     * Drops the unknown-computer widgets of every computer now pinned: the sync
+     * with `reset:true` after pairing brings them back. Returns whether any went.
+     */
+    private fun forgetPinned(): Boolean {
+        val pinned = desktops().map { it.deviceId }.toSet()
+        val kept = state.unknownWidgets.filterValues { it !in pinned }
+        if (kept.size == state.unknownWidgets.size) return false
+        state = state.copy(unknownWidgets = kept)
+        return true
+    }
+
     private fun apply(f: JsonObject) {
         val k = key ?: return
+        forgetPinned()
         WidgetDataKeyBlob.from(f["dataKey"])?.takeIf { it.ke == epoch }?.let { state = state.copy(dataKey = it) }
         val envelopes = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from).sortedBy { it.rev }
         for (e in envelopes) {
@@ -884,6 +917,8 @@ class AgentWidgetSync(
         }
         state = state.copy(values = values)
         writeValues(k)
+        // Saved before telling: the home-screen widgets and the page read the unknown-computer widgets from the file.
+        save()
         changed()
     }
 
@@ -900,11 +935,16 @@ class AgentWidgetSync(
         when (val check = openWidgetEnvelope(e, k, epoch, desktops(), record?.certified?.takeIf { record?.ke == epoch })) {
             WidgetEnvelopeCheck.Rejected -> return
             is WidgetEnvelopeCheck.UnknownComputer -> {
-                unknownComputers += check.deviceId
+                // Its rev is not kept: the sync with `reset:true` after pairing opens it again.
+                state = state.copy(
+                    unknownWidgets = if (e.kind == "removed") state.unknownWidgets - check.id else state.unknownWidgets + (check.id to check.deviceId),
+                )
                 return
             }
             is WidgetEnvelopeCheck.Opened -> {
                 val w = check.envelope
+                // Arrived or removed: no longer waiting for its computer to be paired.
+                state = state.copy(unknownWidgets = state.unknownWidgets - w.id)
                 when (w.kind) {
                     "def" -> {
                         val meta = AgentWidgetMeta(by = w.by, agent = w.agent.ifEmpty { null }, updatedAt = e.rev)

@@ -223,6 +223,11 @@ fun ResyncFace(tap: Action?) =
 fun NeedsAnotherComputerFace(tap: Action?) =
     NoticeFace(R.drawable.aw_icon_warning, R.string.agent_pairAnotherTitle, R.string.agent_pairAnotherBody, titleLines = 2, tap)
 
+/** In place of a widget signed by a computer this phone has not paired with; as [NeedsAnotherComputerFace]. */
+@Composable
+fun UnknownComputerFace(tap: Action?) =
+    NoticeFace(R.drawable.aw_icon_warning, R.string.agent_unknownComputerTitle, R.string.agent_unknownComputerBody, titleLines = 2, tap)
+
 @Composable
 private fun NoticeFace(icon: Int, title: Int, body: Int, titleLines: Int, tap: Action?) {
     val context = LocalContext.current

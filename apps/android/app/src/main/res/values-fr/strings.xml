@@ -227,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">Appairer un autre ordinateur</string>
     <string name="agent_pairAnotherTitle">Nouvel appairage requis</string>
     <string name="agent_pairAnotherBody">Appairez ce téléphone sur un autre ordinateur.</string>
+    <string name="agentWidgets_unknownComputer">Appairez cet ordinateur pour afficher ce widget</string>
+    <string name="agent_unknownComputerTitle">Appairez cet ordinateur</string>
+    <string name="agent_unknownComputerBody">pour afficher ce widget</string>
     <string name="cloud_signedOut">Non connecté</string>
     <string name="cloud_signIn_title">Se connecter à Navide Cloud</string>
     <string name="cloud_email">E-mail</string>

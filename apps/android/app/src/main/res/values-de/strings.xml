@@ -227,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">Anderen Computer koppeln</string>
     <string name="agent_pairAnotherTitle">Erneute Kopplung nötig</string>
     <string name="agent_pairAnotherBody">Koppeln Sie dieses Smartphone auf einem anderen Computer.</string>
+    <string name="agentWidgets_unknownComputer">Mit diesem Computer koppeln, um dieses Widget anzuzeigen</string>
+    <string name="agent_unknownComputerTitle">Mit diesem Computer koppeln</string>
+    <string name="agent_unknownComputerBody">um dieses Widget anzuzeigen</string>
     <string name="cloud_signedOut">Nicht angemeldet</string>
     <string name="cloud_signIn_title">Bei Navide Cloud anmelden</string>
     <string name="cloud_email">E-Mail</string>

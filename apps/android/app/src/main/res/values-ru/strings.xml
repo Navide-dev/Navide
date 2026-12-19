@@ -227,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">Связать другой компьютер</string>
     <string name="agent_pairAnotherTitle">Нужно связать заново</string>
     <string name="agent_pairAnotherBody">Свяжите этот телефон на другом компьютере.</string>
+    <string name="agentWidgets_unknownComputer">Свяжите этот компьютер, чтобы показать этот виджет</string>
+    <string name="agent_unknownComputerTitle">Свяжите этот компьютер</string>
+    <string name="agent_unknownComputerBody">чтобы показать этот виджет</string>
     <string name="cloud_signedOut">Вход не выполнен</string>
     <string name="cloud_signIn_title">Войти в Navide Cloud</string>
     <string name="cloud_email">Эл. почта</string>
