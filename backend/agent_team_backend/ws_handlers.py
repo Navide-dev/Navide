@@ -9056,8 +9056,11 @@ async def tokens_quota_exhausted(session: "Session", msg_id: str, msg_type: str,
     # A pane resumed onto a new account repaints the previous account's limit
     # message; the failover already declines to believe it, and the stamp must
     # not land on the new account either (12-14: two accounts sharing a reset).
+    # Nor on an account the pane's running process is not on, nor right after
+    # a switch or the pane's own restart, when a resume repaints old text
+    # (12-14 11:29:50 / 18:25:50).
     if (at is not None and profile_id != UNKNOWN_PROFILE_ID
-            and not app.quota_failover.cli_text_repaint(agent_key, profile_id)):
+            and not app.quota_failover.cli_text_repaint(agent_key, profile_id, pane_id=pane_id, at=at)):
         updated = await asyncio.to_thread(
             app.quota_ledger.mark_exhausted, agent_key, profile_id, at, resets_at,
             window_kind=str(payload.get("window_kind") or "") or None,
@@ -10547,6 +10550,9 @@ async def _terminal_create_impl(
     # _claude_spawn_slot puts a pane whose pin has no signed-in dir on the
     # active account, and the window must learn that (pane.account_resolved).
     requested_account = str(metadata.get("profile_id") or "")
+    # Kept for the failover: a pane that asked for no account follows the
+    # active one when reopened (quota_failover._spawn_request).
+    metadata["requested_profile_id"] = requested_account
     resolved_account = ""
     account_dir_unshared: list[str] = []
     if agent_key == "claude" and not login_profile_id and not payload.get("account_dir_login"):

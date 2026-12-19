@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -828,6 +829,23 @@ async def test_auto_stops_with_no_candidate_and_never_tries_a_second_one(h: Harn
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
     assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
     assert h.vault.switch_calls == []
+
+
+@pytest.mark.asyncio
+async def test_no_candidate_logs_why_each_account_was_passed_over(
+    h: Harness, caplog: pytest.LogCaptureFixture,
+) -> None:
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__")
+    h.exhausted_reading("claude", "__default__")
+    h.exhausted_reading("claude", b)
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.quota_failover"):
+        incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.reason == "no-candidate"
+    line = next(r.getMessage() for r in caplog.records if "candidates:" in r.getMessage())
+    assert "__default__=current/" in line and f"{b}=exhausted/" in line
 
 
 @pytest.mark.asyncio
@@ -2096,7 +2114,8 @@ async def test_a_repainted_limit_on_an_account_with_quota_does_not_chain(h: Harn
     h.exhausted_reading("claude", "__default__")
     h.headroom_reading("claude", b)
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
-    h.clock.advance(5)
+    # Past the switch's own repaint grace: the reading is what decides here.
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 5)
     h.service.observe_usage("claude", b, snap("claude", [
         window("session", 62, 3600, now=h.clock.now()), window("weekly", 62, 86400, now=h.clock.now()),
     ], fetched_at=h.clock.now()))
@@ -2212,7 +2231,7 @@ async def test_a_repaint_right_after_a_switch_does_not_chain_without_a_reading(h
     h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
     stray, _ = await h.service.report(h.report_payload(
         "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:repaint"))
-    assert stray.trusted is False and stray.reason == "cli-text-usage-has-headroom"
+    assert stray.trusted is False and stray.reason == "cli-text-switch-grace"
     assert not any(i.reason == "chained-exhaustion" for i in h.service.incidents.values())
     h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S)
     chained, _ = await h.service.report(h.report_payload(
