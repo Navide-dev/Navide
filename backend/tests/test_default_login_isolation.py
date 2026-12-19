@@ -60,14 +60,18 @@ def _claude_files(vault: CredentialVault, home: Path, slot: str) -> tuple[Path, 
     return config_dir / ".credentials.json", account
 
 
-def _claude_accounts(vault: CredentialVault, store: CliProfilesStore, home: Path, *, default_owns_home: bool):
+def _claude_accounts(
+    vault: CredentialVault, store: CliProfilesStore, home: Path, *, default_owns_home: bool,
+    single_login: bool = True,
+):
     """An active account signed in where it runs; the Default empty."""
     active = store.create(agent_key="claude", name="Active")["id"]
     store.set_default("claude", active)
     if not default_owns_home:
         store.set_home_owner("claude", active)
-    vault.claude_single_login_marker().parent.mkdir(parents=True, exist_ok=True)
-    vault.claude_single_login_marker().touch()
+    if single_login:
+        vault.claude_single_login_marker().parent.mkdir(parents=True, exist_ok=True)
+        vault.claude_single_login_marker().touch()
     active_cred, active_acct = _claude_files(vault, home, active)
     active_cred.parent.mkdir(parents=True, exist_ok=True)
     active_cred.write_text(_claude_login("active"))
@@ -75,27 +79,40 @@ def _claude_accounts(vault: CredentialVault, store: CliProfilesStore, home: Path
     return active, active_cred, active_acct
 
 
-def test_claude_default_owning_the_real_home_keeps_the_switch_first_flow(layout) -> None:
-    """(a) The Default owns ~/.claude: its sign-in would write the live login
-    (~/.claude, Keychain "Claude Code-credentials"), and the real-home watcher
-    then makes the Default active — a switch the user did not ask for. So no
-    isolated sign-in is offered for it."""
+def test_claude_default_before_one_login_per_account_keeps_the_switch_first_flow(layout) -> None:
+    """Before the one-login-per-account layout ~/.claude is the live login
+    the watcher follows: a sign-in there would make the Default active, so no
+    isolated sign-in is offered while the Default owns it."""
     vault, store, home = layout
-    active, _, _ = _claude_accounts(vault, store, home, default_owns_home=True)
+    _claude_accounts(vault, store, home, default_owns_home=True, single_login=False)
 
-    assert vault.claude_config_dir(DEFAULT) == home / ".claude"
-    assert vault.claude_login_service(DEFAULT) == CLAUDE_LIVE_KEYCHAIN_SERVICE
     assert ws_handlers._default_sign_in_isolated("claude") is False
 
-    # What the gate prevents: a login landing in ~/.claude moves the ledger.
-    default_cred, default_acct = _claude_files(vault, home, DEFAULT)
-    default_cred.write_text(_claude_login("default"))
-    default_acct.write_text(_claude_account("default"))
+
+def test_claude_login_outside_navide_updates_only_the_default_card(layout) -> None:
+    """(a) with one login per account: a `claude /login` run outside Navide
+    lands in ~/.claude, the Default's own dir. Its card reads signed in; the
+    active account, its login and every other account stay as they were —
+    Navide no longer follows that login by switching to it."""
+    vault, store, home = layout
+    active, active_cred, active_acct = _claude_accounts(vault, store, home, default_owns_home=True)
+    before = (active_cred.read_bytes(), active_acct.read_bytes())
+    assert ws_handlers._profile_account_view()["identities"]["claude"][DEFAULT]["signedIn"] is False
+
+    (home / ".claude" / ".credentials.json").write_text(_claude_login("outside"))
+    (home / ".claude.json").write_text(_claude_account("outside"))
     credential_watcher._align_unless_signing_in("claude")
-    assert store.list()["defaults"]["claude"] is None
+
+    doc = store.list()
+    assert doc["defaults"]["claude"] == active
+    assert [p["id"] for p in doc["profiles"] if p["agentKey"] == "claude"] == [active]
+    assert (active_cred.read_bytes(), active_acct.read_bytes()) == before
+    rows = ws_handlers._profile_account_view()["identities"]["claude"]
+    assert rows[DEFAULT]["signedIn"] is True
+    assert rows[active]["signedIn"] is True
 
 
-@pytest.mark.parametrize("default_owns_home", [False], ids=["b-other-owns-home"])
+@pytest.mark.parametrize("default_owns_home", [True, False], ids=["a-default-owns-home", "b-other-owns-home"])
 def test_claude_default_sign_in_never_touches_the_active_accounts_login(layout, default_owns_home: bool) -> None:
     vault, store, home = layout
     active, active_cred, active_acct = _claude_accounts(vault, store, home, default_owns_home=default_owns_home)
@@ -112,7 +129,12 @@ def test_claude_default_sign_in_never_touches_the_active_accounts_login(layout, 
     default_service = vault.claude_login_service(DEFAULT)
     active_service = vault.claude_login_service(active)
     assert default_service != active_service
-    assert active_service == CLAUDE_LIVE_KEYCHAIN_SERVICE and default_dir != home / ".claude"
+    if default_owns_home:
+        # The Default's own dir is the real ~/.claude and its Keychain item
+        # the unsuffixed one; the active account runs on neither.
+        assert default_service == CLAUDE_LIVE_KEYCHAIN_SERVICE and default_dir == home / ".claude"
+    else:
+        assert active_service == CLAUDE_LIVE_KEYCHAIN_SERVICE and default_dir != home / ".claude"
 
     # Claude Code completes the Default's sign-in where it was pointed.
     default_cred, default_acct = _claude_files(vault, home, DEFAULT)
