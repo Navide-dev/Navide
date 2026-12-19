@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "id": "ci-status",
+  "title": "CI",
+  "dataRef": "kv:ci/main",
+  "layouts": {
+    "small": {
+      "type": "vstack",
+      "children": [
+        {
+          "type": "text",
+          "bind": "$.branch",
+          "style": "caption",
+          "color": "secondary"
+        },
+        {
+          "type": "text",
+          "bind": "$.state",
+          "style": "title"
+        },
+        {
+          "type": "number",
+          "bind": "$.seconds",
+          "format": "duration",
+          "style": "footnote"
+        }
+      ]
+    }
+  },
+  "data": {
+    "branch": "main",
+    "state": "Unknown",
+    "seconds": 0
+  }
+}
