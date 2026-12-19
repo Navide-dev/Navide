@@ -756,13 +756,14 @@ async def test_report_stamps_the_quota_ledger_like_tokens_quota_exhausted(h: Har
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("precision", "stamped"), [("exact", True), (None, False)])
+@pytest.mark.parametrize(("precision", "stamped"), [("exact", True), ("minute", False), (None, False)])
 async def test_report_passes_its_reset_precision_to_the_ledger(
     h: Harness, precision: str | None, stamped: bool,
 ) -> None:
     # 0.2.58: report() called mark_exhausted without reset_precision, and the
     # ledger declines every "unknown" precision, so a report never stamped.
-    # The ledger saw the window below 100 %; only the report can stamp it.
+    # Only an exact reset time stamps from a report. The ledger saw the window
+    # below 100 %; only the report can stamp it.
     s = h.session()
     h.pane(s, "t1", "codex", "pane-1", pin="__default__")
     h.headroom_reading("codex", "__default__", used=90)

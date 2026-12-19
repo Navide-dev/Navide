@@ -264,18 +264,21 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: "login-harvest" broadcast names the CLIs whose Default was harvested
 #: (_harvested). Quota reads, snapshots and the failover hand-off are unchanged.
 #: quota_failover was updated deliberately in 0.2.59 (Navide指揮 dispatch
-#: fix/release-restore-and-reset-precision-0259): report() passes the window
-#: kind and the report's reset_precision to quota_ledger.mark_exhausted, which
-#: declines every stamp whose precision is "unknown" (so this call never
-#: stamped), and the usage poll's own report says "exact" (the reset time is
-#: the reading's). Detection, trust, ranking, the budget and the swap are
-#: unchanged.
+#: fix/release-restore-and-reset-precision-0259): report() called
+#: quota_ledger.mark_exhausted without reset_precision, which the ledger reads
+#: as "unknown" and declines, so a report never stamped. It now stamps only a
+#: report whose reset_precision is "exact", with its window kind, and only when
+#: cli_text_repaint (the check tokens.quota_exhausted asks: the pane's running
+#: account, the repaint grace after a switch or the pane's start, a reading
+#: with headroom) lets it; the usage poll's own report says "exact" (the reset
+#: time is the reading's). Detection, trust, ranking, the budget and the swap
+#: are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "9d8a0e93bc1aa97983679faf24d3cc2c45b8aee0615f178d464c21928f231f9d", frozenset(),
+        "6b9f1381b88dc6f2118c3160785a3365678a6916d7d86626627b0ee53a8edbfa", frozenset(),
     ),
 }
 
