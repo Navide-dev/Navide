@@ -255,12 +255,15 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: credential moves, one automatic-swap row, the same spacing), and otherwise
 #: switches the pool from the active account to the first eligible one in the
 #: user's order instead of stopping on stale_state / no-candidate.
+#: _move_to_current moves only panes whose spawn asked for no account or for
+#: the active one (_spawn_request, ws_handlers records requested_profile_id);
+#: with none left nothing is recorded or spent and the run goes on as before.
 MAIN_DIGESTS = {
     "usage_service": (
         "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "ee3937ea221560db1e4d92c2cb764d6d16fe1a2019436510164f27118685f71f", frozenset(),
+        "89850e661f4f6dab30d74b8a2bde562d4294550872e275703c89d05a7f22f83d", frozenset(),
     ),
 }
 

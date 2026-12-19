@@ -52,10 +52,13 @@ async def _three_accounts(h: Harness) -> tuple[str, str, str]:
 
 
 def _pane(h: Harness, pane_id: str, runs_on: str, *, started_ago: float | None = None,
-          credential_source: str | None = None) -> Any:
+          credential_source: str | None = None, requested: str = "") -> Any:
+    """``requested``: the account the window asked for at spawn ("" — none,
+    the pane follows the active account)."""
     term = h.pane(h.session(), f"t-{pane_id}", "claude", pane_id, pin=runs_on, auth_scope="claude",
                   credential_source=credential_source)
     term.metadata["profile_id"] = runs_on
+    term.metadata["requested_profile_id"] = requested
     if started_ago is not None:
         term.started_monotonic = time.monotonic() - started_ago
     return term
@@ -284,3 +287,39 @@ async def test_with_the_active_account_spent_too_the_pool_moves_to_the_next_in_o
     tx = h.service.transactions[incident.transaction_ids[0]]
     assert tx.from_slot_id == c and tx.to_slot_id == b
     assert h.events_of("quota_failover.api_key_takeover") == []
+
+
+@pytest.mark.asyncio
+async def test_only_panes_that_follow_the_active_account_are_moved(h: Harness) -> None:
+    """A pane the window pinned to the spent account (not fixed in its dir,
+    not following) would reopen on that account: it is not moved, nor is a
+    pane whose spawn request is unknown."""
+    a, b, c = await _three_accounts(h)
+    _weekly(h, b, 100)
+    await _manual_switch(h, c)
+    h.clock.advance(3600)
+    _weekly(h, c, 10)
+    _weekly(h, a, 100)
+    _pane(h, "pane-1", a)
+    _pane(h, "pane-2", a, requested=a)
+    _pane(h, "pane-3", a, requested=c)
+    del _pane(h, "pane-4", a).metadata["requested_profile_id"]
+    await h.service.report(h.report_payload("claude", "pane-2", window_kind="weekly"))
+    move = h.events_of("quota_failover.api_key_takeover")[0]["payload"]
+    assert sorted(move["paneIds"]) == ["pane-1", "pane-3"]
+
+
+@pytest.mark.asyncio
+async def test_no_follower_left_records_no_swap_and_spends_no_budget(h: Harness) -> None:
+    a, b, c = await _three_accounts(h)
+    _weekly(h, b, 100)
+    await _manual_switch(h, c)
+    h.clock.advance(3600)
+    _weekly(h, c, 10)
+    _weekly(h, a, 100)
+    _pane(h, "pane-1", a, requested=a)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1", window_kind="weekly"))
+    assert h.events_of("quota_failover.api_key_takeover") == []
+    assert h.service.store.recent_automatic_swaps("claude", "claude", since=h.clock.now() - 60) == 0
+    assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+    assert h.vault.switch_calls == []

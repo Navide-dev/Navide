@@ -10514,6 +10514,9 @@ async def _terminal_create_impl(
     # _claude_spawn_slot puts a pane whose pin has no signed-in dir on the
     # active account, and the window must learn that (pane.account_resolved).
     requested_account = str(metadata.get("profile_id") or "")
+    # Kept for the failover: a pane that asked for no account follows the
+    # active one when reopened (quota_failover._spawn_request).
+    metadata["requested_profile_id"] = requested_account
     resolved_account = ""
     account_dir_unshared: list[str] = []
     if agent_key == "claude" and not login_profile_id and not payload.get("account_dir_login"):

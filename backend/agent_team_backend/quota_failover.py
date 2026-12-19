@@ -2146,8 +2146,11 @@ class QuotaFailoverService:
             row["paneId"] for row in self._affected_terminals(incident.auth_scope)
             if row.get("paneId") and row.get("credentialSource") == "vault"
             and self._running_account(row["paneId"]) == incident.outgoing_slot_id
+            and self._spawn_request(row["termId"]) in ("", target)
         ]
         if not panes:
+            # Nothing that follows the active account: nothing is recorded or
+            # spent, and the run goes on as before (usually no-candidate).
             return False
         if self.audit_degraded:
             self._stop_incident(incident, "auto_budget_unverifiable")
@@ -2173,6 +2176,18 @@ class QuotaFailoverService:
             "paid": False, "follow": True,
         }))
         return True
+
+    def _spawn_request(self, term_id: str) -> str | None:
+        """The account the window asked for when it spawned this terminal
+        ("" — none: the pane follows the active account), or None when the
+        spawn did not record it. The backend keeps no follow list; a pane the
+        window pinned to an account asks for it again when reopened, so only
+        a pane that asked for none, or for ``target``, lands on ``target``."""
+        owner = self._owner_of(term_id)
+        term = owner.terminals.get(term_id) if owner is not None else None
+        if term is None or "requested_profile_id" not in term.metadata:
+            return None
+        return str(term.metadata.get("requested_profile_id") or "")
 
     def _wait_for_reset(self, incident: Incident, ranked: list[dict[str, Any]]) -> None:
         """Every account is spent: when the first of them resets, the run
