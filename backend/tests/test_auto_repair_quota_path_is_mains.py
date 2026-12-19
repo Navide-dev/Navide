@@ -238,12 +238,20 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: restart no longer drops it; it is dropped once taken or when the pool moved.
 #: Detection, the budget, manual switches and the restart/resume transaction
 #: are unchanged by both.
+#: quota_failover was updated deliberately in 0.2.59 (12-14 .. 12-17 no-candidate
+#: stops, Navide指揮 dispatch fix/failover-exclusion-reason-0259): a no-candidate
+#: stop logs why each account was passed over (c2db9d925), and a cli-text
+#: report is a repaint (untrusted, nothing stamped) when it arrives within
+#: CLI_TEXT_REPAINT_GRACE_S of the pool switching onto the account it is
+#: attributed to (any switch, not only one it would chain onto) or of the
+#: pane's own process starting, unless the account's own reading is spent
+#: (_cli_text_repaint_reason). Ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "a87784532823e1175e912ff25ca26fa286d83616b4775c53ed258ff1959b464e", frozenset(),
+        "71e2a1f0e2a13a64750b3f4e44303ac85dfb6463075d390bfc563d63970032f6", frozenset(),
     ),
 }
 

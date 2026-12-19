@@ -1744,6 +1744,61 @@ class QuotaFailoverService:
             return False
         return last_commit is None or fetched_at >= last_commit
 
+    def _slot_tier(self, agent_key: str, slot_id: str) -> str:
+        """``classify_candidate``'s tier for the account's own usage reading."""
+        from .usage_service import service
+
+        snap = service.account_snapshots.get(agent_key, {}).get(slot_id)
+        if snap is None and slot_id == self._current_slot(agent_key):
+            snap = service.snapshots.get(agent_key)
+        return classify_candidate(snap, now=self._now())[0]
+
+    def _pane_started_at(self, pane_id: str) -> float | None:
+        """Wall-clock time the pane's live terminal (its running CLI process)
+        started, or None for a pane with no live terminal or no start time."""
+        from . import app
+
+        if not pane_id:
+            return None
+        for tid, owner in list(app._PTY_OWNERS.items()):  # noqa: SLF001
+            lookup = getattr(getattr(owner, "terminals", None), "get", None)
+            term = lookup(tid) if callable(lookup) else None
+            if term is None or getattr(term, "closed", False) or getattr(term, "pane_id", None) != pane_id:
+                continue
+            started = float(getattr(term, "started_monotonic", 0.0) or 0.0)
+            if started <= 0.0:
+                return None
+            return self._now() - max(0.0, time.monotonic() - started)
+        return None
+
+    def _cli_text_repaint_reason(self, agent_key: str, slot_id: str, pane_id: str, at: float | None) -> str | None:
+        """Limit text a pane shows within CLI_TEXT_REPAINT_GRACE_S of the
+        account it runs on taking over is a repaint of what its session showed
+        before: a resumed Claude Code reprints the conversation, the previous
+        account's limit message with it. Two moments count: the pool switching
+        onto ``slot_id`` (any switch, manual or automatic, chained or not —
+        12-14 18:25:50, 2 s after a manual switch), and the pane's own process
+        starting (a rebuild or resume minutes after the switch — 12-14
+        11:29:50). Believed all the same when the account's own reading says
+        it is spent; otherwise the usage poll, which reads the account next,
+        opens the run itself if it really is. None: not a repaint."""
+        from .profiles_store import SUPPORTED_AGENT_KEYS
+
+        if at is None or agent_key not in SUPPORTED_AGENT_KEYS:
+            return None
+        reason = None
+        last_switch = self._last_commit_at(agent_key)
+        if (last_switch is not None and at - last_switch < CLI_TEXT_REPAINT_GRACE_S
+                and slot_id == self._current_slot(agent_key)):
+            reason = "cli-text-switch-grace"
+        else:
+            started = self._pane_started_at(pane_id)
+            if started is not None and at - started < CLI_TEXT_REPAINT_GRACE_S:
+                reason = "cli-text-pane-repaint"
+        if reason is None or self._slot_tier(agent_key, slot_id) == "exhausted":
+            return None
+        return reason
+
     def cli_text_repaint(self, agent_key: str, slot_id: str) -> bool:
         """Whether a pane's limit message attributed to ``slot_id`` is judged a
         repaint of another account's (``_cli_text_contradicted``), for the
@@ -1855,8 +1910,12 @@ class QuotaFailoverService:
                 agent_key, slot_id, source, str(payload.get("text") or ""), window_kind,
                 pane_id=pane_id, at=at,
             )
-        if trusted and source == "cli-text" and self._cli_text_contradicted(agent_key, auth_scope, slot_id):
-            trusted, why = False, "cli-text-usage-has-headroom"
+        if trusted and source == "cli-text":
+            repaint = self._cli_text_repaint_reason(agent_key, slot_id, pane_id, at)
+            if repaint is not None:
+                trusted, why = False, repaint
+            elif self._cli_text_contradicted(agent_key, auth_scope, slot_id):
+                trusted, why = False, "cli-text-usage-has-headroom"
         if trusted and at is not None:
             try:
                 updated = await asyncio.to_thread(
