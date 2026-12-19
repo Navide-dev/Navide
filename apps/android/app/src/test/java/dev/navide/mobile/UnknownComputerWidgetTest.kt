@@ -112,6 +112,17 @@ class UnknownComputerWidgetTest {
     }
 
     @Test
+    fun anUnknownComputerCannotPutTheNoticeOverAWidgetAPairedComputerSigned() {
+        val s = sync { listOf(first.desktop) }
+        s.start()
+        s.handle(frame("mobile.widgets", 1, listOf(first.envelope("weekly-tokens", "def", 10, weekly))))
+        assertEquals(listOf("weekly-tokens"), s.store.held().map { it.id })
+        s.handle(frame("mobile.widgets.changed", 2, listOf(added.envelope("weekly-tokens", "def", 11, weekly))))
+        assertTrue(s.state.unknownWidgets.isEmpty())
+        assertEquals(listOf("weekly-tokens"), s.store.held().map { it.id })
+    }
+
+    @Test
     fun theWidgetsPageShowsOneCardPerComputer() {
         assertEquals(0, unknownComputerCards(emptyMap()))
         assertEquals(1, unknownComputerCards(mapOf("weekly-tokens" to "dev-d", "build-status" to "dev-d")))

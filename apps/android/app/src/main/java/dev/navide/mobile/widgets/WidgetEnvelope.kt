@@ -936,9 +936,17 @@ class AgentWidgetSync(
             WidgetEnvelopeCheck.Rejected -> return
             is WidgetEnvelopeCheck.UnknownComputer -> {
                 // Its rev is not kept: the sync with `reset:true` after pairing opens it again.
-                state = state.copy(
-                    unknownWidgets = if (e.kind == "removed") state.unknownWidgets - check.id else state.unknownWidgets + (check.id to check.deviceId),
-                )
+                // Nothing a paired computer signed is checked here, so it may only add a notice for a widget this
+                // phone holds no verified rev of, and only up to the account's widget count; a removal only drops one.
+                val known = check.id in state.unknownWidgets
+                val unknown = when {
+                    e.kind == "removed" -> state.unknownWidgets - check.id
+                    known -> state.unknownWidgets + (check.id to check.deviceId)
+                    newest >= 0 || store.load(check.id) != null -> state.unknownWidgets
+                    state.unknownWidgets.size >= AgentWidgetLimits.WIDGETS_PER_ACCOUNT -> state.unknownWidgets
+                    else -> state.unknownWidgets + (check.id to check.deviceId)
+                }
+                state = state.copy(unknownWidgets = unknown)
                 return
             }
             is WidgetEnvelopeCheck.Opened -> {
