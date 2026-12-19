@@ -1249,8 +1249,8 @@ and recovery code, commits the rotation's keyring under the new `R`, gives
 phones the new `accountSignPub` in a grant from a computer they pinned,
 reissues every write token, and drops the computer from the computer list,
 so phones drop its pinned key and refuse envelopes it signs. Until then a
-rotation replaces only `K` and the data key pair. A draft is in "Computers
-on the keyring (Draft)".
+rotation replaces only `K` and the data key pair. Designed in "Computers on
+the keyring".
 
 1. **Who leaves is decided on the devices.** A computer that performs or
    receives an unpair, or sees a phone's revocation, records that phone as
@@ -1411,10 +1411,11 @@ computer that finds a keyring with its own committed `ke` but a different
 to the next epoch (a relay that granted the lock twice gains nothing but a
 delay).
 
-#### Computers on the keyring (Draft)
+#### Computers on the keyring
 
-**Draft: not agreed, not implemented.** It fills in "To be designed" under
-"Key rotation".
+**Agreed 2026-12-20** (decisions at the end of this section). It fills in
+"To be designed" under "Key rotation". Removing a computer is implemented on
+the relay; `widget.keyring.join` is agreed but not implemented there yet.
 
 A computer entry on the keyring's list becomes
 `{deviceId, signingKey, xpub, cert}`: `xpub` the computer's widget
@@ -1456,19 +1457,53 @@ Relay checks, each refusal in the computer error format:
 - `cert.deviceId` is the sender's `deviceId` (stamped from the connection),
   else `BAD_REQUEST`.
 
-**Removing.** A computer leaves when the user removes it on another computer
-of the account, when it signs out, or when its device is revoked. It held
-`R`, so every removal is a rotation that also replaces `R`. Removing a
-computer also revokes its device token, so it cannot connect again under a
-new `deviceId`: the removing computer finds the computer's `tokenId` with
-`auth.tokens.list`, then calls `auth.token.revoke {tokenId, password?}`,
-which revokes a token of another device of the same account (a device
-revokes its own token with `auth.logout`). This changes the computer's
-"remove computer" screen, pending a mockup.
-The relay learns of it, refuses the leaving computer's widget frames from
-then on with `REVOKED`, and sends `{type:"widget.rotate.needed", leaving,
-leavingComputers:[deviceId…]}` as for a phone. A remaining computer takes
-the rotation (`widget.rotate.begin` as usual) and does, in its one commit:
+**Removing.** A computer is removed when the user removes it on another
+computer of the account, or when its device is revoked. It held `R`, so every
+removal is a rotation that also replaces `R`. A computer that signs itself
+out is not a removal: it erases `R` itself and the account keeps `R` (no new
+recovery code); `K` and the data key pair rotate as for any device that
+leaves.
+
+Only a computer removes a computer, and always with the account password.
+Removing a computer also revokes its device tokens, so it cannot connect
+again under a new `deviceId`: the removing computer finds the computer's
+`tokenId` with `auth.tokens.list`, then calls
+`auth.token.revoke {tokenId, password}` (or `devices.remove {deviceId,
+password}`), which removes another computer of the same account (a computer
+signs itself out with `auth.logout`). Refusals, in the computer error format:
+
+- `password` missing or wrong: `AUTH_REJECTED` (counted like a password
+  change; too many: `RATE_LIMITED`);
+- the caller is signed in with a phone's token: `FORBIDDEN`. A phone
+  connection's own frames have no removal; a frame that is not a phone's
+  gets `{type:"error", code:"unsupported"}`;
+- `tokenId` is the caller's own token, or another token of the caller's
+  `deviceId`: `BAD_REQUEST` (use `auth.logout`);
+- `tokenId` is not a live token of this account: `NOT_FOUND`.
+
+`auth.token.revoke` answers `{tokenId, revoked:true, removedDeviceId}`. A
+phone's token is still revoked without the password: that is not a removal.
+
+The removed computer is told, and stops retrying:
+
+- each of its connections gets `{type:"auth.revoked", payload:{deviceId,
+  reason:"device-removed"}}` and is signed out (the socket stays open, as
+  for every `auth.revoked`; close code 4401 is the phone's, not the
+  computer's);
+- an `auth.hello` with any of its tokens gets `AUTH_REJECTED` with
+  `details:{reason:"computer_removed"}`. The app shows that this computer was
+  removed from the account and does not retry with that token; signing in
+  again with the password works, and the computer then joins with the new
+  recovery code. A token that is unknown or revoked for another reason gets
+  `AUTH_REJECTED` without `details.reason`, as before.
+
+The relay refuses the removed computer's widget frames with `REVOKED`
+(`details:{}`) until the commit below (also when it signs in again with the
+password), and sends `{type:"widget.rotate.needed", leaving,
+leavingComputers:[deviceId…]}` as for a phone, to every connected computer
+and to each that connects later until the commit; `widget.rotate.status`
+also answers `leavingComputers`. A remaining computer takes the rotation
+(`widget.rotate.begin` as usual) and does, in its one commit:
 
 1. a new `R'` and recovery code, shown to the user on that computer;
    `accountSignPub'` from `R'`;
@@ -1487,15 +1522,39 @@ empty, info `navide/widget-root/v1\n<deviceId>\n<ke>`), the same text as
 additional data; `sig` the committing computer's pairing-key signature over
 `navide/widget-root-grant/v1\n<deviceId>\n<ke>\n<epk>\n<sha256hex(nonce + ct)>\n<accountSignPub'>`.
 
-Beyond a plain commit the relay checks that `removed` is exactly the
-account's `leavingComputers` and holds not the sender (else `BAD_REQUEST`),
-replaces `recovery`, stores each `rootGrant` for its computer, revokes
-every write token, and clears `leavingComputers`. `widget.keys` gains
-`rootGrant` for the asking computer.
+Beyond a plain commit the relay checks, else `BAD_REQUEST` with
+`details:{leavingComputers}`:
 
-A remaining computer that sees `ke` move on and cannot open the keyring with
-`R` reads its `rootGrant`, checks `sig` against the committing computer's
-`signingKey` on the list it already holds, opens `R'`, and erases `R`. A
+- while `leavingComputers` is not empty, `root` is present, `removed` is
+  exactly the account's `leavingComputers`, and it holds not the sender;
+- `root` comes with `computers`, and neither `computers` nor `rootGrants`
+  names a computer in `removed`; one `rootGrant` per `deviceId`.
+
+A commit that removes a computer while another one is being removed fails
+this check; the committing computer reads `leavingComputers` from the
+details (or from `widget.rotate.needed`), adds it, and commits again under
+the same lock.
+
+Then, in one step with the rest of the commit (all of it or none of it), the
+relay replaces `recovery`, stores each `rootGrant` for its computer
+(replacing every earlier one), revokes every write token, and clears
+`leavingComputers`. Computers hear `{type:"widget.rotated", ke, cursor,
+rootChanged:true}`; a commit without `root` leaves `rootChanged` out.
+
+`widget.keys.get` gains `rootGrant` for the asking computer:
+`{deviceId, by, ke, epk, nonce, ct, sig}`, `by` the committing computer's
+`deviceId`, `ke` the epoch of that commit. It is served whatever the current
+`ke` is, until the next commit with `root` replaces it.
+
+A remaining computer that sees `ke` move on (`widget.rotated`, or on
+reconnecting, the `ke` from `widget.keys.get` or `STALE_KEY`) and cannot open
+the keyring with `R` reads its `rootGrant` with `widget.keys.get`, checks
+`sig` against the `signingKey` of `by` on the list it already holds, opens
+`R'`, and erases `R`. A computer that was offline does the same when it
+connects again: the relay keeps its `rootGrant`. If `by` is not on the list
+it holds (it was offline through more than one removal), or it has no
+`rootGrant`, it cannot open the keyring and asks the user for the new
+recovery code, as a computer that joins. A
 phone takes `accountSignPub'` only from a grant signed by a computer it
 pinned at pairing that is not in `removed`, drops the pinned keys in
 `removed`, and refuses envelopes they sign. A grant from a removed computer
@@ -1560,14 +1619,19 @@ first (rotating, removing the others):
 The first two rely on trusting the relay to enforce its rules; they are not
 cryptographic guarantees. The third is checked on the phone.
 
-Open questions, pending user decision (mockups):
+Decisions (2026-12-20):
 
-- A computer that signs out on its own also changes `R`, so the user gets a
-  new recovery code every time. Keep `R` for a computer that erased it
-  itself?
-- Can a phone start a computer's removal (it holds no `R`), or only a
-  computer?
-- Screens: the new recovery code and the removal need a mockup first.
+- A computer that signs out on its own keeps `R`: it erased `R` itself, so
+  no new recovery code. Removal from another computer, or a revoked device,
+  always replaces `R`.
+- Only a computer starts a computer's removal (a phone holds no `R` and
+  cannot commit): the relay refuses it from a phone's token with
+  `FORBIDDEN`.
+- Removing a computer always takes the account password.
+- Screens: the new recovery code is shown on the account's recovery-code
+  card; the removal is a confirmation followed by three steps (sign that
+  computer out, update the other computers and phones, make the new
+  recovery code). Look and wording are approved with a mockup first.
 
 #### Reading
 
@@ -1658,7 +1722,7 @@ replaces the current epoch's `keyring` or `recovery`:
   On `KEYRING_CHANGED` the computer reads the keyring with
   `widget.keys.get`, makes its change again on it and retries. Every
   keyring write has a new `nonce` (as for `widget.keyring.join`, see
-  "Computers on the keyring (Draft)").
+  "Computers on the keyring").
 - recovery: `{type:"widget.keys.put", reqId, recovery}` replaces
   `recovery` and nothing else.
 
