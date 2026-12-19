@@ -15,23 +15,23 @@ the two disagree, the spec wins.
 For a person, the one entry page is Build for Navide
 (https://github.com/Navide-dev/Navide/blob/main/docs/en-US/build-for-navide.md):
 the whole flow from `init` to a listed extension. Point the user there, and to
-https://developers.navide.dev/developer for the publishing steps (developer
+https://cloud.navide.dev/developer for the publishing steps (developer
 application, namespace, signing key, review), instead of explaining them from
 memory.
 
 ## 1. Start from the smallest thing that works
 
 The SDK packages are distributed only as GitHub Release files, never on npm;
-run the CLI from the newest release, `plugin-packages-1.0.3` (a bare `npx navide-plugin` or `npm install
+run the CLI from the newest release, `plugin-packages-1.0.4` (a bare `npx navide-plugin` or `npm install
 @navide/plugin-sdk` fails with 404):
 
 ```text
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.3
-npx --yes --package $R/navide-plugin-contracts-1.0.3.tgz --package $R/navide-plugin-sdk-1.0.3.tgz navide-plugin init acme-hello --id acme.hello              # no build step
-npx --yes --package $R/navide-plugin-contracts-1.0.3.tgz --package $R/navide-plugin-sdk-1.0.3.tgz navide-plugin init acme-hello --id acme.hello --template vue  # Vue + backend + agent tool
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz navide-plugin init acme-hello --id acme.hello              # no build step
+npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz navide-plugin init acme-hello --id acme.hello --template vue  # Vue + backend + agent tool
 ```
 
-In a `--template vue` project, run `npm install $R/navide-plugin-contracts-1.0.3.tgz $R/navide-plugin-sdk-1.0.3.tgz`
+In a `--template vue` project, run `npm install $R/navide-plugin-contracts-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz`
 before `npm install`, so `package.json` names the tarballs. The default
 template's `package.json` already names them: `npm install` in its folder
 installs the CLI, then `npm run check` (validate and scan) and
@@ -161,7 +161,7 @@ needs is `docs/plugin-contracts/capabilities-v1.json`.
    `npx navide-plugin package <folder>`); install a `.vsix` the same way with
    `plugins_install_file_fill`. Signing and publishing to the Marketplace are
    the user's decision; see section 4 of `docs/en-US/build-for-navide.md` and
-   https://developers.navide.dev/developer.
+   https://cloud.navide.dev/developer.
 
 ## 5. When something fails
 

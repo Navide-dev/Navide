@@ -11,6 +11,7 @@ import {
   type ChannelAccountState,
   type ChannelAgentRequest,
   type ChannelAllowEntry,
+  type ChannelBinding,
   type ChannelLinkInvite,
   type ChannelManagedCreatedEvent,
   type ChannelOverviewChat,
@@ -499,6 +500,31 @@ function boundCount(platform: ChannelPlatform, account: string): number {
   return store.bindings.value.filter((b) => b.platform === platform && (b.account || DEFAULT_ACCOUNT) === account).length
 }
 
+/** Group chats connected through this bot: removing it disconnects them too. */
+function groupBindingsOf(platform: ChannelPlatform, account: string): ChannelBinding[] {
+  return store.groupChatBindings.value.filter((b) => b.platform === platform && (b.account || DEFAULT_ACCOUNT) === account)
+}
+
+/** What removing a bot disconnects, panes and group chats alike. */
+function removeAskText(platform: ChannelPlatform, account: string): string {
+  const panes = boundCount(platform, account)
+  const groups = groupBindingsOf(platform, account).length
+  if (!groups) return t('channels.bot.remove-ask', { n: panes })
+  if (!panes) return t('channels.bot.remove-ask-groups', { n: groups }, groups)
+  return t('channels.bot.remove-ask-mixed', { panes, groups })
+}
+
+/** A group chat's own name, as the overview has it; the chat title when the overview has not loaded. */
+function groupChatName(binding: ChannelBinding): string {
+  for (const bot of store.overview.value) {
+    for (const chat of bot.chats) {
+      const hit = chat.bindings.find((b) => b.group_chat_id === binding.group_chat_id)
+      if (hit) return hit.pane.name
+    }
+  }
+  return binding.title
+}
+
 async function removeBot(spec: RegisteredChannelPlatform, bot: BotRow): Promise<void> {
   // The last bot takes the platform with it (allowlist and pairing requests too),
   // exactly as removing a platform always has.
@@ -636,11 +662,15 @@ const orphanEntries = computed(() => store.allow.value.filter((e) => !hasBot(e))
 const hasOrphans = computed(() => orphanRequests.value.length + orphanEntries.value.length > 0)
 
 /** Where a bot is bound ("workspace / pane", or how many) and when it was last active. */
-function bindingText(bot: BotRow): string {
+function bindingText(platform: ChannelPlatform, bot: BotRow): string {
   const bindings = bot.bindings
   if (!bindings) return ''
+  const groups = groupBindingsOf(platform, bot.account)
   let where: string
-  if (!bindings.length) where = t('channels.bot.bound-none')
+  if (!bindings.length && !groups.length) where = t('channels.bot.bound-none')
+  else if (!bindings.length && groups.length === 1) where = t('channels.bot.bound-group', { name: groupChatName(groups[0]) })
+  else if (!bindings.length) where = t('channels.bot.bound-groups', { n: groups.length })
+  else if (groups.length) where = t('channels.bot.bound-mixed', { panes: bindings.length, groups: groups.length })
   else if (bindings.length === 1) where = [bindings[0].workspace_name, bindings[0].pane_name].filter(Boolean).join(' / ')
   else {
     const workspaces = [...new Set(bindings.map((b) => b.workspace_name).filter(Boolean))]
@@ -654,14 +684,19 @@ function bindingText(bot: BotRow): string {
 const BAD_TOKEN = /\b401\b|unauthori[sz]ed/i
 
 /** Running / not linked / pane closed for a connected bot; token invalid / failed for a blocked one. */
-function botFlag(bot: BotRow): ChannelNavItem['flag'] {
+function botFlag(platform: ChannelPlatform, bot: BotRow): ChannelNavItem['flag'] {
   if (!bot.configured || !bot.enabled) return undefined
   const { lifecycle, last_error: error } = bot.status
   if (lifecycle === 'blocked') {
     return BAD_TOKEN.test(error) ? { kind: 'bad', text: t('channels.bot.flag-token') } : { kind: 'bad', text: t('channels.bot.flag-failed') }
   }
   if (lifecycle !== 'ready' || !bot.bindings) return undefined
-  if (!bot.bindings.length) return { kind: 'off', text: t('channels.bot.flag-unbound') }
+  // A group chat does not close the way a pane does: one bound keeps the bot running.
+  if (!bot.bindings.length) {
+    return groupBindingsOf(platform, bot.account).length
+      ? { kind: 'ok', text: t('channels.bot.flag-running') }
+      : { kind: 'off', text: t('channels.bot.flag-unbound') }
+  }
   return bot.bindings.some((b) => b.pane_exists)
     ? { kind: 'ok', text: t('channels.bot.flag-running') }
     : { kind: 'warn', text: t('channels.bot.flag-pane-closed') }
@@ -685,8 +720,8 @@ function navItem(spec: RegisteredChannelPlatform, bot: BotRow): ChannelNavItem {
     ...(bot.configured ? {
       tag: channelBotTag(bot, name),
       ids: [bot.account, bot.bot_id ? `id ${bot.bot_id}` : ''].filter(Boolean).join(' · '),
-      binding: bindingText(bot),
-      flag: botFlag(bot),
+      binding: bindingText(spec.id, bot),
+      flag: botFlag(spec.id, bot),
       search: channelBotSearchFields(bot),
       botId: bot.bot_id ?? '',
     } : {}),
@@ -1178,7 +1213,7 @@ function removeEntry(entry: ChannelAllowEntry): void {
               </details>
               <p v-if="errorByBot[bot.key]" class="ch-error" role="alert">{{ errorByBot[bot.key] }}</p>
               <p v-if="confirmingRemove === bot.key" class="ch-form-hint ch-remove-ask" data-testid="channel-remove-ask">
-                {{ t('channels.bot.remove-ask', { n: boundCount(spec.id, bot.account) }) }}
+                {{ removeAskText(spec.id, bot.account) }}
               </p>
               <div class="ch-form-actions">
                 <template v-if="bot.configured">

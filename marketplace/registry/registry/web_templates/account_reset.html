@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Reset your password — Navide Cloud{% endblock %}
+{% block content %}
+<div class="narrow-page">
+<section class="panel narrow">
+  <h1>Reset your password</h1>
+  {% if done == "confirm" %}
+    <p class="ok-line" role="status">✓ Your password has been changed. You are signed out on every device; sign in again with the new password.</p>
+  {% else %}
+    {% if error %}<p class="field-error" role="alert">✕ {{ error }}</p>{% endif %}
+    {% if done == "request" %}
+      <p class="ok-line" role="status">✓ If an account uses this email, a 6-digit code is on its way. It works for 30 minutes.</p>
+    {% endif %}
+    <h2 class="section-title">1. Get a code</h2>
+    <form method="post" action="{{ base }}/account/reset/request" class="stack">
+      <label for="reset-request-email">Email</label>
+      <input id="reset-request-email" type="email" name="email" value="{{ email }}" required autocomplete="email">
+      <button type="submit">Send code</button>
+    </form>
+    <h2 class="section-title">2. Set a new password</h2>
+    <form method="post" action="{{ base }}/account/reset/confirm" class="stack">
+      <label for="reset-email">Email</label>
+      <input id="reset-email" type="email" name="email" value="{{ email }}" required autocomplete="email">
+      <label for="reset-code">Code from the email</label>
+      <input id="reset-code" name="code" required inputmode="numeric" pattern="[0-9 ]{6,8}" autocomplete="one-time-code">
+      <label for="reset-next">New password</label>
+      <input id="reset-next" type="password" name="next" required minlength="8" autocomplete="new-password">
+      <p class="muted">At least 8 characters.</p>
+      <button type="submit" class="install-button">Change password</button>
+    </form>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

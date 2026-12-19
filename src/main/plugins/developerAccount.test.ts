@@ -227,8 +227,8 @@ describe('DeveloperAccount', () => {
 
 describe('the Official Registry sign-in page', () => {
   it.each([
-    ['https://server.navide.dev/registry', 'https://developers.navide.dev'],
-    ['https://server.navide.dev/registry/', 'https://developers.navide.dev'],
+    ['https://server.navide.dev/registry', 'https://cloud.navide.dev'],
+    ['https://server.navide.dev/registry/', 'https://cloud.navide.dev'],
     ['https://server.navide.dev', 'https://server.navide.dev'],
     ['https://server.navide.dev/registry/evil', 'https://server.navide.dev/registry/evil'],
     ['https://server.navide.dev.evil.test/registry', 'https://server.navide.dev.evil.test/registry'],
@@ -251,7 +251,7 @@ describe('the Official Registry sign-in page', () => {
     })
     await dev.signIn('account')
     const authorize = new URL(opened[0])
-    expect(authorize.origin).toBe('https://developers.navide.dev')
+    expect(authorize.origin).toBe('https://cloud.navide.dev')
     expect(authorize.pathname).toBe('/cli/authorize')
     expect(fetcher.calls[0].url).toBe('https://server.navide.dev/registry/api/cli/token')
     expect(await vault.token(OFFICIAL_REGISTRY_API_URL, 'account')).toBe(PUBLISHER_TOKEN)
@@ -458,6 +458,7 @@ describe('registryError (0.2.40 c3)', () => {
       expect(registryError({ detail: 'x', doc: bad }).doc).toBeNull()
     }
     expect(registryError({ detail: 'x', doc: 'https://developers.navide.dev/developer' }).doc).toBe('https://developers.navide.dev/developer')
+    expect(registryError({ detail: 'x', doc: 'https://cloud.navide.dev/developer' }).doc).toBe('https://cloud.navide.dev/developer')
     expect(registryError({ detail: 'x', doc: 'https://navide.dev.evil.example/' }).doc).toBeNull()
   })
 })

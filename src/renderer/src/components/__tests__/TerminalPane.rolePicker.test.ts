@@ -51,6 +51,12 @@ function mountPane(props: Record<string, unknown>): VueWrapper {
   })
 }
 
+/** Opens the role menu the way the header offers it: "⋯", then Role. */
+async function openRoleMenu(w: VueWrapper): Promise<void> {
+  await w.get('[data-testid="header-more"]').trigger('click')
+  await w.get('[data-testid="more-menu-role"]').trigger('click')
+}
+
 describe('TerminalPane – role picker', () => {
   let wrapper: VueWrapper
 
@@ -58,32 +64,47 @@ describe('TerminalPane – role picker', () => {
     wrapper.unmount()
   })
 
-  it('shows the current role label on a CLI pane', () => {
+  it('offers Role in the header\'s ⋯ with the current role beside it, not as a header chip', async () => {
     wrapper = mountPane({ roleKey: 'reviewer', setRole: vi.fn() })
-    expect(wrapper.get('[data-testid="role-chip"]').text()).toBe('Reviewer ▾')
+    expect(wrapper.find('[data-testid="role-chip"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="header-more"]').trigger('click')
+    const item = wrapper.get('[data-testid="more-menu-role"]')
+    expect(item.attributes('aria-haspopup')).toBe('menu')
+    expect(item.find('.more-menu-text').text()).toBe('pipelineEditor.inspector.role')
+    expect(item.find('.more-menu-role').text()).toBe('Reviewer')
   })
 
-  it('shows the plain role label when the pane has none', () => {
+  it('shows the plain role label when the pane has none', async () => {
     wrapper = mountPane({ roleKey: '', setRole: vi.fn() })
-    const chip = wrapper.get('[data-testid="role-chip"]')
-    expect(chip.text()).toBe('pipelineEditor.inspector.role ▾')
-    expect(chip.classes()).toContain('role-chip--empty')
+    await wrapper.get('[data-testid="header-more"]').trigger('click')
+    const item = wrapper.get('[data-testid="more-menu-role"]')
+    expect(item.text()).toBe('pipelineEditor.inspector.role')
+    expect(item.find('.more-menu-role').exists()).toBe(false)
   })
 
-  it('is never offered on a plain terminal pane', () => {
+  it('is never offered on a plain terminal pane', async () => {
     wrapper = mountPane({ agentKey: 'terminal', setRole: vi.fn() })
-    expect(wrapper.find('[data-testid="role-chip"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="header-more"]').trigger('click')
+    expect(wrapper.find('[data-testid="more-menu-role"]').exists()).toBe(false)
   })
 
-  it('is hidden when the host gives no setter', () => {
+  it('is hidden when the host gives no setter', async () => {
     wrapper = mountPane({ roleKey: 'reviewer' })
-    expect(wrapper.find('[data-testid="role-chip"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="header-more"]').trigger('click')
+    expect(wrapper.find('[data-testid="more-menu-role"]').exists()).toBe(false)
+  })
+
+  it('closes ⋯ and opens the role menu in its place', async () => {
+    wrapper = mountPane({ roleKey: 'reviewer', setRole: vi.fn() })
+    await openRoleMenu(wrapper)
+    expect(wrapper.find('[data-testid="header-more-menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="role-menu"]').exists()).toBe(true)
   })
 
   it('lists no role plus every role, and hands the pick to the host', async () => {
     const setRole = vi.fn()
     wrapper = mountPane({ roleKey: 'reviewer', setRole })
-    await wrapper.get('[data-testid="role-chip"]').trigger('click')
+    await openRoleMenu(wrapper)
 
     const items = wrapper.findAll('.role-menu-item')
     expect(items.map((i) => i.text())).toEqual(['label.no-role', 'Reviewer', 'Architect'])
@@ -97,18 +118,18 @@ describe('TerminalPane – role picker', () => {
   it('can clear the role, and treats picking the current one as a no-op', async () => {
     const setRole = vi.fn()
     wrapper = mountPane({ roleKey: 'reviewer', setRole })
-    await wrapper.get('[data-testid="role-chip"]').trigger('click')
+    await openRoleMenu(wrapper)
     await wrapper.get('[data-role-key="reviewer"]').trigger('click')
     expect(setRole).not.toHaveBeenCalled()
 
-    await wrapper.get('[data-testid="role-chip"]').trigger('click')
+    await openRoleMenu(wrapper)
     await wrapper.get('[data-role-key=""]').trigger('click')
     expect(setRole).toHaveBeenCalledWith('')
   })
 
   it('closes on a click outside the menu', async () => {
     wrapper = mountPane({ roleKey: '', setRole: vi.fn() })
-    await wrapper.get('[data-testid="role-chip"]').trigger('click')
+    await openRoleMenu(wrapper)
     expect(wrapper.find('[data-testid="role-menu"]').exists()).toBe(true)
     document.dispatchEvent(new MouseEvent('mousedown'))
     await wrapper.vm.$nextTick()

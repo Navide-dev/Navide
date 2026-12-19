@@ -120,6 +120,19 @@ describe('ChangeRequestCard', () => {
     expect(wrapper.get('[data-act="reject"]').attributes('disabled')).toBeDefined()
   })
 
+  it('says why a change failed when the user can do something about it', () => {
+    for (const [reason, key] of [
+      ['PLUGIN_UPDATE_REQUIRED', 'change-card.reason-plugin-update-required'],
+      ['PLUGIN_TOOL_UNAVAILABLE', 'change-card.reason-plugin-tool-unavailable'],
+      ['OTHER', 'change-card.error-failed'],
+      ['', 'change-card.error-failed'],
+    ]) {
+      const { wrapper } = mountCard(entry({ error: 'failed', reason }))
+      expect(wrapper.get('[data-testid="change-request-error"]').text()).toBe(i18n.global.t(key))
+      wrapper.unmount()
+    }
+  })
+
   it('shows its age in the bell', () => {
     i18n.global.locale.value = 'zh-TW'
     const { wrapper } = mountCard(entry(), actions(), 'bell')

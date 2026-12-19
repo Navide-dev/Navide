@@ -45,7 +45,7 @@ import {
   resolveWorkspaceRelativePath,
   workspaceMutationPathError,
 } from './workspacePathPolicy'
-import { PLAN_DOC_DIRS, isPlanDocumentChangePath } from './plansDirectories'
+import { PLAN_DOC_DIRS, isPlanDirectoryPath, isPlanDocumentChangePath } from './plansDirectories'
 
 export const BACKEND_BRIDGE_PORTS = [
   'filesystem',
@@ -290,7 +290,7 @@ const PORT_OPERATIONS: PortOperation = {
   // shell broker, under the same allowlist as a view's shell.run.
   shell: ['run'],
   // Section 9.3 of the browser contract; dispatched by the Host's web port.
-  web: ['list', 'create', 'close', 'cdp', 'setState'],
+  web: ['list', 'create', 'close', 'cdp', 'setState', 'credentials', 'requestCredential', 'fillCredential'],
   agents: ['list_panes', 'lineage', 'list_messages', 'list_sessions'],
   'agent-message-bodies': ['read_message'],
   secrets: ['set', 'get', 'delete', 'list'],
@@ -1017,6 +1017,10 @@ export function createTestPlansFilesystemPort(): PlansFilesystemPort {
       // so the half that classifies and the half that reports cannot disagree.
       const relPath = path === null ? null : path.replace(/\\/g, '/')
       if (relPath !== null && !isPlanDocumentChangePath(relPath, root)) return
+      // A plan directory moving in or out arrives as a rename naming it. A
+      // change naming it is Windows reporting the parent of a document that
+      // was written: that document has its own event, so this one is noise.
+      if (relPath !== null && event !== 'rename' && isPlanDirectoryPath(relPath)) return
       emitChanged(context, root, event, relPath)
     }
     const watcherHandles: FSWatcher[] = []

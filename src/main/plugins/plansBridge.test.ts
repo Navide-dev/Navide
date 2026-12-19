@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createHostPlansFilesystemPort,
   createInMemoryPlansCorePorts,
@@ -291,25 +291,41 @@ describe('Plans Host Bridge ports', () => {
     const controller = new AbortController()
     const events: Array<{ event: string; payload: unknown }> = []
     const bridgeContext = context(controller.signal, events, canonicalRoot, runtime, canonicalRoot)
-    const settle = (): Promise<void> => new Promise((resolvePromise) => setTimeout(resolvePromise, 300))
-    // FSEvents can replay the directory creation above into a watch that
-    // starts right after it; let it drain before the watch begins.
-    await settle()
+    const paths = (): unknown[] => events.map(({ payload }) => (payload as { path?: unknown }).path)
+    // FSEvents can take several seconds to deliver when fseventsd is busy, so
+    // the test waits for the events it expects instead of sleeping a fixed time.
+    const WAIT = { timeout: 10_000, interval: 50 }
     const watcher = dispatcher.dispatch(request('filesystem', 'watch', { rel_path: '' }), bridgeContext)
     try {
-      await settle()
+      // Wait until the watch is live: rewrite a probe plan document until its
+      // event arrives. Then start clean, which also drops any replay of the
+      // directory creation above; late probe events are left out below.
+      const PROBE = '.agent-team/plans/ready.html'
+      // At most one probe write a second: each write is one more event for a
+      // busy fseventsd to deliver.
+      let probedAt = 0
+      await vi.waitFor(() => {
+        if (Date.now() - probedAt >= 1_000) {
+          probedAt = Date.now()
+          writeFileSync(join(root, PROBE), String(probedAt), 'utf8')
+        }
+        expect(paths()).toContain(PROBE)
+      }, WAIT)
+      events.length = 0
+
       // The storm that took the child down: backend state files and logs next
       // to the plans directory, plus ordinary source edits.
       writeFileSync(join(root, '.agent-team/navide.db'), 'db', 'utf8')
       writeFileSync(join(root, '.agent-team/pipeline.log'), 'log', 'utf8')
       writeFileSync(join(root, 'notes.txt'), 'text', 'utf8')
-      await settle()
-      expect(events).toEqual([])
-
       writeFileSync(join(root, '.agent-team/plans/doc.html'), '<html></html>', 'utf8')
-      await settle()
-      expect(events.length).toBeGreaterThan(0)
-      for (const { event, payload } of events) {
+      await vi.waitFor(() => expect(paths()).toContain('.agent-team/plans/doc.html'), WAIT)
+      // FSEvents delivers in order: the plan document was written last, so
+      // by the time its event is here the three writes before it have been
+      // reported too, and none of them may have been forwarded.
+      const forwarded = events.filter(({ payload }) => (payload as { path?: unknown }).path !== PROBE)
+      expect(forwarded.length).toBeGreaterThan(0)
+      for (const { event, payload } of forwarded) {
         expect(event).toBe('filesystem.changed')
         expect(payload).toMatchObject({ workspace_path: canonicalRoot, path: '.agent-team/plans/doc.html' })
         // Vacuous on POSIX and the whole point on Windows, where fs.watch
@@ -322,14 +338,13 @@ describe('Plans Host Bridge ports', () => {
       // directory and none for the documents inside it.
       events.length = 0
       renameSync(join(root, '.agent-team/plans'), join(root, '.agent-team/stash'))
-      await settle()
-      expect(events.map(({ payload }) => (payload as { path?: string }).path)).toContain('.agent-team/plans')
+      await vi.waitFor(() => expect(paths()).toContain('.agent-team/plans'), WAIT)
     } finally {
       controller.abort()
       await expect(watcher).resolves.toBeNull()
       rmSync(root, { recursive: true, force: true })
     }
-  })
+  }, 40_000)
 
   it('does not overwrite an existing production rename destination', async () => {
     const root = mkdtempSync(join(tmpdir(), 'navide-plans-bridge-rename-'))

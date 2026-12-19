@@ -8,6 +8,7 @@ type VersionsBridge = import('../../shared/releaseCatalog').VersionsBridge
 type ExecutionPolicyApi = import('../../shared/executionPolicy').ExecutionPolicyApi
 type FnKeyApi = import('../../shared/fnKey').FnKeyApi
 type AppLockApi = import('../../shared/appLock').AppLockApi
+type WebCredentialSettingsApi = import('../../shared/webCredentialSettings').WebCredentialSettingsApi
 type DeepLinkApi = import('../../shared/deepLink').DeepLinkApi
 type DeveloperApi = import('../../shared/marketplaceDeveloper').DeveloperApi
 type ManifestPermissionsSummary = import('../../shared/executionPolicy').ManifestPermissionsSummary
@@ -139,6 +140,10 @@ declare global {
       getHomeDir: () => Promise<string>
       getTotalMemory?: () => Promise<number>
       reclaimIdlePluginWebViews?: (idleMinutes: number) => Promise<number>
+      paneBrowserShot?: (paneId: string) => Promise<{ dataUrl: string }>
+      paneBrowserView?: (paneId: string) => Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string } | null>
+      paneBrowserControl?: (paneId: string, take: boolean) => Promise<boolean>
+      paneBrowserEmbed?: (paneId: string, rect: { x: number; y: number; width: number; height: number } | null) => Promise<boolean>
       dockSurfaceProvided?: (surface: string) => Promise<boolean>
       listOpenWorkspaces: () => Promise<string[]>
       focusWorkspaceWindow: (workspacePath: string) => Promise<boolean>
@@ -429,6 +434,7 @@ declare global {
         askMicrophone: () => Promise<{ granted: boolean; status: string; prompted?: boolean }>
       }
       appLock?: AppLockApi
+      webCredentials?: WebCredentialSettingsApi
       fnKey?: FnKeyApi
       deepLink?: DeepLinkApi
       developer?: DeveloperApi
@@ -659,6 +665,7 @@ declare global {
         onAutoPaused?: (handler: (notice: import('../../shared/pluginStop').PluginAutoPauseNotice) => void) => () => void
         setDisabled: (id: string, disabled: boolean) => Promise<{ id: string; disabled: boolean }>
         setNetworkStrict?: (id: string, strict: boolean) => Promise<{ id: string; networkStrict: boolean }>
+        setGuardMaster?: (on: boolean) => Promise<{ on: boolean }>
         marketplacePackMembers: (members: string[]) => Promise<PackMemberSummary[]>
         preparePack: (args: { namespace: string; name: string }) => Promise<PreparedPackSummary>
         finishPack: (id: string) => Promise<{ recorded: boolean; pack?: InstalledPackRecord }>

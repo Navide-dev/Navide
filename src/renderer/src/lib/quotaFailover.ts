@@ -154,10 +154,12 @@ export function judgeReading(
     !(now !== undefined && w.resetsAt && Date.parse(w.resetsAt) <= now))
   const present = new Set(windows.map((w) => w.kind))
   const scoped = new Set(semantics?.scoped ?? [])
-  // Without declared semantics every non-scoped window is taken as hard: a
+  // Without declared semantics every account-level window is taken as hard: a
   // spent one still blocks, but nothing can be positive (`required` unknown).
+  // A "-model" window covers one model group, as in the backend's
+  // `_binding_windows`.
   const hard = semantics ? new Set(semantics.hard) : null
-  const hardWindows = windows.filter((w) => (hard ? hard.has(w.kind) : !scoped.has(w.kind)))
+  const hardWindows = windows.filter((w) => (hard ? hard.has(w.kind) : !scoped.has(w.kind) && !w.kind.endsWith('-model')))
   const spent = hardWindows.filter((w) => {
     const remaining = windowRemaining(w)
     return remaining !== null && remaining <= 100 - EXHAUSTED_USED_PCT

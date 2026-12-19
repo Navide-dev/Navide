@@ -527,3 +527,48 @@ def test_clearing_default_never_touches_the_home_owners_login(tmp_path: Path) ->
     vault.clear_claude_login(DEFAULT_SLOT_ID)
     assert sec.items[CLAUDE_LIVE_KEYCHAIN_SERVICE] == _login("a")
     assert vault.read_claude_login(DEFAULT_SLOT_ID).secret is None
+
+
+class _LineLimitedSecurity(FakeSecurity):
+    """FakeSecurity plus the real tool's two size behaviours: a `security -i`
+    line past 4095 bytes fails, and ``-X`` takes a hex-encoded value."""
+
+    def __call__(self, args: list[str], input_text: str | None = None) -> tuple[int, str]:
+        if args == ["-i"] and len((input_text or "").rstrip("\n").encode()) > 4095:
+            self.calls.append(list(args))
+            return 1, "line too long"
+        if args and args[0] == "add-generic-password" and "-X" in args:
+            self.calls.append(list(args))
+            value = bytes.fromhex(args[args.index("-X") + 1]).decode()
+            self.items[args[args.index("-s") + 1]] = value
+            return 0, ""
+        return super().__call__(args, input_text)
+
+
+def test_a_login_past_the_security_line_migrates_whole(tmp_path: Path) -> None:
+    """Claude Code reads an account dir's item verbatim, so a login longer
+    than one `security -i` line goes on the argv, hex-encoded (the second
+    allowed caller, commander decision 2026-12-16), instead of failing."""
+    vault, store, _ = _setup(tmp_path)
+    sec = _LineLimitedSecurity()
+    vault._security = sec
+    a, b = _new(store, "A"), _new(store, "B")
+    store.set_default("claude", a)
+    _put_live(tmp_path, sec, _login("a"), "a@example.com")
+    oauth = json.loads(_login("b"))
+    oauth["claudeAiOauth"]["scopes"] = ["fake-scope-" + str(i) * 40 for i in range(120)]
+    huge = json.dumps(oauth, separators=(",", ":"))
+    assert len(huge.encode()) > 4096
+    vault.write_slot("claude", b, LiveCredentials(secret=huge))
+    vault.slot_dir("claude", b).mkdir(parents=True, exist_ok=True)
+    (vault.slot_dir("claude", b) / "oauth-account.json").write_text(
+        json.dumps(_account("b@example.com")), encoding="utf-8"
+    )
+
+    results = _run(vault, store)
+
+    assert results[b].action == mig.PROMOTED
+    service = legacy_claude_keychain_service(vault.account_dir_path(b))
+    assert sec.items[service] == huge
+    assert any("-X" in call and call[call.index("-s") + 1] == service for call in sec.calls)
+    assert vault.read_slot("claude", b).secret == huge

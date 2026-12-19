@@ -27,7 +27,9 @@ export interface ReclaimCandidate {
   resumeSessionId: string
   rebuilding: boolean
   loopActive: boolean
-  /** Anything other than 'ready' means work the user started is still running. */
+  /** 'ready' once the CLI is up. 'failed' means its start ended without a
+   *  CLI (refused as 'ended'); anything else means work the user started is
+   *  still running. */
   preparationStatus: string
   injectionStatus: string
   spawnReportPending: boolean
@@ -69,6 +71,7 @@ export type ReclaimBlock =
   | 'no-resume-id'
   | 'rebuilding'
   | 'loop-active'
+  | 'ended'
   | 'preparing'
   | 'injecting'
   | 'spawn-report-pending'
@@ -94,6 +97,11 @@ export function reclaimBlockedBy(
   if (!pane.resumeSessionId) return 'no-resume-id'
   if (pane.rebuilding) return 'rebuilding'
   if (pane.loopActive) return 'loop-active'
+  // Its CLI failed to start or has exited: nothing is starting up, and the
+  // tool that brings it back is rebuild. Checked before 'preparing', which a
+  // failed start also never leaves.
+  if (pane.displayStatus === 'error' || pane.displayStatus === 'exited'
+    || pane.preparationStatus === 'failed') return 'ended'
   if (pane.preparationStatus !== 'ready') return 'preparing'
   if (pane.injectionStatus === 'pending') return 'injecting'
   if (pane.spawnReportPending) return 'spawn-report-pending'
@@ -263,6 +271,22 @@ export function namedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Recl
 export function forcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): ReclaimBlock | null {
   return reclaimBlockedBy(
     { ...pane, focused: false, displayStatus: 'idle', turnInFlight: false, hasDraft: false },
+    RECLAIM_NOW_THRESHOLD_MS,
+    now,
+  )
+}
+
+/** Guard for "Reclaim anyway" pressed in a chat (ui.pane.reclaim with force
+ *  "chat"), offered only for a pane refused for being on a menu or on screen.
+ *
+ *  Those two give way and nothing else: a menu only the user can answer would
+ *  otherwise keep the pane for good, and the person pressing is the one who
+ *  would have picked it out. A pane working, mid-turn, holding unsent text or
+ *  queued messages, rebuilding or still owed to something is kept, as is one
+ *  that cannot be resumed. */
+export function chatForcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): ReclaimBlock | null {
+  return reclaimBlockedBy(
+    { ...pane, focused: false, displayStatus: pane.displayStatus === 'awaiting' ? 'idle' : pane.displayStatus },
     RECLAIM_NOW_THRESHOLD_MS,
     now,
   )

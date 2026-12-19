@@ -1,7 +1,7 @@
 // View-model helpers shared by the pipeline editor components: what a palette
 // item is, how a node's run state reads, and the drag-and-drop payloads both
 // views understand. No component state lives here.
-import type { GraphNode, NodeRunState, NodeRunStatus } from '../../lib/pipelineGraph'
+import { layerGraph, type GraphNode, type NodeRunState, type NodeRunStatus, type PipelineGraph } from '../../lib/pipelineGraph'
 import type { AgentKey, Stage } from '../../data/stages'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
 
@@ -23,6 +23,9 @@ export interface RunSnapshot {
   /** Workspace run state ('running', 'paused', 'idle', …). */
   state: string
   nodes: Record<string, NodeRunState>
+  /** Stored as running, but no window drives it any more (the app was closed
+   *  mid-run). */
+  interrupted?: boolean
   /** Node id of the gate awaiting a decision, if any. */
   gate: string | null
   /** Known only for the window driving the run: it is on its last stage. */
@@ -82,4 +85,16 @@ export function runStatusKey(run: NodeRunState): string {
 export function stagesByLayer(layers: string[][], nodeKind: (id: string) => string | undefined, stages: Stage[]): Array<Stage | undefined> {
   let next = 0
   return layers.map((ids) => (ids.some((id) => nodeKind(id) === 'slot') ? stages[next++] : undefined))
+}
+
+/** How to retry a failed step of a stopped run: 'resume' when it sits in the
+ *  first unfinished layer (the stage the run resumes at, panes and context
+ *  kept), otherwise 'restart_from' it (earlier outputs reused). */
+export function retryAction(graph: PipelineGraph, nodes: Record<string, NodeRunState>, nodeId: string): 'resume' | 'restart_from' {
+  const kind = new Map(graph.nodes.map((n) => [n.id, n.kind]))
+  const { layers } = layerGraph(graph)
+  const at = layers.findIndex((l) => l.includes(nodeId))
+  const finished = (id: string): boolean => kind.get(id) !== 'slot' || ['done', 'skipped'].includes(nodes[id]?.status ?? '')
+  const firstOpen = layers.findIndex((l) => !l.every(finished))
+  return at >= 0 && at === firstOpen ? 'resume' : 'restart_from'
 }

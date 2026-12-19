@@ -86,9 +86,10 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
     own; ``via_area(area_id, items)`` approves the area's request (the user
     pressed approve in a chat); ``reject_area(area_id)`` turns it down, False
     when it could not (another decider is carrying it out).
-    ``chat_ref`` asks that chat even with no instruction (a card sent again).
+    ``chat_ref`` asks that chat (a card sent again). With neither, the
+    gate's card goes to the user's own chat as any unasked change's does.
     """
-    if (not user_instruction and not chat_ref) or change_gate.is_trust_kind(kind):
+    if change_gate.is_trust_kind(kind):
         return None
     routed = Routed(area=area)
 

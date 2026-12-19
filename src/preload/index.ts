@@ -38,6 +38,7 @@ import { LEGAL_LINKS, type LegalRoute } from '../shared/legalLinks'
 import type { NewWorkspaceResult } from '../shared/workspaceCreate'
 import { FN_KEY_EVENT_CHANNEL, FN_KEY_STATUS_CHANNEL, type FnKeyApi } from '../shared/fnKey'
 import type { AppLockApi, AppLockStatus } from '../shared/appLock'
+import type { WebCredentialSettingsApi } from '../shared/webCredentialSettings'
 import { DEEP_LINK_DEV_FOLDER_CHANNEL, DEEP_LINK_OPEN_CHANNEL, DEEP_LINK_PUBLISH_CHANNEL, DEEP_LINK_READY_CHANNEL, type DeepLinkApi } from '../shared/deepLink'
 import type { LocalInstallDetails, PluginSource } from '../shared/pluginSource'
 import type { ResolvedPluginLauncher, ResolvedPluginSidebar } from '../shared/legacyViewDeclarations'
@@ -888,6 +889,10 @@ contextBridge.exposeInMainWorld('agentTeam', {
   getHomeDir: (): Promise<string> => ipcRenderer.invoke('app:home-dir'),
   getTotalMemory: (): Promise<number> => ipcRenderer.invoke('app:total-memory'),
   reclaimIdlePluginWebViews: (idleMinutes: number): Promise<number> => ipcRenderer.invoke('plugins:web-reclaim-idle', idleMinutes),
+  paneBrowserShot: (paneId: string): Promise<{ dataUrl: string }> => ipcRenderer.invoke('plugins:web-pane-shot', paneId),
+  paneBrowserView: (paneId: string): Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string } | null> => ipcRenderer.invoke('plugins:web-pane-view', paneId),
+  paneBrowserControl: (paneId: string, take: boolean): Promise<boolean> => ipcRenderer.invoke('plugins:web-pane-control', paneId, take),
+  paneBrowserEmbed: (paneId: string, rect: { x: number; y: number; width: number; height: number } | null): Promise<boolean> => ipcRenderer.invoke('plugins:web-pane-embed', paneId, rect),
   dockSurfaceProvided: (surface: string): Promise<boolean> => ipcRenderer.invoke('plugins:dockSurfaceProvided', surface),
   listOpenWorkspaces: (): Promise<string[]> => ipcRenderer.invoke('workspace:listOpen'),
   focusWorkspaceWindow: (workspacePath: string): Promise<boolean> =>
@@ -1486,6 +1491,14 @@ contextBridge.exposeInMainWorld('agentTeam', {
     askMicrophone: (): Promise<{ granted: boolean; status: string; prompted?: boolean }> =>
       ipcRenderer.invoke('media:ask-microphone'),
   },
+  /** Settings → Saved sign-ins; no password ever comes back. */
+  webCredentials: {
+    list: () => ipcRenderer.invoke('web-credentials:list'),
+    remove: (handle) => ipcRenderer.invoke('web-credentials:remove', handle),
+    setRisk: (handle, risk) => ipcRenderer.invoke('web-credentials:set-risk', handle, risk),
+    add: () => ipcRenderer.invoke('web-credentials:add'),
+    edit: (handle) => ipcRenderer.invoke('web-credentials:edit', handle),
+  } satisfies WebCredentialSettingsApi,
   /** Settings → App Lock; main owns the lock state and the PIN. */
   appLock: {
     status: () => ipcRenderer.invoke('app-lock:status'),
@@ -1877,6 +1890,7 @@ contextBridge.exposeInMainWorld('agentTeam', {
       ipcRenderer.invoke('plugins:setDisabled', { id, disabled }),
     setNetworkStrict: (id: string, strict: boolean): Promise<{ id: string; networkStrict: boolean }> =>
       ipcRenderer.invoke('plugins:setNetworkStrict', { id, strict }),
+    setGuardMaster: (on: boolean): Promise<{ on: boolean }> => ipcRenderer.invoke('plugins:setGuardMaster', on),
     marketplacePackMembers: (members: string[]): Promise<PackMemberSummary[]> =>
       ipcRenderer.invoke('plugins:marketplacePackMembers', { members }),
     preparePack: (args: { namespace: string; name: string }): Promise<PreparedPackSummary> =>

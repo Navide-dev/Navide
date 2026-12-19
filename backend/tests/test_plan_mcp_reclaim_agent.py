@@ -257,3 +257,31 @@ async def test_the_window_is_told_the_real_caller_not_the_target(
     assert session is target_window
     assert event["payload"]["caller_pane_id"] == "pa"
     assert event["payload"]["args"] == {"paneId": "pw"}
+
+
+@pytest.mark.asyncio
+async def test_an_ended_refusal_points_at_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pane whose CLI never started (or exited) is refused as "ended"; the
+    answer names cli_rebuild_pane, the tool that brings it back (12-18: it
+    was refused as "preparing" — "still starting up" — for nine hours)."""
+    _seed()
+    agent_messaging.set_busy("pw", False, "error")
+    _fake_ui(
+        monkeypatch,
+        {
+            "ok": True,
+            "result": {
+                "reclaimed": [],
+                "refused": [
+                    {"paneId": "pw", "reason": "ended", "detail": "its CLI failed to start or has exited; rebuild it with cli_rebuild_pane"}
+                ],
+            },
+        },
+    )
+
+    result = await plan_mcp.cli_reclaim_agent("", _ctx(), pane_id="pw")
+
+    assert result["error_code"] == "reclaim-refused"
+    assert result["reason"] == "ended"
+    assert result["status"] == "error"
+    assert result["hint"].endswith("cli_rebuild_pane")

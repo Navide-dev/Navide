@@ -36,13 +36,15 @@ function pane(id: string, overrides: Partial<ReclaimCandidate> = {}): TestPane {
 
 // Execute App's actual handlers with fake process/persistence I/O, without
 // mounting its terminal and workspace lifecycles. The real reclaim guards run.
-function harness(initial: TestPane[], selected: string[], muted: string[] = []) {
+function harness(initial: TestPane[], selected: string[], muted: string[] = [], answer = true) {
   const panes = ref(initial)
   const selectedPaneIds = ref(new Set(selected))
   const paneCtxMenu = ref<{ paneId: string } | null>({ paneId: selected[0] })
   const mutedIds = ref(new Set(muted))
   const reclaimIdlePane = vi.fn(async (_id: string) => true)
   const toast = vi.fn()
+  // "Reclaim Selected" asks first, with the count the item shows.
+  const confirmReclaim = vi.fn(async (_count: number) => answer)
   const persistPaneMuted = vi.fn()
   const syncViews = vi.fn()
   const setPaneMuted = vi.fn((id: string, next: boolean) => {
@@ -61,7 +63,7 @@ function harness(initial: TestPane[], selected: string[], muted: string[] = []) 
     i18n: { global: { t: (key: string, args?: unknown) => ({ key, args }) } },
     pipelineLog: vi.fn(),
     isPaneMuted: (id: string) => mutedIds.value.has(id),
-    setPaneMuted, persistPaneMuted, syncViews,
+    setPaneMuted, persistPaneMuted, syncViews, confirmReclaim,
   }
   const declarations = [
     block('const reclaimableNowIds = computed<string[]>', '/** Rough bytes'),
@@ -83,7 +85,7 @@ function harness(initial: TestPane[], selected: string[], muted: string[] = []) 
   }
   return {
     ...actions, panes, selectedPaneIds, paneCtxMenu, mutedIds, reclaimIdlePane,
-    toast, setPaneMuted, persistPaneMuted, syncViews,
+    toast, confirmReclaim, setPaneMuted, persistPaneMuted, syncViews,
   }
 }
 
@@ -109,6 +111,24 @@ describe('selected-pane menu actions', () => {
     expect(h.toast).toHaveBeenCalledWith({
       key: 'pane.terminal.idle-reclaimed', args: { count: 1 },
     }, { type: 'info' })
+  })
+
+  it('asks first with the count the item shows, and reclaims only on OK', async () => {
+    const h = harness([
+      pane('idle'), pane('also-idle'), pane('busy', { displayStatus: 'running' }),
+    ], ['idle', 'also-idle', 'busy'])
+    await h.reclaimSelectedFromMenu()
+    expect(h.confirmReclaim.mock.calls).toEqual([[2]])
+    expect(h.reclaimIdlePane.mock.calls).toEqual([['idle'], ['also-idle']])
+  })
+
+  it('reclaims nothing and says nothing on Cancel, and still closes the menu', async () => {
+    const h = harness([pane('idle'), pane('also-idle')], ['idle', 'also-idle'], [], false)
+    await h.reclaimSelectedFromMenu()
+    expect(h.confirmReclaim.mock.calls).toEqual([[2]])
+    expect(h.reclaimIdlePane).not.toHaveBeenCalled()
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.paneCtxMenu.value).toBeNull()
   })
 
   // Multi-select hands focus to the last pane clicked, so a focus guard here
@@ -139,6 +159,7 @@ describe('selected-pane menu actions', () => {
     const h = harness([pane('busy', { displayStatus: 'running' }), pane('draft', { hasDraft: true })], ['busy', 'draft'])
     expect(h.ctxReclaimableIds.value).toEqual([])
     await h.reclaimSelectedFromMenu()
+    expect(h.confirmReclaim).not.toHaveBeenCalled()
     expect(h.reclaimIdlePane).not.toHaveBeenCalled()
     expect(h.toast).toHaveBeenCalledWith({ key: 'resource.reclaim-blocked', args: undefined }, { type: 'info' })
   })

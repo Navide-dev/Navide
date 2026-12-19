@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent, type WebContentsView } from 'electron'
 import { devUserDataPath } from './devUserData'
 import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pluginGuestAttach'
 import { guardLastWindowClose } from './last-window-close'
@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import {
   startBackend,
   setBackendDisabledBuiltinsProvider,
+  setBackendNetworkStrictProvider,
   getResolvedUserPath,
   getFreshResolvedUserPath,
   warmRegistryPath,
@@ -66,6 +67,19 @@ import { currentPluginHostTarget, UNIVERSAL_PLUGIN_TARGET } from './plugins/plug
 import { PluginStorageStore } from './plugins/pluginStorage'
 import { TerminalStorageOwnerService } from './terminalStorageOwner'
 import { FilePickerHostService } from './filePicker'
+import { CredentialPromptOverlay } from './webCredentials/credentialPromptOverlay'
+import {
+  credentialAddPresenceStrings,
+  credentialEditPresenceStrings,
+  credentialPresenceStrings,
+  credentialPromptStrings,
+  credentialRemovePresenceStrings,
+  credentialRiskPresenceStrings,
+  type CredentialPresenceStrings,
+} from './webCredentials/credentialPromptStrings'
+import { registerWebCredentialSettingsIpc } from './webCredentials/webCredentialSettingsIpc'
+import { WebCredentialService } from './webCredentials/webCredentialService'
+import { systemSecretItemStore, WEB_CREDENTIALS_FILE, WebCredentialStore } from './webCredentials/webCredentialStore'
 import { PluginCapabilityGrantStore } from './plugins/pluginCapabilityGrantStore'
 import {
   ExecutionPolicySourceStore,
@@ -76,6 +90,7 @@ import { WorkbenchSourceStore } from './plugins/workbenchSourceStore'
 import { FAIL_CLOSED_EXECUTION_POLICY, type ExecutionPolicySnapshot } from './plugins/executionPolicy'
 import { PluginFactoryOptOutStore } from './plugins/pluginFactoryOptOutStore'
 import { BuiltinRemovedEarlierStore, migrateBuiltinRemovalsToDisabled, PluginDisabledStore } from './plugins/pluginDisabledStore'
+import { PluginNetworkStrictStore } from './plugins/pluginNetworkStrictStore'
 import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler'
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
@@ -251,7 +266,7 @@ import { PluginAgentToolsHost, isBackendAgentToolPackage, type AgentToolPackage 
 import { canonicalExistingDirectory } from './plugins/workspacePathPolicy'
 import { pluginDeveloperModeEnabled } from './plugins/pluginDeveloperMode'
 import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin, isNavideFirstPartyPackage } from './plugins/pluginFirstPartyBackends'
-import { isPluginWebGuest } from './plugins/pluginWebViews'
+import { isPluginWebGuest, PANE_PANEL_HOST, type WebGuestView, type WebHostSurface } from './plugins/pluginWebViews'
 import { guardPlanFrameNavigation } from './planFrameNavigation'
 import {
   declaredAgentInstructions,
@@ -1386,6 +1401,8 @@ frontendPluginManager.setDisabledPluginResolver((pluginId) => pluginDisabledSwit
 // Every backend start learns the disabled built-ins from its spawn env, so it
 // refuses Plans work even before this Host session registers.
 setBackendDisabledBuiltinsProvider(() => frontendPluginManager.listDisabledBuiltinPlugins())
+// Guard's upgrade reads which plugins keep their network limit (backend.ts).
+setBackendNetworkStrictProvider(() => new PluginNetworkStrictStore(pluginsRoot()).list())
 // Built-ins can no longer be removed, only disabled. A Git or Mini-IDE removal
 // an earlier version recorded becomes Disabled here, before anything loads: the
 // bundled package comes back, off, with Enable one click away. That removal
@@ -2045,6 +2062,80 @@ const refreshWindowsHello = (): void => {
   void windowsHello.refresh().then((changed) => { if (changed) publishAppLockStatus(appLock.status()) })
 }
 app.on('browser-window-created', (_event, win) => appLockOverlay.watch(win))
+// The credential vault: sign-ins the user saved for agents, kept in the
+// system store (Keychain, Credential Manager, Secret Service). Agents get
+// handles; the dialog, the store and the fill stay in this process.
+const credentialPromptOverlay = new CredentialPromptOverlay({
+  preloadPath: join(__dirname, '../preload/credential-prompt-preload.js'),
+  entry: process.env['ELECTRON_RENDERER_URL']
+    ? { url: process.env['ELECTRON_RENDERER_URL'] }
+    : { filePath: join(__dirname, '../renderer/index.html') },
+})
+const webCredentialStore = new WebCredentialStore({
+  filePath: join(app.getPath('userData'), WEB_CREDENTIALS_FILE),
+  secrets: systemSecretItemStore(isLinux()),
+  // Never a store that would keep the secret as plain text.
+  available: () => app.isReady() && !linuxKeyringDowngraded
+    && (!isLinux() || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+})
+function credentialWindow(workspace: string | null | undefined): BrowserWindow | null {
+  const own = workspace ? findMainWindowForWorkspace(workspace) : null
+  return own ?? BrowserWindow.getFocusedWindow() ?? [...mainWindows].find((win) => !win.isDestroyed()) ?? null
+}
+// Only Navide Browser reaches the vault (webBridge.ts WEB_CREDENTIAL_PLUGIN).
+const pluginDisplayName = (pluginId: string): string => (pluginId === 'navide.browser' ? 'Navide Browser' : pluginId)
+/** The person at this computer confirms a use or a removal of a saved sign-in:
+ *  Touch ID, Windows Hello, or a system dialog — never a chat. */
+async function verifyCredentialPresence(strings: CredentialPresenceStrings): Promise<boolean> {
+  try {
+    if (isMac() && systemPreferences.canPromptTouchID()) {
+      await systemPreferences.promptTouchID(strings.reason)
+      return true
+    }
+    const win = credentialWindow(null)
+    if (windowsHello.supported() && windowsHello.isAvailable() && win) {
+      await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
+      return true
+    }
+  } catch {
+    return false
+  }
+  // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
+  // a sensor): the user confirms on this computer, never from a chat.
+  const win = credentialWindow(null)
+  const options = {
+    type: 'question' as const,
+    message: strings.confirmMessage,
+    buttons: [strings.cancel, strings.allow],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+  return response === 1
+}
+const webCredentialService = new WebCredentialService({
+  store: webCredentialStore,
+  views: frontendPluginManager.pluginWebViews(),
+  prompt: (context, origin, canSave) => {
+    const win = credentialWindow(context.caller?.workspace)
+    if (!win) return { done: Promise.resolve(null), close: () => undefined }
+    return credentialPromptOverlay.open({
+      window: win,
+      origin,
+      canSave,
+      dark: currentUiTheme() !== 'light',
+      strings: credentialPromptStrings(currentUiLocale()),
+    })
+  },
+  ask: (request, signal) => frontendPluginManager.askConsentCard(
+    { ...request, plugin: { id: request.plugin.id, name: pluginDisplayName(request.plugin.id) } },
+    signal,
+  ),
+  provePresence: (origin) => verifyCredentialPresence(credentialPresenceStrings(currentUiLocale(), origin)),
+  log: logMain,
+})
+frontendPluginManager.setWebCredentials(webCredentialService)
 const filePickerHostService = new FilePickerHostService({
   preloadPath: join(__dirname, '../preload/file-picker-preload.js'),
   entry: process.env['ELECTRON_RENDERER_URL']
@@ -3417,6 +3508,68 @@ ipcMain.handle('app:total-memory', () => totalmem())
 ipcMain.handle('plugins:web-reclaim-idle', (_event, idleMinutes: unknown) => {
   if (typeof idleMinutes !== 'number' || !Number.isFinite(idleMinutes) || idleMinutes < 1) return 0
   return pluginWebViewRegistry().reclaimIdle(idleMinutes * 60_000)
+})
+
+// The rich view's live thumbnail of a pane's latest browser step (password
+// fields masked). Asked only while that step is on screen.
+ipcMain.handle('plugins:web-pane-shot', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return { dataUrl: '' }
+  return pluginWebViewRegistry().paneShot(paneId).catch(() => ({ dataUrl: '' }))
+})
+// The browser panel's header: the pane's latest view, and its take over / give back.
+ipcMain.handle('plugins:web-pane-view', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return null
+  return pluginWebViewRegistry().paneView(paneId)
+})
+// The browser panel's real page, placed in the panel while the person drives
+// it (the registry refuses it otherwise). The rect is in the page's CSS pixels.
+const panePanelSurfaces = new Map<number, WebHostSurface>()
+function panePanelSurface(win: BrowserWindow): WebHostSurface {
+  const known = panePanelSurfaces.get(win.id)
+  if (known) return known
+  const key = `${PANE_PANEL_HOST}${win.id}`
+  const surface: WebHostSurface = {
+    key,
+    addChildView: (view: WebGuestView) => win.contentView.addChildView(view as unknown as WebContentsView),
+    removeChildView: (view: WebGuestView) => {
+      if (!win.isDestroyed()) win.contentView.removeChildView(view as unknown as WebContentsView)
+    },
+    bounds: () => {
+      if (win.isDestroyed()) return null
+      const [width, height] = win.getContentSize()
+      return { x: 0, y: 0, width, height }
+    },
+    visible: () => !win.isDestroyed() && win.isVisible(),
+  }
+  panePanelSurfaces.set(win.id, surface)
+  win.once('closed', () => {
+    panePanelSurfaces.delete(win.id)
+    pluginWebViewRegistry().hostClosed(key)
+  })
+  return surface
+}
+ipcMain.handle('plugins:web-pane-embed', (event, paneId: unknown, rect: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || typeof paneId !== 'string' || !paneId) return false
+  let place: { x: number; y: number; width: number; height: number } | null = null
+  if (rect !== null) {
+    const r = rect as Record<string, unknown> | undefined
+    const nums = ['x', 'y', 'width', 'height'].map((k) => r?.[k])
+    if (!nums.every((n) => typeof n === 'number' && Number.isFinite(n))) return false
+    const zoom = event.sender.getZoomFactor()
+    const [x, y, width, height] = (nums as number[]).map((n) => n * zoom)
+    place = { x, y, width, height }
+  }
+  return pluginWebViewRegistry().paneEmbed(paneId, place, panePanelSurface(win))
+})
+ipcMain.handle('plugins:web-pane-control', (_event, paneId: unknown, take: unknown) => {
+  if (typeof paneId !== 'string' || !paneId || typeof take !== 'boolean') return false
+  try {
+    pluginWebViewRegistry().paneControl(paneId, take)
+    return true
+  } catch {
+    return false
+  }
 })
 
 /**
@@ -6203,7 +6356,7 @@ ipcMain.handle('legal:open', async (_event, route: unknown) => {
   }
 })
 
-// "Manage on teams.navide.dev": the same handoff as navide://org/login. The
+// The organisation site's Manage button: the same handoff as navide://org/login. The
 // renderer names nothing; the address and the secrets stay in main.
 ipcMain.handle('org:open-site', async (event) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
@@ -6655,7 +6808,7 @@ app.on('open-file', (event, p) => {
 // created for it once startup has opened (or skipped) its own.
 let startupWindowsSettled = false
 // Signing in to the organisation site from the app (navide://org/login and
-// "Manage on teams.navide.dev"). The address can be overridden while the site is
+// its Manage button in Settings). The address can be overridden while the site is
 // not live yet; see orgHandoff.ts.
 const orgHandoff = createOrgHandoff({
   assertion: (challenge) => frontendPluginManager.requestCloudOrgAssertion(challenge),
@@ -6811,6 +6964,28 @@ app.whenReady().then(async () => {
     openExternal: (url) => shell.openExternal(url),
     isTrusted: (event) => isAppWindowSender(event),
     isMac,
+  })
+  // Settings → Saved sign-ins (see webCredentialSettingsIpc.ts).
+  registerWebCredentialSettingsIpc(ipcMain, {
+    store: webCredentialStore,
+    isAppWindow: (event) => isAppWindowSender(event),
+    provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
+    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
+    proveAdd: () => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale())),
+    proveEdit: (origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin)),
+    prompt: (event, request) => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? credentialWindow(null)
+      if (!win) return { done: Promise.resolve(null), close: () => undefined }
+      return credentialPromptOverlay.open({
+        window: win,
+        origin: request.mode === 'edit' ? request.origin : '',
+        canSave: true,
+        dark: currentUiTheme() !== 'light',
+        strings: credentialPromptStrings(currentUiLocale()),
+        ...request,
+      })
+    },
+    log: logMain,
   })
   // Settings → App Lock, plus the lock screens themselves (see app-lock-ipc.ts).
   registerAppLockIpc(ipcMain, {

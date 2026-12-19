@@ -65,7 +65,7 @@ class CredentialStores:
         populated active slot must match the candidate account. Unknown old
         panes prevent adoption; persisted metadata is not launch evidence.
         """
-        from .credential_vault import LiveCredentials, _read_text, _read_private_text
+        from .credential_vault import SLOT_STORE_MARKER_SUFFIX, LiveCredentials, _read_text
         from .quota_failover import account_identity, secrets_equal
 
         if not report["verified"]:
@@ -100,11 +100,15 @@ class CredentialStores:
         if scope is not None:
             secret = vault._extract(agent_key, secret, scope)
         if scope is None and len(spec.account_switch.scopes) > 1 and slot_id == "__default__":
-            current = LiveCredentials(_read_private_text(vault.slot_dir(agent_key, slot_id) / spec.slot_file))
+            current = LiveCredentials(vault.read_slot_document(agent_key, slot_id))
         else:
             current = vault.read_slot(agent_key, slot_id, scope=scope)
         vendor_root = vault._root / agent_key
-        has_managed_state |= any(p.parent.name != slot_id for p in vendor_root.glob("*/" + spec.slot_file))
+        has_managed_state |= any(
+            p.parent.name != slot_id
+            for name in (spec.slot_file, spec.slot_file + SLOT_STORE_MARKER_SUFFIX)
+            for p in vendor_root.glob("*/" + name)
+        )
         if current.secret is not None and not secrets_equal(current.secret, secret):
             live_identity = account_identity(vault, agent_key, None, scope, creds=LiveCredentials(secret))
             slot_identity = account_identity(vault, agent_key, slot_id, scope, creds=current)

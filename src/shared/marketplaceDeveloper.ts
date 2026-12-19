@@ -1,5 +1,6 @@
 // The renderer's view of the Navide Marketplace developer (plan
 // mcp-navide-0-2-27, W3): states and Registry answers, never a token or key.
+import { ACCOUNT_SITE_ORIGIN } from './accountSite'
 import type { ManifestDisclosure } from './pluginDisclosure'
 
 export interface DeveloperPublicState {
@@ -130,7 +131,7 @@ export type TestplaceManageRequest =
 
 /** The shared version of the public plugin packages in the newest
  * `plugin-packages-<version>` GitHub Release; equal to packages/plugin-sdk's version. */
-export const PLUGIN_PACKAGES_VERSION = '1.0.3'
+export const PLUGIN_PACKAGES_VERSION = '1.0.4'
 /** The GitHub Release the public plugin packages are installed from; they are
  * not on npm (docs/en-US/build-for-navide.md, "Five minutes to a running plugin"). */
 export const PLUGIN_PACKAGES_RELEASE_URL = `https://github.com/Navide-dev/Navide/releases/download/plugin-packages-${PLUGIN_PACKAGES_VERSION}`
@@ -145,15 +146,15 @@ export const PLUGIN_CHECK_COMMAND = 'cd acme-hello && npm install && npm run che
 /** The copyable smallest plugin in the repository: what the entry card's init command writes. */
 export const PLUGIN_TEMPLATE_URL = 'https://github.com/Navide-dev/Navide/tree/main/examples/hello-plugin'
 /** The developer console's open page: the publishing steps, before signing in. */
-export const DEVELOPERS_URL = 'https://developers.navide.dev/developer'
+export const DEVELOPERS_URL = `${ACCOUNT_SITE_ORIGIN}/developer`
 /** The Navide Marketplace developer terms. The change card's DEVELOPER_TERMS_URL
  *  (backend change_gate_text.py) is the same page; a backend test keeps them equal. */
 export const DEVELOPER_TERMS_URL = 'https://navide.dev/developer-terms/'
 /** The Official Registry's API. It stays under `/registry` on the Navide
- * server host; marketplace.navide.dev and developers.navide.dev serve no API. */
+ * server host; marketplace.navide.dev and the account site serve no API. */
 export const OFFICIAL_REGISTRY_API_URL = 'https://server.navide.dev/registry'
 /** Where the Official Registry's sign-in and developer pages live. */
-export const DEVELOPER_CONSOLE_ORIGIN = 'https://developers.navide.dev'
+export const DEVELOPER_CONSOLE_ORIGIN = ACCOUNT_SITE_ORIGIN
 
 /** The base for browser pages (`/cli/authorize`) of the Registry at
  * `registryBase`: the developer console for the Official Registry (exact

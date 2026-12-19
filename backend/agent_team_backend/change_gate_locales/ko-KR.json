@@ -1,0 +1,1382 @@
+{
+ "_ASKS": {
+  "guard_allow.rules.add": [
+   "Guard 허용 규칙 추가",
+   "Guard 허용 규칙 {n}개 추가"
+  ],
+  "guard_allow.rules.remove": [
+   "Guard 차단 규칙 제거",
+   "Guard 차단 규칙 {n}개 제거"
+  ],
+  "guard_allow.terminal.set_category": [
+   "터미널 명령 검사 끄기",
+   "터미널 명령 검사 {n}개 끄기"
+  ],
+  "guard_allow.add_pattern": [
+   "터미널 허용 패턴 추가",
+   "터미널 허용 패턴 {n}개 추가"
+  ],
+  "guard_allow.remove_pattern": [
+   "터미널 차단 패턴 제거",
+   "터미널 차단 패턴 {n}개 제거"
+  ],
+  "guard_allow.add_exemption": [
+   "터미널 예외 추가",
+   "터미널 예외 {n}개 추가"
+  ],
+  "guard_allow.builtin.set_level": [
+   "Guard 내장 규칙의 수준 낮추기",
+   "Guard 내장 규칙 {n}개의 수준 낮추기"
+  ],
+  "guard_allow.branches.remove": [
+   "보호된 브랜치 제거",
+   "보호된 브랜치 {n}개 제거"
+  ],
+  "share.extend": [
+   "공유 링크 기한 연장",
+   "공유 링크 {n}개 기한 연장"
+  ],
+  "share.purge": [
+   "공유 링크 취소",
+   "공유 링크 {n}개 취소"
+  ],
+  "account.rename": [
+   "계정 이름 변경",
+   "계정 {n}개 이름 변경"
+  ],
+  "pane.wake_elsewhere": [
+   "이 pane 깨우기",
+   "이 pane 깨우기"
+  ],
+  "pane.wake_key_unclear": [
+   "이 pane 깨우기",
+   "이 pane 깨우기"
+  ],
+  "pane.new_conversation": [
+   "아래 계정으로 새 대화에서 이어 가기",
+   "아래 계정으로 새 대화에서 이어 가기"
+  ],
+  "account.switch": [
+   "아래 계정으로 전환",
+   "아래 계정으로 전환"
+  ],
+  "account.reorder": [
+   "{of}계정 순서 변경",
+   "{of}계정 순서 변경"
+  ],
+  "workspace.rename": [
+   "작업 영역 이름 변경",
+   "작업 영역 {n}개 이름 변경"
+  ],
+  "pane.reorder": [
+   "pane 이동",
+   "pane {n}개 이동"
+  ],
+  "plugin.setting": [
+   "플러그인 설정 변경",
+   "플러그인 설정 {n}개 변경"
+  ],
+  "plan.pin": [
+   "계획 고정",
+   "계획 {n}개 고정",
+   "고정:"
+  ],
+  "plan.unpin": [
+   "계획 고정 해제",
+   "계획 {n}개 고정 해제",
+   "고정 해제:"
+  ],
+  "plan.archive": [
+   "계획 보관",
+   "계획 {n}개 보관",
+   "보관:"
+  ],
+  "plan.unarchive": [
+   "계획 보관 해제",
+   "계획 {n}개 보관 해제",
+   "보관 해제:"
+  ],
+  "plan.delete": [
+   "계획을 휴지통으로 이동",
+   "계획 {n}개를 휴지통으로 이동"
+  ],
+  "plan.rename": [
+   "계획 이름 변경",
+   "계획 {n}개 이름 변경"
+  ],
+  "plan.approve": [
+   "계획 승인",
+   "계획 {n}개 승인"
+  ],
+  "plan_note.edit": [
+   "검토 메모 수정",
+   "검토 메모 {n}개 수정"
+  ],
+  "plan_note.delete": [
+   "검토 메모 삭제",
+   "검토 메모 {n}개 삭제"
+  ],
+  "plan_todo.edit": [
+   "할 일 수정",
+   "할 일 {n}개 수정"
+  ],
+  "plan_todo.delete": [
+   "할 일 삭제",
+   "할 일 {n}개 삭제"
+  ],
+  "scheduler.remove": [
+   "일정 삭제",
+   "일정 {n}개 삭제"
+  ],
+  "scheduler.update": [
+   "일정 변경",
+   "일정 {n}개 변경"
+  ],
+  "scheduler.enable": [
+   "일정 활성화",
+   "일정 {n}개 활성화"
+  ],
+  "scheduler.disable": [
+   "일정 비활성화",
+   "일정 {n}개 비활성화"
+  ],
+  "scheduler.run_now": [
+   "일정 지금 실행",
+   "일정 {n}개 지금 실행"
+  ],
+  "channel_bot.remove": [
+   "bot 삭제",
+   "bot {n}개 삭제"
+  ],
+  "channel.bind": [
+   "채팅 연결",
+   "채팅 {n}개 연결"
+  ],
+  "channel.bind_group": [
+   "그룹 채팅 연결",
+   "그룹 채팅 {n}개 연결"
+  ],
+  "channel.bind_new_chat": [
+   "채팅 연결",
+   "채팅 {n}개 연결"
+  ],
+  "skill.install": [
+   "스킬 설치",
+   "스킬 {n}개 설치"
+  ],
+  "skill.delivery": [
+   "스킬을 더 많은 CLI에 제공",
+   "스킬 {n}개를 더 많은 CLI에 제공"
+  ],
+  "plugin.install": [
+   "플러그인 설치",
+   "플러그인 {n}개 설치"
+  ],
+  "plugin.update": [
+   "플러그인 업데이트",
+   "플러그인 {n}개 업데이트"
+  ],
+  "plugin.rollback": [
+   "플러그인을 이전 버전으로 되돌리기",
+   "플러그인 {n}개를 이전 버전으로 되돌리기"
+  ],
+  "plugin.remove": [
+   "플러그인 제거(데이터 유지)",
+   "플러그인 {n}개 제거(데이터 유지)"
+  ],
+  "plugin.purge": [
+   "플러그인 제거 및 데이터 삭제",
+   "플러그인 {n}개 제거 및 데이터 삭제"
+  ],
+  "plugin.enable": [
+   "플러그인 켜기",
+   "플러그인 {n}개 켜기"
+  ],
+  "plugin.disable": [
+   "플러그인 끄기",
+   "플러그인 {n}개 끄기"
+  ],
+  "plugin.install_file": [
+   "로컬 파일에서 플러그인 설치",
+   "로컬 파일에서 플러그인 {n}개 설치"
+  ],
+  "setting.set": [
+   "설정 변경",
+   "설정 {n}개 변경"
+  ],
+  "plugin.git_account_add": [
+   "Git 계정 추가",
+   "Git 계정 {n}개 추가"
+  ],
+  "plugin.git_account_bind": [
+   "Git 계정을 작업 영역에 연결",
+   "Git 계정 {n}개를 작업 영역에 연결"
+  ],
+  "plugin.git_account_use": [
+   "Git 계정 사용",
+   "Git 계정 {n}개 사용"
+  ],
+  "plugin.issue_dispatch": [
+   "issue를 agent pane에 맡기기",
+   "issue {n}개를 agent pane에 맡기기"
+  ],
+  "plugin.issue_spawn": [
+   "issue용 agent pane 열기",
+   "issue {n}개용 agent pane 열기"
+  ],
+  "plugin.send_to_pane": [
+   "pane에 텍스트 보내기",
+   "pane {n}개에 텍스트 보내기"
+  ],
+  "plugin.share_publish": [
+   "문서를 Navide Cloud에 게시",
+   "문서 {n}개를 Navide Cloud에 게시"
+  ],
+  "plugin.share_chat": [
+   "채팅에 링크 게시",
+   "채팅에 링크 {n}개 게시"
+  ],
+  "plugin.keybindings": [
+   "새 단축키 추가",
+   "단축키 {n}개 추가"
+  ],
+  "plugin.browser_write": [
+   "agent에게 웹 페이지를 조작하는 도구 허용",
+   "agent에게 웹 페이지를 조작하는 도구 {n}개 허용"
+  ],
+  "plugin.web_credential_use": [
+   "저장된 로그인 정보로 사이트에 로그인",
+   "저장된 로그인 정보로 사이트 {n}곳에 로그인"
+  ],
+  "plugin.web_credential_use_high": [
+   "저장된 로그인 정보로 사이트에 로그인",
+   "저장된 로그인 정보로 사이트 {n}곳에 로그인"
+  ],
+  "plugin.web_credential_enter": [
+   "사이트 로그인 정보를 컴퓨터에서 직접 입력",
+   "사이트 {n}곳의 로그인 정보를 컴퓨터에서 직접 입력"
+  ],
+  "plugin.web_port": [
+   "로그인된 웹 페이지 조작",
+   "웹 페이지 {n}개 조작"
+  ],
+  "plugin.backend_run": [
+   "백엔드 실행",
+   "백엔드 {n}개 실행"
+  ],
+  "device.approve_access": [
+   "pane 조작",
+   "pane {n}개 조작"
+  ],
+  "device.confirm_pairing": [
+   "기기와 페어링",
+   "기기 {n}대와 페어링"
+  ],
+  "device.block": [
+   "기기 차단",
+   "기기 {n}대 차단"
+  ],
+  "device.unblock": [
+   "기기 차단 해제",
+   "기기 {n}대 차단 해제"
+  ],
+  "device.unpair": [
+   "기기 페어링 해제",
+   "기기 {n}대 페어링 해제"
+  ],
+  "device.defer": [
+   "기기 보류",
+   "기기 {n}대 보류"
+  ],
+  "device.rebuild_trust": [
+   "신뢰 기록 재구성",
+   "신뢰 기록 {n}개 재구성"
+  ],
+  "account.sign_in": [
+   "계정 로그인",
+   "계정 {n}개 로그인"
+  ],
+  "plugin.workspace_write": [
+   "작업 영역의 파일 변경",
+   "작업 영역 {n}개의 파일 변경"
+  ],
+  "plugin.agent_write": [
+   "agent에게 파일을 변경하는 도구 허용",
+   "agent에게 파일을 변경하는 도구 {n}개 허용"
+  ],
+  "pairing.approve": [
+   "bot을 통해 명령 내리기",
+   "bot을 통해 명령 내리기"
+  ],
+  "pairing.remove": [
+   "허용 목록에서 멤버 제거",
+   "허용 목록에서 멤버 {n}명 제거"
+  ],
+  "developer.sign_in": [
+   "Navide 마켓플레이스 로그인 시작",
+   "Navide 마켓플레이스 로그인 시작"
+  ],
+  "developer.apply": [
+   "Navide 마켓플레이스 개발자 신청서 제출",
+   "Navide 마켓플레이스 개발자 신청서 제출"
+  ],
+  "developer_key.register": [
+   "플러그인 게시용 키 생성 및 등록",
+   "플러그인 게시용 키 생성 및 등록"
+  ],
+  "developer_member.add": [
+   "게시자 멤버 추가",
+   "게시자 멤버 {n}명 추가"
+  ],
+  "developer_member.remove": [
+   "게시자 멤버 제거",
+   "게시자 멤버 {n}명 제거"
+  ],
+  "plugin_version.publish": [
+   "플러그인 버전 게시",
+   "플러그인 버전 {n}개 게시"
+  ],
+  "plugin_version.publish_changed": [
+   "플러그인 버전 게시",
+   "플러그인 버전 {n}개 게시"
+  ],
+  "plugin_version.yank": [
+   "플러그인 버전 회수",
+   "플러그인 버전 {n}개 회수"
+  ],
+  "account.add": [
+   "CLI 계정 추가",
+   "CLI 계정 {n}개 추가"
+  ],
+  "account.delete": [
+   "CLI 계정 삭제",
+   "CLI 계정 {n}개 삭제"
+  ],
+  "mcp_server.add": [
+   "MCP 서버 추가",
+   "MCP 서버 {n}개 추가"
+  ],
+  "mcp_server.update": [
+   "MCP 서버 변경",
+   "MCP 서버 {n}개 변경"
+  ],
+  "mcp_server.command": [
+   "MCP 서버가 이 컴퓨터에서 실행할 명령 설정",
+   "MCP 서버 {n}개가 이 컴퓨터에서 실행할 명령 설정"
+  ],
+  "mcp_server.enable": [
+   "MCP 서버 켜기",
+   "MCP 서버 {n}개 켜기"
+  ],
+  "mcp_server.disable": [
+   "MCP 서버 끄기",
+   "MCP 서버 {n}개 끄기"
+  ],
+  "memory.update": [
+   "지시 파일 수정",
+   "지시 파일 {n}개 수정"
+  ],
+  "memory.restore": [
+   "지시 파일을 이전 버전으로 복원",
+   "지시 파일 {n}개를 이전 버전으로 복원"
+  ],
+  "skill.create": [
+   "스킬 라이브러리에 스킬 추가",
+   "스킬 라이브러리에 스킬 {n}개 추가"
+  ],
+  "skill.update": [
+   "스킬 수정",
+   "스킬 {n}개 수정"
+  ],
+  "skill.delete": [
+   "스킬을 휴지통으로 이동",
+   "스킬 {n}개를 휴지통으로 이동"
+  ],
+  "skill.migrate": [
+   "스킬을 공유 라이브러리로 이동",
+   "스킬 {n}개를 공유 라이브러리로 이동"
+  ],
+  "skill.restore": [
+   "스킬을 공유 라이브러리에서 다시 꺼내기",
+   "스킬 {n}개를 공유 라이브러리에서 다시 꺼내기"
+  ],
+  "group_chat.create": [
+   "그룹 채팅 만들기",
+   "그룹 채팅 {n}개 만들기"
+  ],
+  "commander.create": [
+   "커맨더 만들기",
+   "커맨더 {n}명 만들기"
+  ],
+  "ship_log.detection_confirm": [
+   "감지된 배포 명령을 배포 기록에 추가",
+   "감지된 배포 명령 {n}건을 배포 기록에 추가"
+  ],
+  "ship_log.detection_dismiss": [
+   "감지된 배포 명령 무시",
+   "감지된 배포 명령 {n}건 무시"
+  ],
+  "group_chat.update": [
+   "그룹 채팅 설정 변경",
+   "그룹 채팅 {n}개 설정 변경"
+  ],
+  "group_chat.members": [
+   "그룹 채팅 멤버 변경",
+   "그룹 채팅 {n}개의 멤버 변경"
+  ],
+  "group_chat.delete": [
+   "그룹 채팅 삭제",
+   "그룹 채팅 {n}개 삭제"
+  ],
+  "execution.enable": [
+   "시스템 작업 활성화",
+   "시스템 작업 {n}개 활성화"
+  ],
+  "execution.disable": [
+   "시스템 작업 비활성화",
+   "시스템 작업 {n}개 비활성화"
+  ],
+  "execution.remove": [
+   "시스템 작업 삭제",
+   "시스템 작업 {n}개 삭제"
+  ],
+  "webhook.create": [
+   "Webhook 트리거 만들기",
+   "Webhook 트리거 {n}개 만들기"
+  ],
+  "webhook.create_unguarded": [
+   "다른 사람도 시작할 수 있는 Webhook 트리거 만들기",
+   "다른 사람도 시작할 수 있는 Webhook 트리거 {n}개 만들기"
+  ],
+  "webhook.enable": [
+   "Webhook 트리거 켜기",
+   "Webhook 트리거 {n}개 켜기"
+  ],
+  "webhook.disable": [
+   "Webhook 트리거 끄기",
+   "Webhook 트리거 {n}개 끄기"
+  ],
+  "webhook.attended": [
+   "Webhook 트리거 무인 실행 중지",
+   "Webhook 트리거 {n}개 무인 실행 중지"
+  ],
+  "webhook.unattended_on": [
+   "Webhook 트리거 무인 실행 허용",
+   "Webhook 트리거 {n}개 무인 실행 허용"
+  ],
+  "webhook.rotate": [
+   "Webhook 트리거 키 교체",
+   "Webhook 트리거 {n}개의 키 교체"
+  ],
+  "channel.remove": [
+   "pane의 채팅 연결 해제",
+   "pane {n}개의 채팅 연결 해제"
+  ],
+  "failover.policy": [
+   "할당량 소진 시 계정 전환 방식 변경",
+   "할당량 소진 시 계정 전환 방식 변경"
+  ],
+  "share.rekey": [
+   "공유 링크 교체(이전 링크는 더 이상 열리지 않음)",
+   "공유 링크 {n}개 교체(이전 링크는 더 이상 열리지 않음)"
+  ],
+  "share.export": [
+   "설정 번들 내보내기",
+   "설정 번들 내보내기"
+  ],
+  "share.import": [
+   "설정 번들에서 항목 가져오기",
+   "설정 번들에서 항목 {n}개 가져오기"
+  ],
+  "share.import_command": [
+   "설정 번들에서 항목 가져오기(이 컴퓨터에서 명령을 실행하는 MCP 서버 포함)",
+   "설정 번들에서 항목 {n}개 가져오기(이 컴퓨터에서 명령을 실행하는 MCP 서버 포함)"
+  ],
+  "plugin.resume_all": [
+   "모든 서드파티 Navide 플러그인 재개",
+   "모든 서드파티 Navide 플러그인 재개"
+  ],
+  "plugin.network_on": [
+   "Navide 플러그인의 “선언된 네트워크 호스트만 허용” 켜기",
+   "Navide 플러그인 {n}개의 “선언된 네트워크 호스트만 허용” 켜기"
+  ],
+  "plugin.network_off": [
+   "Navide 플러그인의 “선언된 네트워크 호스트만 허용” 끄기",
+   "Navide 플러그인 {n}개의 “선언된 네트워크 호스트만 허용” 끄기"
+  ],
+  "plugin.prerelease": [
+   "Navide 플러그인의 “시험판 받기” 변경",
+   "Navide 플러그인 {n}개의 “시험판 받기” 변경"
+  ],
+  "plugin.notify_agents_on": [
+   "Navide 플러그인의 “agent pane에 알리기” 켜기",
+   "Navide 플러그인 {n}개의 “agent pane에 알리기” 켜기"
+  ],
+  "plugin.notify_agents_off": [
+   "Navide 플러그인의 “agent pane에 알리기” 끄기",
+   "Navide 플러그인 {n}개의 “agent pane에 알리기” 끄기"
+  ],
+  "plugin.restart": [
+   "Navide 플러그인 재시작",
+   "Navide 플러그인 {n}개 재시작"
+  ],
+  "plugin_pack.remove": [
+   "Navide 플러그인 팩 제거",
+   "Navide 플러그인 팩 {n}개 제거"
+  ],
+  "plugin_dev.reload": [
+   "개발 중인 Navide 플러그인 다시 로드",
+   "개발 중인 Navide 플러그인 {n}개 다시 로드"
+  ],
+  "plugin_dev.remove": [
+   "개발 중인 Navide 플러그인 폴더를 Navide에서 제거",
+   "개발 중인 Navide 플러그인 폴더 {n}개를 Navide에서 제거"
+  ],
+  "testplace.join": [
+   "받은 코드로 테스트 참여",
+   "받은 코드로 테스트 참여"
+  ],
+  "testplace.leave": [
+   "테스트 나가기",
+   "테스트 {n}개 나가기"
+  ],
+  "testplace.code_revoke": [
+   "공개 테스트 코드 취소",
+   "공개 테스트 코드 {n}개 취소"
+  ],
+  "testplace.promote": [
+   "테스트 빌드를 Navide 마켓플레이스 심사에 제출",
+   "테스트 빌드 {n}개를 Navide 마켓플레이스 심사에 제출"
+  ],
+  "app_update.download": [
+   "Navide 새 버전 다운로드",
+   "Navide 새 버전 다운로드"
+  ],
+  "app_update.install": [
+   "Navide를 다시 시작해 새 버전 설치",
+   "Navide를 다시 시작해 새 버전 설치"
+  ],
+  "app_update.settings": [
+   "Navide 업데이트 설정 변경",
+   "Navide 업데이트 설정 변경"
+  ],
+  "app_update.channel_beta": [
+   "Navide 업데이트 채널을 베타로 전환",
+   "Navide 업데이트 채널을 베타로 전환"
+  ],
+  "tab.reorder": [
+   "탭 순서 변경",
+   "탭 순서 변경"
+  ],
+  "window.detach_group": [
+   "탭을 새 창에서 열기",
+   "탭 {n}개를 새 창에서 열기"
+  ],
+  "pane.minimize": [
+   "pane을 사이드바로 최소화",
+   "pane {n}개를 사이드바로 최소화"
+  ],
+  "pane.restore": [
+   "사이드바에서 pane 복원",
+   "사이드바에서 pane {n}개 복원"
+  ],
+  "pane.collapse": [
+   "pane 접기",
+   "pane {n}개 접기"
+  ],
+  "pane.expand": [
+   "pane 펼치기",
+   "pane {n}개 펼치기"
+  ],
+  "pane.mute": [
+   "pane 알림 끄기",
+   "pane {n}개의 알림 끄기"
+  ],
+  "pane.unmute": [
+   "pane 알림 켜기",
+   "pane {n}개의 알림 켜기"
+  ],
+  "workspace.pin": [
+   "최근 목록에 작업 영역 고정",
+   "최근 목록에 작업 영역 {n}개 고정"
+  ],
+  "workspace.unpin": [
+   "최근 목록에서 작업 영역 고정 해제",
+   "최근 목록에서 작업 영역 {n}개 고정 해제"
+  ],
+  "workspace.remove": [
+   "최근 목록에서 작업 영역 제거",
+   "최근 목록에서 작업 영역 {n}개 제거"
+  ],
+  "share.create": [
+   "문서를 공유 링크로 공개",
+   "문서 {n}개를 공유 링크로 공개"
+  ],
+  "share.revoke": [
+   "공유 링크 취소",
+   "공유 링크 {n}개 취소"
+  ]
+ },
+ "_AREA_VERBS": {
+  "guard_allow.rules.add": "Guard 허용 규칙을 추가했어요",
+  "guard_allow.rules.remove": "Guard 차단 규칙을 제거했어요",
+  "guard_allow.terminal.set_category": "터미널 명령 검사를 껐어요",
+  "guard_allow.add_pattern": "터미널 허용 패턴을 추가했어요",
+  "guard_allow.remove_pattern": "터미널 차단 패턴을 제거했어요",
+  "guard_allow.add_exemption": "터미널 예외를 추가했어요",
+  "guard_allow.builtin.set_level": "Guard 내장 규칙의 수준을 낮췄어요",
+  "guard_allow.branches.remove": "보호된 브랜치를 제거했어요",
+  "channel_bot.remove": "bot을 삭제하는 중",
+  "channel.bind": "채팅을 연결했어요",
+  "channel.bind_group": "그룹 채팅을 연결했어요",
+  "channel.bind_new_chat": "채팅을 연결했어요",
+  "skill.install": "스킬을 설치했어요",
+  "skill.delivery": "스킬을 더 많은 CLI에 제공했어요",
+  "plugin.install": "플러그인을 설치했어요",
+  "plugin.update": "플러그인을 업데이트했어요",
+  "plugin.rollback": "플러그인을 이전 버전으로 되돌렸어요",
+  "plugin.remove": "플러그인을 제거했어요(데이터 유지)",
+  "plugin.purge": "플러그인을 제거하고 데이터를 삭제했어요",
+  "plugin.enable": "플러그인을 켰어요",
+  "plugin.disable": "플러그인을 껐어요",
+  "plugin.install_file": "로컬 파일에서 플러그인을 설치했어요",
+  "plugin.workspace_write": "플러그인이 작업 영역의 파일을 변경하도록 허용했어요",
+  "device.approve_access": "다른 기기가 pane을 조작하도록 허용했어요",
+  "device.confirm_pairing": "페어링을 확인했어요",
+  "device.block": "기기를 차단했어요",
+  "device.unblock": "기기 차단을 해제했어요",
+  "device.unpair": "기기 페어링을 해제했어요",
+  "device.defer": "기기를 보류했어요",
+  "device.rebuild_trust": "신뢰 기록을 재구성했어요",
+  "account.sign_in": "계정 로그인을 열었어요",
+  "plugin.agent_write": "agent가 파일을 변경하는 도구를 쓰도록 허용했어요",
+  "plugin.backend_run": "플러그인이 백엔드를 실행하도록 허용했어요",
+  "plugin.web_port": "플러그인이 웹 페이지를 조작하도록 허용했어요",
+  "plugin.browser_write": "agent가 웹 페이지를 조작하는 도구를 쓰도록 허용했어요",
+  "plugin.web_credential_use": "저장된 로그인 정보를 사이트에 입력했어요",
+  "plugin.web_credential_use_high": "저장된 로그인 정보를 사이트에 입력했어요",
+  "plugin.web_credential_enter": "컴퓨터의 창에서 로그인 정보를 입력하세요",
+  "plugin.git_account_add": "플러그인이 Git 계정을 추가하도록 허용했어요",
+  "plugin.git_account_bind": "플러그인이 Git 계정을 연결하도록 허용했어요",
+  "plugin.git_account_use": "플러그인이 Git 계정을 사용하도록 허용했어요",
+  "plugin.issue_dispatch": "플러그인이 issue를 agent에게 맡기도록 허용했어요",
+  "plugin.issue_spawn": "플러그인이 issue용 agent pane을 열도록 허용했어요",
+  "plugin.share_publish": "플러그인이 문서를 Navide Cloud에 게시하도록 허용했어요",
+  "plugin.share_chat": "플러그인이 채팅에 링크를 게시하도록 허용했어요",
+  "plugin.keybindings": "플러그인이 단축키를 추가하도록 허용했어요",
+  "plugin.send_to_pane": "플러그인이 pane에 텍스트를 보내도록 허용했어요",
+  "setting.set": "설정을 변경했어요",
+  "pairing.remove": "허용 목록에서 제거하는 중",
+  "pairing.approve": "허용 목록에 추가했어요",
+  "developer.sign_in": "Navide 마켓플레이스 로그인을 시작했어요",
+  "developer_key.register": "플러그인 게시용 키를 등록했어요",
+  "developer.apply": "Navide 마켓플레이스 개발자 신청서를 보냈어요",
+  "developer_member.add": "게시자 멤버를 추가했어요",
+  "developer_member.remove": "게시자 멤버를 제거했어요",
+  "plugin_version.yank": "플러그인 버전을 회수했어요",
+  "plugin_version.publish": "플러그인 버전을 심사에 보냈어요",
+  "plugin_version.publish_changed": "플러그인 버전을 심사에 보냈어요"
+ },
+ "_NOTES": {
+  "developer.sign_in": "Navide가 이 컴퓨터의 Navide Cloud 계정으로 로그인해요.",
+  "developer.apply": "이 정보는 Navide Cloud의 개발자 심사로 전송돼요. 실행하면 Navide 마켓플레이스 개발자 약관에 동의하게 돼요.",
+  "developer_key.register": "이 키로 내 이름으로 플러그인을 게시할 수 있어요.",
+  "developer_member.add": "이 멤버는 이 게시자 이름으로 플러그인을 게시할 수 있어요.",
+  "developer_member.remove": "제거하면 이 멤버의 게시 권한이 즉시 사라져요.",
+  "plugin_version.publish": "Navide가 이 컴퓨터에서 서명한 뒤 업로드해요. Navide 마켓플레이스 심사를 통과하면 공개돼요.",
+  "plugin_version.publish_changed": "Navide가 이 컴퓨터에서 서명한 뒤 업로드해요. Navide 마켓플레이스 심사를 통과하면 공개돼요.",
+  "plugin_version.yank": "회수하면 새로 설치할 때 이 버전을 받을 수 없어요.",
+  "device.unpair": "페어링을 해제하면 이 기기는 다시 페어링해야 연결할 수 있어요. 차단은 유지돼요. 되돌릴 수 없어요.",
+  "device.block": "차단하면 이 기기의 모든 요청이 거부되고, 대기 중인 요청도 지워져요.",
+  "device.unblock": "차단을 해제해도 권한이 생기지는 않아요. 요청은 규칙에 따라 판단하며 기본값은 거부예요.",
+  "device.defer": "이 기기가 사용할 수 있는 범위는 바뀌지 않아요. 기기가 다시 연결할 때까지 다시 묻지 않아요.",
+  "device.rebuild_trust": "이 컴퓨터의 모든 페어링이 지워지고, 모든 기기를 다시 페어링해야 해요. 되돌릴 수 없어요.",
+  "account.sign_in": "허용하면 컴퓨터에 로그인 pane이 열려요. 로그인은 그 브라우저에서 마치면 돼요.",
+  "plugin.browser_write": "이 요청은 사용자가 아니라 agent가 보냈어요. 이 도구는 웹 페이지를 조작해요(클릭, 입력, 제출). 허용하면 이 작업 영역에서는 이 버전에 대해 다시 묻지 않아요. 업데이트되거나 새 권한을 요청하면 다시 물어요. 설정에서 철회할 수 있어요.",
+  "plugin.web_credential_use": "이 요청은 agent가 보냈어요. 허용하면 이 컴퓨터에 저장한 로그인 정보가 이 사이트에 입력돼요. 비밀번호는 여기에 표시되지 않아요.",
+  "plugin.web_credential_use_high": "이 요청은 agent가 보냈어요. 허용하면 이 컴퓨터에 저장한 로그인 정보가 이 사이트에 입력돼요. 비밀번호는 여기에 표시되지 않아요. 위험도가 높은 로그인이에요. 확인할 때 Touch ID나 시스템 암호를 요청해요.",
+  "plugin.web_credential_enter": "로그인 정보는 컴퓨터의 창에서 입력하세요. 여기서는 입력할 수 없어요. 실행을 누르면 컴퓨터에서 입력하겠다는 뜻이고, 안 함을 누르면 그 창이 닫혀요.",
+  "plugin.web_port": "응답은 저장되어 다시 묻지 않아요. 설정에서 바꿀 수 있어요.",
+  "plugin.backend_run": "거부하면 이 버전에 대해 다시 묻지 않아요. 설정에서 허용할 수 있어요.",
+  "plugin.workspace_write": "허용하면 이 작업 영역에서는 다시 묻지 않아요. 설정에서 철회할 수 있어요.",
+  "plugin.agent_write": "이 요청은 사용자가 아니라 agent가 보냈어요. 허용하면 이 작업 영역에서는 이 버전에 대해 다시 묻지 않아요. 업데이트되거나 새 권한을 요청하면 다시 물어요. 설정에서 철회할 수 있어요.",
+  "webhook.create": "키는 여기에 표시되지 않아요. Webhook 설정 페이지에서 키를 교체하면 확인할 수 있어요.",
+  "webhook.create_unguarded": "키는 여기에 표시되지 않아요. Webhook 설정 페이지에서 키를 교체하면 확인할 수 있어요.",
+  "webhook.rotate": "키는 여기에 표시되지 않아요. Webhook 설정 페이지에서 키를 교체하면 확인할 수 있어요.",
+  "app_update.install": "설치하려면 Navide가 다시 시작되며, 모든 pane이 중단돼요.",
+  "channel.bind_group": "연결하면 그룹의 모든 사람이 이 pane의 답변을 볼 수 있어요.",
+  "channel.bind_new_chat": "이 채팅에는 아직 허용된 사람이 없어요. 연결하면 여기에 글을 쓰는 사람은 누구나 pane의 답변을 볼 수 있어요.",
+  "pairing.approve": "허용하면 이 사람이 이 bot을 통해 내가 연결한 pane에 명령을 내릴 수 있어요.",
+  "pane.wake_elsewhere": "이 대화는 이미 다른 창에서 열려 있어요. 깨우면 두 곳에서 같은 대화를 이어 가요.",
+  "pane.wake_key_unclear": "Navide가 이 키가 이 pane의 것인지 확인할 수 없어요.",
+  "pane.new_conversation": "새 대화를 시작해요. 현재 대화의 맥락은 넘어가지 않아요.",
+  "account.switch": "이 컴퓨터의 로그인이 마지막 저장 이후 바뀌었고, Navide는 같은 계정인지 알 수 없어요. 다른 계정으로 로그인한 사람이 없을 때만 실행하세요.",
+  "pairing.remove": "제거하면 이 사람은 더 이상 bot을 통해 명령을 내릴 수 없어요.",
+  "channel_bot.remove": "삭제하면 이 bot과 연결된 모든 채팅이 끊기고 더 이상 메시지를 받지 않아요.",
+  "plugin.install": "실행하면 위의 권한에 동의하게 되며, 서명이 확인되면 설치돼요.",
+  "plugin.update": "실행하면 위의 권한에 동의하게 되며, 서명이 확인되면 업데이트돼요.",
+  "plugin.purge": "실행하면 플러그인을 제거하고 데이터를 삭제해요. 플러그인의 시크릿은 유지돼요.",
+  "plugin.rollback": "실행하면 위의 권한에 동의하고 이전 버전으로 되돌려요.",
+  "plugin.install_file": "Navide 마켓플레이스의 심사를 받지 않은 로컬 파일이에요. 실행하면 위의 권한에 동의하고 설치해요."
+ },
+ "_AREA_FAILED": {
+  "plugin.install": "플러그인을 설치하지 못했어요",
+  "plugin.update": "플러그인을 업데이트하지 못했어요",
+  "plugin.rollback": "플러그인을 이전 버전으로 되돌리지 못했어요",
+  "plugin.remove": "플러그인을 제거하지 못했어요",
+  "plugin.purge": "플러그인을 제거하지 못했어요",
+  "plugin.enable": "플러그인을 켜지 못했어요",
+  "plugin.disable": "플러그인을 끄지 못했어요",
+  "plugin.install_file": "로컬 파일에서 플러그인을 설치하지 못했어요"
+ },
+ "_SETTING_DONE": {
+  "guard.enabled=false": "Guard가 꺼졌어요. 이제 agent가 실행하는 명령을 검사하지 않고, 플러그인 네트워크 제한과 무인 Webhook 실행 검사도 멈춰요.",
+  "guard.commands_enabled=false": "위험한 명령 검사가 꺼졌어요. 이제 agent가 실행하는 명령을 Guard가 검사하지 않아요.",
+  "agentTeam.yolo=true": "YOLO가 켜졌어요. 이제 어떤 CLI도 권한을 묻지 않아요."
+ },
+ "_LEADS": {
+  "plugin_version.publish_changed": "확인 요청 이후 패키지가 바뀌었어요. 아래는 새 내용이에요."
+ },
+ "_BUILTIN_PLUGIN_NOTES": {
+  "plugin.disable": "Navide에 내장된 플러그인이에요. 설정 → Navide 플러그인에서 다시 켤 수 있어요.",
+  "plugin.enable": "Navide에 내장된 플러그인이에요."
+ },
+ "_SETTING_NOTES": {
+  "agentTeam.yolo=true": "켜면 어떤 CLI도 권한을 묻지 않아요.",
+  "agentTeam.cliPermission=force-on": "켜면 이 CLI는 더 이상 권한을 묻지 않아요."
+ },
+ "_WARNINGS": {
+  "widened": "⚠️ 지난 카드에 표시된 것보다 더 많은 권한을 요청해요. 전체 목록이에요",
+  "unconfirmed": "⚠️ 이 버전의 권한을 확인할 수 없어요. 실제로 할 수 있는 일이 목록과 다를 수 있어요",
+  "revoked": "⚠️ 이 게시자의 서명이 취소되었어요. 출처를 확인할 수 없어요"
+ },
+ "_FAILURE_REASONS": {
+  "cancelled": "Navide에서 취소했어요",
+  "interrupted": "완료되기 전에 Navide가 종료됐어요",
+  "consent-required": "해당 버전으로 되돌리려면 Navide에서 다시 동의해야 해요",
+  "version-gone": "보관된 버전이 승인한 버전과 달라요",
+  "incomplete": "요청에 필요한 정보가 빠져 있어요",
+  "download-failed": "다운로드에 실패했어요. 잠시 후 다시 시도하세요",
+  "signature": "서명 또는 내용을 확인하지 못했어요",
+  "disclosure-changed": "카드에 표시된 것보다 더 많은 권한을 요청해서 새 카드를 보냈어요",
+  "disclosure-unconfirmed": "권한을 확인할 수 없어서 새 카드를 보냈어요",
+  "unknown": "문제가 생겨서 완료하지 못했어요"
+ },
+ "_VERBS": {
+  "scheduler.remove": "일정을 삭제했어요",
+  "scheduler.update": "일정을 변경했어요",
+  "scheduler.enable": "일정을 활성화했어요",
+  "scheduler.disable": "일정을 비활성화했어요",
+  "scheduler.run_now": "일정을 지금 실행했어요",
+  "plan.approve": "계획을 승인했어요",
+  "share.extend": "공유 링크 기한을 연장했어요",
+  "share.purge": "공유 링크를 취소했어요",
+  "account.rename": "계정 이름을 변경했어요",
+  "account.reorder": "계정 순서를 변경했어요",
+  "workspace.rename": "작업 영역 이름을 변경했어요",
+  "pane.reorder": "pane을 이동했어요",
+  "plugin.setting": "플러그인 설정을 변경했어요",
+  "plan.pin": "계획 고정을 변경했어요",
+  "plan.delete": "계획을 휴지통으로 옮겼어요",
+  "plan.archive": "계획 보관을 변경했어요",
+  "plan.rename": "계획 이름을 변경했어요",
+  "plan_note.edit": "검토 메모를 수정했어요",
+  "plan_note.delete": "검토 메모를 삭제했어요",
+  "plan_todo.edit": "할 일을 수정했어요",
+  "plan_todo.delete": "할 일을 삭제했어요",
+  "account.add": "CLI 계정을 추가했어요",
+  "account.delete": "CLI 계정을 삭제했어요",
+  "mcp_server.add": "MCP 서버를 추가했어요",
+  "mcp_server.update": "MCP 서버를 변경했어요",
+  "mcp_server.command": "MCP 서버의 명령을 설정했어요",
+  "mcp_server.enable": "MCP 서버를 켰어요",
+  "mcp_server.disable": "MCP 서버를 껐어요",
+  "memory.update": "지시 파일을 수정했어요",
+  "memory.restore": "지시 파일을 복원했어요",
+  "skill.create": "스킬을 만들었어요",
+  "skill.update": "스킬을 수정했어요",
+  "skill.delete": "스킬을 휴지통으로 옮겼어요",
+  "skill.migrate": "스킬을 공유 라이브러리로 옮겼어요",
+  "skill.restore": "스킬을 원래 CLI 폴더로 되돌렸어요",
+  "group_chat.create": "그룹 채팅을 만들었어요",
+  "commander.create": "커맨더를 만들었어요",
+  "ship_log.detection_confirm": "답변에 따라 AI가 배포 기록에 추가했어요",
+  "ship_log.detection_dismiss": "감지된 배포 명령을 무시했어요",
+  "group_chat.update": "그룹 채팅을 변경했어요",
+  "group_chat.members": "그룹 채팅 멤버를 변경했어요",
+  "group_chat.delete": "그룹 채팅을 삭제했어요",
+  "execution.enable": "시스템 작업을 활성화했어요",
+  "execution.disable": "시스템 작업을 비활성화했어요",
+  "execution.remove": "시스템 작업을 삭제했어요",
+  "webhook.create": "Webhook 트리거를 만들었어요",
+  "webhook.enable": "Webhook 트리거를 켰어요",
+  "webhook.disable": "Webhook 트리거를 껐어요",
+  "webhook.attended": "Webhook 트리거의 무인 실행을 껐어요",
+  "webhook.rotate": "Webhook 트리거의 키를 교체했어요",
+  "channel.remove": "pane의 채팅 연결을 해제했어요",
+  "failover.policy": "할당량 소진 시 계정 전환 방식을 변경했어요",
+  "share.rekey": "공유 링크를 교체했어요",
+  "share.export": "설정 번들을 내보냈어요",
+  "share.import": "설정 번들을 가져왔어요",
+  "share.import_command": "설정 번들을 가져왔어요",
+  "webhook.create_unguarded": "Webhook 트리거를 만들었어요",
+  "webhook.unattended_on": "Webhook 트리거의 무인 실행을 켰어요",
+  "plugin.resume_all": "모든 서드파티 Navide 플러그인을 재개했어요",
+  "plugin.network_on": "“선언된 네트워크 호스트만 허용”을 켰어요",
+  "plugin.network_off": "“선언된 네트워크 호스트만 허용”을 껐어요",
+  "plugin.prerelease": "“시험판 받기”를 변경했어요",
+  "plugin.notify_agents_on": "“agent pane에 알리기”를 켰어요",
+  "plugin.notify_agents_off": "“agent pane에 알리기”를 껐어요",
+  "plugin.restart": "Navide 플러그인을 재시작했어요",
+  "plugin_pack.remove": "Navide 플러그인 팩을 제거했어요",
+  "plugin_dev.reload": "개발 중인 Navide 플러그인을 다시 로드했어요",
+  "plugin_dev.remove": "개발 중인 Navide 플러그인 폴더를 제거했어요",
+  "testplace.join": "테스트에 참여했어요",
+  "testplace.leave": "테스트에서 나갔어요",
+  "testplace.code_revoke": "공개 테스트 코드를 취소했어요",
+  "testplace.promote": "테스트 빌드를 Navide 마켓플레이스 심사에 제출했어요",
+  "app_update.download": "Navide 새 버전 다운로드를 시작했어요",
+  "app_update.install": "새 버전을 설치하려고 곧 Navide가 다시 시작돼요",
+  "app_update.settings": "Navide 업데이트 설정을 변경했어요",
+  "app_update.channel_beta": "Navide 업데이트 채널을 베타로 전환했어요",
+  "tab.reorder": "탭 순서를 변경했어요",
+  "window.detach_group": "탭을 별도 창에서 열었어요",
+  "pane.minimize": "pane을 사이드바로 최소화했어요",
+  "pane.restore": "pane을 복원했어요",
+  "pane.collapse": "pane을 접었어요",
+  "pane.expand": "pane을 펼쳤어요",
+  "pane.mute": "pane 알림을 껐어요",
+  "pane.unmute": "pane 알림을 켰어요",
+  "workspace.pin": "최근 작업 영역을 고정했어요",
+  "workspace.unpin": "최근 작업 영역 고정을 해제했어요",
+  "workspace.remove": "최근 목록에서 작업 영역을 제거했어요",
+  "share.create": "공유 링크를 만들었어요",
+  "share.revoke": "공유 링크를 취소했어요"
+ },
+ "_STRINGS": {
+  "fallback": "완료했어요",
+  "count": " ({n}개)",
+  "more": "외 {n}개",
+  "by": " · {pane}",
+  "restore": "삭제한 일정은 24시간 동안 일정 패널의 삭제됨 탭에서 복원할 수 있어요.",
+  "unasked": "사용자가 요청한 것이 아니라 {pane}이(가) 요청했어요.",
+  "unasked_outside": "사용자가 요청한 것이 아니라 외부 도구가 요청했어요.",
+  "button_only": "직접 눌러야만 확인할 수 있어요.",
+  "irreversible": "삭제하면 되돌릴 수 없어요.",
+  "card_title": "{pane}이(가) 이 변경을 하려고 해요. 실행할까요?",
+  "approve": "실행",
+  "reject": "안 함",
+  "decided_ok": "실행했어요.",
+  "decided_no": "취소했어요.",
+  "spent": "이미 사용했거나 만료된 버튼이에요.",
+  "press_in_dm": "이 카드는 bot과의 개인 메시지에서 눌러 주세요.",
+  "press_not_listed": "허용 목록에 있는 사람만 이 카드를 누를 수 있어요.",
+  "wrong_chat": "이 카드는 이 채팅의 카드가 아니에요.",
+  "part": "({i}/{n}) ",
+  "continued": "(이어서)",
+  "resend_hint": "카드가 모두 전송되지 않았어요. \"재전송\"이라고 답하면 다시 보내 드려요.",
+  "not_applied": "적용되지 않았어요.",
+  "not_applied_why": "적용되지 않았어요: {reason}.",
+  "elsewhere_completed": "이 변경은 컴퓨터에서 승인되어 적용됐어요.",
+  "elsewhere_failed": "이 변경은 컴퓨터에서 승인됐지만 적용하지 못했어요.",
+  "elsewhere_rejected": "이 변경은 컴퓨터에서 거부됐어요.",
+  "still_working": "컴퓨터에서 아직 처리 중이에요. 완료되면 결과를 알려 드려요.",
+  "no_record": "적용했지만 변경 기록은 남지 않았어요.",
+  "resend_word": "재전송"
+ },
+ "_GRAMMAR": {
+  "colon": ": ",
+  "list_sep": ", ",
+  "value_hidden": "(값 숨김)",
+  "unknown_workspace": "알 수 없는 작업 영역",
+  "workspace_pair": "{pane}({workspace})",
+  "pair": "{key}: {value}",
+  "could_not": "변경하지 못했어요",
+  "reason": "이유: {reason}",
+  "hidden_args_one": "인수 {v}의 값은 숨겨져 있어요",
+  "hidden_args_many": "인수 {first}, {last}의 값은 숨겨져 있어요",
+  "cjk_spacing": false,
+  "of": "{of} "
+ },
+ "_ASK_WRAP": {
+  "title": "{subject}이(가) 요청했어요: {phrases}. 실행할까요?",
+  "sep": ", ",
+  "last": ", "
+ },
+ "_SPEAKER_REFUSAL": "지금 명령을 내리고 있는 계정은 제거할 수 없어요.",
+ "_CLI_FORCE_ON": "이제 {cli}은(는) 권한 확인을 건너뛰어요.",
+ "_CORRECTION": "정정: ",
+ "_MOVES": [
+  "이 pane의 채팅 연결 {b}개와 일정 {s}개를 커맨더로 옮겨요.",
+  "이 pane의 채팅 연결 {b}개와 일정 {s}개를 커맨더로 옮겼어요."
+ ],
+ "_GROUP_CHAT_BIND_NOTE": "연결하면 채팅의 모든 사람이 이 그룹 채팅의 논의를 볼 수 있고, 허용 목록에 있는 사람은 참여할 수 있어요.",
+ "_VERBS_WAY": {
+  "plan.pin=true": "계획을 고정했어요",
+  "plan.pin=false": "계획 고정을 해제했어요",
+  "plan.archive=true": "계획을 보관했어요",
+  "plan.archive=false": "계획 보관을 해제했어요"
+ },
+ "_NAMES": {
+  "default_account": "기본 계정",
+  "untitled_link": "이름 없는 공유 링크",
+  "outside": "외부 도구",
+  "unnamed": "(이름 없음)",
+  "note_pos": "메모 {n}",
+  "todo_pos": "할 일 {n}",
+  "same_name": "같은 이름이 이미 있음",
+  "pane_hint": "“{name}” pane",
+  "next_run_hint": "다음 실행: {time}",
+  "developer_account": "개발자 계정",
+  "developer_application": "개발자 신청",
+  "developer_publish": "플러그인 게시 권한, 네임스페이스 {id}",
+  "developer_key_new": "새 키",
+  "developer_key_replace": "현재 키를 대체해요. 이전 키는 더 이상 작동하지 않아요",
+  "cloud_account": "Navide Cloud 계정 {id}",
+  "detected_deploy": "감지된 배포 명령"
+ },
+ "_DETAIL": {
+  "new_name": "새 이름: {v}",
+  "clear_name": "이름 지우기",
+  "new_value": "새 값: {v}",
+  "on": "켜짐",
+  "off": "꺼짐",
+  "new_text": "새 내용: {v}",
+  "current_text": "내용: {v}",
+  "new_order": "새 순서: {v}",
+  "by_quota": "남은 할당량 기준",
+  "days": "{v}일 연장",
+  "place_of": "“{v}” 자리로 이동",
+  "with_hint": "{v}({h})",
+  "action_message": "새 동작: pane “{v}”에 지시 보내기",
+  "action_message_any": "새 동작: pane에 지시 보내기",
+  "action_pipeline": "새 동작: Pipeline “{v}” 시작",
+  "action_pipeline_any": "새 동작: Pipeline 시작",
+  "action_text": "새 지시: {v}",
+  "when": "새 시간: {v}",
+  "until": "종료 시간: {v}",
+  "enable": "이 일정 활성화",
+  "disable": "이 일정 비활성화",
+  "max_runs": "하루 한도: {v}회",
+  "every_minutes": "{n}분마다",
+  "every_hours": "{n}시간마다",
+  "daily_at": "매일 {time}",
+  "weekly_at": "매주 {days} {time}",
+  "day_separator": ", ",
+  "once_at": "한 번, {time}",
+  "days_of_week": [
+   "월",
+   "화",
+   "수",
+   "목",
+   "금",
+   "토",
+   "일"
+  ],
+  "action_commander": "새 동작: 커맨더에게 지시 보내기",
+  "action_evolve": "새 동작: 자기 진화",
+  "action_ship_digest": "새 동작: 배포 기록 요약",
+  "action_task": "새 작업: {v}",
+  "catch_up": "놓쳤을 때: {v}",
+  "catch_up_once": "한 번 실행",
+  "catch_up_skip": "건너뛰기",
+  "max_runs_default": "하루 한도: 설정에 따름",
+  "timeout": "실행마다 최대 {v}분",
+  "heavy_on": "무거운 작업으로 표시",
+  "heavy_off": "무거운 작업으로 표시하지 않음",
+  "until_clear": "종료 시간 없음",
+  "anchor": "{time}부터 계산",
+  "remote_workspace": "작업 영역: {v}",
+  "remote_org": "다른 조직에서: {v}",
+  "block_hint": "이 기기를 차단하려면 “차단 {v}”라고 답하세요.",
+  "pair_code": "페어링 코드: {v}(두 기기에 같은 숫자가 표시될 때만 허용하세요)",
+  "fingerprint": "키 지문: {v}",
+  "device_ref": "기기 ID: {v}"
+ },
+ "_TELL_APART": {
+  "group": "그룹",
+  "direct": "개인 메시지",
+  "chat": "채팅",
+  "open": " (",
+  "close": ")"
+ },
+ "_NAMESPACE_LINE": "네임스페이스: {ns}",
+ "_BUILTIN_KEEPS_SECRETS": "Navide에 내장된 플러그인은 시크릿을 유지해요",
+ "_BIND_ON_APPROVE": "허용하면 이 사람의 채팅도 pane “{pane}”에 연결돼요({asker}의 요청)",
+ "_RESTART_NOTE": "이미 열려 있는 pane은 다시 시작해야 적용돼요.",
+ "_SETTING_ADDED": "추가됨: ",
+ "_APPLICATION_FIELDS": {
+  "applicant_type": "신청 유형",
+  "legal_name": "법적 이름",
+  "display_name": "표시 이름",
+  "contact_email": "연락처 이메일",
+  "country": "국가",
+  "intended_namespace": "원하는 네임스페이스",
+  "description": "게시할 내용",
+  "organization_name": "조직 이름",
+  "organization_id": "조직 등록 번호",
+  "website": "웹사이트",
+  "source_url": "작업물 또는 소스 코드 링크",
+  "needs_native_backend": "네이티브 백엔드 필요",
+  "domain": "확인할 도메인"
+ },
+ "_APPLICATION_VALUES": {
+  "individual": "개인",
+  "organization": "조직",
+  "true": "예",
+  "false": "아니요"
+ },
+ "_APPLICATION_LINE": "{label}: {value}",
+ "_BY_AGENT": " (agent가 작성)",
+ "_FIELDS": {
+  "type": "유형: {v}",
+  "action": "가져올 때: {v}",
+  "cli": "CLI: {v}",
+  "provider": "제공자: {v}",
+  "command": "명령: {v}",
+  "url": "URL: {v}",
+  "env": "환경 변수: {v}(값 숨김)",
+  "headers": "헤더: {v}(값 숨김)",
+  "schedule": "일정: {v}",
+  "location": "위치: {v}",
+  "workspace": "작업 영역: {v}",
+  "description": "설명: {v}",
+  "content": "내용: {v}",
+  "members": "멤버: {v}",
+  "add": "추가: {v}",
+  "remove": "제거: {v}",
+  "receive": "각 멤버가 받는 메시지: {v}",
+  "commander": "커맨더: {v}",
+  "budget": "시간당 예산(tokens): {v}",
+  "rounds": "진행 구간당 라운드 수: {v}",
+  "offline": "커맨더가 오프라인일 때: {v}",
+  "summary_writer": "요약: {v}",
+  "elsewhere": "다른 작업 영역의 pane: {v}",
+  "source": "출처: {v}",
+  "pipeline": "Pipeline: {v}",
+  "chat": "채팅: {v}",
+  "mode": "변경 후: {v}",
+  "prompts": "프롬프트: {v}",
+  "mcp": "MCP 서버: {v}",
+  "skills": "스킬: {v}",
+  "memory": "지시 파일: {v}",
+  "env_values": "환경 변수: {v}",
+  "keys_dropped_program": "실행할 프로그램이 바뀌어서 저장된 키 {v}개는 옮겨지지 않았어요. 사용하려면 이 컴퓨터의 Navide에서 다시 입력하세요.",
+  "keys_dropped_destination": "연결할 주소가 바뀌어서 저장된 키 {v}개는 옮겨지지 않았어요. 사용하려면 이 컴퓨터의 Navide에서 다시 입력하세요.",
+  "keys_dropped_neighbours": "함께 있는 다른 설정이 바뀌어서 저장된 키 {v}개는 옮겨지지 않았어요. 사용하려면 이 컴퓨터의 Navide에서 다시 입력하세요.",
+  "keys_dropped_unstored": "키 {v}개는 저장된 값이 없어서 저장되지 않았어요. 사용하려면 이 컴퓨터의 Navide에서 입력하세요.",
+  "publisher": "게시자: {v}",
+  "version": "버전: {v}",
+  "folder": "폴더: {v}",
+  "plugin_source": "출처: {v}",
+  "turn": "변경 후: {v}",
+  "uninstall_members": "함께 제거: {v}",
+  "keep_members": "유지: {v}",
+  "code_id": "공개 테스트 코드: #{v}",
+  "duty": "역할: {v}",
+  "account": "계정: {v}",
+  "model": "모델: {v}",
+  "effort": "추론 강도: {v}",
+  "body_pane": "커맨더가 될 pane: {v}",
+  "shipped_line": "배포 내용: {v}",
+  "detected_at": "시간: {v}",
+  "masked_keys": "키 {v}개를 가렸어요. 가져가는 사람이 직접 다시 입력해야 해요.",
+  "unattended_warning": "외부에서 보낸 메시지가 묻지 않고 바로 agent를 시작해요.",
+  "public_warning": "URL을 가진 사람은 누구나 양식을 작성해 트리거할 수 있어요.",
+  "network_warning": "이 플러그인은 모든 웹사이트에 연결할 수 있어요.",
+  "notify_warning": "이 플러그인은 agent에게 메시지를 보낼 수 있어요.",
+  "resume": "재개할 항목: {v}",
+  "also_resume": "직접 중지한 항목도 재개: {v}",
+  "current_version": "현재 버전: {v}",
+  "update_settings": "{v}",
+  "old_order": "변경 전: {v}",
+  "beta_warning": "베타 빌드는 충분히 테스트되지 않아 덜 안정적일 수 있어요.",
+  "recent_note": "최근 목록에서 항목만 제거돼요. 폴더와 파일은 그대로 있어요.",
+  "resume_note": "스위치를 이전 상태로 되돌리고, 이번 중지로 꺼진 Navide 플러그인을 다시 켜요.",
+  "reload_note": "승인 전에 권한이나 백그라운드 프로그램이 바뀌면 다시 로드하지 않아요.",
+  "folder_note": "Navide에서만 제거돼요. 폴더와 파일은 이 컴퓨터에 남아 있어요.",
+  "leave_note": "설치된 빌드는 유지되지만, 새 테스트 빌드는 더 이상 받지 않아요.",
+  "revoke_note": "더 이상 이 코드로 새로 참여할 수 없어요. 이미 참여한 테스터는 계속 이용할 수 있어요.",
+  "promote_note": "이 버전을 Navide 마켓플레이스 심사에 보내요. 승인되면 누구나 마켓플레이스에서 설치할 수 있어요.",
+  "share_days": "유효 기간: {v}일",
+  "share_login": "열려면 로그인해야 해요",
+  "share_no_login": "로그인 없음: 링크를 가진 사람은 누구나 열 수 있어요",
+  "share_to_chat": "이 pane에 연결된 1:1 채팅에도 링크를 보내요",
+  "share_outside": "다른 프로젝트예요: {v}"
+ },
+ "_VALUES": {
+  "mode": {
+   "off": "끄기",
+   "notify": "알림 받기",
+   "auto": "자동 전환"
+  },
+  "offline": {
+   "free": "자유 토론으로 돌아가기",
+   "ask": "다른 커맨더를 고르도록 묻기"
+  },
+  "receive": {
+   "all": "모든 메시지",
+   "mention": "@멘션만"
+  },
+  "source": {
+   "webhook": "Webhook",
+   "github": "GitHub",
+   "form": "양식"
+  },
+  "type": {
+   "prompts": "프롬프트",
+   "mcp": "MCP 서버",
+   "skills": "스킬",
+   "memory": "지시 파일"
+  },
+  "action": {
+   "create": "새로 추가",
+   "overwrite": "기존 항목을 덮어씀",
+   "skip": "가져올 수 없음"
+  },
+  "label": {
+   "bundle": "설정 번들",
+   "resume_all": "모든 서드파티 Navide 플러그인",
+   "code": "초대 코드 또는 공개 테스트 코드(표시 안 함)",
+   "app_update_settings": "Navide 업데이트 설정"
+  },
+  "update_setting": {
+   "autoCheck": "업데이트 자동 확인",
+   "autoDownload": "업데이트 자동 다운로드",
+   "autoInstallOnQuit": "종료할 때 업데이트 설치",
+   "notifyOnCheckFailure": "업데이트 확인이 계속 실패하면 알림",
+   "retryDownload": "실패한 다운로드 다시 시도",
+   "channel": "업데이트 채널",
+   "checkFailureThreshold": "알림 전 연속 실패 횟수",
+   "downloadRetryCount": "다운로드 재시도 횟수",
+   "installTimeoutSeconds": "설치 제한 시간(초)"
+  },
+  "update_settings": {
+   "True": "켜짐",
+   "False": "꺼짐",
+   "stable": "안정판",
+   "beta": "베타"
+  },
+  "turn": {
+   "True": "켜짐",
+   "False": "꺼짐"
+  },
+  "plugin_source": {
+   "marketplace": "심사됨",
+   "prerelease": "시험판(심사됨)",
+   "testplace": "테스트 빌드, 사람이 심사하지 않음",
+   "local-signed": "로컬 파일, 게시자 서명 있음, 이 버전은 Navide 심사를 받지 않음",
+   "local-unsigned": "로컬 파일, Navide 심사를 받지 않음, 서명 없음",
+   "developer-unpacked": "로컬 폴더"
+  }
+ },
+ "_CAPS": {
+  "nativeBackend": "네이티브 코드 포함(샌드박스에서 실행)",
+  "files.read": "프로젝트의 파일을 읽고, 프로젝트가 열리면 알림을 받아요",
+  "files.readWrite": "프로젝트의 파일을 읽고 쓰며, 프로젝트가 열리면 알림을 받아요",
+  "shell.allowlist": "명령 실행: {executables}",
+  "shell.full": "모든 명령 실행",
+  "networkViaShell": "이 명령을 통해 원격 호스트에 연결할 수 있어요",
+  "agentEvents": "pane, 계획, Pipeline, 일정에 관한 Host 이벤트를 받아요(이름과 상태만): {events}",
+  "pluginCalls": "다음 Navide 플러그인을 호출해요: {plugins}",
+  "api": "다른 Navide 플러그인이 이 플러그인의 메서드 {count}개를 호출할 수 있어요",
+  "pipelineNodes": "Pipeline 단계 {count}개를 추가해요. agent, 일정, Webhook으로 시작한 Pipeline에서도 실행돼요",
+  "aiCli": "AI CLI 세션을 시작하고 출력을 읽어요",
+  "web": "모든 웹사이트를 열고 탐색할 수 있어요. 사이트 로그인 정보는 이 컴퓨터에 저장돼요. agent는 이 Navide 플러그인에 있는 내 로그인을 사용하며(나 대신 웹사이트에 요청을 보낼 수 있어요), 플러그인이 여는 모든 페이지와 로그인 상태를 읽을 수 있어요. 내가 직접 조작을 넘겨받은 뒤에도 페이지에서 이미 실행 중인 agent 스크립트는 페이지를 새로 고쳐야 멈춰요. agent에게 페이지 조작을 맡기는 동안에는 이 Navide 플러그인 자체도 페이지에서 스크립트를 실행하고 페이지와 로그인 상태를 읽을 수 있어요. 웹 페이지를 한 번에 여러 개 열 수 있고, 페이지마다 메모리를 사용해요.",
+  "agents": "이 프로젝트의 agent pane, 어떤 pane이 어떤 pane을 열었는지, 메시지 전달 기록(내용 제외), 세션 목록(대화 내용 제외)을 볼 수 있어요",
+  "agentMessages": "이 프로젝트에서 agent끼리 주고받은 메시지 전문을 읽어요. 메시지에는 코드, 파일 내용, 비밀 정보가 포함될 수 있어요",
+  "agentNotify": "설정에서 켜면 이 프로젝트의 agent pane에 알림을 보낼 수 있어요. 알림은 데이터로 전달되며 지시로 취급되지 않아요",
+  "gitAccounts": "계정마다 허용하면 Navide에 저장한 Git 계정으로 push와 pull을 할 수 있어요. 요청은 Navide가 보내므로 플러그인은 token을 볼 수 없어요",
+  "share": "Navide Cloud 계정으로 이 프로젝트의 계획 문서를 게시하고 링크를 채팅에 올릴 수 있어요. Navide는 게시할 때마다 먼저 묻고, 자격 증명 검사 결과를 보여 줘요",
+  "channelAdapters": "나 대신 {platforms} 메시지를 주고받을 수 있어요. 채팅 메시지를 내가 연결한 agent pane에 전달하고, 그 pane이 올린 답변을 읽어요. 이 채팅에서 누가 말하는지는 이 플러그인이 판단하므로, 권한 요청은 이 채팅에서 승인할 수 없어요. bot token은 다음으로 전송돼요: {hosts}",
+  "secrets": "자체 API 키와 token을 이 컴퓨터에 암호화해 보관해요. Navide는 이를 업로드하거나 표시하지 않아요",
+  "ui": "자체 화면을 표시해요",
+  "agentTools": "agent가 호출할 수 있는 도구를 제공해요(읽기 전용 {read}개, 쓰기 {write}개)",
+  "network": "화면에서 연결할 수 있는 곳: {hosts}",
+  "networkBackend": "백엔드가 Navide를 통해 연결할 수 있는 곳: {hosts}",
+  "noPermissions": "선언한 권한이 없어요",
+  "noDisclosure": "이 패키지에는 권한 목록이 없어서 무엇을 할 수 있는지 표시할 수 없어요"
+ },
+ "_RISK": {
+  "label": "위험도: {level}",
+  "low": "낮음",
+  "medium": "보통",
+  "high": "높음",
+  "highest": "매우 높음"
+ },
+ "_LOCAL_PATH": "파일: {path}",
+ "_OTHER_CAPS": "기타 권한: 여기에 표시할 수 없는 권한 {n}개가 더 있어요. 실행하면 이 권한에도 동의하게 돼요",
+ "_NEW_PERMISSIONS": "이번에 다시 로드하면 새 권한이 부여돼요.",
+ "_GAVE_PERMISSIONS": "이번에 다시 로드하면서 부여된 새 권한:",
+ "_UNTRUSTED_FOLDER": "다른 프로그램이 이 폴더를 추가했어요. Navide는 아직 이 폴더를 신뢰하지 않았어요.",
+ "_FOLDER": "폴더: {path}",
+ "_UNSIGNED": "서명 없음: 누가 게시했는지 확인할 수 없어요",
+ "_UNLISTED": "이 버전의 권한 목록을 가져올 수 없었어요",
+ "_REPLACES": "현재 설치된 {name}을(를) 대체해요(출처: {source})",
+ "_REPLACED_SOURCE": {
+  "local": "로컬 파일",
+  "marketplace": "Navide 마켓플레이스"
+ },
+ "_REPLACES_STAGED": "다시 시작을 기다리는 로컬 파일 버전 {version}을(를) 대체해요",
+ "_ADDED": " (새로 추가)",
+ "_ROLLBACK": {
+  "delisted": "⚠️ 이 이전 버전은 더 이상 Navide 마켓플레이스에 없어요",
+  "unlisted": "이전 버전의 권한 목록을 가져올 수 없어서 비교할 수 없어요",
+  "uncompared": "설치된 버전의 권한 목록을 가져올 수 없어서 비교할 수 없어요",
+  "same": "설치된 버전과 권한이 같아요",
+  "dropped": " (되돌린 뒤에는 없음)"
+ },
+ "_SYNC_WHAT": {
+  "mcp": "MCP 서버",
+  "skills": "스킬",
+  "skill-files": "스킬",
+  "prompts": "프롬프트"
+ },
+ "_SYNC_TEXT": {
+  "from": "내 기기 “{device}”",
+  "from_unknown": "다른 기기",
+  "new": "{who}에서 새 {what} “{name}”을(를) 동기화했어요. 여기서 켤까요?",
+  "changed": "{who}에서 {what} “{name}”의 변경 사항을 동기화했어요. 여기에 적용할까요?",
+  "delete": "{who}에서 {what} “{name}”을(를) 삭제했어요. 여기서도 삭제할까요?",
+  "not_displayable": "이 항목은 전체를 표시할 수 없어요.",
+  "command": "명령: {v}",
+  "args": "인수: {v}",
+  "env": "환경 변수(이름만): {v}",
+  "headers": "헤더(이름만): {v}",
+  "transport": "전송 방식: {v}",
+  "url": "URL: {v}",
+  "cwd": "작업 폴더: {v}",
+  "changes": "변경 사항: {v}",
+  "files": "파일: {v}개",
+  "targets": "적용 대상: {v}",
+  "all_targets": "적용 대상: 모든 CLI",
+  "enabled": "켜짐: {v}",
+  "skill_md": "SKILL.md 시작 부분:",
+  "prompt": "시작 부분:",
+  "yes": "예",
+  "no": "아니요",
+  "skill_full": "SKILL.md:",
+  "prompt_full": "내용:",
+  "only_first": "전체 {m}줄 중 처음 {n}줄만 표시해요. 전체 내용은 첨부했어요.",
+  "hidden": "키처럼 보이는 부분 {n}곳을 가렸어요. 이 컴퓨터의 설정 페이지에서 전체를 볼 수 있어요.",
+  "hidden_one": "키처럼 보이는 부분 1곳을 가렸어요. 이 컴퓨터의 설정 페이지에서 전체를 볼 수 있어요.",
+  "partial": "이 항목의 일부는 표시되지 않아요. 승인하면 전체가 적용돼요.",
+  "runs": "참고: 승인하면 이 명령이 이 컴퓨터에서 실행돼요.",
+  "executable": "참고: 실행 파일 포함: {v}",
+  "fields": {
+   "command": "명령",
+   "args": "인수",
+   "env": "환경 변수",
+   "headers": "헤더",
+   "transport": "전송 방식",
+   "url": "URL",
+   "cwd": "작업 폴더",
+   "enabled": "켜기/끄기"
+  }
+ },
+ "_HIDDEN": "‹숨김›",
+ "_FAILURE_CODES": {
+  "PLUGIN_UPDATE_REQUIRED": "Navide 플러그인 Plans를 업데이트해야 해요. Navide 플러그인 페이지에서 업데이트한 뒤 다시 시도하세요",
+  "PLUGIN_TOOL_UNAVAILABLE": "Navide 플러그인 Plans가 꺼져 있어요. Navide 플러그인 페이지에서 켠 뒤 다시 시도하세요"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "로그인 정보 대신 입력 알림 — 높은 위험",
+  "line": "pane “{pane}”이(가) {label}에 {username}을(를) 입력하려고 해요(높은 위험).",
+  "confirm": "컴퓨터에서 Touch ID나 시스템 암호로 확인해 주세요."
+ },
+ "settings_registry": {
+  "NAMES": {
+   "guard.enabled": "Guard",
+   "guard.commands_enabled": "위험한 명령 검사",
+   "agentTeam.yolo": "기본적으로 권한 확인 건너뛰기",
+   "agentTeam.cliPermission": "권한 확인 건너뛰기",
+   "guard.allow_prefixes": "Guard 허용 예외",
+   "agentTeam.limits.arenaMaxCandidates": "아레나당 최대 모델 수",
+   "agentTeam.resources.autoReclaim": "메모리가 부족하면 유휴 pane 회수",
+   "agentTeam.resources.idleMinutes": "회수 전 유휴 시간",
+   "agentTeam.resources.maxLiveClisMode": "실행 중인 CLI 상한 설정 방식",
+   "agentTeam.resources.maxLiveClis": "동시에 실행할 최대 CLI 수",
+   "agentTeam.limits.evolveTimeoutReclaimMinutes": "시간이 초과된 자기 진화 pane 회수",
+   "agentTeam.limits.focusedReclaimHours": "포커스된 pane도 오래 방치되면 회수",
+   "agentTeam.plugins.webViewsPerPlugin": "Navide 플러그인당 웹 페이지 수",
+   "agentTeam.plugins.webViewsAttached": "Navide 플러그인이 한 번에 표시하는 웹 페이지 수",
+   "agentTeam.plugins.uploadFiles": "Navide 플러그인 업로드당 파일 수",
+   "agentTeam.plugins.uploadTotalMb": "Navide 플러그인 업로드 1회 크기",
+   "agentTeam.plugins.backendRestarts": "충돌한 Navide 플러그인 백엔드 재시작 횟수(10분당)",
+   "agentTeam.plugins.networkResponseMb": "Navide 플러그인 다운로드 크기",
+   "agentTeam.plugins.networkTimeoutSeconds": "Navide 플러그인 요청 대기 시간",
+   "agentTeam.plugins.networkRequests": "Navide 플러그인 동시 요청 수",
+   "agentTeam.plugins.networkWebSockets": "Navide 플러그인 동시 실시간 연결 수",
+   "scheduler.settings.max_runs_per_day": "작업당 하루 실행 횟수",
+   "scheduler.settings.agent_max_runs_per_day": "pane이 만든 작업당 하루 실행 횟수",
+   "scheduler.settings.agent_min_every_ms": "pane이 만든 작업의 최소 간격",
+   "scheduler.settings.max_every_ms": "최대 간격",
+   "channels.chat_rate_max": "분당 메시지 수",
+   "pipeline.limits.max_loops": "루프당 최대 되돌리기 횟수",
+   "pipeline.limits.max_tries": "단계당 최대 시도 횟수",
+   "pipeline.limits.max_retry_wait_ms": "시도 간 최대 대기 시간",
+   "pipeline.limits.max_subpipeline_depth": "하위 Pipeline 최대 중첩 깊이",
+   "agent_message_log.retention_days": "메시지 보관 기간",
+   "agentTeam.resources.diskFreeGb": "디스크 공간 부족 알림",
+   "agentTeam.systemNotifyEnabled": "시스템 알림",
+   "agentTeam.voiceReadbackEnabled": "답변 소리 내어 읽기",
+   "agentTeam.resources.autoReclaimIdlePanes": "유휴 pane 자동 회수",
+   "agentTeam.idleReclaim": "유휴 CLI 회수",
+   "agentTeam.idleReclaimMinutes": "회수까지 걸리는 시간",
+   "agentTeam.resumeBehavior": "열 때 대화 재개",
+   "agentTeam.resumeMenuAuto": "자동으로 깨울 때 이어가는 방식",
+   "agentTeam.restoreScope": "재개 범위",
+   "agentTeam.resumeInterruptedOnLaunch": "Navide를 다시 시작한 뒤 작업 중이던 pane 재개",
+   "agentTeam.resumeConcurrency": "동시 재개 한도",
+   "agentTeam.quotaResetResume": "할당량이 회복되면 계속하기",
+   "agentTeam.paneRescue.auto": "멈춘 pane 자동 복구",
+   "channels.share_open_notify": "공유 링크 열람 알림"
+  },
+  "ENUM_WORDS": {
+   "agentTeam.idleReclaimMinutes": {
+    "never": "안 함"
+   },
+   "agentTeam.resumeBehavior": {
+    "always": "항상 재개",
+    "never": "항상 새로 시작",
+    "ask": "매번 묻기"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "매번 묻기",
+    "summary": "요약에서 자동으로 이어가기",
+    "full": "전체 세션을 자동으로 이어가기"
+   },
+   "agentTeam.restoreScope": {
+    "single": "CLI 하나",
+    "page": "현재 Grid 페이지",
+    "tab": "활성 탭",
+    "all": "모든 CLI",
+    "auto": "자동"
+   }
+  },
+  "WORDS": {
+   "true": "켜짐",
+   "false": "꺼짐",
+   "null": "제한 없음",
+   "unlimited": "제한 없음",
+   "auto": "자동",
+   "manual": "수동",
+   "inherit": "전역 설정 따르기",
+   "force-on": "항상 건너뛰기",
+   "force-off": "건너뛰지 않기"
+  },
+  "UNITS": {
+   "minutes": "{n}분",
+   "hours": "{n}시간",
+   "seconds": "{n}초",
+   "days": "{n}일",
+   "MB": "{n} MB",
+   "ms": "{n}밀리초"
+  },
+  "GRAMMAR": {
+   "cli_pair": "{base}({cli})",
+   "list_sep": ", ",
+   "none": "(없음)"
+  }
+ }
+}

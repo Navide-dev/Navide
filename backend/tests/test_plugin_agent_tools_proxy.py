@@ -285,7 +285,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.57 item 46 (previous pin 944f683c…): cli_permission_settings
 #: takes reason and user_instruction and files yolo=true as settings_set. No
 #: other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "875651dd7a44cae9a5497616c2a51fb0f7bc2747a56be557128f00cf8555bfb8"
+#: Re-pinned for 0.2.58 share permissions (previous pin 875651dd…): share_create
+#: and share_revoke take user_instruction (the shared change gate), each
+#: description saying so. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "0fc7e7c67c0a8418cb1058f331f6c7f93506e2d8e7e4a93b2a34f9ece0eef6f7"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -674,7 +677,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt antigravity Write-in (previous pin edf90694…).
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt kimi and mcode questions (previous pin 31a20cf7…).
 #: Re-pinned with MAIN for 0.2.57 item 46 cli_permission_settings (previous pin 9ae17a13…).
-ACP_ON_TOOLS_LIST_SHA256 = "14af951f0dbd8e5119191704ee65f26aab9523dc57705fe48fcc0853387b4d3d"
+#: Re-pinned with MAIN for 0.2.58 share_create / share_revoke user_instruction (previous pin 14af951f…).
+ACP_ON_TOOLS_LIST_SHA256 = "0d7595df68d98b91dc58c1945acabb3772df9cebf5bda4c5d54a9251e1ffc0c0"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

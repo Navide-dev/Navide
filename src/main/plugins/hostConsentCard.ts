@@ -55,7 +55,9 @@ export class HostConsentCards {
     private readonly waitMs = HOST_CONSENT_WAIT_MS,
   ) {}
 
-  async ask(request: HostConsentRequest): Promise<HostConsentAnswer> {
+  /** `signal`: the asker no longer needs the answer (it got one elsewhere);
+   *  the card is withdrawn and the answer is null. */
+  async ask(request: HostConsentRequest, signal?: AbortSignal): Promise<HostConsentAnswer> {
     const client = this.client()
     if (!client) return null
     let requestId = ''
@@ -90,6 +92,8 @@ export class HostConsentCards {
     return new Promise<HostConsentAnswer>((resolve) => {
       const timer = setTimeout(() => this.giveUp(requestId), this.waitMs)
       this.waiting.set(requestId, { resolve, timer })
+      if (signal?.aborted) this.giveUp(requestId)
+      else signal?.addEventListener('abort', () => this.giveUp(requestId), { once: true })
     })
   }
 

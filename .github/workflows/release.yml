@@ -77,7 +77,7 @@ jobs:
           python-version: '3.12'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
 
@@ -159,6 +159,12 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Verify signature & notarization
         shell: bash
@@ -293,7 +299,7 @@ jobs:
           python-version: '3.12'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-suffix: release-linux
@@ -356,6 +362,12 @@ jobs:
           bun run electron-builder --linux --x64 --publish never
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Validate release artifacts
         shell: bash
@@ -505,7 +517,7 @@ jobs:
           python-version: '3.12'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-suffix: package-linux-arm64
@@ -565,6 +577,12 @@ jobs:
           bun run electron-builder --linux --arm64 --publish never
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Validate release artifacts
         shell: bash
@@ -651,7 +669,7 @@ jobs:
           python-version: '3.12'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-suffix: release-windows-gates-${{ matrix.arch }}
@@ -735,7 +753,7 @@ jobs:
           python-version: '3.12'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-suffix: release-windows
@@ -816,6 +834,12 @@ jobs:
           node node_modules/electron-builder/cli.js --win --x64 --publish never
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Validate release artifacts
         run: |
@@ -927,7 +951,7 @@ jobs:
           python-version: '3.12'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-suffix: release-windows-arm64
@@ -1006,6 +1030,12 @@ jobs:
           node node_modules/electron-builder/cli.js --win --arm64 --publish never
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Check the packaged credential store binding
+        shell: bash
+        # @napi-rs/keyring must ship with this platform's .node unpacked from
+        # the asar and load from app.asar; never touches the system store.
+        run: node scripts/check-packaged-keyring.mjs
 
       - name: Validate release artifacts
         run: |

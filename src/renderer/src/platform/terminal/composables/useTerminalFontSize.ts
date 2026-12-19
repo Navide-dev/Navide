@@ -1,4 +1,6 @@
 import { ref } from 'vue'
+import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import { PANE_TEXT_KEYS, chatZoomIn, chatZoomOut, chatZoomReset, cleanFontSize, installPaneTextSync } from './paneText'
 
 export const DEFAULT_FONT_SIZE = 12
 
@@ -29,15 +31,70 @@ function loadPersisted(): number {
  */
 export const terminalFontSize = ref(loadPersisted())
 
+// The settings store keeps a copy under PANE_TEXT_KEYS.codeFontSize, so the
+// Settings page in any window and the settings MCP tools see and change the
+// same size. localStorage stays the primary copy: it is what existing users'
+// size lives in, and the Mini IDE terminal reads it from there.
+function storedCopy(): number | null {
+  const raw = settingsGet<unknown>(PANE_TEXT_KEYS.codeFontSize, null)
+  return raw === null ? null : cleanFontSize(raw, DEFAULT_FONT_SIZE)
+}
+
+function mirrorToSettings(size: number): void {
+  const stored = storedCopy()
+  if (stored === size || (stored === null && size === DEFAULT_FONT_SIZE)) return
+  settingsSet(PANE_TEXT_KEYS.codeFontSize, size === DEFAULT_FONT_SIZE ? null : size)
+}
+
 function setFontSize(next: number): void {
   if (!Number.isFinite(next) || next <= 0 || next === terminalFontSize.value) return
   terminalFontSize.value = next
   if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, String(next))
+  mirrorToSettings(next)
 }
+
+/** Set the code & terminal size (Settings page stepper). */
+export function setTerminalFontSize(next: number): void { setFontSize(Math.round(next)) }
 
 export function zoomIn(): void { setFontSize(terminalFontSize.value + 1) }
 export function zoomOut(): void { setFontSize(terminalFontSize.value - 1) }
 export function zoomReset(): void { setFontSize(DEFAULT_FONT_SIZE) }
+
+let synced = false
+
+/**
+ * Keep the shared sizes in step with other windows. Idempotent; installed with
+ * the first terminal and by the Settings page.
+ */
+export function installTerminalFontSizeSync(): void {
+  if (synced) return
+  synced = true
+  installPaneTextSync()
+  mirrorToSettings(terminalFontSize.value)
+
+  // Cross-window sync: each renderer window has its own copy of this module,
+  // so a zoom in one window only reaches the others via localStorage. The
+  // `storage` event fires only in OTHER windows (never the writer), so there
+  // is no self-loop. loadPersisted re-reads the store and keeps its guards,
+  // so a garbage value falls back to the default instead of poisoning the ref.
+  window.addEventListener('storage', (e: StorageEvent) => {
+    if (e.key !== STORAGE_KEY) return
+    terminalFontSize.value = loadPersisted()
+  })
+  // A change through the settings store (an agent, or a window whose
+  // localStorage this one does not share) lands here.
+  onSettingsChanged((keys) => {
+    if (!keys.includes(PANE_TEXT_KEYS.codeFontSize)) return
+    setFontSize(storedCopy() ?? DEFAULT_FONT_SIZE)
+  })
+}
+
+/** Whether a key event belongs to a rich view (its transcript or composer):
+ *  there the zoom keys size the conversation text instead of the terminal. */
+function inRichView(e: KeyboardEvent): boolean {
+  const target = e.target
+  return typeof Element !== 'undefined' && target instanceof Element && target.closest('.rich-view') !== null
+}
 
 let installed = false
 
@@ -63,25 +120,17 @@ let installed = false
 export function installTerminalZoomShortcuts(): void {
   if (installed) return
   installed = true
-
-  // Cross-window sync: each renderer window has its own copy of this module,
-  // so a zoom in one window only reaches the others via localStorage. The
-  // `storage` event fires only in OTHER windows (never the writer), so there
-  // is no self-loop. loadPersisted re-reads the store and keeps its guards,
-  // so a garbage value falls back to the default instead of poisoning the ref.
-  window.addEventListener('storage', (e: StorageEvent) => {
-    if (e.key !== STORAGE_KEY) return
-    terminalFontSize.value = loadPersisted()
-  })
+  installTerminalFontSizeSync()
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (!e.metaKey || e.altKey || e.ctrlKey) return
+    if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return
     // Match `code` so keyboard-layout differences cannot break zoom-in. `+`
     // still reaches here unshifted from a numeric keypad (NumpadAdd); the
     // shifted ⇧⌘= form is interface zoom's, not this one's.
-    if (!e.shiftKey && (e.code === 'Equal' || e.key === '=' || e.key === '+')) zoomIn()
-    else if (!e.shiftKey && (e.code === 'Minus' || e.key === '-')) zoomOut()
-    else if (!e.shiftKey && (e.code === 'Digit0' || e.key === '0')) zoomReset()
+    const rich = inRichView(e)
+    if (e.code === 'Equal' || e.key === '=' || e.key === '+') (rich ? chatZoomIn : zoomIn)()
+    else if (e.code === 'Minus' || e.key === '-') (rich ? chatZoomOut : zoomOut)()
+    else if (e.code === 'Digit0' || e.key === '0') (rich ? chatZoomReset : zoomReset)()
     else return
     e.preventDefault()
   }, true)

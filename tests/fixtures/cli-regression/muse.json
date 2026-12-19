@@ -4,7 +4,7 @@
     "kind": "synthetic",
     "source": "backend/tests/vendors/test_muse.py",
     "revision": "c0eff2e8c30475371e0f665bd54188d87083307d",
-    "notes": "Hand-authored minimal records from the existing regression schema. No account data, provider calls, or claimed live recording."
+    "notes": "Hand-authored minimal records from the existing regression schema, in the muse 1.5.0 shape (the user's turn in runtime.user_intent.accepted; the intake record only says session_start). No account data, provider calls, or claimed live recording."
   },
   "sessionId": "12345678-1234-4234-8234-123456789abc",
   "path": "${HOME}/.local/share/muse/sessions/2026/09/29/12345678-1234-4234-8234-123456789abc/session.jsonl",
@@ -34,7 +34,11 @@
             "payload": {
               "kind": "metadata",
               "record": {
-                "workspace_root": "${WORKSPACE}"
+                "workspace_root": "${WORKSPACE}",
+                "build": {
+                  "semver": "1.5.0",
+                  "sha": "300ab1e2ca"
+                }
               }
             }
           },
@@ -55,10 +59,40 @@
                 "kind": "received",
                 "command_id": "command-not-session",
                 "command": {
-                  "kind": "turn_submit",
-                  "prompt": "${MARKER} work"
+                  "kind": "session_start",
+                  "background_tasks": "keep"
                 }
               }
+            }
+          },
+          {
+            "schema_version": 1,
+            "id": "env-2b",
+            "stream": {
+              "kind": "session",
+              "id": "12345678-1234-4234-8234-123456789abc"
+            },
+            "sequence": 2,
+            "recorded_at": 1786491820000002,
+            "record_type": "event",
+            "payload_type": "runtime.user_intent.accepted",
+            "payload": {
+              "intent_id": "command-not-session",
+              "model_messages": [
+                {
+                  "content": [
+                    {
+                      "kind": "text",
+                      "text": "${MARKER} work"
+                    }
+                  ]
+                }
+              ],
+              "semantic_kind": {
+                "kind": "chat"
+              },
+              "surface": "main",
+              "source_session_id": "12345678-1234-4234-8234-123456789abc"
             }
           }
         ],

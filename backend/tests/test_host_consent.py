@@ -149,6 +149,9 @@ async def test_every_line_reaches_the_card(env) -> None:
 def test_every_host_kind_has_its_own_card_wording(kind, lang) -> None:
     request = {"kind": kind, "requester": {"pane_name": "Acme"}, "items": [{"id": "x", "label": "/ws"}]}
     head = change_gate_text.card_text(request, lang).split("\n", 1)[0]
+    if kind in change_gate_text.NOTICE_ONLY_KINDS:
+        # The chat gets a notice; the question is the desktop card's.
+        head = change_gate_text.window_card(request, lang)["title"]
     assert head == change_gate_text.ask_line(kind, 1, "Acme", lang)
     assert head != change_gate_text.s("card_title", lang, pane="Acme")
 
@@ -253,3 +256,170 @@ async def test_a_card_filed_after_its_host_left_is_withdrawn_at_once(env, monkey
     out = await change_gate.decide(rid, True)
     assert change_gate.requests.get(rid).status != "completed"
     assert out.get("error_code") == "not-pending"
+
+
+CREDENTIAL_KINDS = ("plugin.web_credential_use", "plugin.web_credential_enter", "plugin.web_credential_use_high")
+
+
+@pytest.mark.parametrize("kind", CREDENTIAL_KINDS)
+async def test_a_site_credential_card_is_accepted(env, monkeypatch, kind) -> None:
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({kind}))
+    session = _Session(host=True)
+    frame = await _ask(session, _payload(kind=kind, items=[
+        {"id": "c", "label": "https://example.com", "lines": ["ne***@example.com"]}]))
+    assert frame["payload"]["ok"] is True
+    rec = change_gate.requests.get(frame["payload"]["request_id"])
+    assert rec.kind == kind
+
+
+@pytest.mark.parametrize("kind", CREDENTIAL_KINDS)
+def test_a_site_credential_card_is_a_host_kind_for_direct_chats_only(kind) -> None:
+    assert kind in host_consent.KINDS
+    assert kind in change_gate.DM_ONLY_KINDS
+    assert not change_gate.is_trust_kind(kind)
+
+
+@pytest.mark.parametrize("kind", CREDENTIAL_KINDS)
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_a_site_credential_card_has_every_wording_browser_write_has(kind, lang) -> None:
+    for table in (change_gate_text._AREA_VERBS, change_gate_text._NOTES, change_gate_text._ASKS):
+        assert set(table[kind]) == set(table["plugin.browser_write"])
+        assert table[kind][lang]
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_the_enter_card_sends_the_user_to_the_computer(lang) -> None:
+    request = {"kind": "plugin.web_credential_enter", "requester": {"pane_name": "Acme"},
+               "items": [{"id": "c", "label": "https://example.com"}]}
+    text = change_gate_text.card_text(request, lang)
+    assert ("電腦" in text) if lang == "zh-TW" else ("on the computer" in text)
+    done = change_gate_text.summary_text({"kind": "plugin.web_credential_enter",
+                                          "items": [{"id": "c", "label": "https://example.com"}]}, lang)
+    assert change_gate_text._NOTES["plugin.web_credential_enter"][lang] not in done
+
+
+# ── a high-risk saved sign-in: answered on the computer only ───────────────
+
+HIGH = "plugin.web_credential_use_high"
+DM = {"channel": "telegram", "chat_id": "42", "lang": "zh-TW"}
+
+
+class _MainWindow:
+    def __init__(self) -> None:
+        self.sent: list[dict] = []
+
+    async def send_json(self, frame: dict) -> None:
+        self.sent.append(frame)
+
+
+@pytest.fixture
+def chat(env, monkeypatch):
+    """The user's direct chat, and every card that reached it."""
+    from agent_team_backend import app as app_module
+
+    monkeypatch.setattr(app_module, "is_main_window", lambda s: isinstance(s, _MainWindow))
+    cards: list[tuple[dict, dict]] = []
+
+    async def to_chat(ref: dict, req: dict) -> bool:
+        cards.append((ref, req))
+        return True
+
+    async def user_chat(actor, prefer):
+        return DM
+
+    change_gate.post_request_to_chat = to_chat
+    change_gate.find_user_chat = user_chat
+    return cards
+
+
+async def _ask_credential(monkeypatch, kind: str) -> tuple[_Session, str]:
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({kind}))
+    session = _Session(host=True)
+    frame = await _ask(session, _payload(kind=kind, items=[
+        {"id": "c", "label": "https://example.com", "lines": ["ne***@example.com"]}]))
+    assert frame["payload"]["ok"] is True
+    await change_gate.cards_sent()
+    return session, frame["payload"]["request_id"]
+
+
+def test_a_high_risk_sign_in_is_a_host_kind_for_direct_chats_only() -> None:
+    assert HIGH in host_consent.KINDS
+    assert HIGH in change_gate.DM_ONLY_KINDS
+    assert HIGH in change_gate.NOTICE_ONLY_KINDS
+    assert not change_gate.is_trust_kind(HIGH)
+
+
+async def test_a_high_risk_sign_in_reaches_the_chat_as_a_notice_without_buttons(env, chat, monkeypatch) -> None:
+    _, rid = await _ask_credential(monkeypatch, HIGH)
+    assert [ref for ref, _ in chat] == [DM]
+    card = chat[0][1]
+    assert card["buttons"] == {}
+    assert change_gate.requests.get(rid).button_tokens == {}
+    text = change_gate_text.card_text(card, "zh-TW")
+    assert text.splitlines()[0] == "代填帳密通知 — 高風險"
+    assert "分格「Acme Tool」要代填 https://example.com 的 ne***@example.com（高風險）。" in text
+    assert "請在電腦上用 Touch ID 或系統密碼確認。" in text
+    assert "執行" not in text  # no question to answer here
+    en = change_gate_text.card_text(card, "en")
+    assert en.splitlines()[0] == "Sign-in fill notice — High risk"
+    assert "Pane “Acme Tool” wants to fill ne***@example.com on https://example.com (high risk)." in en
+    assert "Confirm on your computer with Touch ID or your system password." in en
+
+
+async def test_resending_a_high_risk_card_still_has_no_buttons(env, chat, monkeypatch) -> None:
+    await _ask_credential(monkeypatch, HIGH)
+    assert await change_gate.resend_all_to(DM) == 1
+    await change_gate.cards_sent()
+    assert [req["buttons"] for _, req in chat] == [{}, {}]
+
+
+async def test_a_chat_button_never_answers_a_high_risk_sign_in(env, chat, monkeypatch) -> None:
+    session, rid = await _ask_credential(monkeypatch, HIGH)
+    rec = change_gate.requests.get(rid)
+    rec.button_tokens = {"forged": "approve"}  # however a token came to be there
+    out = await change_gate.decide_by_button("forged", presser_is_allowed=True, pressed_in=DM)
+    assert out["ok"] is False and out["error_code"] == "window-only"
+    assert change_gate.requests.get(rid).status == "pending"
+    assert session.decided() == []
+
+
+async def test_the_desktop_card_approves_a_high_risk_sign_in(env, chat, monkeypatch) -> None:
+    session, rid = await _ask_credential(monkeypatch, HIGH)
+    window = _MainWindow()
+    await change_gate_ws.ws_request_decide(window, "w1", "change_gate.request.decide",
+                                           {"request_id": rid, "approve": True})
+    assert window.sent[-1]["payload"]["status"] == "completed"
+    assert await _decided(session) == [{"request_id": rid, "answer": "allow"}]
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_the_desktop_card_of_a_high_risk_sign_in_says_how_it_is_confirmed(lang) -> None:
+    request = {"kind": HIGH, "requester": {"pane_name": "Acme"},
+               "items": [{"id": "c", "label": "https://example.com", "detail": {"text_lines": ["ne***"]}}]}
+    normal = change_gate_text.window_card({**request, "kind": "plugin.web_credential_use"}, lang)
+    high = change_gate_text.window_card(request, lang)
+    assert high["title"] == normal["title"]
+    assert high["notes"][0].startswith(normal["notes"][0])
+    assert "Touch ID" in high["notes"][0]
+
+
+async def test_a_normal_sign_in_still_has_buttons_that_answer_it(env, chat, monkeypatch) -> None:
+    session, rid = await _ask_credential(monkeypatch, "plugin.web_credential_use")
+    buttons = chat[0][1]["buttons"]
+    assert sorted(buttons.values()) == ["approve", "reject"]
+    approve = next(t for t, d in buttons.items() if d == "approve")
+    out = await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=DM)
+    assert out["status"] == "completed"
+    assert await _decided(session) == [{"request_id": rid, "answer": "allow"}]
+
+
+@pytest.mark.parametrize("lang", change_gate_text.LOCALES)
+def test_every_language_words_the_high_risk_notice(lang) -> None:
+    request = {"kind": HIGH, "requester": {"pane_name": "Acme"},
+               "items": [{"id": "c", "label": "https://example.com", "detail": {"text_lines": ["ne***"]}}]}
+    text = change_gate_text.card_text(request, lang)
+    assert "Touch ID" in text and "Acme" in text and "https://example.com" in text and "ne***" in text
+    if lang != "en":
+        assert text != change_gate_text.card_text(request, "en")
+    note = change_gate_text.window_card(request, lang)["notes"][0]
+    assert "Touch ID" in note

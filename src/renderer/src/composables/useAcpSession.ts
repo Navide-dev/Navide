@@ -255,10 +255,14 @@ export function useAcpSession(paneId: string, port: AcpPort) {
 
   async function answer(requestId: string, optionId: string | null): Promise<boolean> {
     if (!sessionId.value) return false
+    // Read before the answer: the request may close while it is on its way.
+    const picked = permissions.find((r) => r.requestId === requestId)?.options.find((o) => o.optionId === optionId)?.name
     const reply = await port.send<{ answered?: boolean }>(
       'acp.permission_answer', { session_id: sessionId.value, request_id: requestId, option_id: optionId },
     )
-    return !!(reply.ok && reply.payload?.answered)
+    const answered = !!(reply.ok && reply.payload?.answered)
+    if (answered && picked) transcript.push({ role: 'picked', parts: [picked] })
+    return answered
   }
 
   /** Stop the agent. A kill while it is still starting takes effect at once:

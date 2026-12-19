@@ -1,13 +1,14 @@
 {
   "schemaVersion": 2,
-  "apiVersion": "^1.0.0",
+  "apiVersion": "^1.5.0",
   "id": "navide.plans",
   "name": "Plans",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "publisher": "navide",
   "engines": {
-    "navide": ">=0.2.52"
+    "navide": ">=0.2.58"
   },
+  "agentInstructions": "Navide plan documents: HTML files under .agent-team/plans/ in a workspace, which the user reads and approves in Navide's Plan view.\n\nWhen to use: whenever the user asks for a plan, or a task is large enough that its steps and progress should be tracked. Create the plan with plan_create instead of hand-writing a markdown or HTML file — only documents created this way are visible in Navide, and the workspace's .agent-team/plans/_spec.md describes the format they follow.\n\nFlow: plan_list to discover plans, plan_read to fetch one, plan_create to start a new one (it begins at stage \"draft\"). Wait for the user to approve before writing code: start implementing once the stage is \"approved\" or later, and use plan_update_stage to move it through draft, in-review, approved, in-progress, done, abandoned. Mark each step with plan_update_todo (pending, in-progress, done, skipped) as you go, add a step the plan is missing with plan_add_todo, and record findings or decisions with plan_add_note. Always edit through these tools — writing the HTML yourself corrupts the plan-meta island Navide reads.\n\nFigures: put charts and diagrams in as data, not hand-written SVG — plan_create takes `template` (investigation, proposal, release) and `blocks`; plan_set_block / plan_remove_block change one figure by id, and plan_check_blocks validates blocks without writing. The Plans plugin renders them. Start a report with a figure.",
   "permissions": {
     "system": [
       "fs",

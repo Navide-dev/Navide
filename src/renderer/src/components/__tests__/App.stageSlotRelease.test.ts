@@ -40,6 +40,12 @@ describe('stage slot accounting is the shared tracker, not inline arithmetic', (
     // would hand the next stage nothing.
     expect(fn).toContain('outcome.expected === 0')
     expect(fn).toContain("pipeline.state = 'aborted'")
+    // The record is closed after the node states, by when another run may have
+    // begun: that one must not be ended. A failure in there is logged.
+    const deferred = fn.slice(fn.indexOf("pipelineDag.end('aborted')"))
+    expect(deferred.indexOf('if (!current) return')).toBeGreaterThan(-1)
+    expect(deferred.indexOf('if (!current) return')).toBeLessThan(deferred.indexOf("'pipeline.abort'"))
+    expect(deferred).toContain('.catch((err: unknown) => {')
     // Whereas a stage whose remaining slots all finished still advances.
     expect(fn).toContain('onPipelineNext()')
     // Only the running stage decides; a pre-spawned future stage just recounts.

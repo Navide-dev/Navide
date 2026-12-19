@@ -19,6 +19,7 @@ import {
   idleReclaimThresholdMs,
   namedReclaimBlockedBy,
   forcedReclaimBlockedBy,
+  chatForcedReclaimBlockedBy,
   reclaimBlockedBy,
   reclaimDraftHeld,
   RECLAIM_NOW_THRESHOLD_MS,
@@ -130,6 +131,18 @@ describe('reclaimBlockedBy', () => {
     ['no-ref', { hasRef: false }],
   ] as const)('never reclaims a pane that is %s', (reason, over) => {
     expect(reclaimBlockedBy(idleForHours(over), THRESHOLD, NOW)).toBe(reason)
+  })
+
+  // 12-18: a pane whose create failed sat in error and was refused as
+  // "preparing" ("still starting up") for nine hours. Its CLI is not starting;
+  // it ended, and the refusal has to say so.
+  it.each([
+    ['an error badge', { displayStatus: 'error', preparationStatus: 'failed' }],
+    ['an error badge, prep never settled', { displayStatus: 'error', preparationStatus: 'starting' }],
+    ['an exited badge', { displayStatus: 'exited' }],
+    ['a failed preparation', { preparationStatus: 'failed' }],
+  ] as const)('refuses a pane whose CLI ended (%s) as ended, not preparing', (_label, over) => {
+    expect(reclaimBlockedBy(idleForHours(over), THRESHOLD, NOW)).toBe('ended')
   })
 })
 
@@ -315,6 +328,31 @@ describe('forcedReclaimBlockedBy', () => {
     ['stage-watched', { stageWatched: true }],
   ] as const)('still refuses a pane that is %s', (reason, over) => {
     expect(forcedReclaimBlockedBy(idleForHours({ displayStatus: 'awaiting', ...over }), NOW)).toBe(reason)
+  })
+})
+
+// A chat's "Reclaim anyway" (12-17: a pane on Claude Code's resume menu could
+// be neither brought back nor reclaimed from the chat): only being on a menu
+// or on screen gives way.
+describe('chatForcedReclaimBlockedBy', () => {
+  it.each([
+    ['on a menu', { displayStatus: 'awaiting' }],
+    ['on screen', { focused: true }],
+    ['on a menu and on screen', { displayStatus: 'awaiting', focused: true }],
+  ] as const)('reclaims a pane that is %s', (_label, over) => {
+    expect(chatForcedReclaimBlockedBy(idleForHours({ lastTouchedAt: NOW - 1_000, ...over }), NOW)).toBeNull()
+  })
+
+  it.each([
+    ['not-idle', { displayStatus: 'running' }],
+    ['mid-turn', { displayStatus: 'awaiting', turnInFlight: true }],
+    ['has-draft', { focused: true, hasDraft: true }],
+    ['has-queued-messages', { displayStatus: 'awaiting', hasQueuedMessages: true }],
+    ['rebuilding', { displayStatus: 'awaiting', rebuilding: true }],
+    ['stage-watched', { displayStatus: 'awaiting', stageWatched: true }],
+    ['no-resume-id', { displayStatus: 'awaiting', resumeSessionId: '' }],
+  ] as const)('still refuses a pane that is %s', (reason, over) => {
+    expect(chatForcedReclaimBlockedBy(idleForHours(over), NOW)).toBe(reason)
   })
 })
 

@@ -17,6 +17,9 @@ export interface PaneInputBridge {
   readonly displayStatus: Readonly<Ref<string>>
   /** Keys as if typed in the terminal (Enter is '\r', Esc '\x1b', arrows '\x1b[A'…). */
   typeKeys(data: string): void
+  /** Keys answering the prompt the CLI is waiting on: typeKeys, but not kept
+   *  as the unsent line (draftText). */
+  answerKeys(data: string): void
   /** The newline chord (⇧↩) exactly as the terminal sends it for this CLI. */
   typeNewline(): void
   /** Text through the paste path (⌘V, dictation); `submit` presses Enter after
@@ -41,6 +44,13 @@ export interface PaneInputBridge {
   onScreenChange(listener: () => void): () => void
   /** Whether arrows go as ESC O A (application cursor keys) instead of ESC [ A. */
   cursorKeysApplication(): boolean
+  /** A left click on a cell of the visible screen (0-based), sent to the CLI
+   *  as the terminal sends one; false when the CLI does not take the mouse. */
+  clickCell?(row: number, col: number): boolean
+  /** The cursor's cell on the styled screen, or null while the CLI hides it. */
+  cursorCell?(): { row: number; col: number } | null
+  /** Whether the layout shows the pane (a paged-out pane stays mounted). */
+  onScreen?(): boolean
   /** The terminal's font size in px. */
   readonly fontSize: Readonly<Ref<number>>
   /** A pasted screenshot written out the way the terminal's ⌘V writes it;

@@ -101,7 +101,7 @@ async def cli_rebuild_pane(
 
     Use it on a pane that is stuck: its CLI exited, crashed into an error, or
     runs on another account than the one it should. cli_open_agent answers
-    "already-open" and cli_reclaim_agent "preparing" for such a pane; this is
+    "already-open" and cli_reclaim_agent "ended" for such a pane; this is
     the tool that brings it back.
 
     Name the panes one of three ways:

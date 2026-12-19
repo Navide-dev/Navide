@@ -27,8 +27,8 @@ once you sign in, the one you are on.
 | 1 | Create the plugin from the template | `navide-plugin init` ([§1](#1-five-minutes-to-a-running-plugin)) | run the command |
 | 2 | Load it into Navide without publishing | Settings → Navide Plugins → Developer Mode → Load from Folder… | open the switch (`plugins_developer_mode_open`); you turn it on |
 | 3 | Validate and package it | `navide-plugin validate`, `navide-plugin scan`, `navide-plugin package` ([§3](#3-check-it-yourself-before-anyone-else-does)) | `plugins_validate_package`, `plugins_package` (same rules, nothing installed) |
-| 4 | Apply as a developer, once | Settings → Navide Marketplace → Developer, or `developers.navide.dev/developer/apply` ([§4](#4-publishing-is-the-business-process)) | fill it in (`marketplace_developer_application_fill`); you confirm it on a card |
-| 5 | Claim a namespace, register a signing key | `developers.navide.dev/publisher/claim`, `navide-plugin keygen` | read the next step (`marketplace_developer_status`) |
+| 4 | Apply as a developer, once | Settings → Navide Marketplace → Developer, or `cloud.navide.dev/developer/apply` ([§4](#4-publishing-is-the-business-process)) | fill it in (`marketplace_developer_application_fill`); you confirm it on a card |
+| 5 | Claim a namespace, register a signing key | `cloud.navide.dev/publisher/claim`, `navide-plugin keygen` | read the next step (`marketplace_developer_status`) |
 | 6 | Sign and submit for review | `navide-plugin publish`, or Navide's publish form | publish it (`marketplace_publish_fill`); you confirm it on a card |
 
 Nothing in steps 1–3 leaves your machine. Steps 4–6 are sent only when you
@@ -45,17 +45,17 @@ form.
 The public packages (`@navide/plugin-contracts`, `@navide/plugin-sdk`,
 `@navide/plugin-ui`) are distributed only as GitHub Release files, not through
 npm or PyPI. Install them from the newest
-[`plugin-packages-1.0.3`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.3)
+[`plugin-packages-1.0.4`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.4)
 release, the same files Navide's own plugins build against (every
 `plugin-packages-*` release is listed on the
 [Releases page](https://github.com/Navide-dev/Navide/releases?q=plugin-packages)):
 
 ```bash
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.3
-npx --yes --package $R/navide-plugin-contracts-1.0.3.tgz --package $R/navide-plugin-sdk-1.0.3.tgz \
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz \
   navide-plugin init acme-hello --id acme.hello --template vue
 cd acme-hello
-npm install $R/navide-plugin-contracts-1.0.3.tgz $R/navide-plugin-sdk-1.0.3.tgz
+npm install $R/navide-plugin-contracts-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz
 npm install
 npm run build        # writes dist/package, then npm run check validates it
 ```
@@ -67,9 +67,9 @@ the template names the release it came from). After that
 release's SHA-256 sums, to compare with `shasum -a 256` on a downloaded file:
 
 ```text
-2c7352c4840777ad7a244ee2a72f447233a65a168fe084ef0b28fe46a7c6b118  navide-plugin-contracts-1.0.3.tgz
-d03f671ee07abd7f62ca7351da880069360b5561dbfc80333b0c94bdf3464a4f  navide-plugin-sdk-1.0.3.tgz
-b6fa52bdc9c289dc01c5ad377c005542ae5aa8f65772b2f4ff27d3c25d5bf452  navide-plugin-ui-1.0.3.tgz
+9de827779f2f1723355108394abd2c7d6871d0f87e74c6871df7812b3b6547cf  navide-plugin-contracts-1.0.4.tgz
+1c9761b383acb7d396b9e717d13b1fb3ccce528b4d731292fa71ae6e311eaff5  navide-plugin-sdk-1.0.4.tgz
+2b17aa639c585bbab014df4fa7e8048457582713c7cb2cb41ab57766ac2856c9  navide-plugin-ui-1.0.4.tgz
 ```
 
 A Python backend needs no package: the `vue` template's backend uses only the
@@ -192,7 +192,7 @@ Everything here is in [Publishing to the Navide Marketplace](marketplace-publish
 
 The Marketplace has three addresses. [marketplace.navide.dev](https://marketplace.navide.dev/)
 is the storefront users browse and install from.
-[developers.navide.dev](https://developers.navide.dev/developer) is your
+[cloud.navide.dev](https://cloud.navide.dev/developer) is your
 console: the application, namespaces, signing key, tokens and review state;
 its `/developer` page lists these steps and what to prepare, without signing
 in. `server.navide.dev` is the API the Navide app and the `navide-plugin` CLI
@@ -200,9 +200,9 @@ talk to; it has no pages of its own.
 
 | Step | You | Navide | How long | If it fails |
 |---|---|---|---|---|
-| Developer application | Sign in with a Navide Cloud account at `developers.navide.dev/developer/apply` (or from Navide's Settings → Developer) and apply once, real-name | A person reviews who is publishing and that you can be reached, never your permissions | A human review, target of 3 business days; the dashboard shows the state | A rejection carries a reason; apply again |
-| Namespace | Claim one at `developers.navide.dev/publisher/claim`; it must equal the first segment of your plugin id | First come, first served; reserved words and look-alikes refused; three per account | Immediate | Pick another name |
-| Signing key | `navide-plugin keygen`, paste the `.pub` on your namespace dashboard (`developers.navide.dev/publisher/<namespace>`); keep the private key out of Git | Verifies every upload against the registered key; Navide's own Settings sign-in never replaces a key you registered without asking | Immediate | `403 invalid package signature`: sign the exact file you upload with the registered key |
+| Developer application | Sign in with a Navide Cloud account at `cloud.navide.dev/developer/apply` (or from Navide's Settings → Developer) and apply once, real-name | A person reviews who is publishing and that you can be reached, never your permissions | A human review, target of 3 business days; the dashboard shows the state | A rejection carries a reason; apply again |
+| Namespace | Claim one at `cloud.navide.dev/publisher/claim`; it must equal the first segment of your plugin id | First come, first served; reserved words and look-alikes refused; three per account | Immediate | Pick another name |
+| Signing key | `navide-plugin keygen`, paste the `.pub` on your namespace dashboard (`cloud.navide.dev/publisher/<namespace>`); keep the private key out of Git | Verifies every upload against the registered key; Navide's own Settings sign-in never replaces a key you registered without asking | Immediate | `403 invalid package signature`: sign the exact file you upload with the registered key |
 | Test build (optional) | `navide-plugin publish <file> --channel testplace`, then `testplace invite add` or `testplace code create --max-testers <n>` (or invite, create codes and send a build to review in Settings → Navide Marketplace → Developer → Testplace) | Automatic scan only; a public test code's first use gets a light human review; builds expire after 90 days | Minutes | A likely credential or a too-similar name refuses the build |
 | Promote or publish | `navide-plugin testplace promote <id> <version>` (or **Send to review** on the Developer page's Testplace section), or `navide-plugin publish <file>` per target | Human review: signature, name similarity, secret scan, permissions, size | Target of **3 business days**; no automatic approval | `navide-plugin status <id>` shows `pending`, `approved` or `rejected` with the reason; fix and publish a new version (a version number is never reused) |
 | Update | Publish the next version the same way | Users are offered the update; a version that adds a permission asks them again, and the card shows exactly what changed | Same review | Same as publish |
@@ -225,8 +225,8 @@ process of [§4](#4-publishing-is-the-business-process).
    files with the CLI straight from the release:
 
    ```bash
-   R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.3
-   npx --yes --package $R/navide-plugin-contracts-1.0.3.tgz --package $R/navide-plugin-sdk-1.0.3.tgz \
+   R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+   npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz \
      navide-plugin init acme-hello --id acme.hello
    cd acme-hello
    ```
@@ -253,15 +253,15 @@ process of [§4](#4-publishing-is-the-business-process).
    scan reports that everything found is declared. `npm run package` writes
    `acme.hello-0.1.0-universal.vsix`.
 6. **Apply as a developer, once.** Settings → Navide Marketplace →
-   Developer, or `developers.navide.dev/developer/apply`, signed in with your
+   Developer, or `cloud.navide.dev/developer/apply`, signed in with your
    Navide Cloud account. A person reviews the application (target: 3
    business days).
-7. **Claim the namespace.** `developers.navide.dev/publisher/claim`; it must
+7. **Claim the namespace.** `cloud.navide.dev/publisher/claim`; it must
    equal the first segment of your id (`acme`) and the manifest's
    `publisher`.
 8. **Register a signing key.** `npx navide-plugin keygen --out-dir keys --name acme`,
    then paste `keys/acme.pub` into **Signing key** on
-   `developers.navide.dev/publisher/acme`. `keys/acme.key` stays on your
+   `cloud.navide.dev/publisher/acme`. `keys/acme.key` stays on your
    machine: the template's `.gitignore` already keeps `*.key` out of Git, and
    it is never listed in `artifact-files.json`.
 9. **Sign in from the CLI.** `npx navide-plugin login` opens the browser;

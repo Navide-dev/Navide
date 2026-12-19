@@ -91,10 +91,16 @@ async def _dispatch(m: ChannelManager, msg_type: str, p: dict) -> dict[str, Any]
         if p.get("all") is True:
             return m.all_locations()
         return m.locations(_s(p, "platform"), _account(p))
+    if msg_type == "channels.bind" and _s(p, "group_chat_id"):
+        return await m.group_chats.bind(_s(p, "group_chat_id"), _s(p, "platform"), _s(p, "mode"), _s(p, "chat_id"),
+                                        _s(p, "thread_id"), _s(p, "title"), verbosity=_s(p, "verbosity"),
+                                        account=_account(p))
     if msg_type == "channels.bind":
         return await m.bind(_s(p, "pane_id"), _s(p, "pane_name"), _s(p, "platform"), _s(p, "mode"),
                             _s(p, "chat_id"), _s(p, "thread_id"), _s(p, "title"), verbosity=_s(p, "verbosity"),
                             account=_account(p))
+    if msg_type == "channels.unbind" and _s(p, "group_chat_id"):
+        return await m.group_chats.unbind(_s(p, "group_chat_id"))
     if msg_type == "channels.unbind":
         return await m.unbind(_s(p, "pane_id"), reason=_s(p, "reason"), pane_name=_s(p, "pane_name"))
     if msg_type == "channels.park":
@@ -104,6 +110,8 @@ async def _dispatch(m: ChannelManager, msg_type: str, p: dict) -> dict[str, Any]
         return await m.wake_from_app(_s(p, "pane_id"), fresh=bool(p.get("fresh")))
     if msg_type == "channels.rebind":
         return await m.rebind(_s(p, "from_pane_id"), _s(p, "to_pane_id"))
+    if msg_type == "channels.set_binding_options" and _s(p, "group_chat_id"):
+        return await m.group_chats.set_verbosity(_s(p, "group_chat_id"), _s(p, "verbosity"))
     if msg_type == "channels.set_binding_options":
         return await m.set_binding_options(_s(p, "pane_id"), _s(p, "verbosity"))
     if msg_type == "channels.bindings":

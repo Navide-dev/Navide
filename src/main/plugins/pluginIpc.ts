@@ -129,6 +129,7 @@ import {
 } from '../../shared/pluginStop'
 import { PluginCapabilityGrantStore } from './pluginCapabilityGrantStore'
 import { PluginNetworkStrictStore } from './pluginNetworkStrictStore'
+import { PluginGuardMasterStore } from './pluginGuardMasterStore'
 import { PluginDisabledStore } from './pluginDisabledStore'
 import { PluginDisableSourceStore, type DisableSource, type DisablingAgent } from './pluginDisableSource'
 import { PluginGlobalStopStore } from './pluginGlobalStopStore'
@@ -211,7 +212,7 @@ const DEV_MARKETPLACE_URL = 'http://localhost:8787'
  * resolved through the independent packaged root pin and cannot be downgraded
  * by approval. The path is part of the identity: the Registry API is served
  * under the `/registry` prefix of the Navide server host, and stays there
- * although its website moved to marketplace.navide.dev and developers.navide.dev. */
+ * although its website moved to marketplace.navide.dev and the account site. */
 export const OFFICIAL_MARKETPLACE_URL = OFFICIAL_REGISTRY_API_URL
 
 /** Packaged builds talk to the Official Registry; development builds keep the
@@ -1204,8 +1205,10 @@ export function registerPluginIpc(
   const disabledPlugins = new PluginDisabledStore(pluginsRoot)
   // C1: the per-package network switch; the manager reads it on every request.
   const networkStrictPlugins = new PluginNetworkStrictStore(pluginsRoot)
+  // Guard's master switch: off, no package's network switch applies.
+  const guardMaster = new PluginGuardMasterStore(pluginsRoot)
   // Optional call: the tests' partial managers do not implement it.
-  manager.setNetworkStrictResolver?.((pluginId) => networkStrictPlugins.has(pluginId))
+  manager.setNetworkStrictResolver?.((pluginId) => guardMaster.on() && networkStrictPlugins.has(pluginId))
   // Who disabled each Marketplace package (B2-c option B). A write that fails
   // leaves an older entry behind, but the Disabled list changed since, so an
   // agent's entry then reads as the user: the conservative side.
@@ -5608,6 +5611,13 @@ export function registerPluginIpc(
       return setNetworkStrictFor(args)
     },
   )
+  // The main window reports Guard's master switch (the backend keeps it).
+  ipcMain.handle('plugins:setGuardMaster', (event, on: unknown) => {
+    assertAuthorized(event)
+    if (typeof on !== 'boolean') throw new Error('invalid Guard switch')
+    guardMaster.set(on)
+    return { on: guardMaster.on() }
+  })
 
   // Plan P4: the user's "Notify agent panes" switch for a package that
   // declares `agentNotify`. Turning it on lets the plugin notify the agent

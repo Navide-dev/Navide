@@ -35,7 +35,7 @@ signs in through the Registry in the browser and stores a publish token in
 `--registry`, `$NAVIDE_REGISTRY_URL`, or `https://server.navide.dev/registry`
 (the Registry API; the website is `https://marketplace.navide.dev`, and
 `login` against the Official Registry opens its sign-in page on
-`https://developers.navide.dev`).
+`https://cloud.navide.dev`).
 `dev-backend` runs a built backend under the same sandbox profile Navide uses
 and serves the filesystem, shell and web ports the manifest declares, denies
 the rest with `CAPABILITY_DENIED`, and answers `BACKEND_UNAVAILABLE` for ports

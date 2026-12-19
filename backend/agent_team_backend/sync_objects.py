@@ -49,8 +49,12 @@ class HttpPool:
 
     def _open(self, key: tuple[str, str, int]) -> http.client.HTTPConnection:
         scheme, host, port = key
-        cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-        return cls(host, port, timeout=self._timeout)
+        if scheme == "https":
+            from . import server_link
+
+            # The trust store a packaged build can find (server_link._tls_context).
+            return http.client.HTTPSConnection(host, port, timeout=self._timeout, context=server_link._tls_context())
+        return http.client.HTTPConnection(host, port, timeout=self._timeout)
 
     def _take(self, key: tuple[str, str, int]) -> http.client.HTTPConnection | None:
         with self._lock:

@@ -509,9 +509,9 @@ Skills 工作流另提供經使用者授權的安裝與投遞變更；mutation a
 | `channels_chats` | `platform=""`、`account=""` | 執行中的 bot 認得的聊天室，給 `channels_bind` 用：`{ok, bots: [{platform, account, chats: [{chat_id, title, kind, supports_topics, …}]}]}`。不帶 platform 時列出所有執行中的 bot |
 | `channels_pairing_requests` | `platform=""` | 等著被放行的人：`{ok, requests: [{platform, account, code, sender_id, sender_name, created_at, source}]}`，`source` 為 `invite`（兌換了連結碼）或 `pairing` |
 | `channels_link_code` | `platform`、`account=""`、`target="direct"` | 一次性連結碼（10 分鐘，每個 bot 最多 5 個），傳送它的人會成為一筆配對請求：`{ok, platform, code, target, expires_at, url, id}`。光有碼不會放任何人進來；`id` 可用 `channels_request_status` 追蹤 |
-| `channels_bind` | `platform`、`chat_id`、`pane=""`、`pane_id=""`、`account=""`、`mode="existing"`、`thread_id=""`、`title=""`、`verbosity=""`、`reason=""` | 把聊天室綁到分格（沒指定分格就是呼叫者自己）。呼叫者自己工作區的分格、bot 認得且有人被放行過的聊天室，直接綁定：`{ok, binding}`。其他情況——別的工作區的分格、bot 沒見過的聊天室、裡面沒人被放行過的聊天室——變成請求：`{ok, id, status: "pending", why, expires_at, note}`。`mode` 為 `new` 時在平台支援的地方建立新主題。聊天室會被告知它現在驅動哪個分格；已綁在別處的聊天室會被拒絕 |
-| `channels_unbind` | `pane=""`、`pane_id=""` | 解除呼叫者自己工作區某個分格的綁定：`{ok, removed}`。聊天室會被告知 |
-| `channels_set_verbosity` | `verbosity`、`pane=""`、`pane_id=""` | 分格的活動有多少會送到聊天室：`replies`、`minimal`、`standard` 或 `full`；子主題跟著變 |
+| `channels_bind` | `platform`、`chat_id`、`pane=""`、`pane_id=""`、`account=""`、`mode="existing"`、`thread_id=""`、`title=""`、`verbosity=""`、`reason=""`、`group_chat_id=""` | 把聊天室綁到分格（沒指定分格就是呼叫者自己）。呼叫者自己工作區的分格、bot 認得且有人被放行過的聊天室，直接綁定：`{ok, binding}`。其他情況——別的工作區的分格、bot 沒見過的聊天室、裡面沒人被放行過的聊天室——變成請求：`{ok, id, status: "pending", why, expires_at, note}`。`mode` 為 `new` 時在平台支援的地方建立新主題。聊天室會被告知它現在驅動哪個分格；已綁在別處的聊天室會被拒絕。帶 `group_chat_id` 時聊天室改為跟著那個群組頻道：依 `verbosity` 收到群組頻道的訊息（新綁定預設 `standard`），被放行的人在那裡說的話就是使用者在群組頻道裡發言 |
+| `channels_unbind` | `pane=""`、`pane_id=""`、`group_chat_id=""` | 解除呼叫者自己工作區某個分格（帶 `group_chat_id` 時是那個群組頻道）的綁定：`{ok, removed}`。聊天室會被告知 |
+| `channels_set_verbosity` | `verbosity`、`pane=""`、`pane_id=""`、`group_chat_id=""` | 分格的活動（帶 `group_chat_id` 時是群組頻道的訊息）有多少會送到聊天室：`replies`、`minimal`、`standard` 或 `full`；子主題跟著變 |
 | `channels_bot_rename` | `platform`、`account`、`name` | 只改 bot 在 Navide 裡的顯示名稱 |
 | `channels_bot_set_enabled` | `platform`、`account`、`enabled` | 連線或中斷單一 bot；不會刪除任何東西 |
 | `channels_pairing_reject` | `platform`、`code` | 拒絕一筆配對請求 |
@@ -860,7 +860,7 @@ Navide 裡操作。
 | `pipeline_webhook_list` | — | 列出 Webhook 觸發與狀態、以及 Navide 是否接受 webhook。不列出金鑰 |
 | `pipeline_webhook_create` | `name`、`pipeline_id`、`kind="webhook"`、`workspace_path=""`、`events?`、`fields?`、`per_minute?`、`per_day?`、`approval_timeout_min?`、`no_gate=false`、`form_public=false`、`user_instruction` | 建立一個關閉中的觸發，它開跑的 run 每個工具呼叫都會等使用者確認。帶 `no_gate`（不經核准就開跑）時，卡片會寫出外部送來的訊息會直接讓 agent 開工、不會先問；帶 `form_public`（可從這台電腦以外開啟的表單）時，會寫出任何拿到網址的人都能填寫。金鑰不會回傳：使用者在 Navide 的 Webhook 設定裡更換金鑰才看得到。回傳 `trigger`、`problem` 與 `note` |
 | `pipeline_webhook_set_enabled` | `id`、`enabled`、`user_instruction` | 開啟（需要可以執行的流程，否則 `BINDING_REFUSED`）或關閉一個觸發 |
-| `pipeline_webhook_set_unattended` | `id`、`unattended`、`user_instruction` | 開啟或關閉「無人值守」。開啟（`webhook.unattended_on`）的卡片會寫出外部送來的訊息會直接讓 agent 開工、不會先問 |
+| `pipeline_webhook_set_unattended` | `id`、`unattended`、`user_instruction` | 開啟或關閉「無人值守」。開啟（`webhook.unattended_on`）的卡片會寫出外部送來的訊息會直接讓 agent 開工、不會先問；聊天軟體傳來的指令一律拒絕，卡片只在 Navide 視窗出現 |
 | `pipeline_webhook_rotate` | `id`、`user_instruction` | 更換觸發的金鑰或 GitHub secret，舊的立即失效。新的不會回傳 |
 | `channels_unbind_many` | `pane_ids`、`user_instruction` | 一次解除多個分格的聊天室綁定。每個綁定是一個項目，使用者可以逐項核准，且每項都計入一則指令可刪除的數量 |
 | `cli_failover_set_policy` | `mode`、`user_instruction` | 設定額度耗盡時的帳號切換：`off`、`notify` 或 `auto`。回傳 `policy` |
@@ -877,7 +877,7 @@ Navide 裡操作。
 | 工具 | 參數 | 作用 |
 |---|---|---|
 | `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定裡的「全部恢復」：把各開關恢復成停止前的狀態，並重新啟用這次停止的外掛。預設只恢復不是使用者自己停掉的；`include_user_stopped: true` 連使用者自己停掉的也恢復，卡片會分開列出。回傳 `resumed` 與 `failed`（外掛 id） |
-| `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | 開啟或關閉外掛的「只允許已宣告的網路主機」。關閉（`plugin.network_off`）的卡片會寫出這個外掛可以連到任何網站 |
+| `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | 開啟或關閉外掛的「只允許已宣告的網路主機」。關閉（`plugin.network_off`）的卡片會寫出這個外掛可以連到任何網站；聊天軟體傳來的指令一律拒絕，卡片只在 Navide 視窗出現。這個開關只在 Guard 總開關開著時才有作用，回覆會帶 `guard_master` |
 | `plugins_set_prerelease` | `plugin_id`、`enabled`、`user_instruction` | 開啟或關閉外掛的「接收預覽版」；不會安裝任何東西 |
 | `plugins_set_notify_agents` | `plugin_id`、`allowed`、`user_instruction` | 開啟或關閉外掛的「通知 agent 分格」；只限宣告 `agentNotify` 的外掛。開啟（`plugin.notify_agents_on`）的卡片會寫出這個外掛可以把訊息送進 agent，關閉是 `plugin.notify_agents_off` |
 | `plugins_restart` | `plugin_id`、`user_instruction` | 重新啟動外掛；等待重新啟動的更新會切換上來 |
@@ -953,7 +953,7 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 - **a 層**：只影響使用者自己的使用體驗、隨時改得回來（卡住程序提醒、測試 worker 上限、資源提醒等）。直接寫入。每個主視窗都會顯示誰把什麼從多少改成多少，附「復原」按鈕；變更記在設定稽核紀錄裡，用 `settings_reset` 帶 `change_id` 也能復原。
 - **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard、權限略過 `agentTeam.yolo` 與各 CLI 的 `agentTeam.cliPermission.<cli>`、Guard 允許例外 `guard.allow_prefixes`）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
 - **c 層**：信任、配對與金鑰（信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值；請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
-- **Guard**（`guard.enabled`）不論開或關都只能在電腦上切換：任何聊天軟體傳來的指令都會被拒絕（`not-from-a-chat`），使用者在分格裡打的指令會直接切換，沒有指令時由使用者在 Navide 視窗確認，不會送到聊天。
+- **Guard**（`guard.enabled`）是 Guard 總開關：關閉時不檢查 agent 執行的指令、外掛的網路限制停用、無人值守的 Webhook 也不經過檢查。它底下的**檢查危險指令**（`guard.commands_enabled`）可以單獨切換指令檢查。兩者不論開或關都只能在電腦上切換：任何聊天軟體傳來的指令都會被拒絕（`not-from-a-chat`），使用者在分格裡打的指令會直接切換，沒有指令時由使用者在 Navide 視窗確認，不會送到聊天。
 
 有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
 

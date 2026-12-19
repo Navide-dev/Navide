@@ -29,6 +29,7 @@ ENV_AUTH_URL = "REGISTRY_AUTH_URL"
 ENV_AUTH_SECRET = "REGISTRY_AUTH_SECRET"
 ENV_AUTH_RETURN_URL = "REGISTRY_AUTH_RETURN_URL"
 ENV_AUTH_UPSTREAM = "REGISTRY_AUTH_UPSTREAM"
+ENV_ACCOUNT_UPSTREAM = "REGISTRY_ACCOUNT_UPSTREAM"
 ENV_SESSION_SECRET = "REGISTRY_SESSION_SECRET"
 ENV_ADMIN_MEMBER_IDS = "REGISTRY_ADMIN_MEMBER_IDS"
 ENV_COOKIE_SECURE = "REGISTRY_COOKIE_SECURE"
@@ -104,7 +105,7 @@ class Settings:
     root_path: str = ""
     """Public path prefix when served behind a reverse proxy (e.g. "/registry")."""
     auth_url: str | None = None
-    """navide-auth base URL, e.g. https://developers.navide.dev/navide-auth; None
+    """navide-auth base URL, e.g. https://cloud.navide.dev/navide-auth; None
     disables Navide Cloud sign-in (and with it self-service publishing)."""
     auth_secret: str | None = None
     """This registry's own navide-auth client secret (never Discourse's)."""
@@ -117,6 +118,11 @@ class Settings:
     http://172.17.0.1:18790. Set, the storefront and the developer console
     serve navide-auth's registry sign-in page on their own host
     (auth_proxy.py) instead of sending the browser to auth_url's host."""
+    account_upstream: str | None = None
+    """navide-server's own address as this container reaches it, e.g.
+    http://172.17.0.1:8080. Set, the registry serves the password-reset and
+    account-deletion pages (/account/reset, /account/delete) and relays their
+    forms to navide-server's /api/account/* (account_web.py)."""
     admin_member_ids: tuple[str, ...] = ()
     """Navide Cloud member ids allowed into the review queue and blocklist UI."""
     cookie_secure: bool = True
@@ -125,7 +131,7 @@ class Settings:
     """Public storefront origin, e.g. https://marketplace.navide.dev. Set
     together with developer_origin to turn on host routing (host_routing.py)."""
     developer_origin: str | None = None
-    """Developer console origin, e.g. https://developers.navide.dev."""
+    """Developer console origin, e.g. https://cloud.navide.dev."""
     legacy_hosts: tuple[str, ...] = ()
     """Hosts that keep serving the API under root_path only, e.g.
     server.navide.dev; their console pages redirect to developer_origin and
@@ -210,6 +216,7 @@ class Settings:
             )
         self._validate_host_routing()
         self._validate_auth_upstream()
+        self._validate_account_upstream()
         self._validate_cloud_assertion_keys()
         self._validate_review_notify()
         self._validate_mirror_base_url()
@@ -273,6 +280,12 @@ class Settings:
             )
         if urllib.parse.urlsplit(self.auth_url).path != AUTH_PROXY_PREFIX:
             raise ValueError(f"auth_upstream needs auth_url to end in {AUTH_PROXY_PREFIX}")
+
+    def _validate_account_upstream(self) -> None:
+        if self.account_upstream is not None and not _ORIGIN_PATTERN.match(self.account_upstream):
+            raise ValueError(
+                "account_upstream must be an http(s) origin with no path, e.g. http://172.17.0.1:8080"
+            )
 
     def _validate_host_routing(self) -> None:
         if (self.store_origin is None) != (self.developer_origin is None):
@@ -570,6 +583,7 @@ def load_settings() -> Settings:
         auth_return_url=(os.environ.get(ENV_AUTH_RETURN_URL) or "").strip() or None,
         session_secret=os.environ.get(ENV_SESSION_SECRET) or None,
         auth_upstream=(os.environ.get(ENV_AUTH_UPSTREAM) or "").strip().rstrip("/") or None,
+        account_upstream=(os.environ.get(ENV_ACCOUNT_UPSTREAM) or "").strip().rstrip("/") or None,
         admin_member_ids=tuple(
             item.strip()
             for item in os.environ.get(ENV_ADMIN_MEMBER_IDS, "").split(",")

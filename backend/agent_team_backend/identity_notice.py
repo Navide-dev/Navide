@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -132,18 +133,29 @@ def _mask(label: str) -> str:
 
 
 async def report(kind: str, subject: str, status: str, label: str = "", *, days: int | None = None,
-                 stage: str = "") -> str | None:
+                 stage: str = "", ends_at: float | None = None) -> str | None:
     """Record ``kind``/``subject`` as ``status``; tell the windows and the chats
     on a new lapse (or a new ``stage`` of it), clear on a recovery. Returns
-    what happened."""
+    what happened. ``ends_at`` (ms) lets the window count the days left itself."""
     if kind not in KIND_LAPSES or status not in (OK, *KIND_LAPSES[kind]):
         raise ValueError(f"unknown identity notice {kind!r}/{status!r}")
     key = f"{kind}:{subject}"
     change = _transition(key, status, stage)
-    if change is None:
-        return None
     from . import app
     from .ipc import make_event
+
+    if change is None:
+        # A sign-in nearing its end told in an earlier run and still not
+        # renewed: the windows are told again once per run (the chats keep
+        # their first message, so they are not).
+        if kind == "cli" and status == EXPIRING and key not in _shown:
+            payload = _window_payload(key, kind, status, label, days, ends_at)
+            _shown[key] = payload
+            try:
+                await app.broadcast_main_windows(make_event(EVENT, payload))
+            except Exception as err:  # noqa: BLE001
+                log.warning("identity notices: the window event failed: %s", err)
+        return None
 
     if change == "clear":
         _shown.pop(key, None)
@@ -152,10 +164,8 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
         except Exception as err:  # noqa: BLE001 — a notice must never reach the caller
             log.warning("identity notices: the cleared event failed: %s", err)
         return change
-    name = _mask(label)
-    payload: dict[str, Any] = {"key": key, "kind": kind, "status": status, "label": name}
-    if days is not None:
-        payload["days"] = max(0, int(days))
+    payload = _window_payload(key, kind, status, label, days, ends_at)
+    name = payload["label"]
     _shown[key] = payload
     try:
         await app.broadcast_main_windows(make_event(EVENT, payload))
@@ -171,6 +181,16 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
     except Exception as err:  # noqa: BLE001
         log.warning("identity notices: the chat notice failed: %s", err)
     return change
+
+
+def _window_payload(key: str, kind: str, status: str, label: str, days: int | None,
+                    ends_at: float | None) -> dict[str, Any]:
+    payload: dict[str, Any] = {"key": key, "kind": kind, "status": status, "label": _mask(label)}
+    if days is not None:
+        payload["days"] = max(0, int(days))
+    if isinstance(ends_at, (int, float)) and not isinstance(ends_at, bool) and math.isfinite(ends_at):
+        payload["endsAt"] = int(ends_at)
+    return payload
 
 
 def _relogin_target(kind: str, subject: str) -> tuple[str, str] | None:
@@ -189,6 +209,15 @@ def _relogin_target(kind: str, subject: str) -> tuple[str, str] | None:
 SIGN_IN_REQUESTED_EVENT = "identity.sign_in_requested"
 
 
+def account_known(agent: str, profile_id: str) -> bool:
+    """Whether Navide still has ``profile_id`` as an account of ``agent``."""
+    from . import app
+
+    store = getattr(app, "cli_profiles_store", None)
+    profile = store.get(profile_id) if store is not None and profile_id else None
+    return profile is not None and profile.get("agentKey") == agent
+
+
 async def request_sign_in(agent: str, profile_id: str) -> bool:
     """A chat notice's "sign in again" was pressed: ask ONE Navide main window
     to open that account's sign-in (the same pane Settings → Accounts opens).
@@ -196,9 +225,7 @@ async def request_sign_in(agent: str, profile_id: str) -> bool:
     from . import app
     from .ipc import make_event
 
-    store = getattr(app, "cli_profiles_store", None)
-    profile = store.get(profile_id) if store is not None else None
-    if profile is None or profile.get("agentKey") != agent:
+    if not account_known(agent, profile_id):
         return False
     windows = [s for s in list(app._SESSIONS) if not s.dead and app.is_main_window(s)]
     if not windows:

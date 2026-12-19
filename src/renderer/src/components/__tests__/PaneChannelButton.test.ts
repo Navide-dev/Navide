@@ -1020,3 +1020,85 @@ describe('PaneChannelButton', () => {
     expect(qa('[data-testid="channel-child"]').map((e) => e.textContent)).toEqual(['↳ ↳ worker'])
   })
 })
+
+describe('PaneChannelButton for a group chat', () => {
+  async function renderGroup(groupBindings: Record<string, unknown>[] = []): Promise<VueWrapper> {
+    mock.setResponse('channels.bindings', {
+      ok: true,
+      bindings: [{ pane_id: 'p1', platform: 'telegram', account: 'default', chat_id: '-100', thread_id: '7', title: 'api-refactor' }],
+      group_chat_bindings: groupBindings,
+    })
+    const store = useChannels(mock.backend)
+    lastStore = store
+    wrapper = mount(PaneChannelButton, {
+      props: { paneId: 'groupchat:g1', paneName: 'team', groupChatId: 'g1', store },
+      global: { plugins: [i18n] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('binds the group chat, at the standard level unless another is picked', async () => {
+    seed({ configured: true })
+    const w = await renderGroup()
+    // The pane bound to a topic of this chat does not make the group chat look bound.
+    expect(w.find('[data-testid="channel-connect"]').exists()).toBe(true)
+    await openPopover(w)
+    q('[data-testid="channel-bind-existing"]')!.click()
+    await flushPromises()
+    expect(q('[data-testid="channel-bind-level-standard"]')!.classList.contains('pch-level-selected')).toBe(true)
+    q('[data-testid="channel-bind-confirm"]')!.click()
+    await flushPromises()
+    const bind = mock.sent.find((s) => s.type === 'channels.bind')!
+    expect(bind.payload).toEqual({
+      group_chat_id: 'g1', platform: 'telegram', mode: 'existing', chat_id: '-100', verbosity: 'standard',
+    })
+  })
+
+  it('shows its own chip and changes or removes only the group chat binding', async () => {
+    seed({ configured: true })
+    const w = await renderGroup([{
+      pane_id: 'groupchat:g1', group_chat_id: 'g1', platform: 'telegram', account: 'default', chat_id: '-300',
+      thread_id: '9', title: 'team', verbosity: 'standard',
+    }])
+    expect(w.get('[data-testid="channel-chip-level"]').text()).toBe('Standard')
+    await w.get('[data-testid="channel-chip-menu"]').trigger('click')
+    await flushPromises()
+    q('[data-testid="channel-verbosity-full"]')!.click()
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'channels.set_binding_options')!.payload).toEqual({ group_chat_id: 'g1', verbosity: 'full' })
+    await w.get('[data-testid="channel-unbind"]').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'channels.unbind')!.payload).toEqual({ group_chat_id: 'g1' })
+  })
+
+  it("describes each level by what a group chat forwards, not by a pane's turns", async () => {
+    seed({ configured: true })
+    const w = await renderGroup([{
+      pane_id: 'groupchat:g1', group_chat_id: 'g1', platform: 'telegram', account: 'default', chat_id: '-300',
+      thread_id: '9', title: 'team', verbosity: 'standard',
+    }])
+    await w.get('[data-testid="channel-chip-menu"]').trigger('click')
+    await flushPromises()
+    const hints = [...document.querySelectorAll('.pch-level-hint')].map((e) => e.textContent?.trim())
+    const want = (['replies', 'minimal', 'standard', 'full'] as const).map((v) => i18n.global.t(`channels.pane.group-verbosity-${v}-hint`))
+    expect(hints).toEqual(want)
+    expect(hints).not.toContain(i18n.global.t('channels.pane.verbosity-standard-hint'))
+  })
+
+  it('marks a chat a group chat holds as taken in a pane picker', async () => {
+    seed({ configured: true, bindings: [] })
+    mock.setResponse('channels.bindings', {
+      ok: true,
+      bindings: [],
+      group_chat_bindings: [{
+        pane_id: 'groupchat:g1', group_chat_id: 'g1', platform: 'telegram', account: 'default', chat_id: '-100',
+        thread_id: '', title: 'team', verbosity: 'standard',
+      }],
+    })
+    const w = await render()
+    await openPopover(w)
+    expect(q('[data-testid="channel-taken"]')?.textContent).toContain('team')
+  })
+})

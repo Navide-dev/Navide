@@ -174,6 +174,18 @@ def test_every_bundled_skill_file_ships():
     assert not missing, f"bundled skill files missing from datas: {missing}"
 
 
+def test_every_confirmation_card_language_ships():
+    # change_gate_text reads its locale files from disk; one left out here
+    # turns that language's cards English in an installed build, silently.
+    shipped = {(src, dest) for src, dest in _keyword("datas")}
+    root = BACKEND_ROOT / "agent_team_backend" / "change_gate_locales"
+    files = sorted(root.glob("*.json"))
+    assert files, "no confirmation card locale files found"
+    missing = [path.name for path in files
+               if (path.relative_to(BACKEND_ROOT).as_posix(), "agent_team_backend/change_gate_locales") not in shipped]
+    assert not missing, f"confirmation card locale files missing from datas: {missing}"
+
+
 def test_datas_sources_exist():
     missing = [src for src, _dest in _keyword("datas") if not (BACKEND_ROOT / src).is_file()]
     assert not missing, f"datas entries point at files that are not there: {missing}"

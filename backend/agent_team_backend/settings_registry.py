@@ -37,7 +37,7 @@ from . import prompt_skills
 MISSING = object()
 
 TIERS = ("a", "b", "c")
-TYPES = ("int", "bool", "enum", "limit", "list", "hidden")
+TYPES = ("int", "bool", "enum", "limit", "list", "color", "font", "hidden")
 
 #: Where each Settings page is, for the agent to point the user at.
 _RESOURCES = "Settings → General → Resource limits"
@@ -54,6 +54,7 @@ _LANGUAGE = "Settings → Language"
 _BEHAVIOR = "Settings → General → General behavior"
 _NOTIFICATIONS = "Settings → Notifications"
 _VOICE = "Settings → Voice Input"
+_PANE_TEXT = "Settings → Appearance → Pane text"
 
 
 @dataclass(frozen=True)
@@ -352,13 +353,29 @@ def _guard() -> Store:
         from .db_executor import run_in_db_thread
         from .guard import runtime
 
-        return await run_in_db_thread(lambda: runtime.store().enabled())
+        return await run_in_db_thread(lambda: runtime.store().master_enabled())
 
     async def write(value: Any) -> None:
         from .db_executor import run_in_db_thread
         from .guard import runtime
 
         await run_in_db_thread(lambda: runtime.store().set_enabled(bool(value)))
+
+    return Store(read=read, write=write)
+
+
+def _guard_commands() -> Store:
+    async def read() -> Any:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        return await run_in_db_thread(lambda: runtime.store().commands_enabled())
+
+    async def write(value: Any) -> None:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        await run_in_db_thread(lambda: runtime.store().set_commands_enabled(bool(value)))
 
     return Store(read=read, write=write)
 
@@ -384,6 +401,33 @@ def _plugin_limit(name: str, title: str, default: Any, low: int, high: int, *,
         words=("auto", "unlimited") if auto else ("unlimited",), unlimited=("unlimited",),
         safer="lower", unit=unit,
     )
+
+
+def _pane_text_specs() -> list[Spec]:
+    """Pane text: conversation text (the rich view) and code & terminal text.
+    The window reads the same keys; unset follows the theme."""
+    specs = []
+    for group, title, size, where in (
+        ("chat", "Conversation text", 14, "the conversation in a pane's Formatted view"),
+        ("code", "Code and terminal text", 12, "the Terminal tab and code in the Formatted view"),
+    ):
+        specs += [
+            Spec(f"paneText.{group}.fontSize", f"{title} size", "appearance", "a", "int", size,
+                 f"Font size in pixels of {where}.", _PANE_TEXT, _ui(f"paneText.{group}.fontSize"),
+                 low=1, high=200),
+            Spec(f"paneText.{group}.fontFamily", f"{title} font", "appearance", "a", "font", None,
+                 f"Font family name of {where}. null uses the default font.",
+                 _PANE_TEXT, _ui(f"paneText.{group}.fontFamily"), nullable=True),
+            Spec(f"paneText.{group}.color", f"{title} color", "appearance", "a", "color", None,
+                 f"Text colour of {where}"
+                 + (" (a CLI's own coloured text keeps its colours)" if group == "code" else "")
+                 + ". null follows the theme.",
+                 _PANE_TEXT, _ui(f"paneText.{group}.color"), nullable=True),
+            Spec(f"paneText.{group}.background", f"{title} background", "appearance", "a", "color", None,
+                 f"Background colour of {where}. null follows the theme.",
+                 _PANE_TEXT, _ui(f"paneText.{group}.background"), nullable=True),
+        ]
+    return specs
 
 
 def _build() -> list[Spec]:
@@ -494,6 +538,10 @@ def _build() -> list[Spec]:
              "What CLI panes do when a workspace opens: always resume their conversations, never "
              "(start fresh) or ask.", _BEHAVIOR, _ui("agentTeam.resumeBehavior"),
              enum=("always", "never", "ask")),
+        Spec("agentTeam.resumeMenuAuto", "When a pane is woken automatically", "resume", "b", "enum", "ask",
+             "What a pane woken by a message, a schedule or a chat does when Claude Code asks whether to "
+             "resume from a summary or the full session: ask the user, or answer summary or full. Panes the "
+             "user opens always ask.", _BEHAVIOR, _ui("agentTeam.resumeMenuAuto"), enum=("ask", "summary", "full")),
         Spec("agentTeam.restoreScope", "Resume scope", "resume", "b", "enum", "single",
              "Which CLIs reopen when resume is always: single (one CLI), page (the current grid page), "
              "tab (the active tab), all, or auto (the ones running at last close).",
@@ -562,14 +610,21 @@ def _build() -> list[Spec]:
              _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
              unit="days"),
         Spec("guard.enabled", "Guard", "security", "b", "bool", True,
-             "Guard checks the commands agents run. It can only be switched on this computer, on or off: "
-             "an instruction from a chat is refused; the user's instruction typed into your pane here "
-             "switches it at once; without one the user confirms it in Navide's window.",
+             "Guard's master switch. Off, every protection under it stands down: the commands agents run "
+             "are not checked, plugins' network limits do not apply, and unattended webhook runs go "
+             "unchecked. It can only be switched on this computer, on or off: an instruction from a chat "
+             "is refused; the user's instruction typed into your pane here switches it at once; without "
+             "one the user confirms it in Navide's window.",
              _SECURITY, _guard()),
+        Spec("guard.commands_enabled", "Check dangerous commands", "security", "b", "bool", True,
+             "Under Guard's master switch: whether Guard checks the commands agents run. It does nothing "
+             "while guard.enabled is off. Switched only on this computer, as guard.enabled is.",
+             _SECURITY, _guard_commands()),
         Spec(prompt_skills.LANGUAGE_KEY, "Display language", "appearance", "a", "enum", None,
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
              _LANGUAGE, _ui(prompt_skills.LANGUAGE_KEY), nullable=True, enum=prompt_skills.LANGUAGES),
+        *_pane_text_specs(),
         Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "b", "bool", True,
              "Whether the CLIs Navide starts skip their permission prompts. Turning it on waits for the "
              "user's confirmation; turning it off is written at once. A pane takes it when it starts.",
@@ -640,7 +695,8 @@ _LABELS = {
     "pipeline.limits.max_retry_wait_ms": "settings.pipelineLimits.max-wait",
     "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
     "agent_message_log.retention_days": "settings.message-log.retention",
-    "guard.enabled": "guard.enabled.title",
+    "guard.enabled": "guard.master.title",
+    "guard.commands_enabled": "guard.commands.title",
     "agentTeam.resources.diskFreeGb": "settings.limits.disk-free",
     "agentTeam.systemNotifyEnabled": "settings.general.system-notify",
     "agentTeam.voiceInputEnabled": "settings.voice.enabled",
@@ -651,6 +707,7 @@ _LABELS = {
     "agentTeam.idleReclaim": "settings.general.idle-reclaim",
     "agentTeam.idleReclaimMinutes": "settings.general.idle-reclaim-after",
     "agentTeam.resumeBehavior": "settings.appearance.resume-behavior",
+    "agentTeam.resumeMenuAuto": "settings.appearance.resume-menu-auto",
     "agentTeam.restoreScope": "settings.appearance.restore-scope",
     "agentTeam.resumeInterruptedOnLaunch": "settings.general.resume-interrupted-on-launch",
     "agentTeam.resumeConcurrency": "settings.appearance.resume-concurrency",
@@ -661,6 +718,12 @@ _LABELS = {
     "agentTeam.cliPermission": "settings.cliPermission.title",
     "guard.allow_prefixes": "guard.terminal.allow.title",
     "agent-team:language": "settings.appearance.language-display",
+    **{
+        f"paneText.{group}.{field}": f"settings.appearance.pane-text-label.{group}-{label}"
+        for group in ("chat", "code")
+        for field, label in (("fontSize", "size"), ("fontFamily", "font"), ("color", "color"),
+                             ("background", "background"))
+    },
 }
 
 
@@ -705,6 +768,10 @@ class InvalidValue(ValueError):
     pass
 
 
+_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+_FONT_REFUSED = re.compile(r"[\"'\\;{}<>\x00-\x1f\x7f]")
+
+
 def _range_text(spec: Spec) -> str:
     parts = []
     if spec.type == "bool":
@@ -713,6 +780,10 @@ def _range_text(spec: Spec) -> str:
         return " | ".join(spec.enum)
     if spec.type == "list":
         return "a list of command prefixes"
+    if spec.type == "color":
+        return '"#rrggbb", null'
+    if spec.type == "font":
+        return "a font family name, null"
     if spec.low is not None:
         parts.append(f"a whole number {spec.low}–{spec.high}")
     parts.extend(f'"{word}"' for word in spec.words)
@@ -735,6 +806,16 @@ def coerce(spec: Spec, value: Any) -> Any:
         if isinstance(value, str) and value in spec.enum:
             return value
         raise InvalidValue(f"must be one of {_range_text(spec)}")
+    if spec.type == "color":
+        if isinstance(value, str) and _HEX_COLOR.fullmatch(value.strip()):
+            return value.strip().lower()
+        raise InvalidValue(f"must be {_range_text(spec)}")
+    if spec.type == "font":
+        # The window puts the name into a CSS value: no quotes, braces or the like.
+        name = value.strip() if isinstance(value, str) else ""
+        if name and len(name) <= 100 and not _FONT_REFUSED.search(name):
+            return name
+        raise InvalidValue(f"must be {_range_text(spec)} (no quotes or punctuation)")
     if spec.type == "list":
         from .guard import terminal_policy
 
@@ -850,8 +931,10 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
 #: zh-TW and en names of the tier b settings an instruction may change, as
 #: the Settings page labels them (without the unit, which the value carries).
 #: A tier b setting added later needs its names here (test_settings_names).
+#: The other card languages name them in change_gate_locales/<code>.json.
 NAMES: dict[str, tuple[str, str]] = {
     "guard.enabled": ("Guard", "Guard"),
+    "guard.commands_enabled": ("檢查危險指令", "Check dangerous commands"),
     "agentTeam.yolo": ("預設略過權限提示", "Skip permission prompts by default"),
     "agentTeam.cliPermission": ("權限略過", "Permission bypass"),
     "guard.allow_prefixes": ("Guard 允許例外", "Guard allow exceptions"),
@@ -889,6 +972,7 @@ NAMES: dict[str, tuple[str, str]] = {
     "agentTeam.idleReclaim": ("回收閒置的 CLI", "Reclaim idle CLIs"),
     "agentTeam.idleReclaimMinutes": ("閒置多久後回收", "Reclaim after"),
     "agentTeam.resumeBehavior": ("開啟工作區時恢復對話", "Resume conversations on open"),
+    "agentTeam.resumeMenuAuto": ("自動叫醒時的接續方式", "When a pane is woken automatically"),
     "agentTeam.restoreScope": ("恢復範圍", "Resume scope"),
     "agentTeam.resumeInterruptedOnLaunch": ("重開 Navide 後自動接回工作中的分格", "Resume working panes after restarting Navide"),
     "agentTeam.resumeConcurrency": ("同時恢復上限", "Concurrent resume limit"),
@@ -901,6 +985,8 @@ _ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {
     "agentTeam.idleReclaimMinutes": {"never": ("永不回收", "Never")},
     "agentTeam.resumeBehavior": {"always": ("總是恢復", "Always resume"), "never": ("一律開新對話", "Always start fresh"),
                                  "ask": ("每次詢問", "Ask each time")},
+    "agentTeam.resumeMenuAuto": {"ask": ("每次都問我", "Ask me each time"), "summary": ("自動從摘要接續", "Resume from the summary"),
+                                 "full": ("自動完整接續", "Resume the full session")},
     "agentTeam.restoreScope": {"single": ("單一 CLI", "One CLI"), "page": ("目前 Grid 頁面", "Current Grid page"),
                                "tab": ("目前分頁", "Active tab"), "all": ("全部 CLI", "All CLIs"), "auto": ("自動", "Auto")},
 }
@@ -917,31 +1003,64 @@ _UNITS = {
               "ms": "{n} 毫秒"},
     "en": {"minutes": "{n} min", "hours": "{n} h", "seconds": "{n} s", "days": "{n} days", "MB": "{n} MB", "ms": "{n} ms"},
 }
+#: What goes around a setting's name and its values.
+_GRAMMAR = {
+    "zh-TW": {"cli_pair": "{base}（{cli}）", "list_sep": "、", "none": "（無）"},
+    "en": {"cli_pair": "{base} ({cli})", "list_sep": ", ", "none": "(none)"},
+}
+
+
+def locale_reference() -> dict[str, Any]:
+    """The "settings_registry" section of a change_gate_locales file, in
+    English: NAMES {key: name}, ENUM_WORDS {key: {value: word}}, WORDS
+    {value: word} (True/False/None written "true"/"false"/"null"), UNITS
+    {unit: "{n} …"} and GRAMMAR."""
+    from .change_gate_text import _export
+
+    return _export(_text("en"))
+
+
+def _text(lang: str) -> dict[str, Any]:
+    """How a card words settings in ``lang`` (a change_gate_text card
+    language): zh-TW and en from here, the others from their locale file,
+    English where it has nothing."""
+    side = 0 if lang == "zh-TW" else 1
+    text = {"NAMES": {key: names[side] for key, names in NAMES.items()},
+            "ENUM_WORDS": {key: {value: words[side] for value, words in values.items()}
+                           for key, values in _ENUM_WORDS.items()},
+            "WORDS": _WORDS["zh-TW" if side == 0 else "en"], "UNITS": _UNITS["zh-TW" if side == 0 else "en"],
+            "GRAMMAR": _GRAMMAR["zh-TW" if side == 0 else "en"]}
+    if lang in ("zh-TW", "en"):
+        return text
+    from .change_gate_text import LOCALE_FILES, _merge
+
+    return _merge(text, LOCALE_FILES.get(lang, {}).get("settings_registry"))
 
 
 def display_name(key: str, lang: str) -> str:
+    text = _text(lang)
     if key.startswith("agentTeam.cliPermission."):
         cli = key.removeprefix("agentTeam.cliPermission.")
         base = display_name("agentTeam.cliPermission", lang)
-        return f"{base}（{cli}）" if lang == "zh-TW" else f"{base} ({cli})"
-    names = NAMES.get(key)
-    if names is None:
+        return text["GRAMMAR"]["cli_pair"].format(base=base, cli=cli)
+    if key not in NAMES:
         spec = lookup(key)
         return spec.title if spec else key
-    return names[0] if lang == "zh-TW" else names[1]
+    return text["NAMES"][key]
 
 
 def display_value(key: str, value: Any, lang: str) -> str:
     """A setting's value as a person reads it: On/Off, No limit, with its unit."""
-    words = _WORDS["zh-TW" if lang == "zh-TW" else "en"]
+    text = _text(lang)
+    words = text["WORDS"]
     spec = lookup(key)
     if isinstance(value, bool) or value is None:
         return words[value]
     if isinstance(value, list):
-        return ("、" if lang == "zh-TW" else ", ").join(str(v) for v in value) or ("（無）" if lang == "zh-TW" else "(none)")
-    enum_words = _ENUM_WORDS.get(key, {}).get(value) if isinstance(value, str) else None
-    if enum_words:
-        return enum_words[0] if lang == "zh-TW" else enum_words[1]
+        return text["GRAMMAR"]["list_sep"].join(str(v) for v in value) or text["GRAMMAR"]["none"]
+    enum_word = text["ENUM_WORDS"].get(key, {}).get(value) if isinstance(value, str) else None
+    if enum_word:
+        return enum_word
     if isinstance(value, str) and value.isdigit() and spec is not None and spec.type == "enum" and spec.unit:
         value = int(value)
     elif isinstance(value, str):
@@ -958,5 +1077,5 @@ def display_value(key: str, value: Any, lang: str) -> str:
             if n and n % size == 0:
                 unit, n = name, n // size
                 break
-    units = _UNITS["zh-TW" if lang == "zh-TW" else "en"]
+    units = text["UNITS"]
     return units.get(unit, "{n} " + unit).format(n=n)

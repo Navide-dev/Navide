@@ -53,6 +53,31 @@ describe('held workspace restore', () => {
     expect(body).toMatch(/heldColdRestoreChain = heldColdRestoreChain\s*\.then\(\(\) => runHeldColdRestore\(path, batch\)\)/)
   })
 
+  it('brings panes back after an update in staged batches, the working ones first', () => {
+    // 12-16: 64 panes resumed within a minute (load 7 → 26). Each window's
+    // workspaces share one gate, a slot is held until the CLI is up, and the
+    // held-workspace chain does not wait for the batches, so every workspace's
+    // working panes join the queue ahead of the idle ones.
+    const restore = fn('restoreAfterUpdate')
+    expect(restore).toMatch(/void resumeAfterUpdate\(/)
+    expect(restore).not.toContain('runWithConcurrency')
+    const body = fn('resumeAfterUpdate')
+    expect(body).toMatch(/updateRestartSlots\.acquire\(updateRestartPriority\(/)
+    expect(body).toMatch(/waitUntil\(\(\) => updateRestartSettleOf\(newId\) !== 'pending',\s*UPDATE_RESTART_SLOT_HOLD_MS/)
+    expect(body).toMatch(/finally \{\s*release\(\)/)
+    expect(appSource).toMatch(/const updateRestartSlots = createPriorityGate\(\(\) =>\s*updateRestartConcurrency\(navigator\.hardwareConcurrency, getResumeConcurrency\(\)\)\)/)
+  })
+
+  it('shows what came back after an update as progress, not as an error', () => {
+    // 12-16: "Navide was updated: 1/3 panes back" was an error toast, so it
+    // reached the chat as "something went wrong" (app_error_unclear).
+    const body = fn('resumeAfterUpdate')
+    expect(body).toContain("type: outcome.failed.length ? 'info' : 'success'")
+    expect(body).not.toMatch(/type: [^\n]*'error'/)
+    // The chat's report waits for the workspaces still bringing panes back.
+    expect(fn('restoreAfterUpdate')).toMatch(/sendQuiet\('app\.update_restart\.outcome', \{ workspace_path: workspacePath, pending: true \}\)/)
+  })
+
   it('logs a held restore and an update restore', () => {
     expect(fn('runHeldColdRestore')).toMatch(/diagLog\(terminalPort, 'held-restore'/)
     expect(fn('restoreAfterUpdate')).toMatch(/diagLog\(terminalPort, 'update-restart'/)

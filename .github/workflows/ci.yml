@@ -85,7 +85,7 @@ jobs:
         continue-on-error: true
         run: bun audit --audit-level=high --ignore=GHSA-fc5q-39xc-vjpf --ignore=GHSA-25mm-r35j-6hgm --ignore=GHSA-wpwg-r92p-fjjh --ignore=GHSA-rgjp-p5j7-w36x --ignore=GHSA-qv2w-fc3h-pm27 --ignore=GHSA-mpg7-vg3p-wc3m --ignore=GHSA-mhqm-9wj8-w7r4 --ignore=GHSA-jmj2-9c5q-vw73 --ignore=GHSA-hqgx-p3r3-2cfg --ignore=GHSA-gvrf-jx37-rjv5 --ignore=GHSA-6wwr-g865-f46r --ignore=GHSA-4pf9-5fpx-xmr6 --ignore=GHSA-3wwj-8j6r-q339 --ignore=GHSA-98v3-7xjr-fg83 --ignore=GHSA-ffhw-4r4q-5cwv --ignore=GHSA-7c32-79xj-j3jp --ignore=GHSA-72fp-85cc-g945 --ignore=GHSA-xm6h-2993-3ch9 --ignore=GHSA-9hmx-4f52-v64x --ignore=GHSA-9239-v992-p74f --ignore=GHSA-5qxq-cgm8-6j7r --ignore=GHSA-343g-5v7x-x325
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # pip-audit has no severity threshold (bun audit's --audit-level=high
       # above has one), so every advisory used to block — a moderate ReDoS
       # included. The gate script rates each advisory from OSV and blocks on
@@ -179,7 +179,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Set up uv and dependency cache
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -240,7 +240,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Set up uv and dependency cache
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -328,7 +328,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Set up uv and dependency cache
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -447,7 +447,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Set up uv and dependency cache
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -566,6 +566,41 @@ jobs:
           CMAKE_PROJECT_INCLUDE_BEFORE: ${{ github.workspace }}/native/navide-stt/portable.cmake
         run: cargo test --locked --manifest-path native/navide-stt/Cargo.toml
 
+  # The Rust CLI runtime (native/navide-cli-runtime), a library no app code
+  # calls yet. The crate's own tests replay the parity fixtures; the backend
+  # job checks the fixtures against the Python readers. Linux and macOS only:
+  # the runtime is not built on Windows.
+  cli-runtime:
+    name: Rust CLI runtime (${{ matrix.platform }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            runner: macos-15
+          - platform: Linux
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/navide-cli-runtime
+      # The crate is kept free of warnings, tests and build script included.
+      - name: Cargo check (no warnings)
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo check --locked --all-targets --manifest-path native/navide-cli-runtime/Cargo.toml
+      - name: Cargo tests
+        run: cargo test --locked --manifest-path native/navide-cli-runtime/Cargo.toml
+
   # App Lock's Windows Hello helper: it must build, and asking the runner (no
   # Windows Hello set up) must answer "not available" (exit 1), not fail (2).
   hello-helper:
@@ -609,7 +644,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Set up uv and dependency cache
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: marketplace/registry/uv.lock
@@ -636,7 +671,7 @@ jobs:
     # except a group the path filter (the changes job) chose not to run.
     name: Lint and test
     if: ${{ always() }}
-    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, registry, dependency-audit, stt-sidecar, hello-helper]
+    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, cli-runtime, registry, dependency-audit, stt-sidecar, hello-helper]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -649,6 +684,7 @@ jobs:
           BUILD_ARTIFACTS_RESULT: ${{ needs['build-artifacts'].result }}
           PNPM_LOCKFILE_RESULT: ${{ needs['pnpm-lockfile'].result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
+          CLI_RUNTIME_RESULT: ${{ needs['cli-runtime'].result }}
           REGISTRY_RESULT: ${{ needs.registry.result }}
           AUDIT_RESULT: ${{ needs['dependency-audit'].result }}
           STT_RESULT: ${{ needs['stt-sidecar'].result }}
@@ -669,6 +705,7 @@ jobs:
           check build-artifacts "$BUILD_ARTIFACTS_RESULT" "$RUN_FRONTEND"
           check pnpm-lockfile "$PNPM_LOCKFILE_RESULT" "$RUN_FRONTEND"
           check backend "$BACKEND_RESULT" "$RUN_BACKEND"
+          check cli-runtime "$CLI_RUNTIME_RESULT" "$RUN_BACKEND"
           check registry "$REGISTRY_RESULT"
           check dependency-audit "$AUDIT_RESULT"
           check stt-sidecar "$STT_RESULT"

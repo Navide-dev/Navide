@@ -1,5 +1,5 @@
-"""``/shares`` and ``/revoke <prefix>`` in a bound chat: the account's live share links,
-and revoking one of them. Also the two share-link notices (``notify_link_created``,
+"""``/shares``, ``/revoke <prefix>`` and ``/revoke all`` in a bound direct chat with the
+user: the account's live share links, revoking one of them, and (once confirmed) all. Also the two share-link notices (``notify_link_created``,
 ``notify_link_opened``) that the rest of the backend calls.
 
 Only what ``share_links.list_links`` returns is shown, which never holds a link's
@@ -27,6 +27,9 @@ from . import quick_menu, report
 log = logging.getLogger(__name__)
 
 CALLBACK_PREFIX = "nv3:"
+#: What the two buttons of a "/revoke all" confirmation stand for in place of
+#: a link id (a link id is 22 or more id characters, never one of these).
+REVOKE_ALL, KEEP_ALL = "*all", "*keep"
 SHORT_LEN = 6
 MAX_LISTED = 10
 MAX_TOKENS = 2000
@@ -137,6 +140,7 @@ def render_list(lang: str, links: list[dict[str, Any]]) -> str:
             lang, "shares_line", n=i, title=title(lang, link), kind=link.get("kind") or "",
             opens=int(link.get("openCount") or 0), expires=_when(link.get("expiresAt")), short=short(link)))
     lines.append(quick_menu.text(lang, "shares_hint"))
+    lines.append(quick_menu.text(lang, "shares_hint_all"))
     return "\n".join(lines)
 
 
@@ -161,14 +165,27 @@ class RevokeButtons:
                    for link in links]
         return [buttons[i:i + layout.per_row] for i in range(0, len(buttons), layout.per_row)]
 
+    def confirm_all(self, location_key: str, lang: str) -> list[tuple[str, str]]:
+        """The two buttons asking whether to revoke every link: either one,
+        pressed once, spends both."""
+        self._prune()
+        return [(quick_menu.text(lang, "revoke_all_button"), CALLBACK_PREFIX + "r:" + self._mint(location_key, REVOKE_ALL)),
+                (quick_menu.text(lang, "revoke_all_keep"), CALLBACK_PREFIX + "r:" + self._mint(location_key, KEEP_ALL))]
+
     def press(self, token: str, location_key: str) -> str | None:
-        """The link id ``token`` stands for, pressed in ``location_key``; None once expired."""
+        """The link id ``token`` stands for (or REVOKE_ALL / KEEP_ALL), pressed
+        in ``location_key``; None once expired."""
         entry = self._tokens.get(token)
         if entry is None or entry.location_key != location_key:
             return None
         if self.clock() - entry.created > quick_menu.MENU_TTL_S:
             del self._tokens[token]
             return None
+        if entry.link_id in (REVOKE_ALL, KEEP_ALL):
+            # One answer per question: every revoke-all button in this chat is spent.
+            for t in [t for t, e in self._tokens.items()
+                      if e.location_key == location_key and e.link_id in (REVOKE_ALL, KEEP_ALL)]:
+                del self._tokens[t]
         return entry.link_id
 
     def _mint(self, location_key: str, link_id: str) -> str:

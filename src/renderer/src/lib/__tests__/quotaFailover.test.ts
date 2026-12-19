@@ -103,6 +103,12 @@ describe('vendor quota semantics and judgeReading', () => {
     expect(rankCandidates(ctx({ agentKey: 'antigravity' }), [cand('b', { reading: fresh('b', [win('session', 20)]) })]).eligible[0].tier).toBe('unknown')
   })
 
+  it('one spent model group is not a spent account for an undeclared vendor', () => {
+    const groups = snap([win('weekly-model', 100), win('session-model', 100), win('weekly-model', 5)])
+    expect(judgeReading(groups, undefined).spent).toEqual([])
+    expect(judgeReading(snap([win('weekly', 100)]), undefined).spent).toHaveLength(1)
+  })
+
   it('non-finite figures are not evidence either way', () => {
     expect(windowRemaining(win('credits', 0, null, { balance: Number.NaN }))).toBeNull()
     expect(windowRemaining(win('credits', 0, null, { balance: Number.POSITIVE_INFINITY }))).toBeNull()

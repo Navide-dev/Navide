@@ -27,9 +27,6 @@ describe('navide.git, Host side', () => {
     'keeps the %s fixture at the pinned version', (dir, id) => {
       // Host tests read the pinned version's manifest (and Git's target schema)
       // from tests/fixtures/<dir>: update them with the pin.
-      // navide-plans: the fixture already declares the 1.4.0 methods and agent
-      // tools Navide 0.2.58 uses, but keeps the pinned 1.2.0 version until
-      // 1.4.0 is published; then raise the pin and this version together.
       const manifest = JSON.parse(read(`tests/fixtures/${dir}/manifest.json`)) as { id: string; version: string }
       expect(manifest.id).toBe(id)
       expect(manifest.version).toBe(OFFICIAL_PLUGIN_VERSIONS[id])

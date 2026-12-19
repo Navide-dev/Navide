@@ -877,7 +877,10 @@ class LiveBridge:
         if snap.get("status") == "rate-limited":
             return True
         for window in snap.get("windows") or []:
-            used = window.get("usedPercent") if isinstance(window, dict) else None
+            # A "-model" window is one model's quota, not the account's.
+            if not isinstance(window, dict) or str(window.get("kind") or "").endswith("-model"):
+                continue
+            used = window.get("usedPercent")
             if isinstance(used, (int, float)) and used >= 100:
                 return True
         return False
