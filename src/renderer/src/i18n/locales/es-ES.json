@@ -14571,6 +14571,11 @@
     "problem-wrong-account": "no está en la cuenta actual",
     "problem-queue-stuck": "los mensajes en cola no entran"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "Continuar automáticamente cuando vuelva la red"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "Revisión de paneles"

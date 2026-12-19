@@ -14571,6 +14571,11 @@
     "problem-wrong-account": "没有换到当前的账号",
     "problem-queue-stuck": "排队的消息发不进去"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "网络恢复后自动接续"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "分格健康检查"

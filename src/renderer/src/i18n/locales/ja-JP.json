@@ -14571,6 +14571,11 @@
     "problem-wrong-account": "現在のアカウントに切り替わっていません",
     "problem-queue-stuck": "待機中のメッセージが送れません"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "ネットワーク復旧後に自動で続ける"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "ペインの健康チェック"

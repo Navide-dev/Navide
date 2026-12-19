@@ -14571,6 +14571,11 @@
     "problem-wrong-account": "not on the current account",
     "problem-queue-stuck": "queued messages are not going in"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "Continue automatically when the network is back"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "Pane health check"

@@ -14571,6 +14571,11 @@
     "problem-wrong-account": "chưa chuyển sang tài khoản hiện tại",
     "problem-queue-stuck": "tin nhắn đang chờ không gửi vào được"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "Tự động tiếp tục khi có mạng trở lại"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "Kiểm tra khung"

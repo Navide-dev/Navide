@@ -1356,6 +1356,7 @@
    "agentTeam.resumeConcurrency": "Giới hạn tiếp tục cùng lúc",
    "agentTeam.quotaResetResume": "Tiếp tục khi hạn mức được khôi phục",
    "agentTeam.paneRescue.auto": "Tự động đưa pane bị dừng trở lại",
+   "agentTeam.networkRecovery.auto": "Tự động tiếp tục khi có mạng trở lại",
    "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở",
    "quota_failover.policy": "Chuyển tài khoản khi hết hạn mức",
    "agentTeam.loopFailoverResume": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",

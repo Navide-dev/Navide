@@ -14571,6 +14571,11 @@
     "problem-wrong-account": "현재 계정으로 바뀌지 않았어요",
     "problem-queue-stuck": "대기 중인 메시지가 들어가지 않아요"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "네트워크가 복구되면 자동으로 이어서 진행"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "창 상태 점검"

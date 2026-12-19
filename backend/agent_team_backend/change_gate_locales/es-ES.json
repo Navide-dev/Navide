@@ -1824,6 +1824,7 @@
    "agentTeam.resumeConcurrency": "Límite de reanudaciones simultáneas",
    "agentTeam.quotaResetResume": "Continuar cuando se restablezca la cuota",
    "agentTeam.paneRescue.auto": "Recuperar automáticamente los paneles detenidos",
+   "agentTeam.networkRecovery.auto": "Continuar automáticamente cuando vuelva la red",
    "channels.share_open_notify": "Avisos de apertura de enlaces compartidos",
    "quota_failover.policy": "Cambio de cuenta cuando se agota la cuota",
    "agentTeam.loopFailoverResume": "Reanudar un loop justo después de cambiar cuando se agota la cuota",

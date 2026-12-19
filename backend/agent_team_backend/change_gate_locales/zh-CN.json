@@ -1356,6 +1356,7 @@
    "agentTeam.resumeConcurrency": "同时恢复上限",
    "agentTeam.quotaResetResume": "额度恢复后自动继续",
    "agentTeam.paneRescue.auto": "自动接回卡住的分格",
+   "agentTeam.networkRecovery.auto": "网络恢复后自动接续",
    "channels.share_open_notify": "分享链接被打开时通知",
    "quota_failover.policy": "额度耗尽时的账号切换",
    "agentTeam.loopFailoverResume": "循环遇到额度耗尽时，切换后立即继续",

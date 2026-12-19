@@ -14571,6 +14571,11 @@
     "problem-wrong-account": "nicht auf dem aktuellen Konto",
     "problem-queue-stuck": "wartende Nachrichten kommen nicht an"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "Automatisch weitermachen, wenn das Netzwerk zurück ist"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "Bereichs-Check"

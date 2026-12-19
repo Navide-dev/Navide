@@ -1356,6 +1356,7 @@
    "agentTeam.resumeConcurrency": "동시 재개 한도",
    "agentTeam.quotaResetResume": "할당량이 회복되면 계속하기",
    "agentTeam.paneRescue.auto": "멈춘 pane 자동 복구",
+   "agentTeam.networkRecovery.auto": "네트워크가 복구되면 자동으로 이어서 진행",
    "channels.share_open_notify": "공유 링크 열람 알림",
    "quota_failover.policy": "할당량 소진 시 계정 전환",
    "agentTeam.loopFailoverResume": "할당량 소진 시 전환 직후 Loop 재개",
