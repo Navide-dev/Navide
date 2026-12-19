@@ -699,10 +699,14 @@ async def _harvest_pending_login_homes(store, vault) -> list[str]:
         profiles = store.list()["profiles"]
     except Exception:  # noqa: BLE001
         return []
+    from .credential_vault import DEFAULT_SLOT_ID
+    from .profiles_store import SUPPORTED_AGENT_KEYS
+
+    # The built-in Default has no record but signs in in its own slot too.
+    slots = [(str(p.get("agentKey") or ""), str(p.get("id") or "")) for p in profiles]
+    slots += [(agent_key, DEFAULT_SLOT_ID) for agent_key in SUPPORTED_AGENT_KEYS]
     harvested_ids: list[str] = []
-    for profile in profiles:
-        agent_key = str(profile.get("agentKey") or "")
-        profile_id = str(profile.get("id") or "")
+    for agent_key, profile_id in slots:
         if not agent_key or not profile_id:
             continue
         try:

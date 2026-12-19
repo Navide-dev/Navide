@@ -1833,6 +1833,50 @@ async def test_terminal_create_login_profile_kimi_grok(
     assert created["env"][env_var] == str(expected)
 
 
+async def test_terminal_create_login_on_builtin_default_is_isolated(
+    store: CliProfilesStore,
+    spawn_stubs: FakeAttribution,
+    real_vault: CredentialVault,
+    login_watch_calls: list[tuple[str, str]],
+) -> None:
+    """Signing in on the built-in Default while another account is active
+    runs in the Default's own folder, like any other account's sign-in: the
+    active account stays active and its login is left alone."""
+    other = store.create(agent_key="claude", name="Second")
+    store.set_default("claude", other["id"])
+
+    session = await _create_login_pane("claude", "__default__")
+
+    created = session.terminals.created[0]  # type: ignore[attr-defined]
+    # Where the Default's one login lives (here the real ~/.claude, which it
+    # owns) — never the active account's own dir.
+    env_set, env_remove = real_vault.claude_spawn_env("__default__", login=True)
+    assert {k: created["env"].get(k) for k in env_set} == env_set
+    assert set(env_remove) <= set(created["env_remove"])
+    assert created["env"].get("CLAUDE_CONFIG_DIR") != str(real_vault.account_dir_path(other["id"]))
+    assert created["metadata"]["login_profile_id"] == "__default__"
+    assert login_watch_calls == [("claude", "__default__")]
+    assert store.list()["defaults"]["claude"] == other["id"]
+
+
+async def test_terminal_create_login_on_builtin_default_codex_uses_its_login_home(
+    store: CliProfilesStore,
+    spawn_stubs: FakeAttribution,
+    real_vault: CredentialVault,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    other = store.create(agent_key="codex", name="Second")
+    store.set_default("codex", other["id"])
+    monkeypatch.setattr(app, "codex_home_manager", FakeCodexHomeManager(tmp_path / "codex-panes"))
+
+    session = await _create_login_pane("codex", "__default__")
+
+    created = session.terminals.created[0]  # type: ignore[attr-defined]
+    assert created["env"]["CODEX_HOME"] == str(real_vault.login_home_path("codex", "__default__"))
+    assert store.list()["defaults"]["codex"] == other["id"]
+
+
 @pytest.mark.parametrize("agent_key,expected", [
     ("claude", "claude auth login"),
     ("codex", "codex login"),

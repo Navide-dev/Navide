@@ -2428,6 +2428,31 @@ async def test_sweep_pending_login_homes_independent_of_poller(tmp_path, monkeyp
     assert reasons == [("login-harvest", [pending["id"]])]
 
 
+async def test_sweep_pending_login_homes_includes_builtin_default(tmp_path, monkeypatch):
+    """A sign-in on the built-in Default (no store record) left pending is
+    harvested by the sweep like any other account's."""
+    store = _isolated_store(tmp_path)
+    vault = _RecordingVault(root=tmp_path / "slots")
+    vault.login_home_path("codex", "__default__").mkdir(parents=True)
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: store)
+    monkeypatch.setattr(us, "_get_credential_vault", lambda: vault)
+    reasons: list[tuple[str, list[str] | None]] = []
+
+    async def record_changed(
+        reason: str, harvested_profile_ids: list[str] | None = None
+    ) -> None:
+        reasons.append((reason, harvested_profile_ids))
+
+    from agent_team_backend import ws_handlers
+
+    monkeypatch.setattr(ws_handlers, "_broadcast_profiles_changed", record_changed)
+
+    await us.sweep_pending_login_homes()
+
+    assert vault.login_harvested == [("codex", "__default__")]
+    assert reasons == [("login-harvest", ["__default__"])]
+
+
 async def test_sweep_pending_login_homes_skips_running_login_pane(
     tmp_path, monkeypatch
 ):

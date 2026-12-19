@@ -10410,11 +10410,13 @@ async def _terminal_create_impl(
     stores = getattr(app.credential_vault, "stores", None)
     managed_path = stores is not None and stores.enabled(agent_key)
     if login_profile_id:
-        profile = app.cli_profiles_store.get(login_profile_id)
+        # The built-in Default has no store record; its sign-in runs in its
+        # own slot like any other account's, leaving the active one alone.
+        is_default_slot = login_profile_id == DEFAULT_SLOT_ID
+        profile = None if is_default_slot else app.cli_profiles_store.get(login_profile_id)
         if (
             agent_key not in PROFILE_AGENT_KEYS
-            or profile is None
-            or profile.get("agentKey") != agent_key
+            or (not is_default_slot and (profile is None or profile.get("agentKey") != agent_key))
         ):
             await session.send_json(
                 make_error(
