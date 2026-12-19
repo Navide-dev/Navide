@@ -61,6 +61,13 @@ enum LaunchOptions {
     static let cloudScreen = defaults.string(forKey: "NavideCloudScreen")
     /// `-NavideNeedsAnotherComputer YES` shows the widgets as waiting for another computer to be paired.
     static let needsAnotherComputer = defaults.bool(forKey: "NavideNeedsAnotherComputer")
+    /// `-NavideUnknownComputerWidgets "<widget id>=<deviceId>,…"` shows those widgets as signed by a computer not paired.
+    static let unknownComputerWidgets = defaults.string(forKey: "NavideUnknownComputerWidgets").map { list in
+        Dictionary(list.split(separator: ",").compactMap { pair -> (String, String)? in
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            return parts.count == 2 ? (parts[0], parts[1]) : nil
+        }, uniquingKeysWith: { a, _ in a })
+    }
     /// `-NavideWidgetNoKey YES` shows the widgets as having nothing from this account yet.
     static let widgetNoKey = defaults.bool(forKey: "NavideWidgetNoKey")
     /// `-NavideWidgetRoom "<widgets used> <widgets limit> <storage used> <storage limit> [<full>…]"`.

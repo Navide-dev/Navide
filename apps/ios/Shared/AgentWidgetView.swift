@@ -12,12 +12,16 @@ struct AgentWidgetView: View {
     var resync = false
     /// Every computer this phone paired with left the account: pair with another one.
     var anotherComputer = false
+    /// Signed by a computer this phone has not paired with: pair with it.
+    var unknownComputer = false
 
     var body: some View {
         if anotherComputer {
             stateNotice(WL("agent_anotherComputer_title"), WL("agent_anotherComputer_body"), icon: "exclamationmark.triangle")
         } else if resync {
             stateNotice(WL("agent_resync_title"), WL("agent_resync_body"), icon: "arrow.triangle.2.circlepath")
+        } else if unknownComputer {
+            stateNotice(WL("agent_unknownComputerTitle"), WL("agent_unknownComputerBody"), icon: "exclamationmark.triangle")
         } else {
             face
         }

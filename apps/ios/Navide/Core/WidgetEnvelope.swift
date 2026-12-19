@@ -146,7 +146,7 @@ struct OpenedWidgetEnvelope: Equatable {
 enum WidgetEnvelopeCheck: Equatable {
     case opened(OpenedWidgetEnvelope)
     /// Signed by a computer this phone has not paired with (nor a rotation certified).
-    case unknownComputer(String)
+    case unknownComputer(by: String, id: String)
     case rejected
 }
 
@@ -179,7 +179,7 @@ func openWidgetEnvelope(_ e: WidgetEnvelope, key: WidgetContentKey, ke: Int64, d
     if by.hasPrefix("phone:") {
         return e.kind == "removed" ? .opened(OpenedWidgetEnvelope(id: id, kind: e.kind, body: body, by: by, agent: agent)) : .rejected
     }
-    guard let signer = desktops.first(where: { $0.deviceId == by })?.signingKey ?? certified[by] else { return .unknownComputer(by) }
+    guard let signer = desktops.first(where: { $0.deviceId == by })?.signingKey ?? certified[by] else { return .unknownComputer(by: by, id: id) }
     guard verifySignature(publicKey: signer, message: widgetSignedMessage(by: by, wid: e.wid, ke: e.ke, kind: e.kind, rev: e.rev, body: body, agent: agent),
                           signature: sig) else { return .rejected }
     return .opened(OpenedWidgetEnvelope(id: id, kind: e.kind, body: body, by: by, agent: agent))
@@ -319,8 +319,8 @@ final class AgentWidgetSync {
     private var fetch: (reqId: String, ke: Int64)?
     /// Removals refused with `rotating`, by reqId, and when.
     private var refusedRotating: [String: Int64] = [:]
-    /// Widgets signed by a computer this phone has not paired with, by computer.
-    private(set) var unknownComputers: Set<String> = []
+    /// The computers that signed widgets this phone has not paired with (kept in the store).
+    var unknownComputers: Set<String> { Set(store.unknownComputers()) }
     /// The store's limits as the relay last said; nil before it has.
     private(set) var quota: AgentWidgetQuota?
     /// Each limit still full, with the room left when the relay said so (nil: no quota known then).
@@ -391,6 +391,7 @@ final class AgentWidgetSync {
         for w in HeldAgentWidget.all(store) { store.remove(w.id) }
         store.saveKVValues([:])
         store.saveNeedsAnotherComputer(true)
+        store.saveUnknownComputerWidgets([:])
         save()
         changed()
     }
@@ -399,6 +400,7 @@ final class AgentWidgetSync {
     /// phone catches up from scratch, kept across reconnects until answered. Nothing without K
     /// (taking K starts from the beginning anyway).
     func resetSync() -> [JSONObject] {
+        forgetPairedComputers()
         guard key != nil else { return [] }
         state.resetNext = true
         save()
@@ -408,6 +410,7 @@ final class AgentWidgetSync {
 
     /// After `mobile.ready`: ask a paired computer for K, or catch up, and send removals again.
     func start() -> [JSONObject] {
+        forgetPairedComputers()
         // A request or fetch the last connection never answered blocks nothing on this one.
         keyRequest = nil
         fetch = nil
@@ -680,8 +683,24 @@ final class AgentWidgetSync {
         guard e.rev > newest, e.rev <= now() + widgetRevAhead else { return }
         switch openWidgetEnvelope(e, key: key, ke: ke, desktops: desktops(), certified: held?.certified ?? [:]) {
         case .rejected: return
-        case .unknownComputer(let by): unknownComputers.insert(by); return
+        case .unknownComputer(let by, let id):
+            // Nothing checked this envelope: it never puts the prompt over a widget the phone has
+            // verified, and adds at most as many as the account holds. A removal only ends one.
+            var unknown = store.unknownComputerWidgets()
+            if e.kind == "removed" {
+                guard unknown.removeValue(forKey: id) != nil else { return }
+            } else if unknown[id] != nil {
+                unknown[id] = by
+            } else {
+                guard newest < 0, store.load(id) == nil, unknown.count < AgentWidgetLimits.unknownComputerWidgets else { return }
+                unknown[id] = by
+            }
+            store.saveUnknownComputerWidgets(unknown)
+            return
         case .opened(let w):
+            // A signer this phone trusts settled this widget: it needs no pairing any more.
+            var unknown = store.unknownComputerWidgets()
+            if unknown.removeValue(forKey: w.id) != nil { store.saveUnknownComputerWidgets(unknown) }
             switch w.kind {
             case "def":
                 guard store.save(Data(w.body.utf8), meta: AgentWidgetMeta(by: w.by, agent: w.agent.isEmpty ? nil : w.agent, updatedAt: e.rev)) else { return }
@@ -699,6 +718,17 @@ final class AgentWidgetSync {
             state.ids[e.wid] = w.id
             state.revs["\(e.wid)/\(e.kind)"] = e.rev
         }
+    }
+
+    /// A computer paired (or certified) since: what it signed is fetched again by the catch-up from
+    /// scratch, so its widgets no longer ask to be paired.
+    private func forgetPairedComputers() {
+        let trusted = Set(desktops().map(\.deviceId)).union((held?.certified ?? [:]).keys)
+        let unknown = store.unknownComputerWidgets()
+        let kept = unknown.filter { !trusted.contains($0.value) }
+        guard kept.count != unknown.count else { return }
+        store.saveUnknownComputerWidgets(kept)
+        changed()
     }
 
     /// Opens the values the held widgets read and writes them by key for the widgets.

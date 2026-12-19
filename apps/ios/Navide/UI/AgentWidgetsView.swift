@@ -80,6 +80,12 @@ func agentWidgetsRoom(_ quota: AgentWidgetQuota?, needsAnotherComputer: Bool) ->
     needsAnotherComputer ? nil : quota
 }
 
+/// The computers whose widgets wait for them to be paired, one card each; none while every
+/// computer this phone paired with is gone (that card already says to pair another).
+func agentWidgetsUnpairedComputers(_ store: AgentWidgetStore) -> [String] {
+    store.needsAnotherComputer() ? [] : store.unknownComputers()
+}
+
 /// Settings → Agent widgets: every widget agents made, by title, removable.
 struct AgentWidgetsView: View {
     @Environment(AppModel.self) private var model
@@ -150,7 +156,8 @@ struct AgentWidgetsView: View {
             }
             Section {
                 // The card above already says why there are none.
-                if held.isEmpty, !AgentWidgetStore().needsAnotherComputer(), model.widgetStatus != .noKeyFromAccount {
+                if held.isEmpty, !AgentWidgetStore().needsAnotherComputer(), model.widgetStatus != .noKeyFromAccount,
+                   agentWidgetsUnpairedComputers(AgentWidgetStore()).isEmpty {
                     Text(L("agentWidgets_empty")).foregroundStyle(.secondary)
                 }
                 ForEach(held) { w in
@@ -178,6 +185,22 @@ struct AgentWidgetsView: View {
             } footer: {
                 if agentWidgetsRoom(model.widgetQuota, needsAnotherComputer: AgentWidgetStore().needsAnotherComputer())?.known != true {
                     Text(L("agentWidgets_footer"))
+                }
+            }
+            // One card for each computer whose widgets wait for it to be paired.
+            ForEach(agentWidgetsUnpairedComputers(AgentWidgetStore()), id: \.self) { _ in
+                Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(NavideColor.attention)
+                        Text(L("agentWidgets_unknownComputer")).font(.headline).multilineTextAlignment(.center)
+                        Button { pairAnother() } label: { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .tint(NavideColor.accent)
+                            .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
                 }
             }
             if let q = agentWidgetsRoom(model.widgetQuota, needsAnotherComputer: AgentWidgetStore().needsAnotherComputer()), q.known {

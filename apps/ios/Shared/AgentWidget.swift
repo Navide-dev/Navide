@@ -152,6 +152,8 @@ enum AgentWidgetLimits {
     static let timelineBytes = 32 * 1024
     static let timelineEntries = 24
     static let nodesPerLayout = 50
+    /// The account's widget limit, and so the most widgets kept as waiting for a computer to be paired.
+    static let unknownComputerWidgets = 50
     static let depth = 6
     static let string = 200
     static let title = 40
@@ -372,6 +374,7 @@ struct AgentWidgetStore {
     private var kvFile: URL? { directory?.appendingPathComponent("kv-values.json") }
     private var resyncFile: URL? { directory?.appendingPathComponent("resync-since") }
     private var anotherComputerFile: URL? { directory?.appendingPathComponent("needs-another-computer") }
+    private var unknownComputersFile: URL? { directory?.appendingPathComponent("unknown-computers.json") }
 
     /// Every widget held, in title order, with how each parsed.
     func all() -> [AgentWidgetParse] {
@@ -426,6 +429,22 @@ struct AgentWidgetStore {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? Data().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+
+    /// Widgets signed by a computer this phone has not paired with: the deviceId that signed each, by widget id.
+    func unknownComputerWidgets() -> [String: String] {
+        guard let url = unknownComputersFile, let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }
+
+    func saveUnknownComputerWidgets(_ widgets: [String: String]) {
+        guard let directory, let url = unknownComputersFile else { return }
+        guard !widgets.isEmpty, let data = try? JSONEncoder().encode(widgets) else { try? FileManager.default.removeItem(at: url); return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// The computers that signed widgets this phone has not paired with, once each, in order.
+    func unknownComputers() -> [String] { Array(Set(unknownComputerWidgets().values)).sorted() }
 
     /// When the widgets start saying they need to sync again; nil when they need not.
     func resyncFrom() -> Date? {

@@ -162,6 +162,20 @@ final class AgentWidgetTests: XCTestCase {
         XCTAssertEqual(agentWidgetsRoom(full, needsAnotherComputer: false)?.storageFull, true)
     }
 
+    /// One card for each computer whose widgets wait for it, none while the phone needs another computer.
+    func testEachComputerNotPairedGetsOneCard() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-widgets-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AgentWidgetStore(directory: dir)
+        XCTAssertEqual(agentWidgetsUnpairedComputers(store), [])
+        store.saveUnknownComputerWidgets(["build-status": "dev-9", "deploys": "dev-9", "backups": "dev-8"])
+        XCTAssertEqual(agentWidgetsUnpairedComputers(store), ["dev-8", "dev-9"])
+        store.saveNeedsAnotherComputer(true)
+        XCTAssertEqual(agentWidgetsUnpairedComputers(store), [])
+        store.saveUnknownComputerWidgets([:])
+        XCTAssertTrue(store.unknownComputerWidgets().isEmpty)
+    }
+
     func testPairAnotherComputerOpensPairingOnTopOfTheWidgetsPage() {
         XCTAssertEqual(pairingAnother(from: [.agentWidgets]), [.agentWidgets, .pairAnother])
         // Pressed twice: still one pairing page.
