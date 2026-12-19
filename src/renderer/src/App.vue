@@ -271,8 +271,8 @@ import { reportErrorToasts, toastForPane } from './lib/errorToastLedger'
 import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnostics'
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
-import { paneStuckSince } from './lib/paneStuck'
-import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueTellDue, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
+import { paneStuckSince, turnOpen } from './lib/paneStuck'
+import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueTellDue, rescueFailureKey, reuseRescueProbe, screenNamesFailure, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -5409,8 +5409,12 @@ function pollStuckPanes(): void {
       const lastActive = paneLastActiveAt.get(pane.id) ?? 0
       const since = status === 'running' || status === 'idle'
         ? paneStuckSince({
-          turnInFlight: isTurnInFlight(lastActive, paneTurnCompleteAt.get(pane.id) ?? 0, now, {
-            inferEndFromSilence: VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+          // Not isTurnInFlight: its two-minute fuse ends every turn long
+          // before one could read as stuck.
+          turnInFlight: turnOpen({
+            trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+            lastActiveAt: lastActive,
+            lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
           }),
           lastLogActivityAt: lastActive,
           lastOutputAt: Number(ref?.lastActivityAt ?? 0),
@@ -12051,6 +12055,8 @@ const rescueHandedMessages = new Set<string>()
 const rescueInFlight = new Set<string>()
 /** Bottom lines read for the exit banner, a report, or a running shell. */
 const RESCUE_DONE_SCREEN_LINES = 40
+/** Bottom lines read for a quota, login or network failure (screenNamesFailure). */
+const RESCUE_FAILURE_SCREEN_LINES = 12
 
 function paneRescueName(pane: ActivePane): string {
   return pane.customName || pane.autoName || (pane.messagingName as string | undefined) || pane.agentLabel
@@ -12081,6 +12087,8 @@ interface PaneLife {
   userEnded: boolean
   /** How long its PTY has printed nothing, by the backend; null when not read. */
   ptyQuietMs: number | null
+  /** Its CLI's process tree used next to no CPU, by the backend; false when not read. */
+  cpuQuiet: boolean
 }
 
 /** What is left behind a pane: Claude Code's exit banner is the last thing
@@ -12092,7 +12100,7 @@ interface PaneLife {
 async function paneLife(pane: ActivePane, fresh = false): Promise<PaneLife> {
   const ref = paneRefs[pane.id]
   const tail = (ref?.readScreenTail?.(RESCUE_DONE_SCREEN_LINES) as string | undefined) ?? ''
-  const onScreen = { gone: false, liveWork: screenShowsLiveShells(tail), userEnded: rescueUserEnded.has(pane.id), ptyQuietMs: null }
+  const onScreen = { gone: false, liveWork: screenShowsLiveShells(tail), userEnded: rescueUserEnded.has(pane.id), ptyQuietMs: null, cpuQuiet: false }
   if (!ref?.sessionId) return onScreen
   const banner = screenShowsCliExited(tail)
   const raw = ref.status as string | undefined
@@ -12121,7 +12129,7 @@ async function paneLife(pane: ActivePane, fresh = false): Promise<PaneLife> {
     rescueUserEnded.add(pane.id)
   }
   const idle = probe?.output_idle_s
-  return { gone, liveWork: workUnderPane(probe, tail), userEnded: rescueUserEnded.has(pane.id), ptyQuietMs: typeof idle === 'number' ? idle * 1000 : null }
+  return { gone, liveWork: workUnderPane(probe, tail), userEnded: rescueUserEnded.has(pane.id), ptyQuietMs: typeof idle === 'number' ? idle * 1000 : null, cpuQuiet: probe?.cpu_quiet === true }
 }
 
 function paneRescueInput(pane: ActivePane, life: PaneLife, opts: { keep?: boolean } = {}): RescueInput {
@@ -12153,6 +12161,9 @@ function paneRescueInput(pane: ActivePane, life: PaneLife, opts: { keep?: boolea
     taskDone: !opts.keep && !pane.loopActive && screenSaysWorkDone(tail),
     queuedWaitMs: oldest === null ? null : Date.now() - Math.max(oldest, rescueWindowStallAt),
     ptyQuietMs: life.ptyQuietMs,
+    cpuQuiet: life.cpuQuiet,
+    userKeyAgoMs: ref?.lastUserKeyAt ? Date.now() - Number(ref.lastUserKeyAt) : null,
+    failureOnScreen: screenNamesFailure(screenKey, (ref?.readScreenTail?.(RESCUE_FAILURE_SCREEN_LINES) as string | undefined) ?? ''),
   }
 }
 

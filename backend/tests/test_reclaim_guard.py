@@ -960,3 +960,57 @@ def test_probe_pane_says_how_long_the_pty_has_been_quiet() -> None:
 
     assert rg.probe_pane("p-mac", Timed({"p-mac": 100}), process_tree=FakeTree(MAC))["output_idle_s"] == 12.5
     assert rg.probe_pane("p-mac", FakeTerminals({"p-mac": 100}), process_tree=FakeTree(MAC))["output_idle_s"] is None
+
+
+def cpu_quiet_rounds(cpu: FakeCpu, clock: FakeClock, steps: list[float]) -> list[bool]:
+    """`cpu_quiet` of a probe after each step (seconds), sharing one TreeCpu."""
+    rows, root, _shell = IDLE_SHELL["macos"]
+    tree_cpu = rg.TreeCpu(clock=clock)
+    history = rg.ShellCpuHistory(clock=clock)
+    out = []
+    for step in steps:
+        clock.now += step
+        out.append(rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history, tree_cpu=tree_cpu)["cpu_quiet"])
+    return out
+
+
+def test_a_cli_tree_at_rest_reads_quiet_from_its_second_reading() -> None:
+    cpu = FakeCpu({500: (1.0, 2.0), 501: (1.0, 30.0), 502: (1.0, 0.5)})
+    assert cpu_quiet_rounds(cpu, FakeClock(), [0, 60, 60]) == [False, True, True]
+
+
+def test_a_cli_still_thinking_is_not_quiet() -> None:
+    cpu = FakeCpu({500: (1.0, 2.0), 501: (1.0, 30.0), 502: (1.0, 0.5)})
+    clock = FakeClock()
+    tree_cpu = rg.TreeCpu(clock=clock)
+    assert tree_cpu.quiet(501, cpu) is False
+    clock.now += 60
+    cpu.readings[501] = (1.0, 30.0 + 60 * rg.ACTIVE_CPU_SHARE)
+    assert tree_cpu.quiet(501, cpu) is False
+    clock.now += 60
+    cpu.readings[501] = (1.0, 30.0 + 60 * rg.ACTIVE_CPU_SHARE + 0.1)
+    assert tree_cpu.quiet(501, cpu) is True
+
+
+def test_an_unreadable_process_or_a_reading_too_old_is_not_quiet() -> None:
+    cpu = FakeCpu({500: (1.0, 2.0), 501: (1.0, 30.0)})
+    assert cpu_quiet_rounds(cpu, FakeClock(), [0, 60]) == [False, False]
+    full = FakeCpu({500: (1.0, 2.0), 501: (1.0, 30.0), 502: (1.0, 0.5)})
+    assert cpu_quiet_rounds(full, FakeClock(), [0, rg.STALE_READING_S + 1, 60]) == [False, False, True]
+
+
+def test_a_reading_asked_again_too_soon_repeats_the_last_answer() -> None:
+    cpu = FakeCpu({500: (1.0, 2.0), 501: (1.0, 30.0), 502: (1.0, 0.5)})
+    assert cpu_quiet_rounds(cpu, FakeClock(), [0, 1, 60, 1]) == [False, False, True, True]
+
+
+def test_a_recycled_pid_starts_over_as_not_quiet() -> None:
+    clock = FakeClock()
+    tree_cpu = rg.TreeCpu(clock=clock)
+    cpu = FakeCpu({501: (1.0, 30.0)})
+    tree_cpu.quiet(501, cpu)
+    clock.now += 60
+    assert tree_cpu.quiet(501, cpu) is True
+    cpu.readings[501] = (2.0, 0.0)
+    clock.now += 60
+    assert tree_cpu.quiet(501, cpu) is False

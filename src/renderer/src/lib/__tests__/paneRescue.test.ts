@@ -20,6 +20,7 @@ import {
   windowStalled,
   reuseRescueProbe,
   rescueFailureKey,
+  screenNamesFailure,
   type RescueInput,
 } from '../paneRescue'
 
@@ -46,6 +47,10 @@ const healthy: RescueInput = {
 
 /** The backend saw the PTY print nothing for the whole hang. */
 const QUIET = 20 * 60_000
+
+/** A turn quiet past the threshold with every sign of a hang: PTY silent, CLI
+ *  tree at rest, the user away. */
+const stillHung: Partial<RescueInput> = { status: 'running', hungSince: 1, ptyQuietMs: QUIET, cpuQuiet: true, userKeyAgoMs: null }
 
 describe('diagnosePane', () => {
   it('finds nothing on a healthy pane', () => {
@@ -108,8 +113,8 @@ describe('diagnosePane', () => {
   })
 
   it('reopens a pane busy with no sign of life, and leaves one whose commands still run', () => {
-    expect(diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: QUIET }).remedies).toEqual(['reopen'])
-    const live = diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: QUIET, liveWork: true })
+    expect(diagnosePane({ ...healthy, ...stillHung }).remedies).toEqual(['reopen'])
+    const live = diagnosePane({ ...healthy, ...stillHung, liveWork: true })
     expect(live.remedies).toEqual([])
     expect(live.needsUser).toEqual([])
     expect(live.waiting).toEqual(['hung-busy'])
@@ -220,7 +225,7 @@ describe('workUnderPane', () => {
     ['a dev server started after the CLI ended', ['node node_modules/.bin/vite --port 5173']],
   ])('holds the pane while %s runs', (_label, work) => {
     expect(workUnderPane(probe(work), '')).toBe(true)
-    const hung = diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: QUIET, liveWork: workUnderPane(probe(work), '') })
+    const hung = diagnosePane({ ...healthy, ...stillHung, liveWork: workUnderPane(probe(work), '') })
     expect(hung.remedies).not.toContain('reopen')
     const ended = diagnosePane({ ...healthy, status: 'exited', hasPty: false, liveWork: workUnderPane(probe(work), '') })
     expect(ended.remedies).not.toContain('reopen')
@@ -361,6 +366,53 @@ describe('telling a stalled window from a stopped pane', () => {
 
   it('never reopens one whose quiet time the backend could not say', () => {
     expect(diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: null }).remedies).toEqual([])
+  })
+
+  describe('a hung turn is reopened only when the pane is really still', () => {
+    it('never reopens one whose CLI tree still uses CPU, or whose CPU was not read', () => {
+      for (const cpuQuiet of [false, undefined]) {
+        const d = diagnosePane({ ...healthy, ...stillHung, cpuQuiet })
+        expect(d.problems).toEqual(['hung-busy'])
+        expect(d.remedies).toEqual([])
+        expect(d.waiting).toEqual(['hung-busy'])
+      }
+    })
+
+    it('never reopens one the user typed into lately', () => {
+      expect(diagnosePane({ ...healthy, ...stillHung, userKeyAgoMs: 60_000 }).remedies).toEqual([])
+      expect(diagnosePane({ ...healthy, ...stillHung, userKeyAgoMs: QUIET - 1 }).remedies).toEqual([])
+      expect(diagnosePane({ ...healthy, ...stillHung, userKeyAgoMs: QUIET }).remedies).toEqual(['reopen'])
+    })
+
+    it('never reopens one waiting on a question', () => {
+      const d = diagnosePane({ ...healthy, ...stillHung, status: 'awaiting' })
+      expect(d.remedies).toEqual([])
+      expect(d.waiting).toEqual(['hung-busy'])
+    })
+
+    it.each([
+      ['out of quota', { quotaOut: true }],
+      ['on the stale usage-limit menu', { staleLimitMenu: true }],
+      ['signed out', { loginExpired: true }],
+      ['showing a network or quota failure', { failureOnScreen: true }],
+    ])('does not count a pane %s as hung', (_label, cause) => {
+      const d = diagnosePane({ ...healthy, ...stillHung, ...cause })
+      expect(d.problems).not.toContain('hung-busy')
+      expect(d.remedies).not.toContain('reopen')
+    })
+
+    it('reads quota, rate-limit, login, billing and network failures off the bottom of the screen', () => {
+      expect(screenNamesFailure('claude', 'API Error: Connection error. (ECONNRESET)')).toBe(true)
+      expect(screenNamesFailure('claude', 'API Error: 401 authentication_error · Please run /login')).toBe(true)
+      expect(screenNamesFailure('codex', 'stream error: 429 Too Many Requests; retry-after 30')).toBe(true)
+      expect(screenNamesFailure('claude', '⏺ Reading src/App.vue\n> ')).toBe(false)
+    })
+
+    it('is reopened at most RESCUE_MAX_ATTEMPTS times in RESCUE_WINDOW_MS', () => {
+      expect(RESCUE_MAX_ATTEMPTS).toBeLessThanOrEqual(2)
+      expect(RESCUE_WINDOW_MS).toBeGreaterThanOrEqual(30 * 60_000)
+      expect(rescueAllowed([0, 60_000], 120_000)).toBe(false)
+    })
   })
 
   it('still reopens an exited CLI whatever its PTY clock says', () => {

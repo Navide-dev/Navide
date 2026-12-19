@@ -24,6 +24,21 @@ describe('App.vue — stuck panes are flagged and recorded', () => {
     expect(body).toContain('pane.stuckSince = null')
   })
 
+  it('reads the turn as open with turnOpen, not the fused isTurnInFlight, ending it at an interrupt too', () => {
+    expect(body).toMatch(/turnInFlight: turnOpen\(\{/)
+    expect(body).not.toContain('isTurnInFlight(')
+    expect(body).toMatch(/lastTurnEndAt: Math\.max\(paneTurnCompleteAt\.get\(pane\.id\) \?\? 0, paneTurnInterruptedAt\.get\(pane\.id\) \?\? 0\)/)
+  })
+
+  it('hands the rescue the CPU, typing and failure readings that hold a reopen back', () => {
+    const at = app.indexOf('function paneRescueInput(')
+    const input = app.slice(at, app.indexOf('\n}\n', at))
+    expect(input).toContain('cpuQuiet: life.cpuQuiet')
+    expect(input).toMatch(/userKeyAgoMs: ref\?\.lastUserKeyAt \?/)
+    expect(input).toMatch(/failureOnScreen: screenNamesFailure\(screenKey,/)
+    expect(app).toContain("cpuQuiet: probe?.cpu_quiet === true")
+  })
+
   it('passes the state to the pane title bar', () => {
     expect(app).toContain(':stuck-since="p.stuckSince ?? null"')
   })

@@ -422,6 +422,9 @@ export interface ReclaimProbe {
   no_session?: boolean
   /** Seconds since its PTY last printed, by the backend's clock. */
   output_idle_s?: number | null
+  /** Every process in the pane's CLI tree used under one percent of a core
+   *  since its last reading; false when busy, first seen or unreadable. */
+  cpu_quiet?: boolean
 }
 
 /** Lines of the screen's bottom read for the shell hint below. */

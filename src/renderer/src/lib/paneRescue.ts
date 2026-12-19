@@ -14,6 +14,7 @@ import { fenceExternalContent } from './agentMessaging'
 import { matchAwaitingInput } from './cliAwaitingInput'
 import { liveWorkHold, type ReclaimProbe } from './idleReclaim'
 import { PANE_STUCK_AFTER_MS } from './paneStuck'
+import { classifyFailure, type FailureCause } from './quotaFailover'
 import { paneProblems, remediesFor, type PaneCheckInput, type PaneProblem, type PaneRemedy } from './paneRecoveryCheck'
 
 export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota' | 'resume-menu'
@@ -46,6 +47,17 @@ export interface RescueInput extends PaneCheckInput {
   /** How long its PTY has printed nothing, by the backend's clock (the
    *  window's stops while it is not taking output); null when unknown. */
   ptyQuietMs: number | null
+  /** The backend's reading of the pane's CLI process tree: every process in
+   *  it used under one percent of a core since its last reading (reclaim_guard
+   *  TreeCpu). Absent or false: busy or not known, so a hung turn is not
+   *  reopened. */
+  cpuQuiet?: boolean
+  /** How long ago the user last typed into the pane; null when never. */
+  userKeyAgoMs?: number | null
+  /** The bottom of its screen names a quota, rate-limit, login, billing or
+   *  network failure (quotaFailover classifyFailure): that is why it stopped,
+   *  not a hang. */
+  failureOnScreen?: boolean
 }
 
 /** A queue whose head has waited this long, with the pane not mid-turn, is
@@ -103,15 +115,22 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
       problems.push('resume-menu')
       needsUser.push('resume-menu')
     }
+    // A quota, login or network failure is why such a pane stopped; it is
+    // told as that, never reopened as a hang.
+    const otherCause = input.quotaOut || input.staleLimitMenu || input.loginExpired || !!input.failureOnScreen
     // A turn quiet this long may be a long command that prints nothing (a
     // queued test run, a build, a release script): only an empty process
     // tree makes it a hang.
-    if (input.hungSince !== null) {
+    if (input.hungSince !== null && !otherCause) {
       problems.push('hung-busy')
       // Only the backend can say the CLI really went quiet: a window that is
-      // not taking output sees every pane go quiet. Unknown is not quiet.
+      // not taking output sees every pane go quiet. Unknown is not quiet. A CLI
+      // still using CPU is thinking, a question on screen waits for the user,
+      // and a pane the user typed into lately is theirs.
       const ptyQuiet = input.ptyQuietMs !== null && input.ptyQuietMs >= PANE_STUCK_AFTER_MS
-      if (!ptyQuiet) settling.push('hung-busy')
+      const userIdle = input.userKeyAgoMs == null || input.userKeyAgoMs >= PANE_STUCK_AFTER_MS
+      const still = ptyQuiet && input.cpuQuiet === true && userIdle && input.status !== 'awaiting'
+      if (!still) settling.push('hung-busy')
       else if (!input.liveWork && !remedies.includes('reopen')) remedies.push('reopen')
     }
   }
@@ -125,6 +144,16 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
     return { problems, remedies: [], needsUser: [], waiting, suggestClose: true, held: false }
   }
   return { problems, remedies, needsUser, waiting, suggestClose: false, held }
+}
+
+/** Failures that stop a turn for a reason of their own (see failureOnScreen). */
+const STOPPING_FAILURES: ReadonlySet<FailureCause> = new Set(['quota-exhausted', 'rate-limited', 'auth', 'payment', 'network'])
+
+/** The bottom of a pane's screen names a quota, rate-limit, login, billing or
+ *  network failure. Read from a few lines only: higher up, the transcript
+ *  quotes and discusses such sentences. */
+export function screenNamesFailure(agentKey: string, tail: string): boolean {
+  return STOPPING_FAILURES.has(classifyFailure({ agentKey, text: tail }).cause)
 }
 
 /** A message that was meant for a stopped pane and did not go in. */

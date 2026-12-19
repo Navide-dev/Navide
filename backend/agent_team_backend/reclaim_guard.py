@@ -261,6 +261,46 @@ class ShellCpuHistory:
 HISTORY = ShellCpuHistory()
 
 
+class TreeCpu:
+    """Whether each process of a pane's CLI tree is at rest, for a rescue
+    that would restart a turn gone quiet (``cpu_quiet``). Kept apart from
+    ``HISTORY``, whose shell readings move on their own schedule.
+
+    A process is quiet when it used under ``ACTIVE_CPU_SHARE`` of a core
+    between two readings ``MIN_SAMPLE_GAP_S`` to ``STALE_READING_S`` apart.
+    First seen, unreadable or a gap too old to judge by: not quiet. A reading
+    asked again too soon repeats the last answer, so a rescue's fresh probe
+    right after the watch's does not read as busy."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._seen: dict[tuple[int, float], tuple[float, float, bool]] = {}
+        self._lock = threading.Lock()
+
+    def quiet(self, pid: int, cpu_of: CpuOf) -> bool:
+        reading = cpu_of(pid)
+        if reading is None:
+            return False
+        created, cpu = reading
+        now = self._clock()
+        with self._lock:
+            prev = self._seen.get((pid, created))
+            if prev is not None and now - prev[1] < MIN_SAMPLE_GAP_S:
+                return prev[2]
+            elapsed = now - prev[1] if prev is not None else 0.0
+            verdict = prev is not None and elapsed <= STALE_READING_S and (cpu - prev[0]) / elapsed < ACTIVE_CPU_SHARE
+            self._seen[(pid, created)] = (cpu, now, verdict)
+            return verdict
+
+    def forget_missing(self, live_pids: Any) -> None:
+        with self._lock:
+            for key in [k for k in self._seen if k[0] not in live_pids]:
+                del self._seen[key]
+
+
+TREE_CPU = TreeCpu()
+
+
 class WorkHistory:
     """The work each pane's last probe found, as (pid, start time), so work
     that has since left the tree is still known for as long as it runs."""
@@ -480,6 +520,7 @@ def probe(
     root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
     pane_key: str = "", work_history: WorkHistory | None = None, io_of: IoOf = read_io,
+    tree_cpu: TreeCpu | None = None,
 ) -> dict[str, Any]:
     """What the pane whose CLI trees start at ``root_pids`` is running.
 
@@ -494,8 +535,10 @@ def probe(
     reach are listed as alive. With ``pane_key``, ``work_history`` keeps this
     round's work for the next, which counts any of it still alive outside the
     tree and still using at least ``ACTIVE_CPU_SHARE`` of a core, known
-    daemons left out."""
+    daemons left out. ``cpu_quiet``: every process of the trees is at rest
+    (``tree_cpu``, default ``TREE_CPU``)."""
     history = history or HISTORY
+    tree_cpu = tree_cpu or TREE_CPU
     tree = process_tree or osplat.process_tree
     if snap is None:
         snap = tree.snapshot()
@@ -545,8 +588,13 @@ def probe(
         work_history.remember(pane_key, work + known, snap)
     work = list(dict.fromkeys(work))
     alive = list(dict.fromkeys(alive))
+    tree_cpu.forget_missing(snap)
+    # Every process is read, not stopped at the first busy one: each needs a
+    # reading for the next round to compare with.
+    cpu_quiet = all([tree_cpu.quiet(pid, cpu_of) for pid in sorted(in_tree)])
     return {
         "probe_ok": True,
+        "cpu_quiet": cpu_quiet,
         "work": _describe(work, command_of),
         "alive": _describe(alive, command_of),
         "work_count": len(work),
