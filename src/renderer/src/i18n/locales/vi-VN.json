@@ -1651,6 +1651,7 @@
         "agents": "Pane của agent",
         "agentMessages": "Tin nhắn giữa các agent",
         "agentNotify": "Thông báo cho agent",
+        "agentConfirm": "Xác nhận thao tác",
         "gitAccounts": "Tài khoản Git",
         "share": "Chia sẻ lên Navide Cloud",
         "secrets": "Bí mật của plugin Navide"
@@ -12593,6 +12594,7 @@
       "agents": "Xem các pane agent trong dự án này, pane nào đã mở pane nào, nhật ký gửi tin nhắn (không có nội dung) và danh sách phiên (không có nội dung hội thoại)",
       "agentMessages": "Đọc toàn văn tin nhắn giữa các agent trong dự án này; nội dung có thể chứa mã, nội dung tệp hoặc bí mật",
       "agentNotify": "Có thể gửi thông báo tới các khung agent của dự án này khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn",
+      "agentConfirm": "Có thể nhờ bạn xác nhận các thao tác của nó trên máy tính này",
       "gitAccounts": "Có thể push và pull bằng tài khoản Git bạn đã lưu trong Navide sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên không bao giờ thấy token",
       "share": "Có thể đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
       "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện vào các ô agent bạn liên kết và đọc những gì các ô đó trả lời. Plugin Navide này quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể phê duyệt yêu cầu quyền từ đó. Token của bot được gửi đến: {hosts}",

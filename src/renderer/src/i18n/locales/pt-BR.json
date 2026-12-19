@@ -1651,6 +1651,7 @@
         "agents": "Panes de agentes",
         "agentMessages": "Mensagens entre agentes",
         "agentNotify": "Notificações a agentes",
+        "agentConfirm": "Confirmação de ações",
         "gitAccounts": "Contas do Git",
         "share": "Compartilhar no Navide Cloud",
         "secrets": "Segredos do plug-in do Navide"
@@ -12593,6 +12594,7 @@
       "agents": "Vê os panes de agent deste projeto, qual pane abriu qual, os registros de entrega das mensagens (sem o conteúdo) e a lista de sessions (sem o conteúdo das conversas)",
       "agentMessages": "Lê o texto completo das mensagens entre seus agents neste projeto, que pode conter código, conteúdo de arquivos ou segredos",
       "agentNotify": "Pode enviar notificações aos painéis de agente deste projeto quando você ativar nas Configurações; chegam como dados, nunca como instruções",
+      "agentConfirm": "Pode pedir que você confirme as ações dele neste computador",
       "gitAccounts": "Pode fazer push e pull com as contas do Git salvas no Navide depois que você permitir cada conta; o Navide envia as solicitações, então ele nunca vê o token",
       "share": "Pode publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação e mostra o que a verificação de credenciais encontrou",
       "channelAdapters": "Pode enviar e receber mensagens do {platforms} em seu nome: entrega as mensagens do chat aos painéis de agente que você vincular e lê o que esses painéis respondem. Ele decide quem está falando nesses chats, então pedidos de permissão não podem ser aprovados por eles. Os tokens dos bots são enviados para: {hosts}",

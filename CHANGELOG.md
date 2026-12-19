@@ -25,6 +25,8 @@ All notable released changes to Navide will be documented in this file. The form
 - A **Guard master switch** in Settings → Security over three protections: the dangerous-command check, Navide plugin network limits and unattended webhooks. The plugin and webhook pages show a read-only status with a link to it, and none of the three can be turned off from a chat.
 - Settings → General → **When a pane is woken automatically** chooses what happens at the resume menu: ask every time (the default), resume from the summary, or resume the full session. A pane you open yourself always asks.
 - **/account** in Telegram shows on each account button the window that runs out first and when it resets, and **/revoke all** in your direct chat revokes every share link after a confirmation.
+- A Navide plugin can ask you to confirm what an agent wants it to do on this computer before it does it. The card appears in Navide's window only, never in a chat, and if you don't answer within a minute nothing runs.
+- Navide plugin developers: an agent tool call now tells the plugin where the agent's instruction came from (typed on this computer, a chat app, or unknown), so a plugin can treat a request from a chat with more care. The new `agentConfirm` permission lets a plugin's agent tool ask the user to confirm a batch of actions on that card and read the answer.
 
 ### Fixed
 

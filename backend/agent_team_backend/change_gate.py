@@ -81,7 +81,10 @@ BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel
 #: only, never a chat's. An instruction typed on this computer carries them
 #: out; a source that is no chat app (the paired Navide app, once it has
 #: one) is not refused here.
-WINDOW_ONLY_KINDS = frozenset({"plugin.network_off", "webhook.unattended_on"})
+WINDOW_ONLY_KINDS = frozenset({"plugin.network_off", "webhook.unattended_on",
+                               # 0.2.59: a plugin's confirmation for actions on
+                               # this computer is answered at the computer.
+                               "plugin.action_confirm"})
 # NOTICE_ONLY_KINDS (change_gate_text): a high-risk saved sign-in is
 # answered on the main window's card alone, where the Host then asks for
 # Touch ID or the system password. Its chat card is a notice: no buttons are

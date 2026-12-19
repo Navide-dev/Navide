@@ -1463,7 +1463,32 @@ or the person behind it); `caller-kind` means only that the caller was an
 external MCP client or the Host, which share one credential each. Use it for
 display and your own records, not as an authorization decision; the Host has
 already made that one. `caller` is additive and optional, and only packages
-that declare agent tools ever receive it. An agent initiator may also carry
+that declare agent tools ever receive it.
+
+Since Navide 0.2.59 `caller` also carries `origin` and `channel`, always
+together: where the instruction the calling pane is acting on came from.
+
+| `origin` | `channel` | Meaning |
+|---|---|---|
+| `local` | `null` | The newest instruction the pane holds is a line the user typed in that pane on this computer. Only a `pane` caller can be `local`. |
+| `chat` | the chat app, such as `telegram`, `discord` or `slack` | The newest instruction came from a chat message, sent to the pane directly or passed on from another pane. Only a `pane` caller can be `chat`. |
+| `unknown` | `null` | Neither is known: the pane holds no instruction from the user, or something else (another pane, a plugin, a schedule) was put into it since. `external` and `host` callers are always `unknown`. |
+
+The core computes it from the receipts Navide itself issues for the pane's
+instructions, the same receipts that keep the Guard switch from being turned
+off from a chat; the newest receipt still valid for the pane decides (a
+receipt is valid for 30 minutes). It is never taken from tool arguments, so
+an agent cannot claim a different origin. A `caller` without `origin` (a core
+older than 0.2.59) means `unknown`.
+
+Use it **fail-closed**: treat everything but `local` as "not known to be
+local". `unknown` must never be treated as `local`. A plugin that acts on
+this computer (moving the pointer, typing, clicking) can, for example, run a
+batch at once for `local` and ask the user first, through
+[`agentConfirm`](#confirming-an-agents-actions-agentconfirm), for `chat` and
+`unknown`. `origin` says where the instruction came from, not who is at the
+computer, and it is not an authorization: the Host has already admitted the
+call. An agent initiator may also carry
 `initiator.pane`: the calling pane's name, or its id when it has none or its
 name would not pass, resolved the same way from the pane's own MCP token. The
 Host accepts a string of at most 200 UTF-16 code units (JavaScript `length`)
@@ -1698,7 +1723,7 @@ matches.
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |
-| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share` | 1–10 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share) |
+| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`, `agentConfirm` | 1–11 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share); `agentConfirm` is Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm) |
 | `permissions.shell` | no | allowlist, full, or an object with mode allowlist and an executables list | Omission denies `shell.run`; the object form declares executables beyond git, gh and glab, see [Declared executables](#declared-executables-permissionsshellexecutables) |
 | `permissions.scopes` | no | Object with a required fs entry | Disclosure only, see below |
 | `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork). Its optional `backend: true` (API 1.5.0 / Navide 0.2.53+, only with `backend`) lets the backend reach the same hosts through the Host, see [Backend network](#backend-network-permissionsnetworkbackend) |
@@ -2104,7 +2129,7 @@ Manifest permissions, the capability catalog, the explicit package-version
 Grant, publisher eligibility, request schemas, workspace binding, and runtime
 state remain mandatory for both initiators. `full` mode bypasses only the
 agent-specific namespace and executable filters. `allowlist` and `denylist`
-operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` namespaces and on every resolved
+operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `agentConfirm` and `share` namespaces and on every resolved
 top-level executable in a shell pipeline or command chain. Policy v1 does not
 express subcommands, arguments, path patterns, or wrappers. The v1 shell parser
 fails closed on unquoted grouping or negation syntax (`(`, `)`, `{`, `}`, `!`)
@@ -2114,7 +2139,7 @@ arguments when they are intended as command data. For the private Backend
 Bridge, the `filesystem` port maps to the `fs` Execution Policy namespace, the
 `shell` port is judged on its command, the `web` port maps to `web`, the
 `agents` port to `agents`, the `agent-message-bodies` port to
-`agentMessages`, the `secrets` port to `secrets` and the `agent-notify` port to `agentNotify`. `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` are never admitted by omission: a
+`agentMessages`, the `secrets` port to `secrets`, the `agent-notify` port to `agentNotify` and the `agent-confirm` port to `agentConfirm`. `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` are never admitted by omission: a
 `denylist` does not admit them, only `full` or an `allowlist` that names them. All other current Bridge ports fail closed for agent Initiators until
 an explicit namespace mapping is assigned; user Initiators continue through
 their existing checks.
@@ -2323,7 +2348,7 @@ Manifest v2 uses one coarse system namespace array and one shell mode:
 }
 ```
 
-`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, and `share`. It is not a map of methods or
+`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`, and `agentConfirm`. It is not a map of methods or
 read/write accesses: declaring `fs` allows catalog validation to consider the
 filesystem methods, but does not bypass method schemas, scope checks, or Host
 policy. `shell` accepts only `allowlist` or `full`; omission denies
@@ -2342,6 +2367,7 @@ are not Manifest v2 permissions.
 | `system:agentMessages` | `agentMessages.read` | `workspace` |
 | `system:secrets` | `secrets.set`, `get`, `delete`, `list` | `plugin` (see [Plugin secrets](#plugin-secrets-secrets)) |
 | `system:agentNotify` | `agentNotify.send` | `workspace` (see [Notifying agent panes](#notifying-agent-panes-agentnotify)) |
+| `system:agentConfirm` | `agentConfirm.request`, `status` | `workspace` (Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm)) |
 | `system:gitAccounts` | `gitAccounts.list`, `getBinding`, `add`, `bind`, `unbind` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
 | `system:ui` | `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | `workspace` (API 1.5.0 / Navide 0.2.53+; a package other than Navide's own also needs `system:share`, see [Publishing plan documents](#publishing-plan-documents-share)) |
 | `system:share` (with `system:ui`) | No addresses of its own: it admits the three publishing addresses of the system:ui row above for a package other than Navide's own | `workspace` (API 1.5.0 / Navide 0.2.53+) |
@@ -2876,6 +2902,65 @@ A notification is information, never an instruction:
 
 A plugin cannot run its own MCP server for the panes: its tools reach agents
 only through `contributes.agentTools` on Navide's own server.
+
+### Confirming an agent's actions (`agentConfirm`)
+
+Since Navide 0.2.59 a plugin whose agent tools act on the user's computer can
+ask the user to confirm a batch of those actions before it runs them. Declare
+`agentConfirm` in `permissions.system`; the backend reaches it through the
+Bridge port `agent-confirm` (catalog addresses `agentConfirm.request` and
+`agentConfirm.status`).
+
+| Operation | Arguments → result | Errors |
+|---|---|---|
+| `request` | `{summary, lines?}` → `{confirmation_id, expires_at}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `RESOURCE_LIMIT`, `BACKEND_UNAVAILABLE`, `INTERNAL_ERROR` |
+| `status` | `{confirmation_id}` → `{state, expires_at, decided_at}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `BACKEND_UNAVAILABLE`, `INTERNAL_ERROR` |
+
+- `summary` is one line of plain text (at most 300 characters) saying what the
+  batch does; it is the item on the card. `lines` is an optional list of at
+  most 20 detail lines of at most 300 characters each. Neither may contain a
+  line break, and no other field is accepted.
+- `request` answers at once: `confirmation_id` is an opaque string,
+  `expires_at` the time the card closes, in milliseconds since the epoch.
+- `status` answers `state`: `pending`, `approved`, `rejected`, or `expired`
+  when the time ran out without an answer. `expires_at` and `decided_at` are
+  milliseconds since the epoch (`decided_at` is `null` until an answer). An id
+  that is not this plugin's, or one older than 10 minutes, reads as
+  `expired` with both times `null`.
+
+How the question is asked:
+
+- **Navide's window only.** The question is a confirmation card in Navide's
+  main window, with the plugin's name, the summary and the lines. It never
+  goes to a chat (Telegram, Discord, Slack), and the chat command that lists
+  waiting cards leaves it out.
+- **60 seconds.** The card is open for 60 seconds. With no answer by then the
+  request is `expired` and the card is withdrawn, so a later press does
+  nothing. An approval that arrives after the time is up is `expired` too.
+- **Only from an agent tool call.** `request` succeeds only inside an admitted
+  call of one of the plugin's own agent tools (`backend.agentTools`); the card
+  names the calling pane. From the plugin's own view, or any other call, it is
+  `CAPABILITY_DENIED`. `status` may be read by any call of the same plugin.
+- **3 waiting.** A plugin may have 3 requests waiting at once; the fourth is
+  `RESOURCE_LIMIT`.
+- **One request, one batch.** Each request is its own. Navide does not know
+  what the batch is: binding an answer to the batch it was asked for (the
+  same actions, the same target, not changed since) is the plugin's job, and
+  an approval is good for that batch once.
+- **Agents.** The agent Execution Policy maps the port to the `agentConfirm`
+  namespace.
+
+A recommended flow, with [`caller.origin`](#navide-backend-wire-v1):
+
+1. The agent calls a tool with a batch. If the batch needs confirmation (for
+   example `caller.origin` is not `local`), the tool does not run it: it calls
+   `request`, keeps the batch with its `confirmation_id`, and returns a result
+   telling the agent that the user is being asked in Navide's window and to
+   call again with that id once they have answered.
+2. The agent calls again with the id. The tool reads `status`: `approved` runs
+   the stored batch (once); `pending` asks the agent to wait and try again;
+   `rejected` or `expired` drops the batch and says so.
+3. A changed batch needs a new request.
 
 ### Git accounts (`gitAccounts`)
 

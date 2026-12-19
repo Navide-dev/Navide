@@ -12,6 +12,8 @@ from __future__ import annotations
 
 CATALOG_ADDRESSES = frozenset({
     "agentMessages.read",
+    "agentConfirm.request",
+    "agentConfirm.status",
     "agentNotify.send",
     "agents.lineage",
     "agents.listMessages",

@@ -31,6 +31,7 @@ import { systemFrameUnlessMac } from '../window-controls'
 import { createHash, randomUUID } from 'node:crypto'
 import { CHANNEL_BRIDGE_INITIATOR, CHANNEL_BRIDGE_REQUEST, ChannelBridge } from './channelBridge'
 import { HOST_CONSENT_DECIDED, HostConsentCards, type HostConsentAnswer, type HostConsentRequest } from './hostConsentCard'
+import { AgentConfirmations, AgentConfirmError, validateAgentConfirmOperation, type AgentConfirmCaller } from './agentConfirm'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -1846,6 +1847,10 @@ export class FrontendPluginManager {
   private readonly consentCards = new HostConsentCards(
     () => (this.wsClient && this.hostSessionRegistered ? this.wsClient : null),
   )
+  /** 0.2.59: plugins' confirmation requests, asked on the same card. */
+  private readonly agentConfirmations = new AgentConfirmations(
+    (request, signal) => this.consentCards.ask(request, signal),
+  )
   /** The `plans_backend_v2` feature the current registration advertised. */
   private hostSessionPlansBackendV2: boolean | null = null
   /** The `disabled_plugins` feature the current registration advertised. */
@@ -3457,6 +3462,38 @@ export class FrontendPluginManager {
     }
   }
 
+  /** 0.2.59: a third-party backend that declares `agentConfirm` asks the user
+   *  to confirm one batch of actions on the desktop card (`request`) and reads
+   *  the answer (`status`), under the agents ports' checks: the registered
+   *  version declares it, its Grant holds it, and the call comes from a live
+   *  view or an admitted agent-tool call of the package. */
+  createThirdPartyAgentConfirmPort(): {
+    run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext, caller: AgentConfirmCaller): Promise<JsonValue>
+  } {
+    return {
+      run: async (operation, args, context, caller) => {
+        if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
+        if (
+          caller.pluginId !== context.runtime.pluginId ||
+          !validateAgentConfirmOperation(operation, args) ||
+          !this.thirdPartyAgentsGrantAllows('agentConfirm', context)
+        ) throw new PlansBridgeError('CAPABILITY_DENIED', 'Confirmations are denied.')
+        try {
+          if (operation === 'status') {
+            return this.agentConfirmations.status(caller.pluginId, args.confirmation_id as string)
+          }
+          if (!this.wsClient || !this.hostSessionRegistered) {
+            throw new AgentConfirmError('BACKEND_UNAVAILABLE', 'The confirmation card cannot be shown now.')
+          }
+          return this.agentConfirmations.request(caller, args)
+        } catch (error) {
+          if (error instanceof AgentConfirmError) throw new PlansBridgeError(error.code, error.message)
+          throw new PlansBridgeError('INTERNAL_ERROR', 'The confirmation failed.')
+        }
+      },
+    }
+  }
+
   /** The package's own secrets for a third-party backend that declares
    *  `secrets`, under the same checks as the agents ports: the registered
    *  version declares it, its Grant holds it, and the call comes from a live
@@ -3493,7 +3530,10 @@ export class FrontendPluginManager {
    *  the namespace and its user Grant holds it, at the canonical bound root;
    *  and the call comes from a live view of the package there, or from an
    *  agent-tool call the Host bound headless at that root and still serves. */
-  private thirdPartyAgentsGrantAllows(namespace: 'agents' | 'agentMessages' | 'secrets' | 'agentNotify', context: PlansBridgeContext): boolean {
+  private thirdPartyAgentsGrantAllows(
+    namespace: 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'agentConfirm',
+    context: PlansBridgeContext,
+  ): boolean {
     const runtime = context.runtime
     if (
       context.signal.aborted ||
@@ -7522,6 +7562,18 @@ export class FrontendPluginManager {
       )
     }
 
+    if (plan.address === 'agentConfirm.status' || plan.address === 'agentConfirm.request') {
+      // A view is the user at the window: it reads its plugin's answers, but
+      // has nothing to confirm with them. Requests come from agent tool calls
+      // through the `agent-confirm` Bridge port.
+      if (plan.address === 'agentConfirm.request') throw new Error('agentConfirm.request is for agent tool calls only')
+      if (!this.publicPlanCanDispatch(plan, plugin)) {
+        throw new Error('agent execution policy denied the operation')
+      }
+      if (!validateAgentConfirmOperation('status', plan.args)) throw new Error('agentConfirm.status takes {confirmation_id}')
+      return this.agentConfirmations.status(plan.runtime.pluginId, (plan.args as Record<string, unknown>).confirmation_id as string)
+    }
+
     const agentsOp = agentsOperation(plan.address)
     if (agentsOp) {
       if (!workspacePath) throw new Error('Agents capability workspace binding is missing')
@@ -9537,6 +9589,7 @@ export class FrontendPluginManager {
     if (
       namespace !== 'fs' && namespace !== 'ui' && namespace !== 'aiCli' && namespace !== 'web' &&
       namespace !== 'agents' && namespace !== 'agentMessages' && namespace !== 'secrets' && namespace !== 'agentNotify' &&
+      namespace !== 'agentConfirm' &&
       namespace !== 'gitAccounts' && namespace !== 'shell'
     ) {
       return true

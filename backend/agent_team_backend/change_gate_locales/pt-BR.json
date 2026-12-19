@@ -396,6 +396,13 @@
     "enviar texto a {n} painéis"
    ]
   ],
+  "plugin.action_confirm": [
+   "executar um lote de ações",
+   [
+    "executar {n} lote de ações",
+    "executar {n} lotes de ações"
+   ]
+  ],
   "plugin.share_publish": [
    "publicar um documento no Navide Cloud",
    [
@@ -1124,6 +1131,7 @@
   "plugin.share_chat": "Plugin autorizado a postar um link em um chat",
   "plugin.keybindings": "Plugin autorizado a adicionar atalhos",
   "plugin.send_to_pane": "Plugin autorizado a enviar texto a um painel",
+  "plugin.action_confirm": "Ações do plugin confirmadas",
   "setting.set": "Configuração alterada",
   "pairing.remove": "Removendo da lista de permitidos",
   "pairing.approve": "Adicionado à lista de permitidos",
@@ -1176,7 +1184,8 @@
   "plugin.update": "Ao continuar, você aceita as permissões acima; ele é atualizado assim que a assinatura for verificada.",
   "plugin.purge": "Ao continuar, o plugin é removido e os dados dele são excluídos. Os segredos do plugin são mantidos.",
   "plugin.rollback": "Ao continuar, você aceita as permissões acima e ele é revertido.",
-  "plugin.install_file": "Um arquivo local, não revisado pelo Navide Marketplace. Ao continuar, você aceita as permissões acima e ele é instalado."
+  "plugin.install_file": "Um arquivo local, não revisado pelo Navide Marketplace. Ao continuar, você aceita as permissões acima e ele é instalado.",
+  "plugin.action_confirm": "Se você não responder em um minuto, nada acontece."
  },
  "_AREA_FAILED": {
   "plugin.install": "Não foi possível instalar o plugin",
@@ -1645,6 +1654,7 @@
   "agents": "Vê os painéis de agent deste projeto, qual painel abriu qual, os registros de entrega de mensagens (não o que foi dito) e a lista de sessões (sem o conteúdo das conversas)",
   "agentMessages": "Lê o texto completo das mensagens entre seus agents neste projeto, que pode conter código, conteúdo de arquivos ou segredos",
   "agentNotify": "Pode enviar notificações aos painéis de agent deste projeto depois que você ativar isso em Configurações; elas chegam como dados, nunca como instruções",
+  "agentConfirm": "Pode pedir que você confirme as ações dele neste computador",
   "gitAccounts": "Pode fazer push e pull com as contas do Git que você salvou no Navide, depois que você autorizar cada conta; o Navide envia as solicitações, então o plugin nunca vê o token",
   "share": "Pode publicar documentos de plano deste projeto pela sua conta do Navide Cloud e postar os links nos seus chats; o Navide pergunta a você antes de cada publicação e mostra o que a verificação de credenciais encontrou",
   "channelAdapters": "Pode enviar e receber mensagens do {platforms} em seu nome: entrega as mensagens dos chats aos painéis de agent que você vincular e lê o que esses painéis respondem. Ele decide quem está falando nesses chats, e pedidos de permissão não podem ser aprovados por eles. Os tokens dos bots são enviados para: {hosts}",
