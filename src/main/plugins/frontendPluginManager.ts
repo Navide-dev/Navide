@@ -265,6 +265,7 @@ import {
   utf8ByteLength,
   agentToolResultBytes,
   agentToolViewId,
+  type AgentCallerOrigin,
   type AgentToolCaller,
   type AgentToolCallResponse,
   type AgentToolChunksInvalidReason,
@@ -8789,6 +8790,8 @@ export class FrontendPluginManager {
         paneId: parsed.caller.paneId,
         workspace: parsed.caller.workspace,
         verifiedTo: parsed.caller.kind === 'pane' ? 'pane' : 'caller-kind',
+        origin: parsed.caller.origin ?? 'unknown',
+        channel: parsed.caller.channel ?? null,
       }),
     })
     if (!this.agentToolPolicyAllows(root, initiator, spec)) {
@@ -8943,6 +8946,8 @@ export class FrontendPluginManager {
         paneId: parsed.caller.paneId,
         workspace: parsed.caller.workspace,
         verifiedTo: parsed.caller.kind === 'pane' ? 'pane' : 'caller-kind',
+        origin: parsed.caller.origin ?? 'unknown',
+        channel: parsed.caller.channel ?? null,
       }),
     })
     if (!this.agentToolPolicyAllows(root!, initiator, spec)) {
@@ -17119,6 +17124,27 @@ export interface ParsedAgentToolCall {
   arguments: JsonValue
 }
 
+/** The wire caller with the 0.2.59 origin fields (contract 4.2). */
+const CALLER_KEYS_WITH_ORIGIN = ['kind', 'paneId', 'workspace', 'verifiedTo', 'origin', 'channel'] as const
+/** Longest chat app name `channel` may carry. */
+const CALLER_CHANNEL_MAX_LENGTH = 32
+
+/** `origin`/`channel` of a wire caller, `unknown` when the core sent none
+ *  (older than 0.2.59); null when they are malformed. Only a pane caller can
+ *  be `local` or `chat`, and only `chat` names a channel. */
+function parseCallerOrigin(caller: Record<string, unknown>): { origin: AgentCallerOrigin; channel: string | null } | null {
+  if (!('origin' in caller)) return { origin: 'unknown', channel: null }
+  const { origin, channel } = caller
+  if (origin === 'chat') {
+    return caller.kind === 'pane' && nonEmptyString(channel) && channel.length <= CALLER_CHANNEL_MAX_LENGTH
+      ? { origin, channel }
+      : null
+  }
+  if (channel !== null) return null
+  if (origin === 'unknown') return { origin, channel: null }
+  return origin === 'local' && caller.kind === 'pane' ? { origin, channel: null } : null
+}
+
 function exactRecord(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
@@ -17169,6 +17195,7 @@ export function parseDeveloperBackendRequest(value: Record<string, unknown>): Pa
   const record = exactRecord(value, ['request_id', 'operation', 'target', 'caller', 'payload'])
   const target = exactRecord(record?.target, ['plugin_id', 'workspace_path'])
   const caller = exactRecord(record?.caller, ['kind', 'paneId', 'workspace', 'verifiedTo'])
+    ?? exactRecord(record?.caller, [...CALLER_KEYS_WITH_ORIGIN])
   const payload = exactRecord(record?.payload, ['reqId', 'name', 'args', 'timeoutMs'])
   if (!record || !target || !caller || !payload || record.operation !== DEVELOPER_BACKEND_OPERATION) return null
   if (
@@ -17182,7 +17209,8 @@ export function parseDeveloperBackendRequest(value: Record<string, unknown>): Pa
       (caller.workspace === null || (nonEmptyString(caller.workspace) && isAbsolute(caller.workspace)))
     : (caller.kind === 'external' || caller.kind === 'host') && caller.paneId === null && caller.workspace === null)
   const args = payload.args
-  if (!callerOk || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
+  const origin = parseCallerOrigin(caller)
+  if (!callerOk || !origin || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
   return {
     pluginId: target.plugin_id,
     workspacePath: target.workspace_path,
@@ -17190,6 +17218,7 @@ export function parseDeveloperBackendRequest(value: Record<string, unknown>): Pa
       kind: caller.kind as AgentToolCaller['kind'],
       paneId: caller.kind === 'pane' ? caller.paneId as string : null,
       workspace: caller.kind === 'pane' ? caller.workspace as string | null : null,
+      ...origin,
     },
     method: payload.name,
     args,
@@ -17207,6 +17236,7 @@ export function parseAgentToolCallRequest(value: Record<string, unknown>): Parse
   // it must agree with the caller kind, and the Host derives its own anyway.
   const caller = exactRecord(record?.caller, ['kind', 'paneId', 'workspace'])
     ?? exactRecord(record?.caller, ['kind', 'paneId', 'workspace', 'verifiedTo'])
+    ?? exactRecord(record?.caller, [...CALLER_KEYS_WITH_ORIGIN])
   const payload = exactRecord(record?.payload, ['arguments'])
   if (!record || !target || !tool || !caller || !payload || record.operation !== 'agentTool') return null
   if (
@@ -17221,7 +17251,8 @@ export function parseAgentToolCallRequest(value: Record<string, unknown>): Parse
       (caller.workspace === null || (nonEmptyString(caller.workspace) && isAbsolute(caller.workspace)))
     : (caller.kind === 'external' || caller.kind === 'host') && caller.paneId === null && caller.workspace === null)
   const args = payload.arguments
-  if (!callerOk || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
+  const origin = parseCallerOrigin(caller)
+  if (!callerOk || !origin || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
   return {
     pluginId: target.plugin_id,
     workspacePath: target.workspace_path,
@@ -17231,6 +17262,7 @@ export function parseAgentToolCallRequest(value: Record<string, unknown>): Parse
       kind: caller.kind as AgentToolCaller['kind'],
       paneId: caller.kind === 'pane' ? caller.paneId as string : null,
       workspace: caller.kind === 'pane' ? caller.workspace as string | null : null,
+      ...origin,
     },
     arguments: args,
   }

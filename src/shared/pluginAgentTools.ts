@@ -479,7 +479,16 @@ export interface AgentToolCaller {
   paneId: string | null
   /** The caller pane's workspace; null for external and host callers. */
   workspace: string | null
+  /** Where the instruction the pane acts on came from, from the receipts the
+   *  core issued for it: `local` (typed on this computer), `chat` (a chat app,
+   *  named by `channel`) or `unknown`. Always `unknown` for external and host
+   *  callers. Absent from a core older than 0.2.59, which means `unknown`. */
+  origin?: AgentCallerOrigin
+  /** The chat app (telegram, discord, slack) when `origin` is `chat`; else null. */
+  channel?: string | null
 }
+
+export type AgentCallerOrigin = 'local' | 'chat' | 'unknown'
 
 /** Payload of the existing `agent.capability.request` event with operation "agentTool". */
 export interface AgentToolCallRequest {

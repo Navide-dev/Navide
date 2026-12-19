@@ -18513,8 +18513,11 @@ describe('agent tool call request shape (shared fixture with the core proxy)', (
     const parsed = parseAgentToolCallRequest(entry.request)
     expect(parsed).not.toBeNull()
     const caller = entry.request.caller as { kind: string; paneId: string | null }
+    const sent = entry.request.caller as { workspace: string | null; origin?: string; channel?: string | null }
     expect(parsed!.caller).toEqual({
-      kind: caller.kind, paneId: caller.paneId, workspace: (entry.request.caller as { workspace: string | null }).workspace,
+      kind: caller.kind, paneId: caller.paneId, workspace: sent.workspace,
+      // 0.2.59: a caller without origin is unknown.
+      origin: sent.origin ?? 'unknown', channel: sent.channel ?? null,
     })
     // The Host never keeps the sent label; it derives its own from the kind.
     expect(parsed!.caller).not.toHaveProperty('verifiedTo')
