@@ -838,6 +838,13 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="cursor",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        r"The connection failed \d+ times",
+        r"The connection stalled \d+ times",
+    ),
+    network_recovery="continue",
     # The web quota endpoint is not evidence of the CLI's inference hosts.
     expected_hosts=(),
     # Verified CLI conversation store; exclude the IDE's other .cursor data.

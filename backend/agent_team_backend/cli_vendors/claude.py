@@ -1973,6 +1973,15 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="claude",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        # Claude Code 2.x: a cut mid-stream gives up at once ("Connection lost
+        # mid-response", live-tested on 2.1.339); the others after its retries.
+        r"API Error: Connection (?:lost mid-response|error)",
+        r"Request timed out\. Check your internet connection",
+    ),
+    network_recovery="continue",
     # Official standalone CLI network requirements (verified 2026-09-21):
     # https://code.claude.com/docs/en/network-config#network-access-requirements
     # Only concrete hosts: dynamic artifact/Gerrit hosts and arbitrary tools

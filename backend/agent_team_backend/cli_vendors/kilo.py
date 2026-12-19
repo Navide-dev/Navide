@@ -337,6 +337,8 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="kilo",
+    # Resumes by itself once the network is back; nothing to send.
+    network_recovery="self",
     # OpenCode fork with arbitrary providers; quota base is not a CLI host set.
     expected_hosts=(),
     # Same XDG database/auth root as KiloLogReader and _kilo_auth_file.

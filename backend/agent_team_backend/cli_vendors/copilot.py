@@ -1516,6 +1516,12 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="copilot",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        r"Execution failed:.*(?:connection was reset|could not be reached|connection stalled|Reconnect budget exhausted)",
+    ),
+    network_recovery="continue",
     # Enterprise hosts/model routing have no verified default CLI host set here.
     expected_hosts=(),
     # Same root as copilot_root, using the captured child environment.

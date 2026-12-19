@@ -1230,6 +1230,16 @@ class VendorSpec:
     # interpreted as a trusted endpoint or persisted as a credential URL.
     network_override_env_vars: tuple[str, ...] = ()
 
+    # --- network recovery (network_recovery.py) ---
+    # Regexes (re.search, one screen line at a time, ANSI stripped) for the
+    # line this CLI prints when it gave up on a dropped network and returned
+    # to its prompt. Never a line it prints while still retrying on its own.
+    network_error_patterns: tuple[str, ...] = ()
+    # What to do once the network is back: "continue" sends the pane one
+    # message to pick up where it stopped, "self" means the CLI resumes on its
+    # own (nothing is sent), "none" means its output is not watched at all.
+    network_recovery: str = "none"
+
     # --- MCP ---
     # Does this CLI's MCP client act on ``notifications/tools/list_changed``
     # over streamable HTTP (fetch tools/list again mid-session)? True only

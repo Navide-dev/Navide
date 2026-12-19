@@ -1244,6 +1244,8 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="opencode",
+    # Resumes by itself once the network is back; nothing to send.
+    network_recovery="self",
     # Arbitrary provider config; a selected quota provider is not a CLI host set.
     expected_hosts=(),
     # Same XDG database/auth root as _data_dir("opencode").
