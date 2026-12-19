@@ -2930,6 +2930,7 @@ async def _broadcast_profiles_changed(
     forced: bool | None = None,
     hot_switched_panes: list[dict[str, Any]] | None = None,
     unattended: bool = False,
+    harvested_default_agents: list[str] | None = None,
 ) -> None:
     """Every window's account cache depends on this event, so it must not die
     with the requester: a client that hangs up right after its response gets
@@ -2937,6 +2938,7 @@ async def _broadcast_profiles_changed(
     work runs in its own task; the caller still sees the cancellation."""
     task = asyncio.create_task(_send_profiles_changed(
         reason, harvested_profile_ids, agent_key, forced, hot_switched_panes, unattended,
+        harvested_default_agents,
     ))
     _PROFILE_BROADCASTS.add(task)
     task.add_done_callback(_PROFILE_BROADCASTS.discard)
@@ -2955,6 +2957,7 @@ async def _send_profiles_changed(
     forced: bool | None,
     hot_switched_panes: list[dict[str, Any]] | None,
     unattended: bool,
+    harvested_default_agents: list[str] | None = None,
 ) -> None:
     from . import app
 
@@ -2980,6 +2983,10 @@ async def _send_profiles_changed(
         # login — the initiating window uses this to close the login pane
         # and toast the signed-in identity.
         payload["harvestedProfileIds"] = harvested_profile_ids
+    if harvested_default_agents:
+        # Every CLI's built-in Default has the same id: which CLIs' Default
+        # it was, so a window tells two of them apart.
+        payload["harvestedDefaultAgents"] = harvested_default_agents
     if agent_key is not None:
         # set_default: which agent switched accounts and whether the request
         # forced past the quiescence gate — every window uses this to restart
@@ -3040,6 +3047,11 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                     key: {**cap, "loginCommand": bool(cli_vendor(key) and cli_vendor(key).login_command_args)}
                     for key, cap in quota_failover.capabilities().items()
                 },
+                # Per CLI: the built-in Default signs in in its own slot
+                # (true) or on the live login after a switch (false).
+                "default_sign_in_isolated": await asyncio.to_thread(
+                    lambda: {key: _default_sign_in_isolated(key) for key in PROFILE_AGENT_KEYS}
+                ),
             },
         )
     )
@@ -3438,6 +3450,27 @@ def _running_account_dir_terminals(profile_id: str) -> list[str]:
         ):
             running.append(tid)
     return running
+
+
+def _default_sign_in_isolated(agent_key: str) -> bool:
+    """Whether a sign-in on the built-in Default can run in its own slot
+    without touching the login the active account runs on. Not for a CLI
+    whose sign-in replaces the live credential, nor one with provider scopes
+    (the Default has none). Not for claude while the Default owns the real
+    ``~/.claude``: its sign-in would land in the live login the credential
+    watcher follows, which would make the Default active. Blocking (reads
+    the profiles store) — thread it."""
+    from . import app
+
+    vault = app.credential_vault
+    isolated = getattr(vault, "_login_isolated", None)
+    if not callable(isolated) or not isolated(agent_key):
+        return False
+    if len(quota_failover.capability(agent_key).get("scopes") or ()) > 0:
+        return False
+    if agent_key == "claude":
+        return not vault.claude_owns_home(DEFAULT_SLOT_ID)
+    return True
 
 
 def _live_login_pending(agent_key: str) -> bool:
@@ -10410,11 +10443,14 @@ async def _terminal_create_impl(
     stores = getattr(app.credential_vault, "stores", None)
     managed_path = stores is not None and stores.enabled(agent_key)
     if login_profile_id:
-        profile = app.cli_profiles_store.get(login_profile_id)
+        # The built-in Default has no store record; its sign-in runs in its
+        # own slot like any other account's, leaving the active one alone.
+        is_default_slot = login_profile_id == DEFAULT_SLOT_ID
+        profile = None if is_default_slot else app.cli_profiles_store.get(login_profile_id)
         if (
             agent_key not in PROFILE_AGENT_KEYS
-            or profile is None
-            or profile.get("agentKey") != agent_key
+            or (not is_default_slot and (profile is None or profile.get("agentKey") != agent_key))
+            or (is_default_slot and not await vault_to_thread(_default_sign_in_isolated, agent_key))
         ):
             await session.send_json(
                 make_error(

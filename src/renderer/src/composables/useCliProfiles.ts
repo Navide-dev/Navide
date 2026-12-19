@@ -281,6 +281,9 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
   const loading = ref<boolean>(false)
   const error = ref<string>('')
   const accountCapabilities = ref<Record<string, CliAccountCapability>>({})
+  /** Per CLI: the built-in Default signs in in its own slot (the backend's
+   *  word; absent = no, it switches first). */
+  const defaultSignInIsolatedByAgent = ref<Record<string, boolean>>({})
 
   let unsubChanged: (() => void) | null = null
   let unsubBackend: (() => void) | null = null
@@ -303,6 +306,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
         api_key_agents?: Record<string, ApiKeyAgentDelivery>
         api_key_only_agents?: string[]
         sign_ins_in_plain_file?: boolean
+        default_sign_in_isolated?: Record<string, boolean>
       }>('cli_profiles.list', {})
       if (!resp.ok || !resp.payload) {
         error.value = resp.error?.message ?? 'failed to load CLI profiles'
@@ -321,6 +325,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       apiKeyAgents.value = resp.payload.api_key_agents ?? {}
       apiKeyOnlyAgents.value = resp.payload.api_key_only_agents ?? []
       signInsInPlainFile.value = resp.payload.sign_ins_in_plain_file ?? false
+      defaultSignInIsolatedByAgent.value = resp.payload.default_sign_in_isolated ?? {}
       loaded.value = true
     } catch (err) {
       error.value = String((err as Error).message ?? err)
@@ -594,6 +599,12 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     return capabilityFor(agentKey)?.loginIsolation === 'global'
   }
 
+  /** Whether a sign-in on this CLI's built-in Default runs in its own slot,
+   *  leaving the active account and its login alone. */
+  function defaultSignInIsolated(agentKey: string): boolean {
+    return defaultSignInIsolatedByAgent.value[agentKey] === true
+  }
+
   function defaultProfileId(agentKey: string): string | null {
     return defaults.value[agentKey] ?? null
   }
@@ -741,6 +752,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     capabilityFor,
     scopesFor,
     loginIsGlobal,
+    defaultSignInIsolated,
     profiles,
     defaults,
     defaultNames,
