@@ -507,3 +507,13 @@ async def test_a_pending_create_that_lost_the_race_is_erased() -> None:
     with pytest.raises(keys.NeedsRecoveryCode):
         await keys.ensure(relay)
     assert not keys.pending_path().exists() and keys.load() is None
+
+
+@pytest.mark.parametrize("ch", ["\u200e", "\u200f", "\u00ad"])
+async def test_lrm_rlm_and_soft_hyphen_pass_but_do_not_hide_a_token(ch: str) -> None:
+    assert (await service.publish(_small(title="Build" + ch + " עברית"), ""))["ok"]
+    check_definition(_small(data={"name": "Silben" + ch + "trennung", "pct": 0.2}))
+    token = _gh_token()
+    with pytest.raises(WidgetRefused) as refused:
+        await service.update_data("build-status", {"name": token[:7] + ch + token[7:]}, "")
+    assert refused.value.code == "secret_found"

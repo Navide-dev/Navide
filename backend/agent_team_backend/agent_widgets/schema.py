@@ -37,11 +37,13 @@ BIND_RE = re.compile(r"^[$@](\.[A-Za-z_][A-Za-z0-9_]{0,39}|\[[0-9]{1,2}\]){0,6}$
 ROUTE_RE = re.compile(r"^navide://(panes|notifications|pane/[^\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$")
 #: Control characters other than "\n" (U+0000–U+0009, U+000B–U+001F, U+007F),
 #: and the invisible ones that can hide or reorder text: zero-width space,
-#: bidi marks and controls, word joiners, the BOM. The zero-width joiner and
-#: non-joiner (U+200C, U+200D) stay allowed: emoji sequences and several
-#: scripts need them.
+#: bidi embeddings, overrides and isolates, word joiners, the BOM. Characters
+#: ordinary text needs stay allowed: the zero-width joiner and non-joiner
+#: (U+200C, U+200D: emoji, several scripts), the LRM and RLM marks (U+200E,
+#: U+200F: mixed Arabic or Hebrew) and the soft hyphen (U+00AD). The secret
+#: scan takes them all out before it looks.
 _CONTROL_RE = re.compile(
-    r"[\u0000-\u0009\u000B-\u001F\u007F\u00AD\u180E\u200B\u200E\u200F\u202A-\u202E"
+    r"[\u0000-\u0009\u000B-\u001F\u007F\u180E\u200B\u202A-\u202E"
     r"\u2060-\u2064\u2066-\u206F\uFEFF]")
 
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
