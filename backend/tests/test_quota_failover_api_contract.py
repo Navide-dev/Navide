@@ -105,6 +105,9 @@ class FakeVault:
     def claude_owns_home(self, slot_id: str | None) -> bool:
         return (slot_id or "__default__") == "__default__"
 
+    def claude_single_login(self) -> bool:
+        return True
+
     def claude_signed_in(self, slot_id: str | None) -> bool:
         return self.slot_secrets.get(("claude", slot_id or "__default__"), "login") is not None
 
