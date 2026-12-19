@@ -581,7 +581,9 @@ import {
   chainsDirLogin,
   dirLoginLanded,
   dirLoginReminderTargets,
+  harvestedLogins,
   loadDirLoginReminded,
+  pendingLoginKey,
   saveDirLoginReminded,
   skippedDirLogins,
   type PendingLogin,
@@ -10482,7 +10484,7 @@ async function onCliLoginSpawn(
   showSettings.value = false
   const pendingProfileId = dirProfileId ?? loginProfileId
   if (pendingProfileId) {
-    pendingLoginPanes.set(pendingProfileId, { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
+    pendingLoginPanes.set(pendingLoginKey(agentKey, pendingProfileId), { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
   } else if (cliProfilesApi.capabilityFor(agentKey)?.loginCommand === true) {
     // Only a vendor whose sign-in is an auth subcommand: that one exits once
     // the sign-in landed. The others run their ordinary CLI here, where an
@@ -23508,6 +23510,7 @@ backend.on('cli_profiles.changed', (raw) => {
     forced?: boolean
     unattended?: boolean
     harvestedProfileIds?: string[]
+    harvestedDefaultAgents?: string[]
     identities?: Record<string, Record<string, { email?: string | null }>>
     accountDirs?: Record<string, Record<string, { signedIn?: boolean }>>
     defaults?: Record<string, string | null>
@@ -23561,12 +23564,12 @@ backend.on('cli_profiles.changed', (raw) => {
   // composable's copy may not have taken it yet.
   const dirSignedIn = (id: string): boolean =>
     (ev.accountDirs?.[FOLLOW_SWITCH_AGENT]?.[id]?.signedIn ?? followDirSignedIn(id)) === true
-  for (const profileId of ev.harvestedProfileIds ?? []) {
-    const pending = pendingLoginPanes.get(profileId)
+  for (const { key, profileId } of harvestedLogins(ev.harvestedProfileIds ?? [], ev.harvestedDefaultAgents ?? [])) {
+    const pending = pendingLoginPanes.get(key)
     if (!pending) continue
     // The own-folder pane stays open until its folder reads signed in.
     if (pending.step === 'dir' && !dirLoginLanded(pending, profileId, dirSignedIn)) continue
-    pendingLoginPanes.delete(profileId)
+    pendingLoginPanes.delete(key)
     if (panes.value.some((p) => p.id === pending.paneId)) void onKill(pending.paneId)
     const email = ev.identities?.[pending.agentKey]?.[profileId]?.email || ''
     if (chainsDirLogin(pending, profileId, dirSignedIn, cliProfilesApi.defaultProfileId(pending.agentKey))) {

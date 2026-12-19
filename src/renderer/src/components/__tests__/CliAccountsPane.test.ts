@@ -72,6 +72,8 @@ interface ApiOptions {
   scopes?: Record<string, string[]>
   /** Agents whose capability says loginIsolation === 'global'. */
   globalLogin?: string[]
+  /** Agents whose built-in Default the backend signs in in its own slot. */
+  defaultIsolated?: string[]
   /** Claude accounts signed in inside their own config dir. */
   accountDirs?: CliProfileAccountDirs
   /** agentKey -> the user's account order ("__default__" = Default). */
@@ -109,6 +111,7 @@ function makeApi(opts: ApiOptions = {}) {
     scopesFor: (agentKey: string) => opts.scopes?.[agentKey] ?? [],
     capabilityFor: () => undefined,
     loginIsGlobal: (agentKey: string) => opts.globalLogin?.includes(agentKey) ?? false,
+    defaultSignInIsolated: (agentKey: string) => opts.defaultIsolated?.includes(agentKey) ?? false,
     rename: vi.fn(async () => null),
     remove: vi.fn(async () => true),
     setDefault: vi.fn(async () => ({ ok: true as const })),
@@ -721,6 +724,7 @@ describe('CliAccountsPane', () => {
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
       identities: { claude: { p1: { email: 'me@example.com', signedIn: true } } },
+      defaultIsolated: ['claude'],
     })
     const w = mountPane(api)
 
@@ -739,6 +743,7 @@ describe('CliAccountsPane', () => {
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
       identities: { claude: { __default__: { email: 'a@b.c', signedIn: true } } },
+      defaultIsolated: ['claude'],
     })
     usage.accountUsageFor.mockImplementation((_key, profileId) =>
       profileId === null ? usageSnapshot({ status: 'expired' }) : undefined,
@@ -754,11 +759,10 @@ describe('CliAccountsPane', () => {
     expect(w.emitted('login')).toEqual([['claude', '__default__']])
   })
 
-  it('a global-login vendor still switches to its empty Default first, after asking', async () => {
+  it('a Default the backend cannot isolate still switches first, after asking', async () => {
     const api = makeApi({
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
-      globalLogin: ['claude'],
     })
     const w = mountPane(api)
 
@@ -775,12 +779,11 @@ describe('CliAccountsPane', () => {
     expect(w.emitted('login')).toEqual([['claude']])
   })
 
-  it('a per-provider vendor still switches to its empty Default first; a declined confirm does nothing', async () => {
+  it('a declined confirm on a Default the backend cannot isolate neither switches nor signs in', async () => {
     const api = makeApi({
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
       identities: { claude: { p1: { email: 'me@example.com', signedIn: true } } },
-      scopes: { claude: ['anthropic', 'openai'] },
     })
     notify.confirm.mockResolvedValueOnce(false)
     const w = mountPane(api)

@@ -1844,6 +1844,9 @@ async def test_terminal_create_login_on_builtin_default_is_isolated(
     active account stays active and its login is left alone."""
     other = store.create(agent_key="claude", name="Second")
     store.set_default("claude", other["id"])
+    # The real ~/.claude belongs to the other account: the Default runs in a
+    # dir of its own.
+    real_vault.home_owner = lambda _agent: other["id"]
 
     session = await _create_login_pane("claude", "__default__")
 
@@ -1856,6 +1859,25 @@ async def test_terminal_create_login_on_builtin_default_is_isolated(
     assert created["env"].get("CLAUDE_CONFIG_DIR") != str(real_vault.account_dir_path(other["id"]))
     assert created["metadata"]["login_profile_id"] == "__default__"
     assert login_watch_calls == [("claude", "__default__")]
+    assert store.list()["defaults"]["claude"] == other["id"]
+
+
+async def test_terminal_create_refuses_a_claude_default_sign_in_on_the_real_home(
+    store: CliProfilesStore,
+    spawn_stubs: FakeAttribution,
+    real_vault: CredentialVault,
+    login_watch_calls: list[tuple[str, str]],
+) -> None:
+    """While the Default owns the real ~/.claude its sign-in would write the
+    live login: no isolated pane opens (the window switches first instead)."""
+    other = store.create(agent_key="claude", name="Second")
+    store.set_default("claude", other["id"])
+
+    session = await _create_login_pane("claude", "__default__")
+
+    assert session.terminals.created == []  # type: ignore[attr-defined]
+    assert session.websocket.sent[-1]["error"]["code"] == "BAD_REQUEST"  # type: ignore[attr-defined]
+    assert login_watch_calls == []
     assert store.list()["defaults"]["claude"] == other["id"]
 
 

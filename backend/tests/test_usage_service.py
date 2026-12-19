@@ -2434,14 +2434,16 @@ async def test_sweep_pending_login_homes_includes_builtin_default(tmp_path, monk
     store = _isolated_store(tmp_path)
     vault = _RecordingVault(root=tmp_path / "slots")
     vault.login_home_path("codex", "__default__").mkdir(parents=True)
+    vault.login_home_path("kimi", "__default__").mkdir(parents=True)
     monkeypatch.setattr(us, "_get_profiles_store", lambda: store)
     monkeypatch.setattr(us, "_get_credential_vault", lambda: vault)
-    reasons: list[tuple[str, list[str] | None]] = []
+    reasons: list[tuple[str, list[str] | None, list[str] | None]] = []
 
     async def record_changed(
-        reason: str, harvested_profile_ids: list[str] | None = None
+        reason: str, harvested_profile_ids: list[str] | None = None,
+        harvested_default_agents: list[str] | None = None,
     ) -> None:
-        reasons.append((reason, harvested_profile_ids))
+        reasons.append((reason, harvested_profile_ids, harvested_default_agents))
 
     from agent_team_backend import ws_handlers
 
@@ -2449,8 +2451,12 @@ async def test_sweep_pending_login_homes_includes_builtin_default(tmp_path, monk
 
     await us.sweep_pending_login_homes()
 
-    assert vault.login_harvested == [("codex", "__default__")]
-    assert reasons == [("login-harvest", ["__default__"])]
+    assert sorted(vault.login_harvested) == [("codex", "__default__"), ("kimi", "__default__")]
+    # One id for both; the broadcast names which CLIs' Default it was.
+    assert len(reasons) == 1
+    reason, ids, default_agents = reasons[0]
+    assert (reason, ids) == ("login-harvest", ["__default__"])
+    assert sorted(default_agents or []) == ["codex", "kimi"]
 
 
 async def test_sweep_pending_login_homes_skips_running_login_pane(

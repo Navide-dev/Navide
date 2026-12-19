@@ -479,16 +479,16 @@ async function signIn(agentKey: string, profileId: string | null): Promise<void>
     emit('login', agentKey, profileId)
     return
   }
-  // Non-active built-in Default of an isolated vendor: signs in in its own
+  // Non-active built-in Default the backend can isolate: signs in in its own
   // slot like any other account; the active account and every pane stay put,
   // and switching to it stays the user's choice.
-  if (activeId !== profileId && !props.api.loginIsGlobal(agentKey) && scopeChoices(agentKey).length === 0) {
+  if (activeId !== profileId && props.api.defaultSignInIsolated(agentKey)) {
     emit('login', agentKey, DEFAULT_SLOT_ID)
     return
   }
   // Active profile: live login (harvested into the slot by the usage poller).
-  // A non-active Default of a global or per-provider vendor still switches to
-  // it first, as before.
+  // Any other non-active Default (a global or per-provider vendor, or claude
+  // while the Default owns the real ~/.claude) still switches first.
   if (activeId !== profileId) {
     if (!(await confirmEmptyDefaultSignIn(agentKey))) return
     if (!(await requestSetDefault(agentKey, profileId))) return
@@ -1366,7 +1366,7 @@ onMounted(() => refreshUsage())
               </button>
               <!-- An empty Default has nothing to switch to: switching would
                    only clear the live login. Its Sign In signs in in its own slot
-                   (a global or per-provider vendor asks first). -->
+                   where the backend can isolate it, else asks first. -->
               <button
                 v-if="
                   api.defaultProfileId(spec.agentKey) !== (p?.id ?? null) &&
