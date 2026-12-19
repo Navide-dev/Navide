@@ -249,12 +249,18 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: cli_text_repaint, asked by tokens.quota_exhausted before a ledger stamp,
 #: also declines a pane whose running process is on another account and the
 #: same repaint window. A newer successful reading still lifts a wrong stamp.
+#: _try_automatic: a run for an account that is no longer the active one
+#: reopens the panes still running on it (those a switch moves) on the active
+#: account when that one is usable (_slot_usable, _move_to_current: no
+#: credential moves, one automatic-swap row, the same spacing), and otherwise
+#: switches the pool from the active account to the first eligible one in the
+#: user's order instead of stopping on stale_state / no-candidate.
 MAIN_DIGESTS = {
     "usage_service": (
         "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "f1cd15b913246341c19c32d43ef67fe239565f02b0709783773c5cfc57caa791", frozenset(),
+        "ee3937ea221560db1e4d92c2cb764d6d16fe1a2019436510164f27118685f71f", frozenset(),
     ),
 }
 

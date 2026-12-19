@@ -2064,6 +2064,20 @@ class QuotaFailoverService:
         except FailoverRefused as refused:
             self._stop_incident(incident, refused.code.lower())
             return
+        expected_current = incident.outgoing_slot_id
+        current = self._current_slot(incident.agent_key)
+        if incident.outgoing_slot_id != current:
+            # The run is for an account the pool already left: panes a switch
+            # did not restart still run on it. The active account is never a
+            # candidate, so this stopped on "no-candidate" with the active
+            # account at 90 % (12-17 09:58). With the active account usable
+            # those panes join it; with it spent too, the pool moves on to the
+            # next account in the user's order, and the panes with it.
+            if await self._slot_usable(incident.agent_key, current, ranked):
+                if await self._move_to_current(incident, current):
+                    return
+            else:
+                expected_current = current
         eligible = [c for c in ranked if c["excluded"] is None and c["slotId"] not in incident.tried]
         from . import api_key_accounts
 
@@ -2095,13 +2109,70 @@ class QuotaFailoverService:
                 "agent_key": incident.agent_key,
                 "to_slot_id": target["slotId"],
                 "incident_id": incident.id,
-                "expected_current_slot_id": incident.outgoing_slot_id,
+                "expected_current_slot_id": expected_current,
                 "expected_epoch": incident.epoch,
                 "idempotency_key": f"auto:{incident.id}:{target['slotId']}",
                 "automatic": True,
             }, _internal=True)
         except FailoverRefused as refused:
             self._stop_incident(incident, refused.code.lower())
+
+    async def _slot_usable(self, agent_key: str, slot_id: str, ranked: list[dict[str, Any]]) -> bool:
+        """Signed in, its own reading not spent and no un-reset ledger stamp
+        newer than that reading: the account can take panes."""
+        from .usage_service import service
+
+        row = next((r for r in ranked if r["slotId"] == slot_id), None)
+        if row is None or row["loginState"] != "ok" or self._slot_tier(agent_key, slot_id) == "exhausted":
+            return False
+        snap = service.account_snapshots.get(agent_key, {}).get(slot_id)
+        if snap is None and slot_id == self._current_slot(agent_key):
+            snap = service.snapshots.get(agent_key)
+        vetoed = await asyncio.to_thread(self._ledger_vetoes, agent_key, [slot_id], {slot_id: snap})
+        return slot_id not in vetoed
+
+    async def _move_to_current(self, incident: Incident, target: str) -> bool:
+        """Reopen the panes still running on the incident's spent account —
+        those an account switch moves, not the ones fixed to their own account
+        — on the active account ``target``, resuming their conversations. No
+        credential moves and the default stays: the windows reopen the panes
+        the way an account takeover does (api_key_accounts.take_over), and the
+        panes keep following the active account. Counts against the automatic
+        spacing like any swap. False when no such pane is live."""
+        from . import api_key_accounts, app
+        from .ipc import make_event
+
+        panes = [
+            row["paneId"] for row in self._affected_terminals(incident.auth_scope)
+            if row.get("paneId") and row.get("credentialSource") == "vault"
+            and self._running_account(row["paneId"]) == incident.outgoing_slot_id
+        ]
+        if not panes:
+            return False
+        if self.audit_degraded:
+            self._stop_incident(incident, "auto_budget_unverifiable")
+            return True
+        if self._budget_retry_after(incident.agent_key, incident.auth_scope) > 0:
+            self._stop_incident(incident, "auto_budget_exhausted")
+            return True
+        outcome = "folder-login-takeover"
+        try:
+            api_key_accounts._record_move(self, incident, target)  # noqa: SLF001
+        except Exception as err:  # noqa: BLE001 — a move that cannot be counted is not made
+            log.warning("quota_failover: move to the active account not recorded (%s)", type(err).__name__)
+            self._stop_incident(incident, f"{outcome}-unrecorded")
+            return True
+        profile = self._profile(incident.agent_key, target)
+        name = (profile or {}).get("name") or (
+            app.cli_profiles_store.list().get("defaultNames", {}).get(incident.agent_key) or "")
+        log.info("quota_failover: incident %s (%s:%s): %d pane(s) moved to the active account %s",
+                 incident.id, incident.agent_key, incident.outgoing_slot_id, len(panes), target)
+        self._close_incident(incident, "notify-stopped", outcome, self._now())
+        await app.broadcast_main_windows(make_event(api_key_accounts.TAKEOVER_EVENT, {
+            "agentKey": incident.agent_key, "profileId": target, "name": name, "paneIds": panes,
+            "paid": False, "follow": True,
+        }))
+        return True
 
     def _wait_for_reset(self, incident: Incident, ranked: list[dict[str, Any]]) -> None:
         """Every account is spent: when the first of them resets, the run

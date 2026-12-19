@@ -217,3 +217,70 @@ async def test_a_newer_successful_reading_overrides_a_wrong_stamp_even_when_park
     parked = {**later, "stale": True, "refreshStatus": "not-measured", "lastSuccessAt": later["fetchedAt"]}
     h.clock.advance(3600)
     assert h.service._ledger_vetoes("claude", [b], {b: parked}) == set()
+
+
+# ── fix 3: an incident on an account that is not the active one ──────────────
+
+@pytest.mark.asyncio
+async def test_panes_left_on_a_spent_inactive_account_move_to_the_active_one(h: Harness) -> None:
+    """12-17 09:58: 071de940 ran out under panes the switch had not restarted,
+    while the active 1151699e had 90 % left."""
+    a, b, c = await _three_accounts(h)
+    _weekly(h, b, 100)
+    _weekly(h, c, 10)
+    await _manual_switch(h, c)
+    h.clock.advance(3600)
+    _weekly(h, c, 10)
+    _weekly(h, a, 100)
+    _pane(h, "pane-1", a)
+    _pane(h, "pane-2", a)
+    _pane(h, "pane-3", c)
+    _pane(h, "pane-4", a, credential_source="account-dir")  # fixed to its account: stays
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1", window_kind="weekly"))
+    assert incident.trusted and incident.outgoing_slot_id == a
+    assert not incident.open and incident.reason == "folder-login-takeover"
+    moves = h.events_of("quota_failover.api_key_takeover")
+    assert len(moves) == 1
+    move = moves[0]["payload"]
+    assert move["profileId"] == c and move["follow"] is True and move["paid"] is False
+    assert sorted(move["paneIds"]) == ["pane-1", "pane-2"]
+    assert h.vault.switch_calls == [] and h.store.list()["defaults"]["claude"] == c
+    assert not h.store.list().get("paneDefaults", {}).get("claude")
+    assert h.service.store.recent_automatic_swaps("claude", "claude", since=h.clock.now() - 60) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_move_to_the_active_account_keeps_the_automatic_spacing(h: Harness) -> None:
+    a, b, c = await _three_accounts(h)
+    _weekly(h, b, 100)
+    await _manual_switch(h, c)
+    h.clock.advance(3600)
+    _weekly(h, c, 10)
+    _weekly(h, a, 100)
+    tx = qf.Transaction(incident=qf.Incident(
+        agent_key="claude", auth_scope="claude", outgoing_slot_id=b, epoch=0, now=h.clock.now(),
+        trusted=True, attribution="test", resets_at=None, window_kind=None, auto_allowed=True,
+    ), agent_key="claude", auth_scope="claude", from_slot_id=b, to_slot_id=c, automatic=True,
+        idempotency_key="seed", switch_mode="restart", restart_strategy="resume", epoch=0, now=h.clock.now())
+    tx.state, tx.swapped, tx.committed_at = "committed", True, h.clock.now() - 60
+    h.service.store.record(tx, now=h.clock.now() - 60)
+    _pane(h, "pane-1", a)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1", window_kind="weekly"))
+    assert incident.open and incident.reason == "auto_budget_exhausted"
+    assert h.events_of("quota_failover.api_key_takeover") == []
+
+
+@pytest.mark.asyncio
+async def test_with_the_active_account_spent_too_the_pool_moves_to_the_next_in_order(h: Harness) -> None:
+    a, b, c = await _three_accounts(h)
+    await _manual_switch(h, c)
+    h.clock.advance(3600)
+    _weekly(h, c, 100)
+    _weekly(h, a, 100)
+    _weekly(h, b, 15)
+    _pane(h, "pane-1", a)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1", window_kind="weekly"))
+    assert incident.transaction_ids, (incident.state, incident.reason)
+    tx = h.service.transactions[incident.transaction_ids[0]]
+    assert tx.from_slot_id == c and tx.to_slot_id == b
+    assert h.events_of("quota_failover.api_key_takeover") == []
