@@ -3456,10 +3456,12 @@ def _default_sign_in_isolated(agent_key: str) -> bool:
     """Whether a sign-in on the built-in Default can run in its own slot
     without touching the login the active account runs on. Not for a CLI
     whose sign-in replaces the live credential, nor one with provider scopes
-    (the Default has none). Not for claude while the Default owns the real
-    ``~/.claude``: its sign-in would land in the live login the credential
-    watcher follows, which would make the Default active. Blocking (reads
-    the profiles store) — thread it."""
+    (the Default has none). Claude with one login per account: the
+    Default's own dir, the real ``~/.claude`` when it owns that (the
+    credential watcher then follows no change there). Before that layout,
+    not while the Default owns ``~/.claude``: the watcher would follow its
+    sign-in and make the Default active. Blocking (reads the profiles store
+    and a marker file) — thread it."""
     from . import app
 
     vault = app.credential_vault
@@ -3469,7 +3471,7 @@ def _default_sign_in_isolated(agent_key: str) -> bool:
     if len(quota_failover.capability(agent_key).get("scopes") or ()) > 0:
         return False
     if agent_key == "claude":
-        return not vault.claude_owns_home(DEFAULT_SLOT_ID)
+        return vault.claude_single_login() or not vault.claude_owns_home(DEFAULT_SLOT_ID)
     return True
 
 

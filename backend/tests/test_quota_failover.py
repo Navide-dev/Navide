@@ -85,6 +85,9 @@ class FakeVault:
     def claude_owns_home(self, slot_id: str | None) -> bool:
         return (slot_id or "__default__") == "__default__"
 
+    def claude_single_login(self) -> bool:
+        return True
+
     def claude_config_dir(self, slot_id: str | None) -> Path:
         if self.claude_owns_home(slot_id):
             return self.root / "home" / ".claude"
