@@ -10666,6 +10666,8 @@
     "disk-low-body": "O disco de {path} tem só {free} livres (de {total}). Libere os arquivos de que você não precisa mais.",
     "disk-low-growth": "Pastas da pasta temporária que mais cresceram recentemente:\n{folders}",
     "disk-low-settings": "Abrir configurações",
+    "disk-recovered-title": "Espaço em disco recuperado",
+    "disk-recovered-body": "O disco de {path} agora tem {free} livres.",
     "statusbar-title": "Recursos das CLIs",
     "close": "Fechar",
     "cpu": "CPU",

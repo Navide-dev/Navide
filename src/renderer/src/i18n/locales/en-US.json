@@ -10666,6 +10666,8 @@
     "disk-low-body": "The disk holding {path} has only {free} free (of {total}). Clear out files you no longer need.",
     "disk-low-growth": "Folders in the temp folder that grew the most recently:\n{folders}",
     "disk-low-settings": "Open settings",
+    "disk-recovered-title": "Disk space is back",
+    "disk-recovered-body": "The disk holding {path} now has {free} free.",
     "statusbar-title": "CLI resources",
     "close": "Close",
     "cpu": "CPU",

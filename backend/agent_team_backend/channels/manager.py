@@ -6785,6 +6785,17 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a low-disk notice to %s failed: %s", b.platform, exc)
 
+    async def notify_disk_recovered(self, disk: dict[str, Any]) -> None:
+        """The main bot's direct chats: a disk notify_disk_low told about has room again."""
+        lang = await self._lang()
+        text = quick_menu.text(lang, "disk_recovered", path=disk.get("path") or "-",
+                               free=_size(disk.get("free_bytes")))
+        for b in self._main_bot_chats():
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a disk-recovered notice to %s failed: %s", b.platform, exc)
+
     def _from_allowed_dm(self, msg: InboundMessage) -> bool:
         """Whether ``msg`` is a direct message, through any bot, from a sender on
         that bot's allowlist, on a platform whose sender can be trusted: the same rule

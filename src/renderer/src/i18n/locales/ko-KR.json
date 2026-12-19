@@ -10666,6 +10666,8 @@
     "disk-low-body": "{path}이(가) 있는 디스크의 남은 공간이 {free}(전체 {total})입니다. 필요 없는 파일을 정리하세요.",
     "disk-low-growth": "임시 폴더에서 최근 가장 많이 늘어난 폴더:\n{folders}",
     "disk-low-settings": "설정 열기",
+    "disk-recovered-title": "디스크 공간이 회복되었습니다",
+    "disk-recovered-body": "{path}이(가) 있는 디스크에 이제 {free}의 여유 공간이 있습니다.",
     "statusbar-title": "CLI 리소스",
     "close": "닫기",
     "cpu": "CPU",

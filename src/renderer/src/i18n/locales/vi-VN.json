@@ -10666,6 +10666,8 @@
     "disk-low-body": "Ổ đĩa chứa {path} chỉ còn trống {free} (trên {total}). Hãy dọn những tệp không còn cần.",
     "disk-low-growth": "Các thư mục trong thư mục tạm tăng nhiều nhất gần đây:\n{folders}",
     "disk-low-settings": "Mở cài đặt",
+    "disk-recovered-title": "Dung lượng đĩa đã trở lại",
+    "disk-recovered-body": "Ổ đĩa chứa {path} hiện còn trống {free}.",
     "statusbar-title": "Tài nguyên CLI",
     "close": "Đóng",
     "cpu": "CPU",

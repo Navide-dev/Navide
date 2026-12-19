@@ -10666,6 +10666,8 @@
     "disk-low-body": "Le disque de {path} n’a plus que {free} de libre (sur {total}). Libérez les fichiers dont vous n’avez plus besoin.",
     "disk-low-growth": "Dossiers du dossier temporaire qui ont le plus grossi récemment :\n{folders}",
     "disk-low-settings": "Ouvrir les réglages",
+    "disk-recovered-title": "Espace disque rétabli",
+    "disk-recovered-body": "Le disque de {path} a maintenant {free} de libre.",
     "statusbar-title": "Ressources des CLI",
     "close": "Fermer",
     "cpu": "CPU",
