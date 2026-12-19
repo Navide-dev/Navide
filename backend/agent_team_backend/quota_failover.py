@@ -2005,6 +2005,15 @@ class QuotaFailoverService:
         if not eligible:
             if await api_key_accounts.take_over(self, incident):
                 return
+            # Why each account was passed over: slot ids, reasons and tiers
+            # only, so a "no-candidate" stop can be explained afterwards.
+            log.info("quota_failover: incident %s (%s:%s) candidates: %s",
+                     incident.id, incident.agent_key, incident.outgoing_slot_id,
+                     ", ".join(
+                         f"{c['slotId']}={c['excluded'] or ('tried' if c['slotId'] in incident.tried else 'eligible')}"
+                         f"/{c['tier']}/{c['loginState']}"
+                         for c in ranked
+                     ) or "none")
             self._stop_incident(incident, "no-candidate")
             self._wait_for_reset(incident, ranked)
             return
