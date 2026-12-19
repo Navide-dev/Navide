@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Máy tính đã ghép đôi</string>
     <string name="settings_unpair">Hủy ghép đôi điện thoại này</string>
     <string name="settings_unpairAll">Hủy ghép đôi điện thoại này với mọi máy tính</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Hủy ghép đôi</string>
     <string name="settings_unpairOne_confirmTitle">Hủy ghép đôi với %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên máy tính này và không nhận thông báo từ máy tính này nữa. Các máy tính đã ghép đôi khác vẫn được giữ nguyên.</string>

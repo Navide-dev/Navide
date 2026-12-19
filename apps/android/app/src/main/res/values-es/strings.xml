@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Ordenadores emparejados</string>
     <string name="settings_unpair">Desemparejar este teléfono</string>
     <string name="settings_unpairAll">Desemparejar este teléfono de todos los ordenadores</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Desemparejar</string>
     <string name="settings_unpairOne_confirmTitle">¿Desemparejar de %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Este teléfono dejará de ver los agentes de este ordenador y de recibir sus notificaciones. Los demás ordenadores emparejados siguen emparejados.</string>

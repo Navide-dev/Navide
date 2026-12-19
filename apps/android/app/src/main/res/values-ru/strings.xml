@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Связанные компьютеры</string>
     <string name="settings_unpair">Отвязать этот телефон</string>
     <string name="settings_unpairAll">Отвязать этот телефон от всех компьютеров</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Отвязать</string>
     <string name="settings_unpairOne_confirmTitle">Отвязать от компьютера %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Этот телефон больше не будет видеть агентов этого компьютера и получать его уведомления. Другие связанные компьютеры останутся связанными.</string>

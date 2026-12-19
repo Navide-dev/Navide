@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Gekoppelte Computer</string>
     <string name="settings_unpair">Kopplung dieses Smartphones aufheben</string>
     <string name="settings_unpairAll">Kopplung dieses Smartphones mit allen Computern aufheben</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Entkoppeln</string>
     <string name="settings_unpairOne_confirmTitle">Kopplung mit %1$s aufheben?</string>
     <string name="settings_unpairOne_confirmMessage">Dieses Smartphone sieht die Agents dieses Computers nicht mehr und erhält keine Mitteilungen mehr von ihm. Andere gekoppelte Computer bleiben gekoppelt.</string>

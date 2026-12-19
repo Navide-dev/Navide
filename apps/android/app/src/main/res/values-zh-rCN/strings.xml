@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">已配对的电脑</string>
     <string name="settings_unpair">解除这台手机的配对</string>
     <string name="settings_unpairAll">解除这台手机的所有配对</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">解除配对</string>
     <string name="settings_unpairOne_confirmTitle">解除与“%1$s”的配对？</string>
     <string name="settings_unpairOne_confirmMessage">这台手机将看不到这台电脑上的 Agent，也收不到它的通知。其他电脑的配对会保留。</string>

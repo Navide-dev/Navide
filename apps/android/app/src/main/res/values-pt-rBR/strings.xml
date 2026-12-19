@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Computadores pareados</string>
     <string name="settings_unpair">Desfazer pareamento deste celular</string>
     <string name="settings_unpairAll">Desfazer pareamento deste celular com todos os computadores</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Desfazer pareamento</string>
     <string name="settings_unpairOne_confirmTitle">Desfazer pareamento com %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Este celular não verá mais os agentes deste computador nem receberá as notificações dele. Os outros computadores pareados continuam pareados.</string>

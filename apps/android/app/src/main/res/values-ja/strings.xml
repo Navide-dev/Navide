@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">ペアリング済みのコンピューター</string>
     <string name="settings_unpair">このスマートフォンのペアリングを解除</string>
     <string name="settings_unpairAll">すべてのコンピューターとのペアリングを解除</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">ペアリングを解除</string>
     <string name="settings_unpairOne_confirmTitle">「%1$s」とのペアリングを解除しますか？</string>
     <string name="settings_unpairOne_confirmMessage">このスマートフォンでは、このコンピューターのエージェントが表示されず、通知も届かなくなります。ほかのコンピューターとのペアリングはそのまま残ります。</string>
