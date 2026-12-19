@@ -1,0 +1,341 @@
+# drill.py <root> <phase>: the 0.2.59 continuity drill. Every pane must be working again within 5 minutes of a
+# disruption. Runs in a throwaway macOS clone after host/macos-drill.sh installed the app (macos-up.sh). Nothing talks
+# to a real account or API: the panes run the real Claude Code through drillclaude.sh, which pins ANTHROPIC_BASE_URL to
+# stub.py and answers `claude -p /usage` from usage-<slot>.txt; the logins are fake-at-/fake-rt- strings made at run
+# time (acct.py's cred()), written only into this guest's keychain, never printed.
+#   firstrun : S7, after macos-up: the first-launch wizard and the first usable pane, step by step, joined with the
+#              host's install timings (firstrun-host.json). Only measures; changes nothing in the app.
+#   setup    : install drillclaude.sh as `claude`, fake logins for Default / VM-B / VM-C, open d1..d4 in workspace wm
+#   s1 .. s6 : one scenario each (below); `all` = setup, s1..s6, in the order the product's own timers need:
+#              s1 first (an automatic switch blocks the next one for 10 min), manual switches >= 60 s apart.
+#     s1 quota     every pane's CLI prints the session-limit line; Default's /usage says full, VM-B has room
+#                  (auto policy) -> each pane on VM-B and working
+#     s2 switch    cli_profiles.set_default VM-C (force, unattended) while d1, d2 are mid-turn
+#     s3 restart   quit the app over CDP (Browser.close, the app's own quit path), start it again with `open -a`
+#     s4 network   default-route interface down and the stub stopped (SIGSTOP on the recorded stub.pid) for 90 s,
+#                  messages sent meanwhile; timed from the moment the network is back
+#     s5 crash     kill -9 each pane's CLI, by the pid drillclaude.sh recorded for it
+#     s6 default   cli_profiles.set_default back to Default (the original login)
+# "Back" = the stub received a request from the pane (its DRILL-<name> token) after the disruption; a pane that has
+# not come back by itself after AUTO_WAIT s gets one probe message through cli_send. Rows go to drill.jsonl
+# (host/drill-scorecard.py turns them into the report card) and results.jsonl (rec()).
+import base64, hashlib, json, os, pathlib, re, secrets, shutil, signal, subprocess, sys, time, unicodedata, urllib.request, uuid
+ROOTP, MYPHASE = sys.argv[1:3]
+sys.argv = [sys.argv[0], ROOTP, "wm", "state"]
+exec(open(ROOTP + "/lineage.py", encoding="utf-8").read().split('if phase == "setup":')[0])
+phase = MYPHASE; PHASE = "drill-" + phase
+sys.path.insert(0, ROOTP); import drill_verdicts as DV
+HOME = pathlib.Path.home(); PROF = HOME / ".navide/cli-profiles/claude"
+NAMES = [f"d{i}" for i in range(1, int(os.environ.get("DRILL_PANES", "4")) + 1)]
+AUTO_WAIT = int(os.environ.get("DRILL_AUTO_WAIT", "90")); LIMIT = DV.LIMIT_S
+SF = ROOT / "drill.json"; dst = json.loads(SF.read_text()) if SF.exists() else {}
+def save(): SF.write_text(json.dumps(dst, indent=1))
+STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
+LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
+TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3": "重開 App", "s4": "斷網再接回", "s5": "CLI 程序當掉",
+          "s6": "原始登入（Default）切換", "S7": "新使用者首次安裝到第一個能用的分格"}
+
+def tok(n): return f"DRILL-{n}"
+def ext(tool, args):
+    try: return external(B(), tool, args)
+    except Exception as e: return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+def status(n): return ext("cli_get_status", {"target": f"wm/{n}", "workspace_path": ws})
+def send(n, text): r = ext("cli_send", {"to": f"wm/{n}", "text": text, "workspace_path": ws}); say("send", n, json.dumps(r, ensure_ascii=False)[:160]); return r
+def rules(lst): RULES.write_text(json.dumps(lst, ensure_ascii=False), encoding="utf-8")
+def usage(slot, session, week): (ROOT / f"usage-{slot}.txt").write_text(f"{session} {week}\n")
+def stub_off(): return STUB.stat().st_size if STUB.exists() else 0
+def stub_reqs(off):
+    """(arrival time, request text) of every stub request logged after byte offset off."""
+    if not STUB.exists(): return []
+    with STUB.open("rb") as f: f.seek(off); raw = f.read().decode("utf-8", "replace")
+    out = []
+    for l in raw.splitlines():
+        try: d = json.loads(l)
+        except ValueError: continue
+        out.append((d.get("at", 0), json.dumps(d.get("messages", []), ensure_ascii=False)))
+    return out
+def last_user(text):
+    """The last user text of a logged request (what the rule matching in stub.py looks at)."""
+    try: msgs = json.loads(text)
+    except ValueError: return text
+    u = next((m for m in reversed(msgs) if m.get("role") == "user"), {}); c = u.get("content")
+    return json.dumps(c, ensure_ascii=False) if c is not None else ""
+def wait_for(fn, limit=90, every=3):
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        v = fn()
+        if v: return v
+        time.sleep(every)
+    return None
+def blog_off(): p = data_dir() / "logs/backend.log"; return p.stat().st_size if p.exists() else 0
+def blog_since(off):
+    p = data_dir() / "logs/backend.log"
+    if not p.exists(): return []
+    with p.open("rb") as f: f.seek(off); return f.read().decode("utf-8", "replace").splitlines()
+def acct_of(st):
+    a = st.get("account") or {}
+    return a.get("profile_id") or a.get("profileId") or "__default__"
+def set_default(pid):
+    p = {"agent_key": "claude", "profile_id": pid, "force": True, "unattended": True}
+    r = B().call("cli_profiles.set_default", **p); say("set_default", pid, json.dumps(r.get("payload"), ensure_ascii=False)[:300])
+    dst["last_switch"] = time.time(); save(); return r.get("payload") or {}
+def gap_since_switch(sec=65):
+    left = dst.get("last_switch", 0) + sec - time.time()
+    if left > 0: say("waiting", round(left), "s: one account switch per 60 s"); time.sleep(left)
+def make_busy(names, sec):
+    """Give names a turn that lasts sec seconds (the stub holds its answer), so the disruption lands mid-turn."""
+    if not names: return
+    k = secrets.token_hex(3); rules([{"match": f"work-{k}", "sleep": sec, "text": "work done"}]); off = stub_off()
+    for n in names: send(n, f"{tok(n)} work-{k}: keep working on the task")
+    wait_for(lambda: all(any(f"work-{k}" in last_user(t) and tok(n) in t for _, t in stub_reqs(off)) for n in names), 60, 2)
+    say("busy", names, sec, "s")
+
+def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None):
+    """Observe each pane until it is back or limit s pass. after[n]: only stub requests later than this count."""
+    names = names or NAMES; obs = {n: {"pane": n, "back_s": None, "auto_s": None} for n in names}; probed = {}
+    off = dst.get("watch_off", 0)
+    while time.time() - t0 < limit + 15:
+        reqs = stub_reqs(off)
+        for n in names:
+            o = obs[n]
+            if o["back_s"] is not None: continue
+            hits = [a for a, t in reqs if a > after.get(n, t0) and tok(n) in t]
+            if hits:
+                o["back_s"] = round(min(hits) - t0, 1)
+                if n not in probed: o["auto_s"] = o["back_s"]
+                say("back", n, o["back_s"], "s", "(probe)" if n in probed else "(by itself)")
+            elif n not in probed and time.time() - t0 > auto_wait:
+                probed[n] = time.time(); send(n, f"{tok(n)} probe-{secrets.token_hex(2)}: reply ok")
+        if all(o["back_s"] is not None for o in obs.values()): break
+        time.sleep(3)
+    for n in names:
+        st = status(n); o = obs[n]; ui = st.get("ui") or {}
+        o["missing"] = not st.get("ok") and "unknown" in json.dumps(st).lower()
+        o["state"] = ui.get("status") or ("ok" if st.get("ok") else "unreachable")
+        o["alive"] = bool(st.get("ok"))
+        o["account"] = acct_of(st) if st.get("ok") else None
+        if want is not None: o["want_account"] = want; o["account_ok"] = o["account"] == want
+        o["probed"] = n in probed
+    return list(obs.values())
+
+def finish(key, t0, panes, boff, precondition=None, note=""):
+    """Judge, attach log excerpts for failed panes (full text in drill-logs/), write the drill.jsonl row."""
+    for p in panes:
+        p["status"], p["reason"] = DV.pane(p)
+    st, why, slow = DV.scenario(panes, precondition)
+    logs = ROOT / "drill-logs"; logs.mkdir(exist_ok=True); bl = blog_since(boff)
+    (logs / f"{key}-backend.log").write_text("\n".join(DV.redact(l) for l in bl), "utf-8")
+    for p in panes:
+        if p["status"] != DV.FAIL: continue
+        rl = ext("cli_read_log", {"target": f"wm/{p['pane']}", "workspace_path": ws, "tail_lines": 40})
+        tail = str(rl.get("text") or rl.get("log") or rl.get("lines") or json.dumps(rl, ensure_ascii=False))
+        (logs / f"{key}-{p['pane']}.txt").write_text(DV.redact(tail), "utf-8")
+        p["log"] = DV.excerpt(bl + tail.splitlines(), 5, p["pane"])
+    row = {"scenario": key.upper(), "title": TITLES[key], "status": st, "reason": why, "slowest_s": slow, "panes": panes,
+           "precondition": precondition, "note": note, "limit": LIMIT, "t0": t0, "at": time.strftime("%H:%M:%S")}
+    with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    rec(f"{key.upper()} {TITLES[key]}", None if st == DV.SKIP else st == DV.PASS, json.dumps([(p["pane"], p["status"], p.get("back_s")) for p in panes]), why)
+    RULES.unlink(missing_ok=True)
+
+def begin():
+    dst["watch_off"] = stub_off(); save(); return time.time(), blog_off()
+
+# ---- fake logins (acct.py's shapes; values made here, never printed) ----
+def now_ms(): return int(time.time() * 1000)
+def cred():
+    t = now_ms()
+    return {"claudeAiOauth": {"accessToken": "fake-at-" + secrets.token_hex(12), "refreshToken": "fake-rt-" + secrets.token_hex(12),
+            "expiresAt": t + 8 * 3600_000, "refreshTokenExpiresAt": t + 30 * 86400_000, "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"}}
+def acct(email, name): return {"emailAddress": email, "accountUuid": str(uuid.uuid4()), "organizationUuid": str(uuid.uuid4()), "displayName": name}
+def kc_set(svc, obj):
+    return subprocess.run(["security", "add-generic-password", "-U", "-a", os.environ.get("USER", ""), "-s", svc, "-w", json.dumps(obj, separators=(",", ":"))], capture_output=True, text=True).returncode
+def canon(p): return unicodedata.normalize("NFC", os.path.normpath(os.path.abspath(str(p))))
+def write_account_dir(pid, obj, account):
+    d = PROF / pid / "config-dir"; d.mkdir(parents=True, exist_ok=True)
+    svc = "Claude Code-credentials-" + hashlib.sha256(canon(d).encode()).hexdigest()[:8]
+    cj = d / ".claude.json"; doc = json.loads(cj.read_text()) if cj.exists() else {}
+    doc["oauthAccount"] = account; cj.write_text(json.dumps(doc, indent=1))
+    say("keychain account dir", pid, kc_set(svc, obj))
+def write_live(obj, account):
+    say("keychain live", kc_set("Claude Code-credentials", obj))
+    cj = HOME / ".claude.json"; d = json.loads(cj.read_text()) if cj.exists() else {}; d["oauthAccount"] = account; cj.write_text(json.dumps(d, indent=1))
+
+def install_wrapper():
+    bin_ = HOME / ".local/bin"; real = bin_ / "claude-real"; cur = bin_ / "claude"
+    if not real.exists() and not real.is_symlink():
+        if not (cur.exists() or cur.is_symlink()): raise RuntimeError("no ~/.local/bin/claude to wrap")
+        os.rename(cur, real)
+    shutil.copy(ROOT / "drillclaude.sh", cur); os.chmod(cur, 0o755)
+    for s in ("__default__",): usage(s, 8, 8)
+    say("wrapper", subprocess.run([str(cur), "-p", "/usage"], capture_output=True, text=True).stdout.strip().splitlines()[:1])
+
+def first_turns(names, off, limit=150):
+    return wait_for(lambda: all(any(tok(n) in t for _, t in stub_reqs(off)) for n in names) and
+                    all((status(n).get("last_activity") or {}).get("type") == "turn_complete" for n in names), limit, 5)
+
+def do_setup():
+    install_wrapper()
+    write_live(cred(), acct("drill-a@example.invalid", "Drill A"))
+    b = B(); ids = {}
+    for key, name in (("B", "VM-B"), ("C", "VM-C")):
+        r = b.call("cli_profiles.create", agent_key="claude", name=name)["payload"]; ids[key] = r["profile"]["id"]
+        write_account_dir(ids[key], cred(), acct(f"drill-{key.lower()}@example.invalid", f"Drill {key}")); usage(ids[key], 8, 8)
+    dst["accounts"] = ids; save(); say("accounts", ids)
+    r = B().call("quota_failover.set_policy", mode="auto"); say("policy", json.dumps(r.get("payload"), ensure_ascii=False)[:200])
+    open_ws(ws); off = stub_off()
+    for n in NAMES:
+        r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws})
+        say("open", n, json.dumps(r, ensure_ascii=False)[:200]); time.sleep(3)
+    ok = first_turns(NAMES, off)
+    rec("setup: d1..d4 open and answered their first turn", bool(ok), json.dumps({n: acct_of(status(n)) for n in NAMES}))
+    B().call("usage.refresh"); dst["setup_at"] = time.time(); save()
+    if not ok: raise SystemExit("setup failed")
+
+def s1():
+    ids = dst["accounts"]; usage("__default__", 100, 40); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
+    B().call("usage.refresh"); time.sleep(40)
+    k = secrets.token_hex(3); rules([{"match": f"lim-{k}", "text": LIMIT_LINE}])
+    t0, boff = begin()
+    for n in NAMES: send(n, f"{tok(n)} lim-{k}: continue the task")
+    seen = wait_for(lambda: (lambda r: r if all(n in r for n in NAMES) else None)(
+        {n: a for a, t in stub_reqs(dst["watch_off"]) for n in NAMES if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 2) or {}
+    RULES.unlink(missing_ok=True)
+    after = {n: seen.get(n, t0) + 0.5 for n in NAMES}
+    panes = watch(t0, after, want=ids["B"])
+    fs = ext("cli_failover_state", {}); (ROOT / "drill-logs").mkdir(exist_ok=True)
+    (ROOT / "drill-logs/s1-failover-state.json").write_text(json.dumps(fs, ensure_ascii=False, indent=1))
+    dst["last_switch"] = time.time(); save()
+    usage("__default__", 8, 8)
+    finish("s1", t0, panes, boff, None if seen else "沒有分格把觸發額度用完的訊息送到 stub，情境沒有跑到")
+
+def s2():
+    ids = dst["accounts"]; gap_since_switch(); make_busy(NAMES[:2], 45)
+    t0, boff = begin(); set_default(ids["C"])
+    finish("s2", t0, watch(t0, {}, want=ids["C"]), boff, note="切換時 d1、d2 正在跑 45 秒的回合")
+
+def app_pids():
+    out = subprocess.run(["pgrep", "-x", "Navide"], capture_output=True, text=True).stdout.split()
+    return [int(p) for p in out]
+def quit_app():
+    v = json.loads(urllib.request.urlopen("http://127.0.0.1:9223/json/version", timeout=10).read())
+    w = WS("127.0.0.1", 9223, v["webSocketDebuggerUrl"].split("9223", 1)[1]); w.send(json.dumps({"id": 1, "method": "Browser.close"}))
+    gone = wait_for(lambda: not app_pids(), 40, 2)
+    if not gone:
+        subprocess.run(["osascript", "-e", 'tell application "Navide" to quit'], capture_output=True)
+        gone = wait_for(lambda: not app_pids(), 30, 2)
+    return bool(gone)
+def cdp_up():
+    try: return b"webSocketDebuggerUrl" in urllib.request.urlopen("http://127.0.0.1:9223/json", timeout=3).read()
+    except Exception: return False
+def s3():
+    make_busy(NAMES[:1], 60); t0, boff = begin()
+    if not quit_app():
+        finish("s3", t0, [], boff, "App 沒有結束（可能停在結束確認框），重開沒有跑到"); return
+    say("app quit after", round(time.time() - t0, 1), "s"); subprocess.run(["open", "-a", "/Applications/Navide.app"])
+    wait_for(cdp_up, 90, 2)
+    if not wait_for(lambda: main_page(ws), 60, 3): open_ws(ws)
+    finish("s3", t0, watch(t0, {}), boff, note="結束 App 時 d1 正在跑 60 秒的回合")
+
+def default_iface():
+    out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True).stdout
+    m = re.search(r"interface:\s*(\S+)", out); return m.group(1) if m else None
+def s4():
+    iface = default_iface(); spid = int((ROOT / "stub.pid").read_text().strip()) if (ROOT / "stub.pid").exists() else None
+    if not iface or not spid:
+        t0, boff = begin(); finish("s4", t0, [], boff, f"無法斷網：網卡={iface}、stub.pid={spid}"); return
+    make_busy(NAMES[:2], 20); t_down, boff = begin()
+    # The guard puts the network back even if this script dies; it is killed by its own pid once we restored it.
+    guard = subprocess.Popen(["/bin/sh", "-c", f"sleep 170; sudo -n ifconfig {iface} up; kill -CONT {spid}"], start_new_session=True)
+    os.kill(spid, signal.SIGSTOP); down = subprocess.run(["sudo", "-n", "ifconfig", iface, "down"]).returncode == 0; say("network down", iface, down)
+    if not down:
+        os.kill(spid, signal.SIGCONT); guard.kill(); guard.wait()
+        finish("s4", t_down, [], boff, f"sudo -n ifconfig {iface} down 失敗，網路沒有斷"); return
+    time.sleep(15)
+    for n in NAMES[2:]: send(n, f"{tok(n)} offline-{secrets.token_hex(2)}: keep going")
+    time.sleep(75)
+    subprocess.run(["sudo", "-n", "ifconfig", iface, "up"]); os.kill(spid, signal.SIGCONT); t0 = time.time(); say("network back")
+    guard.kill(); guard.wait()
+    finish("s4", t0, watch(t0, {n: t_down for n in NAMES}), boff, note=f"{iface} 關閉且 stub 暫停 90 秒；從網路恢復開始計時")
+
+def cli_pid_of(pane_id):
+    """The newest live CLI drillclaude.sh recorded for this pane (its MCP config names pane=<id>)."""
+    best = None
+    for l in CLIPIDS.read_text().splitlines() if CLIPIDS.exists() else []:
+        try: d = json.loads(l)
+        except ValueError: continue
+        a = " ".join(d.get("args", []))
+        txt = a + "".join(pathlib.Path(x).read_text(errors="replace") for x in d.get("args", []) if x.endswith(".json") and pathlib.Path(x).is_file())
+        if f"pane={pane_id}" not in txt: continue
+        try: os.kill(d["pid"], 0)
+        except OSError: continue
+        if not best or d["at"] > best["at"]: best = d
+    return best["pid"] if best else None
+def s5():
+    make_busy(NAMES, 40); ids = {}
+    for r in records():
+        nm = r.get("custom_name") or r.get("auto_name")
+        if nm in NAMES and r.get("spawn_status") != "removed": ids[nm] = cli_pid_of(r["pane_id"])
+    targets = {n: p for n, p in ids.items() if p}; say("cli pids", ids)
+    t0, boff = begin()
+    if not targets: finish("s5", t0, [], boff, f"記錄的 CLI PID 對不到任何分格：{ids}"); return
+    for n, p in targets.items(): os.kill(p, signal.SIGKILL); say("killed", n, p)
+    finish("s5", t0, watch(t0, {}, auto_wait=180, names=list(targets)), boff, note=f"對記錄的 CLI PID 送 kill -9：{targets}")
+
+def s6():
+    gap_since_switch(); make_busy(NAMES[2:], 45); t0, boff = begin(); set_default(None)
+    finish("s6", t0, watch(t0, {}, want="__default__"), boff, note="切換時 d3、d4 正在跑 45 秒的回合")
+
+# ---- S7: first install to the first usable pane (measure only) ----
+FORWARD = r"^(Next|Continue|Finish|Get Started|Done|Start|Start Using Navide|Open Navide|Let's Go|Go)"
+def view(c):
+    return json.loads(c.ev("JSON.stringify({h:[...document.querySelectorAll('h1,h2,h3')].map(e=>e.innerText.trim()).filter(Boolean).slice(0,4),"
+                           "b:[...document.querySelectorAll('button')].filter(e=>e.offsetParent&&!e.disabled).map(e=>e.innerText.trim()).filter(Boolean).slice(0,40)})") or "{}")
+def firstrun():
+    host = json.loads((ROOT / "firstrun-host.json").read_text()) if (ROOT / "firstrun-host.json").exists() else {"steps": []}
+    steps = list(host.get("steps", [])); usable = False
+    try:
+        ps = [p for p in pages() if "window=main" in p["url"]]; c = Cdp(ps[0] if ps else app_windows()[0])
+        t = time.time(); v = wait_for(lambda: (lambda v: v if any(b.startswith("Skip for Now") for b in v.get("b", [])) or re.search(FORWARD, " ".join(v.get("b", []))) else None)(view(c)), 120, 1)
+        steps.append({"name": "首次啟動：精靈出現", "s": round(time.time() - t, 1)})
+        for i in range(1, 11):
+            v = view(c); fw = [b for b in v.get("b", []) if re.match(FORWARD, b, re.I)]
+            if not fw: break
+            name = (v.get("h") or ["?"])[0]; shot(f"firstrun-wiz-{i}")
+            c.ev(f"(()=>{{const b=[...document.querySelectorAll('button')].filter(e=>e.offsetParent).find(e=>new RegExp({json.dumps(FORWARD)},'i').test(e.innerText.trim())); b&&b.click()}})()")
+            t = time.time()
+            wait_for(lambda: view(c).get("h", [None])[:1] != [name] or not [b for b in view(c).get("b", []) if re.match(FORWARD, b, re.I)], 60, 0.5)
+            steps.append({"name": f"精靈第 {i} 步「{name}」→ 下一步就緒", "s": round(time.time() - t, 1)})
+        open_ws(ws); off = stub_off(); t = time.time()
+        r = ext("cli_open_agent", {"agent": "claude", "name": "first", "task": "FIRST reply with the word ready.", "workspace_path": ws})
+        steps.append({"name": "開第一個分格（送出任務）", "s": round(time.time() - t, 1)}); t = time.time()
+        usable = bool(wait_for(lambda: any("FIRST" in x for _, x in stub_reqs(off)) and (status("first").get("last_activity") or {}).get("type") == "turn_complete", 180, 2))
+        steps.append({"name": "第一個分格完成第一個回合", "s": round(time.time() - t, 1)}); shot("firstrun-first-pane", ws)
+        ext("cli_close_agent", {"target": "wm/first", "workspace_path": ws})
+    except Exception as e:
+        steps.append({"name": f"中斷：{type(e).__name__}: {str(e)[:120]}", "s": None})
+    steps += [{"name": m, "s": None, "manual": True} for m in (
+        "Gatekeeper「從網路下載的 App」確認框（SSH 無法點按；spctl 判定見 macup.out）",
+        "安裝 Claude Code CLI（演習的 base 已預裝，沒有計時）",
+        "登入 Claude 帳號（演習用本機假後端，沒有計時；真實使用者要在瀏覽器登入）",
+        "Claude Code 第一次啟動的設定（主題、信任資料夾；演習由 guest-setup.py 預先完成）")]
+    st, why, total = DV.first_run(steps, usable)
+    row = {"scenario": "S7", "title": TITLES["S7"], "status": st, "reason": why, "total_s": total, "steps": steps, "usable": usable,
+           "limit": LIMIT, "at": time.strftime("%H:%M:%S"), "note": host.get("note", "")}
+    with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
+
+PH = {"firstrun": firstrun, "setup": do_setup, "s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6}
+order = ["setup", "s1", "s2", "s3", "s4", "s5", "s6"] if phase == "all" else [phase]
+for p in order:
+    say("== phase", p); PHASE = "drill-" + p
+    try: PH[p]()
+    except SystemExit: raise
+    except Exception as e:
+        rec(f"{p}: driver error", False, f"{type(e).__name__}: {e}")
+        if p in TITLES:
+            with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"scenario": p.upper(), "title": TITLES[p], "panes": [], "precondition": None, "status": DV.FAIL,
+                                    "reason": f"演習腳本出錯 {type(e).__name__}: {str(e)[:200]}", "driver_error": True}, ensure_ascii=False) + "\n")
+        RULES.unlink(missing_ok=True)
+(ROOT / f"drill-{phase}.done").write_text(time.strftime("%H:%M:%S"))
+print("drill fails", fails, flush=True); sys.exit(1 if fails else 0)

@@ -333,6 +333,39 @@ these in a VM; they go with F7 on this Mac, or stay on the stub:
 Windows: the stdin hand-off goes through PowerShell (`[Console]::In` piped to Python); `reach` and `precedence` need
 Claude key accounts on Windows (F8) in the build under test.
 
+## Continuity drill (`drill.py`, `macos-drill.sh`)
+
+Checks that every pane is working again within 5 minutes after something interrupts it. One round runs in a
+throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and deleted at the end):
+
+```bash
+./macos-drill.sh <dir with the .dmg> <local out dir>   # DRILL_VERSION=0.2.59 labels the report card
+```
+
+| Scenario | What the drill does |
+|---|---|
+| S1 quota | `/usage` reports Default as full and VM-B with room, failover policy `auto`; every pane's CLI prints the session-limit line |
+| S2 switch | `cli_profiles.set_default` VM-C (force, unattended) while two panes are mid-turn |
+| S3 restart | quit over CDP (`Browser.close`), start again with `open -a` |
+| S4 network | the guest's default-route interface goes down and the stub is stopped (SIGSTOP on `stub.pid`) for 90 s; timed from the moment the network is back |
+| S5 crash | `kill -9` each pane's CLI, by the pid `drillclaude.sh` recorded for it |
+| S6 default | `cli_profiles.set_default` back to Default |
+| S7 first run | dmg copy, mount, copy to Applications, Gatekeeper, first launch, every wizard step, first pane until its first turn ends. Steps a person has to do and ssh cannot (the Gatekeeper prompt, installing and signing in to the CLI) are listed, not timed |
+
+- **No real account and no real quota.** `guest/drillclaude.sh` replaces `~/.local/bin/claude` in the clone (the real
+  one stays beside it as `claude-real`). It answers `claude -p /usage` from `usage-<slot>.txt` and execs the real CLI with
+  `ANTHROPIC_BASE_URL` pinned to the stub. The logins are fake strings that `drill.py` builds at run time, written
+  only into the guest's keychain and never printed.
+- **"Back".** The stub received a request carrying the pane's `DRILL-<name>` token after the disruption. A pane that
+  has not come back by itself after `DRILL_AUTO_WAIT` seconds (default 90; 180 for S5, giving the rescue watch its 60 to 90 s) gets one
+  probe through `cli_send`. The report card counts the panes that came back by themselves.
+- **Order matters.** S1 runs first, because an automatic switch blocks the next one for 10 minutes. Manual switches
+  are kept at least 60 s apart, because `set_default` allows one switch a minute.
+- **Output:** `drill.jsonl` and `drill-logs/` (redacted backend log per scenario, and the log tail of each failed pane).
+  Then `host/drill-scorecard.py <out dir>` writes `scorecard.html` (a fragment for the release report's Validation
+  section), `scorecard.md` and `scorecard.json` (with `kpi`/`bars` blocks for `plan_set_block`). It also re-judges
+  an old round with the current rules (`guest/drill_verdicts.py`, tests in `tests/test_drill_verdicts.py`).
+
 ## Results: PASS, FAIL, SKIP
 
 Every row in `results.jsonl` has a `status`:
