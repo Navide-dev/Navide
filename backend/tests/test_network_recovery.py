@@ -35,7 +35,11 @@ MORE_MATCHES = {
     "copilot": ["Execution failed: Reconnect budget exhausted"],
 }
 NO_MATCH = {
-    "codex": ["⚠ Reconnecting... 2/5"],
+    # Captured from codex 0.172.0 with its connection cut: it is still
+    # retrying on its own here, so these must never count as a give-up.
+    "codex": ["⚠ Reconnecting... 2/5",
+              "• Reconnecting... waiting for network (24s • esc to interrupt)",
+              "  └ Connection failed: error sending request"],
     "pi": ["Retry failed after 3 attempts: invalid api key"],
     "mcode": ["Aborted after 5 retry attempts: rate limited"],
     "qwen": ["[API Error: 400 Bad Request]"],
