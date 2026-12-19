@@ -246,12 +246,15 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: attributed to (any switch, not only one it would chain onto) or of the
 #: pane's own process starting, unless the account's own reading is spent
 #: (_cli_text_repaint_reason). Ranking, the budget and the swap are unchanged.
+#: cli_text_repaint, asked by tokens.quota_exhausted before a ledger stamp,
+#: also declines a pane whose running process is on another account and the
+#: same repaint window. A newer successful reading still lifts a wrong stamp.
 MAIN_DIGESTS = {
     "usage_service": (
         "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "71e2a1f0e2a13a64750b3f4e44303ac85dfb6463075d390bfc563d63970032f6", frozenset(),
+        "f1cd15b913246341c19c32d43ef67fe239565f02b0709783773c5cfc57caa791", frozenset(),
     ),
 }
 

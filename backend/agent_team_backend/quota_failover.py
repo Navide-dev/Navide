@@ -1799,10 +1799,17 @@ class QuotaFailoverService:
             return None
         return reason
 
-    def cli_text_repaint(self, agent_key: str, slot_id: str) -> bool:
-        """Whether a pane's limit message attributed to ``slot_id`` is judged a
-        repaint of another account's (``_cli_text_contradicted``), for the
-        quota ledger's own stamp of the same message (tokens.quota_exhausted)."""
+    def cli_text_repaint(self, agent_key: str, slot_id: str, *, pane_id: str = "", at: float | None = None) -> bool:
+        """Whether a pane's limit message attributed to ``slot_id`` must not
+        stamp the quota ledger (tokens.quota_exhausted): the pane's running
+        process is on another account, the text is a repaint right after a
+        switch or the pane's own start (``_cli_text_repaint_reason``), or it
+        is judged a repaint of another account's (``_cli_text_contradicted``)."""
+        running = self._running_account(pane_id)
+        if running is not None and running != slot_id:
+            return True
+        if self._cli_text_repaint_reason(agent_key, slot_id, pane_id, at) is not None:
+            return True
         auth_scope = auth_scope_for(agent_key, self._profile(agent_key, slot_id))
         return self._cli_text_contradicted(agent_key, auth_scope, slot_id)
 

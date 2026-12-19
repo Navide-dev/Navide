@@ -157,3 +157,63 @@ async def test_limit_text_from_a_pane_that_just_started_is_a_repaint(h: Harness)
     later, _ = await h.service.report(h.report_payload(
         "claude", "pane-1", source="cli-text", text=LIMIT_TEXT, window_kind=None, idempotency_key="r:later"))
     assert later.trusted
+
+
+# ── fix 2: the ledger stamp ───────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_the_ledger_is_not_stamped_by_a_repaint_after_a_manual_switch(h: Harness) -> None:
+    a, b, c = await _three_accounts(h)
+    reading = _weekly(h, c, 46)
+    h.ledger.observe("claude", c, reading, now=h.clock.now())
+    weekly_reset = next(w["resetsAt"] for w in reading["windows"] if w["kind"] == "weekly")
+    await _manual_switch(h, c)
+    h.clock.advance(2)
+    _pane(h, "pane-1", c)
+    payload = {"agent_key": "claude", "pane_id": "pane-1", "at": iso(h.clock.now()),
+               "resets_at": weekly_reset, "reset_precision": "minute"}
+    assert (await _ws_call("tokens.quota_exhausted", **payload))["updated"] == []
+    assert not _stamped(h, c)
+    # Past the grace the same message is the account's own.
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S)
+    payload["at"] = iso(h.clock.now())
+    assert (await _ws_call("tokens.quota_exhausted", **payload))["updated"] == ["weekly"]
+
+
+@pytest.mark.asyncio
+async def test_the_ledger_is_not_stamped_for_an_account_the_pane_does_not_run_on(h: Harness) -> None:
+    """The pane's history pin names one account, its running process another:
+    the text speaks for the process (the failover's report stamps that one)."""
+    a, b, c = await _three_accounts(h)
+    reading = _weekly(h, b, 15)
+    h.ledger.observe("claude", b, reading, now=h.clock.now())
+    weekly_reset = next(w["resetsAt"] for w in reading["windows"] if w["kind"] == "weekly")
+    term = _pane(h, "pane-1", b)
+    term.metadata["profile_id"] = a
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 60)
+    payload = {"agent_key": "claude", "pane_id": "pane-1", "at": iso(h.clock.now()),
+               "resets_at": weekly_reset, "reset_precision": "minute"}
+    assert (await _ws_call("tokens.quota_exhausted", **payload))["updated"] == []
+    assert not _stamped(h, b)
+
+
+@pytest.mark.asyncio
+async def test_a_newer_successful_reading_overrides_a_wrong_stamp_even_when_parked(h: Harness) -> None:
+    """A wrongly stamped open cycle does not veto an account whose own reading
+    after the stamp shows quota left — also when that reading is the parked
+    slot's cached one (stale, lastSuccessAt)."""
+    a, b, c = await _three_accounts(h)
+    reading = _weekly(h, b, 15)
+    h.ledger.observe("claude", b, reading, now=h.clock.now())
+    weekly_reset = next(w["resetsAt"] for w in reading["windows"] if w["kind"] == "weekly")
+    stamp_at = h.clock.now() + 10
+    h.ledger.mark_exhausted("claude", b, stamp_at, qf._parse_iso(weekly_reset),
+                           window_kind="weekly", reset_precision="minute")
+    assert _stamped(h, b)
+    h.clock.advance(60)
+    snapshots = {b: h.usage.account_snapshots["claude"][b]}
+    assert h.service._ledger_vetoes("claude", [b], snapshots) == {b}
+    later = _weekly(h, b, 16)
+    parked = {**later, "stale": True, "refreshStatus": "not-measured", "lastSuccessAt": later["fetchedAt"]}
+    h.clock.advance(3600)
+    assert h.service._ledger_vetoes("claude", [b], {b: parked}) == set()
