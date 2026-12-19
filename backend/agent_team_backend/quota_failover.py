@@ -1923,10 +1923,16 @@ class QuotaFailoverService:
                 trusted, why = False, repaint
             elif self._cli_text_contradicted(agent_key, auth_scope, slot_id):
                 trusted, why = False, "cli-text-usage-has-headroom"
-        if trusted and at is not None:
+        # Only an exact reset time stamps, and only past the same repaint
+        # checks tokens.quota_exhausted asks: a trusted structured report is
+        # not screened for a repaint above, and a wrong stamp vetoes the
+        # account until a newer reading lands (12-14 / 12-17 no-candidate).
+        if (trusted and at is not None and payload.get("reset_precision") == "exact"
+                and not self.cli_text_repaint(agent_key, slot_id, pane_id=pane_id, at=at)):
             try:
                 updated = await asyncio.to_thread(
-                    app.quota_ledger.mark_exhausted, agent_key, slot_id, at, resets_at
+                    app.quota_ledger.mark_exhausted, agent_key, slot_id, at, resets_at,
+                    window_kind=window_kind, reset_precision="exact",
                 )
             except Exception:  # noqa: BLE001 — the ledger is bookkeeping, not the decision
                 updated = []
@@ -3808,6 +3814,8 @@ class QuotaFailoverService:
             "agent_key": agent_key, "pane_id": "", "workspace_path": "",
             "at": _now_iso(fetched), "resets_at": window.get("resetsAt"),
             "window_kind": window.get("kind"), "signal": TRUSTED_SIGNAL,
+            # The reading's own reset time, not one parsed from text.
+            "reset_precision": "exact",
             "source": "usage-window",
             "idempotency_key": f"poll:{agent_key}:{slot_id}:{window.get('kind')}:{window.get('resetsAt')}",
         }
