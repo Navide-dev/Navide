@@ -323,3 +323,67 @@ async def test_no_follower_left_records_no_swap_and_spends_no_budget(h: Harness)
     assert h.service.store.recent_automatic_swaps("claude", "claude", since=h.clock.now() - 60) == 0
     assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
     assert h.vault.switch_calls == []
+
+
+# ── the failover report's own stamp (0.2.59) ──────────────────────────────────
+
+def _structured_turn_end(h: Harness, monkeypatch: pytest.MonkeyPatch, pane_id: str) -> None:
+    import re
+
+    monkeypatch.setattr(qf, "quota_text_patterns",
+                        lambda key: [re.compile(r"^weekly_limit$")] if key == "claude" else [])
+    h.activity[pane_id] = {"event_type": "turn_complete", "text": "", "ts_monotonic": time.monotonic(),
+                           "turn_started_monotonic": time.monotonic() - 5, "detail": "weekly_limit"}
+
+
+@pytest.mark.asyncio
+async def test_the_report_stamps_only_past_the_repaint_checks_and_only_when_exact(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A structured report is trusted without the cli-text repaint screening,
+    so the report's stamp asks cli_text_repaint itself, as
+    tokens.quota_exhausted does, and takes only an exact reset time."""
+    a, b, c = await _three_accounts(h)
+    await h.service.set_policy("notify")
+    reading = _weekly(h, c, 46)
+    h.ledger.observe("claude", c, reading, now=h.clock.now())
+    weekly_reset = next(w["resetsAt"] for w in reading["windows"] if w["kind"] == "weekly")
+    await _manual_switch(h, c)
+    h.clock.advance(2)
+    _pane(h, "pane-1", c)
+
+    async def report(key: str, precision: str) -> qf.Incident:
+        _structured_turn_end(h, monkeypatch, "pane-1")
+        incident, _ = await h.service.report(h.report_payload(
+            "claude", "pane-1", source="structured", window_kind="weekly", resets_at=weekly_reset,
+            reset_precision=precision, idempotency_key=key))
+        return incident
+
+    # Inside the switch grace: trusted, but the stamp is a repaint's.
+    assert (await report("r1", "exact")).trusted
+    assert not _stamped(h, c)
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S)
+    # Past it, a reset time read off text is still not exact enough.
+    await report("r2", "minute")
+    assert not _stamped(h, c)
+    await report("r3", "exact")
+    assert _stamped(h, c)
+
+
+@pytest.mark.asyncio
+async def test_the_report_does_not_stamp_for_a_pane_that_just_started(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a, b, c = await _three_accounts(h)
+    await h.service.set_policy("notify")
+    reading = _weekly(h, b, 15)
+    h.ledger.observe("claude", b, reading, now=h.clock.now())
+    weekly_reset = next(w["resetsAt"] for w in reading["windows"] if w["kind"] == "weekly")
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 60)
+    _pane(h, "pane-1", b, started_ago=10)
+    _structured_turn_end(h, monkeypatch, "pane-1")
+    incident, _ = await h.service.report(h.report_payload(
+        "claude", "pane-1", source="structured", window_kind="weekly", resets_at=weekly_reset,
+        reset_precision="exact"))
+    assert incident.trusted
+    assert not _stamped(h, b)
