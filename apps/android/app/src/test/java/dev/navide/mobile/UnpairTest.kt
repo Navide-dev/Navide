@@ -255,6 +255,41 @@ class UnpairTest {
         assertTrue(store.records.isEmpty())
     }
 
+    @Test
+    fun recordsFromBeforeAreStillSentAfterUnpairingOneAndLeaveANewPairingAlone() = runBlocking {
+        val store = FakeStore()
+        val sender = FakeSender(offline)
+        val u = Unpairer(store, sender)
+        val a = single("dev-a", "phone-a", "token-a")
+        val b = single("dev-b", "phone-b", "token-b")
+        val c = single("dev-c", "phone-c", "token-c")
+        val d = single("dev-d", "phone-d", "token-d")
+        // Unpaired from every computer while offline: only the record stays.
+        u.begin(a, phone, 1, newReqId)
+        u.flush()
+        // Paired with b and c, then unpaired c alone: nothing is cleared, the earlier record stays.
+        store.credential = "b and c"
+        store.history = "history"
+        u.replace(listOf(c), listOf(b), phone, 2, newReqId)
+        assertEquals(listOf(b), store.kept)
+        assertEquals("b and c", store.credential)
+        assertEquals("history", store.history)
+        assertEquals(listOf("phone-a", "phone-c"), store.records.map { it.phoneId })
+
+        // Paired with d afterwards (the app saves the credentials itself), then back online.
+        store.kept = listOf(b, d)
+        sender.answer = { p -> if (p.phoneId == "phone-a") UnpairOutcome(emptySet(), revoked = true) else acceptAll(p) }
+        u.flush()
+        // Each record goes with its own credential and names only its own computer.
+        assertEquals(listOf("phone-a" to "token-a", "phone-c" to "token-c"), sender.sent.takeLast(2).map { it.phoneId to it.token })
+        assertEquals(listOf("dev-a", "dev-c"), sender.sent.takeLast(2).flatMap { r -> r.frames.map { it.deviceId } })
+        assertTrue(store.records.isEmpty())
+        // The new pairing is untouched.
+        assertEquals(listOf(b, d), store.kept)
+        assertEquals("b and c", store.credential)
+        assertEquals("history", store.history)
+    }
+
     /** Runs one connection's events through [UnpairReply], then a flush with what it saw. */
     private fun afterConnection(events: (UnpairReply, PendingUnpair) -> Unit): List<PendingUnpair> = runBlocking {
         val p = signUnpair(single("dev-a", "phone-a", "token-a"), phone, 1, newReqId)
