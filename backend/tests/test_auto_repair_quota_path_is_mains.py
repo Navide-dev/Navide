@@ -258,12 +258,27 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: _move_to_current moves only panes whose spawn asked for no account or for
 #: the active one (_spawn_request, ws_handlers records requested_profile_id);
 #: with none left nothing is recorded or spent and the run goes on as before.
+#: usage_service was updated deliberately in 0.2.59 (Navide指揮 dispatch
+#: fix/default-login-isolated-0259): the pending login-home harvest also covers
+#: each CLI's built-in Default slot and returns (agent, slot) pairs, and the
+#: "login-harvest" broadcast names the CLIs whose Default was harvested
+#: (_harvested). Quota reads, snapshots and the failover hand-off are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (Navide指揮 dispatch
+#: fix/release-restore-and-reset-precision-0259): report() called
+#: quota_ledger.mark_exhausted without reset_precision, which the ledger reads
+#: as "unknown" and declines, so a report never stamped. It now stamps only a
+#: report whose reset_precision is "exact", with its window kind, and only when
+#: cli_text_repaint (the check tokens.quota_exhausted asks: the pane's running
+#: account, the repaint grace after a switch or the pane's start, a reading
+#: with headroom) lets it; the usage poll's own report says "exact" (the reset
+#: time is the reading's). Detection, trust, ranking, the budget and the swap
+#: are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
+        "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "89850e661f4f6dab30d74b8a2bde562d4294550872e275703c89d05a7f22f83d", frozenset(),
+        "6b9f1381b88dc6f2118c3160785a3365678a6916d7d86626627b0ee53a8edbfa", frozenset(),
     ),
 }
 

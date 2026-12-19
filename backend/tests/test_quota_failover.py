@@ -85,6 +85,9 @@ class FakeVault:
     def claude_owns_home(self, slot_id: str | None) -> bool:
         return (slot_id or "__default__") == "__default__"
 
+    def claude_single_login(self) -> bool:
+        return True
+
     def claude_config_dir(self, slot_id: str | None) -> Path:
         if self.claude_owns_home(slot_id):
             return self.root / "home" / ".claude"
@@ -753,6 +756,47 @@ async def test_report_stamps_the_quota_ledger_like_tokens_quota_exhausted(h: Har
     await h.service.report(h.report_payload("codex", "pane-1"))
     cycles = h.ledger.cycles("codex", "__default__", now=h.clock.now())
     assert cycles and cycles[0]["exhausted_at"] is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("precision", "stamped"), [("exact", True), ("minute", False), (None, False)])
+async def test_report_passes_its_reset_precision_to_the_ledger(
+    h: Harness, precision: str | None, stamped: bool,
+) -> None:
+    # 0.2.58: report() called mark_exhausted without reset_precision, and the
+    # ledger declines every "unknown" precision, so a report never stamped.
+    # Only an exact reset time stamps from a report. The ledger saw the window
+    # below 100 %; only the report can stamp it.
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__")
+    h.headroom_reading("codex", "__default__", used=90)
+    h.ledger.observe("codex", "__default__", h.usage.account_snapshots["codex"]["__default__"])
+    h.exhausted_reading("codex", "__default__")
+    h.clock.advance(60)
+    over = {} if precision is None else {"reset_precision": precision}
+    incident, _ = await h.service.report(h.report_payload(
+        "codex", "pane-1", resets_at=iso(h.clock.now() + 3600 - 60), **over))
+    assert incident.trusted
+    session = next(c for c in h.ledger.cycles("codex", "__default__", now=h.clock.now())
+                   if c["window_kind"] == "session")
+    assert (session["exhausted_source"] == "cli") is stamped, session
+
+
+@pytest.mark.asyncio
+async def test_usage_poll_report_says_its_reset_time_is_exact(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def capture(payload: dict[str, Any], *, _slot_id: str | None = None) -> None:
+        sent.append(payload)
+
+    monkeypatch.setattr(h.service, "report", capture)
+    h.exhausted_reading("codex", "__default__")
+    reading = h.usage.account_snapshots["codex"]["__default__"]
+    h.service._open_from_reading("codex", "__default__", reading, h.clock.now(), h.clock.now())
+    await asyncio.sleep(0)
+    assert [p["reset_precision"] for p in sent] == ["exact"]
 
 
 # ── automatic hot switch (claude) ───────────────────────────────────────────
