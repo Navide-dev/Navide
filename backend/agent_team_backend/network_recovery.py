@@ -60,6 +60,10 @@ PROBE_AFTER_S = 30.0
 #: Guard (c).
 IDLE_S = 5.0
 SETTLE_S = 10.0
+#: An empirical threshold, not a measured boundary: with its connection cut
+#: mid-turn, claude 2.1.339 printed about 100 more characters (ANSI stripped)
+#: in the 150 s it then sat idle at its prompt, while a new turn prints far
+#: more than this.
 NEW_TURN_CHARS = 8000
 #: A pending error is dropped after this, whatever its state.
 MAX_PENDING_S = 24 * 3600.0
