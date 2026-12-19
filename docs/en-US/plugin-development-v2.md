@@ -1723,7 +1723,7 @@ matches.
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |
-| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`, `agentConfirm` | 1–11 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share); `agentConfirm` is Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm) |
+| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`, `agentConfirm` | 1–11 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share); `agentConfirm` is API 1.6.0 / Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm) |
 | `permissions.shell` | no | allowlist, full, or an object with mode allowlist and an executables list | Omission denies `shell.run`; the object form declares executables beyond git, gh and glab, see [Declared executables](#declared-executables-permissionsshellexecutables) |
 | `permissions.scopes` | no | Object with a required fs entry | Disclosure only, see below |
 | `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork). Its optional `backend: true` (API 1.5.0 / Navide 0.2.53+, only with `backend`) lets the backend reach the same hosts through the Host, see [Backend network](#backend-network-permissionsnetworkbackend) |
@@ -2367,7 +2367,7 @@ are not Manifest v2 permissions.
 | `system:agentMessages` | `agentMessages.read` | `workspace` |
 | `system:secrets` | `secrets.set`, `get`, `delete`, `list` | `plugin` (see [Plugin secrets](#plugin-secrets-secrets)) |
 | `system:agentNotify` | `agentNotify.send` | `workspace` (see [Notifying agent panes](#notifying-agent-panes-agentnotify)) |
-| `system:agentConfirm` | `agentConfirm.request`, `status` | `workspace` (Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm)) |
+| `system:agentConfirm` | `agentConfirm.request`, `status` | `workspace` (API 1.6.0 / Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm)) |
 | `system:gitAccounts` | `gitAccounts.list`, `getBinding`, `add`, `bind`, `unbind` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
 | `system:ui` | `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | `workspace` (API 1.5.0 / Navide 0.2.53+; a package other than Navide's own also needs `system:share`, see [Publishing plan documents](#publishing-plan-documents-share)) |
 | `system:share` (with `system:ui`) | No addresses of its own: it admits the three publishing addresses of the system:ui row above for a package other than Navide's own | `workspace` (API 1.5.0 / Navide 0.2.53+) |
@@ -2905,11 +2905,13 @@ only through `contributes.agentTools` on Navide's own server.
 
 ### Confirming an agent's actions (`agentConfirm`)
 
-Since Navide 0.2.59 a plugin whose agent tools act on the user's computer can
-ask the user to confirm a batch of those actions before it runs them. Declare
-`agentConfirm` in `permissions.system`; the backend reaches it through the
-Bridge port `agent-confirm` (catalog addresses `agentConfirm.request` and
-`agentConfirm.status`).
+Since API 1.6.0 / Navide 0.2.59 a plugin whose agent tools act on the user's
+computer can ask the user to confirm a batch of those actions before it runs
+them. Declare `agentConfirm` in `permissions.system`; the backend reaches it
+through the Bridge port `agent-confirm` (catalog addresses
+`agentConfirm.request` and `agentConfirm.status`). A Navide older than 0.2.59
+(plugin API below 1.6.0) refuses a manifest that declares it, so a package
+that uses it should set `apiVersion` to `^1.6.0`.
 
 | Operation | Arguments → result | Errors |
 |---|---|---|
