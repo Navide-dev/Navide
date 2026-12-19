@@ -10666,6 +10666,8 @@
     "disk-low-body": "{path} のあるディスクの空きは {free}（全体 {total}）です。不要なファイルを整理してください。",
     "disk-low-growth": "一時フォルダ内で最近いちばん増えたフォルダ：\n{folders}",
     "disk-low-settings": "設定を開く",
+    "disk-recovered-title": "ディスクの空き容量が回復しました",
+    "disk-recovered-body": "{path} のあるディスクの空きは {free} です。",
     "statusbar-title": "CLI リソース",
     "close": "閉じる",
     "cpu": "CPU",

@@ -598,7 +598,7 @@ import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
-import { DISK_LOW_EVENT, DISK_LOW_SETTINGS_SECTION, diskLowNotice } from './lib/diskLowNotice'
+import { DISK_LOW_EVENT, DISK_LOW_KEY_PREFIX, DISK_LOW_SETTINGS_SECTION, DISK_LOW_WITHDRAWN_EVENT, DISK_RECOVERED_EVENT, diskLowKey, diskLowNotice, diskRecoveredNotice } from './lib/diskLowNotice'
 import { userSpawnProfileId } from './lib/spawnAccountOptions'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
@@ -22827,6 +22827,31 @@ backend.on(DISK_LOW_EVENT, (raw) => {
     },
   })
 })
+// The disk has room again: the notice still on screen turns into a short
+// "back" one that goes by itself. One the user already closed stays closed.
+const diskLowToastId = (key: string | null): number | undefined =>
+  key ? notifyRestore.toasts.value.find((t) => t.key === key)?.id : undefined
+backend.on(DISK_RECOVERED_EVENT, (raw) => {
+  const notice = diskRecoveredNotice(raw)
+  if (!notice || diskLowToastId(notice.key) === undefined) return
+  notifyRestore.toast(notice.message, { type: 'success', duration: 10000, title: notice.title, key: notice.key })
+})
+// No longer watched, or the alert was turned off: the notice just goes.
+backend.on(DISK_LOW_WITHDRAWN_EVENT, (raw) => {
+  const id = diskLowToastId(diskLowKey(raw))
+  if (id !== undefined) notifyRestore.dismissToast(id)
+})
+// A restarted backend forgets which disks it told about, so it could never take
+// these back; its first check, right after it starts, tells again any still low.
+watch(
+  () => backend.status.value,
+  (s) => {
+    if (s !== 'connected') return
+    for (const t of notifyRestore.toasts.value) {
+      if (t.key?.startsWith(DISK_LOW_KEY_PREFIX)) notifyRestore.dismissToast(t.id)
+    }
+  },
+)
 backend.on('channels.agent_request.changed', (raw) => {
   const req = (raw ?? {}) as Partial<ChannelAgentRequest>
   if (req.status !== 'pending' || !req.id || !req.target) return

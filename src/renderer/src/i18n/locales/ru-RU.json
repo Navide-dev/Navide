@@ -10666,6 +10666,8 @@
     "disk-low-body": "На диске с {path} свободно только {free} (из {total}). Удалите ненужные файлы.",
     "disk-low-growth": "Папки во временной папке, которые выросли больше всего за последнее время:\n{folders}",
     "disk-low-settings": "Открыть настройки",
+    "disk-recovered-title": "Место на диске освободилось",
+    "disk-recovered-body": "На диске с {path} теперь свободно {free}.",
     "statusbar-title": "Ресурсы CLI",
     "close": "Закрыть",
     "cpu": "ЦП",
