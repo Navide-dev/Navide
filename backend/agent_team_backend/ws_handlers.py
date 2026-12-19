@@ -15420,10 +15420,6 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         f"message from {agent_messaging.readable_sender(from_pane_id, from_display)}",
         msg_key,
     )
-    # Another pane's words are going in: "local" no longer vouches (user_commands).
-    from . import user_commands
-
-    user_commands.forget_local(result.pane.pane_id)
     if payload.get("open_target") is True and not result.pane.realized:
         # An MSG block naming one reclaimed pane: open it the way cli_send does,
         # once the window holds the message (it moves to the opened pane).

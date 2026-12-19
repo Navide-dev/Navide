@@ -2870,8 +2870,8 @@ async def _dispatch_delivery(
 
     ``receipt`` is a user-command receipt (:mod:`user_commands`) issued to the
     target for this message; it rides the payload so the envelope shows it.
-    Any message but an ack voids the target's "local" receipt: the agent's
-    next turn may be acting on this message rather than on what the user typed.
+    Queuing voids nothing the target holds: the message is not in front of the
+    agent until a window types, pushes or hook-drains it in, and that voids it.
 
     ``msg_key`` reuses a key the message was handed over under before (a chat message
     replayed after a backend restart): a window that already took that key does not
@@ -2915,10 +2915,12 @@ async def _dispatch_delivery(
     # receiving window can report back before this call resumes, and a report
     # for a key not yet recorded is dropped (the send would stay "queued").
     _record_message_sent(msg_key, entry.qualified_name, me or caller.kind, text)
-    if kind != "ack":
+    if receipt:
+        # Nothing is in front of the agent yet: what the pane holds is voided
+        # when this envelope is put in (user_commands.injected), not now.
         from agent_team_backend import user_commands
 
-        user_commands.forget_local(entry.pane_id, keep=receipt)
+        user_commands.carried(entry.pane_id, receipt)
     await app.broadcast(
         make_event(
             "agent_msg.deliver",

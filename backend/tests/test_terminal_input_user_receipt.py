@@ -109,10 +109,10 @@ async def test_any_injection_voids_a_chat_receipt_the_pane_holds(session) -> Non
 async def test_the_envelope_that_carries_a_receipt_keeps_it_across_chunks(session) -> None:
     old = user_commands.issue("p-1", "telegram", "舊的", {"chat_id": "7"})
     new = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
-    user_commands.forget_local("p-1", keep=new)  # the delivery that carries it
-    assert isinstance(user_commands.verify(old, "p-1"), user_commands.Refusal)
+    user_commands.carried("p-1", new)  # the delivery that carries it
     inject_id = uuid.uuid4().hex
     await _input(session, data="[Navide MSG] from: telegram:alice\n刪掉\n", inject_id=inject_id, seq=0)
+    assert isinstance(user_commands.verify(old, "p-1"), user_commands.Refusal)
     await _input(session, data=f"receipt: {new[:6]}", inject_id=inject_id, seq=1)
     await _input(session, data=f"{new[6:]}\n(reply hint)", inject_id=inject_id, seq=2)
     await _input(session, data="\r")  # the submit
@@ -155,3 +155,81 @@ async def test_a_carried_receipt_goes_with_the_next_injection(session) -> None:
     assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Receipt)
     await _input(session, data=f"[Navide MSG] from: peer\nreceipt: {rid}", inject_id="next", seq=0)
     assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
+
+
+# 12-20 03:04: six Telegram lines reached one commander pane within a minute.
+# Each one's dispatch voided every receipt the pane held, so a receipt was
+# refused ("no such receipt") minutes, or seconds, after it arrived, with
+# nothing typed in between. Queuing a message voids nothing; putting it in does.
+
+
+async def test_queuing_more_chat_lines_keeps_the_receipts_of_earlier_ones(session) -> None:
+    first = user_commands.issue("p-1", "telegram", "核准", {"chat_id": "7"})
+    user_commands.carried("p-1", first)
+    second = user_commands.issue("p-1", "telegram", "再一則", {"chat_id": "7"})
+    user_commands.carried("p-1", second)
+    assert isinstance(user_commands.verify(first, "p-1"), user_commands.Receipt)
+    await _input(session, data=f"[Navide MSG] from: telegram:alice\nreceipt: {first}", inject_id="one", seq=0)
+    assert isinstance(user_commands.verify(first, "p-1"), user_commands.Receipt)
+    assert isinstance(user_commands.verify(second, "p-1"), user_commands.Receipt)
+    # The next envelope going in voids the first, as before; its own stays.
+    await _input(session, data=f"[Navide MSG] from: telegram:alice\nreceipt: {second}", inject_id="two", seq=0)
+    assert isinstance(user_commands.verify(first, "p-1"), user_commands.Refusal)
+    assert isinstance(user_commands.verify(second, "p-1"), user_commands.Receipt)
+
+
+@pytest.fixture
+def registry(monkeypatch):
+    from agent_team_backend import agent_messaging
+
+    events: list[dict] = []
+
+    async def fake_broadcast(event, **_kwargs):
+        events.append(event)
+
+    monkeypatch.setattr(app_module, "broadcast", fake_broadcast)
+    agent_messaging._reset_for_test()
+    agent_messaging.register("p-1", "commander", "/w", agent_key="claude")
+    agent_messaging.register("p-2", "worker", "/w", agent_key="claude")
+    yield agent_messaging
+    agent_messaging._reset_for_test()
+
+
+async def test_a_dispatch_does_not_void_what_the_target_holds(session, registry) -> None:
+    from agent_team_backend.mcp_server import server as mcp
+
+    entry = registry.get("p-1")
+    acting_on = user_commands.issue("p-1", "telegram", "核准", {"chat_id": "7"})
+    await mcp._dispatch_delivery(entry, "第二則", caller=mcp._Caller(kind="host"), me="",
+                                 cross_workspace=False, origin="channel", taint_detail="chat",
+                                 taint_source="remote",
+                                 receipt=user_commands.issue("p-1", "telegram", "第二則", {"chat_id": "7"}))
+    await mcp._dispatch_delivery(entry, "report", caller=mcp._Caller(kind="pane", pane_id="p-2"),
+                                 me="p-2", cross_workspace=False)
+    assert isinstance(user_commands.verify(acting_on, "p-1"), user_commands.Receipt)
+
+
+async def test_a_stop_hook_drain_carries_its_receipt_and_voids_the_rest(session, registry) -> None:
+    from agent_team_backend import hook_drain
+
+    class Window:
+        def __init__(self, envelope: str) -> None:
+            self.envelope = envelope
+
+        async def send_json(self, data: dict) -> None:
+            hook_drain.resolve_drain(str(data["payload"]["request_id"]), {"envelope": self.envelope})
+
+    hook_drain._reset_for_test()
+    held = user_commands.issue("p-1", "telegram", "舊的", {"chat_id": "7"})
+    rid = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
+    user_commands.carried("p-1", rid)
+    registry.register("p-1", "commander", "/w", agent_key="claude",
+                      owner=Window(f"[Navide MSG] from: telegram:alice\nreceipt: {rid}"))
+    assert await hook_drain.drain_for_stop_hook("p-1", stop_hook_active=False)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Receipt)
+    assert isinstance(user_commands.verify(held, "p-1"), user_commands.Refusal)
+    # A peer's message drained next voids it: the agent may be acting on that.
+    registry.register("p-1", "commander", "/w", agent_key="claude", owner=Window("[Navide MSG] from: peer"))
+    assert await hook_drain.drain_for_stop_hook("p-1", stop_hook_active=True)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
+    hook_drain._reset_for_test()

@@ -22,7 +22,7 @@ import secrets
 import time
 from typing import Any
 
-from . import agent_messaging
+from . import agent_messaging, user_commands
 from .ipc import make_event
 from .pending_registry import TIMEOUT, PendingRegistry
 
@@ -165,6 +165,9 @@ async def _drain(pane_id: str, *, stop_hook_active: bool) -> str:
         _consecutive.pop(pane_id, None)
         return ""
     _consecutive[pane_id] = _consecutive.get(pane_id, 0) + 1
+    # Handed to the agent here, past the input box: what the pane held no
+    # longer vouches, but for receipts this envelope itself carries.
+    user_commands.injected(pane_id, envelope, request_id)
     return envelope
 
 

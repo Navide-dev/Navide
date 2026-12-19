@@ -234,11 +234,21 @@ def forget_local(pane_id: str, keep: str = "") -> None:
     _typed.pop(pane_id, None)
 
 
+def carried(pane_id: str, receipt_id: str) -> None:
+    """A delivery carrying ``receipt_id`` is queued for ``pane_id``: the
+    receipt stays through the injection that types it in. Nothing the pane
+    holds is voided here: the delivery may wait in the queue while the agent
+    is still acting on an earlier instruction; the injection voids it."""
+    with _lock:
+        if receipt_id in _receipts:
+            _in_transit.setdefault(pane_id, {})[receipt_id] = [_now() + TRANSIT_TTL_S, None]
+
+
 def injected(pane_id: str, text: str, inject_id: str) -> None:
     """Text was typed into ``pane_id`` by Navide (not the user's keyboard), as
     part of the injection ``inject_id``; ``text`` is that injection so far.
     Every instruction the pane holds is void, but for the receipt on its way
-    in (forget_local's ``keep``): it stays through the injection that carries
+    in (:func:`carried`): it stays through the injection that carries
     it, and goes with the next one."""
     now = _now()
     with _lock:
