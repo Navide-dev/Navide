@@ -1165,7 +1165,19 @@ The relay only stores and hands out the blobs that hold them:
 
 - `recovery`: `R` wrapped with the recovery code (Argon2id, then
   AES-256-GCM), `{salt, params, nonce, ct}`. Only a computer reads or
-  replaces it.
+  replaces it. The key is Argon2id over the code's 24 characters (ASCII,
+  normalized as below) with `salt` 16 random bytes, 32 bytes out; `params`
+  is `{"alg":"argon2id","v":19,"m":65536,"t":3,"p":4}` (`m` in KiB). The
+  AES-256-GCM additional data is `navide/widget-recovery/v1`. A computer
+  opening a stored `recovery` refuses `params` past `m` 262144, `t` 10 or
+  `p` 8 (or `m` below `8·p`) before doing any work, so a relay cannot make
+  it spend more.
+
+  The recovery code is 24 Crockford base32 characters
+  (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`: no I, L, O, U), about 120 bits,
+  shown in six groups of four. Typed codes are normalized before use: case
+  is ignored, spaces and hyphens are dropped, `O` reads as `0` and `I` or
+  `L` as `1`.
 - `keyring`: `{ke, nonce, ct}`, as AES-256-GCM under `R` (additional data
   `navide/widget-keyring/v1\n<ke>`), holding the current `K`, the
   computer list and the phone list (below). Computers read `K` from it.
