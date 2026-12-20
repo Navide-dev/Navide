@@ -10891,7 +10891,60 @@
     "err-offline": "Cannot reach the server right now. Check your connection and try again.",
     "err-generic": "Something went wrong. Please try again.",
     "token-stored": "A token is stored on this device",
-    "token-linked": "Linked with a token"
+    "token-linked": "Linked with a token",
+    "nav": {
+      "overview": "Overview",
+      "computers": "Computers",
+      "phones": "Phones",
+      "security": "Account & security",
+      "attention": "Needs your attention"
+    },
+    "overview": {
+      "subtitle": "One account, every device.",
+      "computers-count": "{count} computer | {count} computers",
+      "computers-online": "{count} online",
+      "panes-count": "{count} CLI pane | {count} CLI panes",
+      "panes-running": "running",
+      "phones-count": "{count} phone | {count} phones",
+      "phones-label": "trusted"
+    },
+    "recovery": {
+      "title": "Save your new recovery code",
+      "body": "You'll need it on a new computer to keep seeing your phone widgets. Once you confirm it's saved, this code won't be shown again.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "download": "Download text file",
+      "print": "Print",
+      "confirm-label": "To confirm, type the last 4 characters of the code",
+      "placeholder": "e.g. AB12",
+      "confirm": "I've saved it",
+      "mismatch": "That doesn't match the last 4 characters. Check the code and try again.",
+      "file-heading": "Navide Cloud recovery code"
+    },
+    "remove": {
+      "row": "Remove",
+      "title": "Remove {device}?",
+      "effect-signout": "This computer will be signed out of Navide Cloud and has to sign in again to rejoin.",
+      "effect-widgets": "It will no longer see your phone widgets or synced content.",
+      "effect-new-code": "A new recovery code is created when this finishes. Remember to save it.",
+      "lost-note": "Use this too if the computer is lost or stolen.",
+      "cancel": "Cancel",
+      "confirm": "Remove",
+      "progress-title": "Removing {device}",
+      "step-signout": "Sign out {device}",
+      "step-update": "Update your other computers and phones",
+      "step-new-code": "Create a new recovery code",
+      "keep-open": "Keep Navide open. This takes about a minute.",
+      "removing": "Removing…"
+    },
+    "widgets": {
+      "title": "Agent widgets",
+      "toggle": "Let agents make phone widgets",
+      "toggle-body": "Agents can make widgets for your phone's home screen. Add them from \"Add widget\" on your phone.",
+      "count": "You have {count} widget | You have {count} widgets",
+      "off-note": "Off: agents can't add or update widgets. Widgets already on your phone stay and show their last content.",
+      "off-note-count": "Off: agents can't add or update widgets. The widget already on your phone stays and shows its last content. | Off: agents can't add or update widgets. The {count} already on your phone stay and show their last content."
+    }
   },
   "channels": {
     "model-switched": "{who} switched {pane} to {model} from a chat ({method})",

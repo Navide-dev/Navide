@@ -10891,7 +10891,60 @@
     "err-offline": "Não é possível acessar o servidor agora. Verifique sua conexão e tente novamente.",
     "err-generic": "Algo deu errado. Tente novamente.",
     "token-stored": "Há um token guardado neste dispositivo",
-    "token-linked": "Vinculado com um token"
+    "token-linked": "Vinculado com um token",
+    "nav": {
+      "overview": "Visão geral",
+      "computers": "Computadores",
+      "phones": "Celulares",
+      "security": "Conta e segurança",
+      "attention": "Precisa da sua atenção"
+    },
+    "overview": {
+      "subtitle": "Uma conta para todos os seus dispositivos.",
+      "computers-count": "{count} computador | {count} computadores",
+      "computers-online": "{count} on-line",
+      "panes-count": "{count} pane de CLI | {count} panes de CLI",
+      "panes-running": "em execução",
+      "phones-count": "{count} celular | {count} celulares",
+      "phones-label": "confiáveis"
+    },
+    "recovery": {
+      "title": "Salve seu novo código de recuperação",
+      "body": "Você vai precisar dele em um computador novo para continuar vendo os widgets do celular. Depois de confirmar que salvou, este código não será mostrado de novo.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "download": "Baixar arquivo de texto",
+      "print": "Imprimir",
+      "confirm-label": "Para confirmar, digite os 4 últimos caracteres do código",
+      "placeholder": "ex.: AB12",
+      "confirm": "Já salvei",
+      "mismatch": "Não confere com os 4 últimos caracteres. Verifique o código e tente de novo.",
+      "file-heading": "Código de recuperação do Navide Cloud"
+    },
+    "remove": {
+      "row": "Remover",
+      "title": "Remover {device}?",
+      "effect-signout": "Este computador vai sair do Navide Cloud e precisará entrar de novo para voltar.",
+      "effect-widgets": "Ele não verá mais os widgets do celular nem o conteúdo sincronizado.",
+      "effect-new-code": "Ao terminar, um novo código de recuperação será criado. Lembre-se de salvá-lo.",
+      "lost-note": "Use isto também se o computador for perdido ou roubado.",
+      "cancel": "Cancelar",
+      "confirm": "Remover",
+      "progress-title": "Removendo {device}",
+      "step-signout": "Desconectar {device}",
+      "step-update": "Atualizar seus outros computadores e celulares",
+      "step-new-code": "Criar um novo código de recuperação",
+      "keep-open": "Mantenha o Navide aberto. Leva cerca de um minuto.",
+      "removing": "Removendo…"
+    },
+    "widgets": {
+      "title": "Widgets de agent",
+      "toggle": "Deixar os agents criarem widgets para o celular",
+      "toggle-body": "Os agents podem criar widgets para a tela inicial do celular. Adicione-os em \"Adicionar widget\" no celular.",
+      "count": "Você tem {count} widget | Você tem {count} widgets",
+      "off-note": "Desativado: os agents não podem adicionar nem atualizar widgets. Os que já estão no celular continuam e mostram o último conteúdo.",
+      "off-note-count": "Desativado: os agents não podem adicionar nem atualizar widgets. O widget que já está no celular continua e mostra o último conteúdo. | Desativado: os agents não podem adicionar nem atualizar widgets. Os {count} widgets que já estão no celular continuam e mostram o último conteúdo."
+    }
   },
   "channels": {
     "model-switched": "{who} trocou {pane} para {model} por um chat ({method})",
