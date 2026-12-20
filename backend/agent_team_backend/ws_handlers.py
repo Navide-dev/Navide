@@ -16339,6 +16339,13 @@ for _name, _gate_handler in change_gate_ws.HANDLERS.items():
     handler(_name)(_gate_handler)
 
 
+# ── Agent widgets (agent_widgets.*) ────────────────────────────────────────
+from . import agent_widgets_ws  # noqa: E402
+
+for _name, _widgets_handler in agent_widgets_ws.HANDLERS.items():
+    handler(_name)(_widgets_handler)
+
+
 # ── Commanders (commander.*) ───────────────────────────────────────────────
 from . import commander_ws  # noqa: E402
 
