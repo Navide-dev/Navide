@@ -864,6 +864,7 @@
         "security-warning": "セキュリティ警告",
         "more-options": "その他のオプション",
         "show-full-command": "コマンド全文を見る",
+        "hide-full-command": "コマンドを折りたたむ",
         "destination-url": "アドレス",
         "destination-file": "ファイル",
         "destination-service": "サービス"

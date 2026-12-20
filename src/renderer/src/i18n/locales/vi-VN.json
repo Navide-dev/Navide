@@ -864,6 +864,7 @@
         "security-warning": "Cảnh báo bảo mật",
         "more-options": "Thêm tùy chọn",
         "show-full-command": "Xem toàn bộ lệnh",
+        "hide-full-command": "Thu gọn lệnh",
         "destination-url": "Địa chỉ",
         "destination-file": "Tệp",
         "destination-service": "Dịch vụ"

@@ -864,6 +864,7 @@
         "security-warning": "安全警告",
         "more-options": "更多选项",
         "show-full-command": "查看完整指令",
+        "hide-full-command": "收起指令",
         "destination-url": "网址",
         "destination-file": "文件",
         "destination-service": "服务"

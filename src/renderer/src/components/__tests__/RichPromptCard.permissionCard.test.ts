@@ -142,6 +142,8 @@ describe('RichPromptCard permission card', () => {
     await toggle.trigger('click')
     expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('curl -X POST')
     expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('Do you want to proceed?')
+    expect(toggle.text()).toContain('Hide full command')
+    expect(toggle.text()).not.toContain('Show full command')
     expect(w.findAll('[data-testid="rich-prompt-option"]')).toHaveLength(0)
   })
 

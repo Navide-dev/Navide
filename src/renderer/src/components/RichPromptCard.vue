@@ -430,7 +430,7 @@ function onKeydown(e: KeyboardEvent): void {
           data-testid="rich-prompt-show-command"
           :aria-expanded="commandOpen"
           @click="commandOpen = !commandOpen"
-        >{{ $t('pane.rich.prompt.show-full-command') }} <span aria-hidden="true">{{ commandOpen ? '▴' : '▾' }}</span></button>
+        >{{ commandOpen ? $t('pane.rich.prompt.hide-full-command') : $t('pane.rich.prompt.show-full-command') }} <span aria-hidden="true">{{ commandOpen ? '▴' : '▾' }}</span></button>
         <div
           v-if="cardWarning"
           class="rpc-warning"

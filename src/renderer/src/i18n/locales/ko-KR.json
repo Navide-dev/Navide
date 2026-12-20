@@ -864,6 +864,7 @@
         "security-warning": "보안 경고",
         "more-options": "추가 옵션",
         "show-full-command": "전체 명령 보기",
+        "hide-full-command": "명령 접기",
         "destination-url": "주소",
         "destination-file": "파일",
         "destination-service": "서비스"

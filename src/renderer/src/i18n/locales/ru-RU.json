@@ -864,6 +864,7 @@
         "security-warning": "Предупреждение безопасности",
         "more-options": "Другие варианты",
         "show-full-command": "Показать команду целиком",
+        "hide-full-command": "Скрыть команду",
         "destination-url": "Адрес",
         "destination-file": "Файл",
         "destination-service": "Сервис"

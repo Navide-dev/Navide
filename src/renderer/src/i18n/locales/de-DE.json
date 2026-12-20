@@ -864,6 +864,7 @@
         "security-warning": "Sicherheitswarnung",
         "more-options": "Weitere Optionen",
         "show-full-command": "Vollständigen Befehl anzeigen",
+        "hide-full-command": "Vollständigen Befehl ausblenden",
         "destination-url": "Adresse",
         "destination-file": "Datei",
         "destination-service": "Dienst"
