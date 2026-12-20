@@ -738,8 +738,11 @@ describe('App quota spawn hooks', () => {
         opts.onReplaced(next)
       }),
       loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+      // The on-demand limit read before readiness (fix/failover-continue-race-0259):
+      // no warmed-up watcher here, so it reads nothing.
+      checkPaneUsageLimit: vi.fn(), paneCleanBytes: () => 0,
     }
-    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'quotaRestartPane', 'loopResumesAfterFailover'], scope)
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'checkUsageLimitOnce', 'quotaRestartPane', 'loopResumesAfterFailover'], scope)
     const asked = await Promise.all(ids.map((id) => fns.quotaPaneReadiness(id, { needsResume: true, transactionId: 'tx-1' })))
     expect(asked[11]).toEqual({ ready: false, reason: 'permission-pending' })
     expect(asked.filter((r) => r.ready)).toHaveLength(32)
