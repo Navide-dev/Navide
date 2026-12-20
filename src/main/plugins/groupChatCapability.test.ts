@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import capabilities from '../../../packages/plugin-contracts/src/schemas/capabilities-v1.json'
 import { GROUP_CHAT_CAPABILITY_OPERATIONS, GROUP_CHAT_EVENTS } from '../../../packages/plugin-contracts/src/groupChat'
 import {
   GROUP_CHAT_BRIDGE_OPERATIONS,
   GROUP_CHAT_METHODS,
+  confirmGroupChatMembers,
   GroupChatCapabilityError,
   groupChatPresence,
   groupChatPublicPayload,
@@ -21,6 +22,8 @@ import {
 } from './pluginCapabilityBroker'
 import type { ManifestV2CapabilityPolicy } from './pluginPermissions'
 import { BACKEND_BRIDGE_PORTS, isPlansBridgeOperation } from './plansBridge'
+import { AiCliDispatchDialogGate } from './aiCliDispatch'
+import type { HostConsentAnswer, HostConsentRequest } from './hostConsentCard'
 
 type CatalogEntry = { address: string; since: string; permission: { access?: string }; params?: { properties?: Record<string, unknown>; required?: string[] }; payload?: { properties?: Record<string, unknown>; required?: string[] } }
 const catalog = capabilities as unknown as { methods: CatalogEntry[]; events: CatalogEntry[] }
@@ -213,5 +216,102 @@ describe('groupChat events', () => {
     expect(executionPolicyAllows(agent, snapshot('allowlist', []), 'groupChat')).toBe(false)
     expect(executionPolicyAllows(agent, snapshot('denylist', []), 'groupChat')).toBe(false)
     expect(executionPolicyAllows(agent, snapshot('full', []), 'groupChat')).toBe(true)
+  })
+})
+
+describe('groupChat members the plugin did not open', () => {
+  const PANES = [
+    { paneId: 'p-own', name: 'critic', agentKey: 'claude' },
+    { paneId: 'p-user', name: 'lead', agentKey: 'claude' },
+    { paneId: 'p-other', name: 'reviewer', agentKey: 'codex' },
+  ]
+
+  function deps(operation: string, args: Record<string, unknown>, answer: HostConsentAnswer = true) {
+    const ask = vi.fn(async (_request: HostConsentRequest) => answer)
+    return {
+      pluginId: 'acme.rehearsal',
+      pluginName: 'Rehearsal',
+      workspacePath: '/w',
+      operation,
+      args,
+      opened: (paneId: string) => paneId === 'p-own',
+      chat: vi.fn(async (_chatId: string) => ({ name: 'drill', members: ['p-own', 'p-user'] }) as { name: string; members: string[] } | null),
+      panes: vi.fn(async () => PANES),
+      gate: new AiCliDispatchDialogGate(() => 0),
+      ask,
+      canDispatch: () => true,
+      locale: 'en-US',
+    }
+  }
+
+  async function code(promise: Promise<unknown>): Promise<string> {
+    try {
+      await promise
+    } catch (error) {
+      return (error as GroupChatCapabilityError).code
+    }
+    return 'resolved'
+  }
+
+  it('create with panes the plugin did not open asks once, a row per such pane', async () => {
+    const d = deps('create', { name: 'drill', members: ['p-own', 'p-user', 'p-other'] })
+    await confirmGroupChatMembers(d)
+    expect(d.ask).toHaveBeenCalledTimes(1)
+    expect(d.ask.mock.calls[0][0]).toEqual({
+      kind: 'plugin.group_members',
+      plugin: { id: 'acme.rehearsal', name: 'Rehearsal' },
+      workspace: '/w',
+      items: [
+        { id: 'p-user', label: 'lead', lines: ['Claude Code', 'Group chat: drill'] },
+        { id: 'p-other', label: 'reviewer', lines: ['Codex', 'Group chat: drill'] },
+      ],
+    })
+  })
+
+  it('setMembers asks only about the panes it adds that the plugin did not open', async () => {
+    const d = deps('set_members', { chatId: 'c-1', members: ['p-own', 'p-user', 'p-other'] }, true)
+    d.locale = 'zh-TW'
+    await confirmGroupChatMembers(d)
+    expect(d.chat).toHaveBeenCalledWith('c-1')
+    expect(d.ask.mock.calls[0][0].items).toEqual([{ id: 'p-other', label: 'reviewer', lines: ['Codex', '群組對話：drill'] }])
+  })
+
+  it('declined or unanswered is USER_CANCELLED, and a second ask right after is too', async () => {
+    for (const answer of [false, null] as const) {
+      const d = deps('create', { name: 'drill', members: ['p-user'] }, answer)
+      expect(await code(confirmGroupChatMembers(d))).toBe('USER_CANCELLED')
+      expect(await code(confirmGroupChatMembers(d))).toBe('USER_CANCELLED')
+      expect(d.ask).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('needs no card for panes the plugin opened itself, for removals or for other operations', async () => {
+    for (const [operation, args] of [
+      ['create', { name: 'drill', members: ['p-own'] }],
+      ['set_members', { chatId: 'c-1', members: ['p-own'] }],
+      ['set_members', { chatId: 'c-1', members: ['p-user'] }],
+      ['say', { chatId: 'c-1', text: 'hi' }],
+      ['set_private_brief', { chatId: 'c-1', paneId: 'p-user', text: 'x' }],
+    ] as const) {
+      const d = deps(operation, args)
+      await confirmGroupChatMembers(d)
+      expect(d.ask, operation).not.toHaveBeenCalled()
+    }
+  })
+
+  it('leaves a chat that is not the plugin\'s to the backend, and still asks about an unlisted pane by its id', async () => {
+    const missing = deps('set_members', { chatId: 'c-x', members: ['p-other'] })
+    missing.chat.mockResolvedValueOnce(null)
+    await confirmGroupChatMembers(missing)
+    expect(missing.ask).not.toHaveBeenCalled()
+    const unlisted = deps('create', { name: 'drill', members: ['p-gone'] })
+    await confirmGroupChatMembers(unlisted)
+    expect(unlisted.ask.mock.calls[0][0].items).toEqual([{ id: 'p-gone', label: 'p-gone', lines: ['Group chat: drill'] }])
+  })
+
+  it('is CAPABILITY_DENIED when the grant went away while the card was open', async () => {
+    const d = deps('create', { name: 'drill', members: ['p-user'] })
+    d.canDispatch = () => false
+    expect(await code(confirmGroupChatMembers(d))).toBe('CAPABILITY_DENIED')
   })
 })

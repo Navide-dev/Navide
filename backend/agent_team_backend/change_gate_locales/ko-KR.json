@@ -232,6 +232,10 @@
    "pane 열기",
    "pane {n}개 열기"
   ],
+  "plugin.group_members": [
+   "pane을 그룹 채팅에 추가",
+   "pane {n}개를 그룹 채팅에 추가"
+  ],
   "plugin.action_confirm": [
    "작업 묶음 실행",
    "작업 묶음 {n}개 실행"
@@ -674,6 +678,7 @@
   "plugin.keybindings": "플러그인이 단축키를 추가하도록 허용했어요",
   "plugin.send_to_pane": "플러그인이 pane에 텍스트를 보내도록 허용했어요",
   "plugin.open_panes": "플러그인이 pane을 열도록 허용했어요",
+  "plugin.group_members": "플러그인이 pane을 그룹 채팅에 추가하도록 허용했어요",
   "plugin.action_confirm": "플러그인이 실행할 작업을 확인했어요",
   "setting.set": "설정을 변경했어요",
   "pairing.remove": "허용 목록에서 제거하는 중",
@@ -728,7 +733,8 @@
   "plugin.purge": "실행하면 플러그인을 제거하고 데이터를 삭제해요. 플러그인의 시크릿은 유지돼요.",
   "plugin.rollback": "실행하면 위의 권한에 동의하고 이전 버전으로 되돌려요.",
   "plugin.install_file": "Navide 마켓플레이스의 심사를 받지 않은 로컬 파일이에요. 실행하면 위의 권한에 동의하고 설치해요.",
-  "plugin.action_confirm": "1분 안에 답하지 않으면 실행되지 않아요."
+  "plugin.action_confirm": "1분 안에 답하지 않으면 실행되지 않아요.",
+  "plugin.group_members": "추가되면 플러그인이 그룹 채팅에서 이 pane들에게 말을 걸고, 따로 지시를 전할 수도 있어요."
  },
  "_AREA_FAILED": {
   "plugin.install": "플러그인을 설치하지 못했어요",

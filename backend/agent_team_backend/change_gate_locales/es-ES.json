@@ -403,6 +403,13 @@
     "abrir {n} paneles"
    ]
   ],
+  "plugin.group_members": [
+   "añadir un panel a un chat de grupo",
+   [
+    "añadir {n} panel a un chat de grupo",
+    "añadir {n} paneles a un chat de grupo"
+   ]
+  ],
   "plugin.action_confirm": [
    "ejecutar un lote de acciones",
    [
@@ -1139,6 +1146,7 @@
   "plugin.keybindings": "Se permitió al complemento añadir atajos",
   "plugin.send_to_pane": "Se permitió al complemento enviar texto a un panel",
   "plugin.open_panes": "Se permitió al complemento abrir paneles",
+  "plugin.group_members": "Se permitió al plugin añadir paneles a un chat de grupo",
   "plugin.action_confirm": "Se confirmaron las acciones del complemento",
   "setting.set": "Ajuste cambiado",
   "pairing.remove": "Quitando de la lista de permitidos",
@@ -1193,7 +1201,8 @@
   "plugin.purge": "Al continuar, se quita el complemento y se eliminan sus datos. Los secretos del complemento se conservan.",
   "plugin.rollback": "Al continuar, aceptas los permisos de arriba y se vuelve a la versión anterior.",
   "plugin.install_file": "Un archivo local, no revisado por el Navide Marketplace. Al continuar, aceptas los permisos de arriba y se instala.",
-  "plugin.action_confirm": "Si no respondes en un minuto, no pasa nada."
+  "plugin.action_confirm": "Si no respondes en un minuto, no pasa nada.",
+  "plugin.group_members": "Una vez dentro, el plugin habla con estos paneles en el chat de grupo y puede darles instrucciones privadas."
  },
  "_AREA_FAILED": {
   "plugin.install": "No se pudo instalar el complemento",

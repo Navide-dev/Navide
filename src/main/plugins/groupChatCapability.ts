@@ -11,6 +11,10 @@ import {
   GROUP_CHAT_WORD_LIMIT_MAX,
   type GroupChatCapabilityAddress,
 } from '../../../packages/plugin-contracts/src/groupChat'
+import { AI_CLI_PROFILES } from '../../shared/aiCliProfiles'
+import { hostStrings, type HostStringTable } from '../hostLocale'
+import type { AiCliDispatchDialogGate } from './aiCliDispatch'
+import type { HostConsentAnswer, HostConsentRequest } from './hostConsentCard'
 
 /** Request contract for the `groupChat` system namespace: the plugin's own
  *  group chats. Validators are strict and fail closed; the Host supplies the
@@ -177,4 +181,110 @@ export function groupChatPresence(
   const out: Record<string, string[]> = {}
   for (const id of [...byPlugin.keys()].sort()) out[id] = [...byPlugin.get(id)!].sort()
   return out
+}
+
+/** The consent card kind and dialog-gate method for adding the user's panes
+ *  to a plugin's group chat. */
+export const GROUP_CHAT_MEMBERS_KIND = 'plugin.group_members'
+export const GROUP_CHAT_MEMBERS_METHOD = 'groupChat.members'
+
+export interface GroupChatMemberPane {
+  paneId: string
+  name: string
+  agentKey: string
+}
+
+const GROUP_LINE: HostStringTable<(name: string) => string> = {
+  'en-US': (name) => `Group chat: ${name}`,
+  'zh-TW': (name) => `群組對話：${name}`,
+  'zh-CN': (name) => `群组对话：${name}`,
+  'ja-JP': (name) => `グループチャット：${name}`,
+  'ko-KR': (name) => `그룹 채팅: ${name}`,
+  'vi-VN': (name) => `Nhóm trò chuyện: ${name}`,
+  'de-DE': (name) => `Gruppenchat: ${name}`,
+  'es-ES': (name) => `Chat de grupo: ${name}`,
+  'fr-FR': (name) => `Discussion de groupe\u00a0: ${name}`,
+  'pt-BR': (name) => `Chat em grupo: ${name}`,
+  'ru-RU': (name) => `Групповой чат: ${name}`,
+}
+
+/** One card for the panes a call adds: a row per pane with its name, its CLI
+ *  and the group chat it joins. */
+export function groupChatMembersCard(request: {
+  pluginId: string
+  pluginName: string
+  workspacePath: string
+  chatName: string
+  panes: GroupChatMemberPane[]
+  locale: string
+}): HostConsentRequest {
+  const groupLine = hostStrings(GROUP_LINE, request.locale)(request.chatName)
+  return {
+    kind: GROUP_CHAT_MEMBERS_KIND,
+    plugin: { id: request.pluginId, name: request.pluginName },
+    workspace: request.workspacePath,
+    items: request.panes.map((pane) => {
+      const cli = (AI_CLI_PROFILES as Record<string, { label?: string }>)[pane.agentKey]?.label ?? pane.agentKey
+      return { id: pane.paneId, label: pane.name || pane.paneId, lines: [cli, groupLine].filter(Boolean) }
+    }),
+  }
+}
+
+/** Before `create` or `set_members` reaches the backend: the panes the call
+ *  adds that this plugin did not open itself (aiCli.openAgents, already
+ *  confirmed) are shown on one card, since the chat will talk to them.
+ *  Declined, unanswered, or asked while another of the plugin's cards is open
+ *  or just declined: USER_CANCELLED and nothing changes. */
+export async function confirmGroupChatMembers(deps: {
+  pluginId: string
+  pluginName: string
+  workspacePath: string
+  operation: string
+  args: Record<string, unknown>
+  /** The pane was opened by this plugin in this workspace. */
+  opened: (paneId: string) => boolean
+  /** set_members: the chat's name and members, or null when the chat is not
+   *  this plugin's (the backend then answers NOT_FOUND). */
+  chat: (chatId: string) => Promise<{ name: string; members: string[] } | null>
+  /** The workspace's panes, for their names and CLIs. */
+  panes: () => Promise<GroupChatMemberPane[]>
+  gate: Pick<AiCliDispatchDialogGate, 'begin' | 'end'>
+  ask: (request: HostConsentRequest) => Promise<HostConsentAnswer>
+  canDispatch: () => boolean
+  locale: string
+}): Promise<void> {
+  if (deps.operation !== 'create' && deps.operation !== 'set_members') return
+  let chatName = String(deps.args.name ?? '')
+  let current: string[] = []
+  if (deps.operation === 'set_members') {
+    const chat = await deps.chat(String(deps.args.chatId))
+    if (!chat) return
+    chatName = chat.name
+    current = chat.members
+  }
+  const added = (deps.args.members as string[]).filter((id) => !current.includes(id) && !deps.opened(id))
+  if (!added.length) return
+  let known: GroupChatMemberPane[] = []
+  try {
+    known = await deps.panes()
+  } catch {
+    known = []
+  }
+  // A pane not listed is still asked about, by its id.
+  const panes = added.map((id) => known.find((pane) => pane.paneId === id) ?? { paneId: id, name: id, agentKey: '' })
+  if (!deps.gate.begin(deps.pluginId, GROUP_CHAT_MEMBERS_METHOD)) {
+    throw new GroupChatCapabilityError('USER_CANCELLED', 'another confirmation of this plugin is open or was just declined')
+  }
+  let allowed = false
+  try {
+    allowed = (await deps.ask(groupChatMembersCard({
+      pluginId: deps.pluginId, pluginName: deps.pluginName, workspacePath: deps.workspacePath,
+      chatName, panes, locale: deps.locale,
+    }))) === true
+  } finally {
+    deps.gate.end(deps.pluginId, !allowed, GROUP_CHAT_MEMBERS_METHOD)
+  }
+  if (!allowed) throw new GroupChatCapabilityError('USER_CANCELLED', 'the user declined to add the panes')
+  // The plugin may have been disabled or its grant changed while the card was open.
+  if (!deps.canDispatch()) throw new GroupChatCapabilityError('CAPABILITY_DENIED', 'group chats are unavailable')
 }

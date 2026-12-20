@@ -118,8 +118,10 @@ def mentions(text: str, name: str) -> bool:
 
 @dataclass
 class Seams:
-    #: (pane_id, text, from_display) -> {ok, msg_key, pane_id} | {ok: False, error}
-    deliver: Callable[[str, str, str], Awaitable[dict[str, Any]]]
+    #: (pane_id, text, from_display) -> {ok, msg_key, pane_id} | {ok: False, error}.
+    #: In a chat a plugin created or moderates, also ``plugin=<plugin id>``:
+    #: the text is that plugin's doing, and the pane is marked so.
+    deliver: Callable[..., Awaitable[dict[str, Any]]]
     #: (msg_key, timeout) -> "delivered" | "failed" | "queued" | ...
     delivered: Callable[[str, float], Awaitable[str]]
     #: pane_id -> {name, online, placeholder, agent_key} | None (closed / unknown);
@@ -677,9 +679,17 @@ class GroupChatEngine:
         text, upto = self.build_packet(chat, str(info.get("name") or ""), new, names, extra=extra, brief=brief)
         return await self._send(chat, pane_id, text, upto, kind="chat")
 
+    async def _deliver_to(self, chat: GroupChat, pane_id: str, text: str) -> dict[str, Any]:
+        """One delivery; in a plugin's chat (its briefs, its say, intervene and
+        moderation text, the turns it runs) it names that plugin."""
+        plugin = chat.owner_plugin or self.commander_plugin(chat)
+        if plugin:
+            return await self.seams.deliver(pane_id, text, f"群組頻道 {chat.name}", plugin=plugin)
+        return await self.seams.deliver(pane_id, text, f"群組頻道 {chat.name}")
+
     async def _send(self, chat: GroupChat, pane_id: str, text: str, upto: int, *, kind: str,
                     segment_id: str = "") -> bool:
-        res = await self.seams.deliver(pane_id, text, f"群組頻道 {chat.name}")
+        res = await self._deliver_to(chat, pane_id, text)
         if not res.get("ok"):
             log.info("group chat %s: delivery to %s refused: %s", chat.id, pane_id, res.get("error"))
             return False
@@ -1161,7 +1171,7 @@ class GroupChatEngine:
             f"主持人提醒：{one_line(msg.text)}\n"
             "這則不需要回覆；輪到你發言時照著提醒做。"
         )
-        res = await self.seams.deliver(pane_id, text, f"群組頻道 {chat.name}")
+        res = await self._deliver_to(chat, pane_id, text)
         if not res.get("ok"):
             log.info("group chat %s: note to %s refused: %s", chat.id, pane_id, res.get("error"))
             return False

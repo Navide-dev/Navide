@@ -109,7 +109,7 @@ describe('aiCli.openAgents / aiCli.closeAgent catalog', () => {
 })
 
 describe('aiCli.openAgents', () => {
-  it('asks once for the whole batch, a row per pane with its name and CLI', async () => {
+  it('asks once for the whole batch, a row per pane with its name, CLI and task', async () => {
     const deps = openDeps({
       agents: [agent(), agent({ agentKey: 'codex', name: 'Judge', model: 'gpt-5', effort: 'high' }), agent({ name: 'Scribe' })],
     })
@@ -120,9 +120,9 @@ describe('aiCli.openAgents', () => {
       plugin: { id: 'acme.rehearsal', name: 'Rehearsal' },
       workspace: WS,
       items: [
-        { id: '0', label: 'Critic', lines: ['Claude Code'] },
-        { id: '1', label: 'Judge', lines: ['Codex · gpt-5 · high'] },
-        { id: '2', label: 'Scribe', lines: ['Claude Code'] },
+        { id: '0', label: 'Critic', lines: ['Claude Code', 'Argue against the plan.'] },
+        { id: '1', label: 'Judge', lines: ['Codex · gpt-5 · high', 'Argue against the plan.'] },
+        { id: '2', label: 'Scribe', lines: ['Claude Code', 'Argue against the plan.'] },
       ],
     })
     expect(deps.openPane).toHaveBeenCalledTimes(3)
@@ -134,6 +134,16 @@ describe('aiCli.openAgents', () => {
       ],
     })
     expect(deps.store.has('acme.rehearsal', WS, 'p-1')).toBe(true)
+  })
+
+  it('shows every task in full, line by line, each on its own pane row', async () => {
+    const long = Array.from({ length: 40 }, (_, n) => `Step ${n + 1}: ${'x'.repeat(85)}`).join('\n')
+    const tasks = ['Read the brief.\nThen argue against it.', long, 'Write the minutes.']
+    const deps = openDeps({ agents: tasks.map((task, n) => agent({ name: `P${n}`, task })) })
+    await openAiCliAgents(deps)
+    const card = vi.mocked(deps.ask).mock.calls[0][0]
+    expect(card.items.map((item) => item.lines!.slice(1).join('\n'))).toEqual(tasks)
+    expect(card.items[1].lines).toHaveLength(41)
   })
 
   it('declined or unanswered is USER_CANCELLED and opens nothing', async () => {

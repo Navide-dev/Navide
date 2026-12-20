@@ -76,9 +76,12 @@ def _commander_pane(commander_id: str) -> str:
     return body.pane_id if body is not None else ""
 
 
-async def _deliver(pane_id: str, text: str, from_display: str) -> dict[str, Any]:
+async def _deliver(pane_id: str, text: str, from_display: str, *, plugin: str = "") -> dict[str, Any]:
+    """``plugin``: the chat is that plugin's, so the text marks the pane as
+    holding plugin content, as aiCli.openAgents and aiCli.dispatch do."""
     from . import agent_messaging
     from .mcp_server import server as mcp
+    from .mcp_server.plugin_agent_tools import TAINT_SOURCE as PLUGIN_TAINT_SOURCE
 
     res = agent_messaging.resolve_pane_id("", pane_id)
     if res.pane is None:
@@ -91,7 +94,10 @@ async def _deliver(pane_id: str, text: str, from_display: str) -> dict[str, Any]
         return refused
     msg_key = await mcp._dispatch_delivery(
         target, text, caller=mcp._Caller(kind="host"), me="", cross_workspace=res.cross_workspace,
-        from_display=from_display, taint_detail=f"group chat message ({from_display})",
+        from_display=from_display,
+        taint_detail=(f"group chat message ({from_display}) from Navide plugin {plugin}" if plugin
+                      else f"group chat message ({from_display})"),
+        **({"taint_source": PLUGIN_TAINT_SOURCE} if plugin else {}),
     )
     return {"ok": True, "msg_key": msg_key, "pane_id": target.pane_id}
 

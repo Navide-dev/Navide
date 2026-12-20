@@ -29,6 +29,7 @@ class Fake:
     def __init__(self) -> None:
         self.now = 1_000_000.0
         self.sent: list[tuple[str, str]] = []
+        self.plugins: list[str] = []
         self.events: list[dict[str, Any]] = []
         self.panes: dict[str, dict[str, Any]] = {}
         self.aliases: dict[str, str] = {}
@@ -39,8 +40,9 @@ class Fake:
         self.opened: list[str] = []
         self.open_ok = True
 
-    async def deliver(self, pane_id: str, text: str, from_display: str) -> dict[str, Any]:
+    async def deliver(self, pane_id: str, text: str, from_display: str, *, plugin: str = "") -> dict[str, Any]:
         self.sent.append((pane_id, text))
+        self.plugins.append(plugin)
         return {"ok": True, "msg_key": f"k{len(self.sent)}", "pane_id": pane_id}
 
     async def open(self, pane_id: str) -> bool:
@@ -1033,6 +1035,20 @@ async def test_a_plugin_commander_hears_events_not_packets(engine, fake):
     await settle()
     notes = [m for m in engine.store.messages(cid) if m.kind == "moderation"]
     assert notes[0].sender == PLUGIN
+
+
+async def test_only_a_plugins_chat_names_the_plugin_on_its_deliveries(engine, fake):
+    own = chat(engine)
+    await engine.say(own, "p1", "a user's chat")
+    await settle()
+    assert fake.sent and set(fake.plugins) == {""}
+    fake.sent.clear()
+    fake.plugins.clear()
+    cid, _events = plugin_led(engine, fake)
+    await engine.set_brief(cid, PLUGIN, "p1", "you argue for")
+    await engine.commander_say(cid, PLUGIN, "開始", sender_name="Rehearsal")
+    await settle()
+    assert fake.sent and set(fake.plugins) == {"acme.rehearsal"}
 
 
 async def test_a_plugin_commander_is_asked_for_the_conclusion_by_event(engine, fake):

@@ -23,10 +23,12 @@ PLUGIN = "acme.rehearsal"
 class Fake:
     def __init__(self) -> None:
         self.sent: list[tuple[str, str]] = []
+        self.plugins: list[str] = []
         self.panes: dict[str, dict[str, Any]] = {}
 
-    async def deliver(self, pane_id: str, text: str, from_display: str) -> dict[str, Any]:
+    async def deliver(self, pane_id: str, text: str, from_display: str, *, plugin: str = "") -> dict[str, Any]:
         self.sent.append((pane_id, text))
+        self.plugins.append(plugin)
         return {"ok": True, "msg_key": f"k{len(self.sent)}", "pane_id": pane_id}
 
     async def delivered(self, msg_key: str, timeout: float) -> str:
@@ -276,6 +278,18 @@ async def test_a_moderated_segment_from_start_to_conclusion(engine, fake, events
     assert engine.store.segment(seg).state == "ended"
     ended = [e for e in events if e[0] == "groupChat.segmentEnded"]
     assert ended and ended[-1][3]["reason"] == "plugin" and ended[-1][3]["segmentId"] == seg
+
+
+async def test_every_delivery_of_a_plugins_chat_names_the_plugin(engine, fake):
+    cid = await create()
+    await call("set_private_brief", {"chatId": cid, "paneId": "p1", "text": "you argue for"})
+    await call("say", {"chatId": cid, "text": "let us begin"})
+    await call("moderate_start", {"chatId": cid, "topic": "price", "order": ["p1", "p2"]})
+    await settle()
+    await call("intervene", {"chatId": cid, "text": "stay in role", "to": "p2"})
+    await settle()
+    assert fake.sent and fake.plugins == [PLUGIN] * len(fake.sent)
+    assert any("you argue for" in text for pane, text in fake.sent if pane == "p1")
 
 
 async def test_summary_replaces_the_chats_summary(engine):

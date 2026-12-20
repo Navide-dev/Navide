@@ -103,6 +103,7 @@ import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
 import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
 import {
+  confirmGroupChatMembers,
   GroupChatCapabilityError,
   groupChatOperation,
   groupChatPresence,
@@ -10914,7 +10915,9 @@ export class FrontendPluginManager {
   }
 
   /** One `groupChat.*` call on the backend (group_chat_host_api.py), with the
-   *  plugin id, its name and the workspace from the Host binding. */
+   *  plugin id, its name and the workspace from the Host binding. A `create`
+   *  or `set_members` that adds panes the plugin did not open itself asks the
+   *  user first, for the view and the package backend alike. */
   private async sendGroupChat(
     pluginId: string,
     pluginName: string,
@@ -10925,6 +10928,37 @@ export class FrontendPluginManager {
   ): Promise<unknown> {
     const client = this.ensureBackend() ?? await this.waitForFirstBackend()
     if (!client) throw new GroupChatCapabilityError('BACKEND_UNAVAILABLE', 'backend not connected')
+    await confirmGroupChatMembers({
+      pluginId,
+      pluginName,
+      workspacePath,
+      operation,
+      args,
+      opened: (paneId) => this.aiCliOpenedPanes?.has(pluginId, workspacePath, paneId) === true,
+      chat: async (chatId) => {
+        const got = await client.send(
+          'groupChat.public', groupChatPublicPayload(pluginId, pluginName, workspacePath, 'get', { chatId }), 10_000,
+        )
+        const chat = got.ok ? (got.payload as { chat?: { name?: unknown; members?: Array<{ paneId?: unknown }> } } | null)?.chat : null
+        if (!chat || !Array.isArray(chat.members)) return null
+        return {
+          name: typeof chat.name === 'string' ? chat.name : '',
+          members: chat.members.map((member) => member.paneId).filter((id): id is string => typeof id === 'string'),
+        }
+      },
+      panes: async () => {
+        const listed = await this.sendPublicBackend(
+          'agents.public', { workspace_path: workspacePath, operation: 'list_panes', arguments: {} },
+        ) as { panes?: Array<{ paneId?: unknown; name?: unknown; agentKey?: unknown }> } | null
+        return (Array.isArray(listed?.panes) ? listed.panes : []).map((pane) => ({
+          paneId: String(pane.paneId ?? ''), name: String(pane.name ?? ''), agentKey: String(pane.agentKey ?? ''),
+        }))
+      },
+      gate: this.pluginDialogGate,
+      ask: (request) => this.askConsentCard(request),
+      canDispatch: beforeDispatch,
+      locale: this.uiLocaleResolver?.() ?? 'en-US',
+    })
     const response = await client.send(
       'groupChat.public',
       groupChatPublicPayload(pluginId, pluginName, workspacePath, operation, args),

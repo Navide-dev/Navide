@@ -232,6 +232,10 @@
    "开分格",
    "开{n}个分格"
   ],
+  "plugin.group_members": [
+   "把分格加进群组对话",
+   "把{n}个分格加进群组对话"
+  ],
   "plugin.action_confirm": [
    "执行一批操作",
    "执行{n}批操作"
@@ -674,6 +678,7 @@
   "plugin.keybindings": "已允许插件新增快捷键",
   "plugin.send_to_pane": "已允许插件把文字发送到分格",
   "plugin.open_panes": "已允许插件开分格",
+  "plugin.group_members": "已允许插件把分格加进群组对话",
   "plugin.action_confirm": "已确认插件要执行的操作",
   "setting.set": "已修改设置",
   "pairing.remove": "即将从允许名单移除",
@@ -728,7 +733,8 @@
   "plugin.purge": "点“执行”就会移除插件并删除它的数据。插件的密钥会保留。",
   "plugin.rollback": "点“执行”即表示同意上面列出的权限，随后就会退回旧版。",
   "plugin.install_file": "本机文件，未经 Navide 市场审核。点“执行”即表示同意上面列出的权限，随后就会安装。",
-  "plugin.action_confirm": "一分钟内没有回答就不会执行。"
+  "plugin.action_confirm": "一分钟内没有回答就不会执行。",
+  "plugin.group_members": "加入后，插件会在群组对话里对这些分格发言，也能私下交代事情给它们。"
  },
  "_AREA_FAILED": {
   "plugin.install": "未能安装插件",

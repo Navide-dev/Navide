@@ -403,6 +403,13 @@
     "abrir {n} painéis"
    ]
   ],
+  "plugin.group_members": [
+   "adicionar um painel a um chat em grupo",
+   [
+    "adicionar {n} painel a um chat em grupo",
+    "adicionar {n} painéis a um chat em grupo"
+   ]
+  ],
   "plugin.action_confirm": [
    "executar um lote de ações",
    [
@@ -1139,6 +1146,7 @@
   "plugin.keybindings": "Plugin autorizado a adicionar atalhos",
   "plugin.send_to_pane": "Plugin autorizado a enviar texto a um painel",
   "plugin.open_panes": "Plugin autorizado a abrir painéis",
+  "plugin.group_members": "Plugin autorizado a adicionar painéis a um chat em grupo",
   "plugin.action_confirm": "Ações do plugin confirmadas",
   "setting.set": "Configuração alterada",
   "pairing.remove": "Removendo da lista de permitidos",
@@ -1193,7 +1201,8 @@
   "plugin.purge": "Ao continuar, o plugin é removido e os dados dele são excluídos. Os segredos do plugin são mantidos.",
   "plugin.rollback": "Ao continuar, você aceita as permissões acima e ele é revertido.",
   "plugin.install_file": "Um arquivo local, não revisado pelo Navide Marketplace. Ao continuar, você aceita as permissões acima e ele é instalado.",
-  "plugin.action_confirm": "Se você não responder em um minuto, nada acontece."
+  "plugin.action_confirm": "Se você não responder em um minuto, nada acontece.",
+  "plugin.group_members": "Depois de entrarem, o plugin fala com esses painéis no chat em grupo e pode dar instruções privadas a eles."
  },
  "_AREA_FAILED": {
   "plugin.install": "Não foi possível instalar o plugin",

@@ -403,6 +403,13 @@
     "{n} Bereiche öffnen"
    ]
   ],
+  "plugin.group_members": [
+   "einen Bereich zu einem Gruppenchat hinzufügen",
+   [
+    "{n} Bereich zu einem Gruppenchat hinzufügen",
+    "{n} Bereiche zu einem Gruppenchat hinzufügen"
+   ]
+  ],
   "plugin.action_confirm": [
    "eine Reihe von Aktionen ausführen",
    [
@@ -1139,6 +1146,7 @@
   "plugin.keybindings": "Plug-in darf Tastenkürzel hinzufügen",
   "plugin.send_to_pane": "Plug-in darf Text an einen Bereich senden",
   "plugin.open_panes": "Plug-in darf Bereiche öffnen",
+  "plugin.group_members": "Plugin darf Bereiche zu einem Gruppenchat hinzufügen",
   "plugin.action_confirm": "Aktionen des Plug-ins bestätigt",
   "setting.set": "Einstellung geändert",
   "pairing.remove": "Wird von der Zulassungsliste entfernt",
@@ -1193,7 +1201,8 @@
   "plugin.purge": "„Ausführen“ entfernt das Plug-in und löscht seine Daten. Die geheimen Schlüssel des Plug-ins bleiben erhalten.",
   "plugin.rollback": "Mit „Ausführen“ stimmen Sie den Berechtigungen oben zu, und das Plug-in wird zurückgesetzt.",
   "plugin.install_file": "Eine lokale Datei, nicht vom Navide Marketplace geprüft. Mit „Ausführen“ stimmen Sie den Berechtigungen oben zu, und es wird installiert.",
-  "plugin.action_confirm": "Ohne Antwort innerhalb einer Minute passiert nichts."
+  "plugin.action_confirm": "Ohne Antwort innerhalb einer Minute passiert nichts.",
+  "plugin.group_members": "Danach spricht das Plugin im Gruppenchat mit diesen Bereichen und kann ihnen eigene Anweisungen geben."
  },
  "_AREA_FAILED": {
   "plugin.install": "Plug-in konnte nicht installiert werden",

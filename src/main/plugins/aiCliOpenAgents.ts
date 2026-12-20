@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { AI_CLI_OPEN_AGENTS_MAX, AI_CLI_PANE_NAME_MAX_LENGTH } from '../../../packages/plugin-contracts/src/aiCliAgents'
 import { AI_CLI_PROFILES } from '../../shared/aiCliProfiles'
-import { revealUnsafeLineText } from '../../shared/pluginAgentTools'
+import { revealInvisibleText, revealUnsafeLineText } from '../../shared/pluginAgentTools'
 import { hostStrings, type HostStringTable, type SupportedLocale } from '../hostLocale'
 import { AiCliDispatchError, isAiCliPromptText, type AiCliDispatchDialogGate } from './aiCliDispatch'
 import { fsyncFileSync, syncDirectorySync } from './fsSync'
@@ -95,8 +95,10 @@ function cliLabel(agentKey: string): string {
   return profile?.label ?? agentKey
 }
 
-/** The one card for the whole batch: a row per pane with its name, and the
- *  CLI it runs (with the model and effort only when the package chose them). */
+/** The one card for the whole batch: a row per pane with its name, the CLI
+ *  it runs (with the model and effort only when the package chose them), and
+ *  the whole task it will be given, line by line as aiCli.dispatch shows a
+ *  prompt. */
 export function aiCliOpenAgentsCard(request: {
   pluginId: string
   pluginName: string
@@ -110,7 +112,10 @@ export function aiCliOpenAgentsCard(request: {
     items: request.agents.map((agent, index) => ({
       id: String(index),
       label: agent.name,
-      lines: [[cliLabel(agent.agentKey), agent.model, agent.effort].filter(Boolean).join(' · ')],
+      lines: [
+        [cliLabel(agent.agentKey), agent.model, agent.effort].filter(Boolean).join(' · '),
+        ...revealInvisibleText(agent.task).split('\n'),
+      ],
     })),
   }
 }

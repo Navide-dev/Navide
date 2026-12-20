@@ -403,6 +403,13 @@
     "ouvrir {n} panes"
    ]
   ],
+  "plugin.group_members": [
+   "ajouter un pane à une discussion de groupe",
+   [
+    "ajouter {n} pane à une discussion de groupe",
+    "ajouter {n} panes à une discussion de groupe"
+   ]
+  ],
   "plugin.action_confirm": [
    "exécuter une série d’actions",
    [
@@ -1139,6 +1146,7 @@
   "plugin.keybindings": "Plugin autorisé à ajouter des raccourcis",
   "plugin.send_to_pane": "Plugin autorisé à envoyer du texte à un pane",
   "plugin.open_panes": "Plugin autorisé à ouvrir des panes",
+  "plugin.group_members": "Plugin autorisé à ajouter des panes à une discussion de groupe",
   "plugin.action_confirm": "Actions du plugin confirmées",
   "setting.set": "Paramètre modifié",
   "pairing.remove": "Retrait de la liste d’autorisation",
@@ -1193,7 +1201,8 @@
   "plugin.purge": "En continuant, le plugin est supprimé et ses données effacées. Les secrets du plugin sont conservés.",
   "plugin.rollback": "En continuant, vous acceptez les autorisations ci-dessus et il revient à la version précédente.",
   "plugin.install_file": "Un fichier local, non examiné par le Navide Marketplace. En continuant, vous acceptez les autorisations ci-dessus et il est installé.",
-  "plugin.action_confirm": "Sans réponse dans la minute, rien ne se passe."
+  "plugin.action_confirm": "Sans réponse dans la minute, rien ne se passe.",
+  "plugin.group_members": "Une fois ajoutés, le plugin parle à ces panes dans la discussion de groupe et peut leur donner des consignes en privé."
  },
  "_AREA_FAILED": {
   "plugin.install": "Impossible d’installer le plugin",

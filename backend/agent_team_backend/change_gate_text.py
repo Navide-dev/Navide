@@ -73,6 +73,8 @@ _AREA_VERBS = {
     "plugin.keybindings": {"zh-TW": "已允許外掛新增快捷鍵", "en": "Allowed plugin to add shortcuts"},
     "plugin.send_to_pane": {"zh-TW": "已允許外掛把文字送進分格", "en": "Allowed plugin to send text to a pane"},
     "plugin.open_panes": {"zh-TW": "已允許外掛開啟分格", "en": "Allowed plugin to open panes"},
+    "plugin.group_members": {"zh-TW": "已允許外掛把分格加進群組對話",
+                             "en": "Allowed plugin to add panes to a group chat"},
     "plugin.action_confirm": {"zh-TW": "已確認外掛要執行的動作", "en": "Confirmed the plugin's actions"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
@@ -254,6 +256,11 @@ _NOTES = {
         "en": "A local file, not reviewed by the Navide Marketplace. Going ahead agrees to the permissions above "
               "and installs it.",
     },
+    "plugin.group_members": {
+        "zh-TW": "加入後，外掛會在群組對話裡對這些分格發言，也能私下交代事情給它們。",
+        "en": "Once they join, the plugin talks to these panes in the group chat and can give them private "
+              "instructions.",
+    },
     "plugin.action_confirm": {
         "zh-TW": "一分鐘內沒有回答就不會執行。",
         "en": "Nothing happens if you don't answer within a minute.",
@@ -263,7 +270,8 @@ _NOTES = {
 #: Notes that only hold before the change is made: on the card, never in the summary.
 _CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
                               "plugin.purge", "plugin.web_credential_use", "plugin.web_credential_enter",
-                              "plugin.web_credential_use_high", "plugin.action_confirm"})
+                              "plugin.web_credential_use_high", "plugin.action_confirm",
+                              "plugin.group_members"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
@@ -1249,6 +1257,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                             "en": ("send text to", "a", "pane", "panes", "", "")},
     "plugin.open_panes": {"zh-TW": ("開", "個", "分格", "", ""),
                           "en": ("open", "a", "pane", "panes", "", "")},
+    "plugin.group_members": {"zh-TW": ("把", "個", "分格", "加進群組對話", ""),
+                             "en": ("add", "a", "pane", "panes", " to a group chat", "")},
     "plugin.action_confirm": {"zh-TW": ("執行", "批", "動作", "", ""),
                               "en": ("run", "a", "batch of actions", "batches of actions", "", "")},
     "plugin.share_publish": {"zh-TW": ("發佈", "份", "文件", "到 Navide Cloud", ""),

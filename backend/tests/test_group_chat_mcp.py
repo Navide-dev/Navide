@@ -242,3 +242,15 @@ async def test_moderate_start_takes_the_user_in_the_order(eng: Any, captured: li
     assert started["ok"] is True
     assert eng.store.segment(started["segment_id"]).order == ["user", "p2"]
     assert not [e for e in captured if e.get("type") == "agent_msg.deliver"]
+
+
+async def test_a_plugins_chat_marks_the_pane_as_holding_plugin_content(eng: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.guard import taint
+
+    marked: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(taint, "safe_mark_tainted", lambda pane, source, detail="", key="": marked.append(
+        (pane, source, detail)))
+    assert (await group_chat_ws._deliver("p2", "hello", "群組頻道 drill", plugin="acme.rehearsal"))["ok"]
+    assert (await group_chat_ws._deliver("p1", "hello", "群組頻道 team"))["ok"]
+    assert marked[0][:2] == ("p2", "plugin") and "acme.rehearsal" in marked[0][2]
+    assert marked[1][:2] == ("p1", "agent") and "plugin" not in marked[1][2]
