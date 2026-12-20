@@ -78,6 +78,16 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         write(WIDGET_KEY, Json.encodeToString(record).toByteArray(Charsets.UTF_8))
     }
 
+    /** The computers removed from the account, oldest first (the phone's own `removed`); kept with the pairings. */
+    fun loadWidgetRemoved(): List<String> {
+        val raw = read(WIDGET_REMOVED) ?: return emptyList()
+        return runCatching { Json.decodeFromString<List<String>>(raw.toString(Charsets.UTF_8)) }.getOrDefault(emptyList())
+    }
+
+    fun saveWidgetRemoved(ids: List<String>) {
+        if (ids.isEmpty()) prefs.edit().remove(WIDGET_REMOVED).commit() else write(WIDGET_REMOVED, Json.encodeToString(ids).toByteArray(Charsets.UTF_8))
+    }
+
     /** The phone's X25519 widget key-exchange private key: made once, kept until this phone leaves. */
     fun loadOrCreateWidgetExchangeKey(): ByteArray {
         read(WIDGET_EXCHANGE_KEY)?.let { if (it.size == 32) return it }
@@ -88,7 +98,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
 
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
     fun clearCredential() {
-        prefs.edit().remove(CREDENTIAL).remove(HISTORY).withoutWidgetKeys().commit()
+        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
     }
 
     /** Needs to pair another computer: K with its epoch goes; the X25519 widget key stays. */
@@ -134,7 +144,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     /** In one write: the pending unpair record in, the credential, the kept conversations and the widget keys out. */
     override fun replacePairing(pending: List<PendingUnpair>) {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
-            .remove(CREDENTIAL).remove(HISTORY).withoutWidgetKeys().commit()
+            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
     }
 
     /** In one write: the credentials left and the pending unpair records. */
@@ -201,6 +211,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         const val PENDING_UNPAIR = "navide.phone.pendingUnpair"
         const val WIDGET_KEY = "navide.phone.widgetKey"
         const val WIDGET_EXCHANGE_KEY = "navide.phone.widgetExchangeKey"
+        const val WIDGET_REMOVED = "navide.phone.widgetRemoved"
         const val CLOUD = "navide.phone.cloud"
         const val CLOUD_LOGOUT = "navide.phone.cloudLogout"
     }

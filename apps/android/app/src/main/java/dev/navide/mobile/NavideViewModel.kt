@@ -284,6 +284,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     @Volatile
     private var widgetDesktops: List<PairedDesktop> = emptyList()
+
+    /** The computers a new account signing key may come from (see [runWidgetSync]); read by the sync on [widgetIo]. */
+    @Volatile
+    private var widgetAccountComputers: Set<String> = emptySet()
     private val unsubscribeWidgets = widgetRelay.subscribe { e ->
         viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) }
         // A sign-out the relay did not hear is told now, on the session that carried its token.
@@ -572,6 +576,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
                 else unpairer.replace(added.replaced, added.credentials, keys(), System.currentTimeMillis(), ::newNonce)
             }
+            // Paired again: its computers leave this phone's own `removed`.
+            val ids = c.desktops.map { it.deviceId }.toSet()
+            withContext(widgetIo) {
+                store.saveWidgetRemoved(store.loadWidgetRemoved() - ids)
+                widgetControl.repaired(ids)
+            }
             keepHistory = true
             revoked = false
             pairings = added.credentials
@@ -630,6 +640,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         val c = if (choice == null) credential else pairings.firstOrNull { it.phoneId == choice.phoneId }
         val pinned = if (choice == null) pairings.take(1) else pairings.filter { it.phoneId in choice.pinned }
         widgetDesktops = pairedDesktops(listOfNotNull(c) + pinned)
+        // A new account signing key is taken only from these: this credential's computers and those last said to be on the account.
+        widgetAccountComputers = pairedDesktops(listOfNotNull(c) + pairings.filter { it.phoneId in choice?.sameAccount.orEmpty() })
+            .map { it.deviceId }.toSet()
         val signedIn = cloud != null
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
@@ -650,6 +663,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                     store::saveWidgetKey,
                     store::loadOrCreateWidgetExchangeKey,
                     dropKey = store::clearWidgetContentKey,
+                    accountComputers = { widgetAccountComputers },
+                    loadRemoved = store::loadWidgetRemoved,
+                    saveRemoved = store::saveWidgetRemoved,
                 ),
             )
             widgetSyncFor = c.phoneId

@@ -363,7 +363,7 @@ class MultiConnectionTest {
         sockets[0].frame(readySame(true))
         sockets[1].frame(readyNoToken)
         await("widgets ready") { transport.widgets.connected }
-        assertEquals(TransportEvent.WidgetCarrier("phone-a", listOf("phone-a", "phone-b"), otherAccountOnly = false), lastCarrier())
+        assertEquals(TransportEvent.WidgetCarrier("phone-a", listOf("phone-a", "phone-b"), otherAccountOnly = false, sameAccount = listOf("phone-a")), lastCarrier())
         transport.widgets.send(widgetSyncFrame("r-1"))
         transport.widgets.send(buildJsonObject { put("type", "mobile.account.status"); put("reqId", "r-2") })
         await("sent on a") { widgetFrames(sockets[0]).size == 2 }

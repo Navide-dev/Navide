@@ -151,6 +151,11 @@ class WidgetSyncController(
         send(frames)
     }
 
+    /** Computers paired again: see [AgentWidgetSync.readmit]. */
+    fun repaired(deviceIds: Set<String>) {
+        sync?.readmit(deviceIds)
+    }
+
     /** Removes a widget on this phone and tells the account; sent now or on the next connection. */
     fun remove(id: String) {
         val f = sync?.remove(id) ?: return
@@ -171,6 +176,7 @@ class WidgetSyncController(
                 if (connected) {
                     begin()
                 } else {
+                    sync?.disconnected()
                     stopTicking?.invoke()
                     stopTicking = null
                     sentReqIds.clear()

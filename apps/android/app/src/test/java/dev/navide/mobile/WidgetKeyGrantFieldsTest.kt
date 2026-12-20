@@ -1,5 +1,7 @@
 package dev.navide.mobile
 
+import dev.navide.mobile.crypto.concatBytes
+import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.hex
 import dev.navide.mobile.crypto.sha256
 import dev.navide.mobile.crypto.toBase64Url
@@ -12,7 +14,7 @@ import dev.navide.mobile.widgets.WidgetKeyRecord
 import dev.navide.mobile.widgets.isKey32
 import dev.navide.mobile.widgets.isWireId
 import dev.navide.mobile.widgets.widgetGrantByMessage
-import dev.navide.mobile.widgets.widgetKeyGrantText
+import dev.navide.mobile.widgets.widgetKeyGrantMessage
 import dev.navide.mobile.widgets.x25519Public
 import java.io.File
 import java.nio.file.Files
@@ -108,21 +110,53 @@ class WidgetKeyGrantFieldsTest {
         assertFalse(isKey32("A".repeat(42) + "B"))
     }
 
-    @Test
-    fun theSignedTextMatchesTheVectorTheComputerAndIosUse() {
-        // Public made-up values shared by the computer, iOS and Android tests; the keys are built here.
-        fun text(reqId: String) = widgetKeyGrantText(
+    /** protocol.md "Computers on the keyring": the v2 grant text, `removed` signed in byte order. */
+    private fun v2Vector(removed: List<String>, sig: String) {
+        // The shared test keys: pairing Ed25519 seed bytes 32..63; public made-up values otherwise.
+        val signingKey = PhoneKeys(ByteArray(32) { (32 + it).toByte() }).publicKey
+        assertEquals("Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc", signingKey)
+        val nonce = "AAECAwQFBgcICQoL"
+        val ct = "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp-goaKjpKWmp6ipqqusra6v"
+        assertEquals("a27bf81813ff062b039a15e0cfafe5233914b1a3964c32b73382a8905001a7b5", hex(sha256(concatBytes(fromBase64Url(nonce), fromBase64Url(ct)))))
+        fun text(r: List<String>) = widgetKeyGrantMessage(
             deviceId = "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35",
-            phoneId = "ph_q8Xk2LmN0pRs4TuV",
-            reqId = reqId,
-            xpub = "B".repeat(42) + "A",
-            epk = "C".repeat(42) + "A",
-            ke = 3,
-            digest = "eea717bb32b2aa966c1ce8efc59a6bbb6b96a06b9be70850753e8906ec6bc235",
-            accountSignPub = "D".repeat(42) + "A",
+            phoneId = "9b1d2c3e-4f5a-4b6c-8d7e-1f2a3b4c5d6e",
+            reqId = "rotate:2",
+            xpub = "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
+            epk = "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+            ke = 2,
+            nonce = nonce,
+            ct = ct,
+            accountSignPub = "Pg14omFfwrzic21j3bsZ9sgzSEf8epu3kGk03PhRn9k",
+            removed = r,
         )
-        assertEquals("27d1f2f6367ef39318e7bc9b26c1c4cc77a186c1740c23eec0b38a7a722a9b25", hex(sha256(text("Zm9vYmFyYmF6cXV4MTIzNA"))))
-        assertEquals("f97220e396e3e674e2d6554524ce9376a10ba92b85d9eddcb8db806000a0a62d", hex(sha256(text("rotate:3"))))
+        assertTrue(verify(signingKey, text(removed), sig))
+        // Signed in byte order, whatever order the list came in.
+        assertTrue(verify(signingKey, text(removed.reversed()), sig))
+        // The v1 text, which leaves removed out, does not hold.
+        val v1 = String(text(removed), Charsets.UTF_8).replace("/v2\n", "/v1\n").substringBeforeLast("\n")
+        assertFalse(verify(signingKey, utf8(v1), sig))
+    }
+
+    @Test
+    fun theV2GrantTextWithNothingRemovedMatchesTheVector() {
+        v2Vector(emptyList(), "u6MWl0OU4I9AlEZd5-9hxlrkScrT0tTJ2erVgEIv1IXkt4osd22FYGkWlqoqUGKQOcl-ihueMs5Z7hN-in5YCg")
+    }
+
+    @Test
+    fun theV2GrantTextWithTwoRemovedGivenUnsortedMatchesTheVector() {
+        v2Vector(
+            listOf("a1b2c3d4-0000-4000-8000-000000000002", "a1b2c3d4-0000-4000-8000-000000000001"),
+            "e1gQI3AEYl-dCVqvg12ptV5RH38KqhgLEPKYG1Ht43NgO5SswK5q-tSy0z4BG7O7zo1no_xDcTgm9bT6YPO3DA",
+        )
+    }
+
+    @Test
+    fun theV2GrantTextSortsRemovedByBytesUppercaseFirst() {
+        v2Vector(
+            listOf("a1b2c3d4-lower-0001", "Z9-desk.mini:01", "A1B2C3D4-UPPER-0001"),
+            "oLu-XZhBBnaA97mws6pH72EeX4Jd2AWXZtGpiwcZaDtZz9Z0BHr7PRIGGZPADd9WE8uLzrppx0hUqY_s4_XaDg",
+        )
     }
 
     @Test

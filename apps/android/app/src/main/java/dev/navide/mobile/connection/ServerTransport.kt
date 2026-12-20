@@ -643,6 +643,7 @@ class ServerTransport(
                 carrier,
                 sessions.values.filter { it.sameAccount != false }.mapNotNull { it.phoneId },
                 otherAccountOnly = token != null && sessions.isNotEmpty() && sessions.values.all { it.sameAccount == false },
+                sameAccount = sessions.values.filter { it.sameAccount == true }.mapNotNull { it.phoneId },
             ),
         )
     }
