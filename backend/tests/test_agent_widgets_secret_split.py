@@ -55,3 +55,25 @@ def test_a_token_split_over_siblings_is_found(make, token) -> None:
 ])
 def test_ordinary_content_is_not_refused(value) -> None:
     assert not holds_secret(value)
+
+
+def _bearer_value() -> str:
+    return "eyJ" + "hbGciOi" + "Jl" * 6 + "Q7x" + "9Kp2"
+
+
+@pytest.mark.parametrize("make", [
+    lambda t: {"a": "Authorization: Bearer", "b": t},
+    lambda t: {"a": "Bearer:", "b": t},
+    lambda t: {"a": "Bearer " + t[:5], "b": t[5:]},
+    lambda t: ["bearer", t[:8], t[8:]],
+])
+def test_a_bearer_token_after_its_word_is_found(make) -> None:
+    assert holds_secret(make(_bearer_value()))
+
+
+@pytest.mark.parametrize("value", [
+    {"name": "Bearer authentication is required here", "pct": 0.1},
+    {"a": "Bearer tokens expire", "b": "v2.10-Release"},
+])
+def test_bearer_prose_beside_a_number_is_not_refused(value) -> None:
+    assert not holds_secret(value)

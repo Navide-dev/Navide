@@ -34,6 +34,8 @@ _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
 #: look like one (a digit and an upper-case letter or a symbol), so prose
 #: about bearer authentication passes.
 _BEARER = re.compile(r"(?i)(?<![A-Za-z0-9])bearer([A-Za-z0-9._~+/=-]{16,})")
+#: A string that ends in the word "Bearer", or in "Bearer" and the start of its token.
+_BEARER_AT_END = re.compile(r"(?i)(?<![A-Za-z0-9])bearer:?\s*([A-Za-z0-9._~+/=-]*)$")
 
 
 def _normalized(text: str) -> str:
@@ -145,8 +147,12 @@ def _split_over(strings: list[str]) -> bool:
         while end < len(pieces) and len(window) - head < _RUN_WINDOW:
             window += pieces[end]
             end += 1
-        # Not the bearer shape: across nodes, "Bearer" prose followed by any digit would pass for one.
+        # The bearer shape only where "Bearer" ends its string: "Bearer" prose followed by
+        # any digit in the next string would otherwise pass for a token.
         if _flagged(window, bearer=False):
+            return True
+        at_end = _BEARER_AT_END.search(compact)
+        if at_end and any(_bearer_token(m) for m in _BEARER.finditer("bearer" + at_end.group(1) + window[head:])):
             return True
     return False
 
