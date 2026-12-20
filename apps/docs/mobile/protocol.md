@@ -104,11 +104,12 @@ another one gets `not_found` or `gone`.
   immediately when the app returns to the foreground.
 - Removal on the desktop: `{type:"mobile.revoked"}` or close code 4401. The
   app deletes its stored credential and returns to the pairing screen.
-  When the credential of a connection that is already online is revoked,
-  `mobile.revoked` carries `deviceId` (the computer). A `mobile.revoked` sent
-  at hello for a bad token carries no `deviceId` (it would reveal which
-  computer a `phoneId` belongs to before authentication); a phone that gets
-  one without `deviceId` applies it to that connection's own credential.
+  `mobile.revoked` carries no `deviceId`, online or at hello (at hello it
+  would reveal which computer a `phoneId` belongs to before
+  authentication); the relay closes the socket with 4401 right after it.
+  A credential is paired with exactly one computer and each connection
+  carries one credential, so the phone applies it to that connection's own
+  credential. A phone ignores a `deviceId` if one is present.
 - Unpairing on the phone: one credential per computer, so for each paired
   computer the phone sends, on that computer's connection,
   `{type:"mobile.unpair", reqId, deviceId, pairingId, sentAt, sig}`, `sig`
@@ -1671,7 +1672,7 @@ state as soon as one of these holds:
    relay revokes every credential a computer approved when that computer is
    removed from the account, and every credential of the account when its
    password is changed or reset, and tells an online connection at once with
-   `mobile.revoked {deviceId}`). The app returns to the pairing screen as for
+   `mobile.revoked`, then 4401). The app returns to the pairing screen as for
    any 4401; agent widgets already placed show the notice below, not empty;
 3. it is signed in, holds at least one credential, and every credential's
    last `sameAccount` is `false` (each tried as above): no computer it paired
