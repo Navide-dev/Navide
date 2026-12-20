@@ -159,20 +159,29 @@ def _split_over(strings: list[str]) -> bool:
 
 def _bearer_at_end(text: str) -> str | None:
     """The start of a token when ``text`` ends in the word "Bearer" (a colon
-    allowed) or in it and that start; else None. One pass from the end, so a
-    long string costs no more than reading it."""
+    allowed) or in it and that start; else None. Word boundaries as in
+    :data:`_BEARER`: only an ASCII letter or digit joins a word. One pass from
+    the end and one along the run it finds, so a long string costs no more
+    than reading it."""
     cut = len(text)
     while cut > 0 and text[cut - 1] in _BEARER_TOKEN_CHARS:
         cut -= 1
-    token_head, rest = text[cut:], text[:cut].rstrip()
+    run = text[cut:]
+    low, at = run.lower(), run.lower().find("bearer")
+    while at != -1:
+        # The leftmost "Bearer" that starts a word, as the anchored pattern found it.
+        if not _ascii_alnum(run[at - 1] if at else text[cut - 1] if cut else ""):
+            return run[at + 6:]
+        at = low.find("bearer", at + 1)
+    rest = text[:cut].rstrip()
     rest = rest[:-1] if rest.endswith(":") else rest
-    if not rest.lower().endswith("bearer"):
-        # "Bearer" written straight against its token's start.
-        if token_head.lower().startswith("bearer") and (cut == 0 or not text[cut - 1].isalnum()):
-            return token_head[6:]
-        return None
-    before = rest[:-6]
-    return token_head if not before or not before[-1].isalnum() else None
+    if rest.lower().endswith("bearer") and not _ascii_alnum(rest[-7:-6]):
+        return run
+    return None
+
+
+def _ascii_alnum(char: str) -> bool:
+    return len(char) == 1 and char.isascii() and char.isalnum()
 
 
 def holds_secret(value: Any) -> bool:

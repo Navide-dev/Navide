@@ -66,6 +66,12 @@ def _bearer_value() -> str:
     lambda t: {"a": "Bearer:", "b": t},
     lambda t: {"a": "Bearer " + t[:5], "b": t[5:]},
     lambda t: ["bearer", t[:8], t[8:]],
+    lambda t: {"a": "x=Bearer", "b": t},
+    lambda t: {"a": "x/Bearer", "b": t},
+    lambda t: {"a": ".Bearer" + t[:4], "b": t[4:]},
+    lambda t: {"a": "é Bearer", "b": t},
+    lambda t: {"a": "認證Bearer", "b": t},
+    lambda t: {"a": "éBearer" + t[:4], "b": t[4:]},
 ])
 def test_a_bearer_token_after_its_word_is_found(make) -> None:
     assert holds_secret(make(_bearer_value()))
@@ -74,6 +80,7 @@ def test_a_bearer_token_after_its_word_is_found(make) -> None:
 @pytest.mark.parametrize("value", [
     {"name": "Bearer authentication is required here", "pct": 0.1},
     {"a": "Bearer tokens expire", "b": "v2.10-Release"},
+    {"a": "xBearer", "b": "Q7x9Kp2Q7x9Kp2Q7x9Kp2"},
 ])
 def test_bearer_prose_beside_a_number_is_not_refused(value) -> None:
     assert not holds_secret(value)
