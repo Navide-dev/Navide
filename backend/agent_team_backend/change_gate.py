@@ -180,19 +180,49 @@ class ChangeAudit:
             )
         return row
 
+    def by_request(self, request_id: str) -> list[dict[str, Any]]:
+        """The rows one request left, oldest first."""
+        with self._db.transaction() as cur:
+            rows = cur.execute("SELECT * FROM change_audit WHERE request_id = ? ORDER BY ts",
+                               (request_id,)).fetchall()
+        return [_row(r) for r in rows]
+
     def recent(self, limit: int = 50, kind: str = "") -> list[dict[str, Any]]:
         sql, args = "SELECT * FROM change_audit", ()
         if kind:
             sql, args = sql + " WHERE kind = ?", (kind,)
         with self._db.transaction() as cur:
             rows = cur.execute(sql + " ORDER BY ts DESC LIMIT ?", (*args, max(1, min(int(limit), 500)))).fetchall()
-        return [
-            {"id": r["id"], "ts": r["ts"], "kind": r["kind"], "target_id": r["target_id"],
-             "label": r["label"], "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]),
-             "actor": json.loads(r["actor_json"]), "instruction": json.loads(r["instruction_json"]),
-             "status": r["status"], "request_id": r["request_id"]}
-            for r in rows
-        ]
+        return [_row(r) for r in rows]
+
+
+def _row(r: Any) -> dict[str, Any]:
+    return {"id": r["id"], "ts": r["ts"], "kind": r["kind"], "target_id": r["target_id"],
+            "label": r["label"], "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]),
+            "actor": json.loads(r["actor_json"]), "instruction": json.loads(r["instruction_json"]),
+            "status": r["status"], "request_id": r["request_id"]}
+
+
+def settled(request_id: str, pane_id: str) -> dict[str, Any] | None:
+    """How a request of ``pane_id`` that is no longer held went, rebuilt from
+    the audit (the live record is dropped REQUEST_TTL_S after it lapses).
+    None when the audit has nothing of that pane's under that id."""
+    rows = [r for r in audit().by_request(request_id) if (r["actor"].get("pane_id") or "") == pane_id]
+    if not request_id or not pane_id or not rows:
+        return None
+    statuses = {r["status"] for r in rows}
+    status = ("completed" if "confirmed" in statuses else "failed" if "failed" in statuses
+              else rows[-1]["status"])
+    return {
+        "request_id": request_id, "kind": rows[0]["kind"], "summary": rows[0]["label"],
+        "items": [{"id": r["target_id"], "label": r["label"], "checked": r["status"] in ("confirmed", "failed")}
+                  for r in rows],
+        "status": status,
+        "result": [{"id": r["target_id"], "ok": r["status"] == "confirmed",
+                    **({"error": r["after"].get("error")} if r["status"] == "failed" and isinstance(r["after"], dict)
+                       else {})} for r in rows] if status in ("completed", "failed") else None,
+        "error": None, "settled_at": rows[-1]["ts"],
+    }
 
 
 def _dump(value: Any) -> str:
