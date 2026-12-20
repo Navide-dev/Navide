@@ -137,11 +137,13 @@ describe('account modal — your network', () => {
     expect(MODAL).toMatch(/localStorage\.getItem\(FOLD_STORE\)[\s\S]{0,200}catch/)
   })
 
-  it('gives the roster a ceiling', () => {
-    // There was none: seventy-four rows grew the card until the dialog was as
-    // tall as the screen, and the only scroll was the whole modal body.
-    expect(MODAL).toMatch(/\.pane-roster[^{]*\{[^}]*max-height/)
-    expect(MODAL).toMatch(/\.pane-roster[^{]*\{[^}]*overflow-y: auto/)
+  it('scrolls the roster with the page, not in a box of its own', () => {
+    // The ceiling was for the single-column window, where seventy-four rows
+    // grew the dialog as tall as the screen. The two-column window has a fixed
+    // height and its page column scrolls, so a second scrollbar inside it is
+    // one too many.
+    expect(MODAL).not.toMatch(/\.pane-roster[^{]*\{[^}]*max-height/)
+    expect(MODAL).toMatch(/\.acct-modal \.acct-scroll \{[^}]*overflow-y: auto/)
   })
 
   it('has every state word the wire can carry', () => {

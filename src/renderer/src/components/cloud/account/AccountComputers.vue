@@ -289,6 +289,29 @@ const networkStale = computed(
         </button>
       </div>
 
+      <!-- Under the search, outside the list: three numbers before the
+           first row, because "is anything running" was the question the
+           list was being scrolled to answer. They are also the filter: a
+           fourth row of chips saying the same three words would be the
+           repetition this redesign exists to remove. -->
+      <div v-if="network && paneTotal" class="pane-tiles">
+        <button
+          v-for="key in GROUP_ORDER"
+          :key="key"
+          type="button"
+          class="pane-tile"
+          :class="[`tile-${key}`, { on: paneFilter === key }]"
+          :aria-pressed="paneFilter === key"
+          @click="toggleFilter(key)"
+        >
+          <span class="tile-n">{{ paneTotals[key] }}</span>
+          <span class="tile-l">
+            <span class="dot" :class="key === 'running' ? 'ok' : 'idle'"></span>
+            {{ t(`settings.p2p.network.group-${key}`) }}
+          </span>
+        </button>
+      </div>
+
       <div class="card net-card">
         <p v-if="networkUnavailable" class="hint net-note">
           {{ t('settings.p2p.network.unavailable') }}
@@ -297,29 +320,6 @@ const networkStale = computed(
           {{ t('settings.p2p.network.loading') }}
         </p>
         <template v-else>
-          <!-- Three numbers before the first row, because "is anything
-               running" was the question the list was being scrolled to
-               answer. They are also the filter: a fourth row of chips
-               saying the same three words would be the repetition this
-               redesign exists to remove. -->
-          <div v-if="paneTotal" class="pane-tiles">
-            <button
-              v-for="key in GROUP_ORDER"
-              :key="key"
-              type="button"
-              class="pane-tile"
-              :class="[`tile-${key}`, { on: paneFilter === key }]"
-              :aria-pressed="paneFilter === key"
-              @click="toggleFilter(key)"
-            >
-              <span class="tile-n">{{ paneTotals[key] }}</span>
-              <span class="tile-l">
-                <span class="dot" :class="key === 'running' ? 'ok' : 'idle'"></span>
-                {{ t(`settings.p2p.network.group-${key}`) }}
-              </span>
-            </button>
-          </div>
-
           <!-- Searching drops the sections: a hit means something across
                every machine and every state, and a section that has been
                filtered down to one row is no longer grouping anything. -->
@@ -341,9 +341,8 @@ const networkStale = computed(
             <p v-else class="hint net-note">{{ t('settings.p2p.network.no-match') }}</p>
           </template>
 
-          <!-- The one thing the old list did not have: a ceiling. Seventy-
-               four rows had nothing to stop them, so the roster grew until
-               the dialog was as tall as the screen. -->
+          <!-- No inner ceiling: the page itself scrolls, so a long roster
+               scrolls with it instead of in a box of its own. -->
           <div v-else class="pane-roster">
           <div v-for="device in devices" :key="device.deviceId" class="dev">
             <div class="dev-head">
@@ -365,21 +364,14 @@ const networkStale = computed(
                 :title="t(device.online ? 'settings.p2p.network.device-online' : 'settings.p2p.network.device-offline')"
               ></span>
               <!-- The one thing on this row a person is looking for, so it
-                   is the one thing allowed to take the space: it stretches,
-                   everything else is its natural width. It used to share a
+                   is the last thing to give up space; its pills follow it,
+                   and the muted facts take the right. It used to share a
                    line with five other elements and was clipped to "M…"
                    while a two-line sentence about being offline sat beside
                    it. -->
               <span class="dev-name" v-truncate="device.deviceName || device.deviceId">{{ deviceLabel(device) }}</span>
-              <span v-if="device.isLocal" class="dev-tag" v-truncate>
+              <span v-if="device.isLocal" class="dev-tag ts-local" v-truncate>
                 {{ t('settings.p2p.network.this-device') }}
-              </span>
-              <!-- Where the machine is, or what it is running. Beside the
-                   name rather than under it: a second line turned every row
-                   into two, which is a lot of height for the secondary
-                   half of the sentence. -->
-              <span class="dev-meta" v-truncate :title="deviceMetaTitle(device)">
-                {{ deviceMeta(device) }}
               </span>
               <!-- Without this the list said nothing about trust, so a
                    device you had never vouched for looked exactly like one
@@ -395,6 +387,13 @@ const networkStale = computed(
                 :class="'ts-' + device.trustState"
               >
                 {{ t('settings.p2p.trust.state-' + device.trustState) }}
+              </span>
+              <!-- Where the machine is, or what it is running. Beside the
+                   name rather than under it: a second line turned every row
+                   into two, which is a lot of height for the secondary
+                   half of the sentence. -->
+              <span class="dev-meta" v-truncate :title="deviceMetaTitle(device)">
+                {{ deviceMeta(device) }}
               </span>
               <!-- Asking, not granting. This used to pair the other
                    machine outright once you had typed four characters of

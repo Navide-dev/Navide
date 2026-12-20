@@ -43,6 +43,42 @@ describe('the computers page', () => {
     expect(wrapper!.text()).toContain('M4')
   })
 
+  it('puts the three state tiles under the search, outside the list card', () => {
+    mountPage({
+      devices: [{ ...DEVICES[0], paneCount: 1, panes: [{ sessionId: 's', paneId: 'p', agentKey: 'claude', title: 'T', workspace: 'W', workspacePath: '/w', status: 'running', hostOnline: true }] }, DEVICES[1]],
+    })
+    const tiles = wrapper!.find('.pane-tiles')
+    expect(tiles.exists()).toBe(true)
+    expect(wrapper!.find('.net-card .pane-tiles').exists()).toBe(false)
+    const html = wrapper!.html()
+    expect(html.indexOf('cmp-bar')).toBeLessThan(html.indexOf('pane-tiles'))
+    expect(html.indexOf('pane-tiles')).toBeLessThan(html.indexOf('net-card'))
+    expect(tiles.findAll('.pane-tile')).toHaveLength(3)
+  })
+
+  it('puts the device pills right after the name, before the grey facts', () => {
+    mountPage({
+      devices: [
+        DEVICES[0],
+        DEVICES[1],
+        { deviceId: 'c', deviceName: 'Air', isLocal: false, online: false, paneCount: 0, panes: [], trustState: 'pending' },
+      ],
+    })
+    const heads = wrapper!.findAll('.dev-head')
+    const order = (i: number) => [...heads[i].element.children].map((el) => el.className)
+    for (let i = 0; i < 3; i++) {
+      const cls = order(i)
+      const name = cls.findIndex((c) => c.includes('dev-name'))
+      const tag = cls.findIndex((c) => c.includes('dev-tag'))
+      const meta = cls.findIndex((c) => c.includes('dev-meta'))
+      expect(name).toBeLessThan(tag)
+      expect(tag).toBeLessThan(meta)
+    }
+    expect(heads[0].find('.dev-tag').classes()).toContain('ts-local')
+    expect(heads[1].find('.dev-tag').classes()).toContain('ts-trusted')
+    expect(heads[2].find('.dev-tag').classes()).toContain('ts-pending')
+  })
+
   it('offers no remove button while removing is not possible', () => {
     mountPage()
     expect(wrapper!.find('.dev-remove').exists()).toBe(false)

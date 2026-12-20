@@ -1406,7 +1406,6 @@ onUnmounted(() => {
 .acct-modal .dev-count { margin-left: auto; font-size: 11px; color: var(--text-secondary); flex-shrink: 0; }
 /* Three numbers and the filter, in one control each. `aria-pressed` rather than
    a checked input: they are toggles over a list, not a form. */
-.acct-modal .pane-roster, .acct-modal .panes.flat { max-height: 260px; overflow-y: auto; }
 .acct-modal .pane-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
 .acct-modal .pane-tile {
   display: block; text-align: left; cursor: pointer;
@@ -1536,8 +1535,9 @@ onUnmounted(() => {
 .acct-modal .pend-facts { margin: 6px 0 0; font-size: 12px; color: var(--text-secondary); }
 .acct-modal .ok-text { color: var(--success-fg, var(--text-primary)); }
 .acct-modal .muted-text { color: var(--text-secondary); }
-.acct-modal .dev-tag.ts-trusted { color: var(--success-fg); }
-.acct-modal .dev-tag.ts-pending { color: var(--attention-fg); }
+.acct-modal .dev-tag.ts-local { background: var(--accent-subtle); color: var(--accent-fg); }
+.acct-modal .dev-tag.ts-trusted { background: color-mix(in srgb, var(--success-fg) 12%, transparent); color: var(--success-fg); }
+.acct-modal .dev-tag.ts-pending { background: var(--bg-inset); color: var(--text-secondary); }
 .acct-modal .dev-tag.ts-blocked { color: var(--danger-fg); }
 .acct-modal .dev-tag.ts-revoked { color: var(--danger-fg); }
 /* Another organization's machine, on the pairing and knock cards. */
@@ -1558,6 +1558,11 @@ onUnmounted(() => {
   color: var(--text-secondary); font-size: 11.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* On a device row the pills sit right after the name, and the muted facts
+   (online or last seen, pane count) take the rest of the line on the right.
+   The name still shrinks last: its shrink is 1 against the facts' 999. */
+.acct-modal .dev-head .dev-name { flex: 0 1 auto; }
+.acct-modal .dev-head .dev-meta { margin-left: auto; text-align: right; }
 .acct-modal .solo-guide { margin-top: 4px; }
 .acct-modal .solo-title { margin: 10px 0 4px; font-size: 12px; color: var(--text-primary); font-weight: 500; }
 .acct-modal .solo-steps {
