@@ -2,7 +2,9 @@ package dev.navide.mobile
 
 import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
+import dev.navide.mobile.ui.AgentWidgetsNotice
 import dev.navide.mobile.ui.agentWidgetsShowEmpty
+import dev.navide.mobile.ui.agentWidgetsShowUnknownComputerCard
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.HomeWidgetFace
@@ -123,10 +125,16 @@ class UnknownComputerWidgetTest {
     }
 
     @Test
-    fun theWidgetsPageShowsOneCardPerComputer() {
+    fun theWidgetsPageShowsOneCardForAllUnknownComputers() {
         assertEquals(0, unknownComputerCards(emptyMap()))
         assertEquals(1, unknownComputerCards(mapOf("weekly-tokens" to "dev-d", "build-status" to "dev-d")))
         assertEquals(2, unknownComputerCards(mapOf("weekly-tokens" to "dev-d", "build-status" to "dev-e")))
+        assertFalse(agentWidgetsShowUnknownComputerCard(emptyList(), 0))
+        // One card, for one computer or for two.
+        assertTrue(agentWidgetsShowUnknownComputerCard(emptyList(), 1))
+        assertTrue(agentWidgetsShowUnknownComputerCard(emptyList(), 2))
+        // The "pair another computer" notice already says it.
+        assertFalse(agentWidgetsShowUnknownComputerCard(listOf(AgentWidgetsNotice.NeedsAnotherComputer), 2))
     }
 
     @Test
