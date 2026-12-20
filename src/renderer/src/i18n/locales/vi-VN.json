@@ -860,7 +860,13 @@
         "yes": "Có",
         "no": "Không",
         "picked": "Đã chọn: {label}",
-        "hint-menu": "Bấm vào một lựa chọn, hoặc dùng ↑ ↓ để chọn, Enter để xác nhận, Esc để hủy."
+        "hint-menu": "Bấm vào một lựa chọn, hoặc dùng ↑ ↓ để chọn, Enter để xác nhận, Esc để hủy.",
+        "security-warning": "Cảnh báo bảo mật",
+        "more-options": "Thêm tùy chọn",
+        "show-full-command": "Xem toàn bộ lệnh",
+        "destination-url": "Địa chỉ",
+        "destination-file": "Tệp",
+        "destination-service": "Dịch vụ"
       },
       "live": {
         "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal"
@@ -14443,7 +14449,9 @@
     "error-send": "Không gửi được. Hãy thử lại.",
     "reason-plugin-update-required": "Chưa áp dụng: cần cập nhật plugin Navide “Plans”. Hãy cập nhật trên trang Plugin Navide rồi thử lại.",
     "reason-plugin-tool-unavailable": "Chưa áp dụng: plugin Navide “Plans” đang tắt. Hãy bật trên trang Plugin Navide rồi thử lại.",
-    "open-document": "Mở tài liệu"
+    "open-document": "Mở tài liệu",
+    "security-warning": "Cảnh báo bảo mật",
+    "requested-by": "{pane} yêu cầu"
   },
   "pipelineFlow": {
     "parallel": "{count} bước chạy song song",

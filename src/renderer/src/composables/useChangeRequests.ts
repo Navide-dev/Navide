@@ -40,6 +40,21 @@ export interface ChangeCard {
   items: ChangeCardItem[]
   /** Lines after the items (a note the chat card ends with). */
   notes?: string[]
+  /** What going ahead risks, said once in the card's language; null for none. */
+  warning?: ChangeCardWarning | null
+  /** The two buttons in the card's own words, counted for every item. */
+  approve_label?: string
+  reject_label?: string
+  /** The go-ahead's words with a literal {n} for the ticked count; null when they have no count. */
+  approve_label_template?: string | null
+  /** Deletes or overwrites what can't be brought back. */
+  destructive?: boolean
+  /** Who asked, in the card's language, the name already made safe to show. */
+  requested_by?: string
+}
+export interface ChangeCardWarning {
+  tone: 'danger' | 'warn' | 'info'
+  text: string
 }
 
 export interface ChangeRequest {

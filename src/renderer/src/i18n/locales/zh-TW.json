@@ -860,7 +860,13 @@
         "yes": "是",
         "no": "否",
         "picked": "已選：{label}",
-        "hint-menu": "點選項，或用 ↑ ↓ 選、Enter 確認、Esc 取消。"
+        "hint-menu": "點選項，或用 ↑ ↓ 選、Enter 確認、Esc 取消。",
+        "security-warning": "安全警告",
+        "more-options": "更多選項",
+        "show-full-command": "查看完整指令",
+        "destination-url": "網址",
+        "destination-file": "檔案",
+        "destination-service": "服務"
       },
       "live": {
         "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作"
@@ -14443,7 +14449,9 @@
     "error-send": "沒有送出，請再試一次。",
     "reason-plugin-update-required": "沒有套用：需要先更新 Navide 外掛「Plans」，到「Navide 外掛」頁更新後再試一次。",
     "reason-plugin-tool-unavailable": "沒有套用：Navide 外掛「Plans」已停用，到「Navide 外掛」頁啟用後再試一次。",
-    "open-document": "開啟文件"
+    "open-document": "開啟文件",
+    "security-warning": "安全警告",
+    "requested-by": "{pane} 提出"
   },
   "pipelineFlow": {
     "parallel": "{count} 步同時進行",

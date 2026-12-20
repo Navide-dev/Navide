@@ -860,7 +860,13 @@
         "yes": "Oui",
         "no": "Non",
         "picked": "Choisi : {label}",
-        "hint-menu": "Cliquez sur une option, ou utilisez ↑ ↓ pour choisir, Entrée pour valider et Échap pour annuler."
+        "hint-menu": "Cliquez sur une option, ou utilisez ↑ ↓ pour choisir, Entrée pour valider et Échap pour annuler.",
+        "security-warning": "Avertissement de sécurité",
+        "more-options": "Plus d’options",
+        "show-full-command": "Voir la commande complète",
+        "destination-url": "Adresse",
+        "destination-file": "Fichier",
+        "destination-service": "Service en ligne"
       },
       "live": {
         "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal"
@@ -14443,7 +14449,9 @@
     "error-send": "Envoi impossible. Réessayez.",
     "reason-plugin-update-required": "Non appliqué : le plugin Navide « Plans » doit être mis à jour. Mettez-le à jour sur la page Plugins Navide, puis réessayez.",
     "reason-plugin-tool-unavailable": "Non appliqué : le plugin Navide « Plans » est désactivé. Activez-le sur la page Plugins Navide, puis réessayez.",
-    "open-document": "Ouvrir le document"
+    "open-document": "Ouvrir le document",
+    "security-warning": "Avertissement de sécurité",
+    "requested-by": "Demandé par {pane}"
   },
   "pipelineFlow": {
     "parallel": "{count} étapes en parallèle",
