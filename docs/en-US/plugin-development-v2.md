@@ -231,12 +231,19 @@ acme-files/
     "package": "navide-plugin package dist/package --out dist/acme-files.vsix"
   },
   "dependencies": {
-    "@navide/plugin-contracts": "^1.0.0",
-    "@navide/plugin-sdk": "^1.0.0",
-    "@navide/plugin-ui": "^1.0.0"
+    "@navide/plugin-contracts": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-contracts-1.0.4.tgz",
+    "@navide/plugin-sdk": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-sdk-1.0.4.tgz",
+    "@navide/plugin-ui": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-ui-1.0.4.tgz"
   }
 }
 ```
+
+The packages are not on npm: each `@navide/plugin-*` dependency names its
+`plugin-packages` release tarball, never a version range, so the install never
+asks the npm registry for these names. Check the tarballs' SHA-256 before the
+first install as
+[Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin)
+describes.
 
 The SDK distribution includes a `navide-plugin` executable with these
 commands:
