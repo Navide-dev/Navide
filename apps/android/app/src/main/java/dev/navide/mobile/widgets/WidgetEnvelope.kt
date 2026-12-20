@@ -278,8 +278,12 @@ fun widgetKeyGrantMessage(
     accountSignPub: String,
 ): ByteArray {
     val digest = hex(sha256(concatBytes(runCatching { fromBase64Url(nonce) }.getOrDefault(ByteArray(0)), runCatching { fromBase64Url(ct) }.getOrDefault(ByteArray(0)))))
-    return utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub).joinToString("\n"))
+    return widgetKeyGrantText(deviceId, phoneId, reqId, xpub, epk, ke, digest, accountSignPub)
 }
+
+/** The grant's signed text with `digest` (lowercase hex of sha256(nonce ‖ ct)) already computed. */
+internal fun widgetKeyGrantText(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Long, digest: String, accountSignPub: String): ByteArray =
+    utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub).joinToString("\n"))
 
 /** What the account signing key signs in `grantBy`: the rotating computer's pairing key, for epoch [ke]. */
 fun widgetGrantByMessage(ke: Long, deviceId: String, signingKey: String): ByteArray =
