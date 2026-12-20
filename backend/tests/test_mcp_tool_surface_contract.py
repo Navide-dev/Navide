@@ -32,6 +32,7 @@ MCP_TOOLS = [
     "channels_unbind",
     "channels_unbind_many",
     "cli_account_add",
+    "cli_account_api_key_set",
     "cli_account_delete",
     "cli_account_rename",
     "cli_account_reorder",

@@ -64,3 +64,59 @@ describe('weekly banner with a month-name reset', () => {
     expect(parseLimitEvidence('hit your weekly limit resets ' + clock, now)).toMatchObject({ resetAt: null, resetPrecision: 'unknown' })
   })
 })
+
+// An API key account at its monthly spend cap: Messages API 429 with
+// error.details.error_code "enforced_spend_limit_reached" and no retry-after.
+// The exact way Claude Code prints it is not captured; the code and the
+// documented message are matched.
+const SPEND_CAP =
+  'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"You have reached your API usage limits: ...",' +
+  '"details":{"error_code":"enforced_spend_limit_reached"}}}'
+describe('API key spend cap', () => {
+  const now = Date.parse('2026-12-20T03:00:00Z')
+  it('is a quota hit with no reset for a key account (no reading)', () => {
+    const spec = AGENT_SPECS.find((s) => s.agentKey === 'claude')?.quotaExhausted?.pattern
+    expect(spec?.test(SPEND_CAP)).toBe(true)
+    expect(
+      spec?.test(
+        '  \u23bf  API Error: 429 {"type":"error","error":{"type":"rate_limit_error",' +
+          '"message":"You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."}}'
+      )
+    ).toBe(true)
+    // The CLI's own matcher for this line leaves the status optional.
+    expect(
+      spec?.test('API Error: {"type":"error","error":{"type":"rate_limit_error","message":"x","details":{"error_code":"enforced_spend_limit_reached"}}}')
+    ).toBe(true)
+    // What Claude Code 2.1.339 prints (-p text and the json result), captured
+    // against a local fake API answering 429 enforced_spend_limit_reached.
+    const printed =
+      'API Error: Request rejected (429) \u00b7 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'
+    expect(spec?.test(printed)).toBe(true)
+    expect(detectUsageLimit('claude', printed, now, { reading: undefined })).toMatchObject({ resetAt: null })
+    expect(spec?.test('API Error: Request rejected (429) \u00b7 Number of request tokens has exceeded your per-minute rate limit')).toBe(false)
+    const hit = detectUsageLimit('claude', SPEND_CAP, now, { reading: undefined })
+    expect(hit).not.toBeNull()
+    expect(hit).not.toBe(QUOTA_READING_VETO)
+    expect(hit).toMatchObject({ resetAt: null })
+  })
+  it.each([
+    'When the key is capped the API says: You have reached your specified API usage limits.',
+    'API Error: Request rejected (429) and later the message You have reached your specified API usage limits',
+    'API Error: Request was aborted. enforced_spend_limit_reached',
+    'enforced_spend_limit_reached',
+    'The 429 body names enforced_spend_limit_reached when a key hits its cap.',
+    'You have reached your API usage limits',
+    'if (code === "enforced_spend_limit_reached") failOver()',
+    'API Error: 429 means a rate limit; the spend cap code is enforced_spend_limit_reached.',
+    'API Error: 429 rate limited\nlater: "error_code":"enforced_spend_limit_reached"'
+  ])('does not read the words in prose or code as a spend cap: %s', (text) => {
+    const spec = AGENT_SPECS.find((s) => s.agentKey === 'claude')?.quotaExhausted?.pattern
+    expect(spec?.test(text)).toBe(false)
+    // The pane tail is read with its line breaks folded into spaces.
+    expect(detectUsageLimit('claude', text, now, { reading: undefined })).toBeNull()
+  })
+  it('leaves a plain rate limit alone', () => {
+    const spec = AGENT_SPECS.find((s) => s.agentKey === 'claude')?.quotaExhausted?.pattern
+    expect(spec?.test('API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}')).toBe(false)
+  })
+})

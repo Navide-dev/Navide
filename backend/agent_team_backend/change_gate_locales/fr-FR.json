@@ -1095,6 +1095,20 @@
     "révoquer {n} lien de partage",
     "révoquer {n} liens de partage"
    ]
+  ],
+  "account.api_key_spend_on": [
+   "laisser facturer la clé ci-dessous",
+   [
+    "laisser facturer la clé ci-dessous",
+    "laisser facturer la clé ci-dessous"
+   ]
+  ],
+  "account.api_key_update": [
+   "modifier les réglages du compte à clé ci-dessous",
+   [
+    "modifier les réglages du compte à clé ci-dessous",
+    "modifier les réglages du compte à clé ci-dessous"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1336,7 +1350,9 @@
   "workspace.unpin": "Espaces de travail récents désépinglés",
   "workspace.remove": "Espaces de travail retirés de la liste des récents",
   "share.create": "Liens de partage créés",
-  "share.revoke": "Liens de partage révoqués"
+  "share.revoke": "Liens de partage révoqués",
+  "account.api_key_spend_on": "Facturation sur une clé activée",
+  "account.api_key_update": "Réglages du compte à clé modifiés"
  },
  "_STRINGS": {
   "fallback": "Terminé",
@@ -1594,7 +1610,12 @@
   "share_login": "Il faut se connecter pour l’ouvrir",
   "share_no_login": "Sans connexion : toute personne ayant le lien peut l’ouvrir",
   "share_to_chat": "Le lien est aussi envoyé à la discussion privée liée à ce pane",
-  "share_outside": "C’est un autre projet : {v}"
+  "share_outside": "C’est un autre projet : {v}",
+  "auto_switch": "Basculer automatiquement vers ce compte quand le quota est épuisé : {v}",
+  "allow_agents": "Autoriser les agents à ouvrir des panneaux avec cette clé : {v}",
+  "monthly_reminder": "Note de budget mensuel (USD) : {v}",
+  "monthly_reminder_clear": "Effacer la note de budget mensuel",
+  "billed_to_key": "L’utilisation est ensuite facturée sur cette clé."
  },
  "_VALUES": {
   "mode": {
@@ -1660,6 +1681,14 @@
    "local-signed": "Fichier local, signé par son éditeur ; cette version n’a pas été examinée par Navide",
    "local-unsigned": "Fichier local, non examiné par Navide, non signé",
    "developer-unpacked": "Dossier local"
+  },
+  "auto_switch": {
+   "True": "Activé",
+   "False": "Désactivé"
+  },
+  "allow_agents": {
+   "True": "Activé",
+   "False": "Désactivé"
   }
  },
  "_CAPS": {
@@ -1823,6 +1852,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "Reprendre les panes en cours après le redémarrage de Navide",
    "agentTeam.resumeConcurrency": "Limite de reprises simultanées",
    "agentTeam.quotaResetResume": "Continuer quand le quota revient",
+   "agentTeam.loopFailoverResume": "Reprendre une boucle juste après le changement à l’épuisement du quota",
+   "agentTeam.accounts.followSwitch": "Déplacer les panes épinglés lors d’un changement de compte Claude",
    "agentTeam.paneRescue.auto": "Ramener automatiquement les panes arrêtés",
    "channels.share_open_notify": "Avis d’ouverture des liens de partage",
    "quota_failover.policy": "Changement de compte à l’épuisement du quota",

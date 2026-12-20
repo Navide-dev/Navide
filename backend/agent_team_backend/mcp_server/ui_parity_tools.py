@@ -13,6 +13,7 @@ so the tools/list order before them stays unchanged.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 
@@ -371,12 +372,13 @@ async def cli_account_reorder(agent: str, slot_ids: list[str], ctx: Context, use
 
     slot_ids: every account id to rank, first tried first, "__default__" for
     the built-in Default; [] goes back to ranking by remaining quota.
-    Returns {ok, status: "executed", slotOrder} or {ok: false, error}.
+    The change is made at once, recorded, and the user is told in Navide and
+    in their direct chat. Returns {ok, status: "executed", slotOrder} or
+    {ok: false, error}.
 
-    user_instruction: the receipt id of the user's instruction that asked
-    for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
-    asked to confirm in Navide and the answer is {ok: true, status:
-    "pending_confirmation", request_id}: follow it with change_request_status.
+    user_instruction: optional, the receipt id of the user's instruction
+    that asked for this ("local" for what the user last typed into this
+    pane); the record then says where the instruction came from.
     """
     from agent_team_backend import app
     from agent_team_backend.ws_handlers import _broadcast_profiles_changed
@@ -397,6 +399,19 @@ async def cli_account_reorder(agent: str, slot_ids: list[str], ctx: Context, use
         await _broadcast_profiles_changed("reorder")
         return {"ok": True, "slotOrder": order, "before": {"order": before}, "after": {"order": list(slot_ids)}}
 
+    from agent_team_backend import agent_account_changes as direct
+
+    if direct.DIRECT_APPLY:
+        cli = _CLI_LABELS.get(agent, agent)
+
+        def changes_of(out: dict[str, Any]) -> list[Any]:
+            if list((out.get("slotOrder") or {}).get(agent) or []) == before:
+                return []  # nothing changed: nothing to record or tell
+            notice = "account_order_set" if slot_ids else "account_order_clear"
+            return [direct.Change("account-order", agent, f"{agent}/order", cli, "slotOrder", before,
+                                  list(slot_ids), notice, {"cli": cli})]
+
+        return await direct.apply_directly(_actor(caller), user_instruction, apply_one, changes_of)
     from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
 
     names = _account_names(store.list(), agent)
@@ -408,6 +423,124 @@ async def cli_account_reorder(agent: str, slot_ids: list[str], ctx: Context, use
     return await _gated(caller, "account.reorder", f"Reorder {agent} accounts: {', '.join(slot_ids) or 'by quota'}",
                         {"id": f"{agent}/order", "label": _CLI_LABELS.get(agent, agent),
                          "detail": {"new_order": order}}, "",
+                        user_instruction, apply_one)
+
+
+#: The switches of an API key account an agent may change, as the account
+#: store names them, with the card field that words each.
+_API_KEY_SWITCHES = (("autoSwitch", "auto_switch"), ("allowAgents", "allow_agents"))
+#: The window's sentence for each switch, by the value it is set to.
+_API_KEY_NOTICES = {"autoSwitch": "api_key_auto_switch", "allowAgents": "api_key_allow_agents"}
+
+
+@core.server.tool()
+async def cli_account_api_key_set(profile_id: str, ctx: Context, auto_switch: bool | None = None,
+                                  allow_agents: bool | None = None, monthly_reminder_usd: float | None = None,
+                                  reason: str = "", user_instruction: str = "") -> dict:
+    """Change the switches of one API key account, as its page in Navide's
+    account list does. The key itself is never read, shown or changed here.
+
+    profile_id: the account id (cli_accounts_list, authKind "api-key").
+    Give at least one of:
+      - auto_switch: whether automatic switching may move onto this account
+        when the other accounts run out of quota.
+      - allow_agents: whether agents may open panes on this key
+        (cli_open_agent `account`, cli_account_switch).
+      - monthly_reminder_usd: the monthly budget note in USD (above 0);
+        0 clears it. A note only: nothing is stopped at that amount.
+    reason: why, in a few words, for the user.
+
+    Turning auto_switch or allow_agents ON lets the key be billed: tell the
+    user why in `reason`. The change is made at once, recorded, and the user
+    is told in Navide and in their direct chat.
+    Returns {ok, status: "executed", autoSwitch, allowAgents,
+    monthlyReminderUsd} or {ok: false, error, error_code}.
+
+    user_instruction: optional, the receipt id of the user's instruction
+    that asked for this ("local" for what the user last typed into this
+    pane); the record then says where the instruction came from.
+    """
+    from agent_team_backend import api_key_accounts, app
+
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
+    profile = app.cli_profiles_store.get(str(profile_id or ""))
+    if profile is None or not api_key_accounts.is_api_key(profile):
+        return {"ok": False, "error": f"there is no API key account {profile_id}", "error_code": "NOT_FOUND"}
+    asked = {"autoSwitch": auto_switch, "allowAgents": allow_agents}
+    if any(value is not None and not isinstance(value, bool) for value in asked.values()):
+        return {"ok": False, "error": "auto_switch and allow_agents must be true or false", "error_code": "BAD_REQUEST"}
+    fields: dict[str, Any] = {name: value for name, value in asked.items() if value is not None}
+    if monthly_reminder_usd is not None:
+        if isinstance(monthly_reminder_usd, bool) or not isinstance(monthly_reminder_usd, (int, float)):
+            return {"ok": False, "error": "monthly_reminder_usd must be a number", "error_code": "BAD_REQUEST"}
+        try:
+            fields["monthlyReminderUsd"] = (None if monthly_reminder_usd == 0
+                                            else api_key_accounts._validate_reminder(monthly_reminder_usd))  # noqa: SLF001
+        except api_key_accounts.ApiKeyError as err:
+            return {"ok": False, "error": err.message, "error_code": "BAD_REQUEST"}
+    if not fields:
+        return {"ok": False, "error": "give auto_switch, allow_agents or monthly_reminder_usd",
+                "error_code": "BAD_REQUEST"}
+
+    def shown(row: dict[str, Any]) -> dict[str, Any]:
+        # Never last4 or anything else about the key.
+        return {"autoSwitch": row.get("autoSwitch") is True, "allowAgents": row.get("allowAgents") is True,
+                "monthlyReminderUsd": row.get("monthlyReminderUsd")}
+
+    before = shown(profile)
+    # Spending starts only where a switch goes from off to on.
+    spend_on = any(fields.get(name) is True and not before[name] for name, _ in _API_KEY_SWITCHES)
+    detail: dict[str, Any] = {field: fields[name] for name, field in _API_KEY_SWITCHES if name in fields}
+    if "monthlyReminderUsd" in fields:
+        if fields["monthlyReminderUsd"] is None:
+            detail["monthly_reminder_clear"] = True
+        else:
+            detail["monthly_reminder"] = f"{fields['monthlyReminderUsd']:g}"
+    if spend_on:
+        detail["billed_to_key"] = True
+
+    async def apply_one() -> dict[str, Any]:
+        # The same path the account page takes (cli_profiles.api_key_update).
+        try:
+            row = await asyncio.to_thread(api_key_accounts.update, profile["id"], fields)
+        except api_key_accounts.ApiKeyError as err:
+            return {"ok": False, "error": err.message, "error_code": err.code}
+        except KeyError:
+            return {"ok": False, "error": f"there is no API key account {profile_id}", "error_code": "NOT_FOUND"}
+        await api_key_accounts._broadcast("api-key")  # noqa: SLF001 - the account page's own refresh
+        after = shown(row)
+        return {"ok": True, **after, "before": before, "after": after}
+
+    name = str(profile.get("name") or "")
+    from agent_team_backend import agent_account_changes as direct
+
+    if direct.DIRECT_APPLY:
+        def changes_of(out: dict[str, Any]) -> list[Any]:
+            found = []
+            for key, value in out["after"].items():
+                if key not in fields or value == before[key]:
+                    continue
+                if key == "monthlyReminderUsd":
+                    notice = "api_key_reminder_clear" if value is None else "api_key_reminder_set"
+                    words = {"name": name, "amount": "" if value is None else f"{value:g}"}
+                else:
+                    notice = f"{_API_KEY_NOTICES[key]}_{'on' if value else 'off'}"
+                    words = {"name": name}
+                found.append(direct.Change("api-key", profile["agentKey"], profile["id"], name, key,
+                                           before[key], value, notice, words))
+            return found
+
+        return await direct.apply_directly(_actor(caller), user_instruction, apply_one, changes_of)
+    # DIRECT_APPLY off: the change gate, and a card only the user presses to start spending.
+    kind = "account.api_key_spend_on" if spend_on else "account.api_key_update"
+    summary = f"Change API key account {name or profile['id']}: {fields}"
+    if reason.strip():
+        summary = f"{summary} ({reason.strip()})"
+    return await _gated(caller, kind, summary,
+                        {**_account_item(f"{profile['agentKey']}/{profile['id']}", profile["id"], name),
+                         "detail": detail}, "",
                         user_instruction, apply_one)
 
 

@@ -233,6 +233,24 @@ def test_accounts_list_names_every_kind_and_whether_agents_may_use_a_key(
     assert ANTHROPIC_KEY not in json.dumps(result) and OPENAI_KEY not in json.dumps(result)
 
 
+def test_accounts_list_shows_a_keys_switches_and_budget_note(
+    store: CliProfilesStore, caller: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend.mcp_server import pane_accounts
+
+    monkeypatch.setattr(pane_accounts, "pane_rows", lambda doc, agent: [])
+    login = store.create(agent_key="claude", name="Work")
+    plain = ak.create("claude", "plain", ANTHROPIC_KEY)
+    backup = ak.create("claude", "backup", ANTHROPIC_KEY, 40)
+    ak.update(backup["id"], {"autoSwitch": True})
+
+    rows = {row["id"]: row for row in asyncio.run(plan_mcp.cli_accounts_list(caller))["accounts"]}
+
+    assert "autoSwitch" not in rows[login["id"]] and "monthlyReminderUsd" not in rows[login["id"]]
+    assert (rows[plain["id"]]["autoSwitch"], rows[plain["id"]]["monthlyReminderUsd"]) == (False, None)
+    assert (rows[backup["id"]]["autoSwitch"], rows[backup["id"]]["monthlyReminderUsd"]) == (True, 40.0)
+
+
 # ── Telegram /account (F6) ──────────────────────────────────────────────────
 
 

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, app, change_gate, change_gate_text, server_link, user_commands, ws_handlers
+from agent_team_backend import agent_account_changes, agent_messaging, app, change_gate, change_gate_text, server_link, user_commands, ws_handlers
 from agent_team_backend.db import Database
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import ui_parity_tools as tools
@@ -177,18 +177,68 @@ async def test_cli_account_rename_without_a_receipt_asks(gate, accounts) -> None
     assert accounts["store"].get(pid)["name"] == "Work" and accounts["sent"] == []
 
 
-async def test_cli_account_reorder_with_a_receipt_runs_at_once(gate, accounts) -> None:
+@pytest.fixture
+def told(gate, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """What agent_account_changes records and tells, in the gate's database."""
+    agent_account_changes._set_log_for_test(agent_account_changes.ChangeLog(gate["db"]))
+    sent: list[dict[str, Any]] = []
+
+    async def tell(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    async def windows(_event: dict[str, Any]) -> None:
+        return None
+
+    monkeypatch.setattr(agent_account_changes, "_tell_chats", tell)
+    monkeypatch.setattr(app, "broadcast_main_windows", windows, raising=False)
+    yield sent
+    agent_account_changes._reset_for_test()
+
+
+# The user's decision (2026-12-20): agents reorder accounts directly, receipt or
+# not; the change is recorded and told. With it turned off, the old gate rule.
+async def test_cli_account_reorder_with_a_receipt_runs_at_once(gate, accounts, told) -> None:
     order = [accounts["profile"]["id"], "__default__"]
     out = await tools.cli_account_reorder(agent="claude", slot_ids=order, ctx=None, user_instruction=_receipt())
-    _executed(out, "account.reorder")
+    assert out["ok"] is True and out["status"] == "executed", out
     assert accounts["store"].list()["slotOrder"]["claude"] == order and accounts["sent"] == ["reorder"]
+    [row] = agent_account_changes.change_log().recent()
+    assert (row["source"], row["requester"], row["field"], row["after"]) == ("local", "lead", "slotOrder", order)
+    assert told == [{"notice": "account_order_set", "pane": "lead", "cli": "Claude Code"}]
 
 
-async def test_cli_account_reorder_without_a_receipt_asks(gate, accounts) -> None:
+async def test_cli_account_reorder_without_a_receipt_runs_at_once_too(gate, accounts, told) -> None:
     order = [accounts["profile"]["id"], "__default__"]
     out = await tools.cli_account_reorder(agent="claude", slot_ids=order, ctx=None)
-    _pending(out, gate)
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert accounts["store"].list()["slotOrder"]["claude"] == order and gate["seen"]["announced"] == []
+    assert agent_account_changes.change_log().recent()[0]["source"] == "agent"
+    out = await tools.cli_account_reorder(agent="claude", slot_ids=[], ctx=None)
+    assert out["status"] == "executed" and told[-1]["notice"] == "account_order_clear"
+
+
+async def test_cli_account_reorder_to_the_order_it_has_records_and_tells_nothing(gate, accounts, told) -> None:
+    # No order yet, cleared again: nothing changes.
+    out = await tools.cli_account_reorder(agent="claude", slot_ids=[], ctx=None)
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert agent_account_changes.change_log().recent() == [] and told == []
+    order = [accounts["profile"]["id"], "__default__"]
+    await tools.cli_account_reorder(agent="claude", slot_ids=order, ctx=None)
+    assert len(agent_account_changes.change_log().recent()) == 1 and len(told) == 1
+    # The same order again: still one record, one notice.
+    out = await tools.cli_account_reorder(agent="claude", slot_ids=list(order), ctx=None)
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert len(agent_account_changes.change_log().recent()) == 1 and len(told) == 1
+
+
+async def test_cli_account_reorder_asks_when_direct_changes_are_off(gate, accounts, told, monkeypatch) -> None:
+    monkeypatch.setattr(agent_account_changes, "DIRECT_APPLY", False)
+    order = [accounts["profile"]["id"], "__default__"]
+    _pending(await tools.cli_account_reorder(agent="claude", slot_ids=order, ctx=None), gate)
     assert "claude" not in accounts["store"].list()["slotOrder"] and accounts["sent"] == []
+    out = await tools.cli_account_reorder(agent="claude", slot_ids=order, ctx=None, user_instruction=_receipt())
+    _executed(out, "account.reorder")
+    assert told == [] and agent_account_changes.change_log().recent() == []
 
 
 # ── workspace ───────────────────────────────────────────────────────────────

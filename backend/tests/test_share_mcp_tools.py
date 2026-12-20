@@ -115,6 +115,7 @@ SET_CLI_TOOLS = ["cli_set_cli"]
 #: Registered last: 0.2.58's changes the window already offers, through the
 #: change gate (mcp_server/ui_parity_tools.py).
 UI_PARITY_TOOLS = ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
+                   "cli_account_api_key_set",
                    "workspace_set_display_name", "cli_reorder_pane", "plugins_settings_set"]
 #: Registered after them: 0.2.57's trust actions on other machines
 #: (mcp_server/device_tools.py).

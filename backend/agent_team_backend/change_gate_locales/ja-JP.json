@@ -627,6 +627,14 @@
   "share.revoke": [
    "共有リンクの取り消し",
    "共有リンク {n} 件の取り消し"
+  ],
+  "account.api_key_spend_on": [
+   "下のキーへの課金の開始",
+   "下のキーへの課金の開始"
+  ],
+  "account.api_key_update": [
+   "下のキーアカウントの設定の変更",
+   "下のキーアカウントの設定の変更"
   ]
  },
  "_AREA_VERBS": {
@@ -868,7 +876,9 @@
   "workspace.unpin": "最近のワークスペースの固定を解除しました",
   "workspace.remove": "最近の一覧からワークスペースを削除しました",
   "share.create": "共有リンクを作成しました",
-  "share.revoke": "共有リンクを取り消しました"
+  "share.revoke": "共有リンクを取り消しました",
+  "account.api_key_spend_on": "キーへの課金をオンにしました",
+  "account.api_key_update": "キーアカウントの設定を変更しました"
  },
  "_STRINGS": {
   "fallback": "完了しました",
@@ -1126,7 +1136,12 @@
   "share_login": "開くにはログインが必要です",
   "share_no_login": "ログイン不要：URL を知っている人は誰でも開けます",
   "share_to_chat": "このペインに連携したダイレクトメッセージにもリンクを送ります",
-  "share_outside": "これは別のプロジェクトです：{v}"
+  "share_outside": "これは別のプロジェクトです：{v}",
+  "auto_switch": "クォータを使い切ったらこのアカウントへ自動で切り替える：{v}",
+  "allow_agents": "エージェントがこのキーでペインを開くことを許可：{v}",
+  "monthly_reminder": "毎月の予算メモ（USD）：{v}",
+  "monthly_reminder_clear": "毎月の予算メモを消去",
+  "billed_to_key": "以後の利用分はこのキーに課金されます。"
  },
  "_VALUES": {
   "mode": {
@@ -1192,6 +1207,14 @@
    "local-signed": "ローカルファイル。パブリッシャーの署名あり、このバージョンは Navide の審査なし",
    "local-unsigned": "ローカルファイル。Navide の審査なし、署名なし",
    "developer-unpacked": "ローカルフォルダー"
+  },
+  "auto_switch": {
+   "True": "オン",
+   "False": "オフ"
+  },
+  "allow_agents": {
+   "True": "オン",
+   "False": "オフ"
   }
  },
  "_CAPS": {
@@ -1355,6 +1378,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "Navide の再起動後に作業中のペインを再開",
    "agentTeam.resumeConcurrency": "同時に再開する数の上限",
    "agentTeam.quotaResetResume": "クォータが戻ったら続行",
+   "agentTeam.loopFailoverResume": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
+   "agentTeam.accounts.followSwitch": "Claude アカウントの切り替え時に、固定したペインも一緒に切り替える",
    "agentTeam.paneRescue.auto": "停止したペインを自動で復帰",
    "channels.share_open_notify": "共有リンクが開かれたときの通知",
    "quota_failover.policy": "利用枠を使い切ったときのアカウント切り替え",

@@ -160,6 +160,7 @@ import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
 import { FAVORITES_TAB, isPaneFavorite, setPaneFavorite } from './composables/usePaneFavorites'
 import { cliNoticeAccount, installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
+import { installAgentAccountChanges } from './lib/agentAccountChanges'
 import { usePluginNotifyRefusals } from './composables/usePluginNotifyRefusals'
 import { useUpdater } from './composables/useUpdater'
 import { usePaneReorderDrag } from './composables/usePaneReorderDrag'
@@ -23845,9 +23846,12 @@ backend.on('identity.sign_in_requested', (raw) => {
 })
 const developerApi = window.agentTeam?.developer
 const stopMarketplaceExpiry = developerApi ? watchMarketplaceExpiry(backend, () => developerApi.state()) : null
+// Account switching changes an agent made on its own: told, never asked.
+const stopAgentAccountChanges = installAgentAccountChanges(backend, notifyRestore, i18n.global.t)
 onUnmounted(() => {
   stopIdentityNotices()
   stopMarketplaceExpiry?.()
+  stopAgentAccountChanges()
 })
 
 // Step two of a Claude Settings sign-in: the same own-folder login pane the

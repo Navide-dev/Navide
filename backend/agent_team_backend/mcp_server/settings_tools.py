@@ -132,6 +132,8 @@ async def settings_set(key: str, value: int | bool | str | list[str] | None, rea
     - Tier b: nothing changes yet. The user gets a confirmation card and
       confirms or turns it down. Returns {ok, status: "needs-user",
       approval_id, expires_at}; follow it with settings_request_status.
+      Except agentTeam.loopFailoverResume and agentTeam.accounts.followSwitch:
+      written at once like tier a, recorded, and the user is told.
     - Tier c: {ok: false, error_code: "settings_human_only", settings_path};
       open that page for the user with ui_invoke ui.settings.open.
 

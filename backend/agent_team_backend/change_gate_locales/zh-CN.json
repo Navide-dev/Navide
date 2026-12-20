@@ -627,6 +627,14 @@
   "share.revoke": [
    "撤销分享链接",
    "撤销{n}个分享链接"
+  ],
+  "account.api_key_spend_on": [
+   "让下面这个密钥开始计费",
+   "让下面这个密钥开始计费"
+  ],
+  "account.api_key_update": [
+   "修改下面这个密钥账号的设置",
+   "修改下面这个密钥账号的设置"
   ]
  },
  "_AREA_VERBS": {
@@ -868,7 +876,9 @@
   "workspace.unpin": "已在最近的工作区取消固定",
   "workspace.remove": "已从最近的工作区移除",
   "share.create": "已创建分享链接",
-  "share.revoke": "已撤销分享链接"
+  "share.revoke": "已撤销分享链接",
+  "account.api_key_spend_on": "已开启密钥账号的计费使用",
+  "account.api_key_update": "已修改密钥账号的设置"
  },
  "_STRINGS": {
   "fallback": "已完成修改",
@@ -1126,7 +1136,12 @@
   "share_login": "打开的人要先登录",
   "share_no_login": "无需登录：拿到网址的人都能打开",
   "share_to_chat": "也会把链接发到这个分格绑定的私信",
-  "share_outside": "这是另一个项目：{v}"
+  "share_outside": "这是另一个项目：{v}",
+  "auto_switch": "额度用完时可自动切换到此账号：{v}",
+  "allow_agents": "允许 Agent 用这个密钥开分格：{v}",
+  "monthly_reminder": "每月预算备注（USD）：{v}",
+  "monthly_reminder_clear": "清除每月预算备注",
+  "billed_to_key": "之后的用量会计费到此密钥。"
  },
  "_VALUES": {
   "mode": {
@@ -1192,6 +1207,14 @@
    "local-signed": "本机文件，发布者已签名，这个版本未经 Navide 审核",
    "local-unsigned": "本机文件，未经 Navide 审核，未签名",
    "developer-unpacked": "本机文件夹"
+  },
+  "auto_switch": {
+   "True": "开启",
+   "False": "关闭"
+  },
+  "allow_agents": {
+   "True": "开启",
+   "False": "关闭"
   }
  },
  "_CAPS": {
@@ -1355,6 +1378,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "重开 Navide 后自动接回工作中的分格",
    "agentTeam.resumeConcurrency": "同时恢复上限",
    "agentTeam.quotaResetResume": "额度恢复后自动继续",
+   "agentTeam.loopFailoverResume": "循环遇到额度耗尽时，切换后立即继续",
+   "agentTeam.accounts.followSwitch": "切换 Claude 账号时，固定账号的分格一起换",
    "agentTeam.paneRescue.auto": "自动接回卡住的分格",
    "channels.share_open_notify": "分享链接被打开时通知",
    "quota_failover.policy": "额度耗尽时的账号切换",

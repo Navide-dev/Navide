@@ -180,6 +180,23 @@ async def test_reports_the_authority_state_through_named_fields_only(failover: _
 
 
 @pytest.mark.asyncio
+async def test_reports_the_two_switching_settings(failover: _FakeFailover, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend import settings_registry
+
+    values = {"agentTeam.loopFailoverResume": True, "agentTeam.accounts.followSwitch": False}
+
+    async def read(spec: Any) -> Any:
+        return values[spec.key]
+
+    monkeypatch.setattr(settings_registry, "read", read)
+    result = await plan_mcp.cli_failover_state(_host_ctx())
+
+    assert result["settings"] == values
+    # Both are ordinary settings settings_set can change.
+    assert {settings_registry.lookup(key).tier for key in values} == {"b"}
+
+
+@pytest.mark.asyncio
 async def test_never_returns_identity_fingerprint_error_text_or_pane_evidence(
     failover: _FakeFailover,
 ) -> None:

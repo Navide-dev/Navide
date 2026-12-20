@@ -57,7 +57,7 @@ RESERVED_TOOL_PREFIXES = (
 
 #: tools/list of the core navide MCP server on origin/main 72c4c2e33, pinned.
 CORE_TOOL_NAMES = (
-    "cli_account_add", "cli_account_delete", "cli_account_rename",
+    "cli_account_add", "cli_account_api_key_set", "cli_account_delete", "cli_account_rename",
     "cli_account_reorder",
     "cli_account_sign_in",
     "cli_account_switch",

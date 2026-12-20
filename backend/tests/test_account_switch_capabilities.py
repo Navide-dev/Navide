@@ -200,6 +200,54 @@ def test_droid_turn_detail_is_a_quota_pattern() -> None:
     assert not any(p.search("rate_limited") for p in patterns)
 
 
+def test_claude_spend_cap_is_a_quota_pattern() -> None:
+    """An API key account at its monthly spend cap (429, error code
+    enforced_spend_limit_reached) is the key's quota running out, so a
+    cli-text report of it is trusted like the usage-limit banner."""
+    from agent_team_backend.quota_failover import quota_text_patterns
+
+    patterns = quota_text_patterns("claude")
+    body = ('API Error: 429 {"type":"error","error":{"type":"rate_limit_error",'
+            '"message":"You have reached your API usage limits: ...",'
+            '"details":{"error_code":"enforced_spend_limit_reached"}}}')
+    assert any(p.search(body) for p in patterns)
+    # The message alone, in the CLI's error line, with the "specified" the API sends.
+    assert any(p.search('  \u23bf  API Error: 429 {"type":"error","error":{"type":"rate_limit_error",'
+                        '"message":"You have reached your specified API usage limits. You will regain access'
+                        ' on 2027-01-01 at 00:00 UTC."}}') for p in patterns)
+    # The CLI's own matcher for this line leaves the status optional.
+    assert any(p.search('API Error: {"type":"error","error":{"type":"rate_limit_error",'
+                        '"message":"x","details":{"error_code":"enforced_spend_limit_reached"}}}') for p in patterns)
+    assert not any(p.search('API Error: 429 {"type":"error","error":{"type":"rate_limit_error",'
+                            '"message":"per-minute rate limit"}}') for p in patterns)
+    # What Claude Code 2.1.339 prints (-p text and the json result), captured
+    # against a local fake API answering 429 enforced_spend_limit_reached.
+    assert any(p.search("API Error: Request rejected (429) \u00b7 You have reached your specified API usage limits."
+                        " You will regain access on 2027-01-01 at 00:00 UTC.") for p in patterns)
+    # The same line for an ordinary rate limit is not the key running out.
+    assert not any(p.search("API Error: Request rejected (429) \u00b7 Number of request tokens has exceeded"
+                            " your per-minute rate limit") for p in patterns)
+
+
+@pytest.mark.parametrize("text", [
+    "When the key is capped the API says: You have reached your specified API usage limits.",
+    "API Error: Request rejected (429) and later the message You have reached your specified API usage limits",
+    "API Error: Request was aborted. enforced_spend_limit_reached",
+    "enforced_spend_limit_reached",
+    "The 429 body names enforced_spend_limit_reached when a key hits its cap.",
+    "You have reached your API usage limits",
+    'if code == "enforced_spend_limit_reached": fail_over()',
+    "API Error: 429 means a rate limit; the spend cap code is enforced_spend_limit_reached.",
+    "API Error: 429 rate limited\nlater: \"error_code\":\"enforced_spend_limit_reached\"",
+])
+def test_claude_spend_cap_words_in_prose_are_not_a_quota_pattern(text: str) -> None:
+    """Pane output that only talks about the spend cap (an agent explaining
+    it, or code that checks for it) never reads as the key running out."""
+    from agent_team_backend.quota_failover import quota_text_patterns
+
+    assert not any(p.search(text) for p in quota_text_patterns("claude"))
+
+
 def test_preflight_scopes_env_checks_to_the_panes_own_provider() -> None:
     from agent_team_backend.cli_vendors.base import switch_preflight
 
