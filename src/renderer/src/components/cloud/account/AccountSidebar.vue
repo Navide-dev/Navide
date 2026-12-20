@@ -192,7 +192,8 @@ function countFor(key: AccountSection): number | null {
     width: auto; overflow: visible; padding: 12px 16px 0;
     border-right: 0; border-bottom: 1px solid var(--border-muted);
   }
-  .side-top { flex-direction: row; align-items: center; gap: 10px; padding-right: 32px; }
+  /* Room on the right for the window's close button, which sits over this bar. */
+  .side-top { flex-direction: row; align-items: center; gap: 10px; padding-right: 44px; }
   .side-who { flex: 1; padding: 0; }
   .side-state { align-self: center; margin: 0; }
   .side-nav { flex-direction: row; gap: 4px; margin-top: 8px; overflow-x: auto; }
