@@ -1868,8 +1868,9 @@ async def test_terminal_create_refuses_a_claude_default_sign_in_on_the_real_home
     real_vault: CredentialVault,
     login_watch_calls: list[tuple[str, str]],
 ) -> None:
-    """While the Default owns the real ~/.claude its sign-in would write the
-    live login: no isolated pane opens (the window switches first instead)."""
+    """Before one login per account, while the Default owns the real
+    ~/.claude its sign-in would write the live login the watcher follows: no
+    isolated pane opens (the window switches first instead)."""
     other = store.create(agent_key="claude", name="Second")
     store.set_default("claude", other["id"])
 

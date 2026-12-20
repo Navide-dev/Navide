@@ -1,0 +1,96 @@
+"""Refuses a widget definition or data that carries a credential.
+
+The chat redaction (``channels.redact.redact_secret_strict``) is the base. On
+top of it, every string is also checked with invisible characters (zero
+width, bidi controls) and whitespace taken out, each list's and object's
+strings are checked joined together (so a token split into pieces or into an
+array of characters is still one token), and the token shapes that have a
+prefix of their own (``ghp_``, ``AKIA``, ``sk-``…), a JWT and a bearer token
+are each checked on their own. A 64-character hex string (a git SHA) is not a
+credential and passes.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from agent_team_backend.channels.redact import redact_secret_strict
+
+#: Zero-width characters, bidi controls and the BOM: dropped before scanning.
+INVISIBLE_RE = re.compile(r"[­᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]")
+_SPACE_RE = re.compile(r"\s+")
+
+#: A token's own prefix: a key at any length past 8 characters. Not inside a
+#: word (``task-runner`` holds "sk-").
+_TOKEN_PREFIX = re.compile(
+    r"(?<![A-Za-z0-9])(?:sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|glpat-|xox[abprs]-|AKIA|ASIA|AIza)"
+    r"[A-Za-z0-9_-]{8,}")
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
+#: "Bearer <token>" with the space already taken out; the token part must
+#: look like one (a digit and an upper-case letter or a symbol), so prose
+#: about bearer authentication passes.
+_BEARER = re.compile(r"(?i)(?<![A-Za-z0-9])bearer([A-Za-z0-9._~+/=-]{16,})")
+
+
+def _normalized(text: str) -> str:
+    return _SPACE_RE.sub("", INVISIBLE_RE.sub("", text))
+
+
+def _bearer_token(match: re.Match[str]) -> bool:
+    token = match.group(1)
+    return any(c.isdigit() for c in token) and any(c.isupper() or c in "._~+/=-" for c in token)
+
+
+def _flagged(text: str) -> bool:
+    if not text:
+        return False
+    if redact_secret_strict(text) != text:
+        return True
+    if _TOKEN_PREFIX.search(text) or _JWT.search(text):
+        return True
+    return any(_bearer_token(m) for m in _BEARER.finditer(text))
+
+
+def _strings(value: Any, out: list[str]) -> None:
+    """Every string in ``value``, object keys included, depth first."""
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            out.append(str(key))
+            _strings(item, out)
+    elif isinstance(value, list):
+        for item in value:
+            _strings(item, out)
+
+
+def _containers(value: Any) -> list[list[str]]:
+    """The strings directly inside each list and object (keys and values)."""
+    groups: list[list[str]] = []
+    if isinstance(value, dict):
+        groups.append([str(k) for k in value] + [v for v in value.values() if isinstance(v, str)])
+        for item in value.values():
+            groups.extend(_containers(item))
+    elif isinstance(value, list):
+        groups.append([v for v in value if isinstance(v, str)])
+        for item in value:
+            groups.extend(_containers(item))
+    return groups
+
+
+def holds_secret(value: Any) -> bool:
+    """Whether ``value`` (plain JSON) carries what looks like a credential."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    if _flagged(text) or _flagged(INVISIBLE_RE.sub("", text)):
+        return True
+    strings: list[str] = []
+    _strings(value, strings)
+    for item in strings:
+        if _flagged(item) or _flagged(_normalized(item)):
+            return True
+    for group in _containers(value):
+        if len(group) > 1 and _flagged(_normalized("".join(group))):
+            return True
+    return False
