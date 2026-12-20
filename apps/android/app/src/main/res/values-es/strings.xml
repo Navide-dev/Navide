@@ -90,6 +90,7 @@
     <string name="prompt_textPlaceholder">O escribe una respuesta</string>
     <string name="prompt_reply">Responder</string>
     <string name="prompt_moreOptions">Más opciones</string>
+    <string name="show_full_command">Ver el comando completo</string>
     <string name="prompt_state_pending">Enviando…</string>
     <string name="prompt_state_delivered">Respondido. El pane continúa.</string>
     <string name="prompt_state_gone">Esta pregunta ya no está abierta; puede que se haya respondido en tu ordenador.</string>
@@ -171,6 +172,8 @@
     <string name="settings_reject">Rechazar</string>
     <string name="confirm_windowOnlyTitle">Confírmalo en tu ordenador</string>
     <string name="confirm_windowOnlyBody">Este tipo de solicitud solo se puede confirmar en tu ordenador.</string>
+    <string name="security_warning">Aviso de seguridad</string>
+    <string name="requested_by">Solicitado por %1$s</string>
     <string name="settings_approve_selected">Aprobar %1$d seleccionados</string>
     <string name="settings_card_unticked">Los elementos sin marcar no se aplicarán.</string>
     <string name="settings_card_pick_one">Marca al menos un elemento para aprobar.</string>

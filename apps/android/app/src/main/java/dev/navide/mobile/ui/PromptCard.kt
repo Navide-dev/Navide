@@ -216,20 +216,44 @@ private fun PermissionBody(
 ) {
     val c = colors
     var more by rememberSaveable(prompt.promptId) { mutableStateOf(false) }
-    val title = card.title.ifBlank { prompt.title }
+    var command by rememberSaveable(prompt.promptId) { mutableStateOf(false) }
+    Text(stringResource(R.string.requested_by, prompt.paneName), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    val title = card.title?.takeIf { it.isNotBlank() } ?: prompt.title
     if (title.isNotEmpty()) Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-    if (card.reason.isNotEmpty()) Text(card.reason, color = c.text, fontSize = 15.sp)
-    if (card.destination.isNotEmpty()) {
+    if (!card.reason.isNullOrEmpty()) Text(card.reason, color = c.text, fontSize = 15.sp)
+    if (!card.destination.isNullOrEmpty()) {
         Box(Modifier.fillMaxWidth().clip(BoxShape).background(c.bg).padding(10.dp)) {
             Text(card.destination, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         }
     }
+    // What will run, readable before allowing: expands in place.
+    if (prompt.body.isNotEmpty()) {
+        Text(
+            stringResource(R.string.show_full_command),
+            color = c.accent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().clip(BoxShape).clickable(role = Role.Button) { command = !command }.padding(vertical = 6.dp),
+        )
+        if (command) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
+                    .verticalScroll(rememberScrollState()).padding(10.dp),
+            ) {
+                Text(prompt.body, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
     card.warning?.let { WarningBox(it) }
-    for (n in card.notes) Text(n, color = c.muted, fontSize = 13.sp)
-    // The card does not say whether allowing destroys anything, so allow stays blue.
-    CardButton(choices.allow.label, primary = true, enabled = !disabled) { optionAnswer(prompt, choices.allow.id)?.let(onAnswer) }
-    choices.reject?.let { r -> CardButton(r.label, primary = false, enabled = !disabled) { optionAnswer(prompt, r.id)?.let(onAnswer) } }
-    if (choices.more.isEmpty() && prompt.body.isEmpty() && !prompt.allowText && !prompt.allowKeys) return
+    for (n in card.notes) if (n.isNotBlank()) Text(n, color = c.muted, fontSize = 13.sp)
+    val allow = choices.allow
+    CardButton(allow.label, primary = true, enabled = !disabled, sub = allow.signedLabel, tint = if (card.redAllow) c.danger else null) {
+        optionAnswer(prompt, allow.option.id)?.let(onAnswer)
+    }
+    choices.reject?.let { r ->
+        CardButton(r.label, primary = false, enabled = !disabled, sub = r.signedLabel) { optionAnswer(prompt, r.option.id)?.let(onAnswer) }
+    }
+    if (choices.more.isEmpty() && !prompt.allowText && !prompt.allowKeys) return
     Text(
         stringResource(R.string.prompt_moreOptions),
         color = c.accent,
@@ -240,15 +264,7 @@ private fun PermissionBody(
     )
     if (!more) return
     HorizontalDivider(color = c.border)
-    for (o in choices.more) OptionRow(prompt, o, disabled, onAnswer)
-    if (prompt.body.isNotEmpty()) {
-        Box(
-            Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
-                .verticalScroll(rememberScrollState()).padding(10.dp),
-        ) {
-            Text(prompt.body, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
-        }
-    }
+    for (o in choices.more) OptionRow(prompt, PromptOption(o.option.id, o.label), disabled, onAnswer, sub = o.signedLabel)
     if (prompt.allowText) TextReply(prompt, text, setText, disabled, onAnswer)
     if (prompt.allowKeys) {
         HorizontalDivider(color = c.border)
@@ -256,20 +272,28 @@ private fun PermissionBody(
     }
 }
 
-/** A full-width card button: blue for allow, grey for reject. */
+/**
+ * A full-width card button: [tint] (blue by default) for the primary one, grey
+ * for the other. [sub]: the signed option's own label, when the button says
+ * something else.
+ */
 @Composable
-private fun CardButton(label: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun CardButton(label: String, primary: Boolean, enabled: Boolean, sub: String? = null, tint: Color? = null, onClick: () -> Unit) {
     val c = colors
-    Box(
+    val fill = tint ?: c.accent
+    val fg = if (primary) Color.White else c.text
+    Column(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.5f)
             .clip(FieldShape)
-            .background(if (primary) c.accent else c.bg)
+            .background(if (primary) fill else c.bg)
             .let { if (primary) it else it.border(1.dp, c.border, FieldShape) }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Text(label, color = if (primary) Color.White else c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(label, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        if (sub != null) Text(sub, color = fg.copy(alpha = 0.8f), fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -282,19 +306,21 @@ internal fun WarningBox(warning: CardWarning) {
         return
     }
     val tint = if (warning.tone == WarningTone.Danger) c.danger else c.attention
-    Box(
+    Column(
         Modifier.fillMaxWidth().clip(BoxShape).background(tint.copy(alpha = 0.08f))
             .border(1.dp, tint.copy(alpha = 0.4f), BoxShape).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        Text(stringResource(R.string.security_warning), color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(warning.text, color = tint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
-/** One of the pane's own choices; tapping it answers with that option, as on the computer. */
+/** One of the pane's own choices; tapping it answers with that option, as on the computer. [sub]: its own label when the row shows other text. */
 @Composable
-private fun OptionRow(prompt: Prompt, o: PromptOption, disabled: Boolean, onAnswer: (AnswerChoice) -> Unit) {
+private fun OptionRow(prompt: Prompt, o: PromptOption, disabled: Boolean, onAnswer: (AnswerChoice) -> Unit, sub: String? = null) {
     val c = colors
-    Box(
+    Column(
         Modifier.fillMaxWidth().alpha(if (disabled) 0.5f else 1f)
             .clip(FieldShape)
             .border(1.dp, c.border, FieldShape)
@@ -302,6 +328,7 @@ private fun OptionRow(prompt: Prompt, o: PromptOption, disabled: Boolean, onAnsw
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(o.label, color = c.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (sub != null) Text(sub, color = c.muted, fontSize = 12.sp)
     }
 }
 

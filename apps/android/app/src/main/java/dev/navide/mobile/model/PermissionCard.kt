@@ -4,82 +4,176 @@ import dev.navide.mobile.dispatch.PromptOption
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /*
  * The plain-words permission card ("scheme B") the computer may send with a
- * prompt or a confirm card. The wire names are provisional: every one of them
- * is read in this file only, so renaming them touches nothing else.
+ * prompt or a confirm card. Every wire name is read in this file only, so
+ * renaming one touches nothing else. The fields are kept as sent (null when
+ * absent) because the digests below tell absent from empty.
  */
 
 /** How loud a warning is: a red box, an orange box, or grey text with no box. */
-enum class WarningTone { Danger, Warn, Info }
+enum class WarningTone(val wire: String) { Danger("danger"), Warn("warn"), Info("info") }
 
 data class CardWarning(val tone: WarningTone, val text: String)
 
-/** The computer's wording for a permission prompt. Display only: not in the prompt's digest. */
-data class PermissionCard(
-    val title: String,
-    val reason: String,
-    val destination: String,
-    val warning: CardWarning?,
-    val notes: List<String>,
-    val allowLabel: String,
-    val rejectLabel: String,
-)
-
 /** The tone of a wire value; null (no warning) when empty or unknown. */
-fun warningTone(wire: String?): WarningTone? = when (wire) {
-    "danger" -> WarningTone.Danger
-    "warn" -> WarningTone.Warn
-    "info" -> WarningTone.Info
-    else -> null
+fun warningTone(wire: String?): WarningTone? = WarningTone.entries.firstOrNull { it.wire == wire }
+
+/** The warning to show for a sent tone and text, or null when there is nothing to show. */
+fun shownWarning(tone: String?, text: String?): CardWarning? {
+    val t = warningTone(tone) ?: return null
+    return CardWarning(t, text?.takeIf { it.isNotBlank() } ?: return null)
 }
 
 /** `{tone, text}`, or null when there is nothing to show. */
 fun parseWarning(raw: JsonElement?): CardWarning? {
     val o = raw as? JsonObject ?: return null
-    val tone = warningTone(o["tone"].str()) ?: return null
-    val text = o["text"].str()?.takeIf { it.isNotBlank() } ?: return null
-    return CardWarning(tone, text)
+    return shownWarning(o["tone"].str(), o["text"].str())
 }
+
+/** The computer's wording for a permission prompt, as sent. In the prompt's digest ([cardDigestText]). */
+data class PermissionCard(
+    val title: String? = null,
+    val reason: String? = null,
+    val destination: String? = null,
+    val warningTone: String? = null,
+    val warningText: String? = null,
+    val notes: List<String> = emptyList(),
+    val allowLabel: String? = null,
+    val rejectLabel: String? = null,
+    /** Allowing destroys or overwrites something. */
+    val destructive: Boolean = false,
+) {
+    val warning: CardWarning? get() = shownWarning(warningTone, warningText)
+
+    /** The allow button is red only for a danger warning on a destructive action; otherwise blue. */
+    val redAllow: Boolean get() = destructive && warning?.tone == WarningTone.Danger
+}
+
+private fun JsonObject.flag(name: String): Boolean = (this[name] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
 
 /** The `card` of a prompt frame, or null when the computer sent none (older computers). */
 fun parsePermissionCard(frame: JsonObject): PermissionCard? {
     val o = frame["card"] as? JsonObject ?: return null
+    val warning = o["warning"] as? JsonObject
     return PermissionCard(
-        title = o["title"].str().orEmpty(),
-        reason = o["reason"].str().orEmpty(),
-        destination = o["destination"].str().orEmpty(),
-        warning = parseWarning(o["warning"]),
-        notes = (o["notes"] as? JsonArray).orEmpty().mapNotNull { it.str()?.takeIf(String::isNotBlank) },
-        allowLabel = o["allowLabel"].str().orEmpty(),
-        rejectLabel = o["rejectLabel"].str().orEmpty(),
+        title = o["title"].str(),
+        reason = o["reason"].str(),
+        destination = o["destination"].str(),
+        warningTone = warning?.get("tone").str(),
+        warningText = warning?.get("text").str(),
+        notes = (o["notes"] as? JsonArray).orEmpty().mapNotNull { it.str() },
+        allowLabel = o["allowLabel"].str(),
+        rejectLabel = o["rejectLabel"].str(),
+        destructive = o.flag("destructive"),
     )
 }
 
-/** The `moreOptions` of a prompt frame: the permanent-allow choices, by the prompt's own option ids. */
-fun parseMoreOptions(frame: JsonObject): List<PromptOption> =
-    (frame["moreOptions"] as? JsonArray).orEmpty().mapNotNull { raw ->
+/** The `moreOptions` of a prompt frame (the permanent-allow choices, by the prompt's own option ids), or null when absent. */
+fun parseMoreOptions(frame: JsonObject): List<PromptOption>? =
+    (frame["moreOptions"] as? JsonArray)?.mapNotNull { raw ->
         val o = raw as? JsonObject ?: return@mapNotNull null
         PromptOption(o["id"].str() ?: return@mapNotNull null, o["label"].str() ?: return@mapNotNull null)
     }
 
-/** The extra wording a confirm card may carry; every field is optional. */
-data class ConfirmWording(val warning: CardWarning?, val approveLabel: String?, val rejectLabel: String?, val paneName: String?)
+/**
+ * The extra wording a confirm card may carry, as sent; every field is
+ * optional. `{n}` in [approveLabelTemplate] is the number of items ticked on
+ * the phone; without a template [approveLabel] is shown as sent.
+ */
+data class ConfirmWording(
+    /** The card had a `warning` object, even an empty one. */
+    val warningSent: Boolean = false,
+    val warningTone: String? = null,
+    val warningText: String? = null,
+    val approveLabel: String? = null,
+    val rejectLabel: String? = null,
+    val approveLabelTemplate: String? = null,
+    val paneName: String? = null,
+) {
+    val warning: CardWarning? get() = shownWarning(warningTone, warningText)
 
-fun parseConfirmWording(frame: JsonObject): ConfirmWording = ConfirmWording(
-    warning = parseWarning(frame["warning"]),
-    approveLabel = frame["approveLabel"].str()?.takeIf { it.isNotBlank() },
-    rejectLabel = frame["rejectLabel"].str()?.takeIf { it.isNotBlank() },
-    paneName = frame["paneName"].str()?.takeIf { it.isNotBlank() },
-)
+    /** Any field sent: only then is the wording in the card's digest. */
+    val present: Boolean
+        get() = warningSent || listOf(warningTone, warningText, approveLabel, rejectLabel, approveLabelTemplate, paneName).any { it != null }
+}
+
+fun parseConfirmWording(frame: JsonObject): ConfirmWording {
+    val warning = frame["warning"] as? JsonObject
+    return ConfirmWording(
+        warningSent = warning != null,
+        warningTone = warning?.get("tone").str(),
+        warningText = warning?.get("text").str(),
+        approveLabel = frame["approveLabel"].str(),
+        rejectLabel = frame["rejectLabel"].str(),
+        approveLabelTemplate = frame["approveLabelTemplate"].str(),
+        paneName = frame["paneName"].str(),
+    )
+}
+
+/*
+ * PROVISIONAL digest encoding, until protocol.md and the desktop code carry
+ * it: the computer must build exactly the same input.
+ *
+ * enc(s): a present string is its UTF-8 byte length in decimal, ":", then the
+ * string ("5:hello", "0:"); an absent one is "-". A boolean is "1" or "0"
+ * (absent is "0"). A list is its count in decimal, ":", then its items.
+ * Fields are concatenated with no separator.
+ *
+ * Prompt, only when it has `card` or `moreOptions` (a missing card encodes its
+ * strings as "-" and its notes as "0:"): the promptDigest input gains
+ *   "\ncard/v1\n" + enc(title) enc(reason) enc(destination) enc(warning.tone)
+ *   enc(warning.text) notes(count ":" enc(note)…) enc(allowLabel)
+ *   enc(rejectLabel) destructive moreOptions(count ":" (enc(id) enc(label))…)
+ *
+ * Confirm card, only when any of warning, approveLabel, rejectLabel,
+ * approveLabelTemplate or paneName is present (destructive alone does not
+ * count): the confirmDigest input gains
+ *   "\nconfirm-wording/v1\n" + enc(warning.tone) enc(warning.text)
+ *   enc(approveLabel) enc(rejectLabel) enc(approveLabelTemplate) enc(paneName)
+ *   destructive
+ *
+ * Without those fields both digests are byte for byte what older computers compute.
+ */
+
+/** One field of the digest encoding (see above). */
+fun enc(s: String?): String = if (s == null) "-" else "${s.toByteArray(Charsets.UTF_8).size}:$s"
+
+private fun bit(b: Boolean) = if (b) "1" else "0"
+
+/** What a prompt's card adds to its digest input after "\n", or null when it has neither `card` nor `moreOptions`. */
+fun cardDigestText(card: PermissionCard?, moreOptions: List<PromptOption>?): String? {
+    if (card == null && moreOptions == null) return null
+    val c = card ?: PermissionCard()
+    val more = moreOptions.orEmpty()
+    return "card/v1\n" + enc(c.title) + enc(c.reason) + enc(c.destination) + enc(c.warningTone) + enc(c.warningText) +
+        "${c.notes.size}:" + c.notes.joinToString("") { enc(it) } +
+        enc(c.allowLabel) + enc(c.rejectLabel) + bit(c.destructive) +
+        "${more.size}:" + more.joinToString("") { enc(it.id) + enc(it.label) }
+}
+
+/** What a confirm card's wording adds to its digest input after "\n", or null when it has none. */
+fun confirmWordingDigestText(wording: ConfirmWording, destructive: Boolean): String? {
+    if (!wording.present) return null
+    return "confirm-wording/v1\n" + enc(wording.warningTone) + enc(wording.warningText) + enc(wording.approveLabel) +
+        enc(wording.rejectLabel) + enc(wording.approveLabelTemplate) + enc(wording.paneName) + bit(destructive)
+}
+
+/** A button or row on the card: the text shown, and the option it answers with. */
+data class CardOption(val option: PromptOption, val label: String) {
+    /** The option's own label when the card shows other text, so the user sees which choice is sent. */
+    val signedLabel: String? get() = option.label.takeIf { it != label }
+}
 
 /**
  * How a prompt's options sit on the card: [allow] and [reject] as the two
  * buttons, every other option behind "More options" in the prompt's order.
  * Together they are exactly the prompt's options, so none is ever dropped.
  */
-data class CardChoices(val allow: PromptOption, val reject: PromptOption?, val more: List<PromptOption>)
+data class CardChoices(val allow: CardOption, val reject: CardOption?, val more: List<CardOption>)
 
 /**
  * Null keeps today's card: no `card`, a question, multi-select, or no options.
@@ -91,14 +185,14 @@ data class CardChoices(val allow: PromptOption, val reject: PromptOption?, val m
 fun cardChoices(prompt: Prompt): CardChoices? {
     val card = prompt.card ?: return null
     if (prompt.kind != AwaitingKind.Permission || prompt.multiSelect || prompt.options.isEmpty()) return null
-    val moreLabels = prompt.moreOptions.associate { it.id to it.label }
+    val moreLabels = prompt.moreOptions.orEmpty().associate { it.id to it.label }
     val main = prompt.options.filter { it.id !in moreLabels }
     val allow = main.firstOrNull() ?: return null
     val reject = main.drop(1).lastOrNull()
-    val more = prompt.options.filter { it.id != allow.id && it.id != reject?.id }.map { o -> PromptOption(o.id, moreLabels[o.id] ?: o.label) }
+    val more = prompt.options.filter { it.id != allow.id && it.id != reject?.id }.map { o -> CardOption(o, moreLabels[o.id] ?: o.label) }
     return CardChoices(
-        allow.copy(label = card.allowLabel.ifBlank { allow.label }),
-        reject?.let { it.copy(label = card.rejectLabel.ifBlank { it.label }) },
+        CardOption(allow, card.allowLabel?.takeIf { it.isNotBlank() } ?: allow.label),
+        reject?.let { CardOption(it, card.rejectLabel?.takeIf { l -> l.isNotBlank() } ?: it.label) },
         more,
     )
 }

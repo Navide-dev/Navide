@@ -90,6 +90,7 @@
     <string name="prompt_textPlaceholder">或直接输入回复</string>
     <string name="prompt_reply">回复</string>
     <string name="prompt_moreOptions">更多选项</string>
+    <string name="show_full_command">查看完整指令</string>
     <string name="prompt_state_pending">发送中…</string>
     <string name="prompt_state_delivered">已回复，分格会接着做。</string>
     <string name="prompt_state_gone">这个问题已经不在了，可能已在电脑上回答。</string>
@@ -171,6 +172,8 @@
     <string name="settings_reject">拒绝</string>
     <string name="confirm_windowOnlyTitle">请到电脑上确认</string>
     <string name="confirm_windowOnlyBody">这类请求只能在电脑上确认。</string>
+    <string name="security_warning">安全警告</string>
+    <string name="requested_by">%1$s 提出</string>
     <string name="settings_approve_selected">核准所选 %1$d 项</string>
     <string name="settings_card_unticked">没勾的项目不会应用。</string>
     <string name="settings_card_pick_one">至少选一项才能核准。</string>

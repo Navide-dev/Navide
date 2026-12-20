@@ -90,6 +90,7 @@
     <string name="prompt_textPlaceholder">Oder eine Antwort eingeben</string>
     <string name="prompt_reply">Antworten</string>
     <string name="prompt_moreOptions">Weitere Optionen</string>
+    <string name="show_full_command">Vollständigen Befehl anzeigen</string>
     <string name="prompt_state_pending">Wird gesendet…</string>
     <string name="prompt_state_delivered">Beantwortet. Der Bereich arbeitet weiter.</string>
     <string name="prompt_state_gone">Diese Frage ist nicht mehr offen; vielleicht wurde sie auf Ihrem Computer beantwortet.</string>
@@ -171,6 +172,8 @@
     <string name="settings_reject">Ablehnen</string>
     <string name="confirm_windowOnlyTitle">Bitte am Computer bestätigen</string>
     <string name="confirm_windowOnlyBody">Diese Art von Anfrage kann nur am Computer bestätigt werden.</string>
+    <string name="security_warning">Sicherheitswarnung</string>
+    <string name="requested_by">Angefragt von %1$s</string>
     <string name="settings_approve_selected">%1$d ausgewählte genehmigen</string>
     <string name="settings_card_unticked">Nicht angehakte Einträge werden nicht übernommen.</string>
     <string name="settings_card_pick_one">Haken Sie mindestens einen Eintrag an, um zu genehmigen.</string>

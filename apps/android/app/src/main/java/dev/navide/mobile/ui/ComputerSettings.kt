@@ -548,7 +548,7 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
         Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.attention)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        card.wording.paneName?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent) }
+        card.wording.paneName?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.requested_by, it), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent) }
         Text(card.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         if (card.body.isNotEmpty()) Text(card.body, fontSize = 14.sp, color = c.text)
         val busy = note == RowNote.Sending
@@ -577,15 +577,14 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
         card.wording.warning?.let { WarningBox(it) }
         NoteLine(note)
         val pick = card.selection(ticked)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val approve = card.approveText(if (pick == null) stringResource(R.string.settings_approve) else stringResource(R.string.settings_approve_selected, pick.size))
-            SmallButton(
-                approve, { ctx.vm.answerCard(card, ConfirmDecision.Approve, pick) }, enabled = !busy && pick?.isEmpty() != true, modifier = Modifier.weight(1f),
-                tint = if (card.destructive) MaterialTheme.colorScheme.error else null,
-                onTint = if (card.destructive) MaterialTheme.colorScheme.onError else null,
-            )
-            SmallButton(card.rejectText(stringResource(R.string.settings_reject)), { ctx.vm.answerCard(card, ConfirmDecision.Reject) }, enabled = !busy, secondary = true, modifier = Modifier.weight(1f))
+        val approve = card.approveText(
+            card.items.count { it.id in ticked },
+            if (pick == null) stringResource(R.string.settings_approve) else stringResource(R.string.settings_approve_selected, pick.size),
+        )
+        CardButton(approve, primary = true, enabled = !busy && pick?.isEmpty() != true, tint = if (card.redApprove) c.danger else null) {
+            ctx.vm.answerCard(card, ConfirmDecision.Approve, pick)
         }
+        CardButton(card.rejectText(stringResource(R.string.settings_reject)), primary = false, enabled = !busy) { ctx.vm.answerCard(card, ConfirmDecision.Reject) }
         if (pick != null) {
             Text(stringResource(if (pick.isEmpty()) R.string.settings_card_pick_one else R.string.settings_card_unticked), fontSize = 13.sp, color = c.muted)
         }
@@ -619,7 +618,7 @@ private fun NoticeCard(ctx: Ctx, card: ConfirmCard) {
             color = c.muted,
             modifier = Modifier.clip(ChipShape).background(c.border).padding(horizontal = 8.dp, vertical = 3.dp),
         )
-        card.wording.paneName?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted) }
+        card.wording.paneName?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.requested_by, it), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted) }
         Text(card.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         if (card.body.isNotEmpty()) Text(card.body, fontSize = 14.sp, color = c.text)
         for (i in card.items) Text("• ${i.label}", fontSize = 14.sp, color = c.text)
