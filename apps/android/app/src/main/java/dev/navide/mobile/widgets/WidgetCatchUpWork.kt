@@ -54,7 +54,8 @@ fun onWidgetPush(context: Context) {
     when (widgetPushRoute(appRunning = live != null, jobPending = live == null && catchUpPending(work))) {
         WidgetPushRoute.Live -> live?.invoke()
         WidgetPushRoute.Queue -> queueCatchUp(work)
-        WidgetPushRoute.AlreadyQueued -> Unit
+        // The one queued or running catches up once more if it already ran past this change.
+        WidgetPushRoute.AlreadyQueued -> WidgetWrites.pushedDuringRun.set(true)
     }
 }
 
@@ -81,7 +82,8 @@ private fun queueCatchUp(work: WorkManager) {
 /**
  * One catch-up while the app is not running, with the pairing and Navide Cloud
  * sign-in this phone already keeps. Nothing is shown and nothing is logged:
- * a run that times out or fails is tried once more, then ends quietly.
+ * a run that times out or fails is tried once more, then ends quietly. A push
+ * during the run makes it catch up once more first ([catchUpWithFollowUp]).
  */
 class WidgetCatchUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -95,23 +97,7 @@ class WidgetCatchUpWorker(context: Context, params: WorkerParameters) : Coroutin
         // The demo computer has no relay.
         if (url.isEmpty()) return Result.success()
         val outcome = withContext(Dispatchers.IO) {
-            try {
-                val store = SecureStore(app)
-                val pairings = store.loadCredentials()
-                // The app runs the widget sync only while paired and signed in; so does this.
-                val token = store.loadCloudCredential()?.token
-                if (pairings.isEmpty() || token == null) return@withContext WidgetCatchUp.Outcome(done = true, changed = false)
-                val keys = store.loadOrCreateKeys()
-                val transport = ServerTransport(url, dev = BuildConfig.DEBUG).apply { accountToken = { token } }
-                val widgets = agentWidgetStore(app)
-                WidgetCatchUp(ServerCatchUpLink(transport, pairings, helloLocale(Locale.getDefault())), pairings) { c, desktops ->
-                    widgetSyncOn(store, widgets, c.phoneId, desktops, keys)
-                }.run()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                WidgetCatchUp.Outcome(done = false, changed = false)
-            }
+            catchUpWithFollowUp(WidgetWrites.pushedDuringRun) { catchUpOnce(app, url) }
         }
         if (outcome.changed) GlanceWidgetRefresher(app).refresh()
         return when (catchUpEnd(outcome.done, runAttemptCount)) {
@@ -120,6 +106,28 @@ class WidgetCatchUpWorker(context: Context, params: WorkerParameters) : Coroutin
             CatchUpEnd.GiveUp -> Result.failure()
         }
     }
+}
+
+/** One catch-up on a connection of its own; a failure is a run that did not finish. */
+private suspend fun catchUpOnce(app: Context, url: String): WidgetCatchUp.Outcome = try {
+    val store = SecureStore(app)
+    val pairings = store.loadCredentials()
+    // The app runs the widget sync only while paired and signed in; so does this.
+    val token = store.loadCloudCredential()?.token
+    if (pairings.isEmpty() || token == null) {
+        WidgetCatchUp.Outcome(done = true, changed = false)
+    } else {
+        val keys = store.loadOrCreateKeys()
+        val transport = ServerTransport(url, dev = BuildConfig.DEBUG).apply { accountToken = { token } }
+        val widgets = agentWidgetStore(app)
+        WidgetCatchUp(ServerCatchUpLink(transport, pairings, helloLocale(Locale.getDefault())), pairings) { c, desktops ->
+            widgetSyncOn(store, widgets, c.phoneId, desktops, keys)
+        }.run()
+    }
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    WidgetCatchUp.Outcome(done = false, changed = false)
 }
 
 /** The app's own [ServerTransport], made for this one catch-up and closed after it. */

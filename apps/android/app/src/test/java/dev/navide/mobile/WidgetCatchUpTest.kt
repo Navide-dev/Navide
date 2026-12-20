@@ -12,11 +12,19 @@ import dev.navide.mobile.widgets.WidgetCatchUp
 import dev.navide.mobile.widgets.WidgetCatchUpLink
 import dev.navide.mobile.widgets.WidgetPushRoute
 import dev.navide.mobile.widgets.WidgetRelay
+import dev.navide.mobile.widgets.WidgetWrites
 import dev.navide.mobile.widgets.catchUpEnd
+import dev.navide.mobile.widgets.catchUpWithFollowUp
 import dev.navide.mobile.widgets.widgetPushRoute
 import dev.navide.mobile.widgets.widgetSyncScope
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -183,5 +191,103 @@ class WidgetCatchUpTest {
         assertEquals("phone-2", carried?.phoneId)
         assertEquals(listOf("dev-2", "dev-1"), both.map { it.deviceId })
         assertNull(widgetSyncScope(emptyList(), null).first)
+    }
+
+    @Test
+    fun theLockLetsOneWriterInAtATime() = runBlocking {
+        val inside = AtomicInteger(0)
+        val most = AtomicInteger(0)
+        val writers = (1..2).map {
+            launch(Dispatchers.Default) {
+                repeat(5) {
+                    WidgetWrites.write {
+                        most.accumulateAndGet(inside.incrementAndGet()) { a, b -> maxOf(a, b) }
+                        Thread.sleep(10)
+                        inside.decrementAndGet()
+                    }
+                }
+            }
+        }
+        writers.forEach { it.join() }
+        assertEquals(1, most.get())
+    }
+
+    @Test
+    fun aCatchUpCancelledBetweenPagesLeavesTheStoreConsistent() = runBlocking {
+        def("build-status", "build-status", 10)
+        def("weekly-tokens", "weekly-chart", 11)
+        def("waiting-panes", "task-list", 12)
+        relay.pageSize = 1
+        val secondPageAsked = CompletableDeferred<Unit>()
+        // The second page is never answered: the job is cancelled while waiting for it.
+        val stalling = object : WidgetRelay by relay {
+            override fun send(frame: JsonObject) {
+                if (frame.s("type") == "mobile.widgets.sync" && frame["cursor"]!!.jsonPrimitive.content != "0") {
+                    secondPageAsked.complete(Unit)
+                    return
+                }
+                relay.send(frame)
+            }
+        }
+        val link = object : WidgetCatchUpLink {
+            override val widgets: WidgetRelay = stalling
+            override fun open(carrier: (TransportEvent.WidgetCarrier) -> Unit) = relay.connect()
+            override fun close() = relay.disconnect()
+        }
+        val job = launch(Dispatchers.Default) { catchUp(link).run() }
+        secondPageAsked.await()
+        job.cancelAndJoin()
+
+        assertFalse("closed on cancel", relay.connected)
+        assertEquals("the first page is applied whole", listOf("build-status"), held())
+        val saved = AgentWidgetSync(AgentWidgetStore(dir), "phone-1", { listOf(computer.desktop) }, phone::sign, { computer.record }, {}, { exchange })
+        assertEquals("the cursor is kept only after the last page", 0L, saved.state.cursor)
+
+        // The next catch-up starts from the kept cursor and ends consistent.
+        assertTrue(catchUp(Link(relay)).run().done)
+        assertEquals(listOf("build-status", "waiting-panes", "weekly-tokens"), held())
+        assertEquals(relay.cursor, made.last().state.cursor)
+    }
+
+    /** [pushes] pushes arrive during the first run, [later] during the second. */
+    private fun runsFor(pushes: Int, later: Int = 0, queued: Boolean = false): Int = runBlocking {
+        val pushed = AtomicBoolean(queued)
+        var runs = 0
+        catchUpWithFollowUp(pushed) {
+            runs++
+            repeat(if (runs == 1) pushes else later) { pushed.set(true) }
+            WidgetCatchUp.Outcome(done = true, changed = false)
+        }
+        runs
+    }
+
+    @Test
+    fun aPushDuringARunCausesExactlyOneMoreRun() {
+        assertEquals(2, runsFor(pushes = 1))
+        assertEquals("also with a push during the extra run", 2, runsFor(pushes = 1, later = 1))
+    }
+
+    @Test
+    fun twoPushesDuringARunStillCauseOnlyOneMoreRun() {
+        assertEquals(2, runsFor(pushes = 2))
+    }
+
+    @Test
+    fun noPushMeansNoExtraRun() {
+        assertEquals(1, runsFor(pushes = 0))
+        assertEquals("a push while only queued is covered by the first run", 1, runsFor(pushes = 0, queued = true))
+    }
+
+    @Test
+    fun theExtraRunDecidesTheEndAndKeepsAChange() = runBlocking {
+        val pushed = AtomicBoolean(false)
+        var runs = 0
+        val outcome = catchUpWithFollowUp(pushed) {
+            runs++
+            if (runs == 1) pushed.set(true)
+            WidgetCatchUp.Outcome(done = runs == 2, changed = runs == 1)
+        }
+        assertTrue(outcome.done)
+        assertTrue(outcome.changed)
     }
 }

@@ -4,7 +4,11 @@ import dev.navide.mobile.connection.TransportEvent
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.pairedDesktops
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 // The widget push while the app is not running (protocol.md "Quota and push"):
@@ -17,6 +21,39 @@ const val WIDGET_CATCH_UP_TIMEOUT_MS = 30_000L
 
 /** How many times a background catch-up that did not finish is tried again. */
 const val WIDGET_CATCH_UP_RETRIES = 1
+
+/**
+ * What the app and the background catch-up share in this process. Every write
+ * to the stored widgets, their sync state and the placements goes through
+ * [write], so the two never write at once. A write is one synchronous step (a
+ * page is applied whole inside one), so a cancelled catch-up stops between
+ * steps, never inside one.
+ */
+object WidgetWrites {
+    private val lock = Mutex()
+
+    /** A widget push came while a catch-up was queued or running: it runs once more before it ends. */
+    val pushedDuringRun = AtomicBoolean(false)
+
+    suspend fun <T> write(block: () -> T): T = lock.withLock { block() }
+
+    /** For callers outside a coroutine (a widget receiver, a tap): waits for the lock. */
+    fun writeBlocking(block: () -> Unit) = runBlocking { write(block) }
+}
+
+/**
+ * Runs [run], then once more if a widget push came meanwhile
+ * ([WidgetWrites.pushedDuringRun]), at most once. A push while the job was
+ * only queued is covered by the first run. The end is the last run's
+ * [WidgetCatchUp.Outcome.done], changed if either run changed anything.
+ */
+suspend fun catchUpWithFollowUp(pushed: AtomicBoolean, run: suspend () -> WidgetCatchUp.Outcome): WidgetCatchUp.Outcome {
+    pushed.set(false)
+    val first = run()
+    if (!pushed.getAndSet(false)) return first
+    val second = run()
+    return WidgetCatchUp.Outcome(second.done, first.changed || second.changed)
+}
 
 /** What a widget push leads to. */
 enum class WidgetPushRoute {
@@ -126,13 +163,17 @@ class WidgetCatchUp(
         }
         val unsubscribe = link.widgets.subscribe { events.trySend(it) }
         try {
-            scope(null)
+            WidgetWrites.write { scope(null) }
             link.open { events.trySend(it) }
             val done = withTimeoutOrNull(timeoutMs) {
                 while (true) {
-                    when (val e = events.receive()) {
-                        is WidgetRelayEvent -> control.onEvent(e)
-                        is TransportEvent.WidgetCarrier -> scope(e)
+                    val e = events.receive()
+                    WidgetWrites.write {
+                        when (e) {
+                            is WidgetRelayEvent -> control.onEvent(e)
+                            is TransportEvent.WidgetCarrier -> scope(e)
+                            else -> Unit
+                        }
                     }
                     // No credential carries it (none on the signed-in account): nothing to catch up.
                     if (signedOut || runningFor == null || control.sync?.finished() == true) break
@@ -143,7 +184,7 @@ class WidgetCatchUp(
         } finally {
             unsubscribe()
             events.close()
-            // K leaves memory.
+            // K leaves memory (nothing is written).
             control.stop()
             link.close()
         }
