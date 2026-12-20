@@ -1413,7 +1413,7 @@ delay).
 
 #### Computers on the keyring
 
-**Agreed 2026-12-20** (decisions at the end of this section). It fills in
+**Agreed 2026-12-21** (decisions at the end of this section). It fills in
 "To be designed" under "Key rotation". Removing a computer is implemented on
 the relay; `widget.keyring.join` is agreed but not implemented there yet.
 The phone side is not implemented on Android or iOS yet: taking
@@ -1630,7 +1630,7 @@ first (rotating, removing the others):
 The first two rely on trusting the relay to enforce its rules; they are not
 cryptographic guarantees. The third is checked on the phone.
 
-Decisions (2026-12-20):
+Decisions (2026-12-21):
 
 - A computer that signs out on its own keeps `R`: it erased `R` itself, so
   no new recovery code. Removal from another computer, or a revoked device,
