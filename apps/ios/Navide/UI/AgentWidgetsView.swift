@@ -205,12 +205,14 @@ struct AgentWidgetsView: View {
                     Text(L("agentWidgets_footer"))
                 }
             }
-            // One card for each computer whose widgets wait for it to be paired.
-            ForEach(agentWidgetsUnpairedComputers(AgentWidgetStore()), id: \.self) { _ in
+            // One card for all the computers whose widgets wait for them to be paired: their names
+            // come from envelopes nothing has checked, so only the count is shown.
+            let unpaired = agentWidgetsUnpairedComputers(AgentWidgetStore()).count
+            if unpaired > 0 {
                 Section {
                     VStack(spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(NavideColor.attention)
-                        Text(L("agentWidgets_unknownComputer")).font(.headline).multilineTextAlignment(.center)
+                        Text(L("agentWidgets_unknownComputers", String(unpaired))).font(.headline).multilineTextAlignment(.center)
                         Button { pairAnother() } label: { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)

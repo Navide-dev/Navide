@@ -1919,73 +1919,73 @@
         }
       }
     },
-    "agentWidgets_unknownComputer": {
+    "agentWidgets_unknownComputers": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請先配對這台電腦才能顯示這個小工具"
+            "value": "有 %1$@ 台電腦還沒和這台手機配對"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pair with this computer to show this widget"
+            "value": "Computers not yet paired with this phone: %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit diesem Computer koppeln, um dieses Widget anzuzeigen"
+            "value": "Noch nicht mit diesem Smartphone gekoppelte Computer: %1$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Empareja este ordenador para ver este widget"
+            "value": "Ordenadores aún sin emparejar con este teléfono: %1$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appairez cet ordinateur pour afficher ce widget"
+            "value": "Ordinateurs pas encore appairés avec ce téléphone : %1$@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このコンピューターとペアリングすると、このウィジェットを表示できます"
+            "value": "このスマートフォンとまだペアリングしていないコンピューター：%1$@ 台"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 위젯을 표시하려면 먼저 이 컴퓨터와 페어링하세요"
+            "value": "이 휴대폰과 아직 페어링하지 않은 컴퓨터가 %1$@대 있어요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pareie este computador para mostrar este widget"
+            "value": "Computadores ainda não pareados com este celular: %1$@"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Свяжите этот компьютер, чтобы показать этот виджет"
+            "value": "Компьютеры, ещё не связанные с этим телефоном: %1$@"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghép đôi máy tính này để hiển thị tiện ích này"
+            "value": "Có %1$@ máy tính chưa ghép đôi với điện thoại này"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请先配对这台电脑才能显示这个小组件"
+            "value": "有 %1$@ 台电脑还没和这台手机配对"
           }
         }
       }

@@ -35,7 +35,7 @@ xcodebuild test -project Navide.xcodeproj -scheme Navide \
 
 Debug builds read a few launch arguments so a screen can be shown without
 touching the UI, e.g.
-`xcrun simctl launch booted dev.navide.mobile -NavideDemoPaired YES -NavideTab notifications`.
+`xcrun simctl launch booted dev.navide.mobile.nt -NavideDemoPaired YES -NavideTab notifications`.
 See `Navide/UI/LaunchOptions.swift`. Release builds ignore them.
 
 ## Ed25519 signing
