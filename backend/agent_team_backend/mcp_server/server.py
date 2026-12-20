@@ -4826,7 +4826,7 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
 
     `target` uses the same addressing as cli_send, and `pane_id` names one
     exact pane instead. Returns {ok, name,
-    agent_key, busy, last_activity?, usage?, account?, git?, log_reader?, ui?, prompt_fingerprint?}. `last_activity`, when known,
+    agent_key, busy, realized?, last_activity?, usage?, account?, git?, log_reader?, ui?, prompt_fingerprint?}. `last_activity`, when known,
     is {type: "agent_active"|"turn_complete", text? (turn_complete only),
     age_seconds}. Right after a Claude turn end reported by its Stop hook,
     `text` is absent until Navide has read the turn from the conversation log
@@ -4846,6 +4846,13 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
     when `ui.status` is "running" or "starting", since the renderer sees
     things the activity log cannot (a delivered message the CLI has queued
     but not yet consumed). Without a `ui` block it is the backend's alone.
+
+    `realized: false` marks a restore placeholder: the window holds the saved
+    pane but no CLI is running behind it (reclaimed to free memory, or not yet
+    opened after a restart). Such a pane is not working, so `busy` is false
+    and `ui.status` is "not-opened"; a message sent to it parks until it is
+    opened, which cli_send does by default and cli_open_agent(pane_id=...)
+    does on its own. Absent while a CLI runs behind the pane.
 
     The identity keys in `ui` describe what the pane was LAUNCHED with, each
     present only when it has a value: `agentLabel` is the vendor's display
@@ -4969,6 +4976,10 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
         "agent_key": pane.agent_key,
         "busy": pane.busy,
     }
+    # A restore placeholder has no CLI behind it. Its window reports it busy,
+    # which holds a message for delivery and is the wrong answer to "is it
+    # working": a pane reclaimed mid-task read as busy forever.
+    placeholder = not pane.realized
     from agent_team_backend import mcp_connect_watch
 
     mcp_state = mcp_connect_watch.state(pane.pane_id)
@@ -5011,6 +5022,11 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
             }
             ui_result["result"]["buffer"] = ""
         status["ui"] = ui_result["result"]
+        # The window that holds the pane knows best, either way a registry
+        # mirror may lag: "waiting" is its word for a placeholder and only one.
+        placeholder = status["ui"].get("status") == "waiting"
+        if placeholder:
+            status["ui"]["status"] = "not-opened"
         # One answer, not two that disagree: the badge only ever ADDS busy.
         if ui_result["result"].get("status") in ("running", "starting"):
             status["busy"] = True
@@ -5019,6 +5035,9 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
             options = ui_result["result"].get("awaitingOptions")
             status["prompt_fingerprint"] = _prompt_fingerprint(
                 prompt, [str(o) for o in options] if isinstance(options, list) else [])
+    if placeholder:
+        status["busy"] = False
+        status["realized"] = False
     return status
 
 

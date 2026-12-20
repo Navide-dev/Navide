@@ -248,6 +248,36 @@ def live_cli_count() -> int:
     )
 
 
+#: Pane id -> {name, reason, at} for each pane a round reclaimed on its own
+#: (the live-CLI limit or memory pressure), not one the user asked for.
+#: cli_rescue_scan lists the ones still a placeholder: such a pane passed the
+#: window's "idle and done" guards, which cannot see a pane waiting on another
+#: pane (2026-12-20: two panes waiting for their commander's go were reclaimed
+#: by the limit and sat unopened for 80 minutes). Process memory: after a
+#: backend restart every pane is a placeholder anyway.
+_AUTO_RECLAIMED: dict[str, dict[str, Any]] = {}
+
+
+def auto_reclaimed_placeholders() -> list[dict[str, Any]]:
+    """The panes a round reclaimed that are still a restore placeholder, oldest
+    first: {pane_id, name, workspace_path, agent_key, reason, at}. A pane opened
+    again or gone from the registry is forgotten here."""
+    from . import agent_messaging
+
+    out: list[dict[str, Any]] = []
+    for pane_id, rec in list(_AUTO_RECLAIMED.items()):
+        entry = agent_messaging.get(pane_id)
+        if entry is None or entry.realized:
+            del _AUTO_RECLAIMED[pane_id]
+            continue
+        out.append({
+            "pane_id": pane_id, "name": entry.name or rec["name"], "workspace_path": entry.workspace_path,
+            "agent_key": entry.agent_key, "reason": rec["reason"], "at": rec["at"],
+        })
+    out.sort(key=lambda r: r["at"])
+    return out
+
+
 #: Pane id -> the work last written to the ledger as deferred for it, as its
 #: sorted program names. A round runs every few seconds under pressure; the
 #: same pane kept for the same work is written once, not every round (it
@@ -412,7 +442,15 @@ class AutoReclaimer:
             reclaimed: list[str] = []
             for window, ids in by_window.values():
                 try:
-                    reclaimed += await self.windows.reclaim(window, ids, idle_minutes, reason)
+                    names = await self.windows.reclaim(window, ids, idle_minutes, reason)
+                    reclaimed += names
+                    if reason in (REASON_LIMIT, REASON_PRESSURE):
+                        # The window answers with names; these are the rows it was handed.
+                        for row in chosen:
+                            if row.get("window") is window and str(row["paneId"]) in ids and row.get("name") in names:
+                                _AUTO_RECLAIMED[str(row["paneId"])] = {
+                                    "name": str(row.get("name") or ""), "reason": reason, "at": time.time(),
+                                }
                 except Exception as err:  # noqa: BLE001 — one window must not stop the rest
                     log.warning("auto reclaim: a window failed to reclaim %s: %s", ids, err)
             taken = {str(r["paneId"]) for r in chosen}
