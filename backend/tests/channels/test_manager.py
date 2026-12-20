@@ -3337,26 +3337,85 @@ async def test_an_unasked_card_goes_to_the_parents_direct_chat(env: Env, gate_re
     assert [chat for chat, _ in sent] == ["43"]
 
 
-async def test_an_unasked_card_skips_a_group_for_the_main_bots_direct_chat(env: Env, gate_reset) -> None:
+async def test_an_unasked_card_goes_up_to_the_commanders_direct_chat(env: Env, gate_reset) -> None:
+    _chat(env, "43", "direct", seen=5)
+    env.m._seams.pane_directory = lambda: [{"pane_id": "pane-2", "spawned_by": "pane-1"},  # noqa: SLF001
+                                            {"pane_id": "pane-1", "spawned_by": "pane-0"},
+                                            {"pane_id": "pane-0", "spawned_by": ""}]
+    env.store.unbind("pane-1")
+    env.store.bind("pane-0", Location("telegram", "default", "43", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["43"]
+
+
+async def test_an_unasked_card_of_a_pane_bound_to_the_main_bots_group_goes_to_its_latest_direct_chat(
+    env: Env, gate_reset,
+) -> None:
+    """The group takes no card; the main bot it is on is the pane's: its direct chat
+    that last had a message in, as in 0.2.57."""
     _chat(env, "-100", "group", seen=9)
+    _chat(env, "41", "direct", seen=3)
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "41", ""))
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
     assert [chat for chat, _ in sent] == ["42"]
 
 
-async def test_an_unasked_card_goes_to_the_main_bots_latest_direct_chat_only(env: Env, gate_reset) -> None:
+async def test_a_main_bot_group_panes_card_may_go_to_the_main_bots_direct_chat_on_another_platform(
+    env: Env, gate_reset,
+) -> None:
+    """As in 0.2.57: any main bot's direct chat, whichever platform the group is on."""
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), "61", "61", "direct", False, 9, "u-61")  # noqa: SLF001
+    env.store.add_allow("discord", "u-61", "alice", 1)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "42", ""))
+    await _unasked(env)
+    assert [loc.chat_id for loc, _ in d.sent] == ["61"]
+
+
+async def test_an_unasked_card_of_a_pane_bound_to_a_client_bots_group_stays_on_the_computer(
+    env: Env, gate_reset,
+) -> None:
+    from agent_team_backend import change_gate
+
+    b = await _second_bot(env)
+    env.store.remember_chat("telegram", mgr_mod._bot_key(b), "-200", "client", "group", False, 9)  # noqa: SLF001
+    env.store.bind("pane-2", Location("telegram", "bot-b1", "-200", ""))
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and b.sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_of_a_pane_no_chat_is_bound_to_stays_on_the_computer(env: Env, gate_reset) -> None:
+    """Only a chat related to the pane takes its card (2026-12-17: a plan card of a
+    pane no chat was bound to reached another project's chat): never the main bot's
+    latest direct chat."""
+    from agent_team_backend import change_gate
+
     _chat(env, "41", "direct", seen=5)
     _chat(env, "42", "direct", seen=9)
     _chat(env, "44", "direct", seen=7)
     for pane, chat in (("pane-7", "41"), ("pane-8", "42"), ("pane-9", "44")):
         env.store.bind(pane, Location("telegram", "default", chat, ""))
-    sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"]
-    # An outside tool has no pane: straight to the main bot.
-    sent, _, _ = await _unasked(env, {"kind": "external"})
-    assert [chat for chat, _ in sent] == ["42"]
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_of_an_outside_tool_stays_on_the_computer(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, rid = await _unasked(env, {"kind": "external"})
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
 async def test_an_unasked_card_with_no_direct_chat_stays_in_the_window(env: Env, gate_reset) -> None:
@@ -3378,7 +3437,7 @@ async def test_an_unasked_card_answered_in_the_chat_closes_the_window_card(env: 
 
     change_gate.announce_request = announce
     _chat(env, "42", "direct", seen=9)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
     sent, applied, rid = await _unasked(env)
     assert sent and sent[-1][1] in env.tg.buttons
     (_, approve), _ = env.tg.buttons[sent[-1][1]]
@@ -3389,7 +3448,7 @@ async def test_an_unasked_card_answered_in_the_chat_closes_the_window_card(env: 
 
 async def test_an_unasked_card_says_the_user_did_not_ask_for_it(env: Env, gate_reset) -> None:
     _chat(env, "42", "direct", seen=9)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
     assert sent[0][1].split("\n")[1] == "這不是你下的指令，是 lead 自己提出的。"
 
@@ -3404,10 +3463,10 @@ async def test_an_unasked_card_skips_the_direct_chat_of_someone_no_longer_allowe
     env.store.bind("pane-2", Location("telegram", "default", "41", ""))
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"]
+    assert sent == []
     # Asked from that chat, it still does not go back there.
     sent, _, _ = await _unasked(env, kind="pairing.approve", chat_ref=_at("41"))
-    assert {chat for chat, _ in sent} == {"42"}
+    assert sent == []
 
 
 async def test_an_unasked_card_skips_a_client_bots_direct_chat(env: Env, gate_reset) -> None:
@@ -3418,7 +3477,7 @@ async def test_an_unasked_card_skips_a_client_bots_direct_chat(env: Env, gate_re
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"] and b.sent == []
+    assert sent == [] and b.sent == []
 
 
 async def test_an_unasked_card_skips_a_direct_chat_whose_buttons_cannot_be_pressed(env: Env, gate_reset) -> None:
@@ -3431,7 +3490,7 @@ async def test_an_unasked_card_skips_a_direct_chat_whose_buttons_cannot_be_press
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"] and d.sent == []
+    assert sent == [] and d.sent == []
 
 
 @pytest.mark.parametrize("platform", ["discord", "slack"])
@@ -3461,11 +3520,13 @@ async def test_a_telegram_private_chat_remembered_without_its_sender_still_takes
     assert [chat for chat, _ in sent] == ["41"]
 
 
-async def test_the_main_bot_fallback_finds_a_telegram_private_chat_remembered_without_its_sender(env: Env) -> None:
+async def test_a_notice_of_a_pane_no_chat_is_bound_to_reaches_no_chat(env: Env) -> None:
+    """A plan in review of a pane no chat is bound to: never the main bot's latest direct chat."""
     env.store.unbind("pane-1")
-    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "41", "alice", "direct", False, 9)  # noqa: SLF001
-    env.store.add_allow("telegram", "41", "alice", 1)
-    assert [loc.chat_id for loc in env.m._user_dms_for("pane-9")] == ["41"]  # noqa: SLF001
+    _chat(env, "41", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "41", ""))
+    assert env.m._user_dms_for("pane-9") == []  # noqa: SLF001
+    assert [loc.chat_id for loc in env.m._user_dms_for("pane-8")] == ["41"]  # noqa: SLF001
 
 
 async def test_a_group_remembered_without_a_sender_is_never_taken_for_a_private_chat(env: Env, gate_reset) -> None:
@@ -3529,11 +3590,47 @@ async def test_a_dm_only_card_with_no_direct_chat_stays_in_the_window(env: Env, 
     assert sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
+async def _discord_main_dm(env: Env, chat_id: str = "61", seen: int = 9):
+    """The main bot on Discord too, with an allowed direct chat: its adapter."""
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), chat_id, chat_id, "direct", False, seen,  # noqa: SLF001
+                            "u-" + chat_id)
+    env.store.add_allow("discord", "u-" + chat_id, "alice", 1)
+    return d
+
+
+async def test_a_dm_only_card_asked_from_a_telegram_group_stays_on_telegram(env: Env, gate_reset) -> None:
+    """2026-12-17 (user, option b): a card asked from a chat goes only to that
+    platform's main bot, never another platform's, even its latest chat."""
+    d = await _discord_main_dm(env)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert [chat for chat, _ in sent] == ["42"] and d.sent == []
+
+
+async def test_a_dm_only_card_asked_from_a_platform_with_no_direct_chat_stays_in_the_window(
+    env: Env, gate_reset,
+) -> None:
+    from agent_team_backend import change_gate
+
+    d = await _discord_main_dm(env)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert sent == [] and d.sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
 async def test_a_developer_application_card_goes_to_a_direct_chat_never_a_group(env: Env, gate_reset) -> None:
     # The application carries the user's legal name and email: a group never sees it.
     _chat(env, "-100", "group", seen=9)
     _chat(env, "42", "direct", seen=5)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
     assert {chat for chat, _ in sent} == {"42"}
 

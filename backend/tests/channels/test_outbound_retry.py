@@ -295,8 +295,10 @@ KEPT_AS_TEXT = {
                          lambda: _late("zh-TW", "mcp_disconnected_late", pane="Build"), 3600),
     "plugin_paused": (lambda m: m.notify_plugin_paused("acme.lint", "R1", 61, 60, "toolCalls"),
                       lambda: None, outbound.RETRY_FOR_S),
-    "webhook_paused": (lambda m: m.notify_webhook_paused(trigger_id="t1", name="CI", kind="github", count=60,
-                                                       weak_key=True),
+    # The trigger's workspace is the bound pane's: a chat related to it.
+    "webhook_paused": (lambda m: (setattr(m._seams, "pane_workspace", lambda _p: "/ws"),  # noqa: SLF001
+                                  m.notify_webhook_paused(trigger_id="t1", name="CI", kind="github", count=60,
+                                                          weak_key=True, workspace="/ws"))[1],
                        lambda: None, outbound.RETRY_FOR_S),
     "schedule_disabled": (lambda m: m.notify_schedule_disabled(job_id="j1", name="Daily", target_pane_id="pane-x",
                                                               owner_pane_id="", count=3),

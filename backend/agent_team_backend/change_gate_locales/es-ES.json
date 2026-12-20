@@ -431,6 +431,13 @@
     "iniciar sesión en {n} sitios con los datos de acceso guardados"
    ]
   ],
+  "plugin.web_credential_use_high": [
+   "iniciar sesión en un sitio con los datos de acceso guardados",
+   [
+    "iniciar sesión en {n} sitio con los datos de acceso guardados",
+    "iniciar sesión en {n} sitios con los datos de acceso guardados"
+   ]
+  ],
   "plugin.web_credential_enter": [
    "pedirte que introduzcas en el ordenador los datos de acceso de un sitio",
    [
@@ -1106,6 +1113,7 @@
   "plugin.web_port": "Se permitió al complemento manejar páginas web",
   "plugin.browser_write": "Se permitió a los agentes usar una herramienta que maneja páginas web",
   "plugin.web_credential_use": "Datos de acceso guardados introducidos en un sitio",
+  "plugin.web_credential_use_high": "Datos de acceso guardados introducidos en un sitio",
   "plugin.web_credential_enter": "Introduce los datos de acceso en la ventana del ordenador",
   "plugin.git_account_add": "Se permitió al complemento añadir una cuenta de Git",
   "plugin.git_account_bind": "Se permitió al complemento vincular una cuenta de Git",
@@ -1145,6 +1153,7 @@
   "account.sign_in": "Al permitirlo se abre un panel de inicio de sesión en el ordenador; terminas de iniciar sesión en su navegador.",
   "plugin.browser_write": "Esto lo pidió un agente, no tú. Esta herramienta maneja páginas web (hace clic, escribe, envía). Una vez permitida, no se vuelve a preguntar por esta versión en esta área de trabajo; se te volverá a preguntar tras una actualización o un permiso nuevo. Puedes retirarlo en Ajustes.",
   "plugin.web_credential_use": "Esto lo pidió un agente. Una vez permitido, los datos de acceso que guardaste en este ordenador se introducen en este sitio; la contraseña nunca se muestra aquí.",
+  "plugin.web_credential_use_high": "Esto lo pidió un agente. Una vez permitido, los datos de acceso que guardaste en este ordenador se introducen en este sitio; la contraseña nunca se muestra aquí. Es un inicio de sesión de alto riesgo: al confirmarlo se pedirá Touch ID o la contraseña del sistema.",
   "plugin.web_credential_enter": "Introduce los datos de acceso en la ventana del ordenador; aquí no se pueden escribir. «Continuar» significa que los introducirás allí; «No» cierra esa ventana.",
   "plugin.web_port": "Tu respuesta se guarda y no se vuelve a preguntar; puedes cambiarla en Ajustes.",
   "plugin.backend_run": "Si dices que no, no se vuelve a preguntar por esta versión; puedes permitirlo en Ajustes.",
@@ -1728,6 +1737,11 @@
  "_FAILURE_CODES": {
   "PLUGIN_UPDATE_REQUIRED": "el complemento de Navide Plans necesita una actualización. Actualízalo en la página Complementos de Navide y vuelve a intentarlo",
   "PLUGIN_TOOL_UNAVAILABLE": "el complemento de Navide Plans está desactivado. Actívalo en la página Complementos de Navide y vuelve a intentarlo"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "Aviso de relleno de datos de acceso — Riesgo alto",
+  "line": "El panel «{pane}» quiere introducir {username} en {label} (riesgo alto).",
+  "confirm": "Confírmalo en tu ordenador con Touch ID o la contraseña del sistema."
  },
  "settings_registry": {
   "NAMES": {

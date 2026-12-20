@@ -4490,7 +4490,7 @@ and agent tools; it cannot be removed.
   default to the Official Registry, `https://server.navide.dev/registry`; the
   path is part of its identity, so another path on the same host is not
   official. The Marketplace website (`https://marketplace.navide.dev`) and
-  developer console (`https://developers.navide.dev`) serve no API and are not
+  developer console (`https://cloud.navide.dev`) serve no API and are not
   Registry identities. Browser pages are the only thing that moved: the App's
   developer sign-in and `navide-plugin login` open `/cli/authorize` on the
   developer console for the Official Registry (exact match), and the

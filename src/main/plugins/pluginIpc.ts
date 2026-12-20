@@ -212,7 +212,7 @@ const DEV_MARKETPLACE_URL = 'http://localhost:8787'
  * resolved through the independent packaged root pin and cannot be downgraded
  * by approval. The path is part of the identity: the Registry API is served
  * under the `/registry` prefix of the Navide server host, and stays there
- * although its website moved to marketplace.navide.dev and developers.navide.dev. */
+ * although its website moved to marketplace.navide.dev and the account site. */
 export const OFFICIAL_MARKETPLACE_URL = OFFICIAL_REGISTRY_API_URL
 
 /** Packaged builds talk to the Official Registry; development builds keep the

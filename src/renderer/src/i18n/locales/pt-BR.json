@@ -925,6 +925,7 @@
         "title": "Trocar modelo",
         "wait": "Espere este turno terminar para trocar",
         "used": "Modelos usados neste espaço de trabalho",
+        "available": "Modelos disponíveis",
         "none": "Nenhum modelo usado ainda",
         "other": "Outro nome de modelo e Enter",
         "effort": "Esforço",
@@ -7268,10 +7269,10 @@
         "title": "Organizações para parear",
         "intro": "Sua organização {org} está vinculada às organizações abaixo. Só aparecem as máquinas que os membros delas escolheram compartilhar. O pareamento continua usando a comparação de seis dígitos e só termina quando os dois lados tocam em “Coincidem”.",
         "intro-generic": "Sua organização está vinculada às organizações abaixo. Só aparecem as máquinas que os membros delas escolheram compartilhar. O pareamento continua usando a comparação de seis dígitos e só termina quando os dois lados tocam em “Coincidem”.",
-        "manage": "Gerenciar em teams.navide.dev",
+        "manage": "Gerenciar em {site}",
         "manage-failed": "Não foi possível abrir o site da organização: {reason}",
         "not-joined": "Você ainda não está em uma organização. Ao entrar ou criar uma, as máquinas compartilhadas pelas organizações vinculadas aparecem aqui.",
-        "not-exposed": "Você ainda não está em uma organização, ou esta máquina não está compartilhada com nenhuma. Veja e configure em teams.navide.dev.",
+        "not-exposed": "Você ainda não está em uma organização, ou esta máquina não está compartilhada com nenhuma. Veja e configure em {site}.",
         "machines": "{count} máquinas compartilhadas",
         "linked": "Vinculada",
         "owner": "Proprietário {name}",
@@ -7284,8 +7285,8 @@
         "reason-org-deleted": "Organização excluída",
         "reason-lapsed": "Vínculo de organização expirado",
         "revoked-on": "{when} {reason}",
-        "revoked-body": "Os pareamentos com todas as máquinas desta organização voltaram para “não aprovado” e as mensagens delas não são mais entregues. O histórico fica abaixo. Para restaurar, vincule as organizações de novo em teams.navide.dev e pareie outra vez com seis dígitos.",
-        "repair-hint": "Vincule as organizações de novo em teams.navide.dev e pareie outra vez com seis dígitos",
+        "revoked-body": "Os pareamentos com todas as máquinas desta organização voltaram para “não aprovado” e as mensagens delas não são mais entregues. O histórico fica abaixo. Para restaurar, vincule as organizações de novo em {site} e pareie outra vez com seis dígitos.",
+        "repair-hint": "Vincule as organizações de novo em {site} e pareie outra vez com seis dígitos",
         "pair": "Parear",
         "unpair": "Desfazer pareamento",
         "offline-title": "O pareamento precisa das duas máquinas online",
@@ -7314,7 +7315,7 @@
         "manage-opening": "Abrindo…",
         "manage-hint-signin": "confira se esta máquina está conectada ao Navide Cloud e tente de novo.",
         "manage-hint-unreachable": "não foi possível alcançar o site da organização agora; tente de novo em instantes.",
-        "reshare-hint": "Quando o dono compartilhar esta máquina de novo em teams.navide.dev, pareie outra vez com seis dígitos",
+        "reshare-hint": "Quando o dono compartilhar esta máquina de novo em {site}, pareie outra vez com seis dígitos",
         "rejoin-hint": "Quando o dono voltar à organização e compartilhar esta máquina, pareie outra vez com seis dígitos"
       },
       "account": {
@@ -7690,7 +7691,7 @@
         "failed-remote-trust-unavailable": "{device} não consegue ler o registro de confiança agora, então recusou este pareamento e ele terminou. Em {device}, resolva o cartão “O Navide Cloud está parado” na janela da conta (por exemplo, pressione “Recomeçar”) e depois pressione “Parear” de novo.",
         "failed-remote-policy-denied": "{device} recusou este pareamento, então ele terminou. Esta máquina pode estar na lista de bloqueio de {device}; verifique lá na janela da conta e depois pressione “Parear” de novo.",
         "failed-remote-unauthenticated": "{device} não conseguiu verificar a assinatura deste pareamento, então o recusou e ele terminou. Confira se as duas máquinas usam o Navide mais recente e depois pressione “Parear” de novo.",
-        "failed-remote-pairing-refused": "{device} recusou este pareamento, então ele terminou. Normalmente {device} já tem um pareamento em andamento (por exemplo, os dois lados pressionaram “Parear” ao mesmo tempo). Espere ele terminar ou cancele-o em {device} e depois pressione “Parear” de novo. Também pode ser que as duas máquinas estejam em contas diferentes e não vinculadas por uma organização; vincule-as primeiro em teams.navide.dev.",
+        "failed-remote-pairing-refused": "{device} recusou este pareamento, então ele terminou. Normalmente {device} já tem um pareamento em andamento (por exemplo, os dois lados pressionaram “Parear” ao mesmo tempo). Espere ele terminar ou cancele-o em {device} e depois pressione “Parear” de novo. Também pode ser que as duas máquinas estejam em contas diferentes e não vinculadas por uma organização; vincule-as primeiro em {site}.",
         "failed-remote-other": "{device} recusou este pareamento ({reason}), então ele terminou. Pressione “Parear” para tentar de novo.",
         "busy": "Um pareamento com {device} ainda está em andamento e termina sozinho em cerca de {minutes} min. Para recomeçar agora, pressione “Cancelar solicitação” na seção Pareamento acima e depois pressione “Parear” de novo.",
         "trust-unavailable-start": "Esta máquina não consegue ler o registro de confiança agora, então o pareamento não pode dar certo. Resolva primeiro o cartão “O Navide Cloud está parado” abaixo (por exemplo, pressione “Recomeçar”) e depois pressione “Parear”."
@@ -8494,6 +8495,20 @@
       "loadFailed": "Não foi possível carregar os logins salvos.",
       "saved": "Salvo em {date}",
       "used": "Usado em {date}",
+      "risk": {
+        "normal": "Padrão",
+        "high": "Risco alto"
+      },
+      "filter": {
+        "all": "Todos",
+        "label": "Filtrar por nível de risco"
+      },
+      "filterEmpty": {
+        "normal": "Nenhum login de risco padrão.",
+        "high": "Nenhum login de risco alto."
+      },
+      "add": "Adicionar",
+      "edit": "Editar",
       "delete": "Excluir",
       "confirm": {
         "title": "Excluir este login?",
@@ -8509,7 +8524,9 @@
         "notVerified": "Não confirmado. Nada foi excluído.",
         "unavailable": "As chaves não estão disponíveis agora. Nada foi excluído.",
         "busy": "Conclua primeiro a confirmação que já está aberta.",
-        "failed": "Não foi possível excluir este login. Tente de novo."
+        "failed": "Não foi possível excluir este login. Tente de novo.",
+        "notChanged": "Não confirmado. Nada foi alterado.",
+        "saveFailed": "Não foi possível salvar. Tente novamente."
       }
     },
     "pipelineLimits": {
@@ -12862,7 +12879,7 @@
         "publish": "Próximo passo: publique uma versão; ela aparece no Navide Marketplace após a revisão."
       },
       "guide": "Abrir Build for Navide",
-      "console": "Abrir developers.navide.dev",
+      "console": "Abrir {site}",
       "template": "Abrir modelo",
       "copy": "Copiar",
       "copied": "Copiado",

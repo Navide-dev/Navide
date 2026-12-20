@@ -166,6 +166,11 @@ def thinking_entry(text: str, *, redacted: bool = False) -> dict[str, Any]:
 #: A quoted image file path in a call's input ("/tmp/shot.png", '~/a.jpg'),
 #: its quotes escaped or not (the input is read as JSON text).
 _SHOT_PATH = re.compile(r"""["']((?:~|/)[^"'\n\\]{1,1000}?\.(?:png|jpe?g|webp))\\?["']""", re.IGNORECASE)
+#: The same on Windows, where the path starts with a drive ("C:\shot.png",
+#: "C:/shot.png") and its backslashes come doubled when the input is JSON text.
+_WIN_SHOT_PATH = re.compile(
+    r"""["']([A-Za-z]:[\\/][^"'\n]{1,1000}?\.(?:png|jpe?g|webp))\\?["']""", re.IGNORECASE,
+)
 
 
 def screenshot_file(shown: str) -> str:
@@ -176,6 +181,12 @@ def screenshot_file(shown: str) -> str:
         return ""
     for match in _SHOT_PATH.finditer(shown):
         path = os.path.expanduser(match.group(1))
+        if os.path.isfile(path):
+            return path
+    # Asked everywhere rather than on Windows alone: elsewhere a drive path
+    # names no file, so it falls through.
+    for match in _WIN_SHOT_PATH.finditer(shown):
+        path = match.group(1).replace("\\\\", "\\")
         if os.path.isfile(path):
             return path
     return ""

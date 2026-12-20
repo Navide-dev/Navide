@@ -113,6 +113,11 @@ def test_model_options() -> None:
     assert [m for m, _ in mm.model_options("claude", "sonnet", ["x"])] == ["opus", "sonnet", "haiku", "fable"]
     assert mm.model_options("codex", "b", ["a", "b", " ", "a"]) == (("b", "b"), ("a", "a"))
     assert mm.model_options("codex", "", []) == ()
+    # The CLI's own list comes after the models used, without repeats (muse 1.5.0).
+    assert mm.model_options("muse", "muse-spark-1.3-contributor", ["muse-ember-1.1"],
+                            offered=("muse-wonder-1.0", "muse-ember-1.1")) == (
+        ("muse-spark-1.3-contributor", "muse-spark-1.3-contributor"),
+        ("muse-ember-1.1", "muse-ember-1.1"), ("muse-wonder-1.0", "muse-wonder-1.0"))
 
 
 def test_model_label_writes_the_version_as_the_chat_menu_does() -> None:

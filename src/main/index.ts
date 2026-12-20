@@ -69,9 +69,12 @@ import { TerminalStorageOwnerService } from './terminalStorageOwner'
 import { FilePickerHostService } from './filePicker'
 import { CredentialPromptOverlay } from './webCredentials/credentialPromptOverlay'
 import {
+  credentialAddPresenceStrings,
+  credentialEditPresenceStrings,
   credentialPresenceStrings,
   credentialPromptStrings,
   credentialRemovePresenceStrings,
+  credentialRiskPresenceStrings,
   type CredentialPresenceStrings,
 } from './webCredentials/credentialPromptStrings'
 import { registerWebCredentialSettingsIpc } from './webCredentials/webCredentialSettingsIpc'
@@ -6359,7 +6362,7 @@ ipcMain.handle('legal:open', async (_event, route: unknown) => {
   }
 })
 
-// "Manage on teams.navide.dev": the same handoff as navide://org/login. The
+// The organisation site's Manage button: the same handoff as navide://org/login. The
 // renderer names nothing; the address and the secrets stay in main.
 ipcMain.handle('org:open-site', async (event) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
@@ -6811,7 +6814,7 @@ app.on('open-file', (event, p) => {
 // created for it once startup has opened (or skipped) its own.
 let startupWindowsSettled = false
 // Signing in to the organisation site from the app (navide://org/login and
-// "Manage on teams.navide.dev"). The address can be overridden while the site is
+// its Manage button in Settings). The address can be overridden while the site is
 // not live yet; see orgHandoff.ts.
 const orgHandoff = createOrgHandoff({
   assertion: (challenge) => frontendPluginManager.requestCloudOrgAssertion(challenge),
@@ -6973,6 +6976,21 @@ app.whenReady().then(async () => {
     store: webCredentialStore,
     isAppWindow: (event) => isAppWindowSender(event),
     provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
+    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
+    proveAdd: () => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale())),
+    proveEdit: (origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin)),
+    prompt: (event, request) => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? credentialWindow(null)
+      if (!win) return { done: Promise.resolve(null), close: () => undefined }
+      return credentialPromptOverlay.open({
+        window: win,
+        origin: request.mode === 'edit' ? request.origin : '',
+        canSave: true,
+        dark: currentUiTheme() !== 'light',
+        strings: credentialPromptStrings(currentUiLocale()),
+        ...request,
+      })
+    },
     log: logMain,
   })
   // Settings → App Lock, plus the lock screens themselves (see app-lock-ipc.ts).

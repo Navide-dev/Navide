@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ORG_SITE_DEFAULT, createOrgHandoff, resolveOrgSite } from './orgHandoff'
+import { ORG_SITE_URL } from '../shared/accountSite'
 
 // Fake values are assembled at runtime; nothing here is a real credential.
 const FAKE_ASSERTION = ['nvsa1', 'test', 'only'].join('.')
@@ -12,8 +13,13 @@ type Handler = (req: IncomingMessage, body: string, res: ServerResponse) => void
 
 describe('resolveOrgSite', () => {
   it('defaults to the public site and accepts https or loopback http', () => {
+    expect(ORG_SITE_DEFAULT).toBe('https://cloud.navide.dev/teams')
+    expect(ORG_SITE_DEFAULT).toBe(ORG_SITE_URL)
     expect(resolveOrgSite(undefined)).toBe(ORG_SITE_DEFAULT)
-    expect(resolveOrgSite('https://staging.example.test/x')).toBe('https://staging.example.test')
+    // The site may live under a path; a trailing slash, query or fragment is dropped.
+    expect(resolveOrgSite('https://staging.example.test/x')).toBe('https://staging.example.test/x')
+    expect(resolveOrgSite('https://staging.example.test/x/?a=1#b')).toBe('https://staging.example.test/x')
+    expect(resolveOrgSite('https://staging.example.test/')).toBe('https://staging.example.test')
     expect(resolveOrgSite('http://127.0.0.1:9999')).toBe('http://127.0.0.1:9999')
     expect(resolveOrgSite('http://example.test')).toBeNull()
     expect(resolveOrgSite('https://u:p@example.test')).toBeNull()
@@ -85,6 +91,14 @@ describe('createOrgHandoff', () => {
       expect(line).not.toContain(sent.code_verifier)
     }
     expect(opened[0]).not.toContain('?')
+  })
+
+  it('keeps the site path for the exchange and the handoff page', async () => {
+    const base = `${site}/teams`
+    const { h, opened } = handoff({ siteUrl: () => base })
+    expect(await h.open()).toEqual({ ok: true })
+    expect(requests[0].url).toBe('/teams/api/auth/app-exchange')
+    expect(opened).toEqual([`${base}/auth/handoff#t=${FAKE_TICKET}`])
   })
 
   it('carries a site-relative return path and refuses any other', async () => {

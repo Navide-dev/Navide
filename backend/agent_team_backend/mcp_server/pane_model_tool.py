@@ -225,7 +225,8 @@ def pane_model_info(pane_id: str) -> dict[str, Any]:
     """A pane's model as Navide knows it: its CLI, the model and effort it was
     opened or switched on, the efforts its CLI takes, and `known`, the models
     this workspace's panes of the same CLI used (most recent first), and
-    `running`, the model a claude pane last answered on. {} for a
+    `running`, the model a claude pane last answered on, and `offered`, the
+    models the CLI itself lists (VendorSpec.list_models; blocking). {} for a
     pane that is gone. Shared by the chat /model menu and the window's model
     chip (pane_model_ws)."""
     from agent_team_backend import agent_messaging, app
@@ -251,4 +252,5 @@ def pane_model_info(pane_id: str) -> dict[str, Any]:
         "efforts": list(spec.known_efforts) if spec and spec.supports_effort else [],
         "known": known,
         "running": running_model(pane.pane_id) if pane.agent_key == "claude" else "",
+        "offered": list(spec.list_models()) if spec and spec.list_models else [],
     }

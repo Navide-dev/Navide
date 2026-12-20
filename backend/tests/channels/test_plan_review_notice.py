@@ -57,16 +57,19 @@ async def test_the_opening_panes_direct_chat_counts(env: Env, monkeypatch, tmp_p
     assert env.tg.sent[-1][0].chat_id == "7"
 
 
-async def test_without_a_bound_direct_chat_the_main_bots_latest_one_hears(env: Env, monkeypatch, tmp_path) -> None:
+async def test_without_a_bound_direct_chat_no_chat_hears(env: Env, monkeypatch, tmp_path) -> None:
+    """Only a chat related to the pane (2026-12-17: a plan of a pane no chat was bound
+    to reached another project's chat): never the main bot's latest direct chat."""
     files = _pdfs(env, monkeypatch, tmp_path)
     bot = mgr_mod._bot_key(env.tg)  # noqa: SLF001
     env.store.remember_chat("telegram", bot, "7", "me", "direct", False, 1, "7")
     env.store.remember_chat("telegram", bot, "8", "bob", "direct", False, 9, "8")
     env.store.add_allow("telegram", "8", "bob", 1)
     env.store.remember_chat("telegram", bot, "-100", "team", "group", True, 20)
+    before = len(env.tg.sent)
     assert await env.m.notify_plan_in_review("pane-x", title="Beta", summary="", html=b"<h1>Beta</h1>",
-                                             stem="beta") == 1
-    assert env.tg.sent[-1][0].chat_id == "8" and [f[0] for f in files] == ["8"]
+                                             stem="beta") == 0
+    assert env.tg.sent[before:] == [] and files == []
 
 
 async def test_a_failed_pdf_still_sends_the_notice(env: Env, monkeypatch) -> None:
@@ -82,20 +85,10 @@ async def test_a_failed_pdf_still_sends_the_notice(env: Env, monkeypatch) -> Non
         yield SimpleNamespace(path=None, size=0, failure="timeout", pages=0, preview=None)
 
     monkeypatch.setattr(mgr_mod.pdf, "converted", converted)
-    assert await env.m.notify_plan_in_review("", title="Beta", summary="s", html=b"<h1>Beta</h1>", stem="b") == 1
+    env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    assert await env.m.notify_plan_in_review("pane-dm", title="Beta", summary="s", html=b"<h1>Beta</h1>",
+                                             stem="b") == 1
     assert "Beta" in env.tg.sent[-1][1]
-
-
-async def test_the_latest_direct_chat_must_still_be_allowed(env: Env, monkeypatch, tmp_path) -> None:
-    files = _pdfs(env, monkeypatch, tmp_path)
-    bot = mgr_mod._bot_key(env.tg)  # noqa: SLF001
-    env.store.remember_chat("telegram", bot, "7", "me", "direct", False, 1, "7")
-    # Wrote last, but is not (or no longer) on the allowlist: it hears nothing.
-    env.store.remember_chat("telegram", bot, "9", "stranger", "direct", False, 30, "9")
-    assert await env.m.notify_plan_in_review("pane-x", title="Beta", summary="", html=b"<h1>Beta</h1>",
-                                             stem="beta") == 1
-    assert env.tg.sent[-1][0].chat_id == "7" and [f[0] for f in files] == ["7"]
-    assert all(loc.chat_id != "9" for loc, _ in env.tg.sent)
 
 
 async def test_the_plan_is_redacted_before_it_becomes_a_pdf(env: Env, monkeypatch, tmp_path) -> None:
@@ -119,22 +112,10 @@ async def test_the_plan_is_redacted_before_it_becomes_a_pdf(env: Env, monkeypatc
 
     monkeypatch.setattr(mgr_mod.pdf, "converted", converted)
     env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 1, "7")  # noqa: SLF001
-    await env.m.notify_plan_in_review("", title="Beta", summary="", stem="beta",
+    env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    await env.m.notify_plan_in_review("pane-dm", title="Beta", summary="", stem="beta",
                                       html=f"<h1>Beta</h1><p>key {secret}</p>".encode())
     assert seen and secret.encode() not in seen[0] and b"<h1>Beta</h1>" in seen[0]
-
-
-async def test_a_discord_direct_chat_is_checked_by_who_it_is_with(env: Env, monkeypatch, tmp_path) -> None:
-    # A Discord direct chat's id is a channel's, not the person's: the allowlist is checked
-    # against the sender the chat was seen with.
-    assert (await env.m.configure("discord", {}, {"token": "dc"}))["ok"]
-    env.store.add_allow("discord", "u42", "me", 1)
-    await env.inbound("hello", platform="discord", sender="u42", chat="dm-channel-9", thread="", direct=True)
-    dc = env.adapters["discord"]
-    before = len(dc.sent)
-    assert await env.m.notify_plan_in_review("pane-x", title="Beta", summary="", html=b"<h1>Beta</h1>",
-                                             stem="beta") == 1
-    assert dc.sent[-1][0].chat_id == "dm-channel-9" and len(dc.sent) > before
 
 
 async def test_a_direct_chat_whose_sender_is_unknown_hears_nothing(env: Env, monkeypatch, tmp_path) -> None:

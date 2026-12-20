@@ -45,3 +45,17 @@
     SetSilent silent
   ${endIf}
 !macroend
+
+; A per-machine installation of the arm64 app must go to Program Files, not
+; Program Files (x86): see installerArm64PerMachine.nsh. customWelcomePage is
+; the first hook the installer (not the uninstaller) inserts after
+; multiUser.nsh and before anything inserts setInstallModePerAllUsers; it adds
+; no page. An installer with the x64 app is left as electron-builder makes it.
+!define NAVIDE_INSTALLER_NSH_DIR "${__FILEDIR__}"
+!macro customWelcomePage
+  !ifdef APP_ARM64
+    !ifndef APP_64
+      !include "${NAVIDE_INSTALLER_NSH_DIR}\installerArm64PerMachine.nsh"
+    !endif
+  !endif
+!macroend

@@ -104,7 +104,8 @@ def test_migration_moves_every_login_into_its_own_home_without_a_new_sign_in(lay
     assert live.is_symlink() and live.resolve() == own.resolve()
     assert vault.account_home_secret_path("codex", b).read_text() == _codex_auth("b")
     assert vault.account_home_secret_path("codex", DEFAULT).read_text() == _codex_auth("d")
-    assert oct(vault.account_home_path("codex", b).stat().st_mode & 0o777) == oct(0o700)
+    if sys.platform != "win32":  # NTFS has no POSIX mode bits
+        assert oct(vault.account_home_path("codex", b).stat().st_mode & 0o777) == oct(0o700)
     # Reads come from the homes now; the vault keeps no copy of its own.
     assert vault.read_slot("codex", b).secret == _codex_auth("b")
     assert vault.identity("codex", b) == {"email": "b@example.test", "signedIn": True}
@@ -469,7 +470,7 @@ def test_kimi_usage_points_the_reader_at_the_account_home(layout, monkeypatch: p
 
     monkeypatch.setattr(usage_service, "fetch_kimi", fake_fetch)
     asyncio.run(usage_service._fetch_account_home("kimi", Path("/acct"), Path("/home")))
-    assert seen[0]["KIMI_CODE_HOME"] == "/acct"
+    assert seen[0]["KIMI_CODE_HOME"] == str(Path("/acct"))
 
 
 def test_kimi_panes_run_on_their_accounts_home(layout) -> None:

@@ -248,6 +248,10 @@
    "đăng nhập một trang web bằng thông tin đăng nhập đã lưu",
    "đăng nhập {n} trang web bằng thông tin đăng nhập đã lưu"
   ],
+  "plugin.web_credential_use_high": [
+   "đăng nhập một trang web bằng thông tin đăng nhập đã lưu",
+   "đăng nhập {n} trang web bằng thông tin đăng nhập đã lưu"
+  ],
   "plugin.web_credential_enter": [
    "nhờ bạn nhập thông tin đăng nhập của một trang web trên máy tính",
    "nhờ bạn nhập thông tin đăng nhập của {n} trang web trên máy tính"
@@ -650,6 +654,7 @@
   "plugin.web_port": "Đã cho phép plugin thao tác trang web",
   "plugin.browser_write": "Đã cho phép agent dùng công cụ thao tác trang web",
   "plugin.web_credential_use": "Đã điền thông tin đăng nhập đã lưu vào trang web",
+  "plugin.web_credential_use_high": "Đã điền thông tin đăng nhập đã lưu vào trang web",
   "plugin.web_credential_enter": "Hãy nhập thông tin đăng nhập trong cửa sổ trên máy tính",
   "plugin.git_account_add": "Đã cho phép plugin thêm tài khoản Git",
   "plugin.git_account_bind": "Đã cho phép plugin gắn tài khoản Git",
@@ -689,6 +694,7 @@
   "account.sign_in": "Cho phép sẽ mở một pane đăng nhập trên máy tính; bạn hoàn tất đăng nhập trong trình duyệt của nó.",
   "plugin.browser_write": "Agent tự yêu cầu việc này, không phải bạn. Công cụ này thao tác trang web (nhấp, gõ, gửi). Sau khi cho phép, phiên bản này sẽ không hỏi lại trong workspace này; bạn sẽ được hỏi lại sau khi cập nhật hoặc khi có quyền mới. Bạn có thể thu hồi trong Cài đặt.",
   "plugin.web_credential_use": "Agent tự yêu cầu việc này. Sau khi cho phép, thông tin đăng nhập bạn đã lưu trên máy tính này sẽ được điền vào trang web này; mật khẩu không bao giờ hiện ở đây.",
+  "plugin.web_credential_use_high": "Agent tự yêu cầu việc này. Sau khi cho phép, thông tin đăng nhập bạn đã lưu trên máy tính này sẽ được điền vào trang web này; mật khẩu không bao giờ hiện ở đây. Đây là lần đăng nhập có rủi ro cao: khi xác nhận sẽ cần Touch ID hoặc mật khẩu hệ thống.",
   "plugin.web_credential_enter": "Hãy nhập thông tin đăng nhập trong cửa sổ trên máy tính; không thể gõ ở đây. Thực hiện nghĩa là bạn sẽ nhập ở đó; Không sẽ đóng cửa sổ đó.",
   "plugin.web_port": "Câu trả lời của bạn được ghi nhớ và sẽ không hỏi lại; bạn có thể đổi trong Cài đặt.",
   "plugin.backend_run": "Khi bạn từ chối, phiên bản này sẽ không hỏi lại; bạn có thể cho phép trong Cài đặt.",
@@ -1272,6 +1278,11 @@
  "_FAILURE_CODES": {
   "PLUGIN_UPDATE_REQUIRED": "plugin Navide Plans cần được cập nhật. Hãy cập nhật trong trang Plugin Navide rồi thử lại",
   "PLUGIN_TOOL_UNAVAILABLE": "plugin Navide Plans đang tắt. Hãy bật trong trang Plugin Navide rồi thử lại"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "Thông báo điền thông tin đăng nhập — Rủi ro cao",
+  "line": "Pane “{pane}” muốn điền {username} vào {label} (rủi ro cao).",
+  "confirm": "Hãy xác nhận trên máy tính bằng Touch ID hoặc mật khẩu hệ thống."
  },
  "settings_registry": {
   "NAMES": {

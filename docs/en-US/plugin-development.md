@@ -510,7 +510,7 @@ The archive is a ZIP with `manifest.json` at its root; its format is
 (`resources/official-registry-root.pem`), and only that exact URL (scheme,
 host, and the `/registry` path; a trailing slash is ignored) carries Official
 Registry authority. The website hosts, `https://marketplace.navide.dev` and
-`https://developers.navide.dev`, serve no API and carry no Registry authority.
+`https://cloud.navide.dev`, serve no API and carry no Registry authority.
 Development builds default to a local self-hosted Registry
 at `http://localhost:8787`. `AGENT_TEAM_MARKETPLACE_URL` overrides either
 default, and plaintext HTTP is rejected outside loopback in production builds.

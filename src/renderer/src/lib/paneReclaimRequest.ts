@@ -35,6 +35,7 @@ const REASONS: Record<ReclaimRefusal, string> = {
   'no-resume-id': 'its conversation has no session id to resume from, so this would be a permanent close',
   rebuilding: 'it is being rebuilt',
   'loop-active': 'a loop is running in it',
+  ended: 'its CLI failed to start or has exited; rebuild it with cli_rebuild_pane',
   preparing: 'it is still starting up',
   injecting: 'its role or task is still being injected',
   'spawn-report-pending': 'it still owes its parent a spawn report',

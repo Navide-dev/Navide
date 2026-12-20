@@ -9,13 +9,28 @@ import { recordDiagnostic } from './uiDiagnostics'
 
 export const TOAST_ERROR_CODE = 'toast.error'
 
+let toastPane: string | undefined
+
+/** Shows a pane's error toast (``show`` calls the toast), naming the pane to the ledger,
+ *  so its chat notice goes only to chats related to that pane. The toast's listener runs
+ *  inside the toast call, so the name is never carried past it. */
+export function toastForPane(paneId: string, show: () => void): void {
+  toastPane = paneId
+  try {
+    show()
+  } finally {
+    toastPane = undefined
+  }
+}
+
 export function reportErrorToasts(): void {
   setErrorToastListener((message, title, report) => {
     recordDiagnostic({
       level: 'error',
       code: TOAST_ERROR_CODE,
       message: title ? `${title}: ${message}` : message,
-      ...(report ? { reportKey: report.key, locale: String(i18n.global.locale.value) } : {})
+      ...(report ? { reportKey: report.key, locale: String(i18n.global.locale.value) } : {}),
+      ...(toastPane ? { paneId: toastPane } : {})
     })
   })
 }

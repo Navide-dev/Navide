@@ -207,6 +207,11 @@ def _collect_manual_logs(
     Every candidate is resolved and asserted to stay inside the workspace's
     ``.agent-team/manual/`` dir before it is returned, so callers can unlink
     what they get without re-checking.
+
+    A log a live pane is still appending to is left out: unlinking it sends
+    the PTY's ongoing writes to a deleted inode and the transcript is lost.
+    The entry is still deleted; the file becomes an orphan the storage page
+    offers once the pane is gone.
     """
     names: set[str] = set()
     for entry in entries:
@@ -229,6 +234,13 @@ def _collect_manual_logs(
         log.warning("cannot list manual logs under %s: %s", root, err)
         return []
 
+    # Local import: storage_service imports this module. Only the live-PTY set
+    # decides here, not storage_service's 15-minute mtime window too: that
+    # window is there for a scan of files nobody named, while this deletes the
+    # logs of entries the user picked, and a pane closed a minute ago is done.
+    from .storage_service import _live_log_targets
+
+    _, live_paths = _live_log_targets()
     found: list[tuple[Path, int]] = []
     for day_dir in day_dirs:
         try:
@@ -247,6 +259,9 @@ def _collect_manual_logs(
                 resolved.relative_to(root)
             except ValueError:
                 log.warning("refusing to delete log outside %s: %s", root, resolved)
+                continue
+            if resolved in live_paths:
+                log.info("keeping manual log a live pane is writing: %s", resolved)
                 continue
             try:
                 size = dir_entry.stat(follow_symlinks=False).st_size

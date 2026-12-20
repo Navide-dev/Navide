@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import shlex
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,8 @@ SLOT = "acct-1"
 
 
 def _fake_secret(tag: str) -> str:
-    # Multi-line on purpose: codex's auth.json is pretty-printed.
+    # Multi-line on purpose: codex's auth.json is pretty-printed. Fixture
+    # files are written with newline="" so Windows keeps these exact bytes.
     return json.dumps({"tokens": {"access": "fake-" + tag + "-a", "refresh": "fake-" + tag + "-r"}}, indent=2)
 
 
@@ -251,7 +253,7 @@ def test_secret_store_only_in_the_packaged_app(tmp_path: Path, monkeypatch, env,
     vault = CredentialVault(root=tmp_path / "root", real_home=tmp_path / "home", trash=trash)
     legacy = _slot_file(vault)
     legacy.parent.mkdir(parents=True)
-    legacy.write_text(_fake_secret("old"), encoding="utf-8")
+    legacy.write_text(_fake_secret("old"), encoding="utf-8", newline="")
 
     assert (vault.migrate_slot_files_to_secret_store() == 1) is expected
     vault.write_slot("codex", "other", LiveCredentials(secret=_fake_secret("n")))
@@ -270,7 +272,7 @@ def test_mac_read_falls_back_to_legacy_file(tmp_path: Path) -> None:
     legacy = _slot_file(vault)
     legacy.parent.mkdir(parents=True)
     secret = _fake_secret("legacy")
-    legacy.write_text(secret, encoding="utf-8")
+    legacy.write_text(secret, encoding="utf-8", newline="")
 
     assert vault.read_slot("codex", SLOT).secret == secret
     assert sec.items == {}  # a read never migrates
@@ -280,7 +282,7 @@ def test_mac_write_replaces_legacy_file_and_trashes_it(tmp_path: Path) -> None:
     vault, sec, trash = _mac(tmp_path)
     legacy = _slot_file(vault)
     legacy.parent.mkdir(parents=True)
-    legacy.write_text(_fake_secret("old"), encoding="utf-8")
+    legacy.write_text(_fake_secret("old"), encoding="utf-8", newline="")
 
     new = _fake_secret("new")
     vault.write_slot("codex", SLOT, LiveCredentials(secret=new))
@@ -334,10 +336,10 @@ def test_migration_moves_verifies_trashes_and_is_idempotent(tmp_path: Path) -> N
         path = vault.slot_dir(agent_key, SLOT) / name
         path.parent.mkdir(parents=True)
         files[agent_key] = (path, _fake_secret(agent_key))
-        path.write_text(files[agent_key][1], encoding="utf-8")
+        path.write_text(files[agent_key][1], encoding="utf-8", newline="")
     archived = vault.slot_dir("codex", "gone.deleted-1") / "auth.json"
     archived.parent.mkdir(parents=True)
-    archived.write_text(_fake_secret("gone"), encoding="utf-8")
+    archived.write_text(_fake_secret("gone"), encoding="utf-8", newline="")
 
     assert vault.migrate_slot_files_to_secret_store() == 3
 
@@ -358,7 +360,7 @@ def test_migration_resumes_after_an_interrupted_run(tmp_path: Path) -> None:
     path = _slot_file(vault)
     path.parent.mkdir(parents=True)
     secret = _fake_secret("half")
-    path.write_text(secret, encoding="utf-8")
+    path.write_text(secret, encoding="utf-8", newline="")
     # Interrupted after the Keychain write, before the file went to the Trash.
     sec.items["Navide CLI account codex-" + SLOT] = "navide-b64:" + base64.b64encode(secret.encode()).decode()
 
@@ -371,7 +373,7 @@ def test_migration_keeps_a_file_it_cannot_verify(tmp_path: Path) -> None:
     vault, sec, trash = _mac(tmp_path)
     path = _slot_file(vault)
     path.parent.mkdir(parents=True)
-    path.write_text(_fake_secret("a"), encoding="utf-8")
+    path.write_text(_fake_secret("a"), encoding="utf-8", newline="")
 
     # The store write fails: the file stays where it is.
     sec.fail_writes = True
@@ -391,7 +393,7 @@ def test_migration_skips_claude_and_api_key_markers(tmp_path: Path) -> None:
     vault, sec, trash = _mac(tmp_path)
     claude_file = vault.slot_dir("claude", SLOT) / ".credentials.json"
     claude_file.parent.mkdir(parents=True)
-    claude_file.write_text(_fake_secret("c"), encoding="utf-8")
+    claude_file.write_text(_fake_secret("c"), encoding="utf-8", newline="")
     assert vault.migrate_slot_files_to_secret_store() == 0
     assert claude_file.exists()
 
@@ -400,7 +402,7 @@ async def test_migrate_slot_secrets_runs_under_the_switch_locks(tmp_path: Path) 
     vault, sec, trash = _mac(tmp_path)
     path = _slot_file(vault)
     path.parent.mkdir(parents=True)
-    path.write_text(_fake_secret("a"), encoding="utf-8")
+    path.write_text(_fake_secret("a"), encoding="utf-8", newline="")
     await vault.migrate_slot_secrets()
     assert trash.trashed == [path]
 
@@ -427,7 +429,8 @@ def test_linux_without_secret_service_writes_0600_and_flags_the_notice(tmp_path:
     vault.write_slot("codex", SLOT, LiveCredentials(secret=secret))
     path = _slot_file(vault)
     assert path.exists()
-    assert path.stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # NTFS has no POSIX mode bits
+        assert path.stat().st_mode & 0o777 == 0o600
     assert vault.read_slot("codex", SLOT).secret == secret
     assert vault.slot_secrets_in_plain_file() is True
     assert vault.migrate_slot_files_to_secret_store() == 0
@@ -455,7 +458,7 @@ def test_read_and_discard_slot_document_reach_both_places(tmp_path: Path) -> Non
     # ... or still a file, named explicitly once the vendor stops declaring one.
     legacy = vault.slot_dir("qwen", "s2") / "credential.json"
     legacy.parent.mkdir(parents=True)
-    legacy.write_text(_fake_secret("q2"), encoding="utf-8")
+    legacy.write_text(_fake_secret("q2"), encoding="utf-8", newline="")
     assert vault.read_slot_document("qwen", "s2", "credential.json") == _fake_secret("q2")
 
     assert vault.discard_slot_document("qwen", "s1", "credential.json") is True
@@ -485,7 +488,7 @@ async def test_migrate_slot_secrets_counts_trashed_files(tmp_path: Path) -> None
     assert await vault.migrate_slot_secrets() == 0
     path = _slot_file(vault)
     path.parent.mkdir(parents=True)
-    path.write_text(_fake_secret("a"), encoding="utf-8")
+    path.write_text(_fake_secret("a"), encoding="utf-8", newline="")
     assert await vault.migrate_slot_secrets() == 1
     assert await vault.migrate_slot_secrets() == 0
 

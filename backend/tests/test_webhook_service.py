@@ -195,7 +195,8 @@ class TestAccept:
         assert [e["payload"] for e in events] == [{"id": env.trigger["id"], "name": "CI", "count": 100}]
         assert events[0]["type"] == "webhook.trigger_paused"
         assert owner == [{"trigger_id": env.trigger["id"], "name": "CI", "kind": env.trigger["kind"], "count": 100,
-                          "weak_key": False}]
+                          "weak_key": False,
+                          "workspace": env.trigger["workspace"]}]
         # Already off: a second report changes nothing and tells no one again.
         await env.service.pause_for_burst(env.trigger["id"], 100)
         assert len(events) == 1

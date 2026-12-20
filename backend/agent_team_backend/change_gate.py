@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from . import user_commands
-from .change_gate_text import IRREVERSIBLE_DELETES, STILL_WORKING
+from .change_gate_text import IRREVERSIBLE_DELETES, NOTICE_ONLY_KINDS, STILL_WORKING
 
 log = logging.getLogger(__name__)
 
@@ -71,7 +71,8 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            "developer.apply",
                            # A site sign-in with a saved credential, and the
                            # computer's dialog asking for one: never in a group.
-                           "plugin.web_credential_use", "plugin.web_credential_enter"})
+                           "plugin.web_credential_use", "plugin.web_credential_enter",
+                           "plugin.web_credential_use_high"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds that lower a protection under Guard's master switch, as switching
@@ -81,6 +82,16 @@ BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel
 #: out; a source that is no chat app (the paired Navide app, once it has
 #: one) is not refused here.
 WINDOW_ONLY_KINDS = frozenset({"plugin.network_off", "webhook.unattended_on"})
+# NOTICE_ONLY_KINDS (change_gate_text): a high-risk saved sign-in is
+# answered on the main window's card alone, where the Host then asks for
+# Touch ID or the system password. Its chat card is a notice: no buttons are
+# made for it, and decide_by_button refuses it whatever token comes.
+#: Kinds a paired phone may one day approve with its own Face ID. No such
+#: path exists yet, so today only the main window decides them. When the
+#: paired Navide app gets one, its approval is accepted for these kinds only,
+#: next to decide_by_button (never through a chat button), and only with the
+#: phone's own biometric proof.
+PHONE_BIOMETRIC_KINDS = frozenset({"plugin.web_credential_use_high"})
 #: The receipt sources that are chat apps.
 CHAT_SOURCES = frozenset({"telegram", "discord", "slack"})
 WINDOW_ONLY_REFUSAL = ("this lowers a protection under Guard, which is changed only on this computer: an "
@@ -351,7 +362,7 @@ post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awai
 #: async (payload) -> None: tell the window an instruction was carried out.
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
-#: chat asked for (the pane's own, a parent's, else the main bot's latest).
+#: chat asked for (the pane's own or one above's; none: the window only).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
 #: async (request_public) -> None, each time a request the window shows is
 #: filed or settled, beside announce_request: the paired phones' cards
@@ -897,7 +908,9 @@ async def _post_card(rec: _Request) -> None:
     its turn came sends nothing."""
     if rec.status != "pending":
         return
-    rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
+    # A notice-only card gets no buttons: nothing in the chat answers it.
+    rec.button_tokens = {} if rec.kind in NOTICE_ONLY_KINDS else {
+        secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
     try:
         shown = await post_request_to_chat(rec.chat_ref, {**rec.public(), "buttons": dict(rec.button_tokens)})
     except Exception as err:  # noqa: BLE001 — the window still has it
@@ -976,6 +989,9 @@ async def decide_by_button(token: str, presser_is_allowed: bool, *,
         return {"ok": False, "error_code": "not-allowed", "error": "only people on the allowlist can answer this"}
     for rec in requests.pending():
         decision = rec.button_tokens.get(token)
+        if decision is not None and rec.kind in NOTICE_ONLY_KINDS:
+            return {"ok": False, "error_code": "window-only",
+                    "error": "this is confirmed on the computer, not in a chat"}
         if decision is not None:
             if not (rec.chat_ref and pressed_in and same_chat(rec.chat_ref, pressed_in)):
                 return {"ok": False, "error_code": "wrong-chat", "error": "this card is not in this chat"}

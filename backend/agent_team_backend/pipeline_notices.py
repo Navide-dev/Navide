@@ -2,8 +2,9 @@
 finished, stopped, failed. Each card carries the button the window offers for it.
 
 Where it goes: the chats bound to the pane that started the run through
-pipeline_start, when there is one and it has a bound chat; otherwise the main
-bot's direct chats (a run started in the window, or by a pane without a chat).
+pipeline_start, when there is one and it has a bound chat; otherwise the direct
+chats bound to a pane of the run's workspace. None: only the window shows it,
+never the main bot's (2026-12-17: only a chat related to the run).
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ async def _send(workspace: str, text: str, buttons: list[tuple[str, str]] | None
         sent = await manager._notify_pane_chats(text, starter, "", "", buttons)
         if sent:
             return sent
-    return await manager._send_notice(manager._main_bot_chats(), text, buttons, "a pipeline notice")
+    return await manager._send_notice(manager._workspace_chats(workspace), text, buttons, "a pipeline notice")
 
 
 async def _lang() -> str:

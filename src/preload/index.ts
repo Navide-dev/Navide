@@ -1495,6 +1495,9 @@ contextBridge.exposeInMainWorld('agentTeam', {
   webCredentials: {
     list: () => ipcRenderer.invoke('web-credentials:list'),
     remove: (handle) => ipcRenderer.invoke('web-credentials:remove', handle),
+    setRisk: (handle, risk) => ipcRenderer.invoke('web-credentials:set-risk', handle, risk),
+    add: () => ipcRenderer.invoke('web-credentials:add'),
+    edit: (handle) => ipcRenderer.invoke('web-credentials:edit', handle),
   } satisfies WebCredentialSettingsApi,
   /** Settings → App Lock; main owns the lock state and the PIN. */
   appLock: {

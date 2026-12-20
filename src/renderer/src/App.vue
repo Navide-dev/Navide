@@ -264,7 +264,7 @@ import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/s
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
 import { recordDiagnostic, readDiagnostics, diagnosticsNextSeq, setDiagnosticSink, injectFailedMessage } from './lib/uiDiagnostics'
-import { reportErrorToasts } from './lib/errorToastLedger'
+import { reportErrorToasts, toastForPane } from './lib/errorToastLedger'
 import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnostics'
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
@@ -466,6 +466,7 @@ import {
   hasAwaitingPattern,
   holdOutlivedBox,
   isToolResultHook,
+  isInformationalNotice,
   matchAwaitingInput,
   notificationEndsAwaiting,
   notificationMeansAwaiting,
@@ -935,7 +936,9 @@ async function checkOnboarding(): Promise<void> {
       if (!entry.candidates.some((candidate) => candidate.path === selectedPath)) {
         // Kept: an unmounted volume can bring the install back next launch.
         console.warn(`[onboarding] ${entry.agent_key} binary override ${selectedPath} not found; not migrated`)
-        notifyRestore.toast(i18n.global.t('cli-health.override-missing', notice), { type: 'error' })
+        notifyRestore.toast(i18n.global.t('cli-health.override-missing', notice), {
+          type: 'error', report: { key: 'cli-health.override-missing' }
+        })
         continue
       }
       let persisted: Awaited<ReturnType<typeof backend.send<{ ok: boolean; error?: string }>>>
@@ -8652,7 +8655,9 @@ onMounted(() => {
     notifyRestore.toast(plansBackendStoppedNotice(workspacePath), { type: 'error' })
   }) ?? null
   stopPluginBackendCrashLoop = window.agentTeam?.onPluginBackendCrashLoop?.(({ name }) => {
-    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), { type: 'error' })
+    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), {
+      type: 'error', report: { key: 'label.plugin-backend-crash-loop' }
+    })
   }) ?? null
   stopMiniIdeUnavailable = window.agentTeam?.onMiniIdeUnavailable?.((notice) => {
     miniIdeUnavailable.value = notice
@@ -12816,7 +12821,9 @@ function announceSwitchInterrupted(agentKey: string, paneId: string, previousPan
   const profileId = cliProfilesApi.defaultProfileId(agentKey)
   const account = accountLabel(cliProfilesApi, agentKey, profileId, i18n.global.t)
   markSwitchInterrupted(paneId, account)
-  notifyRestore.toast(i18n.global.t('cli-account.switch-interrupted', { pane: name, account }), { type: 'error' })
+  notifyRestore.toast(i18n.global.t('cli-account.switch-interrupted', { pane: name, account }), {
+    type: 'error', report: { key: 'cli-account.switch-interrupted' }
+  })
   pipelineLog(`⚠ account-switch restart interrupted a running turn in ${previousPaneId.slice(0, 8)} → ${paneId.slice(0, 8)}`)
   void sendQuiet('cli_profiles.switch_interrupted', {
     pane_id: paneId,
@@ -19477,7 +19484,9 @@ async function performRealizeRestoredPane(
     if (ghostConfirmed && !reconnectId) {
       wasDisconnected = supportsGhostReconnect(saved.agent)
       pipelineLog(`⚠ ${saved.agent}: previous conversation ${sessionId} not found at ${batch.workspacePath}; opened a fresh one`)
-      notifyRestore.toast(i18n.global.t('restore.session-not-found', { agent: saved.agent }), { type: 'error', duration: 8000 })
+      toastForPane(paneId, () => notifyRestore.toast(i18n.global.t('restore.session-not-found', { agent: saved.agent }), {
+        type: 'error', duration: 8000, report: { key: 'restore.session-not-found' }
+      }))
     }
     const isResume = !!resumeCmd
     const effectiveResumeId = reconnectId || sessionId
@@ -21232,7 +21241,9 @@ async function pauseStalledRun(step: string, why: string): Promise<void> {
   pipelineLog(`⏸ ${why} — no progress, pipeline paused`)
   const workspacePath = pipeline.workspacePath
   await onPipelineAbort('user', false)
-  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), { type: 'error' })
+  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), {
+    type: 'error', report: { key: 'pipelineErrors.run.stalled' }
+  })
   announcements.notePipelineStalled({ id, name, step })
   void sendQuiet('pipeline.stalled_notice', { name, step, workspace_path: workspacePath })
 }
@@ -22300,8 +22311,11 @@ backend.on('agent.activity', (raw) => {
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
     // read a finished pane as mid-turn and hold its queued messages. A tool
     // result (async hook) can land after Stop for the same effect, and only
-    // releases a permission hold below.
-    const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)
+    // releases a permission hold below. So can any other Notification that asks
+    // the user nothing (push_notification, agent_completed, ...): 12-17 one
+    // fired 0.23 s after Stop and held a finished pane mid-turn for 30 minutes.
+    const work = !replayed && ev.notification_type !== 'idle_prompt'
+      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)
     if (work) {
       // First activity after the last turn end = this turn's start. The quota
       // failover's settle needs it: a turn that began under the old account and
@@ -22805,6 +22819,7 @@ backend.on(DISK_LOW_EVENT, (raw) => {
     duration: 0,
     title: notice.title,
     key: notice.key,
+    report: notice.report,
     action: {
       label: i18n.global.t('resource.disk-low-settings'),
       run: () => {
@@ -22955,7 +22970,7 @@ backend.on('mcp.never_connected', (raw) => {
   const title = i18n.global.t('pane.terminal.mcp-never-connected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-never-connected-body', { name })
   showMcpToast(notifyRestore, paneId, title, body,
-    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } }, 'pane.terminal.mcp-never-connected-title')
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -22971,7 +22986,7 @@ backend.on('mcp.disconnected', (raw) => {
   const title = i18n.global.t('pane.terminal.mcp-disconnected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-disconnected-body', { name })
   showMcpToast(notifyRestore, paneId, title, body,
-    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } }, 'pane.terminal.mcp-disconnected-title')
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
