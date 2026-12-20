@@ -99,6 +99,24 @@ async def test_a_tombstone_from_an_unknown_device_asks_instead_of_deleting(tmp_p
     assert [c["itemId"] for c in b.store.conflicts("prompts")] == ["x"]
 
 
+async def test_a_record_from_a_device_with_no_pin_is_of_unknown_origin(tmp_path, account_key):
+    server = FakeServer()
+    b = Device(tmp_path, server, "dev-b")
+    b.engine._signing_key_for = lambda _d: ""
+    raw = {"itemId": "x", "deviceId": "dev-stranger", "updatedAt": "2030-01-01T00:00:00+00:00",
+           "deleted": 0, "body": "b", "sig": "anything"}
+    assert b.engine._origin(raw, scope="prompts", item_id="x") == sync_engine._ORIGIN_UNKNOWN
+
+
+async def test_no_key_never_counts_as_a_valid_signature(tmp_path, account_key):
+    server = FakeServer()
+    b = Device(tmp_path, server, "dev-b")
+    b.engine._signing_key_for = lambda _d: ""
+    raw = {"itemId": "x", "deviceId": "dev-stranger", "sig": "anything"}
+    assert b.engine._origin_ok(raw, scope="prompts", item_id="x") is False
+    assert b.engine._origin_ok(raw, scope="prompts", item_id="x", key="") is False
+
+
 async def test_a_live_record_from_an_unknown_device_is_still_taken(tmp_path, account_key):
     # Its body opened under the account key, which only the account's own
     # devices hold: that is the proof of origin a missing pin cannot give.
