@@ -54,6 +54,9 @@ NAVIDE_DEV_WEB=1 NAVIDE_DEV_WEB_DIR=<scratch>/devweb \
   `security` comes first on PATH, and sandbox-exec denies `/usr/bin/security`,
   so keychain reads fail by design. Log lines such as `keychain read failed
   ... Operation not permitted` are expected.
+  `/bin/ps` is setuid, which a sandboxed process cannot exec, so the profile
+  lets that one path run unsandboxed; without it the backend cannot see
+  processes and idle reclaim refuses every pane.
 - The backend dies with the server.
 - The log prints a one-time login URL:
   `[navide-dev-web] one-time login: http://127.0.0.1:5274/__navide_dev_web/login?code=…`.
