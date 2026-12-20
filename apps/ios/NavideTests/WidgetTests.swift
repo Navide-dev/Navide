@@ -45,6 +45,16 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(url.absoluteString, "navide://pane/dev-1%00my%20ws%00%E6%96%87%E4%BB%B6%2Fa.b~_-")
     }
 
+    func testThePaneRouteMatchesTheComputersLiteral() throws {
+        // The test vector shared with the computer and Android.
+        let key = "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35\u{0}/Users/dev/專案 A/Agent-Team\u{0}開發指揮"
+        let route = "navide://pane/3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35%00%2FUsers%2Fdev%2F%E5%B0%88%E6%A1%88%20A%2FAgent-Team%00%E9%96%8B%E7%99%BC%E6%8C%87%E6%8F%AE"
+        XCTAssertEqual(try XCTUnwrap(WidgetLink.url(paneKey: key)).absoluteString, route)
+        XCTAssertEqual(WidgetLink.paneKey(from: try XCTUnwrap(URL(string: route))), key)
+        // Lowercase hex decodes the same.
+        XCTAssertEqual(WidgetLink.paneKey(from: try XCTUnwrap(URL(string: route.replacingOccurrences(of: "%E5%B0", with: "%e5%b0")))), key)
+    }
+
     func testMalformedPaneRoutesAreRefused() {
         let over = "navide://pane/d%00w%00" + String(repeating: "a", count: 1020)
         for bad in [
