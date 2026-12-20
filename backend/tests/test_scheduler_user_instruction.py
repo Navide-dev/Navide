@@ -331,6 +331,7 @@ async def test_a_settled_request_can_still_be_read_after_it_leaves_memory(env, m
     assert [i["id"] for i in status["items"]] == [env.ids[0]]
     stranger = await mcp._change_tools.change_request_status(rid, pane("peer-1"))
     assert stranger["ok"] is False and stranger["error_code"] == "unknown-request"
+    assert "restart" not in stranger["error"] and "not one you made" in stranger["error"]
 
 
 async def test_an_expired_request_reads_expired_after_it_leaves_memory(env, monkeypatch) -> None:

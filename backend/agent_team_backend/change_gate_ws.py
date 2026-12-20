@@ -39,8 +39,15 @@ def install() -> None:
         manager = channels.get_manager()
         return await manager.find_change_chat(actor, prefer) if manager is not None else None
 
+    async def requester(pane_id: str, text: str) -> None:
+        from .commander_swap import _host_ctx
+        from .mcp_server import server as core
+
+        await core.cli_send("", text, _host_ctx(), pane_id=pane_id)
+
     change_gate.notify_window = window
     change_gate.find_user_chat = user_chat
+    change_gate.notify_requester = requester
 
 
 def _every_language(word: Any) -> dict[str, Any]:

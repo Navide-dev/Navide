@@ -730,3 +730,23 @@ def test_a_setting_set_to_a_list_still_gets_its_summary(lang: str) -> None:
     assert change_gate_text.summary_text(payload, lang)
     assert change_gate_text.discloses("agentTeam.someList", ["a", "b"]) is False
     assert change_gate_text.discloses("agentTeam.someMap", {"a": 1}) is False
+
+
+async def test_the_pane_that_asked_is_told_when_its_request_expires(gate, monkeypatch) -> None:
+    import asyncio
+
+    told: list[tuple[str, str]] = []
+
+    async def tell(pane_id: str, text: str) -> None:
+        told.append((pane_id, text))
+
+    monkeypatch.setattr(change_gate, "REQUEST_TTL_S", 0.05)
+    change_gate.notify_requester = tell
+    lapsing = await change_gate.run(_actor("p-1", gate["ws"]), "plan.approve", "x", [{"id": "plan"}],
+                                    gate["ws"], "", _applier([]))
+    decided = await change_gate.run(_actor("p-2", gate["ws"]), "plan.approve", "y", [{"id": "plan"}],
+                                    gate["ws"], "", _applier([]))
+    await change_gate.decide(decided["request_id"], False)
+    await asyncio.sleep(0.3)
+    assert [p for p, _ in told] == ["p-1"]
+    assert lapsing["request_id"] in told[0][1] and "expired" in told[0][1]

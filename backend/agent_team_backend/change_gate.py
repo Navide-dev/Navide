@@ -383,6 +383,9 @@ post_request_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[bool 
 post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awaitable[None]] | None = None
 #: async (payload) -> None: tell the window an instruction was carried out.
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+#: async (pane_id, text) -> None: tells the pane that filed a request that it
+#: expired unanswered (it would otherwise only learn by asking).
+notify_requester: Callable[[str, str], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
 #: chat asked for (the pane's own or one above's; none: the window only).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
@@ -1078,12 +1081,29 @@ async def _expire_at(rec: _Request) -> None:
     try:
         await asyncio.sleep(max(0.0, rec.expires_at - time.time()) + 0.01)
         requests.get(rec.request_id)
+        if rec.status == "expired":
+            await _tell_expired(rec)
     finally:
         _expiry_timers.pop(rec.request_id, None)
 
 
+async def _tell_expired(rec: _Request) -> None:
+    pane_id = str(rec.actor.get("pane_id") or "") if rec.actor.get("kind") == "pane" else ""
+    if not pane_id or not rec.window or notify_requester is None:
+        return
+    minutes = max(1, round((rec.expires_at - rec.created_at) / 60))
+    text = (f"Your change request {rec.request_id} ({rec.kind}: {rec.summary[:120]}) expired: nobody "
+            f"answered it within {minutes} min, so nothing was changed. change_request_status reports it "
+            "as expired; ask again if it is still needed.")
+    try:
+        await notify_requester(pane_id, text)
+    except Exception as err:  # noqa: BLE001 — the request stays expired either way
+        log.warning("change_gate: could not tell %s that request %s expired: %s", pane_id, rec.request_id, err)
+
+
 def _reset_for_test() -> None:
     global announce_request, post_request_to_chat, post_summary_to_chat, notify_window, find_user_chat
+    global notify_requester
     for task in [*_expiry_timers.values(), *_card_sends.values()]:
         task.cancel()
     _expiry_timers.clear()
@@ -1096,3 +1116,4 @@ def _reset_for_test() -> None:
             entry["task"].cancel()
     _pending_summaries.clear()
     announce_request = post_request_to_chat = post_summary_to_chat = notify_window = find_user_chat = None
+    notify_requester = None
