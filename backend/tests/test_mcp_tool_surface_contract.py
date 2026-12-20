@@ -89,6 +89,7 @@ MCP_TOOLS = [
     "devices_unpair",
     "evolve_report",
     "evolve_retro",
+    "group_brief",
     "group_chat_create",
     "group_chat_delete",
     "group_chat_members",

@@ -307,10 +307,10 @@ DEVELOPER_BACKEND_CORE_TOOLS = frozenset({"plugins_developer_backend_call"})
 SET_MODEL_CORE_TOOLS = frozenset({"cli_set_model"})
 #: The commander tools (0.2.51, commander_tools.py), registered after it.
 COMMANDER_CORE_TOOLS = frozenset({"commander_list", "commander_get", "commander_tree", "commander_memory_append"})
-#: The group chat tools (0.2.52, group_chat_tools.py), registered after them.
+#: The group chat tools (0.2.52, group_chat_tools.py; group_brief 0.2.59), registered after them.
 GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "group_pass", "group_summary",
                                    "group_moderate_start", "group_moderate_next", "group_moderate_converge",
-                                   "group_moderate_end", "group_intervene"})
+                                   "group_moderate_end", "group_intervene", "group_brief"})
 #: Ask several (0.2.52, arena_tools.py), registered after the group chat tools.
 ARENA_CORE_TOOLS = frozenset({"cli_multi_ask"})
 #: The settings tools (0.2.54, settings_tools.py), registered after cli_multi_ask.

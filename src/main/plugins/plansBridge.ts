@@ -76,6 +76,10 @@ export const BACKEND_BRIDGE_PORTS = [
   // batch of actions on the desktop card and read the answer, when the
   // manifest declares `agentConfirm`. Plans never declares it.
   'agent-confirm',
+  // Third-party package backends only (0.2.59): the package's own group chats
+  // (every groupChat method but open), when the manifest declares `groupChat`.
+  // Plans never declares it.
+  'group-chat',
   // Third-party package backends only (C2, API 1.5.0): HTTP(S) and outbound
   // WebSocket to the declared hosts, when the manifest declares
   // `permissions.network.backend`. Plans never declares it.
@@ -300,6 +304,10 @@ const PORT_OPERATIONS: PortOperation = {
   secrets: ['set', 'get', 'delete', 'list'],
   'agent-notify': ['send'],
   'agent-confirm': ['request', 'status'],
+  'group-chat': [
+    'create', 'get', 'set_members', 'delete', 'set_private_brief', 'read', 'say',
+    'moderate_start', 'moderate_next', 'moderate_converge', 'moderate_end', 'intervene', 'summary',
+  ],
   network: ['fetch', 'websocket_open', 'websocket_send', 'websocket_close'],
 }
 
@@ -990,6 +998,8 @@ export function createPlansBridgeDispatcher(ports: PlansCorePorts): BackendBridg
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no agent-notify port.')
         case 'agent-confirm':
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no agent-confirm port.')
+        case 'group-chat':
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no group-chat port.')
         case 'network':
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no network port.')
       }

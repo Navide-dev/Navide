@@ -228,6 +228,10 @@
    "把文字发送到分格",
    "把文字发送到{n}个分格"
   ],
+  "plugin.open_panes": [
+   "开分格",
+   "开{n}个分格"
+  ],
   "plugin.action_confirm": [
    "执行一批操作",
    "执行{n}批操作"
@@ -669,6 +673,7 @@
   "plugin.share_chat": "已允许插件把链接发到聊天",
   "plugin.keybindings": "已允许插件新增快捷键",
   "plugin.send_to_pane": "已允许插件把文字发送到分格",
+  "plugin.open_panes": "已允许插件开分格",
   "plugin.action_confirm": "已确认插件要执行的操作",
   "setting.set": "已修改设置",
   "pairing.remove": "即将从允许名单移除",
@@ -1187,12 +1192,13 @@
   "pluginCalls": "调用这些 Navide 插件：{plugins}",
   "api": "让其他 Navide 插件调用它的 {count} 个方法",
   "pipelineNodes": "新增 {count} 个 pipeline 步骤；由 agent、计划任务或 webhook 启动的 pipeline 也会执行这些步骤",
-  "aiCli": "启动 AI CLI 会话并读取其输出",
+  "aiCli": "启动 AI CLI 会话并读取其输出；可以打开和关闭 AI 分格，并交给它们任务",
   "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身份（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面里正在运行的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
   "agents": "可看到这个项目里的 agent 分格、哪个分格开了哪个、消息的送达记录（不含内容）与 session 列表（不含对话内容）",
   "agentMessages": "可读取这个项目里 agent 之间消息的完整正文，正文可能包含代码、文件内容或机密信息",
   "agentNotify": "在你于设置中开启后，可以通知这个项目的 agent 分格；通知只是数据，不会被当作指令",
   "agentConfirm": "可以在电脑上请你确认它要执行的操作",
+  "groupChat": "可以创建群组对话并担任主持人：读取这些群组里的完整对话、替成员安排发言顺序、把说明和提醒发送给群组里的 AI。只能操作它自己创建的群组。",
   "gitAccounts": "在你逐一允许每个账号后，可以用你在 Navide 保存的 Git 账号推送与拉取；请求由 Navide 代发，看不到 token",
   "share": "可以通过你的 Navide Cloud 账号发布这个项目的计划文件，并把链接发到你的聊天；每次发布前 Navide 都会先问你，并显示凭据扫描的结果",
   "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息发送到你绑定的 agent 分格，也会读到这些分格回复的内容。这些聊天里由它判断是谁在发言，所以权限请求不能在这些聊天里批准。bot 的 token 会发送到：{hosts}",

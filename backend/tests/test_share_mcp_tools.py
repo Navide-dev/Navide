@@ -102,7 +102,7 @@ COMMANDER_TOOLS = ["commander_list", "commander_get", "commander_tree", "command
 #: Registered after them: 0.2.52's group chat tools (mcp_server/group_chat_tools.py).
 GROUP_CHAT_TOOLS = ["group_list", "group_read", "group_say", "group_pass", "group_summary",
                     "group_moderate_start", "group_moderate_next", "group_moderate_converge",
-                    "group_moderate_end", "group_intervene"]
+                    "group_moderate_end", "group_intervene", "group_brief"]
 #: Registered after them: 0.2.52's Ask several (mcp_server/arena_tools.py).
 ARENA_TOOLS = ["cli_multi_ask"]
 #: Registered after it: 0.2.54's settings tools (mcp_server/settings_tools.py).

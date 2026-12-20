@@ -828,3 +828,323 @@ async def test_a_round_limit_still_converges_when_set(engine, fake):
         await settle()
     assert engine.store.active_segment(cid).state == "closing"
     assert any("已進行 2 輪" in x.text for x in engine.store.messages(cid) if x.kind == "moderation")
+
+
+# ── 0.2.59: private briefs, the user in the order, notes in a segment, plugin commanders ──
+
+
+async def test_a_brief_reaches_only_its_member(engine, fake):
+    cid = led(engine)
+    with pytest.raises(GroupChatInvalid):
+        await engine.set_brief(cid, "p2", "gamma", "not the commander")
+    assert await engine.set_brief(cid, "p1", "gamma", "你扮演反方，SECRET-ROLE") == "p3"
+    await engine.post_user(cid, "大家早")
+    await settle()
+    assert "只有你看得到的說明：\n你扮演反方，SECRET-ROLE" in fake.to("p3")[0]
+    assert "SECRET-ROLE" not in fake.to("p2")[0] and "SECRET-ROLE" not in fake.to("p1")[0]
+    # It sits after the rules and before the conversation.
+    packet = fake.to("p3")[0]
+    assert packet.index("group_say") < packet.index("只有你看得到的說明") < packet.index("新訊息：")
+    # Not in the thread, the window's events or the view.
+    assert not any("SECRET-ROLE" in m.text for m in engine.store.messages(cid))
+    assert not any("SECRET-ROLE" in repr(e) for e in fake.events)
+    view = await engine.view(cid)
+    assert "SECRET-ROLE" not in repr(view)
+    assert {m["pane_id"]: m["has_brief"] for m in view["members"]} == {"p1": False, "p2": False, "p3": True}
+
+
+async def test_a_brief_is_carried_whole_in_a_turn_packet(engine, fake):
+    cid = led(engine)
+    long_brief = "人格設定" + "字" * 3_000 + "END-OF-BRIEF"
+    await engine.set_brief(cid, "p1", "beta", long_brief)
+    await engine.start_segment(cid, "p1", topic="誰接 U2", order=["beta", "gamma"], reason="r")
+    await settle()
+    turn = fake.to("p2")[0]
+    assert "END-OF-BRIEF" in turn and "主題：誰接 U2" in turn and "本段發言：" in turn
+    assert turn.index("只有你看得到的說明") < turn.index("主題：")
+    await engine.say(cid, "p2", "我接")
+    await settle()
+    assert "END-OF-BRIEF" not in fake.to("p3")[0]
+
+
+async def test_a_brief_follows_a_rebuilt_member_and_goes_when_it_leaves(engine, fake):
+    cid = led(engine)
+    await engine.set_brief(cid, "p1", "beta", "beta brief")
+    await engine.set_brief(cid, "p1", "gamma", "gamma brief")
+    fake.aliases["p2"] = "p2b"
+    fake.panes["p2b"] = {"name": "beta", "online": True, "agent_key": "claude"}
+    await engine.members(cid)
+    assert engine.store.brief(cid, "p2b") == "beta brief" and engine.store.brief(cid, "p2") == ""
+    engine.store.remove_member(cid, "p3")
+    assert engine.store.brief(cid, "p3") == ""
+    await engine.set_brief(cid, "p1", "p2b", "")
+    assert engine.store.briefed(cid) == set()
+
+
+async def test_the_user_takes_a_turn_in_the_order(engine, fake):
+    cid = led(engine, max_rounds=0)
+    seg = await engine.start_segment(cid, "p1", topic="t", order=["user", "beta"], reason="r")
+    await settle()
+    # The user's turn: nothing goes to a pane, and it waits.
+    assert fake.sent == [] and seg.order == ["user", "p2"]
+    assert any(e["type"] == "group_chat.changed" and e["chat"]["segment"]["turn"] == 0 for e in fake.events)
+    fake.now += 10 * QUIET_AFTER_S
+    await engine.tick()
+    assert engine.store.active_segment(cid).turn == 0 and fake.sent == []
+    msg = await engine.post_user(cid, "我先說：做後端")
+    await settle()
+    assert msg.segment_id == seg.id
+    assert engine.store.active_segment(cid).turn == 1
+    assert "使用者：我先說：做後端" in fake.to("p2")[0]
+    assert "順序 使用者 → beta" in fake.to("p2")[0]
+
+
+async def test_the_user_can_pass_and_a_round_of_passes_converges(engine, fake):
+    cid = led(engine, max_rounds=0)
+    await engine.start_segment(cid, "p1", topic="t", order=["使用者", "beta"], reason="r")
+    await settle()
+    with pytest.raises(GroupChatInvalid):
+        await engine.pass_(cid, "p2")  # not beta's turn
+    await engine.user_pass(cid)
+    await settle()
+    assert engine.store.active_segment(cid).turn == 1
+    with pytest.raises(GroupChatInvalid):
+        await engine.user_pass(cid)  # beta's turn now
+    await engine.pass_(cid, "p2")
+    await settle()
+    assert engine.store.active_segment(cid).state == "closing"
+    assert any("整輪都沒有新內容" in x.text for x in engine.store.messages(cid) if x.kind == "moderation")
+
+
+async def test_the_user_off_turn_still_reaches_the_commander_only(engine, fake):
+    cid = led(engine)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "user"], reason="r")
+    await settle()
+    fake.sent.clear()
+    msg = await engine.post_user(cid, "插一句")
+    await settle()
+    assert [p for p, _ in fake.sent] == ["p1"] and msg.segment_id == ""
+    assert engine.store.active_segment(cid).turn == 0
+
+
+async def test_the_order_keeps_the_user_when_members_change(engine, fake):
+    cid = led(engine)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "user", "gamma"], reason="r")
+    await settle()
+    engine.store.remove_member(cid, "p3")
+    await engine.say(cid, "p2", "我先")
+    await settle()
+    seg = engine.store.active_segment(cid)
+    assert seg.order == ["p2", "user"] and seg.turn == 1
+
+
+async def test_a_note_in_a_segment_reaches_the_speaker_and_its_later_turns(engine, fake):
+    cid = led(engine, max_rounds=0)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    await settle()
+    await engine.say(cid, "p2", "first")
+    await settle()
+    fake.sent.clear()
+    # gamma has the floor and is busy with its turn: it gets the note with its next turn.
+    msg, delivered = await engine.intervene_detail(cid, "p1", "請精簡", "太長")
+    assert msg.to_pane == "p3" and msg.segment_id and delivered == []
+    # A note to someone not busy goes at once.
+    msg2, delivered2 = await engine.intervene_detail(cid, "p1", "下一輪請先講風險", "提醒", to="beta")
+    assert msg2.to_pane == "p2" and delivered2 == ["p2"]
+    assert "主持人提醒：🎙 指揮：下一輪請先講風險" in fake.to("p2")[0]
+    await engine.say(cid, "p3", "second")
+    await settle()
+    beta_turn = fake.to("p2")[-1]
+    assert "主持人提醒：🎙 指揮：下一輪請先講風險" in beta_turn and "請精簡" not in beta_turn
+    await engine.say(cid, "p2", "third")
+    await settle()
+    gamma_turn = fake.to("p3")[-1]
+    assert "主持人提醒：🎙 指揮：請精簡｜理由：太長" in gamma_turn and "先講風險" not in gamma_turn
+
+
+async def test_a_note_on_the_users_turn_is_only_recorded(engine, fake):
+    cid = led(engine)
+    await engine.start_segment(cid, "p1", topic="t", order=["user", "beta"], reason="r")
+    await settle()
+    msg, delivered = await engine.intervene_detail(cid, "p1", "請使用者先講", "r")
+    await settle()
+    assert delivered == [] and fake.sent == [] and msg.to_pane == "user"
+    with pytest.raises(GroupChatInvalid):
+        await engine.intervene(cid, "p1", "x", "y", to="nobody")
+
+
+async def test_a_note_outside_a_segment_to_one_member(engine, fake):
+    cid = led(engine)
+    msg, delivered = await engine.intervene_detail(cid, "p1", "請你先暫停", "r", to="gamma")
+    await settle()
+    assert delivered == ["p3"] and [p for p, _ in fake.sent] == ["p3"] and msg.to_pane == "p3"
+    await free_all(engine, cid)
+    await engine.post_user(cid, "next")
+    await settle()
+    beta = fake.to("p2")[-1]
+    assert "next" in beta and "請你先暫停" not in beta
+
+
+# plugin commander
+
+
+PLUGIN_WS = "/work/alpha"
+
+
+def plugin_led(engine: GroupChatEngine, fake: Fake, *, online: bool = True) -> tuple[str, list[tuple[str, str, dict]]]:
+    events: list[tuple[str, str, dict]] = []
+    state = {"online": online, "workspace": PLUGIN_WS}
+    engine.plugin_events = lambda plugin, name, payload: events.append((plugin, name, payload))
+    engine.plugin_online = lambda plugin, ws: plugin == "acme.rehearsal" and state["online"] and ws == state["workspace"]
+    fake.plugin_state = state
+    cid = engine.store.create(name="team", members=["p1", "p2", "p3"], workspace=PLUGIN_WS, commander_kind="plugin",
+                              commander_ref="acme.rehearsal", owner_plugin="acme.rehearsal", now=1_000_000).id
+    return cid, events
+
+
+PLUGIN = "plugin:acme.rehearsal"
+
+
+async def test_a_plugin_commander_hears_events_not_packets(engine, fake):
+    cid, events = plugin_led(engine, fake)
+    created = await engine.create_for_plugin("acme.other", name="mine", members=["p1"])
+    assert created.owner_plugin == "acme.other" and created.commander_kind == "plugin"
+    view = await engine.view(cid)
+    assert view["commander_plugin"] == "acme.rehearsal" and view["commander_online"] is True
+    with pytest.raises(GroupChatInvalid):
+        await engine.start_segment(cid, "p1", topic="t", order=["beta"], reason="r")
+    seg = await engine.start_segment(cid, PLUGIN, topic="t", order=["beta", "user"], reason="r")
+    await settle()
+    turns = [p for _, name, p in events if name == "groupChat.turn"]
+    assert turns[0] == {"chatId": cid, "segmentId": seg.id, "speaker": "p2", "round": 1, "turn": 0}
+    fake.sent.clear()
+    events.clear()
+    # The user off-turn: an event for the plugin, nothing for any pane.
+    off = await engine.post_user(cid, "插一句 secret text")
+    await settle()
+    assert fake.sent == []
+    (message,) = [p for _, name, p in events if name == "groupChat.message"]
+    assert message == {"chatId": cid, "seq": off.seq, "kind": "message", "senderType": "user", "sender": "user"}
+    assert "secret text" not in repr(events)
+    await engine.say(cid, "p2", "我的看法")
+    await settle()
+    assert [p["speaker"] for _, name, p in events if name == "groupChat.turn"] == ["user"]
+    await engine.post_user(cid, "我的回合")
+    await settle()
+    notes = [m for m in engine.store.messages(cid) if m.kind == "moderation"]
+    assert notes[0].sender == PLUGIN
+
+
+async def test_a_plugin_commander_is_asked_for_the_conclusion_by_event(engine, fake):
+    cid, events = plugin_led(engine, fake)
+    seg = await engine.start_segment(cid, PLUGIN, topic="t", order=["beta"], reason="r", max_rounds=1)
+    await settle()
+    await engine.say(cid, "p2", "我的看法")
+    await settle()
+    assert engine.store.active_segment(cid).state == "closing"
+    asked = [p for _, name, p in events if name == "groupChat.conclusionRequested"]
+    assert asked == [{"chatId": cid, "segmentId": seg.id, "reason": "maxRounds"}]
+    assert not any("主持段收斂" in t for _, t in fake.sent)
+    await engine.end_segment(cid, PLUGIN, "beta 接", "完成")
+    ended = [p for _, name, p in events if name == "groupChat.segmentEnded"]
+    assert ended == [{"chatId": cid, "segmentId": seg.id, "reason": "plugin"}]
+    msg, _ = await engine.intervene_detail(cid, PLUGIN, "請精簡", "r")
+    assert msg.sender == PLUGIN
+
+
+async def test_an_absent_plugin_commander_never_stalls_the_turns(engine, fake):
+    cid, events = plugin_led(engine, fake, online=False)
+    await engine.tick()
+    seg = await engine.start_segment(cid, PLUGIN, topic="t", order=["beta", "user", "gamma"], reason="r",
+                                     max_rounds=1)
+    await settle()
+    view = await engine.view(cid)
+    assert view["commander_kind"] == "plugin" and view["commander_online"] is False
+    await engine.tick()
+    assert engine.store.active_segment(cid).state == "active"  # not paused
+    await engine.say(cid, "p2", "b")
+    await engine.post_user(cid, "u")
+    await engine.say(cid, "p3", "g")
+    await settle()
+    # Needs a conclusion: waits in closing, no request, no "commander offline" lines.
+    assert engine.store.active_segment(cid).state == "closing"
+    assert not any(name == "groupChat.conclusionRequested" for _, name, _ in events)
+    assert not any("指揮離線" in m.text for m in engine.store.messages(cid))
+    assert not any(e["type"] == "group_chat.commander_offline" for e in fake.events)
+    # The plugin comes back: asked then.
+    fake.plugin_state["online"] = True
+    await engine.tick()
+    assert [p["segmentId"] for _, name, p in events if name == "groupChat.conclusionRequested"] == [seg.id]
+
+
+async def test_a_plugin_open_in_another_workspace_does_not_moderate(engine, fake):
+    cid, events = plugin_led(engine, fake)
+    fake.plugin_state["workspace"] = "/work/other"
+    await engine.tick()
+    assert (await engine.view(cid))["commander_online"] is False
+    fake.plugin_state["workspace"] = PLUGIN_WS
+    await engine.tick()
+    assert (await engine.view(cid))["commander_online"] is True
+
+
+async def test_a_plugin_back_online_is_not_told_the_same_turn_twice(engine, fake):
+    cid, events = plugin_led(engine, fake)
+    await engine.tick()
+    seg = await engine.start_segment(cid, PLUGIN, topic="t", order=["user", "beta"], reason="r")
+    await settle()
+    fake.plugin_state["online"] = False
+    await engine.tick()
+    fake.plugin_state["online"] = True
+    await engine.tick()  # resumes the segment: the floor is handed out again
+    await settle()
+    turns = [p for _, name, p in events if name == "groupChat.turn"]
+    assert turns == [{"chatId": cid, "segmentId": seg.id, "speaker": "user", "round": 1, "turn": 0}]
+    await engine.post_user(cid, "我的回合")
+    await settle()
+    assert [p["speaker"] for _, name, p in events if name == "groupChat.turn"] == ["user", "p2"]
+
+
+async def test_the_user_can_end_a_segment_without_a_conclusion(engine, fake):
+    cid, events = plugin_led(engine, fake, online=False)
+    seg = await engine.start_segment(cid, PLUGIN, topic="t", order=["beta"], reason="r", max_rounds=1)
+    await settle()
+    await engine.say(cid, "p2", "b")
+    await settle()
+    assert engine.store.active_segment(cid).state == "closing"
+    await engine.end_segment_by_user(cid)
+    assert engine.store.active_segment(cid) is None
+    assert engine.store.segment(seg.id).state == "ended" and engine.store.segment(seg.id).conclusion == ""
+    assert [p for _, name, p in events if name == "groupChat.segmentEnded"] == [
+        {"chatId": cid, "segmentId": seg.id, "reason": "user"}]
+    with pytest.raises(GroupChatInvalid):
+        await engine.end_segment_by_user(cid)
+
+
+async def test_a_plugin_commander_says_and_writes_the_summary(engine, fake):
+    cid, _events = plugin_led(engine, fake)
+    with pytest.raises(GroupChatInvalid):
+        await engine.commander_say(cid, "p1", "not the commander")
+    with pytest.raises(GroupChatInvalid):
+        await engine.commander_say(cid, PLUGIN, "   ")
+    # Outside a segment it reaches the members as any message does.
+    msg = await engine.commander_say(cid, PLUGIN, "開場：今天排 U2", sender_name="Rehearsal")
+    await settle()
+    assert msg.sender == PLUGIN and msg.sender_name == "Rehearsal" and msg.segment_id == ""
+    assert any("開場：今天排 U2" in t for t in fake.to("p2"))
+    # During a segment it joins the segment and goes to no one now.
+    await free_all(engine, cid)
+    seg = await engine.start_segment(cid, PLUGIN, topic="t", order=["beta"], reason="r")
+    await settle()
+    sent = len(fake.sent)
+    inside = await engine.commander_say(cid, PLUGIN, "補充一點")
+    await settle()
+    assert inside.segment_id == seg.id and len(fake.sent) == sent
+    # The summary replaces the chat's summary up to the last message.
+    with pytest.raises(GroupChatInvalid):
+        await engine.commander_summary(cid, "p2", "x")
+    with pytest.raises(GroupChatInvalid):
+        await engine.commander_summary(cid, PLUGIN, " ")
+    summary = await engine.commander_summary(cid, PLUGIN, "結論：p2 接 U2")
+    chat_now = engine.store.get(cid)
+    assert summary.kind == "summary" and chat_now.summary == "結論：p2 接 U2"
+    assert chat_now.summary_seq >= inside.seq

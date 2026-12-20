@@ -460,3 +460,27 @@ async def test_moving_the_group_chat_tells_the_old_chat(genv):
     assert res["ok"]
     assert "team" in _topic_texts(genv)[-1]  # the old topic heard it is no longer connected
     assert any(loc.chat_id == "-400" and "team" in t for loc, t in genv.tg.sent)
+
+
+async def test_a_private_brief_is_never_mirrored(genv):
+    await _bind(genv, "full")
+    genv.eng.store.set_brief(genv.gid, "p2", "BRIEF-STAYS-HOME")
+    await genv.eng.post_user(genv.gid, "hello all")
+    await _settle(genv)
+    assert any("BRIEF-STAYS-HOME" in t for p, t in genv.gfake.sent if p == "p2")
+    await genv.eng.say(genv.gid, "p2", "beta answers")
+    await _settle(genv)
+    joined = "\n".join(_topic_texts(genv))
+    assert "beta answers" in joined and "BRIEF-STAYS-HOME" not in joined
+
+
+async def test_on_the_users_turn_the_chat_speaks_for_the_user(genv):
+    await _bind(genv)
+    genv.eng.store.update(genv.gid, {"commander_kind": "pane", "commander_ref": "p1"})
+    seg = await genv.eng.start_segment(genv.gid, "p1", topic="t", order=["user", "beta"], reason="r")
+    await _settle(genv)
+    await genv.inbound("我先講", chat=TOPIC[0], thread=TOPIC[1])
+    await _settle(genv)
+    said = [m for m in genv.eng.store.messages(genv.gid) if m.sender == USER_SENDER]
+    assert said and said[-1].segment_id == seg.id and said[-1].text.endswith("我先講")
+    assert genv.eng.store.active_segment(genv.gid).turn == 1

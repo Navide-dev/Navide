@@ -93,7 +93,7 @@ export const CORE_TOOL_NAMES = [
   'commander_create', 'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
   'credentials_findings', 'credentials_list', 'devices_block', 'devices_defer', 'devices_rebuild_trust', 'devices_unblock', 'devices_unpair',
   'evolve_report', 'evolve_retro',
-  'group_chat_create', 'group_chat_delete', 'group_chat_members', 'group_chat_update', 'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
+  'group_brief', 'group_chat_create', 'group_chat_delete', 'group_chat_members', 'group_chat_update', 'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
   'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary', 'guard_rules_change',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',

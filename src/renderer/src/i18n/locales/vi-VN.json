@@ -1652,6 +1652,7 @@
         "agentMessages": "Tin nhắn giữa các agent",
         "agentNotify": "Thông báo cho agent",
         "agentConfirm": "Xác nhận thao tác",
+        "groupChat": "Trò chuyện nhóm",
         "gitAccounts": "Tài khoản Git",
         "share": "Chia sẻ lên Navide Cloud",
         "secrets": "Bí mật của plugin Navide"
@@ -1994,6 +1995,7 @@
           "secrets": "lưu khóa API của riêng nó đã mã hóa trên thiết bị của bạn",
           "agentNotify": "gửi thông báo tới các khung agent, khi bạn cho phép",
           "gitAccounts": "dùng tài khoản Git bạn đã lưu thông qua Navide, không bao giờ thấy token",
+          "groupChat": "tạo và điều phối các cuộc trò chuyện nhóm của riêng nó",
           "share": "đăng tài liệu kế hoạch lên tài khoản Navide Cloud của bạn và luôn hỏi bạn trước"
         },
         "intro": {
@@ -2158,12 +2160,13 @@
         "cancel": "Hủy",
         "capability": {
           "fs": "Đọc và ghi tệp trong workspace của bạn.",
-          "aiCli": "Khởi chạy các CLI agent AI đã thiết lập trong Navide, gửi dữ liệu nhập và đọc mọi thứ chúng xuất ra; cũng có thể giữ AI CLI chạy nền sau khi đóng cửa sổ của nó. Cũng có thể giao một việc cho khung agent trong cửa sổ chính; Navide luôn hỏi bạn trước mỗi lần.",
+          "aiCli": "Khởi chạy các CLI agent AI đã thiết lập trong Navide, gửi dữ liệu nhập và đọc mọi thứ chúng xuất ra; cũng có thể giữ AI CLI chạy nền sau khi đóng cửa sổ của nó. Cũng có thể giao một việc cho khung agent trong cửa sổ chính; Navide luôn hỏi bạn trước mỗi lần. Cũng có thể mở, đóng khung AI và giao việc cho chúng; Navide hỏi bạn trước khi mở, và chỉ đóng được các khung do chính nó mở.",
           "web": "Có thể mở và duyệt bất kỳ trang web nào; thông tin đăng nhập trang web được giữ trên máy tính này; agent dùng thông tin đăng nhập của bạn trong plugin Navide này (chúng có thể thay bạn gửi yêu cầu trên các trang web) và có thể đọc mọi trang nó mở cùng trạng thái đăng nhập; sau khi bạn tiếp quản, các script agent đang chạy trong trang chỉ dừng khi bạn tải lại trang; khi bạn giao một trang cho agent, chính plugin Navide này cũng có thể chạy script trong trang đó và đọc nội dung cùng trạng thái đăng nhập; nó có thể mở nhiều trang web cùng lúc và mỗi trang đều dùng bộ nhớ.",
           "agents": "Xem các pane agent của bạn, pane nào đã mở pane nào và khi nào chúng nhắn tin cho nhau, nhưng không xem được nội dung tin nhắn.",
           "agentMessages": "Đọc toàn văn tin nhắn giữa các agent của bạn; nội dung có thể chứa mã, nội dung tệp hoặc bí mật.",
           "agentNotify": "Gửi thông báo tới các khung agent khi bạn cho phép; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn.",
           "gitAccounts": "Dùng tài khoản Git bạn đã lưu thông qua Navide sau khi bạn cho phép từng tài khoản; chỉ thấy tên, máy chủ, tên người dùng và bốn ký tự cuối, không bao giờ thấy token.",
+          "groupChat": "Tạo cuộc trò chuyện nhóm và điều phối chúng: đọc mọi điều được nói trong các cuộc trò chuyện đó, chọn ai nói tiếp theo, và gửi ghi chú, lời nhắc cho các AI trong đó. Chỉ những cuộc trò chuyện do nó tạo.",
           "share": "Đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng.",
           "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng.",
           "shell": "Chạy lệnh trên máy tính của bạn.",
@@ -12589,12 +12592,13 @@
       "pluginCalls": "Gọi các plugin Navide này: {plugins}",
       "api": "Cho phép các plugin Navide khác gọi {count} phương thức của nó",
       "pipelineNodes": "Thêm {count} bước pipeline; các pipeline do agent, lịch hẹn hoặc webhook khởi chạy cũng chạy chúng",
-      "aiCli": "Khởi chạy các session AI CLI và đọc đầu ra của chúng",
+      "aiCli": "Khởi chạy các session AI CLI và đọc đầu ra của chúng; có thể mở, đóng khung AI và giao việc cho chúng",
       "web": "Có thể mở và duyệt bất kỳ trang web nào; đăng nhập trang web được lưu trên máy tính này; agent dùng các lần đăng nhập của bạn trong plugin Navide này (agent có thể thay bạn gửi yêu cầu trên các trang web) và có thể đọc mọi trang nó mở cùng trạng thái đăng nhập; sau khi bạn giành quyền điều khiển, script của agent đang chạy trong trang chỉ dừng khi bạn tải lại trang; khi bạn giao một trang cho agent, chính plugin Navide này cũng có thể chạy script trong trang đó và đọc nội dung cùng trạng thái đăng nhập; nó có thể mở nhiều trang web cùng lúc, và mỗi trang đều tốn bộ nhớ.",
       "agents": "Xem các pane agent trong dự án này, pane nào đã mở pane nào, nhật ký gửi tin nhắn (không có nội dung) và danh sách phiên (không có nội dung hội thoại)",
       "agentMessages": "Đọc toàn văn tin nhắn giữa các agent trong dự án này; nội dung có thể chứa mã, nội dung tệp hoặc bí mật",
       "agentNotify": "Có thể gửi thông báo tới các khung agent của dự án này khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn",
       "agentConfirm": "Có thể nhờ bạn xác nhận các thao tác của nó trên máy tính này",
+      "groupChat": "Có thể tạo cuộc trò chuyện nhóm và điều phối chúng: đọc mọi điều được nói trong các cuộc trò chuyện đó, chọn ai nói tiếp theo, và gửi ghi chú, lời nhắc cho các AI trong đó. Chỉ những cuộc trò chuyện do nó tạo.",
       "gitAccounts": "Có thể push và pull bằng tài khoản Git bạn đã lưu trong Navide sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên không bao giờ thấy token",
       "share": "Có thể đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
       "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện vào các ô agent bạn liên kết và đọc những gì các ô đó trả lời. Plugin Navide này quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể phê duyệt yêu cầu quyền từ đó. Token của bot được gửi đến: {hosts}",
@@ -14161,19 +14165,27 @@
       "conclusion": "Kết luận",
       "save-plan": "Lưu thành plan",
       "saved": "Đã lưu thành plan: {path} (mở trong khung Plan)",
-      "round-open": "Vòng {round}"
+      "round-open": "Vòng {round}",
+      "your-turn": "Đến lượt bạn",
+      "skip": "Bỏ qua",
+      "plugin-offline": "Plugin Navide điều phối chưa được mở",
+      "plugin-offline-hint": "Phần này đã xong, đang chờ plugin Navide điều phối viết kết luận.",
+      "open-plugin": "Mở plugin Navide",
+      "end": "Kết thúc phần này"
     },
     "panel": {
       "members": "{count} thành viên",
       "commander": "Người điều phối: {name}",
-      "close": "Đóng"
+      "close": "Đóng",
+      "moderated-by": "Do {name} điều phối"
     },
     "member": {
       "focus": "Chuyển đến khung này",
       "mention-only": "Chỉ nhận tin nhắc tên bằng {'@'}",
       "mode-all": "Mọi tin nhắn",
       "mode-mention": "Chỉ khi được {'@'}",
-      "used": "Đã dùng {tokens} token"
+      "used": "Đã dùng {tokens} token",
+      "brief": "Ghi chú riêng"
     },
     "settings": {
       "title": "Cài đặt cuộc trò chuyện",

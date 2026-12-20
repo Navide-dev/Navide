@@ -108,6 +108,7 @@ import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDi
 import { pluginUserConsentCard } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
 import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
+import { AiCliOpenedPanes, aiCliPanesKeptNotice } from './plugins/aiCliOpenAgents'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -1392,6 +1393,13 @@ async function preflightCandidateBackend(
 }
 
 const pluginCapabilityGrants = new PluginCapabilityGrantStore(pluginsRoot())
+// aiCli.openAgents: which panes each package opened, beside its grant. A
+// removed package's panes stay open, and the user is told on the desktop.
+frontendPluginManager.setAiCliOpenedPanes(new AiCliOpenedPanes(pluginsRoot()), ({ pluginName, count }) => {
+  if (!Notification.isSupported()) return
+  const { title, body } = aiCliPanesKeptNotice(pluginName, count, currentUiLocale())
+  new Notification({ title, body }).show()
+})
 const executionPolicySourceStore = new ExecutionPolicySourceStore(app.getPath('userData'))
 const pluginFactoryOptOuts = new PluginFactoryOptOutStore(pluginsRoot())
 // Installed before the first load: a package the user disabled is still
@@ -1527,6 +1535,7 @@ const thirdPartyBackends = new ThirdPartyBackendController({
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
   agentConfirmPort: () => frontendPluginManager.createThirdPartyAgentConfirmPort(),
+  groupChatPort: () => frontendPluginManager.createThirdPartyGroupChatPort(),
   webPort: () => frontendPluginManager.createPackageWebPort(),
   networkPort: () => frontendPluginManager.createThirdPartyNetworkPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),

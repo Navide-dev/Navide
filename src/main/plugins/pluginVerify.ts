@@ -39,6 +39,7 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
   'gitAccounts',
   'share',
   'agentConfirm',
+  'groupChat',
   'secrets',
   'shell',
   // Legacy v1 namespaces remain parseable only through the compatibility path.
@@ -52,7 +53,7 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
 
 /** Capabilities that grant filesystem / brokered process / shell reach and
  *  warrant a second confirmation before install. Mirror of the registry. */
-export const SENSITIVE_CAPABILITIES: readonly string[] = ['fs', 'aiCli', 'web', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share', 'shell', 'terminal']
+export const SENSITIVE_CAPABILITIES: readonly string[] = ['fs', 'aiCli', 'web', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share', 'groupChat', 'shell', 'terminal']
 
 export const TRUST_SIGNED = 'signed-verified'
 export const TRUST_UNSIGNED = 'unsigned'

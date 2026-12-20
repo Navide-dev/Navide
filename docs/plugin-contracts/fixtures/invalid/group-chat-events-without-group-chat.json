@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "apiVersion": "^1.6.0",
+  "id": "acme.rehearsal",
+  "name": "Rehearsal",
+  "version": "1.0.0",
+  "publisher": "acme",
+  "permissions": {
+    "system": [
+      "ui",
+      "agents"
+    ],
+    "agents": {
+      "events": [
+        "groupChat.turn"
+      ]
+    }
+  },
+  "marketplace": {
+    "description": "groupChat events without groupChat in system.",
+    "license": "MIT"
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "main",
+        "kind": "custom",
+        "location": "window",
+        "title": "Rehearsal",
+        "entry": "frontend/window/index.html"
+      }
+    ]
+  }
+}

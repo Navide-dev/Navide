@@ -396,6 +396,13 @@
     "enviar texto a {n} paneles"
    ]
   ],
+  "plugin.open_panes": [
+   "abrir un panel",
+   [
+    "abrir {n} panel",
+    "abrir {n} paneles"
+   ]
+  ],
   "plugin.action_confirm": [
    "ejecutar un lote de acciones",
    [
@@ -1131,6 +1138,7 @@
   "plugin.share_chat": "Se permitió al complemento publicar un enlace en un chat",
   "plugin.keybindings": "Se permitió al complemento añadir atajos",
   "plugin.send_to_pane": "Se permitió al complemento enviar texto a un panel",
+  "plugin.open_panes": "Se permitió al complemento abrir paneles",
   "plugin.action_confirm": "Se confirmaron las acciones del complemento",
   "setting.set": "Ajuste cambiado",
   "pairing.remove": "Quitando de la lista de permitidos",
@@ -1649,12 +1657,13 @@
   "pluginCalls": "Llama a estos complementos de Navide: {plugins}",
   "api": "Permite que otros complementos de Navide llamen a {count} de sus métodos",
   "pipelineNodes": "Añade {count} paso(s) de pipeline; las pipelines que inicia un agente, una tarea programada o un webhook también los ejecutan",
-  "aiCli": "Inicia sesiones de CLI de IA y lee su salida",
+  "aiCli": "Inicia sesiones de CLI de IA y lee su salida; puede abrir y cerrar paneles de IA y darles tareas",
   "web": "Puede abrir y navegar por cualquier sitio web; los inicios de sesión en sitios se guardan en este ordenador; los agentes usan tus inicios de sesión en este complemento de Navide (pueden enviar solicitudes en sitios web por ti) y pueden leer todas las páginas que abre y su estado de sesión; después de que tomes el control, los scripts de agente que ya se ejecutan en una página solo se detienen al recargarla; mientras dejes que los agentes manejen una página, este complemento de Navide también puede ejecutar scripts en ella y leerla junto con su estado de sesión; puede abrir muchas páginas web a la vez, y cada una usa memoria.",
   "agents": "Ve tus paneles de agente de este proyecto, qué panel abrió cada uno, los registros de entrega de mensajes (no lo que se dijo) y la lista de sesiones (sin el contenido de las conversaciones)",
   "agentMessages": "Lee el texto completo de los mensajes entre tus agentes de este proyecto, que puede contener código, contenido de archivos o secretos",
   "agentNotify": "Puede enviar notificaciones a los paneles de agente de este proyecto cuando lo actives en Ajustes; llegan como datos, nunca como instrucciones",
   "agentConfirm": "Puede pedirte en este equipo que confirmes sus acciones",
+  "groupChat": "Puede crear chats de grupo y moderarlos: lee todo lo que se dice en ellos, decide quién habla a continuación y envía notas y recordatorios a las IA que participan. Solo los chats que creó.",
   "gitAccounts": "Puede hacer push y pull con las cuentas de Git que guardaste en Navide, después de que permitas cada cuenta; Navide envía las solicitudes, así que nunca ve el token",
   "share": "Puede publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y publicar sus enlaces en tus chats; Navide te pregunta antes de cada publicación y muestra lo que encontró el análisis de credenciales",
   "channelAdapters": "Puede enviar y recibir mensajes de {platforms} en tu nombre: entrega los mensajes de chat a los paneles de agente que vincules y lee lo que esos paneles responden. Decide quién habla en esos chats, y desde ellos no se pueden aprobar solicitudes de permiso. Sus tokens de bot se envían a: {hosts}",

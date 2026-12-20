@@ -1652,6 +1652,7 @@
         "agentMessages": "Agent messages",
         "agentNotify": "Agent notifications",
         "agentConfirm": "Action confirmations",
+        "groupChat": "Group chats",
         "gitAccounts": "Git accounts",
         "share": "Share to Navide Cloud",
         "secrets": "Navide plugin secrets"
@@ -1994,6 +1995,7 @@
           "secrets": "keeps its own API keys encrypted on your device",
           "agentNotify": "sends notifications to your agent panes, once you allow it",
           "gitAccounts": "uses your saved Git accounts through Navide, never seeing the token",
+          "groupChat": "creates and moderates its own group chats",
           "share": "publishes plan documents to your Navide Cloud account, asking you each time"
         },
         "intro": {
@@ -2158,12 +2160,13 @@
         "cancel": "Cancel",
         "capability": {
           "fs": "Read and write files in your workspace.",
-          "aiCli": "Start the AI CLI agents set up in Navide, send them input and read everything they print. It can keep an AI CLI running in the background after its window closes. It can also hand a task to an agent pane in the main window; Navide asks you first, every time.",
+          "aiCli": "Start the AI CLI agents set up in Navide, send them input and read everything they print. It can keep an AI CLI running in the background after its window closes. It can also hand a task to an agent pane in the main window; Navide asks you first, every time. It can also open and close AI panes and give them tasks; Navide asks you before opening them, and it can close only the panes it opened.",
           "web": "Can open and browse any website; site sign-ins are kept on this computer; agents use your sign-ins in this Navide plugin (they can send requests on websites for you) and can read every page it opens and its sign-in state; after you take over, agent scripts already running in a page stop only when you reload it; while you let agents drive a page, this Navide plugin itself can also run scripts in it and read it and its sign-in state; it can open many web pages at once, and each one uses memory.",
           "agents": "See your agent panes, which pane opened which, and when they messaged each other — not what they said.",
           "agentMessages": "Read the full text of messages between your agents; it can contain code, file contents or secrets.",
           "agentNotify": "Send notifications to your agent panes once you allow it; they arrive as data, never as instructions.",
           "gitAccounts": "Use your saved Git accounts through Navide, after you allow each one; it sees the label, host, user name and last four characters, never the token.",
+          "groupChat": "Create group chats and moderate them: read everything said in those chats, set who speaks next, and send notes and reminders to the AIs in them. Only chats it created.",
           "share": "Publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish.",
           "secrets": "Keep its own API keys and tokens encrypted on this computer; Navide never uploads or shows them.",
           "shell": "Run commands on your computer.",
@@ -12589,12 +12592,13 @@
       "pluginCalls": "Calls these Navide plugins: {plugins}",
       "api": "Lets other Navide plugins call {count} of its methods",
       "pipelineNodes": "Adds {count} pipeline step(s); pipelines started by an agent, a schedule or a webhook run them too",
-      "aiCli": "Starts AI CLI sessions and reads their output",
+      "aiCli": "Starts AI CLI sessions and reads their output; can open and close AI panes and give them tasks",
       "web": "Can open and browse any website; site sign-ins are kept on this computer; agents use your sign-ins in this Navide plugin (they can send requests on websites for you) and can read every page it opens and its sign-in state; after you take over, agent scripts already running in a page stop only when you reload it; while you let agents drive a page, this Navide plugin itself can also run scripts in it and read it and its sign-in state; it can open many web pages at once, and each one uses memory.",
       "agents": "Sees your agent panes in this project, which pane opened which, message delivery records (not what was said) and the session list (no conversation content)",
       "agentMessages": "Reads the full text of messages between your agents in this project, which can contain code, file contents or secrets",
       "agentNotify": "Can send notifications to the agent panes of this project once you turn it on in Settings; they arrive as data, never as instructions",
       "agentConfirm": "Can ask you to confirm its actions on this computer",
+      "groupChat": "Can create group chats and moderate them: read everything said in those chats, set who speaks next, and send notes and reminders to the AIs in them. Only chats it created.",
       "gitAccounts": "Can push and pull with the Git accounts you saved in Navide, after you allow each account; Navide sends the requests, so it never sees the token",
       "share": "Can publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish and shows what its credential scan found",
       "channelAdapters": "Can send and receive {platforms} messages on your behalf: it delivers chat messages to the agent panes you bind and reads what those panes post back. It decides who is speaking in those chats, and permission requests cannot be approved from them. Its bot tokens are sent to: {hosts}",
@@ -14161,19 +14165,27 @@
       "conclusion": "Conclusion",
       "save-plan": "Save as plan",
       "saved": "Saved as plan: {path} (open it in the Plan view)",
-      "round-open": "Round {round}"
+      "round-open": "Round {round}",
+      "your-turn": "Your turn",
+      "skip": "Skip",
+      "plugin-offline": "The moderating Navide plugin isn't open",
+      "plugin-offline-hint": "This part is done and is waiting for the moderating Navide plugin to write the conclusion.",
+      "open-plugin": "Open Navide plugin",
+      "end": "End this part"
     },
     "panel": {
       "members": "{count} members",
       "commander": "Commander: {name}",
-      "close": "Close"
+      "close": "Close",
+      "moderated-by": "Moderated by {name}"
     },
     "member": {
       "focus": "Go to this pane",
       "mention-only": "Receives {'@'}-mentions only",
       "mode-all": "Every message",
       "mode-mention": "{'@'}-mentions only",
-      "used": "{tokens} tokens used"
+      "used": "{tokens} tokens used",
+      "brief": "Private note"
     },
     "settings": {
       "title": "Chat settings",

@@ -1652,6 +1652,7 @@
         "agentMessages": "agent 消息",
         "agentNotify": "Agent 通知",
         "agentConfirm": "操作确认",
+        "groupChat": "群组对话",
         "gitAccounts": "Git 账号",
         "share": "分享到 Navide Cloud",
         "secrets": "Navide 插件密钥"
@@ -1994,6 +1995,7 @@
           "secrets": "在你的设备上加密保存自己的 API 密钥",
           "agentNotify": "经你同意后通知你的代理分格",
           "gitAccounts": "通过 Navide 使用你保存的 Git 账号，看不到 token",
+          "groupChat": "创建并主持它自己的群组对话",
           "share": "会把计划文档发布到你的 Navide Cloud 账号，每次都会先问你"
         },
         "intro": {
@@ -2158,12 +2160,13 @@
         "cancel": "取消",
         "capability": {
           "fs": "读写工作区中的文件。",
-          "aiCli": "启动 Navide 中已设置的 AI CLI 代理、发送输入，并读取它们输出的所有内容；也可以让 AI CLI 在窗口关闭后继续在后台运行。还可以把工作交给主窗口中的代理窗格；每次都会先由 Navide 询问你。",
+          "aiCli": "启动 Navide 中已设置的 AI CLI 代理、发送输入，并读取它们输出的所有内容；也可以让 AI CLI 在窗口关闭后继续在后台运行。还可以把工作交给主窗口中的代理窗格；每次都会先由 Navide 询问你。也可以打开和关闭 AI 窗格，并交给它们任务；打开前 Navide 会先问你，而且只能关闭它自己打开的窗格。",
           "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身分（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面内已经在跑的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
           "agents": "查看你的 agent 分格、哪个分格打开了哪个，以及它们何时互发消息——但看不到消息内容。",
           "agentMessages": "读取 agent 之间消息的完整正文；正文可能包含代码、文件内容或机密信息。",
           "agentNotify": "在你允许后通知你的 agent 分格；通知是数据，不会当成指令。",
           "gitAccounts": "在你逐个允许后，通过 Navide 使用你保存的 Git 账号；只能看到名称、主机、用户名和末四位，看不到 token。",
+          "groupChat": "创建群组对话并担任主持人：读取这些群组里的完整对话、替成员安排发言顺序、把说明和提醒发送给群组里的 AI。只能操作它自己创建的群组。",
           "share": "通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你。",
           "secrets": "Navide 插件会在本机加密保存它自己的密钥与 token；Navide 不会上传、不会显示。",
           "shell": "在你的电脑上运行指令。",
@@ -12589,12 +12592,13 @@
       "pluginCalls": "调用这些 Navide 插件：{plugins}",
       "api": "让其他 Navide 插件调用它的 {count} 个方法",
       "pipelineNodes": "新增 {count} 个 pipeline 步骤；由 agent、定时任务或 webhook 启动的 pipeline 也会执行这些步骤",
-      "aiCli": "启动 AI CLI 工作阶段并读取其输出",
+      "aiCli": "启动 AI CLI 工作阶段并读取其输出；可以打开和关闭 AI 窗格，并交给它们任务",
       "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身分（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面内已经在跑的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
       "agents": "可查看此项目中的 agent 分格、哪个分格打开了哪个、消息的送达记录（不含内容）和 session 列表（不含对话内容）",
       "agentMessages": "可读取此项目中 agent 之间消息的完整正文，正文可能包含代码、文件内容或机密信息",
       "agentNotify": "在你于设置打开后，可以通知这个项目的 agent 分格；通知是数据，不会当成指令",
       "agentConfirm": "可以在电脑上请你确认它要执行的操作",
+      "groupChat": "可以创建群组对话并担任主持人：读取这些群组里的完整对话、替成员安排发言顺序、把说明和提醒发送给群组里的 AI。只能操作它自己创建的群组。",
       "gitAccounts": "在你逐个允许每个账号后，可以用你在 Navide 保存的 Git 账号推送和拉取；请求由 Navide 代发，看不到 token",
       "share": "可以通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你，并显示凭据扫描的结果",
       "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息送进你绑定的 agent 窗格，也会读到这些窗格回复的内容。这些聊天里由它判断是谁在说话，所以权限请求不能在这些聊天里批准。bot 的 token 会发送到：{hosts}",
@@ -14161,19 +14165,27 @@
       "conclusion": "结论",
       "save-plan": "存成 plan",
       "saved": "已存成 plan：{path}（可在 Plan 视图打开）",
-      "round-open": "第 {round} 轮"
+      "round-open": "第 {round} 轮",
+      "your-turn": "轮到你发言",
+      "skip": "跳过",
+      "plugin-offline": "主持的 Navide 插件未打开",
+      "plugin-offline-hint": "这一段已经讲完，等主持的 Navide 插件写结论。",
+      "open-plugin": "打开 Navide 插件",
+      "end": "结束这段"
     },
     "panel": {
       "members": "{count} 位成员",
       "commander": "指挥：{name}",
-      "close": "关闭"
+      "close": "关闭",
+      "moderated-by": "由 {name} 主持"
     },
     "member": {
       "focus": "切到这个分格",
       "mention-only": "只收 {'@'} 点名的消息",
       "mode-all": "收所有消息",
       "mode-mention": "只收 {'@'} 点名",
-      "used": "已用 {tokens} tokens"
+      "used": "已用 {tokens} tokens",
+      "brief": "私有说明"
     },
     "settings": {
       "title": "频道设置",

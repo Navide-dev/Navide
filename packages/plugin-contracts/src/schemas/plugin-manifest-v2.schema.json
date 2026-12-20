@@ -27,15 +27,23 @@
     "permissions": {
       "type": "object",
       "additionalProperties": false,
-      "if": { "required": ["agents"] },
-      "then": { "required": ["system"], "properties": { "system": { "contains": { "const": "agents" } } } },
+      "allOf": [
+        {
+          "if": { "required": ["agents"], "properties": { "agents": { "properties": { "events": { "contains": { "type": "string", "pattern": "^agents\\..+$" } } } } } },
+          "then": { "required": ["system"], "properties": { "system": { "contains": { "const": "agents" } } } }
+        },
+        {
+          "if": { "required": ["agents"], "properties": { "agents": { "properties": { "events": { "contains": { "type": "string", "pattern": "^groupChat\\..+$" } } } } } },
+          "then": { "required": ["system"], "properties": { "system": { "contains": { "const": "groupChat" } } } }
+        }
+      ],
       "properties": {
         "system": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 11,
+          "maxItems": 12,
           "uniqueItems": true,
-          "items": { "enum": ["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share", "agentConfirm"] },
+          "items": { "enum": ["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share", "agentConfirm", "groupChat"] },
           "if": { "contains": { "const": "agentMessages" } },
           "then": { "contains": { "const": "agents" } }
         },
@@ -94,12 +102,12 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["events"],
-          "description": "Host events the package receives (events.subscribe), each declared and disclosed on its own. Metadata only: message text stays behind agentMessages. Needs agents in system.",
+          "description": "Host events the package receives (events.subscribe), each declared and disclosed on its own. Metadata only: message text stays behind agentMessages. agents.* events need agents in system; groupChat.* events (the package's own group chats, views only) need groupChat.",
           "properties": {
             "events": {
               "type": "array",
               "minItems": 1,
-              "maxItems": 8,
+              "maxItems": 12,
               "uniqueItems": true,
               "items": {
                 "enum": [
@@ -110,7 +118,11 @@
                   "agents.messageReceived",
                   "agents.planStageChanged",
                   "agents.pipelineNodeChanged",
-                  "agents.scheduleFired"
+                  "agents.scheduleFired",
+                  "groupChat.message",
+                  "groupChat.turn",
+                  "groupChat.conclusionRequested",
+                  "groupChat.segmentEnded"
                 ]
               }
             }

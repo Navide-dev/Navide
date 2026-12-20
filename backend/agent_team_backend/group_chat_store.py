@@ -65,8 +65,9 @@ KINDS = ("message", "pass", "system", "moderation", "conclusion", "summary")
 #: discussion (default) or ask the user to pick another commander.
 OFFLINE_POLICIES = ("free", "ask")
 #: "" no commander, "commander" a commander record (follows its body across
-#: panes), "pane" a member who moderates this chat only.
-COMMANDER_KINDS = ("", "commander", "pane")
+#: panes), "pane" a member who moderates this chat only, "plugin" a plugin
+#: (commander_ref is its plugin id) that moderates without a pane.
+COMMANDER_KINDS = ("", "commander", "pane", "plugin")
 #: "all" receives every message it is not filtered out of; "mention" only
 #: messages that @-mention it.
 MEMBER_MODES = ("all", "mention")
@@ -102,6 +103,8 @@ class GroupChat:
     summary_seq: int = 0
     created_at: int = 0
     updated_at: int = 0
+    #: The plugin that created this chat, or "" (made in the window or by an agent).
+    owner_plugin: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -134,6 +137,8 @@ class GroupMessage:
     tokens: int = 0
     segment_id: str = ""
     created_at: int = 0
+    #: The one member a commander's note is addressed to; "" for everyone.
+    to_pane: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -298,6 +303,21 @@ def _store_limits_readably(cur: sqlite3.Cursor) -> None:
     cur.execute("UPDATE group_chat_segments SET budget_tokens = ? WHERE budget_tokens = 0", (STORED_UNLIMITED,))
 
 
+def _add_plugin_commander_and_briefs(cur: sqlite3.Cursor) -> None:
+    """v3: the plugin that owns a chat, the member a note is addressed to, and
+    each member's private brief. Old chats keep "" in both new columns."""
+    cur.execute("ALTER TABLE group_chats ADD COLUMN owner_plugin TEXT NOT NULL DEFAULT ''")
+    cur.execute("ALTER TABLE group_chat_messages ADD COLUMN to_pane TEXT NOT NULL DEFAULT ''")
+    cur.execute(
+        "CREATE TABLE group_chat_briefs ("
+        " chat_id TEXT NOT NULL,"
+        " pane_id TEXT NOT NULL,"
+        " text TEXT NOT NULL,"
+        " updated_at INTEGER NOT NULL,"
+        " PRIMARY KEY (chat_id, pane_id))"
+    )
+
+
 def _chat(r: dict[str, Any]) -> GroupChat:
     values = {k: r[k] for k in GroupChat.__dataclass_fields__}
     values["budget_per_hour"] = _read_budget(values["budget_per_hour"])
@@ -378,6 +398,7 @@ class GroupChatStore:
         self.db = db
         db.migrate(_COMPONENT, 1, _create_schema)
         db.migrate(_COMPONENT, 2, _store_limits_readably)
+        db.migrate(_COMPONENT, 3, _add_plugin_commander_and_briefs)
 
     # ── chats ──
 
@@ -411,6 +432,7 @@ class GroupChatStore:
         max_rounds: int = DEFAULT_MAX_ROUNDS,
         offline_policy: str = "free",
         summary_writer: str = "",
+        owner_plugin: str = "",
         now: int | None = None,
     ) -> GroupChat:
         now = int(time.time()) if now is None else now
@@ -427,15 +449,15 @@ class GroupChatStore:
         if values["commander_kind"] == "pane" and values["commander_ref"] not in members:
             raise GroupChatInvalid("a chat-only commander must be a member")
         chat = GroupChat(id=uuid.uuid4().hex, workspace=str(workspace or ""), created_at=now, updated_at=now,
-                         **values)
+                         owner_plugin=str(owner_plugin or "").strip()[:128], **values)
         with self.db.transaction() as cur:
             cur.execute(
                 "INSERT INTO group_chats (id, name, workspace, commander_kind, commander_ref, budget_per_hour,"
-                " max_rounds, offline_policy, summary_writer, summary, summary_seq, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, ?, ?)",
+                " max_rounds, offline_policy, summary_writer, summary, summary_seq, created_at, updated_at,"
+                " owner_plugin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, ?, ?, ?)",
                 (chat.id, chat.name, chat.workspace, chat.commander_kind, chat.commander_ref,
                  _stored_budget(chat.budget_per_hour), _stored_unlimited(chat.max_rounds), chat.offline_policy,
-                 chat.summary_writer, now, now),
+                 chat.summary_writer, now, now, chat.owner_plugin),
             )
             for pane_id in members:
                 self._add_member(cur, chat.id, pane_id, now)
@@ -483,7 +505,7 @@ class GroupChatStore:
         with self.db.transaction() as cur:
             self.get(chat_id)
             for table in ("group_chat_members", "group_chat_messages", "group_chat_deliveries",
-                          "group_chat_segments"):
+                          "group_chat_segments", "group_chat_briefs"):
                 cur.execute(f"DELETE FROM {table} WHERE chat_id = ?", (chat_id,))
             cur.execute("DELETE FROM group_chats WHERE id = ?", (chat_id,))
 
@@ -511,6 +533,7 @@ class GroupChatStore:
     def remove_member(self, chat_id: str, pane_id: str) -> None:
         with self.db.transaction() as cur:
             cur.execute("DELETE FROM group_chat_members WHERE chat_id = ? AND pane_id = ?", (chat_id, pane_id))
+            cur.execute("DELETE FROM group_chat_briefs WHERE chat_id = ? AND pane_id = ?", (chat_id, pane_id))
 
     def members(self, chat_id: str) -> list[GroupMember]:
         with self.db.transaction() as cur:
@@ -541,6 +564,7 @@ class GroupChatStore:
         with self.db.transaction() as cur:
             cur.execute("UPDATE OR IGNORE group_chat_members SET pane_id = ? WHERE pane_id = ?", (pane_id, former))
             moved = cur.rowcount
+            cur.execute("UPDATE OR IGNORE group_chat_briefs SET pane_id = ? WHERE pane_id = ?", (pane_id, former))
             cur.execute("UPDATE group_chats SET commander_ref = ? WHERE commander_kind = 'pane'"
                         " AND commander_ref = ?", (pane_id, former))
             cur.execute("UPDATE group_chats SET summary_writer = ? WHERE summary_writer = ?", (pane_id, former))
@@ -554,11 +578,43 @@ class GroupChatStore:
                             (json.dumps(list(dict.fromkeys(order))), seg_id))
             return moved
 
+    # ── private briefs ──
+
+    def brief(self, chat_id: str, pane_id: str) -> str:
+        """A member's private brief: only ever put in that member's own packets."""
+        with self.db.transaction() as cur:
+            row = cur.execute("SELECT text FROM group_chat_briefs WHERE chat_id = ? AND pane_id = ?",
+                              (chat_id, pane_id)).fetchone()
+            return str(row[0]) if row is not None else ""
+
+    def briefed(self, chat_id: str) -> set[str]:
+        """The members of ``chat_id`` that have a private brief."""
+        with self.db.transaction() as cur:
+            rows = cur.execute("SELECT pane_id FROM group_chat_briefs WHERE chat_id = ?", (chat_id,)).fetchall()
+            return {r[0] for r in rows}
+
+    def set_brief(self, chat_id: str, pane_id: str, text: str, *, now: int | None = None) -> None:
+        """Set a member's private brief; empty text clears it."""
+        text = str(text or "").strip()
+        if len(text) > MAX_TEXT:
+            raise GroupChatInvalid(f"a brief is at most {MAX_TEXT} characters")
+        now = int(time.time()) if now is None else now
+        with self.db.transaction() as cur:
+            self.get(chat_id)
+            if not text:
+                cur.execute("DELETE FROM group_chat_briefs WHERE chat_id = ? AND pane_id = ?", (chat_id, pane_id))
+                return
+            cur.execute(
+                "INSERT INTO group_chat_briefs (chat_id, pane_id, text, updated_at) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT(chat_id, pane_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at",
+                (chat_id, pane_id, mask_secrets(text), now),
+            )
+
     # ── messages ──
 
     def append(
         self, chat_id: str, *, kind: str, sender: str, sender_name: str, text: str,
-        segment_id: str = "", now: int | None = None,
+        segment_id: str = "", to_pane: str = "", now: int | None = None,
     ) -> GroupMessage:
         kind = _check_choice(kind, "kind", KINDS)
         if len(text) > MAX_TEXT:
@@ -571,12 +627,12 @@ class GroupChatStore:
                               (chat_id,)).fetchone()
             msg = GroupMessage(chat_id=chat_id, seq=int(row[0]), kind=kind, sender=sender,
                                sender_name=sender_name, text=text, tokens=estimate_tokens(text),
-                               segment_id=segment_id, created_at=now)
+                               segment_id=segment_id, created_at=now, to_pane=to_pane)
             cur.execute(
                 "INSERT INTO group_chat_messages (chat_id, seq, kind, sender, sender_name, text, tokens, segment_id,"
-                " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " created_at, to_pane) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (msg.chat_id, msg.seq, msg.kind, msg.sender, msg.sender_name, msg.text, msg.tokens,
-                 msg.segment_id, msg.created_at),
+                 msg.segment_id, msg.created_at, msg.to_pane),
             )
             cur.execute("UPDATE group_chats SET updated_at = ? WHERE id = ?", (now, chat_id))
         return msg

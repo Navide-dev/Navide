@@ -102,7 +102,17 @@ import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitS
 import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
 import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
+import {
+  GroupChatCapabilityError,
+  groupChatOperation,
+  groupChatPresence,
+  groupChatPublicPayload,
+  groupChatResult,
+  validateGroupChatOperation,
+} from './groupChatCapability'
+import { GROUP_CHAT_EVENTS } from '../../../packages/plugin-contracts/src/groupChat'
 import { AiCliDispatchDialogGate, AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
+import { aiCliOpenAgentPayload, type AiCliOpenedPanes, closeAiCliAgent, openAiCliAgents, releaseAiCliOpenedPanes, type AiCliOpenAgentSpec } from './aiCliOpenAgents'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
 import { MINI_IDE_PLUGIN_REQUIRES } from '../../shared/pluginCapabilities'
 import {
@@ -932,6 +942,9 @@ const DETAIL_OPEN_TIMEOUT_MS = 10_000
  *  itself never ends first. A command the broker already started is not
  *  cancelled: it runs to completion (disclosed in the consent text). */
 const THIRD_PARTY_SHELL_RUN_TIMEOUT_MS = 35_000
+/** One pane of aiCli.openAgents: the window's ready wait, the spawn verdict
+ *  and the task's kickoff verdict on the backend (cli_open_agent), with room. */
+const AI_CLI_OPEN_AGENT_TIMEOUT_MS = 330_000
 
 /** The broker cuts each shell.run text field at 8000 characters; passed on as
  *  sent: `truncated`, and the full UTF-8 sizes (`stderrBytes` only when stderr
@@ -1512,6 +1525,40 @@ export class FrontendPluginManager {
 
   setAiCliDispatchHandler(handler: NonNullable<FrontendPluginManager['aiCliDispatchHandler']>): void {
     this.aiCliDispatchHandler = handler
+  }
+
+  /** `aiCli.openAgents` / `aiCli.closeAgent`: which panes each package
+   *  opened, and the notice shown when a removed package leaves some open. */
+  private aiCliOpenedPanes: AiCliOpenedPanes | null = null
+  private aiCliPanesKeptNotice: ((notice: { pluginName: string; count: number }) => void) | null = null
+
+  setAiCliOpenedPanes(store: AiCliOpenedPanes, notice: (notice: { pluginName: string; count: number }) => void): void {
+    this.aiCliOpenedPanes = store
+    this.aiCliPanesKeptNotice = notice
+  }
+
+  /** A removed package's panes stay open: forget which they were and tell the
+   *  user how many are still there. Never throws; removal never waits for it. */
+  releaseAiCliOpenedPanes(pluginId: string): void {
+    const store = this.aiCliOpenedPanes
+    const notice = this.aiCliPanesKeptNotice
+    if (!store || !notice) return
+    const pluginName = this.descriptors.get(pluginId)?.displayName ?? pluginId
+    void releaseAiCliOpenedPanes({
+      pluginId,
+      store,
+      listPaneIds: async (workspacePath) => {
+        const listed = await this.sendPublicBackend(
+          'agents.public',
+          { workspace_path: workspacePath, operation: 'list_panes', arguments: {} },
+        ) as { panes?: Array<{ paneId?: unknown }> } | null
+        if (!Array.isArray(listed?.panes)) return null
+        return new Set(listed.panes.map((pane) => pane.paneId).filter((id): id is string => typeof id === 'string'))
+      },
+      notify: (count) => notice({ pluginName, count }),
+    }).catch((error: unknown) => {
+      console.debug(`[plugins] opened panes of ${pluginId} not released:`, error)
+    })
   }
 
   forwardPlansExecutionResult(payload: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }): void {
@@ -3526,12 +3573,41 @@ export class FrontendPluginManager {
     }
   }
 
+  /** 0.2.59: a third-party backend that declares `groupChat` reaches the
+   *  package's own group chats (every groupChat method but `open`), under the
+   *  agents ports' checks, with the plugin id and workspace of the binding. */
+  createThirdPartyGroupChatPort(): {
+    run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext): Promise<JsonValue>
+  } {
+    return {
+      run: async (operation, args, context) => {
+        if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
+        const allows = (): boolean => this.thirdPartyAgentsGrantAllows('groupChat', context)
+        const root = context.authorizedPlanRoot
+        if (operation === 'open' || !root || !allows()) {
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Group chats are denied.')
+        }
+        if (!validateGroupChatOperation(operation, args)) throw new PlansBridgeError('INVALID_ARGUMENT')
+        const pluginId = context.runtime.pluginId
+        const pluginName = this.descriptors.get(pluginId)?.displayName ?? pluginId
+        try {
+          return await this.sendGroupChat(pluginId, pluginName, root, operation, args, allows) as JsonValue
+        } catch (error) {
+          if (error instanceof GroupChatCapabilityError) {
+            throw new PlansBridgeError(error.code === 'NOT_FOUND' ? 'INVALID_ARGUMENT' : error.code, error.message)
+          }
+          throw new PlansBridgeError('INTERNAL_ERROR', 'Group chat request failed.')
+        }
+      },
+    }
+  }
+
   /** Revalidated at every dispatch: the registered package version declares
    *  the namespace and its user Grant holds it, at the canonical bound root;
    *  and the call comes from a live view of the package there, or from an
    *  agent-tool call the Host bound headless at that root and still serves. */
   private thirdPartyAgentsGrantAllows(
-    namespace: 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'agentConfirm',
+    namespace: 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'agentConfirm' | 'groupChat',
     context: PlansBridgeContext,
   ): boolean {
     const runtime = context.runtime
@@ -3954,6 +4030,7 @@ export class FrontendPluginManager {
       ) && this.hasValidTerminalBinding({ ...plugin, capabilityContext: nextContext }))
     if (!preserveTerminalOwnership) this.releaseTerminalOwnership(plugin)
     plugin.capabilityContext = nextContext
+    this.reportGroupChatPresence()
   }
 
   /** Attach a Host-authenticated origin at the final broker boundary. The
@@ -6344,6 +6421,7 @@ export class FrontendPluginManager {
           if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
           if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
           if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+          if (error instanceof GroupChatCapabilityError) return buildError(call.reqId, error.code, error.message)
           if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
           // The Plugin keeps the fixed opaque message (it must not learn Host
           // paths or internals); the Host console keeps the cause.
@@ -7587,6 +7665,20 @@ export class FrontendPluginManager {
       )
     }
 
+    const groupChatOp = groupChatOperation(plan.address)
+    if (groupChatOp) {
+      const canDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
+      if (!workspacePath || !canDispatch()) {
+        throw new GroupChatCapabilityError('CAPABILITY_DENIED', 'group chats are unavailable')
+      }
+      // A view calling groupChat is the moment its grant is surely current.
+      this.reportGroupChatPresence()
+      return await this.sendGroupChat(
+        plan.runtime.pluginId, this.thirdPartyLabel(plugin).pluginName, resolve(workspacePath),
+        groupChatOp, plan.args, canDispatch,
+      )
+    }
+
     if ((EDITOR_PREFERENCE_METHODS as readonly string[]).includes(plan.address)) {
       if (!workspacePath) throw new Error('Editor preference capability workspace binding is missing')
       if (!this.publicPlanCanDispatch(plan, plugin)) {
@@ -8253,6 +8345,7 @@ export class FrontendPluginManager {
         if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
         if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
         if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+        if (error instanceof GroupChatCapabilityError) return buildError(call.reqId, error.code, error.message)
         if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
         return buildError(call.reqId, 'INTERNAL_ERROR', 'public capability failed')
       }
@@ -9589,7 +9682,7 @@ export class FrontendPluginManager {
     if (
       namespace !== 'fs' && namespace !== 'ui' && namespace !== 'aiCli' && namespace !== 'web' &&
       namespace !== 'agents' && namespace !== 'agentMessages' && namespace !== 'secrets' && namespace !== 'agentNotify' &&
-      namespace !== 'agentConfirm' &&
+      namespace !== 'agentConfirm' && namespace !== 'groupChat' &&
       namespace !== 'gitAccounts' && namespace !== 'shell'
     ) {
       return true
@@ -10242,6 +10335,40 @@ export class FrontendPluginManager {
       if (!outcome) throw new AiCliDispatchError('USER_CANCELLED', 'the user declined the dispatch')
       return outcome.reason ? { ok: outcome.ok, reason: outcome.reason } : { ok: outcome.ok }
     }
+    if (plan.address === 'aiCli.openAgents' || plan.address === 'aiCli.closeAgent') {
+      const store = this.aiCliOpenedPanes
+      const canDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
+      if (!store || !workspacePath || !canDispatch()) {
+        throw new AiCliDispatchError('CAPABILITY_DENIED', 'AI CLI panes are unavailable')
+      }
+      const workspace = resolve(workspacePath)
+      if (plan.address === 'aiCli.closeAgent') {
+        return closeAiCliAgent({
+          pluginId: plugin.id,
+          workspacePath: workspace,
+          paneId: String(plan.args.paneId),
+          store,
+          closePane: (paneId) => this.sendPublicBackend(
+            'plugins.ai_cli.close_agent', { workspace_path: workspace, pane_id: paneId }, canDispatch, 30_000,
+          ),
+        })
+      }
+      return openAiCliAgents({
+        pluginId: plugin.id,
+        pluginName: this.thirdPartyLabel(plugin).pluginName,
+        workspacePath: workspace,
+        agents: plan.args.agents as AiCliOpenAgentSpec[],
+        gate: this.pluginDialogGate,
+        ask: (request) => this.askConsentCard(request),
+        canDispatch,
+        store,
+        // Opening waits for the task to go in.
+        openPane: (agent) => this.sendPublicBackend(
+          'plugins.ai_cli.open_agent', aiCliOpenAgentPayload(plugin.id, workspace, agent), canDispatch,
+          AI_CLI_OPEN_AGENT_TIMEOUT_MS,
+        ),
+      })
+    }
     const args = plan.args
     const beforeDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
     if (
@@ -10786,6 +10913,57 @@ export class FrontendPluginManager {
     }
   }
 
+  /** One `groupChat.*` call on the backend (group_chat_host_api.py), with the
+   *  plugin id, its name and the workspace from the Host binding. */
+  private async sendGroupChat(
+    pluginId: string,
+    pluginName: string,
+    workspacePath: string,
+    operation: string,
+    args: Record<string, unknown>,
+    beforeDispatch: () => boolean,
+  ): Promise<unknown> {
+    const client = this.ensureBackend() ?? await this.waitForFirstBackend()
+    if (!client) throw new GroupChatCapabilityError('BACKEND_UNAVAILABLE', 'backend not connected')
+    const response = await client.send(
+      'groupChat.public',
+      groupChatPublicPayload(pluginId, pluginName, workspacePath, operation, args),
+      10_000,
+      { beforeDispatch },
+    )
+    return groupChatResult(response)
+  }
+
+  /** Last `plugins.group_chat.presence` sent, as a key; null forces a send. */
+  private groupChatPresenceSent: string | null = null
+
+  /** Tell the backend which plugins have a live view that would get groupChat
+   *  events, and in which workspaces: a plugin moderates a chat only while one
+   *  is open in that chat's workspace (the backend asks it for a conclusion then). Best effort; resent on every registration. */
+  private reportGroupChatPresence(force = false): void {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return
+    const views: Array<{ pluginId: string; workspacePath: string; receivesGroupChatEvents: boolean }> = []
+    for (const plugin of this.running.values()) {
+      const binding = plugin.capabilityContext?.runtimeBinding
+      views.push({
+        pluginId: plugin.id,
+        workspacePath: plugin.workspacePath ? resolve(plugin.workspacePath) : '',
+        receivesGroupChatEvents: Boolean(binding) && !this.isPluginStopping(plugin) &&
+          GROUP_CHAT_EVENTS.some((event) => this.isPublicEventAllowedForInstance(plugin, event, {}, binding!)),
+      })
+    }
+    const plugins = groupChatPresence(views)
+    const key = JSON.stringify(plugins)
+    if (!force && key === this.groupChatPresenceSent) return
+    this.groupChatPresenceSent = key
+    void client.send('plugins.group_chat.presence', { plugins }, 5_000).then((response) => {
+      if (!response.ok && this.groupChatPresenceSent === key) this.groupChatPresenceSent = null
+    }, () => {
+      if (this.groupChatPresenceSent === key) this.groupChatPresenceSent = null
+    })
+  }
+
   /** An `agents.*` Host event (backend plugin_host_events.py) to every live
    *  instance bound to that event's workspace whose Manifest declares the event
    *  and whose Grant holds `agents`. Each receiver's own binding is the source:
@@ -10798,6 +10976,8 @@ export class FrontendPluginManager {
     for (const receiver of this.running.values()) {
       const binding = receiver.capabilityContext?.runtimeBinding
       if (!binding || binding.workspaceId !== workspaceId || this.isPluginStopping(receiver)) continue
+      // A groupChat.* event is for the chat's owner only.
+      if (parsed.pluginId !== undefined && receiver.id !== parsed.pluginId) continue
       if (this.isPublicEventAllowedForInstance(receiver, parsed.event, parsed.payload, binding)) {
         this.emitToInstance(receiver.instanceId, parsed.event, parsed.payload)
       }
@@ -11291,6 +11471,7 @@ export class FrontendPluginManager {
             // A (re)connected backend starts with no third-party tools.
             void this.agentToolsHost?.onBackendConnected().catch(() => undefined)
             void this.channelBridge.announce().catch(() => undefined)
+            this.reportGroupChatPresence(true)
             const updateState = this.appUpdateHost?.getState()
             if (updateState) this.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(updateState))
           }
@@ -12648,6 +12829,7 @@ export class FrontendPluginManager {
     const terminalIdentity = this.terminalStorageIdentity(plugin)
     if (terminalIdentity) this.releaseAiTerminalOwner(plugin, terminalIdentity)
     this.running.delete(instanceId)
+    this.reportGroupChatPresence()
     if (plugin.carrier === 'surface') this.bySender.delete(plugin.senderId)
     for (const [key, handle] of this.contributionInstances) {
       if (handle.instanceId === instanceId) this.contributionInstances.delete(key)
@@ -13344,6 +13526,7 @@ export class FrontendPluginManager {
   ): void {
     const contents = record.view.webContents
     this.running.set(instanceId, record)
+    this.reportGroupChatPresence()
     const onReceiverNavigation = (): void => {
       // did-navigate fires only after a new main-frame document commits. A
       // cancelled navigation must leave the still-live receiver authoritative.

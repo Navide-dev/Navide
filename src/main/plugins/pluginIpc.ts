@@ -5491,6 +5491,8 @@ export function registerPluginIpc(
       }
       // Its activity "first write in a workspace" rows go with it (D-e).
       manager.forgetPluginActivity(id)
+      // The panes it opened (aiCli.openAgents) stay open; the user is told.
+      manager.releaseAiCliOpenedPanes(id)
       if (options.factoryPackageIds?.includes(id)) {
         if (!options.onFactoryPackageRemoved) {
           throw new Error('factory package removal is unavailable')
