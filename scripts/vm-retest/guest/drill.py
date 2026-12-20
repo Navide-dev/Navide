@@ -8,10 +8,13 @@
 #   setup    : install drillclaude.sh as `claude`, fake logins for Default / VM-B / VM-C, open d1..d4 in workspace wm
 #   s1 .. s6 : one scenario each (below); `all` = setup, s1..s6, in the order the product's own timers need:
 #              s1 first (an automatic switch blocks the next one for 10 min), manual switches >= 60 s apart.
+#              A comma list (setup,s1,s3a,s3b) runs just those, in that order.
 #     s1 quota     every pane's CLI prints the session-limit line; Default's /usage says full, VM-B has room
 #                  (auto policy) -> each pane on VM-B and working
 #     s2 switch    cli_profiles.set_default VM-C (force, unattended) while d1, d2 are mid-turn
-#     s3 restart   quit the app over CDP (Browser.close, the app's own quit path), start it again with `open -a`
+#     s3a restart  quit the app over CDP (Browser.close, the app's own quit path) the moment d1's turn reaches the
+#                  stub (the message was just taken in), start it again with `open -a`
+#     s3b restart  the same, 7 s into d1's turn (mid-turn)
 #     s4 network   default-route interface down and the stub stopped (SIGSTOP on the recorded stub.pid) for 90 s,
 #                  messages sent meanwhile; timed from the moment the network is back
 #     s5 crash     kill -9 each pane's CLI, by the pid drillclaude.sh recorded for it
@@ -33,7 +36,7 @@ SF = ROOT / "drill.json"; dst = json.loads(SF.read_text()) if SF.exists() else {
 def save(): SF.write_text(json.dumps(dst, indent=1))
 STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
 LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
-TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3": "重開 App", "s4": "斷網再接回", "s5": "CLI 程序當掉",
+TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "斷網再接回", "s5": "CLI 程序當掉",
           "s6": "原始登入（Default）切換", "S7": "新使用者首次安裝到第一個能用的分格"}
 
 def tok(n): return f"DRILL-{n}"
@@ -253,14 +256,17 @@ def quit_app():
 def cdp_up():
     try: return b"webSocketDebuggerUrl" in urllib.request.urlopen("http://127.0.0.1:9223/json", timeout=3).read()
     except Exception: return False
-def s3():
-    make_busy(NAMES[:1], 60); t0, boff = begin()
+def restart(key, settle, note):
+    """Quit the app settle s after d1's 60 s turn reached the stub, start it again, watch every pane."""
+    make_busy(NAMES[:1], 60); time.sleep(settle); t0, boff = begin()
     if not quit_app():
-        finish("s3", t0, [], boff, "App 沒有結束（可能停在結束確認框），重開沒有跑到"); return
+        finish(key, t0, [], boff, "App 沒有結束（可能停在結束確認框），重開沒有跑到"); return
     say("app quit after", round(time.time() - t0, 1), "s"); subprocess.run(["open", "-a", "/Applications/Navide.app"])
     wait_for(cdp_up, 90, 2)
     if not wait_for(lambda: main_page(ws), 60, 3): open_ws(ws)
-    finish("s3", t0, watch(t0, {}), boff, note="結束 App 時 d1 正在跑 60 秒的回合；結束確認框以關閉確認代替按下「結束」")
+    finish(key, t0, watch(t0, {}), boff, note=note + "；結束確認框以關閉確認代替按下「結束」")
+def s3a(): restart("s3a", 0, "d1 的 60 秒回合請求一到 stub 就結束 App（訊息剛送進分格的空檔）")
+def s3b(): restart("s3b", 7, "d1 的 60 秒回合已跑 7 秒才結束 App（回合中途）")
 
 def default_iface():
     out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True).stdout
@@ -350,8 +356,9 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6}
-order = ["setup", "s1", "s2", "s3", "s4", "s5", "s6"] if phase == "all" else [phase]
+PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+order = ["setup", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6"] if phase == "all" else phase.split(",")
+if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.
 import atexit; atexit.register(lambda: (ROOT / f"drill-{phase}.done").write_text(time.strftime("%H:%M:%S")))
 for p in order:

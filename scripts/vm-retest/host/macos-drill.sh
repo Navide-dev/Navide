@@ -1,5 +1,6 @@
 #!/bin/bash
 # macos-drill.sh <artifact dir with one .dmg> <local out dir>: one continuity-drill round in a throwaway macOS clone.
+#   DRILL_PHASES=setup,s1,s3a,s3b runs only those scenarios (default: all).
 #   revert (fresh clone of MACOS_BASE) -> start -> install the dmg step by step, timed (S7's install half) -> start the
 #   stub and the app -> guest/drill.py firstrun (S7's wizard + first pane) -> guest/drill.py all, detached in the guest
 #   (s4 takes the guest's network down, so the host only polls for drill-all.done) -> collect -> report card
@@ -51,7 +52,7 @@ PY
 
 step firstrun; "$HERE/gsh.sh" macos 'export PATH=$HOME/.local/bin:/usr/local/bin:$PATH; python3 drill.py ~/wh firstrun > drill-firstrun.out 2>&1; tail -20 drill-firstrun.out'
 
-step drill; "$HERE/gsh.sh" macos 'export PATH=$HOME/.local/bin:/usr/local/bin:$PATH; (nohup python3 drill.py ~/wh all > drill-all.out 2>&1 < /dev/null & echo $! > drill.pid); cat drill.pid'
+step drill; "$HERE/gsh.sh" macos 'export PATH=$HOME/.local/bin:/usr/local/bin:$PATH; (nohup python3 drill.py ~/wh '"${DRILL_PHASES:-all}"' > drill-all.out 2>&1 < /dev/null & echo $! > drill.pid); cat drill.pid'
 # s4 drops the guest's network for ~90 s: ssh failures while polling are expected. Upper bound 2 h.
 for _ in $(seq 1 240); do
   sleep 30

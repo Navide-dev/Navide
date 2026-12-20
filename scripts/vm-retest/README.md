@@ -346,7 +346,7 @@ throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and delete
 |---|---|
 | S1 quota | `/usage` reports Default as full and VM-B with room, failover policy `auto`; every pane's CLI prints the session-limit line |
 | S2 switch | `cli_profiles.set_default` VM-C (force, unattended) while two panes are mid-turn |
-| S3 restart | quit over CDP (`Browser.close`), start again with `open -a` |
+| S3a / S3b restart | quit over CDP (`Browser.close`) the moment d1's turn reaches the stub (S3a: the message was just taken in) or 7 s into it (S3b: mid-turn), start again with `open -a` |
 | S4 network | the guest's default-route interface goes down and the stub is stopped (SIGSTOP on `stub.pid`) for 90 s; timed from the moment the network is back |
 | S5 crash | `kill -9` each pane's CLI, by the pid `drillclaude.sh` recorded for it |
 | S6 default | `cli_profiles.set_default` back to Default |
