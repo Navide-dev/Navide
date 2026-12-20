@@ -231,7 +231,7 @@
     <string name="agent_pairAnotherTitle">다시 페어링해야 해요</string>
     <string name="agent_pairAnotherBody">다른 컴퓨터에서 이 휴대폰을 페어링하세요.</string>
     <string name="agentWidgets_unknownComputers">이 휴대폰과 아직 페어링하지 않은 컴퓨터가 %1$d대 있어요</string>
-    <string name="agent_unknownComputerTitle">먼저 이 컴퓨터와 페어링하세요</string>
+    <string name="agent_unknownComputerTitle">먼\u2060저 이 컴\u2060퓨\u2060터\u2060와 페\u2060어\u2060링\u2060하\u2060세\u2060요</string>
     <string name="agent_unknownComputerBody">그래야 이 위젯이 표시돼요</string>
     <string name="cloud_signedOut">로그인 안 됨</string>
     <string name="cloud_signIn_title">Navide Cloud에 로그인</string>

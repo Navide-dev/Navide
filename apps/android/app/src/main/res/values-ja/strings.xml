@@ -231,8 +231,8 @@
     <string name="agent_pairAnotherTitle">再ペアリングが必要です</string>
     <string name="agent_pairAnotherBody">別のコンピューターでこのスマートフォンをペアリングしてください。</string>
     <string name="agentWidgets_unknownComputers">このスマートフォンとまだペアリングしていないコンピューター：%1$d 台</string>
-    <string name="agent_unknownComputerTitle">このコンピューターとペアリングすると</string>
-    <string name="agent_unknownComputerBody">このウィジェットを表示できます</string>
+    <string name="agent_unknownComputerTitle">このコ\u2060ン\u2060ピ\u2060ュ\u2060ー\u2060タ\u2060ーとペ\u2060ア\u2060リ\u2060ン\u2060グすると</string>
+    <string name="agent_unknownComputerBody">このウ\u2060ィ\u2060ジ\u2060ェ\u2060ッ\u2060ト\u2060を表\u2060示\u2060で\u2060き\u2060ま\u2060す</string>
     <string name="cloud_signedOut">未サインイン</string>
     <string name="cloud_signIn_title">Navide Cloud にサインイン</string>
     <string name="cloud_email">メールアドレス</string>
