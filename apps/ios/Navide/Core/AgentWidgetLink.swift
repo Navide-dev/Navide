@@ -26,7 +26,10 @@ final class AgentWidgetLink {
         resume()
     }
 
-    func disconnected() { connected = false }
+    func disconnected() {
+        connected = false
+        sync.disconnected()
+    }
 
     /// After signing in to or out of Navide Cloud on the phone.
     func signInChanged() { resume() }

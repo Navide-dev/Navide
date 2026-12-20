@@ -293,10 +293,9 @@ final class AppModel {
             if let i = confirms.firstIndex(where: { $0.confirmId == card.confirmId }) { confirms[i] = card } else { confirms.append(card) }
         case .confirmCleared(_, let confirmId, let outcome):
             dropConfirm(confirmId, outcome: outcome)
-        case .revoked(let deviceId):
-            // That computer's pairing; without a computer named, this connection's own.
-            let gone = deviceId.map { d in pairings.filter { $0.desktops.contains { $0.deviceId == d } }.map(\.phoneId) } ?? from.map { [$0] } ?? []
-            removePairings(Set(gone), revoked: true)
+        case .revoked:
+            // This connection's own credential (one per computer); a deviceId, if sent, is ignored.
+            removePairings(Set(from.map { [$0] } ?? []), revoked: true)
         case .unpairAccepted:
             break // Only on the unpair sender's own connection.
         }
@@ -469,6 +468,7 @@ final class AppModel {
         }
         phase = .paired
         arrangeLinks()
+        widgetLink?.sync.paired(Array(computers))
         // A computer that joins the others while signed in: what it signed is taken from scratch.
         if joining, cloudSignedIn() { widgetLink?.resync() }
     }
@@ -721,6 +721,11 @@ final class AppModel {
                                        guard let self else { return [] }
                                        return self.pairings.filter { $0.phoneId == phoneId }.flatMap(\.desktops)
                                            + self.pairings.filter { $0.phoneId != phoneId && $0.sameAccount != false }.flatMap(\.desktops)
+                                   },
+                                   // A new account signing key only from this connection's computers or ones known to be on the account.
+                                   accountKeyDesktops: { [weak self] in
+                                       guard let self else { return [] }
+                                       return self.pairings.filter { $0.phoneId == phoneId || $0.sameAccount == true }.flatMap(\.desktops)
                                    },
                                    sign: { keys?.sign($0) ?? "" }, exchangeKey: store.loadOrCreateWidgetExchangeKey(),
                                    loadKey: { store.loadWidgetKey() }, saveKey: { store.saveWidgetKey($0) },
