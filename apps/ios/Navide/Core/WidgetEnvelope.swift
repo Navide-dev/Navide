@@ -191,6 +191,20 @@ func widgetKeyRequestMessage(reqId: String, phoneId: String, deviceId: String, x
 
 func widgetEnvelopeAAD(wid: String, ke: Int64, kind: String, rev: Int64) -> String { "navide/widget/v1\n\(wid)\n\(ke)\n\(kind)\n\(rev)" }
 
+/// A phoneId, reqId or deviceId as a K grant may carry it: 1–64 of `A–Z a–z 0–9 _ -`.
+func isWireId(_ s: String) -> Bool {
+    (1...64).contains(s.utf8.count) && s.utf8.allSatisfy { isBase64UrlByte($0) }
+}
+
+/// A 32-byte key in strict base64url: exactly 43 characters, no padding, canonical trailing bits.
+func isKey32(_ s: String) -> Bool {
+    s.utf8.count == 43 && s.utf8.allSatisfy { isBase64UrlByte($0) } && fromBase64Url(s).map(toBase64Url) == s
+}
+
+private func isBase64UrlByte(_ c: UInt8) -> Bool {
+    (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || (c >= 0x30 && c <= 0x39) || c == 0x2D || c == 0x5F
+}
+
 func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Int64,
                            nonce: String, ct: String, accountSignPub: String) -> [UInt8] {
     utf8(["navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, String(ke),
@@ -602,10 +616,14 @@ final class AgentWidgetSync {
         guard let reqId = str(f["reqId"]), let deviceId = str(f["deviceId"]), let ke = millis(f["ke"]), ke > (held?.ke ?? 0),
               let epk = str(f["epk"]), let nonce = str(f["nonce"]), let ct = str(f["ct"]), let sig = str(f["sig"]),
               let accountSignPub = str(f["accountSignPub"]) else { return [] }
+        // The fields the grant signs are joined by newlines: a value outside its charset could
+        // shift them, so any such grant is refused before its signature is even checked.
+        let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
+        guard ke >= 1, isWireId(phoneId), isWireId(deviceId), isWireId(reqId) || reqId == "rotate:\(ke)",
+              isKey32(xpub), isKey32(epk), isKey32(accountSignPub) else { return [] }
         if let h = held, accountSignPub != h.accountSignPub {
             // Taking a new account signing key is not implemented: such a grant is refused, and one
             // no pinned computer signed means this phone was left out of a removal rotation.
-            let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
             let message = widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
                                                 nonce: nonce, ct: ct, accountSignPub: accountSignPub)
             // The deviceIds are the relay's to fill in: only `sig` under a pinned key counts
@@ -628,7 +646,6 @@ final class AgentWidgetSync {
         } else {
             return []
         }
-        let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
         guard verifySignature(publicKey: signer,
                               message: widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
                                                              nonce: nonce, ct: ct, accountSignPub: accountSignPub),

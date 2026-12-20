@@ -113,9 +113,10 @@ final class WidgetEnvelopeTests: XCTestCase {
     /// The key a phone holds after its first grant from `computer`.
     private var heldKey: HeldWidgetKey { HeldWidgetKey(k: computer.k, ke: computer.ke, accountSignPub: computer.accountSignPub, certified: [:]) }
 
-    private func sync(key: HeldWidgetKey? = nil, desktops: [PairedDesktop]? = nil, now: @escaping () -> Int64 = { 1_797_000_000_000 }) -> AgentWidgetSync {
+    private func sync(key: HeldWidgetKey? = nil, desktops: [PairedDesktop]? = nil, phoneId: String = "phone-1",
+                      now: @escaping () -> Int64 = { 1_797_000_000_000 }) -> AgentWidgetSync {
         let paired = desktops ?? [computer.desktop], seed = phoneSeed
-        return AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: "phone-1", desktops: { paired },
+        return AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: phoneId, desktops: { paired },
                                sign: { toBase64Url(Ed25519.sign(seed: seed, message: $0)) }, exchangeKey: exchange,
                                loadKey: { key }, saveKey: { [weak self] in self?.savedKey = $0 },
                                clearKey: { [weak self] in self?.keyCleared = true }, now: now)
@@ -130,6 +131,25 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertNotEqual(a.hid("widget:ci"), b.hid("widget:ci"))
         XCTAssertEqual(fromBase64Url(a.hid("widget:ci"))?.count, 32)
         XCTAssertNil(WidgetContentKey(randomBytes(16)))
+    }
+
+    func testAGrantWhoseSignedFieldsLeaveTheirCharsetIsRefused() throws {
+        // Signed correctly by the paired computer, but a newline in phoneId could shift the joined fields.
+        let s = sync(phoneId: "phone-1\n")
+        let request = try XCTUnwrap(s.start().first)
+        XCTAssertTrue(s.handle(computer.grant(request, phoneId: "phone-1\n")).isEmpty)
+        XCTAssertNil(savedKey)
+
+        XCTAssertTrue(isWireId("a"), "one character")
+        XCTAssertTrue(isWireId(String(repeating: "A_-9", count: 16)), "64 characters")
+        XCTAssertFalse(isWireId(String(repeating: "a", count: 65)))
+        XCTAssertFalse(isWireId(""))
+        XCTAssertFalse(isWireId("dev:1"))
+        XCTAssertTrue(isKey32(xpub))
+        XCTAssertFalse(isKey32(xpub + "="), "no padding")
+        XCTAssertFalse(isKey32(toBase64Url(randomBytes(33))))
+        XCTAssertTrue(isKey32(String(repeating: "A", count: 43)))
+        XCTAssertFalse(isKey32(String(repeating: "A", count: 42) + "B"), "non-canonical trailing bits")
     }
 
     func testThePhoneGetsTheKeyFromAPairedComputerAndThenCatchesUp() throws {
