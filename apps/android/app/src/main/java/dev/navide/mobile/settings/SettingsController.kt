@@ -365,6 +365,7 @@ class SettingsController(
 
     /** [selected]: from [ConfirmCard.selection], only with an approval; null answers for every item. */
     fun answer(card: ConfirmCard, decision: ConfirmDecision, keys: PhoneKeys, selected: List<String>? = null) {
+        if (card.noticeOnly) return // only the computer answers it
         update { it.copy(cardNotes = it.cardNotes + (card.confirmId to RowNote.Sending)) }
         val reqId = newReqId()
         answering[reqId] = card.confirmId
