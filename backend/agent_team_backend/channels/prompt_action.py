@@ -56,6 +56,8 @@ from urllib.parse import urlparse
 DEFAULT_LANGUAGE = "zh-TW"
 REASON_MAX = 300
 DESTINATION_MAX = 300
+#: The most characters a dialog value (host, file, service) takes in a title.
+TITLE_VALUE_MAX = 80
 
 #: Every built-in Guard rule (guard/builtin_rules.py) and the warning it shows.
 RULE_WARNING: dict[str, str] = {
@@ -741,6 +743,16 @@ def lead_line(card: dict[str, Any]) -> str:
     return f"│ {reason}" if reason else str(card.get("lead") or "")
 
 
+def _title_value(value: str) -> str:
+    """A dialog value (host, file name, service) for the middle of a title:
+    cleaned as a pane name is, and a long one shortened in the middle."""
+    flat = _plain(value, None)
+    if len(flat) <= TITLE_VALUE_MAX:
+        return flat
+    half = (TITLE_VALUE_MAX - 1) // 2
+    return flat[:half] + "\u2026" + flat[-(TITLE_VALUE_MAX - 1 - half):]
+
+
 def _plain(value: str, limit: int | None) -> str:
     from ..change_gate_text import clean
 
@@ -781,12 +793,13 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
     who = _plain(pane, 60) or text(code, "pane")
     host = (urlparse(destination).hostname or "") if destination.lower().startswith(("http://", "https://")) else ""
     if verb in ("upload", "connect") and host:
-        title = text(code, f"title_{verb}_to", pane=who, host=host)
+        title = text(code, f"title_{verb}_to", pane=who, host=_title_value(host))
     elif verb == "edit" and destination:
-        title = text(code, "title_edit_file", pane=who, file=destination.replace("\\", "/").rsplit("/", 1)[-1])
+        title = text(code, "title_edit_file", pane=who,
+                     file=_title_value(destination.replace("\\", "/").rsplit("/", 1)[-1]))
     else:
-        title = text(code, f"title_{verb}", pane=who, service=service)
-    lead = reason or text(code, f"wants_{verb}", pane=who, service=service)
+        title = text(code, f"title_{verb}", pane=who, service=_title_value(service))
+    lead = reason or text(code, f"wants_{verb}", pane=who, service=_title_value(service))
     if not _plain(pane, 60) and code in ("zh-TW", "zh-CN"):
         # "這個分格" is CJK itself: no spaces around it, as around a Latin pane name.
         title, lead = (t.replace(f" {who} ", who).replace(f"{who} ", who) for t in (title, lead))

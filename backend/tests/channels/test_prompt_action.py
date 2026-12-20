@@ -254,3 +254,14 @@ def test_the_hosts_listed_are_capped() -> None:
     urls = " ".join(f"https://h{n}.example.com/" for n in range(8))
     assert pa._url(f"curl {urls}") == "h0.example.com, h1.example.com, h2.example.com, h3.example.com, " \
                                       "h4.example.com, …"
+
+
+def test_a_file_name_in_the_title_is_cleaned_and_capped() -> None:
+    dialog = "\n".join([RULE, " Edit file", " src/evil\u202egnp.ts", "   - a", "   + b", "",
+                        " Do you want to make this edit to evil\u202egnp.ts?", " ❯ 1. Yes"])
+    got = card(dialog)
+    assert got["title"] == "允許 lead 修改 evil gnp.ts？"
+    assert pa._title_value("a\nb\u2028c\u200bd") == "a b c d"
+    long = pa._title_value("x" * 50 + "/" + "y" * 50)
+    assert len(long) == pa.TITLE_VALUE_MAX and long.startswith("x" * 39) and long.endswith("y" * 40) \
+        and "\u2026" in long
