@@ -219,6 +219,35 @@ describe('ChangeRequestCard', () => {
     expect(pane.wrapper.find('[data-testid="change-request-requested-by"]').exists()).toBe(false)
   })
 
+  it('makes the asking pane\'s name safe to show', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry()
+    e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'le\u202Ead\u200b\n  x' + 'y'.repeat(60) }
+    const { wrapper } = mountCard(e, actions(), 'bell')
+    const text = wrapper.get('[data-testid="change-request-requested-by"]').text()
+    expect(text).not.toMatch(/[\u202A-\u202E\u200B\n]/)
+    expect(text.startsWith('le ad x')).toBe(true)
+    expect(text).toContain('…')
+    expect([...text.replace(' 提出', '')].length).toBe(41)
+  })
+
+  it('uses the card\'s own words for who asked', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry({}, { requested_by: 'lead 提出' })
+    e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'ignored' }
+    const { wrapper } = mountCard(e, actions(), 'bell')
+    expect(wrapper.get('[data-testid="change-request-requested-by"]').text()).toBe('lead 提出')
+  })
+
+  it('keeps a red go-ahead for a deletion without a warning, and a blue one under a milder warning', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({}, { warning: null }))
+    expect(wrapper.get('[data-act="approve"]').classes()).toContain('cr-danger')
+    wrapper.unmount()
+    const milder = mountCard(revokeEntry({}, { warning: { tone: 'warn', text: '會改變帳號設定' } }))
+    expect(milder.wrapper.get('[data-act="approve"]').classes()).not.toContain('cr-danger')
+  })
+
   it('keeps a blue go-ahead when nothing is deleted', () => {
     i18n.global.locale.value = 'zh-TW'
     const e = revokeEntry({}, { approve_label: '取消限制', reject_label: '保持限制' })

@@ -49,6 +49,8 @@ export interface ChangeCard {
   approve_label_template?: string | null
   /** Deletes or overwrites what can't be brought back. */
   destructive?: boolean
+  /** Who asked, in the card's language, the name already made safe to show. */
+  requested_by?: string
 }
 export interface ChangeCardWarning {
   tone: 'danger' | 'warn' | 'info'

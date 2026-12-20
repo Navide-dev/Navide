@@ -61,9 +61,11 @@ const warning = computed(() => {
 })
 /** Deleting, revoking or unpairing (the card says so; a card that does not, by its kind). */
 const DESTRUCTIVE_KIND = /\.(?:remove|delete|purge|revoke|unpair|yank)/
-/** A danger warning on a change that can't be taken back: the go-ahead button is red. */
+/** A change that can't be taken back: the go-ahead button is red, unless the
+ *  card warns of something milder. */
 const redApprove = computed(() =>
-  warning.value?.tone === 'danger' && (card.value.destructive ?? DESTRUCTIVE_KIND.test(props.entry.request.kind)))
+  (card.value.destructive ?? DESTRUCTIVE_KIND.test(props.entry.request.kind)) &&
+  (!warning.value || warning.value.tone === 'danger'))
 /** The card's own words, counted for the ticked items; without them the count. */
 const approveLabel = computed(() => {
   const { approve_label: label, approve_label_template: template } = card.value
@@ -72,10 +74,20 @@ const approveLabel = computed(() => {
   if (template) return template.split('{n}').join(String(count.value))
   return t('change-card.approve-count', { n: count.value })
 })
-/** Who asked, in the bell (on its pane the pane says it). */
+/** A pane name as it may be shown: no control, format or bidi characters, no
+ *  line breaks, spacing collapsed, at most NAME_MAX characters. */
+const NAME_MAX = 40
+function shownName(name: string): string {
+  const clean = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').split(/\s+/).filter(Boolean).join(' ')
+  const chars = [...clean]
+  return chars.length > NAME_MAX ? chars.slice(0, NAME_MAX).join('') + '…' : clean
+}
+/** Who asked, in the bell (on its pane the pane says it): the card's own words, else the pane's name. */
 const requestedBy = computed(() => {
-  const name = props.entry.request.requester?.pane_name
-  return props.variant === 'bell' && name ? t('change-card.requested-by', { pane: name }) : ''
+  if (props.variant !== 'bell') return ''
+  if (typeof card.value.requested_by === 'string') return card.value.requested_by
+  const name = shownName(props.entry.request.requester?.pane_name ?? '')
+  return name ? t('change-card.requested-by', { pane: name }) : ''
 })
 const rejectLabel = computed(() => card.value.reject_label || t('change-card.reject'))
 

@@ -196,6 +196,18 @@ interface PermissionCard {
   reject_label?: string
   /** Deletes or overwrites what can't be brought back. */
   destructive?: boolean
+  /** The prompt text the card was written for: it is shown only on that prompt. */
+  subject?: string
+}
+
+/** Text compared without its spacing (the screen rewraps it). */
+const normalized = (text: string): string => withoutInvisible(text).split(/\s+/).filter(Boolean).join(' ')
+
+/** Whether `card` was written for the prompt `p`: same text above the menu. */
+function cardFits(card: PermissionCard | null, p: Prompt | null): card is PermissionCard {
+  if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string') return false
+  const heading = normalized(p.heading)
+  return !!heading && normalized(card.subject) === heading
 }
 
 /** A tool approval menu the way the chat relay tells one from a question
@@ -207,14 +219,16 @@ const permissionMenu = computed(() => {
   const first = p.rows[0].label.trim().toLowerCase()
   return first.startsWith('yes') || (bridge?.agentKey.value === 'goose' && /^allow\b/.test(first))
 })
-const permissionCard = ref<PermissionCard | null>(null)
+const loadedCard = ref<PermissionCard | null>(null)
+/** The card, only while the prompt on screen is the one it was written for. */
+const permissionCard = computed(() => (permissionMenu.value && cardFits(loadedCard.value, prompt.value) ? loadedCard.value : null))
 const moreOpen = ref(false)
 const commandOpen = ref(false)
 let cardAsk = 0
 
 async function loadCard(): Promise<void> {
   const ask = ++cardAsk
-  permissionCard.value = null
+  loadedCard.value = null
   moreOpen.value = false
   commandOpen.value = false
   if (!permissionMenu.value || !send || !bridge) return
@@ -226,8 +240,15 @@ async function loadCard(): Promise<void> {
   } catch {
     card = null
   }
-  if (ask === cardAsk && permissionMenu.value) permissionCard.value = card
+  if (ask !== cardAsk || !permissionMenu.value) return
+  loadedCard.value = card
+  // A step that could do harm, or one the card can't fully read, opens with its whole command.
+  const warning = card?.warning
+  commandOpen.value = warning?.tone === 'danger' ||
+    ((card?.action === 'command' || card?.action === 'other') && (warning?.key === 'unknown' || warning?.key === 'cut'))
 }
+/** The CLI's own text above the menu: its first line always under the card. */
+const headingLines = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.heading.split('\n').filter((l) => l.trim()) : []))
 watch(() => (permissionMenu.value ? identity.value : ''), () => void loadCard(), { immediate: true })
 
 const lastRow = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.rows.length - 1 : -1))
@@ -306,6 +327,15 @@ async function typeSteps(steps: string[], label = ''): Promise<void> {
 }
 
 function pick(i: number): void {
+  // A button on the card answers only the prompt it was written for: read the
+  // screen again, and on another prompt show the menu as it is instead.
+  if (permissionCard.value) {
+    read()
+    if (!cardFits(loadedCard.value, prompt.value)) {
+      loadedCard.value = null
+      return
+    }
+  }
   const p = prompt.value
   if (p?.kind !== 'menu') return
   if (p.rows[i].freeText) {
@@ -388,6 +418,15 @@ function onKeydown(e: KeyboardEvent): void {
           <span class="rpc-dest-key">{{ destinationLabel }}</span>
           <span class="rpc-dest-value">{{ permissionCard.destination }}</span>
         </div>
+        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ commandOpen ? headingLines.join('\n') : headingLines[0] }}</pre>
+        <button
+          v-if="headingLines.length > 1"
+          type="button"
+          class="rpc-more rpc-command-toggle"
+          data-testid="rich-prompt-show-command"
+          :aria-expanded="commandOpen"
+          @click="commandOpen = !commandOpen"
+        >{{ $t('pane.rich.prompt.show-full-command') }} <span aria-hidden="true">{{ commandOpen ? '▴' : '▾' }}</span></button>
         <div
           v-if="cardWarning"
           class="rpc-warning"
@@ -419,14 +458,7 @@ function onKeydown(e: KeyboardEvent): void {
             @click="moreOpen = !moreOpen"
           >{{ $t('pane.rich.prompt.more-options') }} <span aria-hidden="true">{{ moreOpen ? '▴' : '▾' }}</span></button>
         </div>
-        <button
-          v-if="prompt.heading"
-          type="button"
-          class="rpc-more rpc-command-toggle"
-          data-testid="rich-prompt-show-command"
-          :aria-expanded="commandOpen"
-          @click="commandOpen = !commandOpen"
-        >{{ $t('pane.rich.prompt.show-full-command') }} <span aria-hidden="true">{{ commandOpen ? '▴' : '▾' }}</span></button>
+
         <div v-if="editing === 0 || editing === lastRow" class="rpc-text-row">
           <input
             :ref="setTextInput"
@@ -440,7 +472,7 @@ function onKeydown(e: KeyboardEvent): void {
           </button>
         </div>
       </div>
-      <pre v-if="prompt.heading && (!permissionCard || commandOpen)" class="rpc-text" data-testid="rich-prompt-heading">{{ prompt.heading }}</pre>
+      <pre v-if="prompt.heading && !permissionCard" class="rpc-text" data-testid="rich-prompt-heading">{{ prompt.heading }}</pre>
       <div v-if="shownRows.length" class="rpc-options" role="listbox">
         <template v-for="{ row, i } in shownRows" :key="i">
           <button
@@ -666,6 +698,12 @@ function onKeydown(e: KeyboardEvent): void {
 }
 .rpc-more:hover { text-decoration: underline; }
 .rpc-command-toggle { align-self: flex-start; }
+.rpc-command {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+}
 .rpc-big.primary.danger { border-color: var(--danger-emphasis); background: var(--danger-emphasis); }
 .rpc-hint {
   margin: 0;
