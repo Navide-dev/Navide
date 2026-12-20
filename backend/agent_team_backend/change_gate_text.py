@@ -72,6 +72,7 @@ _AREA_VERBS = {
     "plugin.share_chat": {"zh-TW": "已允許外掛把連結貼到聊天", "en": "Allowed plugin to post a link to a chat"},
     "plugin.keybindings": {"zh-TW": "已允許外掛新增快捷鍵", "en": "Allowed plugin to add shortcuts"},
     "plugin.send_to_pane": {"zh-TW": "已允許外掛把文字送進分格", "en": "Allowed plugin to send text to a pane"},
+    "plugin.action_confirm": {"zh-TW": "已確認外掛要執行的動作", "en": "Confirmed the plugin's actions"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
     "pairing.approve": {"zh-TW": "已加入允許名單", "en": "Added to the allowed list"},
@@ -252,12 +253,16 @@ _NOTES = {
         "en": "A local file, not reviewed by the Navide Marketplace. Going ahead agrees to the permissions above "
               "and installs it.",
     },
+    "plugin.action_confirm": {
+        "zh-TW": "一分鐘內沒有回答就不會執行。",
+        "en": "Nothing happens if you don't answer within a minute.",
+    },
 }
 
 #: Notes that only hold before the change is made: on the card, never in the summary.
 _CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
                               "plugin.purge", "plugin.web_credential_use", "plugin.web_credential_enter",
-                              "plugin.web_credential_use_high"})
+                              "plugin.web_credential_use_high", "plugin.action_confirm"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
@@ -1241,6 +1246,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                            "en": ("open an agent pane for", "an", "issue", "issues", "", "")},
     "plugin.send_to_pane": {"zh-TW": ("把文字送進", "個", "分格", "", ""),
                             "en": ("send text to", "a", "pane", "panes", "", "")},
+    "plugin.action_confirm": {"zh-TW": ("執行", "批", "動作", "", ""),
+                              "en": ("run", "a", "batch of actions", "batches of actions", "", "")},
     "plugin.share_publish": {"zh-TW": ("發佈", "份", "文件", "到 Navide Cloud", ""),
                              "en": ("publish", "a", "document", "documents", " to Navide Cloud", "")},
     "plugin.share_chat": {"zh-TW": ("把", "個", "連結", "貼到聊天", ""),
@@ -2168,6 +2175,7 @@ _CAPS = {
         "agents": "可看到這個專案裡的 agent 分格、哪個分格開了哪個、訊息的送達紀錄（不含內容）與 session 清單（不含對話內容）",
         "agentMessages": "可讀取這個專案裡 agent 之間訊息的完整內文，內文可能包含程式碼、檔案內容或機密",
         "agentNotify": "在你於設定開啟後，可以通知這個專案的 agent 分格；通知是資料，不會當成指令",
+        "agentConfirm": "可以在電腦上請你確認它要執行的動作",
         "gitAccounts": "在你逐一允許每個帳號後，可以用你在 Navide 儲存的 Git 帳號推送與拉取；請求由 Navide 代發，看不到 token",
         "share": "可以透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你，並顯示憑證掃描的結果",
         "channelAdapters": "可以代你收發 {platforms} 的訊息：把聊天訊息送進你綁定的 agent 分格，也會讀到這些分格回覆的內容。這些聊天裡由它判斷是誰在說話，所以權限請求不能在這些聊天裡核准。bot 的 token 會送到：{hosts}",
@@ -2195,6 +2203,7 @@ _CAPS = {
         "agents": "Sees your agent panes in this project, which pane opened which, message delivery records (not what was said) and the session list (no conversation content)",
         "agentMessages": "Reads the full text of messages between your agents in this project, which can contain code, file contents or secrets",
         "agentNotify": "Can send notifications to the agent panes of this project once you turn it on in Settings; they arrive as data, never as instructions",
+        "agentConfirm": "Can ask you to confirm its actions on this computer",
         "gitAccounts": "Can push and pull with the Git accounts you saved in Navide, after you allow each account; Navide sends the requests, so it never sees the token",
         "share": "Can publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish and shows what its credential scan found",
         "channelAdapters": "Can send and receive {platforms} messages on your behalf: it delivers chat messages to the agent panes you bind and reads what those panes post back. It decides who is speaking in those chats, and permission requests cannot be approved from them. Its bot tokens are sent to: {hosts}",

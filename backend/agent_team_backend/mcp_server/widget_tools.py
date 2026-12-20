@@ -12,7 +12,8 @@ from typing import Any
 
 from mcp.server.fastmcp import Context
 
-from agent_team_backend.agent_widgets import service
+from agent_team_backend import agent_messaging, server_link
+from agent_team_backend.agent_widgets import pane_target, service
 from agent_team_backend.agent_widgets.schema import WidgetRefused
 
 from . import server as core
@@ -64,7 +65,13 @@ async def widget_publish(definition: dict[str, Any], ctx: Context) -> dict[str, 
       is off (countdowns, a day's schedule).
     - `tap`: {route}, one of navide://panes, navide://pane/<paneKey>,
       navide://notifications, navide://widget/<id>. Nothing else; taps never
-      run anything.
+      run anything. paneKey is deviceId, workspace and pane name joined by
+      "\0", percent-encoded as UTF-8 with every byte but A-Z a-z 0-9 - . _ ~
+      encoded ("/" and "\0" too: %2F, %00), at most 1024 characters.
+      To open one pane, send {pane: {workspace, paneName}} instead: the
+      folder name of the pane's workspace (the `<folder>` of
+      `<folder>/<pane>`) and the pane's name, as cli_list_targets shows
+      them; the route is built for you.
 
     Nodes ({type, …}; at most 50 per layout, 6 levels deep):
     vstack / hstack / zstack {children (1–12), spacing none|s|m|l,
@@ -102,10 +109,21 @@ async def widget_publish(definition: dict[str, Any], ctx: Context) -> dict[str, 
     `waiting_reason`). A refusal is {ok: false, error_code, error, where?}:
     error_code one of bad_definition, bad_node, bad_bind, bad_icon,
     bad_color, bad_route, too_large, too_many_nodes, too_deep, secret_found,
-    quota_full (with `which`: storage, widgets or writes), or disabled (the
+    unknown_pane (no pane has that workspace and name; `panes` lists the
+    ones there are), no_device (not connected yet: publish again once it is,
+    or use tap.route), quota_full (with `which`: storage, widgets or writes), or disabled (the
     user turned off widgets made by agents: tell them, do not retry).
     """
-    return await _run(ctx, lambda agent: service.publish(definition, agent))
+    async def publish(agent: str) -> dict[str, Any]:
+        # Turned off answers "disabled" before any pane is looked up.
+        await service._require_enabled()  # noqa: SLF001
+        # Scanned as written too: a pane name goes into the route percent-encoded.
+        service.scan_for_secrets(definition)
+        panes = [(entry.workspace_label, entry.name) for entry in agent_messaging.list_panes()]
+        resolved = pane_target.resolve_tap(definition, panes, server_link.authenticated_device_id())
+        return await service.publish(resolved, agent)
+
+    return await _run(ctx, publish)
 
 
 @core.server.tool()

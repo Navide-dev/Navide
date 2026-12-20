@@ -228,6 +228,10 @@
    "gửi văn bản vào một pane",
    "gửi văn bản vào {n} pane"
   ],
+  "plugin.action_confirm": [
+   "chạy một loạt thao tác",
+   "chạy {n} loạt thao tác"
+  ],
   "plugin.share_publish": [
    "đăng một tài liệu lên Navide Cloud",
    "đăng {n} tài liệu lên Navide Cloud"
@@ -665,6 +669,7 @@
   "plugin.share_chat": "Đã cho phép plugin gửi liên kết vào cuộc trò chuyện",
   "plugin.keybindings": "Đã cho phép plugin thêm phím tắt",
   "plugin.send_to_pane": "Đã cho phép plugin gửi văn bản vào pane",
+  "plugin.action_confirm": "Đã xác nhận các thao tác của plugin",
   "setting.set": "Đã thay đổi cài đặt",
   "pairing.remove": "Đang gỡ khỏi danh sách cho phép",
   "pairing.approve": "Đã thêm vào danh sách cho phép",
@@ -717,7 +722,8 @@
   "plugin.update": "Thực hiện nghĩa là đồng ý với các quyền ở trên; plugin được cập nhật khi chữ ký được xác minh.",
   "plugin.purge": "Thực hiện sẽ gỡ plugin và xóa dữ liệu của nó. Khóa bí mật của plugin được giữ lại.",
   "plugin.rollback": "Thực hiện nghĩa là đồng ý với các quyền ở trên và đưa plugin về phiên bản cũ.",
-  "plugin.install_file": "Tệp trên máy, chưa được Navide Marketplace xét duyệt. Thực hiện nghĩa là đồng ý với các quyền ở trên và cài plugin."
+  "plugin.install_file": "Tệp trên máy, chưa được Navide Marketplace xét duyệt. Thực hiện nghĩa là đồng ý với các quyền ở trên và cài plugin.",
+  "plugin.action_confirm": "Nếu bạn không trả lời trong một phút thì sẽ không có gì xảy ra."
  },
  "_AREA_FAILED": {
   "plugin.install": "Không cài được plugin",
@@ -1186,6 +1192,7 @@
   "agents": "Thấy các pane agent của bạn trong dự án này, pane nào mở pane nào, bản ghi gửi tin nhắn (không gồm nội dung) và danh sách phiên (không gồm nội dung trò chuyện)",
   "agentMessages": "Đọc toàn văn tin nhắn giữa các agent của bạn trong dự án này, có thể chứa mã, nội dung tệp hoặc thông tin bí mật",
   "agentNotify": "Có thể gửi thông báo đến các pane agent của dự án này sau khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không bao giờ là chỉ thị",
+  "agentConfirm": "Có thể nhờ bạn xác nhận các thao tác của nó trên máy tính này",
   "gitAccounts": "Có thể push và pull bằng các tài khoản Git bạn đã lưu trong Navide, sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên plugin không bao giờ thấy token",
   "share": "Có thể đăng tài liệu Plan của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
   "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện đến các pane agent bạn liên kết và đọc những gì các pane đó trả lời. Nó quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể duyệt yêu cầu quyền từ đó. Token bot của nó được gửi đến: {hosts}",

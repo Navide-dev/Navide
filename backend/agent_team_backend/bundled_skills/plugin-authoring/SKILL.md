@@ -112,7 +112,9 @@ needs is `docs/plugin-contracts/capabilities-v1.json`.
   sources, and never call `window.nav` directly from built code.
 - **Declare the smallest permissions.** `permissions.system` accepts only
   `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `agentNotify`
-  (a notification into one agent pane, off until the user allows it), `share`
+  (a notification into one agent pane, off until the user allows it),
+  `agentConfirm` (ask the user to confirm a batch of an agent tool's actions
+  on Navide's window card, 60 seconds; Navide 0.2.59+), `share`
   (publishing plan documents through the user's Navide Cloud account, asked
   every time; Navide 0.2.53+), `secrets` (the
   plugin's own API keys, encrypted on the device: the only place a key may

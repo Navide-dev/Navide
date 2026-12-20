@@ -15,6 +15,7 @@ import { AGENTS_EVENTS } from '../../../packages/plugin-contracts/src/agents'
 import { validateInterPluginCallRequest } from './pluginInterCall'
 import { SECRETS_METHODS, validateSecretsRequest } from './pluginSecrets'
 import { AGENT_NOTIFY_METHODS, validateAgentNotifyRequest } from './agentNotify'
+import { AGENT_CONFIRM_METHODS, validateAgentConfirmOperation } from './agentConfirm'
 import { validateAiCliDispatchRequest } from './aiCliDispatch'
 
 /** Public Manifest v2 capability catalog used by the Host broker.
@@ -77,7 +78,7 @@ export interface PublicStorageCapabilityCatalogEntry extends PublicCapabilityCat
 }
 
 export interface PublicSystemCapabilityCatalogEntry extends PublicCapabilityCatalogBase {
-  namespace: 'fs' | 'ui' | 'aiCli' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts' | 'shell' | 'plugins'
+  namespace: 'fs' | 'ui' | 'aiCli' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'agentConfirm' | 'gitAccounts' | 'shell' | 'plugins'
   /** Host-pinned scope for declared namespaces (`ui.openExternal` and every
    *  `web.*` address are `plugin`; storage has its own discriminated entry). */
   scope: PublicCapabilityScope
@@ -545,6 +546,13 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
   ...Object.fromEntries(AGENT_NOTIFY_METHODS.map(address => [address, {
     address, kind: 'method', namespace: 'agentNotify', scope: 'workspace', eligibility: 'public',
     validateRequest: (value: unknown): value is Record<string, unknown> => validateAgentNotifyRequest(address, value),
+  } satisfies PublicSystemCapabilityCatalogEntry])),
+  // 0.2.59: the user's confirmation of one batch of an agent's actions. Only an
+  // agent-tool call of the plugin may ask (the dispatcher checks that).
+  ...Object.fromEntries(AGENT_CONFIRM_METHODS.map(address => [address, {
+    address, kind: 'method', namespace: 'agentConfirm', scope: 'workspace', eligibility: 'public',
+    validateRequest: (value: unknown): value is Record<string, unknown> =>
+      validateAgentConfirmOperation(address.slice('agentConfirm.'.length), value),
   } satisfies PublicSystemCapabilityCatalogEntry])),
   // Another installed plugin's contributes.api method; the target must be in
   // the caller's permissions.plugins (not a system namespace). A literal, not

@@ -128,6 +128,16 @@ ROTATE_AFTER_S = 30 * 24 * 3600
 #: before asking again — once per connection would ask on every reconnect.
 ROTATE_RETRY_COOLDOWN_S = 24 * 3600
 
+#: Every token the server issues per device starts with this. A pasted token
+#: without it is the account-wide one, rotated on connect even when the server
+#: did not flag it as legacy (see ``p2p.link.configure``).
+DEVICE_TOKEN_PREFIX = "nvd_"
+
+#: Why a legacy token was not rotated away, as logged. Never carries the token.
+LEGACY_STUCK_NO_MEMBER_PIN = "no member pin"
+LEGACY_STUCK_SERVER_UNSUPPORTED = "server has no rotation (UNKNOWN_TYPE), retry in 24h"
+LEGACY_STUCK_NEXT_WRITE_FAILED = "writing the .next slot failed"
+
 #: Reported in ``auth.hello`` so the server can tell client kinds apart.
 CLIENT_NAME = "navide-desktop"
 
@@ -1070,6 +1080,9 @@ class ServerLink:
         device_name: str | None = None,
     ) -> None:
         self._connect = connect or _dial
+        # Set by start() when the token was just pasted: one without the device
+        # prefix is rotated on connect, whatever the server says about it.
+        self._rotate_pasted_token = False
         self._load_config = config_loader or load_config
         self._clear_token = token_clearer or (lambda: replace_access_token(None))
         # Rotation and the hello fallback store through set_access_token, the
@@ -1903,6 +1916,7 @@ class ServerLink:
         # N1: the new token is pinned to this member before it is confirmed;
         # with no settled pin there is nothing to carry over, so no rotation.
         if not self._own_member:
+            self._log_legacy_stuck(LEGACY_STUCK_NO_MEMBER_PIN)
             return
         generation = self._config_generation
         try:
@@ -1914,6 +1928,7 @@ class ServerLink:
             code = self._conflict_code(reply)
             if code == "UNKNOWN_TYPE":
                 self._rotate_retry_after = time.time() + ROTATE_RETRY_COOLDOWN_S
+                self._log_legacy_stuck(LEGACY_STUCK_SERVER_UNSUPPORTED)
             log.info("navide-server declined to rotate the token (%s)", code or "no code")
             return
         payload = reply.get("payload") if isinstance(reply.get("payload"), dict) else {}
@@ -1922,6 +1937,7 @@ class ServerLink:
         if not token or not token_id:
             return
         if not await self._token_write(token, ACCESS_TOKEN_NEXT_SECRET, generation):
+            self._log_legacy_stuck(LEGACY_STUCK_NEXT_WRITE_FAILED)
             return
         try:
             stored = await vault_to_thread(self._tokens.read, ACCESS_TOKEN_NEXT_SECRET)
@@ -1970,6 +1986,16 @@ class ServerLink:
         if await self._token_write(token, ACCESS_TOKEN_SECRET, generation):
             await self._token_write(None, ACCESS_TOKEN_NEXT_SECRET, generation)
         log.info("navide-server token rotated")
+
+    def _log_legacy_stuck(self, reason: str) -> None:
+        """Say why this machine stays on its legacy token; status() reports
+        `legacyToken` meanwhile. Only the reason, never the token."""
+        if self._legacy_token:
+            log.warning("navide-server token is still a legacy token, the rotation is stuck: %s", reason)
+
+    @property
+    def legacy_token(self) -> bool:
+        return self._legacy_token
 
     async def logout_on_server(self) -> bool:
         """Tell the server this device signs out, so its token stops working
@@ -2209,9 +2235,9 @@ class ServerLink:
                 # holds. Cheap to re-send, expensive to get wrong.
                 "publicKey": await asyncio.to_thread(device_crypto.public_key),
                 # The signing half, published on the same channel and for the
-                # same reason. What the server does with it is distribute a
-                # *candidate*: peers pin the first one they verify a message
-                # against and stop reading this field afterwards.
+                # same reason. Peers never pin it from here: a pin is written
+                # only when a pairing completes; this copy only lets a peer
+                # notice that a pinned key changed, and show its fingerprint.
                 "signPublicKey": await asyncio.to_thread(device_signing.public_key),
             },
         )
@@ -2263,7 +2289,14 @@ class ServerLink:
         self._token_id = str(payload.get("tokenId") or "")
         age = payload.get("tokenAgeS")
         self._token_age_s = float(age) if isinstance(age, (int, float)) and not isinstance(age, bool) else None
-        self._legacy_token = payload.get("legacyToken") is True
+        # A pasted token without the device prefix is account-wide whatever
+        # the reply says; only a server that describes its tokens (tokenId)
+        # can rotate it.
+        self._legacy_token = payload.get("legacyToken") is True or (
+            self._rotate_pasted_token
+            and bool(self._token_id)
+            and not config.token.startswith(DEVICE_TOKEN_PREFIX)
+        )
         self.email_verified = bool(payload.get("emailVerified"))
         # Per connection, not per process: the server this dialled may be a
         # newer one than the last. A sticky flag meant a machine that met an old
@@ -6405,7 +6438,7 @@ def _on_ui_settings_changed(_keys: set[str]) -> None:
         link._mobile_settings.mark_dirty_threadsafe(loop)  # noqa: SLF001 - same module
 
 
-async def start() -> None:
+async def start(*, rotate_pasted_token: bool = False) -> None:
     """Start the process's one link, unless no server is configured."""
     global _link, _listener_loop
     from . import app
@@ -6424,6 +6457,7 @@ async def start() -> None:
     if _on_ui_settings_changed not in ui_settings.change_listeners:
         ui_settings.change_listeners.append(_on_ui_settings_changed)
     link = ServerLink()
+    link._rotate_pasted_token = rotate_pasted_token
     if await link.start():
         _link = link
     elif await asyncio.to_thread(_signed_out):
@@ -6447,7 +6481,7 @@ async def logout_on_server() -> bool:
     return await link.logout_on_server() if link is not None else False
 
 
-async def reconfigure() -> None:
+async def reconfigure(*, rotate_pasted_token: bool = False) -> None:
     """Apply a configuration change without restarting the backend.
 
     ``start()`` runs once at boot, so before this existed a user who filled in
@@ -6462,7 +6496,7 @@ async def reconfigure() -> None:
     settings lands back in the inert state by the same path.
     """
     await stop()
-    await start()
+    await start(rotate_pasted_token=rotate_pasted_token)
 
 
 async def sync_now(scope: str = "") -> list[dict[str, Any]]:
@@ -6771,6 +6805,9 @@ async def status() -> dict[str, Any]:
             "accountEmail": await asyncio.to_thread(account_email),
             "displayName": getattr(link, "display_name", ""),
             "emailVerified": bool(getattr(link, "email_verified", False)),
+            # Still on the account-wide token: true after connecting means the
+            # rotation is stuck (the log says why).
+            "legacyToken": link.legacy_token,
             "selfFingerprint": await asyncio.to_thread(self_fingerprint),
             # Read by every surface that has to explain a refusal. The error
             # message above already carries whichever of these was most recent,
@@ -6808,6 +6845,7 @@ async def status() -> dict[str, Any]:
         # No link means no account to judge; the UI only shows the verification
         # notice for an account it can actually see.
         "emailVerified": False,
+        "legacyToken": False,
         "lastError": "",
         "lastErrorAt": None,
         "nextRetryInS": None,
@@ -6955,6 +6993,13 @@ def connection_token() -> object | None:
 def local_device_id() -> str:
     """This machine's device id, or "" before a link has one."""
     return _link._device_id if _link is not None else ""
+
+
+def authenticated_device_id() -> str:
+    """This machine's device id while a connection is authenticated, else "".
+    Mid-handshake the id may still be a candidate the server goes on to refuse."""
+    link = _link
+    return link._device_id if link is not None and link._authenticated else ""
 
 
 def device_name(device_id: str) -> str:

@@ -131,7 +131,7 @@ async def _send(relay: WidgetRelay, widget_id: str, record: dict[str, Any]) -> N
 
     A ``RelayError`` leaves the rest pending and propagates.
     """
-    account = keys.load() or await keys.ensure(relay)
+    account = await keys.ensure(relay)
     signer = device_signing.private_key()
     for kind in list(record.get("pending") or []):
         envelope = crypto.seal_envelope(

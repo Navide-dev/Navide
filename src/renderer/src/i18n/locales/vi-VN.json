@@ -1651,6 +1651,7 @@
         "agents": "Pane của agent",
         "agentMessages": "Tin nhắn giữa các agent",
         "agentNotify": "Thông báo cho agent",
+        "agentConfirm": "Xác nhận thao tác",
         "gitAccounts": "Tài khoản Git",
         "share": "Chia sẻ lên Navide Cloud",
         "secrets": "Bí mật của plugin Navide"
@@ -10922,7 +10923,63 @@
     "err-offline": "Hiện không kết nối được tới máy chủ. Hãy kiểm tra kết nối rồi thử lại.",
     "err-generic": "Đã xảy ra lỗi. Hãy thử lại.",
     "token-stored": "Thiết bị này đang lưu một token",
-    "token-linked": "Đã liên kết bằng token"
+    "token-linked": "Đã liên kết bằng token",
+    "nav": {
+      "overview": "Tổng quan",
+      "computers": "Máy tính",
+      "phones": "Điện thoại",
+      "security": "Tài khoản và bảo mật",
+      "attention": "Cần bạn xem"
+    },
+    "overview": {
+      "subtitle": "Một tài khoản cho mọi thiết bị.",
+      "computers-count": "{count} máy tính",
+      "computers-online": "{count} máy đang trực tuyến",
+      "panes-count": "{count} pane CLI",
+      "panes-running": "đang chạy",
+      "phones-count": "{count} điện thoại",
+      "phones-label": "tin cậy",
+      "needs-count": "{count} việc cần bạn xử lý",
+      "needs-pair": "{device} muốn ghép đôi với bạn",
+      "needs-access": "{device} muốn truy cập một pane của bạn"
+    },
+    "recovery": {
+      "title": "Lưu mã khôi phục mới",
+      "body": "Bạn cần mã này trên máy tính mới để tiếp tục xem tiện ích điện thoại. Sau khi xác nhận đã lưu, mã này sẽ không hiện lại.",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép",
+      "download": "Tải tệp văn bản",
+      "print": "In",
+      "confirm-label": "Để xác nhận, nhập 4 ký tự cuối của mã",
+      "placeholder": "ví dụ AB12",
+      "confirm": "Tôi đã lưu",
+      "mismatch": "Không khớp với 4 ký tự cuối. Hãy kiểm tra mã và thử lại.",
+      "file-heading": "Mã khôi phục Navide Cloud"
+    },
+    "remove": {
+      "row": "Gỡ",
+      "title": "Gỡ {device}?",
+      "effect-signout": "Máy tính này sẽ đăng xuất khỏi Navide Cloud và phải đăng nhập lại để tham gia lại.",
+      "effect-widgets": "Máy sẽ không còn thấy tiện ích điện thoại và nội dung đã đồng bộ.",
+      "effect-new-code": "Khi xong sẽ có một mã khôi phục mới. Nhớ lưu lại.",
+      "lost-note": "Cũng dùng cách này khi máy tính bị mất hoặc bị đánh cắp.",
+      "cancel": "Hủy",
+      "confirm": "Gỡ",
+      "progress-title": "Đang gỡ {device}",
+      "step-signout": "Đăng xuất {device}",
+      "step-update": "Cập nhật các máy tính và điện thoại khác",
+      "step-new-code": "Tạo mã khôi phục mới",
+      "keep-open": "Hãy để Navide mở. Mất khoảng một phút.",
+      "removing": "Đang gỡ…"
+    },
+    "widgets": {
+      "title": "Tiện ích Agent",
+      "toggle": "Cho agent tạo tiện ích điện thoại",
+      "toggle-body": "Agent có thể tạo tiện ích cho màn hình chính điện thoại. Thêm chúng từ \"Thêm tiện ích\" trên điện thoại.",
+      "count": "Hiện có {count} tiện ích",
+      "off-note": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. Các tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng.",
+      "off-note-count": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. {count} tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng."
+    }
   },
   "channels": {
     "model-switched": "{who} đã đổi {pane} sang {model} từ cuộc trò chuyện ({method})",
@@ -12624,6 +12681,7 @@
       "agents": "Xem các pane agent trong dự án này, pane nào đã mở pane nào, nhật ký gửi tin nhắn (không có nội dung) và danh sách phiên (không có nội dung hội thoại)",
       "agentMessages": "Đọc toàn văn tin nhắn giữa các agent trong dự án này; nội dung có thể chứa mã, nội dung tệp hoặc bí mật",
       "agentNotify": "Có thể gửi thông báo tới các khung agent của dự án này khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn",
+      "agentConfirm": "Có thể nhờ bạn xác nhận các thao tác của nó trên máy tính này",
       "gitAccounts": "Có thể push và pull bằng tài khoản Git bạn đã lưu trong Navide sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên không bao giờ thấy token",
       "share": "Có thể đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
       "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện vào các ô agent bạn liên kết và đọc những gì các ô đó trả lời. Plugin Navide này quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể phê duyệt yêu cầu quyền từ đó. Token của bot được gửi đến: {hosts}",

@@ -1651,6 +1651,7 @@
         "agents": "Panes des agents",
         "agentMessages": "Messages entre agents",
         "agentNotify": "Notifications aux agents",
+        "agentConfirm": "Confirmation des actions",
         "gitAccounts": "Comptes Git",
         "share": "Partage via Navide Cloud",
         "secrets": "Secrets du plugin Navide"
@@ -10922,7 +10923,63 @@
     "err-offline": "Impossible de joindre le serveur pour le moment. Vérifiez votre connexion et réessayez.",
     "err-generic": "Une erreur s’est produite. Réessayez.",
     "token-stored": "Un token est stocké sur cet appareil",
-    "token-linked": "Lié avec un token"
+    "token-linked": "Lié avec un token",
+    "nav": {
+      "overview": "Vue d’ensemble",
+      "computers": "Ordinateurs",
+      "phones": "Téléphones",
+      "security": "Compte et sécurité",
+      "attention": "Demande votre attention"
+    },
+    "overview": {
+      "subtitle": "Un seul compte pour tous vos appareils.",
+      "computers-count": "{count} ordinateur | {count} ordinateurs",
+      "computers-online": "{count} en ligne",
+      "panes-count": "{count} pane CLI | {count} panes CLI",
+      "panes-running": "en cours",
+      "phones-count": "{count} téléphone | {count} téléphones",
+      "phones-label": "de confiance",
+      "needs-count": "{count} élément vous attend | {count} éléments vous attendent",
+      "needs-pair": "{device} souhaite s’associer avec vous",
+      "needs-access": "{device} souhaite accéder à l’un de vos panes"
+    },
+    "recovery": {
+      "title": "Enregistrez votre nouveau code de récupération",
+      "body": "Il vous servira sur un nouvel ordinateur pour continuer à voir les widgets de votre téléphone. Une fois l’enregistrement confirmé, ce code ne sera plus affiché.",
+      "copy": "Copier",
+      "copied": "Copié",
+      "download": "Télécharger le fichier texte",
+      "print": "Imprimer",
+      "confirm-label": "Pour confirmer, saisissez les 4 derniers caractères du code",
+      "placeholder": "par ex. AB12",
+      "confirm": "Je l’ai enregistré",
+      "mismatch": "Cela ne correspond pas aux 4 derniers caractères. Vérifiez le code et réessayez.",
+      "file-heading": "Code de récupération Navide Cloud"
+    },
+    "remove": {
+      "row": "Retirer",
+      "title": "Retirer {device} ?",
+      "effect-signout": "Cet ordinateur sera déconnecté de Navide Cloud et devra se reconnecter pour revenir.",
+      "effect-widgets": "Il ne verra plus les widgets de votre téléphone ni le contenu synchronisé.",
+      "effect-new-code": "Un nouveau code de récupération sera créé à la fin. Pensez à l’enregistrer.",
+      "lost-note": "Utilisez aussi cette option si l’ordinateur est perdu ou volé.",
+      "cancel": "Annuler",
+      "confirm": "Retirer",
+      "progress-title": "Retrait de {device}",
+      "step-signout": "Déconnecter {device}",
+      "step-update": "Mettre à jour vos autres ordinateurs et téléphones",
+      "step-new-code": "Créer un nouveau code de récupération",
+      "keep-open": "Laissez Navide ouvert. Cela prend environ une minute.",
+      "removing": "Retrait…"
+    },
+    "widgets": {
+      "title": "Widgets d’agent",
+      "toggle": "Autoriser les agents à créer des widgets pour le téléphone",
+      "toggle-body": "Les agents peuvent créer des widgets pour l’écran d’accueil de votre téléphone. Ajoutez-les depuis « Ajouter un widget » sur le téléphone.",
+      "count": "Vous avez {count} widget | Vous avez {count} widgets",
+      "off-note": "Désactivé : les agents ne peuvent ni ajouter ni mettre à jour de widgets. Ceux déjà sur votre téléphone restent et affichent leur dernier contenu.",
+      "off-note-count": "Désactivé : les agents ne peuvent ni ajouter ni mettre à jour de widgets. Le widget déjà sur votre téléphone reste et affiche son dernier contenu. | Désactivé : les agents ne peuvent ni ajouter ni mettre à jour de widgets. Les {count} widgets déjà sur votre téléphone restent et affichent leur dernier contenu."
+    }
   },
   "channels": {
     "model-switched": "{who} a passé {pane} à {model} depuis un chat ({method})",
@@ -12624,6 +12681,7 @@
       "agents": "Voit les panes d’agent de ce projet, quel pane a ouvert lequel, les journaux de remise des messages (sans leur contenu) et la liste des sessions (sans le contenu des conversations)",
       "agentMessages": "Lit le texte intégral des messages entre vos agents dans ce projet, qui peut contenir du code, le contenu de fichiers ou des secrets",
       "agentNotify": "Peut envoyer des notifications aux volets d’agent de ce projet une fois activé dans les réglages ; elles arrivent comme des données, jamais comme des instructions",
+      "agentConfirm": "Peut vous demander sur cet ordinateur de confirmer ses actions",
       "gitAccounts": "Peut faire des push et des pull avec les comptes Git enregistrés dans Navide, après que vous avez autorisé chaque compte ; Navide envoie les requêtes, il ne voit donc jamais le jeton",
       "share": "Peut publier les documents de plan de ce projet via votre compte Navide Cloud et poster leurs liens dans vos discussions ; Navide vous le demande avant chaque publication et montre ce que son analyse des identifiants a trouvé",
       "channelAdapters": "Peut envoyer et recevoir des messages {platforms} en votre nom : il transmet les messages du chat aux volets d’agent que vous liez et lit ce que ces volets répondent. C’est lui qui détermine qui parle dans ces chats, donc les demandes d’autorisation ne peuvent pas y être approuvées. Les jetons des bots sont envoyés à : {hosts}",

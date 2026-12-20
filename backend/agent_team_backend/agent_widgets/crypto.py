@@ -107,6 +107,8 @@ def envelope_aad(wid: str, ke: int, kind: str, rev: int) -> str:
 
 
 def signed_message(by: str, wid: str, ke: int, kind: str, rev: int, body: str, agent: str) -> bytes:
+    # agent is free text in the last field. A field added after it needs agent's "\n" refused first,
+    # or the signature to cover sha256hex(agent) instead, so agent cannot shift that field.
     return f"navide/widget-sig/v1\n{by}\n{wid}\n{ke}\n{kind}\n{rev}\n{sha256hex(body)}\n{agent}".encode("utf-8")
 
 
@@ -205,20 +207,179 @@ def data_key_notice(r: bytes, ke: int, pub: str) -> dict[str, Any]:
     return {"ke": ke, "pub": pub, "sig": b64url(sig)}
 
 
+def cert_message(ke: int, device_id: str, signing_key: str, xpub: str) -> bytes:
+    """What a computer's ``cert`` signs (v2): ``navide/widget-grant-by/v2``,
+    ``ke``, ``deviceId``, ``signingKey`` and ``xpub``, joined by newlines,
+    UTF-8, no newline at the end."""
+    return f"navide/widget-grant-by/v2\n{_decimal(ke)}\n{device_id}\n{signing_key}\n{xpub}".encode("utf-8")
+
+
+def computer_cert(r: bytes, ke: int, device_id: str, signing_key: str, xpub: str) -> dict[str, Any]:
+    """A computer's ``cert`` (the ``grantBy`` form) ``{deviceId, signingKey,
+    xpub, sig}`` for epoch ``ke``, signed with the account signing key."""
+    sig = account_signing_key(r).sign(cert_message(ke, device_id, signing_key, xpub))
+    return {"deviceId": device_id, "signingKey": signing_key, "xpub": xpub, "sig": b64url(sig)}
+
+
+def check_computer_cert(account_sign_pub: Ed25519PublicKey, ke: int, cert: Any, xpub: Any) -> bool:
+    """Whether ``cert`` is a v2 cert for epoch ``ke`` whose ``xpub`` is the
+    keyring entry's ``xpub``. A v1 cert (no ``xpub``) never is."""
+    try:
+        if not isinstance(cert, dict) or set(cert) != {"deviceId", "signingKey", "xpub", "sig"}:
+            return False
+        if not isinstance(xpub, str) or cert["xpub"] != xpub or len(from_b64url(xpub)) != KEY_LEN:
+            return False
+        account_sign_pub.verify(from_b64url(cert["sig"]),
+                                cert_message(ke, str(cert["deviceId"]), str(cert["signingKey"]), xpub))
+        return True
+    except Exception:  # noqa: BLE001 - any failure is "does not verify"
+        return False
+
+
+# The recovery put's signature format (relay's provisional format, to be
+# settled): both lines below are the only place it is written down.
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _decimal(value: Any) -> str:
+    """An integer field as the signed text has it: decimal digits, never
+    ``65536.0`` (the relay hashes the parsed integer)."""
+    if not _is_int(value):
+        raise ValueError("an integer field is not an integer")
+    return str(value)
+
+
+def check_recovery_frame(frame: Any) -> None:
+    """A recovery put as it may be signed and sent: strict base64url (no
+    padding) for every byte field, a 16-character ``nonce``, integers that
+    are integers (never ``65536.0``), ``alg`` ``argon2id``,
+    ``recoveryBase`` present, either null or a nonce (never ``""``), the
+    relay's limits (``ke`` at least 1, ``base`` and ``recoveryBase`` 1-256
+    characters, ``salt`` 11-256, the blob at most 64 KiB) and the Argon2id
+    parameters a computer opens (``v`` 19, ``m``/``t``/``p`` in range).
+    Raises ValueError otherwise."""
+    if not isinstance(frame, dict) or not {"ke", "base", "recoveryBase", "recovery"} <= set(frame):
+        raise ValueError("malformed recovery put")
+    blob, params = frame["recovery"], (frame["recovery"] or {}).get("params") if isinstance(frame["recovery"], dict) \
+        else None
+    if not isinstance(blob, dict) or set(blob) != {"salt", "params", "nonce", "ct"} \
+            or not isinstance(params, dict) or set(params) != {"alg", "v", "m", "t", "p"}:
+        raise ValueError("malformed recovery blob")
+    for value in (blob["salt"], blob["nonce"], blob["ct"], frame["base"]):
+        from_b64url(value)
+    if not 1 <= len(frame["base"]) <= 256 or not 11 <= len(blob["salt"]) <= 256 \
+            or not blob["ct"] or len(json.dumps(blob, separators=(",", ":")).encode("utf-8")) > 64 * 1024:
+        raise ValueError("a recovery put field is out of range")
+    if len(blob["nonce"]) != 16:
+        raise ValueError("a recovery nonce is 16 characters")
+    if frame["recoveryBase"] is not None:
+        if frame["recoveryBase"] == "":
+            raise ValueError("recoveryBase is null when there is no recovery, never empty")
+        from_b64url(frame["recoveryBase"])
+        if len(frame["recoveryBase"]) > 256:
+            raise ValueError("a recovery put field is out of range")
+    if not all(_is_int(value) for value in (frame["ke"], params["v"], params["m"], params["t"], params["p"])):
+        raise ValueError("an integer field is not an integer")
+    if params["alg"] != "argon2id":
+        raise ValueError("unsupported recovery parameters")
+    if frame["ke"] < 1:
+        raise ValueError("ke is at least 1")
+    from . import recovery  # its limits: a blob no computer would open is never sent
+
+    recovery._checked_params(params)
+
+
+def recovery_digest(blob: dict[str, Any]) -> str:
+    """sha256 (hex) of a ``recovery`` blob: ``salt``, ``nonce``, ``ct``, then
+    ``params`` ``alg``, ``v``, ``m``, ``t``, ``p``, each as stored, joined by
+    newlines, UTF-8. Not of any JSON text, so every end computes the same."""
+    params = blob["params"]
+    return sha256hex("\n".join([str(blob["salt"]), str(blob["nonce"]), str(blob["ct"]), str(params["alg"]),
+                                _decimal(params["v"]), _decimal(params["m"]), _decimal(params["t"]),
+                                _decimal(params["p"])]))
+
+
+def recovery_put_message(device_id: str, ke: int, base: str, recovery_base: str | None,
+                         blob: dict[str, Any]) -> bytes:
+    """What a recovery put's ``sig`` (Ed25519, the sender's cert
+    ``signingKey``) signs: ``navide/widget-recovery-put/v1``, the sender's
+    ``deviceId``, ``ke``, ``base``, ``recoveryBase`` (empty when null) and
+    :func:`recovery_digest` of the blob, joined by newlines, UTF-8."""
+    return "\n".join(["navide/widget-recovery-put/v1", device_id, _decimal(ke), base, recovery_base or "",
+                      recovery_digest(blob)]).encode("utf-8")
+
+
+def sign_recovery_put(signer: Ed25519PrivateKey, device_id: str, frame: dict[str, Any]) -> str:
+    return b64url(signer.sign(recovery_put_message(device_id, frame["ke"], frame["base"], frame["recoveryBase"],
+                                                   frame["recovery"])))
+
+
+def check_recovery_put(signing_key: str, device_id: str, frame: dict[str, Any]) -> bool:
+    """``frame["sig"]`` against a computer's pairing key (its cert's
+    ``signingKey``); ``device_id`` is the one its connection proved."""
+    try:
+        Ed25519PublicKey.from_public_bytes(from_b64url(signing_key)).verify(
+            from_b64url(frame["sig"]),
+            recovery_put_message(device_id, frame["ke"], frame["base"], frame["recoveryBase"], frame["recovery"]))
+        return True
+    except Exception:  # noqa: BLE001 - any failure is "does not verify"
+        return False
+
+
 # ---- handing K to a phone (mobile.widgetKey) ---------------------------------
+
+
+_GRANT_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _check_grant_key(name: str, value: Any) -> None:
+    """A 32-byte public key: strict base64url, exactly 43 characters."""
+    if not isinstance(value, str) or len(value) != 43:
+        raise ValueError(f"{name} is not a 32-byte base64url key")
+    from_b64url(value)
+
+
+def check_key_grant_fields(*, ke: Any, device_id: Any, phone_id: Any, req_id: Any, xpub: Any,
+                           account_sign_pub: Any) -> None:
+    """Raises ValueError unless every field joined into the grant's info and
+    signed message is one that cannot carry a separator: the ids are
+    ``[A-Za-z0-9_-]{1,64}`` (``req_id`` may also be ``rotate:<ke>``, the
+    computer's own grant made ahead of a rotation), the keys strict base64url,
+    ``ke`` an int of at least 1."""
+    if type(ke) is not int or ke < 1:
+        raise ValueError("ke is not a positive integer")
+    for name, value in (("device_id", device_id), ("phone_id", phone_id)):
+        if not isinstance(value, str) or not _GRANT_ID_RE.fullmatch(value):
+            raise ValueError(f"{name} is not an id")
+    if not isinstance(req_id, str) or not (_GRANT_ID_RE.fullmatch(req_id) or req_id == f"rotate:{ke}"):
+        raise ValueError("req_id is not an id")
+    _check_grant_key("xpub", xpub)
+    _check_grant_key("account_sign_pub", account_sign_pub)
+
+
+def key_grant_message(device_id: str, phone_id: str, req_id: str, xpub: str, epk: str, ke: int, digest: str,
+                      account_sign_pub: str) -> bytes:
+    """``digest`` is ``sha256hex(nonce + ct)``."""
+    return (f"navide/mobile-widget-key-grant/v1\n{device_id}\n{phone_id}\n{req_id}\n{xpub}\n{epk}\n{ke}\n"
+            f"{digest}\n{account_sign_pub}").encode("utf-8")
 
 
 def key_grant(*, k: bytes, ke: int, device_id: str, phone_id: str, req_id: str, xpub: str,
               account_sign_pub: str, signer: Ed25519PrivateKey) -> dict[str, Any]:
     """``{reqId, ke, epk, nonce, ct, sig, accountSignPub}``: ``K`` sealed to the
     phone's widget key-exchange key ``xpub``, signed with this computer's pairing key."""
+    check_key_grant_fields(ke=ke, device_id=device_id, phone_id=phone_id, req_id=req_id, xpub=xpub,
+                           account_sign_pub=account_sign_pub)
     info = f"navide/widget-key/v1\n{phone_id}\n{req_id}\n{ke}"
     ephemeral = X25519PrivateKey.generate()
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(from_b64url(xpub)))
     nonce, ct = _seal(hkdf32(shared, info), k, info)
     epk = b64url(_raw_public(ephemeral.public_key()))
+    _check_grant_key("epk", epk)
     digest = sha256hex(from_b64url(nonce) + from_b64url(ct))
-    message = (f"navide/mobile-widget-key-grant/v1\n{device_id}\n{phone_id}\n{req_id}\n{xpub}\n{epk}\n{ke}\n"
-               f"{digest}\n{account_sign_pub}")
+    message = key_grant_message(device_id, phone_id, req_id, xpub, epk, ke, digest, account_sign_pub)
     return {"reqId": req_id, "ke": ke, "epk": epk, "nonce": nonce, "ct": ct,
-            "sig": b64url(signer.sign(message.encode("utf-8"))), "accountSignPub": account_sign_pub}
+            "sig": b64url(signer.sign(message)), "accountSignPub": account_sign_pub}

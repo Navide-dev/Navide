@@ -63,6 +63,7 @@ from typing import Any
 from jsonschema import exceptions as jsonschema_exceptions
 from jsonschema import validators as jsonschema_validators
 from mcp.types import CallToolResult, TextContent
+from agent_team_backend import user_commands
 from agent_team_backend.db_executor import run_in_db_thread
 
 from agent_team_backend.plugins.agent_tools_contract import (
@@ -898,16 +899,23 @@ def _unavailable_reason(name: str) -> str | None:
 
 def _caller_object(caller: Any) -> dict[str, Any]:
     """The contract's caller, with ``verifiedTo`` as the Host's initiator
-    spells it: a pane is proven only to its pane token (B0 decision c)."""
+    spells it: a pane is proven only to its pane token (B0 decision c).
+    ``origin``/``channel``: where the instruction the pane acts on came from,
+    from the receipts Navide issued for it (user_commands.origin_of); a
+    caller that is no pane is always ``unknown``."""
     core = _server()
     if caller.kind == "pane":
+        origin, channel = user_commands.origin_of(caller.pane_id)
         return {
             "kind": "pane",
             "paneId": caller.pane_id,
             "workspace": core._caller_workspace(caller) or None,  # noqa: SLF001
             "verifiedTo": "pane",
+            "origin": origin,
+            "channel": channel,
         }
-    return {"kind": caller.kind, "paneId": None, "workspace": None, "verifiedTo": "caller-kind"}
+    return {"kind": caller.kind, "paneId": None, "workspace": None, "verifiedTo": "caller-kind",
+            "origin": user_commands.ORIGIN_UNKNOWN, "channel": None}
 
 
 _WORKSPACE_PATH_REQUIRED = (

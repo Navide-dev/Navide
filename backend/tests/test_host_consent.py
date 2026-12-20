@@ -136,6 +136,29 @@ def test_the_ask_wait_is_its_own_setting() -> None:
     assert host_consent.ASK_TTL_S != change_gate.REQUEST_TTL_S
 
 
+def test_a_plugins_action_confirmation_is_a_host_kind() -> None:
+    assert "plugin.action_confirm" in host_consent.KINDS
+
+
+async def test_a_plugins_action_confirmation_waits_a_minute(env, monkeypatch) -> None:
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({KIND, "plugin.action_confirm"}))
+    session = _Session(host=True)
+    frame = await _ask(session, _payload(kind="plugin.action_confirm",
+                                         items=[{"id": "b1", "label": "Click Save", "lines": ["In: Editor"]}]))
+    rec = change_gate.requests.get(frame["payload"]["request_id"])
+    assert rec.kind == "plugin.action_confirm"
+    assert rec.expires_at - rec.created_at == pytest.approx(60)
+    assert host_consent.KIND_TTL_S["plugin.action_confirm"] == 60
+
+
+async def test_other_host_kinds_keep_the_ask_wait(env) -> None:
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload()))["payload"]["request_id"]
+    rec = change_gate.requests.get(rid)
+    assert rec.expires_at - rec.created_at == pytest.approx(host_consent.ASK_TTL_S)
+    assert KIND not in host_consent.KIND_TTL_S
+
+
 async def test_every_line_reaches_the_card(env) -> None:
     session = _Session(host=True)
     lines = [f"line {n}" for n in range(1000)]

@@ -1,0 +1,100 @@
+<script setup lang="ts">
+// The phones page of the signed-in account window.
+//
+// The phone app's own section (adding a phone, the trusted phones) is passed
+// in through the default slot and sits above everything here, unchanged. Below
+// it is the one switch this page owns: whether agents may build widgets for
+// the phone's home screen. It is a UI setting — only an explicit `false` turns
+// it off, so a machine that never touched it keeps the default, on.
+import { onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+
+const WIDGETS_KEY = 'agentTeam.agentWidgets.enabled'
+
+withDefaults(
+  defineProps<{
+    /** Widgets the phone currently holds; null until that number is known here. */
+    widgetCount?: number | null
+  }>(),
+  { widgetCount: null },
+)
+
+const { t } = useI18n()
+
+const readEnabled = (): boolean => settingsGet<boolean>(WIDGETS_KEY, true) !== false
+const enabled = ref(readEnabled())
+
+function toggleWidgets(): void {
+  enabled.value = !enabled.value
+  settingsSet(WIDGETS_KEY, enabled.value)
+}
+
+// Another window (or an agent through settings) can flip it while this is open.
+const stopSync = onSettingsChanged((keys) => {
+  if (keys.includes(WIDGETS_KEY)) enabled.value = readEnabled()
+})
+onUnmounted(stopSync)
+</script>
+
+<template>
+  <div class="acct-page">
+    <h1 class="page-title">{{ t('account.nav.phones') }}</h1>
+    <slot />
+
+    <h2 class="ph-title">{{ t('account.widgets.title') }}</h2>
+    <div class="ph-card">
+      <div class="ph-row">
+        <div class="ph-grow">
+          <div id="ph-widgets-label" class="ph-t">{{ t('account.widgets.toggle') }}</div>
+          <div class="ph-d">{{ t('account.widgets.toggle-body') }}</div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          class="ph-switch"
+          :class="{ off: !enabled }"
+          :aria-checked="enabled"
+          aria-labelledby="ph-widgets-label"
+          data-widgets-switch
+          @click="toggleWidgets"
+        ></button>
+      </div>
+      <div v-if="widgetCount !== null" class="ph-row" data-widget-count>
+        <div class="ph-d ph-count">{{ t('account.widgets.count', { count: widgetCount }, widgetCount) }}</div>
+      </div>
+    </div>
+    <p v-if="!enabled" class="ph-note" role="status" data-widgets-off>
+      {{ widgetCount !== null
+        ? t('account.widgets.off-note-count', { count: widgetCount }, widgetCount)
+        : t('account.widgets.off-note') }}
+    </p>
+  </div>
+</template>
+
+<style scoped>
+.ph-title { margin: 18px 0 8px; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+.ph-card { border: 1px solid var(--border-muted); border-radius: var(--radius-md); background: var(--bg-base); }
+.ph-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--border-muted); }
+.ph-row:first-child { border-top: none; }
+.ph-grow { flex: 1; min-width: 0; }
+.ph-t { font-size: 13px; font-weight: 600; color: var(--text-bright); }
+.ph-d { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.ph-count { margin-top: 0; }
+.ph-switch {
+  position: relative; flex: none; width: 34px; height: 20px; padding: 0;
+  border: 0; border-radius: 999px; background: var(--accent-fg); cursor: pointer;
+}
+.ph-switch::after {
+  content: ''; position: absolute; top: 2px; left: 16px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--text-on-emphasis); box-shadow: 0 1px 2px var(--shadow-overlay);
+  transition: left var(--motion-fast, 120ms) var(--ease-out, ease-out);
+}
+.ph-switch.off { background: var(--bg-muted); }
+.ph-switch.off::after { left: 2px; }
+.ph-switch:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.ph-note {
+  margin: 10px 0 0; padding: 8px 12px; border-radius: var(--radius-sm);
+  background: var(--attention-subtle); color: var(--text-primary); font-size: 12px;
+}
+</style>
