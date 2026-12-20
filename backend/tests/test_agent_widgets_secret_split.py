@@ -27,6 +27,9 @@ def _pieces(token: str, size: int) -> list[str]:
     lambda t: {"rows": [{"label": "Status", "v": p} for p in _pieces(t, 9)]},     # labels in between
     lambda t: {"list": [["Status", p] for p in _pieces(t, 4)]},
     lambda t: {"k": [{p: 1} for p in _pieces(t, 6)]},                             # in keys
+    lambda t: {t[:10]: t[10:]},                                                  # key, then its value
+    lambda t: {"a": "x" * 2000 + " " + t[:6], "b": t[6:]},                       # head after a long text
+    lambda t: {"a": t[:-8], "b": int("1" + "0" * 7) + 2345678},                  # tail in a number
 ])
 @pytest.mark.parametrize("token", [_token, _aws])
 def test_a_token_split_over_siblings_is_found(make, token) -> None:

@@ -84,32 +84,55 @@ def _containers(value: Any) -> list[list[str]]:
 
 #: How far past its first piece a token split over consecutive strings is looked for.
 _RUN_WINDOW = 600
+#: How much of a string's end a split token's head may sit in.
+_TAIL = 128
+_TOKEN_CHAR = re.compile(r"[A-Za-z0-9_-]")
 
 
-def _in_order(value: Any, keys: list[str], values: list[str]) -> None:
-    """The tree's object keys and its strings, each in layout (depth-first) order."""
+def _in_order(value: Any, keys: list[str], values: list[str], mixed: list[str]) -> None:
+    """The tree's object keys, its strings, and both with its numbers, each
+    in layout (depth-first) order."""
     if isinstance(value, str):
         values.append(value)
+        mixed.append(value)
+    elif isinstance(value, bool) or value is None:
+        return
+    elif isinstance(value, (int, float)):
+        mixed.append(str(value))
     elif isinstance(value, dict):
         for key, item in value.items():
             keys.append(str(key))
-            _in_order(item, keys, values)
+            mixed.append(str(key))
+            _in_order(item, keys, values, mixed)
     elif isinstance(value, list):
         for item in value:
-            _in_order(item, keys, values)
+            _in_order(item, keys, values, mixed)
+
+
+def _tail(piece: str) -> str:
+    """The last :data:`_TAIL` characters, moved back to the start of the word
+    they cut (so "task-runner" never turns into "sk-runner")."""
+    cut = max(0, len(piece) - _TAIL)
+    while cut > 0 and _TOKEN_CHAR.match(piece[cut - 1]):
+        cut -= 1
+    return piece[cut:]
 
 
 def _split_over(strings: list[str]) -> bool:
-    """A token spread over consecutive strings: from each string, it and the
-    ones after it joined, up to :data:`_RUN_WINDOW` characters. Starting at
-    every string keeps a prefix's own boundary (``ghp_`` after "Status")."""
-    pieces = [piece for piece in (_normalized(s) for s in strings) if piece]
-    for start in range(len(pieces)):
-        window, end = pieces[start], start + 1
-        while end < len(pieces) and len(window) < _RUN_WINDOW:
+    """A token spread over consecutive strings: from each string's tail, the
+    strings after it joined on, up to :data:`_RUN_WINDOW` characters past it.
+    Starting at every string keeps a prefix's own boundary (``ghp_`` after
+    "Status")."""
+    raw = [s for s in strings if _normalized(s)]
+    pieces = [_normalized(s) for s in raw]
+    for start in range(len(pieces) - 1):
+        # The tail is cut from the text as written: its spaces still mark where a word starts.
+        window, end = _normalized(_tail(raw[start])), start + 1
+        head = len(window)
+        while end < len(pieces) and len(window) - head < _RUN_WINDOW:
             window += pieces[end]
             end += 1
-        if end > start + 1 and _flagged(window):
+        if _flagged(window):
             return True
     return False
 
@@ -129,5 +152,6 @@ def holds_secret(value: Any) -> bool:
             return True
     keys: list[str] = []
     values: list[str] = []
-    _in_order(value, keys, values)
-    return _split_over(values) or _split_over(keys)
+    mixed: list[str] = []
+    _in_order(value, keys, values, mixed)
+    return _split_over(values) or _split_over(keys) or _split_over(mixed)
