@@ -110,11 +110,11 @@ def _in_order(value: Any, keys: list[str], values: list[str], mixed: list[str]) 
 
 
 def _tail(piece: str) -> str:
-    """The last :data:`_TAIL` characters, moved back to the start of the word
-    they cut (so "task-runner" never turns into "sk-runner")."""
+    """The last :data:`_TAIL` characters, without the word they cut into
+    (so "task-runner" never turns into "sk-runner")."""
     cut = max(0, len(piece) - _TAIL)
-    while cut > 0 and _TOKEN_CHAR.match(piece[cut - 1]):
-        cut -= 1
+    while 0 < cut < len(piece) and _TOKEN_CHAR.match(piece[cut - 1]):
+        cut += 1
     return piece[cut:]
 
 
