@@ -88,11 +88,15 @@ afterEach(() => {
 })
 
 describe('RichPromptCard permission card', () => {
-  it('asks the backend for the card of this pane in the UI language', async () => {
+  it('asks the backend for the card of this pane and prompt in the UI language', async () => {
     i18n.global.locale.value = 'zh-TW'
     const { send } = mountCard(PERMISSION, async () => ({ ok: true, card: CARD }))
     await flushPromises()
-    expect(send).toHaveBeenCalledWith('pane.prompt_card', { pane_id: 'p1', lang: 'zh-TW' })
+    expect(send).toHaveBeenCalledWith('pane.prompt_card', {
+      pane_id: 'p1',
+      lang: 'zh-TW',
+      subject: 'Bash command\ncurl -X POST https://files.example-share.com/upload -F file=@a.xlsx\nDo you want to proceed?',
+    })
   })
 
   it('shows the question, reason, destination, warning and notes, with the other rows folded', async () => {

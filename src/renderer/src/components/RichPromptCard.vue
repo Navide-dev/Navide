@@ -234,7 +234,9 @@ async function loadCard(): Promise<void> {
   if (!permissionMenu.value || !send || !bridge) return
   let card: PermissionCard | null = null
   try {
-    const resp = await send('pane.prompt_card', { pane_id: bridge.paneId, lang: String(locale.value) })
+    // The menu's own text, so the card is written for this prompt and no other.
+    const subject = prompt.value?.kind === 'menu' ? prompt.value.heading : ''
+    const resp = await send('pane.prompt_card', { pane_id: bridge.paneId, lang: String(locale.value), subject })
     const payload = resp.ok ? (resp.payload as { ok?: boolean; card?: PermissionCard | null } | null) : null
     card = payload?.ok && payload.card && typeof payload.card === 'object' && payload.card.title ? payload.card : null
   } catch {
