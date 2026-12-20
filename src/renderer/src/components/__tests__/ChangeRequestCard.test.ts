@@ -185,6 +185,13 @@ describe('ChangeRequestCard', () => {
     expect(wrapper.get('.cr-text').text()).toContain('lead 想撤銷兩個分享連結。')
   })
 
+  it('shows the card\'s destination in the grey box', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({}, { destination: 'https://api.example.com/v1', lines: ['lead 想同步資料。'] }))
+    expect(wrapper.get('[data-testid="change-request-destination"]').text()).toBe('https://api.example.com/v1')
+    expect(wrapper.get('.cr-text').text()).not.toContain('https://')
+  })
+
   it('counts a ticked subset in the usual words', () => {
     i18n.global.locale.value = 'zh-TW'
     const { wrapper } = mountCard(revokeEntry({ selected: ['a'] }))

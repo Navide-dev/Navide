@@ -51,6 +51,8 @@ export interface ChangeCard {
   destructive?: boolean
   /** Who asked, in the card's language, the name already made safe to show. */
   requested_by?: string
+  /** Where the change goes (a URL, path or service), shown in the grey box. */
+  destination?: string | null
 }
 export interface ChangeCardWarning {
   tone: 'danger' | 'warn' | 'info'

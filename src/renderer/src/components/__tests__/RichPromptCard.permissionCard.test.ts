@@ -215,6 +215,19 @@ describe('RichPromptCard permission card', () => {
     expect(second.typed).toEqual(['3'])
   })
 
+  it('shows the lead sentence once instead of the reason', async () => {
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, lead: 'lead wants to upload the quote.' } }))
+    await flushPromises()
+    expect(w.findAll('[data-testid="rich-prompt-lead"]').map((p) => p.text())).toEqual(['lead wants to upload the quote.'])
+    expect(w.text()).not.toContain(CARD.reason)
+  })
+
+  it('falls back to the reason when the card has no lead', async () => {
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: CARD }))
+    await flushPromises()
+    expect(w.findAll('[data-testid="rich-prompt-lead"]').map((p) => p.text())).toEqual([CARD.reason])
+  })
+
   it.each(['warn', 'info'] as const)('shows a %s warning without the security title', async (tone) => {
     const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, warning: { key: 'fetch', tone, text: 'Connects to an outside website' } } }))
     await flushPromises()

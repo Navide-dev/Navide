@@ -120,7 +120,8 @@ function startsGroup(index: number): string {
       </div>
       <span v-if="variant === 'bell'" class="cr-age" data-testid="change-request-age">{{ age }}</span>
     </div>
-    <div v-if="addressLines.length" class="cr-dest" data-testid="change-request-destination">
+    <div v-if="card.destination || addressLines.length" class="cr-dest" data-testid="change-request-destination">
+      <div v-if="card.destination" class="cr-dest-line">{{ card.destination }}</div>
       <div v-for="(line, i) in addressLines" :key="i" class="cr-dest-line">{{ line }}</div>
     </div>
     <div v-if="entry.expanded && card.items.length" class="cr-items">
