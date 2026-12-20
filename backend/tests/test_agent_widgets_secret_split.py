@@ -77,3 +77,11 @@ def test_a_bearer_token_after_its_word_is_found(make) -> None:
 ])
 def test_bearer_prose_beside_a_number_is_not_refused(value) -> None:
     assert not holds_secret(value)
+
+
+def test_a_long_run_before_the_end_scans_in_linear_time() -> None:
+    import time
+
+    started = time.monotonic()
+    holds_secret({"a": "x" * 200_000, "b": "y"})
+    assert time.monotonic() - started < 2

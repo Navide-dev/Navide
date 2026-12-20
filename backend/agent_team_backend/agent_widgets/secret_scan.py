@@ -34,8 +34,7 @@ _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
 #: look like one (a digit and an upper-case letter or a symbol), so prose
 #: about bearer authentication passes.
 _BEARER = re.compile(r"(?i)(?<![A-Za-z0-9])bearer([A-Za-z0-9._~+/=-]{16,})")
-#: A string that ends in the word "Bearer", or in "Bearer" and the start of its token.
-_BEARER_AT_END = re.compile(r"(?i)(?<![A-Za-z0-9])bearer:?\s*([A-Za-z0-9._~+/=-]*)$")
+_BEARER_TOKEN_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/=-")
 
 
 def _normalized(text: str) -> str:
@@ -151,10 +150,29 @@ def _split_over(strings: list[str]) -> bool:
         # any digit in the next string would otherwise pass for a token.
         if _flagged(window, bearer=False):
             return True
-        at_end = _BEARER_AT_END.search(compact)
-        if at_end and any(_bearer_token(m) for m in _BEARER.finditer("bearer" + at_end.group(1) + window[head:])):
+        token_head = _bearer_at_end(compact)
+        if token_head is not None and any(
+                _bearer_token(m) for m in _BEARER.finditer("bearer" + token_head + window[head:])):
             return True
     return False
+
+
+def _bearer_at_end(text: str) -> str | None:
+    """The start of a token when ``text`` ends in the word "Bearer" (a colon
+    allowed) or in it and that start; else None. One pass from the end, so a
+    long string costs no more than reading it."""
+    cut = len(text)
+    while cut > 0 and text[cut - 1] in _BEARER_TOKEN_CHARS:
+        cut -= 1
+    token_head, rest = text[cut:], text[:cut].rstrip()
+    rest = rest[:-1] if rest.endswith(":") else rest
+    if not rest.lower().endswith("bearer"):
+        # "Bearer" written straight against its token's start.
+        if token_head.lower().startswith("bearer") and (cut == 0 or not text[cut - 1].isalnum()):
+            return token_head[6:]
+        return None
+    before = rest[:-6]
+    return token_head if not before or not before[-1].isalnum() else None
 
 
 def holds_secret(value: Any) -> bool:
