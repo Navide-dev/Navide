@@ -56,6 +56,8 @@
     <string name="settings_unpairOne_confirmTitle">Отвязать от компьютера %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Этот телефон больше не будет видеть агентов этого компьютера и получать его уведомления. Другие связанные компьютеры останутся связанными.</string>
     <string name="settings_unpairLast_confirmMessage">Этот телефон больше не будет видеть агентов этого компьютера и получать его уведомления.</string>
+    <string name="settings_unpairAll_confirmTitle">Отвязать от всех компьютеров?</string>
+    <string name="settings_unpairAll_confirmMessage">Этот телефон больше не будет видеть агентов ни одного компьютера и получать их уведомления.</string>
     <string name="settings_unpairOne_confirm">Отвязать</string>
     <string name="settings_pairAnother">+ Связать другой компьютер</string>
     <string name="settings_revoked">Этот телефон удалён на компьютере. Чтобы продолжить, свяжите его заново.</string>

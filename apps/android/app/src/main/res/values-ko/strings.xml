@@ -56,6 +56,8 @@
     <string name="settings_unpairOne_confirmTitle">%1$s와(과)의 페어링을 해제할까요?</string>
     <string name="settings_unpairOne_confirmMessage">이 휴대폰에서 이 컴퓨터의 Agent를 볼 수 없고 알림도 받지 않아요. 다른 컴퓨터와의 페어링은 유지돼요.</string>
     <string name="settings_unpairLast_confirmMessage">이 휴대폰에서 이 컴퓨터의 Agent를 볼 수 없고 알림도 받지 않아요.</string>
+    <string name="settings_unpairAll_confirmTitle">모든 페어링을 해제할까요?</string>
+    <string name="settings_unpairAll_confirmMessage">이 휴대폰에서 어떤 컴퓨터의 Agent도 볼 수 없고 알림도 받지 않아요.</string>
     <string name="settings_unpairOne_confirm">해제</string>
     <string name="settings_pairAnother">＋ 다른 컴퓨터와 페어링</string>
     <string name="settings_revoked">컴퓨터에서 이 휴대폰을 제거했어요. 계속하려면 다시 페어링하세요.</string>

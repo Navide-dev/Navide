@@ -57,6 +57,8 @@
     <string name="settings_unpairOne_confirmTitle">解除與「%1$s」的配對？</string>
     <string name="settings_unpairOne_confirmMessage">這支手機將看不到這台電腦上的 Agent，也收不到它的通知。其他電腦的配對會保留。</string>
     <string name="settings_unpairLast_confirmMessage">這支手機將看不到這台電腦上的 Agent，也收不到它的通知。</string>
+    <string name="settings_unpairAll_confirmTitle">解除所有配對？</string>
+    <string name="settings_unpairAll_confirmMessage">這支手機將看不到任何電腦上的 Agent，也收不到它們的通知。</string>
     <string name="settings_unpairOne_confirm">解除配對</string>
     <string name="settings_pairAnother">＋ 配對另一台電腦</string>
     <string name="settings_revoked">這台手機已在電腦上被移除，重新配對後就能繼續使用。</string>
