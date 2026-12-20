@@ -146,7 +146,9 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onPairAnother).padding(14.dp),
             )
         }
-        row(stringResource(if (computers.size > 1) R.string.settings_unpairAll else R.string.settings_unpair), c.danger, onUnpair)
+        // The only computer is unpaired after the same confirmation as one of several.
+        row(stringResource(if (computers.size > 1) R.string.settings_unpairAll else R.string.settings_unpair), c.danger,
+            computers.singleOrNull()?.let { only -> { unpairing = only } } ?: onUnpair)
         if (demo != null) row(stringResource(R.string.settings_demoRevoke), c.accent) { demo.simulateRevoke() }
         hint(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
     }
@@ -155,11 +157,14 @@ fun SettingsScreen(
             onDismissRequest = { unpairing = null },
             containerColor = c.card,
             title = { Text(stringResource(R.string.settings_unpairOne_confirmTitle, d.deviceName), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
-            text = { Text(stringResource(R.string.settings_unpairOne_confirmMessage), color = c.muted, fontSize = 15.sp) },
+            text = {
+                val last = computers.size <= 1
+                Text(stringResource(if (last) R.string.settings_unpairLast_confirmMessage else R.string.settings_unpairOne_confirmMessage), color = c.muted, fontSize = 15.sp)
+            },
             confirmButton = {
                 TextButton(onClick = {
                     unpairing = null
-                    onUnpairOne(d.deviceId)
+                    if (computers.size <= 1) onUnpair() else onUnpairOne(d.deviceId)
                 }) { Text(stringResource(R.string.settings_unpairOne_confirm), color = c.danger, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {

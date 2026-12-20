@@ -55,6 +55,7 @@
     <string name="settings_unpairOne">Dissocier</string>
     <string name="settings_unpairOne_confirmTitle">Dissocier de %1$s ?</string>
     <string name="settings_unpairOne_confirmMessage">Ce téléphone ne verra plus les agents de cet ordinateur et ne recevra plus ses notifications. Les autres ordinateurs appairés le restent.</string>
+    <string name="settings_unpairLast_confirmMessage">Ce téléphone ne verra plus les agents de cet ordinateur et ne recevra plus ses notifications.</string>
     <string name="settings_unpairOne_confirm">Dissocier</string>
     <string name="settings_pairAnother">+ Appairer un autre ordinateur</string>
     <string name="settings_revoked">Ce téléphone a été retiré sur votre ordinateur. Appairez-le à nouveau pour continuer.</string>

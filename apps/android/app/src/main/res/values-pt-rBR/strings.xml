@@ -55,6 +55,7 @@
     <string name="settings_unpairOne">Desfazer pareamento</string>
     <string name="settings_unpairOne_confirmTitle">Desfazer pareamento com %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Este celular não verá mais os agentes deste computador nem receberá as notificações dele. Os outros computadores pareados continuam pareados.</string>
+    <string name="settings_unpairLast_confirmMessage">Este celular não verá mais os agentes deste computador nem receberá as notificações dele.</string>
     <string name="settings_unpairOne_confirm">Desfazer pareamento</string>
     <string name="settings_pairAnother">+ Parear outro computador</string>
     <string name="settings_revoked">Este celular foi removido no seu computador. Pareie de novo para continuar.</string>

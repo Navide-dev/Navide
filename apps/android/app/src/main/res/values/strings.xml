@@ -57,6 +57,7 @@
     <string name="settings_unpairOne">Unpair</string>
     <string name="settings_unpairOne_confirmTitle">Unpair from %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">This phone will no longer see this computer\'s agents or get its notifications. Your other paired computers stay paired.</string>
+    <string name="settings_unpairLast_confirmMessage">This phone will no longer see this computer\'s agents or get its notifications.</string>
     <string name="settings_unpairOne_confirm">Unpair</string>
     <string name="settings_pairAnother">+ Pair Another Computer</string>
     <string name="settings_revoked">This phone was removed on your computer. Pair again to continue.</string>
