@@ -1948,9 +1948,9 @@ class ServerLink:
                 # holds. Cheap to re-send, expensive to get wrong.
                 "publicKey": await asyncio.to_thread(device_crypto.public_key),
                 # The signing half, published on the same channel and for the
-                # same reason. What the server does with it is distribute a
-                # *candidate*: peers pin the first one they verify a message
-                # against and stop reading this field afterwards.
+                # same reason. Peers never pin it from here: a pin is written
+                # only when a pairing completes; this copy only lets a peer
+                # notice that a pinned key changed, and show its fingerprint.
                 "signPublicKey": await asyncio.to_thread(device_signing.public_key),
             },
         )

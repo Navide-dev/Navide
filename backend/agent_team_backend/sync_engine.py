@@ -1924,7 +1924,7 @@ class SyncEngine:
         """Whether the record provably came from the device it names.
 
         ``_ORIGIN_VERIFIED`` when it carries that device's signature under the
-        key pinned for it — or under this machine's own key, for a record that
+        key pinned for it at pairing — or under this machine's own key, for a record that
         names this machine: the server stamps ``deviceId``, so "it says it is
         ours" is the server's word, not proof. ``_ORIGIN_FORGED`` when a key is
         known and the signature does not match. ``_ORIGIN_UNKNOWN`` when no key
@@ -1964,17 +1964,18 @@ class SyncEngine:
     def _origin_ok(
         self, raw: dict[str, Any], *, scope: str, item_id: str, key: str | None = None
     ) -> bool:
-        """Whether the record really came from the device it names.
+        """Whether the record carries a valid signature of the device it names.
 
-        Trust on first use, the same rule the message path already follows: a
-        peer whose signing key has never been pinned is accepted, and one whose
-        key no longer matches what was pinned is refused rather than re-pinned.
+        Only a key pinned at pairing proves that: with no key there is nothing
+        to check against, so the answer is False, never trust on first use
+        (``_origin`` reads that case as ``_ORIGIN_UNKNOWN`` before asking here).
+        A key that no longer matches what was pinned is refused, not re-pinned.
         """
         device = str(raw.get("deviceId") or "")
         if key is None:
             key = self._signing_key_for(device)
         if not key:
-            return True
+            return False
         return device_signing.verify_sync(
             str(raw.get("sig") or ""),
             public_key_b64=key,
