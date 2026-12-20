@@ -113,7 +113,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isRecordOfEndedTurn, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, consumeStartsTurn, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isRecordOfEndedTurn, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason, RegisteredPaneActivity } from './lib/agentMessaging'
 import { backgroundTaskSeeds, createBackgroundTaskSeeder, type BackgroundTaskSeed, type RegisteredBackgroundTask } from './lib/backgroundTaskSeeds'
 import {
@@ -2920,6 +2920,11 @@ const paneLastActiveAt = new Map<string, number>()
  *  read the pane as mid-turn until its next turn end. Read only by
  *  paneQuietTurnInFlight, so nothing that waits on a real turn end fires. */
 const paneTurnInterruptedAt = new Map<string, number>()
+/** When an injected message's user record released its delivery as the start
+ *  of the pane's next turn (consumeStartsTurn) — the dequeue Claude does after
+ *  its Stop, which the in-flight clock files as the ended turn's history. Read
+ *  only by paneQuietTurnInFlight, so delivery gating keeps its own clock. */
+const paneConsumedAt = new Map<string, number>()
 
 /** A turn its screen no longer shows (see quietTurnInFlight): what the
  *  relaunch's interrupted list and the reclaim guard read instead of a badge
@@ -2928,6 +2933,7 @@ function paneQuietTurnInFlight(pane: ActivePane): boolean {
   return quietTurnInFlight({
     trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
     lastActiveAt: paneLastActiveAt.get(pane.id) ?? 0,
+    lastConsumedAt: paneConsumedAt.get(pane.id) ?? 0,
     lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
     now: Date.now(),
   })
@@ -22351,7 +22357,8 @@ backend.on('agent.activity', (raw) => {
     // hook already ended it: written before that end, they are the ended
     // turn's history too, not new work.
     const activityPane = panes.value.find((p) => p.id === ev.pane_id)
-    const replayed = isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(activityPane))
+    const replayedBeforeResume = isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(activityPane))
+    const replayed = replayedBeforeResume
       || isRecordOfEndedTurn(ev.timestamp, paneTurnCompleteAt.get(ev.pane_id) ?? 0, activityPane)
     // idle_prompt fires about a minute after EVERY finished turn: the pane is
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
@@ -22409,6 +22416,9 @@ backend.on('agent.activity', (raw) => {
       // The envelope showing up as a user record is the consume signal for
       // delivered-pending — one record releases one delivery.
       if (isInjectedMessageText(ev.text)) {
+        if (consumeStartsTurn({
+          timestamp: ev.timestamp, replayedBeforeResume, lastActiveAt: paneLastActiveAt.get(ev.pane_id) ?? 0,
+        })) paneConsumedAt.set(ev.pane_id, Date.now())
         paneRefs[ev.pane_id]?.clearDeliveredPending?.()
         // ...and the late confirmation of one reported unconfirmed.
         messaging.confirmDelivery(ev.pane_id, ev.text)

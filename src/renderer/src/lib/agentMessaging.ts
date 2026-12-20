@@ -810,15 +810,34 @@ export const QUIET_TURN_STALE_MS = 30 * 60_000
 
 /** Whether a pane is in a turn its screen no longer shows: for a CLI that
  *  reports its turn end, activity newer than that end (or than an interrupt,
- *  which ends a turn without one), within QUIET_TURN_STALE_MS. */
+ *  which ends a turn without one), within QUIET_TURN_STALE_MS. A delivery
+ *  consumed as the next turn's start (consumeStartsTurn) counts as activity. */
 export function quietTurnInFlight(t: {
   trustsTurnEnd: boolean
   lastActiveAt: number
+  lastConsumedAt?: number
   lastTurnEndAt: number
   now: number
 }): boolean {
-  if (!t.trustsTurnEnd || t.lastActiveAt <= t.lastTurnEndAt) return false
-  return t.now - t.lastActiveAt < QUIET_TURN_STALE_MS
+  const activeAt = Math.max(t.lastActiveAt, t.lastConsumedAt ?? 0)
+  if (!t.trustsTurnEnd || activeAt <= t.lastTurnEndAt) return false
+  return t.now - activeAt < QUIET_TURN_STALE_MS
+}
+
+/** Whether an injected message's user record, releasing its delivery, starts
+ *  the pane's next turn although isRecordOfEndedTurn files it under the last
+ *  one: Claude ends the current turn before it dequeues a message typed in
+ *  mid-turn, so that record predates the turn end Navide received. It is newer
+ *  than every activity of the ended turn; a late record of that turn's own
+ *  prompt is not. A record a relaunch replays is history either way. */
+export function consumeStartsTurn(t: {
+  timestamp: string | undefined
+  replayedBeforeResume: boolean
+  lastActiveAt: number
+}): boolean {
+  if (t.replayedBeforeResume || !t.timestamp) return false
+  const at = Date.parse(t.timestamp)
+  return !Number.isNaN(at) && at > t.lastActiveAt
 }
 
 /** The last activity the backend holds for a pane, as agent_msg.register

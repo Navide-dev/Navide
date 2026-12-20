@@ -17,4 +17,19 @@ describe('agent_active — a late record of the turn that already ended', () => 
     expect(branch).toContain('|| isRecordOfEndedTurn(')
     expect(branch).toContain('const work = !replayed && ')
   })
+
+  it('a dequeued envelope it files as history still counts for the quiet-turn clock', () => {
+    // Recorded only where an envelope user record releases its delivery.
+    const sets = appSource.split('paneConsumedAt.set(').length - 1
+    expect(sets).toBe(1)
+    const at = appSource.indexOf('paneConsumedAt.set(')
+    const envelope = appSource.lastIndexOf('if (isInjectedMessageText(ev.text)) {', at)
+    expect(envelope).toBeGreaterThan(-1)
+    const guard = appSource.slice(envelope, appSource.indexOf('clearDeliveredPending', at))
+    expect(guard).toContain('consumeStartsTurn({')
+    expect(guard).toContain('replayedBeforeResume')
+    // ...and read by the clock the relaunch list and the reclaim guard use.
+    const quiet = appSource.slice(appSource.indexOf('function paneQuietTurnInFlight('))
+    expect(quiet.slice(0, quiet.indexOf('\n}'))).toContain('lastConsumedAt: paneConsumedAt.get(pane.id) ?? 0')
+  })
 })
