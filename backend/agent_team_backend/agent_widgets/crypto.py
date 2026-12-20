@@ -342,13 +342,40 @@ def _check_grant_key(name: str, value: Any) -> None:
     from_b64url(value)
 
 
+#: Removed computers a keyring and a grant name at most (the oldest go first).
+MAX_REMOVED = 64
+#: A wire deviceId, as a ``removed`` entry must be: no ``,`` and no line break.
+_WIRE_DEVICE_ID_RE = re.compile(r"[A-Za-z0-9._:-]{8,128}")
+
+
+def check_removed(removed: Any) -> None:
+    """Raises ValueError unless ``removed`` is a list of at most
+    :data:`MAX_REMOVED` distinct wire deviceIds, each ``[A-Za-z0-9._:-]{8,128}``
+    (so none can carry the comma that joins them)."""
+    if not isinstance(removed, list) or len(removed) > MAX_REMOVED:
+        raise ValueError("removed is not a list of at most 64 deviceIds")
+    for device_id in removed:
+        if not isinstance(device_id, str) or not _WIRE_DEVICE_ID_RE.fullmatch(device_id):
+            raise ValueError("removed holds something that is not a deviceId")
+    if len(set(removed)) != len(removed):
+        raise ValueError("removed names a computer twice")
+
+
+def add_removed(removed: list[str], leaving: Any) -> list[str]:
+    """The keyring's ``removed`` with ``leaving`` added at its end (oldest
+    first, each once), the oldest dropped past :data:`MAX_REMOVED`."""
+    kept = [d for d in removed if d not in set(leaving)]
+    return (kept + sorted(set(leaving)))[-MAX_REMOVED:]
+
+
 def check_key_grant_fields(*, ke: Any, device_id: Any, phone_id: Any, req_id: Any, xpub: Any,
-                           account_sign_pub: Any) -> None:
+                           account_sign_pub: Any, removed: Any) -> None:
     """Raises ValueError unless every field joined into the grant's info and
     signed message is one that cannot carry a separator: the ids are
     ``[A-Za-z0-9_-]{1,64}`` (``req_id`` may also be ``rotate:<ke>``, the
     computer's own grant made ahead of a rotation), the keys strict base64url,
-    ``ke`` an int of at least 1."""
+    ``ke`` an int of at least 1, ``removed`` as :func:`check_removed` and
+    without the granting computer (a phone drops such a grant)."""
     if type(ke) is not int or ke < 1:
         raise ValueError("ke is not a positive integer")
     for name, value in (("device_id", device_id), ("phone_id", phone_id)):
@@ -358,21 +385,28 @@ def check_key_grant_fields(*, ke: Any, device_id: Any, phone_id: Any, req_id: An
         raise ValueError("req_id is not an id")
     _check_grant_key("xpub", xpub)
     _check_grant_key("account_sign_pub", account_sign_pub)
+    check_removed(removed)
+    if device_id in removed:
+        raise ValueError("removed names the granting computer")
 
 
 def key_grant_message(device_id: str, phone_id: str, req_id: str, xpub: str, epk: str, ke: int, digest: str,
-                      account_sign_pub: str) -> bytes:
-    """``digest`` is ``sha256hex(nonce + ct)``."""
-    return (f"navide/mobile-widget-key-grant/v1\n{device_id}\n{phone_id}\n{req_id}\n{xpub}\n{epk}\n{ke}\n"
-            f"{digest}\n{account_sign_pub}").encode("utf-8")
+                      account_sign_pub: str, removed: list[str]) -> bytes:
+    """``digest`` is ``sha256hex(nonce + ct)``; ``removed`` is signed sorted by
+    its bytes (ASCII: upper case first), joined by commas (empty when none)."""
+    return (f"navide/mobile-widget-key-grant/v2\n{device_id}\n{phone_id}\n{req_id}\n{xpub}\n{epk}\n{ke}\n"
+            f"{digest}\n{account_sign_pub}\n{','.join(sorted(removed))}").encode("utf-8")
 
 
 def key_grant(*, k: bytes, ke: int, device_id: str, phone_id: str, req_id: str, xpub: str,
-              account_sign_pub: str, signer: Ed25519PrivateKey) -> dict[str, Any]:
-    """``{reqId, ke, epk, nonce, ct, sig, accountSignPub}``: ``K`` sealed to the
-    phone's widget key-exchange key ``xpub``, signed with this computer's pairing key."""
+              account_sign_pub: str, removed: list[str], signer: Ed25519PrivateKey) -> dict[str, Any]:
+    """``{reqId, ke, epk, nonce, ct, sig, accountSignPub, removed}``: ``K``
+    sealed to the phone's widget key-exchange key ``xpub``, signed with this
+    computer's pairing key. ``removed`` is the keyring's list of removed
+    computers, signed with the rest so a phone can refuse them without
+    trusting the relay."""
     check_key_grant_fields(ke=ke, device_id=device_id, phone_id=phone_id, req_id=req_id, xpub=xpub,
-                           account_sign_pub=account_sign_pub)
+                           account_sign_pub=account_sign_pub, removed=removed)
     info = f"navide/widget-key/v1\n{phone_id}\n{req_id}\n{ke}"
     ephemeral = X25519PrivateKey.generate()
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(from_b64url(xpub)))
@@ -380,6 +414,6 @@ def key_grant(*, k: bytes, ke: int, device_id: str, phone_id: str, req_id: str, 
     epk = b64url(_raw_public(ephemeral.public_key()))
     _check_grant_key("epk", epk)
     digest = sha256hex(from_b64url(nonce) + from_b64url(ct))
-    message = key_grant_message(device_id, phone_id, req_id, xpub, epk, ke, digest, account_sign_pub)
+    message = key_grant_message(device_id, phone_id, req_id, xpub, epk, ke, digest, account_sign_pub, removed)
     return {"reqId": req_id, "ke": ke, "epk": epk, "nonce": nonce, "ct": ct,
-            "sig": b64url(signer.sign(message)), "accountSignPub": account_sign_pub}
+            "sig": b64url(signer.sign(message)), "accountSignPub": account_sign_pub, "removed": sorted(removed)}

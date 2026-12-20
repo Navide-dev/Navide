@@ -152,7 +152,7 @@ def test_a_key_grant_opens_with_the_phone_exchange_key() -> None:
     phone = X25519PrivateKey.generate()
     xpub = crypto.data_key_public(phone)
     grant = crypto.key_grant(k=k, ke=1, device_id="device-1", phone_id="phone-1", req_id="r1", xpub=xpub,
-                             account_sign_pub="A" * 43, signer=device_signing.private_key())
+                             account_sign_pub="A" * 43, removed=[], signer=device_signing.private_key())
     info = "navide/widget-key/v1\nphone-1\nr1\n1"
     shared = phone.exchange(crypto.X25519PublicKey.from_public_bytes(crypto.from_b64url(grant["epk"])))
     assert crypto._open(crypto.hkdf32(shared, info), grant["nonce"], grant["ct"], info) == k

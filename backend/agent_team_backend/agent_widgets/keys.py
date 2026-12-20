@@ -492,8 +492,23 @@ async def _add_cert(relay: WidgetRelay, r: bytes, keyring: dict[str, Any]) -> No
     me = _computer_entry(r, keyring["ke"], device_id)
     contents["computers"] = [c for c in contents.get("computers") or []
                              if isinstance(c, dict) and c.get("deviceId") != device_id] + [me]
+    _not_removed(contents, device_id)
     await relay.keyring_join({"ke": keyring["ke"], "base": keyring["nonce"],
                               "keyring": crypto.seal_keyring(r, keyring["ke"], contents), "cert": me["cert"]})
+
+
+def _removed(contents: dict[str, Any]) -> list[Any]:
+    """The keyring's ``removed`` (protocol "Computers on the keyring"); none is empty."""
+    removed = contents.get("removed")
+    return removed if isinstance(removed, list) else []
+
+
+def _not_removed(contents: dict[str, Any], device_id: str) -> None:
+    """A computer that joins takes its own deviceId out of the keyring's
+    ``removed`` (one removed and signed in again joins this way); the rest
+    of the list stays as it was."""
+    if device_id in _removed(contents):
+        contents["removed"] = [d for d in _removed(contents) if d != device_id]
 
 
 def _put_back(before: dict[str, Any] | None) -> None:
@@ -547,8 +562,9 @@ async def join_with_code(relay: WidgetRelay, code: Any) -> AccountKeys:
         listed = any(c.get("deviceId") == device_id and c.get("signingKey") == me["signingKey"]
                      and c.get("xpub") == me["xpub"]
                      and crypto.check_computer_cert(account_pub, stored.ke, c.get("cert"), c.get("xpub")) for c in computers)
-        if not listed:
+        if not listed or device_id in _removed(contents):
             contents["computers"] = [c for c in computers if c.get("deviceId") != device_id] + [me]
+            _not_removed(contents, device_id)
             try:
                 base = keyring["nonce"]
             except (KeyError, TypeError) as exc:
