@@ -33,6 +33,20 @@ export type RemoveStepState = 'done' | 'now' | 'todo'
 /** Why the server refused a removal, as the dialog shows it; '' before any. */
 export type RemoveError = '' | 'wrong-password' | 'rate-limited' | 'no-password'
 
+/** One cap from the server: how many this account has, and how many it may. */
+export interface LimitPair {
+  used: number
+  max: number
+}
+
+/** The server's caps on this account's own computers and phones (p2p.device_limits).
+ *  Either half is absent when the server did not send it; the pages then show
+ *  plain counts, as they did before there were caps. */
+export interface DeviceLimits {
+  devices?: LimitPair
+  phones?: LimitPair
+}
+
 export interface LinkStatus {
   state:
     | 'unconfigured'

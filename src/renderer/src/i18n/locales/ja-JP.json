@@ -11100,6 +11100,20 @@
       "off-note": "オフ：agent はウィジェットを追加・更新できません。スマートフォンに置いたものは残り、最後の内容を表示します。",
       "off-note-count": "オフ：agent はウィジェットを追加・更新できません。スマートフォンに置いた {count} 個は残り、最後の内容を表示します。"
     },
+    "limits": {
+      "computers": "{used} / {max} 台",
+      "phones": "{used} / {max} 台",
+      "computers-full": "コンピューター · 上限に達しました",
+      "phones-full": "スマートフォン · 上限に達しました",
+      "mine-computers": "あなたのコンピューター {used} / {max} 台",
+      "mine-phones": "あなたのスマートフォン {used} / {max} 台",
+      "computers-full-title": "コンピューターが上限の {max} 台に達しました",
+      "computers-full-overview": "新しいコンピューターを追加するには、先に「コンピューター」ページで使っていないものを 1 台削除してください。",
+      "computers-full-page": "新しいコンピューターを追加するには、先に下の一覧から使っていないものを 1 台削除してください。",
+      "phones-full-title": "スマートフォンが上限の {max} 台に達しました",
+      "phones-full-overview": "新しいスマートフォンをペアリングするには、先に「スマートフォン」ページで使っていないものを 1 台削除してください。",
+      "phones-full-page": "新しいスマートフォンをペアリングするには、先に下の一覧から使っていないものを 1 台削除してください。"
+    },
     "stale": {
       "tag": "長期間未接続",
       "last-seen": "最終接続 {ago}",

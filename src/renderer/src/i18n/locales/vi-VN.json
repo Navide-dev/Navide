@@ -11100,6 +11100,20 @@
       "off-note": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. Các tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng.",
       "off-note-count": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. {count} tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng."
     },
+    "limits": {
+      "computers": "{used} / {max}",
+      "phones": "{used} / {max}",
+      "computers-full": "Máy tính · đã đạt giới hạn",
+      "phones-full": "Điện thoại · đã đạt giới hạn",
+      "mine-computers": "Máy tính của bạn: {used} / {max}",
+      "mine-phones": "Điện thoại của bạn: {used} / {max}",
+      "computers-full-title": "Đã đạt giới hạn {max} máy tính",
+      "computers-full-overview": "Để thêm máy tính mới, trước tiên hãy gỡ một máy không dùng nữa ở trang Máy tính.",
+      "computers-full-page": "Để thêm máy tính mới, trước tiên hãy gỡ một máy không dùng nữa ở danh sách bên dưới.",
+      "phones-full-title": "Đã đạt giới hạn {max} điện thoại",
+      "phones-full-overview": "Để ghép nối điện thoại mới, trước tiên hãy gỡ một máy không dùng nữa ở trang Điện thoại.",
+      "phones-full-page": "Để ghép nối điện thoại mới, trước tiên hãy gỡ một máy không dùng nữa ở danh sách bên dưới."
+    },
     "stale": {
       "tag": "Lâu không kết nối",
       "last-seen": "Lần cuối {ago}",

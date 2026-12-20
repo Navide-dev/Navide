@@ -13,8 +13,10 @@ import { failureKey, type PairingFailure } from '../../../composables/usePairing
 import { ORG_SITE_LABEL } from '../../../../../shared/accountSite'
 import { deviceLabel, paneGroupOf } from './paneGroups'
 import { grouped, workspaceSummary } from './format'
+import LimitNotice from './LimitNotice.vue'
 import type {
   AccessRequest,
+  DeviceLimits,
   LinkStatus,
   NetworkDevice,
   Pairing,
@@ -60,9 +62,16 @@ const props = withDefaults(
     devices: NetworkDevice[]
     /** Phones on this account, once the phone list is known here. */
     phoneCount?: number | null
+    /** The server's caps; the tiles show "used / max" for each half present. */
+    limits?: DeviceLimits | null
   }>(),
-  { phoneCount: null },
+  { phoneCount: null, limits: null },
 )
+
+const computerCap = computed(() => props.limits?.devices ?? null)
+const phoneCap = computed(() => props.limits?.phones ?? null)
+/** The phones tile has a number to show: the cap's own count, else the list's. */
+const phonesShown = computed(() => phoneCap.value?.used ?? props.phoneCount)
 
 const emit = defineEmits<{
   (e: 'answer-pairing', row: Pairing, accept: boolean): void
@@ -425,18 +434,24 @@ const localDeviceName = computed(() => {
          how many machines, how many are working, how many phones. -->
     <div class="ov-tiles">
       <div class="ov-tile" data-tile="computers">
-        <b>{{ t('account.overview.computers-count', { count: devices.length }, devices.length) }}</b>
-        {{ t('account.overview.computers-online', { count: onlineCount }) }}
+        <b v-if="computerCap">{{ t('account.limits.computers', computerCap) }}</b>
+        <b v-else>{{ t('account.overview.computers-count', { count: devices.length }, devices.length) }}</b>
+        <span v-if="computerCap && computerCap.used >= computerCap.max" class="ov-full">{{ t('account.limits.computers-full') }}</span>
+        <template v-else>{{ t('account.overview.computers-online', { count: onlineCount }) }}</template>
       </div>
       <div class="ov-tile" data-tile="panes">
         <b>{{ t('account.overview.panes-count', { count: runningCount }, runningCount) }}</b>
         {{ t('account.overview.panes-running') }}
       </div>
-      <div v-if="phoneCount !== null" class="ov-tile" data-tile="phones">
-        <b>{{ t('account.overview.phones-count', { count: phoneCount }, phoneCount) }}</b>
-        {{ t('account.overview.phones-label') }}
+      <div v-if="phonesShown !== null" class="ov-tile" data-tile="phones">
+        <b v-if="phoneCap">{{ t('account.limits.phones', phoneCap) }}</b>
+        <b v-else>{{ t('account.overview.phones-count', { count: phonesShown }, phonesShown) }}</b>
+        <span v-if="phoneCap && phoneCap.used >= phoneCap.max" class="ov-full">{{ t('account.limits.phones-full') }}</span>
+        <template v-else>{{ t('account.overview.phones-label') }}</template>
       </div>
     </div>
+    <LimitNotice v-if="computerCap && computerCap.used >= computerCap.max" kind="computers" :pair="computerCap" where="overview" />
+    <LimitNotice v-if="phoneCap && phoneCap.used >= phoneCap.max" kind="phones" :pair="phoneCap" where="overview" />
 
     <!-- Refusals in force. The receipts (pairings, first sightings, remote
          commands) are history and live on the account page; these are about
@@ -762,4 +777,5 @@ const localDeviceName = computed(() => {
   background: var(--bg-base); color: var(--text-secondary); font-size: 11.5px;
 }
 .ov-tile b { display: block; font-size: 15px; font-weight: 600; color: var(--text-bright); }
+.ov-full { color: var(--attention-fg); }
 </style>

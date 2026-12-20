@@ -11100,6 +11100,20 @@
       "off-note": "Desativado: os agents não podem adicionar nem atualizar widgets. Os que já estão no celular continuam e mostram o último conteúdo.",
       "off-note-count": "Desativado: os agents não podem adicionar nem atualizar widgets. O widget que já está no celular continua e mostra o último conteúdo. | Desativado: os agents não podem adicionar nem atualizar widgets. Os {count} widgets que já estão no celular continuam e mostram o último conteúdo."
     },
+    "limits": {
+      "computers": "{used} / {max}",
+      "phones": "{used} / {max}",
+      "computers-full": "Computadores · limite atingido",
+      "phones-full": "Celulares · limite atingido",
+      "mine-computers": "Seus computadores: {used} / {max}",
+      "mine-phones": "Seus celulares: {used} / {max}",
+      "computers-full-title": "Limite de computadores atingido ({max})",
+      "computers-full-overview": "Para adicionar outro computador, remova primeiro um que você não usa mais na página Computadores.",
+      "computers-full-page": "Para adicionar outro computador, remova primeiro abaixo um que você não usa mais.",
+      "phones-full-title": "Limite de celulares atingido ({max})",
+      "phones-full-overview": "Para parear outro celular, remova primeiro um que você não usa mais na página Celulares.",
+      "phones-full-page": "Para parear outro celular, remova primeiro abaixo um que você não usa mais."
+    },
     "stale": {
       "tag": "Sem conexão há muito tempo",
       "last-seen": "Visto {ago}",

@@ -11100,6 +11100,20 @@
       "off-note": "已关闭：agent 不能新增或更新小组件。手机上已放的会保留，显示最后一次的内容。",
       "off-note-count": "已关闭：agent 不能新增或更新小组件。手机上已放的 {count} 个会保留，显示最后一次的内容。"
     },
+    "limits": {
+      "computers": "{used} / {max} 台",
+      "phones": "{used} / {max} 部",
+      "computers-full": "电脑 · 已达上限",
+      "phones-full": "手机 · 已达上限",
+      "mine-computers": "你的电脑 {used} / {max} 台",
+      "mine-phones": "你的手机 {used} / {max} 部",
+      "computers-full-title": "电脑已达上限 {max} 台",
+      "computers-full-overview": "要加入新的电脑，请先在“电脑”页移除一台不用的。",
+      "computers-full-page": "要加入新的电脑，请先移除下面一台不用的。",
+      "phones-full-title": "手机已达上限 {max} 部",
+      "phones-full-overview": "要配对新的手机，请先在“手机”页移除一部不用的。",
+      "phones-full-page": "要配对新的手机，请先移除下面一部不用的。"
+    },
     "stale": {
       "tag": "很久没连线",
       "last-seen": "上次 {ago}",

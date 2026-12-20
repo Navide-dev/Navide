@@ -9,6 +9,8 @@
 import { onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import LimitNotice from './LimitNotice.vue'
+import type { DeviceLimits } from './types'
 
 const WIDGETS_KEY = 'agentTeam.agentWidgets.enabled'
 
@@ -18,8 +20,10 @@ withDefaults(
     widgetCount?: number | null
     /** Signed in again and the widget keys wait for the saved recovery code. */
     needsRecoveryCode?: boolean
+    /** The server's caps; the heading shows this account's phones against it. */
+    limits?: DeviceLimits | null
   }>(),
-  { widgetCount: null, needsRecoveryCode: false },
+  { widgetCount: null, needsRecoveryCode: false, limits: null },
 )
 const emit = defineEmits<{ (e: 'enter-recovery-code'): void }>()
 
@@ -42,7 +46,16 @@ onUnmounted(stopSync)
 
 <template>
   <div class="acct-page">
-    <h1 class="page-title">{{ t('account.nav.phones') }}</h1>
+    <h1 class="page-title">
+      {{ t('account.nav.phones') }}
+      <span v-if="limits?.phones" class="page-cap" data-page-cap>{{ t('account.limits.mine-phones', limits.phones) }}</span>
+    </h1>
+    <LimitNotice
+      v-if="limits?.phones && limits.phones.used >= limits.phones.max"
+      kind="phones"
+      :pair="limits.phones"
+      where="page"
+    />
     <div v-if="needsRecoveryCode" class="ph-recover" data-recovery-hint>
       <span class="ph-recover-dot" aria-hidden="true"></span>
       <p class="ph-recover-text">

@@ -159,3 +159,26 @@ describe('the computers page', () => {
     })
   })
 })
+
+describe('the server cap on the computers page', () => {
+  it('has no count in the heading when the server sends no caps', () => {
+    mountPage({ limits: null })
+    expect(wrapper!.find('[data-page-cap]').exists()).toBe(false)
+    expect(wrapper!.find('[data-limit-full]').exists()).toBe(false)
+  })
+
+  it('names the count as this account\'s own, which the list may not match', () => {
+    // Two machines in the list (one seen through an organisation, say) and
+    // five of the account's own: the heading says "your computers".
+    mountPage({ limits: { devices: { used: 5, max: 10 } } })
+    expect(wrapper!.find('[data-page-cap]').text()).toBe(t('account.limits.mine-computers', { used: 5, max: 10 }))
+    expect(wrapper!.find('[data-limit-full]').exists()).toBe(false)
+  })
+
+  it('at the cap points to the list below', () => {
+    mountPage({ limits: { devices: { used: 10, max: 10 } } })
+    const note = wrapper!.find('[data-limit-full="computers"]').text()
+    expect(note).toContain(t('account.limits.computers-full-page'))
+    expect(note).not.toContain(t('account.limits.computers-full-overview'))
+  })
+})

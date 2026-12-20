@@ -7557,6 +7557,41 @@ async def p2p_network_snapshot(
     await session.send_json(make_response(msg_id, msg_type, snapshot))
 
 
+# How many computers and phones this account has against the server's caps,
+# for the account window's "3 / 10" figures. A separate read rather than part
+# of the snapshot above, because it is a request to the server and the snapshot
+# is polled: the window reads this once when it opens and again when its device
+# list changes. A server that does not send `limits` (or no server, or a failed
+# read) answers `limits: null`, and the window then shows no caps at all.
+@handler("p2p.device_limits")
+async def p2p_device_limits(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    reply = await server_link.list_devices()
+    data = reply.get("payload") if isinstance(reply, dict) and reply.get("ok") else None
+    raw = data.get("limits") if isinstance(data, dict) else None
+    await session.send_json(make_response(msg_id, msg_type, {"limits": _device_limits(raw)}))
+
+
+def _device_limits(raw: Any) -> dict | None:
+    """Keep the `devices` and `phones` pairs whose `used` and `max` are whole
+    numbers, `max` above zero; anything else from the server is dropped."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, dict[str, int]] = {}
+    for key in ("devices", "phones"):
+        pair = raw.get(key)
+        if not isinstance(pair, dict):
+            continue
+        used, cap = pair.get("used"), pair.get("max")
+        if (
+            isinstance(used, int) and not isinstance(used, bool) and used >= 0
+            and isinstance(cap, int) and not isinstance(cap, bool) and cap > 0
+        ):
+            out[key] = {"used": used, "max": cap}
+    return out or None
+
+
 async def _add_local_pane_git(snapshot: dict) -> None:
     """Give this machine's own pane rows their `git` snapshot, in place.
 

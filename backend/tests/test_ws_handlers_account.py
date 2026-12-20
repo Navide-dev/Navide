@@ -639,3 +639,63 @@ def test_network_snapshot_reports_an_offline_link_rather_than_an_empty_network()
 
 def test_network_snapshot_is_registered() -> None:
     assert ws_handlers.lookup("p2p.network.snapshot") is not None
+
+
+# ---- p2p.device_limits -------------------------------------------------------
+#
+# The account window's "3 / 10" figures. A server that does not send `limits`
+# answers null, and so does anything malformed: the window then shows the plain
+# counts it showed before, never a cap it made up.
+
+
+def _devices_list(reply: Any):
+    async def fake() -> Any:
+        return reply
+
+    return fake
+
+
+async def test_device_limits_pass_the_two_pairs_through(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits = {"devices": {"used": 3, "max": 10}, "phones": {"used": 1, "max": 10}}
+    monkeypatch.setattr(
+        server_link,
+        "list_devices",
+        _devices_list({"ok": True, "payload": {"devices": [], "limits": limits}}),
+    )
+    resp = await _call("p2p.device_limits", {})
+    assert resp["ok"] is True
+    assert resp["payload"] == {"limits": limits}
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        {"ok": False, "error": {"code": "AUTH_REQUIRED"}},
+        {"ok": True, "payload": {"devices": []}},
+        {"ok": True, "payload": {"limits": "10"}},
+        {"ok": True, "payload": {"limits": {"devices": {"used": "3", "max": 10}}}},
+        {"ok": True, "payload": {"limits": {"devices": {"used": 3, "max": 0}}}},
+        {"ok": True, "payload": {"limits": {"devices": {"used": True, "max": 10}}}},
+    ],
+)
+async def test_device_limits_are_null_unless_the_server_sent_them(
+    env, monkeypatch: pytest.MonkeyPatch, reply: Any
+) -> None:
+    monkeypatch.setattr(server_link, "list_devices", _devices_list(reply))
+    resp = await _call("p2p.device_limits", {})
+    assert resp["ok"] is True
+    assert resp["payload"] == {"limits": None}
+
+
+async def test_device_limits_keep_the_valid_pair_alone(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits = {"devices": {"used": 10, "max": 10}, "phones": {"used": -1, "max": 10}}
+    monkeypatch.setattr(
+        server_link, "list_devices", _devices_list({"ok": True, "payload": {"limits": limits}})
+    )
+    resp = await _call("p2p.device_limits", {})
+    assert resp["payload"] == {"limits": {"devices": {"used": 10, "max": 10}}}

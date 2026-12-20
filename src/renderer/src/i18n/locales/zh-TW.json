@@ -11100,6 +11100,20 @@
       "off-note": "已關閉：agent 不能新增或更新小工具。手機上已放的會保留，顯示最後一次的內容。",
       "off-note-count": "已關閉：agent 不能新增或更新小工具。手機上已放的 {count} 個會保留，顯示最後一次的內容。"
     },
+    "limits": {
+      "computers": "{used} / {max} 台",
+      "phones": "{used} / {max} 支",
+      "computers-full": "電腦 · 已達上限",
+      "phones-full": "手機 · 已達上限",
+      "mine-computers": "你的電腦 {used} / {max} 台",
+      "mine-phones": "你的手機 {used} / {max} 支",
+      "computers-full-title": "電腦已達上限 {max} 台",
+      "computers-full-overview": "要加入新的電腦，請先在「電腦」頁移除一台不用的。",
+      "computers-full-page": "要加入新的電腦，請先移除下面一台不用的。",
+      "phones-full-title": "手機已達上限 {max} 支",
+      "phones-full-overview": "要配對新的手機，請先在「手機」頁移除一支不用的。",
+      "phones-full-page": "要配對新的手機，請先移除下面一支不用的。"
+    },
     "stale": {
       "tag": "很久沒連線",
       "last-seen": "上次 {ago}",

@@ -37,6 +37,7 @@ import {
   type AccessRequest,
   type AccountSection,
   type BlockedEntry,
+  type DeviceLimits,
   type LinkStatus,
   type NetworkDevice,
   type NetworkSnapshot,
@@ -640,6 +641,26 @@ async function reviewPending(): Promise<void> {
 
 const devices = computed<NetworkDevice[]>(() => network.value?.devices ?? [])
 
+/**
+ * The server's caps on this account's own computers and phones; null when it
+ * sends none, and then every page shows the plain counts it showed before.
+ * A request to the server rather than a read of the cache, so it is not on the
+ * poll: once when the window opens, and again when the number of computers in
+ * the list changes (one was added or removed).
+ */
+const limits = ref<DeviceLimits | null>(null)
+async function loadLimits(): Promise<void> {
+  if (!signedIn.value) { limits.value = null; return }
+  const resp = await props.backend.send('p2p.device_limits', {})
+  const raw = (resp?.payload as { limits?: unknown } | undefined)?.limits
+  limits.value = resp?.ok && raw && typeof raw === 'object' ? (raw as DeviceLimits) : null
+}
+watch(
+  () => [props.open, signedIn.value, devices.value.length] as const,
+  ([open]) => { if (open) void loadLimits() },
+  { immediate: true },
+)
+
 /** Which section the tiles have narrowed the list to; '' is all three. */
 const paneFilter = ref<PaneGroupKey | ''>('')
 
@@ -1084,6 +1105,7 @@ onUnmounted(() => {
             <AccountOverview
               v-if="section === 'overview'"
               :phone-count="shownPhoneCount"
+              :limits="limits"
               v-model:rebuild-armed="rebuildArmed"
               v-model:needs-open="needsOpen"
               :signed-in="signedIn"
@@ -1137,6 +1159,7 @@ onUnmounted(() => {
             />
             <AccountComputers
               v-else-if="section === 'computers'"
+              :limits="limits"
               v-model:pane-query="paneQuery"
               v-model:pane-filter="paneFilter"
               :signed-in="signedIn"
@@ -1166,6 +1189,7 @@ onUnmounted(() => {
               v-else-if="section === 'phones'"
               :widget-count="widgetCount"
               :needs-recovery-code="false"
+              :limits="limits"
             >
               <MobileAppSection v-if="signedIn" :backend="backend" />
             </AccountPhones>
@@ -1805,6 +1829,7 @@ onUnmounted(() => {
 .acct-modal .acct-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px 18px; }
 .acct-modal .acct-err { flex: none; margin: 0; padding: 8px 28px 10px; border-top: 1px solid var(--border-muted); }
 .acct-modal .page-title { margin: 0 0 2px; padding-right: 32px; font-size: 17px; font-weight: 600; color: var(--text-bright); }
+.acct-modal .page-cap { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
 .acct-modal .page-sub { margin: 0; font-size: 12px; color: var(--text-secondary); }
 .acct-modal .page-sub + .link-wait { margin-top: 14px; }
 .acct-modal .acct-main-foot { display: none; }

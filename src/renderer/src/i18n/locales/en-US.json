@@ -11100,6 +11100,20 @@
       "off-note": "Off: agents can't add or update widgets. Widgets already on your phone stay and show their last content.",
       "off-note-count": "Off: agents can't add or update widgets. The widget already on your phone stays and shows its last content. | Off: agents can't add or update widgets. The {count} already on your phone stay and show their last content."
     },
+    "limits": {
+      "computers": "{used} / {max}",
+      "phones": "{used} / {max}",
+      "computers-full": "Computers · limit reached",
+      "phones-full": "Phones · limit reached",
+      "mine-computers": "Your computers: {used} / {max}",
+      "mine-phones": "Your phones: {used} / {max}",
+      "computers-full-title": "Computer limit reached ({max})",
+      "computers-full-overview": "To add another computer, first remove one you no longer use on the Computers page.",
+      "computers-full-page": "To add another computer, first remove one you no longer use below.",
+      "phones-full-title": "Phone limit reached ({max})",
+      "phones-full-overview": "To pair another phone, first remove one you no longer use on the Phones page.",
+      "phones-full-page": "To pair another phone, first remove one you no longer use below."
+    },
     "stale": {
       "tag": "Inactive for a long time",
       "last-seen": "Last seen {ago}",

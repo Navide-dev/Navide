@@ -11100,6 +11100,20 @@
       "off-note": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt.",
       "off-note-count": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Das Widget auf deinem Smartphone bleibt und zeigt seinen letzten Inhalt. | Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Die {count} Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt."
     },
+    "limits": {
+      "computers": "{used} / {max}",
+      "phones": "{used} / {max}",
+      "computers-full": "Computer · Limit erreicht",
+      "phones-full": "Smartphones · Limit erreicht",
+      "mine-computers": "Deine Computer: {used} / {max}",
+      "mine-phones": "Deine Smartphones: {used} / {max}",
+      "computers-full-title": "Computer-Limit erreicht ({max})",
+      "computers-full-overview": "Um einen weiteren Computer hinzuzufügen, entferne zuerst auf der Seite „Computer“ einen, den du nicht mehr nutzt.",
+      "computers-full-page": "Um einen weiteren Computer hinzuzufügen, entferne zuerst unten einen, den du nicht mehr nutzt.",
+      "phones-full-title": "Smartphone-Limit erreicht ({max})",
+      "phones-full-overview": "Um ein weiteres Smartphone zu koppeln, entferne zuerst auf der Seite „Smartphones“ eines, das du nicht mehr nutzt.",
+      "phones-full-page": "Um ein weiteres Smartphone zu koppeln, entferne zuerst unten eines, das du nicht mehr nutzt."
+    },
     "stale": {
       "tag": "Lange nicht verbunden",
       "last-seen": "Zuletzt {ago}",

@@ -11100,6 +11100,20 @@
       "off-note": "꺼짐: agent가 위젯을 추가하거나 업데이트할 수 없습니다. 휴대폰에 둔 위젯은 그대로 남아 마지막 내용을 보여 줍니다.",
       "off-note-count": "꺼짐: agent가 위젯을 추가하거나 업데이트할 수 없습니다. 휴대폰에 둔 위젯 {count}개는 그대로 남아 마지막 내용을 보여 줍니다."
     },
+    "limits": {
+      "computers": "{used} / {max}대",
+      "phones": "{used} / {max}대",
+      "computers-full": "컴퓨터 · 한도 도달",
+      "phones-full": "휴대폰 · 한도 도달",
+      "mine-computers": "내 컴퓨터 {used} / {max}대",
+      "mine-phones": "내 휴대폰 {used} / {max}대",
+      "computers-full-title": "컴퓨터 한도 {max}대에 도달했습니다",
+      "computers-full-overview": "새 컴퓨터를 추가하려면 먼저 「컴퓨터」 페이지에서 쓰지 않는 컴퓨터를 한 대 제거하세요.",
+      "computers-full-page": "새 컴퓨터를 추가하려면 먼저 아래에서 쓰지 않는 컴퓨터를 한 대 제거하세요.",
+      "phones-full-title": "휴대폰 한도 {max}대에 도달했습니다",
+      "phones-full-overview": "새 휴대폰을 페어링하려면 먼저 「휴대폰」 페이지에서 쓰지 않는 휴대폰을 한 대 제거하세요.",
+      "phones-full-page": "새 휴대폰을 페어링하려면 먼저 아래에서 쓰지 않는 휴대폰을 한 대 제거하세요."
+    },
     "stale": {
       "tag": "오랫동안 연결 안 됨",
       "last-seen": "마지막 연결 {ago}",

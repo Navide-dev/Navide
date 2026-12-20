@@ -11100,6 +11100,20 @@
       "off-note": "Desactivado: los agents no pueden añadir ni actualizar widgets. Los que ya están en tu teléfono se mantienen y muestran su último contenido.",
       "off-note-count": "Desactivado: los agents no pueden añadir ni actualizar widgets. El widget que ya está en tu teléfono se mantiene y muestra su último contenido. | Desactivado: los agents no pueden añadir ni actualizar widgets. Los {count} widgets que ya están en tu teléfono se mantienen y muestran su último contenido."
     },
+    "limits": {
+      "computers": "{used} / {max}",
+      "phones": "{used} / {max}",
+      "computers-full": "Ordenadores · límite alcanzado",
+      "phones-full": "Teléfonos · límite alcanzado",
+      "mine-computers": "Tus ordenadores: {used} / {max}",
+      "mine-phones": "Tus teléfonos: {used} / {max}",
+      "computers-full-title": "Límite de ordenadores alcanzado ({max})",
+      "computers-full-overview": "Para añadir otro ordenador, quita primero uno que ya no uses en la página Ordenadores.",
+      "computers-full-page": "Para añadir otro ordenador, quita primero uno que ya no uses de la lista de abajo.",
+      "phones-full-title": "Límite de teléfonos alcanzado ({max})",
+      "phones-full-overview": "Para vincular otro teléfono, quita primero uno que ya no uses en la página Teléfonos.",
+      "phones-full-page": "Para vincular otro teléfono, quita primero uno que ya no uses de la lista de abajo."
+    },
     "stale": {
       "tag": "Sin conexión hace tiempo",
       "last-seen": "Última vez {ago}",

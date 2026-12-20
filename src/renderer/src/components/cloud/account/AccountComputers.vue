@@ -22,7 +22,8 @@ import {
   type PaneGroup,
   type PaneGroupKey,
 } from './paneGroups'
-import type { BlockedEntry, NetworkDevice, NetworkPane, NetworkSnapshot, PendingDevice } from './types'
+import LimitNotice from './LimitNotice.vue'
+import type { BlockedEntry, DeviceLimits, NetworkDevice, NetworkPane, NetworkSnapshot, PendingDevice } from './types'
 
 const props = defineProps<{
   signedIn: boolean
@@ -38,6 +39,8 @@ const props = defineProps<{
   linkWaitReason: string
   /** Whether this account can sign another machine out from here. */
   canRemoveComputer: boolean
+  /** The server's caps; the heading shows this account's own computers against it. */
+  limits?: DeviceLimits | null
 }>()
 
 const emit = defineEmits<{
@@ -281,7 +284,16 @@ const networkStale = computed(
 
 <template>
   <div class="acct-page">
-    <h1 class="page-title">{{ t('account.nav.computers') }}</h1>
+    <h1 class="page-title">
+      {{ t('account.nav.computers') }}
+      <span v-if="limits?.devices" class="page-cap" data-page-cap>{{ t('account.limits.mine-computers', limits.devices) }}</span>
+    </h1>
+    <LimitNotice
+      v-if="limits?.devices && limits.devices.used >= limits.devices.max"
+      kind="computers"
+      :pair="limits.devices"
+      where="page"
+    />
     <section v-if="signedIn" class="net">
       <!-- Search beside the rules link, above the tiles: the two things a
            person does to this list before reading it. -->

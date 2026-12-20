@@ -87,3 +87,16 @@ describe('agent widgets on the phones page', () => {
     expect(html.indexOf('data-slot-probe')).toBeLessThan(html.indexOf('data-widgets-switch'))
   })
 })
+
+describe('the server cap on the phones page', () => {
+  it('has no count in the heading when the server sends no caps', () => {
+    mountPage()
+    expect(wrapper!.find('[data-page-cap]').exists()).toBe(false)
+  })
+
+  it('counts this account\'s phones and says when the cap is full', () => {
+    mountPage({ limits: { phones: { used: 10, max: 10 } } })
+    expect(wrapper!.find('[data-page-cap]').text()).toBe(t('account.limits.mine-phones', { used: 10, max: 10 }))
+    expect(wrapper!.find('[data-limit-full="phones"]').text()).toContain(t('account.limits.phones-full-page'))
+  })
+})

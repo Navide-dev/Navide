@@ -142,3 +142,42 @@ describe('the overview page', () => {
     expect(wrapper!.emitted('rebuild-trust')).toBeUndefined()
   })
 })
+
+describe('the server caps on the overview', () => {
+  const caps = (dUsed: number, pUsed: number) => ({
+    devices: { used: dUsed, max: 10 },
+    phones: { used: pUsed, max: 10 },
+  })
+
+  it('shows plain counts and no notice when the server sends no caps', () => {
+    mountPage({ limits: null })
+    expect(wrapper!.find('[data-tile="computers"]').text()).toContain(t('account.overview.computers-count', { count: 3 }, 3))
+    expect(wrapper!.find('[data-tile="phones"]').exists()).toBe(false)
+    expect(wrapper!.find('[data-limit-full]').exists()).toBe(false)
+  })
+
+  it('counts this account against each cap, from the server and not the list', () => {
+    mountPage({ limits: caps(5, 1) })
+    const computers = wrapper!.find('[data-tile="computers"]').text()
+    expect(computers).toContain(t('account.limits.computers', { used: 5, max: 10 }))
+    expect(computers).toContain(t('account.overview.computers-online', { count: 2 }))
+    expect(wrapper!.find('[data-tile="phones"]').text()).toContain(t('account.limits.phones', { used: 1, max: 10 }))
+    expect(wrapper!.find('[data-limit-full]').exists()).toBe(false)
+  })
+
+  it('says a full cap in the tile and in a notice that points to the page', () => {
+    mountPage({ limits: caps(10, 10) })
+    expect(wrapper!.find('[data-tile="computers"]').text()).toContain(t('account.limits.computers-full'))
+    expect(wrapper!.find('[data-tile="phones"]').text()).toContain(t('account.limits.phones-full'))
+    const computers = wrapper!.find('[data-limit-full="computers"]').text()
+    expect(computers).toContain(t('account.limits.computers-full-title', { max: 10 }))
+    expect(computers).toContain(t('account.limits.computers-full-overview'))
+    expect(wrapper!.find('[data-limit-full="phones"]').text()).toContain(t('account.limits.phones-full-overview'))
+  })
+
+  it('leaves the half the server did not send as it was', () => {
+    mountPage({ limits: { phones: { used: 2, max: 10 } } })
+    expect(wrapper!.find('[data-tile="computers"]').text()).toContain(t('account.overview.computers-count', { count: 3 }, 3))
+    expect(wrapper!.find('[data-tile="phones"]').text()).toContain(t('account.limits.phones', { used: 2, max: 10 }))
+  })
+})
