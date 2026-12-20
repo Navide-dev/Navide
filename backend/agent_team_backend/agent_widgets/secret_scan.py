@@ -126,8 +126,10 @@ def _split_over(strings: list[str]) -> bool:
     raw = [s for s in strings if _normalized(s)]
     pieces = [_normalized(s) for s in raw]
     for start in range(len(pieces) - 1):
-        # The tail is cut from the text as written: its spaces still mark where a word starts.
-        window, end = _normalized(_tail(raw[start])), start + 1
+        # The tail is cut from the text with its invisible characters taken out and each run of
+        # spaces made one: padding cannot push a head out of it, and a space still marks a word.
+        compact = _SPACE_RE.sub(" ", INVISIBLE_RE.sub("", raw[start])).strip()
+        window, end = _normalized(_tail(compact)), start + 1
         head = len(window)
         while end < len(pieces) and len(window) - head < _RUN_WINDOW:
             window += pieces[end]

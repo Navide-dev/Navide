@@ -30,6 +30,8 @@ def _pieces(token: str, size: int) -> list[str]:
     lambda t: {t[:10]: t[10:]},                                                  # key, then its value
     lambda t: {"a": "x" * 2000 + " " + t[:6], "b": t[6:]},                       # head after a long text
     lambda t: {"a": t[:-8], "b": int("1" + "0" * 7) + 2345678},                  # tail in a number
+    lambda t: {"a": t[:6] + " " * 300, "b": t[6:]},                              # head, then padding
+    lambda t: {"a": t[:6] + "\u200b" * 300 + "\n" * 50, "b": t[6:]},
 ])
 @pytest.mark.parametrize("token", [_token, _aws])
 def test_a_token_split_over_siblings_is_found(make, token) -> None:
