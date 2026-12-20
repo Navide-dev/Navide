@@ -1536,6 +1536,27 @@ class UsageService:
         except Exception as err:  # noqa: BLE001 — telling must not break polling
             log.warning("usage: login notice for claude account %s failed: %s", slot_id, err)
 
+    async def _tell_cli_login(self, provider: str, slot_id: str, snap: dict) -> None:
+        """Any other CLI: a read that found the active account's login refused
+        tells the user once, naming the CLI and the account (identity_notice);
+        a good read clears it. Best effort."""
+        status = snap.get("status")
+        if status not in ("ok", "expired"):
+            return
+        try:
+            from . import cli_login_check, identity_notice
+
+            subject = f"{provider}:{slot_id}"
+            if status == "ok":
+                await identity_notice.report("cli", subject, identity_notice.OK)
+                return
+            await identity_notice.report(
+                "cli", subject, identity_notice.NEEDS_LOGIN,
+                cli_login_check.account_label(provider, slot_id), cli=cli_login_check.cli_name(provider),
+            )
+        except Exception as err:  # noqa: BLE001 — telling must not break polling
+            log.warning("usage: login notice for %s account %s failed: %s", provider, slot_id, err)
+
     async def _read_account_dir(self, directory: Path) -> dict:
         async with self._account_dir_read_lock:
             return await fetch_claude_account_dir(directory)
@@ -1758,6 +1779,7 @@ class UsageService:
                 )
                 cache_changed = True
             self._notify_failover(provider, active_slot, snap)
+            await self._tell_cli_login(provider, active_slot, snap)
         for provider, epoch in agent_epochs.items():
             if provider not in tasks and self._agent_epochs.get(provider, 0) == epoch:
                 # Skipped this cycle (cooldown) with no switch since: nothing

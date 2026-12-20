@@ -125,6 +125,14 @@ def _transition(key: str, status: str, stage: str = "") -> str | None:
         return "notify"
 
 
+def open_lapse(key: str) -> str | None:
+    """The lapse told and not yet cleared under ``key`` (``<kind>:<subject>``),
+    or None. Its status only, without the reminder stage."""
+    with _lock:
+        told = _load().get(key)
+    return told.split("@", 1)[0] if told else None
+
+
 def _mask(label: str) -> str:
     from .channels import redact
 
@@ -133,10 +141,12 @@ def _mask(label: str) -> str:
 
 
 async def report(kind: str, subject: str, status: str, label: str = "", *, days: int | None = None,
-                 stage: str = "", ends_at: float | None = None) -> str | None:
+                 stage: str = "", ends_at: float | None = None, cli: str = "") -> str | None:
     """Record ``kind``/``subject`` as ``status``; tell the windows and the chats
     on a new lapse (or a new ``stage`` of it), clear on a recovery. Returns
-    what happened. ``ends_at`` (ms) lets the window count the days left itself."""
+    what happened. ``ends_at`` (ms) lets the window count the days left itself.
+    ``cli`` (a CLI's product name) makes the notice say which CLI the account
+    belongs to."""
     if kind not in KIND_LAPSES or status not in (OK, *KIND_LAPSES[kind]):
         raise ValueError(f"unknown identity notice {kind!r}/{status!r}")
     key = f"{kind}:{subject}"
@@ -149,7 +159,7 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
         # renewed: the windows are told again once per run (the chats keep
         # their first message, so they are not).
         if kind == "cli" and status == EXPIRING and key not in _shown:
-            payload = _window_payload(key, kind, status, label, days, ends_at)
+            payload = _window_payload(key, kind, status, label, days, ends_at, cli)
             _shown[key] = payload
             try:
                 await app.broadcast_main_windows(make_event(EVENT, payload))
@@ -164,7 +174,7 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
         except Exception as err:  # noqa: BLE001 — a notice must never reach the caller
             log.warning("identity notices: the cleared event failed: %s", err)
         return change
-    payload = _window_payload(key, kind, status, label, days, ends_at)
+    payload = _window_payload(key, kind, status, label, days, ends_at, cli)
     name = payload["label"]
     _shown[key] = payload
     try:
@@ -177,15 +187,18 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
         manager = get_manager()
         if manager is not None:
             await manager.notify_identity(kind, status, label=name, platform=subject.split(":", 1)[0],
-                                          days=payload.get("days"), relogin=_relogin_target(kind, subject))
+                                          days=payload.get("days"), relogin=_relogin_target(kind, subject),
+                                          **({"cli": payload["cli"]} if payload.get("cli") else {}))
     except Exception as err:  # noqa: BLE001
         log.warning("identity notices: the chat notice failed: %s", err)
     return change
 
 
 def _window_payload(key: str, kind: str, status: str, label: str, days: int | None,
-                    ends_at: float | None) -> dict[str, Any]:
+                    ends_at: float | None, cli: str = "") -> dict[str, Any]:
     payload: dict[str, Any] = {"key": key, "kind": kind, "status": status, "label": _mask(label)}
+    if cli:
+        payload["cli"] = _mask(cli)
     if days is not None:
         payload["days"] = max(0, int(days))
     if isinstance(ends_at, (int, float)) and not isinstance(ends_at, bool) and math.isfinite(ends_at):
@@ -266,6 +279,10 @@ async def check_once() -> None:
     from . import claude_login_expiry
 
     await claude_login_expiry.check()
+    # Accounts of other CLIs not in use (cursor reads its own end time, locally).
+    from . import cli_login_check
+
+    await cli_login_check.check()
     from .channels import get_manager
 
     manager = get_manager()

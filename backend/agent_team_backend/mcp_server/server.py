@@ -13807,8 +13807,8 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
 
     The same accounts Settings → Accounts shows, read from Navide's account
     store only: it says which accounts exist and which is active, not who is
-    signed in to them — no signed-in flag, since that would mean reading the
-    credentials themselves. An account's `name` is the name the user gave it,
+    signed in to them — no credential is read for this call; `loginState` is
+    what Navide already found out on its own. An account's `name` is the name the user gave it,
     and an account Navide added on its own is named after the email it was
     signed in with, so a name can be an email. Read-only: nothing is switched or
     refreshed. Quota is in cli_usage, the failover state in
@@ -13821,12 +13821,12 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
     include_panes true adds `panes`, one row per open pane; left false, only
     `paneCounts` comes back, which stays small however many panes are open.
 
-    Returns {ok, accounts, active, defaultNames, defaultEmails, paneDefaults,
-    paneCounts}, plus `agent` when a filter was applied and `panes` when
-    include_panes is true.
+    Returns {ok, accounts, active, defaultNames, defaultEmails, defaultLoginStates,
+    paneDefaults, paneCounts}, plus `agent` when a filter was applied and
+    `panes` when include_panes is true.
       - `accounts` is every account row the user added: {id, agentKey, name,
         email?, scope?, createdAt, authKind, allowAgents?, autoSwitch?,
-        monthlyReminderUsd?}. `scope` is the
+        monthlyReminderUsd?, loginState}. `scope` is the
         provider an account of a multi-provider CLI is bound to. `email` is
         the email the account is signed in with, when it can be read without
         touching a credential (claude only) — so an "Account N" row still says
@@ -13838,6 +13838,12 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
         cap; null when none). cli_account_api_key_set changes them.
       - `defaultEmails` maps a vendor to the email its Default row is signed
         in with, under the same rule.
+      - `loginState` (and `defaultLoginStates`, per vendor for its Default
+        row) is "ok", "expired" (needs a new sign-in: cli_account_sign_in),
+        "signed-out" or "unknown" (Navide has not found out: an account not
+        in use that cannot be judged without asking the vendor, or an API key
+        account). It comes from the background usage reads and Navide's own
+        look at accounts not in use, so it can lag by up to half an hour.
       - `active` maps a vendor to the account its CLI runs on now:
         "__default__" is the built-in Default row (the login the CLI had
         before any account was added), which has no row in `accounts`.
@@ -13895,6 +13901,18 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
     result["active"] = {
         key: str(value or _DEFAULT_ACCOUNT_ID)
         for key, value in (doc.get("defaults") or {}).items() if wanted(key)
+    }
+    from agent_team_backend import cli_login_check
+
+    for account in result["accounts"]:
+        key = str(account.get("agentKey") or "")
+        account["loginState"] = cli_login_check.login_state(
+            key, str(account.get("id") or ""), in_use=result["active"].get(key) == account.get("id"),
+            api_key=account.get("authKind") != _LOGIN_AUTH_KIND,
+        )
+    result["defaultLoginStates"] = {
+        key: cli_login_check.login_state(key, _DEFAULT_ACCOUNT_ID, in_use=active == _DEFAULT_ACCOUNT_ID)
+        for key, active in result["active"].items()
     }
     result["defaultNames"] = {
         key: value for key, value in (doc.get("defaultNames") or {}).items() if wanted(key)

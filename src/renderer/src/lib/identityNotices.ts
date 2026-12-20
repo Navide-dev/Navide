@@ -20,6 +20,8 @@ export interface IdentityNotice {
   days?: number
   /** When a sign-in nearing its end stops working (ms): days left are counted from it. */
   endsAt?: number
+  /** The CLI a `cli` notice's account belongs to, when the notice names it. */
+  cli?: string
 }
 
 interface Backend {
@@ -142,7 +144,11 @@ export function installIdentityNotices(
     if (account && ev.status === 'expiring') expiringLogins.set(account, { days: ev.days, endsAt: ev.endsAt })
     dismiss(ev.key)
     notify.toast(
-      t(`identity.notice.${ev.kind}-${ev.status}`, { name: ev.label ?? '', days: ev.days ?? '' }),
+      t(`identity.notice.${ev.kind}-${ev.status}${ev.cli ? '-named' : ''}`, {
+        name: ev.label ?? '',
+        days: ev.days ?? '',
+        cli: ev.cli ?? '',
+      }),
       {
         type: ev.status === 'expiring' ? 'info' : 'error',
         duration: 0,

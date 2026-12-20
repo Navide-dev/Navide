@@ -6787,13 +6787,16 @@ class ChannelManager:
         return out
 
     async def notify_identity(self, kind: str, status: str, *, label: str = "", platform: str = "",
-                              days: int | None = None, relogin: tuple[str, str] | None = None) -> None:
+                              days: int | None = None, relogin: tuple[str, str] | None = None,
+                              cli: str = "") -> None:
         """The main bot's direct chat, in the user's language: a sign-in lapsed
         (identity_notice). States and names only. ``relogin`` (agent, profile id)
-        adds a button that opens that account's sign-in in the Navide window."""
+        adds a button that opens that account's sign-in in the Navide window.
+        ``cli`` names the CLI the account belongs to (its own wording)."""
         lang = await self._lang()
-        text = quick_menu.text(lang, f"identity_{kind}_{status.replace('-', '_')}",
-                               name=label, platform=platform, days=days if days is not None else "")
+        key = f"identity_{kind}_{status.replace('-', '_')}" + ("_named" if cli else "")
+        text = quick_menu.text(lang, key, name=label, platform=platform, cli=cli,
+                               days=days if days is not None else "")
         buttons = None
         if relogin is not None:
             data = f"{RELOGIN_CALLBACK_PREFIX}{relogin[0]}:{relogin[1]}"
