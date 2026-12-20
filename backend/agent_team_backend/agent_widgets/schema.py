@@ -14,6 +14,7 @@ import json
 import math
 import re
 from typing import Any
+from urllib.parse import unquote_to_bytes
 
 FORMAT_VERSION = 1
 
@@ -34,7 +35,24 @@ MAX_CHART_VALUES = 30
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 DATA_REF_RE = re.compile(r"^kv:[a-z0-9][a-z0-9._/-]{0,63}$")
 BIND_RE = re.compile(r"^[$@](\.[A-Za-z_][A-Za-z0-9_]{0,39}|\[[0-9]{1,2}\]){0,6}$")
-ROUTE_RE = re.compile(r"^navide://(panes|notifications|pane/[^\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$")
+#: navide://pane/<paneKey>: the paneKey ``deviceId \0 workspace \0 paneName``
+#: percent-encoded as UTF-8, every byte but A-Z a-z 0-9 - . _ ~ encoded (the
+#: same rule on the phones).
+ROUTE_RE = re.compile(r"navide://(panes|notifications|pane/(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1024}"
+                      r"|widget/[a-z0-9][a-z0-9-]{0,39})")
+PANE_ROUTE_PREFIX = "navide://pane/"
+#: Unicode category Cc: C0, DEL and C1 (U+0080-U+009F), as the phones refuse them.
+_PANE_KEY_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def pane_key_ok(encoded: str) -> bool:
+    """The decoded paneKey is UTF-8 and exactly three parts split by "\0",
+    none empty and none holding another control character."""
+    try:
+        parts = unquote_to_bytes(encoded).decode("utf-8").split("\0")
+    except UnicodeDecodeError:
+        return False
+    return len(parts) == 3 and all(parts) and not any(_PANE_KEY_CONTROL_RE.search(part) for part in parts)
 #: Control characters other than "\n" (U+0000–U+0009, U+000B–U+001F, U+007F),
 #: and the invisible ones that can hide or reorder text: zero-width space,
 #: bidi embeddings, overrides and isolates, word joiners, the BOM. Characters
@@ -317,7 +335,8 @@ def check_definition(definition: Any) -> dict[str, Any]:
     if "tap" in definition:
         tap = definition["tap"]
         route = tap.get("route") if isinstance(tap, dict) else None
-        if not isinstance(route, str) or not ROUTE_RE.match(route):
+        if not isinstance(route, str) or not ROUTE_RE.fullmatch(route) or (
+                route.startswith(PANE_ROUTE_PREFIX) and not pane_key_ok(route[len(PANE_ROUTE_PREFIX):])):
             raise WidgetRefused("bad_route", "tap.route must be navide://panes, navide://pane/<paneKey>, "
                                 "navide://notifications or navide://widget/<id>", "/tap/route")
     return definition
