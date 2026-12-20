@@ -36,7 +36,7 @@ SF = ROOT / "drill.json"; dst = json.loads(SF.read_text()) if SF.exists() else {
 def save(): SF.write_text(json.dumps(dst, indent=1))
 STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
 LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
-TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "斷網再接回", "s5": "CLI 程序當掉",
+TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
           "s6": "原始登入（Default）切換", "S7": "新使用者首次安裝到第一個能用的分格"}
 
 def tok(n): return f"DRILL-{n}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# drill-scorecard.py <evidence dir> [version]: the continuity drill's report card from <dir>/drill.jsonl (written by
+# drill-scorecard.py <evidence dir> [version] [note]: the continuity drill's report card from <dir>/drill.jsonl (written by
 # guest/drill.py). Re-judges every row with the current guest/drill_verdicts.py rules, then writes beside it:
 #   scorecard.html  a fragment for the release report's Validation section: one status line per scenario, then a
 #                   <details> table (scenario / result / slowest pane back / failed panes / log excerpt)
@@ -62,13 +62,13 @@ def failed_detail(r):
 
 
 def main():
-    d = pathlib.Path(sys.argv[1]); ver = sys.argv[2] if len(sys.argv) > 2 else ""
+    d = pathlib.Path(sys.argv[1]); ver = sys.argv[2] if len(sys.argv) > 2 else ""; note = sys.argv[3] if len(sys.argv) > 3 else ""
     rows = [rejudge(json.loads(l)) for l in (d / "drill.jsonl").read_text("utf-8").splitlines() if l.strip()]
     rows.sort(key=lambda r: r["scenario"])
     n_pass = sum(r["status"] == V.PASS for r in rows)
-    head = f"斷線演習成績單{(' v' + ver) if ver else ''}：{n_pass}/{len(rows)} 通過（接回門檻 {V.LIMIT_S} 秒）"
+    head = f"斷線演習成績單{(' v' + ver) if ver else ''}：{n_pass}/{len(rows)} 在 {V.LIMIT_S // 60} 分鐘內接回"
 
-    h = [f'<div class="drill-scorecard"><p><strong>{html.escape(head)}</strong></p><ul>']
+    h = [f'<div class="drill-scorecard"><p><strong>{html.escape(head)}</strong>' + (f"<br><small>{html.escape(note)}</small>" if note else "") + "</p><ul>"]
     h += [f"<li>{html.escape(summary_line(r))}</li>" for r in rows]
     h.append("</ul><details><summary>逐情境明細</summary><table><thead><tr><th>情境</th><th>結果</th>"
              "<th>最慢接回／總時間</th><th>失敗分格與 log 摘要</th></tr></thead><tbody>")
@@ -80,7 +80,7 @@ def main():
     h.append("</tbody></table></details></div>")
     (d / "scorecard.html").write_text("\n".join(h) + "\n", "utf-8")
 
-    m = [f"**{head}**", ""] + [f"- {summary_line(r)}" for r in rows]
+    m = [f"**{head}**"] + ([note] if note else []) + [""] + [f"- {summary_line(r)}" for r in rows]
     for r in rows:
         det = failed_detail(r)
         if (det and r["status"] != V.PASS) or r["scenario"] == "S7":
@@ -94,7 +94,7 @@ def main():
          "items": [{"label": f"{r['scenario']} {r['title']}",
                     "value": (r.get("total_s") if r["scenario"] == "S7" else r.get("slowest_s")) or 0} for r in rows]},
     ]
-    (d / "scorecard.json").write_text(json.dumps({"head": head, "rows": rows, "blocks": blocks}, ensure_ascii=False, indent=1), "utf-8")
+    (d / "scorecard.json").write_text(json.dumps({"head": head, "note": note, "rows": rows, "blocks": blocks}, ensure_ascii=False, indent=1), "utf-8")
     print(head)
     for r in rows:
         print(" ", summary_line(r))
