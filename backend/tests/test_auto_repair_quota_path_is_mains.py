@@ -273,12 +273,20 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: with headroom) lets it; the usage poll's own report says "exact" (the reset
 #: time is the reading's). Detection, trust, ranking, the budget and the swap
 #: are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (Navide指揮 decision on
+#: the 12-20 five-hour stall, fix/failover-stall-0259): when ack() cancels a
+#: run because one pane is not ready (a pane on a permission prompt, say), it
+#: logs the incident, the reason, the pane and its workspace, and keeps that
+#: pane on the incident (blocked_pane, "blockedPane" in to_dict and in the
+#: quota_failover.stuck event while that answer is still the stop reason) so
+#: a reminder can name it. When and why a run stops, ranking, the budget and
+#: the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "6b9f1381b88dc6f2118c3160785a3365678a6916d7d86626627b0ee53a8edbfa", frozenset(),
+        "ac3c76f08896026220a15d539f83173d89214384b3e222ecf891454c02a81be3", frozenset(),
     ),
 }
 

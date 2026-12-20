@@ -1169,6 +1169,9 @@ class Incident:
         # The post-switch readiness check (pane_readiness.py): one row per
         # moved pane, what it found and whether it rebuilt the pane.
         self.readiness: list[dict[str, Any]] = []
+        # The pane whose answer stopped the run ({paneId, workspacePath,
+        # reason}), so a stuck reminder can name it; None for any other stop.
+        self.blocked_pane: dict[str, str] | None = None
 
     def stuck_expires_at(self) -> float | None:
         if self.stopped_at is None:
@@ -1210,6 +1213,7 @@ class Incident:
             "expiresAt": _now_iso(e) if (e := self.stuck_expires_at()) is not None and self.open else None,
             "remindedAt": _now_iso(self.reminded_at) if self.reminded_at is not None else None,
             "readiness": [dict(r) for r in self.readiness],
+            "blockedPane": dict(self.blocked_pane) if self.blocked_pane else None,
         }
 
 
@@ -2947,6 +2951,14 @@ class QuotaFailoverService:
             self._close_transaction(tx, "cancelled", f"pane-{reason or 'refused'}", now)
             incident.state = "notify-stopped"
             incident.reason = tx.reason
+            incident.blocked_pane = {
+                "paneId": pane_id, "workspacePath": str(pane.get("workspacePath") or ""),
+                "reason": reason or "refused",
+            }
+            log.info(
+                "quota_failover: incident %s stopped (%s): pane %s (%s) is not ready; transaction %s cancelled",
+                incident.id, tx.reason, pane_id, incident.blocked_pane["workspacePath"], tx.id,
+            )
             await self._broadcast_changed()
             return tx
         if all(p["ack"] == "ready" for p in tx.panes.values()):
@@ -3923,6 +3935,9 @@ class QuotaFailoverService:
             "reminders": incident.reminders,
             "final": final,
             "paneIds": sorted(incident.panes),
+            # Only while that pane's answer is still why the run stands still.
+            "blockedPane": (dict(incident.blocked_pane) if incident.blocked_pane
+                            and reason == f"pane-{incident.blocked_pane['reason']}" else None),
         }
         try:
             from . import app

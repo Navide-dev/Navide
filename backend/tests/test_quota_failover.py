@@ -1388,6 +1388,55 @@ async def test_a_pane_that_cannot_resume_stops_the_run_without_touching_credenti
 
 
 @pytest.mark.asyncio
+async def test_one_pane_on_a_permission_prompt_stops_the_whole_run_for_good(
+    h: Harness, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """12-20 (fix/failover-stall-0259): 33 panes on a spent account, 11 answered
+    ready, one was waiting on a permission prompt. That one answer cancelled the
+    automatic switch 4 s in; the other 21 were never asked, nothing took the run
+    up again, and the account stayed spent for 5 hours until a manual switch.
+    This pins today's behavior (the per-pane design is still being decided);
+    what it adds is the log line and the stuck notice naming the pane."""
+    s = h.session()
+    panes = [(s, f"t{i}", f"pane-{i}") for i in range(33)]
+    incident, tx, _ = await _codex_incident(h, panes=panes)
+    for i in range(11):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.quota_failover"):
+        await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-11", "ready": False,
+                             "reason": "permission-pending"})
+    assert tx.state == "cancelled" and tx.reason == "pane-permission-pending"
+    assert incident.state == "notify-stopped" and incident.reason == "pane-permission-pending"
+    assert h.vault.switch_calls == []
+    assert sum(1 for p in tx.panes.values() if p["ack"] is None) == 21
+    assert incident.blocked_pane == {"paneId": "pane-11", "workspacePath": "/ws-pane-11",
+                                     "reason": "permission-pending"}
+    line = next(r.getMessage() for r in caplog.records if "is not ready" in r.getMessage())
+    assert incident.id in line and "pane-permission-pending" in line
+    assert "pane-11" in line and "/ws-pane-11" in line and tx.id in line
+    # Not a re-arm reason: the reminder comes, the switch does not.
+    h.events.clear()
+    h.clock.advance(qf.STUCK_REMIND_S)
+    await h.service.tick(f"stuck:{incident.id}")
+    await asyncio.sleep(0)
+    stuck = [e["payload"] for e in h.events_of("quota_failover.stuck")]
+    assert [e["reason"] for e in stuck] == ["pane-permission-pending"]
+    assert stuck[0]["blockedPane"] == {"paneId": "pane-11", "workspacePath": "/ws-pane-11",
+                                       "reason": "permission-pending"}
+    assert incident.transaction_ids == [tx.id] and h.vault.switch_calls == []
+    assert incident.open and incident.state == "notify-stopped"
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_notice_names_no_pane_for_a_stop_it_did_not_cause(h: Harness) -> None:
+    incident = await _stopped_claude_incident(h)
+    h.clock.advance(qf.STUCK_REMIND_S)
+    await h.service.tick(f"stuck:{incident.id}")
+    await asyncio.sleep(0)
+    assert [e["payload"]["blockedPane"] for e in h.events_of("quota_failover.stuck")] == [None]
+
+
+@pytest.mark.asyncio
 async def test_a_pane_spawned_during_prepare_joins_the_switch(h: Harness) -> None:
     """12-11: a pane opened while the switch waited cancelled the whole
     automatic switch for good (new-pane-during-prepare), and the exhausted

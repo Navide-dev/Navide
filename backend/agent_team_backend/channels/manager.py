@@ -7175,17 +7175,31 @@ class ChannelManager:
         return told
 
     async def notify_failover_stuck(self, *, agent_key: str, pane_ids: list[str], reason: str,
-                                    minutes: int, expires_in: str, final: bool) -> int:
+                                    minutes: int, expires_in: str, final: bool,
+                                    blocked_pane: dict[str, Any] | None = None) -> int:
         """A stopped automatic continuation nobody acted on (a reminder), or its
         expiry (``final``): once per bound direct chat whose pane reported the
         exhaustion. Where the chat has buttons, a Telegram one carries "switch
         account": the /account menu, the same as typing it. Returns the chats told."""
         lang = await self._lang()
         agent = agent_key.capitalize()
-        body = (account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
-                if final else
-                account_menu.text(lang, "failover_stuck", agent=agent, reason=reason,
-                                  minutes=minutes, expires=expires_in))
+        # Stopped by one pane waiting on a prompt: name it, so the reader knows
+        # which pane to answer.
+        blocked_name = ""
+        if not final and blocked_pane and blocked_pane.get("reason") == "permission-pending":
+            blocked_id = str(blocked_pane.get("paneId") or "")
+            blocked_name = next((str(p.get("name") or "") for p in self._seams.pane_directory()
+                                 if str(p.get("pane_id")) == blocked_id), "")
+            if not blocked_name:
+                blocked_name = os.path.basename(str(blocked_pane.get("workspacePath") or "").rstrip("/\\"))
+        if final:
+            body = account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
+        elif blocked_name:
+            body = account_menu.text(lang, "failover_stuck_awaiting", agent=agent, pane=blocked_name,
+                                     minutes=minutes, expires=expires_in)
+        else:
+            body = account_menu.text(lang, "failover_stuck", agent=agent, reason=reason,
+                                     minutes=minutes, expires=expires_in)
         named = set(pane_ids)
         told = 0
         seen: set[str] = set()

@@ -752,3 +752,26 @@ export function noCandidateReasons(ranking: CandidateRanking): ExclusionReason[]
   }
   return [...reasons].sort()
 }
+
+// ── Stuck reminders ─────────────────────────────────────────────────────────
+
+/** The pane a stopped run waits on, as a `quota_failover.stuck` event names it. */
+export interface StuckBlockedPane {
+  paneId?: string
+  workspacePath?: string
+  reason?: string
+}
+
+/** The name a stuck reminder gives the pane whose open prompt stopped the run:
+ *  its own name while this window holds it, else its folder. '' when the run
+ *  did not stop on a prompt (or on the expiry notice), so the plain reminder
+ *  is shown instead. */
+export function stuckPromptPaneName(
+  ev: { final?: boolean; blockedPane?: StuckBlockedPane | null },
+  panes: ReadonlyArray<{ id: string; name: string }>,
+): string {
+  const blocked = ev.blockedPane
+  if (ev.final || blocked?.reason !== 'permission-pending') return ''
+  const own = panes.find((p) => p.id === blocked.paneId)?.name
+  return own || (blocked.workspacePath ?? '').split(/[\\/]/).filter(Boolean).pop() || ''
+}

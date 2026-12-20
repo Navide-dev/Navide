@@ -192,3 +192,25 @@ def test_the_interrupted_notice_points_at_the_button_in_every_language() -> None
         button = am.text(lang, "continue_button").replace("▶️", "").strip()
         assert button in body, lang
         assert "Navide" not in body, lang
+
+
+async def test_a_reminder_names_the_pane_waiting_on_a_prompt(env: Env) -> None:
+    """12-20 (fix/failover-stall-0259): the run stood still for 5 hours on one
+    pane waiting for an answer, and the reminder only said "pane-permission-pending"."""
+    _direct(env)
+    env.fake.agents["pane-2"] = "claude"
+    env.m._seams.pane_directory = lambda: [{"pane_id": "pane-9", "name": "mobile-ios"}]  # noqa: SLF001
+    blocked = {"paneId": "pane-9", "workspacePath": "/w/Agent-Team-wt-mobile", "reason": "permission-pending"}
+    assert await env.m.notify_failover_stuck(agent_key="claude", pane_ids=["pane-2"],
+                                             reason="pane-permission-pending", minutes=15,
+                                             expires_in="5h45m", final=False, blocked_pane=blocked) == 1
+    body = am.text("zh-TW", "failover_stuck_awaiting", agent="Claude", pane="mobile-ios",
+                   minutes=15, expires="5h45m")
+    assert _said(env, body) and "permission-pending" not in body
+    # A pane the directory no longer lists is named by its folder.
+    env.m._seams.pane_directory = lambda: []  # noqa: SLF001
+    await env.m.notify_failover_stuck(agent_key="claude", pane_ids=["pane-2"],
+                                      reason="pane-permission-pending", minutes=135,
+                                      expires_in="3h45m", final=False, blocked_pane=blocked)
+    assert _said(env, am.text("zh-TW", "failover_stuck_awaiting", agent="Claude",
+                              pane="Agent-Team-wt-mobile", minutes=135, expires="3h45m"))
