@@ -1634,6 +1634,10 @@ the one it holds (`accountSignPub'`) only when all of these hold:
   phone's own request: a grant whose `reqId` is one the phone sent and still
   waits on, signed by the pinned computer it sent that request to, is taken
   whatever its `ke` (so a phone that fell far behind is not stuck asking).
+  A `reqId` is good for one grant: once the phone takes a grant for it, that
+  `reqId` is spent and any later grant carrying it is ignored. With several
+  requests outstanding, each `reqId` is matched only to the computer that
+  request was sent to.
 
 Only a grant taken this way, one that replaces `accountSignPub` (a removal
 rotation's), applies its `removed`; a grant under the `accountSignPub` the
@@ -1666,8 +1670,11 @@ up: the phone first sends `mobile.widgetKey.request` to each pinned computer
 not in its `removed` and decides on their answers (v2 grants, taken by the
 rules above). Only when none of them gives it a grant it can take does it
 enter the state below. The wait is 60 seconds of time connected, added up
-across connections, counted once per `ke`: the same grant again, or another
-one for the same `ke`, does not start it over. Such a grant also counts as
+across connections. It starts at the first such grant (one that verifies
+only under a key `grantBy` certifies) after the phone last changed over to
+a new `K`, and nothing restarts it until the next change-over: not the same
+grant again, and not a grant for another `ke`, so a relay cannot stretch the
+wait by sending ever new `ke`s. Such a grant also counts as
 having seen a newer `ke` (its `ke` is higher than the phone's), recorded
 with the time first seen, so the 24-hour notice of "Key rotation" step 6
 applies to it as well. While it waits the phone keeps its `K` and goes on
@@ -1703,8 +1710,12 @@ Test cases (besides the vectors below), for phones:
 - the answer to the phone's own `mobile.widgetKey.request` with a `ke` more
   than 64 above the held one is taken; the same grant unsolicited (`reqId`
   `rotate:<ke>`) is ignored;
-- the 60-second wait: a second grant for the same `ke` does not restart it,
-  and time spent disconnected does not count;
+- the 60-second wait: a second grant, for the same `ke` or a different one,
+  does not restart it; time spent disconnected does not count; it starts
+  again only after a change-over;
+- a `reqId` is spent once a grant for it is taken: a second grant with the
+  same `reqId` is ignored, and with two requests outstanding a grant signed
+  by the computer of the other request is not taken for this one;
 - `removed` is a set: a grant listing an id already in it leaves the list
   unchanged in content and order, and the 64 limit counts distinct ids.
 
