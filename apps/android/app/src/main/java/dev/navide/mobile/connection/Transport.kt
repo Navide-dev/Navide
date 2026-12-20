@@ -45,9 +45,9 @@ sealed interface TransportEvent {
     data class Roster(val desktops: List<DesktopRoster>, val offline: Set<String> = emptySet()) : TransportEvent
 
     /**
-     * A desktop removed this phone: the credential [phoneId] has ended (the
-     * one of the connection it came on, or the one [deviceId] belongs to).
-     * The app forgets that credential only.
+     * A desktop removed this phone: the credential [phoneId] of the connection
+     * it came on has ended ([deviceId] is never set from a frame). The app
+     * forgets that credential only.
      */
     data class Revoked(val deviceId: String? = null, val phoneId: String? = null) : TransportEvent
 

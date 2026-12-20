@@ -578,7 +578,7 @@ class ServerTransport(
         when {
             code != CLOSE_REVOKED -> scheduleReconnect(s)
             s.credential == null -> accountRejected(s)
-            else -> revoked(s, null)
+            else -> revoked(s)
         }
     }
 
@@ -588,7 +588,7 @@ class ServerTransport(
         if (s.credential == null) return
         when (val event = sessionEvent(f)) {
             null -> Unit
-            is TransportEvent.Revoked -> return revoked(s, event.deviceId)
+            is TransportEvent.Revoked -> return revoked(s)
             is TransportEvent.State -> {
                 s.attempt = 0
                 setState(s, event.state)
@@ -680,14 +680,13 @@ class ServerTransport(
         emitter.emit(mergeRosters(sessions.values.mapNotNull { s -> s.roster?.let { it to (s.state == ConnectionState.Online || sessions.size == 1) } }))
     }
 
-    /** A credential has ended: the one [deviceId] belongs to when the relay named it (ended while online), else [s]'s own. */
-    private fun revoked(s: Session, deviceId: String?) {
-        val target = deviceId?.let { id -> sessions.values.firstOrNull { o -> o.credential!!.desktops.any { it.deviceId == id } } } ?: s
-        end(target)
-        sessions.remove(target.phoneId)
+    /** [s]'s own credential has ended: each connection carries one credential. */
+    private fun revoked(s: Session) {
+        end(s)
+        sessions.remove(s.phoneId)
         anyPaired = sessions.isNotEmpty()
-        replyOn.values.removeAll { it == target.phoneId }
-        emitter.emit(TransportEvent.Revoked(deviceId, target.phoneId))
+        replyOn.values.removeAll { it == s.phoneId }
+        emitter.emit(TransportEvent.Revoked(null, s.phoneId))
         repickCarrier(reopen = true)
         emitState()
         emitRoster()

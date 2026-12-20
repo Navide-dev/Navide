@@ -194,10 +194,11 @@ class MultiConnectionTest {
     }
 
     @Test
-    fun aRevokedNamingAComputerEndsOnlyItsCredential() {
+    fun aRevokedNamingAComputerIgnoresItAndEndsTheConnectionsOwnCredential() {
         val (sa, sb) = twoOnline()
-        sb.frame("""{"type":"mobile.revoked","deviceId":"dev-b"}""")
-        assertOnlyBEnded(sa, sb, "dev-b")
+        // The deviceId names the other connection's computer: only the connection it came on ends.
+        sb.frame("""{"type":"mobile.revoked","deviceId":"dev-a"}""")
+        assertOnlyBEnded(sa, sb, null)
     }
 
     @Test
@@ -256,7 +257,7 @@ class MultiConnectionTest {
         val sa = online(0, "dev-a")
         sa.frame("""{"type":"mobile.revoked","deviceId":"dev-a"}""")
         await("revoked") { events.any { it is TransportEvent.Revoked } }
-        assertEquals(TransportEvent.Revoked("dev-a", "phone-a"), events.filterIsInstance<TransportEvent.Revoked>().single())
+        assertEquals(TransportEvent.Revoked(null, "phone-a"), events.filterIsInstance<TransportEvent.Revoked>().single())
         assertTrue(sa.closed)
         assertFalse(transport.paired)
         // Nothing is reconnected, and work for the computer goes nowhere.
