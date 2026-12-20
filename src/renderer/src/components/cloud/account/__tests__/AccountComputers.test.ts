@@ -28,7 +28,7 @@ function mountPage(over: Record<string, unknown> = {}) {
       signedIn: true, network: NETWORK, networkUnavailable: false, readFailed: false,
       devices: DEVICES, trustPending: [], blocked: [], pending: '', deciding: '',
       linkReady: true, linkWaitReason: '', canRemoveComputer: false,
-      paneFilter: null, paneQuery: '',
+      paneFilter: '', paneQuery: '',
       ...over,
     },
     global: { plugins: [i18n] },
