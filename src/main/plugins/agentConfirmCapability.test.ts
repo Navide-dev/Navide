@@ -30,6 +30,14 @@ describe('agentConfirm in the catalog, the broker and the disclosure', () => {
     }
   })
 
+  it('describes the optional risk and destination in the catalog', () => {
+    const json = capabilitiesV1 as { methods: Array<{ address: string; params: { required: string[]; properties: Record<string, unknown> } }> }
+    const params = json.methods.find((method) => method.address === 'agentConfirm.request')!.params
+    expect(params.required).toEqual(['summary'])
+    expect(params.properties.risk).toEqual({ enum: ['low', 'medium', 'high'] })
+    expect(params.properties.destination).toEqual({ type: 'string', minLength: 1, maxLength: 300 })
+  })
+
   it('needs its own declaration and grant, and checks the arguments', () => {
     const declared = manifestV2CapabilityPolicy({ system: ['agentConfirm'] })
     expect(planPublicCapabilityCall(call('request', { summary: 'Delete 3 branches' }), declared, context(['agentConfirm'])))
@@ -41,6 +49,12 @@ describe('agentConfirm in the catalog, the broker and the disclosure', () => {
     expect(planPublicCapabilityCall(call('request', { summary: 'x' }), manifestV2CapabilityPolicy({ system: ['agents'] }), context(['agentConfirm'])))
       .toMatchObject({ kind: 'deny' })
     expect(planPublicCapabilityCall(call('request', { summary: 'a\nb' }), declared, context(['agentConfirm'])))
+      .toMatchObject({ kind: 'deny', response: { error: { code: 'INVALID_ARGUMENT' } } })
+    expect(planPublicCapabilityCall(call('request', { summary: 'x', risk: 'medium', destination: '~/Downloads' }), declared, context(['agentConfirm'])))
+      .toMatchObject({ kind: 'allow', plan: { address: 'agentConfirm.request' } })
+    expect(planPublicCapabilityCall(call('request', { summary: 'x', risk: 'severe' }), declared, context(['agentConfirm'])))
+      .toMatchObject({ kind: 'deny', response: { error: { code: 'INVALID_ARGUMENT' } } })
+    expect(planPublicCapabilityCall(call('request', { summary: 'x', destination: 'd'.repeat(301) }), declared, context(['agentConfirm'])))
       .toMatchObject({ kind: 'deny', response: { error: { code: 'INVALID_ARGUMENT' } } })
   })
 

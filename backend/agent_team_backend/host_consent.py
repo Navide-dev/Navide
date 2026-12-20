@@ -53,6 +53,9 @@ KINDS: frozenset[str] = frozenset({
 #: same moment (src/main/plugins/agentConfirm.ts AGENT_CONFIRM_TTL_MS).
 KIND_TTL_S: dict[str, float] = {"plugin.action_confirm": 60}
 ITEMS_MAX = 50
+#: The risks a plugin may declare for an agentConfirm batch
+#: (packages/plugin-contracts/src/agentConfirm.ts AGENT_CONFIRM_RISKS).
+RISKS: frozenset[str] = frozenset({"low", "medium", "high"})
 POLL_S = 0.25
 
 #: request id -> the task waiting for its outcome.
@@ -106,6 +109,16 @@ def _targets(payload: dict[str, Any]) -> list[dict[str, Any]] | None:
         lines = _lines(entry.get("lines"))
         if lines:
             target["detail"] = {"text_lines": lines}
+        risk, destination = entry.get("risk"), entry.get("destination")
+        if (risk is not None and risk not in RISKS) or (destination is not None and not isinstance(destination, str)):
+            return None
+        if risk is not None:
+            # The plugin's own reading of an agentConfirm batch; the card
+            # warns on it (change_gate_text).
+            target.setdefault("detail", {})["risk"] = risk
+        if destination is not None and destination.strip():
+            # Where the batch acts or sends data: its own line on the card.
+            target.setdefault("detail", {})["destination"] = destination.strip()
         document = _document(entry.get("document"))
         if document is not None:
             # Not a line of the card: the desktop card's "Open document"
@@ -169,7 +182,7 @@ async def _watch(request_id: str, tell: Callable[[str, str], Awaitable[None]]) -
 
 
 async def ws_ask(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """{kind, plugin: {id, name}, workspace?, pane_id?, items: [{id, label, lines?}]}
+    """{kind, plugin: {id, name}, workspace?, pane_id?, items: [{id, label, lines?, risk?, destination?}]}
     -> {ok, request_id}; the answer follows as ``change_gate.host.decided``
     {request_id, answer: "allow" | "deny" | "none"} on the same session."""
     if not getattr(session, "host_authenticated", False):
