@@ -288,6 +288,33 @@ with `flags` the three characters for `multiSelect`, `allowText`, `allowKeys`
 (`"1"` or `"0"` each). The desktop rebuilds the digest from the prompt it
 published and refuses an answer to anything else.
 
+When the prompt carries `card` or `moreOptions`, the digest input gains a
+suffix before hashing: input + `"\ncard/v1\n"` + enc(title) enc(reason)
+enc(destination) enc(warning.tone) enc(warning.text), notes as a list of
+enc(note), enc(allowLabel) enc(rejectLabel), destructive, then moreOptions as
+a list of enc(id) enc(label). A prompt with neither keeps the digest above
+byte for byte. The computer keeps the card exactly as sent to each phone and
+rebuilds the digest from that copy.
+
+Display fields are bound with a length-prefixed encoding, so no field can
+spill into the next: `enc(s)` is the UTF-8 byte length of `s` in decimal,
+`":"`, then the bytes (`"0:"` for an empty string, `"-"` for a field that was
+not sent); a boolean is `"1"` or `"0"` (not sent = `"0"`); a list is its
+count in decimal, `":"`, then its items. Nothing separates the encoded fields.
+
+Vector. Base prompt: title `Run this command?`, body
+`curl -F file=@report.xlsx https://files.example.com/upload`, options
+`yes`/`Yes`, `always`/`Yes, and don't ask again`, `no`/`No`, flags `000`;
+digest `fc8bb5efa4c78007f7feea0452f742aa8a6810396b53e1c671ad97a9b53b3269`.
+With card {title `允許 lead 上傳檔案？`, reason `""`, destination
+`https://example.test/u`, warning {tone `danger`, text
+`會把你電腦上的檔案傳到外部網站`}, notes `[]`, allowLabel `允許上傳（只這次）`,
+rejectLabel `不要上傳`, destructive false} and moreOptions
+[{id `2`, label `這個專案不再問`}], the suffix is
+`\ncard/v1\n27:允許 lead 上傳檔案？0:22:https://example.test/u6:danger45:會把你電腦上的檔案傳到外部網站0:27:允許上傳（只這次）12:不要上傳01:1:221:這個專案不再問`
+and the digest
+`573900bc5e1fc77e11483b0a9346b82c6e3ea8cfa21fd34cdab0803dc95466f3`.
+
 Reply: `{type:"mobile.prompt.answer.result", promptId, state, reason?}` with
 `state` `delivered`, `gone`, `rejected` (reasons include `stale`, `replay`,
 `changed`, `bad_signature`) or `desktop_offline`. A malformed answer gets
@@ -568,6 +595,25 @@ with `decision` `"approve"` or `"reject"`, `sig` over
 `expiresAt` is written in decimal milliseconds; with no items the joined part
 is empty and both newlines stay (`title\nbody\n\nexpiresAt`).
 The computer rebuilds the digest from the card it sent and refuses any other.
+
+When the card carries any of `warning`, `approveLabel`, `rejectLabel`,
+`approveLabelTemplate` or `paneName`, the input gains
+`"\nconfirm-wording/v1\n"` + enc(warning.tone) enc(warning.text)
+enc(approveLabel) enc(rejectLabel) enc(approveLabelTemplate) enc(paneName)
+destructive (encoding as for prompts). `destructive` alone adds nothing, so
+cards from older computers keep their digest. The wording is localized when
+sent; the computer stores what it sent to each phone and checks the answer
+against that copy, never against freshly generated text.
+
+Vector. Base card: title `Revoke these 2 share links?`, body `""`, items
+`i0`/`A`, `i1`/`B`, expiresAt `4102444800000`; digest
+`e3c2c7e3c5040f107cc01bc9579eb45f37c0b09acd8cda078da229afb98796e6`. With
+warning {tone `danger`, text `拿到連結的人會立刻打不開，撤銷後無法復原`},
+approveLabel `撤銷 2 個連結`, rejectLabel `不要撤銷`, approveLabelTemplate
+`撤銷 {n} 個連結`, paneName `lead`, destructive true, the suffix is
+`\nconfirm-wording/v1\n6:danger60:拿到連結的人會立刻打不開，撤銷後無法復原18:撤銷 2 個連結12:不要撤銷20:撤銷 {n} 個連結4:lead1`
+and the digest
+`0c7c719f5aabfb56663fb5b9196048b2a1695a452746bb7baf1a9419213f4272`.
 
 `selected` (only on a `selectable` card, only with `"approve"`): the item ids
 to carry out, at least one, no repeats, each one of the card's. Left out,
