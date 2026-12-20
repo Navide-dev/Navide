@@ -51,6 +51,20 @@ data class PermissionCard(
 
     /** The allow button is red only for a danger warning on a destructive action; otherwise blue. */
     val redAllow: Boolean get() = destructive && warning?.tone == WarningTone.Danger
+
+    /** With a danger warning the whole command shows from the start; the user may still fold it. */
+    val commandStartsExpanded: Boolean get() = warning?.tone == WarningTone.Danger
+}
+
+/** A command as the card shows it: [first] line always, [rest] behind "Show full command". */
+data class CommandPreview(val first: String, val rest: String) {
+    /** Only a command with more than its first line gets the expand row. */
+    val expandable: Boolean get() = rest.isNotBlank()
+}
+
+fun commandPreview(body: String): CommandPreview {
+    val cut = body.indexOf('\n')
+    return if (cut < 0) CommandPreview(body, "") else CommandPreview(body.substring(0, cut), body.substring(cut + 1))
 }
 
 private fun JsonObject.flag(name: String): Boolean = (this[name] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true

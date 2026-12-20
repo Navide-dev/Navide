@@ -11,6 +11,7 @@ import dev.navide.mobile.model.PermissionCard
 import dev.navide.mobile.model.WarningTone
 import dev.navide.mobile.model.cardChoices
 import dev.navide.mobile.model.cardDigestText
+import dev.navide.mobile.model.commandPreview
 import dev.navide.mobile.model.confirmWordingDigestText
 import dev.navide.mobile.model.enc
 import dev.navide.mobile.model.parsePrompt
@@ -153,6 +154,34 @@ class PermissionCardTest {
         assertFalse(red("""{"tone":"danger","text":"x"}""", ""","destructive":"true""""))
         assertFalse(red("""{"tone":"warn","text":"x"}""", ""","destructive":true"""))
         assertFalse(red("null", ""","destructive":true"""))
+    }
+
+    // The command: first line always shown, the rest behind "Show full command".
+
+    @Test
+    fun commandSplitsIntoFirstLineAndRest() {
+        val p = commandPreview("cd /tmp\nrm -rf build\nmake")
+        assertEquals("cd /tmp", p.first)
+        assertEquals("rm -rf build\nmake", p.rest)
+        assertTrue(p.expandable)
+    }
+
+    @Test
+    fun singleLineCommandHasNoExpandRow() {
+        val p = commandPreview("npm run build")
+        assertEquals("npm run build", p.first)
+        assertEquals("", p.rest)
+        assertFalse(p.expandable)
+        assertFalse(commandPreview("npm run build\n").expandable)
+    }
+
+    @Test
+    fun dangerStartsWithTheWholeCommandShown() {
+        fun expanded(warning: String) = parsePrompt(frame(""","card":{"warning":$warning}"""))!!.card!!.commandStartsExpanded
+        assertTrue(expanded("""{"tone":"danger","text":"x"}"""))
+        assertFalse(expanded("""{"tone":"warn","text":"x"}"""))
+        assertFalse(expanded("""{"tone":"info","text":"x"}"""))
+        assertFalse(expanded("null"))
     }
 
     // Confirm cards

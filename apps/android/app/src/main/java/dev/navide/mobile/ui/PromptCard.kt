@@ -53,6 +53,7 @@ import dev.navide.mobile.model.PermissionCard
 import dev.navide.mobile.model.Prompt
 import dev.navide.mobile.model.WarningTone
 import dev.navide.mobile.model.cardChoices
+import dev.navide.mobile.model.commandPreview
 import dev.navide.mobile.prompts.addKey
 import dev.navide.mobile.prompts.addTyped
 import dev.navide.mobile.prompts.keysAnswer
@@ -216,7 +217,7 @@ private fun PermissionBody(
 ) {
     val c = colors
     var more by rememberSaveable(prompt.promptId) { mutableStateOf(false) }
-    var command by rememberSaveable(prompt.promptId) { mutableStateOf(false) }
+    var command by rememberSaveable(prompt.promptId) { mutableStateOf(card.commandStartsExpanded) }
     Text(stringResource(R.string.requested_by, prompt.paneName), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     val title = card.title?.takeIf { it.isNotBlank() } ?: prompt.title
     if (title.isNotEmpty()) Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -226,22 +227,23 @@ private fun PermissionBody(
             Text(card.destination, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         }
     }
-    // What will run, readable before allowing: expands in place.
+    // What will run is never hidden: its first line always shows; the rest expands in place.
     if (prompt.body.isNotEmpty()) {
-        Text(
-            stringResource(R.string.show_full_command),
-            color = c.accent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.fillMaxWidth().clip(BoxShape).clickable(role = Role.Button) { command = !command }.padding(vertical = 6.dp),
-        )
-        if (command) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
-                    .verticalScroll(rememberScrollState()).padding(10.dp),
-            ) {
-                Text(prompt.body, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
-            }
+        val preview = commandPreview(prompt.body)
+        Box(
+            Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
+                .verticalScroll(rememberScrollState()).padding(10.dp),
+        ) {
+            Text(if (command && preview.expandable) prompt.body else preview.first, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+        }
+        if (preview.expandable) {
+            Text(
+                stringResource(R.string.show_full_command),
+                color = c.accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().clip(BoxShape).clickable(role = Role.Button) { command = !command }.padding(vertical = 6.dp),
+            )
         }
     }
     card.warning?.let { WarningBox(it) }
