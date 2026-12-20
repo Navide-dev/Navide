@@ -13983,7 +13983,11 @@ function onChannelMonitorFocusPane(paneId: string): void {
   showChannelMonitor.value = false
   void focusPaneFromNotification(paneId)
 }
-function openAccountModal(): void {
+/** The account window page to open on; unset opens its overview. */
+const accountModalSection = ref<string | undefined>(undefined)
+function openAccountModal(section?: unknown): void {
+  // Template click handlers pass their event here; only a page name is one.
+  accountModalSection.value = typeof section === 'string' ? section : undefined
   accountModalEverOpened.value = true
   showAccount.value = true
 }
@@ -31984,6 +31988,7 @@ function paneIsCommander(p: ActivePane): boolean {
       v-if="accountModalEverOpened"
       :open="showAccount"
       :backend="backend"
+      :initial-section="accountModalSection"
       @close="showAccount = false"
       @changed="() => void loadP2pAccount()"
       @open-rules="openPanePolicySettings"
