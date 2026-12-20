@@ -120,9 +120,11 @@ private suspend fun catchUpOnce(app: Context, url: String): WidgetCatchUp.Outcom
         val keys = store.loadOrCreateKeys()
         val transport = ServerTransport(url, dev = BuildConfig.DEBUG).apply { accountToken = { token } }
         val widgets = agentWidgetStore(app)
-        WidgetCatchUp(ServerCatchUpLink(transport, pairings, helloLocale(Locale.getDefault())), pairings) { c, desktops ->
-            widgetSyncOn(store, widgets, c.phoneId, desktops, keys)
-        }.run()
+        WidgetCatchUp(
+            ServerCatchUpLink(transport, pairings, helloLocale(Locale.getDefault())),
+            pairings,
+            newSync = { c, desktops -> widgetSyncOn(store, widgets, c.phoneId, desktops, keys) },
+        ).run()
     }
 } catch (e: CancellationException) {
     throw e
