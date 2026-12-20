@@ -16,7 +16,8 @@
 #                  messages sent meanwhile; timed from the moment the network is back
 #     s5 crash     kill -9 each pane's CLI, by the pid drillclaude.sh recorded for it
 #     s6 default   cli_profiles.set_default back to Default (the original login)
-# "Back" = the stub received a request from the pane (its DRILL-<name> token) after the disruption; a pane that has
+# "Back" = the stub received a request from the pane (its DRILL-<name> token) after the disruption, or a turn of the
+# pane ended after it (a held-up turn that got its answer); a pane that has
 # not come back by itself after AUTO_WAIT s gets one probe message through cli_send. Rows go to drill.jsonl
 # (host/drill-scorecard.py turns them into the report card) and results.jsonl (rec()).
 import base64, hashlib, json, os, pathlib, re, secrets, shutil, signal, subprocess, sys, time, unicodedata, urllib.request, uuid
@@ -90,7 +91,7 @@ def make_busy(names, sec):
     wait_for(lambda: all(any(f"work-{k}" in last_user(t) and tok(n) in t for _, t in stub_reqs(off)) for n in names), 60, 2)
     say("busy", names, sec, "s")
 
-def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None):
+def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, turns=True):
     """Observe each pane until it is back or limit s pass. after[n]: only stub requests later than this count."""
     names = names or NAMES; obs = {n: {"pane": n, "back_s": None, "auto_s": None} for n in names}; probed = {}
     off = dst.get("watch_off", 0)
@@ -100,6 +101,12 @@ def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None):
             o = obs[n]
             if o["back_s"] is not None: continue
             hits = [a for a, t in reqs if a > after.get(n, t0) and tok(n) in t]
+            if not hits and turns:
+                # A turn the disruption held up that then gets its answer is back too, without a new request
+                # (a switch that waits for the turn to end, a stalled API that answers late).
+                la = status(n).get("last_activity") or {}
+                done_at = time.time() - la.get("age_seconds", 1e9) if la.get("type") == "turn_complete" else 0
+                if done_at > after.get(n, t0) + 0.5: hits = [done_at]
             if hits:
                 o["back_s"] = round(min(hits) - t0, 1)
                 if n not in probed: o["auto_s"] = o["back_s"]
@@ -216,7 +223,8 @@ def s1():
         {n: a for a, t in stub_reqs(dst["watch_off"]) for n in NAMES if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 2) or {}
     RULES.unlink(missing_ok=True)
     after = {n: seen.get(n, t0) + 0.5 for n in NAMES}
-    panes = watch(t0, after, want=ids["B"])
+    # Only new requests count here: the turn that printed the limit line ends right after the trigger.
+    panes = watch(t0, after, want=ids["B"], turns=False)
     fs = ext("cli_failover_state", {}); (ROOT / "drill-logs").mkdir(exist_ok=True)
     (ROOT / "drill-logs/s1-failover-state.json").write_text(json.dumps(fs, ensure_ascii=False, indent=1))
     dst["last_switch"] = time.time(); save()
@@ -273,7 +281,7 @@ def s4():
     time.sleep(75)
     subprocess.run(["sudo", "-n", "ifconfig", iface, "up"]); os.kill(spid, signal.SIGCONT); t0 = time.time(); say("network back")
     guard.kill(); guard.wait()
-    finish("s4", t0, watch(t0, {n: t_down for n in NAMES}), boff, note=f"{iface} 關閉且 stub 暫停 90 秒；從網路恢復開始計時")
+    finish("s4", t0, watch(t0, {n: t_down for n in NAMES}), boff, note=f"{iface} 關閉且 stub 暫停 90 秒（stub 在本機，實際測到的是 API 無回應）；從恢復開始計時")
 
 def cli_pid_of(pane_id):
     """The newest live CLI drillclaude.sh recorded for this pane (its MCP config names pane=<id>)."""

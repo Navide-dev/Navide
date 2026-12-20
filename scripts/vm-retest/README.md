@@ -356,7 +356,9 @@ throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and delete
   one stays beside it as `claude-real`). It answers `claude -p /usage` from `usage-<slot>.txt` and execs the real CLI with
   `ANTHROPIC_BASE_URL` pinned to the stub. The logins are fake strings that `drill.py` builds at run time, written
   only into the guest's keychain and never printed.
-- **"Back".** The stub received a request carrying the pane's `DRILL-<name>` token after the disruption. A pane that
+- **"Back".** The stub received a request carrying the pane's `DRILL-<name>` token after the disruption, or a turn of
+  the pane ended after it (a turn the disruption held up got its answer: a switch waits for a running turn to end, a
+  stalled API answers late). The stub runs on 127.0.0.1, so S4 really tests an API that stops answering. A pane that
   has not come back by itself after `DRILL_AUTO_WAIT` seconds (default 90; 180 for S5, giving the rescue watch its 60 to 90 s) gets one
   probe through `cli_send`. The report card counts the panes that came back by themselves.
 - **Order matters.** S1 runs first, because an automatic switch blocks the next one for 10 minutes. Manual switches
