@@ -61,12 +61,12 @@ onUnmounted(stopSync)
         ></button>
       </div>
       <div v-if="widgetCount !== null" class="ph-row" data-widget-count>
-        <div class="ph-d ph-count">{{ t('account.widgets.count', { count: widgetCount }) }}</div>
+        <div class="ph-d ph-count">{{ t('account.widgets.count', { count: widgetCount }, widgetCount) }}</div>
       </div>
     </div>
     <p v-if="!enabled" class="ph-note" role="status" data-widgets-off>
       {{ widgetCount !== null
-        ? t('account.widgets.off-note-count', { count: widgetCount })
+        ? t('account.widgets.off-note-count', { count: widgetCount }, widgetCount)
         : t('account.widgets.off-note') }}
     </p>
   </div>

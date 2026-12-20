@@ -311,7 +311,7 @@ const localDeviceName = computed(() => {
       <div v-if="!needsOpen" class="needs-bar" data-needs-bar>
         <span class="dot needs-dot" aria-hidden="true"></span>
         <span class="needs-text" v-truncate>
-          <b>{{ t('account.overview.needs-count', { count: needsYouCount }) }}</b>
+          <b>{{ t('account.overview.needs-count', { count: needsYouCount }, needsYouCount) }}</b>
           <span v-if="needsSummary" class="needs-first">{{ needsSummary }}</span>
         </span>
         <button type="button" class="btn small ghost" data-needs-open @click="needsOpen = true">
@@ -425,15 +425,15 @@ const localDeviceName = computed(() => {
          how many machines, how many are working, how many phones. -->
     <div class="ov-tiles">
       <div class="ov-tile" data-tile="computers">
-        <b>{{ t('account.overview.computers-count', { count: devices.length }) }}</b>
+        <b>{{ t('account.overview.computers-count', { count: devices.length }, devices.length) }}</b>
         {{ t('account.overview.computers-online', { count: onlineCount }) }}
       </div>
       <div class="ov-tile" data-tile="panes">
-        <b>{{ t('account.overview.panes-count', { count: runningCount }) }}</b>
+        <b>{{ t('account.overview.panes-count', { count: runningCount }, runningCount) }}</b>
         {{ t('account.overview.panes-running') }}
       </div>
       <div v-if="phoneCount !== null" class="ov-tile" data-tile="phones">
-        <b>{{ t('account.overview.phones-count', { count: phoneCount }) }}</b>
+        <b>{{ t('account.overview.phones-count', { count: phoneCount }, phoneCount) }}</b>
         {{ t('account.overview.phones-label') }}
       </div>
     </div>
