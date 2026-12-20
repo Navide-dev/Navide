@@ -10892,7 +10892,63 @@
     "err-offline": "現在サーバーに接続できません。接続を確認してから再試行してください。",
     "err-generic": "問題が発生しました。もう一度お試しください。",
     "token-stored": "このデバイスにトークンが保存されています",
-    "token-linked": "トークンで接続済み"
+    "token-linked": "トークンで接続済み",
+    "nav": {
+      "overview": "概要",
+      "computers": "コンピューター",
+      "phones": "スマートフォン",
+      "security": "アカウントとセキュリティ",
+      "attention": "確認が必要な項目があります"
+    },
+    "overview": {
+      "subtitle": "ひとつのアカウントで、すべてのデバイスをつなぐ。",
+      "computers-count": "{count} 台",
+      "computers-online": "コンピューター · {count} 台オンライン",
+      "panes-count": "{count} 個",
+      "panes-running": "CLI ペインが実行中",
+      "phones-count": "{count} 台",
+      "phones-label": "スマートフォン",
+      "needs-count": "対応が必要な項目：{count} 件",
+      "needs-pair": "{device} があなたとのペアリングを求めています",
+      "needs-access": "{device} があなたの pane への接続を求めています"
+    },
+    "recovery": {
+      "title": "新しい復元コードを保存",
+      "body": "新しいコンピューターでスマートフォンのウィジェットを引き続き見るために必要です。保存を確認すると、このコードは二度と表示されません。",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "download": "テキストファイルをダウンロード",
+      "print": "印刷",
+      "confirm-label": "確認：復元コードの最後の 4 文字を入力",
+      "placeholder": "例：AB12",
+      "confirm": "保存しました",
+      "mismatch": "復元コードの最後の 4 文字と一致しません。もう一度確認してください。",
+      "file-heading": "Navide Cloud 復元コード"
+    },
+    "remove": {
+      "row": "削除",
+      "title": "{device} を削除しますか？",
+      "effect-signout": "このコンピューターは Navide Cloud からサインアウトされ、再び参加するにはサインインし直す必要があります。",
+      "effect-widgets": "スマートフォンのウィジェットや同期した内容は見られなくなります。",
+      "effect-new-code": "完了すると新しい復元コードが作られます。忘れずに保存してください。",
+      "lost-note": "コンピューターを紛失したり盗まれたりした場合も、この方法で削除してください。",
+      "cancel": "キャンセル",
+      "confirm": "削除",
+      "progress-title": "{device} を削除しています",
+      "step-signout": "{device} をサインアウト",
+      "step-update": "ほかのコンピューターとスマートフォンを更新",
+      "step-new-code": "新しい復元コードを作成",
+      "keep-open": "Navide を開いたままにしてください。1 分ほどかかります。",
+      "removing": "削除中…"
+    },
+    "widgets": {
+      "title": "Agent ウィジェット",
+      "toggle": "agent にスマートフォンのウィジェットを作らせる",
+      "toggle-body": "agent がスマートフォンのホーム画面用ウィジェットを作れます。スマートフォンの「ウィジェットを追加」から配置できます。",
+      "count": "現在のウィジェット：{count} 個",
+      "off-note": "オフ：agent はウィジェットを追加・更新できません。スマートフォンに置いたものは残り、最後の内容を表示します。",
+      "off-note-count": "オフ：agent はウィジェットを追加・更新できません。スマートフォンに置いた {count} 個は残り、最後の内容を表示します。"
+    }
   },
   "channels": {
     "model-switched": "{who} がチャットから {pane} を {model} に切り替えました（{method}）",

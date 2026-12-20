@@ -10892,7 +10892,63 @@
     "err-offline": "目前连不上服务器，请检查网络后再试一次。",
     "err-generic": "发生错误，请再试一次。",
     "token-stored": "这台设备已保存令牌",
-    "token-linked": "已用令牌链接"
+    "token-linked": "已用令牌链接",
+    "nav": {
+      "overview": "总览",
+      "computers": "电脑",
+      "phones": "手机",
+      "security": "账号与安全",
+      "attention": "有事项需要你确认"
+    },
+    "overview": {
+      "subtitle": "一个账号，连起所有设备。",
+      "computers-count": "{count} 台",
+      "computers-online": "电脑 · {count} 台在线",
+      "panes-count": "{count} 个",
+      "panes-running": "分格运行中",
+      "phones-count": "{count} 部",
+      "phones-label": "手机",
+      "needs-count": "需要你处理 {count} 项",
+      "needs-pair": "{device} 想与你配对",
+      "needs-access": "{device} 想要连到你的窗格"
+    },
+    "recovery": {
+      "title": "保存新的恢复码",
+      "body": "换新电脑时需要它，才能继续看到手机小组件。确认保存后，这组码就不会再显示。",
+      "copy": "复制",
+      "copied": "已复制",
+      "download": "下载文本文件",
+      "print": "打印",
+      "confirm-label": "确认：输入恢复码最后 4 个字符",
+      "placeholder": "例如 AB12",
+      "confirm": "确认已保存",
+      "mismatch": "和恢复码最后 4 个字符不一致，请再核对一次。",
+      "file-heading": "Navide Cloud 恢复码"
+    },
+    "remove": {
+      "row": "移除",
+      "title": "移除 {device}？",
+      "effect-signout": "这台电脑会退出 Navide Cloud，要重新登录才能再加入。",
+      "effect-widgets": "它将不能再看到手机小组件和同步的内容。",
+      "effect-new-code": "完成后会换一组新的恢复码，请记得保存。",
+      "lost-note": "电脑丢失或被盗时，也请用这个方式移除。",
+      "cancel": "取消",
+      "confirm": "移除",
+      "progress-title": "正在移除 {device}",
+      "step-signout": "退出 {device}",
+      "step-update": "更新其他电脑和手机",
+      "step-new-code": "生成新的恢复码",
+      "keep-open": "请让 Navide 保持打开，约需一分钟。",
+      "removing": "移除中…"
+    },
+    "widgets": {
+      "title": "Agent 小组件",
+      "toggle": "让 agent 做手机小组件",
+      "toggle-body": "agent 可以替你做手机主屏幕的小组件。在手机的“添加小组件”里就能放上去。",
+      "count": "目前有 {count} 个小组件",
+      "off-note": "已关闭：agent 不能新增或更新小组件。手机上已放的会保留，显示最后一次的内容。",
+      "off-note-count": "已关闭：agent 不能新增或更新小组件。手机上已放的 {count} 个会保留，显示最后一次的内容。"
+    }
   },
   "channels": {
     "model-switched": "{who} 从聊天室把 {pane} 切到 {model}（{method}）",
