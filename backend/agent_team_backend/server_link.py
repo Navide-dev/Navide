@@ -5792,6 +5792,13 @@ def local_device_id() -> str:
     return _link._device_id if _link is not None else ""
 
 
+def authenticated_device_id() -> str:
+    """This machine's device id while a connection is authenticated, else "".
+    Mid-handshake the id may still be a candidate the server goes on to refuse."""
+    link = _link
+    return link._device_id if link is not None and link._authenticated else ""
+
+
 def device_name(device_id: str) -> str:
     """What another machine is called, or "" when nothing names it."""
     return _link._device_name_for(device_id) if _link is not None else ""
