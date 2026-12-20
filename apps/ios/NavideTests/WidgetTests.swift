@@ -56,7 +56,7 @@ final class WidgetTests: XCTestCase {
     }
 
     func testMalformedPaneRoutesAreRefused() {
-        let over = "navide://pane/d%00w%00" + String(repeating: "a", count: 1020)
+        let over = "navide://pane/d%00w%00" + String(repeating: "a", count: 1021)  // 4 + 1021 units
         for bad in [
             "navide://pane/abc",                       // not three parts
             "navide://pane/d%00w",                     // two parts
@@ -74,8 +74,8 @@ final class WidgetTests: XCTestCase {
         ] {
             XCTAssertNil(URL(string: bad).flatMap(WidgetLink.paneKey(from:)), bad)
         }
-        XCTAssertEqual(WidgetLink.paneKey(from: URL(string: "navide://pane/d%00w%00" + String(repeating: "a", count: 1018))!),
-                       "d\u{0}w\u{0}" + String(repeating: "a", count: 1018), "exactly 1024 units")
+        XCTAssertEqual(WidgetLink.paneKey(from: URL(string: "navide://pane/d%00w%00" + String(repeating: "a", count: 1020))!),
+                       "d\u{0}w\u{0}" + String(repeating: "a", count: 1020), "exactly 1024 units")
     }
 
     func testSyncWritesOnlyWhenThePanesChange() {
