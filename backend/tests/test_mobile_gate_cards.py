@@ -208,7 +208,8 @@ async def test_a_phone_rejection_turns_it_down(gate, link, phone_key) -> None:
     assert _sent(link, "mobile.confirm.cleared")[-1]["outcome"] == "rejected"
 
 
-async def test_a_phone_never_answers_a_notice_only_card(gate, link, phone_key, monkeypatch) -> None:
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_a_phone_never_answers_a_notice_only_card(gate, link, phone_key, monkeypatch, decision) -> None:
     # A notice-only kind is also kept to a direct chat, so no card goes out
     # today; however one came to be on a phone, it is a notice and its
     # answer is refused, as a chat button's is (change_gate.decide_by_button).
@@ -220,10 +221,10 @@ async def test_a_phone_never_answers_a_notice_only_card(gate, link, phone_key, m
                                    {"id": "s2", "label": "https://example.org"}], kind=kind)
     [card] = _gate_cards(link)
     assert card["noticeOnly"] is True and "selectable" not in card
-    for n, decision in enumerate(("approve", "reject")):
-        await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, decision, req_id=f"c-{n}"))
-        result = _result(link)
-        assert (result["reqId"], result["state"], result["reason"]) == (f"c-{n}", "refused", "read_only")
+    # One answer per card and phone (a second is a replay), so each decision gets its own card.
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, decision))
+    result = _result(link)
+    assert (result["state"], result["reason"]) == ("refused", "read_only")
     assert change_gate.requests.get(rid).status == "pending" and applied == []
     assert _sent(link, "mobile.confirm.cleared") == []
 
