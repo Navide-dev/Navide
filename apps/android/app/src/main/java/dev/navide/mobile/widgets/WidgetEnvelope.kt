@@ -257,6 +257,15 @@ fun openWidgetEnvelope(
 fun widgetKeyRequestMessage(reqId: String, phoneId: String, deviceId: String, xpub: String, sentAt: Long): ByteArray =
     utf8(listOf("navide/mobile-widget-key/v1", reqId, phoneId, deviceId, xpub, sentAt.toString()).joinToString("\n"))
 
+/** A phoneId, reqId or deviceId as a K grant may carry it: 1–64 of `A–Z a–z 0–9 _ -`. */
+internal fun isWireId(s: String): Boolean = s.length in 1..64 && s.all(::isBase64UrlChar)
+
+/** A 32-byte key in strict base64url: exactly 43 characters, no padding, canonical trailing bits. */
+internal fun isKey32(s: String): Boolean =
+    s.length == 43 && s.all(::isBase64UrlChar) && runCatching { toBase64Url(fromBase64Url(s)) }.getOrNull() == s
+
+private fun isBase64UrlChar(c: Char): Boolean = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '_'
+
 fun widgetKeyGrantMessage(
     deviceId: String,
     phoneId: String,
@@ -269,8 +278,12 @@ fun widgetKeyGrantMessage(
     accountSignPub: String,
 ): ByteArray {
     val digest = hex(sha256(concatBytes(runCatching { fromBase64Url(nonce) }.getOrDefault(ByteArray(0)), runCatching { fromBase64Url(ct) }.getOrDefault(ByteArray(0)))))
-    return utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub).joinToString("\n"))
+    return widgetKeyGrantText(deviceId, phoneId, reqId, xpub, epk, ke, digest, accountSignPub)
 }
+
+/** The grant's signed text with `digest` (lowercase hex of sha256(nonce ‖ ct)) already computed. */
+internal fun widgetKeyGrantText(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Long, digest: String, accountSignPub: String): ByteArray =
+    utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub).joinToString("\n"))
 
 /** What the account signing key signs in `grantBy`: the rotating computer's pairing key, for epoch [ke]. */
 fun widgetGrantByMessage(ke: Long, deviceId: String, signingKey: String): ByteArray =
@@ -526,6 +539,7 @@ class AgentWidgetSync(
     fun handle(f: JsonObject): List<JsonObject> {
         when (f["type"].s()) {
             "mobile.widgetKey" -> {
+                if (!grantFieldsValid(f)) return emptyList()
                 if (refusesForAnotherComputer(f)) {
                     enterNeedsAnotherComputer()
                     return emptyList()
@@ -722,6 +736,20 @@ class AgentWidgetSync(
             put("sentAt", sentAt)
             put("sig", sign(widgetKeyRequestMessage(reqId, phoneId, desktop.deviceId, xpub, sentAt)))
         }
+    }
+
+    /**
+     * The fields a grant signs are joined by newlines: a value outside its
+     * charset could shift them, so such a grant is dropped before any
+     * signature or account signing key is looked at.
+     */
+    private fun grantFieldsValid(f: JsonObject): Boolean {
+        val ke = f["ke"].ms() ?: return false
+        val reqId = f["reqId"].s() ?: return false
+        val deviceId = f["deviceId"].s() ?: return false
+        return ke >= 1 && isWireId(phoneId) && isWireId(deviceId) &&
+            (isWireId(reqId) || reqId == "$ROTATION_GRANT_PREFIX$ke") &&
+            isKey32(xpub()) && isKey32(f["epk"].s() ?: return false) && isKey32(f["accountSignPub"].s() ?: return false)
     }
 
     /** The fields every grant carries, checked against [signingKey]; the opened K, or null. */
