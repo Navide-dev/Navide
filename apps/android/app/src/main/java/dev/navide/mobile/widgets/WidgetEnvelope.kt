@@ -285,9 +285,9 @@ fun widgetKeyGrantMessage(
 internal fun widgetKeyGrantText(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Long, digest: String, accountSignPub: String): ByteArray =
     utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub).joinToString("\n"))
 
-/** What the account signing key signs in `grantBy`: the rotating computer's pairing key, for epoch [ke]. */
-fun widgetGrantByMessage(ke: Long, deviceId: String, signingKey: String): ByteArray =
-    utf8(listOf("navide/widget-grant-by/v1", ke.toString(), deviceId, signingKey).joinToString("\n"))
+/** What the account signing key signs in `grantBy`: the rotating computer's pairing key and widget key-exchange key, for epoch [ke]. */
+fun widgetGrantByMessage(ke: Long, deviceId: String, signingKey: String, xpub: String): ByteArray =
+    utf8(listOf("navide/widget-grant-by/v2", ke.toString(), deviceId, signingKey, xpub).joinToString("\n"))
 
 fun widgetKeyInfo(phoneId: String, reqId: String, ke: Long): String = "navide/widget-key/v1\n$phoneId\n$reqId\n$ke"
 
@@ -749,7 +749,15 @@ class AgentWidgetSync(
         val deviceId = f["deviceId"].s() ?: return false
         return ke >= 1 && isWireId(phoneId) && isWireId(deviceId) &&
             (isWireId(reqId) || reqId == "$ROTATION_GRANT_PREFIX$ke") &&
-            isKey32(xpub()) && isKey32(f["epk"].s() ?: return false) && isKey32(f["accountSignPub"].s() ?: return false)
+            isKey32(xpub()) && isKey32(f["epk"].s() ?: return false) && isKey32(f["accountSignPub"].s() ?: return false) &&
+            grantByFieldsValid(f["grantBy"] ?: return true)
+    }
+
+    /** `grantBy`, when a grant carries one, is the v2 cert: all four fields, `xpub` included. */
+    private fun grantByFieldsValid(g: JsonElement): Boolean {
+        val o = g as? JsonObject ?: return false
+        return isWireId(o["deviceId"].s() ?: return false) && isKey32(o["signingKey"].s() ?: return false) &&
+            isKey32(o["xpub"].s() ?: return false) && o["sig"].s() != null
     }
 
     /** The fields every grant carries, checked against [signingKey]; the opened K, or null. */
@@ -792,9 +800,10 @@ class AgentWidgetSync(
                 verify(d.signingKey, widgetKeyGrantMessage(d.deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub), sig)
             val byDevice = grantBy?.get("deviceId").s()
             val byKey = grantBy?.get("signingKey").s()
+            val byXpub = grantBy?.get("xpub").s()
             val bySig = grantBy?.get("sig").s()
-            val grantBySigned = byDevice != null && byKey != null && bySig != null &&
-                verify(d.signingKey, widgetGrantByMessage(ke, byDevice, byKey), bySig)
+            val grantBySigned = byDevice != null && byKey != null && byXpub != null && bySig != null &&
+                verify(d.signingKey, widgetGrantByMessage(ke, byDevice, byKey, byXpub), bySig)
             grantSigned || grantBySigned
         }
     }
@@ -846,9 +855,10 @@ class AgentWidgetSync(
         if (f["accountSignPub"].s() != held.accountSignPub) return emptyList()
         val grantBy = f["grantBy"] as? JsonObject ?: return emptyList()
         val certified = CertifiedComputer(grantBy["deviceId"].s() ?: return emptyList(), grantBy["signingKey"].s() ?: return emptyList())
+        val certXpub = grantBy["xpub"].s() ?: return emptyList()
         val certSig = grantBy["sig"].s() ?: return emptyList()
         if (certified.deviceId != deviceId) return emptyList()
-        if (!verify(held.accountSignPub, widgetGrantByMessage(ke, certified.deviceId, certified.signingKey), certSig)) return emptyList()
+        if (!verify(held.accountSignPub, widgetGrantByMessage(ke, certified.deviceId, certified.signingKey, certXpub), certSig)) return emptyList()
         val raw = openGrant(f, reqId, deviceId, ke, held.accountSignPub, certified.signingKey) ?: return emptyList()
         return changeOver(raw, ke, held.accountSignPub, certified)
     }

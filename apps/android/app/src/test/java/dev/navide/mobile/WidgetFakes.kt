@@ -52,6 +52,8 @@ internal fun seal(key: ByteArray, plain: ByteArray, aad: String): Pair<String, S
  */
 internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKeys = PhoneKeys(randomBytes(32))) {
     val signer = PhoneKeys(randomBytes(32))
+    /** The computer's widget key-exchange key, which its cert (`grantBy`) signs too. */
+    val exchangePub: String = toBase64Url(x25519Public(randomBytes(32)))
     var ke = 1L
     var k = randomBytes(32)
     var dataPriv: ByteArray = X25519PrivateKeyParameters(testRandom).encoded
@@ -173,12 +175,14 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
         certifyWith: PhoneKeys = account,
         certifiedKey: String = signer.publicKey,
         certifiedDevice: String = deviceId,
+        certifiedXpub: String = exchangePub,
         accountSignPub: String = this.accountSignPub,
     ): JsonObject {
         val grantBy = buildJsonObject {
             put("deviceId", certifiedDevice)
             put("signingKey", certifiedKey)
-            put("sig", certifyWith.sign(widgetGrantByMessage(ke, certifiedDevice, certifiedKey)))
+            put("xpub", certifiedXpub)
+            put("sig", certifyWith.sign(widgetGrantByMessage(ke, certifiedDevice, certifiedKey, certifiedXpub)))
         }
         return grantFrame(reqId, xpub, phoneId, ke, accountSignPub, signWith, grantBy)
     }

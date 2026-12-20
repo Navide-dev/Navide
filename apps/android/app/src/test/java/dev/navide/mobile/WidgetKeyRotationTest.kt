@@ -1,6 +1,7 @@
 package dev.navide.mobile
 
 import dev.navide.mobile.crypto.toBase64Url
+import dev.navide.mobile.crypto.utf8
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
 import dev.navide.mobile.widgets.AGENT_WIDGETS_ROUTE
@@ -22,6 +23,7 @@ import dev.navide.mobile.widgets.homeWidgetFace
 import dev.navide.mobile.widgets.nextWidgetWakeAt
 import dev.navide.mobile.widgets.openWidgetEnvelope
 import dev.navide.mobile.widgets.widgetEnvelopeAad
+import dev.navide.mobile.widgets.widgetGrantByMessage
 import dev.navide.mobile.widgets.widgetOpen
 import dev.navide.mobile.widgets.widgetSignedMessage
 import dev.navide.mobile.widgets.x25519Public
@@ -147,6 +149,36 @@ class WidgetKeyRotationTest {
         // The next epoch goes through.
         assertTrue(isResetSync(s.handle(computer.rotationGrant(xpub, "phone-1", ke = 4)).last()))
         assertEquals(4L, savedKey!!.ke)
+    }
+
+    @Test
+    fun aGrantByOnlyCountsAsTheV2CertWithTheComputersXpub() {
+        val s = phoneAtEpoch1()
+        val good = rotator.rotationGrant(xpub, "phone-1")
+        val cert = good["grantBy"] as JsonObject
+        // Signed over the v1 text, which leaves xpub out.
+        val v1 = utf8(listOf("navide/widget-grant-by/v1", "2", rotator.deviceId, rotator.signer.publicKey).joinToString("\n"))
+        val v1Cert = JsonObject(cert + ("sig" to JsonPrimitive(computer.account.sign(v1))))
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to v1Cert))).isEmpty())
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(v1Cert - "xpub")))).isEmpty())
+        // No xpub, or one outside its form.
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(cert - "xpub")))).isEmpty())
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(cert + ("xpub" to JsonPrimitive("x")))))).isEmpty())
+        // Another xpub than the one the account signing key signed.
+        val otherXpub = toBase64Url(x25519Public(randomBytes(32)))
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(cert + ("xpub" to JsonPrimitive(otherXpub)))))).isEmpty())
+        assertNull(savedKey)
+        assertEquals(1L, s.epoch)
+        assertTrue(isResetSync(s.handle(good).last()))
+        assertEquals(2L, s.epoch)
+    }
+
+    @Test
+    fun theGrantByTextIsTheV2OneWithXpubLast() {
+        assertEquals(
+            "navide/widget-grant-by/v2\n7\ndev-1\nSK\nXP",
+            widgetGrantByMessage(7, "dev-1", "SK", "XP").toString(Charsets.UTF_8),
+        )
     }
 
     @Test
