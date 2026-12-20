@@ -2781,6 +2781,10 @@
               "what": "As chaves das três etapas: verificar, baixar e instalar",
               "more": "seção 4 desta página"
             },
+            "privacy": {
+              "what": "Estatísticas de uso anônimas, relatórios de falha e uma chave para cada conexão do app",
+              "more": "o texto abaixo de cada chave"
+            },
             "help": {
               "what": "Referência somente leitura: as guias de tópicos no topo alternam entre as páginas do manual",
               "more": "a guia que você está lendo agora"

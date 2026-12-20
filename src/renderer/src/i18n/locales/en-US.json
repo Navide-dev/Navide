@@ -2781,6 +2781,10 @@
               "what": "The three-stage check / download / install toggles",
               "more": "section 4 of this page"
             },
+            "privacy": {
+              "what": "Anonymous usage statistics, crash reports and a switch for each place the app connects to",
+              "more": "the text under each switch"
+            },
             "help": {
               "what": "Read-only reference: the topic tabs along the top switch between the manual pages",
               "more": "the tab you are reading right now"

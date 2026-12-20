@@ -2781,6 +2781,10 @@
               "what": "Các công tắc cho ba giai đoạn kiểm tra / tải về / cài đặt",
               "more": "mục 4 của trang này"
             },
+            "privacy": {
+              "what": "Thống kê sử dụng ẩn danh, báo cáo sự cố và công tắc cho từng kết nối của ứng dụng",
+              "more": "phần mô tả dưới mỗi công tắc"
+            },
             "help": {
               "what": "Tài liệu tham khảo chỉ đọc: các tab chủ đề ở phía trên dùng để chuyển giữa các trang hướng dẫn",
               "more": "chính tab bạn đang đọc"

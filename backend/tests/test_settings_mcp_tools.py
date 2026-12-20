@@ -208,8 +208,8 @@ async def test_only_a_main_window_decides_or_undoes(env: Env) -> None:
     ("agent_message_log.retention_days", 30, 90, 7),
     ("agentTeam.plugins.networkRequests", 64, 8, "unlimited"),
     ("agentTeam.limits.arenaMaxCandidates", 8, 2, 0),
-    ("telemetry.usage_enabled", False, False, True),
-    ("telemetry.crash_enabled", False, False, True),
+    ("telemetry.usage_enabled", True, False, True),
+    ("telemetry.crash_enabled", True, False, True),
 ])
 async def test_direction_decides_the_tier(env: Env, key: str, old: Any, safer: Any, looser: Any) -> None:
     spec = reg.lookup(key)

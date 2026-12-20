@@ -2781,6 +2781,10 @@
               "what": "Die dreistufigen Schalter für Prüfen / Herunterladen / Installieren",
               "more": "Abschnitt 4 dieser Seite"
             },
+            "privacy": {
+              "what": "Anonyme Nutzungsstatistik, Absturzberichte und ein Schalter für jede Verbindung der App",
+              "more": "der Text unter jedem Schalter"
+            },
             "help": {
               "what": "Reine Nachschlagereferenz: Die Themen-Tabs oben wechseln zwischen den Handbuchseiten",
               "more": "der Tab, den Sie gerade lesen"

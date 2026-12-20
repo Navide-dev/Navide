@@ -2781,6 +2781,10 @@
               "what": "Les interrupteurs des trois étapes : vérification, téléchargement, installation",
               "more": "section 4 de cette page"
             },
+            "privacy": {
+              "what": "Statistiques d’utilisation anonymes, rapports de plantage et un interrupteur pour chaque connexion de l’app",
+              "more": "le texte sous chaque interrupteur"
+            },
             "help": {
               "what": "Référence en lecture seule : les onglets de rubriques en haut permettent de passer d’une page du manuel à l’autre",
               "more": "l’onglet que vous êtes en train de lire"

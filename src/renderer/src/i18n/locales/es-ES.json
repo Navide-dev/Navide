@@ -2781,6 +2781,10 @@
               "what": "Los interruptores de las tres fases: comprobar, descargar e instalar",
               "more": "la sección 4 de esta página"
             },
+            "privacy": {
+              "what": "Estadísticas de uso anónimas, informes de fallos y un interruptor para cada conexión de la app",
+              "more": "el texto bajo cada interruptor"
+            },
             "help": {
               "what": "Referencia de solo lectura: las pestañas de temas de la parte superior cambian entre las páginas del manual",
               "more": "la pestaña que estás leyendo ahora"
