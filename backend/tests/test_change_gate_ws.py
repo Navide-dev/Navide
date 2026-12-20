@@ -230,9 +230,13 @@ async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, m
     for request in (listed, announced):
         assert request["request_id"] == d.request_id
         # No instruction came with it: the window says so, as the chat card does.
-        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？",
-                                            "lines": ["這不是你下的指令，是 lead 自己提出的。"],
-                                            "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
+        zh = request["card"]["zh-TW"]
+        assert {k: zh[k] for k in ("title", "lines", "items", "notes", "lead")} == {
+            "title": "lead 想刪除排程，要執行嗎？", "lines": ["這不是你下的指令，是 lead 自己提出的。"],
+            "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
+        assert set(zh) == {"title", "lines", "items", "notes", "lead", "warning", "approve_label", "reject_label",
+                           "approve_label_template", "destructive", "destination", "requested_by"}
+        assert zh["destructive"] is True and zh["requested_by"] == "lead 提出"
         assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
         # Every App language by its renderer locale, and "en" for an older window.
         assert set(request["card"]) == {*prompt_skills.LANGUAGES, "en"}
@@ -270,3 +274,82 @@ async def test_the_deleted_summary_points_at_the_deleted_tab() -> None:
         "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。")
     assert change_gate_text.summary_text(payload, "en").endswith(
         "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.")
+
+
+class _Seams:
+    def __init__(self, info: dict) -> None:
+        self.info = info
+
+    async def awaiting_info(self, pane_id: str) -> dict:
+        return self.info if pane_id == "p-1" else {}
+
+    def pane_workspace(self, pane_id: str) -> str:
+        return ""
+
+    def pane_directory(self) -> list[dict]:
+        return [{"pane_id": "p-1", "name": "lead"}]
+
+
+async def test_prompt_card_is_the_panes_permission_card_for_a_main_window_only(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+
+    box = "Bash command\n\n  rm -rf build\n  Clean the build\n\nDo you want to proceed?"
+    info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
+            "options": ["Yes", "Yes, and don't ask again for rm commands in this project", "No (esc)"],
+            "agent": "claude"}
+    from agent_team_backend.channels import relay
+    from agent_team_backend.guard import Decision
+
+    screened: list = []
+
+    def screen(pane_id, text, workspace, *, record=True, source="relay"):
+        screened.append((text, record, source))
+        return Decision("allow", "high", ("rm-recursive-in-workspace",), "", False, "rm-recursive-in-workspace")
+
+    monkeypatch.setattr(relay, "screen_approval", screen)
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    plugin = _Session(main=False)
+    await change_gate_ws.ws_prompt_card(plugin, "1", "pane.prompt_card", {"pane_id": "p-1", "lang": "zh-TW"})
+    assert plugin.sent[-1].get("error")
+    main = _Session(main=True)
+    await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card", {"pane_id": "p-1", "lang": "zh-TW"})
+    card = _payload(main)["card"]
+    assert _payload(main)["ok"] is True
+    assert card["subject"] == box and card["title"] == "允許 lead 刪除檔案？"
+    assert card["reason"] == "Clean the build"
+    assert card["warning"]["key"] == "delete" and card["destructive"] is True
+    assert card["more_options"] == [{"option": 2, "label": "這個專案不再問這類指令", "permanent": True}]
+    assert screened and all(record is False for _, record, _ in screened)  # nothing goes into Guard's audit
+    await change_gate_ws.ws_prompt_card(main, "3", "pane.prompt_card", {"pane_id": "p-2", "lang": "zh-TW"})
+    assert _payload(main) == {"ok": True, "card": None}
+
+
+async def test_prompt_card_is_null_for_a_question(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+
+    info = {"kind": "question", "prompt": "Which?", "options": ["Use A", "Use B"], "agent": "claude"}
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    main = _Session(main=True)
+    await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card", {"pane_id": "p-1", "lang": "en-US"})
+    assert _payload(main) == {"ok": True, "card": None}
+
+
+async def test_prompt_card_with_the_windows_heading(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+    from agent_team_backend.channels import relay
+    from agent_team_backend.guard import Decision
+
+    box = "Bash command\n\n  npm   test\n  Run the tests\n\nDo you want to proceed?"
+    info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
+            "options": ["Yes", "No (esc)"], "agent": "claude"}
+    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: Decision("allow", "normal", (), "", False))
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    main = _Session(main=True)
+    heading = " npm test\n   Run the tests "
+    await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": heading})
+    card = _payload(main)["card"]
+    assert card is not None and card["subject"] == heading and card["title"] == "允許 lead 執行指令？"
+    await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": "rm -rf ~"})
+    assert _payload(main) == {"ok": True, "card": None}

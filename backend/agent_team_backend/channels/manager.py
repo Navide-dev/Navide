@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
+from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, prompt_action, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from . import outbound
@@ -609,7 +609,12 @@ def _relay_buttons(adapter: ChannelAdapter, request: relay.RelayRequest, lang: s
         return None
     if request.multi and request.kind == "question" and hasattr(adapter, "edit_buttons"):
         return relay.toggle_buttons(request, lang)
-    return relay.buttons_for(request, lang)
+    return relay.buttons_for(request, lang, stacked=hasattr(adapter, "edit_buttons"))
+
+
+def _bold(loc: Location) -> bool:
+    """Whether ``loc``'s chat shows ``**bold**`` as bold (Markdown)."""
+    return loc.platform in ("telegram", "discord")
 
 
 def _direct_sender(platform: str, chat: dict[str, Any]) -> str:
@@ -3673,9 +3678,9 @@ class ChannelManager:
         for request in sorted(live, key=lambda r: r.created):
             minutes = int(max(self._clock() - request.created, 0) // 60)
             head = notices.text(lang, "pending_head", name=names.get(request.pane_id) or request.pane_id, minutes=minutes)
-            text = f"{head}\n{relay.prompt_text(request, request.command or request.prompt, lang)}"
-            buttons = _relay_buttons(adapter, request, lang)
             to = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id) if everywhere else request.loc
+            text = f"{head}\n{relay.prompt_text(request, request.command or request.prompt, lang, bold=_bold(to))}"
+            buttons = _relay_buttons(adapter, request, lang)
             try:
                 ids = await self.mirror.send(to, text, owner=request.pane_id, buttons=buttons or None)
             except Exception as exc:  # noqa: BLE001
@@ -3868,6 +3873,9 @@ class ChannelManager:
         if request is None or request.loc.key() != msg.location_key():
             await self._reply(msg, notices.text(lang, "relay_expired"))
             return
+        if answer.choice in ("more", "back"):
+            await self._relay_swap(msg, request, more=answer.choice == "more")
+            return
         if answer.choice.startswith("t"):
             await self._relay_toggle(msg, request, int(answer.choice[1:]))
             return
@@ -3986,6 +3994,7 @@ class ChannelManager:
                                  agent_key=request.agent_key, multi=request.multi)
         card.command, card.cut, card.scopes, card.direct = request.command, request.cut, list(request.scopes), True
         decision = self._grade(card)
+        self._describe(card, decision, lang)
         if decision is not None and decision.action != "allow":
             self.relay.take(card.id)
             rule = _block_rule(decision)
@@ -4001,7 +4010,7 @@ class ChannelManager:
                          if str(p.get("pane_id") or "") == request.pane_id), "")
             head = notices.text(lang, "relay_from_group", group=group or request.loc.title or request.loc.chat_id,
                                 pane=pane or request.pane_id)
-            text = head + "\n" + relay.prompt_text(card, card.command or card.prompt, lang)
+            text = head + "\n" + relay.prompt_text(card, card.command or card.prompt, lang, bold=_bold(dm))
             buttons = _relay_buttons(adapter, card, lang)
         try:
             ids = await self.mirror.send(dm, text, owner=request.pane_id, buttons=buttons or None)
@@ -4048,6 +4057,24 @@ class ChannelManager:
             await self._reply(msg, notices.text(lang, "relay_draft_not_cleared"))
         else:
             await self._reply(msg, notices.text(lang, "answer_failed", error=result.get("error") or "not sent"))
+
+    async def _relay_swap(self, msg: InboundMessage, request: relay.RelayRequest, *, more: bool) -> None:
+        """更多選項 / 返回 on a permission card: its buttons become its permanent-allow
+        rows and 返回, or the card's own again, in place. Nothing reaches the pane."""
+        adapter = self._adapters.get((request.loc.platform, request.loc.account))
+        lang = await self._lang()
+        rows = relay.more_buttons(request, lang)
+        if not hasattr(adapter, "edit_buttons") or not rows:
+            await self._reply(msg, f"⚠️ {relay.answer_hint(request, lang)}")
+            return
+        buttons = rows if more else _relay_buttons(adapter, request, lang) or []
+        for message_id in [request.message_id, *(mid for mid, _ in request.held)]:
+            if not message_id:
+                continue
+            try:
+                await adapter.edit_buttons(request.loc, message_id, buttons)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("channels: swapping relay buttons in %s failed: %s", request.loc.key(), exc)
 
     async def _relay_toggle(self, msg: InboundMessage, request: relay.RelayRequest, n: int) -> None:
         """A box button: tick or untick it and redraw the request's buttons. Nothing
@@ -6107,8 +6134,8 @@ class ChannelManager:
         # Sent again (/pending moved it): the card before loses its buttons, which answer nothing now.
         await self._drop_card_buttons(str(request.get("request_id") or ""))
         buttons = sorted(request.get("buttons", {}).items(), key=lambda kv: kv[1] != "approve")
-        rows = [(change_gate_text.s("approve" if d == "approve" else "reject", lang), CHANGE_CALLBACK_PREFIX + t)
-                for t, d in buttons]
+        approve, reject, _counted = change_gate_text.card_labels(request, lang)
+        rows = [(approve if d == "approve" else reject, CHANGE_CALLBACK_PREFIX + t) for t, d in buttons]
         try:
             parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
             for i, part in enumerate(parts):
@@ -6151,6 +6178,16 @@ class ChannelManager:
                 platform != "telegram" or len(text.encode("utf-16-le")) // 2 <= TELEGRAM_MESSAGE_MAX)
 
         return fits, shown
+
+    async def post_window_notice(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
+        """Tell a direct chat that a request waits on the computer: its question and
+        where it is confirmed, with no buttons (change_gate.WINDOW_ONLY_KINDS)."""
+        from .. import change_gate_text
+
+        if self._kind_at(self._chat_ref_loc(chat_ref)) != "direct":
+            return  # never a group, whatever found it
+        lang = str(chat_ref.get("lang") or await self._lang())
+        await self._post_to_chat(chat_ref, change_gate_text.window_notice_text(request, lang), None, plain=True)
 
     async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
         """Tell the chat an instruction it gave was carried out."""
@@ -7658,8 +7695,8 @@ class ChannelManager:
         # Offered the "don't ask again" rows only where an answer can count as the
         # user's own (user_chat, as counts_as_user decides it for the answer).
         request.direct = user_chat(loc.platform, self._kind_at(loc) == "direct")
-        self._grade(request)
-        text = who + relay.prompt_text(request, request.command or prompt, lang)
+        self._describe(request, self._grade(request), lang)
+        text = who + relay.prompt_text(request, request.command or prompt, lang, bold=_bold(loc))
         buttons = _relay_buttons(adapter, request, lang)
         try:
             ids = await self.mirror.send(loc, text, owner=pane_id, buttons=buttons or None)
@@ -7695,6 +7732,17 @@ class ChannelManager:
         request.top_rule = getattr(decision, "top_rule", "")
         request.tainted = bool(decision.tainted)
         return decision
+
+    def _describe(self, request: relay.RelayRequest, decision: Any, lang: str) -> None:
+        """What the permission card says it asks for (prompt_action), kept on the request."""
+        if request.kind != "permission":
+            return
+        pane = next((str(p.get("name") or "") for p in self._seams.pane_directory()
+                     if str(p.get("pane_id") or "") == request.pane_id), "")
+        request.card = prompt_action.describe(
+            request.prompt, request.command, request.agent_key, decision, request.kind, lang, pane=pane,
+            cut=request.cut, options=request.options, scopes=request.scopes,
+            blocked=request.local_only and request.top_rule.startswith("user-deny:"))
 
     def _retire_relay(self, pane_id: str, note: str) -> None:
         """Expire the pane's relay requests and mark their chat prompts settled, so a

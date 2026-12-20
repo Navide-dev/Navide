@@ -45,8 +45,14 @@ def install() -> None:
 
         await core.cli_send("", text, _host_ctx(), pane_id=pane_id)
 
+    async def notice(chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
+        manager = channels.get_manager()
+        if manager is not None:
+            await manager.post_window_notice(chat_ref, request)
+
     change_gate.notify_window = window
     change_gate.find_user_chat = user_chat
+    change_gate.post_notice_to_chat = notice
     change_gate.notify_requester = requester
 
 
@@ -118,6 +124,20 @@ async def ws_trash_restore(session: Any, msg_id: str, msg_type: str, payload: di
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
+async def ws_prompt_card(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """{pane_id, lang, subject?} -> {ok: true, card: <prompt_action.describe dict> | null}:
+    the pane's awaiting permission prompt as its card words it (channels/prompt_action);
+    with subject, only when the prompt summed up contains it."""
+    from .channels import prompt_action
+
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    subject = payload.get("subject")
+    card = await prompt_action.pane_card(str(payload.get("pane_id") or ""), str(payload.get("lang") or ""),
+                                         subject if isinstance(subject, str) else None)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "card": card}))
+
+
 HANDLERS = {
     host_consent.ASK_EVENT: host_consent.ws_ask,
     host_consent.WITHDRAW: host_consent.ws_withdraw,
@@ -125,4 +145,6 @@ HANDLERS = {
     "change_gate.request.decide": ws_request_decide,
     "scheduler.trash.list": ws_trash_list,
     "scheduler.trash.restore": ws_trash_restore,
+    # The Formatted view's permission card (RichPromptCard), from the window alone.
+    "pane.prompt_card": ws_prompt_card,
 }

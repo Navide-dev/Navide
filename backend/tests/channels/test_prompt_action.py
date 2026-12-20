@@ -1,0 +1,207 @@
+"""prompt_action: what a CLI permission prompt asks for, read off Claude Code's
+and Codex's dialogs, and the warning each Guard rule shows."""
+
+from __future__ import annotations
+
+import string
+
+import pytest
+
+from agent_team_backend.channels import prompt_action as pa
+from agent_team_backend.channels import relay
+from agent_team_backend.guard import Decision
+from agent_team_backend.guard.builtin_rules import BUILTIN_RULES
+
+RULE = "─" * 60
+
+
+def claude(head: str, *body: str) -> str:
+    return "\n".join([RULE, f" {head}", "", *(f"   {line}" for line in body), "", " Do you want to proceed?",
+                      " ❯ 1. Yes", "   2. No, and tell Claude what to do differently (esc)"])
+
+
+def verdict(level: str = "normal", rule: str = "", tainted: bool = False) -> Decision:
+    return Decision("allow", level, (rule,) if rule else (), "", tainted, rule)
+
+
+def card(dialog: str, agent: str = "claude", decision: Decision | None = None, **kw) -> dict:
+    return pa.describe("", dialog, agent, decision or verdict(), "permission", "zh-TW", pane="lead", **kw)
+
+
+# ── reading the dialog ────────────────────────────────────────────────────
+
+
+def test_claude_bash_command_with_its_description_and_url() -> None:
+    dialog = claude("Bash command", "curl -X POST https://files.example.com/upload -F file=@a.xlsx",
+                    "Upload the quote for the client")
+    assert pa.parse(dialog, "claude") == {"action": "command", "destination": "https://files.example.com/upload",
+                                         "reason": "Upload the quote for the client"}
+
+
+def test_claude_bash_command_without_a_description_keeps_its_lines() -> None:
+    found = pa.parse(claude("Bash command", "pnpm build &&", "pnpm test"), "claude")
+    assert found == {"action": "command", "destination": "", "reason": ""}
+
+
+def test_claude_fetch() -> None:
+    found = pa.parse(claude("Fetch", "https://docs.example.com/page",
+                            "Claude wants to fetch content from docs.example.com"), "claude")
+    assert found == {"action": "fetch", "destination": "https://docs.example.com/page",
+                     "reason": "Claude wants to fetch content from docs.example.com"}
+
+
+def test_claude_tool_use_names_its_service() -> None:
+    found = pa.parse(claude("Tool use", "github - create_issue(title: \"x\") (MCP)", "Creates an issue"), "claude")
+    assert found == {"action": "tool", "destination": "github", "reason": "Creates an issue"}
+
+
+def test_claude_tool_use_by_its_mcp_name() -> None:
+    assert pa.parse(claude("Tool use", "mcp__slack__post_message(text: \"hi\")"), "claude")["destination"] == "slack"
+
+
+def test_claude_edit_file() -> None:
+    dialog = "\n".join([RULE, " Edit file", " src/app.ts", "   - a", "   + b", "",
+                        " Do you want to make this edit to app.ts?", " ❯ 1. Yes"])
+    assert pa.parse(dialog, "claude") == {"action": "edit", "destination": "app.ts", "reason": ""}
+
+
+def test_codex_run_with_its_reason() -> None:
+    dialog = "\n".join(["  Would you like to run the following command?", "", "  Reason: fetch the page", "",
+                        "  $ curl https://api.example.com/v1", "", "› 1. Yes, proceed (y)"])
+    assert pa.parse(dialog, "codex") == {"action": "command", "destination": "https://api.example.com/v1",
+                                        "reason": "fetch the page"}
+
+
+def test_codex_edits() -> None:
+    dialog = "\n".join(["  Would you like to make the following edits?", "", "  src/main.py (+2 -1)", "",
+                        "› 1. Yes, proceed (y)"])
+    assert pa.parse(dialog, "codex") == {"action": "edit", "destination": "src/main.py", "reason": ""}
+
+
+def test_codex_grant_is_other() -> None:
+    dialog = "\n".join(["  Would you like to grant these permissions?", "  Reason: write outside", "› 1. Yes"])
+    assert pa.parse(dialog, "codex") == {"action": "other", "destination": "", "reason": "write outside"}
+
+
+def test_another_vendor_is_other() -> None:
+    assert pa.parse("Run shell command?\nls -la\n(Y)es/(N)o [Yes]: ", "aider")["action"] == "other"
+
+
+# ── the card ─────────────────────────────────────────────────────────────
+
+
+def test_upload_card_is_worded_as_the_mockup() -> None:
+    dialog = claude("Bash command", "curl -X POST https://files.example.com/upload -F file=@a.xlsx",
+                    "Upload the quote for the client")
+    got = card(dialog, decision=verdict("high", "http-upload-file"))
+    assert got["title"] == "允許 lead 上傳檔案到 files.example.com？"
+    assert got["warning"] == {"key": "upload", "tone": "danger", "text": "會把你電腦上的檔案傳到外部網站"}
+    assert (got["allow_label"], got["reject_label"]) == ("允許上傳（只這次）", "不要上傳")
+    assert got["lead"] == "Upload the quote for the client"
+    assert got["destructive"] is False
+
+
+def test_a_plain_command_has_no_warning() -> None:
+    got = card(claude("Bash command", "npm test"))
+    assert got["warning"] == {"key": "", "tone": "", "text": ""}
+    assert got["title"] == "允許 lead 執行指令？"
+    assert got["lead"] == "lead 想執行一個指令。"
+    assert (got["allow_label"], got["reject_label"]) == ("允許執行（只這次）", "不要執行")
+
+
+@pytest.mark.parametrize(("rule", "key"), sorted(pa.RULE_WARNING.items()))
+def test_every_mapped_rule_shows_its_warning(rule: str, key: str) -> None:
+    got = card(claude("Bash command", "x"), decision=verdict("high", rule))
+    assert got["warning"]["key"] == key
+    assert got["warning"]["tone"] == pa.TONES[key]
+    assert got["warning"]["text"] == pa.text("zh-TW", f"w_{key}")
+    assert got["destructive"] is (key in {"delete", "git_discard", "cloud_delete"})
+
+
+def test_every_builtin_rule_is_mapped_or_keeps_its_own_words() -> None:
+    ids = {r.id for r in BUILTIN_RULES}
+    assert ids == set(pa.RULE_WARNING) | pa.RULE_OWN_WORDS
+    assert not set(pa.RULE_WARNING) & pa.RULE_OWN_WORDS
+
+
+@pytest.mark.parametrize("rule", sorted(pa.RULE_OWN_WORDS))
+def test_an_unmapped_rule_keeps_its_sentence_as_a_danger(rule: str) -> None:
+    got = card(claude("Bash command", "x"), decision=verdict("high", rule))
+    assert got["warning"] == {"key": "rule", "tone": "danger", "text": relay.rule_text(rule, "zh-TW")}
+
+
+def test_a_user_rule() -> None:
+    got = card(claude("Bash command", "x"), decision=verdict("critical", "user-deny:r1"))
+    assert got["warning"] == {"key": "user_rule", "tone": "danger", "text": "符合你設定的禁止規則"}
+    blocked = card(claude("Bash command", "x"), decision=verdict("critical", "user-deny:r1"), blocked=True)
+    assert blocked["warning"]["text"] == relay.text("zh-TW", "risk_user_deny_blocked")
+
+
+def test_a_cut_command_is_unknown_and_says_so() -> None:
+    got = card(claude("Bash command", "x"), cut=True)
+    assert got["warning"]["key"] == "unknown" and got["warning"]["tone"] == "danger"
+    assert got["notes"] == [relay.text("zh-TW", "cut")]
+
+
+def test_tainted_note() -> None:
+    assert card(claude("Bash command", "x"), decision=verdict(tainted=True))["notes"] == [
+        "這個分格讀過外部網頁，這個要求可能不是你下的"]
+
+
+def test_codex_update_is_a_warn() -> None:
+    got = card("Update available\n› 1. Update now", agent="codex", options=["Update now", "Skip"])
+    assert got["warning"] == {"key": "codex_update", "tone": "warn", "text": "會更新這台電腦上的 Codex"}
+
+
+def test_edit_fetch_and_tool_tones() -> None:
+    edit = card("\n".join([" Edit file", "", " Do you want to make this edit to app.ts?"]))
+    assert (edit["warning"]["key"], edit["warning"]["tone"]) == ("edit", "info")
+    assert edit["title"] == "允許 lead 修改 app.ts？" and edit["destructive"] is False
+    fetch = card(claude("Fetch", "https://docs.example.com/x"))
+    assert (fetch["warning"]["key"], fetch["warning"]["tone"]) == ("fetch", "warn")
+    assert fetch["title"] == "允許 lead 連到 docs.example.com？"
+    tool = card(claude("Tool use", "github - create_issue() (MCP)"))
+    assert tool["warning"] == {"key": "tool", "tone": "warn", "text": "會把資料交給 github"}
+    assert (tool["title"], tool["allow_label"]) == ("允許 lead 使用 github？", "允許使用（只這次）")
+
+
+def test_unknown_dialog_is_generic() -> None:
+    got = pa.describe("Proceed?", "", "aider", verdict(), "permission", "zh-TW", pane="lead")
+    assert got["action"] == "other"
+    assert (got["title"], got["allow_label"], got["reject_label"]) == ("允許 lead 繼續？", "允許（只這次）", "拒絕")
+
+
+def test_a_question_has_no_warning_and_plain_labels() -> None:
+    got = pa.describe("Pick one", "", "claude", None, "question", "zh-TW", pane="lead")
+    assert got["warning"]["key"] == "" and got["title"] == ""
+    assert (got["allow_label"], got["reject_label"]) == ("允許", "拒絕")
+
+
+def test_every_language_has_every_key_with_the_same_placeholders() -> None:
+    def fields(s: str) -> set[str]:
+        return {f for _, f, _, _ in string.Formatter().parse(s) if f}
+
+    zh = pa.STRINGS["zh-TW"]
+    assert set(pa.STRINGS) == set(relay.STRINGS)
+    for lang, words in pa.STRINGS.items():
+        assert set(words) == set(zh), lang
+        assert all(fields(words[k]) == fields(zh[k]) for k in zh), lang
+
+
+def test_fixed_strings_shared_with_the_phone() -> None:
+    assert relay.text("zh-TW", "more_options") == "更多選項"
+    assert pa.text("zh-TW", "security_warning") == "安全警告"
+    assert pa.text("en-US", "requested_by", pane="lead") == "Requested by lead"
+    assert pa.text("ja-JP", "show_full_command") == "コマンド全文を見る"
+
+
+@pytest.mark.parametrize(("given", "code"), [("en", "en-US"), ("ja", "ja-JP"), ("zh-Hant", "zh-TW"),
+                                             ("zh", "zh-CN"), ("xx", "zh-TW")])
+def test_locale_codes_map_to_a_language(given: str, code: str) -> None:
+    assert pa._lang(given) == code
+
+
+def test_the_card_is_the_same_every_time() -> None:
+    dialog = claude("Bash command", "rm -rf build")
+    assert card(dialog, decision=verdict("high", "rm-recursive-in-workspace")) == card(
+        dialog, decision=verdict("high", "rm-recursive-in-workspace"))
