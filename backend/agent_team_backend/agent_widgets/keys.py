@@ -363,6 +363,9 @@ async def join_with_code(relay: WidgetRelay, code: Any) -> AccountKeys:
             stored = _from_stored(blobs, r)
         except NeedsRecoveryCode as exc:
             raise ValueError("recovery does not open the keyring") from exc
+        held = load()
+        if held is not None and stored.ke < held.ke:
+            raise ValueError("the relay offered an older key epoch")
         contents = crypto.open_keyring(r, keyring)
         device_id = relay.device_id()
         me = _computer_entry(r, stored.ke, device_id)

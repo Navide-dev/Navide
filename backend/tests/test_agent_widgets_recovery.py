@@ -294,6 +294,17 @@ async def test_a_wrong_code_joins_nothing() -> None:
     assert keys.load() is None and first.blobs["keyring"]["nonce"] == nonce
 
 
+async def test_joining_never_takes_an_older_epoch_than_held() -> None:
+    first = MemoryRelay("computer-a")
+    made = await keys.ensure(first)
+    code = recovery.pending_recovery_code()["code"]
+    newer = keys.AccountKeys(ke=2, k=crypto.random_key(), data_private=crypto.new_data_key(), r=made.r)
+    keys.save(newer)
+    with pytest.raises(ValueError):
+        await keys.join_with_code(first, code)
+    assert keys.load().ke == 2 and keys.load().k == newer.k
+
+
 async def test_joining_an_account_without_recovery_says_so() -> None:
     with pytest.raises(recovery.NoAccountRecovery):
         await keys.join_with_code(MemoryRelay(), recovery.new_recovery_code())
