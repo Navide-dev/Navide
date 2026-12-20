@@ -1630,20 +1630,34 @@ the one it holds (`accountSignPub'`) only when all of these hold:
 - `ke` is higher than the one it holds, and at most 64 higher. A grant whose
   `ke` is more than 64 above the held one is ignored (whatever its
   `accountSignPub`), and the phone sends `mobile.widgetKey.request` to its
-  pinned computers instead.
+  pinned computers instead. The cap does not apply to the answer to the
+  phone's own request: a grant whose `reqId` is one the phone sent and still
+  waits on, signed by the pinned computer it sent that request to, is taken
+  whatever its `ke` (so a phone that fell far behind is not stuck asking).
 
 Only a grant taken this way, one that replaces `accountSignPub` (a removal
 rotation's), applies its `removed`; a grant under the `accountSignPub` the
 phone already holds carries `removed` in its signed text but does not apply
-it. Applying it, the phone adds each listed `deviceId` to its own `removed`,
+it. Applying it, the phone adds each listed `deviceId` to its own `removed`
+(a set: an id already in it stays where it is and takes no second entry),
 drops it from its pinned keys and from the computers it accepts envelope
 signatures from, and from then on refuses grants and envelopes signed by it.
 A `removed` that names the grant's own `deviceId` makes the grant malformed
 (dropped). An id the phone does not know is added all the same. The phone's
 `removed` holds at most 64 entries (the oldest dropped first) and lives with
 its pairings: an app that is reinstalled keeps none of it, as it keeps no
-pairing. Pairing again with a computer in it (the user is there to scan)
-takes that `deviceId` out of it.
+pairing. An id leaves it in two ways only:
+
+- pairing again with that computer (the user is there to scan);
+- a cert naming that `deviceId` that is `v2`, has the phone's current `ke`
+  and verifies under the `accountSignPub` the phone holds, whether it comes
+  in `computers:[cert]` or as the `grantBy` of a grant. This is how a
+  computer that was removed and joined again (with the new recovery code)
+  is accepted again. It is safe because a removal rotation always replaces
+  `accountSignPub`: the removed computer never gets the new `R'`, so it
+  cannot sign a cert under the key the phone holds once it has taken that
+  rotation's grant; only a computer holding the current `R` can, which is
+  one the user let join.
 
 A grant with a new `accountSignPub` that the phone does not take because
 `sig` verifies only under a key `grantBy` certifies (the rotation was
@@ -1651,7 +1665,13 @@ committed by a computer it never paired with) is not yet a reason to give
 up: the phone first sends `mobile.widgetKey.request` to each pinned computer
 not in its `removed` and decides on their answers (v2 grants, taken by the
 rules above). Only when none of them gives it a grant it can take does it
-enter the state below.
+enter the state below. The wait is 60 seconds of time connected, added up
+across connections, counted once per `ke`: the same grant again, or another
+one for the same `ke`, does not start it over. Such a grant also counts as
+having seen a newer `ke` (its `ke` is higher than the phone's), recorded
+with the time first seen, so the 24-hour notice of "Key rotation" step 6
+applies to it as well. While it waits the phone keeps its `K` and goes on
+opening envelopes of its current `ke` as before; it clears nothing on screen.
 
 The phone's accepted computers for its current `ke` are its pinned keys,
 the `grantBy` key of the grant it holds, and the `computers:[cert]` of
@@ -1662,18 +1682,31 @@ previous one as a whole; a first page of `mobile.widgets.sync` without
 `computers` counts as an empty list. When the phone changes over to a new
 `ke` it clears the list until the next one arrives.
 
-Residual risk, accepted: a computer that is later removed held the
-account signing key while it was trusted, so it can make ahead of time a
-grant for a far higher `ke` with a new `accountSignPub` and its own
-`removed`, signed with its pinned pairing key. Delivered by a relay working
-with it to a phone that has not yet taken the removal rotation's grant, the
-phone would take it and could lock out the remaining computers. This needs
-all of: the removed computer had the account signing key and its pairing
-key before removal, the relay withholds the real rotation's grant and
-delivers the forged one, and the forged `ke` is within 64 of the phone's.
-The 64 cap bounds how far ahead such a grant can sit; once the phone has
-taken the real removal grant, the removed computer is in its `removed` and
-everything it signs is refused.
+Residual risk, accepted: a computer that is later removed, working with
+the relay, can lock a phone out of the remaining computers as long as the
+phone has not yet taken the real removal rotation's grant. It held the
+account signing key and its own pinned pairing key while it was trusted, so
+it can sign a grant with a new `accountSignPub` and a `removed` of its
+choosing, either made ahead of time or signed live after the removal; the
+relay withholds the real grant and delivers this one. The 64 cap limits
+only grants made ahead of time (they must guess a `ke` within 64 of the
+phone's when delivered); a grant signed live can use the right `ke` and is
+not stopped by it. Once the phone has taken the real removal grant, the
+removed computer is in its `removed` and everything it signs is refused.
+
+Test cases (besides the vectors below), for phones:
+
+- a computer removed and then joined again: once a `computers:[cert]` (or a
+  `grantBy`) naming it, `v2`, for the phone's `ke` and verifying under the
+  held `accountSignPub` arrives, it leaves `removed` and its envelopes are
+  accepted again;
+- the answer to the phone's own `mobile.widgetKey.request` with a `ke` more
+  than 64 above the held one is taken; the same grant unsolicited (`reqId`
+  `rotate:<ke>`) is ignored;
+- the 60-second wait: a second grant for the same `ke` does not restart it,
+  and time spent disconnected does not count;
+- `removed` is a set: a grant listing an id already in it leaves the list
+  unchanged in content and order, and the 64 limit counts distinct ids.
 
 Test vectors (the keys of the widget vectors: pairing Ed25519 seed bytes
 32..63, `signingKey` `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc`):
