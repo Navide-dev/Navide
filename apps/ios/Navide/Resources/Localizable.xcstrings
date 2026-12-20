@@ -17195,6 +17195,219 @@
         }
       }
     },
+    "settings_unpairAll_confirmMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "This phone will no longer see any computer's agents or get their notifications."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "這支手機將看不到任何電腦上的 Agent，也收不到它們的通知。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Dieses Smartphone sieht die Agents keines Computers mehr und erhält keine Mitteilungen mehr von ihnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Este teléfono dejará de ver los agentes de todos los ordenadores y de recibir sus notificaciones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ce téléphone ne verra plus les agents d'aucun ordinateur et ne recevra plus leurs notifications."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "このスマートフォンでは、どのコンピューターのエージェントも表示されず、通知も届かなくなります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "이 휴대폰에서 어떤 컴퓨터의 Agent도 볼 수 없고 알림도 받지 않아요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Este celular não verá mais os agentes de nenhum computador nem receberá as notificações deles."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Этот телефон больше не будет видеть агентов ни одного компьютера и получать их уведомления."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Điện thoại này sẽ không còn thấy các agent trên bất kỳ máy tính nào và không nhận thông báo từ chúng nữa."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "这台手机将看不到任何电脑上的 Agent，也收不到它们的通知。"
+          }
+        }
+      }
+    },
+    "settings_unpairAll_confirmTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unpair from all computers?"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "解除所有配對？"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Kopplung mit allen Computern aufheben?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "¿Desemparejar de todos los ordenadores?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Dissocier de tous les ordinateurs ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "すべてのペアリングを解除しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "모든 페어링을 해제할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Desfazer pareamento com todos os computadores?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Отвязать от всех компьютеров?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Hủy ghép đôi với mọi máy tính?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "解除所有配对？"
+          }
+        }
+      }
+    },
+    "settings_unpairLast_confirmMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "This phone will no longer see this computer's agents or get its notifications."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "這支手機將看不到這台電腦上的 Agent，也收不到它的通知。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Dieses Smartphone sieht die Agents dieses Computers nicht mehr und erhält keine Mitteilungen mehr von ihm."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Este teléfono dejará de ver los agentes de este ordenador y de recibir sus notificaciones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ce téléphone ne verra plus les agents de cet ordinateur et ne recevra plus ses notifications."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "このスマートフォンでは、このコンピューターのエージェントが表示されず、通知も届かなくなります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "이 휴대폰에서 이 컴퓨터의 Agent를 볼 수 없고 알림도 받지 않아요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Este celular não verá mais os agentes deste computador nem receberá as notificações dele."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Этот телефон больше не будет видеть агентов этого компьютера и получать его уведомления."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Điện thoại này sẽ không còn thấy các agent trên máy tính này và không nhận thông báo từ máy tính này nữa."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "这台手机将看不到这台电脑上的 Agent，也收不到它的通知。"
+          }
+        }
+      }
+    },
     "settings_unpairOne": {
       "extractionState": "manual",
       "localizations": {

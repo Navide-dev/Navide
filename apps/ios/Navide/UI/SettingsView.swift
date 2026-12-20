@@ -12,6 +12,8 @@ struct SettingsView: View {
     #endif
     /// The pairing whose "Unpair" was pressed, waiting for the user to confirm.
     @State private var unpairing: Credential?
+    /// "Unpair from all computers" was pressed, waiting for the user to confirm.
+    @State private var unpairingAll = false
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
     @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
     @AppStorage(TextSize.storageKey) private var textSize: TextSize = .system
@@ -112,7 +114,12 @@ struct SettingsView: View {
             }
             .id("paired")
             Section {
-                Button(L(model.pairings.count > 1 ? "settings_unpairAll" : "settings_unpair"), role: .destructive) { model.unpairFromPhone() }
+                Button(L(model.pairings.count > 1 ? "settings_unpairAll" : "settings_unpair"), role: .destructive) {
+                    // Unpairing asks first: the only computer as one of several, and all of them at once.
+                    if model.pairings.count > 1 { unpairingAll = true }
+                    else if let only = model.pairings.first { unpairing = only }
+                    else { model.unpairFromPhone() }
+                }
                 if model.unpairFailed {
                     Text(L("pane_reason_key_unavailable")).font(.footnote).foregroundStyle(NavideColor.danger)
                 }
@@ -129,6 +136,7 @@ struct SettingsView: View {
             try? await Task.sleep(for: .seconds(1))
             proxy.scrollTo("paired", anchor: .top)
             if let name = LaunchOptions.unpairOneAsk { unpairing = model.pairings.first { $0.desktops.first?.deviceName == name } }
+            if LaunchOptions.unpairAllAsk { unpairingAll = true }
         }
         #endif
         }
@@ -143,10 +151,18 @@ struct SettingsView: View {
         #endif
         .alert(L("settings_unpairOne_confirmTitle", unpairing?.desktops.first?.deviceName ?? ""),
                isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }), presenting: unpairing) { c in
-            Button(L("settings_unpairOne_confirm"), role: .destructive) { model.unpairComputer(c.phoneId) }
+            Button(L("settings_unpairOne_confirm"), role: .destructive) {
+                if model.pairings.count > 1 { model.unpairComputer(c.phoneId) } else { model.unpairFromPhone() }
+            }
             Button(L("pairing_cancel"), role: .cancel) {}
         } message: { _ in
-            Text(L("settings_unpairOne_confirmMessage"))
+            Text(L(model.pairings.count > 1 ? "settings_unpairOne_confirmMessage" : "settings_unpairLast_confirmMessage"))
+        }
+        .alert(L("settings_unpairAll_confirmTitle"), isPresented: $unpairingAll) {
+            Button(L("settings_unpairOne_confirm"), role: .destructive) { model.unpairFromPhone() }
+            Button(L("pairing_cancel"), role: .cancel) {}
+        } message: {
+            Text(L("settings_unpairAll_confirmMessage"))
         }
         .onChange(of: model.linkStates) { _, _ in loadMissing() }
         #if DEBUG
