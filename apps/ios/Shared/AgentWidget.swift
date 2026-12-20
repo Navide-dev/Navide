@@ -337,8 +337,10 @@ private struct AgentWidgetParser {
 
 /// The routes a widget may lead to (protocol.md, "Tap"), or nil.
 func agentWidgetRoute(_ text: String) -> URL? {
-    guard text.range(of: "^navide://(panes|notifications|pane/[^\\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$", options: .regularExpression) != nil else { return nil }
-    return URL(string: text)
+    guard text.range(of: "^navide://(panes|notifications|pane/(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1024}|widget/[a-z0-9][a-z0-9-]{0,39})$",
+                     options: .regularExpression) != nil, let url = URL(string: text) else { return nil }
+    if text.hasPrefix("navide://pane/"), WidgetLink.paneKey(from: url) == nil { return nil }
+    return url
 }
 
 /// What the phone knows about a widget beyond its definition.

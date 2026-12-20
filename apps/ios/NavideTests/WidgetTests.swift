@@ -40,6 +40,34 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(WidgetLink.paneKey(from: URL(string: "https://example.com/pane/x")!))
     }
 
+    func testOnlyAsciiUnreservedCharactersStayUnencoded() throws {
+        let url = try XCTUnwrap(WidgetLink.url(paneKey: "dev-1\u{0}my ws\u{0}文件/a.b~_-"))
+        XCTAssertEqual(url.absoluteString, "navide://pane/dev-1%00my%20ws%00%E6%96%87%E4%BB%B6%2Fa.b~_-")
+    }
+
+    func testMalformedPaneRoutesAreRefused() {
+        let over = "navide://pane/d%00w%00" + String(repeating: "a", count: 1020)
+        for bad in [
+            "navide://pane/abc",                       // not three parts
+            "navide://pane/d%00w",                     // two parts
+            "navide://pane/d%00w%00p%00q",             // four parts
+            "navide://pane/%00w%00p",                  // empty deviceId
+            "navide://pane/d%00%00p",                  // empty workspace
+            "navide://pane/d%00w%00",                  // empty pane name
+            "navide://pane/d%00w%00p%0A",              // another control character
+            "navide://pane/d%00w%00p%7F",              // DEL
+            "navide://pane/d%00w%00%C2%85",            // a C1 control
+            "navide://pane/d%00w%00%FF",               // not UTF-8
+            "navide://pane/d%00w%00p%2",               // truncated escape
+            "navide://pane/d%00w%00a+b",               // a character outside the set
+            over,                                      // over 1024 units
+        ] {
+            XCTAssertNil(URL(string: bad).flatMap(WidgetLink.paneKey(from:)), bad)
+        }
+        XCTAssertEqual(WidgetLink.paneKey(from: URL(string: "navide://pane/d%00w%00" + String(repeating: "a", count: 1018))!),
+                       "d\u{0}w\u{0}" + String(repeating: "a", count: 1018), "exactly 1024 units")
+    }
+
     func testSyncWritesOnlyWhenThePanesChange() {
         var saved = 0, reloads = 0
         let sync = WidgetSync(save: { _ in saved += 1 }, reload: { reloads += 1 })

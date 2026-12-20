@@ -59,20 +59,26 @@ struct WidgetSnapshot: Codable, Equatable {
 enum WidgetLink {
     static let scheme = "navide"
 
+    /// Only ASCII unreserved characters stay as they are; everything else (CJK, `/`, spaces, `\0`) is percent-encoded.
     static func url(paneKey: String) -> URL? {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         guard let encoded = paneKey.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
         return URL(string: "\(scheme)://pane/\(encoded)")
     }
 
     static var home: URL { URL(string: "\(scheme)://panes")! }
 
-    /// The paneKey a widget link opens, or nil for anything else.
+    /// The paneKey a widget link opens, or nil for anything else: valid UTF-8 that splits on `\0`
+    /// into exactly deviceId, workspace and pane name, none empty, with no other control character.
     static func paneKey(from url: URL) -> String? {
-        guard url.scheme == scheme, url.host == "pane" else { return nil }
-        let raw = url.absoluteString.dropFirst("\(scheme)://pane/".count)
-        guard let key = String(raw).removingPercentEncoding, !key.isEmpty else { return nil }
+        let prefix = "\(scheme)://pane/"
+        guard url.scheme == scheme, url.host == "pane", url.absoluteString.hasPrefix(prefix) else { return nil }
+        let raw = String(url.absoluteString.dropFirst(prefix.count))
+        guard raw.range(of: "^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1024}$", options: .regularExpression) != nil,
+              let key = raw.removingPercentEncoding else { return nil }
+        let parts = key.split(separator: "\u{0}", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty }),
+              !key.unicodeScalars.contains(where: { $0 != "\u{0}" && $0.properties.generalCategory == .control }) else { return nil }
         return key
     }
 }
