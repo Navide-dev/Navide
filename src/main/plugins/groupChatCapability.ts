@@ -218,7 +218,7 @@ export function groupChatMembersCard(request: {
   panes: GroupChatMemberPane[]
   locale: string
 }): HostConsentRequest {
-  const groupLine = hostStrings(GROUP_LINE, request.locale)(request.chatName)
+  const groupLine = request.chatName ? hostStrings(GROUP_LINE, request.locale)(request.chatName) : ''
   return {
     kind: GROUP_CHAT_MEMBERS_KIND,
     plugin: { id: request.pluginId, name: request.pluginName },
@@ -243,8 +243,8 @@ export async function confirmGroupChatMembers(deps: {
   args: Record<string, unknown>
   /** The pane was opened by this plugin in this workspace. */
   opened: (paneId: string) => boolean
-  /** set_members: the chat's name and members, or null when the chat is not
-   *  this plugin's (the backend then answers NOT_FOUND). */
+  /** set_members: the chat's name and members, or null when they cannot be
+   *  read (not this plugin's chat, or the lookup failed). */
   chat: (chatId: string) => Promise<{ name: string; members: string[] } | null>
   /** The workspace's panes, for their names and CLIs. */
   panes: () => Promise<GroupChatMemberPane[]>
@@ -257,10 +257,17 @@ export async function confirmGroupChatMembers(deps: {
   let chatName = String(deps.args.name ?? '')
   let current: string[] = []
   if (deps.operation === 'set_members') {
-    const chat = await deps.chat(String(deps.args.chatId))
-    if (!chat) return
-    chatName = chat.name
-    current = chat.members
+    // Fail closed: when the current members cannot be read, every pane the
+    // plugin did not open is asked about (a chat that is not this plugin's is
+    // still refused by the backend afterwards).
+    let chat: { name: string; members: string[] } | null = null
+    try {
+      chat = await deps.chat(String(deps.args.chatId))
+    } catch {
+      chat = null
+    }
+    chatName = chat?.name ?? ''
+    current = chat?.members ?? []
   }
   const added = (deps.args.members as string[]).filter((id) => !current.includes(id) && !deps.opened(id))
   if (!added.length) return

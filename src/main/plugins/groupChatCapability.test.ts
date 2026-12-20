@@ -299,11 +299,15 @@ describe('groupChat members the plugin did not open', () => {
     }
   })
 
-  it('leaves a chat that is not the plugin\'s to the backend, and still asks about an unlisted pane by its id', async () => {
-    const missing = deps('set_members', { chatId: 'c-x', members: ['p-other'] })
+  it('fails closed when the members cannot be read, and still asks about an unlisted pane by its id', async () => {
+    const missing = deps('set_members', { chatId: 'c-x', members: ['p-own', 'p-other'] })
     missing.chat.mockResolvedValueOnce(null)
     await confirmGroupChatMembers(missing)
-    expect(missing.ask).not.toHaveBeenCalled()
+    expect(missing.ask.mock.calls[0][0].items).toEqual([{ id: 'p-other', label: 'reviewer', lines: ['Codex'] }])
+    const failing = deps('set_members', { chatId: 'c-1', members: ['p-user'] })
+    failing.chat.mockRejectedValueOnce(new Error('timeout'))
+    await confirmGroupChatMembers(failing)
+    expect(failing.ask.mock.calls[0][0].items.map((item: { id: string }) => item.id)).toEqual(['p-user'])
     const unlisted = deps('create', { name: 'drill', members: ['p-gone'] })
     await confirmGroupChatMembers(unlisted)
     expect(unlisted.ask.mock.calls[0][0].items).toEqual([{ id: 'p-gone', label: 'p-gone', lines: ['Group chat: drill'] }])
