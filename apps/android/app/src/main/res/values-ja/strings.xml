@@ -49,6 +49,7 @@
     <string name="notifications_question">%1$s から質問があります</string>
     <string name="notifications_where">%2$s の %1$s</string>
     <string name="notifications_openWhileRunning">通知はアプリを開いている間に表示されます。</string>
+    <string name="notifications_evenWhenClosed">アプリを開いていないときも通知が届きます。</string>
     <string name="settings_pairedWith">ペアリング済みのコンピューター</string>
     <string name="settings_unpair">このスマートフォンのペアリングを解除</string>
     <string name="settings_unpairAll">すべてのコンピューターとのペアリングを解除</string>

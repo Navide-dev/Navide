@@ -49,6 +49,7 @@
     <string name="notifications_question">%1$s hat eine Frage</string>
     <string name="notifications_where">%1$s auf %2$s</string>
     <string name="notifications_openWhileRunning">Benachrichtigungen erscheinen, solange die App geöffnet ist.</string>
+    <string name="notifications_evenWhenClosed">Sie erhalten Benachrichtigungen auch, wenn die App geschlossen ist.</string>
     <string name="settings_pairedWith">Gekoppelte Computer</string>
     <string name="settings_unpair">Kopplung dieses Smartphones aufheben</string>
     <string name="settings_unpairAll">Kopplung dieses Smartphones mit allen Computern aufheben</string>

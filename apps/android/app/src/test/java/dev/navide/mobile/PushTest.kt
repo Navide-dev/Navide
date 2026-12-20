@@ -7,6 +7,8 @@ import dev.navide.mobile.push.NOTIFICATIONS_ROUTE
 import dev.navide.mobile.push.PushMessage
 import dev.navide.mobile.push.PushTokens
 import dev.navide.mobile.push.needsNotificationPermission
+import dev.navide.mobile.push.notificationsNote
+import dev.navide.mobile.push.pushUsable
 import dev.navide.mobile.push.pushLocale
 import dev.navide.mobile.push.pushMessage
 import dev.navide.mobile.push.pushNotificationId
@@ -142,5 +144,15 @@ class PushTest {
         assertTrue(turnedNotificationOn(LocalPrefs(notifyFinished = false), LocalPrefs()))
         assertFalse(turnedNotificationOn(LocalPrefs(), LocalPrefs(notifyFinished = false)))
         assertFalse(turnedNotificationOn(LocalPrefs(), LocalPrefs(sound = false)))
+    }
+
+    @Test
+    fun theNotificationsNoteSaysWhetherPushReachesAClosedApp() {
+        assertTrue(pushUsable(firebaseReady = true, sdk = 33, granted = true))
+        assertTrue(pushUsable(firebaseReady = true, sdk = 32, granted = false))
+        assertFalse(pushUsable(firebaseReady = true, sdk = 33, granted = false))
+        assertFalse(pushUsable(firebaseReady = false, sdk = 33, granted = true))
+        assertEquals(R.string.notifications_evenWhenClosed, notificationsNote(true))
+        assertEquals(R.string.notifications_openWhileRunning, notificationsNote(false))
     }
 }

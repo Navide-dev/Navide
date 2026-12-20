@@ -89,7 +89,10 @@ class MainActivity : ComponentActivity() {
         vm.openLink(intent.dataString ?: pushLink(intent))
     }
 
-    /** A push notification the system showed itself (it had its own title and text): its data comes as extras. */
+    /**
+     * A push notification the system showed itself (one with a notification block that arrived while the
+     * app was in the background, which the app cannot filter): its data comes as extras, used only for where to go.
+     */
     private fun pushLink(intent: Intent?): String? {
         val extras = intent?.extras?.takeIf { it.getString("kind") != null } ?: return null
         return pushRoute(extras.keySet().mapNotNull { k -> extras.getString(k)?.let { k to it } }.toMap())

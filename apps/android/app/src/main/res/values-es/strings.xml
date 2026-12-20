@@ -49,6 +49,7 @@
     <string name="notifications_question">%1$s tiene una pregunta</string>
     <string name="notifications_where">%1$s en %2$s</string>
     <string name="notifications_openWhileRunning">Las notificaciones aparecen mientras la app está abierta.</string>
+    <string name="notifications_evenWhenClosed">Recibes notificaciones aunque la app esté cerrada.</string>
     <string name="settings_pairedWith">Ordenadores emparejados</string>
     <string name="settings_unpair">Desemparejar este teléfono</string>
     <string name="settings_unpairAll">Desemparejar este teléfono de todos los ordenadores</string>

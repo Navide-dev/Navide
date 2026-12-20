@@ -49,6 +49,7 @@
     <string name="notifications_question">%1$s에 질문이 있어요</string>
     <string name="notifications_where">%2$s의 %1$s</string>
     <string name="notifications_openWhileRunning">알림은 앱이 열려 있을 때 표시돼요.</string>
+    <string name="notifications_evenWhenClosed">앱이 열려 있지 않아도 알림을 받아요.</string>
     <string name="settings_pairedWith">페어링된 컴퓨터</string>
     <string name="settings_unpair">이 휴대폰 페어링 해제</string>
     <string name="settings_unpairAll">모든 컴퓨터와 이 휴대폰 페어링 해제</string>

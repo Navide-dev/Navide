@@ -280,7 +280,7 @@ private fun Paired(vm: NavideViewModel) {
                         tooOld = desk != null && desk.deviceId in vm.tooOld,
                     )
                 }
-                tab == Tab.Notifications -> NotificationsScreen(vm.events) {
+                tab == Tab.Notifications -> NotificationsScreen(vm.events, rememberPushUsable()) {
                     openPane = it
                     tab = Tab.Panes
                 }

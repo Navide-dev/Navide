@@ -49,6 +49,7 @@
     <string name="notifications_question">%1$s: есть вопрос</string>
     <string name="notifications_where">%1$s на %2$s</string>
     <string name="notifications_openWhileRunning">Уведомления приходят, пока приложение открыто.</string>
+    <string name="notifications_evenWhenClosed">Уведомления приходят, даже когда приложение закрыто.</string>
     <string name="settings_pairedWith">Связанные компьютеры</string>
     <string name="settings_unpair">Отвязать этот телефон</string>
     <string name="settings_unpairAll">Отвязать этот телефон от всех компьютеров</string>

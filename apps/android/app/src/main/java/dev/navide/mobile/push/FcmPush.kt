@@ -67,10 +67,11 @@ class NavideMessagingService : FirebaseMessagingService() {
         val m = pushMessage(data) ?: return
         val prefs = LocalPrefs.fromMap(getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).all)
         if (!pushNotifies(m, prefs)) return
+        // The text is always the app's own, built from data; a notification block, if any, is not used.
+        // The switches above apply to one that arrives here too (the app is in the foreground). One that
+        // arrives while the app is in the background is shown by the system itself and cannot be filtered.
         val text = inPickedLanguage()
-        val title = message.notification?.title ?: pushTitle(text, m)
-        val body = message.notification?.body ?: pushBody(text, m)
-        showNotification(title, body, pushRoute(data), pushNotificationId(data), silent = !prefs.sound && !prefs.vibration)
+        showNotification(pushTitle(text, m), pushBody(text, m), pushRoute(data), pushNotificationId(data), silent = !prefs.sound && !prefs.vibration)
     }
 
     private fun showNotification(title: String, body: String?, route: String, id: Int, silent: Boolean) {

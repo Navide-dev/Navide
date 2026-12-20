@@ -50,6 +50,7 @@
     <string name="notifications_question">%1$s 有問題要問你</string>
     <string name="notifications_where">%2$s 上的 %1$s</string>
     <string name="notifications_openWhileRunning">App 開著時會顯示通知。</string>
+    <string name="notifications_evenWhenClosed">App 沒開時也會收到通知。</string>
     <string name="settings_pairedWith">已配對的電腦</string>
     <string name="settings_unpair">解除這台手機的配對</string>
     <string name="settings_unpairAll">解除這台手機的所有配對</string>

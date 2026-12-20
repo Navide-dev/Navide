@@ -1,5 +1,6 @@
 package dev.navide.mobile.push
 
+import dev.navide.mobile.R
 import dev.navide.mobile.connection.DispatchState
 import dev.navide.mobile.local.LocalPrefs
 import dev.navide.mobile.notifications.PaneEventKind
@@ -81,6 +82,17 @@ fun pushLocale(appLanguageTag: String?): String = if (appLanguageTag == "zh-TW")
 /** FCM when Firebase is set up in this build; otherwise no push ([NoWidgetPush]). */
 fun pushTransportFor(firebaseReady: Boolean, fcm: () -> WidgetPushTransport): WidgetPushTransport =
     if (firebaseReady) fcm() else NoWidgetPush
+
+/**
+ * Notifications reach the phone while the app is closed: Firebase is set up in
+ * this build and notifications are allowed (or need no permission, below Android 13).
+ */
+fun pushUsable(firebaseReady: Boolean, sdk: Int, granted: Boolean): Boolean =
+    firebaseReady && !needsNotificationPermission(sdk, granted)
+
+/** The note at the top of the Notifications page. */
+fun notificationsNote(pushUsable: Boolean): Int =
+    if (pushUsable) R.string.notifications_evenWhenClosed else R.string.notifications_openWhileRunning
 
 /** Android 13 and later ask before an app may post notifications. */
 fun needsNotificationPermission(sdk: Int, granted: Boolean): Boolean = sdk >= 33 && !granted

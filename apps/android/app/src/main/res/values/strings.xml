@@ -51,6 +51,7 @@
     <string name="notifications_question">%1$s has a question</string>
     <string name="notifications_where">%1$s on %2$s</string>
     <string name="notifications_openWhileRunning">Notifications appear while the app is open.</string>
+    <string name="notifications_evenWhenClosed">You get notifications even when the app is closed.</string>
     <string name="settings_pairedWith">Paired computers</string>
     <string name="settings_unpair">Unpair this phone</string>
     <string name="settings_unpairAll">Unpair This Phone From All Computers</string>
