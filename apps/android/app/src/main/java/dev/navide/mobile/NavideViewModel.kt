@@ -69,7 +69,6 @@ import dev.navide.mobile.settings.ConfirmDecision
 import dev.navide.mobile.settings.SettingsController
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.unpair.Unpairer
-import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.FakeWidgetRelay
 import dev.navide.mobile.widgets.HeldAgentWidget
 import dev.navide.mobile.widgets.NoWidgetRelay
@@ -84,6 +83,8 @@ import dev.navide.mobile.widgets.WidgetTicker
 import dev.navide.mobile.widgets.appRoute
 import dev.navide.mobile.widgets.markNeedsAnotherComputer
 import dev.navide.mobile.widgets.unknownComputerCards
+import dev.navide.mobile.widgets.widgetSyncOn
+import dev.navide.mobile.widgets.widgetSyncScope
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import dev.navide.mobile.widgets.glance.widgetResyncStatus
@@ -407,8 +408,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val unsubscribe = gate.subscribe { event -> main.post { handle(event) } }
 
     init {
-        // A widget push while the app runs: reconnect now, and the widget sync catches up once ready.
-        PushHub.sync = { main.post { resume() } }
+        // A widget push while the app runs: reconnect now, and the widget sync catches up once ready
+        // (at once when still connected). The app's own connection: no second one is opened.
+        PushHub.sync = {
+            main.post { resume() }
+            viewModelScope.launch(widgetIo) { widgetControl.syncNow() }
+        }
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
         reloadAgentWidgets()
         viewModelScope.launch {
@@ -671,10 +676,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun runWidgetSync() {
         // Until the connections say which one carries it (and always for the demo), the first credential.
-        val choice = carrier
-        val c = if (choice == null) credential else pairings.firstOrNull { it.phoneId == choice.phoneId }
-        val pinned = if (choice == null) pairings.take(1) else pairings.filter { it.phoneId in choice.pinned }
-        widgetDesktops = pairedDesktops(listOfNotNull(c) + pinned)
+        val (c, desktops) = widgetSyncScope(pairings, carrier)
+        widgetDesktops = desktops
         val signedIn = cloud != null
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
@@ -685,18 +688,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (widgetSyncFor == c.phoneId) return@launch
             val k = keys()
-            widgetControl.start(
-                AgentWidgetSync(
-                    agentWidgetStore,
-                    c.phoneId,
-                    { widgetDesktops },
-                    k::sign,
-                    store::loadWidgetKey,
-                    store::saveWidgetKey,
-                    store::loadOrCreateWidgetExchangeKey,
-                    dropKey = store::clearWidgetContentKey,
-                ),
-            )
+            widgetControl.start(widgetSyncOn(store, agentWidgetStore, c.phoneId, { widgetDesktops }, k))
             widgetSyncFor = c.phoneId
         }
     }
@@ -896,7 +888,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        PushHub.sync = {}
+        PushHub.sync = null
         pushRegistration.stop()
         unsubscribe()
         unsubscribeWidgets()

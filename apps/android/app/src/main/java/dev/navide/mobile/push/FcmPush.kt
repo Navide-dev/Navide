@@ -26,6 +26,7 @@ import dev.navide.mobile.notifications.PaneEventKind
 import dev.navide.mobile.widgets.WidgetPushHandler
 import dev.navide.mobile.widgets.WidgetPushTransport
 import dev.navide.mobile.widgets.glance.GlanceWidgetRefresher
+import dev.navide.mobile.widgets.onWidgetPush
 import kotlin.coroutines.resume
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -59,7 +60,7 @@ class NavideMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
         if (data["kind"] == "widgets") {
-            val handler = WidgetPushHandler(GlanceWidgetRefresher(applicationContext)) { PushHub.sync() }
+            val handler = WidgetPushHandler(GlanceWidgetRefresher(applicationContext)) { onWidgetPush(applicationContext) }
             // On FCM's own background thread, which may take a few seconds: redrawn before it returns.
             runBlocking { handler.onDataMessage(data) }
             return

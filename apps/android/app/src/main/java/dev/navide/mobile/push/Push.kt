@@ -129,7 +129,7 @@ class PushTokens {
 object PushHub {
     val tokens = PushTokens()
 
-    /** Catches the widgets up after a widget push; set while the app runs. */
+    /** Catches the widgets up after a widget push on the app's own connection; null while the app is not running. */
     @Volatile
-    var sync: () -> Unit = {}
+    var sync: (() -> Unit)? = null
 }

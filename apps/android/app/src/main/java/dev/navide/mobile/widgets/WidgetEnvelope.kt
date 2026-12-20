@@ -427,6 +427,13 @@ class AgentWidgetSync(
     var changed: () -> Unit = {}
 
     /**
+     * The catch-up asked for on this connection has had its last page (no
+     * `more`). False again from the next [start].
+     */
+    var caughtUp: Boolean = false
+        private set
+
+    /**
      * The widgets need to sync again: this phone recorded a newer epoch from a
      * signed `dataKeyNotice` and held no grant for it 24 hours later. Cleared by
      * the change-over. The UI shows a notice in place of each agent widget's
@@ -469,6 +476,7 @@ class AgentWidgetSync(
      * catch up, and fetch the grant for a newer epoch recorded.
      */
     fun start(): List<JsonObject> {
+        caughtUp = false
         if (waitingForComputer) return askAgain()
         if (key == null) return listOfNotNull(keyRequestFrame())
         // A new connection: nothing asked on the last one will be answered.
@@ -579,6 +587,7 @@ class AgentWidgetSync(
                     changed()
                 }
                 save()
+                caughtUp = true
                 return listOfNotNull(fetchFrame().takeIf { newer })
             }
             "mobile.widgets.changed" -> {
@@ -924,6 +933,7 @@ class AgentWidgetSync(
         refusedRotating.clear()
         noKeyFromAccount = false
         waitingForComputer = false
+        caughtUp = false
         changed = {}
     }
 

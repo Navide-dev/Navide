@@ -15,6 +15,7 @@ junit = "4.13.2"
 glance = "1.2.0"
 firebaseBom = "35.3.0"
 googleServices = "4.6.0"
+work = "2.11.2"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -39,6 +40,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

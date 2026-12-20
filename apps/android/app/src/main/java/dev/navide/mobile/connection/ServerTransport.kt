@@ -354,6 +354,12 @@ class ServerTransport(
         }
     }
 
+    /** [disconnect], then its thread ends: for a transport made for one short job. */
+    fun close() {
+        disconnect()
+        exec.shutdown()
+    }
+
     /** Signed in, out or to another account: which connection carries the token is decided again. */
     fun accountChanged() {
         exec.execute { repickCarrier(reopen = true) }
