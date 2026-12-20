@@ -205,6 +205,26 @@ def data_key_notice(r: bytes, ke: int, pub: str) -> dict[str, Any]:
     return {"ke": ke, "pub": pub, "sig": b64url(sig)}
 
 
+def _cert_message(ke: int, device_id: str, signing_key: str) -> bytes:
+    return f"navide/widget-grant-by/v1\n{ke}\n{device_id}\n{signing_key}".encode("utf-8")
+
+
+def computer_cert(r: bytes, ke: int, device_id: str, signing_key: str) -> dict[str, Any]:
+    """A computer's ``cert`` (the ``grantBy`` form) ``{deviceId, signingKey, sig}``
+    for epoch ``ke``, signed with the account signing key."""
+    sig = account_signing_key(r).sign(_cert_message(ke, device_id, signing_key))
+    return {"deviceId": device_id, "signingKey": signing_key, "sig": b64url(sig)}
+
+
+def check_computer_cert(account_sign_pub: Ed25519PublicKey, ke: int, cert: Any) -> bool:
+    try:
+        account_sign_pub.verify(from_b64url(cert["sig"]),
+                                _cert_message(ke, str(cert["deviceId"]), str(cert["signingKey"])))
+        return True
+    except Exception:  # noqa: BLE001 - any failure is "does not verify"
+        return False
+
+
 # ---- handing K to a phone (mobile.widgetKey) ---------------------------------
 
 

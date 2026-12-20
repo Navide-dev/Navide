@@ -166,10 +166,13 @@ async def test_the_first_computer_creates_epoch_one_and_keeps_its_keys() -> None
     made = await keys.ensure(relay)
     assert made.ke == 1 and made.r is not None
     stored = relay.blobs
-    assert set(stored) == {"keyring", "dataKey", "dataKeyNotice"}
+    assert set(stored) == {"keyring", "dataKey", "dataKeyNotice", "recovery"}
     contents = crypto.open_keyring(made.r, stored["keyring"])
     assert crypto.from_b64url(contents["K"]) == made.k
-    assert contents["computers"] == [{"deviceId": "device-1", "signingKey": keys.pairing_public_key()}]
+    (entry,) = contents["computers"]
+    assert {k: entry[k] for k in ("deviceId", "signingKey", "xpub")} == {
+        "deviceId": "device-1", "signingKey": keys.pairing_public_key(), "xpub": keys.computer_exchange_public()}
+    assert crypto.check_computer_cert(crypto.account_signing_key(made.r).public_key(), 1, entry["cert"])
     assert keys.load().k == made.k
     assert (await keys.ensure(relay)).k == made.k
 

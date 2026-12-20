@@ -42,6 +42,9 @@ class WidgetRelay(Protocol):
     async def keys_put(self, frame: dict[str, Any]) -> dict[str, Any]:
         """``widget.keys.put`` (the frame without ``type``/``reqId``) → ``{ke}``."""
 
+    async def keyring_join(self, frame: dict[str, Any]) -> dict[str, Any]:
+        """``widget.keyring.join`` ``{ke, base, keyring, cert}`` → ``{ke}``."""
+
     async def put(self, envelope: dict[str, Any]) -> int:
         """``widget.put`` → the account ``cursor``."""
 
@@ -73,6 +76,8 @@ class MemoryRelay:
         self.limits = dict(limits or DEFAULT_LIMITS)
         self._clock = clock
         self.blobs: dict[str, Any] = {}
+        #: The computers' certs the relay keeps in the clear (``computers:[cert]``).
+        self.computer_certs: list[dict[str, Any]] = []
         #: (wid, kind) → envelope; a ``removed`` replaces both of its wid.
         self.envelopes: dict[tuple[str, str], dict[str, Any]] = {}
         self.cursor = 0
@@ -108,6 +113,24 @@ class MemoryRelay:
         if frame.get("base") != keyring["nonce"]:
             raise RelayError("KEYRING_CHANGED", details={"ke": keyring["ke"]})
         self.blobs["keyring"] = frame["keyring"]
+        return {"ke": keyring["ke"]}
+
+    async def keyring_join(self, frame: dict[str, Any]) -> dict[str, Any]:
+        keyring = self.blobs.get("keyring")
+        if keyring is None:
+            raise RelayError("BAD_REQUEST")
+        if self.rotating:
+            raise RelayError("ROTATING")
+        blob = frame.get("keyring")
+        if frame.get("ke") != keyring["ke"] or not isinstance(blob, dict) or blob.get("ke") != keyring["ke"]:
+            raise RelayError("STALE_KEY", details={"ke": keyring["ke"]})
+        if frame.get("base") != keyring["nonce"]:
+            raise RelayError("KEYRING_CHANGED", details={"ke": keyring["ke"]})
+        cert = frame.get("cert")
+        if not isinstance(cert, dict) or cert.get("deviceId") != self._device_id:
+            raise RelayError("BAD_REQUEST")
+        self.blobs["keyring"] = blob
+        self.computer_certs = [c for c in self.computer_certs if c.get("deviceId") != self._device_id] + [dict(cert)]
         return {"ke": keyring["ke"]}
 
     def _used(self) -> dict[str, int]:
