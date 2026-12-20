@@ -189,6 +189,8 @@ interface PermissionCard {
   action?: string
   destination?: string
   reason?: string
+  /** The sentence under the title: the reason cleaned, or who wants what. */
+  lead?: string
   warning?: { key?: string; tone?: string; text?: string } | null
   notes?: string[]
   title?: string
@@ -415,7 +417,7 @@ function onKeydown(e: KeyboardEvent): void {
     <template v-if="prompt.kind === 'menu'">
       <div v-if="permissionCard" class="rpc-permission" data-testid="rich-prompt-permission">
         <div class="rpc-question" data-testid="rich-prompt-question">{{ permissionCard.title }}</div>
-        <p v-if="permissionCard.reason" class="rpc-reason">{{ permissionCard.reason }}</p>
+        <p v-if="permissionCard.lead || permissionCard.reason" class="rpc-reason" data-testid="rich-prompt-lead">{{ permissionCard.lead || permissionCard.reason }}</p>
         <div v-if="permissionCard.destination" class="rpc-dest" data-testid="rich-prompt-destination">
           <span class="rpc-dest-key">{{ destinationLabel }}</span>
           <span class="rpc-dest-value">{{ permissionCard.destination }}</span>
