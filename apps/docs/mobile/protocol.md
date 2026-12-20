@@ -1416,6 +1416,9 @@ delay).
 **Agreed 2026-12-20** (decisions at the end of this section). It fills in
 "To be designed" under "Key rotation". Removing a computer is implemented on
 the relay; `widget.keyring.join` is agreed but not implemented there yet.
+The phone side is not implemented on Android or iOS yet: taking
+`accountSignPub'`, dropping a removed computer's pinned key and refusing
+envelopes it signed.
 
 A computer entry on the keyring's list becomes
 `{deviceId, signingKey, xpub, cert}`: `xpub` the computer's widget
@@ -1464,7 +1467,9 @@ out is not a removal: it erases `R` itself and the account keeps `R` (no new
 recovery code); `K` and the data key pair rotate as for any device that
 leaves.
 
-Only a computer removes a computer, and always with the account password.
+Only a computer removes a computer. `auth.token.revoke` always takes the
+account password; `devices.remove` takes it on an account that holds agent
+widget keys (see below).
 Removing a computer also revokes its device tokens, so it cannot connect
 again under a new `deviceId`: the removing computer finds the computer's
 `tokenId` with `auth.tokens.list`, then calls
@@ -1593,7 +1598,7 @@ state as soon as one of these holds:
    last `sameAccount` is `false` (each tried as above): no computer it paired
    with is on the signed-in account.
 
-A computer that only signs out, has its token revoked, or signs in to
+A computer that only signs itself out (`auth.logout`) or signs in to
 another account is none of these: its phone credentials stay valid, the
 relay pushes `mobile.roster` with its panes `disconnected`, clears its open
 prompts with `mobile.prompt.cleared`, and frames for it (dispatch, prompt
@@ -1633,7 +1638,9 @@ Decisions (2026-12-20):
 - Only a computer starts a computer's removal (a phone holds no `R` and
   cannot commit): the relay refuses it from a phone's token with
   `FORBIDDEN`.
-- Removing a computer always takes the account password.
+- Removing a computer takes the account password: always by
+  `auth.token.revoke`, and by `devices.remove` on an account that holds
+  agent widget keys.
 - Screens: the new recovery code is shown on the account's recovery-code
   card; the removal is a confirmation followed by three steps (sign that
   computer out, update the other computers and phones, make the new
