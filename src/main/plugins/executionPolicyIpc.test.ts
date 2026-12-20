@@ -467,7 +467,8 @@ describe('execution policy IPC', () => {
           mode: 'allowlist',
           // agentMessages is left out of the default on purpose; secrets is in
           // it so an agent tool can use the package's key (answers are redacted).
-          system: ['fs', 'ui', 'aiCli', 'web', 'agents', 'secrets'],
+          // agentConfirm only lets a plugin ask the user to confirm an action.
+          system: ['fs', 'ui', 'aiCli', 'web', 'agents', 'secrets', 'agentConfirm'],
           shell: ['git', 'gh', 'glab'],
         },
         userPolicy: null,

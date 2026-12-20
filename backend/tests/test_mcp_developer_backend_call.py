@@ -81,7 +81,8 @@ async def test_a_call_reaches_the_host_and_is_recorded(monkeypatch: pytest.Monke
     request = host.requests[0]
     assert request["operation"] == "developerBackend"
     assert request["target"] == {"plugin_id": "acme.todo", "workspace_path": "/ws/alpha"}
-    assert request["caller"] == {"kind": "pane", "paneId": "pa", "workspace": "/ws/alpha", "verifiedTo": "pane"}
+    assert request["caller"] == {"kind": "pane", "paneId": "pa", "workspace": "/ws/alpha", "verifiedTo": "pane",
+                                 "origin": "unknown", "channel": None}
     assert request["payload"] == {"reqId": request["request_id"], "name": "todo.count", "args": {"open": True},
                                   "timeoutMs": 30_000}
     [row] = audit.rows

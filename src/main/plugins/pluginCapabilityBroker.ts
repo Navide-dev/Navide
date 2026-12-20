@@ -140,14 +140,31 @@ export type AgentInitiatorCaller = Readonly<{
   paneId: string | null
   workspace: string | null
   verifiedTo: 'pane' | 'caller-kind'
+  /** 0.2.59: where the instruction the pane acts on came from, from the
+   *  receipts the core issued for it (`local`, `chat` with `channel`, or
+   *  `unknown`); never from tool arguments. Present on every agent tool call
+   *  the Host mints; `unknown` for external and host callers. */
+  origin?: 'local' | 'chat' | 'unknown'
+  channel?: string | null
 }>
+
+const CALLER_BASE_KEYS = ['kind', 'paneId', 'workspace', 'verifiedTo']
+const CALLER_ORIGIN_KEYS = [...CALLER_BASE_KEYS, 'origin', 'channel']
 
 export function isAgentInitiatorCaller(value: unknown): value is AgentInitiatorCaller {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
   const keys = Object.keys(record)
-  if (keys.length !== 4 || !keys.every((key) => ['kind', 'paneId', 'workspace', 'verifiedTo'].includes(key))) {
+  const allowed = keys.length === CALLER_ORIGIN_KEYS.length ? CALLER_ORIGIN_KEYS : CALLER_BASE_KEYS
+  if (keys.length !== allowed.length || !keys.every((key) => allowed.includes(key))) {
     return false
+  }
+  if (keys.length === CALLER_ORIGIN_KEYS.length) {
+    const chat = record.origin === 'chat'
+    const originOk = chat
+      ? record.kind === 'pane' && typeof record.channel === 'string' && record.channel.length > 0 && record.channel.length <= 32
+      : record.channel === null && (record.origin === 'unknown' || (record.origin === 'local' && record.kind === 'pane'))
+    if (!originOk) return false
   }
   if (record.kind === 'pane') {
     return (

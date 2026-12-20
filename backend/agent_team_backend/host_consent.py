@@ -44,7 +44,14 @@ KINDS: frozenset[str] = frozenset({
     # A high-risk saved sign-in: answered on the main window's card only
     # (change_gate.NOTICE_ONLY_KINDS); chats get a notice without buttons.
     "plugin.web_credential_use_high",
+    # 0.2.59: one batch of actions an agent asked a plugin to take (the
+    # agentConfirm capability). The main window's card only, never a chat
+    # (change_gate.WINDOW_ONLY_KINDS), and open for a minute.
+    "plugin.action_confirm",
 })
+#: Kinds that wait for less than ASK_TTL_S. The Host withdraws the card at the
+#: same moment (src/main/plugins/agentConfirm.ts AGENT_CONFIRM_TTL_MS).
+KIND_TTL_S: dict[str, float] = {"plugin.action_confirm": 60}
 ITEMS_MAX = 50
 POLL_S = 0.25
 
@@ -126,7 +133,7 @@ async def ask(payload: dict[str, Any]) -> dict[str, Any]:
         return [{"id": item["id"], "ok": True} for item in items]
 
     decision = await change_gate.authorize(actor, kind, name, targets, workspace, "", apply=apply,
-                                           ttl_s=ASK_TTL_S)
+                                           ttl_s=KIND_TTL_S.get(kind, ASK_TTL_S))
     if decision.decision != "request":
         return {"ok": False, "error_code": "refused", "error": decision.reason}
     return {"ok": True, "request_id": decision.request_id}

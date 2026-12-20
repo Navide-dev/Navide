@@ -38,6 +38,7 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
   'agentNotify',
   'gitAccounts',
   'share',
+  'agentConfirm',
   'secrets',
   'shell',
   // Legacy v1 namespaces remain parseable only through the compatibility path.

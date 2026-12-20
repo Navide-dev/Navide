@@ -441,6 +441,8 @@ function bridgeOperationForPort(port: PlansBridgePort): string {
       return 'list'
     case 'agent-notify':
       return 'send'
+    case 'agent-confirm':
+      return 'request'
     case 'network':
       return 'fetch'
   }
@@ -934,9 +936,12 @@ describe('PluginBackendSupervisor', () => {
     expect(bridgeDispatcher).not.toHaveBeenCalled()
   })
 
-  // `web`, `agents`, `agent-message-bodies`, `secrets` and `agent-notify` are
-  // mapped to their own policy namespaces, like filesystem and shell.
-  const POLICY_MAPPED_PORTS: readonly PlansBridgePort[] = ['filesystem', 'shell', 'web', 'agents', 'agent-message-bodies', 'secrets', 'agent-notify']
+  // `web`, `agents`, `agent-message-bodies`, `secrets`, `agent-notify` and
+  // `agent-confirm` are mapped to their own policy namespaces, like filesystem
+  // and shell.
+  const POLICY_MAPPED_PORTS: readonly PlansBridgePort[] = [
+    'filesystem', 'shell', 'web', 'agents', 'agent-message-bodies', 'secrets', 'agent-notify', 'agent-confirm',
+  ]
   it.each(PLANS_BRIDGE_PORTS.filter((port) => !POLICY_MAPPED_PORTS.includes(port)))(
     'rejects agent Bridge use of unmapped %s even in full policy',
     async (port) => {
@@ -1061,6 +1066,13 @@ describe('PluginBackendSupervisor', () => {
     ['agent-notify', 'send', 'allowlist', ['agents'], false],
     ['agent-notify', 'send', 'denylist', [], false],
     ['agent-notify', 'send', 'full', [], true],
+    // 0.2.59: asking the user changes nothing by itself, so it follows the
+    // policy like any namespace (the Host default allowlist names it).
+    ['agent-confirm', 'request', 'allowlist', ['agentConfirm'], true],
+    ['agent-confirm', 'request', 'allowlist', ['agents'], false],
+    ['agent-confirm', 'request', 'denylist', ['agentConfirm'], false],
+    ['agent-confirm', 'request', 'denylist', [], true],
+    ['agent-confirm', 'status', 'full', [], true],
   ] as const)(
     'checks agent use of the %s Bridge port (%s) against the agent Execution Policy (%s %j)',
     async (port, operation, mode, system, allowed) => {

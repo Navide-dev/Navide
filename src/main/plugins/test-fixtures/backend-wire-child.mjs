@@ -65,7 +65,14 @@ function isInitiator(value) {
 // The agent-tool caller (plan B1-b) is an additive optional field of the
 // agent initiator.
 function isAgentCaller(value) {
-  if (!isRecord(value) || !exactKeys(value, ['kind', 'paneId', 'workspace', 'verifiedTo'])) return false
+  if (!isRecord(value)) return false
+  if (exactKeys(value, ['kind', 'paneId', 'workspace', 'verifiedTo', 'origin', 'channel'])) {
+    // 0.2.59: where the instruction came from; only a pane is local or chat.
+    const originOk = value.origin === 'chat'
+      ? value.kind === 'pane' && typeof value.channel === 'string' && value.channel.length > 0
+      : value.channel === null && (value.origin === 'unknown' || (value.origin === 'local' && value.kind === 'pane'))
+    if (!originOk) return false
+  } else if (!exactKeys(value, ['kind', 'paneId', 'workspace', 'verifiedTo'])) return false
   if (value.kind === 'pane') {
     return typeof value.paneId === 'string' && value.paneId.length > 0 &&
       (value.workspace === null || typeof value.workspace === 'string' && value.workspace.length > 0) &&
