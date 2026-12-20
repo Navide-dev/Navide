@@ -74,7 +74,7 @@
       "properties": {
         "route": {
           "type": "string",
-          "pattern": "^navide://(panes|notifications|pane/[^\\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$"
+          "pattern": "^navide://(panes|notifications|pane/(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1024}|widget/[a-z0-9][a-z0-9-]{0,39})$"
         }
       }
     }

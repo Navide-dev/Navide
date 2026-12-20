@@ -42,6 +42,7 @@ import dev.navide.mobile.NavideViewModel
 import dev.navide.mobile.Phase
 import dev.navide.mobile.R
 import dev.navide.mobile.model.paneKey
+import dev.navide.mobile.widgets.paneKeyOfRoute
 import dev.navide.mobile.model.repliesFor
 import dev.navide.mobile.notifications.PaneEventKind
 import dev.navide.mobile.settings.waitingCards
@@ -192,7 +193,7 @@ private fun Paired(vm: NavideViewModel) {
             "pair-another" -> vm.pairAnotherComputer()
             "pane" -> {
                 tab = Tab.Panes
-                openPane = uri.path?.removePrefix("/")
+                openPane = paneKeyOfRoute(route)
             }
             else -> {
                 tab = Tab.Panes

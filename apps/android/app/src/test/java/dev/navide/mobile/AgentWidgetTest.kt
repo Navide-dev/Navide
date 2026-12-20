@@ -16,6 +16,8 @@ import dev.navide.mobile.widgets.WSpacing
 import dev.navide.mobile.widgets.WValue
 import dev.navide.mobile.widgets.agentWidgetNumber
 import dev.navide.mobile.widgets.agentWidgetRoute
+import dev.navide.mobile.widgets.paneKeyOfRoute
+import dev.navide.mobile.widgets.paneRoute
 import dev.navide.mobile.widgets.parseAgentWidget
 import dev.navide.mobile.widgets.validateAgentWidget
 import java.io.File
@@ -229,7 +231,7 @@ class AgentWidgetTest {
 
     @Test
     fun onlyInAppRoutes() {
-        for (ok in listOf("navide://panes", "navide://notifications", "navide://pane/abc", "navide://widget/build-status")) {
+        for (ok in listOf("navide://panes", "navide://notifications", "navide://pane/dev-1%00ws%00claude", "navide://widget/build-status")) {
             assertEquals(ok, agentWidgetRoute(ok))
         }
         for (bad in listOf(
@@ -238,6 +240,54 @@ class AgentWidgetTest {
         )) {
             assertNull(bad, agentWidgetRoute(bad))
         }
+    }
+
+    @Test
+    fun aPaneRouteEncodesEveryByteButTheUnreservedAscii() {
+        val key = "3f2c8a1e-5b7d\u0000Agent-Team/wt mobile\u0000手機"
+        val route = paneRoute(key)
+        assertEquals("navide://pane/3f2c8a1e-5b7d%00Agent-Team%2Fwt%20mobile%00%E6%89%8B%E6%A9%9F", route)
+        assertEquals(route, agentWidgetRoute(route))
+        assertEquals(key, paneKeyOfRoute(route))
+        // Lowercase hex decodes the same.
+        assertEquals("a/b\u0000w\u0000p", paneKeyOfRoute("navide://pane/a%2fb%00w%00p"))
+        assertEquals("navide://pane/a.b_c~d-e%00w%00p", paneRoute("a.b_c~d-e\u0000w\u0000p"))
+    }
+
+    @Test
+    fun aPaneRouteMatchesTheVectorTheComputerUses() {
+        val key = "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35\u0000/Users/dev/專案 A/Agent-Team\u0000開發指揮"
+        val route = "navide://pane/3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35%00%2FUsers%2Fdev%2F%E5%B0%88%E6%A1%88%20A%2FAgent-Team%00%E9%96%8B%E7%99%BC%E6%8C%87%E6%8F%AE"
+        assertEquals(route, paneRoute(key))
+        assertEquals(route, agentWidgetRoute(route))
+        assertEquals(key, paneKeyOfRoute(route))
+    }
+
+    @Test
+    fun aPaneRouteOutsideTheRuleIsRefused() {
+        for (bad in listOf(
+            "navide://pane/abc", // one part
+            "navide://pane/a%00b", // two parts
+            "navide://pane/a%00b%00c%00d", // four parts
+            "navide://pane/a%00%00c", // an empty part
+            "navide://pane/%00b%00c",
+            "navide://pane/a%00b%00c%0A", // a control character besides NUL
+            "navide://pane/a%00b%7F%00c", // DEL
+            "navide://pane/a%00b%C2%85%00c", // C1 (U+0085)
+            "navide://pane/a%00b%00%FF", // not UTF-8
+            "navide://pane/a%00b%00%E6%89", // a cut-off sequence
+            "navide://pane/a%00b%00%G1", // not hex
+            "navide://pane/a%00b%00c%", // a lone %
+            "navide://pane/a%00b%00手機", // raw non-ASCII
+            "navide://pane/a%00b%00c/d", // raw /
+            "navide://pane/a%00b%00c d", // raw space
+            "navide://pane/a%00b%00" + "c".repeat(1024), // over 1024 characters
+            "navide://pane/",
+        )) {
+            assertNull(bad, agentWidgetRoute(bad))
+        }
+        assertEquals(1024, ("a%00b%00" + "c".repeat(1016)).length)
+        assertEquals("a\u0000b\u0000" + "c".repeat(1016), paneKeyOfRoute(agentWidgetRoute("navide://pane/a%00b%00" + "c".repeat(1016))!!))
     }
 
     @Test
