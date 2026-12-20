@@ -826,7 +826,14 @@ meets one anyway leaves the icon out.
 `tap` is `{route}`, where `route` is one of:
 
 - `navide://panes`: the panes tab;
-- `navide://pane/<paneKey>`: one pane, as the existing widgets open it;
+- `navide://pane/<paneKey>`: one pane, as the existing widgets open it. The
+  paneKey is deviceId, workspace and paneName, each non-empty, joined by NUL
+  (`\0`). It is UTF-8 encoded and every byte except ASCII `A-Z a-z 0-9 - . _ ~`
+  is percent-encoded (`%XX`), so CJK text, `/` and spaces are encoded too. The
+  part after `pane/` must match `(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1024}`
+  (at most 1024 characters, encoded). The phone decodes it as strict UTF-8 and
+  takes it only when it splits into exactly three non-empty parts on NUL with no
+  other control character (Unicode category Cc: C0, DEL, C1);
 - `navide://notifications`: the notifications tab;
 - `navide://widget/<id>`: the widget's own page (title, the computer and
   agent that made it, when it was updated, a Remove button).
