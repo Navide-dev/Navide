@@ -147,6 +147,27 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(empty.digest, sha256hex("T\nB\n\n7"))
     }
 
+    /// A notice-only card: only a JSON true counts, nothing on it is pickable, and the digest is
+    /// what it was (noticeOnly is not signed).
+    func testANoticeOnlyCardIsReadOnlyOnAJsonTrue() throws {
+        let items: [Any] = [["id": "x", "label": "X"], ["id": "y", "label": "Y"]]
+        for (value, notice) in [(true, true), (false, false), ("true", false), (1, false)] as [(Any, Bool)] {
+            let f: JSONObject = ["type": "mobile.confirm", "deviceId": "d", "confirmId": "c", "title": "T", "body": "B", "items": items,
+                                 "expiresAt": 10, "selectable": true, "noticeOnly": value]
+            guard case .confirmOpened(let c)? = sessionEvent(f) else { return XCTFail() }
+            XCTAssertEqual(c.noticeOnly, notice, "\(value)")
+            XCTAssertEqual(c.selectable, !notice, "\(value)")
+            XCTAssertFalse(c.noticeOnly && c.allows(["x"]))
+        }
+        guard case .confirmOpened(let notice)? = sessionEvent(["type": "mobile.confirm", "deviceId": "d", "confirmId": "c", "title": "T", "body": "B",
+                                                                "items": items, "expiresAt": 10, "noticeOnly": true]),
+              case .confirmOpened(let plain)? = sessionEvent(["type": "mobile.confirm", "deviceId": "d", "confirmId": "c", "title": "T", "body": "B",
+                                                               "items": items, "expiresAt": 10]) else { return XCTFail() }
+        XCTAssertEqual(notice.digest, plain.digest)
+        // Refused as read-only by the computer: said so.
+        XCTAssertEqual(settingResultText(SettingsResult(reqId: "q", state: "failed", reason: "read_only")), L("settings_reason_read_only"))
+    }
+
     func testSetFrameIsSignedOverItsOwnFields() throws {
         let keys = PhoneKeys(secretKey: (0..<32).map { UInt8($0) })
         let req = SettingsRequest.set(reqId: "q", deviceId: "d", id: "cli_profiles", rowId: "", value: .strings(["r2", "r1"]))

@@ -254,6 +254,17 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.settingResults[settingKey(d, "updates.check")]?.message)
     }
 
+    func testANoticeOnlyCardIsNeverAnsweredFromThePhone() {
+        let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        var card = ConfirmCard(deviceId: "d1", confirmId: "gate:n", title: "T", body: "", items: [], expiresAt: nowMillis() + 600_000)
+        card.noticeOnly = true
+        model.handle(.confirmOpened(card))
+        model.answerConfirm(card, .approve)
+        model.answerConfirm(card, .reject)
+        XCTAssertNil(model.settingResults["gate:n"])
+        XCTAssertEqual(model.confirms.map(\.confirmId), ["gate:n"])
+    }
+
     func testACardSentAgainUnderItsIdReplacesItInPlace() {
         let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         let far = nowMillis() + 600_000

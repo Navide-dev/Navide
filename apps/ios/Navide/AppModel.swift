@@ -426,6 +426,8 @@ final class AppModel {
     /// `selected`: the items to carry out when approving only some of a selectable
     /// card; every item when nil or when it names them all.
     func answerConfirm(_ card: ConfirmCard, _ decision: ConfirmDecision, selected: [String]? = nil) {
+        // Decided on the computer only: nothing is sent from the phone.
+        guard !card.noticeOnly else { return }
         var chosen: [String]?
         if let selected {
             guard decision == .approve, card.allows(selected) else { return }
