@@ -39,13 +39,16 @@ async def _window_only(session: Any, msg_id: str, msg_type: str) -> bool:
 
 
 async def ws_recovery_pending(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """``{code, createdAt}`` of a new code the user has not confirmed, or ``{code: null}``."""
+    """``{code, createdAt}`` of a new code the user has not confirmed, or
+    ``{code: null}``; ``elsewhere`` {deviceId, name, at} when another
+    computer's new code waits instead (null otherwise)."""
     if not await _window_only(session, msg_id, msg_type):
         return
     held = recovery.pending_recovery_code()
     out: dict[str, Any] = {"ok": True, "code": None}
     if held is not None:
         out = {"ok": True, "code": recovery.format_code(held["code"]), "createdAt": held["createdAt"]}
+    out["elsewhere"] = await keys.recovery_elsewhere()
     await session.send_json(make_response(msg_id, msg_type, out))
 
 
@@ -54,8 +57,10 @@ async def ws_recovery_confirm(session: Any, msg_id: str, msg_type: str, payload:
     if not await _window_only(session, msg_id, msg_type):
         return
     last4 = payload.get("last4") if isinstance(payload, dict) else None
-    await session.send_json(make_response(msg_id, msg_type, {
-        "ok": True, "confirmed": recovery.confirm_recovery_code(last4)}))
+    confirmed = recovery.confirm_recovery_code(last4)
+    if confirmed:
+        await keys.recovery_confirmed()
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "confirmed": confirmed}))
 
 
 async def ws_recovery_join(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
@@ -75,7 +80,10 @@ async def ws_recovery_join(session: Any, msg_id: str, msg_type: str, payload: di
         await _refuse(session, msg_id, msg_type, "wrong_code", "the recovery code does not match")
     except recovery.NoAccountRecovery:
         await _refuse(session, msg_id, msg_type, "no_recovery", "the account has no recovery code yet")
-    except (RelayError, ValueError) as exc:
+    except ValueError as exc:
+        log.warning("agent widgets: joining with the recovery code failed (%s)", type(exc).__name__)
+        await _refuse(session, msg_id, msg_type, "bad_keys", "the account's keys do not check out")
+    except RelayError as exc:
         log.warning("agent widgets: joining with the recovery code failed (%s)", type(exc).__name__)
         await _refuse(session, msg_id, msg_type, "relay_error", "joining failed")
     else:
@@ -95,7 +103,13 @@ async def ws_recovery_replace(session: Any, msg_id: str, msg_type: str, payload:
         code = await keys.replace_recovery(relay)
     except keys.NeedsRecoveryCode:
         await _refuse(session, msg_id, msg_type, "needs_recovery_code", "join with the recovery code first")
-    except (RelayError, ValueError) as exc:
+    except recovery.RecoveryChanged:
+        await _refuse(session, msg_id, msg_type, "recovery_changed",
+                      "another computer just replaced the recovery code")
+    except ValueError as exc:
+        log.warning("agent widgets: replacing the recovery code failed (%s)", type(exc).__name__)
+        await _refuse(session, msg_id, msg_type, "bad_keys", "the account's keys do not check out")
+    except RelayError as exc:
         log.warning("agent widgets: replacing the recovery code failed (%s)", type(exc).__name__)
         await _refuse(session, msg_id, msg_type, "relay_error", "replacing failed")
     else:

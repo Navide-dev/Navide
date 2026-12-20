@@ -172,7 +172,7 @@ async def test_the_first_computer_creates_epoch_one_and_keeps_its_keys() -> None
     (entry,) = contents["computers"]
     assert {k: entry[k] for k in ("deviceId", "signingKey", "xpub")} == {
         "deviceId": "device-1", "signingKey": keys.pairing_public_key(), "xpub": keys.computer_exchange_public()}
-    assert crypto.check_computer_cert(crypto.account_signing_key(made.r).public_key(), 1, entry["cert"])
+    assert crypto.check_computer_cert(crypto.account_signing_key(made.r).public_key(), 1, entry["cert"], entry["xpub"])
     assert keys.load().k == made.k
     assert (await keys.ensure(relay)).k == made.k
 

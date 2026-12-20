@@ -57,6 +57,11 @@ class WrongRecoveryCode(Exception):
     """A well-formed code that does not open the account's ``recovery``."""
 
 
+class RecoveryChanged(Exception):
+    """Another computer replaced the account's ``recovery`` first: this
+    computer's new code was dropped and opens nothing."""
+
+
 class NoAccountRecovery(Exception):
     """The account has no keys, or no ``recovery``, to join with yet."""
 
@@ -135,14 +140,27 @@ def pending_code_path() -> Path:
     return app_data_dir() / PENDING_CODE_FILENAME
 
 
-def save_pending_code(code: str) -> None:
-    doc = {"code": code, "createdAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+_NO_BASE = object()
+
+
+def save_pending_code(code: str, *, created_at: str | None = None, replaces: Any = _NO_BASE,
+                      blob: dict[str, Any] | None = None) -> None:
+    """For a replacement, ``blob`` is the ``recovery`` sent and ``replaces``
+    the ``nonce`` of the one it is sent over (None when there was none): an
+    interrupted replacement is settled by reading which of them the relay
+    holds, and sent again only as that same blob."""
+    doc: dict[str, Any] = {"code": code,
+                           "createdAt": created_at or datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if replaces is not _NO_BASE:
+        doc["replaces"] = replaces
+    if blob is not None:
+        doc["blob"] = blob
     with _lock:
         secret_files.write_private(pending_code_path(), json.dumps(doc).encode("utf-8"))
 
 
-def pending_recovery_code() -> dict[str, str] | None:
-    """``{code, createdAt}`` for a code the user has not confirmed yet."""
+def pending_recovery_code() -> dict[str, Any] | None:
+    """``{code, createdAt, replaces?}`` for a code the user has not confirmed yet."""
     with _lock:
         try:
             doc = json.loads(secret_files.read_private(pending_code_path()).decode("utf-8"))
@@ -153,7 +171,12 @@ def pending_recovery_code() -> dict[str, str] | None:
             return None
     if not isinstance(doc, dict) or not isinstance(doc.get("code"), str) or not isinstance(doc.get("createdAt"), str):
         return None
-    return {"code": doc["code"], "createdAt": doc["createdAt"]}
+    out: dict[str, Any] = {"code": doc["code"], "createdAt": doc["createdAt"]}
+    if ("replaces" in doc and (doc["replaces"] is None or isinstance(doc["replaces"], str))
+            and isinstance(doc.get("blob"), dict) and isinstance(doc["blob"].get("nonce"), str)):
+        out["replaces"] = doc["replaces"]
+        out["blob"] = doc["blob"]
+    return out
 
 
 def confirm_recovery_code(last4: Any) -> bool:
