@@ -89,6 +89,7 @@
     <string name="pane_reason_busy">pane đang bận; hãy thử lại sau ít phút</string>
     <string name="prompt_textPlaceholder">Hoặc nhập câu trả lời</string>
     <string name="prompt_reply">Trả lời</string>
+    <string name="prompt_moreOptions">Thêm tùy chọn</string>
     <string name="prompt_state_pending">Đang gửi…</string>
     <string name="prompt_state_delivered">Đã trả lời. Pane sẽ làm tiếp.</string>
     <string name="prompt_state_gone">Câu hỏi này không còn mở; có thể đã được trả lời trên máy tính.</string>
@@ -168,6 +169,8 @@
     <string name="settings_copied">Đã sao chép</string>
     <string name="settings_approve">Phê duyệt</string>
     <string name="settings_reject">Từ chối</string>
+    <string name="confirm_windowOnlyTitle">Hãy xác nhận trên máy tính</string>
+    <string name="confirm_windowOnlyBody">Loại yêu cầu này chỉ có thể xác nhận trên máy tính.</string>
     <string name="settings_approve_selected">Phê duyệt %1$d mục đã chọn</string>
     <string name="settings_card_unticked">Các mục không được đánh dấu sẽ không được áp dụng.</string>
     <string name="settings_card_pick_one">Chọn ít nhất một mục để phê duyệt.</string>

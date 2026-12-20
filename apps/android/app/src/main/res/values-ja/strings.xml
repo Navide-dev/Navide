@@ -89,6 +89,7 @@
     <string name="pane_reason_busy">ペインが取り込み中です。少し待ってからお試しください</string>
     <string name="prompt_textPlaceholder">または返信を入力</string>
     <string name="prompt_reply">返信</string>
+    <string name="prompt_moreOptions">その他のオプション</string>
     <string name="prompt_state_pending">送信中…</string>
     <string name="prompt_state_delivered">回答しました。ペインは作業を続けます。</string>
     <string name="prompt_state_gone">この質問はもう受け付けていません。コンピューターで回答済みの可能性があります。</string>
@@ -168,6 +169,8 @@
     <string name="settings_copied">コピーしました</string>
     <string name="settings_approve">承認</string>
     <string name="settings_reject">拒否</string>
+    <string name="confirm_windowOnlyTitle">コンピューターで確認してください</string>
+    <string name="confirm_windowOnlyBody">この種類のリクエストはコンピューターでのみ確認できます。</string>
     <string name="settings_approve_selected">選択した %1$d 件を承認</string>
     <string name="settings_card_unticked">チェックしていない項目は適用されません。</string>
     <string name="settings_card_pick_one">承認するには 1 つ以上選んでください。</string>

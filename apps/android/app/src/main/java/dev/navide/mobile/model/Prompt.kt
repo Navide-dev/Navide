@@ -23,6 +23,10 @@ data class Prompt(
     val multiSelect: Boolean,
     /** The phone may send raw keys when no option fits. */
     val allowKeys: Boolean,
+    /** The computer's plain-words card; null from older computers. Display only, not in [digest]. */
+    val card: PermissionCard? = null,
+    /** The permanent-allow choices, by ids in [options]. Display only, not in [digest]. */
+    val moreOptions: List<PromptOption> = emptyList(),
 ) {
     /** What an answer to this prompt signs, so the desktop can refuse an answer to anything else. */
     val digest: String get() = promptDigest(title, body, options, multiSelect, allowText, allowKeys)
@@ -55,6 +59,8 @@ fun parsePrompt(raw: JsonObject): Prompt? {
         allowText = raw.flag("allowText"),
         multiSelect = raw.flag("multiSelect"),
         allowKeys = raw.flag("allowKeys"),
+        card = parsePermissionCard(raw),
+        moreOptions = parseMoreOptions(raw),
     )
 }
 

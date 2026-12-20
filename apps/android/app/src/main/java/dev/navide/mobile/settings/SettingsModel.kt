@@ -1,6 +1,7 @@
 package dev.navide.mobile.settings
 
 import dev.navide.mobile.connection.millis
+import dev.navide.mobile.model.ConfirmWording
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -213,9 +214,17 @@ data class ConfirmCard(
     val destructive: Boolean = false,
     /** Only the computer answers it: shown as a notice with no Approve or Decline. Display only, not in [digest]. */
     val noticeOnly: Boolean = false,
+    /** The computer's wording: warning box, button text and the asking pane. Display only, not in [digest]. */
+    val wording: ConfirmWording = ConfirmWording(null, null, null, null),
 ) {
     val digest: String get() = confirmDigest(title, body, items, expiresAt)
 }
+
+/** The Approve button text: the computer's when it sent one, else [default]. */
+fun ConfirmCard.approveText(default: String): String = wording.approveLabel ?: default
+
+/** The Reject button text: the computer's when it sent one, else [default]. */
+fun ConfirmCard.rejectText(default: String): String = wording.rejectLabel ?: default
 
 /**
  * What `selected` carries when [this] card is approved with [ticked] items:

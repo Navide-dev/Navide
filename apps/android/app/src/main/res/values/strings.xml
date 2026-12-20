@@ -91,6 +91,7 @@
     <string name="pane_reason_busy">the pane is busy; try again shortly</string>
     <string name="prompt_textPlaceholder">Or type a reply</string>
     <string name="prompt_reply">Reply</string>
+    <string name="prompt_moreOptions">More options</string>
     <string name="prompt_state_pending">Sending…</string>
     <string name="prompt_state_delivered">Answered. The pane carries on.</string>
     <string name="prompt_state_gone">This question is no longer open; it may have been answered on your computer.</string>
@@ -170,6 +171,8 @@
     <string name="settings_copied">Copied</string>
     <string name="settings_approve">Approve</string>
     <string name="settings_reject">Reject</string>
+    <string name="confirm_windowOnlyTitle">Confirm on your computer</string>
+    <string name="confirm_windowOnlyBody">This kind of request can only be confirmed on your computer.</string>
     <string name="settings_approve_selected">Approve %1$d selected</string>
     <string name="settings_card_unticked">Unticked items are not applied.</string>
     <string name="settings_card_pick_one">Tick at least one item to approve.</string>

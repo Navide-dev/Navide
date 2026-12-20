@@ -5,6 +5,7 @@ import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.PaneReply
+import dev.navide.mobile.model.parseConfirmWording
 import dev.navide.mobile.model.parsePrompt
 import dev.navide.mobile.model.pickPaneSummary
 import dev.navide.mobile.model.str
@@ -158,7 +159,7 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
             val selectable = (f["selectable"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true && items.size > 1 && !noticeOnly
             val destructive = (f["destructive"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
             TransportEvent.Confirm(
-                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null, selectable, destructive, noticeOnly),
+                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null, selectable, destructive, noticeOnly, parseConfirmWording(f)),
             )
         }
         type == "mobile.confirm.cleared" -> TransportEvent.ConfirmCleared(

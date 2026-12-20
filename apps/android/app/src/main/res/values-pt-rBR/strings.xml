@@ -89,6 +89,7 @@
     <string name="pane_reason_busy">o pane está ocupado; tente de novo em instantes</string>
     <string name="prompt_textPlaceholder">Ou digite uma resposta</string>
     <string name="prompt_reply">Responder</string>
+    <string name="prompt_moreOptions">Mais opções</string>
     <string name="prompt_state_pending">Enviando…</string>
     <string name="prompt_state_delivered">Respondido. O pane continua.</string>
     <string name="prompt_state_gone">Esta pergunta não está mais aberta; talvez tenha sido respondida no seu computador.</string>
@@ -168,6 +169,8 @@
     <string name="settings_copied">Copiado</string>
     <string name="settings_approve">Aprovar</string>
     <string name="settings_reject">Rejeitar</string>
+    <string name="confirm_windowOnlyTitle">Confirme no seu computador</string>
+    <string name="confirm_windowOnlyBody">Esse tipo de solicitação só pode ser confirmado no seu computador.</string>
     <string name="settings_approve_selected">Aprovar %1$d selecionados</string>
     <string name="settings_card_unticked">Os itens desmarcados não serão aplicados.</string>
     <string name="settings_card_pick_one">Marque pelo menos um item para aprovar.</string>

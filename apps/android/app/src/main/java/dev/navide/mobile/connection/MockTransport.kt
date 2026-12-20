@@ -16,6 +16,8 @@ import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.PaneReply
 import dev.navide.mobile.model.PaneSummary
 import dev.navide.mobile.model.Prompt
+import dev.navide.mobile.model.parseConfirmWording
+import dev.navide.mobile.model.parsePrompt
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.pairingCode
 import dev.navide.mobile.model.str
@@ -153,6 +155,9 @@ private val DEMO_MESSAGES = mapOf(
 
 private val WORDED_KEYS = setOf("label", "help", "detail", "confirmText")
 
+/** Debug extras' fields that are ids or names, never words. */
+private val UNWORDED_KEYS = setOf("confirmId", "id", "tone", "paneName", "agent", "workspace")
+
 private const val REPLY = "Got it. I will take care of that next."
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -227,6 +232,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
                 emitter.emit(TransportEvent.State(ConnectionState.Online))
                 emitter.emit(TransportEvent.PairingState(credential.phoneId, ConnectionState.Online))
                 openDebugCards()
+                if (permissionCards) openDebugCards("permissionCards")
                 cards.values.forEach { emitter.emit(TransportEvent.Confirm(it.card)) }
                 while (true) {
                     publish()
@@ -269,7 +275,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     }
 
     private fun publish() {
-        val panes = scriptAt(step).map(::withPrompt)
+        val panes = (scriptAt(step) + permissionPanes()).map(::withPrompt)
         step++
         val protocol = desktopProtocol
         emitter.emit(TransportEvent.Roster(listOf(DesktopRoster(deviceId, DEMO_COMPUTER, panes, if (protocol == null) null else MIN_DESKTOP_VERSION, protocol))))
@@ -283,6 +289,11 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             return pane
         }
         if (pane.name in answered) return pane.copy(status = "running", awaitingKind = null)
+        debugPrompt(pane)?.let { prompt ->
+            prompts[pane.name] = prompt
+            emitter.emit(TransportEvent.PromptOpened(prompt))
+            return pane.copy(awaitingKind = prompt.kind)
+        }
         val t = PROMPTS[pane.name] ?: return pane
         val prompt = Prompt(
             deviceId = deviceId,
@@ -373,17 +384,61 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     /** Debug builds only (src/debug/assets): extra rows by group id, cards and their zh-TW words. */
     private fun debugExtras(): JsonObject? = loadAsset("demo-settings-debug.json")?.let { Json.parseToJsonElement(it).jsonObject }
 
-    /** The debug extras' cards, opened once per demo pairing. */
-    private fun openDebugCards() {
-        for (raw in debugExtras()?.get("cards")?.jsonArray.orEmpty()) {
-            val o = raw.jsonObject
+    /** The debug extras' cards under [key], opened once per demo pairing. */
+    private fun openDebugCards(key: String = "cards") {
+        for (raw in debugExtras()?.get(key)?.jsonArray.orEmpty()) {
+            val o = translated(raw).jsonObject
             val confirmId = o.str("confirmId") ?: continue
             if (confirmId in cards) continue
             val items = o["items"]?.jsonArray.orEmpty().map { val i = it.jsonObject; ConfirmItem(i.str("id")!!, t(i.str("label")!!)) }
             val selectable = (o["selectable"] as? JsonPrimitive)?.content == "true" && items.size > 1
             val destructive = (o["destructive"] as? JsonPrimitive)?.content == "true"
-            cards[confirmId] = DemoCard(ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000, selectable, destructive), {})
+            val noticeOnly = (o["noticeOnly"] as? JsonPrimitive)?.content == "true"
+            cards[confirmId] = DemoCard(
+                ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000, selectable && !noticeOnly, destructive, noticeOnly, parseConfirmWording(o)),
+                {},
+            )
         }
+    }
+
+    /** Debug builds, for screenshots: the plain-words permission prompts and cards of the debug extras are on. */
+    @Volatile
+    private var permissionCards = false
+
+    /** Debug builds only: adds the debug extras' permission prompts to the script and opens their cards. */
+    fun showPermissionCards() {
+        scope.launch {
+            permissionCards = true
+            val before = cards.keys.toSet()
+            openDebugCards("permissionCards")
+            cards.filterKeys { it !in before }.values.forEach { emitter.emit(TransportEvent.Confirm(it.card)) }
+        }
+    }
+
+    /** The panes the debug extras' permission prompts park on the user. */
+    private fun permissionPanes(): List<PaneSummary> = if (!permissionCards) emptyList() else
+        debugExtras()?.get("prompts")?.jsonArray.orEmpty().map {
+            val o = it.jsonObject
+            pane(o.str("paneName")!!, o.str("agent") ?: "claude", "awaiting", AwaitingKind.Permission, o.str("workspace") ?: "demo-site")
+        }
+
+    /** A debug extras' permission prompt for [pane], read the way a real prompt frame is. */
+    private fun debugPrompt(pane: PaneSummary): Prompt? {
+        if (!permissionCards) return null
+        val raw = debugExtras()?.get("prompts")?.jsonArray.orEmpty().map { it.jsonObject }.firstOrNull { it.str("paneName") == pane.name } ?: return null
+        val frame = translated(raw).jsonObject + mapOf(
+            "deviceId" to JsonPrimitive(deviceId),
+            "promptId" to JsonPrimitive(newNonce()),
+            "kind" to JsonPrimitive("permission"),
+        )
+        return parsePrompt(JsonObject(frame))
+    }
+
+    /** Every text of a debug extra in the phone's language; ids, tones and names stay as they are. */
+    private fun translated(e: JsonElement, key: String? = null): JsonElement = when (e) {
+        is JsonArray -> JsonArray(e.map { translated(it, key) })
+        is JsonObject -> JsonObject(e.mapValues { (k, v) -> translated(v, k) })
+        is JsonPrimitive -> if (e.isString && key !in UNWORDED_KEYS) JsonPrimitive(t(e.content)) else e
     }
 
     private fun worded(e: JsonElement): JsonElement = when (e) {
