@@ -45,14 +45,14 @@ def _bearer_token(match: re.Match[str]) -> bool:
     return any(c.isdigit() for c in token) and any(c.isupper() or c in "._~+/=-" for c in token)
 
 
-def _flagged(text: str) -> bool:
+def _flagged(text: str, *, bearer: bool = True) -> bool:
     if not text:
         return False
     if redact_secret_strict(text) != text:
         return True
     if _TOKEN_PREFIX.search(text) or _JWT.search(text):
         return True
-    return any(_bearer_token(m) for m in _BEARER.finditer(text))
+    return bearer and any(_bearer_token(m) for m in _BEARER.finditer(text))
 
 
 def _strings(value: Any, out: list[str]) -> None:
@@ -145,7 +145,8 @@ def _split_over(strings: list[str]) -> bool:
         while end < len(pieces) and len(window) - head < _RUN_WINDOW:
             window += pieces[end]
             end += 1
-        if _flagged(window):
+        # Not the bearer shape: across nodes, "Bearer" prose followed by any digit would pass for one.
+        if _flagged(window, bearer=False):
             return True
     return False
 

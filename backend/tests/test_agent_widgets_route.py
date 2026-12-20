@@ -38,7 +38,7 @@ def test_the_shared_vector_encodes_to_this_route() -> None:
 @pytest.mark.parametrize("route", [
     VECTOR_ROUTE,
     _encoded("dev-1", "/w", "p"),
-    _encoded("dev-1", "/Users/dev/" + "很長的資料夾名稱/" * 10 + "Agent-Team", "審-小工具加密-0259"),
+    _encoded("dev-1", "很長的資料夾名稱", "審-小工具加密-0259"),  # under the 200-character string limit
     VECTOR_ROUTE.replace("%E5", "%e5"),             # lower-case hex decodes the same
     "navide://panes", "navide://notifications", "navide://widget/build-status",
 ])
@@ -66,10 +66,16 @@ def test_real_routes_are_accepted(route: str) -> None:
     _encoded("dev-1", "w\x85", "p"),                # C1
     _encoded("dev-1", "w", "p\x9f"),
     "navide://pane/dev-1%00w%00%FF",                # not UTF-8
-    _encoded("dev-1", "w" * 1020, "p"),             # longer than 1024 encoded
     "navide://pane/",
 ])
 def test_malformed_pane_routes_are_refused(route: str) -> None:
     with pytest.raises(WidgetRefused) as refused:
         _check(route)
     assert refused.value.code == "bad_route"
+
+
+def test_the_route_pattern_stops_at_1024_encoded_characters() -> None:
+    from agent_team_backend.agent_widgets.schema import ROUTE_RE
+
+    assert ROUTE_RE.fullmatch("navide://pane/" + "a" * 1024)
+    assert not ROUTE_RE.fullmatch("navide://pane/" + "a" * 1025)
