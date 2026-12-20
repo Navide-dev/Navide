@@ -64,6 +64,11 @@ data class CommandPreview(val first: String, val rest: String) {
     val expandable: Boolean get() = rest.isNotBlank()
 }
 
+/** The expand row's text: which string it shows, "show" while folded and "hide" while open. */
+enum class CommandToggle { Show, Hide }
+
+fun commandToggle(expanded: Boolean): CommandToggle = if (expanded) CommandToggle.Hide else CommandToggle.Show
+
 fun commandPreview(body: String): CommandPreview {
     val cut = body.indexOf('\n')
     return if (cut < 0) CommandPreview(body, "") else CommandPreview(body.substring(0, cut), body.substring(cut + 1))

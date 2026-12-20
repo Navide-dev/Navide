@@ -11,7 +11,9 @@ import dev.navide.mobile.model.PermissionCard
 import dev.navide.mobile.model.WarningTone
 import dev.navide.mobile.model.cardChoices
 import dev.navide.mobile.model.cardDigestText
+import dev.navide.mobile.model.CommandToggle
 import dev.navide.mobile.model.commandPreview
+import dev.navide.mobile.model.commandToggle
 import dev.navide.mobile.model.confirmWordingDigestText
 import dev.navide.mobile.model.enc
 import dev.navide.mobile.model.normalizeForSubject
@@ -176,6 +178,15 @@ class PermissionCardTest {
         assertEquals("", p.rest)
         assertFalse(p.expandable)
         assertFalse(commandPreview("npm run build\n").expandable)
+    }
+
+    @Test
+    fun toggleSaysHideWhileOpen() {
+        assertEquals(CommandToggle.Show, commandToggle(expanded = false))
+        assertEquals(CommandToggle.Hide, commandToggle(expanded = true))
+        // A danger card opens expanded, so its row starts as "hide".
+        val danger = parsePrompt(frame(""","card":{"warning":{"tone":"danger","text":"x"}}"""))!!.card!!
+        assertEquals(CommandToggle.Hide, commandToggle(danger.commandStartsExpanded))
     }
 
     @Test

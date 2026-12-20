@@ -49,11 +49,13 @@ import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.AwaitingKind
 import dev.navide.mobile.model.CardChoices
 import dev.navide.mobile.model.CardWarning
+import dev.navide.mobile.model.CommandToggle
 import dev.navide.mobile.model.PermissionCard
 import dev.navide.mobile.model.Prompt
 import dev.navide.mobile.model.WarningTone
 import dev.navide.mobile.model.cardChoices
 import dev.navide.mobile.model.commandPreview
+import dev.navide.mobile.model.commandToggle
 import dev.navide.mobile.prompts.addKey
 import dev.navide.mobile.prompts.addTyped
 import dev.navide.mobile.prompts.keysAnswer
@@ -238,7 +240,7 @@ private fun PermissionBody(
         }
         if (preview.expandable) {
             Text(
-                stringResource(R.string.show_full_command),
+                stringResource(if (commandToggle(command) == CommandToggle.Hide) R.string.hide_full_command else R.string.show_full_command),
                 color = c.accent,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,

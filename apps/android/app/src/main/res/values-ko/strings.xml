@@ -91,6 +91,7 @@
     <string name="prompt_reply">답장</string>
     <string name="prompt_moreOptions">추가 옵션</string>
     <string name="show_full_command">전체 명령 보기</string>
+    <string name="hide_full_command">명령 접기</string>
     <string name="prompt_state_pending">보내는 중…</string>
     <string name="prompt_state_delivered">답했어요. pane이 계속 작업해요.</string>
     <string name="prompt_state_gone">이 질문은 더 이상 열려 있지 않아요. 컴퓨터에서 이미 답했을 수 있어요.</string>

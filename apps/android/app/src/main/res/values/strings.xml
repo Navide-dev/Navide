@@ -93,6 +93,7 @@
     <string name="prompt_reply">Reply</string>
     <string name="prompt_moreOptions">More options</string>
     <string name="show_full_command">Show full command</string>
+    <string name="hide_full_command">Hide full command</string>
     <string name="prompt_state_pending">Sending…</string>
     <string name="prompt_state_delivered">Answered. The pane carries on.</string>
     <string name="prompt_state_gone">This question is no longer open; it may have been answered on your computer.</string>

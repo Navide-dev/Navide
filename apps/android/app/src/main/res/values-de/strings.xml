@@ -91,6 +91,7 @@
     <string name="prompt_reply">Antworten</string>
     <string name="prompt_moreOptions">Weitere Optionen</string>
     <string name="show_full_command">Vollständigen Befehl anzeigen</string>
+    <string name="hide_full_command">Vollständigen Befehl ausblenden</string>
     <string name="prompt_state_pending">Wird gesendet…</string>
     <string name="prompt_state_delivered">Beantwortet. Der Bereich arbeitet weiter.</string>
     <string name="prompt_state_gone">Diese Frage ist nicht mehr offen; vielleicht wurde sie auf Ihrem Computer beantwortet.</string>
