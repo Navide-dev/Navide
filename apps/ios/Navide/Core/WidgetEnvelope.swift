@@ -219,9 +219,9 @@ func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpu
 
 func widgetKeyInfo(phoneId: String, reqId: String, ke: Int64) -> String { "navide/widget-key/v1\n\(phoneId)\n\(reqId)\n\(ke)" }
 
-/// What the account signing key signs to certify a rotating computer's pairing key for epoch `ke`.
-func widgetGrantByMessage(ke: Int64, deviceId: String, signingKey: String) -> [UInt8] {
-    utf8(["navide/widget-grant-by/v1", String(ke), deviceId, signingKey].joined(separator: "\n"))
+/// What the account signing key signs to certify a rotating computer's pairing key and widget key-exchange key for epoch `ke`.
+func widgetGrantByMessage(ke: Int64, deviceId: String, signingKey: String, xpub: String) -> [UInt8] {
+    utf8(["navide/widget-grant-by/v2", String(ke), deviceId, signingKey, xpub].joined(separator: "\n"))
 }
 
 func widgetKVInfo(kid: String, rev: Int64) -> String { "navide/widget-kv/v1\n\(kid)\n\(rev)" }
@@ -648,8 +648,10 @@ final class AgentWidgetSync {
             guard let pinned = desktops().first(where: { $0.deviceId == deviceId })?.signingKey else { return [] }
             signer = pinned
         } else if reqId == "rotate:\(ke)", let h = held, let by = f["grantBy"] as? JSONObject, str(by["deviceId"]) == deviceId,
-                  let signingKey = str(by["signingKey"]), let bySig = str(by["sig"]),
-                  verifySignature(publicKey: h.accountSignPub, message: widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey), signature: bySig) {
+                  let signingKey = str(by["signingKey"]), let byXpub = str(by["xpub"]), let bySig = str(by["sig"]),
+                  isKey32(signingKey), isKey32(byXpub),
+                  verifySignature(publicKey: h.accountSignPub,
+                                  message: widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey, xpub: byXpub), signature: bySig) {
             signer = signingKey
             certified[deviceId] = signingKey
         } else {

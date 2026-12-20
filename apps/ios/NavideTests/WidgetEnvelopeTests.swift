@@ -12,6 +12,8 @@ struct FakeComputer {
     var ke: Int64 = 1
     var k = randomBytes(32)
     var dataPriv = Curve25519.KeyAgreement.PrivateKey()
+    /// The computer's widget key-exchange public key, which a rotation's cert also covers.
+    var exchangeXpub = toBase64Url(Array(Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation))
     var desktop: PairedDesktop { PairedDesktop(deviceId: deviceId, deviceName: "Studio Mac", signingKey: signingKey) }
     var signingKey: String { toBase64Url(Ed25519.publicKey(seed: seed)) }
     var accountSignPub: String { toBase64Url(Ed25519.publicKey(seed: accountSeed)) }
@@ -66,7 +68,7 @@ struct FakeComputer {
     /// The computer's answer to mobile.widgetKey.request, or (`reqId` `rotate:<ke>`, `certify`)
     /// a grant a rotation made ahead of time for the phone's `xpub`.
     func grant(reqId: String, xpub: String, phoneId: String, signWith: [UInt8]? = nil, accountSignPub: String? = nil,
-               certify: Bool = false, certifyWith: [UInt8]? = nil) -> JSONObject {
+               certify: Bool = false, certifyWith: [UInt8]? = nil, certifyV1: Bool = false, certifyXpub: String?? = .none) -> JSONObject {
         let eph = Curve25519.KeyAgreement.PrivateKey()
         let peer = try! Curve25519.KeyAgreement.PublicKey(rawRepresentation: fromBase64Url(xpub)!)
         let info = widgetKeyInfo(phoneId: phoneId, reqId: reqId, ke: ke)
@@ -79,8 +81,14 @@ struct FakeComputer {
         var f: JSONObject = ["type": "mobile.widgetKey", "reqId": reqId, "deviceId": deviceId, "ke": ke, "epk": epk,
                              "nonce": s.nonce, "ct": s.ct, "sig": toBase64Url(sig), "accountSignPub": pub]
         if certify {
-            f["grantBy"] = ["deviceId": deviceId, "signingKey": signingKey,
-                            "sig": toBase64Url(Ed25519.sign(seed: certifyWith ?? accountSeed, message: widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey)))]
+            // `certifyXpub`: .none sends this computer's key, .some(nil) leaves the field out.
+            let byXpub = certifyXpub ?? exchangeXpub
+            let text = certifyV1 ? utf8(["navide/widget-grant-by/v1", String(ke), deviceId, signingKey].joined(separator: "\n"))
+                                 : widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey, xpub: byXpub ?? exchangeXpub)
+            var by: JSONObject = ["deviceId": deviceId, "signingKey": signingKey,
+                                  "sig": toBase64Url(Ed25519.sign(seed: certifyWith ?? accountSeed, message: text))]
+            if let byXpub { by["xpub"] = byXpub }
+            f["grantBy"] = by
         }
         return f
     }
@@ -150,6 +158,20 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertFalse(isKey32(toBase64Url(randomBytes(33))))
         XCTAssertTrue(isKey32(String(repeating: "A", count: 43)))
         XCTAssertFalse(isKey32(String(repeating: "A", count: 42) + "B"), "non-canonical trailing bits")
+    }
+
+    func testTheCertMatchesTheSharedVector() {
+        // The v2 cert vector shared with the computer and Android: test-only keys from fixed bytes
+        // (the account signing key comes from R on the computer, so only its public half is here);
+        // the message's bytes pin the derived pairing and exchange keys.
+        let pairing = Array(UInt8(32)...UInt8(63))
+        let exchange = try! Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Array(UInt8(64)...UInt8(95)))
+        let accountSignPub = "Pg14omFfwrzic21j3bsZ9sgzSEf8epu3kGk03PhRn9k", signingKey = toBase64Url(Ed25519.publicKey(seed: pairing))
+        let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
+        let message = widgetGrantByMessage(ke: 1, deviceId: "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35", signingKey: signingKey, xpub: xpub)
+        XCTAssertEqual(message.map { String(format: "%02x", $0) }.joined(), "6e61766964652f7769646765742d6772616e742d62792f76320a310a33663263386131652d356237642d346339612d386532312d3064346236663961376333350a4b61793634554738797643794c6871553030304c787a5965556d304c5f684c496c3553386b794b576264630a65615978377434622d636d5045674d7333713351353642354f595f486872694d7945627369612d4670526f")
+        let sig = "Qnm64ENtBUuEKaCnrPJxu0-w3j47gslkcKmnq5AC5anzwAW3M4zBDJUFW5ekvA_StpCFp-JKRyLhihLQ8Ag9Bw"
+        XCTAssertTrue(verifySignature(publicKey: accountSignPub, message: message, signature: sig))
     }
 
     func testTheGrantMessageMatchesTheComputersLiteral() {
@@ -539,6 +561,11 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, certifyWith: randomBytes(32))).isEmpty)
         // No grantBy at all, and not an answer to a request.
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1")).isEmpty)
+        // A cert over the v1 text, without the exchange key, or with one that is not 32 bytes.
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, certifyV1: true)).isEmpty)
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, certifyXpub: .some(nil))).isEmpty)
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true,
+                                       certifyXpub: toBase64Url(randomBytes(31)))).isEmpty)
         // reqId for another epoch.
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:3", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
         // A relay that swapped in an account key of its own, and certified with it.
