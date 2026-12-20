@@ -107,10 +107,11 @@ final class AgentWidgetTests: XCTestCase {
     }
 
     func testOnlyInAppRoutes() {
-        for ok in ["navide://panes", "navide://notifications", "navide://pane/abc", "navide://widget/build-status"] {
+        for ok in ["navide://panes", "navide://notifications", "navide://pane/dev-1%00ws%00a%20b", "navide://widget/build-status"] {
             XCTAssertNotNil(agentWidgetRoute(ok), ok)
         }
-        for bad in ["https://example.test", "navide://settings", "navide://pair?x=1", "javascript:alert(1)", "navide://widget/Bad"] {
+        for bad in ["https://example.test", "navide://settings", "navide://pair?x=1", "javascript:alert(1)", "navide://widget/Bad",
+                    "navide://pane/abc", "navide://pane/d%00w%00中"] {
             XCTAssertNil(agentWidgetRoute(bad), bad)
         }
     }

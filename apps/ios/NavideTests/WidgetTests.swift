@@ -40,6 +40,44 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(WidgetLink.paneKey(from: URL(string: "https://example.com/pane/x")!))
     }
 
+    func testOnlyAsciiUnreservedCharactersStayUnencoded() throws {
+        let url = try XCTUnwrap(WidgetLink.url(paneKey: "dev-1\u{0}my ws\u{0}文件/a.b~_-"))
+        XCTAssertEqual(url.absoluteString, "navide://pane/dev-1%00my%20ws%00%E6%96%87%E4%BB%B6%2Fa.b~_-")
+    }
+
+    func testThePaneRouteMatchesTheComputersLiteral() throws {
+        // The test vector shared with the computer and Android.
+        let key = "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35\u{0}/Users/dev/專案 A/Agent-Team\u{0}開發指揮"
+        let route = "navide://pane/3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35%00%2FUsers%2Fdev%2F%E5%B0%88%E6%A1%88%20A%2FAgent-Team%00%E9%96%8B%E7%99%BC%E6%8C%87%E6%8F%AE"
+        XCTAssertEqual(try XCTUnwrap(WidgetLink.url(paneKey: key)).absoluteString, route)
+        XCTAssertEqual(WidgetLink.paneKey(from: try XCTUnwrap(URL(string: route))), key)
+        // Lowercase hex decodes the same.
+        XCTAssertEqual(WidgetLink.paneKey(from: try XCTUnwrap(URL(string: route.replacingOccurrences(of: "%E5%B0", with: "%e5%b0")))), key)
+    }
+
+    func testMalformedPaneRoutesAreRefused() {
+        let over = "navide://pane/d%00w%00" + String(repeating: "a", count: 1020)
+        for bad in [
+            "navide://pane/abc",                       // not three parts
+            "navide://pane/d%00w",                     // two parts
+            "navide://pane/d%00w%00p%00q",             // four parts
+            "navide://pane/%00w%00p",                  // empty deviceId
+            "navide://pane/d%00%00p",                  // empty workspace
+            "navide://pane/d%00w%00",                  // empty pane name
+            "navide://pane/d%00w%00p%0A",              // another control character
+            "navide://pane/d%00w%00p%7F",              // DEL
+            "navide://pane/d%00w%00%C2%85",            // a C1 control
+            "navide://pane/d%00w%00%FF",               // not UTF-8
+            "navide://pane/d%00w%00p%2",               // truncated escape
+            "navide://pane/d%00w%00a+b",               // a character outside the set
+            over,                                      // over 1024 units
+        ] {
+            XCTAssertNil(URL(string: bad).flatMap(WidgetLink.paneKey(from:)), bad)
+        }
+        XCTAssertEqual(WidgetLink.paneKey(from: URL(string: "navide://pane/d%00w%00" + String(repeating: "a", count: 1018))!),
+                       "d\u{0}w\u{0}" + String(repeating: "a", count: 1018), "exactly 1024 units")
+    }
+
     func testSyncWritesOnlyWhenThePanesChange() {
         var saved = 0, reloads = 0
         let sync = WidgetSync(save: { _ in saved += 1 }, reload: { reloads += 1 })
