@@ -104,12 +104,12 @@ class PermissionCardTest {
         assertEquals("Allow upload (just this once)", ch.allow.label)
         assertEquals("Yes", ch.allow.signedLabel)
         assertEquals("no", ch.reject!!.option.id)
-        assertEquals("Don't upload", ch.reject!!.label)
-        assertEquals("No", ch.reject!!.signedLabel)
+        assertEquals("Don't upload", ch.reject.label)
+        assertEquals("No", ch.reject.signedLabel)
         assertEquals(listOf("always"), ch.more.map { it.option.id })
         assertEquals("Don't ask again in this project", ch.more[0].label)
         assertEquals("Yes, and don't ask again", ch.more[0].signedLabel)
-        val offered = listOf(ch.allow.option, ch.reject!!.option) + ch.more.map { it.option }
+        val offered = listOf(ch.allow.option, ch.reject.option) + ch.more.map { it.option }
         assertEquals(p.options.sortedBy { it.id }, offered.sortedBy { it.id })
     }
 
@@ -123,7 +123,7 @@ class PermissionCardTest {
         assertEquals(listOf("2", "3"), ch.more.map { it.option.id })
         assertEquals("Always", ch.more[1].label)
         assertNull(ch.more[0].signedLabel)
-        assertEquals(p.options.map { it.id }.toSet(), (listOf(ch.allow, ch.reject!!) + ch.more).map { it.option.id }.toSet())
+        assertEquals(p.options.map { it.id }.toSet(), (listOf(ch.allow, ch.reject) + ch.more).map { it.option.id }.toSet())
     }
 
     @Test

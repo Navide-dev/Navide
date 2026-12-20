@@ -70,6 +70,7 @@ import dev.navide.mobile.settings.SettingsStandIn
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.settings.approveText
 import dev.navide.mobile.settings.noteKey
+import dev.navide.mobile.settings.redApprove
 import dev.navide.mobile.settings.rejectText
 import dev.navide.mobile.settings.selection
 import dev.navide.mobile.settings.standIn
