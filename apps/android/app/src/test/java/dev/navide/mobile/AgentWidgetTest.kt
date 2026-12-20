@@ -255,6 +255,15 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun aPaneRouteMatchesTheVectorTheComputerUses() {
+        val key = "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35\u0000/Users/dev/專案 A/Agent-Team\u0000開發指揮"
+        val route = "navide://pane/3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35%00%2FUsers%2Fdev%2F%E5%B0%88%E6%A1%88%20A%2FAgent-Team%00%E9%96%8B%E7%99%BC%E6%8C%87%E6%8F%AE"
+        assertEquals(route, paneRoute(key))
+        assertEquals(route, agentWidgetRoute(route))
+        assertEquals(key, paneKeyOfRoute(route))
+    }
+
+    @Test
     fun aPaneRouteOutsideTheRuleIsRefused() {
         for (bad in listOf(
             "navide://pane/abc", // one part
