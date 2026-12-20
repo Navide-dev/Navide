@@ -142,7 +142,10 @@ async def test_an_explicit_workspace_is_the_target(monkeypatch: pytest.MonkeyPat
 def test_the_tool_is_registered_last() -> None:
     names = [tool.name for tool in core.server._tool_manager.list_tools()]  # noqa: SLF001
     core_names = [name for name in names if not name.startswith(("plan_", "skills_", "ship_log_"))]
-    # 0.2.57's Guard rules tool (guard_tools.py) is registered last of all,
+    # 0.2.59's agent widget tools (widget_tools.py) are registered last of all,
+    assert core_names[-4:] == ["widget_publish", "widget_update_data", "widget_remove", "widget_list"]
+    core_names = core_names[:-4]
+    # after 0.2.57's Guard rules tool (guard_tools.py),
     assert core_names[-1] == "guard_rules_change"
     core_names = core_names[:-1]
     # after 0.2.57's trust actions on other machines (device_tools.py),

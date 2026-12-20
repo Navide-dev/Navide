@@ -40,7 +40,7 @@ export function agentToolViewId(method: unknown): string | null {
 export const RESERVED_TOOL_PREFIXES = [
   'change_', 'channels_', 'cli_', 'commander_', 'credentials_', 'devices_', 'evolve_', 'git_', 'group_', 'guard_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
   'plan_', 'plans_', 'plugins_', 'preview_', 'prompt_', 'role_', 'scheduler_', 'settings_', 'share_', 'ship_', 'skills_', 'stage_', 'ui_',
-  'window_', 'workspace_',
+  'widget_', 'window_', 'workspace_',
 ] as const
 
 /** tools/list of the core navide MCP server on origin/main 72c4c2e33, pinned. */
@@ -93,7 +93,7 @@ export const CORE_TOOL_NAMES = [
   'settings_reset', 'settings_set', 'share_create', 'share_export', 'share_extend',
   'share_import_apply', 'share_import_preview', 'share_list', 'share_rekey', 'share_revoke', 'share_revoke_all', 'ship_log_config_list', 'ship_log_config_register', 'ship_log_detection', 'ship_log_record', 'ship_log_report', 'skills_create', 'skills_delete', 'skills_inspect', 'skills_install', 'skills_install_status', 'skills_list',
   'skills_migrate_native', 'skills_prepare_install', 'skills_restore_native', 'skills_save', 'skills_set_delivery', 'stage_define', 'ui_diagnostics', 'ui_invoke', 'ui_invoke_result',
-  'ui_list_actions', 'ui_snapshot', 'window_close', 'window_detach_group', 'window_focus', 'window_list', 'window_move_pane',
+  'ui_list_actions', 'ui_snapshot', 'widget_list', 'widget_publish', 'widget_remove', 'widget_update_data', 'window_close', 'window_detach_group', 'window_focus', 'window_list', 'window_move_pane',
   'workspace_close',
   'workspace_list', 'workspace_open', 'workspace_recent_pin', 'workspace_recent_remove', 'workspace_reorder_tabs', 'workspace_set_display_name', 'workspace_switch',
 ] as const
