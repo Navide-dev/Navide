@@ -31,13 +31,12 @@ import logging
 import platform
 import re
 import sqlite3
-import sys
 import time
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Protocol
 
-from . import __version__
+from . import __version__, osplat
 from .db import Database
 from .ipc import make_error, make_response
 
@@ -111,7 +110,7 @@ def last_completed_week(today: date) -> date:
 
 
 def app_info() -> dict[str, str]:
-    os_name = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    os_name = {"darwin": "macos", "win32": "windows"}.get(osplat.platform_id, "linux")
     machine = platform.machine().lower()
     arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
     channel = "beta" if "-" in __version__ else "stable"

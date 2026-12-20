@@ -4171,6 +4171,14 @@ async def _start_log_watcher() -> None:
 
 
 @app.on_event("shutdown")
+async def _stop_telemetry() -> None:
+    # Registered before _stop_log_watcher so it stops before the database closes.
+    from . import telemetry
+
+    await telemetry.get().stop()
+
+
+@app.on_event("shutdown")
 async def _stop_log_watcher() -> None:
     global _log_watcher, _git_watcher, _credential_watcher
     try:
@@ -4253,9 +4261,6 @@ async def _stop_log_watcher() -> None:
         from . import disk_monitor
 
         await disk_monitor.stop()
-        from . import telemetry
-
-        await telemetry.get().stop()
         await channels.stop()
         await server_link.stop()
     finally:

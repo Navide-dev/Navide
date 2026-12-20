@@ -8,10 +8,10 @@ let dir = ''
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
 
 function fakeTimers() {
-  const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = []
+  const timers: Array<{ fn: () => void; ms: number; cleared: boolean; unref: () => void }> = []
   return {
     timers,
-    setInterval: (fn: () => void, ms: number) => { const t = { fn, ms, cleared: false }; timers.push(t); return t },
+    setInterval: (fn: () => void, ms: number) => { const t = { fn, ms, cleared: false, unref: () => {} }; timers.push(t); return t },
     clearInterval: (t: unknown) => { (t as { cleared: boolean }).cleared = true },
   }
 }
