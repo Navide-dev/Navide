@@ -4,7 +4,9 @@ The chat redaction (``channels.redact.redact_secret_strict``) is the base. On
 top of it, every string is also checked with invisible characters (zero
 width, bidi controls) and whitespace taken out, each list's and object's
 strings are checked joined together (so a token split into pieces or into an
-array of characters is still one token), and the token shapes that have a
+array of characters is still one token), so are the strings that follow one
+another in layout order across the whole tree (a token split over sibling
+rows or nodes), and the token shapes that have a
 prefix of their own (``ghp_``, ``AKIA``, ``sk-``…), a JWT and a bearer token
 are each checked on their own. A 64-character hex string (a git SHA) is not a
 credential and passes.
@@ -80,6 +82,38 @@ def _containers(value: Any) -> list[list[str]]:
     return groups
 
 
+#: How far past its first piece a token split over consecutive strings is looked for.
+_RUN_WINDOW = 600
+
+
+def _in_order(value: Any, keys: list[str], values: list[str]) -> None:
+    """The tree's object keys and its strings, each in layout (depth-first) order."""
+    if isinstance(value, str):
+        values.append(value)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            keys.append(str(key))
+            _in_order(item, keys, values)
+    elif isinstance(value, list):
+        for item in value:
+            _in_order(item, keys, values)
+
+
+def _split_over(strings: list[str]) -> bool:
+    """A token spread over consecutive strings: from each string, it and the
+    ones after it joined, up to :data:`_RUN_WINDOW` characters. Starting at
+    every string keeps a prefix's own boundary (``ghp_`` after "Status")."""
+    pieces = [piece for piece in (_normalized(s) for s in strings) if piece]
+    for start in range(len(pieces)):
+        window, end = pieces[start], start + 1
+        while end < len(pieces) and len(window) < _RUN_WINDOW:
+            window += pieces[end]
+            end += 1
+        if end > start + 1 and _flagged(window):
+            return True
+    return False
+
+
 def holds_secret(value: Any) -> bool:
     """Whether ``value`` (plain JSON) carries what looks like a credential."""
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
@@ -93,4 +127,7 @@ def holds_secret(value: Any) -> bool:
     for group in _containers(value):
         if len(group) > 1 and _flagged(_normalized("".join(group))):
             return True
-    return False
+    keys: list[str] = []
+    values: list[str] = []
+    _in_order(value, keys, values)
+    return _split_over(values) or _split_over(keys)
