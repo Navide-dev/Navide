@@ -509,3 +509,34 @@ def test_the_roster_says_what_an_awaiting_pane_waits_on(_registry) -> None:
     # Not awaiting any more: the word goes, even if the window has not cleared it.
     agent_messaging.set_busy("pm1", False, "running")
     assert "awaitingKind" not in server_link._session_payload(entry)
+
+
+async def test_state_with_no_phone_and_no_pairing_asks_the_server_nothing(link) -> None:
+    # A link that cannot answer: nothing of it may show while no phone is
+    # paired and no pairing was started.
+    link.replies["mobile.devices.list"] = {"ok": False, "error": {"code": "LINK_OFFLINE", "message": "down"}}
+    reply = await _call("p2p.mobile.state", {})
+    body = reply["payload"]
+    assert not [m for m, _ in link.sent if m == "mobile.devices.list"]
+    assert body["configured"] is True and body["reachable"] is True and body["linkError"] == ""
+    assert body["phones"] == [] and body["requests"] == [] and body["offer"] is None
+    # Once a code is live the server is asked, and its trouble is shown.
+    mobile_pairing.create_offer()
+    body = (await _call("p2p.mobile.state", {}))["payload"]
+    assert [m for m, _ in link.sent if m == "mobile.devices.list"] and body["reachable"] is False
+
+
+async def test_the_phones_settings_loop_starts_only_once_a_phone_is_trusted(link, monkeypatch) -> None:
+    started: list[str] = []
+
+    def spawn(coro: Any) -> None:
+        started.append(coro.__qualname__)
+        coro.close()
+
+    monkeypatch.setattr(link, "_spawn", spawn)
+    await link._start_mobile_settings()
+    assert started == [] and link._mobile_settings_running is False
+    mobile_pairing.add_trusted("ph-1", "Pixel", _phone_key())
+    await link._start_mobile_settings()
+    await link._start_mobile_settings()
+    assert started == ["MobileSettings.run"]

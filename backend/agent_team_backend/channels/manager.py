@@ -6936,7 +6936,7 @@ class ChannelManager:
         from .. import resource_monitor
 
         lang = await self._lang()
-        out = await resource_monitor.reclaim_now_count()
+        out = await resource_monitor.reclaim_now_count(f"chat:{msg.platform}")
         if not out.get("ok"):
             if out.get("error") == "unavailable":
                 await self._reply(msg, quick_menu.text(lang, "resource_reclaim_unavailable"))
@@ -6977,15 +6977,15 @@ class ChannelManager:
         from .. import resource_monitor
 
         lang = await self._lang()
-        # Reclaim now: the same call as the window's button and the phone.
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
         names = [str(n) for n in result.get("names") or []]
-        skipped = _reclaim_skipped_text(lang, result.get("skipped") or [])
+        if result.get("skipped"):
+            # Kept out of the chat's reply until its wording is settled.
+            log.info("channels: reclaim from %s left %s", msg.platform, result["skipped"])
         if result.get("ok") and names:
-            text = quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names))
-            return (f"{text}\n{skipped}" if skipped else text), True
+            return quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), True
         if result.get("ok"):
-            return skipped or quick_menu.text(lang, "resource_reclaim_none"), False
+            return quick_menu.text(lang, "resource_reclaim_none"), False
         if result.get("error") == "unavailable":
             return quick_menu.text(lang, "resource_reclaim_unavailable"), False
         # Its reason is the reclaimer's own word ("busy") or an exception's text: never shown.

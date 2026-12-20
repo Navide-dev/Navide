@@ -6891,7 +6891,14 @@ async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, paylo
     offer = mobile_pairing.active_offer()
     requests = [r.to_dict() for r in mobile_pairing.pending_requests()]
     phones = await asyncio.to_thread(mobile_pairing.load_trusted)
-    reply = await server_link.list_mobile_devices()
+    # No phone, no live code and nobody waiting: nothing to look up, so the
+    # server is not asked and no link trouble is shown to someone who never
+    # started pairing.
+    idle = not phones and offer is None and not requests
+    if idle:
+        reply = {"ok": True, "payload": {}} if server_link.configured() else None
+    else:
+        reply = await server_link.list_mobile_devices()
     seen: dict[str, Any] = {}
     reachable = bool(reply and reply.get("ok"))
     link_error = ""

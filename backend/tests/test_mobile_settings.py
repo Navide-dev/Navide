@@ -855,7 +855,7 @@ async def test_each_phone_gets_its_own_signed_change(link, phone_key) -> None:
         _opened("mobile.settings.changed", {**raw[0], "phoneId": raw[1]["phoneId"]})
 
 
-def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
+def test_rev_never_goes_back_across_a_restart(env, phone_key, monkeypatch) -> None:
     first = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
     # The clock is set back a day before the next start.
     real = time.time()
@@ -864,6 +864,21 @@ def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
     assert second.rev > first.rev
     third = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
     assert third.rev > second.rev
+
+
+def test_no_rev_file_is_written_until_a_phone_is_trusted(env) -> None:
+    mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert not mobile_settings._rev_path().exists()
+    _trust(PHONE)
+    mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert mobile_settings._rev_path().exists()
+
+
+async def test_a_rev_is_kept_before_it_first_goes_to_a_phone_paired_later(env, link) -> None:
+    assert not mobile_settings._rev_path().exists()
+    _trust(PHONE)
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": "en-US"})
+    assert mobile_settings._stored_rev() == link._mobile_settings.rev
 
 
 # ── lists ─────────────────────────────────────────────────────────────────

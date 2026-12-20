@@ -1462,9 +1462,7 @@ class ServerLink:
                 self._sync_cap = SESSIONS_SYNC_MAX
                 self._mobile_prompts_sent.clear()
                 self._mobile_settings.on_connected()
-                if not self._mobile_settings_running:
-                    self._mobile_settings_running = True
-                    self._spawn(self._mobile_settings.run())
+                await self._start_mobile_settings()
                 self._roster_dirty.set()
                 # Any policy.changed pushed while this device was away was
                 # missed, so the cached revision cannot be trusted after a
@@ -4970,7 +4968,17 @@ class ServerLink:
                                            "message": "the phone could not be saved on this machine"}}
         mobile_pairing.take_request(request.request_id)
         await self._announce_mobile_changed()
+        if self._ws is not None and self._authenticated:
+            await self._start_mobile_settings()
         return {"ok": True, "payload": {"phoneId": phone_id}}
+
+    async def _start_mobile_settings(self) -> None:
+        """The phones' settings pushes (every RESCAN_S and on a hint) run only
+        once a phone is trusted: at connect, or when the first one is saved."""
+        if self._mobile_settings_running or not await asyncio.to_thread(mobile_pairing.load_trusted):
+            return
+        self._mobile_settings_running = True
+        self._spawn(self._mobile_settings.run())
 
     async def reject_mobile_pair(self, request_id: str) -> dict[str, Any]:
         """Decline. Dropped here first: declining is this side's decision, and
@@ -6900,6 +6908,11 @@ async def approve_mobile_pair(request_id: str) -> dict[str, Any] | None:
 
 async def reject_mobile_pair(request_id: str) -> dict[str, Any] | None:
     return None if _link is None else await _link.reject_mobile_pair(request_id)
+
+
+def configured() -> bool:
+    """Whether a Navide-Server link exists on this machine (it may be down)."""
+    return _link is not None
 
 
 async def list_mobile_devices() -> dict[str, Any] | None:

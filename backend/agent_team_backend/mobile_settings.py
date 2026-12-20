@@ -1178,10 +1178,13 @@ class MobileSettings:
         self._carry = carry
         self._device_id = device_id
         self._connected = connected
-        # Kept at once: a catalog sent with it counts as shown, even if
-        # nothing changes before the next restart.
+        # A catalog sent with it counts as shown, even if nothing changes
+        # before the next restart: kept on disk at once while a phone is
+        # trusted, else before it first goes out (_keep_rev). No phone, no file.
         self.rev = _next_rev(_stored_rev())
-        _store_rev(self.rev)
+        self._rev_kept = False
+        if mobile_pairing.load_trusted():
+            self._keep_rev_now()
         self.cards: dict[str, Card] = {}
         self._last_values: dict[str, dict[str, Any]] | None = None
         # approval id -> why the relay refused the card of a phone's own request.
@@ -1262,6 +1265,7 @@ class MobileSettings:
             return
         lang = self._lang(data)
         sections = await build_catalog(lang)
+        await self._keep_rev()
         await self._send_view("mobile.settings.catalog", {"phoneId": phone_id, "reqId": req_id},
                               {"rev": self.rev, "sections": sections})
 
@@ -1274,8 +1278,17 @@ class MobileSettings:
             ids = []
         # Unknown ids are left out; the relay holds a phone to GET_IDS_MAX.
         items = await read_values(self._lang(data), ids[:GET_IDS_MAX])
+        await self._keep_rev()
         await self._send_view("mobile.settings.values", {"phoneId": phone_id, "reqId": req_id},
                               {"rev": self.rev, "items": items})
+
+    def _keep_rev_now(self) -> None:
+        _store_rev(self.rev)
+        self._rev_kept = True
+
+    async def _keep_rev(self) -> None:
+        if not self._rev_kept:
+            await asyncio.to_thread(self._keep_rev_now)
 
     async def _trusted(self, phone_id: str) -> bool:
         return bool(phone_id) and await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id) is not None
@@ -1854,7 +1867,7 @@ class MobileSettings:
         if not changed:
             return
         self.rev = _next_rev(self.rev)
-        await asyncio.to_thread(_store_rev, self.rev)
+        await asyncio.to_thread(self._keep_rev_now)
         # One per phone: each is signed for the phone that receives it; long
         # lists are split so each frame stays under the relay's limit.
         for chunk in _chunks(changed, CHANGED_BODY_MAX_BYTES):

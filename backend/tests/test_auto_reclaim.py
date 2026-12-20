@@ -400,3 +400,31 @@ def test_the_reclaim_now_count_matches_what_the_button_would_take_and_reclaims_n
 
 def test_the_reclaim_now_count_is_unavailable_until_registered() -> None:
     assert asyncio.run(rm.reclaim_now_count())["error"] == "unavailable"
+
+
+# ── a chat's "reclaim idle panes" keeps its 0.2.58 rule ─────────────────────
+
+def test_a_chats_reclaim_keeps_the_idle_minutes_rule_and_its_round() -> None:
+    r, windows, _clock = make([row("a", 2), row("b", 1), row("s", 3)], scheduled={"s"}, busy={"a"},
+                              settings={ar.IDLE_MINUTES_KEY: 45, ar.AUTO_RECLAIM_KEY: False})
+    # The "now" rule would list another pane; a chat must not take it.
+    windows.now_rows = [row("fresh", 999)]
+    rm.set_reclaim_idle(r.reclaim_now)
+    rm.set_reclaim_now_count(r.count_now)
+    count = asyncio.run(rm.reclaim_now_count("chat:telegram"))
+    out = asyncio.run(rm.reclaim_idle("chat:telegram"))
+    assert windows.asked == [45, 45]  # both asked by the configured idle minutes
+    assert count == {"ok": True, "count": 1, "skipped": []}
+    assert out == {"ok": True, "reclaimed": 1, "names": ["name-b"], "skipped": []}
+    # Through the auto-reclaim round, with the chat as its reason, never "now".
+    assert windows.reclaims == [("w1", ["b"], "chat:telegram")]
+
+
+def test_a_chats_reclaim_is_refused_while_a_round_runs() -> None:
+    r, _windows, _clock = make([row("a", 1)])
+
+    async def go() -> dict[str, Any]:
+        async with r._busy:
+            return await r.reclaim_now("chat:telegram")
+
+    assert asyncio.run(go()) == {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "busy"}

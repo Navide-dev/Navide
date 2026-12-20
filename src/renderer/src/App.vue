@@ -15337,6 +15337,26 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
   }
   return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
 })
+// "Reclaim now" asked by the backend (auto_reclaim.py now_candidates /
+// reclaim_now, for the phone and the window's resource.reclaim_now): the rule
+// of this window's own "Reclaim now" button, reclaimableNowIds and
+// reclaimPanesNow, each pane judged again when it is reached.
+registerCommand('ui.pane.reclaimNowCandidates', async () => ({
+  panes: reclaimableNowIds.value.flatMap((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return p ? [{ paneId: p.id, name: paneNotifyLabel(p) || p.id.slice(0, 8), workspacePath: p.workspacePath }] : []
+  }),
+}))
+registerCommand('ui.pane.reclaimNow', async (args) => {
+  const ids = reclaimRequestPaneIds(args)
+  const names = new Map(ids.map((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return [id, (p && paneNotifyLabel(p)) || id.slice(0, 8)] as const
+  }))
+  const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
+  await reclaimPanesNow(ids, false, outcome)
+  return { reclaimed: outcome.reclaimed.map((id) => names.get(id) ?? id.slice(0, 8)) }
+})
 // Where a pane sits: its tab group and its parent. Both halves are optional
 // and independent — pass only what should change; a key that is absent is
 // left alone, and '' is a real value for each (the ungrouped 手動 tab, and

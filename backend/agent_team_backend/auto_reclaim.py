@@ -281,6 +281,10 @@ SKIP_BACKGROUND = "background"
 SKIP_CHANGED = "changed"
 
 
+def _from_chat(source: str) -> bool:
+    return source.startswith("chat:")
+
+
 def _skipped_rows(skipped: dict[str, int]) -> list[dict[str, Any]]:
     return [{"reason": reason, "count": count} for reason, count in skipped.items() if count > 0]
 
@@ -430,8 +434,12 @@ class AutoReclaimer:
         skipped = {SKIP_SCHEDULED: len(candidates) - len(rest), SKIP_BACKGROUND: len(rest) - len(chosen)}
         return chosen, skipped
 
-    async def count_now(self) -> dict[str, Any]:
-        """What "reclaim now" would take: the count every button shows."""
+    async def count_now(self, source: str = "") -> dict[str, Any]:
+        """What "reclaim now" would take: the count every button shows. A
+        chat's button keeps its own rule (see reclaim_now)."""
+        if _from_chat(source):
+            _candidates, chosen = await self._choose(None, config_of(self._settings()).idle_minutes)
+            return {"ok": True, "count": len(chosen), "skipped": []}
         chosen, skipped = await self._now_plan()
         return {"ok": True, "count": len(chosen), "skipped": _skipped_rows(skipped)}
 
@@ -450,7 +458,15 @@ class AutoReclaimer:
         """Reclaim now: the window's button, the phone and the chat notice's
         button. No idle minutes and no notice; the window judges each pane
         again, and one that started working meanwhile is left (``changed``).
-        Returns {ok, reclaimed: n, names, skipped: [{reason, count}]}."""
+        Returns {ok, reclaimed: n, names, skipped: [{reason, count}]}.
+
+        A chat's button (source ``chat:<platform>``) keeps the rule it had
+        before: every pane idle the configured minutes and done, through the
+        auto-reclaim round (run)."""
+        if _from_chat(source):
+            result = await self.run(None, source, config_of(self._settings()).idle_minutes)
+            names = [str(n) for n in result.get("reclaimed") or []]
+            return {**result, "reclaimed": len(names), "names": names, "skipped": []}
         if self._busy.locked():
             return {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "busy"}
         async with self._busy:
