@@ -45,11 +45,11 @@ def test_the_summary_is_registered() -> None:
 
 
 async def test_the_summary_counts_live_widgets_only() -> None:
-    assert await _summary() == {"ok": True, "enabled": True, "count": 0}
+    assert await _summary() == {"ok": True, "enabled": True, "count": 0, "recoveryPending": False}
     await service.publish(_widget("one"), "")
     await service.publish(_widget("two"), "")
     await service.remove("one", "")
-    assert await _summary() == {"ok": True, "enabled": True, "count": 1}
+    assert await _summary() == {"ok": True, "enabled": True, "count": 1, "recoveryPending": False}
 
 
 async def test_the_summary_reports_the_switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,4 +59,4 @@ async def test_the_summary_reports_the_switch_off(monkeypatch: pytest.MonkeyPatc
         return False
 
     monkeypatch.setattr(service, "publishing_enabled", off)
-    assert await _summary() == {"ok": True, "enabled": False, "count": 1}
+    assert await _summary() == {"ok": True, "enabled": False, "count": 1, "recoveryPending": False}
