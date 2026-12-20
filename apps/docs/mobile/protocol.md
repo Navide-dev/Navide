@@ -1481,8 +1481,12 @@ signs itself out with `auth.logout`). Refusals, in the computer error format:
   `deviceId`: `BAD_REQUEST` (use `auth.logout`);
 - `tokenId` is not a live token of this account: `NOT_FOUND`.
 
-`auth.token.revoke` answers `{tokenId, revoked:true, removedDeviceId}`. A
-phone's token is still revoked without the password: that is not a removal.
+`auth.token.revoke` answers `{tokenId, revoked:true, removedDeviceId}`. Both
+calls remove the computer from the account the same way: every token it holds
+or connected with, and every phone credential it approved (those phones get
+`mobile.revoked` / 4401, condition 2 below). "Itself" is the device the
+caller's token is bound to, not the `deviceId` it claimed at hello. A phone's
+token is still revoked without the password: that is not a removal.
 
 The removed computer is told, and stops retrying:
 
