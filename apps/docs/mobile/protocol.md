@@ -1316,10 +1316,14 @@ the keyring".
 4. **It seals `K'` to every phone that stays**: each entry of the new phone
    list gets a `mobile.widgetKey` grant made ahead of time (`reqId`
    `rotate:<ke>`, `xpub` from the list, signed by the rotating computer).
-   Each grant carries `grantBy: {deviceId, signingKey, sig}`, `sig` the
-   account signing key's signature over
-   `navide/widget-grant-by/v1\n<ke>\n<deviceId>\n<signingKey>`, which
-   certifies the rotating computer's pairing key for epoch `ke`. A phone
+   Each grant carries `grantBy: {deviceId, signingKey, xpub, sig}`
+   (the rotating computer's `cert`, see "Computers on the keyring"), `sig`
+   the account signing key's signature over
+   `navide/widget-grant-by/v2\n<ke>\n<deviceId>\n<signingKey>\n<xpub>`,
+   which certifies the rotating computer's pairing key and widget
+   key-exchange key for epoch `ke`. `xpub` is required; a `grantBy` without
+   it, or signed over the `v1` text, is refused like any malformed grant
+   (dropped, no answer). A phone
    takes an unsolicited grant only with `reqId` `rotate:<ke>` and a `ke`
    higher than its own; it checks `grantBy` against the `accountSignPub` it
    holds, then `sig` against the certified key. For epoch `ke` it accepts
@@ -1423,9 +1427,12 @@ envelopes it signed.
 A computer entry on the keyring's list becomes
 `{deviceId, signingKey, xpub, cert}`: `xpub` the computer's widget
 key-exchange key (X25519, made like a phone's), `cert` the `grantBy` form
-for the keyring's `ke`, `{deviceId, signingKey, sig}`, `sig` the account
-signing key's signature over
-`navide/widget-grant-by/v1\n<ke>\n<deviceId>\n<signingKey>`. The relay
+for the keyring's `ke`, `{deviceId, signingKey, xpub, sig}`, `sig` the
+account signing key's signature over
+`navide/widget-grant-by/v2\n<ke>\n<deviceId>\n<signingKey>\n<xpub>` (`xpub`
+signed too, so a relay or phone can hand a key to a computer from its
+cert in the clear). `xpub` is required and a `v1` cert is refused
+everywhere. The relay
 keeps the certs in the clear as `computers:[cert]`; `mobile.widgets` carries
 the current ones. A phone checks each against the `accountSignPub` it holds
 and, for its current `ke`, accepts envelope signatures from those keys as
@@ -1465,7 +1472,11 @@ computer of the account, or when its device is revoked. It held `R`, so every
 removal is a rotation that also replaces `R`. A computer that signs itself
 out is not a removal: it erases `R` itself and the account keeps `R` (no new
 recovery code); `K` and the data key pair rotate as for any device that
-leaves.
+leaves. It signs out with `auth.logout {leaveKeyring:true}`: the relay
+drops only that computer's cert from `computers` (`R` and `recovery` are
+unchanged) and sends every other connected computer of the account
+`{type:"widget.computer.left", deviceId, reason:"signed-out"}`. Phones get
+no new frame: on `mobile.widgets.changed` they sync again.
 
 Only a computer removes a computer. `auth.token.revoke` always takes the
 account password; `devices.remove` takes it on an account that holds agent
@@ -1525,9 +1536,14 @@ also answers `leavingComputers`. A remaining computer takes the rotation
    `grantBy` is signed with the new account signing key.
 
 `{type:"widget.rotate.commit", reqId, ke, keyring, dataKey, dataKeyNotice,
-grants, tokens?, counts, computers:[cert], root:{recovery,
+grants, tokens?, counts, computers:[cert], root:{recovery, recoveryBase,
 removed:[deviceId], rootGrants:[{deviceId, epk, nonce, ct, sig}]}}`, after
-the `widget.rotate.stage` batches. `removed` lists `deviceId`s, those of `leavingComputers`. Each
+the `widget.rotate.stage` batches. A rotation that replaces `R` writes the
+new keyring and the new `recovery` (`R'` wrapped with the new recovery
+code) in this one commit, never one without the other: a keyring under `R'`
+with the old `recovery` would leave the account unrecoverable.
+`recoveryBase` is required: the `nonce` of the `recovery` it replaces
+(`null` when the account has none). `removed` lists `deviceId`s, those of `leavingComputers`. Each
 `ct` is `R'` under HKDF-SHA256(X25519(epk, xpub's private half), salt
 empty, info `navide/widget-root/v1\n<deviceId>\n<ke>`), the same text as
 additional data; `sig` the committing computer's pairing-key signature over
@@ -1539,7 +1555,14 @@ Beyond a plain commit the relay checks, else `BAD_REQUEST` with
 - while `leavingComputers` is not empty, `root` is present, `removed` is
   exactly the account's `leavingComputers`, and it holds not the sender;
 - `root` comes with `computers`, and neither `computers` nor `rootGrants`
-  names a computer in `removed`; one `rootGrant` per `deviceId`.
+  names a computer in `removed`; one `rootGrant` per `deviceId`;
+- `root.recoveryBase` is present.
+
+`root.recoveryBase` that is not the `nonce` of the stored `recovery` is
+`KEYRING_CHANGED` with `details:{ke, keyringNonce, recoveryNonce}` (the
+stored keyring's `ke` and `nonce` and the stored recovery's `nonce`); a
+commit whose blobs are exactly the stored ones (a retry of a commit that
+went through) is answered as a success and changes nothing.
 
 A commit that removes a computer while another one is being removed fails
 this check; the committing computer reads `leavingComputers` from the
@@ -1548,7 +1571,8 @@ the same lock.
 
 Then, in one step with the rest of the commit (all of it or none of it), the
 relay replaces `recovery`, stores each `rootGrant` for its computer
-(replacing every earlier one), revokes every write token, and clears
+(replacing every earlier one), drops the certs of the computers in
+`removed` from `computers`, revokes every write token, and clears
 `leavingComputers`. Computers hear `{type:"widget.rotated", ke, cursor,
 rootChanged:true}`; a commit without `root` leaves `rootChanged` out.
 
@@ -1603,7 +1627,8 @@ another account is none of these: its phone credentials stay valid, the
 relay pushes `mobile.roster` with its panes `disconnected`, clears its open
 prompts with `mobile.prompt.cleared`, and frames for it (dispatch, prompt
 answers, settings) get `desktop_offline` until it returns or is removed. No
-new frame is needed.
+new frame is needed on the phone (`widget.computer.left` goes to computers
+only, see "Removing").
 
 In that state the phone erases `K`, drops every envelope
 and value (widgets, their data and its sync cursor included), keeping only
@@ -1645,6 +1670,18 @@ Decisions (2026-12-21):
   card; the removal is a confirmation followed by three steps (sign that
   computer out, update the other computers and phones, make the new
   recovery code). Look and wording are approved with a mockup first.
+- A computer's `cert` and every `grantBy` sign the computer's `xpub` too
+  (`navide/widget-grant-by/v2`); `xpub` is required and `v1` is refused.
+- A rotation that replaces `R` writes the new keyring and the new
+  `recovery` in one commit, with `recoveryBase` required; a mismatch is
+  `KEYRING_CHANGED` (`details:{ke, keyringNonce, recoveryNonce}`), and a
+  write identical to the stored one is answered as a success.
+- A `recovery` put is signed, required, by a computer holding a cert
+  (`navide/widget-recovery-put/v1`); removing a computer drops its cert.
+- A computer that signs itself out (`auth.logout {leaveKeyring:true}`)
+  drops only its own cert, `R` unchanged; the relay tells the other
+  computers with `widget.computer.left {deviceId, reason:"signed-out"}`,
+  and phones sync again on `mobile.widgets.changed`.
 
 #### Reading
 
@@ -1736,8 +1773,34 @@ replaces the current epoch's `keyring` or `recovery`:
   `widget.keys.get`, makes its change again on it and retries. Every
   keyring write has a new `nonce` (as for `widget.keyring.join`, see
   "Computers on the keyring").
-- recovery: `{type:"widget.keys.put", reqId, recovery}` replaces
-  `recovery` and nothing else.
+- recovery: `{type:"widget.keys.put", reqId, recovery, ke, base,
+  recoveryBase, sig}` replaces `recovery` and nothing else; `recovery` and
+  `keyring` never travel in one frame. `ke` is the current epoch, `base`
+  the `nonce` of the keyring the computer read, and `recoveryBase` the
+  `nonce` of the `recovery` it replaces, always sent (`null` when the
+  account has none). `sig` is the sending computer's pairing-key (Ed25519)
+  signature, by the `signingKey` of its cert, 86 characters of base64url
+  without padding, over the UTF-8 text (no trailing `\n`)
+  `navide/widget-recovery-put/v1\n<deviceId>\n<ke>\n<base>\n<recoveryBase>\n<digest>`:
+  `deviceId` the sender's, `ke` in decimal, `recoveryBase` the empty
+  string when `null`, and `digest` the lowercase hex SHA-256 of the UTF-8
+  of `salt`, `nonce`, `ct`, `params.alg`, `params.v`, `params.m`,
+  `params.t` and `params.p` joined by `\n` (numbers in decimal, no
+  fraction). Refusals store nothing:
+  - no `sig`: `BAD_REQUEST` (`details:{reason:"unsigned"}`); a `sig` that
+    is not 86 characters of base64url: `BAD_REQUEST`;
+  - the sender has no cert in `computers`: `BAD_REQUEST`
+    (`details:{reason:"no_cert"}`); a computer whose cert was dropped
+    (removed or signed out) cannot replace `recovery`;
+  - `sig` does not verify under the cert's `signingKey`: `BAD_REQUEST`
+    (`details:{reason:"bad_signature"}`);
+  - `ke`, `base` or `recoveryBase` is not the stored one:
+    `KEYRING_CHANGED` with `details:{ke, keyringNonce, recoveryNonce}`;
+    the computer reads the blobs with `widget.keys.get` and decides again.
+
+  A put whose `recovery` is exactly the stored one (a retry of a put that
+  went through) is answered `{type:"widget.keys.put.result", reqId, ke}`,
+  not `KEYRING_CHANGED`, and changes nothing.
 
 `{type:"widget.keys.get", reqId}` →
 `{type:"widget.keys", reqId, keyring, dataKey, dataKeyNotice, recovery}`
