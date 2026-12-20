@@ -2187,7 +2187,8 @@
           "share": "Publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y enviar sus enlaces a tus chats; Navide te pregunta antes de cada publicación.",
           "secrets": "Guarda sus propias claves de API y tokens cifrados en este equipo; Navide nunca los sube ni los muestra.",
           "shell": "Ejecutar comandos en tu equipo.",
-          "terminal": "Abrir y controlar terminales de Navide."
+          "terminal": "Abrir y controlar terminales de Navide.",
+          "ui": "Leer y cambiar todos los ajustes de Navide, incluido omitir las solicitudes de permiso de las AI CLI y los hosts remotos en los que confía Navide."
         }
       },
       "getPrereleases": "Recibir versiones preliminares",

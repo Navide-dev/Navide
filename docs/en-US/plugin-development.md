@@ -325,8 +325,10 @@ and the `.history` beneath those directories for reading only.
 `ping` is always available without declaring it, and is useful for verifying the
 bridge works before wiring anything real.
 
-`fs` and `terminal` are **sensitive**: installing a plugin that requests them
-triggers an extra trust confirmation in the UI. `terminal` in particular now
+`fs`, `terminal` and `ui` are **sensitive**: installing a plugin that requests them
+triggers an extra trust confirmation in the UI. `ui` reads and writes the whole
+app settings document, including skipping AI CLI permission prompts and the
+remote hosts Navide trusts. `terminal` in particular now
 grants an interactive PTY — a plugin holding it can spawn and drive a
 long-running shell process in the workspace, not just one-shot commands.
 Splitting the interactive PTY into a dedicated `terminal.pty` namespace (so a

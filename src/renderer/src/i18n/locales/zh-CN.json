@@ -2187,7 +2187,8 @@
           "share": "通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你。",
           "secrets": "Navide 插件会在本机加密保存它自己的密钥与 token；Navide 不会上传、不会显示。",
           "shell": "在你的电脑上运行指令。",
-          "terminal": "打开并操作 Navide 终端。"
+          "terminal": "打开并操作 Navide 终端。",
+          "ui": "读取并修改 Navide 的所有设置，包括让 AI CLI 跳过权限确认，以及 Navide 信任的远程主机。"
         }
       },
       "getPrereleases": "接收预览版",

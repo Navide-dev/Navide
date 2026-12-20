@@ -2187,7 +2187,8 @@
           "share": "Publier les documents de plan de ce projet via votre compte Navide Cloud et poster leurs liens dans vos discussions ; Navide vous le demande avant chaque publication.",
           "secrets": "Conserve ses propres clés d’API et jetons chiffrés sur cet ordinateur ; Navide ne les envoie jamais et ne les affiche jamais.",
           "shell": "Exécuter des commandes sur votre ordinateur.",
-          "terminal": "Ouvrir et contrôler des terminaux Navide."
+          "terminal": "Ouvrir et contrôler des terminaux Navide.",
+          "ui": "Lire et modifier tous les réglages de Navide, y compris le contournement des demandes d’autorisation des AI CLI et les hôtes distants approuvés par Navide."
         }
       },
       "getPrereleases": "Recevoir les préversions",

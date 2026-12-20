@@ -2187,7 +2187,8 @@
           "share": "Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach.",
           "secrets": "Speichert eigene API-Schlüssel und Tokens verschlüsselt auf diesem Computer; Navide lädt sie nie hoch und zeigt sie nie an.",
           "shell": "Befehle auf Ihrem Computer ausführen.",
-          "terminal": "Navide-Terminals öffnen und steuern."
+          "terminal": "Navide-Terminals öffnen und steuern.",
+          "ui": "Alle Navide-Einstellungen lesen und ändern, auch das Überspringen von AI-CLI-Berechtigungsabfragen und die Remote-Hosts, denen Navide vertraut."
         }
       },
       "getPrereleases": "Vorabversionen erhalten",
