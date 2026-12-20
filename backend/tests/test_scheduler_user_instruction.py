@@ -315,3 +315,30 @@ async def test_a_schedule_card_shows_the_plain_name_when_the_jobs_cannot_be_read
     monkeypatch.setattr(env.service.store, "list_jobs", broken)
     await mcp.scheduler_remove(env.ids[0], pane("lead-1"))
     assert change_gate_text.card_text(env.seen["announced"][-1], "en").split("\n")[2] == "• Nightly"
+
+
+async def test_a_settled_request_can_still_be_read_after_it_leaves_memory(env, monkeypatch) -> None:
+    # The live record is dropped 30 minutes after it was filed; its outcome is
+    # on record, so the pane that asked can still read how it went.
+    out = await mcp.scheduler_remove(env.ids[0], pane("lead-1"))
+    rid = out["request_id"]
+    assert (await change_gate.decide(rid, True))["status"] == "completed"
+    later = change_gate.time.time() + 2 * change_gate.REQUEST_TTL_S + 60
+    monkeypatch.setattr(change_gate.time, "time", lambda: later)
+    assert change_gate.requests.get(rid) is None
+    status = await mcp._change_tools.change_request_status(rid, pane("lead-1"))
+    assert status["ok"] and status["status"] == "completed" and status["request_id"] == rid
+    assert [i["id"] for i in status["items"]] == [env.ids[0]]
+    stranger = await mcp._change_tools.change_request_status(rid, pane("peer-1"))
+    assert stranger["ok"] is False and stranger["error_code"] == "unknown-request"
+
+
+async def test_an_expired_request_reads_expired_after_it_leaves_memory(env, monkeypatch) -> None:
+    out = await mcp.scheduler_remove(env.ids[0], pane("lead-1"))
+    rid = out["request_id"]
+    now = change_gate.time.time()
+    monkeypatch.setattr(change_gate.time, "time", lambda: now + change_gate.REQUEST_TTL_S + 1)
+    assert change_gate.requests.get(rid).status == "expired"
+    monkeypatch.setattr(change_gate.time, "time", lambda: now + 2 * change_gate.REQUEST_TTL_S + 60)
+    status = await mcp._change_tools.change_request_status(rid, pane("lead-1"))
+    assert status["ok"] and status["status"] == "expired"
