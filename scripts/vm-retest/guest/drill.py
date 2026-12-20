@@ -147,17 +147,19 @@ def cred():
     return {"claudeAiOauth": {"accessToken": "fake-at-" + secrets.token_hex(12), "refreshToken": "fake-rt-" + secrets.token_hex(12),
             "expiresAt": t + 8 * 3600_000, "refreshTokenExpiresAt": t + 30 * 86400_000, "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"}}
 def acct(email, name): return {"emailAddress": email, "accountUuid": str(uuid.uuid4()), "organizationUuid": str(uuid.uuid4()), "displayName": name}
-def kc_set(svc, obj):
-    return subprocess.run(["security", "add-generic-password", "-U", "-a", os.environ.get("USER", ""), "-s", svc, "-w", json.dumps(obj, separators=(",", ":"))], capture_output=True, text=True).returncode
+KC_JOBS = {}; KC_IN = ROOT / "kc-jobs.json"; KC_OUT = ROOT / "kc-done.json"
+def kc_queue(svc, obj): KC_JOBS[svc] = json.dumps(obj, separators=(",", ":"))
+def kc_set(svc, value):
+    return subprocess.run(["security", "add-generic-password", "-U", "-a", os.environ.get("USER", ""), "-s", svc, "-w", value], capture_output=True, text=True).returncode
 def canon(p): return unicodedata.normalize("NFC", os.path.normpath(os.path.abspath(str(p))))
 def write_account_dir(pid, obj, account):
     d = PROF / pid / "config-dir"; d.mkdir(parents=True, exist_ok=True)
     svc = "Claude Code-credentials-" + hashlib.sha256(canon(d).encode()).hexdigest()[:8]
     cj = d / ".claude.json"; doc = json.loads(cj.read_text()) if cj.exists() else {}
     doc["oauthAccount"] = account; cj.write_text(json.dumps(doc, indent=1))
-    say("keychain account dir", pid, kc_set(svc, obj))
+    kc_queue(svc, obj); say("keychain account dir queued", pid)
 def write_live(obj, account):
-    say("keychain live", kc_set("Claude Code-credentials", obj))
+    kc_queue("Claude Code-credentials", obj); say("keychain live queued")
     cj = HOME / ".claude.json"; d = json.loads(cj.read_text()) if cj.exists() else {}; d["oauthAccount"] = account; cj.write_text(json.dumps(d, indent=1))
 
 def install_wrapper():
@@ -169,6 +171,19 @@ def install_wrapper():
     for s in ("__default__",): usage(s, 8, 8)
     say("wrapper", subprocess.run([str(cur), "-p", "/usage"], capture_output=True, text=True).stdout.strip().splitlines()[:1])
 
+def seed_keychain():
+    """Write the queued fake logins from a terminal pane: it runs in the app's desktop session, where the login keychain
+    is unlocked (over ssh every write fails with 36). The job file holds fake values only and is deleted at once."""
+    KC_OUT.unlink(missing_ok=True); KC_IN.write_text(json.dumps(KC_JOBS)); os.chmod(KC_IN, 0o600)
+    r = ext("cli_open_agent", {"agent": "terminal", "name": "kc", "task": f"python3 {ROOT}/drill.py {ROOT} seedkc", "workspace_path": ws})
+    say("kc pane", json.dumps(r, ensure_ascii=False)[:200])
+    done = wait_for(lambda: KC_OUT.exists(), 90, 2); KC_IN.unlink(missing_ok=True)
+    ext("cli_close_agent", {"target": "wm/kc", "workspace_path": ws})
+    rcs = json.loads(KC_OUT.read_text()) if done else {}
+    say("keychain writes", rcs)
+    if not rcs or any(rcs.values()): raise SystemExit(f"setup failed: keychain writes {rcs or 'did not run'}")
+def seedkc():
+    jobs = json.loads(KC_IN.read_text()); KC_OUT.write_text(json.dumps({svc: kc_set(svc, v) for svc, v in jobs.items()}))
 def first_turns(names, off, limit=150):
     return wait_for(lambda: all(any(tok(n) in t for _, t in stub_reqs(off)) for n in names) and
                     all((status(n).get("last_activity") or {}).get("type") == "turn_complete" for n in names), limit, 5)
@@ -182,7 +197,7 @@ def do_setup():
         write_account_dir(ids[key], cred(), acct(f"drill-{key.lower()}@example.invalid", f"Drill {key}")); usage(ids[key], 8, 8)
     dst["accounts"] = ids; save(); say("accounts", ids)
     r = B().call("quota_failover.set_policy", mode="auto"); say("policy", json.dumps(r.get("payload"), ensure_ascii=False)[:200])
-    open_ws(ws); off = stub_off()
+    open_ws(ws); seed_keychain(); off = stub_off()
     for n in NAMES:
         r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws})
         say("open", n, json.dumps(r, ensure_ascii=False)[:200]); time.sleep(3)
@@ -217,6 +232,9 @@ def app_pids():
     out = subprocess.run(["pgrep", "-x", "Navide"], capture_output=True, text=True).stdout.split()
     return [int(p) for p in out]
 def quit_app():
+    # The "Quit?" confirmation is a native dialog ssh cannot click; turning it off for this quit stands in for the
+    # person pressing Quit on it.
+    say("quit confirm off", Cdp(app_windows()[0]).ev("(window.agentTeam.setQuitConfirm({enabled:false}), 'ok')"))
     v = json.loads(urllib.request.urlopen("http://127.0.0.1:9223/json/version", timeout=10).read())
     w = WS("127.0.0.1", 9223, v["webSocketDebuggerUrl"].split("9223", 1)[1]); w.send(json.dumps({"id": 1, "method": "Browser.close"}))
     gone = wait_for(lambda: not app_pids(), 40, 2)
@@ -234,7 +252,7 @@ def s3():
     say("app quit after", round(time.time() - t0, 1), "s"); subprocess.run(["open", "-a", "/Applications/Navide.app"])
     wait_for(cdp_up, 90, 2)
     if not wait_for(lambda: main_page(ws), 60, 3): open_ws(ws)
-    finish("s3", t0, watch(t0, {}), boff, note="結束 App 時 d1 正在跑 60 秒的回合")
+    finish("s3", t0, watch(t0, {}), boff, note="結束 App 時 d1 正在跑 60 秒的回合；結束確認框以關閉確認代替按下「結束」")
 
 def default_iface():
     out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True).stdout
@@ -324,8 +342,10 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "setup": do_setup, "s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6}
+PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6}
 order = ["setup", "s1", "s2", "s3", "s4", "s5", "s6"] if phase == "all" else [phase]
+# The host polls for drill-<phase>.done, so it is written however the run ends.
+import atexit; atexit.register(lambda: (ROOT / f"drill-{phase}.done").write_text(time.strftime("%H:%M:%S")))
 for p in order:
     say("== phase", p); PHASE = "drill-" + p
     try: PH[p]()
@@ -337,5 +357,4 @@ for p in order:
                 f.write(json.dumps({"scenario": p.upper(), "title": TITLES[p], "panes": [], "precondition": None, "status": DV.FAIL,
                                     "reason": f"演習腳本出錯 {type(e).__name__}: {str(e)[:200]}", "driver_error": True}, ensure_ascii=False) + "\n")
         RULES.unlink(missing_ok=True)
-(ROOT / f"drill-{phase}.done").write_text(time.strftime("%H:%M:%S"))
 print("drill fails", fails, flush=True); sys.exit(1 if fails else 0)
