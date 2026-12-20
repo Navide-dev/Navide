@@ -273,9 +273,14 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: with headroom) lets it; the usage poll's own report says "exact" (the reset
 #: time is the reading's). Detection, trust, ranking, the budget and the swap
 #: are unchanged.
+#: usage_service was updated deliberately in 0.2.59 (plan mcp_98adcf, C2,
+#: feat/login-expiry-notice-0259): a read of any CLI other than claude now also
+#: tells identity_notice (_tell_cli_login) — "expired" raises a sign-in notice
+#: naming the CLI and the account, "ok" clears it. Quota reads, snapshots, the
+#: cooldowns and the failover hand-off are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
+        "084a193cce58a3327716b0686d5557ba0d7b57d2accfd663246e9d93a65c79f6", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
         "6b9f1381b88dc6f2118c3160785a3365678a6916d7d86626627b0ee53a8edbfa", frozenset(),

@@ -148,6 +148,19 @@ describe('installIdentityNotices', () => {
     expect(open).toHaveBeenCalledWith('cli', expect.objectContaining({ key: 'cli:claude:p-1:expiry' }))
   })
 
+  it('names the CLI of an account whose sign-in lapsed, when the notice says which', () => {
+    const backend = fakeBackend()
+    const notify = fakeNotify()
+    const open = vi.fn()
+    const seen: Record<string, unknown>[] = []
+    installIdentityNotices(backend, notify, (key, params) => { seen.push(params ?? {}); return t(key, params) }, open)
+    backend.handlers.get('identity.notice')!({ key: 'cli:codex:p-1', kind: 'cli', status: 'needs-login', label: 'Work', cli: 'Codex CLI' })
+    expect(notify.toast).toHaveBeenCalledWith('identity.notice.cli-needs-login-named:Work', expect.objectContaining({ duration: 0, type: 'error' }))
+    expect(seen[0]).toMatchObject({ name: 'Work', cli: 'Codex CLI' })
+    notify.list[0].action!.run()
+    expect(open).toHaveBeenCalledWith('cli', expect.objectContaining({ key: 'cli:codex:p-1' }))
+  })
+
   it('replaces the toast when the same thing lapses differently', () => {
     const backend = fakeBackend()
     const notify = fakeNotify()
