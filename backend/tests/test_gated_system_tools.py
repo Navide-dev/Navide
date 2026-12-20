@@ -19,7 +19,7 @@ from typing import Any, Awaitable, Callable
 import pytest
 
 from agent_team_backend import (
-    agent_messaging, app, change_gate, change_gate_text, channels, executions_service, guard_fail_closed,
+    agent_account_changes, agent_messaging, app, change_gate, change_gate_text, channels, executions_service, guard_fail_closed,
     quota_failover, settings_bundle, share_links, user_commands, webhook_service, webhook_triggers,
 )
 from agent_team_backend.mcp_server import gated_system_tools as tools
@@ -93,6 +93,10 @@ BUNDLE = {"bundleVersion": 1, "scopes": {}}
 def env(gate, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     out: dict[str, Any] = dict(gate)
     ws = str(gate["ws"])
+    # The gate's own behaviour: with the user's decision (agents change the quota
+    # switch directly) off, cli_failover_set_policy goes through it like the
+    # others. The direct change: test_agent_account_changes.py.
+    monkeypatch.setattr(agent_account_changes, "DIRECT_APPLY", False)
     agent_messaging.register("p-3", "far", ws, agent_key="claude")
 
     # system scheduled jobs

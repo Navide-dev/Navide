@@ -619,6 +619,14 @@
   "share.revoke": [
    "thu hồi một liên kết chia sẻ",
    "thu hồi {n} liên kết chia sẻ"
+  ],
+  "account.api_key_spend_on": [
+   "cho phép tính phí vào khóa bên dưới",
+   "cho phép tính phí vào khóa bên dưới"
+  ],
+  "account.api_key_update": [
+   "đổi cài đặt của tài khoản khóa bên dưới",
+   "đổi cài đặt của tài khoản khóa bên dưới"
   ]
  },
  "_AREA_VERBS": {
@@ -857,7 +865,9 @@
   "workspace.unpin": "Đã bỏ ghim workspace gần đây",
   "workspace.remove": "Đã gỡ workspace khỏi danh sách gần đây",
   "share.create": "Đã tạo liên kết chia sẻ",
-  "share.revoke": "Đã thu hồi liên kết chia sẻ"
+  "share.revoke": "Đã thu hồi liên kết chia sẻ",
+  "account.api_key_spend_on": "Đã bật tính phí vào khóa",
+  "account.api_key_update": "Đã đổi cài đặt tài khoản khóa"
  },
  "_STRINGS": {
   "fallback": "Đã xong",
@@ -1108,7 +1118,12 @@
   "share_login": "Người mở phải đăng nhập",
   "share_no_login": "Không cần đăng nhập: ai có liên kết cũng mở được",
   "share_to_chat": "Liên kết cũng được gửi tới tin nhắn riêng gắn với pane này",
-  "share_outside": "Đây là một dự án khác: {v}"
+  "share_outside": "Đây là một dự án khác: {v}",
+  "auto_switch": "Tự động chuyển sang tài khoản này khi hết hạn mức: {v}",
+  "allow_agents": "Cho phép agent mở khung bằng khóa này: {v}",
+  "monthly_reminder": "Ghi chú ngân sách hằng tháng (USD): {v}",
+  "monthly_reminder_clear": "Xóa ghi chú ngân sách hằng tháng",
+  "billed_to_key": "Từ đó, mức dùng sẽ tính phí vào khóa này."
  },
  "_VALUES": {
   "mode": {
@@ -1174,6 +1189,14 @@
    "local-signed": "Tệp trên máy, đã được nhà phát hành ký; phiên bản này chưa được Navide xét duyệt",
    "local-unsigned": "Tệp trên máy, chưa được Navide xét duyệt, chưa ký",
    "developer-unpacked": "Thư mục trên máy"
+  },
+  "auto_switch": {
+   "True": "Bật",
+   "False": "Tắt"
+  },
+  "allow_agents": {
+   "True": "Bật",
+   "False": "Tắt"
   }
  },
  "_CAPS": {
@@ -1336,6 +1359,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "Tiếp tục các pane đang làm việc sau khi khởi động lại Navide",
    "agentTeam.resumeConcurrency": "Giới hạn tiếp tục cùng lúc",
    "agentTeam.quotaResetResume": "Tiếp tục khi hạn mức được khôi phục",
+   "agentTeam.loopFailoverResume": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
+   "agentTeam.accounts.followSwitch": "Kéo theo các pane đã ghim khi chuyển tài khoản Claude",
    "agentTeam.paneRescue.auto": "Tự động đưa pane bị dừng trở lại",
    "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở"
   },

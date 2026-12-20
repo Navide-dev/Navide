@@ -72,9 +72,16 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            # A site sign-in with a saved credential, and the
                            # computer's dialog asking for one: never in a group.
                            "plugin.web_credential_use", "plugin.web_credential_enter",
-                           "plugin.web_credential_use_high"})
+                           "plugin.web_credential_use_high",
+                           # Letting an API key account be billed (auto-switch
+                           # onto it, or agents opening panes on it): the card
+                           # goes to the user's own direct chat, never a group.
+                           "account.api_key_spend_on"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
-BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
+BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat",
+                               # An agent never turns on spending on a key by
+                               # itself, not even with the user's instruction.
+                               "account.api_key_spend_on"})
 #: Kinds that lower a protection under Guard's master switch, as switching
 #: Guard off does (settings_changes.NEVER_FROM_A_CHAT): an instruction that
 #: came from a chat app is refused, and their card is the main window's

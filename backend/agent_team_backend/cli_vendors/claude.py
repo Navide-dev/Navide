@@ -2063,7 +2063,18 @@ SPEC = VendorSpec(
     # weekly limit); the same detector the frontend spec's
     # ``quotaExhausted`` carries, so a cli-text report matches on both sides.
     quota_exhausted_patterns=(
-        r"hit your .{0,40}limit.{0,80}?resets\s+(?:[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s+\d{4})?\s+(?:at\s+)?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*\([^)]+\)",
+        # The last alternative: an API key account at its monthly spend cap,
+        # by the 429's error code or its message. It keeps failing until the
+        # cap lifts, so it is the key's quota running out. Only the CLI's own
+        # error line counts ("API Error: 429 {", the status optional as in the
+        # CLI's own matcher for that line, then the code or the message as a
+        # quoted JSON value in its body), never the words in prose or code.
+        # Claude Code 2.1.339 prints it as "API Error: Request rejected (429) ·
+        # <the API's message>", the final alternative.
+        r"hit your .{0,40}limit.{0,80}?resets\s+(?:[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s+\d{4})?\s+(?:at\s+)?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*\([^)]+\)"
+        r'|API Error:\s*(?:429\s*)?\{[^\n]{0,800}?(?:\\?"(?:type|error_code)\\?"\s*:\s*\\?"enforced_spend_limit_reached\\?"'
+        r'|\\?"message\\?"\s*:\s*\\?"You have reached your (?:specified )?API usage limits)'
+        r'|API Error:\s*Request rejected \(429\)\s*·\s*You have reached your (?:specified )?API usage limits',
     ),
     live_file=(".claude", ".credentials.json"),
     slot_file=".credentials.json",

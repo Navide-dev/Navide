@@ -162,7 +162,20 @@ export const SPEC = {
   // window ran out (loopPrompt.SESSION_LIMIT_RE parses it; the weekly banner
   // prefixes a date: "resets Nov 28 at 9pm (TZ)"). The clockless
   // "hit your limit" alone is prose until the account's reading agrees.
+  // An API key account that reached its monthly spend cap gets a 429 whose
+  // body names the code `enforced_spend_limit_reached` (message "You have
+  // reached your specified API usage limits"); it keeps failing until the cap
+  // lifts, so it is the key's quota running out, not a short rate limit. Only
+  // the CLI's own error line counts: "API Error: 429 {" (the CLI's own matcher
+  // for this line, `^API Error: (?:\d{3} )?\{"type":"error"…`, allows the
+  // status to be left out) and, within that body, the code or the message as
+  // a quoted JSON value, so the words in prose or code an agent prints are not
+  // a quota hit. Claude Code 2.1.339 itself prints the 429 as "API Error:
+  // Request rejected (429) · <the API's message>" (in -p text and in the
+  // json result alike), so that exact line is the last alternative. The
+  // CLI's friendly "You've hit your monthly spend limit …" lines belong to a
+  // subscription's usage credits, not to an API key.
   quotaExhausted: {
-    pattern: /hit your .{0,40}limit.{0,80}?resets\s+(?:[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s+\d{4})?\s+(?:at\s+)?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*\([^)]+\)/i,
+    pattern: /hit your .{0,40}limit.{0,80}?resets\s+(?:[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s+\d{4})?\s+(?:at\s+)?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*\([^)]+\)|API Error:\s*(?:429\s*)?\{[^\n]{0,800}?(?:\\?"(?:type|error_code)\\?"\s*:\s*\\?"enforced_spend_limit_reached\\?"|\\?"message\\?"\s*:\s*\\?"You have reached your (?:specified )?API usage limits)|API Error:\s*Request rejected \(429\)\s*·\s*You have reached your (?:specified )?API usage limits/i,
   },
 } as const satisfies AgentSpec

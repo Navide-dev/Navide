@@ -325,6 +325,22 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
     if old == new and type(old) is type(new):
         return {"ok": True, "status": "unchanged", "key": spec.key, "value": old}
     tier = reg.tier_for(spec, old, new)
+    from . import agent_account_changes as direct
+
+    if direct.direct_setting(spec.key):
+        # The user's decision (agent_account_changes.DIRECT_APPLY): written at once, recorded, told.
+        try:
+            row = await _apply(spec, old, new, tier=tier, actor=actor, reason=reason, status="applied",
+                               reverts=reverts)
+        except ValueError as err:
+            return _refusal("invalid-value", str(err))
+        await direct.record_and_notify(
+            direct.who(gate_actor or actor, user_instruction),
+            [direct.Change("setting", "", spec.key, spec.title, spec.key, old, new,
+                           "setting_on" if new else "setting_off", {"setting": spec.key})],
+            window=False)  # the window's own change notice, with undo, already shows it
+        return {"ok": True, "status": "applied", "key": spec.key, "previous": old, "value": new,
+                "change_id": row["id"]}
     if tier == "a":
         try:
             row = await _apply(spec, old, new, tier=tier, actor=actor, reason=reason, status="applied",

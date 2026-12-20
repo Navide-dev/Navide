@@ -181,12 +181,12 @@ def test_the_tool_is_registered_last() -> None:
                                 "group_chat_delete", "commander_create"]
     core_names = core_names[:-11]
     # after 0.2.57's changes the window already offers (ui_parity_tools.py),
-    assert core_names[-7:] == ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
-                               "workspace_set_display_name", "cli_reorder_pane",
+    assert core_names[-8:] == ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
+                               "cli_account_api_key_set", "workspace_set_display_name", "cli_reorder_pane",
                                "plugins_settings_set"]
     # after 0.2.58's change_request_status (change_tools.py).
-    assert core_names[-8] == "change_request_status"
-    core_names = core_names[:-8]
+    assert core_names[-9] == "change_request_status"
+    core_names = core_names[:-9]
     # 0.2.51's commander tools (commander_tools.py) are registered after these.
     assert core_names[-27:-24] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
     assert core_names[-24:-20] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]

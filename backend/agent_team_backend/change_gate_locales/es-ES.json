@@ -1081,6 +1081,20 @@
     "revocar {n} enlace compartido",
     "revocar {n} enlaces compartidos"
    ]
+  ],
+  "account.api_key_spend_on": [
+   "permitir que la clave de abajo genere cargos",
+   [
+    "permitir que la clave de abajo genere cargos",
+    "permitir que la clave de abajo genere cargos"
+   ]
+  ],
+  "account.api_key_update": [
+   "cambiar los ajustes de la cuenta de clave de abajo",
+   [
+    "cambiar los ajustes de la cuenta de clave de abajo",
+    "cambiar los ajustes de la cuenta de clave de abajo"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1319,7 +1333,9 @@
   "workspace.unpin": "Áreas de trabajo recientes ya no fijadas",
   "workspace.remove": "Áreas de trabajo quitadas de la lista de recientes",
   "share.create": "Enlaces compartidos creados",
-  "share.revoke": "Enlaces compartidos revocados"
+  "share.revoke": "Enlaces compartidos revocados",
+  "account.api_key_spend_on": "Cargos a una clave activados",
+  "account.api_key_update": "Ajustes de la cuenta de clave cambiados"
  },
  "_STRINGS": {
   "fallback": "Hecho",
@@ -1570,7 +1586,12 @@
   "share_login": "Para abrirlo hay que iniciar sesión",
   "share_no_login": "Sin inicio de sesión: cualquiera con el enlace puede abrirlo",
   "share_to_chat": "El enlace también se envía al chat directo vinculado a este panel",
-  "share_outside": "Este es otro proyecto: {v}"
+  "share_outside": "Este es otro proyecto: {v}",
+  "auto_switch": "Cambiar a esta cuenta automáticamente cuando se agote la cuota: {v}",
+  "allow_agents": "Permitir que los agentes abran paneles con esta clave: {v}",
+  "monthly_reminder": "Nota de presupuesto mensual (USD): {v}",
+  "monthly_reminder_clear": "Borrar la nota de presupuesto mensual",
+  "billed_to_key": "A partir de entonces, el uso se factura a esta clave."
  },
  "_VALUES": {
   "mode": {
@@ -1636,6 +1657,14 @@
    "local-signed": "Archivo local firmado por su editor; esta versión no la ha revisado Navide",
    "local-unsigned": "Archivo local sin firmar, no revisado por Navide",
    "developer-unpacked": "Carpeta local"
+  },
+  "auto_switch": {
+   "True": "Activado",
+   "False": "Desactivado"
+  },
+  "allow_agents": {
+   "True": "Activado",
+   "False": "Desactivado"
   }
  },
  "_CAPS": {
@@ -1798,6 +1827,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "Reanudar los paneles que estaban trabajando tras reiniciar Navide",
    "agentTeam.resumeConcurrency": "Límite de reanudaciones simultáneas",
    "agentTeam.quotaResetResume": "Continuar cuando se restablezca la cuota",
+   "agentTeam.loopFailoverResume": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
+   "agentTeam.accounts.followSwitch": "Mover los panes fijados al cambiar de cuenta de Claude",
    "agentTeam.paneRescue.auto": "Recuperar automáticamente los paneles detenidos",
    "channels.share_open_notify": "Avisos de apertura de enlaces compartidos"
   },

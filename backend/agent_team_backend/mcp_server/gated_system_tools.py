@@ -539,13 +539,14 @@ async def cli_failover_set_policy(mode: str, ctx: Context, user_instruction: str
     switch to; the default) or "auto" (switch automatically).
 
     Turning auto off withdraws automatic switches that have not moved
-    credentials yet. cli_failover_state shows the result. Returns {ok,
-    status: "executed", policy} or {ok: false, error, error_code}.
+    credentials yet. cli_failover_state shows the result. The change is
+    made at once, recorded, and the user is told in Navide and in their
+    direct chat. Returns {ok, status: "executed", policy} or {ok: false,
+    error, error_code}.
 
-    user_instruction: the receipt id of the user's instruction that asked
-    for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
-    asked to confirm in Navide and the answer is {ok: true, status:
-    "pending_confirmation", request_id}: follow it with change_request_status.
+    user_instruction: optional, the receipt id of the user's instruction
+    that asked for this ("local" for what the user last typed into this
+    pane); the record then says where the instruction came from.
     """
     from agent_team_backend import app, quota_failover
 
@@ -564,6 +565,17 @@ async def cli_failover_set_policy(mode: str, ctx: Context, user_instruction: str
             return {"ok": False, "error": err.message, "error_code": err.code}
         return {"ok": True, "policy": policy, "before": {"mode": before}, "after": {"mode": mode}}
 
+    from agent_team_backend import agent_account_changes as direct
+
+    if direct.DIRECT_APPLY:
+        def changes_of(out: dict[str, Any]) -> list[Any]:
+            if before == mode:
+                return []  # nothing changed: nothing to record or tell
+            # One policy for every CLI: the sentence names the account switch, not a CLI.
+            return [direct.Change("failover-policy", "", "policy", "", "mode", before, mode,
+                                  "failover_policy", {"mode": mode})]
+
+        return await direct.apply_directly(_actor(caller), user_instruction, apply_one, changes_of)
     return await _gated(caller, "failover.policy", f"Set the quota account switch to {mode}",
                         {"id": "policy", "label": mode}, "", user_instruction, apply_one)
 

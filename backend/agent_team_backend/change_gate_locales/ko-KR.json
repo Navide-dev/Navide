@@ -619,6 +619,14 @@
   "share.revoke": [
    "공유 링크 취소",
    "공유 링크 {n}개 취소"
+  ],
+  "account.api_key_spend_on": [
+   "아래 키로 요금 청구 시작",
+   "아래 키로 요금 청구 시작"
+  ],
+  "account.api_key_update": [
+   "아래 키 계정의 설정 변경",
+   "아래 키 계정의 설정 변경"
   ]
  },
  "_AREA_VERBS": {
@@ -857,7 +865,9 @@
   "workspace.unpin": "최근 작업 영역 고정을 해제했어요",
   "workspace.remove": "최근 목록에서 작업 영역을 제거했어요",
   "share.create": "공유 링크를 만들었어요",
-  "share.revoke": "공유 링크를 취소했어요"
+  "share.revoke": "공유 링크를 취소했어요",
+  "account.api_key_spend_on": "키 요금 청구를 켰어요",
+  "account.api_key_update": "키 계정 설정을 변경했어요"
  },
  "_STRINGS": {
   "fallback": "완료했어요",
@@ -1108,7 +1118,12 @@
   "share_login": "열려면 로그인해야 해요",
   "share_no_login": "로그인 없음: 링크를 가진 사람은 누구나 열 수 있어요",
   "share_to_chat": "이 pane에 연결된 1:1 채팅에도 링크를 보내요",
-  "share_outside": "다른 프로젝트예요: {v}"
+  "share_outside": "다른 프로젝트예요: {v}",
+  "auto_switch": "할당량이 소진되면 이 계정으로 자동 전환: {v}",
+  "allow_agents": "에이전트가 이 키로 패널을 열도록 허용: {v}",
+  "monthly_reminder": "월간 예산 메모(USD): {v}",
+  "monthly_reminder_clear": "월간 예산 메모 지우기",
+  "billed_to_key": "이후 사용량은 이 키로 청구됩니다."
  },
  "_VALUES": {
   "mode": {
@@ -1174,6 +1189,14 @@
    "local-signed": "로컬 파일, 게시자 서명 있음, 이 버전은 Navide 심사를 받지 않음",
    "local-unsigned": "로컬 파일, Navide 심사를 받지 않음, 서명 없음",
    "developer-unpacked": "로컬 폴더"
+  },
+  "auto_switch": {
+   "True": "켜짐",
+   "False": "꺼짐"
+  },
+  "allow_agents": {
+   "True": "켜짐",
+   "False": "꺼짐"
   }
  },
  "_CAPS": {
@@ -1336,6 +1359,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "Navide를 다시 시작한 뒤 작업 중이던 pane 재개",
    "agentTeam.resumeConcurrency": "동시 재개 한도",
    "agentTeam.quotaResetResume": "할당량이 회복되면 계속하기",
+   "agentTeam.loopFailoverResume": "할당량 소진 시 전환 직후 Loop 재개",
+   "agentTeam.accounts.followSwitch": "Claude 계정 전환 시 고정된 pane도 함께 이동",
    "agentTeam.paneRescue.auto": "멈춘 pane 자동 복구",
    "channels.share_open_notify": "공유 링크 열람 알림"
   },

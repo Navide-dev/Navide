@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app, change_gate_text, server_link, share_links, ws_handlers
+from agent_team_backend import agent_account_changes, app, change_gate_text, server_link, share_links, ws_handlers
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import ui_parity_tools as tools
 from agent_team_backend.plugins.builtin.navide_plans import plan_tools
@@ -101,7 +101,14 @@ async def test_account_rename_of_the_unnamed_default(gate, accounts) -> None:
         _check(_card(gate, lang), lang, "account.rename", default, clear)
 
 
-async def test_account_reorder(gate, accounts) -> None:
+@pytest.fixture
+def reorder_cards(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reorder card, which the user's decision (agents reorder directly,
+    agent_account_changes.DIRECT_APPLY) leaves for when that is turned off."""
+    monkeypatch.setattr(agent_account_changes, "DIRECT_APPLY", False)
+
+
+async def test_account_reorder(gate, accounts, reorder_cards) -> None:
     pid = accounts["profile"]["id"]
     _pending(await tools.cli_account_reorder(agent="claude", slot_ids=[pid, "__default__"], ctx=None), gate)
     for lang in LANGS:
@@ -384,7 +391,8 @@ def _signed_in(monkeypatch: pytest.MonkeyPatch, emails: dict[str, str]) -> None:
     monkeypatch.setattr(ws_handlers, "_profile_account_view", lambda: {"identities": {"claude": rows}})
 
 
-async def test_two_accounts_of_one_cli_with_the_same_name_show_their_emails(gate, accounts, monkeypatch) -> None:
+async def test_two_accounts_of_one_cli_with_the_same_name_show_their_emails(gate, accounts, monkeypatch,
+                                                                            reorder_cards) -> None:
     first = accounts["profile"]["id"]
     second = accounts["store"].create(agent_key="claude", name="Work")["id"]
     mail = {first: "ana" + "@" + "example.test", second: "bo" + "@" + "example.test"}
@@ -430,7 +438,8 @@ async def test_emails_that_mask_alike_fall_back_to_the_same_name_note(gate, acco
     assert _card(gate, "en").split("\n")[1] == "• Work (another has this name)"
 
 
-async def test_same_named_accounts_with_no_email_to_tell_them_apart(gate, accounts, monkeypatch) -> None:
+async def test_same_named_accounts_with_no_email_to_tell_them_apart(gate, accounts, monkeypatch,
+                                                                   reorder_cards) -> None:
     first = accounts["profile"]["id"]
     second = accounts["store"].create(agent_key="claude", name="Work")["id"]
     _signed_in(monkeypatch, {})

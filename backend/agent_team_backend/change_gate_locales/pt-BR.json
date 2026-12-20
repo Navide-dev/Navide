@@ -1081,6 +1081,20 @@
     "revogar {n} link de compartilhamento",
     "revogar {n} links de compartilhamento"
    ]
+  ],
+  "account.api_key_spend_on": [
+   "deixar a chave abaixo ser cobrada",
+   [
+    "deixar a chave abaixo ser cobrada",
+    "deixar a chave abaixo ser cobrada"
+   ]
+  ],
+  "account.api_key_update": [
+   "alterar as configurações da conta de chave abaixo",
+   [
+    "alterar as configurações da conta de chave abaixo",
+    "alterar as configurações da conta de chave abaixo"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1319,7 +1333,9 @@
   "workspace.unpin": "Espaços de trabalho recentes desafixados",
   "workspace.remove": "Espaços de trabalho removidos da lista de recentes",
   "share.create": "Links de compartilhamento criados",
-  "share.revoke": "Links de compartilhamento revogados"
+  "share.revoke": "Links de compartilhamento revogados",
+  "account.api_key_spend_on": "Cobrança em uma chave ativada",
+  "account.api_key_update": "Configurações da conta de chave alteradas"
  },
  "_STRINGS": {
   "fallback": "Concluído",
@@ -1570,7 +1586,12 @@
   "share_login": "É preciso entrar na conta para abrir",
   "share_no_login": "Sem login: qualquer pessoa com o link pode abrir",
   "share_to_chat": "O link também vai para a conversa direta vinculada a este painel",
-  "share_outside": "Este é outro projeto: {v}"
+  "share_outside": "Este é outro projeto: {v}",
+  "auto_switch": "Mudar para esta conta automaticamente quando a cota acabar: {v}",
+  "allow_agents": "Permitir que agentes abram painéis com esta chave: {v}",
+  "monthly_reminder": "Nota de orçamento mensal (USD): {v}",
+  "monthly_reminder_clear": "Limpar a nota de orçamento mensal",
+  "billed_to_key": "A partir daí, o uso é cobrado nesta chave."
  },
  "_VALUES": {
   "mode": {
@@ -1636,6 +1657,14 @@
    "local-signed": "Arquivo local, assinado pelo publicador; esta versão não foi revisada pelo Navide",
    "local-unsigned": "Arquivo local, não revisado pelo Navide, sem assinatura",
    "developer-unpacked": "Pasta local"
+  },
+  "auto_switch": {
+   "True": "Ligado",
+   "False": "Desligado"
+  },
+  "allow_agents": {
+   "True": "Ligado",
+   "False": "Desligado"
   }
  },
  "_CAPS": {
@@ -1798,6 +1827,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "Retomar painéis em andamento depois de reiniciar o Navide",
    "agentTeam.resumeConcurrency": "Limite de retomadas simultâneas",
    "agentTeam.quotaResetResume": "Continuar quando a cota voltar",
+   "agentTeam.loopFailoverResume": "Retomar um loop logo após a troca quando a cota acaba",
+   "agentTeam.accounts.followSwitch": "Levar os panes fixados junto ao trocar de conta do Claude",
    "agentTeam.paneRescue.auto": "Trazer de volta painéis parados automaticamente",
    "channels.share_open_notify": "Avisos de link de compartilhamento aberto"
   },

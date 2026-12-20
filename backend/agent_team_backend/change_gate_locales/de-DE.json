@@ -1081,6 +1081,20 @@
     "{n} Freigabelink widerrufen",
     "{n} Freigabelinks widerrufen"
    ]
+  ],
+  "account.api_key_spend_on": [
+   "den Schlüssel unten abrechnen lassen",
+   [
+    "den Schlüssel unten abrechnen lassen",
+    "den Schlüssel unten abrechnen lassen"
+   ]
+  ],
+  "account.api_key_update": [
+   "die Einstellungen des Schlüsselkontos unten ändern",
+   [
+    "die Einstellungen des Schlüsselkontos unten ändern",
+    "die Einstellungen des Schlüsselkontos unten ändern"
+   ]
   ]
  },
  "_AREA_VERBS": {
@@ -1319,7 +1333,9 @@
   "workspace.unpin": "Zuletzt verwendete Arbeitsbereiche gelöst",
   "workspace.remove": "Arbeitsbereiche aus „Zuletzt verwendet“ entfernt",
   "share.create": "Freigabelinks erstellt",
-  "share.revoke": "Freigabelinks widerrufen"
+  "share.revoke": "Freigabelinks widerrufen",
+  "account.api_key_spend_on": "Abrechnung über einen Schlüssel eingeschaltet",
+  "account.api_key_update": "Einstellungen des Schlüsselkontos geändert"
  },
  "_STRINGS": {
   "fallback": "Erledigt",
@@ -1570,7 +1586,12 @@
   "share_login": "Zum Öffnen ist eine Anmeldung nötig",
   "share_no_login": "Ohne Anmeldung: Wer den Link hat, kann ihn öffnen",
   "share_to_chat": "Der Link geht auch an den Direktchat, der mit diesem Bereich verbunden ist",
-  "share_outside": "Das ist ein anderes Projekt: {v}"
+  "share_outside": "Das ist ein anderes Projekt: {v}",
+  "auto_switch": "Bei aufgebrauchtem Kontingent automatisch zu diesem Konto wechseln: {v}",
+  "allow_agents": "Agenten dürfen mit diesem Schlüssel Bereiche öffnen: {v}",
+  "monthly_reminder": "Monatliche Budgetnotiz (USD): {v}",
+  "monthly_reminder_clear": "Monatliche Budgetnotiz löschen",
+  "billed_to_key": "Die Nutzung wird ab dann über diesen Schlüssel abgerechnet."
  },
  "_VALUES": {
   "mode": {
@@ -1636,6 +1657,14 @@
    "local-signed": "Lokale Datei, vom Herausgeber signiert; diese Version nicht von Navide geprüft",
    "local-unsigned": "Lokale Datei, nicht von Navide geprüft, nicht signiert",
    "developer-unpacked": "Lokaler Ordner"
+  },
+  "auto_switch": {
+   "True": "An",
+   "False": "Aus"
+  },
+  "allow_agents": {
+   "True": "An",
+   "False": "Aus"
   }
  },
  "_CAPS": {
@@ -1798,6 +1827,8 @@
    "agentTeam.resumeInterruptedOnLaunch": "Arbeitende Bereiche nach dem Neustart von Navide fortsetzen",
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
    "agentTeam.quotaResetResume": "Weitermachen, wenn das Kontingent zurück ist",
+   "agentTeam.loopFailoverResume": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",
+   "agentTeam.accounts.followSwitch": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
    "agentTeam.paneRescue.auto": "Angehaltene Bereiche automatisch zurückholen",
    "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks"
   },

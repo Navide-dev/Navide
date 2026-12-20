@@ -322,6 +322,7 @@ RESCUE_CORE_TOOLS = frozenset({"cli_rescue_scan", "cli_rescue_pane"})
 SET_CLI_CORE_TOOLS = frozenset({"cli_set_cli"})
 #: Changes the window already offers, through the change gate (0.2.58, ui_parity_tools.py), registered last.
 UI_PARITY_CORE_TOOLS = frozenset({"share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
+                                  "cli_account_api_key_set",
                                   "workspace_set_display_name", "cli_reorder_pane", "plugins_settings_set",
                                   "plan_set_pinned"})
 #: Trust actions on other machines, through the change gate (0.2.57, device_tools.py), registered last.

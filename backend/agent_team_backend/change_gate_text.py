@@ -308,6 +308,7 @@ _VERBS = {
         "share.extend": "已延長分享連結", "share.purge": "已撤銷分享連結",
         "share.create": "已建立分享連結", "share.revoke": "已撤銷分享連結",
         "account.rename": "已重新命名帳號", "account.reorder": "已調整帳號順序",
+        "account.api_key_spend_on": "已開啟金鑰帳號的計費使用", "account.api_key_update": "已修改金鑰帳號的設定",
         "workspace.rename": "已修改工作區名稱", "pane.reorder": "已移動分格",
         "plugin.setting": "已修改外掛設定", "plan.pin": "已變更計畫釘選",
         "plan.delete": "已將計畫移至垃圾桶", "plan.archive": "已變更計畫封存",
@@ -389,6 +390,7 @@ _VERBS = {
         "share.extend": "Extended share links", "share.purge": "Revoked share links",
         "share.create": "Created share links", "share.revoke": "Revoked share links",
         "account.rename": "Renamed accounts", "account.reorder": "Reordered accounts",
+        "account.api_key_spend_on": "Turned on billed use of a key", "account.api_key_update": "Changed key account settings",
         "workspace.rename": "Renamed workspace", "pane.reorder": "Moved pane",
         "plugin.setting": "Changed plugin settings", "plan.pin": "Changed plan pins",
         "plan.delete": "Moved plans to the Trash", "plan.archive": "Changed plan archiving",
@@ -1179,6 +1181,10 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                        "en": ("switch to", "the", "account below", "", "", "")},
     "account.reorder": {"zh-TW": ("調整", "", "{of}帳號順序", "", ""),
                         "en": ("reorder", "the", "{of}accounts", "", "", "")},
+    "account.api_key_spend_on": {"zh-TW": ("讓", "", "下面這把金鑰開始計費", "", ""),
+                                 "en": ("let", "the", "key below be billed", "", "", "")},
+    "account.api_key_update": {"zh-TW": ("修改", "", "下面這個金鑰帳號的設定", "", ""),
+                               "en": ("change", "the", "settings of the key account below", "", "", "")},
     "workspace.rename": {"zh-TW": ("修改", "個", "工作區的名稱", "", ""),
                          "en": ("rename", "the", "workspace", "workspaces", "", "")},
     "pane.reorder": {"zh-TW": ("移動", "個", "分格", "", ""), "en": ("move", "a", "pane", "panes", "", "")},
@@ -1849,7 +1855,10 @@ _FIELDS = {
               "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。",
               "promote_note": "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。",
               "share_days": "有效期限：{v} 天", "share_login": "開啟的人要先登入",
-              "share_no_login": "不用登入：拿到網址的人都能開啟", "share_to_chat": "也會把連結傳到這個分格綁定的私訊"},
+              "share_no_login": "不用登入：拿到網址的人都能開啟", "share_to_chat": "也會把連結傳到這個分格綁定的私訊",
+              "auto_switch": "額度用完時可自動切到這個帳號：{v}", "allow_agents": "允許 Agent 用這把金鑰開分格：{v}",
+              "monthly_reminder": "每月預算備註（USD）：{v}", "monthly_reminder_clear": "清除每月預算備註",
+              "billed_to_key": "之後的用量會計費到這把金鑰。"},
     "en": {"share_outside": "This is another project: {v}", "type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
            "command": "Command: {v}", "url": "URL: {v}", "env": "Environment variables: {v} (values hidden)",
            "headers": "Headers: {v} (values hidden)", "schedule": "Schedule: {v}", "location": "Location: {v}",
@@ -1886,7 +1895,11 @@ _FIELDS = {
                            "from the Marketplace.",
            "share_days": "Opens for: {v} days", "share_login": "Viewers must sign in to open it",
            "share_no_login": "No sign-in: anyone with the link can open it",
-           "share_to_chat": "The link is also sent to the direct chat bound to this pane"},
+           "share_to_chat": "The link is also sent to the direct chat bound to this pane",
+           "auto_switch": "Switch to this account automatically when quota runs out: {v}",
+           "allow_agents": "Let agents open panes with this key: {v}",
+           "monthly_reminder": "Monthly budget note (USD): {v}", "monthly_reminder_clear": "Clear the monthly budget note",
+           "billed_to_key": "Usage from then on is billed to this key."},
 }
 #: Fixed values a detail field can carry, in the window's words.
 _VALUES = {
@@ -1905,6 +1918,8 @@ _VALUES = {
                            "installTimeoutSeconds": "安裝逾時（秒）"},
         "update_settings": {"True": "開啟", "False": "關閉", "stable": "穩定版", "beta": "測試版"},
         "turn": {"True": "開啟", "False": "關閉"},
+        "auto_switch": {"True": "開啟", "False": "關閉"},
+        "allow_agents": {"True": "開啟", "False": "關閉"},
         "plugin_source": {"marketplace": "已審核", "prerelease": "預覽版（已審核）", "testplace": "測試版，沒有人工審核",
                           "local-signed": "本機檔案，發佈者已簽章，這個版本未經 Navide 審核", "local-unsigned": "本機檔案，未經 Navide 審核，未簽章",
                           "developer-unpacked": "本機資料夾"},
@@ -1928,6 +1943,8 @@ _VALUES = {
                            "installTimeoutSeconds": "Install timeout (seconds)"},
         "update_settings": {"True": "On", "False": "Off", "stable": "Stable", "beta": "Beta"},
         "turn": {"True": "On", "False": "Off"},
+        "auto_switch": {"True": "On", "False": "Off"},
+        "allow_agents": {"True": "On", "False": "Off"},
         "plugin_source": {"marketplace": "Reviewed", "prerelease": "Pre-release (reviewed)",
                           "testplace": "Test build, not reviewed by a person",
                           "local-signed": "Local file, signed by its publisher; this version not reviewed by Navide",
@@ -1940,7 +1957,7 @@ _LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.res
                  "testplace.join": "label", "app_update.settings": "label", "app_update.channel_beta": "label"}
 #: Kinds whose detail is read through _FIELDS (gated_admin_tools,
 #: gated_system_tools, plugin_admin_tools, window_admin_tools).
-_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.create", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "account.api_key_spend_on", "account.api_key_update", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.create", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
 #: What a masked value reads as (mcp_settings.REDACTED_SECRET).
 REDACTED = "***"
 

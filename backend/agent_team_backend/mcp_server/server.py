@@ -13637,6 +13637,8 @@ _FAILOVER_UNRECONCILED_FIELDS = (
 _FAILOVER_BUDGET_FIELDS = (
     "agentKey", "authScope", "used", "minGapSec", "nextAllowedAt",
 )
+#: The switching settings settings_set changes, passed on with their values.
+_FAILOVER_SETTINGS = ("agentTeam.loopFailoverResume", "agentTeam.accounts.followSwitch")
 
 
 @server.tool()
@@ -13656,11 +13658,22 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
     same key cli_whoami reports as agent_key. Left empty, every vendor comes
     back.
 
-    Returns {ok, policy, auditDegraded, capabilities, budget, unreconciled,
-    incidents, transactions, recentIncidents, recentTransactions}, plus
-    `agent` when a filter was applied.
+    Returns {ok, policy, settings, agentChanges, auditDegraded, capabilities, budget,
+    unreconciled, incidents, transactions, recentIncidents,
+    recentTransactions}, plus `agent` when a filter was applied.
       - `policy` is the user's setting: "off", "notify" (ask before switching)
         or "auto" (switch on its own, at most once every ten minutes).
+      - `settings` maps two switching settings to their value (null when it
+        could not be read); settings_set changes them:
+        "agentTeam.loopFailoverResume" (a looping pane continues right after
+        an automatic switch; needs policy "auto") and
+        "agentTeam.accounts.followSwitch" (a Claude account switch offers to
+        move the panes pinned to another account along).
+      - `agentChanges` lists the latest switching changes agents made on
+        their own (API key switches and budget note, the policy, the account
+        order, the two settings above), newest first: {at, source ("agent",
+        "external", or where the user's instruction came from), pane, kind,
+        agentKey, targetId, field, before, after}.
       - `auditDegraded` true means the switch record could not be written, and
         automatic switching is stopped until it can.
       - `capabilities` maps a vendor to how its account can be switched
@@ -13694,6 +13707,23 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
     if agent:
         result["agent"] = agent
     result["policy"] = state.get("policy")
+    from agent_team_backend import settings_registry
+
+    settings: dict[str, Any] = {}
+    for key in _FAILOVER_SETTINGS:
+        spec = settings_registry.lookup(key)
+        try:
+            settings[key] = await settings_registry.read(spec) if spec is not None else None
+        except Exception:  # noqa: BLE001 - a setting it cannot read is shown as unknown
+            settings[key] = None
+    result["settings"] = settings
+    from agent_team_backend import agent_account_changes
+
+    try:
+        changes = await asyncio.to_thread(agent_account_changes.recent_rows, 20)
+    except Exception:  # noqa: BLE001 - an unreadable record is shown as empty
+        changes = []
+    result["agentChanges"] = [row for row in changes if not agent or row["agentKey"] in (agent, "")]
     result["auditDegraded"] = state.get("auditDegraded")
     result["capabilities"] = {
         key: cap for key, cap in (state.get("capabilities") or {}).items()
@@ -13720,18 +13750,23 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
 _ACCOUNT_FIELDS = ("id", "agentKey", "name", "scope", "createdAt")
 # Says which kind an account is, so an agent can tell a key that costs money.
 _ACCOUNT_FIELDS = (*_ACCOUNT_FIELDS, "authKind", "allowAgents")
+# And, for a key, the switches and budget note its page shows (read-only).
+_ACCOUNT_FIELDS = (*_ACCOUNT_FIELDS, "autoSwitch", "monthlyReminderUsd")
 #: authKind of an account signed in with a login (the store leaves it unset).
 _LOGIN_AUTH_KIND = "login"
 
 
 def _account_kind(row: dict[str, Any]) -> dict[str, Any]:
     """authKind for every account ("login" or "api-key") and, for an API key,
-    allowAgents: whether the user lets agents open panes on it."""
+    allowAgents: whether the user lets agents open panes on it; autoSwitch:
+    whether automatic switching may move onto it; monthlyReminderUsd: its
+    monthly budget note (null when none)."""
     from agent_team_backend import api_key_accounts
 
     if not api_key_accounts.is_api_key(row):
         return {"authKind": _LOGIN_AUTH_KIND}
-    return {"authKind": row["authKind"], "allowAgents": api_key_accounts.agents_may_use(row)}
+    return {"authKind": row["authKind"], "allowAgents": api_key_accounts.agents_may_use(row),
+            "autoSwitch": row.get("autoSwitch") is True, "monthlyReminderUsd": row.get("monthlyReminderUsd")}
 
 
 #: The built-in Default row's id (cli_profiles' DEFAULT_SLOT_ID).
@@ -13762,13 +13797,17 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
     paneCounts}, plus `agent` when a filter was applied and `panes` when
     include_panes is true.
       - `accounts` is every account row the user added: {id, agentKey, name,
-        email?, scope?, createdAt, authKind, allowAgents?}. `scope` is the
+        email?, scope?, createdAt, authKind, allowAgents?, autoSwitch?,
+        monthlyReminderUsd?}. `scope` is the
         provider an account of a multi-provider CLI is bound to. `email` is
         the email the account is signed in with, when it can be read without
         touching a credential (claude only) — so an "Account N" row still says
         whose it is. `authKind` is "login" or "api-key" (billed per use); an
         API key row's `allowAgents` says whether the user lets agents open
-        panes on it (cli_open_agent `account`, cli_account_switch).
+        panes on it (cli_open_agent `account`, cli_account_switch),
+        `autoSwitch` whether automatic switching may move onto it, and
+        `monthlyReminderUsd` its monthly budget note in USD (a note, never a
+        cap; null when none). cli_account_api_key_set changes them.
       - `defaultEmails` maps a vendor to the email its Default row is signed
         in with, under the same rule.
       - `active` maps a vendor to the account its CLI runs on now:
