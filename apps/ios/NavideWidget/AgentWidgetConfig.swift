@@ -24,7 +24,12 @@ struct AgentWidgetQuery: EntityQuery {
     }
 
     func entities(for identifiers: [String]) async throws -> [AgentWidgetEntity] {
-        held().filter { identifiers.contains($0.id) }
+        // A widget placed earlier and now signed by a computer not paired keeps its place (it is not
+        // offered for picking, see suggestedEntities).
+        let held = held(), heldIds = Set(held.map(\.id))
+        let waiting = AgentWidgetStore().unknownComputerWidgets().keys.filter { !heldIds.contains($0) }.sorted()
+            .map { AgentWidgetEntity(id: $0, title: WL("agent_unknownComputerTitle")) }
+        return (held + waiting).filter { identifiers.contains($0.id) }
     }
 
     func suggestedEntities() async throws -> [AgentWidgetEntity] { held() }
@@ -42,6 +47,7 @@ struct AgentEntry: TimelineEntry {
     let data: WJSON
     var resync = false
     var anotherComputer = false
+    var unknownComputer = false
 }
 
 struct AgentProvider: AppIntentTimelineProvider {
@@ -62,6 +68,14 @@ struct AgentProvider: AppIntentTimelineProvider {
         // Every computer this phone paired with left the account: its widgets were dropped, so each one
         // says what to do instead of sitting empty.
         if store.needsAnotherComputer() { return [AgentEntry(date: .now, parse: nil, data: .object([:]), anotherComputer: true)] }
+        // Signed by a computer this phone has not paired with (so not held here): it asks to be
+        // paired instead, until the resync notice (which comes first) is due.
+        if let id = configuration.widget?.id, store.unknownComputerWidgets()[id] != nil {
+            let pair = AgentEntry(date: .now, parse: nil, data: .object([:]), unknownComputer: true)
+            guard let from = store.resyncFrom() else { return [pair] }
+            let resync = AgentEntry(date: max(from, .now), parse: nil, data: .object([:]), resync: true)
+            return from <= .now ? [resync] : [pair, resync]
+        }
         guard let id = configuration.widget?.id, let parse = store.load(id) else {
             return [AgentEntry(date: .now, parse: nil, data: .object([:]))]
         }
@@ -96,12 +110,13 @@ private struct AgentFamilyReader: View {
 
     var body: some View {
         AgentWidgetView(parse: entry.parse, size: agentWidgetSize(family), data: entry.data, resync: entry.resync,
-                        anotherComputer: entry.anotherComputer)
+                        anotherComputer: entry.anotherComputer, unknownComputer: entry.unknownComputer)
             .widgetURL(route)
             .containerBackground(.fill.tertiary, for: .widget)
     }
 
     private var route: URL? {
+        if entry.unknownComputer { return WidgetLink.pairAnother }
         if case .widget(let w) = entry.parse { return w.route }
         return nil
     }

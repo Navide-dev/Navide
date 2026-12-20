@@ -80,6 +80,30 @@ func agentWidgetsRoom(_ quota: AgentWidgetQuota?, needsAnotherComputer: Bool) ->
     needsAnotherComputer ? nil : quota
 }
 
+/// The computers whose widgets wait for them to be paired, one card each; none while every
+/// computer this phone paired with is gone (that card already says to pair another).
+func agentWidgetsUnpairedComputers(_ store: AgentWidgetStore) -> [String] {
+    store.needsAnotherComputer() ? [] : store.unknownComputers()
+}
+
+/// The last row of the agent widgets list (the Space card).
+private let agentWidgetsEnd = "agentWidgets.end"
+
+#if DEBUG
+/// Debug only (`-NavideScrolledToBottom YES`): the list opens scrolled to its end, for screenshots.
+private struct DebugScrollToEnd: ViewModifier {
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.task {
+                guard LaunchOptions.scrolledToBottom else { return }
+                try? await Task.sleep(for: .seconds(1))
+                proxy.scrollTo(agentWidgetsEnd, anchor: .bottom)
+            }
+        }
+    }
+}
+#endif
+
 /// Settings → Agent widgets: every widget agents made, by title, removable.
 struct AgentWidgetsView: View {
     @Environment(AppModel.self) private var model
@@ -150,7 +174,8 @@ struct AgentWidgetsView: View {
             }
             Section {
                 // The card above already says why there are none.
-                if held.isEmpty, !AgentWidgetStore().needsAnotherComputer(), model.widgetStatus != .noKeyFromAccount {
+                if held.isEmpty, !AgentWidgetStore().needsAnotherComputer(), model.widgetStatus != .noKeyFromAccount,
+                   agentWidgetsUnpairedComputers(AgentWidgetStore()).isEmpty {
                     Text(L("agentWidgets_empty")).foregroundStyle(.secondary)
                 }
                 ForEach(held) { w in
@@ -180,6 +205,22 @@ struct AgentWidgetsView: View {
                     Text(L("agentWidgets_footer"))
                 }
             }
+            // One card for each computer whose widgets wait for it to be paired.
+            ForEach(agentWidgetsUnpairedComputers(AgentWidgetStore()), id: \.self) { _ in
+                Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(NavideColor.attention)
+                        Text(L("agentWidgets_unknownComputer")).font(.headline).multilineTextAlignment(.center)
+                        Button { pairAnother() } label: { Text(L("agentWidgets_anotherComputer_pair")).frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .tint(NavideColor.accent)
+                            .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+            }
             if let q = agentWidgetsRoom(model.widgetQuota, needsAnotherComputer: AgentWidgetStore().needsAnotherComputer()), q.known {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
@@ -190,12 +231,16 @@ struct AgentWidgetsView: View {
                                 Double(q.storagePercent) / 100, full: q.storageFull)
                     }
                     .padding(.vertical, 6)
+                    .id(agentWidgetsEnd)
                 } footer: {
                     Text(L("agentWidgets_footer"))
                 }
             }
             }
         }
+        #if DEBUG
+        .modifier(DebugScrollToEnd())
+        #endif
         .navigationTitle(L("settings_local_agent_widgets"))
         .onAppear { held = HeldAgentWidget.all() }
         .onChange(of: cloud.signedIn) { _, _ in held = HeldAgentWidget.all() }

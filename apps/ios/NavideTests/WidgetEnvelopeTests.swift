@@ -540,6 +540,79 @@ final class WidgetEnvelopeTests: XCTestCase {
         _ = s.handle(["type": "mobile.widgets", "cursor": 2, "envelopes": [other.envelope(id: "build-status", kind: "def", rev: 2, body: try fixture("build-status"))]])
         XCTAssertEqual(held(s), ["build-status"])
         XCTAssertEqual(s.store.meta("build-status")?.by, "dev-2")
+        // Opened under a signer the phone trusts, it no longer asks to be paired.
+        XCTAssertTrue(s.store.unknownComputerWidgets().isEmpty)
+    }
+
+    func testAWidgetFromAComputerNotPairedIsKeptByIdAcrossLaunches() throws {
+        let s = sync(key: heldKey)
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status"), by: "dev-9"),
+            computer.envelope(id: "deploys", kind: "def", rev: 2, body: try fixture("build-status"), by: "dev-9"),
+        ]])
+        XCTAssertTrue(held(s).isEmpty)
+        XCTAssertEqual(s.store.unknownComputerWidgets(), ["build-status": "dev-9", "deploys": "dev-9"])
+        XCTAssertEqual(sync(key: heldKey).unknownComputers, ["dev-9"])
+    }
+
+    func testARemovalOfThatWidgetEndsItsRecord() throws {
+        let s = sync(key: heldKey)
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status"), by: "dev-9"),
+            computer.envelope(id: "deploys", kind: "def", rev: 2, body: try fixture("build-status"), by: "dev-9"),
+        ]])
+        _ = s.handle(["type": "mobile.widgets", "cursor": 3, "envelopes": [
+            computer.envelope(id: "build-status", kind: "removed", rev: 3, body: "{}", by: "dev-9"),
+        ]])
+        XCTAssertEqual(s.store.unknownComputerWidgets(), ["deploys": "dev-9"])
+    }
+
+    func testAComputerNotPairedNeverPutsThePromptOverAVerifiedWidget() throws {
+        let s = sync(key: heldKey)
+        let body = try fixture("build-status")
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [computer.envelope(id: "build-status", kind: "def", rev: 1, body: body)]])
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 2, body: body, by: "dev-9"),
+            // A removal from it adds nothing.
+            computer.envelope(id: "deploys", kind: "removed", rev: 3, body: "{}", by: "dev-9"),
+        ]])
+        XCTAssertTrue(s.store.unknownComputerWidgets().isEmpty)
+        XCTAssertEqual(held(s), ["build-status"])
+    }
+
+    func testAtMostTheAccountsWidgetLimitWaitsForAComputer() throws {
+        let s = sync(key: heldKey)
+        let body = try fixture("build-status"), limit = AgentWidgetLimits.unknownComputerWidgets
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": (0...limit).map {
+            computer.envelope(id: "w\($0)", kind: "def", rev: Int64($0 + 1), body: body, by: "dev-9")
+        }])
+        XCTAssertEqual(s.store.unknownComputerWidgets().count, limit)
+        XCTAssertNil(s.store.unknownComputerWidgets()["w\(limit)"])
+        // One already kept follows the computer that signed it last.
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "envelopes": [computer.envelope(id: "w0", kind: "def", rev: 100, body: body, by: "dev-8")]])
+        XCTAssertEqual(s.store.unknownComputerWidgets()["w0"], "dev-8")
+    }
+
+    func testNeedingAnotherComputerEndsEveryRecord() throws {
+        let s = sync(key: heldKey)
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status"), by: "dev-9")]])
+        s.enterNeedsAnotherComputer()
+        XCTAssertTrue(s.store.unknownComputerWidgets().isEmpty)
+    }
+
+    func testPairingThatComputerEndsAllItsRecords() throws {
+        let s = sync(key: heldKey)
+        _ = s.handle(["type": "mobile.widgets", "cursor": 3, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status"), by: "dev-9"),
+            computer.envelope(id: "deploys", kind: "def", rev: 2, body: try fixture("build-status"), by: "dev-9"),
+            computer.envelope(id: "backups", kind: "def", rev: 3, body: try fixture("build-status"), by: "dev-8"),
+        ]])
+        let paired = sync(key: heldKey, desktops: [computer.desktop, PairedDesktop(deviceId: "dev-9", deviceName: "Mini", signingKey: computer.signingKey)])
+        _ = paired.start()
+        XCTAssertEqual(paired.store.unknownComputerWidgets(), ["backups": "dev-8"])
+        _ = sync(key: heldKey, desktops: [computer.desktop, PairedDesktop(deviceId: "dev-8", deviceName: "Air", signingKey: computer.signingKey)]).resetSync()
+        XCTAssertTrue(paired.store.unknownComputerWidgets().isEmpty)
     }
 
     func testOnlyAPinnedComputerSetsTheAccountSigningKey() throws {

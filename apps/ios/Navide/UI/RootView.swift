@@ -139,7 +139,10 @@ private struct PairedView: View {
             // A widget was tapped: open its pane, its own page, the notifications, or the overview.
             guard let url else { return }
             model.openLink = nil
-            if url.host == "widget", let id = url.pathComponents.dropFirst().first {
+            if url == WidgetLink.pairAnother {
+                tab = .settings
+                settingsPath = [.pairAnother]
+            } else if url.host == "widget", let id = url.pathComponents.dropFirst().first {
                 tab = .settings
                 settingsPath = [.agentWidgets, .agentWidget(id)]
             } else if url.host == "notifications" {

@@ -68,6 +68,9 @@ enum WidgetLink {
 
     static var home: URL { URL(string: "\(scheme)://panes")! }
 
+    /// Opens pairing another computer.
+    static var pairAnother: URL { URL(string: "\(scheme)://pair-another")! }
+
     /// The paneKey a widget link opens, or nil for anything else.
     static func paneKey(from url: URL) -> String? {
         guard url.scheme == scheme, url.host == "pane" else { return nil }

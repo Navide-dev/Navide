@@ -42,7 +42,9 @@ struct AgentWidgetPreview: View {
     private func face(_ parse: AgentWidgetParse, _ size: AgentWidgetSize, _ data: WJSON) -> some View {
         let (w, h): (CGFloat, CGFloat) = size == .small ? (170, 170) : size == .medium ? (364, 170) : (172, 76)
         let lock = size == .lockRect
-        return AgentWidgetView(parse: parse, size: size, data: data, anotherComputer: AgentWidgetStore().needsAnotherComputer())
+        let id: String? = { switch parse { case .widget(let w): return w.id; case .needsUpdate(let id, _): return id; case .invalid: return nil } }()
+        return AgentWidgetView(parse: parse, size: size, data: data, anotherComputer: AgentWidgetStore().needsAnotherComputer(),
+                               unknownComputer: id.map { AgentWidgetStore().unknownComputerWidgets()[$0] != nil } ?? false)
             .padding(lock ? 4 : 16)
             .frame(width: w, height: h)
             .background(lock ? AnyShapeStyle(Color.black.opacity(0.08)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
