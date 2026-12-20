@@ -32,7 +32,15 @@ npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plu
 ```
 
 In a `--template vue` project, run `npm install $R/navide-plugin-contracts-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz`
-before `npm install`, so `package.json` names the tarballs. The default
+before `npm install`, so `package.json` names the tarballs. Every
+`@navide/plugin-*` dependency must be its release tarball address, never a
+version range: a range or a bare package name makes npm look the name up on
+the npm registry, where someone else may own it. List
+`@navide/plugin-contracts` next to `@navide/plugin-sdk` (and both next to
+`@navide/plugin-ui`), because npm installs a missing peer from the registry.
+Before the first install, compare the tarballs' SHA-256
+(`shasum -a 256 <file>`; Windows: `certutil -hashfile <file> SHA256`) with the
+sums in `docs/en-US/build-for-navide.md`. The default
 template's `package.json` already names them: `npm install` in its folder
 installs the CLI, then `npm run check` (validate and scan) and
 `npm run package` run there, and `npx navide-plugin …` works inside that

@@ -42,7 +42,8 @@ npx navide-plugin
 
 Before a project exists, run the CLI straight from the release:
 `npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz navide-plugin init …`
-(see [Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin)).
+(see [Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin),
+which also lists the tarballs' SHA-256 sums to check before the first install).
 The packages keep one shared 1.x version with a
 [twelve-month compatibility commitment](plugin-development-v2.md#compatibility-commitment-1x);
 a new version is a new `plugin-packages-<version>` release. To try an
