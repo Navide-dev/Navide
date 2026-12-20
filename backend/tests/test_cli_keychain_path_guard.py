@@ -50,7 +50,9 @@ PINNED = {
     # module is excluded from release builds). Dropping that branch and putting
     # `_is_macos` back for `_app_secrets_in_keychain` gives the old fingerprints
     # exactly, so every other run takes the unchanged Keychain/file paths; no
-    # CLI credential function changed.
+    # CLI credential function changed. The user approved this re-pin on
+    # 2026-12-21 02:32 (Q24=a) after the review found the files stay 0600 in a
+    # 0700 dir under the OS temp dir, outside the repo, and never in a release.
     "CredentialVault.app_secret_path": "4361c049d3bd217abf8ab6a5dfff03c1e8479d9b7e1ca5befeb6c89d802bd995",
     "CredentialVault.app_secret_service": "010a5bb31525a00691deb93dd60d4e33323a87278fb026528b2adaef0e20058e",
     "CredentialVault.read_app_secret": "ca0b83f4829dd9a4ec4ccbcf8f8dd3deaf9993acf49e421499b62fcb47420ab0",
