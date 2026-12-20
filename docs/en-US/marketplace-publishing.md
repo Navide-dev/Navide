@@ -2,7 +2,7 @@
 
 This guide takes a plugin from an empty directory to a listing on the Navide
 Marketplace (`https://marketplace.navide.dev`; the developer console is
-`https://developers.navide.dev`, and the API the App and the CLI talk to stays
+`https://cloud.navide.dev`, and the API the App and the CLI talk to stays
 at `https://server.navide.dev/registry`). Every step uses one tool,
 the `navide-plugin` CLI from `@navide/plugin-sdk`.
 
@@ -355,7 +355,7 @@ deadline and warns in the last seven days.
 
 ### Sign in and claim a namespace
 
-1. Open <https://developers.navide.dev/publish> and sign in with your
+1. Open <https://cloud.navide.dev/publish> and sign in with your
    Navide account, and make sure your developer qualification is approved
    (above).
 2. Open **Claim a namespace** (`/publisher/claim`), check a name and claim it.
@@ -432,7 +432,7 @@ there and pass it as `NAVIDE_PLUGIN_TOKEN` instead of logging in.
 Commands that talk to a Registry use `--registry`, then
 `$NAVIDE_REGISTRY_URL`, then `https://server.navide.dev/registry`. For that
 Official Registry, `login` opens its sign-in page on
-`https://developers.navide.dev`; any other Registry serves its own. `login` and
+`https://cloud.navide.dev`; any other Registry serves its own. `login` and
 `publish` send your token, so they refuse a plain `http://` Registry unless it
 is on loopback (`127.0.0.1`, `localhost`, `[::1]`); `--insecure-http`
 overrides that for a local development host and prints a warning.

@@ -13,6 +13,8 @@ export interface DiskLowNotice {
   key: string
   title: string
   message: string
+  /** Names the toast to the error ledger: the chat already has disk_monitor's own notice. */
+  report: { key: string }
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -31,5 +33,5 @@ export function diskLowNotice(raw: unknown): DiskLowNotice | null {
     .filter((f): f is Record<string, unknown> => !!f && typeof f.name === 'string' && num(f.grew) !== null)
     .map((f) => `• ${f.name as string} +${formatBytes(num(f.grew))}`)
   if (folders.length) message += '\n' + t('resource.disk-low-growth', { folders: folders.join('\n') })
-  return { key: `disk-low:${path}`, title: t('resource.disk-low-title'), message }
+  return { key: `disk-low:${path}`, title: t('resource.disk-low-title'), message, report: { key: 'resource.disk-low-title' } }
 }

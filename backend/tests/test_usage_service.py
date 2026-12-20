@@ -1250,7 +1250,9 @@ async def test_poll_once_waits_the_cli_read_interval_after_agy_usage(tmp_path, m
     before = time.monotonic()
     payload = await svc.poll_once(tmp_path)
     assert "costlyRead" not in payload["providers"]["antigravity"]
-    assert svc._blocked_until["antigravity"] - before >= us.CLI_USAGE_READ_INTERVAL
+    # Compared as the code computes it (now + interval): on Windows both clock
+    # reads can share one tick, and (t + 1800) - t is not exactly 1800 in floats.
+    assert svc._blocked_until["antigravity"] >= before + us.CLI_USAGE_READ_INTERVAL
     await svc.poll_once(tmp_path)
     assert calls["antigravity"] == 1
     svc.request_refresh("antigravity")

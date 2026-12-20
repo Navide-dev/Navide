@@ -9719,7 +9719,7 @@ async def cli_reclaim_agent(target: PaneAddress, ctx: Context, pane_id: str = ""
         "reason": str(refused.get("reason") or "unknown"),
         "error": str(refused.get("detail") or "the window did not reclaim this pane"),
         "error_code": "reclaim-refused",
-        **(_stuck_pane_hint(pane) if refused.get("reason") == "preparing" else {}),
+        **(_stuck_pane_hint(pane) if refused.get("reason") in ("ended", "preparing") else {}),
         # not-idle only: whether the pane is busy or its finished turn's output
         # is still arriving, and whether that output was only the CLI's working
         # spinner (the CLI is in a turn, a hook or a background task).

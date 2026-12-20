@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { isTurnInFlight } from '../../lib/agentMessaging'
-import { isToolResultHook } from '../../lib/cliAwaitingInput'
+import { isTurnInFlight, quietTurnInFlight } from '../../lib/agentMessaging'
+import { isInformationalNotice, isToolResultHook } from '../../lib/cliAwaitingInput'
 
 // Claude fires Notification(idle_prompt) about a minute after EVERY finished
 // turn. It arrives as an agent_active, but it says the pane is WAITING. Letting
@@ -26,7 +26,7 @@ function agentActiveBranch(): string {
 function idleGuardBlock(): string {
   const body = agentActiveBranch()
   // `!replayed`: history a relaunch replayed is not activity either (relaunchReplay.test.ts).
-  const work = "const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)"
+  const work = "const work = !replayed && ev.notification_type !== 'idle_prompt'\n      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)"
   const at = body.indexOf(work)
   expect(at).toBeGreaterThan(-1)
   // The guard is the next line: from the rule to the end of what it gates.
@@ -69,7 +69,8 @@ describe('idle_prompt does not count as activity', () => {
 describe('a late tool result does not count as activity', () => {
   // The same stamping rule the guard above applies to the shared clock.
   function stamps(ev: { detail?: string; notification_type?: string }): boolean {
-    return ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)
+    return ev.notification_type !== 'idle_prompt'
+      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)
   }
 
   it('leaves isTurnInFlight false when a Post event arrives after turn_complete', () => {
@@ -92,5 +93,40 @@ describe('a late tool result does not count as activity', () => {
     expect(appSource).toContain(
       'if (!isToolResultHook(ev.detail)) sysNotify.markActive(ev.pane_id)'
     )
+  })
+})
+
+// 12-17: a Notification that asks the user nothing (push_notification,
+// agent_completed, an unknown type) landed 0.23 s after Stop. Stamped as work it
+// held the finished pane mid-turn until QUIET_TURN_STALE_MS, and every reclaim
+// in those 30 minutes was refused as "mid-turn".
+describe('a Notification that asks nothing does not count as activity', () => {
+  function stamps(ev: { detail?: string; notification_type?: string }): boolean {
+    return ev.notification_type !== 'idle_prompt'
+      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)
+  }
+
+  it('leaves the turn ended for the reclaim guard when one arrives after turn_complete', () => {
+    const lastTurnEndAt = 2_000
+    for (const type of ['push_notification', 'agent_completed', 'auth_success', 'elicitation_complete', '', undefined]) {
+      const lastActiveAt = stamps({ detail: 'hook:notification', notification_type: type }) ? 2_230 : 1_900
+      // 1700 s later, as on the pane of 12-17: not mid-turn, so it can be reclaimed.
+      const now = 2_230 + 1_700_000
+      expect(quietTurnInFlight({ trustsTurnEnd: true, lastActiveAt, lastTurnEndAt, now }), String(type)).toBe(false)
+      expect(isTurnInFlight(lastActiveAt, lastTurnEndAt, 2_230), String(type)).toBe(false)
+    }
+  })
+
+  it('still counts a Notification that waits on the user, and real work', () => {
+    for (const type of ['permission_prompt', 'worker_permission_prompt', 'elicitation_dialog', 'agent_needs_input']) {
+      expect(stamps({ detail: 'hook:notification', notification_type: type }), type).toBe(true)
+    }
+    expect(stamps({ detail: 'hook:pre_tool_use' })).toBe(true)
+    expect(stamps({ detail: 'hook:stop-blocked' })).toBe(true)
+    expect(stamps({ detail: 'assistant' })).toBe(true)
+  })
+
+  it('is the guard that stamps the clocks', () => {
+    expect(idleGuardBlock()).toContain('!isInformationalNotice(ev.detail, ev.notification_type)')
   })
 })

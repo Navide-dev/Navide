@@ -925,6 +925,7 @@
         "title": "Cambiar de modelo",
         "wait": "Espera a que termine este turno para cambiar",
         "used": "Modelos usados en este espacio de trabajo",
+        "available": "Modelos disponibles",
         "none": "Aún no se ha usado ningún modelo",
         "other": "Otro nombre de modelo y pulsa Enter",
         "effort": "Esfuerzo",
@@ -7268,10 +7269,10 @@
         "title": "Organizaciones con las que emparejar",
         "intro": "Tu organización {org} está vinculada con las organizaciones de abajo. Solo se muestran las máquinas que sus miembros eligieron compartir. El emparejamiento sigue usando la comparación de seis dígitos y termina solo cuando ambos lados pulsan «Coinciden».",
         "intro-generic": "Tu organización está vinculada con las organizaciones de abajo. Solo se muestran las máquinas que sus miembros eligieron compartir. El emparejamiento sigue usando la comparación de seis dígitos y termina solo cuando ambos lados pulsan «Coinciden».",
-        "manage": "Gestionar en teams.navide.dev",
+        "manage": "Gestionar en {site}",
         "manage-failed": "No se pudo abrir el sitio de la organización: {reason}",
         "not-joined": "Aún no perteneces a ninguna organización. Cuando te unas o crees una, aquí aparecerán las máquinas que compartan las organizaciones vinculadas.",
-        "not-exposed": "Aún no perteneces a una organización, o esta máquina no se comparte con ninguna. Puedes verlo y configurarlo en teams.navide.dev.",
+        "not-exposed": "Aún no perteneces a una organización, o esta máquina no se comparte con ninguna. Puedes verlo y configurarlo en {site}.",
         "machines": "{count} máquinas compartidas",
         "linked": "Vinculada",
         "owner": "Propietario {name}",
@@ -7284,8 +7285,8 @@
         "reason-org-deleted": "Organización eliminada",
         "reason-lapsed": "Vínculo de organización caducado",
         "revoked-on": "{when} {reason}",
-        "revoked-body": "Los emparejamientos con todas las máquinas de esta organización volvieron a «no aprobado» y sus mensajes ya no se entregan. El historial queda abajo. Para restaurarlo, vuelve a vincular las organizaciones en teams.navide.dev y empareja de nuevo con seis dígitos.",
-        "repair-hint": "Vuelve a vincular las organizaciones en teams.navide.dev y empareja de nuevo con seis dígitos",
+        "revoked-body": "Los emparejamientos con todas las máquinas de esta organización volvieron a «no aprobado» y sus mensajes ya no se entregan. El historial queda abajo. Para restaurarlo, vuelve a vincular las organizaciones en {site} y empareja de nuevo con seis dígitos.",
+        "repair-hint": "Vuelve a vincular las organizaciones en {site} y empareja de nuevo con seis dígitos",
         "pair": "Emparejar",
         "unpair": "Desemparejar",
         "offline-title": "Para emparejar, ambas máquinas deben estar en línea",
@@ -7314,7 +7315,7 @@
         "manage-opening": "Abriendo…",
         "manage-hint-signin": "comprueba que esta máquina haya iniciado sesión en Navide Cloud y vuelve a intentarlo.",
         "manage-hint-unreachable": "ahora no se puede conectar con el sitio de la organización; inténtalo de nuevo en un momento.",
-        "reshare-hint": "Cuando su propietario vuelva a compartir esta máquina en teams.navide.dev, empareja de nuevo con seis dígitos",
+        "reshare-hint": "Cuando su propietario vuelva a compartir esta máquina en {site}, empareja de nuevo con seis dígitos",
         "rejoin-hint": "Cuando su propietario vuelva a la organización y comparta esta máquina, empareja de nuevo con seis dígitos"
       },
       "account": {
@@ -7690,7 +7691,7 @@
         "failed-remote-trust-unavailable": "{device} no puede leer ahora su registro de confianza, así que rechazó este emparejamiento y este ha terminado. En {device}, resuelve la tarjeta «Navide Cloud está detenido» de la ventana de la cuenta (por ejemplo, pulsa «Empezar de nuevo») y vuelve a pulsar «Emparejar».",
         "failed-remote-policy-denied": "{device} rechazó este emparejamiento, así que ha terminado. Puede que este equipo esté en la lista de bloqueo de {device}; compruébalo allí en la ventana de la cuenta y vuelve a pulsar «Emparejar».",
         "failed-remote-unauthenticated": "{device} no pudo verificar la firma de este emparejamiento, así que lo rechazó y ha terminado. Asegúrate de que ambos equipos tengan la última versión de Navide y vuelve a pulsar «Emparejar».",
-        "failed-remote-pairing-refused": "{device} rechazó este emparejamiento, así que ha terminado. Normalmente {device} ya tiene un emparejamiento en curso (por ejemplo, ambos lados pulsaron «Emparejar» a la vez). Espera a que termine o cancélalo en {device} y vuelve a pulsar «Emparejar». También puede que los dos equipos estén en cuentas distintas y no vinculados mediante una organización; vincúlalos primero en teams.navide.dev.",
+        "failed-remote-pairing-refused": "{device} rechazó este emparejamiento, así que ha terminado. Normalmente {device} ya tiene un emparejamiento en curso (por ejemplo, ambos lados pulsaron «Emparejar» a la vez). Espera a que termine o cancélalo en {device} y vuelve a pulsar «Emparejar». También puede que los dos equipos estén en cuentas distintas y no vinculados mediante una organización; vincúlalos primero en {site}.",
         "failed-remote-other": "{device} rechazó este emparejamiento ({reason}), así que ha terminado. Pulsa «Emparejar» para volver a intentarlo.",
         "busy": "Sigue en curso un emparejamiento con {device}, que terminará solo en unos {minutes} min. Para empezar de nuevo ahora, pulsa «Cancelar solicitud» en la sección Emparejamiento de arriba y vuelve a pulsar «Emparejar».",
         "trust-unavailable-start": "Este equipo no puede leer ahora su registro de confianza, así que el emparejamiento no puede salir bien. Resuelve primero la tarjeta «Navide Cloud está detenido» de abajo (por ejemplo, pulsa «Empezar de nuevo») y luego pulsa «Emparejar»."
@@ -8494,6 +8495,20 @@
       "loadFailed": "No se pudieron cargar los inicios de sesión guardados.",
       "saved": "Guardado el {date}",
       "used": "Usado el {date}",
+      "risk": {
+        "normal": "Estándar",
+        "high": "Riesgo alto"
+      },
+      "filter": {
+        "all": "Todos",
+        "label": "Filtrar por nivel de riesgo"
+      },
+      "filterEmpty": {
+        "normal": "No hay inicios de sesión de riesgo estándar.",
+        "high": "No hay inicios de sesión de riesgo alto."
+      },
+      "add": "Añadir",
+      "edit": "Editar",
       "delete": "Eliminar",
       "confirm": {
         "title": "¿Eliminar este inicio de sesión?",
@@ -8509,7 +8524,9 @@
         "notVerified": "No se confirmó. No se eliminó nada.",
         "unavailable": "El llavero no está disponible ahora. No se eliminó nada.",
         "busy": "Termina primero la confirmación que ya está abierta.",
-        "failed": "No se pudo eliminar este inicio de sesión. Inténtalo de nuevo."
+        "failed": "No se pudo eliminar este inicio de sesión. Inténtalo de nuevo.",
+        "notChanged": "No se confirmó. No se cambió nada.",
+        "saveFailed": "No se pudo guardar. Inténtalo de nuevo."
       }
     },
     "pipelineLimits": {
@@ -12862,7 +12879,7 @@
         "publish": "Siguiente: publica una versión; aparecerá en Navide Marketplace tras la revisión."
       },
       "guide": "Abrir Build for Navide",
-      "console": "Abrir developers.navide.dev",
+      "console": "Abrir {site}",
       "template": "Abrir plantilla",
       "copy": "Copiar",
       "copied": "Copiado",

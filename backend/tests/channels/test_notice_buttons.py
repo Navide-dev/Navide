@@ -3,6 +3,7 @@ press, and what an expired button answers. Fake adapters and seams; no real bot.
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pytest
@@ -430,11 +431,13 @@ def test_every_new_reclaim_text_is_in_every_language() -> None:
 
 
 @pytest.fixture
-def pipelines(monkeypatch):
+def pipelines(monkeypatch, env: Env):
     from types import SimpleNamespace
 
     from agent_team_backend import app, pipeline_notices
 
+    # The run's workspace is the owner's pane's: a chat related to the run.
+    monkeypatch.setattr(env.m._seams, "pane_workspace", lambda pane_id: "/ws" if pane_id == "pane-dm" else "")  # noqa: SLF001
     pipeline_notices._reset_for_tests()
     monkeypatch.setattr(app, "stages_store", SimpleNamespace(list_pipelines=lambda: [{"id": "pl-1", "name": "發版"}]),
                         raising=False)
@@ -549,8 +552,9 @@ async def test_a_run_started_by_a_pane_is_told_to_that_panes_chats(dm: Env, pipe
     await pipeline_notices.ended("/ws", "pl-1", "aborted")
     assert reached == ["pane-dm"]
     sent = len(dm.tg.sent)
-    await pipeline_notices.ended("/other", "pl-1", "aborted")  # started at the computer: the main bot
-    assert reached == ["pane-dm"] and len(dm.tg.sent) == sent + 1
+    # Started at the computer in a workspace no chat is bound to: only the computer shows it.
+    await pipeline_notices.ended("/other", "pl-1", "aborted")
+    assert reached == ["pane-dm"] and len(dm.tg.sent) == sent
 
 
 # ── 31: a scheduled job ───────────────────────────────────────────────────
@@ -659,9 +663,12 @@ async def test_the_scheduler_tells_the_chats_when_it_turns_a_job_off_or_holds_it
 
 
 @pytest.fixture
-def hooks(monkeypatch):
-    """webhook_ws.set_trigger_enabled's answers, and what it was asked."""
+def hooks(monkeypatch, env: Env):
+    """webhook_ws.set_trigger_enabled's answers, and what it was asked. The trigger's
+    workspace (/ws) is the owner's pane's."""
     from agent_team_backend import webhook_ws
+
+    monkeypatch.setattr(env.m._seams, "pane_workspace", lambda pane_id: "/ws" if pane_id == "pane-dm" else "")  # noqa: SLF001
 
     fake: dict[str, Any] = {"asked": [], "answer": None}
 
@@ -674,7 +681,8 @@ def hooks(monkeypatch):
 
 
 async def test_a_webhook_paused_for_a_flood_can_be_reopened_from_the_chat(dm: Env, hooks) -> None:
-    await dm.m.notify_webhook_paused(trigger_id="t1", name="CI", kind="github", count=100, weak_key=True)
+    await dm.m.notify_webhook_paused(trigger_id="t1", name="CI", kind="github", count=100, weak_key=True,
+                                     workspace="/ws")
     text = last(dm)
     assert "CI" in text and "GitHub" in text and "100" in text and "設定 → Webhook" not in text
     assert notice_text.text("zh-TW", "webhook_weak_key") in text
@@ -692,7 +700,8 @@ async def test_a_webhook_paused_for_a_flood_can_be_reopened_from_the_chat(dm: En
 
 
 async def test_a_form_webhook_card_names_its_kind_and_no_key_reminder(dm: Env, hooks) -> None:
-    await dm.m.notify_webhook_paused(trigger_id="t2", name="報名", kind="form", count=60, weak_key=False)
+    await dm.m.notify_webhook_paused(trigger_id="t2", name="報名", kind="form", count=60, weak_key=False,
+                                     workspace="/ws")
     text = last(dm)
     assert notice_text.text("zh-TW", "webhook_kind_form") in text
     assert notice_text.text("zh-TW", "webhook_weak_key") not in text
@@ -797,7 +806,8 @@ async def test_every_name_on_a_notice_or_its_buttons_is_made_safe(dm: Env, windo
     await press(dm, card(dm, last(dm))[0][1])  # the pane picker: a pane's name on each button
     await dm.m.notify_schedule_disabled(job_id="j1", name=job, target_pane_id="gone-1", owner_pane_id="", count=3)
     await dm.m.notify_schedule_runaway(job_id="j1", name=job, target_pane_id="gone-1", owner_pane_id="", count=10)
-    await dm.m.notify_webhook_paused(trigger_id="t1", name=hook, kind="github", count=100, weak_key=False)
+    await dm.m.notify_webhook_paused(trigger_id="t1", name=hook, kind="github", count=100, weak_key=False,
+                                     workspace="/ws")
     await press(dm, card(dm, last(dm))[0][1])  # Reopen: its reply names the webhook
     await dm.m.notify_plugin_paused(plugin, "R1", 61, 60, "toolCalls")
     await press(dm, card(dm, last(dm))[0][1])  # Disable: its reply names the plugin
@@ -934,7 +944,8 @@ async def test_a_pane_health_button_still_works_after_a_restart(dm: Env, window,
     monkeypatch.setattr(notice_buttons, "REGISTRY", before)
     data = notice_buttons.REGISTRY.issue("rk", pane_id="pane-dm", workspace_path="/ws", pane="api")
     other = notice_buttons.REGISTRY.issue("ud", version="9.9.9")
-    assert oct(store.stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # NTFS has no POSIX mode bits
+        assert oct(store.stat().st_mode & 0o777) == "0o600"
     monkeypatch.setattr(notice_buttons, "REGISTRY", notice_buttons.Registry(store=lambda: store))  # restarted
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
     await press(dm, data)

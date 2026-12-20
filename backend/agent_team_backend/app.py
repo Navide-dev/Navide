@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import signal
+import sqlite3
 import subprocess
 import threading
 import time
@@ -4519,6 +4520,13 @@ _TOOL_KEYED_EVENTS = frozenset({"permission_request", "post_tool_use", "post_too
 # can land after Stop: they only release a permission hold and must never count
 # as the agent working, or a finished pane would read as mid-turn again.
 _TOOL_RESULT_EVENTS = frozenset({"post_tool_use", "post_tool_use_failure"})
+#: Notification types that block the turn until the user answers (the renderer's
+#: AWAITING_NOTIFICATION_TYPES in lib/cliAwaitingInput.ts): the only ones that are
+#: turn activity. Every other type only reports.
+_AWAITING_NOTIFICATIONS = frozenset({
+    "permission_prompt", "worker_permission_prompt", "elicitation_dialog",
+    "elicitation_url_dialog", "agent_needs_input",
+})
 
 
 # Tools whose answer is written into their input (AskUserQuestion's `answers`,
@@ -4847,7 +4855,15 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # cli_get_status would show a finished pane as active, with no turn text.
     # The broadcast below still carries it for the renderer to judge. A tool
     # result is left out for the same reason: it can arrive after Stop.
-    if pane_id and notification_type != "idle_prompt" and event_kind not in _TOOL_RESULT_EVENTS:
+    # Any other Notification that asks the user nothing (push_notification,
+    # agent_completed, ...) is no work either, and can land right after Stop too
+    # (12-17: a finished pane read as active for 30 minutes). Named in the log,
+    # being the rarer kind, so the next such pane says which one it was.
+    informational = event_kind == "notification" and notification_type not in _AWAITING_NOTIFICATIONS
+    if event_kind == "notification" and notification_type != "idle_prompt" and pane_id:
+        log.info("hook notification %r for pane %s", notification_type, pane_id)
+    if pane_id and notification_type != "idle_prompt" and not informational \
+            and event_kind not in _TOOL_RESULT_EVENTS:
         # The log-reader sink is not the only writer of _pane_activity any
         # more: for the hook vendors the Stop hook is the earliest and most
         # reliable end-of-turn signal there is, and cli_wait_idle could not see
@@ -6150,6 +6166,20 @@ def _redact_home(text: str) -> str:
     return _HOME_RE.sub("~", text)
 
 
+# sqlite primary result codes for a storage fault that clears on its own once
+# the disk does (a momentarily full volume, an I/O error under pressure).
+_SQLITE_TRANSIENT_CODES = frozenset({10, 13})  # SQLITE_IOERR, SQLITE_FULL
+_SQLITE_TRANSIENT_MESSAGES = ("disk i/o error", "database or disk is full")
+
+
+def _is_transient_storage_error(err: sqlite3.OperationalError) -> bool:
+    code = getattr(err, "sqlite_errorcode", None)
+    if isinstance(code, int) and (code & 0xFF) in _SQLITE_TRANSIENT_CODES:
+        return True
+    text = str(err).lower()
+    return any(m in text for m in _SQLITE_TRANSIENT_MESSAGES)
+
+
 async def handle_message(session: Session, msg: dict[str, Any]) -> None:
     msg_id: str = msg.get("id", "")
     msg_type: str = msg.get("type", "")
@@ -6178,6 +6208,24 @@ async def handle_message(session: Session, msg: dict[str, Any]) -> None:
         await session.send_json(
             make_error(msg_id, msg_type, "BAD_REQUEST", f"missing field: {err}")
         )
+    except sqlite3.OperationalError as err:
+        if not _is_transient_storage_error(err):
+            log.exception("handle_message failed for type=%s", msg_type)
+            error_ledger.record("backend", "error", "ws.internal_error", f"{msg_type}: {type(err).__name__}: {err}")
+            if not session.dead:
+                await session.send_json(
+                    make_error(msg_id, msg_type, "INTERNAL_ERROR", _redact_home(str(err)))
+                )
+            return
+        # Still a fault worth a ledger row, but the caller may try again:
+        # a pane spawn that gave up here stayed in error long after the disk
+        # had space again.
+        log.warning("handle_message storage fault for type=%s: %s", msg_type, err)
+        error_ledger.record("backend", "error", "ws.storage_unavailable", f"{msg_type}: {type(err).__name__}: {err}")
+        if not session.dead:
+            await session.send_json(
+                make_error(msg_id, msg_type, "STORAGE_UNAVAILABLE", _redact_home(str(err)), {"retryable": True})
+            )
     except Exception as err:  # noqa: BLE001
         log.exception("handle_message failed for type=%s", msg_type)
         error_ledger.record("backend", "error", "ws.internal_error", f"{msg_type}: {type(err).__name__}: {err}")

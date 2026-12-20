@@ -27,7 +27,9 @@ export interface ReclaimCandidate {
   resumeSessionId: string
   rebuilding: boolean
   loopActive: boolean
-  /** Anything other than 'ready' means work the user started is still running. */
+  /** 'ready' once the CLI is up. 'failed' means its start ended without a
+   *  CLI (refused as 'ended'); anything else means work the user started is
+   *  still running. */
   preparationStatus: string
   injectionStatus: string
   spawnReportPending: boolean
@@ -69,6 +71,7 @@ export type ReclaimBlock =
   | 'no-resume-id'
   | 'rebuilding'
   | 'loop-active'
+  | 'ended'
   | 'preparing'
   | 'injecting'
   | 'spawn-report-pending'
@@ -94,6 +97,11 @@ export function reclaimBlockedBy(
   if (!pane.resumeSessionId) return 'no-resume-id'
   if (pane.rebuilding) return 'rebuilding'
   if (pane.loopActive) return 'loop-active'
+  // Its CLI failed to start or has exited: nothing is starting up, and the
+  // tool that brings it back is rebuild. Checked before 'preparing', which a
+  // failed start also never leaves.
+  if (pane.displayStatus === 'error' || pane.displayStatus === 'exited'
+    || pane.preparationStatus === 'failed') return 'ended'
   if (pane.preparationStatus !== 'ready') return 'preparing'
   if (pane.injectionStatus === 'pending') return 'injecting'
   if (pane.spawnReportPending) return 'spawn-report-pending'

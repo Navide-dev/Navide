@@ -248,6 +248,10 @@
    "저장된 로그인 정보로 사이트에 로그인",
    "저장된 로그인 정보로 사이트 {n}곳에 로그인"
   ],
+  "plugin.web_credential_use_high": [
+   "저장된 로그인 정보로 사이트에 로그인",
+   "저장된 로그인 정보로 사이트 {n}곳에 로그인"
+  ],
   "plugin.web_credential_enter": [
    "사이트 로그인 정보를 컴퓨터에서 직접 입력",
    "사이트 {n}곳의 로그인 정보를 컴퓨터에서 직접 입력"
@@ -650,6 +654,7 @@
   "plugin.web_port": "플러그인이 웹 페이지를 조작하도록 허용했어요",
   "plugin.browser_write": "agent가 웹 페이지를 조작하는 도구를 쓰도록 허용했어요",
   "plugin.web_credential_use": "저장된 로그인 정보를 사이트에 입력했어요",
+  "plugin.web_credential_use_high": "저장된 로그인 정보를 사이트에 입력했어요",
   "plugin.web_credential_enter": "컴퓨터의 창에서 로그인 정보를 입력하세요",
   "plugin.git_account_add": "플러그인이 Git 계정을 추가하도록 허용했어요",
   "plugin.git_account_bind": "플러그인이 Git 계정을 연결하도록 허용했어요",
@@ -689,6 +694,7 @@
   "account.sign_in": "허용하면 컴퓨터에 로그인 pane이 열려요. 로그인은 그 브라우저에서 마치면 돼요.",
   "plugin.browser_write": "이 요청은 사용자가 아니라 agent가 보냈어요. 이 도구는 웹 페이지를 조작해요(클릭, 입력, 제출). 허용하면 이 작업 영역에서는 이 버전에 대해 다시 묻지 않아요. 업데이트되거나 새 권한을 요청하면 다시 물어요. 설정에서 철회할 수 있어요.",
   "plugin.web_credential_use": "이 요청은 agent가 보냈어요. 허용하면 이 컴퓨터에 저장한 로그인 정보가 이 사이트에 입력돼요. 비밀번호는 여기에 표시되지 않아요.",
+  "plugin.web_credential_use_high": "이 요청은 agent가 보냈어요. 허용하면 이 컴퓨터에 저장한 로그인 정보가 이 사이트에 입력돼요. 비밀번호는 여기에 표시되지 않아요. 위험도가 높은 로그인이에요. 확인할 때 Touch ID나 시스템 암호를 요청해요.",
   "plugin.web_credential_enter": "로그인 정보는 컴퓨터의 창에서 입력하세요. 여기서는 입력할 수 없어요. 실행을 누르면 컴퓨터에서 입력하겠다는 뜻이고, 안 함을 누르면 그 창이 닫혀요.",
   "plugin.web_port": "응답은 저장되어 다시 묻지 않아요. 설정에서 바꿀 수 있어요.",
   "plugin.backend_run": "거부하면 이 버전에 대해 다시 묻지 않아요. 설정에서 허용할 수 있어요.",
@@ -1272,6 +1278,11 @@
  "_FAILURE_CODES": {
   "PLUGIN_UPDATE_REQUIRED": "Navide 플러그인 Plans를 업데이트해야 해요. Navide 플러그인 페이지에서 업데이트한 뒤 다시 시도하세요",
   "PLUGIN_TOOL_UNAVAILABLE": "Navide 플러그인 Plans가 꺼져 있어요. Navide 플러그인 페이지에서 켠 뒤 다시 시도하세요"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "로그인 정보 대신 입력 알림 — 높은 위험",
+  "line": "pane “{pane}”이(가) {label}에 {username}을(를) 입력하려고 해요(높은 위험).",
+  "confirm": "컴퓨터에서 Touch ID나 시스템 암호로 확인해 주세요."
  },
  "settings_registry": {
   "NAMES": {

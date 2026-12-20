@@ -11,6 +11,7 @@ import { CLI_CONTEXT_MIME, PANE_BATCH_MIME, PANE_ID_MIME, resolveCliDropSources,
 import type { MentionCandidate } from '@navide/terminal'
 import { PLAN_REF_MIME, isPlanDrag, parsePlanRefPayload, type PlanDragRef } from '../lib/planDrag'
 import { formatLoopTime } from '../lib/loopPrompt'
+import { toastForPane } from '../lib/errorToastLedger'
 import { PANE_STUCK_AFTER_MS } from '../lib/paneStuck'
 import { atClaudeInputPrompt, onCursorMenu } from '../lib/paneAnswerKeys'
 import type { StaleConfigPart } from '../lib/staleConfigPanes'
@@ -397,7 +398,9 @@ function onOpenFileFailure(filepath: string): void {
 function onUnofficialCli(): void {
   const spec = agentProfileFor(props.agentKey)
   const cli = spec ? cliName(spec) : (props.agentKey ?? '')
-  notifyToast(i18n.global.t('pane.terminal.unofficial-cli', { pane: props.title, cli }), { type: 'error' })
+  toastForPane(props.paneId, () => notifyToast(i18n.global.t('pane.terminal.unofficial-cli', { pane: props.title, cli }), {
+    type: 'error', report: { key: 'pane.terminal.unofficial-cli' }
+  }))
 }
 
 // A startup that failed, in the user's words; any other failure keeps the

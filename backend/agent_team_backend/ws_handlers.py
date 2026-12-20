@@ -345,10 +345,11 @@ async def diagnostics_record(session: "Session", msg_id: str, msg_type: str, pay
     manager = _channels_manager()
     if payload["level"] == "error" and payload["code"] in APP_ERROR_CODES and manager is not None:
         try:
-            report_key, locale = payload.get("reportKey"), payload.get("locale")
+            report_key, locale, pane = payload.get("reportKey"), payload.get("locale"), payload.get("paneId")
             await manager.notify_app_error(payload["code"], payload["message"],
                                            report_key=report_key if isinstance(report_key, str) else "",
-                                           locale=locale if isinstance(locale, str) else "")
+                                           locale=locale if isinstance(locale, str) else "",
+                                           **({"pane_id": pane} if isinstance(pane, str) and pane else {}))
         except Exception as exc:  # noqa: BLE001 — the entry is recorded; only the chat notice is lost
             log.warning("diagnostics: the chat notice for %s failed: %s", payload["code"], exc)
 

@@ -8,6 +8,12 @@ describe('registryBusy', () => {
     expect(registryBusy(false, 'exited')).toBe(false)
   })
 
+  it('reports a pane whose CLI never started as not busy', () => {
+    // 12-18: a pane whose create failed on a full disk sat in error with
+    // busy=true for nine hours, so cli_send and cli_wait_idle waited on it.
+    expect(registryBusy(false, 'error')).toBe(false)
+  })
+
   it('reports a live pane as busy exactly when a message would wait', () => {
     expect(registryBusy(false, 'running')).toBe(true)
     expect(registryBusy(false, 'idle')).toBe(true)

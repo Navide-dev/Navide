@@ -2,8 +2,9 @@
 
 - The storefront (store_origin, e.g. marketplace.navide.dev) serves the
   browse, detail, report and removed-extensions pages at the root path.
-- The developer console (developer_origin, e.g. developers.navide.dev) serves
-  sign-in-gated publisher, developer, CLI-login, admin and Testplace pages.
+- The developer console (developer_origin, e.g. cloud.navide.dev) serves
+  sign-in-gated publisher, developer, CLI-login, admin and Testplace pages,
+  and the password-reset and account-deletion pages.
 - A legacy host (legacy_hosts, e.g. server.navide.dev) keeps serving the API,
   downloads and sign-in callbacks under root_path for Apps and CLIs that have
   the old URL built in; its console pages redirect to the same path on the
@@ -42,12 +43,12 @@ NOINDEX = b"noindex, nofollow"
 _STORE_PAGE = re.compile(r"^/(?:extensions/[^/]+/[^/]+(?:/report)?|removed)?$")
 _DEVELOPER_PAGE = re.compile(
     r"^/(?:publish|publisher(?:/[^/]+)?|developer(?:/apply)?"
-    r"|cli/authorize|admin/[a-z-]+)$"
+    r"|cli/authorize|admin/[a-z-]+|account/(?:reset|delete))$"
 )
 # Non-page routes each host serves for its own pages' forms and images.
 _STORE_FORM = re.compile(r"^/extensions/[^/]+/[^/]+/(?:rating|rating/delete|report)$")
 _STORE_ASSET = re.compile(r"^/extensions/[^/]+/[^/]+/[^/]+/assets/.+$")
-_DEVELOPER_FORM = re.compile(r"^/(?:publisher|developer|cli|admin)/.+$")
+_DEVELOPER_FORM = re.compile(r"^/(?:publisher|developer|cli|admin|account)/.+$")
 _SHARED = re.compile(
     r"^/(?:login|logout|robots\.txt|auth/.+|static/.+"
     r"|navide-auth/registry/sso(?:/login)?)$"

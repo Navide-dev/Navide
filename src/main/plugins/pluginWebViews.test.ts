@@ -1015,6 +1015,26 @@ describe('attach and lifecycle', () => {
     void viewId
   })
 
+  it('takes the pane\'s newer view even when both were used within one clock tick', () => {
+    // Windows' clock moves in steps of up to ~16 ms: the whole sequence can
+    // read one Date.now().
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      const { registry, views } = setup()
+      const panel = host('pane-panel:1', { x: 0, y: 0, width: 1400, height: 900 })
+      const rect = { x: 700, y: 100, width: 600, height: 700 }
+      registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+      registry.paneControl('p-a', true)
+      registry.paneEmbed('p-a', rect, panel)
+      registry.create('navide.browser', { space: 'agent2' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+      registry.paneControl('p-a', true)
+      expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+      expect(panel.children).toEqual([views[1]])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('captures the view a pane used last for its live thumbnail, password fields drawn as discs in every frame', async () => {
     const { registry, views } = setup()
     registry.create('navide.browser', { space: 'other' }, 'agent', { paneId: 'p-b', workspace: '/w' })

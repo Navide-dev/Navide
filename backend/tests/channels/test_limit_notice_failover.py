@@ -115,6 +115,10 @@ async def test_after_the_switch_a_group_run_hears_it_carries_on(env: Env) -> Non
     await _until(lambda: _said(env, WAIT))
     pending = env.m._pending["pane-1"]
     assert pending.limit_noticed
+    # The switch clears the pane's limit in the window (clearPaneUsageLimits,
+    # 'account-switch'): the run loop's next probe must not read the old
+    # account's limit again, or it re-flags the run before the checks below.
+    env.fake.limit = {}
     assert await _switched(env, ["pane-1"]) == 1
     line = am.text("zh-TW", "failover_carry_on")
     assert _said(env, line)

@@ -431,6 +431,13 @@
     "se connecter à {n} sites avec des identifiants enregistrés"
    ]
   ],
+  "plugin.web_credential_use_high": [
+   "se connecter à un site avec des identifiants enregistrés",
+   [
+    "se connecter à {n} site avec des identifiants enregistrés",
+    "se connecter à {n} sites avec des identifiants enregistrés"
+   ]
+  ],
   "plugin.web_credential_enter": [
    "vous faire saisir sur l’ordinateur les identifiants d’un site",
    [
@@ -1106,6 +1113,7 @@
   "plugin.web_port": "Plugin autorisé à manipuler des pages web",
   "plugin.browser_write": "Agents autorisés à utiliser un outil qui manipule des pages web",
   "plugin.web_credential_use": "Identifiants enregistrés saisis sur un site",
+  "plugin.web_credential_use_high": "Identifiants enregistrés saisis sur un site",
   "plugin.web_credential_enter": "Saisissez les identifiants dans la fenêtre sur l’ordinateur",
   "plugin.git_account_add": "Plugin autorisé à ajouter un compte Git",
   "plugin.git_account_bind": "Plugin autorisé à lier un compte Git",
@@ -1145,6 +1153,7 @@
   "account.sign_in": "Autoriser ouvre un pane de connexion sur l’ordinateur ; vous terminez la connexion dans son navigateur.",
   "plugin.browser_write": "C’est un agent qui l’a demandé, pas vous. Cet outil manipule des pages web (clics, saisie, envoi). Une fois autorisée, cette version n’est plus redemandée pour cet espace de travail ; elle le sera après une mise à jour ou une nouvelle autorisation. Vous pouvez revenir sur ce choix dans les Paramètres.",
   "plugin.web_credential_use": "C’est un agent qui l’a demandé. Une fois autorisé, les identifiants que vous avez enregistrés sur cet ordinateur sont saisis sur ce site ; le mot de passe n’est jamais affiché ici.",
+  "plugin.web_credential_use_high": "C’est un agent qui l’a demandé. Une fois autorisé, les identifiants que vous avez enregistrés sur cet ordinateur sont saisis sur ce site ; le mot de passe n’est jamais affiché ici. Il s’agit d’une connexion à haut risque : la confirmation demande Touch ID ou le mot de passe de votre système.",
   "plugin.web_credential_enter": "Saisissez les identifiants dans la fenêtre sur l’ordinateur ; ils ne peuvent pas être tapés ici. « Exécuter » signifie que vous les saisirez là-bas ; « Refuser » ferme cette fenêtre.",
   "plugin.web_port": "Votre réponse est enregistrée et ne sera plus redemandée ; vous pouvez la modifier dans les Paramètres.",
   "plugin.backend_run": "Si vous refusez, cette version ne sera plus redemandée ; vous pouvez l’autoriser dans les Paramètres.",
@@ -1728,6 +1737,11 @@
  "_FAILURE_CODES": {
   "PLUGIN_UPDATE_REQUIRED": "le plugin Navide Plans doit être mis à jour. Mettez-le à jour sur la page Plugins Navide, puis réessayez",
   "PLUGIN_TOOL_UNAVAILABLE": "le plugin Navide Plans est désactivé. Activez-le sur la page Plugins Navide, puis réessayez"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "Avis de saisie d’identifiants — Risque élevé",
+  "line": "Le pane « {pane} » veut saisir {username} sur {label} (risque élevé).",
+  "confirm": "Confirmez sur votre ordinateur avec Touch ID ou le mot de passe de votre système."
  },
  "settings_registry": {
   "NAMES": {

@@ -925,6 +925,7 @@
         "title": "Đổi mô hình",
         "wait": "Chờ lượt này xong rồi đổi",
         "used": "Các mô hình đã dùng trong không gian làm việc này",
+        "available": "Các mô hình có thể dùng",
         "none": "Chưa dùng mô hình nào",
         "other": "Nhập tên mô hình khác rồi nhấn Enter",
         "effort": "Mức suy luận",
@@ -7268,10 +7269,10 @@
         "title": "Tổ chức có thể ghép đôi",
         "intro": "Tổ chức {org} của bạn đã liên kết với các tổ chức dưới đây. Chỉ liệt kê các máy mà thành viên của họ tự chọn chia sẻ. Ghép đôi vẫn dùng phép so sánh sáu chữ số và chỉ hoàn tất khi cả hai bên đều bấm “Khớp”.",
         "intro-generic": "Tổ chức của bạn đã liên kết với các tổ chức dưới đây. Chỉ liệt kê các máy mà thành viên của họ tự chọn chia sẻ. Ghép đôi vẫn dùng phép so sánh sáu chữ số và chỉ hoàn tất khi cả hai bên đều bấm “Khớp”.",
-        "manage": "Quản lý trên teams.navide.dev",
+        "manage": "Quản lý trên {site}",
         "manage-failed": "Không mở được trang tổ chức: {reason}",
         "not-joined": "Bạn chưa tham gia tổ chức nào. Sau khi tham gia hoặc tạo tổ chức, các máy do tổ chức liên kết chia sẻ sẽ hiện ở đây.",
-        "not-exposed": "Bạn chưa tham gia tổ chức nào, hoặc máy này chưa được chia sẻ với tổ chức. Bạn có thể xem và thiết lập trên teams.navide.dev.",
+        "not-exposed": "Bạn chưa tham gia tổ chức nào, hoặc máy này chưa được chia sẻ với tổ chức. Bạn có thể xem và thiết lập trên {site}.",
         "machines": "{count} máy được chia sẻ",
         "linked": "Đã liên kết",
         "owner": "Chủ sở hữu {name}",
@@ -7284,8 +7285,8 @@
         "reason-org-deleted": "Tổ chức đã bị xóa",
         "reason-lapsed": "Liên kết tổ chức đã hết hạn",
         "revoked-on": "{when} {reason}",
-        "revoked-body": "Ghép đôi với mọi máy của tổ chức này đã trở về “chưa phê duyệt” và tin nhắn họ gửi sẽ không còn được chuyển tới. Lịch sử vẫn giữ bên dưới. Để khôi phục, hãy liên kết lại các tổ chức trên teams.navide.dev rồi ghép đôi lại bằng sáu chữ số.",
-        "repair-hint": "Liên kết lại các tổ chức trên teams.navide.dev rồi ghép đôi sáu chữ số lần nữa",
+        "revoked-body": "Ghép đôi với mọi máy của tổ chức này đã trở về “chưa phê duyệt” và tin nhắn họ gửi sẽ không còn được chuyển tới. Lịch sử vẫn giữ bên dưới. Để khôi phục, hãy liên kết lại các tổ chức trên {site} rồi ghép đôi lại bằng sáu chữ số.",
+        "repair-hint": "Liên kết lại các tổ chức trên {site} rồi ghép đôi sáu chữ số lần nữa",
         "pair": "Ghép đôi",
         "unpair": "Hủy ghép đôi",
         "offline-title": "Ghép đôi cần cả hai máy đều trực tuyến",
@@ -7314,7 +7315,7 @@
         "manage-opening": "Đang mở…",
         "manage-hint-signin": "hãy kiểm tra máy này đã đăng nhập Navide Cloud rồi thử lại.",
         "manage-hint-unreachable": "hiện không kết nối được trang tổ chức; hãy thử lại sau ít phút.",
-        "reshare-hint": "Khi chủ máy chia sẻ lại máy này trên teams.navide.dev, hãy ghép đôi lại bằng sáu chữ số",
+        "reshare-hint": "Khi chủ máy chia sẻ lại máy này trên {site}, hãy ghép đôi lại bằng sáu chữ số",
         "rejoin-hint": "Khi chủ máy quay lại tổ chức và chia sẻ máy này, hãy ghép đôi lại bằng sáu chữ số"
       },
       "account": {
@@ -7690,7 +7691,7 @@
         "failed-remote-trust-unavailable": "{device} hiện không đọc được bản ghi tin cậy của nó, nên đã từ chối lần ghép đôi này và nó đã kết thúc. Trên {device}, hãy xử lý thẻ “Navide Cloud đã dừng” trong cửa sổ tài khoản (ví dụ nhấn “Bắt đầu lại”), rồi nhấn “Ghép đôi” lần nữa.",
         "failed-remote-policy-denied": "{device} đã từ chối lần ghép đôi này, nên nó đã kết thúc. Máy này có thể nằm trong danh sách chặn trên {device}; hãy kiểm tra trong cửa sổ tài khoản ở đó, rồi nhấn “Ghép đôi” lần nữa.",
         "failed-remote-unauthenticated": "{device} không xác minh được chữ ký của lần ghép đôi này, nên đã từ chối và lần ghép đôi đã kết thúc. Hãy đảm bảo cả hai máy đều chạy Navide mới nhất, rồi nhấn “Ghép đôi” lần nữa.",
-        "failed-remote-pairing-refused": "{device} đã từ chối lần ghép đôi này, nên nó đã kết thúc. Thường là do {device} đang có một lần ghép đôi khác (ví dụ cả hai bên cùng nhấn “Ghép đôi” một lúc). Hãy chờ nó xong hoặc hủy nó trên {device}, rồi nhấn “Ghép đôi” lần nữa. Cũng có thể hai máy thuộc hai tài khoản khác nhau và chưa liên kết qua tổ chức; hãy liên kết chúng trên teams.navide.dev trước.",
+        "failed-remote-pairing-refused": "{device} đã từ chối lần ghép đôi này, nên nó đã kết thúc. Thường là do {device} đang có một lần ghép đôi khác (ví dụ cả hai bên cùng nhấn “Ghép đôi” một lúc). Hãy chờ nó xong hoặc hủy nó trên {device}, rồi nhấn “Ghép đôi” lần nữa. Cũng có thể hai máy thuộc hai tài khoản khác nhau và chưa liên kết qua tổ chức; hãy liên kết chúng trên {site} trước.",
         "failed-remote-other": "{device} đã từ chối lần ghép đôi này ({reason}), nên nó đã kết thúc. Nhấn “Ghép đôi” để thử lại.",
         "busy": "Một lần ghép đôi với {device} vẫn đang diễn ra và sẽ tự kết thúc sau khoảng {minutes} phút. Để bắt đầu lại ngay, hãy nhấn “Hủy yêu cầu” trong phần Ghép đôi ở trên, rồi nhấn “Ghép đôi” lần nữa.",
         "trust-unavailable-start": "Máy này hiện không đọc được bản ghi tin cậy của nó, nên không ghép đôi được. Hãy xử lý thẻ “Navide Cloud đã dừng” bên dưới trước (ví dụ nhấn “Bắt đầu lại”), rồi nhấn “Ghép đôi”."
@@ -8494,6 +8495,20 @@
       "loadFailed": "Không tải được thông tin đăng nhập đã lưu.",
       "saved": "Đã lưu {date}",
       "used": "Dùng lần cuối {date}",
+      "risk": {
+        "normal": "Thông thường",
+        "high": "Rủi ro cao"
+      },
+      "filter": {
+        "all": "Tất cả",
+        "label": "Lọc theo mức rủi ro"
+      },
+      "filterEmpty": {
+        "normal": "Không có thông tin đăng nhập thông thường nào.",
+        "high": "Không có thông tin đăng nhập rủi ro cao nào."
+      },
+      "add": "Thêm",
+      "edit": "Sửa",
       "delete": "Xóa",
       "confirm": {
         "title": "Xóa thông tin đăng nhập này?",
@@ -8509,7 +8524,9 @@
         "notVerified": "Chưa được xác nhận. Không có gì bị xóa.",
         "unavailable": "Chuỗi khóa hiện không dùng được. Không có gì bị xóa.",
         "busy": "Hãy hoàn tất bước xác nhận đang mở trước.",
-        "failed": "Không xóa được thông tin đăng nhập này. Hãy thử lại."
+        "failed": "Không xóa được thông tin đăng nhập này. Hãy thử lại.",
+        "notChanged": "Chưa xác nhận. Không có gì thay đổi.",
+        "saveFailed": "Không lưu được. Vui lòng thử lại."
       }
     },
     "pipelineLimits": {
@@ -12862,7 +12879,7 @@
         "publish": "Tiếp theo: phát hành một phiên bản; sau khi xét duyệt, nó sẽ xuất hiện trên Navide Marketplace."
       },
       "guide": "Mở Build for Navide",
-      "console": "Mở developers.navide.dev",
+      "console": "Mở {site}",
       "template": "Mở mẫu",
       "copy": "Sao chép",
       "copied": "Đã sao chép",

@@ -1,6 +1,13 @@
 import { ipcMain, WebContentsView, type BrowserWindow, type IpcMainEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
-import type { CredentialPromptInit, CredentialPromptStrings, CredentialPromptSubmission } from '../../shared/credentialPrompt'
+import {
+  credentialOrigin,
+  type CredentialPromptInit,
+  type CredentialPromptMode,
+  type CredentialPromptRisk,
+  type CredentialPromptStrings,
+  type CredentialPromptSubmission,
+} from '../../shared/credentialPrompt'
 
 /** The credential vault's sign-in dialog: a Host-only view laid over a
  *  window, with its own sandboxed preload and nothing else (no backend, no
@@ -13,6 +20,11 @@ export interface CredentialPromptRequest {
   canSave: boolean
   dark: boolean
   strings: CredentialPromptStrings
+  /** Absent means fill. Add: `origin` is empty and typed in the dialog. */
+  mode?: CredentialPromptMode
+  /** Edit: the masked user name and the current risk level. */
+  username?: string
+  risk?: CredentialPromptRisk
 }
 
 interface Prompt {
@@ -61,6 +73,9 @@ export class CredentialPromptOverlay {
       dark: prompt.request.dark,
       canSave: prompt.request.canSave,
       strings: prompt.request.strings,
+      ...(prompt.request.mode ? { mode: prompt.request.mode } : {}),
+      ...(prompt.request.username !== undefined ? { username: prompt.request.username } : {}),
+      ...(prompt.request.risk ? { risk: prompt.request.risk } : {}),
     }
     prompt.view.webContents.send('credential-prompt:init', init)
     if (prompt.request.window.isMinimized()) prompt.request.window.restore()
@@ -73,8 +88,11 @@ export class CredentialPromptOverlay {
     if (typeof id !== 'string') return
     const prompt = this.fromEvent(event, id)
     if (!prompt) return
-    const value = parseSubmission(submission, prompt.request.canSave)
+    const mode = prompt.request.mode ?? 'fill'
+    const value = parseSubmission(submission, prompt.request.canSave, mode)
+    // The Settings dialogs check before sending; anything else ends them.
     if (value) prompt.finish(value)
+    else if (mode !== 'fill') prompt.finish(null)
   }
 
   private readonly onCancel = (event: IpcMainEvent, id: unknown): void => {
@@ -132,10 +150,18 @@ export class CredentialPromptOverlay {
   }
 }
 
-export function parseSubmission(value: unknown, canSave: boolean): CredentialPromptSubmission | null {
+export function parseSubmission(value: unknown, canSave: boolean, mode: CredentialPromptMode = 'fill'): CredentialPromptSubmission | null {
   if (typeof value !== 'object' || value === null) return null
-  const { username, password, save } = value as Record<string, unknown>
+  const { origin, username, password, save, risk = 'normal' } = value as Record<string, unknown>
   if (typeof username !== 'string' || typeof password !== 'string' || typeof save !== 'boolean') return null
-  if (password === '' || password.length > MAX_FIELD || username.length > MAX_FIELD) return null
-  return { username, password, save: save && canSave }
+  // Edit: an empty password keeps the saved one.
+  if ((password === '' && mode !== 'edit') || password.length > MAX_FIELD || username.length > MAX_FIELD) return null
+  if (risk !== 'normal' && risk !== 'high') return null
+  // Edit changes only the password and the risk level: no user name, no site.
+  if (mode === 'edit') return { username: '', password, save: true, risk }
+  if (mode === 'add') {
+    const site = typeof origin === 'string' && origin.length <= MAX_FIELD ? credentialOrigin(origin) : null
+    return site ? { origin: site, username, password, save: true, risk } : null
+  }
+  return { username, password, save: save && canSave, risk }
 }

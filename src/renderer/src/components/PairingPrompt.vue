@@ -34,6 +34,7 @@ import {
   type PairingRow,
 } from '../composables/usePairingState'
 import NavideCloudMark from './NavideCloudMark.vue'
+import { ORG_SITE_LABEL } from '../../../shared/accountSite'
 
 const props = defineProps<{ backend: ReturnType<typeof useBackend> }>()
 
@@ -278,6 +279,7 @@ function grouped(value: string | undefined): string {
           {{ t('settings.p2p.pair.' + failureKey(card.failure), {
             device: card.failure.deviceName || card.failure.deviceId,
             reason: card.failure.reason,
+            site: ORG_SITE_LABEL,
           }) }}
         </p>
       </template>

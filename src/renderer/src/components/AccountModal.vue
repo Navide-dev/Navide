@@ -24,6 +24,7 @@ import MobileAppSection from './MobileAppSection.vue'
 import { dockWindowLabelKey } from '../lib/dockWindow'
 import type { useBackend } from '../composables/useBackend'
 import { announceCloudSignIn } from '../composables/useCloudSignInFollow'
+import { ORG_SITE_LABEL } from '../../../shared/accountSite'
 
 const props = defineProps<{
   open: boolean
@@ -1539,7 +1540,7 @@ onUnmounted(() => {
                 </span>
               </div>
               <p class="req-what danger-text">
-                {{ t('settings.p2p.pair.' + failureKey(f), { device: f.deviceName || f.deviceId, reason: f.reason }) }}
+                {{ t('settings.p2p.pair.' + failureKey(f), { device: f.deviceName || f.deviceId, reason: f.reason, site: ORG_SITE_LABEL }) }}
               </p>
               <div class="req-acts">
                 <button class="btn ghost small" @click="pairingState.dismissFailure(f)">

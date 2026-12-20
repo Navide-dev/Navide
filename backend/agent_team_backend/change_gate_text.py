@@ -60,6 +60,8 @@ _AREA_VERBS = {
     "plugin.web_port": {"zh-TW": "已允許外掛操作網頁", "en": "Allowed plugin to operate web pages"},
     "plugin.browser_write": {"zh-TW": "已允許 agent 使用會操作網頁的工具", "en": "Allowed agents to use a tool that operates web pages"},
     "plugin.web_credential_use": {"zh-TW": "已把存好的帳密填進網站", "en": "Filled in saved sign-in details on a site"},
+    "plugin.web_credential_use_high": {"zh-TW": "已把存好的帳密填進網站",
+                                       "en": "Filled in saved sign-in details on a site"},
     "plugin.web_credential_enter": {"zh-TW": "請到電腦上的視窗輸入帳號密碼", "en": "Enter the sign-in details in the window on the computer"},
     "plugin.git_account_add": {"zh-TW": "已允許外掛新增 Git 帳號", "en": "Allowed plugin to add a Git account"},
     "plugin.git_account_bind": {"zh-TW": "已允許外掛綁定 Git 帳號", "en": "Allowed plugin to bind a Git account"},
@@ -157,6 +159,13 @@ _NOTES = {
         "en": "An agent asked for this. Once allowed, the sign-in details you saved on this computer are "
               "filled in on this site; the password is never shown here.",
     },
+    "plugin.web_credential_use_high": {
+        "zh-TW": "這是 agent 自己提出的。允許後會把你存在這台電腦的帳密填進這個網站，密碼不會出現在這裡。"
+                 "這是高風險的登入，確認時會要求 Touch ID 或系統密碼。",
+        "en": "An agent asked for this. Once allowed, the sign-in details you saved on this computer are "
+              "filled in on this site; the password is never shown here. This is a high-risk sign-in: "
+              "confirming asks for Touch ID or your system password.",
+    },
     "plugin.web_credential_enter": {
         "zh-TW": "請到電腦上的視窗輸入帳號密碼，這裡不能輸入。按「執行」表示你會到電腦輸入；按「不要」會關掉那個視窗。",
         "en": "Enter the sign-in details in the window on the computer; they can't be typed here. Go ahead "
@@ -247,7 +256,8 @@ _NOTES = {
 
 #: Notes that only hold before the change is made: on the card, never in the summary.
 _CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
-                              "plugin.purge", "plugin.web_credential_use", "plugin.web_credential_enter"})
+                              "plugin.purge", "plugin.web_credential_use", "plugin.web_credential_enter",
+                              "plugin.web_credential_use_high"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
@@ -495,6 +505,19 @@ _STRINGS = {
         "no_record": "Applied, but no change record was kept.",
         "resend_word": "resend",
     },
+}
+#: Kinds whose chat card only tells the user: no buttons, no question; they
+#: are answered on the computer's card alone.
+NOTICE_ONLY_KINDS = frozenset({"plugin.web_credential_use_high"})
+#: A high-risk saved sign-in, as the chat is told of it: a heading, a line
+#: per site, and where it is confirmed.
+_HIGH_RISK_NOTICE = {
+    "zh-TW": {"title": "代填帳密通知 — 高風險",
+              "line": "分格「{pane}」要代填 {label} 的 {username}（高風險）。",
+              "confirm": "請在電腦上用 Touch ID 或系統密碼確認。"},
+    "en": {"title": "Sign-in fill notice \u2014 High risk",
+           "line": "Pane \u201c{pane}\u201d wants to fill {username} on {label} (high risk).",
+           "confirm": "Confirm on your computer with Touch ID or your system password."},
 }
 #: Punctuation and phrasing the code puts around values, per language.
 #: ``cjk_spacing``: a space goes where a Latin word or digit meets CJK text.
@@ -826,6 +849,8 @@ def _card_lead(kind: str, request: dict[str, Any], code: str) -> list[str]:
 def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
     """The card's lines: its heading, then one block per item, every item and
     every value in full."""
+    if request.get("kind") in NOTICE_ONLY_KINDS:
+        return _notice_blocks(request, code)
     kind, head, groups = _card_head(request, code)
     blocks = [_card_lead(kind, request, code) + head]
     for way, group in groups:
@@ -843,6 +868,20 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
             sub = []
     blocks.extend([note] for note in _closing(request, kind, code))
     return [b for b in ([line for line in block if line] for block in blocks) if b]
+
+
+def _notice_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
+    """A notice-only card as the chat shows it: who fills which account on
+    which site, and that it is confirmed on the computer."""
+    words = _HIGH_RISK_NOTICE[code]
+    pane = clean((request.get("requester") or {}).get("pane_name") or "")
+    blocks = [[words["title"]]]
+    for item in request.get("items") or []:
+        detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+        username = next(iter(detail.get("text_lines") or []), "")
+        blocks.append([_fill(words["line"], code, pane=pane, label=clean(item.get("label") or ""),
+                             username=clean(username))])
+    return blocks + [[words["confirm"]]]
 
 
 def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
@@ -1213,6 +1252,9 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                                     "tools that operate web pages", "", "")},
     "plugin.web_credential_use": {"zh-TW": ("用存好的帳密登入", "個", "網站", "", ""),
                                   "en": ("sign in to", "a", "site", "sites", " with saved sign-in details", "")},
+    "plugin.web_credential_use_high": {"zh-TW": ("用存好的帳密登入", "個", "網站", "", ""),
+                                       "en": ("sign in to", "a", "site", "sites", " with saved sign-in details",
+                                              "")},
     "plugin.web_credential_enter": {"zh-TW": ("請你到電腦上輸入", "個", "網站", "的帳號密碼", ""),
                                     "en": ("have you enter the sign-in details for", "a", "site", "sites",
                                            " on the computer", "")},
@@ -2582,7 +2624,7 @@ _LANGUAGE_FIRST = (
     "_APPLICATION_FIELDS", "_APPLICATION_VALUES", "_APPLICATION_LINE", "_BY_AGENT", "_FIELDS", "_VALUES", "_CAPS",
     "_RISK", "_LOCAL_PATH", "_OTHER_CAPS", "_NEW_PERMISSIONS", "_GAVE_PERMISSIONS", "_UNTRUSTED_FOLDER", "_FOLDER",
     "_UNSIGNED", "_UNLISTED", "_REPLACES", "_REPLACED_SOURCE", "_REPLACES_STAGED", "_ADDED", "_ROLLBACK",
-    "_SYNC_WHAT", "_SYNC_TEXT", "_HIDDEN", "_FAILURE_CODES",
+    "_SYNC_WHAT", "_SYNC_TEXT", "_HIDDEN", "_FAILURE_CODES", "_HIGH_RISK_NOTICE",
 )
 #: Keys of the en side a locale file leaves out.
 _LEFT_OUT = {"_VERBS": frozenset(_AREA_VERBS), "_FIELDS": frozenset({"hidden_args"})}

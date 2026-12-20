@@ -431,6 +431,13 @@
     "entrar em {n} sites com dados de login salvos"
    ]
   ],
+  "plugin.web_credential_use_high": [
+   "entrar em um site com dados de login salvos",
+   [
+    "entrar em {n} site com dados de login salvos",
+    "entrar em {n} sites com dados de login salvos"
+   ]
+  ],
   "plugin.web_credential_enter": [
    "pedir que você digite no computador os dados de login de um site",
    [
@@ -1106,6 +1113,7 @@
   "plugin.web_port": "Plugin autorizado a operar páginas da web",
   "plugin.browser_write": "Agents autorizados a usar uma ferramenta que opera páginas da web",
   "plugin.web_credential_use": "Dados de login salvos preenchidos em um site",
+  "plugin.web_credential_use_high": "Dados de login salvos preenchidos em um site",
   "plugin.web_credential_enter": "Digite os dados de login na janela do computador",
   "plugin.git_account_add": "Plugin autorizado a adicionar uma conta do Git",
   "plugin.git_account_bind": "Plugin autorizado a vincular uma conta do Git",
@@ -1145,6 +1153,7 @@
   "account.sign_in": "Permitir abre um painel de login no computador; você conclui o login no navegador dele.",
   "plugin.browser_write": "Quem pediu isto foi um agent, não você. Esta ferramenta opera páginas da web (clica, digita, envia). Depois de permitida, esta versão não pergunta de novo neste espaço de trabalho; você será perguntado de novo após uma atualização ou uma nova permissão. Você pode revogar em Configurações.",
   "plugin.web_credential_use": "Quem pediu isto foi um agent. Depois de permitido, os dados de login que você salvou neste computador são preenchidos neste site; a senha nunca aparece aqui.",
+  "plugin.web_credential_use_high": "Quem pediu isto foi um agent. Depois de permitido, os dados de login que você salvou neste computador são preenchidos neste site; a senha nunca aparece aqui. Este é um login de alto risco: ao confirmar, será pedido o Touch ID ou a senha do sistema.",
   "plugin.web_credential_enter": "Digite os dados de login na janela do computador; eles não podem ser digitados aqui. Continuar significa que você vai digitá-los lá; Não fecha essa janela.",
   "plugin.web_port": "Sua resposta fica salva e não será perguntada de novo; você pode alterá-la em Configurações.",
   "plugin.backend_run": "Depois que você disser não, esta versão não pergunta de novo; você pode permitir em Configurações.",
@@ -1728,6 +1737,11 @@
  "_FAILURE_CODES": {
   "PLUGIN_UPDATE_REQUIRED": "o plugin do Navide Plans precisa de uma atualização. Atualize-o na página Plugins do Navide e tente de novo",
   "PLUGIN_TOOL_UNAVAILABLE": "o plugin do Navide Plans está desativado. Ative-o na página Plugins do Navide e tente de novo"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "Aviso de preenchimento de login — Alto risco",
+  "line": "O painel “{pane}” quer preencher {username} em {label} (alto risco).",
+  "confirm": "Confirme no seu computador com Touch ID ou a senha do sistema."
  },
  "settings_registry": {
   "NAMES": {
