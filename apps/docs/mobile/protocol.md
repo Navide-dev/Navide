@@ -1470,7 +1470,9 @@ again under a new `deviceId`: the removing computer finds the computer's
 `tokenId` with `auth.tokens.list`, then calls
 `auth.token.revoke {tokenId, password}` (or `devices.remove {deviceId,
 password}`), which removes another computer of the same account (a computer
-signs itself out with `auth.logout`). Refusals, in the computer error format:
+signs itself out with `auth.logout`). `devices.remove` asks for the password
+only on an account that holds agent widget keys; on other accounts it is
+unchanged. Refusals, in the computer error format:
 
 - `password` missing or wrong: `AUTH_REJECTED` (counted like a password
   change; too many: `RATE_LIMITED`);
