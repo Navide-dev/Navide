@@ -97,6 +97,36 @@ export function selectTests(changed, repo) {
   return [...selected].sort()
 }
 
+/** The long-lived branches a branch can be cut from: its base is one of them. */
+export const BASE_CANDIDATES = ['refs/remotes/origin/main', 'refs/remotes/origin/integration/*', 'refs/remotes/origin/feat/*']
+
+/**
+ * The candidate HEAD is the fewest commits ahead of, so a push verifies only
+ * what its own branch adds; upstream changes are verified upstream. The
+ * branch's own origin/<branch> is never a candidate: once pushed, it would hide
+ * every change already pushed.
+ * @param branch the current branch name ('HEAD' when detached)
+ * @param candidates [{ ref, ahead }]; on a tie the first one wins
+ * @returns { ref, ahead } or null when none is left
+ */
+export function pickBase(branch, candidates) {
+  let best = null
+  for (const candidate of candidates) {
+    if (candidate.ref === `origin/${branch}`) continue
+    if (best === null || candidate.ahead < best.ahead) best = candidate
+  }
+  return best
+}
+
+/** pickBase over the remote-tracking refs, read with `git(args) -> lines`. */
+export function nearestBase(git) {
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'])[0]
+  // One pattern at a time, so a tie goes to main, then integration/*, then feat/*.
+  const refs = BASE_CANDIDATES.flatMap((pattern) => git(['for-each-ref', '--format=%(refname:short)', pattern]))
+  const candidates = refs.map((ref) => ({ ref, ahead: Number(git(['rev-list', '--count', `${ref}..HEAD`])[0]) }))
+  return pickBase(branch, candidates)
+}
+
 const USAGE = `usage: node scripts/changed-backend-tests.mjs [base] [--list] [-- pytest args]
 
 Runs the backend test files that the changes since base (default origin/main)

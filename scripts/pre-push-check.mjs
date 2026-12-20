@@ -7,7 +7,11 @@
 //
 // Every command is the one .github/workflows/ci.yml runs, apart from the
 // no-sync uv forms (the venvs are left alone). What runs depends on the
-// change since origin/main, working tree included, like `vitest --changed`:
+// change since the base, working tree included, like `vitest --changed`. The
+// base is the origin/main, origin/integration/* or origin/feat/* branch HEAD
+// is the fewest commits ahead of (never the branch's own origin/<branch>), so a
+// branch cut from a long-lived one verifies only its own commits; CI and the
+// release gates still run every suite:
 //   - always: the repository-scanning guards `vitest --changed` cannot select
 //     (they read the tree instead of importing it), tests/infrastructure;
 //   - by path: Python compile and ruff, lockfile parity, typecheck, the whole
@@ -25,8 +29,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { nearestBase } from './changed-backend-tests.mjs'
 
-const BASE = 'origin/main'
+const MAIN = 'origin/main'
 const MAX_LOAD = 60
 const WAIT_POLL_MS = 15_000
 const LOCK_NAME = 'pre-push-check.lock'
@@ -61,9 +66,19 @@ function say(line) {
   process.stdout.write(`[pre-push] ${line}\n`)
 }
 
-function changedFiles() {
+function pickBaseRef() {
+  const base = nearestBase(git)
+  if (base === null) {
+    say(`no origin/main, origin/integration/* or origin/feat/* branch to compare against; using ${MAIN}`)
+    return MAIN
+  }
+  say(`comparing against ${base.ref} (${base.ahead} commit(s) ahead of it)`)
+  return base.ref
+}
+
+function changedFiles(base) {
   return [...new Set([
-    ...git(['diff', '--name-only', '--no-renames', `${BASE}...HEAD`]),
+    ...git(['diff', '--name-only', '--no-renames', `${base}...HEAD`]),
     ...git(['diff', '--name-only', '--no-renames', 'HEAD']),
     ...git(['ls-files', '--others', '--exclude-standard']),
   ])].sort()
@@ -94,7 +109,7 @@ function scanGuards(localeChanged) {
 }
 
 /** @returns ordered checks: { name, argv, env? } or { name, skip: reason } */
-function buildPlan(changed) {
+function buildPlan(changed, base) {
   const py = changed.filter((file) => file.endsWith('.py') && existsSync(join(ROOT, file)))
   const localeChanged = changed.some((file) => LOCALE.test(file) && !file.includes('/__tests__/'))
   const marketplace = changed.some((file) => file.startsWith('marketplace/'))
@@ -155,8 +170,8 @@ function buildPlan(changed) {
       argv: [...REGISTRY_RUN, 'pytest', `${REGISTRY}/tests`],
       isolated: true,
     }),
-    { name: 'vitest --changed', argv: ['pnpm', 'vitest', 'run', '--changed', BASE] },
-    { name: 'changed backend tests', argv: ['node', 'scripts/changed-backend-tests.mjs'] },
+    { name: 'vitest --changed', argv: ['pnpm', 'vitest', 'run', '--changed', base] },
+    { name: 'changed backend tests', argv: ['node', 'scripts/changed-backend-tests.mjs', base] },
   ]
 }
 
@@ -288,12 +303,18 @@ async function acquireLock(lock, branch) {
 }
 
 function warnOnBehind() {
-  const fetch = spawnSync('git', ['fetch', '--quiet', 'origin', 'main'], { cwd: ROOT, encoding: 'utf8' })
+  // Every base candidate, so the nearest one is picked from current refs.
+  const fetch = spawnSync('git', [
+    'fetch', '--quiet', 'origin',
+    '+refs/heads/main:refs/remotes/origin/main',
+    '+refs/heads/integration/*:refs/remotes/origin/integration/*',
+    '+refs/heads/feat/*:refs/remotes/origin/feat/*',
+  ], { cwd: ROOT, encoding: 'utf8' })
   const warnings = []
-  if (fetch.status !== 0) warnings.push(`could not fetch origin/main, comparing against the local ref: ${fetch.stderr.trim()}`)
-  const behind = Number(git(['rev-list', '--count', `HEAD..${BASE}`])[0])
+  if (fetch.status !== 0) warnings.push(`could not fetch origin, comparing against the local refs: ${fetch.stderr.trim()}`)
+  const behind = Number(git(['rev-list', '--count', `HEAD..${MAIN}`])[0])
   if (behind > 0) {
-    warnings.push(`this branch is ${behind} commit(s) behind ${BASE}: a stacked PR carries old problems forward. Not merging; merge ${BASE} yourself if this PR should verify against it.`)
+    warnings.push(`this branch is ${behind} commit(s) behind ${MAIN}: a stacked PR carries old problems forward. Not merging; merge ${MAIN} yourself if this PR should verify against it.`)
   }
   return warnings
 }
@@ -321,7 +342,8 @@ function report(results, warnings) {
 
 const USAGE = `usage: node scripts/pre-push-check.mjs [--list]
 
-Runs the checks most likely to fail CI for the changes since ${BASE}.
+Runs the checks most likely to fail CI for the changes since the nearest of
+origin/main, origin/integration/* and origin/feat/* (not origin/<this branch>).
 
   --list      print what would run and run nothing
   -h, --help  print this and run nothing
@@ -347,7 +369,8 @@ async function main(argv) {
     return 2
   }
   if (argv.includes('--list')) {
-    for (const check of buildPlan(changedFiles())) {
+    const base = pickBaseRef()
+    for (const check of buildPlan(changedFiles(base), base)) {
       process.stdout.write(check.skip ? `SKIP ${check.name} (${check.skip})\n` : `RUN  ${check.name}: ${check.argv.slice(0, 6).join(' ')}\n`)
     }
     return 0
@@ -364,8 +387,9 @@ async function main(argv) {
   const warnings = [...warnOnBehind(), ...warnOnUnstaged()]
   for (const warning of warnings) say(`WARNING: ${warning}`)
 
+  const base = pickBaseRef()
   const results = []
-  for (const check of buildPlan(changedFiles())) {
+  for (const check of buildPlan(changedFiles(base), base)) {
     if (check.skip) {
       results.push({ name: check.name, status: 'SKIP', detail: check.skip })
       continue
