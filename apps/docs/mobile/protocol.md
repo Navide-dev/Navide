@@ -1618,6 +1618,48 @@ syncs with `reset:true`.
 Write tokens after `R` changes: reissue is specified in the server's own
 documentation (owned by the relay team).
 
+**Handing `R'` to the other computers: `xpub` (Draft).** **Draft: not
+agreed, for the 2026-12-20 meeting.** It spells out step 3 above.
+
+- *Where `xpub` comes from.* Only from the keyring entry
+  `{deviceId, signingKey, xpub, cert}`, which the keyring's sealing under
+  `R` protects: a computer writes its own entry when it joins (or creates
+  the account), and the committing computer reads every `xpub` from the
+  keyring it opened with `R`, never from the relay or from a frame. A relay
+  cannot swap an `xpub` without being able to seal a keyring, which it cannot.
+- *Does `cert` cover `xpub`?* Proposed: no. `cert` is what a phone checks
+  (`navide/widget-grant-by/v1`), and a phone never uses a computer's
+  `xpub`; the keyring already binds it. If the meeting decides it should, the
+  signed text gets a new prefix, `navide/widget-grant-by/v2\n<ke>\n<deviceId>\n<signingKey>\n<xpub>`,
+  `cert` gains `xpub`, and phones accept both versions; the relay only adds
+  the field to the shape it keeps.
+- *A computer whose `xpub` changes* (its key file was lost or replaced)
+  while it still holds `R` writes its entry again with `widget.keyring.join`
+  (same `deviceId`: its entry and cert are replaced). Without `R` it is a
+  joining computer and needs the recovery code.
+- *An entry without `xpub`* (written before this) gets no `rootGrant`: that
+  computer asks the user for the new recovery code after the commit, as a
+  computer that joins. The committing computer says so to the user, naming it.
+- *Sealing and checking.* As above: `ct` is `R'` under
+  HKDF-SHA256(X25519(epk, xpub's private half)) with info
+  `navide/widget-root/v1\n<deviceId>\n<ke>`, `sig` over
+  `navide/widget-root-grant/v1\n…\n<accountSignPub'>`. The receiving computer
+  checks `sig` against `by`'s `signingKey` on the list it holds, opens `R'`,
+  checks that the account signing key derived from `R'` is `accountSignPub'`
+  and that the keyring for the new `ke` opens with `R'`, and only then erases `R`.
+- *The new recovery code during the commit.* `root` carries `recovery` and
+  `recoveryBase` (the nonce of the recovery being replaced; the relay refuses
+  the commit with `KEYRING_CHANGED` when it is not the stored one, and
+  refuses a recovery it has seen replaced before). The committing computer
+  shows the new code only after the commit succeeded. On `LOCK_LOST`, a
+  refusal or a dropped connection before the answer, nothing was committed
+  (a commit is all or none): it reads `widget.keys.get`; if `recovery.nonce`
+  is the one it sent, the commit went through and it shows the code;
+  otherwise it erases `R'` and the code, and the account keeps `R`.
+- *A computer offline through more than one removal* holds a list on which
+  `by` may be missing: it asks for the recovery code (above). The relay keeps
+  only the last `rootGrant` per computer.
+
 **Threat model.** A removed computer holds the old account signing key and its
 pairing key until the commit. Three measures together stop it from acting
 first (rotating, removing the others):
