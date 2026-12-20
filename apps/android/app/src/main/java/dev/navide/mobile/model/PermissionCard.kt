@@ -46,6 +46,8 @@ data class PermissionCard(
     val rejectLabel: String? = null,
     /** Allowing destroys or overwrites something. */
     val destructive: Boolean = false,
+    /** The command or dialog text the card summarises; the card shows only when the prompt body contains it. */
+    val subject: String? = null,
 ) {
     val warning: CardWarning? get() = shownWarning(warningTone, warningText)
 
@@ -83,7 +85,38 @@ fun parsePermissionCard(frame: JsonObject): PermissionCard? {
         allowLabel = o["allowLabel"].str(),
         rejectLabel = o["rejectLabel"].str(),
         destructive = o.flag("destructive"),
+        subject = o["subject"].str(),
     )
+}
+
+/** U+2500–U+257F, the box-drawing characters CLIs frame their dialogs with. */
+private fun Char.isBoxDrawing() = this in '\u2500'..'\u257F'
+
+/**
+ * Text as the subject check compares it: each line stripped of box-drawing
+ * characters and whitespace at both ends, then every whitespace run
+ * (newlines included) collapsed to one space.
+ */
+fun normalizeForSubject(text: String): String {
+    val joined = text.lines().joinToString("\n") { line -> line.trim { it.isWhitespace() || it.isBoxDrawing() } }
+    val out = StringBuilder()
+    var gap = false
+    for (ch in joined) {
+        if (ch.isWhitespace()) {
+            gap = true
+            continue
+        }
+        if (gap && out.isNotEmpty()) out.append(' ')
+        gap = false
+        out.append(ch)
+    }
+    return out.toString()
+}
+
+/** The card belongs to this body: its subject, normalized, is part of the normalized body. A missing or blank subject never matches. */
+fun subjectMatches(subject: String?, body: String): Boolean {
+    val s = normalizeForSubject(subject ?: return false)
+    return s.isNotEmpty() && s in normalizeForSubject(body)
 }
 
 /** The `moreOptions` of a prompt frame (the permanent-allow choices, by the prompt's own option ids), or null when absent. */
@@ -106,13 +139,22 @@ data class ConfirmWording(
     val approveLabel: String? = null,
     val rejectLabel: String? = null,
     val approveLabelTemplate: String? = null,
-    val paneName: String? = null,
+    /** The localized "{pane} 提出" line, shown as sent. */
+    val requestedBy: String? = null,
+    /** Where a plugin action goes (URL, path or service). */
+    val destination: String? = null,
 ) {
     val warning: CardWarning? get() = shownWarning(warningTone, warningText)
 
+    /** The "requested by" line to show, or null to hide it (not sent or empty). */
+    val requestedByLine: String? get() = requestedBy?.takeIf { it.isNotBlank() }
+
+    /** The destination to show, or null to hide it. */
+    val destinationLine: String? get() = destination?.takeIf { it.isNotBlank() }
+
     /** Any field sent: only then is the wording in the card's digest. */
     val present: Boolean
-        get() = warningSent || listOf(warningTone, warningText, approveLabel, rejectLabel, approveLabelTemplate, paneName).any { it != null }
+        get() = warningSent || listOf(warningTone, warningText, approveLabel, rejectLabel, approveLabelTemplate, requestedBy, destination).any { it != null }
 }
 
 fun parseConfirmWording(frame: JsonObject): ConfirmWording {
@@ -124,13 +166,14 @@ fun parseConfirmWording(frame: JsonObject): ConfirmWording {
         approveLabel = frame["approveLabel"].str(),
         rejectLabel = frame["rejectLabel"].str(),
         approveLabelTemplate = frame["approveLabelTemplate"].str(),
-        paneName = frame["paneName"].str(),
+        requestedBy = frame["requestedBy"].str(),
+        destination = frame["destination"].str(),
     )
 }
 
 /*
- * PROVISIONAL digest encoding, until protocol.md and the desktop code carry
- * it: the computer must build exactly the same input.
+ * The digest encoding of apps/docs/mobile/protocol.md ("card/v1",
+ * "confirm-wording/v1"): the computer builds exactly the same input.
  *
  * enc(s): a present string is its UTF-8 byte length in decimal, ":", then the
  * string ("5:hello", "0:"); an absent one is "-". A boolean is "1" or "0"
@@ -142,13 +185,14 @@ fun parseConfirmWording(frame: JsonObject): ConfirmWording {
  *   "\ncard/v1\n" + enc(title) enc(reason) enc(destination) enc(warning.tone)
  *   enc(warning.text) notes(count ":" enc(note)…) enc(allowLabel)
  *   enc(rejectLabel) destructive moreOptions(count ":" (enc(id) enc(label))…)
+ *   enc(subject)
  *
  * Confirm card, only when any of warning, approveLabel, rejectLabel,
- * approveLabelTemplate or paneName is present (destructive alone does not
- * count): the confirmDigest input gains
+ * approveLabelTemplate, requestedBy or destination is present (destructive
+ * alone does not count): the confirmDigest input gains
  *   "\nconfirm-wording/v1\n" + enc(warning.tone) enc(warning.text)
- *   enc(approveLabel) enc(rejectLabel) enc(approveLabelTemplate) enc(paneName)
- *   destructive
+ *   enc(approveLabel) enc(rejectLabel) enc(approveLabelTemplate)
+ *   enc(requestedBy) enc(destination) destructive
  *
  * Without those fields both digests are byte for byte what older computers compute.
  */
@@ -166,14 +210,15 @@ fun cardDigestText(card: PermissionCard?, moreOptions: List<PromptOption>?): Str
     return "card/v1\n" + enc(c.title) + enc(c.reason) + enc(c.destination) + enc(c.warningTone) + enc(c.warningText) +
         "${c.notes.size}:" + c.notes.joinToString("") { enc(it) } +
         enc(c.allowLabel) + enc(c.rejectLabel) + bit(c.destructive) +
-        "${more.size}:" + more.joinToString("") { enc(it.id) + enc(it.label) }
+        "${more.size}:" + more.joinToString("") { enc(it.id) + enc(it.label) } +
+        enc(c.subject)
 }
 
 /** What a confirm card's wording adds to its digest input after "\n", or null when it has none. */
 fun confirmWordingDigestText(wording: ConfirmWording, destructive: Boolean): String? {
     if (!wording.present) return null
     return "confirm-wording/v1\n" + enc(wording.warningTone) + enc(wording.warningText) + enc(wording.approveLabel) +
-        enc(wording.rejectLabel) + enc(wording.approveLabelTemplate) + enc(wording.paneName) + bit(destructive)
+        enc(wording.rejectLabel) + enc(wording.approveLabelTemplate) + enc(wording.requestedBy) + enc(wording.destination) + bit(destructive)
 }
 
 /** A button or row on the card: the text shown, and the option it answers with. */
@@ -190,7 +235,8 @@ data class CardOption(val option: PromptOption, val label: String) {
 data class CardChoices(val allow: CardOption, val reject: CardOption?, val more: List<CardOption>)
 
 /**
- * Null keeps today's card: no `card`, a question, multi-select, or no options.
+ * Null keeps today's card: no `card`, a subject the body does not contain, a
+ * question, multi-select, or no options.
  * The buttons are the first and last options not named in `moreOptions`
  * (the CLI lists "yes" first and "no" last); the button text is the card's
  * when given. A `moreOptions` row shows its own label; an id the prompt does
@@ -198,6 +244,7 @@ data class CardChoices(val allow: CardOption, val reject: CardOption?, val more:
  */
 fun cardChoices(prompt: Prompt): CardChoices? {
     val card = prompt.card ?: return null
+    if (!subjectMatches(card.subject, prompt.body)) return null
     if (prompt.kind != AwaitingKind.Permission || prompt.multiSelect || prompt.options.isEmpty()) return null
     val moreLabels = prompt.moreOptions.orEmpty().associate { it.id to it.label }
     val main = prompt.options.filter { it.id !in moreLabels }

@@ -14,8 +14,10 @@ import dev.navide.mobile.model.cardDigestText
 import dev.navide.mobile.model.commandPreview
 import dev.navide.mobile.model.confirmWordingDigestText
 import dev.navide.mobile.model.enc
+import dev.navide.mobile.model.normalizeForSubject
 import dev.navide.mobile.model.parsePrompt
 import dev.navide.mobile.model.parseWarning
+import dev.navide.mobile.model.subjectMatches
 import dev.navide.mobile.model.warningTone
 import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.approveText
@@ -40,7 +42,8 @@ class PermissionCardTest {
 
     private val card = """{"title":"Allow lead to upload a file?","reason":"lead wants to send report.xlsx.",
         "destination":"https://files.example.com/upload","warning":{"tone":"danger","text":"Sends a file to an outside website"},
-        "notes":["This pane read an outside web page."],"allowLabel":"Allow upload (just this once)","rejectLabel":"Don't upload"}"""
+        "notes":["This pane read an outside web page."],"allowLabel":"Allow upload (just this once)","rejectLabel":"Don't upload",
+        "subject":"curl -F file=@report.xlsx https://files.example.com/upload"}"""
 
     /**
      * The base prompt of the digest vector: title "Run this command?", body
@@ -129,7 +132,7 @@ class PermissionCardTest {
 
     @Test
     fun blankLabelsFallBackToTheOptions() {
-        val p = parsePrompt(frame(""","card":{"title":"Allow?","allowLabel":""}"""))!!
+        val p = parsePrompt(frame(""","card":{"title":"Allow?","allowLabel":"","subject":"file=@report.xlsx"}"""))!!
         val ch = cardChoices(p)!!
         assertEquals("Yes", ch.allow.label)
         assertNull(ch.allow.signedLabel)
@@ -194,9 +197,9 @@ class PermissionCardTest {
 
     @Test
     fun confirmCardWording() {
-        val card = confirm(""","warning":{"tone":"danger","text":"Can't be undone"},"approveLabel":"Revoke 2 links","rejectLabel":"Don't revoke","paneName":"lead"""").card
+        val card = confirm(""","warning":{"tone":"danger","text":"Can't be undone"},"approveLabel":"Revoke 2 links","rejectLabel":"Don't revoke","requestedBy":"lead 提出"""").card
         assertEquals(CardWarning(WarningTone.Danger, "Can't be undone"), card.wording.warning)
-        assertEquals("lead", card.wording.paneName)
+        assertEquals("lead 提出", card.wording.requestedByLine)
         assertEquals("Revoke 2 links", card.approveText(1, "Approve"))
         assertEquals("Don't revoke", card.rejectText("Reject"))
     }
@@ -205,7 +208,7 @@ class PermissionCardTest {
     fun confirmCardLabelsFallBack() {
         val card: ConfirmCard = confirm(""","approveLabel":"","warning":{"tone":"","text":"x"}""").card
         assertNull(card.wording.warning)
-        assertNull(card.wording.paneName)
+        assertNull(card.wording.requestedByLine)
         assertEquals("Approve", card.approveText(2, "Approve"))
         assertEquals("Reject", card.rejectText("Reject"))
     }
@@ -237,6 +240,47 @@ class PermissionCardTest {
         assertFalse(card.selectable)
     }
 
+    // The card belongs to the body: its subject must be part of it.
+
+    @Test
+    fun subjectMustMatchTheBody() {
+        assertNotNull(cardChoices(parsePrompt(withCard)!!))
+        val other = parsePrompt(frame(""","card":{"title":"Allow?","subject":"rm -rf /"}"""))!!
+        assertNotNull(other.card)
+        assertNull(cardChoices(other))
+        assertNull(cardChoices(parsePrompt(frame(""","card":{"title":"Allow?"}"""))!!))
+        assertNull(cardChoices(parsePrompt(frame(""","card":{"title":"Allow?","subject":"  "}"""))!!))
+    }
+
+    @Test
+    fun subjectIgnoresBoxCharactersAndSpacing() {
+        val body = "╭──────────────╮\n│ Bash command │\n│   curl  -F file=@a.txt\t│\n│      https://x.test/u    │\n╰──────────────╯"
+        assertEquals("Bash command curl -F file=@a.txt https://x.test/u", normalizeForSubject(body))
+        assertTrue(subjectMatches("curl -F file=@a.txt https://x.test/u", body))
+        assertTrue(subjectMatches("Bash command\n curl -F   file=@a.txt", body))
+        assertFalse(subjectMatches("curl -F file=@b.txt", body))
+        assertFalse(subjectMatches(null, body))
+    }
+
+    @Test
+    fun requestedByShownAsSentAndHiddenWhenEmpty() {
+        assertEquals("lead 提出", confirm(""","requestedBy":"lead 提出"""").card.wording.requestedByLine)
+        assertNull(confirm(""","requestedBy":""""").card.wording.requestedByLine)
+        assertNull(confirm().card.wording.requestedByLine)
+    }
+
+    @Test
+    fun destinationIsShownAndSigned() {
+        val card = confirm(""","destination":"https://example.test/hook"""").card
+        assertEquals("https://example.test/hook", card.wording.destinationLine)
+        assertEquals(
+            "confirm-wording/v1\n------25:https://example.test/hook0",
+            confirmWordingDigestText(card.wording, card.destructive),
+        )
+        assertEquals(sha256hex(BASE_CONFIRM_INPUT + "\nconfirm-wording/v1\n------25:https://example.test/hook0"), card.digest)
+        assertNull(confirm().card.wording.destinationLine)
+    }
+
     // Digests
 
     @Test
@@ -265,7 +309,7 @@ class PermissionCardTest {
         assertNotEquals(base, parsePrompt(withCard)!!.digest)
         // moreOptions without a card still count.
         val onlyMore = parsePrompt(frame(""","moreOptions":[]"""))!!
-        assertEquals(sha256hex(BASE_PROMPT_INPUT + "\ncard/v1\n-----0:--00:"), onlyMore.digest)
+        assertEquals(sha256hex(BASE_PROMPT_INPUT + "\ncard/v1\n-----0:--00:-"), onlyMore.digest)
         // Swapping the button labels changes what is signed.
         val swapped = withCard.toString().replace("Allow upload (just this once)", "@@").replace("Don't upload", "Allow upload (just this once)").replace("@@", "Don't upload")
         assertNotEquals(parsePrompt(withCard)!!.digest, parsePrompt(obj(swapped))!!.digest)
@@ -275,10 +319,10 @@ class PermissionCardTest {
     fun absentAndEmptyDiffer() {
         assertNotEquals(cardDigestText(PermissionCard(reason = null), null), cardDigestText(PermissionCard(reason = ""), null))
         assertNotEquals(
-            confirmWordingDigestText(ConfirmWording(paneName = "lead"), false),
-            confirmWordingDigestText(ConfirmWording(paneName = "lead", approveLabel = ""), false),
+            confirmWordingDigestText(ConfirmWording(requestedBy = "lead 提出"), false),
+            confirmWordingDigestText(ConfirmWording(requestedBy = "lead 提出", approveLabel = ""), false),
         )
-        assertNotEquals(confirm(""","paneName":"lead"""").card.digest, confirm(""","paneName":"lead","rejectLabel":""""").card.digest)
+        assertNotEquals(confirm(""","requestedBy":"lead 提出"""").card.digest, confirm(""","requestedBy":"lead 提出","rejectLabel":""""").card.digest)
     }
 
     @Test
@@ -304,26 +348,27 @@ class PermissionCardTest {
             frame(
                 ""","card":{"title":"允許 lead 上傳檔案？","reason":"","destination":"https://example.test/u",
                 "warning":{"tone":"danger","text":"會把你電腦上的檔案傳到外部網站"},"notes":[],
-                "allowLabel":"允許上傳（只這次）","rejectLabel":"不要上傳","destructive":false},
+                "allowLabel":"允許上傳（只這次）","rejectLabel":"不要上傳","destructive":false,
+                "subject":"curl -F file=@report.xlsx https://files.example.com/upload"},
                 "moreOptions":[{"id":"2","label":"這個專案不再問"}]""",
             ),
         )!!
         val card = confirm(
             ""","destructive":true,"warning":{"tone":"danger","text":"拿到連結的人會立刻打不開，撤銷後無法復原"},
-            "approveLabel":"撤銷 2 個連結","rejectLabel":"不要撤銷","approveLabelTemplate":"撤銷 {n} 個連結","paneName":"lead"""",
+            "approveLabel":"撤銷 2 個連結","rejectLabel":"不要撤銷","approveLabelTemplate":"撤銷 {n} 個連結","requestedBy":"lead 提出"""",
         ).card
         println("prompt digest vector: ${prompt.digest}")
         println("confirm digest vector: ${card.digest}")
         assertEquals(
-            "card/v1\n27:允許 lead 上傳檔案？0:22:https://example.test/u6:danger45:會把你電腦上的檔案傳到外部網站0:27:允許上傳（只這次）12:不要上傳01:1:221:這個專案不再問",
+            "card/v1\n27:允許 lead 上傳檔案？0:22:https://example.test/u6:danger45:會把你電腦上的檔案傳到外部網站0:27:允許上傳（只這次）12:不要上傳01:1:221:這個專案不再問58:curl -F file=@report.xlsx https://files.example.com/upload",
             cardDigestText(prompt.card, prompt.moreOptions),
         )
-        assertEquals("573900bc5e1fc77e11483b0a9346b82c6e3ea8cfa21fd34cdab0803dc95466f3", prompt.digest)
+        assertEquals("003e17d9b590224eaa0662f73941f4b1fdb3b3c9c5f3d8923fd482133b7107b1", prompt.digest)
         assertEquals(
-            "confirm-wording/v1\n6:danger60:拿到連結的人會立刻打不開，撤銷後無法復原18:撤銷 2 個連結12:不要撤銷20:撤銷 {n} 個連結4:lead1",
+            "confirm-wording/v1\n6:danger60:拿到連結的人會立刻打不開，撤銷後無法復原18:撤銷 2 個連結12:不要撤銷20:撤銷 {n} 個連結11:lead 提出-1",
             confirmWordingDigestText(card.wording, card.destructive),
         )
-        assertEquals("0c7c719f5aabfb56663fb5b9196048b2a1695a452746bb7baf1a9419213f4272", card.digest)
+        assertEquals("6e1ab4ce65086d4b2caba702e39bb6a0776f8dafb77289a32e67b0f49bfcb6b2", card.digest)
     }
 
     private companion object {
