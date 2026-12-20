@@ -1350,7 +1350,12 @@
   "elsewhere_rejected": "Este cambio se rechazó en el ordenador.",
   "still_working": "El ordenador sigue con esto; recibirás el resultado cuando termine.",
   "no_record": "Aplicado, pero no se guardó ningún registro del cambio.",
-  "resend_word": "reenviar"
+  "resend_word": "reenviar",
+  "security_warning": "🔴 Aviso de seguridad: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Confírmalo en tu ordenador",
+  "window_notice_body": "Este tipo de solicitud solo se puede confirmar en tu ordenador.",
+  "requested_by": "Solicitado por {pane}"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -1847,5 +1852,70 @@
    "list_sep": ", ",
    "none": "(ninguno)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Este plugin podrá enviar datos a cualquier sitio web",
+  "share_revoke": "Quien tenga el enlace dejará de poder abrirlo al instante, y no se puede deshacer",
+  "account_delete": "Borra esta cuenta y sus datos; no se puede deshacer",
+  "chat_remove": "Ya no podrás controlar el ordenador desde este chat",
+  "device": "Este dispositivo podrá manejar tu ordenador",
+  "web_credential": "Rellena tus datos de acceso guardados en {site}",
+  "mcp_add": "Los paneles podrán usar este servicio y enviarle datos",
+  "relax": "Ya no se te preguntará por acciones como esta",
+  "account_settings": "Cambia la configuración de la cuenta",
+  "action_high": "Las acciones de este plugin pueden cambiar tu ordenador o tus datos",
+  "action_medium": "Revisa lo que va a hacer este plugin"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Quitar el límite",
+   "Mantener el límite",
+   ""
+  ],
+  "share_revoke": [
+   "Revocar {n} enlaces",
+   "No revocar",
+   "Revocar {n} enlaces"
+  ],
+  "account_delete": [
+   "Borrar cuenta",
+   "No borrar",
+   ""
+  ],
+  "chat_remove": [
+   "Quitar",
+   "No quitar",
+   ""
+  ],
+  "device": [
+   "Permitir este dispositivo",
+   "No permitir",
+   ""
+  ],
+  "web_credential": [
+   "Permitir rellenar",
+   "No permitir",
+   ""
+  ],
+  "mcp_add": [
+   "Añadir",
+   "No añadir",
+   ""
+  ],
+  "relax": [
+   "Relajar",
+   "No relajar",
+   ""
+  ],
+  "account_settings": [
+   "Aplicar",
+   "No aplicar",
+   ""
+  ],
+  "action": [
+   "Permitir",
+   "No permitir",
+   ""
+  ]
  }
 }

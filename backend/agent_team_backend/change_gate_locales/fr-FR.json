@@ -1350,7 +1350,12 @@
   "elsewhere_rejected": "Cette modification a été refusée sur l’ordinateur.",
   "still_working": "L’ordinateur y travaille encore ; vous recevrez le résultat une fois terminé.",
   "no_record": "Appliqué, mais aucun historique de la modification n’a été conservé.",
-  "resend_word": "renvoyer"
+  "resend_word": "renvoyer",
+  "security_warning": "🔴 Avertissement de sécurité : {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Confirmez sur votre ordinateur",
+  "window_notice_body": "Ce type de demande ne peut être confirmé que sur votre ordinateur.",
+  "requested_by": "Demandé par {pane}"
  },
  "_GRAMMAR": {
   "colon": " : ",
@@ -1847,5 +1852,70 @@
    "list_sep": ", ",
    "none": "(aucun)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Ce plugin pourra ensuite envoyer des données à n’importe quel site",
+  "share_revoke": "Les personnes qui ont le lien ne pourront plus l’ouvrir, et c’est irréversible",
+  "account_delete": "Supprime ce compte et ses données, de façon irréversible",
+  "chat_remove": "Vous ne pourrez plus piloter l’ordinateur depuis ce chat",
+  "device": "Cet appareil pourra ensuite piloter votre ordinateur",
+  "web_credential": "Remplit vos identifiants enregistrés sur {site}",
+  "mcp_add": "Les volets pourront utiliser ce service et lui envoyer des données",
+  "relax": "Ce type d’action ne vous sera plus demandé",
+  "account_settings": "Modifie les réglages du compte",
+  "action_high": "Les actions de ce plugin peuvent modifier votre ordinateur ou vos données",
+  "action_medium": "Vérifiez ce que ce plugin va faire"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Lever la limite",
+   "Garder la limite",
+   ""
+  ],
+  "share_revoke": [
+   "Révoquer {n} liens",
+   "Ne pas révoquer",
+   "Révoquer {n} liens"
+  ],
+  "account_delete": [
+   "Supprimer le compte",
+   "Ne pas supprimer",
+   ""
+  ],
+  "chat_remove": [
+   "Retirer",
+   "Ne pas retirer",
+   ""
+  ],
+  "device": [
+   "Autoriser cet appareil",
+   "Ne pas autoriser",
+   ""
+  ],
+  "web_credential": [
+   "Autoriser le remplissage",
+   "Ne pas autoriser",
+   ""
+  ],
+  "mcp_add": [
+   "Ajouter",
+   "Ne pas ajouter",
+   ""
+  ],
+  "relax": [
+   "Assouplir",
+   "Ne pas assouplir",
+   ""
+  ],
+  "account_settings": [
+   "Appliquer",
+   "Ne pas appliquer",
+   ""
+  ],
+  "action": [
+   "Autoriser",
+   "Ne pas autoriser",
+   ""
+  ]
  }
 }

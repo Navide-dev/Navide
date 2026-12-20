@@ -888,7 +888,12 @@
   "elsewhere_rejected": "Thay đổi này đã bị từ chối trên máy tính.",
   "still_working": "Máy tính vẫn đang xử lý; bạn sẽ nhận kết quả khi xong.",
   "no_record": "Đã áp dụng nhưng không lưu bản ghi thay đổi.",
-  "resend_word": "gửi lại"
+  "resend_word": "gửi lại",
+  "security_warning": "🔴 Cảnh báo bảo mật: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Hãy xác nhận trên máy tính",
+  "window_notice_body": "Loại yêu cầu này chỉ có thể xác nhận trên máy tính.",
+  "requested_by": "{pane} yêu cầu"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -1385,5 +1390,70 @@
    "list_sep": ", ",
    "none": "(không có)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Tiện ích này sau đó có thể gửi dữ liệu tới bất kỳ trang web nào",
+  "share_revoke": "Người có liên kết sẽ không mở được ngay, và không thể hoàn tác",
+  "account_delete": "Sẽ xóa tài khoản này cùng dữ liệu trong đó, không thể hoàn tác",
+  "chat_remove": "Sau đó sẽ không điều khiển máy tính từ cuộc trò chuyện này được nữa",
+  "device": "Thiết bị này sau đó có thể điều khiển máy tính của bạn",
+  "web_credential": "Sẽ điền tài khoản và mật khẩu đã lưu vào {site}",
+  "mcp_add": "Các ô sau đó có thể dùng dịch vụ này và gửi dữ liệu cho nó",
+  "relax": "Sau này sẽ không hỏi lại các thao tác tương tự",
+  "account_settings": "Sẽ thay đổi cài đặt tài khoản",
+  "action_high": "Thao tác của tiện ích này có thể thay đổi máy tính hoặc dữ liệu của bạn",
+  "action_medium": "Hãy kiểm tra việc tiện ích này sắp làm"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Bỏ giới hạn",
+   "Giữ giới hạn",
+   ""
+  ],
+  "share_revoke": [
+   "Thu hồi {n} liên kết",
+   "Không thu hồi",
+   "Thu hồi {n} liên kết"
+  ],
+  "account_delete": [
+   "Xóa tài khoản",
+   "Không xóa",
+   ""
+  ],
+  "chat_remove": [
+   "Gỡ bỏ",
+   "Không gỡ",
+   ""
+  ],
+  "device": [
+   "Cho phép thiết bị này",
+   "Không cho phép",
+   ""
+  ],
+  "web_credential": [
+   "Cho phép điền",
+   "Không cho phép",
+   ""
+  ],
+  "mcp_add": [
+   "Thêm",
+   "Không thêm",
+   ""
+  ],
+  "relax": [
+   "Nới lỏng",
+   "Không nới lỏng",
+   ""
+  ],
+  "account_settings": [
+   "Áp dụng",
+   "Không áp dụng",
+   ""
+  ],
+  "action": [
+   "Cho phép",
+   "Không cho phép",
+   ""
+  ]
  }
 }

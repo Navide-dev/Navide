@@ -486,6 +486,9 @@ _STRINGS = {
         "still_working": "電腦還在處理，有結果會再通知你。",
         "no_record": "已套用，但沒有留下變更紀錄。",
         "resend_word": "重送",
+        "security_warning": "🔴 安全警告：{text}", "warn_line": "⚠️ {text}",
+        "window_notice_title": "請到電腦上確認", "window_notice_body": "這類請求只能在電腦上確認。",
+        "requested_by": "{pane} 提出",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -509,6 +512,10 @@ _STRINGS = {
         "still_working": "The computer is still working on this; you'll get the result when it's done.",
         "no_record": "Applied, but no change record was kept.",
         "resend_word": "resend",
+        "security_warning": "🔴 Security warning: {text}", "warn_line": "⚠️ {text}",
+        "window_notice_title": "Confirm on your computer",
+        "window_notice_body": "This kind of request can only be confirmed on your computer.",
+        "requested_by": "Requested by {pane}",
     },
 }
 #: Kinds whose chat card only tells the user: no buttons, no question; they
@@ -871,8 +878,31 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
                 block = [f"\u2022 {said[0]}"] + ["  " + line for line in said[1:]]
             blocks.append(sub + block)
             sub = []
+    line = _warning_line(request, code)
+    if line:
+        blocks.append([line])
     blocks.extend([note] for note in _closing(request, kind, code))
     return [b for b in ([line for line in block if line] for block in blocks) if b]
+
+
+def _warning_line(request: dict[str, Any], code: str) -> str:
+    """A chat card's warning line for what the change does ("🔴 安全警告：…"); a
+    plugin card's own warnings already head it, so none here then."""
+    if card_warnings(request.get("items") or [], code):
+        return ""
+    warning = card_warning(request, code)
+    if warning is None:
+        return ""
+    return s("security_warning" if warning["tone"] == "danger" else "warn_line", code, text=warning["text"])
+
+
+def window_notice_text(request: dict[str, Any], lang: str = "") -> str:
+    """The direct chat's notice of a card that is answered only on the computer
+    (change_gate.WINDOW_ONLY_KINDS): its question, and where it is confirmed.
+    No buttons go with it, and nothing it says is a link, an account or a file."""
+    code = _lang(lang)
+    _kind, head, _groups = _card_head(request, code)
+    return "\n".join([f"\U0001f4bb {s('window_notice_title', code)}", head[0], s("window_notice_body", code)])
 
 
 def _notice_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
@@ -895,9 +925,23 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
     first line, ``lead`` what comes above it, ``lines`` what follows it
     before the items, ``notes`` what
     follows the items, and each item has its lines without the bullet or indent (``group`` is the sub-line
-    it sits under when a card holds two ways). Every item is listed."""
+    it sits under when a card holds two ways). Every item is listed.
+
+    Also: ``warning`` ({tone: "danger" | "warn", text} or None), ``approve_label``
+    and ``reject_label`` (for all the items), ``approve_label_template`` (the
+    approve label for a ticked subset, with a literal ``{n}``; None when it has
+    no count), ``destructive`` (it deletes or cannot be undone) and
+    ``destination`` (where a plugin's action confirmation goes, or None) and
+    ``requested_by`` ("lead 提出"; "" with no pane)."""
     code = _lang(lang)
     kind, head, groups = _card_head(request, code)
+    approve, reject, counted = card_labels(request, code)
+    pane = clean((request.get("requester") or {}).get("pane_name") or "")
+    labels = {"warning": card_warning(request, code), "approve_label": approve, "reject_label": reject,
+              "approve_label_template": counted, "destructive": destructive(kind),
+              "requested_by": s("requested_by", code, pane=pane) if pane else "",
+              "destination": (clean(_first_detail(request, "destination"), 300) or None)
+              if kind == "plugin.action_confirm" else None}
     items: list[dict[str, Any]] = []
     for way, group in groups:
         for item in group:
@@ -908,10 +952,13 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             items.append(entry)
     if kind == SYNC_KIND and len(head) > 1:
         # A synced record that cannot be shown in full says so above its question.
-        return {"lead": head[:-1], "title": head[-1], "lines": [], "items": items, "notes": []}
-    return {"lead": _card_lead(kind, request, code),
+        return {"lead": head[:-1], "title": head[-1], "lines": [], "items": items, "notes": [], **labels}
+    lead = _card_lead(kind, request, code)
+    if labels["warning"] is not None and card_warnings(request.get("items") or [], code):
+        lead = lead[1:]  # the first plugin warning is the warning box now
+    return {"lead": lead,
             "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
-            "notes": _closing(request, kind, code)}
+            "notes": _closing(request, kind, code), **labels}
 
 
 #: The Navide Marketplace developer terms, the same page for every language.
@@ -1630,6 +1677,9 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return []
     # The desktop card's "Open document" button, never a line of the card.
     detail = {k: v for k, v in detail.items() if k != "open_document"}
+    if kind == "plugin.action_confirm":
+        # The plugin's declared risk and destination: the card's warning box and destination line.
+        detail = {k: v for k, v in detail.items() if k not in ("risk", "destination")}
     if detail.get("setting"):
         return _setting_note_lines(str(detail["setting"]), detail.get("from"), detail.get("to"), code)
     if set(detail) == {"namespace"}:
@@ -2255,6 +2305,102 @@ _WARNINGS = {
 }
 
 
+#: A card's warning box and its buttons, by what the change does (card_warning, card_labels).
+_CARD_KINDS = {
+    "plugin.network_off": "network_off", "share.revoke": "share_revoke", "share.purge": "share_revoke",
+    "account.delete": "account_delete", "channel.remove": "chat_remove", "channel_bot.remove": "chat_remove",
+    **dict.fromkeys(("pairing.approve", "device.approve_access", "device.confirm_pairing", "device.rebuild_trust"),
+                    "device"),
+    **dict.fromkeys(("plugin.web_credential_use", "plugin.web_credential_use_high", "plugin.web_credential_enter"),
+                    "web_credential"),
+    "mcp_server.add": "mcp_add", "failover.policy": "account_settings", "plugin.action_confirm": "action",
+    **{kind: "relax" for kind in _AREA_VERBS if kind.startswith("guard_allow.")},
+}
+_CARD_TONES = {"network_off": "danger", "share_revoke": "danger", "account_delete": "danger",
+               "chat_remove": "danger", "device": "danger", "web_credential": "danger", "mcp_add": "warn",
+               "relax": "warn", "account_settings": "warn", "action_high": "danger", "action_medium": "warn"}
+#: What the card warns of, in its box (and first on a chat card).
+_CARD_WARNING = {
+    "network_off": {"zh-TW": "這個外掛之後可以把資料傳到任何網站",
+                    "en": "This plugin can then send data to any website"},
+    "share_revoke": {"zh-TW": "拿到連結的人會立刻打不開，撤銷後無法復原",
+                     "en": "Anyone with the link loses access at once, and this can't be undone"},
+    "account_delete": {"zh-TW": "會刪除這個帳號和裡面的資料，無法復原",
+                       "en": "Deletes this account and its data; this can't be undone"},
+    "chat_remove": {"zh-TW": "之後就不能從這個聊天控制電腦",
+                    "en": "You won't be able to control the computer from this chat any more"},
+    "device": {"zh-TW": "這台裝置之後可以操作你的電腦", "en": "This device can then operate your computer"},
+    "web_credential": {"zh-TW": "會把你存的帳號密碼填進 {site}",
+                       "en": "Fills your saved sign-in details in on {site}"},
+    "mcp_add": {"zh-TW": "分格之後可以使用這個服務，並把資料送給它",
+                "en": "Panes can then use this service and send data to it"},
+    "relax": {"zh-TW": "之後同類動作不會再問你", "en": "You won't be asked about actions like this again"},
+    "account_settings": {"zh-TW": "會改變帳號設定", "en": "Changes account settings"},
+    "action_high": {"zh-TW": "這個外掛的動作可能會改動你的電腦或資料",
+                    "en": "This plugin's actions may change your computer or your data"},
+    "action_medium": {"zh-TW": "請確認這個外掛要做的事", "en": "Check what this plugin is going to do"},
+}
+#: A card's buttons: approve, reject, and the approve label for {n} ticked items ("": no count).
+_CARD_BUTTONS = {
+    "network_off": {"zh-TW": ("取消限制", "保持限制", ""), "en": ("Lift the limit", "Keep the limit", "")},
+    "share_revoke": {"zh-TW": ("撤銷 {n} 個連結", "不要撤銷", "撤銷 {n} 個連結"),
+                     "en": ("Revoke {n} links", "Don't revoke", "Revoke {n} links")},
+    "account_delete": {"zh-TW": ("刪除帳號", "不要刪除", ""), "en": ("Delete account", "Don't delete", "")},
+    "chat_remove": {"zh-TW": ("移除", "不要移除", ""), "en": ("Remove", "Don't remove", "")},
+    "device": {"zh-TW": ("允許這台裝置", "不要", ""), "en": ("Allow this device", "Don't", "")},
+    "web_credential": {"zh-TW": ("允許代填", "不要", ""), "en": ("Allow filling in", "Don't", "")},
+    "mcp_add": {"zh-TW": ("新增", "不要", ""), "en": ("Add", "Don't", "")},
+    "relax": {"zh-TW": ("放寬", "不要", ""), "en": ("Loosen", "Don't", "")},
+    "account_settings": {"zh-TW": ("套用", "不要", ""), "en": ("Apply", "Don't", "")},
+    "action": {"zh-TW": ("允許", "不要", ""), "en": ("Allow", "Don't", "")},
+}
+#: The plugin-declared risk of an action confirmation, and its warning.
+_ACTION_RISK = {"high": "action_high", "medium": "action_medium"}
+
+
+def _first_detail(request: dict[str, Any], key: str) -> str:
+    for item in request.get("items") or []:
+        detail = item.get("detail") if isinstance(item, dict) and isinstance(item.get("detail"), dict) else {}
+        if detail.get(key):
+            return str(detail[key])
+    return ""
+
+
+def card_warning(request: dict[str, Any], lang: str = "") -> dict[str, str] | None:
+    """The card's warning box: ``{tone, text}``, or None for a card that has none.
+    A plugin card's own warnings (widened, unconfirmed, revoked) come first."""
+    code = _lang(lang)
+    kind = str(request.get("kind") or "")
+    first = next(iter(card_warnings(request.get("items") or [], code)), "")
+    if first:
+        return {"tone": "danger", "text": first.removeprefix("\u26a0\ufe0f").strip()}
+    key = _CARD_KINDS.get(kind, "")
+    if key == "action":
+        key = _ACTION_RISK.get(_first_detail(request, "risk"), "")
+    if key not in _CARD_WARNING:
+        return None
+    site = clean(next((i.get("label") for i in request.get("items") or [] if isinstance(i, dict)), "") or "")
+    return {"tone": _CARD_TONES[key], "text": _fill(_CARD_WARNING[key][code], code, site=site)}
+
+
+def card_labels(request: dict[str, Any], lang: str = "") -> tuple[str, str, str | None]:
+    """The card's approve and reject labels for all its items, and the approve
+    label with a literal ``{n}`` for a ticked subset (None: it has no count)."""
+    code = _lang(lang)
+    key = _CARD_KINDS.get(str(request.get("kind") or ""), "")
+    if key not in _CARD_BUTTONS:
+        return s("approve", code), s("reject", code), None
+    approve, reject, counted = _CARD_BUTTONS[key][code]
+    n = len(request.get("items") or [])
+    return approve.replace("{n}", str(n)), reject, counted or None
+
+
+def destructive(kind: str) -> bool:
+    """A change that deletes or cannot be undone: its approve button is red."""
+    return (kind in IRREVERSIBLE_DELETES or kind.rsplit(".", 1)[-1] in ("remove", "delete", "purge")
+            or kind == "share.revoke")
+
+
 def warning_keys(detail: dict[str, Any]) -> list[str]:
     """The warnings a plugin card shows for an item's ``detail``, by key: what
     heads the card (widened, revoked), then the unsigned and unlisted lines.
@@ -2625,7 +2771,7 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
 
 _LOCALE_DIR = Path(__file__).with_name("change_gate_locales")
 _KIND_FIRST = ("_AREA_VERBS", "_NOTES", "_AREA_FAILED", "_SETTING_DONE", "_LEADS", "_BUILTIN_PLUGIN_NOTES",
-               "_SETTING_NOTES", "_WARNINGS")
+               "_SETTING_NOTES", "_WARNINGS", "_CARD_WARNING", "_CARD_BUTTONS")
 _LANGUAGE_FIRST = (
     "_FAILURE_REASONS", "_VERBS", "_STRINGS", "_GRAMMAR", "_ASK_WRAP", "_SPEAKER_REFUSAL", "_CLI_FORCE_ON",
     "_CORRECTION", "_MOVES", "_GROUP_CHAT_BIND_NOTE", "_VERBS_WAY", "_NAMES", "_DETAIL", "_TELL_APART",

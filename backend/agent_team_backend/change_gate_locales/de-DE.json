@@ -1350,7 +1350,12 @@
   "elsewhere_rejected": "Diese Änderung wurde am Computer abgelehnt.",
   "still_working": "Der Computer arbeitet noch daran; Sie erhalten das Ergebnis, sobald es fertig ist.",
   "no_record": "Übernommen, aber es wurde kein Änderungsprotokoll gespeichert.",
-  "resend_word": "erneut"
+  "resend_word": "erneut",
+  "security_warning": "🔴 Sicherheitswarnung: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Bitte am Computer bestätigen",
+  "window_notice_body": "Diese Art von Anfrage kann nur am Computer bestätigt werden.",
+  "requested_by": "Angefragt von {pane}"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -1847,5 +1852,70 @@
    "list_sep": ", ",
    "none": "(keine)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Dieses Plugin kann danach Daten an jede Website senden",
+  "share_revoke": "Wer den Link hat, kann ihn sofort nicht mehr öffnen; das lässt sich nicht rückgängig machen",
+  "account_delete": "Löscht dieses Konto und seine Daten; das lässt sich nicht rückgängig machen",
+  "chat_remove": "Du kannst den Computer danach nicht mehr aus diesem Chat steuern",
+  "device": "Dieses Gerät kann danach deinen Computer bedienen",
+  "web_credential": "Trägt deine gespeicherten Anmeldedaten auf {site} ein",
+  "mcp_add": "Bereiche können diesen Dienst danach nutzen und ihm Daten senden",
+  "relax": "Bei solchen Aktionen wirst du nicht mehr gefragt",
+  "account_settings": "Ändert die Kontoeinstellungen",
+  "action_high": "Die Aktionen dieses Plugins können deinen Computer oder deine Daten ändern",
+  "action_medium": "Prüfe, was dieses Plugin tun wird"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Beschränkung aufheben",
+   "Beschränkung behalten",
+   ""
+  ],
+  "share_revoke": [
+   "{n} Links widerrufen",
+   "Nicht widerrufen",
+   "{n} Links widerrufen"
+  ],
+  "account_delete": [
+   "Konto löschen",
+   "Nicht löschen",
+   ""
+  ],
+  "chat_remove": [
+   "Entfernen",
+   "Nicht entfernen",
+   ""
+  ],
+  "device": [
+   "Dieses Gerät erlauben",
+   "Nicht erlauben",
+   ""
+  ],
+  "web_credential": [
+   "Eintragen erlauben",
+   "Nicht erlauben",
+   ""
+  ],
+  "mcp_add": [
+   "Hinzufügen",
+   "Nicht hinzufügen",
+   ""
+  ],
+  "relax": [
+   "Lockern",
+   "Nicht lockern",
+   ""
+  ],
+  "account_settings": [
+   "Übernehmen",
+   "Nicht übernehmen",
+   ""
+  ],
+  "action": [
+   "Erlauben",
+   "Nicht erlauben",
+   ""
+  ]
  }
 }

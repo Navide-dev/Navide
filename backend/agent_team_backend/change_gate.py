@@ -389,6 +389,10 @@ notify_requester: Callable[[str, str], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
 #: chat asked for (the pane's own or one above's; none: the window only).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
+#: async (chat_ref, request) -> None: tell the user's direct chat that a
+#: WINDOW_ONLY_KINDS request waits on the computer. A notice only: no buttons,
+#: nothing in the chat answers it, and nothing follows it (decided, expired).
+post_notice_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[None]] | None = None
 
 
 # ── deciding ────────────────────────────────────────────────────────────────
@@ -492,6 +496,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
     if kind in WINDOW_ONLY_KINDS:
         ref = None
+        _send_window_notice(rec)
     elif kind in DM_ONLY_KINDS or (not ref and rec.unasked):
         # A direct-only card goes back to the chat it came from only when that
         # chat is direct; a group never sees it, the window always does.
@@ -505,6 +510,26 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         rec.chat_ref = dict(ref)
         _send_card(rec)
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
+
+
+def _send_window_notice(rec: _Request) -> None:
+    """In the background, the user's direct chat (as find_user_chat finds it for
+    a direct-only card, never a group) hears that ``rec`` waits on the computer.
+    ``rec.chat_ref`` stays unset: no resend, /pending or press reaches it."""
+    if find_user_chat is None or post_notice_to_chat is None:
+        return
+
+    async def run() -> None:
+        try:
+            ref = await find_user_chat(dict(rec.actor), None)
+            if ref and ref.get("channel") and rec.status == "pending":
+                await post_notice_to_chat(dict(ref), rec.public())
+        except Exception as err:  # noqa: BLE001 — the window still has it
+            log.warning("change_gate: the computer-only notice for %s failed: %s", rec.request_id, err)
+
+    task = asyncio.get_running_loop().create_task(run())
+    _notice_sends.add(task)
+    task.add_done_callback(_notice_sends.discard)
 
 
 _SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot",
@@ -992,9 +1017,9 @@ def _send_card(rec: _Request) -> None:
 
 
 async def cards_sent() -> None:
-    """Wait for every card on its way to a chat (tests)."""
-    while _card_sends:
-        await asyncio.gather(*list(_card_sends.values()), return_exceptions=True)
+    """Wait for every card (and computer-only notice) on its way to a chat (tests)."""
+    while _card_sends or _notice_sends:
+        await asyncio.gather(*list(_card_sends.values()), *list(_notice_sends), return_exceptions=True)
 
 
 async def decide_by_button(token: str, presser_is_allowed: bool, *,
@@ -1006,7 +1031,7 @@ async def decide_by_button(token: str, presser_is_allowed: bool, *,
         return {"ok": False, "error_code": "not-allowed", "error": "only people on the allowlist can answer this"}
     for rec in requests.pending():
         decision = rec.button_tokens.get(token)
-        if decision is not None and rec.kind in NOTICE_ONLY_KINDS:
+        if decision is not None and (rec.kind in NOTICE_ONLY_KINDS or rec.kind in WINDOW_ONLY_KINDS):
             return {"ok": False, "error_code": "window-only",
                     "error": "this is confirmed on the computer, not in a chat"}
         if decision is not None:
@@ -1073,6 +1098,8 @@ async def _announce(rec: _Request) -> None:
 _expiry_timers: dict[str, asyncio.Task[None]] = {}
 #: Cards on their way to a chat, by request id (_send_card).
 _card_sends: dict[str, asyncio.Task[None]] = {}
+#: Computer-only notices on their way to a chat (_send_window_notice).
+_notice_sends: set[asyncio.Task[None]] = set()
 
 
 async def _expire_at(rec: _Request) -> None:
@@ -1103,11 +1130,12 @@ async def _tell_expired(rec: _Request) -> None:
 
 def _reset_for_test() -> None:
     global announce_request, post_request_to_chat, post_summary_to_chat, notify_window, find_user_chat
-    global notify_requester
-    for task in [*_expiry_timers.values(), *_card_sends.values()]:
+    global notify_requester, post_notice_to_chat
+    for task in [*_expiry_timers.values(), *_card_sends.values(), *_notice_sends]:
         task.cancel()
     _expiry_timers.clear()
     _card_sends.clear()
+    _notice_sends.clear()
     requests._reset_for_test()
     _deferred.clear()
     _recovered.clear()
@@ -1116,4 +1144,5 @@ def _reset_for_test() -> None:
             entry["task"].cancel()
     _pending_summaries.clear()
     announce_request = post_request_to_chat = post_summary_to_chat = notify_window = find_user_chat = None
+    post_notice_to_chat = None
     notify_requester = None

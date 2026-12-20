@@ -1350,7 +1350,12 @@
   "elsewhere_rejected": "Esta alteração foi recusada no computador.",
   "still_working": "O computador ainda está trabalhando nisto; você recebe o resultado quando terminar.",
   "no_record": "Aplicado, mas nenhum registro da alteração foi mantido.",
-  "resend_word": "reenviar"
+  "resend_word": "reenviar",
+  "security_warning": "🔴 Aviso de segurança: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Confirme no seu computador",
+  "window_notice_body": "Esse tipo de solicitação só pode ser confirmado no seu computador.",
+  "requested_by": "Solicitado por {pane}"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -1847,5 +1852,70 @@
    "list_sep": ", ",
    "none": "(nenhum)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Este plugin poderá enviar dados para qualquer site",
+  "share_revoke": "Quem tem o link deixa de conseguir abrir na hora, e não dá para desfazer",
+  "account_delete": "Apaga esta conta e os dados dela; não dá para desfazer",
+  "chat_remove": "Você não vai mais poder controlar o computador por este chat",
+  "device": "Este dispositivo poderá operar o seu computador",
+  "web_credential": "Preenche seus dados de acesso salvos em {site}",
+  "mcp_add": "Os painéis poderão usar este serviço e enviar dados para ele",
+  "relax": "Você não será mais consultado sobre ações como esta",
+  "account_settings": "Muda as configurações da conta",
+  "action_high": "As ações deste plugin podem alterar o seu computador ou os seus dados",
+  "action_medium": "Confira o que este plugin vai fazer"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Remover o limite",
+   "Manter o limite",
+   ""
+  ],
+  "share_revoke": [
+   "Revogar {n} links",
+   "Não revogar",
+   "Revogar {n} links"
+  ],
+  "account_delete": [
+   "Apagar conta",
+   "Não apagar",
+   ""
+  ],
+  "chat_remove": [
+   "Remover",
+   "Não remover",
+   ""
+  ],
+  "device": [
+   "Permitir este dispositivo",
+   "Não permitir",
+   ""
+  ],
+  "web_credential": [
+   "Permitir preencher",
+   "Não permitir",
+   ""
+  ],
+  "mcp_add": [
+   "Adicionar",
+   "Não adicionar",
+   ""
+  ],
+  "relax": [
+   "Afrouxar",
+   "Não afrouxar",
+   ""
+  ],
+  "account_settings": [
+   "Aplicar",
+   "Não aplicar",
+   ""
+  ],
+  "action": [
+   "Permitir",
+   "Não permitir",
+   ""
+  ]
  }
 }

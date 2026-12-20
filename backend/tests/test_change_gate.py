@@ -255,7 +255,11 @@ async def test_a_trust_widening_kind_is_confirmed_by_a_chat_button(gate, kind) -
     approve = await _chat_approve_button(out["request_id"])
     pressed = await change_gate.decide_by_button(approve, presser_is_allowed=True,
                                                  pressed_in=TG)
-    assert pressed.get("status") == "completed" and applied == ["t"], pressed
+    if kind in change_gate.WINDOW_ONLY_KINDS:
+        # Answered on the computer alone: even a button that somehow reached a chat does nothing.
+        assert pressed.get("error_code") == "window-only" and applied == [], pressed
+    else:
+        assert pressed.get("status") == "completed" and applied == ["t"], pressed
 
 
 @pytest.mark.parametrize("kind", ["mcp_server.command", "share.import_command"])

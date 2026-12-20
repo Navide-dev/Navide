@@ -888,7 +888,12 @@
   "elsewhere_rejected": "이 변경은 컴퓨터에서 거부됐어요.",
   "still_working": "컴퓨터에서 아직 처리 중이에요. 완료되면 결과를 알려 드려요.",
   "no_record": "적용했지만 변경 기록은 남지 않았어요.",
-  "resend_word": "재전송"
+  "resend_word": "재전송",
+  "security_warning": "🔴 보안 경고: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "컴퓨터에서 확인하세요",
+  "window_notice_body": "이런 요청은 컴퓨터에서만 확인할 수 있어요.",
+  "requested_by": "{pane}의 요청"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -1385,5 +1390,70 @@
    "list_sep": ", ",
    "none": "(없음)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "이 플러그인이 앞으로 어떤 사이트로든 데이터를 보낼 수 있어요",
+  "share_revoke": "링크를 받은 사람은 바로 열 수 없게 되고, 취소하면 되돌릴 수 없어요",
+  "account_delete": "이 계정과 안의 데이터를 삭제해요. 되돌릴 수 없어요",
+  "chat_remove": "앞으로 이 채팅에서 컴퓨터를 제어할 수 없어요",
+  "device": "이 기기가 앞으로 컴퓨터를 조작할 수 있어요",
+  "web_credential": "저장한 계정과 비밀번호를 {site}에 입력해요",
+  "mcp_add": "패널이 앞으로 이 서비스를 사용하고 데이터를 보낼 수 있어요",
+  "relax": "앞으로 같은 종류의 작업은 다시 묻지 않아요",
+  "account_settings": "계정 설정을 바꿔요",
+  "action_high": "이 플러그인의 작업이 컴퓨터나 데이터를 바꿀 수 있어요",
+  "action_medium": "이 플러그인이 하려는 일을 확인하세요"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "제한 해제",
+   "제한 유지",
+   ""
+  ],
+  "share_revoke": [
+   "링크 {n}개 취소",
+   "취소 안 함",
+   "링크 {n}개 취소"
+  ],
+  "account_delete": [
+   "계정 삭제",
+   "삭제 안 함",
+   ""
+  ],
+  "chat_remove": [
+   "제거",
+   "제거 안 함",
+   ""
+  ],
+  "device": [
+   "이 기기 허용",
+   "허용 안 함",
+   ""
+  ],
+  "web_credential": [
+   "자동 입력 허용",
+   "허용 안 함",
+   ""
+  ],
+  "mcp_add": [
+   "추가",
+   "추가 안 함",
+   ""
+  ],
+  "relax": [
+   "완화",
+   "완화 안 함",
+   ""
+  ],
+  "account_settings": [
+   "적용",
+   "적용 안 함",
+   ""
+  ],
+  "action": [
+   "허용",
+   "허용 안 함",
+   ""
+  ]
  }
 }
