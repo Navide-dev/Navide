@@ -251,6 +251,8 @@ struct ConfirmCard: Equatable {
     var selectable = false
     /// Approving runs something that cannot be undone: Approve is red. Shown only; not signed.
     var destructive = false
+    /// Decided on the computer only: shown, never answered from the phone. Not signed.
+    var noticeOnly = false
 
     /// Whether `selected` may go with an approval of this card: at least one,
     /// no repeats, each one of the card's items.
@@ -284,10 +286,13 @@ func parseConfirm(_ f: JSONObject) -> ConfirmCard? {
         guard let r = o as? JSONObject, let id = str(r["id"]), let label = str(r["label"]) else { return nil }
         return SettingOption(value: id, label: label)
     }
+    // Only a JSON true counts.
+    let noticeOnly = (f["noticeOnly"] as? NSNumber).map { isBool($0) && $0.boolValue } ?? false
     return ConfirmCard(deviceId: deviceId, confirmId: confirmId, title: title, body: str(f["body"]) ?? "", items: items, expiresAt: expiresAt,
-                       selectable: flag(f["selectable"]) && items.count > 1,
+                       selectable: !noticeOnly && flag(f["selectable"]) && items.count > 1,
                        // Only a JSON true counts.
-                       destructive: (f["destructive"] as? NSNumber).map { isBool($0) && $0.boolValue } ?? false)
+                       destructive: (f["destructive"] as? NSNumber).map { isBool($0) && $0.boolValue } ?? false,
+                       noticeOnly: noticeOnly)
 }
 
 // MARK: - Signed messages

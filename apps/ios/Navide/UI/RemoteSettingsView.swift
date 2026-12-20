@@ -87,6 +87,9 @@ struct ConfirmCardView: View {
                     Text(item.label).font(.subheadline)
                 }
             }
+            if card.noticeOnly {
+                Text(L("pairing_waitingTitle")).font(.footnote).foregroundStyle(.secondary)
+            } else {
             HStack {
                 Button(L("settings_confirm_reject")) { model.answerConfirm(card, .reject) }
                     .buttonStyle(.bordered)
@@ -98,6 +101,7 @@ struct ConfirmCardView: View {
                 .disabled(!card.canApprove(unticked: unticked))
             }
             .disabled(sending)
+            }
             if card.selectable && !unticked.isEmpty {
                 Text(L(picked.isEmpty ? "settings_confirm_pickOne" : "settings_confirm_untickedSkipped")).font(.footnote).foregroundStyle(.secondary)
             }
