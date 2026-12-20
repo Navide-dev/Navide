@@ -45,6 +45,7 @@ DISCLOSURE_RISK_RULES = (
     ("system.agentNotify", "high"),
     ("system.gitAccounts", "high"),
     ("system.share", "high"),
+    ("system.agentConfirm", "low"),
     ("channelAdapters", "high"),
     ("shell.allowlist", "high"),
     ("shell.executables", "high"),
@@ -267,6 +268,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         present.add("system.gitAccounts")
     if "share" in system:
         present.add("system.share")
+    if "agentConfirm" in system:
+        present.add("system.agentConfirm")
     if channel_adapters:
         present.add("channelAdapters")
     if shell and shell["mode"] == "allowlist":
@@ -316,6 +319,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         clauses.append({"key": "gitAccounts", "params": {}})
     if "share" in system:
         clauses.append({"key": "share", "params": {}})
+    if "agentConfirm" in system:
+        clauses.append({"key": "agentConfirm", "params": {}})
     if channel_adapters:
         clauses.append({"key": "channelAdapters",
                         "params": {"platforms": [entry["displayName"] for entry in channel_adapters],

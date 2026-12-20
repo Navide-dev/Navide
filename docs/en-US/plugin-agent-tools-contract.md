@@ -970,6 +970,27 @@ sent label: it derives its own from `kind` for the initiator it passes on.
 Both sides test against the same wire fixture,
 `docs/plugin-contracts/agent-tools-fixtures/agent-tool-call-requests.json`.
 
+Since 0.2.59 `caller` also carries `origin` and `channel`, always together:
+where the instruction the pane acts on came from, computed by the core from
+the receipts it issued for that pane (`user_commands.origin_of`; the newest
+receipt still valid for the pane decides), never from tool arguments.
+`origin` is `local` (a line the user typed in that pane; `channel: null`),
+`chat` (a chat message, sent directly or passed on from another pane;
+`channel` names the chat app, such as `telegram`, at most 32 characters) or
+`unknown` (no such receipt, or something else put into the pane since;
+`channel: null`). Only a `pane` caller can be `local` or `chat`; `external`
+and `host` callers are always `unknown`. The Host refuses a request where one
+is present without the other, `chat` comes without a channel, any other
+origin comes with one, or a non-pane caller is not `unknown`. A caller
+without them (an older core) is passed on as `unknown`. The Host copies both
+into the backend's `initiator.caller`; a plugin treats anything but `local`
+as not local.
+
+```json
+"caller": { "kind": "pane", "paneId": "p-41", "workspace": "/Users/me/project",
+            "verifiedTo": "pane", "origin": "chat", "channel": "telegram" }
+```
+
 The Host answers through the existing `resolve_agent_capability(request_id,
 result)` path:
 

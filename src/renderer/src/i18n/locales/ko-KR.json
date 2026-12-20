@@ -1651,6 +1651,7 @@
         "agents": "agent pane",
         "agentMessages": "에이전트 메시지",
         "agentNotify": "에이전트 알림",
+        "agentConfirm": "작업 확인",
         "gitAccounts": "Git 계정",
         "share": "Navide Cloud에 공유",
         "secrets": "Navide 플러그인 시크릿"
@@ -12649,6 +12650,7 @@
       "agents": "이 프로젝트의 agent pane, 어떤 pane이 어떤 pane을 열었는지, 메시지 전달 기록(내용 제외), session 목록(대화 내용 제외)을 볼 수 있습니다",
       "agentMessages": "이 프로젝트의 agent 간 메시지 전체 본문을 읽습니다. 본문에는 코드, 파일 내용 또는 비밀 정보가 들어 있을 수 있습니다",
       "agentNotify": "설정에서 켜면 이 프로젝트의 agent pane에 알림을 보낼 수 있습니다. 알림은 데이터로 전달되며 지시로 취급되지 않습니다",
+      "agentConfirm": "이 컴퓨터에서 실행하려는 작업을 확인해 달라고 요청할 수 있습니다",
       "gitAccounts": "계정마다 허용하면 Navide에 저장한 Git 계정으로 푸시와 풀을 할 수 있습니다. 요청은 Navide가 보내므로 토큰은 볼 수 없습니다",
       "share": "이 프로젝트의 계획 문서를 내 Navide Cloud 계정으로 게시하고 링크를 채팅에 올릴 수 있습니다. 게시할 때마다 Navide가 먼저 묻고 자격 증명 검사 결과를 보여 줍니다",
       "channelAdapters": "사용자를 대신해 {platforms} 메시지를 주고받습니다. 채팅 메시지를 연결한 에이전트 창에 전달하고, 그 창이 답한 내용도 읽습니다. 이 채팅에서 누가 말했는지는 이 Navide 플러그인이 판단하므로 권한 요청은 이 채팅에서 승인할 수 없습니다. bot 토큰을 보내는 곳: {hosts}",

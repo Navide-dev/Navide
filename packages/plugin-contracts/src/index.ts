@@ -14,6 +14,7 @@ import type { PluginsParams, PluginsResults } from './plugins.js'
 import type { WebEventPayloads, WebParams, WebResults } from './web.js'
 import type { SecretsParams, SecretsResults } from './secrets.js'
 import type { AgentNotifyParams, AgentNotifyResults } from './agentNotify.js'
+import type { AgentConfirmParams, AgentConfirmResults } from './agentConfirm.js'
 import type { EditorPreferenceParams, EditorPreferenceResults, EditorPreferenceEvents } from './editorPreferences.js'
 import type { FilePickerRequest } from './filePicker.js'
 import { parseChannelAdapters, type PluginChannelAdapter } from './channelAdapters.js'
@@ -32,6 +33,7 @@ export * from './plugins.js'
 export * from './web.js'
 export * from './secrets.js'
 export * from './agentNotify.js'
+export * from './agentConfirm.js'
 export * from './channelAdapters.js'
 export * from './editorPreferences.js'
 export * from './staticScan.js'
@@ -48,7 +50,7 @@ export type StorageGetResult =
 
 export const V2_VIEW_LOCATIONS = ['top', 'bottom', 'right', 'left', 'main', 'window', 'detail'] as const
 export const V2_RECEIVER_LOCATIONS = ['left', 'detail'] as const
-export const V2_SYSTEM_NAMESPACES = ['fs', 'ui', 'aiCli', 'web', 'agents', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share'] as const
+export const V2_SYSTEM_NAMESPACES = ['fs', 'ui', 'aiCli', 'web', 'agents', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share', 'agentConfirm'] as const
 export const V2_SHELL_MODES = ['allowlist', 'full'] as const
 /** Most executables one package may declare in `permissions.shell.executables`. */
 export const MAX_SHELL_EXECUTABLES = 32
@@ -1631,7 +1633,7 @@ export class PluginError extends Error {
   }
 }
 
-export interface PublicMethodParams extends EditorFilesystemParams, EditorAiParams, AiTerminalParams, EditorNativeParams, GitCapabilityParams, GitAccountParams, IssueParams, EditorPreferenceParams, AgentsParams, PluginsParams, WebParams, SecretsParams, AgentNotifyParams {
+export interface PublicMethodParams extends EditorFilesystemParams, EditorAiParams, AiTerminalParams, EditorNativeParams, GitCapabilityParams, GitAccountParams, IssueParams, EditorPreferenceParams, AgentsParams, PluginsParams, WebParams, SecretsParams, AgentNotifyParams, AgentConfirmParams {
   'ui.openFilePicker': FilePickerRequest
   'fs.readFile': { path: string; encoding?: string; selectionGrant?: string }
   /** `encoding: 'base64'` (Navide 0.2.40+) writes binary: `content` is the base64 text of the bytes. */
@@ -1676,7 +1678,7 @@ export interface PublicMethodParams extends EditorFilesystemParams, EditorAiPara
   'storage.delete': { scope: StoragePartitionScope; key: string }
 }
 
-export interface PublicMethodResults extends EditorFilesystemResults, EditorAiResults, AiTerminalResults, EditorNativeResults, GitCapabilityResults, GitAccountResults, IssueResults, EditorPreferenceResults, AgentsResults, PluginsResults, WebResults, SecretsResults, AgentNotifyResults {
+export interface PublicMethodResults extends EditorFilesystemResults, EditorAiResults, AiTerminalResults, EditorNativeResults, GitCapabilityResults, GitAccountResults, IssueResults, EditorPreferenceResults, AgentsResults, PluginsResults, WebResults, SecretsResults, AgentNotifyResults, AgentConfirmResults {
   'ui.openFilePicker': { opened: boolean }
   'fs.readFile': {
     content: string

@@ -6206,6 +6206,11 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
     # its user typed. Nothing reads it any more, so drop it rather than leave a
     # value that looks like it is in effect.
     delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.SERVER_URL_SETTING: None})
+    if token == "":
+        # Clearing is a sign-out: revoke on the server first, as
+        # p2p.account.logout does, or the token stays valid there.
+        if not await server_link.logout_on_server():
+            log.info("cleared the navide-server token locally only: the server did not confirm the sign-out")
     if token is not None:
         try:
             await vault_to_thread(server_link.replace_access_token, token)
@@ -6215,7 +6220,10 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
             )
             return
 
-    await server_link.reconfigure()
+    # A pasted account-wide token is swapped for this device's own on connect.
+    await server_link.reconfigure(
+        rotate_pasted_token=bool(token) and not token.startswith(server_link.DEVICE_TOKEN_PREFIX)
+    )
     await session.send_json(
         make_response(msg_id, msg_type, {"status": await server_link.status()})
     )

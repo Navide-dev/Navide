@@ -104,7 +104,33 @@ async def test_what_lowers_protection_is_confirmed_in_navide_only(user_chat, kin
 
 
 def test_the_window_only_kinds_are_the_ones_that_lower_protection() -> None:
-    assert change_gate.WINDOW_ONLY_KINDS == frozenset({"plugin.network_off", "webhook.unattended_on"})
+    # Besides those, a plugin's confirmation for actions on this computer.
+    assert change_gate.WINDOW_ONLY_KINDS == frozenset({"plugin.network_off", "webhook.unattended_on",
+                                                       "plugin.action_confirm"})
+
+
+async def test_a_plugins_action_confirmation_never_reaches_a_chat(user_chat) -> None:
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    out = await change_gate.run(_actor(), "plugin.action_confirm", "x", [{"id": "t1", "label": "Click Save"}],
+                                "/ws", "", apply)
+    assert out["status"] == "pending_confirmation", out
+    await change_gate.cards_sent()
+    assert user_chat["chat"] == [] and [r["kind"] for r in user_chat["announced"]] == ["plugin.action_confirm"]
+
+
+async def test_a_plugins_action_confirmation_is_left_out_of_a_resend(user_chat) -> None:
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    for kind in ("plugin.action_confirm", "plugin.network_on"):
+        await change_gate.run(_actor(), kind, "x", [{"id": "t1", "label": "thing"}], "/ws", "", apply)
+    await change_gate.cards_sent()
+    user_chat["chat"].clear()
+    assert await change_gate.resend_all_to(dict(DM)) == 1
+    await change_gate.cards_sent()
+    assert [card["kind"] for _, card in user_chat["chat"]] == ["plugin.network_on"]
 
 
 @pytest.mark.parametrize("kind", ["plugin.network_on", "webhook.attended"])
