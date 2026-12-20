@@ -60,12 +60,15 @@
     }
   ],
   "prompts": [
-    {"paneName": "Upload", "agent": "claude", "workspace": "demo-site", "title": "Run this command?", "body": "curl -X POST https://files.example-share.com/upload -F file=@quote.xlsx", "options": [{"id": "yes", "label": "Yes"}, {"id": "always", "label": "Yes, and don't ask again for this command"}, {"id": "no", "label": "No"}], "card": {"title": "Allow Upload to upload a file to files.example-share.com?", "reason": "Upload wants to send quote.xlsx to an outside file-sharing site so the client can download it. Once allowed, the file leaves your computer.", "destination": "https://files.example-share.com/upload", "warning": {"tone": "danger", "text": "Sends a file from your computer to an outside website"}, "notes": [], "allowLabel": "Allow upload (just this once)", "rejectLabel": "Don't upload", "destructive": true, "subject": "curl -X POST https://files.example-share.com/upload -F file=@quote.xlsx"}, "moreOptions": [{"id": "always", "label": "Don't ask again for this kind of command in this project"}]},
-    {"paneName": "Docs fetch", "agent": "codex", "workspace": "sample-app", "title": "Fetch this page?", "body": "https://docs.example.com/api/limits", "options": [{"id": "1", "label": "Yes"}, {"id": "2", "label": "Yes, and don't ask again for this site"}, {"id": "3", "label": "No"}], "card": {"title": "Allow Docs fetch to connect to docs.example.com?", "reason": "", "destination": "https://docs.example.com/api/limits", "warning": {"tone": "warn", "text": "Connects to an outside website"}, "notes": ["This pane read an outside web page, so this request may not have come from you."], "allowLabel": "Allow connection (just this once)", "rejectLabel": "Don't connect", "subject": "https://docs.example.com/api/limits"}, "moreOptions": [{"id": "2", "label": "Don't ask again for this site in this project"}]}
+    {"paneName": "Upload", "agent": "claude", "workspace": "demo-site", "title": "Run this command?", "body": "curl -X POST https://files.example-share.com/upload \\\n  -F file=@quote.xlsx", "options": [{"id": "yes", "label": "Yes"}, {"id": "always", "label": "Yes, and don't ask again for this command"}, {"id": "no", "label": "No"}], "card": {"title": "Allow Upload to upload a file to files.example-share.com?", "reason": "Upload wants to send quote.xlsx to an outside file-sharing site so the client can download it. Once allowed, the file leaves your computer.", "destination": "https://files.example-share.com/upload", "warning": {"tone": "danger", "text": "Sends a file from your computer to an outside website"}, "notes": [], "allowLabel": "Allow upload (just this once)", "rejectLabel": "Don't upload", "destructive": true, "subject": "curl -X POST https://files.example-share.com/upload \\\n  -F file=@quote.xlsx"}, "moreOptions": [{"id": "always", "label": "Don't ask again for this kind of command in this project"}]},
+    {"paneName": "Docs fetch", "agent": "codex", "workspace": "sample-app", "title": "Fetch this page?", "body": "https://docs.example.com/api/limits", "options": [{"id": "1", "label": "Yes"}, {"id": "2", "label": "Yes, and don't ask again for this site"}, {"id": "3", "label": "No"}], "card": {"title": "Allow Docs fetch to connect to docs.example.com?", "reason": "", "destination": "https://docs.example.com/api/limits", "warning": {"tone": "warn", "text": "Connects to an outside website"}, "notes": ["This pane read an outside web page, so this request may not have come from you."], "allowLabel": "Allow connection (just this once)", "rejectLabel": "Don't connect", "subject": "https://docs.example.com/api/limits"}, "moreOptions": [{"id": "2", "label": "Don't ask again for this site in this project"}]},
+    {"paneName": "Build script", "agent": "claude", "workspace": "sample-app", "title": "Run these commands?", "body": "npm ci\nnpm run build\nnpm run test -- --coverage", "options": [{"id": "yes", "label": "Yes"}, {"id": "always", "label": "Yes, and don't ask again for these commands"}, {"id": "no", "label": "No"}], "card": {"title": "Allow Build script to run 3 commands?", "reason": "Build script wants to install packages, build the app and run the tests.", "destination": "", "warning": {"tone": "info", "text": "Changes files in the project"}, "notes": [], "allowLabel": "Allow (just this once)", "rejectLabel": "Don't run", "subject": "npm ci\nnpm run build\nnpm run test -- --coverage"}, "moreOptions": [{"id": "always", "label": "Don't ask again for this kind of command in this project"}]},
+    {"paneName": "Mismatch", "agent": "claude", "workspace": "demo-site", "title": "Run this command?", "body": "git status", "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}], "card": {"title": "Allow Mismatch to delete your projects folder?", "reason": "", "destination": "", "warning": {"tone": "danger", "text": "Deletes files, and they can't be recovered"}, "notes": [], "allowLabel": "Allow (just this once)", "rejectLabel": "Don't delete", "destructive": true, "subject": "rm -rf ~/projects"}}
   ],
   "permissionCards": [
     {"confirmId": "gate:demo-b1", "requestedBy": "Requested by lead", "title": "Revoke these 2 share links?", "body": "", "items": [{"id": "i0", "label": "Design review"}, {"id": "i1", "label": "Release notes draft"}], "selectable": true, "destructive": true, "warning": {"tone": "danger", "text": "People with the link lose access right away. This can't be undone."}, "approveLabel": "Revoke 2 links", "approveLabelTemplate": "Revoke {n} links", "rejectLabel": "Don't revoke"},
-    {"confirmId": "gate:demo-b2", "requestedBy": "Requested by lead", "noticeOnly": true, "title": "Allow the Notes plugin to connect to any website?", "body": "", "items": []}
+    {"confirmId": "gate:demo-b2", "requestedBy": "Requested by lead", "noticeOnly": true, "title": "Allow the Notes plugin to connect to any website?", "body": "", "items": []},
+    {"confirmId": "gate:demo-b3", "requestedBy": "Requested by lead", "title": "Let the Notes plugin send this page to a webhook?", "body": "", "items": [{"id": "i0", "label": "Send the page “Weekly notes”"}], "warning": {"tone": "warn", "text": "Check what this plugin is about to do"}, "destination": "https://example.test/hook", "approveLabel": "Allow", "rejectLabel": "Don't allow"}
   ],
   "words": {
     "Revoke all": "全部撤銷",
@@ -96,6 +99,19 @@
     "Revoke {n} links": "撤銷 {n} 個連結",
     "Requested by lead": "lead 提出",
     "Don't revoke": "不要撤銷",
-    "Allow the Notes plugin to connect to any website?": "允許 Notes 外掛連到任何網站？"
+    "Allow the Notes plugin to connect to any website?": "允許 Notes 外掛連到任何網站？",
+    "Allow Build script to run 3 commands?": "允許 Build script 執行 3 個指令？",
+    "Build script wants to install packages, build the app and run the tests.": "Build script 想安裝套件、建置 App 並執行測試。",
+    "Changes files in the project": "會修改專案裡的檔案",
+    "Allow (just this once)": "允許（只這次）",
+    "Don't run": "不要執行",
+    "Allow Mismatch to delete your projects folder?": "允許 Mismatch 刪除你的專案資料夾？",
+    "Deletes files, and they can't be recovered": "會刪除檔案，刪了就不能復原",
+    "Don't delete": "不要刪除",
+    "Let the Notes plugin send this page to a webhook?": "允許 Notes 外掛把這一頁傳到 webhook？",
+    "Send the page “Weekly notes”": "傳送「每週筆記」這一頁",
+    "Check what this plugin is about to do": "請確認這個外掛要做的事",
+    "Allow": "允許",
+    "Don't allow": "不要"
   }
 }
