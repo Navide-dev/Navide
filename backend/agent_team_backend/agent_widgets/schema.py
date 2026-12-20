@@ -338,7 +338,9 @@ def check_definition(definition: Any) -> dict[str, Any]:
         if not isinstance(route, str) or not ROUTE_RE.fullmatch(route) or (
                 route.startswith(PANE_ROUTE_PREFIX) and not pane_key_ok(route[len(PANE_ROUTE_PREFIX):])):
             raise WidgetRefused("bad_route", "tap.route must be navide://panes, navide://pane/<paneKey>, "
-                                "navide://notifications or navide://widget/<id>", "/tap/route")
+                                "navide://notifications or navide://widget/<id>; paneKey is deviceId, "
+                                "workspace and pane name joined by \\0, percent-encoded (only A-Z a-z 0-9 "
+                                "- . _ ~ left as they are)", "/tap/route")
     return definition
 
 
