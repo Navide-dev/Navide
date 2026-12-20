@@ -149,6 +149,11 @@ describe('the server caps on the overview', () => {
     phones: { used: pUsed, max: 10 },
   })
 
+  it('has no phone tile until the phone list gives a count, caps or not', () => {
+    mountPage({ limits: { phones: { used: 2, max: 10 } } })
+    expect(wrapper!.find('[data-tile="phones"]').exists()).toBe(false)
+  })
+
   it('shows plain counts and no notice when the server sends no caps', () => {
     mountPage({ limits: null })
     expect(wrapper!.find('[data-tile="computers"]').text()).toContain(t('account.overview.computers-count', { count: 3 }, 3))
@@ -157,7 +162,7 @@ describe('the server caps on the overview', () => {
   })
 
   it('counts this account against each cap, from the server and not the list', () => {
-    mountPage({ limits: caps(5, 1) })
+    mountPage({ limits: caps(5, 1), phoneCount: 1 })
     const computers = wrapper!.find('[data-tile="computers"]').text()
     expect(computers).toContain(t('account.limits.computers', { used: 5, max: 10 }))
     expect(computers).toContain(t('account.overview.computers-online', { count: 2 }))
@@ -166,7 +171,7 @@ describe('the server caps on the overview', () => {
   })
 
   it('says a full cap in the tile and in a notice that points to the page', () => {
-    mountPage({ limits: caps(10, 10) })
+    mountPage({ limits: caps(10, 10), phoneCount: 10 })
     expect(wrapper!.find('[data-tile="computers"]').text()).toContain(t('account.limits.computers-full'))
     expect(wrapper!.find('[data-tile="phones"]').text()).toContain(t('account.limits.phones-full'))
     const computers = wrapper!.find('[data-limit-full="computers"]').text()
@@ -176,7 +181,7 @@ describe('the server caps on the overview', () => {
   })
 
   it('leaves the half the server did not send as it was', () => {
-    mountPage({ limits: { phones: { used: 2, max: 10 } } })
+    mountPage({ limits: { phones: { used: 2, max: 10 } }, phoneCount: 2 })
     expect(wrapper!.find('[data-tile="computers"]').text()).toContain(t('account.overview.computers-count', { count: 3 }, 3))
     expect(wrapper!.find('[data-tile="phones"]').text()).toContain(t('account.limits.phones', { used: 2, max: 10 }))
   })

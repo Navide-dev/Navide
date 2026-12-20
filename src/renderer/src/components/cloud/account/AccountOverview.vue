@@ -70,8 +70,6 @@ const props = withDefaults(
 
 const computerCap = computed(() => props.limits?.devices ?? null)
 const phoneCap = computed(() => props.limits?.phones ?? null)
-/** The phones tile has a number to show: the cap's own count, else the list's. */
-const phonesShown = computed(() => phoneCap.value?.used ?? props.phoneCount)
 
 const emit = defineEmits<{
   (e: 'answer-pairing', row: Pairing, accept: boolean): void
@@ -443,9 +441,9 @@ const localDeviceName = computed(() => {
         <b>{{ t('account.overview.panes-count', { count: runningCount }, runningCount) }}</b>
         {{ t('account.overview.panes-running') }}
       </div>
-      <div v-if="phonesShown !== null" class="ov-tile" data-tile="phones">
+      <div v-if="phoneCount !== null" class="ov-tile" data-tile="phones">
         <b v-if="phoneCap">{{ t('account.limits.phones', phoneCap) }}</b>
-        <b v-else>{{ t('account.overview.phones-count', { count: phonesShown }, phonesShown) }}</b>
+        <b v-else>{{ t('account.overview.phones-count', { count: phoneCount }, phoneCount) }}</b>
         <span v-if="phoneCap && phoneCap.used >= phoneCap.max" class="ov-full">{{ t('account.limits.phones-full') }}</span>
         <template v-else>{{ t('account.overview.phones-label') }}</template>
       </div>
