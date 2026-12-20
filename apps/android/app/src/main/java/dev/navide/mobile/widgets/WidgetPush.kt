@@ -1,8 +1,10 @@
 package dev.navide.mobile.widgets
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 // Widget push, groundwork only (protocol.md "Quota and push"): when a change
 // arrives for a phone that is not connected, the relay sends an FCM data
@@ -45,18 +47,20 @@ class WidgetPushHandler(private val refresher: WidgetRefresher, private val sync
 }
 
 /**
- * `mobile.push.register` with the widget push token. On Android one FCM token
- * carries both kinds of push, so it is sent as `pushToken` and as
- * `widgetPushToken`. Null without a token.
+ * `mobile.push.register {pushToken, platform:"android", locale, kinds?}`. On
+ * Android one FCM token carries notifications and widget pushes alike, so it
+ * goes as `pushToken` only (`widgetPushToken` is the iOS WidgetKit token).
+ * [kinds]: the push kinds the user keeps on; the relay may ignore it. Null
+ * without a token.
  */
-fun widgetPushRegisterFrame(token: String?, locale: String): JsonObject? {
+fun widgetPushRegisterFrame(token: String?, locale: String, kinds: List<String>? = null): JsonObject? {
     if (token.isNullOrEmpty()) return null
     return buildJsonObject {
         put("type", "mobile.push.register")
         put("pushToken", token)
         put("platform", "android")
-        put("widgetPushToken", token)
         put("locale", locale)
+        if (kinds != null) putJsonArray("kinds") { kinds.forEach { add(it) } }
     }
 }
 
@@ -64,13 +68,18 @@ fun widgetPushRegisterFrame(token: String?, locale: String): JsonObject? {
  * Keeps the relay told about the current token: [send] gets the frame for the
  * token now and for every new one, until [stop].
  */
-class WidgetPushRegistration(private val transport: WidgetPushTransport, private val locale: () -> String, private val send: (JsonObject) -> Unit) {
+class WidgetPushRegistration(
+    private val transport: WidgetPushTransport,
+    private val locale: () -> String,
+    private val send: (JsonObject) -> Unit,
+    private val kinds: () -> List<String>? = { null },
+) {
     private var unsubscribe: () -> Unit = {}
 
     suspend fun start() {
         stop()
-        widgetPushRegisterFrame(transport.token(), locale())?.let(send)
-        unsubscribe = transport.onNewToken { token -> widgetPushRegisterFrame(token, locale())?.let(send) }
+        widgetPushRegisterFrame(transport.token(), locale(), kinds())?.let(send)
+        unsubscribe = transport.onNewToken { token -> widgetPushRegisterFrame(token, locale(), kinds())?.let(send) }
     }
 
     fun stop() {

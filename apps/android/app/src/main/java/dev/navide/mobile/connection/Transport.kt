@@ -16,6 +16,7 @@ import dev.navide.mobile.settings.SettingsViewVerb
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairOutcome
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.Deferred
 
@@ -193,6 +194,12 @@ interface Transport : SettingsLink {
 
     /** Tell the relay this reply is kept, so it stops resending it. */
     fun ackReply(replyId: String)
+
+    /**
+     * `mobile.push.register` for this phone's push token: sent on every paired
+     * connection that is ready, and again on each one as it becomes ready.
+     */
+    fun registerPush(frame: JsonObject) = Unit
 
     /**
      * Opens a session of its own with [pending]'s credential, sends its

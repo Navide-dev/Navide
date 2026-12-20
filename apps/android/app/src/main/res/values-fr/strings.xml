@@ -49,6 +49,7 @@
     <string name="notifications_question">%1$s a une question</string>
     <string name="notifications_where">%1$s sur %2$s</string>
     <string name="notifications_openWhileRunning">Les notifications s’affichent tant que l’app est ouverte.</string>
+    <string name="notifications_evenWhenClosed">Vous recevez les notifications même quand l’app est fermée.</string>
     <string name="settings_pairedWith">Ordinateurs appairés</string>
     <string name="settings_unpair">Dissocier ce téléphone</string>
     <string name="settings_unpairAll">Dissocier ce téléphone de tous les ordinateurs</string>
@@ -261,4 +262,7 @@
     <string name="pane_desktopTooOld">Une fois Navide mis à jour sur « %1$s », vous pourrez envoyer des messages et répondre ici.</string>
     <string name="pairing_error_desktop_too_old">Ce téléphone nécessite Navide %1$s ou ultérieur sur l’ordinateur. Mettez Navide à jour vers la dernière version sur l’ordinateur, puis scannez à nouveau.</string>
     <string name="desktopTooOld_settings">Les paramètres de l’ordinateur reviendront une fois Navide mis à jour sur l’ordinateur.</string>
+    <string name="push_reply">%1$s a répondu</string>
+    <string name="push_confirm">Votre ordinateur vous demande de confirmer une modification</string>
+    <string name="push_channel">Agents</string>
 </resources>

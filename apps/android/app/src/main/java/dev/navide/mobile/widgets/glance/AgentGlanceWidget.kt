@@ -28,6 +28,7 @@ import dev.navide.mobile.widgets.HomeWidgetFace
 import dev.navide.mobile.widgets.PAIR_ANOTHER_ROUTE
 import dev.navide.mobile.widgets.WidgetRefresher
 import dev.navide.mobile.widgets.WidgetResyncStatus
+import dev.navide.mobile.widgets.WidgetWrites
 import dev.navide.mobile.widgets.agentWidgetRoute
 import dev.navide.mobile.widgets.homeWidgetFace
 import dev.navide.mobile.widgets.nextTimelineAt
@@ -109,7 +110,7 @@ class AgentWidgetReceiver : GlanceAppWidgetReceiver() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         val store = agentWidgetStore(context)
-        for (id in appWidgetIds) store.place(id, null)
+        WidgetWrites.writeBlocking { for (id in appWidgetIds) store.place(id, null) }
     }
 }
 

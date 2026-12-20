@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- The Vibration setting: a short buzz with a new notification while the app is open. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Android 13 and later: asked after pairing or when a notification kind is turned on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Read replies aloud: the phone's speech engine. -->
     <queries>
@@ -62,6 +64,14 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+        <!-- Push: notifications and widget wake-ups from the relay (none without Firebase in the build). -->
+        <service
+            android:name=".push.NavideMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="barcode" />

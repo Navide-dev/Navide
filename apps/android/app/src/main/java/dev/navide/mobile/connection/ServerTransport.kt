@@ -123,6 +123,9 @@ class ServerTransport(
     @Volatile
     private var anyPaired = false
 
+    /** The last `mobile.push.register`, sent again after every `mobile.ready`. */
+    private var pushFrame: JsonObject? = null
+
     /** Paired: there is at least one credential. */
     val paired: Boolean get() = anyPaired
     private var locale = ""
@@ -351,6 +354,12 @@ class ServerTransport(
         }
     }
 
+    /** [disconnect], then its thread ends: for a transport made for one short job. */
+    fun close() {
+        disconnect()
+        exec.shutdown()
+    }
+
     /** Signed in, out or to another account: which connection carries the token is decided again. */
     fun accountChanged() {
         exec.execute { repickCarrier(reopen = true) }
@@ -419,6 +428,13 @@ class ServerTransport(
             val s = replyOn.remove(replyId)?.let(sessions::get) ?: return@execute
             val ws = s.socket
             if (ws != null && s.socketOpen) ws.send(replyAckFrame(replyId))
+        }
+    }
+
+    override fun registerPush(frame: JsonObject) {
+        exec.execute {
+            pushFrame = frame
+            for (s in sessions.values) if (s.state == ConnectionState.Online) s.socket?.send(frame.toString())
         }
     }
 
@@ -592,6 +608,7 @@ class ServerTransport(
             is TransportEvent.State -> {
                 s.attempt = 0
                 setState(s, event.state)
+                pushFrame?.let { s.socket?.send(it.toString()) }
             }
             is TransportEvent.Roster -> {
                 s.roster = event.desktops

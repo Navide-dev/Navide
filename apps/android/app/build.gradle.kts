@@ -16,6 +16,20 @@ val debugServerUrl: String = serverUrlOverride ?: ""
 // Without them a release build is left unsigned.
 val uploadStoreFile: String? = providers.gradleProperty("navideUploadStoreFile").orNull
 
+// Push (Firebase Cloud Messaging) needs the Firebase project's google-services.json,
+// which is never in this repo: -PnavideGoogleServices=<absolute path> copies it into this
+// module (app/google-services.json, ignored by Git) and turns on the google-services
+// plugin. Without the property the plugin is not applied and the app builds with push off.
+val googleServicesSource: String? = providers.gradleProperty("navideGoogleServices").orNull
+if (googleServicesSource != null) {
+    val source = File(googleServicesSource)
+    if (!source.isAbsolute || !source.isFile) {
+        throw GradleException("-PnavideGoogleServices needs the absolute path of a google-services.json file")
+    }
+    source.copyTo(file("google-services.json"), overwrite = true)
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "dev.navide.mobile"
     compileSdk = 36
@@ -105,5 +119,8 @@ dependencies {
     implementation(libs.bouncycastle)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.junit)
 }

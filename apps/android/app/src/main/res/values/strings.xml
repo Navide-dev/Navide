@@ -51,6 +51,7 @@
     <string name="notifications_question">%1$s has a question</string>
     <string name="notifications_where">%1$s on %2$s</string>
     <string name="notifications_openWhileRunning">Notifications appear while the app is open.</string>
+    <string name="notifications_evenWhenClosed">You get notifications even when the app is closed.</string>
     <string name="settings_pairedWith">Paired computers</string>
     <string name="settings_unpair">Unpair this phone</string>
     <string name="settings_unpairAll">Unpair This Phone From All Computers</string>
@@ -263,4 +264,7 @@
     <string name="pane_desktopTooOld">Once Navide on “%1$s” is updated, you can send messages and respond here.</string>
     <string name="pairing_error_desktop_too_old">This phone needs Navide %1$s or later on the computer. Update Navide on the computer to the latest version, then scan again.</string>
     <string name="desktopTooOld_settings">Computer settings come back once Navide on the computer is updated.</string>
+    <string name="push_reply">%1$s replied</string>
+    <string name="push_confirm">Your computer is asking you to confirm a change</string>
+    <string name="push_channel">Agents</string>
 </resources>

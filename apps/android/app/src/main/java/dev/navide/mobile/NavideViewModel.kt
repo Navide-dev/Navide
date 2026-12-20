@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
 import dev.navide.mobile.cloud.CloudAccount
 import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudError
@@ -43,6 +44,7 @@ import dev.navide.mobile.local.LOCAL_PREFS
 import dev.navide.mobile.local.LocalPrefs
 import dev.navide.mobile.local.ReplyReader
 import dev.navide.mobile.local.alertFor
+import dev.navide.mobile.local.appLanguageFor
 import dev.navide.mobile.local.playAlert
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
@@ -58,16 +60,20 @@ import dev.navide.mobile.notifications.PaneEvent
 import dev.navide.mobile.notifications.diffRosters
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.parseOffer
+import dev.navide.mobile.push.PushHub
+import dev.navide.mobile.push.pushKinds
+import dev.navide.mobile.push.pushLocale
+import dev.navide.mobile.push.pushTransport
 import dev.navide.mobile.connection.helloLocale
 import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.ConfirmDecision
 import dev.navide.mobile.settings.SettingsController
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.unpair.Unpairer
-import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.FakeWidgetRelay
 import dev.navide.mobile.widgets.HeldAgentWidget
 import dev.navide.mobile.widgets.NoWidgetRelay
+import dev.navide.mobile.widgets.WidgetPushRegistration
 import dev.navide.mobile.widgets.WidgetRelay
 import dev.navide.mobile.widgets.WidgetRelayEvent
 import dev.navide.mobile.widgets.WidgetQuota
@@ -75,14 +81,19 @@ import dev.navide.mobile.widgets.WidgetSyncController
 import dev.navide.mobile.widgets.WidgetSyncProblem
 import dev.navide.mobile.widgets.WidgetSyncStatus
 import dev.navide.mobile.widgets.WidgetTicker
+import dev.navide.mobile.widgets.WidgetWrites
+import dev.navide.mobile.widgets.WIDGET_CATCH_UP_WORK
 import dev.navide.mobile.widgets.appRoute
 import dev.navide.mobile.widgets.markNeedsAnotherComputer
 import dev.navide.mobile.widgets.unknownComputerCards
+import dev.navide.mobile.widgets.widgetSyncOn
+import dev.navide.mobile.widgets.widgetSyncScope
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import dev.navide.mobile.widgets.glance.widgetResyncStatus
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -229,13 +240,13 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds, for screenshots: puts the demo computer's widgets in or out of needing another computer. */
     fun debugNeedsAnotherComputer(on: Boolean) {
         if (!BuildConfig.DEBUG || demo == null) return
-        viewModelScope.launch(widgetIo) { widgetControl.debugNeedsAnotherComputer(on) }
+        viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.debugNeedsAnotherComputer(on) } }
     }
 
     /** Debug builds, for screenshots: marks widget [id] as from a computer not paired yet; null clears the marks. */
     fun debugUnknownComputer(id: String?) {
         if (!BuildConfig.DEBUG || demo == null) return
-        viewModelScope.launch(widgetIo) { widgetControl.debugUnknownComputer(id) }
+        viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.debugUnknownComputer(id) } }
     }
 
     /** The widget sync and the relay it talks to run here, one step at a time. */
@@ -248,7 +259,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         val job = viewModelScope.launch(widgetIo) {
             while (true) {
                 delay(ms)
-                block()
+                WidgetWrites.write(block)
             }
         }
         val stop: () -> Unit = { job.cancel() }
@@ -285,7 +296,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile
     private var widgetDesktops: List<PairedDesktop> = emptyList()
     private val unsubscribeWidgets = widgetRelay.subscribe { e ->
-        viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) }
+        viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.onEvent(e) } }
         // A sign-out the relay did not hear is told now, on the session that carried its token.
         if (e is WidgetRelayEvent.Connection && e.connected) viewModelScope.launch(Dispatchers.IO) { cloudAccount.logOutPending() }
         // 4401 on a session without pairing: the account token no longer works.
@@ -307,7 +318,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** This phone's own Navide Cloud sign-in, apart from the pairing. */
     private val cloudAccount: CloudAccount = CloudAccount(createCloudTransport(transport as? ServerTransport) { cloudAccount.accountToken }, store) {
         stopWidgetSync()
-        forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys)
+        WidgetWrites.write { forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys) }
     }
     var cloud by mutableStateOf<CloudCredential?>(cloudAccount.credential)
         private set
@@ -365,11 +376,50 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Tells each computer this phone unpaired, now or on a later start or connection. */
     private val unpairer = Unpairer(store) { pending, timeoutMs -> transport.unpair(pending, locale, timeoutMs) }
 
+    /** A token went to the relay; until then every ready connection tries again. */
+    @Volatile
+    private var pushSent = false
+
+    /** Keeps the relay told about this phone's push token, from the first ready connection on. */
+    private val pushRegistration = WidgetPushRegistration(
+        pushTransport(app),
+        { pushLocale(appLanguageFor(appLocale)?.tag) },
+        { frame ->
+            pushSent = true
+            transport.registerPush(frame)
+        },
+        { pushKinds(localPrefs) },
+    )
+
+    private var pushJob: Job? = null
+
+    /** Sends the token now and on every new one; a start still waiting for its token gives way. */
+    private fun registerPush() {
+        pushJob?.cancel()
+        pushJob = viewModelScope.launch { pushRegistration.start() }
+    }
+
+    /** Just paired: the screen asks to allow notifications (Android 13 and later). */
+    var askNotifications by mutableStateOf(false)
+        private set
+
+    fun notificationsAsked() {
+        askNotifications = false
+    }
+
     private var previous: List<DesktopRoster>? = null
     private val unsubscribe = gate.subscribe { event -> main.post { handle(event) } }
 
     init {
+        // A widget push while the app runs: reconnect now, and the widget sync catches up once ready
+        // (at once when still connected). The app's own connection: no second one is opened.
+        PushHub.sync = {
+            main.post { resume() }
+            viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.syncNow() } }
+        }
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
+        // The app is open: a background catch-up still queued or running gives way before the first sync.
+        WorkManager.getInstance(app).cancelUniqueWork(WIDGET_CATCH_UP_WORK)
         reloadAgentWidgets()
         viewModelScope.launch {
             val all = withContext(Dispatchers.IO) { store.loadCredentials() }
@@ -400,6 +450,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         when (event) {
             is TransportEvent.State -> {
                 connection = event.state
+                if (event.state == ConnectionState.Online && !pushSent) registerPush()
                 (widgetRelay as? FakeWidgetRelay)?.let { fake ->
                     val online = event.state == ConnectionState.Online
                     viewModelScope.launch(widgetIo) { if (online) fake.connect() else fake.disconnect() }
@@ -427,7 +478,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 // Its computers are pinned now: widgets it signed that were skipped before come back.
                 if (resetAfterPairing != null && resetAfterPairing in event.pinned) {
                     resetAfterPairing = null
-                    viewModelScope.launch(widgetIo) { widgetControl.resetSync() }
+                    viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.resetSync() } }
                 }
                 if (event.otherAccountOnly && cloud != null) needsAnotherComputer()
             }
@@ -484,7 +535,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                     revoked = true
                     forget {
                         store.clearCredential()
-                        markNeedsAnotherComputer(agentWidgetStore.directory)
+                        WidgetWrites.write { markNeedsAnotherComputer(agentWidgetStore.directory) }
                         refreshWidgetFaces()
                     }
                 } else {
@@ -522,7 +573,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateLocalPrefs(value: LocalPrefs) {
+        val kinds = pushKinds(localPrefs)
         localPrefs = value
+        // The relay is told which kinds to push; nothing waits for its answer.
+        if (pushSent && pushKinds(value) != kinds) registerPush()
         local.edit().apply {
             for ((k, v) in value.toMap()) {
                 when (v) {
@@ -574,6 +628,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             }
             keepHistory = true
             revoked = false
+            askNotifications = true
             pairings = added.credentials
             phase = Phase.Paired
             // Another computer that may be on the account: read the widgets again once it is pinned.
@@ -626,10 +681,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun runWidgetSync() {
         // Until the connections say which one carries it (and always for the demo), the first credential.
-        val choice = carrier
-        val c = if (choice == null) credential else pairings.firstOrNull { it.phoneId == choice.phoneId }
-        val pinned = if (choice == null) pairings.take(1) else pairings.filter { it.phoneId in choice.pinned }
-        widgetDesktops = pairedDesktops(listOfNotNull(c) + pinned)
+        val (c, desktops) = widgetSyncScope(pairings, carrier)
+        widgetDesktops = desktops
         val signedIn = cloud != null
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
@@ -640,18 +693,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (widgetSyncFor == c.phoneId) return@launch
             val k = keys()
-            widgetControl.start(
-                AgentWidgetSync(
-                    agentWidgetStore,
-                    c.phoneId,
-                    { widgetDesktops },
-                    k::sign,
-                    store::loadWidgetKey,
-                    store::saveWidgetKey,
-                    store::loadOrCreateWidgetExchangeKey,
-                    dropKey = store::clearWidgetContentKey,
-                ),
-            )
+            WidgetWrites.write { widgetControl.start(widgetSyncOn(store, agentWidgetStore, c.phoneId, { widgetDesktops }, k)) }
             widgetSyncFor = c.phoneId
         }
     }
@@ -679,10 +721,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private fun needsAnotherComputer() {
         viewModelScope.launch {
             val changed = withContext(widgetIo) {
-                widgetControl.stop()
-                widgetSyncFor = null
-                store.clearWidgetContentKey()
-                markNeedsAnotherComputer(agentWidgetStore.directory)
+                WidgetWrites.write {
+                    widgetControl.stop()
+                    widgetSyncFor = null
+                    store.clearWidgetContentKey()
+                    markNeedsAnotherComputer(agentWidgetStore.directory)
+                }
             }
             if (changed) refreshWidgetFaces()
         }
@@ -754,7 +798,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The app language changed: a new `mobile.hello` so the computer words its settings in it. */
     fun localeChanged(value: Locale) {
+        val push = pushLocale(appLanguageFor(appLocale)?.tag)
         appLocale = value
+        // The push text follows the app language: the token goes again with the new one.
+        if (pushSent && pushLocale(appLanguageFor(value)?.tag) != push) registerPush()
         val tag = helloLocale(value)
         if (tag == locale) return
         locale = tag
@@ -793,7 +840,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     fun removeAgentWidget(id: String) {
         viewModelScope.launch {
             agentWidgets = withContext(widgetIo) {
-                if (widgetControl.sync != null) widgetControl.remove(id) else agentWidgetStore.remove(id)
+                WidgetWrites.write { if (widgetControl.sync != null) widgetControl.remove(id) else agentWidgetStore.remove(id) }
                 agentWidgetStore.held()
             }
             refreshAgentWidgets(getApplication())
@@ -848,6 +895,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        PushHub.sync = null
+        pushRegistration.stop()
         unsubscribe()
         unsubscribeWidgets()
         transport.disconnect()

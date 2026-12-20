@@ -62,6 +62,7 @@ import dev.navide.mobile.local.pickLanguage
 import dev.navide.mobile.local.speechLanguage
 import dev.navide.mobile.local.voiceChoices
 import dev.navide.mobile.notifications.PaneEventKind
+import dev.navide.mobile.push.turnedNotificationOn
 
 /** Settings → This phone: the subpages that open as their own page. */
 enum class LocalPage { NotificationKinds, ReadAloud }
@@ -241,14 +242,20 @@ private fun SubpageBar(title: String, onBack: () -> Unit) {
 @Composable
 fun NotificationKindsPage(prefs: LocalPrefs, onChange: (LocalPrefs) -> Unit, onBack: () -> Unit) {
     val c = colors
+    // A kind turned on: ask to allow notifications (Android 13 and later); the switch changes either way.
+    val askNotifications = rememberAskNotifications()
+    val change: (LocalPrefs) -> Unit = { next ->
+        if (turnedNotificationOn(prefs, next)) askNotifications()
+        onChange(next)
+    }
     Column(Modifier.fillMaxSize()) {
         SubpageBar(stringResource(R.string.settings_local_notification_kinds), onBack)
         Column(Modifier.fillMaxWidth().padding(16.dp).card(c)) {
-            SwitchRow(stringResource(R.string.settings_local_notify_approvals), prefs.notifyApprovals) { onChange(prefs.copy(notifyApprovals = it)) }
+            SwitchRow(stringResource(R.string.settings_local_notify_approvals), prefs.notifyApprovals) { change(prefs.copy(notifyApprovals = it)) }
             Divider()
-            SwitchRow(stringResource(R.string.settings_local_notify_questions), prefs.notifyQuestions) { onChange(prefs.copy(notifyQuestions = it)) }
+            SwitchRow(stringResource(R.string.settings_local_notify_questions), prefs.notifyQuestions) { change(prefs.copy(notifyQuestions = it)) }
             Divider()
-            SwitchRow(stringResource(R.string.settings_local_notify_finished), prefs.notifyFinished) { onChange(prefs.copy(notifyFinished = it)) }
+            SwitchRow(stringResource(R.string.settings_local_notify_finished), prefs.notifyFinished) { change(prefs.copy(notifyFinished = it)) }
         }
     }
 }

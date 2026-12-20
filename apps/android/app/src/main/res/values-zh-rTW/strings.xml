@@ -50,6 +50,7 @@
     <string name="notifications_question">%1$s 有問題要問你</string>
     <string name="notifications_where">%2$s 上的 %1$s</string>
     <string name="notifications_openWhileRunning">App 開著時會顯示通知。</string>
+    <string name="notifications_evenWhenClosed">App 沒開時也會收到通知。</string>
     <string name="settings_pairedWith">已配對的電腦</string>
     <string name="settings_unpair">解除這台手機的配對</string>
     <string name="settings_unpairAll">解除這台手機的所有配對</string>
@@ -262,4 +263,7 @@
     <string name="pane_desktopTooOld">「%1$s」上的 Navide 更新後，才能在這裡傳訊息和回應。</string>
     <string name="pairing_error_desktop_too_old">這支手機需要電腦上的 Navide %1$s 以上。請把電腦上的 Navide 更新到最新版，再重新掃碼。</string>
     <string name="desktopTooOld_settings">電腦上的 Navide 更新後，就能再使用電腦設定。</string>
+    <string name="push_reply">%1$s 已回覆</string>
+    <string name="push_confirm">電腦請你確認一項變更</string>
+    <string name="push_channel">Agent</string>
 </resources>

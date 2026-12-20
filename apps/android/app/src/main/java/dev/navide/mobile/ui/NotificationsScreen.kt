@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import dev.navide.mobile.R
 import dev.navide.mobile.notifications.PaneEvent
 import dev.navide.mobile.notifications.PaneEventKind
+import dev.navide.mobile.push.notificationsNote
 import java.text.DateFormat
 import java.util.Date
 
@@ -72,12 +73,12 @@ private fun EventRow(event: PaneEvent, meta: String, onClick: () -> Unit, modifi
 private fun where(e: PaneEvent): String = stringResource(R.string.notifications_where, e.workspace, e.deviceName)
 
 @Composable
-fun NotificationsScreen(events: List<PaneEvent>, onOpen: (String) -> Unit) {
+fun NotificationsScreen(events: List<PaneEvent>, pushUsable: Boolean, onOpen: (String) -> Unit) {
     val c = colors
     val locale = LocalConfiguration.current.locales[0]
     val time = DateFormat.getTimeInstance(DateFormat.MEDIUM, locale)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text(stringResource(R.string.notifications_openWhileRunning), fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(bottom = 4.dp)) }
+        item { Text(stringResource(notificationsNote(pushUsable)), fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(bottom = 4.dp)) }
         if (events.isEmpty()) {
             item {
                 Text(
