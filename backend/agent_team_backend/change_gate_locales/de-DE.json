@@ -1355,6 +1355,7 @@
   "warn_line": "⚠️ {text}",
   "window_notice_title": "Bitte am Computer bestätigen",
   "window_notice_body": "Diese Art von Anfrage kann nur am Computer bestätigt werden.",
+  "window_notice_wants": "{pane} möchte eine Änderung am Computer vornehmen.",
   "requested_by": "Angefragt von {pane}"
  },
  "_GRAMMAR": {
@@ -1374,7 +1375,8 @@
  "_ASK_WRAP": {
   "title": "{subject} möchte {phrases}. Ausführen?",
   "sep": ", ",
-  "last": " und "
+  "last": " und ",
+  "says": "{subject} möchte {phrases}."
  },
  "_SPEAKER_REFUSAL": "Sie können das Konto, von dem aus Sie Befehle geben, nicht entfernen.",
  "_CLI_FORCE_ON": "{cli} überspringt jetzt Berechtigungsabfragen.",

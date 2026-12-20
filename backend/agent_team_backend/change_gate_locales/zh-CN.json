@@ -893,6 +893,7 @@
   "warn_line": "⚠️ {text}",
   "window_notice_title": "请到电脑上确认",
   "window_notice_body": "这类请求只能在电脑上确认。",
+  "window_notice_wants": "{pane}想在电脑上做一项修改。",
   "requested_by": "{pane} 提出"
  },
  "_GRAMMAR": {
@@ -912,7 +913,8 @@
  "_ASK_WRAP": {
   "title": "{subject}想{phrases}，要执行吗？",
   "sep": "、",
-  "last": "、"
+  "last": "、",
+  "says": "{subject}想{phrases}。"
  },
  "_SPEAKER_REFUSAL": "不能移除你正在用来下指令的这个账号。",
  "_CLI_FORCE_ON": "已让 {cli} 一律略过权限询问，之后不会再问。",

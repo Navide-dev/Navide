@@ -893,6 +893,7 @@
   "warn_line": "⚠️ {text}",
   "window_notice_title": "Hãy xác nhận trên máy tính",
   "window_notice_body": "Loại yêu cầu này chỉ có thể xác nhận trên máy tính.",
+  "window_notice_wants": "{pane} muốn thực hiện một thay đổi trên máy tính.",
   "requested_by": "{pane} yêu cầu"
  },
  "_GRAMMAR": {
@@ -912,7 +913,8 @@
  "_ASK_WRAP": {
   "title": "{subject} muốn {phrases}. Thực hiện?",
   "sep": ", ",
-  "last": " và "
+  "last": " và ",
+  "says": "{subject} muốn {phrases}."
  },
  "_SPEAKER_REFUSAL": "Bạn không thể gỡ tài khoản đang dùng để ra lệnh.",
  "_CLI_FORCE_ON": "{cli} giờ sẽ bỏ qua các lời hỏi quyền.",

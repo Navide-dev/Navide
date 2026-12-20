@@ -195,4 +195,25 @@ def test_the_notice_text() -> None:
     lines = cgt.window_notice_text(req, "zh-TW").split("\n")
     assert lines[0] == "💻 請到電腦上確認"
     assert lines[2] == "這類請求只能在電腦上確認。"
-    assert len(lines) == 3 and "lead" in lines[1]
+    assert len(lines) == 3
+    # Nothing in the chat answers it: what is asked, as a statement.
+    assert lines[1] == cgt.ask_line("plugin.network_off", 1, "lead", "zh-TW", statement=True)
+    assert lines[1].startswith("lead 想") and lines[1].endswith("。") and "要執行嗎" not in lines[1]
+    assert "Go ahead" not in cgt.window_notice_text(req, "en")
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en", "ja-JP", "zh-CN", "ko-KR", "es-ES", "fr-FR", "de-DE", "pt-BR",
+                                  "ru-RU", "vi-VN"])
+def test_the_notice_says_rather_than_asks_in_every_language(lang: str) -> None:
+    for kind in ("plugin.network_off", "webhook.unattended_on", "plugin.action_confirm", "no.such_kind"):
+        req = {"kind": kind, "requester": {"pane_name": "lead"}, "items": [{"id": "n", "label": "Notes"}]}
+        said = cgt.window_notice_text(req, lang).split("\n")[1]
+        asked = cgt.ask_line(kind, 1, "lead", lang)
+        assert said != asked and "lead" in said and not said.endswith(("?", "？")), (kind, said)
+    generic = cgt.window_notice_text({"kind": "no.such_kind", "requester": {"pane_name": "lead"}}, lang)
+    assert generic.split("\n")[1] == cgt.s("window_notice_wants", lang, pane="lead")
+
+
+def test_the_generic_notice_line() -> None:
+    req = {"kind": "no.such_kind", "requester": {"pane_name": "lead"}}
+    assert cgt.window_notice_text(req, "zh-TW").split("\n")[1] == "lead 想在電腦上做一項修改。"

@@ -1509,6 +1509,7 @@
   "warn_line": "⚠️ {text}",
   "window_notice_title": "Подтвердите на компьютере",
   "window_notice_body": "Такой запрос можно подтвердить только на компьютере.",
+  "window_notice_wants": "{pane} хочет внести изменение на компьютере.",
   "requested_by": "Запрос от {pane}"
  },
  "_GRAMMAR": {
@@ -1528,7 +1529,8 @@
  "_ASK_WRAP": {
   "title": "{subject} хочет {phrases}. Выполнить?",
   "sep": ", ",
-  "last": " и "
+  "last": " и ",
+  "says": "{subject} хочет {phrases}."
  },
  "_SPEAKER_REFUSAL": "Нельзя удалить аккаунт, с которого вы даёте команды.",
  "_CLI_FORCE_ON": "{cli} теперь пропускает запросы разрешений.",

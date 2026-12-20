@@ -893,6 +893,7 @@
   "warn_line": "⚠️ {text}",
   "window_notice_title": "コンピューターで確認してください",
   "window_notice_body": "この種類のリクエストはコンピューターでのみ確認できます。",
+  "window_notice_wants": "{pane}がコンピューターで変更を加えようとしています。",
   "requested_by": "{pane} からのリクエスト"
  },
  "_GRAMMAR": {
@@ -912,7 +913,8 @@
  "_ASK_WRAP": {
   "title": "{subject}が{phrases}を求めています。実行しますか？",
   "sep": "、",
-  "last": "、"
+  "last": "、",
+  "says": "{subject}が{phrases}を求めています。"
  },
  "_SPEAKER_REFUSAL": "いま指示を出しているアカウントは削除できません。",
  "_CLI_FORCE_ON": "{cli} は今後、権限の確認を省略します。",

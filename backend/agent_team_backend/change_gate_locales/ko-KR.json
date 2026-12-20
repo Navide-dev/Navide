@@ -893,6 +893,7 @@
   "warn_line": "⚠️ {text}",
   "window_notice_title": "컴퓨터에서 확인하세요",
   "window_notice_body": "이런 요청은 컴퓨터에서만 확인할 수 있어요.",
+  "window_notice_wants": "{pane}이(가) 컴퓨터에서 변경하려고 해요.",
   "requested_by": "{pane}의 요청"
  },
  "_GRAMMAR": {
@@ -912,7 +913,8 @@
  "_ASK_WRAP": {
   "title": "{subject}이(가) 요청했어요: {phrases}. 실행할까요?",
   "sep": ", ",
-  "last": ", "
+  "last": ", ",
+  "says": "{subject}이(가) 요청했어요: {phrases}."
  },
  "_SPEAKER_REFUSAL": "지금 명령을 내리고 있는 계정은 제거할 수 없어요.",
  "_CLI_FORCE_ON": "이제 {cli}은(는) 권한 확인을 건너뛰어요.",

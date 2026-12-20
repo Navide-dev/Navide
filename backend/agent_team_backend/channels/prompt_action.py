@@ -855,8 +855,14 @@ def warning_line(card: dict[str, Any], lang: str) -> str:
     return text(lang, tone, text=words) if tone in ("danger", "warn") else words
 
 
+_BOX_EDGE_RE = re.compile(r"^[\s\u2500-\u257f]+|[\s\u2500-\u257f]+$")
+
+
 def _flat(text: str) -> str:
-    return " ".join((text or "").split())
+    """``text`` as one line to compare by: each line without the box-drawing
+    borders and padding at its ends (│ ╭ ╮ ╰ ╯ ─ …), then whitespace collapsed."""
+    lines = (_BOX_EDGE_RE.sub("", line) for line in (text or "").splitlines())
+    return " ".join(" ".join(lines).split())
 
 
 async def pane_card(pane_id: str, lang: str, subject: str | None = None) -> dict[str, Any] | None:

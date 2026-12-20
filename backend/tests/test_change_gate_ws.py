@@ -353,3 +353,27 @@ async def test_prompt_card_with_the_windows_heading(env, monkeypatch) -> None:
     await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card",
                                         {"pane_id": "p-1", "lang": "zh-TW", "subject": "rm -rf ~"})
     assert _payload(main) == {"ok": True, "card": None}
+
+
+async def test_prompt_card_matches_a_real_claude_box_by_its_stripped_heading(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+    from agent_team_backend.channels import relay
+    from agent_team_backend.guard import Decision
+
+    rule = "─" * 58
+    box = "\n".join([f"╭{rule}╮", "│ Bash command" + " " * 45 + "│", "│" + " " * 58 + "│",
+                     "│   git status --short" + " " * 37 + "│", "│   Show the working tree" + " " * 34 + "│",
+                     f"╰{rule}╯", " Do you want to proceed?"])
+    info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
+            "options": ["Yes", "No (esc)"], "agent": "claude"}
+    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: Decision("allow", "normal", (), "", False))
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    main = _Session(main=True)
+    heading = "Bash command\n\ngit status --short\nShow the working tree"  # the window strips the borders
+    await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": heading})
+    card = _payload(main)["card"]
+    assert card is not None and card["subject"] == heading
+    await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": "git push --force"})
+    assert _payload(main) == {"ok": True, "card": None}

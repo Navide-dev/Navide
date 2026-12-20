@@ -488,6 +488,7 @@ _STRINGS = {
         "resend_word": "重送",
         "security_warning": "🔴 安全警告：{text}", "warn_line": "⚠️ {text}",
         "window_notice_title": "請到電腦上確認", "window_notice_body": "這類請求只能在電腦上確認。",
+        "window_notice_wants": "{pane} 想在電腦上做一項修改。",
         "requested_by": "{pane} 提出",
     },
     "en": {
@@ -515,6 +516,7 @@ _STRINGS = {
         "security_warning": "🔴 Security warning: {text}", "warn_line": "⚠️ {text}",
         "window_notice_title": "Confirm on your computer",
         "window_notice_body": "This kind of request can only be confirmed on your computer.",
+        "window_notice_wants": "{pane} wants to make a change on the computer.",
         "requested_by": "Requested by {pane}",
     },
 }
@@ -557,7 +559,8 @@ _GRAMMAR = {
 #: locale data (every language but zh-TW and en): ``title`` holds
 #: ``{subject}`` (who asks) and ``{phrases}`` (what, joined with ``sep``
 #: and, before the last, ``last``).
-_ASK_WRAP = {"en": {"title": "{subject} wants to {phrases}. Go ahead?", "sep": ", ", "last": " and "}}
+_ASK_WRAP = {"en": {"title": "{subject} wants to {phrases}. Go ahead?", "says": "{subject} wants to {phrases}.",
+                    "sep": ", ", "last": " and "}}
 
 #: The card languages: zh-TW and en are worded here, the rest in
 #: change_gate_locales/<code>.json (en is the renderer's en-US).
@@ -899,10 +902,17 @@ def _warning_line(request: dict[str, Any], code: str) -> str:
 def window_notice_text(request: dict[str, Any], lang: str = "") -> str:
     """The direct chat's notice of a card that is answered only on the computer
     (change_gate.WINDOW_ONLY_KINDS): its question, and where it is confirmed.
-    No buttons go with it, and nothing it says is a link, an account or a file."""
+    No buttons go with it, and nothing it says is a link, an account or a file.
+    Nothing in the chat answers it, so it says what is asked, not a question."""
     code = _lang(lang)
-    _kind, head, _groups = _card_head(request, code)
-    return "\n".join([f"\U0001f4bb {s('window_notice_title', code)}", head[0], s("window_notice_body", code)])
+    kind = str(request.get("kind") or "")
+    pane = clean((request.get("requester") or {}).get("pane_name") or "")
+    items = _labelled(request.get("items") or [], kind, code)
+    groups = _groups(items, lambda item: _way_kind(kind, item))
+    (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
+    of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
+    wants = ask_line(first, n, pane, code, others, of=of, statement=True)
+    return "\n".join([f"\U0001f4bb {s('window_notice_title', code)}", wants, s("window_notice_body", code)])
 
 
 def _notice_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
@@ -1028,7 +1038,8 @@ def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:
 
 
 def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
-             also: list[tuple[str, int]] | tuple[tuple[str, int], ...] = (), of: str = "") -> str:
+             also: list[tuple[str, int]] | tuple[tuple[str, int], ...] = (), of: str = "",
+             statement: bool = False) -> str:
     """A confirmation card's first line: who asks to do what, to how many.
 
     ``kind`` is a change gate kind (pin and archive also have their way back:
@@ -1039,24 +1050,25 @@ def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
     An empty ``pane`` is an outside tool. ``of`` is whose items they are,
     for a kind that says so (an account order names its CLI: "reorder the
     Claude Code accounts"). A kind without wording gets the generic
-    question."""
+    question. ``statement``: what is asked, as a sentence, not a question
+    ("lead wants to delete 8 schedules.")."""
     code = _lang(lang)
     subject = clean(pane) or _NAMES[code]["outside"]
     parts = [(kind, count), *also]
     if any(k not in _ASKS for k, _ in parts):
-        return s("card_title", code, pane=subject)
+        return s("window_notice_wants" if statement else "card_title", code, pane=subject)
     counted = len(parts) > 1
     phrases = [_ask_phrase(k, n, code, counted, clean(of)) for k, n in parts]
     if code == "zh-TW":
         # A space only after a Latin name ("lead 想"), none after Chinese ("規劃想").
         gap = " " if subject[-1].isascii() and subject[-1].isalnum() else ""
-        return f"{subject}{gap}想{'、'.join(phrases)}，要執行嗎？"
+        return f"{subject}{gap}想{'、'.join(phrases)}" + ("。" if statement else "，要執行嗎？")
     if code != "en":
         wrap = _ASK_WRAP[code]
         joined = phrases[0] if len(phrases) == 1 else wrap["sep"].join(phrases[:-1]) + wrap["last"] + phrases[-1]
-        return _fill(wrap["title"], code, subject=subject, phrases=joined)
+        return _fill(wrap["says" if statement else "title"], code, subject=subject, phrases=joined)
     joined = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
-    return f"{subject} wants to {joined}. Go ahead?"
+    return f"{subject} wants to {joined}." + ("" if statement else " Go ahead?")
 
 
 #: How many plural forms a counted title phrase has in a locale that tells
@@ -2763,7 +2775,7 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
 #             title has several parts; either may hold {of}. In a locale of
 #             PLURAL_FORMS ``counted`` is a list of that many forms, in CLDR
 #             order (one, other; ru: one, few, many).
-#   _ASK_WRAP {title, sep, last}: title holds {subject} and {phrases}.
+#   _ASK_WRAP {title, says, sep, last}: title (a question) and says (a statement) hold {subject} and {phrases}.
 # _VERBS leaves out the kinds _AREA_VERBS words (it takes them from there)
 # and _FIELDS leaves out hidden_args (worded through _GRAMMAR). The
 # "settings_registry" section is read by settings_registry.py. Whatever a

@@ -1355,6 +1355,7 @@
   "warn_line": "⚠️ {text}",
   "window_notice_title": "Confirme no seu computador",
   "window_notice_body": "Esse tipo de solicitação só pode ser confirmado no seu computador.",
+  "window_notice_wants": "{pane} quer fazer uma alteração no computador.",
   "requested_by": "Solicitado por {pane}"
  },
  "_GRAMMAR": {
@@ -1374,7 +1375,8 @@
  "_ASK_WRAP": {
   "title": "{subject} quer {phrases}. Continuar?",
   "sep": ", ",
-  "last": " e "
+  "last": " e ",
+  "says": "{subject} quer {phrases}."
  },
  "_SPEAKER_REFUSAL": "Você não pode remover a conta pela qual está dando comandos.",
  "_CLI_FORCE_ON": "{cli} agora pula os pedidos de permissão.",
