@@ -22,7 +22,7 @@ struct WidgetSnapshot: Codable, Equatable {
     /// Milliseconds since the epoch.
     var updatedAt: Int64
 
-    static let appGroup = "group.dev.navide.mobile"
+    static let appGroup = "group.dev.navide.mobile.nt"
     static let widgetKind = "PanesWidget"
     /// The app language picked in the app (absent: the phone's language), in the app group's defaults.
     static let languageKey = "navide.language"
