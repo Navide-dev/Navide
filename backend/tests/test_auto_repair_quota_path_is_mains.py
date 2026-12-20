@@ -281,12 +281,28 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: quota_failover.stuck event while that answer is still the stop reason) so
 #: a reminder can name it. When and why a run stops, ranking, the budget and
 #: the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (12-20 five-hour stall;
+#: design B decided by the CEO (Navide指揮) under the user's authority
+#: (12-20 12:24); fix/failover-stall-0259 →
+#: feat/failover-per-pane-0259): in an automatic restart switch of an agent
+#: whose accounts each run in their own config dir (config_dir_switch), a pane
+#: answering permission-pending no longer cancels the run. ack() moves it to
+#: the transaction's deferred_panes, the commit leaves it on its account, and
+#: the others switch as before. Once it answers ready it alone follows the
+#: account the pool is on then (_follow_deferred: a follow-up transaction of
+#: the same incident, automatic=False so the budget does not count it, proven
+#: and settled through the existing restart path), or stays and is reported
+#: when that account cannot take it. The stop log line and the reminder naming
+#: the pane fire only where the run still stops: other vendors and manual
+#: switches (unchanged), or a held pane still waiting after DEFERRED_WAIT_S,
+#: reminded about on the STUCK_* clock until it expires. Busy and
+#: input-pending handling, ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "ac3c76f08896026220a15d539f83173d89214384b3e222ecf891454c02a81be3", frozenset(),
+        "ccd22ce0c131f5826e2c9c6728d2b106509de4b27f31441def000ab5036fdfdf", frozenset(),
     ),
 }
 

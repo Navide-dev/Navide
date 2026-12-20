@@ -83,7 +83,9 @@ export interface FailoverTransactionPane {
   termId: string
   agentKey: string
   workspacePath: string
-  ack: null | 'ready' | 'busy' | 'refused'
+  /** 'deferred': parked on a prompt, left on its account while the others
+   *  switch (only in `deferredPanes`). */
+  ack: null | 'ready' | 'busy' | 'refused' | 'deferred'
   ackReason: string | null
   settle: null | 'resumed' | 'failed' | 'new-conversation'
   settleReason: string | null
@@ -91,6 +93,10 @@ export interface FailoverTransactionPane {
   newPaneId?: string
   newTermId?: string
   newSessionId?: string
+  /** A held pane's end: it followed (`followTransactionId`), stayed on its
+   *  account, found the pool back on it, or closed. Absent while it waits. */
+  follow?: 'moved' | 'stayed' | 'current' | 'closed'
+  followTransactionId?: string
 }
 
 export type FailoverTransactionState =
@@ -130,6 +136,11 @@ export interface FailoverTransaction {
   /** Panes whose credential comes from their environment: the swap cannot
    *  reach them, so they are neither restarted nor counted as switched. */
   overriddenPanes?: string[]
+  /** Panes parked on a prompt: left on the old account by this switch, each
+   *  moved alone by a follow-up transaction once it is free. */
+  deferredPanes?: FailoverTransactionPane[]
+  /** Set on such a follow-up: the switch whose held pane it moves. */
+  followsTransactionId?: string | null
   hotSwitchedPanes?: HotSwitchedPane[]
   /** What the vault saw live when it refused (live-drift): display only. */
   liveIdentity?: { email?: string | null; signedIn?: boolean } | null
@@ -220,6 +231,8 @@ export interface CommitEvent {
   panes: PrepareEventPane[]
   /** Pane ids the swap could not reach: their credential comes from the environment. */
   overriddenPanes?: string[]
+  /** A follow-up moving one held pane: the switch that left it behind. */
+  followsTransactionId?: string
 }
 
 /** What a pane answers to `prepare`. `ready` is a positive claim: the pane is
@@ -394,6 +407,18 @@ const restartedPanes = new Map<string, { txId: string; originalPaneId: string; t
 const readyNotified = new Set<string>()
 /** Prepares this window still owes a ready-ack for (busy panes). */
 const pendingPrepares = new Map<string, { ev: PrepareEvent; panes: Set<string>; timer: ReturnType<typeof setTimeout> | null }>()
+/** Panes a switch left on their account because they wait on a prompt, by
+ *  `${txId}:${paneId}`: re-judged until they are free, then answered once so
+ *  the backend moves them alone (12-20 five-hour stall; design B decided by
+ *  the CEO (Navide指揮) under the user's authority (12-20 12:24)). Once the backend is moving one, its entry stays
+ *  until this window has acted on that follow-up's commit: until then the
+ *  switch it was found free under is not reported closed, so the app keeps
+ *  what it noted for it then (that the quota stopped it, so it carries on). */
+const heldPanes = new Map<string, { ev: PrepareEvent; paneId: string; timer: ReturnType<typeof setTimeout> | null }>()
+
+function holdsFor(txId: string): boolean {
+  return [...heldPanes.values()].some((e) => e.ev.transactionId === txId)
+}
 
 function announcements() {
   return useAnnouncements()
@@ -455,11 +480,16 @@ function applyState(next: FailoverState): void {
     if (!next.transactions.some((t) => t.id === tx.id) && !(next.recentTransactions ?? []).some((t) => t.id === tx.id) && tx.closedAt === null && (tx.state === 'preparing' || tx.state === 'waiting-safe' || tx.state === 'awaiting-confirmation')) {
       knownTransactions.set(tx.id, { ...tx, state: 'cancelled', closedAt: new Date().toISOString() })
       dropPendingPrepare(tx.id)
-      hooks?.onTransactionClosed?.(tx.id)
+      if (!holdsFor(tx.id)) hooks?.onTransactionClosed?.(tx.id)
     }
   }
   for (const tx of next.recentTransactions ?? []) {
-    if (tx.closedAt !== null) hooks?.onTransactionClosed?.(tx.id)
+    // A follow-up that closed without this window acting on its commit lets
+    // its held pane go too.
+    if (tx.closedAt !== null && tx.followsTransactionId) {
+      for (const p of tx.panes) releaseHeld(`${tx.followsTransactionId}:${p.paneId}`)
+    }
+    if (tx.closedAt !== null && !holdsFor(tx.id)) hooks?.onTransactionClosed?.(tx.id)
   }
   refreshNotices()
   void refreshCandidates()
@@ -558,6 +588,18 @@ async function reconcile(): Promise<void> {
   const h = hooks
   const s = state.value
   if (!h || !s) return
+  // Held panes keep being watched across a reload: the backend still waits
+  // for them to be answered.
+  for (const tx of [...s.transactions, ...(s.recentTransactions ?? [])]) {
+    for (const p of tx.deferredPanes ?? []) {
+      if (p.follow || !h.ownsPane(p.paneId) || (tx.closedAt !== null && !tx.swapped)) continue
+      holdPane({
+        transactionId: tx.id, incidentId: tx.incidentId, agentKey: tx.agentKey, authScope: tx.authScope,
+        fromSlotId: tx.fromSlotId, toSlotId: tx.toSlotId, restartStrategy: tx.restartStrategy,
+        automatic: tx.automatic, deadlineAt: '', panes: [p],
+      }, p.paneId)
+    }
+  }
   for (const tx of s.transactions) {
     if (tx.epochAfter !== null && (s.epochs[tx.agentKey] ?? tx.epochAfter) > tx.epochAfter) continue
     const mine = tx.panes.filter((p) => h.ownsPane(p.paneId))
@@ -642,7 +684,7 @@ function dropPendingPrepare(txId: string): void {
   pendingPrepares.delete(txId)
 }
 
-async function ackPane(ev: PrepareEvent, paneId: string): Promise<'ready' | 'busy' | 'refused'> {
+async function ackPane(ev: PrepareEvent, paneId: string): Promise<'ready' | 'busy' | 'refused' | 'deferred'> {
   const h = hooks
   if (!h) return 'refused'
   const readiness = h.ownsPane(paneId)
@@ -650,8 +692,85 @@ async function ackPane(ev: PrepareEvent, paneId: string): Promise<'ready' | 'bus
     : ({ ready: false, reason: 'refused' } as const)
   const res = await send<{ transaction: FailoverTransaction }>('quota_failover.ack', ackPayload(ev.transactionId, paneId, readiness))
   if (res.ok) knownTransactions.set(res.payload.transaction.id, res.payload.transaction)
-  if (!readiness.ready) return readiness.reason === 'busy' ? 'busy' : 'refused'
+  if (!readiness.ready) {
+    if (readiness.reason === 'busy') return 'busy'
+    // Parked on a prompt where the backend lets a pane stay behind: the
+    // others switch without it, and it is answered again once it is free.
+    if (res.ok && res.payload.transaction.deferredPanes?.some((p) => p.paneId === paneId)) return 'deferred'
+    return 'refused'
+  }
   return 'ready'
+}
+
+function holdPane(ev: PrepareEvent, paneId: string): void {
+  const key = `${ev.transactionId}:${paneId}`
+  if (heldPanes.has(key)) return
+  const entry = { ev, paneId, timer: null as ReturnType<typeof setTimeout> | null }
+  heldPanes.set(key, entry)
+  entry.timer = setTimeout(() => void recheckHeld(key), PREPARE_RECHECK_MS)
+}
+
+function dropHeld(key: string): void {
+  const entry = heldPanes.get(key)
+  if (entry?.timer) clearTimeout(entry.timer)
+  heldPanes.delete(key)
+}
+
+/** The backend no longer waits for this pane here: say the switch is closed
+ *  now if that was all that held the news back. */
+function releaseHeld(key: string): void {
+  const txId = heldPanes.get(key)?.ev.transactionId
+  dropHeld(key)
+  if (txId && knownTransactions.get(txId)?.closedAt && !holdsFor(txId)) hooks?.onTransactionClosed?.(txId)
+}
+
+/** What the backend says of a held pane: still waiting, being moved by a
+ *  follow-up, or let go (it stayed, found the pool back on its account,
+ *  closed, rejoined the switch, or the switch ended without moving). */
+function heldState(txId: string, paneId: string): 'waiting' | 'moved' | 'gone' {
+  const tx = knownTransactions.get(txId)
+  if (!tx) return 'waiting'
+  const held = tx.deferredPanes?.find((p) => p.paneId === paneId)
+  if (!held || (tx.closedAt !== null && !tx.swapped)) return 'gone'
+  if (held.follow === 'moved') return 'moved'
+  return held.follow ? 'gone' : 'waiting'
+}
+
+/** A held pane is judged again. Nothing is sent while it still waits (prompt,
+ *  running turn, unsent input). Free, it says so: before the switch it joins
+ *  it, after the switch the backend moves it alone. Not free for another
+ *  reason after the switch, it says that once and stays. */
+async function recheckHeld(key: string): Promise<void> {
+  const entry = heldPanes.get(key)
+  const h = hooks
+  if (!entry || !h) return
+  entry.timer = null
+  const txId = entry.ev.transactionId
+  const before = heldState(txId, entry.paneId)
+  // Being moved: the follow-up's commit releases it (onCommit).
+  if (before === 'moved') return
+  if (!h.ownsPane(entry.paneId) || before === 'gone') {
+    releaseHeld(key)
+    return
+  }
+  const readiness = await h.paneReadiness(entry.paneId, { needsResume: entry.ev.restartStrategy === 'resume', transactionId: txId })
+  const waiting = !readiness.ready && ['permission-pending', 'busy', 'input-pending'].includes(readiness.reason)
+  if (!waiting && (readiness.ready || knownTransactions.get(txId)?.swapped)) {
+    const res = await send<{ transaction: FailoverTransaction }>('quota_failover.ack', ackPayload(txId, entry.paneId, readiness))
+    if (heldPanes.get(key) !== entry) return
+    if (!res.ok) {
+      releaseHeld(key)
+      return
+    }
+    knownTransactions.set(res.payload.transaction.id, res.payload.transaction)
+    const after = heldState(txId, entry.paneId)
+    if (after === 'moved') return
+    if (after === 'gone') {
+      releaseHeld(key)
+      return
+    }
+  }
+  if (heldPanes.get(key) === entry) entry.timer = setTimeout(() => void recheckHeld(key), PREPARE_RECHECK_MS)
 }
 
 async function onPrepare(ev: PrepareEvent): Promise<void> {
@@ -663,6 +782,7 @@ async function onPrepare(ev: PrepareEvent): Promise<void> {
     if (!h.ownsPane(pane.paneId)) continue
     const answer = await ackPane(ev, pane.paneId)
     if (answer === 'busy') busy.add(pane.paneId)
+    if (answer === 'deferred') holdPane(ev, pane.paneId)
     if (answer === 'refused') return
   }
   if (busy.size > 0) schedulePrepareRecheck(ev, busy)
@@ -686,6 +806,7 @@ async function recheckPrepare(txId: string): Promise<void> {
   for (const paneId of [...entry.panes]) {
     const answer = await ackPane(entry.ev, paneId)
     if (answer !== 'busy') entry.panes.delete(paneId)
+    if (answer === 'deferred') holdPane(entry.ev, paneId)
     if (answer === 'refused') {
       pendingPrepares.delete(txId)
       return
@@ -743,6 +864,9 @@ async function onCommit(ev: CommitEvent, opts: { notifyApp: boolean; retry?: boo
     }
     await settleRestart(key)
   }
+  // A held pane's follow-up acted on: its restart has read what was noted for
+  // it, and the switch that left it behind may be reported closed.
+  for (const pane of ev.followsTransactionId ? ev.panes : []) releaseHeld(`${ev.followsTransactionId}:${pane.paneId}`)
 }
 
 /** A pane finished a turn. If it is part of a committed, unsettled
@@ -836,9 +960,12 @@ async function actOn(action: QuotaAnnouncementAction): Promise<void> {
     // Only a transaction the backend still lists as unsettled, under the
     // epoch the button was made for. A manual switch since then bumped the
     // epoch (and closed the transaction), so an old button restarts nothing.
-    const tx = allTransactions().find(
+    const open = allTransactions().filter(
       (t) => t.incidentId === action.incidentId && (t.state === 'partial' || t.state === 'committed') && t.closedAt === null,
     )
+    // A held pane's follow-up may sit beside the switch itself: retry the one
+    // with the failed pane.
+    const tx = open.find((t) => t.panes.some((p) => p.settle === 'failed')) ?? open[0]
     const currentEpoch = state.value?.epochs[action.agentKey]
     if (!tx || tx.epochAfter !== action.epoch || (currentEpoch !== undefined && currentEpoch !== action.epoch)) {
       announcements().invalidateQuotaActions(action.incidentId)
@@ -1022,6 +1149,7 @@ function __resetQuotaFailoverForTest(): void {
   restartedPanes.clear()
   readyNotified.clear()
   for (const id of [...pendingPrepares.keys()]) dropPendingPrepare(id)
+  for (const key of [...heldPanes.keys()]) dropHeld(key)
 }
 
 export function useQuotaFailover() {

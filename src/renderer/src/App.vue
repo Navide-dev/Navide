@@ -14349,7 +14349,10 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
   const carryLoop = old && loopResumesAfterFailover(old, ev)
     ? { skillId: old.loopSkillId ?? null, turnCount: old.loopTurnCount ?? 0, maxTurns: old.loopMaxTurns ?? 0 }
     : null
-  const interrupted = failoverInterruptedPanes.get(pane.paneId) === ev.transactionId
+  // A pane the switch left on a prompt is noted under that switch and moved
+  // later by a follow-up (12-20 five-hour stall; design B decided by the CEO
+  // (Navide指揮) under the user's authority (12-20 12:24)): either one may be the transaction here.
+  const interrupted = failoverInterruptedPanes.get(pane.paneId) === (ev.followsTransactionId ?? ev.transactionId)
   failoverInterruptedPanes.delete(pane.paneId)
   // The commit's cli_profiles.changed may have cleared the flag already; that
   // clear left the reset on the old pane's watcher.
