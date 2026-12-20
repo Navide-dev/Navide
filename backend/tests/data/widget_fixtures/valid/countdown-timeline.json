@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "id": "release-countdown",
+  "title": "Release countdown",
+  "layouts": {
+    "small": {
+      "type": "vstack",
+      "children": [
+        {
+          "type": "icon",
+          "name": "calendar",
+          "color": "accent"
+        },
+        {
+          "type": "text",
+          "bind": "$.label",
+          "style": "headline",
+          "align": "center",
+          "lines": 2
+        }
+      ]
+    },
+    "lockRect": {
+      "type": "hstack",
+      "children": [
+        {
+          "type": "gauge",
+          "bind": "$.left",
+          "min": 0,
+          "max": 3,
+          "label": "days"
+        },
+        {
+          "type": "text",
+          "bind": "$.label",
+          "style": "body"
+        }
+      ]
+    }
+  },
+  "data": {
+    "label": "3 days to go",
+    "left": 3
+  },
+  "timeline": [
+    {
+      "at": 1797552000000,
+      "data": {
+        "label": "2 days to go",
+        "left": 2
+      }
+    },
+    {
+      "at": 1797638400000,
+      "data": {
+        "label": "Tomorrow",
+        "left": 1
+      }
+    },
+    {
+      "at": 1797724800000,
+      "data": {
+        "label": "Release day",
+        "left": 0
+      }
+    }
+  ]
+}

@@ -30,6 +30,7 @@
     "skills_",
     "stage_",
     "ui_",
+    "widget_",
     "window_",
     "workspace_"
   ],
@@ -271,6 +272,10 @@
     "ui_invoke_result",
     "ui_list_actions",
     "ui_snapshot",
+    "widget_list",
+    "widget_publish",
+    "widget_remove",
+    "widget_update_data",
     "window_close",
     "window_detach_group",
     "window_focus",
