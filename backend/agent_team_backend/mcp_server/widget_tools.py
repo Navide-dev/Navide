@@ -64,7 +64,9 @@ async def widget_publish(definition: dict[str, Any], ctx: Context) -> dict[str, 
       is off (countdowns, a day's schedule).
     - `tap`: {route}, one of navide://panes, navide://pane/<paneKey>,
       navide://notifications, navide://widget/<id>. Nothing else; taps never
-      run anything.
+      run anything. paneKey is deviceId, workspace and pane name joined by
+      "\0", percent-encoded as UTF-8 with every byte but A-Z a-z 0-9 - . _ ~
+      encoded ("/" and "\0" too: %2F, %00), at most 1024 characters.
 
     Nodes ({type, …}; at most 50 per layout, 6 levels deep):
     vstack / hstack / zstack {children (1–12), spacing none|s|m|l,
