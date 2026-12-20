@@ -451,8 +451,10 @@ export function createDevBridge({
       return { state, expires_at: entry.expiresAt, decided_at: state === 'pending' ? null : entry.createdAt }
     }
     const lines = args.lines
-    if (!keys.every((key) => key === 'summary' || key === 'lines') || !oneLine(args.summary) ||
-      (lines !== undefined && (!Array.isArray(lines) || lines.length > 20 || !lines.every(oneLine)))) {
+    if (!keys.every((key) => ['summary', 'lines', 'risk', 'destination'].includes(key)) || !oneLine(args.summary) ||
+      (lines !== undefined && (!Array.isArray(lines) || lines.length > 20 || !lines.every(oneLine))) ||
+      (args.risk !== undefined && !['low', 'medium', 'high'].includes(args.risk)) ||
+      (args.destination !== undefined && !oneLine(args.destination))) {
       throw new DevBridgeError('INVALID_ARGUMENT')
     }
     if (agentConfirmAnswer === 'pending' && [...confirmations.values()].filter((entry) => entry.expiresAt > now()).length >= AGENT_CONFIRM_MAX_PENDING) {

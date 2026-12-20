@@ -39,6 +39,22 @@ describe('validateAgentConfirmOperation', () => {
     expect(validateAgentConfirmOperation('request', ['x'])).toBe(false)
   })
 
+  it('takes an optional declared risk and a one-line destination', () => {
+    for (const risk of ['low', 'medium', 'high']) {
+      expect(validateAgentConfirmOperation('request', { summary: 'x', risk })).toBe(true)
+    }
+    expect(validateAgentConfirmOperation('request', { summary: 'x', risk: 'high', destination: 'https://example.com/upload' })).toBe(true)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', destination: 'x'.repeat(300) })).toBe(true)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', risk: 'critical' })).toBe(false)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', risk: 'HIGH' })).toBe(false)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', risk: 2 })).toBe(false)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', risk: null })).toBe(false)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', destination: 'x'.repeat(301) })).toBe(false)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', destination: '  ' })).toBe(false)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', destination: 'a\nb' })).toBe(false)
+    expect(validateAgentConfirmOperation('request', { summary: 'x', destination: 7 })).toBe(false)
+  })
+
   it('takes only a confirmation id for status', () => {
     expect(validateAgentConfirmOperation('status', { confirmation_id: 'abc' })).toBe(true)
     expect(validateAgentConfirmOperation('status', { confirmation_id: '' })).toBe(false)
@@ -68,6 +84,15 @@ describe('AgentConfirmations', () => {
     expect(confirmations.status('acme.tool', out.confirmation_id)).toEqual({
       state: 'pending', expires_at: now + AGENT_CONFIRM_TTL_MS, decided_at: null,
     })
+  })
+
+  it('puts a declared risk and the trimmed destination on the card item, and neither when absent', () => {
+    const { ask, asked } = card()
+    const confirmations = new AgentConfirmations(ask, () => 1_000_000)
+    confirmations.request(CALLER, { summary: 'Upload 3 files', risk: 'high', destination: '  https://example.com/upload ' })
+    expect(asked[0].request.items).toEqual([{ id: '1', label: 'Upload 3 files', risk: 'high', destination: 'https://example.com/upload' }])
+    confirmations.request(CALLER, { summary: 'Click Save' })
+    expect(asked[1].request.items).toEqual([{ id: '1', label: 'Click Save' }])
   })
 
   it.each([
