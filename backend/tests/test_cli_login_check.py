@@ -233,3 +233,82 @@ def test_the_manager_sends_the_named_text_with_a_sign_in_button():
     assert sent[0]["text"] == quick_menu.text("en-US", "identity_cli_needs_login_named", name="Work", cli="Codex CLI")
     assert sent[0]["buttons"] == [(quick_menu.text("en-US", "identity_relogin_button"),
                                    manager_mod.RELOGIN_CALLBACK_PREFIX + "codex:p-1")]
+
+
+def _malformed_tokens() -> list[str]:
+    # Each built at run time; each makes decoding fail a different way.
+    body = "x" * 12
+    return [
+        "hdr." + "!!" + body + "." + "sig",  # payload not base64
+        "hdr." + base64.urlsafe_b64encode(b"not-json-" + body.encode()).decode() + ".sig",  # not JSON
+        "hdr." + base64.urlsafe_b64encode(b"[1,2]").decode() + ".sig" + body,  # JSON but not an object
+        "only-two." + body,  # not three parts
+        "hdr." + base64.urlsafe_b64encode(b'{"exp":"soon"}').decode() + ".sig" + body,  # exp not a number
+    ]
+
+
+@pytest.mark.asyncio
+async def test_no_cursor_token_text_reaches_logs_errors_notices_or_the_mcp_list(wired, monkeypatch, caplog):
+    import logging
+
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.mcp_server import server as plan_mcp
+    from agent_team_backend.mcp_server import wiring as plan_mcp_wiring
+
+    caplog.set_level(logging.DEBUG)
+    expired = _fake_jwt(time.time() - 60)
+    malformed = _malformed_tokens()
+    raising = _fake_jwt(time.time() - 60) + "raise"
+    secrets = {("cursor", "c-exp"): _cursor_secret(expired, expired)}
+    profiles = [{"id": "c-live", "agentKey": "cursor", "name": "Live"},
+                {"id": "c-exp", "agentKey": "cursor", "name": "Old"},
+                {"id": "c-raise", "agentKey": "cursor", "name": "Raise"}]
+    for i, token in enumerate(malformed):
+        slot = f"c-bad{i}"
+        profiles.append({"id": slot, "agentKey": "cursor", "name": f"Bad {i}"})
+        secrets[("cursor", slot)] = _cursor_secret(token, token)
+
+    class LeakyVault(Vault):
+        def read_slot(self, agent: str, slot_id: str, **kw: Any) -> Any:
+            if slot_id == "c-raise":
+                # A read failure whose message carries the credential.
+                raise RuntimeError("keychain said " + raising)
+            return super().read_slot(agent, slot_id, **kw)
+
+    store = Store(profiles, defaults={"cursor": "c-live"})
+    monkeypatch.setattr(wired.app, "cli_profiles_store", store, raising=False)
+    monkeypatch.setattr(wired.app, "credential_vault", LeakyVault(secrets), raising=False)
+    monkeypatch.setattr(wired.app, "_PTY_OWNERS", {})
+    monkeypatch.setattr(wired.app, "pane_account_history",
+                        SimpleNamespace(current_profile=lambda _pane: "unknown"), raising=False)
+
+    # Decoding failures read as a state, never as an error carrying the text.
+    for token in malformed:
+        assert cli_login_check.cursor_slot_state(_cursor_secret(token)) in ("unknown", "signed-out")
+    await cli_login_check.check(force=True)
+    assert cli_login_check._states[("cursor", "c-exp")] == "expired"
+    assert cli_login_check._states[("cursor", "c-raise")] == "unknown"
+    assert all(cli_login_check._states[("cursor", f"c-bad{i}")] == "unknown" for i in range(len(malformed)))
+
+    agent_messaging._reset_for_test()
+    agent_messaging.register("pa", "caller", "/ws/alpha", agent_key="claude")
+    params = {"pane": "pa", "t": plan_mcp_wiring.caller_token("pa")}
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(query_params=params)))
+    try:
+        listed = await plan_mcp.cli_accounts_list(ctx, agent="cursor")
+    finally:
+        agent_messaging._reset_for_test()
+    rows = {r["id"]: r["loginState"] for r in listed["accounts"]}
+    assert rows["c-exp"] == "expired" and rows["c-bad0"] == "unknown"
+
+    seen = "\n".join([
+        caplog.text,
+        json.dumps(listed, ensure_ascii=False),
+        json.dumps(wired.events, ensure_ascii=False, default=str),
+        json.dumps(wired.manager.sent, ensure_ascii=False, default=str),
+        repr(cli_login_check._states),
+    ])
+    for token in [expired, raising, *malformed]:
+        assert token not in seen
+        # Nor any of its parts long enough to mean something.
+        assert all(part not in seen for part in token.split(".") if len(part) >= 12)
