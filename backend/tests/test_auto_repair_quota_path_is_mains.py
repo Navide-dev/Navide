@@ -297,12 +297,19 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: switches (unchanged), or a held pane still waiting after DEFERRED_WAIT_S,
 #: reminded about on the STUCK_* clock until it expires. Busy and
 #: input-pending handling, ranking, the budget and the swap are unchanged.
+#: quota_failover was updated again in 0.2.59 for the same decision (12-20
+#: five-hour stall; design B decided by the CEO (Navide指揮) under the user's
+#: authority): the final quota_failover.stuck notice of a held pane that did
+#: not follow carries heldPane {paneId, workspacePath, end}, end being
+#: "unanswered", "no-account" or "failed" (_held_end), so the window and the
+#: chats can say how it ended in the user's words instead of a reason code.
+#: When a pane is held, follows or stays is unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "ccd22ce0c131f5826e2c9c6728d2b106509de4b27f31441def000ab5036fdfdf", frozenset(),
+        "fd3cac6ad9ff8faec7bf4488b0ece4ba89fd22b02dd2cd45fa91a2bc30f1e2f0", frozenset(),
     ),
 }
 

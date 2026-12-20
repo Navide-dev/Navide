@@ -273,6 +273,16 @@ def _now_iso(ts: float | None = None) -> str:
     ).isoformat().replace("+00:00", "Z")
 
 
+def _held_end(reason: str | None) -> str:
+    """How a held pane's wait ended, for its final notice: never answered,
+    no account it could move to, or the move itself was refused."""
+    if reason == f"pane-{DEFERRED_REASON}":
+        return "unanswered"
+    if reason == "no-candidate":
+        return "no-account"
+    return "failed"
+
+
 def _parse_iso(raw: object) -> float | None:
     text = str(raw or "").strip()
     if not text:
@@ -4183,6 +4193,12 @@ class QuotaFailoverService:
             "reminders": int(pane.get("reminders") or 0) if pane is not None else incident.reminders,
             "final": final,
             "paneIds": sorted(set(incident.panes) | ({pane["paneId"]} if pane is not None else set())),
+            # The last word on a held pane that did not follow: which pane, and
+            # how it ended, so the notice can say it in the user's words.
+            "heldPane": (
+                {"paneId": pane["paneId"], "workspacePath": str(pane.get("workspacePath") or ""),
+                 "end": _held_end(reason)}
+                if pane is not None and final else None),
             # Only while that pane's answer is still why the run stands still.
             "blockedPane": (
                 {"paneId": pane["paneId"], "workspacePath": str(pane.get("workspacePath") or ""),

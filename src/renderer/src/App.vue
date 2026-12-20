@@ -435,8 +435,8 @@ import {
   type WelcomeTourDecision,
 } from './lib/welcomeTour'
 import { accountUsageFor, formatRemaining, hasHeadlineHeadroom, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
-import { judgeReading, quotaSemanticsFor, stuckPromptPaneName } from './lib/quotaFailover'
-import type { StuckBlockedPane } from './lib/quotaFailover'
+import { judgeReading, quotaSemanticsFor, stuckHeldNotice, stuckPromptPaneName } from './lib/quotaFailover'
+import type { StuckBlockedPane, StuckHeldPane } from './lib/quotaFailover'
 import { leaveLimitMenuAndResume, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu, typeContinueWhenReady, type LimitMenuOutcome } from './lib/claudeLimitMenu'
 import { QUOTA_RESET_RESUME_SETTING_KEY, quotaResetAlreadyResumed, shouldResumeAfterQuotaReset, type QuotaResetResumed } from './lib/quotaResetResume'
 import { deadBeforeSwitch, markSwitchChecked, noteSwitchStart, PANE_CHECK_DELAY_MS, PANE_RECHECK_MS, paneProblems, remediesFor, unrecoveredLines, type PaneCheckInput, type PaneProblem, type PaneRemedy, type SwitchSnapshot } from './lib/paneRecoveryCheck'
@@ -23561,6 +23561,7 @@ backend.on('quota_failover.stuck', (raw) => {
   const ev = raw as {
     agentKey?: string; reason?: string | null; stoppedForSec?: number; final?: boolean; paneIds?: string[]
     blockedPane?: StuckBlockedPane | null
+    heldPane?: StuckHeldPane | null
   }
   if (!(ev.paneIds ?? []).some((id) => panes.value.some((p) => p.id === id && p.realized))) return
   const agent = agentSpecs.find((s) => s.agentKey === ev.agentKey)?.label ?? ev.agentKey ?? ''
@@ -23568,15 +23569,20 @@ backend.on('quota_failover.stuck', (raw) => {
   const minutes = Math.floor((ev.stoppedForSec ?? 0) / 60)
   // Stopped by one pane waiting on a prompt: name that pane, so the user knows
   // which one to answer.
-  const blockedName = stuckPromptPaneName(ev, panes.value.map((p) => ({
+  const named = panes.value.map((p) => ({
     id: p.id, name: p.messagingName || p.customName || p.autoName || p.agentLabel || '',
-  })))
+  }))
+  const blockedName = stuckPromptPaneName(ev, named)
+  // A pane the switch left behind that did not follow: say how it ended.
+  const held = stuckHeldNotice(ev, named)
   notifyRestore.toast(
-    ev.final
-      ? i18n.global.t('announce.quota.stuck-expired', { agent, reason })
-      : blockedName
-        ? i18n.global.t('announce.quota.stuck-awaiting', { agent, pane: blockedName, minutes })
-        : i18n.global.t('announce.quota.stuck', { agent, reason, minutes }),
+    held
+      ? i18n.global.t(held.key, { pane: held.pane })
+      : ev.final
+        ? i18n.global.t('announce.quota.stuck-expired', { agent, reason })
+        : blockedName
+          ? i18n.global.t('announce.quota.stuck-awaiting', { agent, pane: blockedName, minutes })
+          : i18n.global.t('announce.quota.stuck', { agent, reason, minutes }),
     { type: ev.final ? 'info' : 'error' },
   )
 })

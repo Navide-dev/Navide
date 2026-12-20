@@ -7176,7 +7176,8 @@ class ChannelManager:
 
     async def notify_failover_stuck(self, *, agent_key: str, pane_ids: list[str], reason: str,
                                     minutes: int, expires_in: str, final: bool,
-                                    blocked_pane: dict[str, Any] | None = None) -> int:
+                                    blocked_pane: dict[str, Any] | None = None,
+                                    held_pane: dict[str, Any] | None = None) -> int:
         """A stopped automatic continuation nobody acted on (a reminder), or its
         expiry (``final``): once per bound direct chat whose pane reported the
         exhaustion. Where the chat has buttons, a Telegram one carries "switch
@@ -7185,14 +7186,22 @@ class ChannelManager:
         agent = agent_key.capitalize()
         # Stopped by one pane waiting on a prompt: name it, so the reader knows
         # which pane to answer.
+        def named_pane(ref: dict[str, Any]) -> str:
+            ref_id = str(ref.get("paneId") or "")
+            name = next((str(p.get("name") or "") for p in self._seams.pane_directory()
+                         if str(p.get("pane_id")) == ref_id), "")
+            return name or os.path.basename(str(ref.get("workspacePath") or "").rstrip("/\\"))
+
         blocked_name = ""
         if not final and blocked_pane and blocked_pane.get("reason") == "permission-pending":
-            blocked_id = str(blocked_pane.get("paneId") or "")
-            blocked_name = next((str(p.get("name") or "") for p in self._seams.pane_directory()
-                                 if str(p.get("pane_id")) == blocked_id), "")
-            if not blocked_name:
-                blocked_name = os.path.basename(str(blocked_pane.get("workspacePath") or "").rstrip("/\\"))
-        if final:
+            blocked_name = named_pane(blocked_pane)
+        # A pane the switch left behind that did not follow: how it ended.
+        held_key = {"unanswered": "failover_held_unanswered", "no-account": "failover_held_no_account",
+                    "failed": "failover_held_failed"}.get(str((held_pane or {}).get("end") or ""))
+        held_name = named_pane(held_pane) if final and held_pane and held_key else ""
+        if held_name and held_key:
+            body = account_menu.text(lang, held_key, agent=agent, pane=held_name)
+        elif final:
             body = account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
         elif blocked_name:
             body = account_menu.text(lang, "failover_stuck_awaiting", agent=agent, pane=blocked_name,

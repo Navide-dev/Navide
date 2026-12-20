@@ -125,6 +125,7 @@ async def on_stuck(event: dict[str, Any]) -> None:
             expires_in = ""
     pane_ids = event.get("paneIds")
     blocked = event.get("blockedPane")
+    held = event.get("heldPane")
     await manager.notify_failover_stuck(
         agent_key=str(event.get("agentKey") or ""),
         pane_ids=[str(p) for p in pane_ids] if isinstance(pane_ids, list) else [],
@@ -132,6 +133,7 @@ async def on_stuck(event: dict[str, Any]) -> None:
         minutes=max(0, int(event.get("stoppedForSec") or 0) // 60),
         expires_in=expires_in, final=bool(event.get("final")),
         blocked_pane=blocked if isinstance(blocked, dict) else None,
+        held_pane=held if isinstance(held, dict) else None,
     )
 
 

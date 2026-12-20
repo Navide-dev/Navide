@@ -772,6 +772,38 @@ export function stuckPromptPaneName(
 ): string {
   const blocked = ev.blockedPane
   if (ev.final || blocked?.reason !== 'permission-pending') return ''
-  const own = panes.find((p) => p.id === blocked.paneId)?.name
-  return own || (blocked.workspacePath ?? '').split(/[\\/]/).filter(Boolean).pop() || ''
+  return stuckPaneName(blocked, panes)
+}
+
+/** A pane the switch left behind that did not follow, as the final
+ *  `quota_failover.stuck` event names it. */
+export interface StuckHeldPane {
+  paneId?: string
+  workspacePath?: string
+  end?: string
+}
+
+const HELD_NOTICE_KEYS = {
+  unanswered: 'announce.quota.held-unanswered',
+  'no-account': 'announce.quota.held-no-account',
+  failed: 'announce.quota.held-failed',
+} as const
+
+/** The final notice for a held pane that did not follow: how it ended, in the
+ *  user's words, and which pane. null for any other notice. */
+export function stuckHeldNotice(
+  ev: { final?: boolean; heldPane?: StuckHeldPane | null },
+  panes: ReadonlyArray<{ id: string; name: string }>,
+): { key: (typeof HELD_NOTICE_KEYS)[keyof typeof HELD_NOTICE_KEYS]; pane: string } | null {
+  const held = ev.heldPane
+  const key = held?.end ? HELD_NOTICE_KEYS[held.end as keyof typeof HELD_NOTICE_KEYS] : undefined
+  if (!ev.final || !held || !key) return null
+  const pane = stuckPaneName(held, panes)
+  return pane ? { key, pane } : null
+}
+
+/** A pane's own name while this window holds it, else its folder. */
+function stuckPaneName(ref: { paneId?: string; workspacePath?: string }, panes: ReadonlyArray<{ id: string; name: string }>): string {
+  const own = panes.find((p) => p.id === ref.paneId)?.name
+  return own || (ref.workspacePath ?? '').split(/[\\/]/).filter(Boolean).pop() || ''
 }

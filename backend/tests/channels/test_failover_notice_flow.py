@@ -214,3 +214,18 @@ async def test_a_reminder_names_the_pane_waiting_on_a_prompt(env: Env) -> None:
                                       expires_in="3h45m", final=False, blocked_pane=blocked)
     assert _said(env, am.text("zh-TW", "failover_stuck_awaiting", agent="Claude",
                               pane="Agent-Team-wt-mobile", minutes=135, expires="3h45m"))
+
+
+async def test_a_held_pane_that_did_not_follow_is_told_in_plain_words(env: Env) -> None:
+    """Design B: a pane left on its account that did not follow gets one of
+    three sentences, never a reason code."""
+    _direct(env)
+    env.fake.agents["pane-2"] = "claude"
+    env.m._seams.pane_directory = lambda: [{"pane_id": "pane-9", "name": "mobile-ios"}]  # noqa: SLF001
+    for end, key in (("unanswered", "failover_held_unanswered"), ("no-account", "failover_held_no_account"),
+                     ("failed", "failover_held_failed")):
+        held = {"paneId": "pane-9", "workspacePath": "/w/Agent-Team-wt-mobile", "end": end}
+        assert await env.m.notify_failover_stuck(agent_key="claude", pane_ids=["pane-2"], reason="no-candidate",
+                                                 minutes=20, expires_in="", final=True, held_pane=held) == 1
+        body = am.text("zh-TW", key, agent="Claude", pane="mobile-ios")
+        assert _said(env, body) and "no-candidate" not in body

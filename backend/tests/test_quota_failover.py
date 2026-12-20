@@ -1527,6 +1527,9 @@ async def test_a_held_pane_never_answered_is_left_alone_and_the_wait_expires(
     await asyncio.sleep(0)
     final = h.events_of("quota_failover.stuck")[-1]["payload"]
     assert final["final"] is True and final["reason"] == "pane-permission-pending"
+    # Its notice says, in the user's words, that it was never answered.
+    assert final["heldPane"] == {"paneId": "pane-1", "workspacePath": tx.deferred_panes["pane-1"]["workspacePath"],
+                                 "end": "unanswered"}
     held = tx.deferred_panes["pane-1"]
     assert held["follow"] == "stayed" and held["followReason"] == "stuck-expired"
     assert key not in h.service._timers
@@ -1621,6 +1624,21 @@ async def test_a_held_pane_is_never_moved_onto_a_spent_account(h: Harness) -> No
     told = [e["payload"] for e in h.events_of("quota_failover.stuck")]
     assert [(e["final"], e["reason"]) for e in told] == [(True, "no-candidate")]
     assert "pane-1" in told[0]["paneIds"]
+    assert told[0]["heldPane"]["paneId"] == "pane-1" and told[0]["heldPane"]["end"] == "no-account"
+
+
+@pytest.mark.asyncio
+async def test_a_held_pane_that_cannot_be_moved_is_told_as_a_failed_switch(h: Harness) -> None:
+    """Answered, but it cannot be brought back on its conversation: it stays,
+    and the notice says the switch failed (not a reason code)."""
+    incident, tx, _b, _s = await _held_after_commit(h)
+    h.events.clear()
+    await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": "not-resumable"})
+    await asyncio.sleep(0)
+    held = tx.deferred_panes["pane-1"]
+    assert held["follow"] == "stayed" and held["followReason"] == "pane-not-resumable"
+    told = [e["payload"] for e in h.events_of("quota_failover.stuck")]
+    assert [(e["final"], e["heldPane"]["paneId"], e["heldPane"]["end"]) for e in told] == [(True, "pane-1", "failed")]
 
 
 @pytest.mark.asyncio
