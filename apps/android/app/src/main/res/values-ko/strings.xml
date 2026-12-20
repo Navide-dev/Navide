@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">페어링된 컴퓨터</string>
     <string name="settings_unpair">이 휴대폰 페어링 해제</string>
     <string name="settings_unpairAll">모든 컴퓨터와 이 휴대폰 페어링 해제</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">페어링 해제</string>
     <string name="settings_unpairOne_confirmTitle">%1$s와(과)의 페어링을 해제할까요?</string>
     <string name="settings_unpairOne_confirmMessage">이 휴대폰에서 이 컴퓨터의 Agent를 볼 수 없고 알림도 받지 않아요. 다른 컴퓨터와의 페어링은 유지돼요.</string>
@@ -228,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">다른 컴퓨터와 페어링</string>
     <string name="agent_pairAnotherTitle">다시 페어링해야 해요</string>
     <string name="agent_pairAnotherBody">다른 컴퓨터에서 이 휴대폰을 페어링하세요.</string>
+    <string name="agentWidgets_unknownComputer">이 위젯을 표시하려면 먼저 이 컴퓨터와 페어링하세요</string>
+    <string name="agent_unknownComputerTitle">먼저 이 컴퓨터와 페어링하세요</string>
+    <string name="agent_unknownComputerBody">그래야 이 위젯이 표시돼요</string>
     <string name="cloud_signedOut">로그인 안 됨</string>
     <string name="cloud_signIn_title">Navide Cloud에 로그인</string>
     <string name="cloud_email">이메일</string>

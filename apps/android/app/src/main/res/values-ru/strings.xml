@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Связанные компьютеры</string>
     <string name="settings_unpair">Отвязать этот телефон</string>
     <string name="settings_unpairAll">Отвязать этот телефон от всех компьютеров</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Отвязать</string>
     <string name="settings_unpairOne_confirmTitle">Отвязать от компьютера %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Этот телефон больше не будет видеть агентов этого компьютера и получать его уведомления. Другие связанные компьютеры останутся связанными.</string>
@@ -228,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">Связать другой компьютер</string>
     <string name="agent_pairAnotherTitle">Нужно связать заново</string>
     <string name="agent_pairAnotherBody">Свяжите этот телефон на другом компьютере.</string>
+    <string name="agentWidgets_unknownComputer">Свяжите этот компьютер, чтобы показать этот виджет</string>
+    <string name="agent_unknownComputerTitle">Свяжите этот компьютер</string>
+    <string name="agent_unknownComputerBody">чтобы показать этот виджет</string>
     <string name="cloud_signedOut">Вход не выполнен</string>
     <string name="cloud_signIn_title">Войти в Navide Cloud</string>
     <string name="cloud_email">Эл. почта</string>

@@ -77,6 +77,7 @@ import dev.navide.mobile.widgets.WidgetSyncStatus
 import dev.navide.mobile.widgets.WidgetTicker
 import dev.navide.mobile.widgets.appRoute
 import dev.navide.mobile.widgets.markNeedsAnotherComputer
+import dev.navide.mobile.widgets.unknownComputerCards
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import dev.navide.mobile.widgets.glance.widgetResyncStatus
@@ -206,6 +207,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var agentWidgetsNeedAnotherComputer by mutableStateOf(false)
         private set
 
+    /** Computers this phone has not paired with that signed widgets: the Agent widgets page shows a card for each. */
+    var agentWidgetsUnknownComputers by mutableStateOf(0)
+        private set
+
     /** The pairing screen is open over the app to pair another computer. */
     var pairingAnother by mutableStateOf(false)
         private set
@@ -225,6 +230,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     fun debugNeedsAnotherComputer(on: Boolean) {
         if (!BuildConfig.DEBUG || demo == null) return
         viewModelScope.launch(widgetIo) { widgetControl.debugNeedsAnotherComputer(on) }
+    }
+
+    /** Debug builds, for screenshots: marks widget [id] as from a computer not paired yet; null clears the marks. */
+    fun debugUnknownComputer(id: String?) {
+        if (!BuildConfig.DEBUG || demo == null) return
+        viewModelScope.launch(widgetIo) { widgetControl.debugUnknownComputer(id) }
     }
 
     /** The widget sync and the relay it talks to run here, one step at a time. */
@@ -774,6 +785,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             if (BuildConfig.DEBUG && demo != null) demoHeldBytes = withContext(Dispatchers.IO) { agentWidgetStore.heldBytes() }
             agentWidgetsNeedResync = withContext(Dispatchers.IO) { agentWidgetResync.needsResync }
             agentWidgetsNeedAnotherComputer = withContext(Dispatchers.IO) { agentWidgetResync.needsAnotherComputer }
+            agentWidgetsUnknownComputers = withContext(Dispatchers.IO) { unknownComputerCards(agentWidgetResync.unknownWidgets) }
         }
     }
 

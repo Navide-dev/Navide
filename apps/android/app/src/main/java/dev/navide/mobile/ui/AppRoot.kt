@@ -188,6 +188,8 @@ private fun Paired(vm: NavideViewModel) {
                 widgetPage = ""
             }
             "notifications" -> tab = Tab.Notifications
+            // The home-screen notice for a widget from a computer not paired yet.
+            "pair-another" -> vm.pairAnotherComputer()
             "pane" -> {
                 tab = Tab.Panes
                 openPane = uri.path?.removePrefix("/")
@@ -307,6 +309,7 @@ private fun Paired(vm: NavideViewModel) {
                     onPairAnotherComputer = vm::pairAnotherComputer,
                     sync = vm.agentWidgetsSync,
                     email = vm.cloud?.email,
+                    unknownComputers = vm.agentWidgetsUnknownComputers,
                 )
                 widgetPage != null -> AgentWidgetPage(
                     vm.agentWidgets.firstOrNull { it.id == widgetPage },

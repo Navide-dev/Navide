@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">ペアリング済みのコンピューター</string>
     <string name="settings_unpair">このスマートフォンのペアリングを解除</string>
     <string name="settings_unpairAll">すべてのコンピューターとのペアリングを解除</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">ペアリングを解除</string>
     <string name="settings_unpairOne_confirmTitle">「%1$s」とのペアリングを解除しますか？</string>
     <string name="settings_unpairOne_confirmMessage">このスマートフォンでは、このコンピューターのエージェントが表示されず、通知も届かなくなります。ほかのコンピューターとのペアリングはそのまま残ります。</string>
@@ -228,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">別のコンピューターとペアリング</string>
     <string name="agent_pairAnotherTitle">再ペアリングが必要です</string>
     <string name="agent_pairAnotherBody">別のコンピューターでこのスマートフォンをペアリングしてください。</string>
+    <string name="agentWidgets_unknownComputer">このコンピューターとペアリングすると、このウィジェットを表示できます</string>
+    <string name="agent_unknownComputerTitle">このコンピューターとペアリングすると</string>
+    <string name="agent_unknownComputerBody">このウィジェットを表示できます</string>
     <string name="cloud_signedOut">未サインイン</string>
     <string name="cloud_signIn_title">Navide Cloud にサインイン</string>
     <string name="cloud_email">メールアドレス</string>
