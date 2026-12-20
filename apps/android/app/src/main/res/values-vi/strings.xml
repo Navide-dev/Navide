@@ -55,6 +55,9 @@
     <string name="settings_unpairOne">Hủy ghép đôi</string>
     <string name="settings_unpairOne_confirmTitle">Hủy ghép đôi với %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên máy tính này và không nhận thông báo từ máy tính này nữa. Các máy tính đã ghép đôi khác vẫn được giữ nguyên.</string>
+    <string name="settings_unpairLast_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên máy tính này và không nhận thông báo từ máy tính này nữa.</string>
+    <string name="settings_unpairAll_confirmTitle">Hủy ghép đôi với mọi máy tính?</string>
+    <string name="settings_unpairAll_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên bất kỳ máy tính nào và không nhận thông báo từ chúng nữa.</string>
     <string name="settings_unpairOne_confirm">Hủy ghép đôi</string>
     <string name="settings_pairAnother">+ Ghép đôi máy tính khác</string>
     <string name="settings_revoked">Điện thoại này đã bị gỡ trên máy tính. Hãy ghép đôi lại để tiếp tục.</string>

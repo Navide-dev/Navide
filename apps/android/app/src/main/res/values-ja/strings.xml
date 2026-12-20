@@ -55,6 +55,9 @@
     <string name="settings_unpairOne">ペアリングを解除</string>
     <string name="settings_unpairOne_confirmTitle">「%1$s」とのペアリングを解除しますか？</string>
     <string name="settings_unpairOne_confirmMessage">このスマートフォンでは、このコンピューターのエージェントが表示されず、通知も届かなくなります。ほかのコンピューターとのペアリングはそのまま残ります。</string>
+    <string name="settings_unpairLast_confirmMessage">このスマートフォンでは、このコンピューターのエージェントが表示されず、通知も届かなくなります。</string>
+    <string name="settings_unpairAll_confirmTitle">すべてのペアリングを解除しますか？</string>
+    <string name="settings_unpairAll_confirmMessage">このスマートフォンでは、どのコンピューターのエージェントも表示されず、通知も届かなくなります。</string>
     <string name="settings_unpairOne_confirm">解除</string>
     <string name="settings_pairAnother">＋ 別のコンピューターとペアリング</string>
     <string name="settings_revoked">このスマートフォンはコンピューターで削除されました。続けるにはもう一度ペアリングしてください。</string>

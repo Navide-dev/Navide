@@ -55,6 +55,9 @@
     <string name="settings_unpairOne">Entkoppeln</string>
     <string name="settings_unpairOne_confirmTitle">Kopplung mit %1$s aufheben?</string>
     <string name="settings_unpairOne_confirmMessage">Dieses Smartphone sieht die Agents dieses Computers nicht mehr und erhält keine Mitteilungen mehr von ihm. Andere gekoppelte Computer bleiben gekoppelt.</string>
+    <string name="settings_unpairLast_confirmMessage">Dieses Smartphone sieht die Agents dieses Computers nicht mehr und erhält keine Mitteilungen mehr von ihm.</string>
+    <string name="settings_unpairAll_confirmTitle">Kopplung mit allen Computern aufheben?</string>
+    <string name="settings_unpairAll_confirmMessage">Dieses Smartphone sieht die Agents keines Computers mehr und erhält keine Mitteilungen mehr von ihnen.</string>
     <string name="settings_unpairOne_confirm">Entkoppeln</string>
     <string name="settings_pairAnother">+ Weiteren Computer koppeln</string>
     <string name="settings_revoked">Dieses Smartphone wurde auf Ihrem Computer entfernt. Koppeln Sie erneut, um fortzufahren.</string>
