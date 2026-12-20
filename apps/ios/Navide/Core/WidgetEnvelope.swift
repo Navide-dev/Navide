@@ -682,6 +682,8 @@ final class AgentWidgetSync {
                 enterNeedsAnotherComputer()
                 return []
             }
+            // The signer is the computer the grant names: the deviceId it signed is its own.
+            guard pinned.deviceId == deviceId else { return [] }
             let answersRequest = keyRequest.map { $0.reqId == reqId && $0.deviceId == deviceId } ?? false
             guard answersRequest || reqId == "rotate:\(ke)" else { return [] }
             // A rotation's grantBy is signed by the new account signing key; it certifies the committer for `ke`.

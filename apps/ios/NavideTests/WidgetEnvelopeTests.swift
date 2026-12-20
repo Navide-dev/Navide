@@ -526,6 +526,12 @@ final class WidgetEnvelopeTests: XCTestCase {
         let s = sync(key: heldKey, desktops: [computer.desktop])
         var r = computer.rotated()
         r.accountSeed = randomBytes(32)
+        // Signed by the pinned computer, but naming another one: refused, and nothing changes.
+        var renamed = r
+        renamed.deviceId = "dev-3"
+        XCTAssertTrue(s.handle(renamed.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertEqual(s.ke, 1)
+        XCTAssertFalse(s.store.needsAnotherComputer())
         // grantBy must be the new account key's: one under the old key is refused, nothing changes.
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, certifyWith: computer.accountSeed)).isEmpty)
         XCTAssertEqual(s.ke, 1)
