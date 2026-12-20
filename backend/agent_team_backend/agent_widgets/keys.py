@@ -227,7 +227,13 @@ async def refresh(relay: WidgetRelay, held: AccountKeys) -> AccountKeys:
     blobs = await relay.keys_get()
     if held.r is None or not blobs.get("keyring"):
         raise NeedsRecoveryCode()
-    fresh = _from_stored(blobs, held.r)
+    try:
+        fresh = _from_stored(blobs, held.r)
+    except NeedsRecoveryCode:
+        # R was replaced (a computer was removed): R' comes in this
+        # computer's rootGrant, else only with the recovery code.
+        return adopt_root_grant(relay, held, blobs)
+    remember_computers(crypto.open_keyring(held.r, blobs["keyring"]))
     if fresh.ke < held.ke:
         raise ValueError("the relay offered an older key epoch")
     save(fresh)
@@ -678,4 +684,87 @@ def _reset_for_test() -> None:
     keys_path().unlink(missing_ok=True)
     pending_path().unlink(missing_ok=True)
     exchange_path().unlink(missing_ok=True)
+    known_computers_path().unlink(missing_ok=True)
     recovery.drop_pending_code()
+
+
+# ---- after a rotation that replaced R ------------------------------------------
+
+#: The computer list of the last keyring this computer opened, ``{deviceId:
+#: signingKey}``: what a ``rootGrant``'s ``by`` is checked against once the
+#: keyring it came from no longer opens.
+KNOWN_COMPUTERS_FILENAME = "agent-widget-computers.json"
+
+
+def known_computers_path() -> Path:
+    return app_data_dir() / KNOWN_COMPUTERS_FILENAME
+
+
+def remember_computers(contents: dict[str, Any]) -> None:
+    listed = {c["deviceId"]: c["signingKey"] for c in contents.get("computers") or []
+              if isinstance(c, dict) and isinstance(c.get("deviceId"), str) and isinstance(c.get("signingKey"), str)}
+    with _lock:
+        secret_files.write_private(known_computers_path(), json.dumps(listed).encode("utf-8"))
+
+
+def forget_computers(device_ids: set[str]) -> None:
+    """Computers that are leaving: no rootGrant they sign is ever taken."""
+    listed = known_computers()
+    if device_ids & set(listed):
+        with _lock:
+            secret_files.write_private(known_computers_path(), json.dumps(
+                {k: v for k, v in listed.items() if k not in device_ids}).encode("utf-8"))
+
+
+def known_computers() -> dict[str, str]:
+    with _lock:
+        try:
+            doc = json.loads(secret_files.read_private(known_computers_path()).decode("utf-8"))
+        except (OSError, ValueError):
+            return {}
+    return {k: v for k, v in doc.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(doc, dict) else {}
+
+
+def computer_exchange_private() -> X25519PrivateKey:
+    """The private half of :func:`computer_exchange_public` (made once)."""
+    computer_exchange_public()
+    with _lock:
+        doc = json.loads(secret_files.read_private(exchange_path()).decode("utf-8"))
+    return X25519PrivateKey.from_private_bytes(_key32(doc["xKey"]))
+
+
+def adopt_root_grant(relay: WidgetRelay, held: AccountKeys, blobs: dict[str, Any]) -> AccountKeys:
+    """``R'`` from this computer's ``rootGrant`` (protocol "Removing"): its
+    ``sig`` against the ``by`` computer on the list this computer holds, the
+    account signing key from ``R'`` checked by the signature itself, the new
+    keyring opened and its notice checked with ``R'``; only then is ``R``
+    erased. Raises :class:`NeedsRecoveryCode` when there is no grant for this
+    computer, ``by`` is not on the list it holds, or the grant does not
+    check out (the user enters the new code, as a joining computer)."""
+    grant = blobs.get("rootGrant")
+    device_id = relay.device_id()
+    if not isinstance(grant, dict) or grant.get("deviceId") != device_id:
+        raise NeedsRecoveryCode()
+    by_key = known_computers().get(str(grant.get("by")))
+    from . import rotation  # this computer's own removals: none of them is trusted again
+
+    if by_key is None or grant.get("by") in rotation.local_leaving()["computers"]:
+        raise NeedsRecoveryCode()
+    try:
+        r_new = crypto.open_root_grant(grant, computer_exchange_private(), by_key)
+        fresh = _from_stored(blobs, r_new)
+        contents = crypto.open_keyring(r_new, blobs["keyring"])
+        # The new keyring lists the committing computer (as it was known) and this one.
+        listed = {c.get("deviceId"): c.get("signingKey") for c in contents.get("computers") or [] if isinstance(c, dict)}
+        if listed.get(grant.get("by")) != by_key or listed.get(device_id) != pairing_public_key():
+            raise ValueError("the new keyring does not list the computers it should")
+    except NeedsRecoveryCode:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a grant that does not check out opens nothing
+        log.warning("agent widgets: this computer's root grant does not check out (%s)", type(exc).__name__)
+        raise NeedsRecoveryCode() from exc
+    if fresh.ke < held.ke:
+        raise ValueError("the relay offered an older key epoch")
+    save(fresh)
+    remember_computers(contents)
+    return fresh

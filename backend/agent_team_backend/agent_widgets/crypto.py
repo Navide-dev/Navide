@@ -428,3 +428,74 @@ def key_grant(*, k: bytes, ke: int, device_id: str, phone_id: str, req_id: str, 
     if removed is not None:
         grant["removed"] = sorted(removed)
     return grant
+
+
+# ---- key-value values (sealed to the data public key) ------------------------
+
+
+def _kv_info(kid: str, rev: int) -> str:
+    return f"navide/widget-kv/v1\n{kid}\n{rev}"
+
+
+def seal_value(*, pub: str, kid: str, ke: int, rev: int, plain: bytes) -> dict[str, Any]:
+    """``{kid, ke, rev, epk, nonce, ct}``: ``plain`` (the value's JSON text)
+    sealed to the data public key ``pub``, as a writer seals it."""
+    ephemeral = X25519PrivateKey.generate()
+    info = _kv_info(kid, rev)
+    shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(from_b64url(pub)))
+    nonce, ct = _seal(hkdf32(shared, info), plain, info)
+    return {"kid": kid, "ke": ke, "rev": rev, "epk": b64url(_raw_public(ephemeral.public_key())),
+            "nonce": nonce, "ct": ct}
+
+
+def open_value(data_private: X25519PrivateKey, value: dict[str, Any]) -> bytes:
+    """The JSON text of a value sealed to ``data_private``'s public half."""
+    info = _kv_info(str(value["kid"]), value["rev"])
+    shared = data_private.exchange(X25519PublicKey.from_public_bytes(from_b64url(value["epk"])))
+    return _open(hkdf32(shared, info), value["nonce"], value["ct"], info)
+
+
+# ---- handing R' to the other computers (rootGrant) ---------------------------
+
+
+def root_grant_message(device_id: str, ke: int, epk: str, digest: str, account_sign_pub: str) -> bytes:
+    """``digest`` is ``sha256hex(nonce + ct)``."""
+    return f"navide/widget-root-grant/v1\n{device_id}\n{ke}\n{epk}\n{digest}\n{account_sign_pub}".encode("utf-8")
+
+
+def seal_root_grant(*, r: bytes, ke: int, device_id: str, xpub: str, signer: Ed25519PrivateKey) -> dict[str, Any]:
+    """``{deviceId, epk, nonce, ct, sig}``: the new root key ``r`` sealed to a
+    computer's widget key-exchange key, signed with the committing
+    computer's pairing key over the new ``accountSignPub``."""
+    _check_grant_key("xpub", xpub)
+    info = f"navide/widget-root/v1\n{device_id}\n{ke}"
+    ephemeral = X25519PrivateKey.generate()
+    shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(from_b64url(xpub)))
+    nonce, ct = _seal(hkdf32(shared, info), r, info)
+    epk = b64url(_raw_public(ephemeral.public_key()))
+    digest = sha256hex(from_b64url(nonce) + from_b64url(ct))
+    account_sign_pub = ed25519_public(account_signing_key(r))
+    sig = b64url(signer.sign(root_grant_message(device_id, ke, epk, digest, account_sign_pub)))
+    return {"deviceId": device_id, "epk": epk, "nonce": nonce, "ct": ct, "sig": sig}
+
+
+def open_root_grant(grant: dict[str, Any], exchange_private: X25519PrivateKey, by_signing_key: str) -> bytes:
+    """``R'`` from this computer's ``rootGrant``, once ``sig`` checks out
+    against ``by_signing_key`` (the committing computer's pairing key on the
+    list this computer already holds) for the ``accountSignPub`` that ``R'``
+    derives. Raises ValueError (or InvalidTag) otherwise."""
+    device_id, ke = str(grant["deviceId"]), grant["ke"]
+    if not _is_int(ke) or ke < 1:
+        raise ValueError("bad root grant epoch")
+    info = f"navide/widget-root/v1\n{device_id}\n{ke}"
+    shared = exchange_private.exchange(X25519PublicKey.from_public_bytes(from_b64url(grant["epk"])))
+    r = _open(hkdf32(shared, info), grant["nonce"], grant["ct"], info)
+    if len(r) != KEY_LEN:
+        raise ValueError("a root key is 32 bytes")
+    digest = sha256hex(from_b64url(grant["nonce"]) + from_b64url(grant["ct"]))
+    message = root_grant_message(device_id, ke, str(grant["epk"]), digest, ed25519_public(account_signing_key(r)))
+    try:
+        Ed25519PublicKey.from_public_bytes(from_b64url(by_signing_key)).verify(from_b64url(grant["sig"]), message)
+    except Exception as exc:  # noqa: BLE001 - any failure is "does not verify"
+        raise ValueError("root grant signature does not verify") from exc
+    return r
