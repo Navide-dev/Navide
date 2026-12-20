@@ -205,9 +205,19 @@ async function loadStatus(): Promise<void> {
  */
 const loadNetwork = pairingState.refresh
 
-/** Both halves of what the modal shows, on one tick of the one timer. */
+/** How many agent widgets the phones page counts; null hides the line. Read
+ *  only while that page is open, and left null when the read fails. */
+const widgetCount = ref<number | null>(null)
+async function loadWidgets(): Promise<void> {
+  if (section.value !== 'phones') return
+  const resp = await props.backend.send('agent_widgets.summary', {})
+  const count = (resp.payload as { count?: unknown } | undefined)?.count
+  widgetCount.value = resp.ok && typeof count === 'number' ? count : null
+}
+
+/** Everything the modal shows, on one tick of the one timer. */
 async function refresh(): Promise<void> {
-  await Promise.all([loadStatus(), loadNetwork()])
+  await Promise.all([loadStatus(), loadNetwork(), loadWidgets()])
 }
 
 const trustNotices = computed<TrustNotice[]>(() => network.value?.trustNotices ?? [])
@@ -908,7 +918,10 @@ watch(() => props.initialSection, () => {
 })
 /** A new page starts at its top, not wherever the last one was scrolled to. */
 const scrollEl = ref<HTMLElement | null>(null)
-watch(section, () => { if (scrollEl.value) scrollEl.value.scrollTop = 0 })
+watch(section, (next) => {
+  if (scrollEl.value) scrollEl.value.scrollTop = 0
+  if (next === 'phones') void loadWidgets()
+})
 
 /** Things on the overview that are waiting on somebody: the two kinds of
  *  question, the pairings in flight, and the refusals in force. */
@@ -1060,7 +1073,7 @@ onUnmounted(() => {
             />
             <!-- The phone app's own section is passed in here once it is part
                  of this window; the widget switch below it is the page's own. -->
-            <AccountPhones v-else-if="section === 'phones'" :widget-count="null" />
+            <AccountPhones v-else-if="section === 'phones'" :widget-count="widgetCount" />
             <AccountSecurity
               v-else
               :signed-in="signedIn"

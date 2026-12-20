@@ -128,4 +128,20 @@ describe('the account window layout', () => {
     await mountModal({ ...SIGNED_IN, emailVerified: false })
     expect(wrapper!.find('[data-nav="security"] [data-nav-attention]').exists()).toBe(true)
   })
+
+  it('reads the widget count when the phones page opens, and only then', async () => {
+    const mock = await mountModal(SIGNED_IN)
+    mock.setResponse('agent_widgets.summary', { enabled: true, count: 3 })
+    const asked = () => mock.sent.filter((m) => m.type === 'agent_widgets.summary').length
+    expect(asked()).toBe(0)
+    await wrapper!.find('[data-nav="phones"]').trigger('click')
+    await flushPromises()
+    expect(asked()).toBe(1)
+    expect(wrapper!.find('[data-widget-count]').exists()).toBe(true)
+  })
+
+  it('hides the widget count when the read does not answer one', async () => {
+    await mountModal(SIGNED_IN, { initialSection: 'phones' })
+    expect(wrapper!.find('[data-widget-count]').exists()).toBe(false)
+  })
 })
