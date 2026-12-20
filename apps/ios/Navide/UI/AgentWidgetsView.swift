@@ -86,6 +86,24 @@ func agentWidgetsUnpairedComputers(_ store: AgentWidgetStore) -> [String] {
     store.needsAnotherComputer() ? [] : store.unknownComputers()
 }
 
+/// The last row of the agent widgets list (the Space card).
+private let agentWidgetsEnd = "agentWidgets.end"
+
+#if DEBUG
+/// Debug only (`-NavideScrolledToBottom YES`): the list opens scrolled to its end, for screenshots.
+private struct DebugScrollToEnd: ViewModifier {
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.task {
+                guard LaunchOptions.scrolledToBottom else { return }
+                try? await Task.sleep(for: .seconds(1))
+                proxy.scrollTo(agentWidgetsEnd, anchor: .bottom)
+            }
+        }
+    }
+}
+#endif
+
 /// Settings → Agent widgets: every widget agents made, by title, removable.
 struct AgentWidgetsView: View {
     @Environment(AppModel.self) private var model
@@ -213,6 +231,7 @@ struct AgentWidgetsView: View {
                                 Double(q.storagePercent) / 100, full: q.storageFull)
                     }
                     .padding(.vertical, 6)
+                    .id(agentWidgetsEnd)
                 } footer: {
                     Text(L("agentWidgets_footer"))
                 }
@@ -220,7 +239,7 @@ struct AgentWidgetsView: View {
             }
         }
         #if DEBUG
-        .defaultScrollAnchor(LaunchOptions.scrolledToBottom ? .bottom : nil)
+        .modifier(DebugScrollToEnd())
         #endif
         .navigationTitle(L("settings_local_agent_widgets"))
         .onAppear { held = HeldAgentWidget.all() }
