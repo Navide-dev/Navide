@@ -60,6 +60,7 @@ import dev.navide.mobile.notifications.diffRosters
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.parseOffer
 import dev.navide.mobile.push.PushHub
+import dev.navide.mobile.push.pushKinds
 import dev.navide.mobile.push.pushLocale
 import dev.navide.mobile.push.pushTransport
 import dev.navide.mobile.connection.helloLocale
@@ -376,10 +377,15 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private var pushSent = false
 
     /** Keeps the relay told about this phone's push token, from the first ready connection on. */
-    private val pushRegistration = WidgetPushRegistration(pushTransport(app), { pushLocale(appLanguageFor(appLocale)?.tag) }) { frame ->
-        pushSent = true
-        transport.registerPush(frame)
-    }
+    private val pushRegistration = WidgetPushRegistration(
+        pushTransport(app),
+        { pushLocale(appLanguageFor(appLocale)?.tag) },
+        { frame ->
+            pushSent = true
+            transport.registerPush(frame)
+        },
+        { pushKinds(localPrefs) },
+    )
 
     private var pushJob: Job? = null
 
@@ -557,7 +563,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateLocalPrefs(value: LocalPrefs) {
+        val kinds = pushKinds(localPrefs)
         localPrefs = value
+        // The relay is told which kinds to push; nothing waits for its answer.
+        if (pushSent && pushKinds(value) != kinds) registerPush()
         local.edit().apply {
             for ((k, v) in value.toMap()) {
                 when (v) {

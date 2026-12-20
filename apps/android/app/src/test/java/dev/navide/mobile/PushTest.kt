@@ -9,6 +9,7 @@ import dev.navide.mobile.push.PushTokens
 import dev.navide.mobile.push.needsNotificationPermission
 import dev.navide.mobile.push.notificationsNote
 import dev.navide.mobile.push.pushUsable
+import dev.navide.mobile.push.pushKinds
 import dev.navide.mobile.push.pushLocale
 import dev.navide.mobile.push.pushMessage
 import dev.navide.mobile.push.pushNotificationId
@@ -22,6 +23,7 @@ import dev.navide.mobile.widgets.WidgetPushTransport
 import dev.navide.mobile.widgets.paneKeyOfRoute
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -154,5 +156,37 @@ class PushTest {
         assertFalse(pushUsable(firebaseReady = false, sdk = 33, granted = true))
         assertEquals(R.string.notifications_evenWhenClosed, notificationsNote(true))
         assertEquals(R.string.notifications_openWhileRunning, notificationsNote(false))
+    }
+
+    @Test
+    fun theKindsFollowTheNotificationSwitches() {
+        val always = listOf("dispatch", "reply", "confirm", "widgets")
+        assertEquals(listOf("awaiting", "completed") + always, pushKinds(LocalPrefs()))
+        assertEquals(listOf("awaiting", "completed") + always, pushKinds(LocalPrefs(notifyApprovals = false)))
+        assertEquals(listOf("awaiting", "completed") + always, pushKinds(LocalPrefs(notifyQuestions = false)))
+        assertEquals(listOf("completed") + always, pushKinds(LocalPrefs(notifyApprovals = false, notifyQuestions = false)))
+        assertEquals(listOf("awaiting") + always, pushKinds(LocalPrefs(notifyFinished = false)))
+        assertEquals(always, pushKinds(LocalPrefs(notifyApprovals = false, notifyQuestions = false, notifyFinished = false)))
+    }
+
+    @Test
+    fun theFrameCarriesTheKindsAndGoesAgainWhenTheyChange() = runBlocking {
+        val token = "fcm-" + System.nanoTime()
+        val push = object : WidgetPushTransport {
+            override suspend fun token() = token
+            override fun onNewToken(listener: (String) -> Unit): () -> Unit = {}
+        }
+        var prefs = LocalPrefs()
+        val sent = mutableListOf<JsonObject>()
+        val registration = WidgetPushRegistration(push, { "en-US" }, sent::add) { pushKinds(prefs) }
+        registration.start()
+        val f = sent.single()
+        assertEquals(setOf("type", "pushToken", "platform", "locale", "kinds"), f.keys)
+        assertEquals(pushKinds(prefs), f["kinds"]!!.jsonArray.map { it.jsonPrimitive.content })
+        // Finished turned off: the token goes again with the kinds now on.
+        prefs = prefs.copy(notifyFinished = false)
+        registration.start()
+        assertEquals(token, sent[1]["pushToken"]!!.jsonPrimitive.content)
+        assertEquals(listOf("awaiting", "dispatch", "reply", "confirm", "widgets"), sent[1]["kinds"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 }

@@ -76,6 +76,18 @@ fun pushNotificationId(data: Map<String, String>): Int =
     if (data["kind"] == "confirm") "confirm\u0000${data["deviceId"]}".hashCode()
     else listOf(data["deviceId"], data["workspace"], data["paneName"]).joinToString("\u0000").hashCode()
 
+/**
+ * The push kinds to ask the relay for (protocol names): `awaiting` while
+ * Approvals or Questions is on (the relay does not tell them apart), `completed`
+ * while Finished is on; `dispatch`, `reply` and `confirm` have no switch, and
+ * `widgets` is always wanted.
+ */
+fun pushKinds(prefs: LocalPrefs): List<String> = buildList {
+    if (prefs.notifyApprovals || prefs.notifyQuestions) add("awaiting")
+    if (prefs.notifyFinished) add("completed")
+    addAll(listOf("dispatch", "reply", "confirm", "widgets"))
+}
+
 /** The language of the push text the relay sends: Traditional Chinese, else English. */
 fun pushLocale(appLanguageTag: String?): String = if (appLanguageTag == "zh-TW") "zh-TW" else "en-US"
 

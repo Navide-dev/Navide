@@ -49,11 +49,13 @@ class WidgetPushTest {
         assertEquals(1, sent.size)
         assertEquals("mobile.push.register", sent[0]["type"]!!.jsonPrimitive.content)
         assertEquals("android", sent[0]["platform"]!!.jsonPrimitive.content)
-        assertEquals("token-made-up-1", sent[0]["widgetPushToken"]!!.jsonPrimitive.content)
         assertEquals("token-made-up-1", sent[0]["pushToken"]!!.jsonPrimitive.content)
+        // One FCM token serves both kinds of push on Android: no iOS WidgetKit token.
+        assertNull(sent[0]["widgetPushToken"])
+        assertNull(sent[0]["token"])
         assertEquals("zh-TW", sent[0]["locale"]!!.jsonPrimitive.content)
         push.listeners.toList().forEach { it("token-made-up-2") }
-        assertEquals("token-made-up-2", sent[1]["widgetPushToken"]!!.jsonPrimitive.content)
+        assertEquals("token-made-up-2", sent[1]["pushToken"]!!.jsonPrimitive.content)
         registration.stop()
         assertTrue(push.listeners.isEmpty())
     }
