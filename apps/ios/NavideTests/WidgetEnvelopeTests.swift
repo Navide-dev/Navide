@@ -516,7 +516,7 @@ final class WidgetEnvelopeTests: XCTestCase {
         // Another grant it cannot take while asking changes nothing.
         XCTAssertTrue(s.handle(other.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
         // It has none to give either.
-        XCTAssertTrue(s.handle(["type": "error", "code": "not_found", "reqId": str(asks[0]["reqId"])!]).isEmpty)
+        _ = s.handle(["type": "error", "code": "not_found", "reqId": str(asks[0]["reqId"])!])
         XCTAssertEqual(s.status, .needsAnotherComputer)
         XCTAssertTrue(s.store.needsAnotherComputer())
         XCTAssertNil(s.ke)
@@ -554,7 +554,7 @@ final class WidgetEnvelopeTests: XCTestCase {
         // Time disconnected does not count; connected again, the computers are asked again.
         s.disconnected()
         clock += 3_600_000
-        XCTAssertEqual(s.start().map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        XCTAssertEqual(s.start().map { str($0["type"]) }, ["mobile.widgets.sync", "mobile.widgetKey.request"])
         clock += 29_000
         XCTAssertTrue(s.tick().isEmpty)
         XCTAssertEqual(held(s), ["build-status"])
@@ -765,6 +765,52 @@ final class WidgetEnvelopeTests: XCTestCase {
         // Its signature is a pinned one, so the phone is not left out either.
         XCTAssertFalse(s.store.needsAnotherComputer())
         XCTAssertFalse(keyCleared)
+    }
+
+    func testWithNoKeyAComputerNotKnownToBeOnTheAccountIsNotAskedOrTaken() throws {
+        var unconfirmed = computer
+        unconfirmed.deviceId = "dev-2"
+        unconfirmed.seed = randomBytes(32)
+        unconfirmed.accountSeed = randomBytes(32)
+        // The unconfirmed computer is listed first, as after the wait ran out.
+        let paired = [unconfirmed.desktop, computer.desktop]
+        let s = AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: "phone-1", desktops: { paired },
+                                accountKeyDesktops: { [paired[1]] }, sign: { _ in "" }, exchangeKey: exchange,
+                                loadKey: { nil }, saveKey: { [weak self] in self?.savedKey = $0 },
+                                clearKey: { [weak self] in self?.keyCleared = true })
+        let asks = s.start()
+        XCTAssertEqual(asks.map { str($0["deviceId"]) }, ["dev-1"])
+        // dev-2 answering that request with any account key is not taken.
+        XCTAssertTrue(s.handle(unconfirmed.grant(asks[0], phoneId: "phone-1")).isEmpty)
+        XCTAssertNil(savedKey)
+        // dev-1's answer is.
+        XCTAssertFalse(s.handle(computer.grant(asks[0], phoneId: "phone-1")).isEmpty)
+        XCTAssertEqual(s.ke, 1)
+    }
+
+    func testWhileWaitingOnlyNoneOrARefusalCountsAsAnAnswerAndCatchUpGoesOn() throws {
+        var clock: Int64 = 1_797_000_000_000
+        let s = sync(key: heldKey, now: { clock })
+        var committer = computer.rotated()
+        committer.deviceId = "dev-9"
+        committer.seed = randomBytes(32)
+        committer.accountSeed = randomBytes(32)
+        let asks = s.handle(committer.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(asks.count, 1)
+        XCTAssertEqual(s.leftOutRemaining, 60_000)
+        // Offline is not an answer: it keeps waiting.
+        XCTAssertTrue(s.handle(["type": "error", "code": "desktop_offline", "reqId": str(asks[0]["reqId"])!]).isEmpty)
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        // Connected again, it asks again and catches up as usual (it still holds K).
+        clock += 10_000
+        s.disconnected()
+        XCTAssertEqual(s.start().map { str($0["type"]) }, ["mobile.widgets.sync", "mobile.widgetKey.request"])
+        XCTAssertEqual(s.leftOutRemaining, 50_000)
+        clock += 50_000
+        XCTAssertEqual(s.leftOutRemaining, 0)
+        XCTAssertEqual(s.tick().map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        XCTAssertTrue(s.store.needsAnotherComputer())
+        XCTAssertNil(s.leftOutRemaining)
     }
 
     func testAGrantsRemovedListDropsThoseComputersKeys() throws {

@@ -429,6 +429,19 @@ final class AgentWidgetSync {
         return desktops().filter { !removed.contains($0.deviceId) }
     }
 
+    /// The computers it may ask for K (and take an account signing key from): pinned under this
+    /// connection's pairing or one known to be on the account, less the removed ones.
+    private var askable: [PairedDesktop] {
+        let removed = Set(state.removedComputers ?? [])
+        return accountKeyDesktops().filter { !removed.contains($0.deviceId) }
+    }
+
+    /// How long until the wait for the pinned computers ends, while it counts; nil otherwise.
+    var leftOutRemaining: Int64? {
+        guard let l = leftOut, let since = l.since else { return nil }
+        return max(0, 60_000 - l.waited - (now() - since))
+    }
+
     /// Pairing keys certified for the held epoch: by the rotation that granted K, and by the
     /// keyring's `computers` list.
     private var certifiedKeys: [String: String] {
@@ -479,9 +492,6 @@ final class AgentWidgetSync {
         changed()
     }
 
-    /// A computer of the account was newly paired: what it signed was refused before, so the
-    /// phone catches up from scratch, kept across reconnects until answered. Nothing without K
-    /// (taking K starts from the beginning anyway).
     /// Paired again with these computers (the user scanned their code): they leave this phone's `removed`.
     func paired(_ deviceIds: [String]) {
         dropFromRemoved(deviceIds)
@@ -493,6 +503,9 @@ final class AgentWidgetSync {
         state.removedComputers = known.filter { !deviceIds.contains($0) }
     }
 
+    /// A computer of the account was newly paired: what it signed was refused before, so the
+    /// phone catches up from scratch, kept across reconnects until answered. Nothing without K
+    /// (taking K starts from the beginning anyway).
     func resetSync() -> [JSONObject] {
         forgetPairedComputers()
         guard key != nil else { return [] }
@@ -510,26 +523,25 @@ final class AgentWidgetSync {
         fetch = nil
         signedOut = false
         continuing = false
-        // Still asking the pinned computers after a key it could not take: ask again; the wait goes on counting.
+        // Still asking the pinned computers after a key it could not take: ask again, the wait
+        // going on counting; it keeps K meanwhile, so it catches up as usual too.
+        var asks: [JSONObject] = []
         if var l = leftOut {
             l.since = now()
             leftOut = l
-            let asks = requestFrames()
+            asks = requestFrames()
             if asks.isEmpty {
                 enterNeedsAnotherComputer()
                 return keyRequestFrame().map { [$0] } ?? []
             }
-            return asks
         }
         // A catch-up from scratch cut off by the connection starts again (resetNext is still set).
         resetting = nil
         let removes = state.pendingRemoves.keys.sorted().compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
         guard key != nil else { return keyRequestFrame().map { [$0] } ?? [] }
-        return removes + [syncFrame()] + (fetchFrame().map { [$0] } ?? [])
+        return removes + [syncFrame()] + asks + (fetchFrame().map { [$0] } ?? [])
     }
 
-    /// Called about once a minute while connected: removals refused with `rotating` go again
-    /// after 60 seconds, under the K held then (a rotation may also end without a commit).
     /// The connection went: the wait for the pinned computers stops counting until the next one.
     func disconnected() {
         guard var l = leftOut, let since = l.since else { return }
@@ -538,6 +550,8 @@ final class AgentWidgetSync {
         leftOut = l
     }
 
+    /// Called about once a minute while connected: removals refused with `rotating` go again
+    /// after 60 seconds, under the K held then (a rotation may also end without a commit).
     func tick() -> [JSONObject] {
         // No pinned computer gave a grant it could take within 60 seconds of time connected.
         if let l = leftOut, let since = l.since, l.waited + now() - since >= 60_000 {
@@ -561,14 +575,21 @@ final class AgentWidgetSync {
                 fetch = nil
                 return []
             }
-            if let reqId, keyRequests.removeValue(forKey: reqId) != nil {
+            if let reqId, keyRequests[reqId] != nil {
                 if leftOut != nil {
+                    // Only "none" or a refusal is that computer's answer; anything else (offline,
+                    // rate limited) waits out the 60 seconds.
+                    guard ["not_found", "refused", "forbidden"].contains(code ?? "") else { return [] }
+                    keyRequests.removeValue(forKey: reqId)
                     // Every pinned computer asked answered without a grant it could take.
                     if keyRequests.isEmpty {
                         enterNeedsAnotherComputer()
-                        return []
+                        return keyRequestFrame().map { [$0] } ?? []
                     }
-                } else if code == "not_found", !noKeyFromAccount {
+                    return []
+                }
+                keyRequests.removeValue(forKey: reqId)
+                if code == "not_found", !noKeyFromAccount {
                     noKeyFromAccount = true
                     changed()
                 }
@@ -717,14 +738,14 @@ final class AgentWidgetSync {
 
     /// Asks a paired computer for the current K; at most one request is open.
     private func keyRequestFrame() -> JSONObject? {
-        guard keyRequests.isEmpty, let desktop = pinned.first else { return nil }
+        guard keyRequests.isEmpty, let desktop = askable.first else { return nil }
         return requestFrame(desktop)
     }
 
-    /// Asks each pinned computer not asked yet.
+    /// Asks each computer it may ask, not asked yet.
     private func requestFrames() -> [JSONObject] {
         let asked = Set(keyRequests.values)
-        return pinned.filter { !asked.contains($0.deviceId) }.map(requestFrame)
+        return askable.filter { !asked.contains($0.deviceId) }.map(requestFrame)
     }
 
     private func requestFrame(_ desktop: PairedDesktop) -> JSONObject {
@@ -817,8 +838,9 @@ final class AgentWidgetSync {
             }
             signer = pinnedKey
         } else if answersRequest {
-            // Only a computer pinned at pairing may hand over accountSignPub.
-            guard let pinnedKey else { return [] }
+            // Only a computer pinned at pairing, under this connection's pairing or one known to be
+            // on the account, may hand over accountSignPub (with no K held, any it sends is taken).
+            guard let pinnedKey, askable.contains(where: { $0.deviceId == deviceId && $0.signingKey == pinnedKey }) else { return [] }
             signer = pinnedKey
         } else if reqId == "rotate:\(ke)", let h = held, let by = f["grantBy"] as? JSONObject, str(by["deviceId"]) == deviceId,
                   let signingKey = str(by["signingKey"]), let byXpub = str(by["xpub"]), let bySig = str(by["sig"]),
