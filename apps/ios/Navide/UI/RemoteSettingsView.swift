@@ -66,48 +66,90 @@ struct ConfirmCardView: View {
         let result = model.settingResults[card.confirmId]
         let sending = result?.state == "pending"
         let picked = card.items.map(\.value).filter { !unticked.contains($0) }
+        if card.noticeOnly {
+            NoticeCardView(card: card, result: result)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if let by = card.wording.requestedByLine {
+                    Text(by).font(.footnote.weight(.semibold)).foregroundStyle(NavideColor.accent)
+                }
+                Text(card.title).font(.headline)
+                if !card.body.isEmpty { Text(card.body).font(.subheadline).foregroundStyle(.secondary) }
+                if let destination = card.wording.destinationLine {
+                    Text(destination)
+                        .font(.system(.subheadline, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                }
+                ForEach(Array(card.items.enumerated()), id: \.offset) { _, item in
+                    if card.selectable {
+                        let on = !unticked.contains(item.value)
+                        Button {
+                            if on { unticked.insert(item.value) } else { unticked.remove(item.value) }
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(on ? Color.accentColor : .secondary)
+                                Text(item.label).font(.subheadline).foregroundStyle(on ? .primary : .secondary).strikethrough(!on)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    } else {
+                        Text(item.label).font(.subheadline)
+                    }
+                }
+                if let warning = card.wording.warning { WarningBox(warning: warning) }
+                let approve = card.approveText(ticked: picked.count,
+                                               fallback: unticked.isEmpty ? L("settings_confirm_approve") : L("settings_confirm_approveSome", String(picked.count)))
+                CardButton(label: approve, primary: true, tint: card.redApprove ? NavideColor.danger : nil) {
+                    model.answerConfirm(card, .approve, selected: unticked.isEmpty ? nil : picked)
+                }
+                .disabled(sending || !card.canApprove(unticked: unticked))
+                CardButton(label: card.rejectText(fallback: L("settings_confirm_reject")), primary: false) { model.answerConfirm(card, .reject) }
+                    .disabled(sending)
+                if card.selectable && !unticked.isEmpty {
+                    Text(L(picked.isEmpty ? "settings_confirm_pickOne" : "settings_confirm_untickedSkipped")).font(.footnote).foregroundStyle(.secondary)
+                }
+                if let r = result { SettingResultLine(result: r) }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+/// A card only the computer can answer: listed with the others, greyed with a
+/// dashed edge, no buttons and nothing to open.
+struct NoticeCardView: View {
+    let card: ConfirmCard
+    let result: SettingsResult?
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text(L("confirm_windowOnlyTitle"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
+            if let by = card.wording.requestedByLine {
+                Text(by).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            }
             Text(card.title).font(.headline)
             if !card.body.isEmpty { Text(card.body).font(.subheadline).foregroundStyle(.secondary) }
             ForEach(Array(card.items.enumerated()), id: \.offset) { _, item in
-                if card.selectable {
-                    let on = !unticked.contains(item.value)
-                    Button {
-                        if on { unticked.insert(item.value) } else { unticked.remove(item.value) }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(on ? Color.accentColor : .secondary)
-                            Text(item.label).font(.subheadline).foregroundStyle(on ? .primary : .secondary).strikethrough(!on)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                } else {
-                    Text(item.label).font(.subheadline)
-                }
+                Text("• \(item.label)").font(.subheadline)
             }
-            if card.noticeOnly {
-                Text(L("pairing_waitingTitle")).font(.footnote).foregroundStyle(.secondary)
-            } else {
-            HStack {
-                Button(L("settings_confirm_reject")) { model.answerConfirm(card, .reject) }
-                    .buttonStyle(.bordered)
-                Button(unticked.isEmpty ? L("settings_confirm_approve") : L("settings_confirm_approveSome", String(picked.count))) {
-                    model.answerConfirm(card, .approve, selected: unticked.isEmpty ? nil : picked)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(card.destructive ? .red : nil)
-                .disabled(!card.canApprove(unticked: unticked))
-            }
-            .disabled(sending)
-            }
-            if card.selectable && !unticked.isEmpty {
-                Text(L(picked.isEmpty ? "settings_confirm_pickOne" : "settings_confirm_untickedSkipped")).font(.footnote).foregroundStyle(.secondary)
-            }
+            Text(L("confirm_windowOnlyBody")).font(.footnote).foregroundStyle(.secondary)
             if let r = result { SettingResultLine(result: r) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [6, 4])))
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

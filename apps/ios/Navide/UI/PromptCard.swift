@@ -40,29 +40,21 @@ struct PromptCard: View {
     @State private var picked: Set<String> = []
     @State private var keys: [String] = []
     @State private var typed = ""
+    /// The card's "More options" rows are showing.
+    @State private var moreShown = false
+    /// The whole command is showing; nil until the user folds or opens it (the card's default).
+    @State private var commandOpen: Bool?
 
     private var disabled: Bool { locked || answer?.state == .pending || answer?.state == .delivered }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(kindLabel(prompt.kind)).font(.footnote.bold()).foregroundStyle(NavideColor.attention)
-            if !prompt.title.isEmpty {
-                Text(prompt.title).font(.headline)
+            if let card = prompt.card, let choices = cardChoices(prompt) {
+                permissionBody(card, choices)
+            } else {
+                plainBody
             }
-            if !prompt.body.isEmpty {
-                ScrollView {
-                    Text(prompt.body)
-                        .font(.system(.subheadline, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                }
-                .frame(maxHeight: 180)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-            }
-
-            if prompt.multiSelect { multi } else { single }
-            if prompt.allowKeys { keysPad }
 
             if let answer {
                 let ok = answer.state == .pending || answer.state == .delivered
@@ -71,6 +63,112 @@ struct PromptCard: View {
         }
         .padding(.vertical, 6)
         .buttonStyle(.borderless)
+        #if DEBUG
+        .onAppear { if LaunchOptions.moreOptions { moreShown = true } }
+        #endif
+    }
+
+    /// Today's card: the CLI's own title, text and every choice as a row.
+    @ViewBuilder private var plainBody: some View {
+        if !prompt.title.isEmpty {
+            Text(prompt.title).font(.headline)
+        }
+        if !prompt.body.isEmpty {
+            ScrollView {
+                Text(prompt.body)
+                    .font(.system(.subheadline, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .frame(maxHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        }
+
+        if prompt.multiSelect { multi } else { single }
+        if prompt.allowKeys { keysPad }
+    }
+
+    /// The computer's plain-words card: who asks, the question, why, where it
+    /// goes, the command (first line always), the warning, then allow and
+    /// reject. Every other choice, the text reply and the keys sit behind
+    /// "More options" and answer exactly as on today's card.
+    @ViewBuilder private func permissionBody(_ card: PermissionCard, _ choices: CardChoices) -> some View {
+        Text(L("requested_by", prompt.paneName)).font(.footnote.weight(.semibold)).foregroundStyle(NavideColor.accent)
+        let title = card.title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? prompt.title
+        if !title.isEmpty { Text(title).font(.headline) }
+        if let reason = card.reason, !reason.isEmpty { Text(reason).font(.subheadline) }
+        if let destination = card.destination, !destination.isEmpty {
+            Text(destination)
+                .font(.system(.subheadline, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        }
+        // What will run is never hidden: its first line always shows; the rest opens in place.
+        if !prompt.body.isEmpty {
+            let preview = commandPreview(prompt.body)
+            let open = (commandOpen ?? card.commandStartsExpanded) && preview.expandable
+            ScrollView {
+                Text(open ? prompt.body : preview.first)
+                    .font(.system(.subheadline, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .frame(maxHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+            if preview.expandable {
+                Button { commandOpen = !open } label: {
+                    Text(L(open ? "hide_full_command" : "show_full_command")).font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(NavideColor.accent)
+            }
+        }
+        if let warning = card.warning { WarningBox(warning: warning) }
+        ForEach(Array(card.notes.enumerated()), id: \.offset) { _, n in
+            if !n.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(n).font(.footnote).foregroundStyle(.secondary) }
+        }
+        CardButton(label: choices.allow.label, sub: choices.allow.signedLabel, primary: true, tint: card.redAllow ? NavideColor.danger : nil) {
+            if let a = optionAnswer(prompt, choices.allow.option.id) { onAnswer(a) }
+        }
+        .disabled(disabled)
+        if let reject = choices.reject {
+            CardButton(label: reject.label, sub: reject.signedLabel, primary: false) {
+                if let a = optionAnswer(prompt, reject.option.id) { onAnswer(a) }
+            }
+            .disabled(disabled)
+        }
+        if !choices.more.isEmpty || prompt.allowText || prompt.allowKeys {
+            Button { moreShown.toggle() } label: {
+                HStack(spacing: 4) {
+                    Text(L("prompt_moreOptions"))
+                    Image(systemName: moreShown ? "chevron.up" : "chevron.down").font(.caption)
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+            }
+            .foregroundStyle(NavideColor.accent)
+            if moreShown {
+                Divider()
+                ForEach(Array(choices.more.enumerated()), id: \.offset) { _, o in
+                    Button {
+                        if let a = optionAnswer(prompt, o.option.id) { onAnswer(a) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(o.label).multilineTextAlignment(.leading)
+                            if let sub = o.signedLabel { Text(sub).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(disabled)
+                }
+                if prompt.allowText { textReply }
+                if prompt.allowKeys { keysPad }
+            }
+        }
     }
 
     @ViewBuilder private var multi: some View {
@@ -119,16 +217,18 @@ struct PromptCard: View {
             .controlSize(.large)
             .disabled(disabled)
         }
-        if prompt.allowText {
-            HStack(spacing: 8) {
-                TextField(L("prompt_textPlaceholder"), text: $text)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(disabled)
-                let reply = textAnswer(prompt, text)
-                Button(L("prompt_reply")) { if let reply { onAnswer(reply) } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(disabled || reply == nil)
-            }
+        if prompt.allowText { textReply }
+    }
+
+    @ViewBuilder private var textReply: some View {
+        HStack(spacing: 8) {
+            TextField(L("prompt_textPlaceholder"), text: $text)
+                .textFieldStyle(.roundedBorder)
+                .disabled(disabled)
+            let reply = textAnswer(prompt, text)
+            Button(L("prompt_reply")) { if let reply { onAnswer(reply) } }
+                .buttonStyle(.borderedProminent)
+                .disabled(disabled || reply == nil)
         }
     }
 
@@ -172,6 +272,61 @@ struct PromptCard: View {
             Button { if let send { onAnswer(send) } } label: { Text(L("prompt_sendKeys")).frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)
                 .disabled(disabled || send == nil)
+        }
+    }
+}
+
+/// A full-width card button: `tint` (blue by default) filled for the primary
+/// one, grey for the other. `sub`: the answered option's own label, when the
+/// button says something else.
+struct CardButton: View {
+    let label: String
+    var sub: String? = nil
+    let primary: Bool
+    var tint: Color? = nil
+    let action: () -> Void
+
+    var body: some View {
+        let content = VStack(spacing: 2) {
+            Text(label).font(.body.weight(.semibold)).multilineTextAlignment(.center)
+            if let sub { Text(sub).font(.caption).opacity(0.8) }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+        if primary {
+            Button(action: action) { content }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(tint ?? NavideColor.accent)
+        } else {
+            Button(action: action) { content }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .tint(.secondary)
+                .foregroundStyle(.primary)
+        }
+    }
+}
+
+/// A warning the computer worded: a red box (danger), an orange box (warn), or grey text with no box (info).
+struct WarningBox: View {
+    let warning: CardWarning
+
+    var body: some View {
+        if warning.tone == .info {
+            Text(warning.text).font(.subheadline).foregroundStyle(.secondary)
+        } else {
+            let tint = warning.tone == .danger ? NavideColor.danger : NavideColor.attention
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("security_warning")).font(.footnote.bold())
+                Text(warning.text).font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(tint.opacity(0.4), lineWidth: 1))
         }
     }
 }
