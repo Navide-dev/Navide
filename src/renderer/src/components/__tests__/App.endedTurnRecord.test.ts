@@ -20,16 +20,21 @@ describe('agent_active — a late record of the turn that already ended', () => 
 
   it('a dequeued envelope it files as history still counts for the quiet-turn clock', () => {
     // Recorded only where an envelope user record releases its delivery.
-    const sets = appSource.split('paneConsumedAt.set(').length - 1
-    expect(sets).toBe(1)
-    const at = appSource.indexOf('paneConsumedAt.set(')
+    expect(appSource.split('paneConsumedDelivery.set(').length - 1).toBe(1)
+    const at = appSource.indexOf('paneConsumedDelivery.set(')
     const envelope = appSource.lastIndexOf('if (isInjectedMessageText(ev.text)) {', at)
     expect(envelope).toBeGreaterThan(-1)
     const guard = appSource.slice(envelope, appSource.indexOf('clearDeliveredPending', at))
-    expect(guard).toContain('consumeStartsTurn({')
-    expect(guard).toContain('replayedBeforeResume')
+    expect(guard).toContain('consumedRecordAt(ev.timestamp, replayedBeforeResume)')
+    // The logged turn ends it is placed against: only turn_complete, not superseded.
+    expect(appSource.split('paneLoggedTurnEndAt.set(').length - 1).toBe(1)
+    const end = appSource.indexOf('paneLoggedTurnEndAt.set(')
+    const turnEnd = appSource.lastIndexOf("if (ev.event_type === 'turn_complete') {", end)
+    expect(appSource.slice(turnEnd, end)).toContain('if (!ev.superseded) {')
     // ...and read by the clock the relaunch list and the reclaim guard use.
     const quiet = appSource.slice(appSource.indexOf('function paneQuietTurnInFlight('))
-    expect(quiet.slice(0, quiet.indexOf('\n}'))).toContain('lastConsumedAt: paneConsumedAt.get(pane.id) ?? 0')
+    const body = quiet.slice(0, quiet.indexOf('\n}'))
+    expect(body).toContain('consumed: paneConsumedDelivery.get(pane.id)')
+    expect(body).toContain('lastLoggedTurnEndAt: paneLoggedTurnEndAt.get(pane.id) ?? 0')
   })
 })

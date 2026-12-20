@@ -110,10 +110,10 @@ import { collapseHomePath, migrateTerminalPtyKey, saveAllScrollSnapshots, type D
 import { useAgentMessaging, encodeReason, isBroadcastTarget, NOTICE_SENDER, rawReason, TERMINAL_AGENT_KEY } from './composables/useAgentMessaging'
 import type { MessageReason, PushOutcome, RouteResult } from './composables/useAgentMessaging'
 import { createMessageLogPersistence } from './composables/useMessageLogPersistence'
-import type { ParsedAgentMessage } from './lib/agentMessaging'
+import type { ConsumedDelivery, ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, consumeStartsTurn, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isRecordOfEndedTurn, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, consumedDeliveryInFlight, consumedRecordAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isRecordOfEndedTurn, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason, RegisteredPaneActivity } from './lib/agentMessaging'
 import { backgroundTaskSeeds, createBackgroundTaskSeeder, type BackgroundTaskSeed, type RegisteredBackgroundTask } from './lib/backgroundTaskSeeds'
 import {
@@ -2920,22 +2920,30 @@ const paneLastActiveAt = new Map<string, number>()
  *  read the pane as mid-turn until its next turn end. Read only by
  *  paneQuietTurnInFlight, so nothing that waits on a real turn end fires. */
 const paneTurnInterruptedAt = new Map<string, number>()
-/** When an injected message's user record released its delivery as the start
- *  of the pane's next turn (consumeStartsTurn) — the dequeue Claude does after
- *  its Stop, which the in-flight clock files as the ended turn's history. Read
- *  only by paneQuietTurnInFlight, so delivery gating keeps its own clock. */
-const paneConsumedAt = new Map<string, number>()
+/** The last delivery each pane's CLI took in, as its envelope's user record
+ *  dated it (consumedDeliveryInFlight), and the transcript time of the latest
+ *  turn end its log reported. Read only by paneQuietTurnInFlight, so delivery
+ *  gating keeps its own clocks. */
+const paneConsumedDelivery = new Map<string, ConsumedDelivery>()
+const paneLoggedTurnEndAt = new Map<string, number>()
 
 /** A turn its screen no longer shows (see quietTurnInFlight): what the
  *  relaunch's interrupted list and the reclaim guard read instead of a badge
  *  that went idle after seconds without output. */
 function paneQuietTurnInFlight(pane: ActivePane): boolean {
+  const trustsTurnEnd = !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)
+  const now = Date.now()
   return quietTurnInFlight({
-    trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+    trustsTurnEnd,
     lastActiveAt: paneLastActiveAt.get(pane.id) ?? 0,
-    lastConsumedAt: paneConsumedAt.get(pane.id) ?? 0,
     lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
-    now: Date.now(),
+    now,
+  }) || consumedDeliveryInFlight({
+    trustsTurnEnd,
+    consumed: paneConsumedDelivery.get(pane.id),
+    lastLoggedTurnEndAt: paneLoggedTurnEndAt.get(pane.id) ?? 0,
+    lastInterruptedAt: paneTurnInterruptedAt.get(pane.id) ?? 0,
+    now,
   })
 }
 /** When the pane's current (or last) turn started — the first agent_active
@@ -22250,6 +22258,12 @@ backend.on('agent.activity', (raw) => {
         paneTurnCompleteAt, ev.pane_id, ev.timestamp ?? '', Date.now(),
         TURN_TEXT_REPLAY_TOLERANCE_MS, paneTurnCompleteSourceAt, paneTurnCompleteTimes
       )
+      // Only the log's own turn ends carry a time (a Stop hook's is empty):
+      // the clock a consumed delivery is placed against.
+      const loggedAt = ev.timestamp ? Date.parse(ev.timestamp) : NaN
+      if (!Number.isNaN(loggedAt) && loggedAt > (paneLoggedTurnEndAt.get(ev.pane_id) ?? 0)) {
+        paneLoggedTurnEndAt.set(ev.pane_id, loggedAt)
+      }
     }
     // Badge: authoritative turn end → drop the RUNNING hysteresis latch now.
     // The turn's own output the backend had not sent yet is its tail, not
@@ -22416,9 +22430,8 @@ backend.on('agent.activity', (raw) => {
       // The envelope showing up as a user record is the consume signal for
       // delivered-pending — one record releases one delivery.
       if (isInjectedMessageText(ev.text)) {
-        if (consumeStartsTurn({
-          timestamp: ev.timestamp, replayedBeforeResume, lastActiveAt: paneLastActiveAt.get(ev.pane_id) ?? 0,
-        })) paneConsumedAt.set(ev.pane_id, Date.now())
+        const recordAt = consumedRecordAt(ev.timestamp, replayedBeforeResume)
+        if (recordAt !== null) paneConsumedDelivery.set(ev.pane_id, { recordAt, receivedAt: Date.now() })
         paneRefs[ev.pane_id]?.clearDeliveredPending?.()
         // ...and the late confirmation of one reported unconfirmed.
         messaging.confirmDelivery(ev.pane_id, ev.text)
