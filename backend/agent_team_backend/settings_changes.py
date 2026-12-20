@@ -432,6 +432,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
           **({"disclose": True} if discloses(spec.key, new) else {})}],
         str(gate_actor.get("workspace") or ""), user_instruction, area=AREA,
         direct=direct, via_area=via_area, reject_area=reject_area,
+        window_only=spec.key in NEVER_FROM_A_CHAT,
     )
     assert routed is not None  # setting.set is no trust kind
     return routed
