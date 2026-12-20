@@ -21,6 +21,8 @@ import Foundation
 /// `-NavideSettingsList <id>` opens that list setting inside it,
 /// `-NavideDemoSet <id>=<number>` changes that setting once the settings are loaded (demo computer only).
 /// `-NavideDemoShare <choice>` asks the demo computer for a share link to that choice once the settings are loaded,
+/// `-NavideDemoPermissionCards YES` adds the demo computer's plain-words permission prompts and change cards
+/// (or a comma list of pane names and card ids to add only those), `-NavideMoreOptions YES` opens their "More options",
 /// `-NavideDemoApprove YES` approves the cards as they open (any computer), `-NavideDemoReject YES` rejects them,
 /// `-NavideLinkConnect YES` chooses Connect on that link's confirm screen (demo computer only),
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
@@ -80,6 +82,10 @@ enum LaunchOptions {
     static let settingsList = defaults.string(forKey: "NavideSettingsList")
     static let demoSet = defaults.string(forKey: "NavideDemoSet")
     static let demoShare = defaults.string(forKey: "NavideDemoShare")
+    static let demoPermissionCards: Set<String>? = defaults.string(forKey: "NavideDemoPermissionCards").map { v in
+        v == "YES" ? [] : Set(v.split(separator: ",").map(String.init))
+    }
+    static let moreOptions = defaults.bool(forKey: "NavideMoreOptions")
     static let demoApprove = defaults.bool(forKey: "NavideDemoApprove")
     static let demoReject = defaults.bool(forKey: "NavideDemoReject")
     static let linkConnect = defaults.bool(forKey: "NavideLinkConnect")
