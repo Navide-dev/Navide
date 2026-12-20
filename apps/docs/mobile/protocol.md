@@ -1786,21 +1786,40 @@ replaces the current epoch's `keyring` or `recovery`:
   string when `null`, and `digest` the lowercase hex SHA-256 of the UTF-8
   of `salt`, `nonce`, `ct`, `params.alg`, `params.v`, `params.m`,
   `params.t` and `params.p` joined by `\n` (numbers in decimal, no
-  fraction). Refusals store nothing:
-  - no `sig`: `BAD_REQUEST` (`details:{reason:"unsigned"}`); a `sig` that
-    is not 86 characters of base64url: `BAD_REQUEST`;
-  - the sender has no cert in `computers`: `BAD_REQUEST`
-    (`details:{reason:"no_cert"}`); a computer whose cert was dropped
-    (removed or signed out) cannot replace `recovery`;
-  - `sig` does not verify under the cert's `signingKey`: `BAD_REQUEST`
-    (`details:{reason:"bad_signature"}`);
-  - `ke`, `base` or `recoveryBase` is not the stored one:
-    `KEYRING_CHANGED` with `details:{ke, keyringNonce, recoveryNonce}`;
-    the computer reads the blobs with `widget.keys.get` and decides again.
+  fraction). The relay checks in this order, each check only once the
+  ones before it passed, and a refusal stores nothing:
+  1. the token is revoked, not bound to the sending device, or a legacy
+     token: `REVOKED`;
+  2. a malformed field (the shape of `recovery`, Argon2 parameters above
+     their limits, `ke` not a positive integer, `base` not strict
+     base64url, `recoveryBase` neither `null` nor base64url):
+     `BAD_REQUEST` (no `reason`);
+  3. the account has no keyring: `NOT_FOUND`;
+  4. no `sig`: `BAD_REQUEST` (`details:{reason:"unsigned"}`);
+  5. a `sig` that is not 86 characters of base64url: `BAD_REQUEST` (no
+     `reason`);
+  6. the sender has no cert in `computers`: `BAD_REQUEST`
+     (`details:{reason:"no_cert"}`); a computer whose cert was dropped
+     (removed or signed out) cannot replace `recovery`;
+  7. `sig` does not verify under the cert's `signingKey`: `BAD_REQUEST`
+     (`details:{reason:"bad_signature"}`);
+  8. a rotation is under way: `ROTATING`;
+  9. `recovery` is exactly the stored one (a retry of a put that went
+     through): answered `{type:"widget.keys.put.result", reqId, ke,
+     recoveryNonce}`, changing nothing;
+  10. its `nonce` belongs to a `recovery` that was replaced earlier, or
+      equals the stored one with other content: `BAD_REQUEST`
+      (`details:{reason:"recovery_replayed"}`);
+  11. `ke` is not the current epoch: `STALE_KEY` (`details:{ke,
+      dataKeyNotice}`);
+  12. `base` is not the `nonce` of the stored keyring, or 13.
+      `recoveryBase` is not the `nonce` of the stored `recovery`:
+      `KEYRING_CHANGED` with `details:{ke, keyringNonce, recoveryNonce}`;
+  14. the stored blobs changed between these checks and the write:
+      `KEYRING_CHANGED`.
 
-  A put whose `recovery` is exactly the stored one (a retry of a put that
-  went through) is answered `{type:"widget.keys.put.result", reqId, ke}`,
-  not `KEYRING_CHANGED`, and changes nothing.
+  On `STALE_KEY` or `KEYRING_CHANGED` the computer reads the blobs with
+  `widget.keys.get` and decides again.
 
 `{type:"widget.keys.get", reqId}` →
 `{type:"widget.keys", reqId, keyring, dataKey, dataKeyNotice, recovery}`
