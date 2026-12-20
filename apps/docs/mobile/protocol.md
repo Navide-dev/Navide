@@ -1228,8 +1228,16 @@ empty, info `navide/widget-key/v1\n<phoneId>\n<reqId>\n<ke>`) with the same
 text as additional data, and `sig` the granting computer's pairing-key
 signature over
 `navide/mobile-widget-key-grant/v2\n<deviceId>\n<phoneId>\n<reqId>\n<xpub>\n<epk>\n<ke>\n<sha256hex(nonce + ct)>\n<accountSignPub>\n<removed>`,
-where `<removed>` is the grant's `removed` list sorted by `deviceId` and
-joined with `,` (the empty string when the list is empty). `removed` is
+where `<removed>` is the grant's `removed` list sorted by the bytes of each
+`deviceId` (ASCII order: `A`…`Z` before `a`…`z`) and joined with `,` (the
+empty string when the list is empty). Each entry must be a wire `deviceId`
+(`[A-Za-z0-9._:-]`, 8 to 128 characters), so none is empty or holds `,` or
+a line break, and no entry may appear twice; otherwise the whole grant is
+malformed (the phone drops it, the relay refuses it with `BAD_REQUEST`).
+Without this `["A","B"]` and `["A,B"]` would sign the same text and a relay
+could merge a removed computer into an entry that matches nothing. The relay
+also refuses a grant whose `removed` holds a `deviceId` the account never
+removed. `removed` is
 required in every grant, `[]` when there is none: the granting computer
 copies it from the keyring it holds (a rotation's grants from the keyring
 it commits). A grant without `removed`, or signed over the `v1` text, is
@@ -1462,6 +1470,10 @@ keyring again with its entry added, `ke` and `K` unchanged:
 `nonce` of the keyring it opened →
 `{type:"widget.keyring.join.result", reqId, ke}`.
 
+A computer that joins takes its own `deviceId` out of the keyring's
+`removed` (a computer that was removed and is signed in again by the user
+joins this way).
+
 No rotation: a holder of `R` can already open the keyring and read `K`, so
 joining grants it nothing it lacked. A rotation re-signs every entry's
 `cert` for the new `ke`: `widget.rotate.commit` gains `computers:[cert]`.
@@ -1607,32 +1619,61 @@ it holds (it was offline through more than one removal), or it has no
 recovery code, as a computer that joins.
 
 **On the phone.** A phone takes a grant whose `accountSignPub` differs from
-the one it holds (`accountSignPub'`) only when all of these hold, else it
-treats the grant as below ("needs to pair another computer"):
+the one it holds (`accountSignPub'`) only when all of these hold:
 
 - `sig` verifies under the signing key it pinned at pairing for the
-  frame's `deviceId` (not a key `grantBy` certifies), and that computer is
-  not in the grant's `removed`;
+  frame's `deviceId` (the pinned `deviceId` equals the grant's; a key
+  `grantBy` certifies does not count), and that computer is in neither the
+  grant's `removed` nor the phone's own;
 - the pairing it pinned that key under is the credential the grant
   came on (the same `phoneId`), or one whose last `sameAccount` is `true`;
-- `ke` is higher than the one it holds.
+- `ke` is higher than the one it holds, and at most 64 higher. A grant whose
+  `ke` is more than 64 above the held one is ignored (whatever its
+  `accountSignPub`), and the phone sends `mobile.widgetKey.request` to its
+  pinned computers instead.
 
-Every grant that verifies under a pinned key (whether or not it changes
-`accountSignPub`) applies its `removed`: the phone drops each listed
-`deviceId` from its pinned keys and from the computers it accepts envelope
-signatures from, and from then on refuses grants and envelopes signed by
-them. A `removed` that names the grant's own `deviceId` makes the grant
-malformed (dropped). `removed` only ever removes; an id the phone does not
-know is ignored.
+Only a grant taken this way, one that replaces `accountSignPub` (a removal
+rotation's), applies its `removed`; a grant under the `accountSignPub` the
+phone already holds carries `removed` in its signed text but does not apply
+it. Applying it, the phone adds each listed `deviceId` to its own `removed`,
+drops it from its pinned keys and from the computers it accepts envelope
+signatures from, and from then on refuses grants and envelopes signed by it.
+A `removed` that names the grant's own `deviceId` makes the grant malformed
+(dropped). An id the phone does not know is added all the same. The phone's
+`removed` holds at most 64 entries (the oldest dropped first) and lives with
+its pairings: an app that is reinstalled keeps none of it, as it keeps no
+pairing. Pairing again with a computer in it (the user is there to scan)
+takes that `deviceId` out of it.
 
-The phone's accepted computers for its current `ke` are its pinned keys
-(less `removed`), the `grantBy` key of the grant it holds, and the
-`computers:[cert]` of `mobile.widgets`: each cert must be `v2`, have the
-phone's `ke`, and verify under the `accountSignPub` it holds; any other cert
-is skipped. Each list it receives replaces the previous one as a whole; a
-first page of `mobile.widgets.sync` without `computers` counts as an empty
-list. When the phone changes over to a new `ke` it clears the list until the
-next one arrives.
+A grant with a new `accountSignPub` that the phone does not take because
+`sig` verifies only under a key `grantBy` certifies (the rotation was
+committed by a computer it never paired with) is not yet a reason to give
+up: the phone first sends `mobile.widgetKey.request` to each pinned computer
+not in its `removed` and decides on their answers (v2 grants, taken by the
+rules above). Only when none of them gives it a grant it can take does it
+enter the state below.
+
+The phone's accepted computers for its current `ke` are its pinned keys,
+the `grantBy` key of the grant it holds, and the `computers:[cert]` of
+`mobile.widgets`, each less any `deviceId` in its `removed`. Each cert must
+be `v2`, have the phone's `ke`, and verify under the `accountSignPub` it
+holds; any other cert is skipped. Each list it receives replaces the
+previous one as a whole; a first page of `mobile.widgets.sync` without
+`computers` counts as an empty list. When the phone changes over to a new
+`ke` it clears the list until the next one arrives.
+
+Residual risk, accepted: a computer that is later removed held the
+account signing key while it was trusted, so it can make ahead of time a
+grant for a far higher `ke` with a new `accountSignPub` and its own
+`removed`, signed with its pinned pairing key. Delivered by a relay working
+with it to a phone that has not yet taken the removal rotation's grant, the
+phone would take it and could lock out the remaining computers. This needs
+all of: the removed computer had the account signing key and its pairing
+key before removal, the relay withholds the real rotation's grant and
+delivers the forged one, and the forged `ke` is within 64 of the phone's.
+The 64 cap bounds how far ahead such a grant can sit; once the phone has
+taken the real removal grant, the removed computer is in its `removed` and
+everything it signs is refused.
 
 Test vectors (the keys of the widget vectors: pairing Ed25519 seed bytes
 32..63, `signingKey` `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc`):
@@ -1652,6 +1693,10 @@ Test vectors (the keys of the widget vectors: pairing Ed25519 seed bytes
   "a1b2c3d4-0000-4000-8000-000000000001"]` (signed sorted:
   `a1b2c3d4-0000-4000-8000-000000000001,a1b2c3d4-0000-4000-8000-000000000002`):
   `sig` `e1gQI3AEYl-dCVqvg12ptV5RH38KqhgLEPKYG1Ht43NgO5SswK5q-tSy0z4BG7O7zo1no_xDcTgm9bT6YPO3DA`
+- `removed` `["a1b2c3d4-lower-0001", "Z9-desk.mini:01",
+  "A1B2C3D4-UPPER-0001"]` (byte order:
+  `A1B2C3D4-UPPER-0001,Z9-desk.mini:01,a1b2c3d4-lower-0001`):
+  `sig` `oLu-XZhBBnaA97mws6pH72EeX4Jd2AWXZtGpiwcZaDtZz9Z0BHr7PRIGGZPADd9WE8uLzrppx0hUqY_s4_XaDg`
 
 A phone whose pinned computers are all in `removed` cannot take
 `accountSignPub'` (accepted). It enters a "needs to pair another computer"
@@ -1661,7 +1706,10 @@ state as soon as one of these holds:
    `accountSignPub` differs from the one it holds, and whose `sig`
    verifies under none of the signing keys it pinned (`grantBy.sig` is
    signed by the account signing key, so it says nothing about who sent the
-   grant); the frame's `deviceId` and `grantBy.deviceId` are filled in or
+   grant), and the `mobile.widgetKey.request` it then sends to each pinned
+   computer not in its `removed` brings no grant it can take (no such
+   computer, each answers `not_found` or a refusal, or none is reachable
+   within 60 seconds of being connected); the frame's `deviceId` and `grantBy.deviceId` are filled in or
    passed on by the relay and prove nothing alone (this is how the phone
    tells it was left out of a removal rotation: the computers it pinned
    are in a `removed` it cannot verify). A relay can
