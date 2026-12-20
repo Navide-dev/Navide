@@ -21,7 +21,7 @@ final class ReleaseConfigTests: XCTestCase {
         func url(_ config: String) -> String? {
             // The app target's configuration: the one with the app's bundle id.
             let blocks = text.components(separatedBy: "isa = XCBuildConfiguration;").dropFirst()
-            let block = blocks.first { $0.contains("PRODUCT_BUNDLE_IDENTIFIER = dev.navide.mobile;") && $0.contains("name = \(config);") }
+            let block = blocks.first { $0.contains("PRODUCT_BUNDLE_IDENTIFIER = dev.navide.mobile.nt;") && $0.contains("name = \(config);") }
             guard let line = block?.split(separator: "\n").first(where: { $0.contains("NAVIDE_SERVER_URL =") }) else { return nil }
             return line.split(separator: "\"", omittingEmptySubsequences: false).dropFirst().first.map(String.init)
         }
