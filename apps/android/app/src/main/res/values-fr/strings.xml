@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Ordinateurs appairés</string>
     <string name="settings_unpair">Dissocier ce téléphone</string>
     <string name="settings_unpairAll">Dissocier ce téléphone de tous les ordinateurs</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Dissocier</string>
     <string name="settings_unpairOne_confirmTitle">Dissocier de %1$s ?</string>
     <string name="settings_unpairOne_confirmMessage">Ce téléphone ne verra plus les agents de cet ordinateur et ne recevra plus ses notifications. Les autres ordinateurs appairés le restent.</string>
@@ -228,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">Appairer un autre ordinateur</string>
     <string name="agent_pairAnotherTitle">Nouvel appairage requis</string>
     <string name="agent_pairAnotherBody">Appairez ce téléphone sur un autre ordinateur.</string>
+    <string name="agentWidgets_unknownComputer">Appairez cet ordinateur pour afficher ce widget</string>
+    <string name="agent_unknownComputerTitle">Appairez cet ordinateur</string>
+    <string name="agent_unknownComputerBody">pour afficher ce widget</string>
     <string name="cloud_signedOut">Non connecté</string>
     <string name="cloud_signIn_title">Se connecter à Navide Cloud</string>
     <string name="cloud_email">E-mail</string>

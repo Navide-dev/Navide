@@ -47,7 +47,9 @@ class AgentWidgetPickActivity : ComponentActivity() {
         }
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         val store = agentWidgetStore(this)
-        val held = store.held(resources.configuration.locales[0])
+        // A widget signed by a computer this phone has not paired with is not offered.
+        val unknown = widgetResyncStatus(this).unknownWidgets
+        val held = store.held(resources.configuration.locales[0]).filter { it.id !in unknown }
         val desktops = pairedDesktops(SecureStore(this).loadCredentials())
         enableEdgeToEdge()
         setContent {

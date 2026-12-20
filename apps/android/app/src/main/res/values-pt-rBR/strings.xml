@@ -52,7 +52,6 @@
     <string name="settings_pairedWith">Computadores pareados</string>
     <string name="settings_unpair">Desfazer pareamento deste celular</string>
     <string name="settings_unpairAll">Desfazer pareamento deste celular com todos os computadores</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Desfazer pareamento</string>
     <string name="settings_unpairOne_confirmTitle">Desfazer pareamento com %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Este celular não verá mais os agentes deste computador nem receberá as notificações dele. Os outros computadores pareados continuam pareados.</string>
@@ -228,6 +227,9 @@
     <string name="agentWidgets_pairAnotherAction">Parear outro computador</string>
     <string name="agent_pairAnotherTitle">Pareie de novo</string>
     <string name="agent_pairAnotherBody">Pareie este celular em outro computador.</string>
+    <string name="agentWidgets_unknownComputer">Pareie este computador para mostrar este widget</string>
+    <string name="agent_unknownComputerTitle">Pareie este computador</string>
+    <string name="agent_unknownComputerBody">para mostrar este widget</string>
     <string name="cloud_signedOut">Não conectado</string>
     <string name="cloud_signIn_title">Entrar no Navide Cloud</string>
     <string name="cloud_email">E-mail</string>

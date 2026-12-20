@@ -93,12 +93,15 @@ class MainActivity : ComponentActivity() {
      * report no mobileProtocol (Navide too old), false the current one again.
      * `demoNeedsAnotherComputer` true puts the demo's widgets in "needs to pair
      * another computer" (signed in to Navide Cloud, the sync running), false out.
+     * `demoUnknownComputer` marks that widget id as from a computer not paired
+     * yet; an empty value clears the marks.
      */
     private fun debugDemoDesktop(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
         if (intent.hasExtra("demoNeedsAnotherComputer")) vm.debugNeedsAnotherComputer(intent.getBooleanExtra("demoNeedsAnotherComputer", false))
         intent.getStringExtra("demoSecondComputer")?.let(vm::debugSecondComputer)
         intent.getStringExtra("demoRemovedComputer")?.let(vm::debugRemovedComputer)
+        intent.getStringExtra("demoUnknownComputer")?.let { vm.debugUnknownComputer(it.ifEmpty { null }) }
         if (intent.getBooleanExtra("demoPairAnother", false)) vm.pairAnotherComputer()
         if (!intent.hasExtra("demoDesktopOld")) return
         vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL

@@ -2,9 +2,11 @@ package dev.navide.mobile
 
 import dev.navide.mobile.connection.ConnectionState
 import dev.navide.mobile.connection.DispatchRequest
+import dev.navide.mobile.connection.DispatchState
 import dev.navide.mobile.connection.ServerTransport
 import dev.navide.mobile.connection.TransportEvent
 import dev.navide.mobile.connection.parseFrame
+import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.dispatch.DispatchFields
 import dev.navide.mobile.dispatch.DispatchMode
 import dev.navide.mobile.dispatch.dispatchMessage
@@ -13,12 +15,14 @@ import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
 import dev.navide.mobile.model.str
+import dev.navide.mobile.settings.SettingsViewVerb
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.WidgetKeyRecord
 import dev.navide.mobile.widgets.WidgetSyncController
 import dev.navide.mobile.widgets.WidgetTicker
 import dev.navide.mobile.widgets.markNeedsAnotherComputer
+import dev.navide.mobile.widgets.x25519Public
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
@@ -208,6 +212,58 @@ class MultiConnectionTest {
         val (sa, sb) = twoOnline()
         sb.listener.onClosing(sb, 4401, "revoked")
         assertOnlyBEnded(sa, sb, null)
+    }
+
+    // Unpairing one computer (plan app_c53e82, section 10, phase 3).
+
+    @Test
+    fun afterTheUserUnpairsOneComputerTheOtherKeepsItsRosterDispatchAndSettings() {
+        val (sa, sb) = twoOnline()
+        // The user unpaired b: the app connects with the credentials left.
+        transport.connect(listOf(a), "en")
+        await("b closed") { sb.closed }
+        await("roster without b") { lastRoster()!!.desktops.map { it.deviceId } == listOf("dev-a") }
+        assertFalse(sa.closed)
+        assertEquals(2, sockets.size)
+        assertEquals(1, sa.frames("mobile.hello").size)
+        assertTrue(transport.paired)
+        assertTrue(events.none { it is TransportEvent.Revoked })
+
+        // Roster: a's next roster still comes through.
+        sa.frame(roster("dev-a").replace("\"idle\"", "\"busy\""))
+        await("a's new roster") { lastRoster()!!.desktops.single().panes.single().status == "busy" }
+
+        // Dispatch: to a on its connection; b is no longer reachable.
+        dispatchTo("dev-a")
+        await("dispatch on a") { sa.frames("mobile.dispatch").isNotEmpty() }
+        val toB = dispatchTo("dev-b")
+        await("b offline") { events.contains(TransportEvent.Dispatch(toB, DispatchState.Offline)) }
+        assertTrue(sb.frames("mobile.dispatch").isEmpty())
+
+        // Settings: a's are asked and read; b's are not asked.
+        transport.settingsList("r-a", "dev-a")
+        await("settings list on a") { sa.frames("mobile.settings.list").any { it["reqId"].str() == "r-a" } }
+        sa.frame("""{"type":"mobile.settings.catalog","deviceId":"dev-a","reqId":"r-a","body":"{}","sig":"s"}""")
+        await("a's settings") { events.contains(TransportEvent.SettingsView(SettingsViewVerb.Catalog, "dev-a", "r-a", "{}", "s")) }
+        transport.settingsList("r-b", "dev-b")
+        await("b's settings offline") { events.contains(TransportEvent.RequestError("r-b", "offline")) }
+        assertTrue(sb.frames("mobile.settings.list").isEmpty())
+    }
+
+    @Test
+    fun theLastCredentialEndingLeavesThePhoneUnpaired() {
+        transport.connect(listOf(a), "en")
+        val sa = online(0, "dev-a")
+        sa.frame("""{"type":"mobile.revoked","deviceId":"dev-a"}""")
+        await("revoked") { events.any { it is TransportEvent.Revoked } }
+        assertEquals(TransportEvent.Revoked("dev-a", "phone-a"), events.filterIsInstance<TransportEvent.Revoked>().single())
+        assertTrue(sa.closed)
+        assertFalse(transport.paired)
+        // Nothing is reconnected, and work for the computer goes nowhere.
+        val msgKey = dispatchTo("dev-a")
+        await("offline") { events.contains(TransportEvent.Dispatch(msgKey, DispatchState.Offline)) }
+        assertEquals(1, sockets.size)
+        assertTrue(sa.frames("mobile.dispatch").isEmpty())
     }
 
     @Test
@@ -438,5 +494,67 @@ class MultiConnectionTest {
         assertEquals(cd.ke, onIo { sync.epoch })
         await("reset sync") { sd.frames("mobile.widgets.sync").any { (it["reset"] as? JsonPrimitive)?.content == "true" } }
         assertTrue(sockets.filter { it !== sd }.all { widgetFrames(it).isEmpty() })
+    }
+
+    @Test
+    fun unpairingTheCarryingComputerHandsTheWidgetsToAnotherPairingThatTakesTheRotatedKey() {
+        val ca = FakeComputer("dev-a")
+        val cb = FakeComputer("dev-b", ca.account).follow(ca)
+        var saved: WidgetKeyRecord? = ca.record
+        fun sync(phoneId: String, desktops: List<PairedDesktop>) = AgentWidgetSync(
+            AgentWidgetStore(dir),
+            phoneId,
+            { desktops },
+            phone::sign,
+            loadKey = { saved },
+            saveKey = { saved = it },
+            exchangeKey = { exchange },
+        )
+        onIo { control.start(sync("phone-a", listOf(ca.desktop, cb.desktop))) }
+        val token = signedInWith(a, b)
+        sockets[0].frame(readySame(true))
+        sockets[1].frame(readyNoToken)
+        await("sync on a") { sockets[0].frames("mobile.widgets.sync").isNotEmpty() }
+        val first = sockets[0].frames("mobile.widgets.sync").single()
+        val w1 = ca.envelope("build-status", "def", 10, body("build-status"))
+        sockets[0].frame(JsonObject(frame("mobile.widgets", 1, listOf(w1)) + ("reqId" to first["reqId"]!!)).toString())
+        await("cursor 1") { onIo { control.sync!!.state.cursor } == 1L }
+
+        // The user unpairs a, which carried the widgets: the app connects with b only.
+        transport.connect(listOf(b), "en")
+        await("carrier b") { lastCarrier().phoneId == "phone-b" }
+        await("b reopened") { sockets.size >= 3 }
+        val nb = sockets[2]
+        assertTrue(sockets[0].closed && sockets[1].closed)
+        // The app restarts the sync for the new carrier, with a no longer pinned.
+        onIo { control.start(sync("phone-b", listOf(cb.desktop))) }
+        nb.open()
+        await("hello on b") { nb.hello() != null }
+        assertEquals("phone-b", nb.hello()!!["phoneId"].str())
+        assertEquals(token, nb.hello()!!["accountToken"].str())
+        nb.frame(readySame(true))
+        await("sync on b") { nb.frames("mobile.widgets.sync").isNotEmpty() }
+        assertEquals(1L, (nb.frames("mobile.widgets.sync").first()["cursor"] as JsonPrimitive).long)
+
+        // The computer rotates K; its grant for this phone comes on b's connection and is taken.
+        ca.rotate()
+        cb.follow(ca)
+        nb.frame(ca.rotationGrant(toBase64Url(x25519Public(exchange)), "phone-b").toString())
+        await("reset sync on b") { nb.frames("mobile.widgets.sync").any { (it["reset"] as? JsonPrimitive)?.content == "true" } }
+        assertEquals(2L, onIo { control.sync!!.epoch })
+        assertEquals(2L, saved!!.ke)
+        val reset = nb.frames("mobile.widgets.sync").last { (it["reset"] as? JsonPrimitive)?.content == "true" }
+
+        // The widgets keep updating under the new K, on b's connection only.
+        val w2 = cb.envelope("build-status", "def", 11, body("build-status"))
+        nb.frame(JsonObject(frame("mobile.widgets", 3, listOf(w2)) + ("reqId" to reset["reqId"]!!)).toString())
+        await("cursor 3") { onIo { control.sync!!.state.cursor } == 3L }
+        assertEquals(listOf("build-status"), onIo { AgentWidgetStore(dir).held().map { it.id } })
+        val w3 = cb.envelope("weekly-tokens", "def", 12, body("weekly-chart"))
+        nb.frame(frame("mobile.widgets.changed", 4, listOf(w3)).toString())
+        await("cursor 4") { onIo { control.sync!!.state.cursor } == 4L }
+        assertEquals(listOf("build-status", "weekly-tokens"), onIo { AgentWidgetStore(dir).held().map { it.id }.sorted() })
+        assertTrue(widgetFrames(sockets[1]).isEmpty())
+        assertEquals(1, sockets[0].frames("mobile.widgets.sync").size)
     }
 }

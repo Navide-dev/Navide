@@ -53,7 +53,6 @@
     <string name="settings_pairedWith">已配對的電腦</string>
     <string name="settings_unpair">解除這台手機的配對</string>
     <string name="settings_unpairAll">解除這台手機的所有配對</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">解除配對</string>
     <string name="settings_unpairOne_confirmTitle">解除與「%1$s」的配對？</string>
     <string name="settings_unpairOne_confirmMessage">這支手機將看不到這台電腦上的 Agent，也收不到它的通知。其他電腦的配對會保留。</string>
@@ -229,6 +228,9 @@
     <string name="agentWidgets_pairAnotherAction">配對另一台電腦</string>
     <string name="agent_pairAnotherTitle">需要重新配對</string>
     <string name="agent_pairAnotherBody">在另一台電腦上配對這支手機</string>
+    <string name="agentWidgets_unknownComputer">請先配對這台電腦才能顯示這個小工具</string>
+    <string name="agent_unknownComputerTitle">請先配對這台電腦</string>
+    <string name="agent_unknownComputerBody">才能顯示這個小工具</string>
     <string name="cloud_signedOut">未登入</string>
     <string name="cloud_signIn_title">登入 Navide Cloud</string>
     <string name="cloud_email">Email</string>

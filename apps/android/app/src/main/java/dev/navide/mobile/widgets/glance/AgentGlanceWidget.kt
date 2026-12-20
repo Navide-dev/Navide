@@ -25,6 +25,7 @@ import dev.navide.mobile.widgets.AGENT_WIDGETS_ROUTE
 import dev.navide.mobile.widgets.AgentWidgetParse
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.HomeWidgetFace
+import dev.navide.mobile.widgets.PAIR_ANOTHER_ROUTE
 import dev.navide.mobile.widgets.WidgetRefresher
 import dev.navide.mobile.widgets.WidgetResyncStatus
 import dev.navide.mobile.widgets.agentWidgetRoute
@@ -65,6 +66,7 @@ class AgentGlanceWidget : GlanceAppWidget() {
             when (val face = homeWidgetFace(store, appWidgetId, widgetResyncStatus(context))) {
                 HomeWidgetFace.Resync -> GlanceTheme { ResyncFace(routeTo(context, AGENT_WIDGETS_ROUTE)) }
                 HomeWidgetFace.NeedsAnotherComputer -> GlanceTheme { NeedsAnotherComputerFace(routeTo(context, AGENT_WIDGETS_ROUTE)) }
+                HomeWidgetFace.UnknownComputer -> GlanceTheme { UnknownComputerFace(routeTo(context, PAIR_ANOTHER_ROUTE)) }
                 is HomeWidgetFace.Placed -> {
                     val parse = face.parse
                     val data = (parse as? AgentWidgetParse.Widget)?.definition?.let { it.dataInForce(System.currentTimeMillis(), store.kvValue(it.dataRef)) }
