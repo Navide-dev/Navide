@@ -93,6 +93,8 @@
     <string name="pane_reason_busy">панель занята; повторите чуть позже</string>
     <string name="prompt_textPlaceholder">Или напишите ответ</string>
     <string name="prompt_reply">Ответить</string>
+    <string name="prompt_moreOptions">Другие варианты</string>
+    <string name="show_full_command">Показать команду целиком</string>
     <string name="prompt_state_pending">Отправка…</string>
     <string name="prompt_state_delivered">Ответ отправлен. Панель продолжает работу.</string>
     <string name="prompt_state_gone">Этот вопрос уже закрыт; возможно, на него ответили на компьютере.</string>
@@ -172,6 +174,10 @@
     <string name="settings_copied">Скопировано</string>
     <string name="settings_approve">Одобрить</string>
     <string name="settings_reject">Отклонить</string>
+    <string name="confirm_windowOnlyTitle">Подтвердите на компьютере</string>
+    <string name="confirm_windowOnlyBody">Такой запрос можно подтвердить только на компьютере.</string>
+    <string name="security_warning">Предупреждение безопасности</string>
+    <string name="requested_by">Запрос от %1$s</string>
     <string name="settings_approve_selected">Одобрить выбранные (%1$d)</string>
     <string name="settings_card_unticked">Неотмеченные пункты не будут применены.</string>
     <string name="settings_card_pick_one">Отметьте хотя бы один пункт, чтобы одобрить.</string>

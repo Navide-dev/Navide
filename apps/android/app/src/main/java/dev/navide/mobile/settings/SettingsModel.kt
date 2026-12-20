@@ -1,6 +1,9 @@
 package dev.navide.mobile.settings
 
 import dev.navide.mobile.connection.millis
+import dev.navide.mobile.model.ConfirmWording
+import dev.navide.mobile.model.confirmWordingDigestText
+import dev.navide.mobile.model.WarningTone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -209,13 +212,29 @@ data class ConfirmCard(
     val expiresAt: Long,
     /** The user may untick items before approving (a change card with more than one item). */
     val selectable: Boolean = false,
-    /** Approving runs a destructive action: Approve is shown in the error colour. Display only, not in [digest]. */
+    /** Approving runs a destructive action: Approve is shown in the error colour. In [digest] only with [wording]. */
     val destructive: Boolean = false,
     /** Only the computer answers it: shown as a notice with no Approve or Decline. Display only, not in [digest]. */
     val noticeOnly: Boolean = false,
+    /** The computer's wording: warning box, button text and the asking pane. In [digest] when it has any. */
+    val wording: ConfirmWording = ConfirmWording(),
 ) {
-    val digest: String get() = confirmDigest(title, body, items, expiresAt)
+    val digest: String get() = confirmDigest(title, body, items, expiresAt, confirmWordingDigestText(wording, destructive))
 }
+
+/**
+ * The Approve button text with [ticked] items ticked: the computer's template
+ * with `{n}` filled in, else its fixed text, else [default].
+ */
+fun ConfirmCard.approveText(ticked: Int, default: String): String =
+    wording.approveLabelTemplate?.takeIf { it.isNotBlank() }?.replace("{n}", ticked.toString())
+        ?: wording.approveLabel?.takeIf { it.isNotBlank() } ?: default
+
+/** The Reject button text: the computer's when it sent one, else [default]. */
+fun ConfirmCard.rejectText(default: String): String = wording.rejectLabel?.takeIf { it.isNotBlank() } ?: default
+
+/** Approve is red for a destructive card, unless the computer marks its warning as less than danger. */
+val ConfirmCard.redApprove: Boolean get() = destructive && wording.warning.let { it == null || it.tone == WarningTone.Danger }
 
 /**
  * What `selected` carries when [this] card is approved with [ticked] items:

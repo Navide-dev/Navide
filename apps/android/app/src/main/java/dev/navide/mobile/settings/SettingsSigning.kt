@@ -60,8 +60,9 @@ fun settingsActionMessage(f: SettingsActionFields): ByteArray = utf8(
 data class ConfirmItem(val id: String, val label: String)
 
 /** Binds an answer to the card the phone displayed; the desktop rebuilds it from the card it sent. */
-fun confirmDigest(title: String, body: String, items: List<ConfirmItem>, expiresAt: Long): String =
-    sha256hex("$title\n$body\n${items.joinToString("\n") { "${it.id}\t${it.label}" }}\n$expiresAt")
+/** [wording]: the card's canonical wording text (confirmWordingDigestText), appended after a "\n" only when the card has any. */
+fun confirmDigest(title: String, body: String, items: List<ConfirmItem>, expiresAt: Long, wording: String? = null): String =
+    sha256hex("$title\n$body\n${items.joinToString("\n") { "${it.id}\t${it.label}" }}\n$expiresAt" + if (wording == null) "" else "\n$wording")
 
 enum class ConfirmDecision(val wire: String) { Approve("approve"), Reject("reject") }
 

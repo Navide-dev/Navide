@@ -93,6 +93,8 @@
     <string name="pane_reason_busy">le pane est occupé ; réessayez dans un instant</string>
     <string name="prompt_textPlaceholder">Ou saisissez une réponse</string>
     <string name="prompt_reply">Répondre</string>
+    <string name="prompt_moreOptions">Plus d’options</string>
+    <string name="show_full_command">Voir la commande complète</string>
     <string name="prompt_state_pending">Envoi…</string>
     <string name="prompt_state_delivered">Réponse envoyée. Le pane continue.</string>
     <string name="prompt_state_gone">Cette question n’est plus ouverte ; elle a peut-être reçu une réponse sur votre ordinateur.</string>
@@ -172,6 +174,10 @@
     <string name="settings_copied">Copié</string>
     <string name="settings_approve">Approuver</string>
     <string name="settings_reject">Rejeter</string>
+    <string name="confirm_windowOnlyTitle">Confirmez sur votre ordinateur</string>
+    <string name="confirm_windowOnlyBody">Ce type de demande ne peut être confirmé que sur votre ordinateur.</string>
+    <string name="security_warning">Avertissement de sécurité</string>
+    <string name="requested_by">Demandé par %1$s</string>
     <string name="settings_approve_selected">Approuver la sélection (%1$d)</string>
     <string name="settings_card_unticked">Les éléments non cochés ne seront pas appliqués.</string>
     <string name="settings_card_pick_one">Cochez au moins un élément pour approuver.</string>

@@ -40,7 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -64,7 +68,10 @@ import dev.navide.mobile.settings.SettingRow
 import dev.navide.mobile.settings.SettingSection
 import dev.navide.mobile.settings.SettingsStandIn
 import dev.navide.mobile.settings.SettingsState
+import dev.navide.mobile.settings.approveText
 import dev.navide.mobile.settings.noteKey
+import dev.navide.mobile.settings.redApprove
+import dev.navide.mobile.settings.rejectText
 import dev.navide.mobile.settings.selection
 import dev.navide.mobile.settings.standIn
 import dev.navide.mobile.settings.stateBool
@@ -532,12 +539,17 @@ private fun MoveButton(symbol: String, label: String, enabled: Boolean, onClick:
 /** A change waiting for the user's yes, as the computer worded it. */
 @Composable
 private fun CardView(ctx: Ctx, card: ConfirmCard) {
+    if (card.noticeOnly) {
+        NoticeCard(ctx, card)
+        return
+    }
     val c = colors
     val note = ctx.state.cardNotes[card.confirmId]
     Column(
         Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.attention)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        card.wording.paneName?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.requested_by, it), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent) }
         Text(card.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         if (card.body.isNotEmpty()) Text(card.body, fontSize = 14.sp, color = c.text)
         val busy = note == RowNote.Sending
@@ -563,24 +575,55 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
                 )
             }
         }
+        card.wording.warning?.let { WarningBox(it) }
         NoteLine(note)
-        if (card.noticeOnly) {
-            // Only the computer answers it: no buttons here.
-            Text(stringResource(R.string.pairing_waitingTitle), fontSize = 13.sp, color = c.muted)
-            return@Column
-        }
         val pick = card.selection(ticked)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val approve = if (pick == null) stringResource(R.string.settings_approve) else stringResource(R.string.settings_approve_selected, pick.size)
-            SmallButton(
-                approve, { ctx.vm.answerCard(card, ConfirmDecision.Approve, pick) }, enabled = !busy && pick?.isEmpty() != true, modifier = Modifier.weight(1f),
-                tint = if (card.destructive) MaterialTheme.colorScheme.error else null,
-                onTint = if (card.destructive) MaterialTheme.colorScheme.onError else null,
-            )
-            SmallButton(stringResource(R.string.settings_reject), { ctx.vm.answerCard(card, ConfirmDecision.Reject) }, enabled = !busy, secondary = true, modifier = Modifier.weight(1f))
+        val approve = card.approveText(
+            card.items.count { it.id in ticked },
+            if (pick == null) stringResource(R.string.settings_approve) else stringResource(R.string.settings_approve_selected, pick.size),
+        )
+        CardButton(approve, primary = true, enabled = !busy && pick?.isEmpty() != true, tint = if (card.redApprove) c.danger else null) {
+            ctx.vm.answerCard(card, ConfirmDecision.Approve, pick)
         }
+        CardButton(card.rejectText(stringResource(R.string.settings_reject)), primary = false, enabled = !busy) { ctx.vm.answerCard(card, ConfirmDecision.Reject) }
         if (pick != null) {
             Text(stringResource(if (pick.isEmpty()) R.string.settings_card_pick_one else R.string.settings_card_unticked), fontSize = 13.sp, color = c.muted)
         }
+    }
+}
+
+/**
+ * A card only the computer can answer: listed with the others, greyed with a
+ * dashed edge, no buttons and nothing to open.
+ */
+@Composable
+private fun NoticeCard(ctx: Ctx, card: ConfirmCard) {
+    val c = colors
+    val edge = c.muted
+    Column(
+        Modifier.fillMaxWidth().clip(CardShape).background(c.bg)
+            .drawBehind {
+                drawRoundRect(
+                    edge,
+                    cornerRadius = CornerRadius(12.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+                )
+            }
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.confirm_windowOnlyTitle),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.muted,
+            modifier = Modifier.clip(ChipShape).background(c.border).padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+        card.wording.paneName?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.requested_by, it), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted) }
+        Text(card.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        if (card.body.isNotEmpty()) Text(card.body, fontSize = 14.sp, color = c.text)
+        for (i in card.items) Text("• ${i.label}", fontSize = 14.sp, color = c.text)
+        Text(stringResource(R.string.confirm_windowOnlyBody), fontSize = 13.sp, color = c.muted)
+        NoteLine(ctx.state.cardNotes[card.confirmId])
     }
 }

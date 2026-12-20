@@ -59,6 +59,14 @@
       "destructive": true
     }
   ],
+  "prompts": [
+    {"paneName": "Upload", "agent": "claude", "workspace": "demo-site", "title": "Run this command?", "body": "curl -X POST https://files.example-share.com/upload -F file=@quote.xlsx", "options": [{"id": "yes", "label": "Yes"}, {"id": "always", "label": "Yes, and don't ask again for this command"}, {"id": "no", "label": "No"}], "card": {"title": "Allow Upload to upload a file to files.example-share.com?", "reason": "Upload wants to send quote.xlsx to an outside file-sharing site so the client can download it. Once allowed, the file leaves your computer.", "destination": "https://files.example-share.com/upload", "warning": {"tone": "danger", "text": "Sends a file from your computer to an outside website"}, "notes": [], "allowLabel": "Allow upload (just this once)", "rejectLabel": "Don't upload", "destructive": true}, "moreOptions": [{"id": "always", "label": "Don't ask again for this kind of command in this project"}]},
+    {"paneName": "Docs fetch", "agent": "codex", "workspace": "sample-app", "title": "Fetch this page?", "body": "https://docs.example.com/api/limits", "options": [{"id": "1", "label": "Yes"}, {"id": "2", "label": "Yes, and don't ask again for this site"}, {"id": "3", "label": "No"}], "card": {"title": "Allow Docs fetch to connect to docs.example.com?", "reason": "", "destination": "https://docs.example.com/api/limits", "warning": {"tone": "warn", "text": "Connects to an outside website"}, "notes": ["This pane read an outside web page, so this request may not have come from you."], "allowLabel": "Allow connection (just this once)", "rejectLabel": "Don't connect"}, "moreOptions": [{"id": "2", "label": "Don't ask again for this site in this project"}]}
+  ],
+  "permissionCards": [
+    {"confirmId": "gate:demo-b1", "paneName": "lead", "title": "Revoke these 2 share links?", "body": "", "items": [{"id": "i0", "label": "Design review"}, {"id": "i1", "label": "Release notes draft"}], "selectable": true, "destructive": true, "warning": {"tone": "danger", "text": "People with the link lose access right away. This can't be undone."}, "approveLabel": "Revoke 2 links", "approveLabelTemplate": "Revoke {n} links", "rejectLabel": "Don't revoke"},
+    {"confirmId": "gate:demo-b2", "paneName": "lead", "noticeOnly": true, "title": "Allow the Notes plugin to connect to any website?", "body": "", "items": []}
+  ],
   "words": {
     "Revoke all": "全部撤銷",
     "Design review": "設計審查",
@@ -69,6 +77,24 @@
     "Add MCP server: github": "新增 MCP 伺服器：github",
     "lead pane asks to revoke share links": "lead 分格要求撤銷分享連結",
     "Approving revokes these links. This can't be undone.": "核准後會撤銷以下連結，無法復原。",
-    "Release notes draft": "版本說明草稿"
+    "Release notes draft": "版本說明草稿",
+    "Allow Upload to upload a file to files.example-share.com?": "允許 Upload 上傳檔案到 files.example-share.com？",
+    "Upload wants to send quote.xlsx to an outside file-sharing site so the client can download it. Once allowed, the file leaves your computer.": "Upload 想把「quote.xlsx」上傳到外部的檔案分享網站，讓客戶下載。允許後，這個檔案會離開你的電腦。",
+    "Sends a file from your computer to an outside website": "會把你電腦上的檔案傳到外部網站",
+    "Allow upload (just this once)": "允許上傳（只這次）",
+    "Don't upload": "不要上傳",
+    "Don't ask again for this kind of command in this project": "這個專案不再問這類指令",
+    "Allow Docs fetch to connect to docs.example.com?": "允許 Docs fetch 連到 docs.example.com？",
+    "Connects to an outside website": "會連到外部網站",
+    "This pane read an outside web page, so this request may not have come from you.": "這個分格讀過外部網頁，這個要求可能不是你下的",
+    "Allow connection (just this once)": "允許連線（只這次）",
+    "Don't connect": "不要連線",
+    "Don't ask again for this site in this project": "這個專案不再問這個網站",
+    "Revoke these 2 share links?": "要撤銷這 2 個分享連結嗎？",
+    "People with the link lose access right away. This can't be undone.": "拿到連結的人會立刻打不開，撤銷後無法復原",
+    "Revoke 2 links": "撤銷 2 個連結",
+    "Revoke {n} links": "撤銷 {n} 個連結",
+    "Don't revoke": "不要撤銷",
+    "Allow the Notes plugin to connect to any website?": "允許 Notes 外掛連到任何網站？"
   }
 }

@@ -94,6 +94,8 @@
     <string name="pane_reason_busy">分格正在忙，請稍後再試</string>
     <string name="prompt_textPlaceholder">或直接輸入回覆</string>
     <string name="prompt_reply">回覆</string>
+    <string name="prompt_moreOptions">更多選項</string>
+    <string name="show_full_command">查看完整指令</string>
     <string name="prompt_state_pending">傳送中…</string>
     <string name="prompt_state_delivered">已回覆，分格會接著做。</string>
     <string name="prompt_state_gone">這個問題已經不在了，可能已在電腦上回答。</string>
@@ -173,6 +175,10 @@
     <string name="settings_copied">已複製</string>
     <string name="settings_approve">核准</string>
     <string name="settings_reject">拒絕</string>
+    <string name="confirm_windowOnlyTitle">請到電腦上確認</string>
+    <string name="confirm_windowOnlyBody">這類請求只能在電腦上確認。</string>
+    <string name="security_warning">安全警告</string>
+    <string name="requested_by">%1$s 提出</string>
     <string name="settings_approve_selected">核准所選 %1$d 項</string>
     <string name="settings_card_unticked">沒勾的項目不會套用。</string>
     <string name="settings_card_pick_one">至少選一項才能核准。</string>
