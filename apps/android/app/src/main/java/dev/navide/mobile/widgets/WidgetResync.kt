@@ -52,7 +52,7 @@ class WidgetResyncStatus(
     val unknownWidgets: Map<String, String> get() = state()?.unknownWidgets.orEmpty()
 }
 
-/** The "pair with this computer" cards on the Agent widgets page: one per computer, however many widgets it signed. */
+/** How many computers not paired yet signed widgets, however many widgets each signed (the Agent widgets page shows one card for all). */
 fun unknownComputerCards(unknownWidgets: Map<String, String>): Int = unknownWidgets.values.toSet().size
 
 /**

@@ -230,7 +230,7 @@
     <string name="agentWidgets_pairAnotherAction">Parear outro computador</string>
     <string name="agent_pairAnotherTitle">Pareie de novo</string>
     <string name="agent_pairAnotherBody">Pareie este celular em outro computador.</string>
-    <string name="agentWidgets_unknownComputer">Pareie este computador para mostrar este widget</string>
+    <string name="agentWidgets_unknownComputers">Computadores ainda não pareados com este celular: %1$d</string>
     <string name="agent_unknownComputerTitle">Pareie este computador</string>
     <string name="agent_unknownComputerBody">para mostrar este widget</string>
     <string name="cloud_signedOut">Não conectado</string>

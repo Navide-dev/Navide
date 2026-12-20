@@ -230,7 +230,7 @@
     <string name="agentWidgets_pairAnotherAction">Emparejar otro ordenador</string>
     <string name="agent_pairAnotherTitle">Hay que volver a emparejar</string>
     <string name="agent_pairAnotherBody">Empareja este teléfono en otro ordenador.</string>
-    <string name="agentWidgets_unknownComputer">Empareja este ordenador para ver este widget</string>
+    <string name="agentWidgets_unknownComputers">Ordenadores aún sin emparejar con este teléfono: %1$d</string>
     <string name="agent_unknownComputerTitle">Empareja este ordenador</string>
     <string name="agent_unknownComputerBody">para ver este widget</string>
     <string name="cloud_signedOut">Sin iniciar sesión</string>

@@ -230,7 +230,7 @@
     <string name="agentWidgets_pairAnotherAction">Ghép đôi máy tính khác</string>
     <string name="agent_pairAnotherTitle">Cần ghép đôi lại</string>
     <string name="agent_pairAnotherBody">Ghép đôi điện thoại này trên một máy tính khác.</string>
-    <string name="agentWidgets_unknownComputer">Ghép đôi máy tính này để hiển thị tiện ích này</string>
+    <string name="agentWidgets_unknownComputers">Có %1$d máy tính chưa ghép đôi với điện thoại này</string>
     <string name="agent_unknownComputerTitle">Ghép đôi máy tính này</string>
     <string name="agent_unknownComputerBody">để hiển thị tiện ích này</string>
     <string name="cloud_signedOut">Chưa đăng nhập</string>

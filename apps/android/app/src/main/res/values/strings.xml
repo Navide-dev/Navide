@@ -232,7 +232,7 @@
     <string name="agentWidgets_pairAnotherAction">Pair Another Computer</string>
     <string name="agent_pairAnotherTitle">Needs to Pair Again</string>
     <string name="agent_pairAnotherBody">Pair this phone on another computer.</string>
-    <string name="agentWidgets_unknownComputer">Pair with this computer to show this widget</string>
+    <string name="agentWidgets_unknownComputers">Computers not yet paired with this phone: %1$d</string>
     <string name="agent_unknownComputerTitle">Pair with this computer</string>
     <string name="agent_unknownComputerBody">to show this widget</string>
     <string name="cloud_signedOut">Not signed in</string>
