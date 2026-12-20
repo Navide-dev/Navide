@@ -207,8 +207,14 @@ private func isBase64UrlByte(_ c: UInt8) -> Bool {
 
 func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Int64,
                            nonce: String, ct: String, accountSignPub: String) -> [UInt8] {
-    utf8(["navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, String(ke),
-          hex(sha256((fromBase64Url(nonce) ?? []) + (fromBase64Url(ct) ?? []))), accountSignPub].joined(separator: "\n"))
+    widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
+                          digest: hex(sha256((fromBase64Url(nonce) ?? []) + (fromBase64Url(ct) ?? []))), accountSignPub: accountSignPub)
+}
+
+/// The grant message with its sealed-key digest (lowercase hex of sha256(nonce ‖ ct)) already taken.
+func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Int64,
+                           digest: String, accountSignPub: String) -> [UInt8] {
+    utf8(["navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, String(ke), digest, accountSignPub].joined(separator: "\n"))
 }
 
 func widgetKeyInfo(phoneId: String, reqId: String, ke: Int64) -> String { "navide/widget-key/v1\n\(phoneId)\n\(reqId)\n\(ke)" }

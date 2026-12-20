@@ -152,6 +152,19 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertFalse(isKey32(String(repeating: "A", count: 42) + "B"), "non-canonical trailing bits")
     }
 
+    func testTheGrantMessageMatchesTheComputersLiteral() {
+        // The test vector shared with the computer and Android; every value is a public placeholder.
+        func message(reqId: String) -> String {
+            sha256hex(String(decoding: widgetKeyGrantMessage(
+                deviceId: "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35", phoneId: "ph_q8Xk2LmN0pRs4TuV", reqId: reqId,
+                xpub: String(repeating: "B", count: 42) + "A", epk: String(repeating: "C", count: 42) + "A", ke: 3,
+                digest: "eea717bb32b2aa966c1ce8efc59a6bbb6b96a06b9be70850753e8906ec6bc235",
+                accountSignPub: String(repeating: "D", count: 42) + "A"), as: UTF8.self))
+        }
+        XCTAssertEqual(message(reqId: "Zm9vYmFyYmF6cXV4MTIzNA"), "27d1f2f6367ef39318e7bc9b26c1c4cc77a186c1740c23eec0b38a7a722a9b25")
+        XCTAssertEqual(message(reqId: "rotate:3"), "f97220e396e3e674e2d6554524ce9376a10ba92b85d9eddcb8db806000a0a62d")
+    }
+
     func testThePhoneGetsTheKeyFromAPairedComputerAndThenCatchesUp() throws {
         let s = sync()
         let out = s.start()
