@@ -51,6 +51,7 @@ import secrets
 import ssl
 import threading
 import time
+import unicodedata
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -200,6 +201,13 @@ def _next_sync_backoff(previous_s: float) -> float:
     if previous_s <= 0:
         return SYNC_BACKOFF_INITIAL_S
     return min(previous_s * 2, SYNC_BACKOFF_MAX_S)
+
+
+def _one_line(value: Any) -> str:
+    """``value`` as one line: control characters and line or paragraph
+    separators become spaces, and runs of whitespace one space."""
+    text = "".join(" " if unicodedata.category(ch) in ("Cc", "Zl", "Zp") else ch for ch in str(value or ""))
+    return " ".join(text.split())
 
 
 def _loop_time() -> float:
@@ -6429,12 +6437,15 @@ class ServerLink:
             await self._ack(msg_key, "rejected", reason="terminal-external")
             return
 
+        # workspace and paneName are the relay's word, outside the signature,
+        # and the label leads the envelope ahead of its external-content
+        # fence: one line, or remote text would sit outside the fence.
         from_display = "/".join(
             part
             for part in (
-                str(source.get("deviceId") or ""),
-                str(source.get("workspace") or ""),
-                str(source.get("paneName") or ""),
+                _one_line(source.get("deviceId")),
+                _one_line(source.get("workspace")),
+                _one_line(source.get("paneName")),
             )
             if part
         )
