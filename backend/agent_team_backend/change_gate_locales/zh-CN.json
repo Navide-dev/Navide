@@ -1337,7 +1337,10 @@
    "agentTeam.resumeConcurrency": "同时恢复上限",
    "agentTeam.quotaResetResume": "额度恢复后自动继续",
    "agentTeam.paneRescue.auto": "自动接回卡住的分格",
-   "channels.share_open_notify": "分享链接被打开时通知"
+   "channels.share_open_notify": "分享链接被打开时通知",
+   "telemetry.usage_enabled": "匿名使用统计",
+   "telemetry.crash_enabled": "崩溃报告",
+   "marketplace.trustRefresh": "Navide 市场信任状态刷新"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

@@ -1799,7 +1799,10 @@
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
    "agentTeam.quotaResetResume": "Weitermachen, wenn das Kontingent zurück ist",
    "agentTeam.paneRescue.auto": "Angehaltene Bereiche automatisch zurückholen",
-   "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks"
+   "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks",
+   "telemetry.usage_enabled": "Anonyme Nutzungsstatistik",
+   "telemetry.crash_enabled": "Absturzberichte",
+   "marketplace.trustRefresh": "Navide Marketplace: Vertrauensstatus aktualisieren"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

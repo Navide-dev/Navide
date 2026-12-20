@@ -1337,7 +1337,10 @@
    "agentTeam.resumeConcurrency": "Giới hạn tiếp tục cùng lúc",
    "agentTeam.quotaResetResume": "Tiếp tục khi hạn mức được khôi phục",
    "agentTeam.paneRescue.auto": "Tự động đưa pane bị dừng trở lại",
-   "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở"
+   "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở",
+   "telemetry.usage_enabled": "Thống kê sử dụng ẩn danh",
+   "telemetry.crash_enabled": "Báo cáo sự cố",
+   "marketplace.trustRefresh": "Làm mới trạng thái tin cậy của Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

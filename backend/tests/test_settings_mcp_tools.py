@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, change_gate, change_gate_text, pipeline_graph, user_commands
+from agent_team_backend import agent_messaging, change_gate, change_gate_text, pipeline_graph, telemetry, user_commands
+from agent_team_backend import marketplace_trust_refresh
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
@@ -57,6 +58,7 @@ def env(tmp_path, monkeypatch):
         return None
 
     monkeypatch.setattr(app, "database", db)
+    monkeypatch.setattr(telemetry, "_instance", None)
     monkeypatch.setattr(app, "ui_settings_store", ui)
     monkeypatch.setattr(app, "agent_message_log", AgentMessageLog(db=db))
     monkeypatch.setattr(app, "purge_expired_messages", purge)
@@ -206,6 +208,8 @@ async def test_only_a_main_window_decides_or_undoes(env: Env) -> None:
     ("agent_message_log.retention_days", 30, 90, 7),
     ("agentTeam.plugins.networkRequests", 64, 8, "unlimited"),
     ("agentTeam.limits.arenaMaxCandidates", 8, 2, 0),
+    ("telemetry.usage_enabled", False, False, True),
+    ("telemetry.crash_enabled", False, False, True),
 ])
 async def test_direction_decides_the_tier(env: Env, key: str, old: Any, safer: Any, looser: Any) -> None:
     spec = reg.lookup(key)
@@ -216,6 +220,38 @@ async def test_direction_decides_the_tier(env: Env, key: str, old: Any, safer: A
     draft = await tools.settings_set(key, looser, "looser", None)
     assert draft["status"] == "needs-user", draft
     assert await reg.read(spec) == safer
+
+
+async def test_turning_the_marketplace_trust_refresh_off_needs_the_user(env: Env, monkeypatch) -> None:
+    stored = {"value": True}
+
+    async def host(action: str, enabled: bool | None = None) -> bool:
+        if action == "set":
+            stored["value"] = enabled
+        return stored["value"]
+
+    monkeypatch.setattr(marketplace_trust_refresh, "request", host)
+    draft = await tools.settings_set("marketplace.trustRefresh", False, "r", None)
+    assert draft["status"] == "needs-user", draft
+    assert stored["value"] is True
+    stored["value"] = False
+    applied = await tools.settings_set("marketplace.trustRefresh", True, "r", None)
+    assert applied["status"] == "applied", applied
+    assert stored["value"] is True
+
+
+async def test_the_marketplace_trust_refresh_without_a_host_is_unavailable(env: Env, monkeypatch) -> None:
+    from agent_team_backend import app
+
+    async def no_host(event: dict) -> bool:
+        return False
+
+    monkeypatch.setattr(app, "unicast_host", no_host)
+    with pytest.raises(marketplace_trust_refresh.HostUnavailable):
+        await marketplace_trust_refresh.request("get")
+    listed = await tools.settings_list(None, query="trust refresh")
+    [entry] = [e for e in listed["settings"] if e["key"] == "marketplace.trustRefresh"]
+    assert entry["value_unavailable"] is True
 
 
 # ── tier c ────────────────────────────────────────────────────────────────
@@ -408,6 +444,9 @@ def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
     ("channels.share_open_notify", "b"),
     ("agentTeam.yolo", "b"),
     ("agentTeam.cliPermission.claude", "b"),
+    ("telemetry.usage_enabled", "b"),
+    ("telemetry.crash_enabled", "b"),
+    ("marketplace.trustRefresh", "b"),
     ("guard.allow_prefixes", "b"),
     ("credentials", "c"),
     ("devices.trust", "c"),

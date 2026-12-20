@@ -1337,7 +1337,10 @@
    "agentTeam.resumeConcurrency": "同時に再開する数の上限",
    "agentTeam.quotaResetResume": "クォータが戻ったら続行",
    "agentTeam.paneRescue.auto": "停止したペインを自動で復帰",
-   "channels.share_open_notify": "共有リンクが開かれたときの通知"
+   "channels.share_open_notify": "共有リンクが開かれたときの通知",
+   "telemetry.usage_enabled": "匿名の利用統計",
+   "telemetry.crash_enabled": "クラッシュレポート",
+   "marketplace.trustRefresh": "Navide マーケットプレイスの信頼状態の更新"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

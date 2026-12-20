@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+// Settings → System → Privacy & network: the opt-in switches only turn on
+// through the consent dialog, turning off asks whether to delete what was
+// sent, and the preview shows the backend's body byte for byte.
+import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+import { i18n } from '@navide/plugin-ui/foundation'
+
+import PrivacyNetworkPane from '../PrivacyNetworkPane.vue'
+import { createMockBackend } from '../../../composables/__tests__/mockBackend'
+
+const BODY = '{\n  "schema": 1,\n  "install_id": "3f9c",\n  "note": "<b>&amp;</b>"\n}'
+
+async function mountPane(state: Record<string, unknown> | null = { usage_enabled: false, crash_enabled: false, last_sent: null, delete_pending: false }) {
+  const mock = createMockBackend()
+  if (state) mock.setResponse('telemetry.get', state)
+  else mock.setRejection('telemetry.get')
+  mock.setResponse('telemetry.preview', { body: BODY, frozen: true })
+  const w = mount(PrivacyNetworkPane, {
+    props: { backend: mock.backend, autoCheck: true },
+    // The dialogs teleport to <body>; render them in place so w.find sees them.
+    global: { plugins: [i18n], stubs: { teleport: true } },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { w, mock }
+}
+
+const sentTypes = (mock: ReturnType<typeof createMockBackend>): string[] => mock.sent.map((s) => s.type)
+
+afterEach(() => { document.body.innerHTML = '' })
+
+describe('Settings → Privacy & network', () => {
+  it('shows the page with both switches off when the backend cannot answer', async () => {
+    const { w } = await mountPane(null)
+    expect(w.get('[data-testid="privacy-usage-switch"]').attributes('aria-checked')).toBe('false')
+    expect(w.get('[data-testid="privacy-crash-switch"]').attributes('aria-checked')).toBe('false')
+  })
+
+  it('turning a switch on only asks; cancel sends nothing', async () => {
+    const { w, mock } = await mountPane()
+    await w.get('[data-testid="privacy-usage-switch"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="privacy-dialog-consent"]').exists()).toBe(true)
+    expect(sentTypes(mock)).not.toContain('telemetry.set')
+    await w.get('[data-testid="privacy-consent-cancel"]').trigger('click')
+    expect(sentTypes(mock)).not.toContain('telemetry.set')
+  })
+
+  it('agree and turn on sends the switch on', async () => {
+    const { w, mock } = await mountPane()
+    await w.get('[data-testid="privacy-crash-switch"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="privacy-consent-agree"]').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'telemetry.set')?.payload).toEqual({ crash_enabled: true })
+  })
+
+  it('renders the preview body verbatim as text', async () => {
+    const { w, mock } = await mountPane()
+    await w.get('[data-testid="privacy-usage-preview"]').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'telemetry.preview')?.payload).toEqual({ kind: 'usage' })
+    const pre = w.get('[data-testid="privacy-preview-body"]').element
+    expect(pre.tagName).toBe('PRE')
+    expect(pre.textContent).toBe(BODY)
+    expect(pre.children.length).toBe(0)
+  })
+
+  it('turning off applies at once, then asks whether to delete', async () => {
+    const { w, mock } = await mountPane({ usage_enabled: true, crash_enabled: false, last_sent: { kind: 'usage', at: 1765670400 }, delete_pending: false })
+    await w.get('[data-testid="privacy-usage-switch"]').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'telemetry.set')?.payload).toEqual({ usage_enabled: false })
+    expect(w.find('[data-testid="privacy-dialog-off"]').exists()).toBe(true)
+    await w.get('[data-testid="privacy-off-delete"]').trigger('click')
+    await flushPromises()
+    expect(sentTypes(mock)).toContain('telemetry.delete_sent')
+  })
+
+  it('keeping the sent data deletes nothing', async () => {
+    const { w, mock } = await mountPane({ usage_enabled: false, crash_enabled: true, last_sent: null, delete_pending: false })
+    await w.get('[data-testid="privacy-crash-switch"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="privacy-off-keep"]').trigger('click')
+    expect(sentTypes(mock)).not.toContain('telemetry.delete_sent')
+  })
+
+  it('deletes sent data only after confirming', async () => {
+    const { w, mock } = await mountPane()
+    await w.get('[data-testid="privacy-delete"]').trigger('click')
+    expect(sentTypes(mock)).not.toContain('telemetry.delete_sent')
+    await w.get('[data-testid="privacy-delete-ok"]').trigger('click')
+    await flushPromises()
+    expect(sentTypes(mock)).toContain('telemetry.delete_sent')
+  })
+
+  it('binds the update check to the Updates setting and opens Navide Cloud', async () => {
+    const { w } = await mountPane()
+    await w.get('[data-testid="privacy-auto-check"]').trigger('click')
+    expect(w.emitted('update:autoCheck')?.[0]).toEqual([false])
+    await w.get('[data-testid="privacy-open-cloud"]').trigger('click')
+    expect(w.emitted('open-cloud')).toHaveLength(1)
+  })
+})

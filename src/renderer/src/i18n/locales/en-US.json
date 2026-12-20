@@ -2591,6 +2591,7 @@
       "appLock": "App Lock",
       "keybindings": "Shortcuts",
       "updates": "Updates",
+      "privacy": "Privacy & network",
       "help": "Help",
       "localAccounts": "Local accounts",
       "webCredentials": "Saved sign-ins"
@@ -8512,6 +8513,76 @@
       "no-cap": "No limit",
       "unit-minutes": "minutes",
       "save-failed": "Couldn't save the pipeline setting"
+    },
+    "privacy": {
+      "intro": "Navide doesn't collect your usage data by default. Below is every place the app connects to, and each one can be turned off.",
+      "section": {
+        "share": "Share with Navide (off by default)",
+        "connections": "Connections",
+        "other": "Other connections"
+      },
+      "usage-enabled": "Anonymous usage statistics",
+      "usage": {
+        "desc": "Sends how often each feature was used, once a week. No content, paths, accounts or device information."
+      },
+      "crash-enabled": "Crash reports",
+      "crash": {
+        "desc": "After the app crashes, sends the error code and app version the next time it opens."
+      },
+      "sent": {
+        "title": "Data already sent",
+        "last": "Last sent: {date} ({kind})",
+        "none": "No data has been sent yet.",
+        "pending": "Deleting. It finishes the next time you're online."
+      },
+      "preview-button": "Preview Content",
+      "delete-button": "Delete Sent Data",
+      "updates": {
+        "title": "Check for updates automatically",
+        "desc": "Regularly connects to the Navide download site to check for new versions."
+      },
+      "trust": {
+        "title": "Navide Marketplace trust refresh",
+        "desc": "Checks the trust status of installed Navide plugins every 15 minutes. When off, installing or updating a Navide plugin still checks once right then."
+      },
+      "cloud": {
+        "desc": "Syncs device connections after you sign in. Signing out stops it.",
+        "go": "Go to Navide Cloud"
+      },
+      "manual": {
+        "title": "When you take an action",
+        "desc": "Searching the Navide Marketplace, creating share links and installing Skills connect only when you click."
+      },
+      "consent": {
+        "usage-title": "Turn on anonymous usage statistics",
+        "crash-title": "Turn on crash reports",
+        "usage-text": "Once on, the content below is sent to Navide once a week. You can turn it off at any time, and delete data already sent.",
+        "crash-text": "Once on, content like the one below is sent the next time the app opens after a crash. You can turn it off at any time, and delete data already sent.",
+        "agree": "Agree and Turn On"
+      },
+      "cancel": "Cancel",
+      "off": {
+        "usage-title": "Anonymous usage statistics turned off",
+        "crash-title": "Crash reports turned off",
+        "text": "Nothing more will be sent. Delete the data already sent as well?",
+        "keep": "Keep",
+        "delete": "Delete Too"
+      },
+      "preview": {
+        "title": "Preview what will be sent",
+        "text": "Only counts and the app version. No content, paths, repo names, accounts, email or device identifiers.",
+        "tab-usage": "Usage statistics",
+        "tab-crash": "Crash reports",
+        "footer": "This is exactly what will be sent, word for word. The ID in it is random, unrelated to your account or device, and can be reset at any time.",
+        "next": "Next send: {date}",
+        "copy": "Copy",
+        "close": "Close"
+      },
+      "delete": {
+        "title": "Delete sent data?",
+        "text": "Navide will delete all usage statistics and crash reports this computer has sent, then use a new random ID. The switches stay as they are.",
+        "ok": "Delete"
+      }
     }
   },
   "label": {

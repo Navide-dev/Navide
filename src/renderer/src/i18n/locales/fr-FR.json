@@ -2591,6 +2591,7 @@
       "appLock": "App Lock",
       "keybindings": "Raccourcis",
       "updates": "Mises à jour",
+      "privacy": "Confidentialité et réseau",
       "help": "Aide",
       "localAccounts": "Comptes locaux",
       "webCredentials": "Identifiants enregistrés"
@@ -8512,6 +8513,76 @@
       "no-cap": "Sans limite",
       "unit-minutes": "min",
       "save-failed": "Impossible d’enregistrer le réglage du pipeline"
+    },
+    "privacy": {
+      "intro": "Navide ne collecte pas vos données d'utilisation par défaut. Voici tous les endroits auxquels l'app se connecte ; chacun peut être désactivé.",
+      "section": {
+        "share": "Partager avec Navide (désactivé par défaut)",
+        "connections": "Connexions",
+        "other": "Autres connexions"
+      },
+      "usage-enabled": "Statistiques d'utilisation anonymes",
+      "usage": {
+        "desc": "Envoie une fois par semaine le nombre d'utilisations de chaque fonction. Aucun contenu, chemin, compte ni information sur l'appareil."
+      },
+      "crash-enabled": "Rapports de plantage",
+      "crash": {
+        "desc": "Après un plantage, envoie le code d'erreur et la version de l'app à la prochaine ouverture."
+      },
+      "sent": {
+        "title": "Données déjà envoyées",
+        "last": "Dernier envoi : {date} ({kind})",
+        "none": "Aucune donnée n'a encore été envoyée.",
+        "pending": "Suppression en cours. Elle se termine à votre prochaine connexion au réseau."
+      },
+      "preview-button": "Aperçu du Contenu",
+      "delete-button": "Supprimer les Données Envoyées",
+      "updates": {
+        "title": "Rechercher les mises à jour automatiquement",
+        "desc": "Se connecte régulièrement au site de téléchargement de Navide pour rechercher de nouvelles versions."
+      },
+      "trust": {
+        "title": "Actualisation de la confiance Navide Marketplace",
+        "desc": "Vérifie toutes les 15 minutes l'état de confiance des plugins Navide installés. Désactivée, l'installation ou la mise à jour d'un plugin Navide vérifie quand même une fois sur le moment."
+      },
+      "cloud": {
+        "desc": "Synchronise les connexions des appareils une fois connecté. La déconnexion l'arrête.",
+        "go": "Ouvrir Navide Cloud"
+      },
+      "manual": {
+        "title": "Quand vous agissez",
+        "desc": "Rechercher dans Navide Marketplace, créer des liens de partage et installer des Skills ne se connectent que lorsque vous cliquez."
+      },
+      "consent": {
+        "usage-title": "Activer les statistiques d'utilisation anonymes",
+        "crash-title": "Activer les rapports de plantage",
+        "usage-text": "Une fois activé, le contenu ci-dessous est envoyé à Navide une fois par semaine. Vous pouvez désactiver à tout moment et supprimer les données déjà envoyées.",
+        "crash-text": "Une fois activé, un contenu comme celui ci-dessous est envoyé à l'ouverture suivant un plantage. Vous pouvez désactiver à tout moment et supprimer les données déjà envoyées.",
+        "agree": "Accepter et Activer"
+      },
+      "cancel": "Annuler",
+      "off": {
+        "usage-title": "Statistiques d'utilisation anonymes désactivées",
+        "crash-title": "Rapports de plantage désactivés",
+        "text": "Plus rien ne sera envoyé. Supprimer aussi les données déjà envoyées ?",
+        "keep": "Conserver",
+        "delete": "Supprimer Aussi"
+      },
+      "preview": {
+        "title": "Aperçu de ce qui sera envoyé",
+        "text": "Uniquement des nombres et la version de l'app. Aucun contenu, chemin, nom de repo, compte, e-mail ni identifiant d'appareil.",
+        "tab-usage": "Statistiques d'utilisation",
+        "tab-crash": "Rapports de plantage",
+        "footer": "Voici exactement ce qui sera envoyé, mot pour mot. L'identifiant qu'il contient est aléatoire, sans lien avec votre compte ou votre appareil, et peut être réinitialisé à tout moment.",
+        "next": "Prochain envoi : {date}",
+        "copy": "Copier",
+        "close": "Fermer"
+      },
+      "delete": {
+        "title": "Supprimer les données envoyées ?",
+        "text": "Navide supprimera toutes les statistiques d'utilisation et tous les rapports de plantage envoyés par cet ordinateur, puis utilisera un nouvel identifiant aléatoire. Les interrupteurs restent tels quels.",
+        "ok": "Supprimer"
+      }
     }
   },
   "label": {

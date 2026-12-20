@@ -2591,6 +2591,7 @@
       "appLock": "App Lock",
       "keybindings": "Tastenkombinationen",
       "updates": "Aktualisierungen",
+      "privacy": "Datenschutz & Netzwerk",
       "help": "Hilfe",
       "localAccounts": "Lokale Konten",
       "webCredentials": "Gesicherte Anmeldungen"
@@ -8512,6 +8513,76 @@
       "no-cap": "Ohne Limit",
       "unit-minutes": "Minuten",
       "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden"
+    },
+    "privacy": {
+      "intro": "Navide erfasst standardmäßig keine Nutzungsdaten. Unten steht, wohin sich die App verbindet – alles lässt sich ausschalten.",
+      "section": {
+        "share": "Mit Navide teilen (standardmäßig aus)",
+        "connections": "Verbindungen",
+        "other": "Weitere Verbindungen"
+      },
+      "usage-enabled": "Anonyme Nutzungsstatistik",
+      "usage": {
+        "desc": "Sendet einmal pro Woche, wie oft jede Funktion genutzt wurde. Ohne Inhalte, Pfade, Konten oder Geräteinformationen."
+      },
+      "crash-enabled": "Absturzberichte",
+      "crash": {
+        "desc": "Nach einem Absturz sendet die App beim nächsten Start den Fehlercode und die App-Version."
+      },
+      "sent": {
+        "title": "Bereits gesendete Daten",
+        "last": "Zuletzt gesendet: {date} ({kind})",
+        "none": "Es wurden noch keine Daten gesendet.",
+        "pending": "Wird gelöscht. Das ist abgeschlossen, sobald du wieder online bist."
+      },
+      "preview-button": "Inhalt Anzeigen",
+      "delete-button": "Gesendete Daten Löschen",
+      "updates": {
+        "title": "Automatisch nach Updates suchen",
+        "desc": "Verbindet sich regelmäßig mit der Navide-Downloadseite, um nach neuen Versionen zu suchen."
+      },
+      "trust": {
+        "title": "Navide Marketplace: Vertrauensstatus aktualisieren",
+        "desc": "Prüft alle 15 Minuten den Vertrauensstatus installierter Navide-Plug-ins. Ausgeschaltet wird beim Installieren oder Aktualisieren eines Navide-Plug-ins trotzdem einmal sofort geprüft."
+      },
+      "cloud": {
+        "desc": "Synchronisiert nach der Anmeldung die Geräteverbindungen. Abmelden beendet das.",
+        "go": "Zu Navide Cloud"
+      },
+      "manual": {
+        "title": "Wenn du selbst etwas tust",
+        "desc": "Navide Marketplace durchsuchen, Freigabelinks erstellen und Skills installieren verbindet sich nur, wenn du klickst."
+      },
+      "consent": {
+        "usage-title": "Anonyme Nutzungsstatistik einschalten",
+        "crash-title": "Absturzberichte einschalten",
+        "usage-text": "Danach wird der Inhalt unten einmal pro Woche an Navide gesendet. Du kannst das jederzeit ausschalten und bereits gesendete Daten löschen.",
+        "crash-text": "Danach wird nach einem Absturz beim nächsten Start ein Inhalt wie unten gesendet. Du kannst das jederzeit ausschalten und bereits gesendete Daten löschen.",
+        "agree": "Zustimmen und Einschalten"
+      },
+      "cancel": "Abbrechen",
+      "off": {
+        "usage-title": "Anonyme Nutzungsstatistik ausgeschaltet",
+        "crash-title": "Absturzberichte ausgeschaltet",
+        "text": "Es wird nichts mehr gesendet. Bereits gesendete Daten auch löschen?",
+        "keep": "Behalten",
+        "delete": "Auch Löschen"
+      },
+      "preview": {
+        "title": "Vorschau der gesendeten Inhalte",
+        "text": "Nur Anzahlen und die App-Version – keine Inhalte, Pfade, Repo-Namen, Konten, E-Mail-Adressen oder Gerätekennungen.",
+        "tab-usage": "Nutzungsstatistik",
+        "tab-crash": "Absturzberichte",
+        "footer": "Genau das wird gesendet, Zeichen für Zeichen. Die ID darin ist zufällig, hat nichts mit deinem Konto oder Gerät zu tun und lässt sich jederzeit zurücksetzen.",
+        "next": "Nächster Versand: {date}",
+        "copy": "Kopieren",
+        "close": "Schließen"
+      },
+      "delete": {
+        "title": "Gesendete Daten löschen?",
+        "text": "Navide löscht alle Nutzungsstatistiken und Absturzberichte, die dieser Computer gesendet hat, und verwendet danach eine neue zufällige ID. Die Schalter bleiben, wie sie sind.",
+        "ok": "Löschen"
+      }
     }
   },
   "label": {

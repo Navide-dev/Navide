@@ -28,7 +28,7 @@ describe('SettingsModal nav groups', () => {
       { title: 'accountsAgents', tabs: ['accounts', 'localAccounts', 'webCredentials', 'cliAgents', 'agents', 'taskRouting', 'analyzer', 'security', 'webhooks', 'channels'] },
       { title: 'integration', tabs: ['mcp', 'skills', 'prompts', 'memory', 'credentials', 'cliExtensions'] },
       { title: 'navidePlugins', tabs: ['cross-device', 'extensions', 'marketplace'] },
-      { title: 'system', tabs: ['keybindings', 'updates', 'help'] },
+      { title: 'system', tabs: ['keybindings', 'updates', 'privacy', 'help'] },
     ])
   })
 

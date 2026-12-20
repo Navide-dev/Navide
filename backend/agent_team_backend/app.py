@@ -4059,6 +4059,10 @@ async def _start_log_watcher() -> None:
     from . import disk_monitor
 
     disk_monitor.start()
+    # Anonymous statistics and crash reports: nothing runs while both are off (telemetry).
+    from . import telemetry
+
+    telemetry.get().start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -4249,6 +4253,9 @@ async def _stop_log_watcher() -> None:
         from . import disk_monitor
 
         await disk_monitor.stop()
+        from . import telemetry
+
+        await telemetry.get().stop()
         await channels.stop()
         await server_link.stop()
     finally:

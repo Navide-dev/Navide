@@ -2591,6 +2591,7 @@
       "appLock": "App Lock",
       "keybindings": "Atalhos",
       "updates": "Atualizações",
+      "privacy": "Privacidade e rede",
       "help": "Ajuda",
       "localAccounts": "Contas locais",
       "webCredentials": "Logins salvos"
@@ -8512,6 +8513,76 @@
       "no-cap": "Sem limite",
       "unit-minutes": "minutos",
       "save-failed": "Não foi possível salvar a configuração do pipeline"
+    },
+    "privacy": {
+      "intro": "O Navide não coleta seus dados de uso por padrão. Abaixo estão todos os lugares aos quais o app se conecta, e cada um pode ser desligado.",
+      "section": {
+        "share": "Compartilhar com o Navide (desligado por padrão)",
+        "connections": "Conexões",
+        "other": "Outras conexões"
+      },
+      "usage-enabled": "Estatísticas de uso anônimas",
+      "usage": {
+        "desc": "Envia uma vez por semana quantas vezes cada recurso foi usado. Sem conteúdo, caminhos, contas ou informações do dispositivo."
+      },
+      "crash-enabled": "Relatórios de falhas",
+      "crash": {
+        "desc": "Depois que o app falha, envia o código de erro e a versão do app na próxima vez que ele abrir."
+      },
+      "sent": {
+        "title": "Dados já enviados",
+        "last": "Último envio: {date} ({kind})",
+        "none": "Nenhum dado foi enviado ainda.",
+        "pending": "Excluindo. Termina na próxima vez que você estiver on-line."
+      },
+      "preview-button": "Ver Conteúdo",
+      "delete-button": "Excluir Dados Enviados",
+      "updates": {
+        "title": "Verificar atualizações automaticamente",
+        "desc": "Conecta-se periodicamente ao site de downloads do Navide para verificar novas versões."
+      },
+      "trust": {
+        "title": "Atualização de confiança do Navide Marketplace",
+        "desc": "Verifica a cada 15 minutos o status de confiança dos plug-ins do Navide instalados. Desligado, instalar ou atualizar um plug-in do Navide ainda verifica uma vez na hora."
+      },
+      "cloud": {
+        "desc": "Sincroniza as conexões de dispositivos depois que você entra. Sair interrompe.",
+        "go": "Ir para o Navide Cloud"
+      },
+      "manual": {
+        "title": "Quando você age",
+        "desc": "Pesquisar no Navide Marketplace, criar links de compartilhamento e instalar Skills só se conectam quando você clica."
+      },
+      "consent": {
+        "usage-title": "Ligar estatísticas de uso anônimas",
+        "crash-title": "Ligar relatórios de falhas",
+        "usage-text": "Depois de ligado, o conteúdo abaixo é enviado ao Navide uma vez por semana. Você pode desligar a qualquer momento e excluir os dados já enviados.",
+        "crash-text": "Depois de ligado, quando o app falha, um conteúdo como o abaixo é enviado na próxima vez que ele abrir. Você pode desligar a qualquer momento e excluir os dados já enviados.",
+        "agree": "Concordar e Ligar"
+      },
+      "cancel": "Cancelar",
+      "off": {
+        "usage-title": "Estatísticas de uso anônimas desligadas",
+        "crash-title": "Relatórios de falhas desligados",
+        "text": "Nada mais será enviado. Excluir também os dados já enviados?",
+        "keep": "Manter",
+        "delete": "Excluir Também"
+      },
+      "preview": {
+        "title": "Prévia do que será enviado",
+        "text": "Só contagens e a versão do app. Sem conteúdo, caminhos, nomes de repo, contas, email ou identificadores do dispositivo.",
+        "tab-usage": "Estatísticas de uso",
+        "tab-crash": "Relatórios de falhas",
+        "footer": "Isto é exatamente o que será enviado, palavra por palavra. O ID nele é aleatório, sem relação com sua conta ou dispositivo, e pode ser redefinido a qualquer momento.",
+        "next": "Próximo envio: {date}",
+        "copy": "Copiar",
+        "close": "Fechar"
+      },
+      "delete": {
+        "title": "Excluir os dados enviados?",
+        "text": "O Navide excluirá todas as estatísticas de uso e relatórios de falhas que este computador enviou e depois usará um novo ID aleatório. As chaves continuam como estão.",
+        "ok": "Excluir"
+      }
     }
   },
   "label": {

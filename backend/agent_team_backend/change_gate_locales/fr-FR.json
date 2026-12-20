@@ -1799,7 +1799,10 @@
    "agentTeam.resumeConcurrency": "Limite de reprises simultanées",
    "agentTeam.quotaResetResume": "Continuer quand le quota revient",
    "agentTeam.paneRescue.auto": "Ramener automatiquement les panes arrêtés",
-   "channels.share_open_notify": "Avis d’ouverture des liens de partage"
+   "channels.share_open_notify": "Avis d’ouverture des liens de partage",
+   "telemetry.usage_enabled": "Statistiques d'utilisation anonymes",
+   "telemetry.crash_enabled": "Rapports de plantage",
+   "marketplace.trustRefresh": "Actualisation de la confiance Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

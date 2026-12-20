@@ -2591,6 +2591,7 @@
       "appLock": "App Lock",
       "keybindings": "快捷鍵",
       "updates": "更新",
+      "privacy": "隱私與網路",
       "help": "說明",
       "localAccounts": "本機帳號",
       "webCredentials": "已存帳密"
@@ -8512,6 +8513,76 @@
       "no-cap": "不限制",
       "unit-minutes": "分鐘",
       "save-failed": "流程設定沒有存成功"
+    },
+    "privacy": {
+      "intro": "Navide 預設不收集你的使用資料。下面列出 App 會連到哪些地方，每一項都可以關。",
+      "section": {
+        "share": "分享給 Navide（預設關閉）",
+        "connections": "連線",
+        "other": "其他連線"
+      },
+      "usage-enabled": "匿名使用統計",
+      "usage": {
+        "desc": "每週送一次各功能的使用次數，不含任何內容、路徑、帳號或裝置資訊。"
+      },
+      "crash-enabled": "當機回報",
+      "crash": {
+        "desc": "App 當掉後，下次開啟時送出錯誤代碼和 App 版本。"
+      },
+      "sent": {
+        "title": "已送出的資料",
+        "last": "上次送出：{date}（{kind}）",
+        "none": "還沒有送出過任何資料。",
+        "pending": "刪除處理中，下次連上網路時完成。"
+      },
+      "preview-button": "預覽內容",
+      "delete-button": "刪除已送出的資料",
+      "updates": {
+        "title": "自動檢查更新",
+        "desc": "定期連到 Navide 下載站檢查新版本。"
+      },
+      "trust": {
+        "title": "Navide 市集信任狀態刷新",
+        "desc": "每 15 分鐘確認已安裝 Navide 外掛的信任狀態。關掉後，安裝或更新 Navide 外掛時仍會即時確認一次。"
+      },
+      "cloud": {
+        "desc": "登入後同步裝置連線。登出即停止。",
+        "go": "前往 Navide Cloud"
+      },
+      "manual": {
+        "title": "你主動操作時",
+        "desc": "搜尋 Navide 市集、建立分享連結、安裝 Skills，只在你按下時連線。"
+      },
+      "consent": {
+        "usage-title": "開啟匿名使用統計",
+        "crash-title": "開啟當機回報",
+        "usage-text": "開啟後，每週送一次下面這份內容給 Navide。你隨時可以關掉，也可以刪除已送出的資料。",
+        "crash-text": "開啟後，App 當掉時會在下次開啟送出下面這種內容。你隨時可以關掉，也可以刪除已送出的資料。",
+        "agree": "同意並開啟"
+      },
+      "cancel": "取消",
+      "off": {
+        "usage-title": "已關閉匿名使用統計",
+        "crash-title": "已關閉當機回報",
+        "text": "之後不會再送出。要不要一併刪除已經送出的資料？",
+        "keep": "保留",
+        "delete": "一併刪除"
+      },
+      "preview": {
+        "title": "預覽要送出的內容",
+        "text": "只有次數和 App 版本，不含任何內容、路徑、repo 名稱、帳號、email 或裝置識別碼。",
+        "tab-usage": "使用統計",
+        "tab-crash": "當機回報",
+        "footer": "這就是實際會送出的內容，一字不差。裡面的編號是隨機產生的，和你的帳號、裝置無關，可以隨時重設。",
+        "next": "下次送出：{date}",
+        "copy": "複製",
+        "close": "關閉"
+      },
+      "delete": {
+        "title": "刪除已送出的資料？",
+        "text": "Navide 會刪除這台電腦送出過的所有使用統計和當機回報。刪除後會換一組新的隨機編號。開關維持原樣。",
+        "ok": "刪除"
+      }
     }
   },
   "label": {

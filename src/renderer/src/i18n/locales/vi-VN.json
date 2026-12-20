@@ -2591,6 +2591,7 @@
       "appLock": "App Lock",
       "keybindings": "Phím tắt",
       "updates": "Cập nhật",
+      "privacy": "Quyền riêng tư và mạng",
       "help": "Trợ giúp",
       "localAccounts": "Tài khoản cục bộ",
       "webCredentials": "Thông tin đăng nhập đã lưu"
@@ -8512,6 +8513,76 @@
       "no-cap": "Không giới hạn",
       "unit-minutes": "phút",
       "save-failed": "Không lưu được cài đặt pipeline"
+    },
+    "privacy": {
+      "intro": "Theo mặc định, Navide không thu thập dữ liệu sử dụng của bạn. Bên dưới liệt kê mọi nơi ứng dụng kết nối tới, và bạn có thể tắt từng mục.",
+      "section": {
+        "share": "Chia sẻ với Navide (mặc định tắt)",
+        "connections": "Kết nối",
+        "other": "Kết nối khác"
+      },
+      "usage-enabled": "Thống kê sử dụng ẩn danh",
+      "usage": {
+        "desc": "Mỗi tuần gửi một lần số lần dùng từng tính năng. Không gồm nội dung, đường dẫn, tài khoản hay thông tin thiết bị."
+      },
+      "crash-enabled": "Báo cáo sự cố",
+      "crash": {
+        "desc": "Sau khi ứng dụng gặp sự cố, lần mở tiếp theo sẽ gửi mã lỗi và phiên bản ứng dụng."
+      },
+      "sent": {
+        "title": "Dữ liệu đã gửi",
+        "last": "Lần gửi gần nhất: {date} ({kind})",
+        "none": "Chưa gửi dữ liệu nào.",
+        "pending": "Đang xóa. Sẽ hoàn tất khi bạn có mạng lần tới."
+      },
+      "preview-button": "Xem Nội Dung",
+      "delete-button": "Xóa Dữ Liệu Đã Gửi",
+      "updates": {
+        "title": "Tự động kiểm tra cập nhật",
+        "desc": "Định kỳ kết nối tới trang tải xuống của Navide để kiểm tra phiên bản mới."
+      },
+      "trust": {
+        "title": "Làm mới trạng thái tin cậy của Navide Marketplace",
+        "desc": "Cứ 15 phút kiểm tra trạng thái tin cậy của các plugin Navide đã cài. Khi tắt, việc cài hoặc cập nhật plugin Navide vẫn kiểm tra ngay một lần."
+      },
+      "cloud": {
+        "desc": "Đồng bộ kết nối thiết bị sau khi đăng nhập. Đăng xuất là dừng.",
+        "go": "Đến Navide Cloud"
+      },
+      "manual": {
+        "title": "Khi bạn tự thao tác",
+        "desc": "Tìm kiếm trên Navide Marketplace, tạo liên kết chia sẻ và cài Skills chỉ kết nối khi bạn bấm."
+      },
+      "consent": {
+        "usage-title": "Bật thống kê sử dụng ẩn danh",
+        "crash-title": "Bật báo cáo sự cố",
+        "usage-text": "Sau khi bật, nội dung bên dưới được gửi cho Navide mỗi tuần một lần. Bạn có thể tắt bất cứ lúc nào và xóa dữ liệu đã gửi.",
+        "crash-text": "Sau khi bật, khi ứng dụng gặp sự cố, lần mở tiếp theo sẽ gửi nội dung như bên dưới. Bạn có thể tắt bất cứ lúc nào và xóa dữ liệu đã gửi.",
+        "agree": "Đồng Ý và Bật"
+      },
+      "cancel": "Hủy",
+      "off": {
+        "usage-title": "Đã tắt thống kê sử dụng ẩn danh",
+        "crash-title": "Đã tắt báo cáo sự cố",
+        "text": "Từ giờ sẽ không gửi nữa. Xóa luôn dữ liệu đã gửi?",
+        "keep": "Giữ Lại",
+        "delete": "Xóa Luôn"
+      },
+      "preview": {
+        "title": "Xem trước nội dung sẽ gửi",
+        "text": "Chỉ có số lần và phiên bản ứng dụng, không gồm nội dung, đường dẫn, tên repo, tài khoản, email hay mã định danh thiết bị.",
+        "tab-usage": "Thống kê sử dụng",
+        "tab-crash": "Báo cáo sự cố",
+        "footer": "Đây chính xác là nội dung sẽ được gửi, không sai một chữ. ID bên trong được tạo ngẫu nhiên, không liên quan đến tài khoản hay thiết bị của bạn, và có thể đặt lại bất cứ lúc nào.",
+        "next": "Lần gửi tiếp theo: {date}",
+        "copy": "Sao Chép",
+        "close": "Đóng"
+      },
+      "delete": {
+        "title": "Xóa dữ liệu đã gửi?",
+        "text": "Navide sẽ xóa mọi thống kê sử dụng và báo cáo sự cố mà máy tính này đã gửi, rồi dùng một ID ngẫu nhiên mới. Các công tắc giữ nguyên.",
+        "ok": "Xóa"
+      }
     }
   },
   "label": {

@@ -145,7 +145,7 @@ Navide には Local-first の実用的な基盤がありますが、Agent 時代
 
 ## デフォルトで非公開、境界については誠実に
 
-Navide の Orchestration Process、非公開の Project Intelligence、Workspace State はローカルで動作します。Navide は Project Telemetry Service を運営せず、Navide Account も要求しません。
+Navide の Orchestration Process、非公開の Project Intelligence、Workspace State はローカルで動作します。Navide は既定では何も収集しません。匿名の利用統計とエラーコードは、あなたが同意した場合にのみ送信されます（[プライバシーとデータフロー](docs/ja-JP/privacy.md)を参照）。Navide Account も要求しません。
 
 Local-first は常に完全オフラインという意味ではありません。外部 Agent CLI、Cloud AI Provider、Context7、Search、Git Hosting、MCP Server、Update Check は、使用時に第三者と通信する場合があります。Agent は通常、現在のユーザーの OS 権限を継承します。また Navide は、現時点で完全な Workspace Sandbox を提供していません。
 

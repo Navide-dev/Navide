@@ -2591,6 +2591,7 @@
       "appLock": "App Lock",
       "keybindings": "Atajos",
       "updates": "Actualizaciones",
+      "privacy": "Privacidad y red",
       "help": "Ayuda",
       "localAccounts": "Cuentas locales",
       "webCredentials": "Inicios de sesión guardados"
@@ -8512,6 +8513,76 @@
       "no-cap": "Sin límite",
       "unit-minutes": "minutos",
       "save-failed": "No se pudo guardar el ajuste del pipeline"
+    },
+    "privacy": {
+      "intro": "Navide no recopila tus datos de uso de forma predeterminada. Abajo aparecen todos los sitios a los que se conecta la app, y cada uno se puede desactivar.",
+      "section": {
+        "share": "Compartir con Navide (desactivado de forma predeterminada)",
+        "connections": "Conexiones",
+        "other": "Otras conexiones"
+      },
+      "usage-enabled": "Estadísticas de uso anónimas",
+      "usage": {
+        "desc": "Envía una vez por semana cuántas veces se usó cada función. Sin contenido, rutas, cuentas ni información del dispositivo."
+      },
+      "crash-enabled": "Informes de fallos",
+      "crash": {
+        "desc": "Tras un fallo de la app, envía el código de error y la versión de la app la próxima vez que se abra."
+      },
+      "sent": {
+        "title": "Datos ya enviados",
+        "last": "Último envío: {date} ({kind})",
+        "none": "Todavía no se ha enviado ningún dato.",
+        "pending": "Eliminando. Termina la próxima vez que tengas conexión."
+      },
+      "preview-button": "Ver Contenido",
+      "delete-button": "Eliminar Datos Enviados",
+      "updates": {
+        "title": "Buscar actualizaciones automáticamente",
+        "desc": "Se conecta periódicamente al sitio de descargas de Navide para buscar versiones nuevas."
+      },
+      "trust": {
+        "title": "Actualización de confianza de Navide Marketplace",
+        "desc": "Comprueba cada 15 minutos el estado de confianza de los complementos de Navide instalados. Si se desactiva, instalar o actualizar un complemento de Navide sigue comprobándolo una vez en ese momento."
+      },
+      "cloud": {
+        "desc": "Sincroniza las conexiones de dispositivos tras iniciar sesión. Cerrar sesión lo detiene.",
+        "go": "Ir a Navide Cloud"
+      },
+      "manual": {
+        "title": "Cuando tú actúas",
+        "desc": "Buscar en Navide Marketplace, crear enlaces para compartir e instalar Skills solo se conectan cuando haces clic."
+      },
+      "consent": {
+        "usage-title": "Activar estadísticas de uso anónimas",
+        "crash-title": "Activar informes de fallos",
+        "usage-text": "Al activarlo, el contenido de abajo se envía a Navide una vez por semana. Puedes desactivarlo cuando quieras y eliminar los datos ya enviados.",
+        "crash-text": "Al activarlo, tras un fallo de la app se envía un contenido como el de abajo la próxima vez que se abra. Puedes desactivarlo cuando quieras y eliminar los datos ya enviados.",
+        "agree": "Aceptar y Activar"
+      },
+      "cancel": "Cancelar",
+      "off": {
+        "usage-title": "Estadísticas de uso anónimas desactivadas",
+        "crash-title": "Informes de fallos desactivados",
+        "text": "No se enviará nada más. ¿Eliminar también los datos ya enviados?",
+        "keep": "Conservar",
+        "delete": "Eliminar También"
+      },
+      "preview": {
+        "title": "Vista previa de lo que se enviará",
+        "text": "Solo recuentos y la versión de la app. Sin contenido, rutas, nombres de repo, cuentas, email ni identificadores del dispositivo.",
+        "tab-usage": "Estadísticas de uso",
+        "tab-crash": "Informes de fallos",
+        "footer": "Esto es exactamente lo que se enviará, palabra por palabra. El ID que contiene es aleatorio, no tiene relación con tu cuenta ni tu dispositivo y se puede restablecer cuando quieras.",
+        "next": "Próximo envío: {date}",
+        "copy": "Copiar",
+        "close": "Cerrar"
+      },
+      "delete": {
+        "title": "¿Eliminar los datos enviados?",
+        "text": "Navide eliminará todas las estadísticas de uso e informes de fallos que haya enviado este equipo y después usará un nuevo ID aleatorio. Los interruptores se quedan como están.",
+        "ok": "Eliminar"
+      }
     }
   },
   "label": {

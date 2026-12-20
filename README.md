@@ -145,7 +145,7 @@ Product direction describes intent, not currently shipped behavior or a delivery
 
 ## Private by default, honest about boundaries
 
-Navide's orchestration process, private project intelligence, and workspace state run locally. Navide does not operate a project telemetry service or require a Navide account.
+Navide's orchestration process, private project intelligence, and workspace state run locally. By default Navide collects nothing; anonymous usage statistics and error codes are sent only after you agree (see [Privacy and Data Flows](docs/en-US/privacy.md)), and no Navide account is required.
 
 Local-first does not mean universally offline. External agent CLIs, cloud AI providers, Context7, search, Git hosting, MCP servers, and update checks may communicate with third parties when used. Agents normally inherit the current user's operating-system permissions, and Navide does not yet provide a complete workspace sandbox.
 
