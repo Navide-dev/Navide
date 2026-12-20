@@ -35,7 +35,7 @@ class H(BaseHTTPRequestHandler):
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": __import__("time").time(), "auth": auth_fp(self.headers), "tools": has_tools, "done": done, "n": len(msgs), "messages": msgs}, ensure_ascii=False) + "\n")
         tool = has_tools and not done and not __import__("os").path.exists(LOG + ".notool")
-        rule_text = None; bg = None
+        rule_text = None; bg = None; askq = None
         # rule "bg": answer with a Bash call that runs in the background; when it finishes Claude starts a turn of its own
         # stub.log.tailsleep (seconds): the first request that carries the result of a background call this stub made
         # waits that long (one shot). Not "done", nor "the last message is a tool result": Claude Code merges the
@@ -53,7 +53,7 @@ class H(BaseHTTPRequestHandler):
                 for r in json.load(open(LOG + ".rules.json", encoding="utf-8")):
                     if r.get("bg") and bg_asked: continue  # one background call per conversation, not one per turn
                     if r["match"] in last:
-                        __import__("time").sleep(r.get("sleep", 0)); rule_text = r["text"]; bg = r.get("bg"); break
+                        __import__("time").sleep(r.get("sleep", 0)); rule_text = r.get("text"); bg = r.get("bg"); askq = r.get("ask"); break
         # Manager-mode pipeline (kickoffs carry ROLEMGR / ROLEWK): the Manager prints
         # MANAGER-READY and then parks on a Bash permission box; the worker reports late.
         t_all = json.dumps(msgs, ensure_ascii=False); role = "MGR" if "ROLEMGR" in t_all else "WK" if "ROLEWK" in t_all else ""
@@ -84,6 +84,15 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("content-type","text/event-stream"); self.end_headers()
         w = self.wfile; model = body.get("model", "m")
         if rule_text is not None: tool = False; pre = ""
+        # rule "ask": answer with an AskUserQuestion call (its input is the rule's value), so the pane parks on the
+        # CLI's option menu until someone answers it; the next turn (with the tool_result) ends normally.
+        if askq and any(t.get("name") == "AskUserQuestion" for t in body.get("tools", [])):
+            sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":1,"output_tokens":1}}})
+            sse(w,"content_block_start",{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_"+__import__("secrets").token_hex(6),"name":"AskUserQuestion","input":{}}})
+            sse(w,"content_block_delta",{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":json.dumps(askq)}})
+            sse(w,"content_block_stop",{"type":"content_block_stop","index":0})
+            sse(w,"message_delta",{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":None},"usage":{"output_tokens":1}})
+            sse(w,"message_stop",{"type":"message_stop"}); return
         if bg:
             sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":1,"output_tokens":1}}})
             tid = "toolu_" + __import__("secrets").token_hex(6); BG_IDS.add(tid)

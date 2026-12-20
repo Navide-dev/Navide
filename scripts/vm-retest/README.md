@@ -350,6 +350,7 @@ throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and delete
 | S4 network | the guest's default-route interface goes down and the stub is stopped (SIGSTOP on `stub.pid`) for 90 s; timed from the moment the network is back |
 | S5 crash | `kill -9` each pane's CLI, by the pid `drillclaude.sh` recorded for it |
 | S6 default | `cli_profiles.set_default` back to Default |
+| S8 waiting pane | d1 parks on an `AskUserQuestion` menu (stub rule `ask`) while d2..d4 hit the limit. They must move and come back within the limit. Once d1 is answered (`cli_answer_prompt`), it must move to the same account and come back, timed from the answer. Runs last, because automatic switches are 10 minutes apart |
 | S7 first run | dmg copy, mount, copy to Applications, Gatekeeper, first launch, every wizard step, first pane until its first turn ends. Steps a person has to do and ssh cannot (the Gatekeeper prompt, installing and signing in to the CLI) are listed, not timed |
 
 - **No real account and no real quota.** `guest/drillclaude.sh` replaces `~/.local/bin/claude` in the clone (the real

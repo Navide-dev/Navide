@@ -44,6 +44,10 @@ def summary_line(r):
     return f"{ICON[r['status']]} {r['scenario']} {r['title']}：{LABEL[r['status']]}，最慢接回 {secs(r.get('slowest_s'))}{tail}"
 
 
+def label(p):
+    return p["pane"] + (f"（{p['role']}）" if p.get("role") else "")
+
+
 def failed_detail(r):
     if r["scenario"] == "S7":
         out = [f"{s['name']}：{'使用者自理' if s.get('manual') else secs(s.get('s'))}" for s in r.get("steps", [])]
@@ -52,9 +56,9 @@ def failed_detail(r):
     for p in r.get("panes", []):
         if p["status"] != V.FAIL:
             how = "自己接回" if p.get("auto_s") is not None else "送探測訊息後接回"
-            out.append(f"{p['pane']}：{secs(p.get('back_s'))}（{how}）")
+            out.append(f"{label(p)}：{secs(p.get('back_s'))}（{how}）")
             continue
-        out.append(f"{p['pane']}：{p['reason']}")
+        out.append(f"{label(p)}：{p['reason']}" + (f"（{p['note']}）" if p.get("note") else ""))
         out += [f"  {V.redact(l)}" for l in p.get("log", [])]
     if r["status"] == V.SKIP or (r["status"] == V.FAIL and not r.get("panes")):
         out.append(r.get("reason", ""))

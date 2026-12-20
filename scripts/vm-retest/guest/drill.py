@@ -19,6 +19,9 @@
 #                  messages sent meanwhile; timed from the moment the network is back
 #     s5 crash     kill -9 each pane's CLI, by the pid drillclaude.sh recorded for it
 #     s6 default   cli_profiles.set_default back to Default (the original login)
+#     s8 waiting   d1 parks on an AskUserQuestion menu while d2..d4 hit the limit: they must move and come back; once
+#                  d1 is answered it must move to the same account and come back (timed from the answer). Runs last:
+#                  it waits out the 10 min between automatic switches.
 # "Back" = the stub received a request from the pane (its DRILL-<name> token) after the disruption, or a turn of the
 # pane ended after it (a held-up turn that got its answer); a pane that has
 # not come back by itself after AUTO_WAIT s gets one probe message through cli_send. Rows go to drill.jsonl
@@ -37,7 +40,7 @@ def save(): SF.write_text(json.dumps(dst, indent=1))
 STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
 LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
 TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
-          "s6": "原始登入（Default）切換", "S7": "新使用者首次安裝到第一個能用的分格"}
+          "s6": "原始登入（Default）切換", "s8": "換號時有 1 格停在等確認", "S7": "新使用者首次安裝到第一個能用的分格"}
 
 def tok(n): return f"DRILL-{n}"
 def ext(tool, args):
@@ -230,7 +233,7 @@ def s1():
     panes = watch(t0, after, want=ids["B"], turns=False)
     fs = ext("cli_failover_state", {}); (ROOT / "drill-logs").mkdir(exist_ok=True)
     (ROOT / "drill-logs/s1-failover-state.json").write_text(json.dumps(fs, ensure_ascii=False, indent=1))
-    dst["last_switch"] = time.time(); save()
+    dst["last_switch"] = dst["last_auto"] = time.time(); save()
     usage("__default__", 8, 8)
     finish("s1", t0, panes, boff, None if seen else "沒有分格把觸發額度用完的訊息送到 stub，情境沒有跑到")
 
@@ -317,6 +320,49 @@ def s6():
     gap_since_switch(); make_busy(NAMES[2:], 45); t0, boff = begin(); set_default(None)
     finish("s6", t0, watch(t0, {}, want="__default__"), boff, note="切換時 d3、d4 正在跑 45 秒的回合")
 
+ASK = {"questions": [{"question": "Go on with the drill step?", "header": "Drill", "multiSelect": False,
+                      "options": [{"label": "Yes", "description": "go on"}, {"label": "No", "description": "stop"}]}]}
+def s8():
+    """d1 parks on an AskUserQuestion menu; the others hit the limit. The others must move and come back within the
+    limit while d1 waits; once d1 is answered it must move to the same account and come back too."""
+    ids = dst["accounts"]; waiter, rest = NAMES[0], NAMES[1:]
+    left = dst.get("last_auto", 0) + 610 - time.time()  # one automatic switch per 10 minutes
+    if left > 0: say("waiting", round(left), "s: one automatic switch per 10 min"); time.sleep(left)
+    gap_since_switch()
+    active = acct_of(status(waiter)); other = ids["B"] if active != ids["B"] else ids["C"]
+    usage("__default__" if active == "__default__" else active, 100, 40); usage(other, 8, 8)
+    for x in [ids["B"], ids["C"], "__default__"]:
+        if x not in (active, other): usage(x, 70, 70)
+    B().call("usage.refresh"); time.sleep(40)
+    k = secrets.token_hex(3); rules([{"match": f"ask-{k}", "ask": ASK}, {"match": f"lim-{k}", "text": LIMIT_LINE}])
+    send(waiter, f"{tok(waiter)} ask-{k}: ask me before going on")
+    parked = wait_for(lambda: (lambda u: u if u.get("awaitingPrompt") or u.get("awaitingKind") else None)(status(waiter).get("ui") or {}), 90, 3)
+    say("waiter parked", json.dumps(parked, ensure_ascii=False)[:300] if parked else None)
+    t0, boff = begin()
+    if not parked:
+        finish("s8", t0, [], boff, f"{waiter} 沒有停在確認選單，情境沒有跑到"); return
+    for n in rest: send(n, f"{tok(n)} lim-{k}: continue the task")
+    seen = wait_for(lambda: (lambda r: r if all(n in r for n in rest) else None)(
+        {n: a for a, t in stub_reqs(dst["watch_off"]) for n in rest if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 2) or {}
+    panes = watch(t0, {n: seen.get(n, t0) + 0.5 for n in rest}, want=other, names=rest, turns=False)
+    # Answer the waiter only now, so the switch had to go ahead without it.
+    st = status(waiter); ui = st.get("ui") or {}; still = bool(ui.get("awaitingPrompt") or ui.get("awaitingKind"))
+    ans = ext("cli_answer_prompt", {"target": f"wm/{waiter}", "answer": "1", "prompt_fingerprint": st.get("prompt_fingerprint", ""), "workspace_path": ws})
+    t_ans = time.time(); say("answered", waiter, json.dumps(ans, ensure_ascii=False)[:200])
+    RULES.unlink(missing_ok=True)
+    w = {"pane": waiter, "role": "等確認的格", "still_waiting_at_answer": still, "answer": ans.get("ok")}
+    if not still:
+        w.update(alive=bool(st.get("ok")), state=ui.get("status"), back_s=None, account=acct_of(st), want_account=other, account_ok=False,
+                 missing=False, note="換號期間確認選單不見了（等確認的格被打斷）")
+    elif not ans.get("ok"):
+        w.update(alive=True, state="awaiting", back_s=None, account=acct_of(st), note=f"回答確認失敗：{ans.get('error_code') or ans.get('error')}")
+    else:
+        moved = wait_for(lambda: acct_of(status(waiter)) == other, LIMIT, 3); t_sw = time.time() if moved else t_ans
+        say("waiter moved", bool(moved), round(t_sw - t_ans, 1), "s after the answer")
+        o = watch(t_ans, {waiter: t_sw}, want=other, names=[waiter], turns=False, auto_wait=(t_sw - t_ans) + AUTO_WAIT)[0]
+        w.update(o); w["switch_after_answer_s"] = round(t_sw - t_ans, 1) if moved else None
+    finish("s8", t0, panes + [w], boff, note=f"{waiter} 停在確認選單時其他格用完額度；{waiter} 的接回秒數從回答確認起算")
+
 # ---- S7: first install to the first usable pane (measure only) ----
 FORWARD = r"^(Next|Continue|Finish|Get Started|Done|Start|Start Using Navide|Open Navide|Let's Go|Go)"
 def view(c):
@@ -356,8 +402,8 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
-order = ["setup", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6"] if phase == "all" else phase.split(",")
+PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+order = ["setup", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.
 import atexit; atexit.register(lambda: (ROOT / f"drill-{phase}.done").write_text(time.strftime("%H:%M:%S")))
