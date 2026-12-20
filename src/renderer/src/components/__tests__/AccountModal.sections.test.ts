@@ -144,4 +144,66 @@ describe('the account window layout', () => {
     await mountModal(SIGNED_IN, { initialSection: 'phones' })
     expect(wrapper!.find('[data-widget-count]').exists()).toBe(false)
   })
+
+  describe('the phone count', () => {
+    const phonesNav = () => wrapper!.find('[data-nav="phones"] [data-nav-count]')
+    const phonesTile = () => wrapper!.find('[data-tile="phones"]')
+    const phones = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ phoneId: `p${i}`, deviceName: `Phone ${i}` }))
+    async function withPhones(response: unknown, opts: { ok?: boolean; status?: Record<string, unknown> } = {}) {
+      ;(window as unknown as Record<string, unknown>).agentTeam = {
+        trustConfirm: vi.fn().mockResolvedValue({ token: 't' }),
+      }
+      const mock = createMockBackend('connected')
+      mock.setResponse('p2p.link.status', { status: opts.status ?? SIGNED_IN })
+      mock.setResponse('p2p.mobile.state', response, opts.ok === false
+        ? { ok: false, error: { code: 'X', message: 'no' } }
+        : {})
+      wrapper = mount(AccountModal, {
+        props: { open: true, backend: mock.backend as never },
+        global: { plugins: [i18n] },
+      })
+      await flushPromises()
+      return mock
+    }
+
+    it('shows nothing while the count is unknown', async () => {
+      await mountModal(SIGNED_IN)
+      expect(phonesNav().exists()).toBe(false)
+      expect(phonesTile().exists()).toBe(false)
+    })
+
+    it('shows nothing when the read fails', async () => {
+      await withPhones(null, { ok: false })
+      expect(phonesNav().exists()).toBe(false)
+      expect(phonesTile().exists()).toBe(false)
+    })
+
+    it('shows nothing for a pasted token without an account', async () => {
+      await withPhones({ phones: phones(2) }, { status: { state: 'connected', serverUrl: 'wss://x', hasToken: true } })
+      expect(phonesNav().exists()).toBe(false)
+    })
+
+    it('shows 0 when there is no phone', async () => {
+      await withPhones({ phones: [] })
+      expect(phonesNav().text()).toBe('0')
+      expect(phonesTile().text()).toContain(i18n.global.t('account.overview.phones-count', { count: 0 }, 0))
+    })
+
+    it('shows the number of trusted phones', async () => {
+      await withPhones({ phones: phones(3) })
+      expect(phonesNav().text()).toBe('3')
+      expect(phonesTile().text()).toContain(i18n.global.t('account.overview.phones-count', { count: 3 }, 3))
+    })
+
+    it('follows a change to the phone list', async () => {
+      const mock = await withPhones({ phones: phones(1) })
+      expect(phonesNav().text()).toBe('1')
+      mock.setResponse('p2p.mobile.state', { phones: phones(2) })
+      mock.emit('p2p.mobile.changed', {})
+      await flushPromises()
+      expect(phonesNav().text()).toBe('2')
+      expect(phonesTile().text()).toContain(i18n.global.t('account.overview.phones-count', { count: 2 }, 2))
+    })
+  })
 })

@@ -216,6 +216,22 @@ async function loadWidgets(): Promise<void> {
   widgetCount.value = resp.ok && typeof count === 'number' ? count : null
 }
 
+/** Trusted phones on this machine, for the sidebar and the overview; null
+ *  until read, and when the read fails. Not on the timer: the read can ask the
+ *  server, so it runs on open and again on every `p2p.mobile.changed`. */
+const phoneCount = ref<number | null>(null)
+async function loadPhones(): Promise<void> {
+  try {
+    const resp = await props.backend.send<{ phones?: unknown }>('p2p.mobile.state', {})
+    const phones = resp.payload?.phones
+    phoneCount.value = resp.ok && Array.isArray(phones) ? phones.length : null
+  } catch {
+    phoneCount.value = null
+  }
+}
+const shownPhoneCount = computed(() => (signedIn.value ? phoneCount.value : null))
+let offPhones: (() => void) | null = null
+
 /** Everything the modal shows, on one tick of the one timer. */
 async function refresh(): Promise<void> {
   await Promise.all([loadStatus(), loadNetwork(), loadWidgets()])
@@ -949,16 +965,18 @@ function stopPolling(): void {
 }
 
 watch(() => props.open, (open) => {
-  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); needsOpen.value = false; startPolling() } else stopPolling()
+  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); needsOpen.value = false; startPolling(); void loadPhones() } else stopPolling()
 })
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
-  if (props.open) startPolling()
+  if (props.open) { startPolling(); void loadPhones() }
+  offPhones = props.backend.on('p2p.mobile.changed', () => { if (props.open) void loadPhones() })
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
   stopPolling()
+  offPhones?.()
 })
 </script>
 
@@ -990,7 +1008,7 @@ onUnmounted(() => {
           :busy="busy"
           :overview-count="overviewCount"
           :computers-count="network ? devices.length : null"
-          :phones-count="null"
+          :phones-count="shownPhoneCount"
           :security-attention="securityAttention"
           @sign-out="signOut"
           @open-legal="openLegal"
@@ -999,6 +1017,7 @@ onUnmounted(() => {
           <div ref="scrollEl" class="acct-scroll">
             <AccountOverview
               v-if="section === 'overview'"
+              :phone-count="shownPhoneCount"
               v-model:rebuild-armed="rebuildArmed"
               v-model:needs-open="needsOpen"
               :signed-in="signedIn"
