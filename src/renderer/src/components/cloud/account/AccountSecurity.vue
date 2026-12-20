@@ -14,8 +14,6 @@ defineProps<{
   signedIn: boolean
   tokenOnly: boolean
   status: LinkStatus | null
-  state: string
-  dotClass: string
   verified: boolean
   verifyPending: boolean
   copiedFingerprint: boolean
@@ -43,15 +41,8 @@ const copyFingerprint = (): void => emit('copy-fingerprint')
     <RecoveryCodeCard v-if="recovery" :code="recovery.code" @confirm="(last4) => emit('confirm-recovery', last4)" />
     <div class="card">
       <template v-if="signedIn">
-        <!-- First row, because "can this machine reach the others" is the
-             first thing anybody opens this window to find out. The address
-             answers "which account", which is the second question. -->
-        <div class="kv">
-          <span>{{ t('settings.p2p.status-label') }}</span>
-          <span>
-            <span class="dot" :class="dotClass"></span>{{ t('settings.p2p.state-' + state) }}
-          </span>
-        </div>
+        <!-- No link-state row: the overview's network card and the sidebar
+             both say it, on every page. -->
         <div class="kv">
           <span>{{ t('settings.p2p.account.email') }}</span>
           <span>

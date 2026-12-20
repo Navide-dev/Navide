@@ -30,7 +30,7 @@ function fakeCode(): string {
 function mountPage(over: Record<string, unknown> = {}) {
   wrapper = mount(AccountSecurity, {
     props: {
-      signedIn: true, tokenOnly: false, status: STATUS, state: 'connected', dotClass: 'ok',
+      signedIn: true, tokenOnly: false, status: STATUS,
       verified: true, verifyPending: false, copiedFingerprint: false,
       logNotices: [], logByDevice: [], recovery: null,
       ...over,
@@ -55,10 +55,11 @@ describe('the account and security page', () => {
     expect(wrapper!.emitted('confirm-recovery')).toEqual([[fakeCode().slice(-4)]])
   })
 
-  it('keeps the account card: status, address, name, device and fingerprint', async () => {
+  it('keeps the account card: address, name, device and fingerprint', async () => {
     mountPage()
     const text = wrapper!.text()
-    expect(text).toContain(t('settings.p2p.state-connected'))
+    // The link state is on the overview and in the sidebar, not repeated here.
+    expect(text).not.toContain(t('settings.p2p.status-label'))
     expect(text).toContain('neil@example.com')
     expect(text).toContain('Neil')
     expect(text).toContain('dev-1')

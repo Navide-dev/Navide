@@ -1304,14 +1304,15 @@ describe('the UX pass over the connection surface', () => {
     expect(MODAL).toMatch(/\.dev-undo:hover \{[^}]*--danger-fg/)
   })
 
-  it('shows the connection as the first thing in the account card', () => {
+  it('shows the connection before anything else, on every page', () => {
     // "Can this machine reach the others" is what people open this for; which
-    // account it is, is the second question.
-    const card = MODAL.slice(MODAL.indexOf('<template v-if="signedIn">'))
-    const first = card.indexOf('settings.p2p.status-label')
-    const email = card.indexOf('settings.p2p.account.email')
-    expect(first).toBeGreaterThan(-1)
-    expect(first).toBeLessThan(email)
+    // account it is, is the second question. In the two-column window the
+    // answer is in the sidebar, beside every page, and leads the overview's
+    // network card — so the account page no longer repeats it as a row.
+    const sidebar = accountFile('cloud/account/AccountSidebar.vue')
+    expect(sidebar.indexOf('data-link-state')).toBeLessThan(sidebar.indexOf('data-nav'))
+    expect(accountFile('cloud/account/AccountOverview.vue')).toContain("t('settings.p2p.state-' + state)")
+    expect(accountFile('cloud/account/AccountSecurity.vue')).not.toContain('settings.p2p.status-label')
   })
 
   it('says when it will try again, not just that it failed', () => {
