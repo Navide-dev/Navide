@@ -1068,10 +1068,17 @@ def test_every_notice_kind_has_a_branch_in_the_account_modal():
     seen this device", which is not merely unhelpful but false, and false in the
     reassuring direction.
     """
-    modal = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "src" / "renderer" / "src" / "components" / "AccountModal.vue"
-    ).read_text(encoding="utf-8")
+    # The union is in types.ts and the branches on the overview page, both
+    # split out of AccountModal.vue; read the three together.
+    components = pathlib.Path(__file__).resolve().parents[2] / "src" / "renderer" / "src" / "components"
+    modal = "\n".join(
+        (components / name).read_text(encoding="utf-8")
+        for name in (
+            "AccountModal.vue",
+            "cloud/account/types.ts",
+            "cloud/account/AccountOverview.vue",
+        )
+    )
     missing = [k for k in sorted(trust_store.ALL_NOTICE_KINDS) if f"'{k}'" not in modal]
     assert not missing, f"AccountModal has no branch for: {missing}"
     # And the fallthrough must not be one of the real branches wearing a

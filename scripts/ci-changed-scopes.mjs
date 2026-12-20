@@ -24,6 +24,8 @@ export const FRONTEND_SHARED = [
   'src/renderer/src/components/AccountModal.vue',
   'src/renderer/src/components/CliAgentsHelp.vue',
   'src/renderer/src/components/__tests__/fixtures/webhook-marker-injection.json',
+  'src/renderer/src/components/cloud/account/AccountOverview.vue',
+  'src/renderer/src/components/cloud/account/types.ts',
   'src/renderer/src/composables/useArenaPrefs.ts',
   'src/renderer/src/composables/useResourceLimits.ts',
   'src/renderer/src/i18n/locales/de-DE.json',

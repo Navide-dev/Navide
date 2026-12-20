@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+// The account page: the recovery code first when there is one, then the
+// account card and the command log.
+import { afterEach, describe, expect, it } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+
+import { i18n } from '@navide/plugin-ui/foundation'
+import AccountSecurity from '../AccountSecurity.vue'
+import type { LinkStatus } from '../types'
+
+const t = i18n.global.t
+let wrapper: VueWrapper | undefined
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = undefined
+})
+
+const STATUS: LinkStatus = {
+  state: 'connected', serverUrl: 'https://cloud.example', hasToken: true, detail: '',
+  deviceId: 'dev-1', accountEmail: 'neil@example.com', displayName: 'Neil', emailVerified: true,
+  selfFingerprint: 'abcd1234',
+}
+
+function fakeCode(): string {
+  let out = ''
+  for (let i = 0; i < 24; i++) out += 'CDEFGHJKMNPQRSTUVWXYZ'[(i * 5) % 21]
+  return out
+}
+
+function mountPage(over: Record<string, unknown> = {}) {
+  wrapper = mount(AccountSecurity, {
+    props: {
+      signedIn: true, tokenOnly: false, status: STATUS, state: 'connected', dotClass: 'ok',
+      verified: true, verifyPending: false, copiedFingerprint: false,
+      logNotices: [], logByDevice: [], recovery: null,
+      ...over,
+    },
+    global: { plugins: [i18n] },
+  })
+  return wrapper
+}
+
+describe('the account and security page', () => {
+  it('has no recovery card when there is no code', () => {
+    mountPage()
+    expect(wrapper!.find('[data-recovery]').exists()).toBe(false)
+  })
+
+  it('puts a new recovery code first, and passes its confirmation up', async () => {
+    mountPage({ recovery: { code: fakeCode() } })
+    const html = wrapper!.html()
+    expect(html.indexOf('data-recovery')).toBeLessThan(html.indexOf('class="card"'))
+    await wrapper!.find('#rc-last4').setValue(fakeCode().slice(-4))
+    await wrapper!.find('[data-act="confirm"]').trigger('click')
+    expect(wrapper!.emitted('confirm-recovery')).toEqual([[fakeCode().slice(-4)]])
+  })
+
+  it('keeps the account card: status, address, name, device and fingerprint', async () => {
+    mountPage()
+    const text = wrapper!.text()
+    expect(text).toContain(t('settings.p2p.state-connected'))
+    expect(text).toContain('neil@example.com')
+    expect(text).toContain('Neil')
+    expect(text).toContain('dev-1')
+    await wrapper!.find('.fp-copy').trigger('click')
+    expect(wrapper!.emitted('copy-fingerprint')).toHaveLength(1)
+  })
+
+  it('shows the command log only when there is one', () => {
+    mountPage()
+    expect(wrapper!.find('.ident').exists()).toBe(false)
+    wrapper!.unmount()
+    mountPage({
+      logNotices: [{ key: 'n1', kind: 'remote-command', deviceId: 'dev-2', at: 1, deviceName: 'M4' }],
+      logByDevice: [{ key: 'dev-2', label: 'M4', count: 1 }],
+    })
+    expect(wrapper!.find('.ident').exists()).toBe(true)
+  })
+})
