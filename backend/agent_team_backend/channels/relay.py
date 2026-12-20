@@ -708,6 +708,37 @@ def screen_approval(pane_id: str, prompt: str, workspace: str, *, record: bool =
     )
 
 
+def screen_request(request: RelayRequest, workspace: str, *, record: bool = True, direct: bool = False,
+                   typed: str = "") -> Any:
+    """``screen_approval`` on ``request`` as the chat relay screens an answer to it:
+    the box plus ``typed``, as "relay_dm" for the user's own private chat
+    (``direct``), else "relay"."""
+    return screen_approval(request.pane_id, screened_text(request, typed), workspace,
+                           record=record, source="relay_dm" if direct else "relay")
+
+
+def decide_answer(request: RelayRequest, choice: str, typed: str, *, direct: bool,
+                  plugin_blocked: bool, vetoes: Callable[[str], bool]) -> tuple[dict[str, Any] | None, str]:
+    """The chat relay's verdict on one answer: (the ``ui.pane.sendKeys`` payload, "")
+    when it may be pressed, else (None, why): "permanent" (a "don't ask again" row,
+    which only the user's own private-chat answer, ``direct``, may press),
+    "invalid" (it does not fit the request), "plugin" (a plugin chat never
+    approves) or "guard" (``vetoes(typed)``: Navide Guard refuses the approval)."""
+    if refuses_permanent(request, choice, permanent_ok=direct):
+        return None, "permanent"
+    payload = answer_payload(request, choice, typed)
+    if payload is not None and presses_permanent(request, choice):
+        payload = {**payload, "permanent": True}
+    if payload is None:
+        return None, "invalid"
+    if not is_deny(request, payload) and plugin_blocked:
+        return None, "plugin"
+    # The text typed into a free-text row goes into the pane too: Guard screens it with the box.
+    if not is_deny(request, payload) and vetoes(str(payload.get("text") or "")):
+        return None, "guard"
+    return payload, ""
+
+
 def screened_text(request: RelayRequest, typed: str = "") -> str:
     """What Guard screens: the whole box, plus the prompt's lines if the box
     somehow lacks them, so the check never sees less than before, plus

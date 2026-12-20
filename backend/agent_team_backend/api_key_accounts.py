@@ -843,7 +843,7 @@ def _helper_script(vault: Any, profile_id: str) -> str:
     name = SECRET_NAME_PREFIX + profile_id
     if _is_windows(vault):
         return _windows_helper_script(vault, name)
-    if vault._is_macos:
+    if vault._app_secrets_in_keychain:
         read = (
             f"/usr/bin/security find-generic-password -a {shlex.quote(getpass.getuser())} "
             f"-s {shlex.quote(vault.app_secret_service(name))} -w"

@@ -1,0 +1,1268 @@
+{
+  "type": "mobile.settings.catalog",
+  "reqId": "",
+  "deviceId": "mock-desktop",
+  "rev": 42,
+  "sections": [
+    {
+      "id": "general",
+      "label": "General",
+      "groups": [
+        {
+          "id": "general-behavior",
+          "label": "Behavior",
+          "items": [
+            {
+              "id": "quota_failover.policy",
+              "label": "When the quota runs out",
+              "type": "enum",
+              "value": "notify",
+              "writable": true,
+              "tier": "b",
+              "options": [
+                {
+                  "value": "off",
+                  "label": "Do nothing"
+                },
+                {
+                  "value": "notify",
+                  "label": "Notify me"
+                },
+                {
+                  "value": "auto",
+                  "label": "Switch account"
+                }
+              ]
+            },
+            {
+              "id": "agentTeam.loopFailoverResume",
+              "label": "Continue right after a loop switches account",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.quotaResetResume",
+              "label": "Continue when the quota is back",
+              "help": "Panes that stopped on the quota pick up where they left off.",
+              "type": "bool",
+              "value": false,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.accounts.followSwitch",
+              "label": "Pinned panes follow a Claude account switch",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.paneRescue.auto",
+              "label": "Bring stopped panes back automatically",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.autoResumeOnReconnect",
+              "label": "Resume sessions after the background service restarts",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.resumeInterruptedOnLaunch",
+              "label": "Resume working panes after restarting Navide",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.usageBadge.enabled",
+              "label": "Show quota badge",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "a"
+            },
+            {
+              "id": "agentTeam.usageBadge.refreshSec",
+              "label": "Quota refresh interval",
+              "type": "int",
+              "value": 300,
+              "writable": true,
+              "tier": "a",
+              "min": 60,
+              "max": 3600,
+              "unit": "seconds"
+            }
+          ]
+        },
+        {
+          "id": "resource-limits",
+          "label": "Resources",
+          "items": [
+            {
+              "id": "resources.reclaimNow",
+              "label": "Reclaim now",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "b",
+              "actionId": "resources.reclaimNow",
+              "confirmText": "Close idle panes now?",
+              "help": "3 can be reclaimed"
+            },
+            {
+              "id": "agentTeam.resources.autoReclaimIdlePanes",
+              "label": "Reclaim idle panes",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.idleReclaimMinutes",
+              "label": "Reclaim after",
+              "type": "int",
+              "value": 30,
+              "writable": true,
+              "tier": "b",
+              "min": 5,
+              "max": 1440,
+              "unit": "minutes"
+            },
+            {
+              "id": "agentTeam.resources.autoReclaim",
+              "label": "Reclaim when memory is short",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "agentTeam.resources.maxLiveClis",
+              "label": "Live CLI cap",
+              "type": "limit",
+              "value": "auto",
+              "writable": true,
+              "tier": "b",
+              "min": 1,
+              "max": 64,
+              "words": [
+                {
+                  "value": "auto",
+                  "label": "Auto"
+                },
+                {
+                  "value": "off",
+                  "label": "No limit"
+                }
+              ]
+            },
+            {
+              "id": "agentTeam.resources.alerts",
+              "label": "Alert when resources are critical",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "a"
+            }
+          ]
+        },
+        {
+          "id": "scheduler",
+          "label": "Scheduler",
+          "items": [
+            {
+              "id": "scheduler.settings.maxConcurrentRuns",
+              "label": "Runs at the same time",
+              "type": "int",
+              "value": 4,
+              "writable": true,
+              "tier": "b",
+              "min": 1,
+              "max": 32
+            },
+            {
+              "id": "scheduler.settings.runTimeoutMinutes",
+              "label": "Stop a run after",
+              "type": "int",
+              "value": 60,
+              "writable": true,
+              "tier": "b",
+              "min": 1,
+              "max": 1440,
+              "unit": "minutes"
+            }
+          ]
+        },
+        {
+          "id": "message-log",
+          "label": "Message log",
+          "items": [
+            {
+              "id": "agent_message_log.retention_days",
+              "label": "Keep messages for",
+              "type": "int",
+              "value": 30,
+              "writable": true,
+              "tier": "b",
+              "min": 1,
+              "max": 365,
+              "unit": "days"
+            }
+          ]
+        },
+        {
+          "id": "pipelines",
+          "label": "Pipelines",
+          "items": [
+            {
+              "id": "pipeline.limits.maxSteps",
+              "label": "Steps per pipeline",
+              "type": "int",
+              "value": 50,
+              "writable": true,
+              "tier": "b",
+              "min": 1,
+              "max": 500
+            },
+            {
+              "id": "pipeline.limits.maxOutputMb",
+              "label": "Output per run",
+              "type": "int",
+              "value": null,
+              "writable": true,
+              "tier": "b",
+              "min": 1,
+              "max": 1024,
+              "unit": "MB",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "statusBadges",
+      "label": "Status badges",
+      "groups": [
+        {
+          "id": "status-badges",
+          "label": "Status badges",
+          "items": [
+            {
+              "id": "statusBadges",
+              "label": "Statuses",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "rows": [
+                {
+                  "rowId": "working",
+                  "label": "Working",
+                  "values": {
+                    "name": "Working",
+                    "color": "green"
+                  },
+                  "actions": [
+                    {
+                      "actionId": "statusBadges.reset",
+                      "label": "Reset"
+                    }
+                  ]
+                },
+                {
+                  "rowId": "waiting",
+                  "label": "Waiting",
+                  "values": {
+                    "name": "Waiting",
+                    "color": "amber"
+                  },
+                  "actions": [
+                    {
+                      "actionId": "statusBadges.reset",
+                      "label": "Reset"
+                    }
+                  ]
+                },
+                {
+                  "rowId": "blocked",
+                  "label": "Blocked",
+                  "values": {
+                    "name": "Blocked",
+                    "color": "red"
+                  },
+                  "actions": [
+                    {
+                      "actionId": "statusBadges.reset",
+                      "label": "Reset"
+                    }
+                  ]
+                }
+              ],
+              "reorder": false,
+              "fields": [
+                {
+                  "id": "name",
+                  "label": "Name",
+                  "type": "text",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "maxLength": 24
+                },
+                {
+                  "id": "color",
+                  "label": "Color",
+                  "type": "color",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "options": [
+                    {
+                      "value": "green",
+                      "label": "Green",
+                      "hex": "#22c55e"
+                    },
+                    {
+                      "value": "blue",
+                      "label": "Blue",
+                      "hex": "#3b82f6"
+                    },
+                    {
+                      "value": "amber",
+                      "label": "Amber",
+                      "hex": "#f59e0b"
+                    },
+                    {
+                      "value": "red",
+                      "label": "Red",
+                      "hex": "#ef4444"
+                    },
+                    {
+                      "value": "gray",
+                      "label": "Gray",
+                      "hex": "#9ca3af"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "statusBadges.resetAll",
+              "label": "Reset all",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "actionId": "statusBadges.resetAll",
+              "confirmText": "Reset every status name and color?"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "appLock",
+      "label": "App Lock",
+      "groups": [
+        {
+          "id": "app-lock",
+          "label": "App Lock",
+          "items": [
+            {
+              "id": "appLock.lockNow",
+              "label": "Lock now",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "actionId": "appLock.lockNow"
+            },
+            {
+              "id": "appLock.enabled",
+              "label": "App Lock",
+              "type": "state",
+              "value": "On",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "appLock.autoLock",
+              "label": "Auto-lock",
+              "type": "state",
+              "value": "After 15 minutes",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "accounts",
+      "label": "Accounts",
+      "groups": [
+        {
+          "id": "cli-accounts",
+          "label": "CLI accounts",
+          "items": [
+            {
+              "id": "cli_profiles",
+              "label": "Accounts",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "rows": [
+                {
+                  "rowId": "r1",
+                  "label": "Personal",
+                  "detail": "Claude · default",
+                  "values": {
+                    "label": "Personal",
+                    "paneDefault": true
+                  },
+                  "actions": [
+                    {
+                      "actionId": "usage.refresh",
+                      "label": "Re-detect quota"
+                    },
+                    {
+                      "actionId": "cli_profiles.set_default",
+                      "label": "Switch to this account"
+                    },
+                    {
+                      "actionId": "cli_profiles.delete",
+                      "label": "Delete",
+                      "confirmText": "Delete this account from Navide?"
+                    }
+                  ]
+                },
+                {
+                  "rowId": "r2",
+                  "label": "Work",
+                  "detail": "Claude",
+                  "values": {
+                    "label": "Work",
+                    "paneDefault": false
+                  },
+                  "actions": [
+                    {
+                      "actionId": "usage.refresh",
+                      "label": "Re-detect quota"
+                    },
+                    {
+                      "actionId": "cli_profiles.set_default",
+                      "label": "Switch to this account"
+                    },
+                    {
+                      "actionId": "cli_profiles.delete",
+                      "label": "Delete",
+                      "confirmText": "Delete this account from Navide?"
+                    }
+                  ]
+                },
+                {
+                  "rowId": "r3",
+                  "label": "Codex",
+                  "detail": "Codex · default",
+                  "values": {
+                    "label": "Codex",
+                    "paneDefault": true
+                  },
+                  "actions": [
+                    {
+                      "actionId": "usage.refresh",
+                      "label": "Re-detect quota"
+                    },
+                    {
+                      "actionId": "cli_profiles.delete",
+                      "label": "Delete",
+                      "confirmText": "Delete this account from Navide?"
+                    }
+                  ]
+                }
+              ],
+              "reorder": true,
+              "fields": [
+                {
+                  "id": "label",
+                  "label": "Name",
+                  "type": "text",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "maxLength": 40
+                },
+                {
+                  "id": "paneDefault",
+                  "label": "New panes use this account",
+                  "type": "bool",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cliAgents",
+      "label": "CLI agents",
+      "groups": [
+        {
+          "id": "cli-agents",
+          "label": "CLI agents",
+          "items": [
+            {
+              "id": "agentTeam.cliAgents",
+              "label": "CLIs",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "rows": [
+                {
+                  "rowId": "claude",
+                  "label": "Claude Code",
+                  "values": {
+                    "shown": true,
+                    "model": "default",
+                    "effort": "high",
+                    "push": true
+                  },
+                  "actions": []
+                },
+                {
+                  "rowId": "codex",
+                  "label": "Codex",
+                  "values": {
+                    "shown": true,
+                    "model": "default",
+                    "effort": "medium",
+                    "push": true
+                  },
+                  "actions": []
+                },
+                {
+                  "rowId": "gemini",
+                  "label": "Gemini CLI",
+                  "values": {
+                    "shown": false,
+                    "model": "default",
+                    "effort": "medium",
+                    "push": false
+                  },
+                  "actions": []
+                }
+              ],
+              "reorder": true,
+              "fields": [
+                {
+                  "id": "shown",
+                  "label": "Show in menu",
+                  "type": "bool",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a"
+                },
+                {
+                  "id": "model",
+                  "label": "Default model",
+                  "type": "enum",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "options": [
+                    {
+                      "value": "default",
+                      "label": "Default"
+                    },
+                    {
+                      "value": "fast",
+                      "label": "Fast"
+                    },
+                    {
+                      "value": "strong",
+                      "label": "Strongest"
+                    }
+                  ]
+                },
+                {
+                  "id": "effort",
+                  "label": "Effort",
+                  "type": "enum",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "options": [
+                    {
+                      "value": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "value": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "value": "high",
+                      "label": "High"
+                    }
+                  ]
+                },
+                {
+                  "id": "push",
+                  "label": "Push channels",
+                  "type": "bool",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a"
+                }
+              ]
+            },
+            {
+              "id": "agentTeam.cliAgents.projectMenus",
+              "label": "CLI menu",
+              "type": "state",
+              "value": "1 project has its own setting",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "label": "Agents",
+      "groups": [
+        {
+          "id": "agent-identities",
+          "label": "Names and colors",
+          "items": [
+            {
+              "id": "agentIdentities",
+              "label": "Agents",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "rows": [
+                {
+                  "rowId": "lead",
+                  "label": "Lead",
+                  "values": {
+                    "name": "Lead",
+                    "color": "blue"
+                  },
+                  "actions": []
+                },
+                {
+                  "rowId": "reviewer",
+                  "label": "Reviewer",
+                  "values": {
+                    "name": "Reviewer",
+                    "color": "gray"
+                  },
+                  "actions": []
+                }
+              ],
+              "reorder": false,
+              "fields": [
+                {
+                  "id": "name",
+                  "label": "Name",
+                  "type": "text",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "maxLength": 32
+                },
+                {
+                  "id": "color",
+                  "label": "Color",
+                  "type": "color",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "options": [
+                    {
+                      "value": "green",
+                      "label": "Green",
+                      "hex": "#22c55e"
+                    },
+                    {
+                      "value": "blue",
+                      "label": "Blue",
+                      "hex": "#3b82f6"
+                    },
+                    {
+                      "value": "amber",
+                      "label": "Amber",
+                      "hex": "#f59e0b"
+                    },
+                    {
+                      "value": "red",
+                      "label": "Red",
+                      "hex": "#ef4444"
+                    },
+                    {
+                      "value": "gray",
+                      "label": "Gray",
+                      "hex": "#9ca3af"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "taskRouting",
+      "label": "Task routing",
+      "groups": [
+        {
+          "id": "task-routing",
+          "label": "Categories",
+          "items": [
+            {
+              "id": "task_routing.coding",
+              "label": "Coding",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "b",
+              "rows": [
+                {
+                  "rowId": "c1",
+                  "label": "Claude Code · Work",
+                  "detail": "1st choice",
+                  "values": {
+                    "model": "default",
+                    "effort": "high"
+                  },
+                  "actions": []
+                },
+                {
+                  "rowId": "c2",
+                  "label": "Codex · Codex",
+                  "detail": "2nd choice",
+                  "values": {
+                    "model": "default",
+                    "effort": "medium"
+                  },
+                  "actions": []
+                }
+              ],
+              "reorder": true,
+              "fields": [
+                {
+                  "id": "model",
+                  "label": "Model",
+                  "type": "enum",
+                  "value": null,
+                  "writable": true,
+                  "tier": "b",
+                  "options": [
+                    {
+                      "value": "default",
+                      "label": "Default"
+                    },
+                    {
+                      "value": "fast",
+                      "label": "Fast"
+                    },
+                    {
+                      "value": "strong",
+                      "label": "Strongest"
+                    }
+                  ]
+                },
+                {
+                  "id": "effort",
+                  "label": "Effort",
+                  "type": "enum",
+                  "value": null,
+                  "writable": true,
+                  "tier": "b",
+                  "options": [
+                    {
+                      "value": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "value": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "value": "high",
+                      "label": "High"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "label": "Guard",
+      "groups": [
+        {
+          "id": "guard",
+          "label": "Guard",
+          "items": [
+            {
+              "id": "guard.enabled",
+              "label": "Guard",
+              "type": "state",
+              "value": "On",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "guard.rules",
+              "label": "Rules",
+              "type": "state",
+              "value": "12 rules",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "guard.terminalProtection",
+              "label": "Terminal command protection",
+              "type": "state",
+              "value": "On",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "guard.skipPermissionPrompts",
+              "label": "Skip permission prompts",
+              "type": "state",
+              "value": "Off",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "guard.externalMcp",
+              "label": "External MCP",
+              "type": "state",
+              "value": "Off",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "guard.browserControl",
+              "label": "Browser control",
+              "type": "state",
+              "value": "On",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "webhooks",
+      "label": "Webhooks",
+      "groups": [
+        {
+          "id": "webhook-triggers",
+          "label": "Triggers",
+          "items": [
+            {
+              "id": "webhook.trigger.deploy-done",
+              "label": "Deploy finished",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "webhook.trigger.nightly-report",
+              "label": "Nightly report",
+              "type": "bool",
+              "value": false,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "webhook.acceptOutside",
+              "label": "Accept outside calls",
+              "type": "state",
+              "value": "Off",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "webhook.unattended",
+              "label": "Unattended mode",
+              "type": "state",
+              "value": "Off",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "channels",
+      "label": "Chat channels",
+      "groups": [
+        {
+          "id": "channels-connection",
+          "label": "Connection",
+          "items": [
+            {
+              "id": "channels.global_enabled",
+              "label": "Connect chat channels",
+              "type": "bool",
+              "value": true,
+              "writable": true,
+              "tier": "b"
+            },
+            {
+              "id": "channels.chat_rate_max",
+              "label": "Messages per minute",
+              "type": "int",
+              "value": 20,
+              "writable": true,
+              "tier": "b",
+              "min": 1,
+              "max": 120
+            },
+            {
+              "id": "channels.allowList",
+              "label": "Allowed chats",
+              "type": "state",
+              "value": "3 chats",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "channels.pairing",
+              "label": "Pairing",
+              "type": "state",
+              "value": "Off",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        },
+        {
+          "id": "channels-bots",
+          "label": "Bots",
+          "items": [
+            {
+              "id": "channels.bots",
+              "label": "Bots",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "rows": [
+                {
+                  "rowId": "tg1",
+                  "label": "Team bot",
+                  "detail": "Telegram",
+                  "values": {
+                    "enabled": true,
+                    "label": "Team bot"
+                  },
+                  "actions": [
+                    {
+                      "actionId": "channels.remove",
+                      "label": "Remove",
+                      "confirmText": "Remove this bot?"
+                    }
+                  ]
+                }
+              ],
+              "reorder": false,
+              "fields": [
+                {
+                  "id": "enabled",
+                  "label": "On",
+                  "type": "bool",
+                  "value": null,
+                  "writable": true,
+                  "tier": "b"
+                },
+                {
+                  "id": "label",
+                  "label": "Name",
+                  "type": "text",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "maxLength": 40
+                }
+              ]
+            },
+            {
+              "id": "channels.bindings",
+              "label": "Bindings",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "rows": [
+                {
+                  "rowId": "b1",
+                  "label": "Team bot → Lead",
+                  "values": {
+                    "mirror": "replies"
+                  },
+                  "actions": [
+                    {
+                      "actionId": "channels.unbind",
+                      "label": "Unbind",
+                      "confirmText": "Unbind this chat?"
+                    }
+                  ]
+                }
+              ],
+              "reorder": false,
+              "fields": [
+                {
+                  "id": "mirror",
+                  "label": "Mirror",
+                  "type": "enum",
+                  "value": null,
+                  "writable": true,
+                  "tier": "a",
+                  "options": [
+                    {
+                      "value": "off",
+                      "label": "Off"
+                    },
+                    {
+                      "value": "replies",
+                      "label": "Replies"
+                    },
+                    {
+                      "value": "all",
+                      "label": "Everything"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "credentials",
+      "label": "Credentials",
+      "groups": [
+        {
+          "id": "credentials",
+          "label": "Credentials",
+          "items": [
+            {
+              "id": "credentials.count",
+              "label": "Stored keys",
+              "type": "state",
+              "value": "4 keys",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cross-device",
+      "label": "Navide Cloud",
+      "groups": [
+        {
+          "id": "cloud-sync",
+          "label": "Sync",
+          "items": [
+            {
+              "id": "sync.now",
+              "label": "Sync now",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "actionId": "sync.now"
+            },
+            {
+              "id": "sync.connection",
+              "label": "Connection",
+              "type": "state",
+              "value": "Connected",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "sync.scope",
+              "label": "Sync scope",
+              "type": "state",
+              "value": "Settings and plans",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "sync.trustedDevices",
+              "label": "Trusted devices",
+              "type": "state",
+              "value": "2 devices",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        },
+        {
+          "id": "share-links",
+          "label": "Share links",
+          "items": [
+            {
+              "id": "share.links",
+              "label": "Share links",
+              "type": "list",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "rows": [
+                {
+                  "rowId": "s1",
+                  "label": "Release plan",
+                  "detail": "Expires in 6 days",
+                  "values": {},
+                  "actions": [
+                    {
+                      "actionId": "share.revoke",
+                      "label": "Revoke",
+                      "confirmText": "Revoke this link?"
+                    }
+                  ]
+                }
+              ],
+              "reorder": false,
+              "fields": []
+            },
+            {
+              "id": "share.create",
+              "label": "Create share link",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "b",
+              "actionId": "share.create",
+              "choices": [
+                {
+                  "value": "plan:release-0-2-57",
+                  "label": "Release plan",
+                  "kind": "plan",
+                  "modifiedAt": 1797220800000
+                },
+                {
+                  "value": "plan:mobile-settings",
+                  "label": "Mobile settings",
+                  "kind": "plan",
+                  "modifiedAt": 1797134400000
+                },
+                {
+                  "value": "report:e2e-pairing",
+                  "label": "Pairing test report",
+                  "kind": "report",
+                  "modifiedAt": 1797048000000
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "extensions",
+      "label": "Navide plugins",
+      "groups": [
+        {
+          "id": "plugin-permissions",
+          "label": "Permissions",
+          "items": [
+            {
+              "id": "plugins.permissions",
+              "label": "Plugin permissions",
+              "type": "state",
+              "value": "5 plugins",
+              "writable": false,
+              "tier": "c"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "updates",
+      "label": "Updates",
+      "groups": [
+        {
+          "id": "updates",
+          "label": "Updates",
+          "items": [
+            {
+              "id": "updates.version",
+              "label": "Version",
+              "type": "state",
+              "value": "0.2.57",
+              "writable": false,
+              "tier": "c"
+            },
+            {
+              "id": "updates.check",
+              "label": "Check for updates",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "actionId": "updates.check"
+            },
+            {
+              "id": "updates.download",
+              "label": "Download",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "a",
+              "actionId": "updates.download"
+            },
+            {
+              "id": "updates.install",
+              "label": "Install and restart",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "b",
+              "actionId": "updates.install",
+              "confirmText": "Restart Navide to install the update?"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -79,7 +79,8 @@ def test_unsubscribe_stops_the_listener() -> None:
 
 
 def test_reclaim_idle_without_r2_is_unavailable_and_then_delegates() -> None:
-    assert asyncio.run(rm.reclaim_idle("chat")) == {"ok": False, "reclaimed": [], "error": "unavailable"}
+    assert asyncio.run(rm.reclaim_idle("chat")) == {"ok": False, "reclaimed": 0, "names": [], "skipped": [],
+                                                     "error": "unavailable"}
 
     async def reclaim(source: str) -> dict[str, Any]:
         return {"ok": True, "reclaimed": [f"from-{source}"]}
@@ -340,11 +341,30 @@ def test_the_button_reclaims_only_when_pressed_and_says_what_happened() -> None:
 
     async def reclaim(source: str) -> dict[str, Any]:
         pressed.append(source)
-        return {"ok": True, "reclaimed": ["甲", "乙"]}
+        return {"ok": True, "reclaimed": 2, "names": ["甲", "乙"],
+                "skipped": [{"reason": "scheduled", "count": 1}, {"reason": "background", "count": 2}]}
 
     rm.set_reclaim_idle(reclaim)
     text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, msg))
     assert pressed == ["chat:telegram"] and "2" in text and "甲, 乙" in text and done
+    # Reclaim now's result: what was left, and why.
+    assert "略過 3 個：1 個被排程使用、2 個背景還有程式在跑" in text
+
+
+def test_the_chat_button_says_why_nothing_was_reclaimed() -> None:
+    from types import SimpleNamespace
+
+    from agent_team_backend.channels import manager as manager_mod
+
+    replies: list[str] = []
+    fake = _fake_manager([], replies)
+
+    async def reclaim(source: str) -> dict[str, Any]:
+        return {"ok": True, "reclaimed": 0, "names": [], "skipped": [{"reason": "changed", "count": 1}]}
+
+    rm.set_reclaim_idle(reclaim)
+    text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, SimpleNamespace(platform="telegram")))
+    assert text == "略過 1 個：1 個剛開始工作" and not done
 
 
 class _MenuAdapter:
@@ -383,7 +403,7 @@ def _counting(count: int) -> list[str]:
 
     async def reclaim(source: str) -> dict[str, Any]:
         pressed.append(source)
-        return {"ok": True, "reclaimed": ["甲"] * count}
+        return {"ok": True, "reclaimed": count, "names": ["甲"] * count, "skipped": []}
 
     async def count_now() -> dict[str, Any]:
         return {"ok": True, "count": count, "skipped": []}

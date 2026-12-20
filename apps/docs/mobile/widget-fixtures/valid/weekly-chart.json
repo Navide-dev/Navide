@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "id": "weekly-tokens",
+  "title": "Tokens this week",
+  "layouts": {
+    "medium": {
+      "type": "hstack",
+      "spacing": "m",
+      "children": [
+        {
+          "type": "vstack",
+          "align": "start",
+          "children": [
+            {
+              "type": "text",
+              "text": "Tokens",
+              "style": "caption",
+              "color": "secondary"
+            },
+            {
+              "type": "number",
+              "bind": "$.total",
+              "format": "compact",
+              "style": "title"
+            },
+            {
+              "type": "badge",
+              "bind": "$.trend",
+              "color": "success"
+            }
+          ]
+        },
+        {
+          "type": "chart",
+          "kind": "line",
+          "bind": "$.daily",
+          "min": 0,
+          "color": "accent"
+        },
+        {
+          "type": "chart",
+          "kind": "bar",
+          "values": [
+            3,
+            5,
+            2,
+            8,
+            6,
+            4,
+            7
+          ],
+          "color": "secondary"
+        }
+      ]
+    }
+  },
+  "data": {
+    "total": 1834000,
+    "trend": "+12%",
+    "daily": [
+      210000,
+      250000,
+      180000,
+      320000,
+      300000,
+      274000,
+      300000
+    ]
+  }
+}

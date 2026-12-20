@@ -1942,7 +1942,12 @@
    "agentTeam.resumeConcurrency": "Лимит одновременных возобновлений",
    "agentTeam.quotaResetResume": "Продолжать, когда квота вернётся",
    "agentTeam.paneRescue.auto": "Автоматически возвращать остановленные панели",
-   "channels.share_open_notify": "Уведомления об открытии ссылок"
+   "channels.share_open_notify": "Уведомления об открытии ссылок",
+   "quota_failover.policy": "Смена аккаунта при исчерпании квоты",
+   "agentTeam.loopFailoverResume": "Возобновлять Loop сразу после переключения при исчерпании квоты",
+   "agentTeam.accounts.followSwitch": "Переносить закреплённые панели при переключении аккаунтов Claude",
+   "agentTeam.autoResumeOnReconnect": "Возобновлять сеансы после перезапуска фоновой службы Navide",
+   "agentTeam.resources.liveCliCap": "Не больше CLI одновременно"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1964,6 +1969,11 @@
     "tab": "Активная вкладка",
     "all": "Все CLI",
     "auto": "Авто"
+   },
+   "quota_failover.policy": {
+    "off": "Выключено",
+    "notify": "Уведомлять",
+    "auto": "Переключать автоматически"
    }
   },
   "WORDS": {

@@ -471,6 +471,16 @@ def _default_security_runner(args: list[str], input_text: str | None = None) -> 
     return proc.returncode, out
 
 
+def _dev_web_secrets_dir() -> Path | None:
+    """Dev web mode's file vault directory, or None. dev_web_vault is excluded
+    from release builds, so there the import fails and nothing changes."""
+    try:
+        from . import dev_web_vault
+    except ImportError:
+        return None
+    return dev_web_vault.secrets_dir()
+
+
 #: Same shape for ``secret-tool`` (libsecret): argv after the program name,
 #: optional stdin, (returncode, stdout).
 SecretToolRunner = Callable[..., tuple[int, str]]
@@ -784,6 +794,7 @@ class CredentialVault:
         self._secret_service_failed = False
         self._trash = trash or _default_trash
         self._platform = platform or sys.platform
+        self._dev_web_secrets = _dev_web_secrets_dir()
         self._switch_locks: dict[str, asyncio.Lock] = {}
         self.stores = stores
         # ``CliProfilesStore.get_home_owner``: which slot's login lives in the
@@ -810,6 +821,12 @@ class CredentialVault:
     @property
     def _is_macos(self) -> bool:
         return self._platform == "darwin"
+
+    @property
+    def _app_secrets_in_keychain(self) -> bool:
+        """App secrets live in the Keychain on macOS, unless dev web mode's
+        file vault is on; files everywhere else."""
+        return self._is_macos and self._dev_web_secrets is None
 
     def slot_dir(self, agent_key: str, slot_id: str) -> Path:
         return self._root / agent_key / slot_id
@@ -1452,6 +1469,9 @@ class CredentialVault:
         it is read whenever the Keychain has no answer, and it is the whole
         story on a platform that has no Keychain.
         """
+        if self._dev_web_secrets is not None:
+            from . import dev_web_vault
+            return dev_web_vault.secret_path(self._dev_web_secrets, _filename_for(name))
         return self._root / (_APP_SECRET_DIRNAME + self._app_secret_suffix()) / _filename_for(name)
 
     def app_secret_service(self, name: str) -> str:
@@ -1481,7 +1501,7 @@ class CredentialVault:
         something somebody put there — never content this program authenticated.
         Reading it was the only thing giving it any authority.
         """
-        if self._is_macos:
+        if self._app_secrets_in_keychain:
             return self._keychain_read(self.app_secret_service(name), strict=True)
         return _read_private_text(self.app_secret_path(name))
 
@@ -1490,11 +1510,11 @@ class CredentialVault:
         multi-line payload, so a caller serialising JSON must keep it on one
         line."""
         if secret is None:
-            if self._is_macos:
+            if self._app_secrets_in_keychain:
                 self._keychain_delete(self.app_secret_service(name))
             self.app_secret_path(name).unlink(missing_ok=True)
             return
-        if self._is_macos:
+        if self._app_secrets_in_keychain:
             self._keychain_write(self.app_secret_service(name), secret)
             # A leftover file from a run on another platform would shadow the
             # Keychain item on the next read.

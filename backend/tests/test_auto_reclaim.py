@@ -48,6 +48,18 @@ class FakeWindows:
 
     window: Any = "w-any"
 
+    #: The "reclaim now" rule's panes (no idle minutes); None: the same rows.
+    now_rows: list[dict[str, Any]] | None = None
+    #: Panes a window turns down when asked to reclaim now (started working).
+    refuse_now: frozenset[str] = frozenset()
+
+    async def now_candidates(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in (self.rows if self.now_rows is None else self.now_rows)]
+
+    async def reclaim_now(self, window: Any, pane_ids: list[str]) -> list[str]:
+        self.reclaims.append((window, list(pane_ids), "now"))
+        return [f"name-{p}" for p in pane_ids if p not in self.refuse_now]
+
 
 class Clock:
     def __init__(self) -> None:
@@ -61,15 +73,19 @@ def row(pane_id: str, touched: float, window: str = "w1") -> dict[str, Any]:
     return {"paneId": pane_id, "name": f"name-{pane_id}", "lastTouchedAt": touched, "window": window}
 
 
-def make(rows, *, settings=None, live=0, scheduled=frozenset()):
+def make(rows, *, settings=None, live=0, scheduled=frozenset(), busy=frozenset()):
     clock = Clock()
 
     async def sched() -> set[str]:
         return set(scheduled)
 
+    async def live_work(pane_ids: list[str], windows: Any = None) -> set[str]:
+        return {p for p in pane_ids if p in busy}
+
     windows = FakeWindows(rows)
     r = ar.AutoReclaimer(
         windows, settings=lambda: settings or {}, live_count=lambda: live, scheduled=sched, clock=clock,
+        live_work=live_work,
     )
     return r, windows, clock
 
@@ -268,8 +284,47 @@ def test_the_reclaim_idle_button_takes_every_candidate_even_when_auto_is_off() -
     r, windows, _clock = make([row("a", 2), row("b", 1)], settings={ar.AUTO_RECLAIM_KEY: False})
     rm.set_reclaim_idle(r.reclaim_now)
     out = asyncio.run(rm.reclaim_idle("telegram"))
-    assert out == {"ok": True, "reclaimed": ["name-b", "name-a"]}
-    assert windows.reclaims[0][2] == "telegram"
+    assert out == {"ok": True, "reclaimed": 2, "names": ["name-a", "name-b"], "skipped": []}
+    assert windows.reclaims[0][2] == "now"
+
+
+# ── reclaim now ──────────────────────────────────────────────────────────────
+
+def test_reclaim_now_ignores_idle_minutes_and_skips_scheduled_and_busy_panes() -> None:
+    r, windows, _clock = make([], scheduled={"s"}, busy={"b"},
+                              settings={ar.IDLE_MINUTES_KEY: 120})
+    # Touched a moment ago: the window's "now" rule lists them all the same.
+    windows.now_rows = [row("a", 999), row("s", 999), row("b", 999), row("c", 999, window="w2")]
+    count = asyncio.run(r.count_now())
+    out = asyncio.run(r.reclaim_now("window"))
+    assert windows.asked == []  # never the idle-minutes question
+    assert count == {"ok": True, "count": 2, "skipped": [{"reason": "scheduled", "count": 1},
+                                                         {"reason": "background", "count": 1}]}
+    assert out["reclaimed"] == count["count"] == 2
+    assert sorted(out["names"]) == ["name-a", "name-c"]
+    assert sorted(reclaimed_ids(windows)) == ["a", "c"]
+    assert out["skipped"] == count["skipped"]
+
+
+def test_reclaim_now_says_which_panes_started_working_meanwhile() -> None:
+    r, windows, _clock = make([row("a", 1), row("b", 2)])
+    windows.refuse_now = frozenset({"b"})
+    out = asyncio.run(r.reclaim_now("phone"))
+    assert out == {"ok": True, "reclaimed": 1, "names": ["name-a"], "skipped": [{"reason": "changed", "count": 1}]}
+
+
+def test_reclaim_now_count_goes_through_the_monitor() -> None:
+    r, _windows, _clock = make([row("a", 1)], scheduled={"a"})
+    assert asyncio.run(rm.reclaim_now_count())["error"] == "unavailable"
+    rm.set_reclaim_now_count(r.count_now)
+    assert asyncio.run(rm.reclaim_now_count()) == {"ok": True, "count": 0,
+                                                    "skipped": [{"reason": "scheduled", "count": 1}]}
+
+
+def test_automatic_reclaim_still_asks_for_idle_minutes() -> None:
+    r, windows, clock = make([row("a", 1)], settings={ar.IDLE_MINUTES_KEY: 30}, live=99)
+    asyncio.run(r.tick())
+    assert windows.asked == [30] and windows.reclaims[0][2] != "now"
 
 
 def test_reclaimable_lists_what_the_last_look_found_minus_what_went() -> None:
@@ -339,7 +394,7 @@ def test_scheduled_panes_are_the_targets_of_enabled_jobs_only(tmp_path, monkeypa
 def test_the_reclaim_now_count_matches_what_the_button_would_take_and_reclaims_nothing() -> None:
     r, windows, _clock = make([row("a", 2), row("b", 1), row("c", 3)], scheduled={"c"})
     rm.set_reclaim_now_count(r.count_now)
-    assert asyncio.run(rm.reclaim_now_count()) == {"ok": True, "count": 2, "skipped": []}
+    assert asyncio.run(rm.reclaim_now_count()) == {"ok": True, "count": 2, "skipped": [{"reason": "scheduled", "count": 1}]}
     assert windows.reclaims == []
 
 
