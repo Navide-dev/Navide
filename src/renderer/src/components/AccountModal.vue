@@ -1535,7 +1535,7 @@ onUnmounted(() => {
 .acct-modal .muted-text { color: var(--text-secondary); }
 .acct-modal .dev-tag.ts-local { background: var(--accent-subtle); color: var(--accent-fg); }
 .acct-modal .dev-tag.ts-trusted { background: color-mix(in srgb, var(--success-fg) 12%, transparent); color: var(--success-fg); }
-.acct-modal .dev-tag.ts-pending { background: var(--bg-inset); color: var(--text-secondary); }
+.acct-modal .dev-tag.ts-pending { background: var(--bg-muted); color: var(--text-secondary); }
 .acct-modal .dev-tag.ts-blocked { color: var(--danger-fg); }
 .acct-modal .dev-tag.ts-revoked { color: var(--danger-fg); }
 /* Another organization's machine, on the pairing and knock cards. */

@@ -314,7 +314,7 @@ const localDeviceName = computed(() => {
           <b>{{ t('account.overview.needs-count', { count: needsYouCount }) }}</b>
           <span v-if="needsSummary" class="needs-first">{{ needsSummary }}</span>
         </span>
-        <button type="button" class="btn small" data-needs-open @click="needsOpen = true">
+        <button type="button" class="btn small ghost" data-needs-open @click="needsOpen = true">
           {{ t('settings.p2p.trust.review') }}
         </button>
       </div>
