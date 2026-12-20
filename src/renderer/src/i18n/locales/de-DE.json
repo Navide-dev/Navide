@@ -8257,6 +8257,7 @@
       "title": "Git-Konten",
       "encrypted-note": "Tokens werden mit dem Schlüsselbund Ihres Betriebssystems verschlüsselt und nur auf diesem Rechner gespeichert.",
       "unavailable": "Verschlüsselung ist auf diesem System nicht verfügbar, daher können keine Konten hinzugefügt werden. Das bedeutet meist, dass der Schlüsselbund des Betriebssystems nicht zugänglich ist.",
+      "weak-encryption": "Der System-Schlüsselbund ist gesperrt oder nicht verfügbar, daher werden Git-Tokens ohne starke Verschlüsselung gespeichert. Entsperren Sie den Schlüsselbund und starten Sie Navide neu.",
       "empty": "Noch keine Konten.",
       "new-account": "+ Neues Konto",
       "edit": "Bearbeiten",

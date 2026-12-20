@@ -8257,6 +8257,7 @@
       "title": "Contas do Git",
       "encrypted-note": "Os tokens são criptografados com o chaveiro do sistema e armazenados apenas nesta máquina.",
       "unavailable": "A criptografia não está disponível neste sistema, então não é possível adicionar contas. Isso normalmente significa que o chaveiro do sistema operacional não está acessível.",
+      "weak-encryption": "O chaveiro do sistema está bloqueado ou indisponível, então os tokens do Git são salvos sem criptografia forte. Desbloqueie o chaveiro e reinicie o Navide.",
       "empty": "Nenhuma conta ainda.",
       "new-account": "+ Nova conta",
       "edit": "Editar",

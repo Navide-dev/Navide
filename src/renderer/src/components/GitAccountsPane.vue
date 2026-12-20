@@ -9,7 +9,7 @@ const props = defineProps<{
   api: ReturnType<typeof useGitAccounts>
 }>()
 
-const { accounts, available, error } = props.api
+const { accounts, available, weakEncryption, error } = props.api
 
 // ── Add / edit form ─────────────────────────────────────────────────────────
 const editingId = ref<string | null>(null) // null = closed, '' = adding new
@@ -107,6 +107,7 @@ async function remove(id: string): Promise<void> {
 
       <!-- safeStorage unavailable -->
       <SettingsNotice v-if="!available" class="ga-unavailable" tone="warning" :message="$t('settings.accounts.unavailable')" />
+      <SettingsNotice v-else-if="weakEncryption" class="ga-weak" tone="warning" :message="$t('settings.accounts.weak-encryption')" />
 
       <!-- Error surface -->
       <SettingsNotice v-if="error" class="ga-error" tone="danger" role="alert" :message="error" />

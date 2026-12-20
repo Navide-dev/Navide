@@ -8257,6 +8257,7 @@
       "title": "Tài khoản Git",
       "encrypted-note": "Token được mã hóa bằng keychain của hệ điều hành và chỉ lưu trên máy này.",
       "unavailable": "Hệ thống này không hỗ trợ mã hóa, nên không thêm được tài khoản. Thường là do không truy cập được keychain của hệ điều hành.",
+      "weak-encryption": "Chuỗi khóa hệ thống đang bị khóa hoặc không dùng được, nên token Git được lưu mà không có mã hóa mạnh. Hãy mở khóa chuỗi khóa và khởi động lại Navide.",
       "empty": "Chưa có tài khoản nào.",
       "new-account": "+ Tài khoản mới",
       "edit": "Sửa",

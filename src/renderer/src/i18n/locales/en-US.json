@@ -8257,6 +8257,7 @@
       "title": "Git accounts",
       "encrypted-note": "Tokens are encrypted with your system keychain and stored only on this computer.",
       "unavailable": "Encryption is unavailable on this system, so accounts cannot be added. This usually means the OS keychain is not accessible.",
+      "weak-encryption": "The system keyring is locked or unavailable, so Git tokens are saved without strong encryption. Unlock the keyring and restart Navide.",
       "empty": "No accounts yet.",
       "new-account": "+ New Account",
       "edit": "Edit",
