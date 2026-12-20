@@ -3,12 +3,15 @@ package dev.navide.mobile
 import dev.navide.mobile.crypto.hex
 import dev.navide.mobile.crypto.sha256
 import dev.navide.mobile.crypto.toBase64Url
+import dev.navide.mobile.crypto.utf8
 import dev.navide.mobile.identity.PhoneKeys
+import dev.navide.mobile.identity.verify
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.WidgetKeyRecord
 import dev.navide.mobile.widgets.isKey32
 import dev.navide.mobile.widgets.isWireId
+import dev.navide.mobile.widgets.widgetGrantByMessage
 import dev.navide.mobile.widgets.widgetKeyGrantText
 import dev.navide.mobile.widgets.x25519Public
 import java.io.File
@@ -120,5 +123,26 @@ class WidgetKeyGrantFieldsTest {
         )
         assertEquals("27d1f2f6367ef39318e7bc9b26c1c4cc77a186c1740c23eec0b38a7a722a9b25", hex(sha256(text("Zm9vYmFyYmF6cXV4MTIzNA"))))
         assertEquals("f97220e396e3e674e2d6554524ce9376a10ba92b85d9eddcb8db806000a0a62d", hex(sha256(text("rotate:3"))))
+    }
+
+    @Test
+    fun theGrantByCertMatchesTheVectorTheComputerAndIosUse() {
+        // The shared test keys: pairing Ed25519 seed bytes 32..63, X25519 private bytes 64..95.
+        val signingKey = PhoneKeys(ByteArray(32) { (32 + it).toByte() }).publicKey
+        val xpub = toBase64Url(x25519Public(ByteArray(32) { (64 + it).toByte() }))
+        assertEquals("Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc", signingKey)
+        assertEquals("eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo", xpub)
+        val text = widgetGrantByMessage(1, "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35", signingKey, xpub)
+        assertEquals(
+            "6e61766964652f7769646765742d6772616e742d62792f76320a310a33663263386131652d356237642d346339612d38653231" +
+                "2d3064346236663961376333350a4b61793634554738797643794c6871553030304c787a5965556d304c5f684c496c355338" +
+                "6b794b576264630a65615978377434622d636d5045674d7333713351353642354f595f486872694d7945627369612d4670526f",
+            hex(text),
+        )
+        val accountSignPub = "Pg14omFfwrzic21j3bsZ9sgzSEf8epu3kGk03PhRn9k"
+        val sig = "Qnm64ENtBUuEKaCnrPJxu0-w3j47gslkcKmnq5AC5anzwAW3M4zBDJUFW5ekvA_StpCFp-JKRyLhihLQ8Ag9Bw"
+        assertTrue(verify(accountSignPub, text, sig))
+        // The same signature does not hold for the v1 text, which leaves xpub out.
+        assertFalse(verify(accountSignPub, utf8("navide/widget-grant-by/v1\n1\n3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35\n$signingKey"), sig))
     }
 }
