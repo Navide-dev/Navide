@@ -218,7 +218,7 @@ describe('a turn an API error ended', () => {
     vi.useFakeTimers()
     const pane = { id: 'p', usageLimitAt: null as number | null }
     const checkPaneUsageLimit = vi.fn()
-    const fns = appFunctions(['checkUsageLimitNow'], {
+    const fns = appFunctions(['checkUsageLimitNow', 'checkUsageLimitOnce'], {
       paneHealthWatchers: new Map([['p', { warmedUp: true }]]),
       panes: ref([pane]),
       paneRefs: { p: { cleanBuffer: 'limit menu' } },

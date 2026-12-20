@@ -7389,15 +7389,18 @@ const API_ERROR_TURN_ENDS = new Set(['api_error', 'hook:stop_failure'])
  *  than at the next health poll: until the flag is lit the pane reads as free,
  *  and a loop continue or a queued message would be typed into the menu. */
 function checkUsageLimitNow(paneId: string): void {
-  const check = (): void => {
-    const watcher = paneHealthWatchers.get(paneId)
-    const pane = panes.value.find((p) => p.id === paneId)
-    const ref = paneRefs[paneId]
-    if (!watcher?.warmedUp || !pane || !ref || pane.usageLimitAt != null) return
-    checkPaneUsageLimit(pane, ((ref.cleanBuffer as unknown as string) ?? ''), paneCleanBytes(paneId), watcher)
-  }
+  const check = (): void => checkUsageLimitOnce(paneId)
   check()
   window.setTimeout(check, USAGE_LIMIT_RECHECK_MS)
+}
+
+/** One limit check of the pane's unread output, off the health poll's clock. */
+function checkUsageLimitOnce(paneId: string): void {
+  const watcher = paneHealthWatchers.get(paneId)
+  const pane = panes.value.find((p) => p.id === paneId)
+  const ref = paneRefs[paneId]
+  if (!watcher?.warmedUp || !pane || !ref || pane.usageLimitAt != null) return
+  checkPaneUsageLimit(pane, ((ref.cleanBuffer as unknown as string) ?? ''), paneCleanBytes(paneId), watcher)
 }
 const USAGE_LIMIT_RECHECK_MS = 500
 
@@ -14268,6 +14271,13 @@ announcements.setUpdateSource(updateState)
 const failoverInterruptedPanes = new Map<string, string>()
 
 async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean; transactionId?: string }): Promise<PaneReadiness> {
+  // The limit flag is lit by the 5s health poll, and a switch can be asked
+  // for well inside one interval (12-20 drill: four panes ran out together,
+  // the backend asked 0.4s later, and the three the poll had not read yet
+  // were resumed without being told to carry on). Read the pane's unread
+  // output now, so the readiness below and the interrupted mark see the
+  // limit the pane is sitting at.
+  if (opts.needsResume) checkUsageLimitOnce(paneId)
   const readiness = await judgeQuotaPaneReadiness(paneId, opts)
   failoverInterruptedPanes.delete(paneId)
   const pane = panes.value.find((p) => p.id === paneId)

@@ -522,8 +522,11 @@ describe('App quota readiness on the limit menu', () => {
       agentSpecs: [{ agentKey: 'claude', resumeArgs: ['--resume'] }],
       paneCanRebuild: () => true,
       canResumeSession: async () => opts.onDisk ?? true,
+      paneHealthWatchers: new Map(),
+      checkPaneUsageLimit: vi.fn(),
+      paneCleanBytes: () => 0,
     }
-    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'forgetFailoverInterrupted'], scope)
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'forgetFailoverInterrupted', 'checkUsageLimitOnce'], scope)
     return {
       run: (tx = 'tx-1') => fns.quotaPaneReadiness('p1', { needsResume: true, transactionId: tx }),
       forget: (tx: string) => fns.forgetFailoverInterrupted(tx),
@@ -569,6 +572,62 @@ describe('App quota readiness on the limit menu', () => {
   it('the menu on screen without the limit flag is not enough', async () => {
     const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: null })
     expect(await r.run()).toEqual({ ready: false, reason: 'busy' })
+  })
+})
+
+// 12-20 drill (fix/failover-continue-race-0259): four panes ran out together
+// and the backend asked for readiness 0.4s later, inside one 5s health poll.
+// Only the pane the poll had already read was told to carry on after the
+// resume; the other three sat waiting.
+describe('App quota readiness reads a limit the health poll has not reached yet', () => {
+  function drill() {
+    const now = Date.now()
+    const ids = ['d1', 'd2', 'd3', 'd4']
+    // d4 was read by the poll; d1-d3 printed the limit after its last tick.
+    const panes = ref(ids.map((id) => ({
+      id, realized: true, agentKey: 'claude', workspacePath: `/ws-${id}`,
+      usageLimitAt: id === 'd4' ? now : null as number | null, usageLimitSeenAt: null,
+    })))
+    const watchers = new Map(ids.map((id) => [id, { warmedUp: true, limitBaseline: 0 }]))
+    const scope = {
+      panes,
+      paneRefs: Object.fromEntries(ids.map((id) => [id, {
+        displayStatus: 'running', readScreenTail: () => LIMIT_MENU_SCREEN, cleanBuffer: LIMIT_MENU_SCREEN,
+      }])),
+      AWAITING_SCREEN_LINES: 25,
+      paneParkedOnLimitMenu,
+      failoverInterruptedPanes: new Map<string, string>(),
+      messagingHoldKey: () => 'mid-turn',
+      paneResumeSessionId: () => 'sess-1',
+      agentSpecs: [{ agentKey: 'claude', resumeArgs: ['--resume'] }],
+      paneCanRebuild: () => true,
+      canResumeSession: async () => true,
+      paneHealthWatchers: watchers,
+      paneCleanBytes: () => LIMIT_MENU_SCREEN.length,
+      // The health poll's own detector: lights the flag on the limit sentence.
+      checkPaneUsageLimit: vi.fn((pane: { usageLimitAt: number | null }, buf: string, bytes: number, w: { limitBaseline: number }) => {
+        if (buf.slice(w.limitBaseline).includes('hit your weekly limit')) pane.usageLimitAt = Date.now()
+        w.limitBaseline = bytes
+      }),
+    }
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'checkUsageLimitOnce'], scope)
+    return { scope, fns, ids }
+  }
+
+  it('all four panes are ready and noted as interrupted, so all four are told to carry on', async () => {
+    const { scope, fns, ids } = drill()
+    for (const id of ids) {
+      expect(await fns.quotaPaneReadiness(id, { needsResume: true, transactionId: 'tx-1' })).toEqual({ ready: true, sessionId: 'sess-1', resumable: true })
+    }
+    expect([...scope.failoverInterruptedPanes]).toEqual(ids.map((id) => [id, 'tx-1']))
+    // d4 was already flagged: the on-demand read leaves it to the poll's own state.
+    expect(scope.checkPaneUsageLimit).toHaveBeenCalledTimes(3)
+  })
+
+  it('a hot switch (no resume) does not read the pane early', async () => {
+    const { scope, fns } = drill()
+    await fns.quotaPaneReadiness('d1', { needsResume: false, transactionId: 'tx-1' })
+    expect(scope.checkPaneUsageLimit).not.toHaveBeenCalled()
   })
 })
 
