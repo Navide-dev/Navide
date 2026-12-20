@@ -743,6 +743,99 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-2", "phone-1"])
     }
 
+    // Unpairing one computer (plan app_c53e82, section 10, phase 3), as on Android.
+
+    func testAfterUnpairingOneComputerTheOtherKeepsItsRosterDispatchAndSettings() throws {
+        let (model, main, made) = multi([pairing("1"), pairing("2")])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.state(.online))
+        second.listener?(.state(.online))
+        main.listener?(.roster(roster("1")))
+        second.listener?(.roster(roster("2")))
+        model.unpairComputer("phone-2")
+        XCTAssertTrue(second.disconnected)
+        XCTAssertFalse(main.disconnected)
+        XCTAssertEqual(model.roster.map(\.deviceId), ["d1"])
+        // The other computer's roster still comes through.
+        main.listener?(.roster(roster("1", "idle")))
+        XCTAssertEqual(model.roster.first?.panes.first?.status, "idle")
+        // Dispatch and settings go to it on its connection; the one unpaired gets nothing more.
+        let pane = try XCTUnwrap(model.roster.first?.panes.first)
+        model.send(deviceId: "d1", pane: pane, text: "hi", mode: .queue)
+        model.loadSettings("d1")
+        XCTAssertEqual(main.dispatched, ["d1"])
+        XCTAssertEqual(main.readFrom, ["d1"])
+        XCTAssertTrue(second.dispatched.isEmpty)
+        XCTAssertTrue(second.readFrom.isEmpty)
+        XCTAssertFalse(model.revoked)
+        XCTAssertEqual(model.phase, .paired)
+    }
+
+    func testUnpairingTheComputerThatCarriesTheWidgetsHandsThemToAnotherPairing() throws {
+        let (model, main, made, _) = widgetMulti([pairing("1", sameAccount: true), pairing("2", sameAccount: true)])
+        let second = try XCTUnwrap(made().first)
+        main.listener?(.state(.online))
+        second.listener?(.state(.online))
+        main.listener?(.widget(readyOnAccount))
+        main.listener?(.widget(#"{"type":"mobile.widgets","reqId":"r","cursor":7}"#))
+        main.signedSent = []
+        model.unpairComputer("phone-1")
+        // The second pairing carries the widgets now, on the main connection, from the same cursor.
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-2"])
+        XCTAssertEqual(model.widgetPhoneId, "phone-2")
+        XCTAssertEqual(main.connectedWith?.phoneId, "phone-2")
+        main.listener?(.state(.online))
+        main.listener?(.widget(readyOnAccount))
+        let sync = widgetFrames(main)
+        XCTAssertEqual(sync.map { str($0["type"]) }, ["mobile.widgets.sync"])
+        XCTAssertEqual(millis(sync.first?["cursor"]), 7)
+        // The unpaired computer is no longer pinned for the widgets.
+        XCTAssertEqual(model.widgetLink?.sync.desktops().map(\.deviceId), ["d2"])
+    }
+
+    func testEarlierNoticesAreStillSentAfterUnpairingOneAndANewPairingIsLeftAlone() throws {
+        store.savePendingUnpairs([PendingUnpair(credential: pairing("0"))])
+        var senders: [StatusTransport] = []
+        store.savePairings([pairing("1"), pairing("2")])
+        let main = StatusTransport()
+        let model = AppModel(transport: main, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore,
+                             makeTransport: { let t = StatusTransport(); senders.append(t); return t })
+        model.unpairComputer("phone-2")
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["phone-0", "phone-2"])
+        // Each goes with its own credential and names only its own computer.
+        for phoneId in ["phone-0", "phone-2"] {
+            let sender = try XCTUnwrap(senders.last { $0.connectedWith?.phoneId == phoneId })
+            sender.listener?(.state(.online))
+            XCTAssertEqual(sender.signedSent.compactMap { str(parseFrame($0)?["deviceId"]) }, [phoneId == "phone-0" ? "d0" : "d2"])
+        }
+        // The pairing left is untouched.
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1"])
+        XCTAssertEqual(store.loadPairings(), .found([pairing("1")]))
+        XCTAssertFalse(main.disconnected)
+    }
+
+    func testANoticeEndsOnlyWhenAcceptedOrTheHelloIsRefused() throws {
+        store.saveCredential(Credential(phoneId: "p", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k")]))
+        var senders: [StatusTransport] = []
+        let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                             conversation: conversationStore, makeTransport: { let t = StatusTransport(); senders.append(t); return t })
+        model.unpairFromPhone()
+        let sender = try XCTUnwrap(senders.last)
+        sender.listener?(.state(.online))
+        // The computer removing the phone proves nothing about the notice: kept for the next start.
+        sender.listener?(.revoked(deviceId: "d1"))
+        XCTAssertEqual(store.loadPendingUnpairs().first?.notices.map(\.deviceId), ["d1"])
+        XCTAssertTrue(sender.disconnected)
+        // At the next start the hello is refused (4401): the relay already ended it.
+        let restarted = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                                 conversation: conversationStore, makeTransport: { let t = StatusTransport(); senders.append(t); return t })
+        let again = try XCTUnwrap(senders.last)
+        XCTAssertFalse(again === sender)
+        again.listener?(.revoked(deviceId: nil))
+        XCTAssertTrue(store.loadPendingUnpairs().first?.notices.isEmpty ?? true)
+        withExtendedLifetime(restarted) {}
+    }
+
     func testPairingTheSameComputerAgainReplacesTheOldPairingAndUnpairsIt() throws {
         let (model, main, made) = multi([pairing("1"), pairing("2")])
         var again = pairing("1")

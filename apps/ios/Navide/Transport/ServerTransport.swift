@@ -322,8 +322,9 @@ final class ServerTransport: Transport {
                     if case .string(let text) = message, let f = parseFrame(text), let event = sessionEvent(f) {
                         switch event {
                         case .revoked:
-                            // Always this connection's own credential: a deviceId, if sent, is ignored.
-                            return self.revoked()
+                            // Always this connection's own credential: a deviceId, if sent, is ignored. The
+                            // computer is named as this credential's own, telling a removal apart from a 4401.
+                            return self.revoked(deviceId: self.credential?.desktops.first?.deviceId)
                         case .state:
                             self.attempt = 0
                             self.emitter.emit(event)
@@ -356,10 +357,12 @@ final class ServerTransport: Transport {
         timer.resume()
     }
 
-    private func revoked() {
+    /// This credential ended: by a 4401 close or a hello refused (no computer named), or by its own
+    /// computer removing the phone (named).
+    private func revoked(deviceId: String? = nil) {
         credential = nil
         teardown()
-        emitter.emit(.revoked(deviceId: nil))
+        emitter.emit(.revoked(deviceId: deviceId))
     }
 
     private func scheduleReconnect() {
