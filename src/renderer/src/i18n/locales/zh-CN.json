@@ -10906,7 +10906,10 @@
       "panes-count": "{count} 个",
       "panes-running": "分格运行中",
       "phones-count": "{count} 部",
-      "phones-label": "手机"
+      "phones-label": "手机",
+      "needs-count": "需要你处理 {count} 项",
+      "needs-pair": "{device} 想与你配对",
+      "needs-access": "{device} 想要连到你的窗格"
     },
     "recovery": {
       "title": "保存新的恢复码",

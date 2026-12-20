@@ -10906,7 +10906,10 @@
       "panes-count": "{count} панель CLI | {count} панели CLI | {count} панелей CLI",
       "panes-running": "работают",
       "phones-count": "{count} телефон | {count} телефона | {count} телефонов",
-      "phones-label": "доверенные"
+      "phones-label": "доверенные",
+      "needs-count": "Требует вашего внимания: {count} | Требуют вашего внимания: {count} | Требуют вашего внимания: {count}",
+      "needs-pair": "{device} хочет создать пару с вами",
+      "needs-access": "{device} хочет подключиться к одной из ваших панелей"
     },
     "recovery": {
       "title": "Сохраните новый код восстановления",

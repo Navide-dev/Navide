@@ -10906,7 +10906,10 @@
       "panes-count": "{count} CLI pane | {count} CLI panes",
       "panes-running": "running",
       "phones-count": "{count} phone | {count} phones",
-      "phones-label": "trusted"
+      "phones-label": "trusted",
+      "needs-count": "{count} item needs you | {count} items need you",
+      "needs-pair": "{device} wants to pair with you",
+      "needs-access": "{device} wants to reach one of your panes"
     },
     "recovery": {
       "title": "Save your new recovery code",

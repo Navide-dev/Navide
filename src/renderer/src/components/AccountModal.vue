@@ -540,10 +540,11 @@ const alertKinds = [
 
 /** Bring the pending card into view. The device list can say a machine is
  *  waiting on you; this is how it hands you over to the place that asks. The
- *  list is on the computers page and the card on the overview, so this goes
- *  there first. */
+ *  list is on the computers page and the card on the overview, folded into
+ *  a banner until opened, so this goes there and opens it first. */
 async function reviewPending(): Promise<void> {
   section.value = 'overview'
+  needsOpen.value = true
   await nextTick()
   document.querySelector('.pending-card')?.scrollIntoView({
     behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -900,6 +901,8 @@ function openingSection(): AccountSection {
   return isAccountSection(props.initialSection) ? props.initialSection : 'overview'
 }
 const section = ref<AccountSection>(openingSection())
+/** The overview's waiting cards are folded into one line until asked for. */
+const needsOpen = ref(false)
 watch(() => props.initialSection, () => {
   if (props.open && isAccountSection(props.initialSection)) section.value = props.initialSection
 })
@@ -932,7 +935,7 @@ function stopPolling(): void {
 }
 
 watch(() => props.open, (open) => {
-  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); startPolling() } else stopPolling()
+  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); needsOpen.value = false; startPolling() } else stopPolling()
 })
 
 onMounted(() => {
@@ -983,6 +986,7 @@ onUnmounted(() => {
             <AccountOverview
               v-if="section === 'overview'"
               v-model:rebuild-armed="rebuildArmed"
+              v-model:needs-open="needsOpen"
               :signed-in="signedIn"
               :status="status"
               :state="state"

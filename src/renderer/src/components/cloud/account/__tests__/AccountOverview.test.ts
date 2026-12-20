@@ -82,6 +82,52 @@ describe('the overview page', () => {
     expect(html.indexOf('pending-card')).toBeLessThan(html.indexOf('data-tile="computers"'))
   })
 
+  it('folds what is waiting into one line, with the first of it', () => {
+    mountPage({
+      trustPending: [{ deviceId: 'x', deviceName: 'MacBook Air' }],
+      accessRequests: [{ key: 'k', memberId: 'm', deviceId: 'y', deviceName: 'M4', workspace: 'W', paneName: 'P', attempts: 1 }],
+      needsYouCount: 2,
+    })
+    const bar = wrapper!.find('[data-needs-bar]')
+    expect(bar.text()).toContain(t('account.overview.needs-count', { count: 2 }))
+    expect(bar.text()).toContain(t('account.overview.needs-pair', { device: 'MacBook Air' }))
+    expect(wrapper!.find('[data-needs-cards]').attributes('style')).toContain('display: none')
+  })
+
+  it('names an access request when nothing else is waiting', () => {
+    mountPage({
+      accessRequests: [{ key: 'k', memberId: 'm', deviceId: 'y', deviceName: 'M4', workspace: 'W', paneName: 'P', attempts: 1 }],
+      needsYouCount: 1,
+    })
+    expect(wrapper!.find('[data-needs-bar]').text()).toContain(t('account.overview.needs-access', { device: 'M4' }))
+  })
+
+  it('opens the full cards on "Review", with every answer still on them', async () => {
+    mountPage({
+      trustPending: [{ deviceId: 'x', deviceName: 'MacBook Air', fingerprint: 'ab'.repeat(8) }],
+      needsYouCount: 1,
+    })
+    await wrapper!.find('[data-needs-open]').trigger('click')
+    expect(wrapper!.emitted('update:needsOpen')).toEqual([[true]])
+    await wrapper!.setProps({ needsOpen: true })
+    expect(wrapper!.find('[data-needs-bar]').exists()).toBe(false)
+    const cards = wrapper!.find('[data-needs-cards]')
+    expect(cards.attributes('style') ?? '').not.toContain('display: none')
+    const card = wrapper!.find('.pending-card')
+    expect(card.find('code').text()).toBe('abab abab abab abab')
+    const labels = card.findAll('button').map((b) => b.text())
+    expect(labels).toEqual([t('settings.p2p.trust.pending-block'), t('settings.p2p.trust.pending-later')])
+  })
+
+  it('reads like the mockup in Chinese', () => {
+    i18n.global.locale.value = 'zh-TW'
+    mountPage({ trustPending: [{ deviceId: 'x', deviceName: 'MacBook Air' }], needsYouCount: 1 })
+    const bar = wrapper!.find('[data-needs-bar]').text()
+    expect(bar).toContain('需要你處理 1 件')
+    expect(bar).toContain('MacBook Air 想與你配對')
+    expect(bar).toContain('查看')
+  })
+
   it('reports the link switch and the rules button up', async () => {
     mountPage()
     await wrapper!.find('.net-rules').trigger('click')

@@ -10906,7 +10906,10 @@
       "panes-count": "{count} pane de CLI | {count} panes de CLI",
       "panes-running": "en ejecución",
       "phones-count": "{count} teléfono | {count} teléfonos",
-      "phones-label": "de confianza"
+      "phones-label": "de confianza",
+      "needs-count": "{count} asunto te espera | {count} asuntos te esperan",
+      "needs-pair": "{device} quiere vincularse contigo",
+      "needs-access": "{device} quiere acceder a uno de tus panes"
     },
     "recovery": {
       "title": "Guarda tu nuevo código de recuperación",

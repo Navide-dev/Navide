@@ -10906,7 +10906,10 @@
       "panes-count": "{count}개",
       "panes-running": "실행 중인 CLI pane",
       "phones-count": "{count}대",
-      "phones-label": "휴대폰"
+      "phones-label": "휴대폰",
+      "needs-count": "처리할 항목 {count}개",
+      "needs-pair": "{device}이(가) 페어링을 요청했습니다",
+      "needs-access": "{device}이(가) 내 pane에 연결하려고 합니다"
     },
     "recovery": {
       "title": "새 복구 코드 저장",

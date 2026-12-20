@@ -10906,7 +10906,10 @@
       "panes-count": "{count} pane CLI",
       "panes-running": "đang chạy",
       "phones-count": "{count} điện thoại",
-      "phones-label": "tin cậy"
+      "phones-label": "tin cậy",
+      "needs-count": "{count} việc cần bạn xử lý",
+      "needs-pair": "{device} muốn ghép đôi với bạn",
+      "needs-access": "{device} muốn truy cập một pane của bạn"
     },
     "recovery": {
       "title": "Lưu mã khôi phục mới",

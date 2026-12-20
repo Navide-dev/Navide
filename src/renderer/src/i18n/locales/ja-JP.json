@@ -10906,7 +10906,10 @@
       "panes-count": "{count} 個",
       "panes-running": "CLI ペインが実行中",
       "phones-count": "{count} 台",
-      "phones-label": "スマートフォン"
+      "phones-label": "スマートフォン",
+      "needs-count": "対応が必要な項目：{count} 件",
+      "needs-pair": "{device} があなたとのペアリングを求めています",
+      "needs-access": "{device} があなたの pane への接続を求めています"
     },
     "recovery": {
       "title": "新しい復元コードを保存",

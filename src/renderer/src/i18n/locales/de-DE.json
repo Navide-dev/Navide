@@ -10906,7 +10906,10 @@
       "panes-count": "{count} CLI-Bereich | {count} CLI-Bereiche",
       "panes-running": "laufen",
       "phones-count": "{count} Smartphone | {count} Smartphones",
-      "phones-label": "vertraut"
+      "phones-label": "vertraut",
+      "needs-count": "{count} Punkt braucht dich | {count} Punkte brauchen dich",
+      "needs-pair": "{device} möchte sich mit dir koppeln",
+      "needs-access": "{device} möchte auf eines deiner Panes zugreifen"
     },
     "recovery": {
       "title": "Neuen Wiederherstellungscode speichern",

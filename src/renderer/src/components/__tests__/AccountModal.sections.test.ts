@@ -102,7 +102,20 @@ describe('the account window layout', () => {
     await review!.trigger('click')
     await flushPromises()
     expect(current()).toBe('overview')
+    // Opened, not left folded in the banner.
+    expect(wrapper!.find('[data-needs-bar]').exists()).toBe(false)
+    expect(wrapper!.find('[data-needs-cards]').attributes('style') ?? '').not.toContain('display: none')
     expect(wrapper!.find('.pending-card').exists()).toBe(true)
+  })
+
+  it('folds the waiting cards again when the window reopens', async () => {
+    await mountModal(SIGNED_IN)
+    await wrapper!.find('[data-needs-open]').trigger('click')
+    expect(wrapper!.find('[data-needs-bar]').exists()).toBe(false)
+    await wrapper!.setProps({ open: false })
+    await wrapper!.setProps({ open: true })
+    await flushPromises()
+    expect(wrapper!.find('[data-needs-bar]').exists()).toBe(true)
   })
 
   it('badges the overview with what is waiting, and counts the computers', async () => {

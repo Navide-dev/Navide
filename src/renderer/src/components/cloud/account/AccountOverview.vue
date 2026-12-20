@@ -84,6 +84,8 @@ const emit = defineEmits<{
 /** The first press on "start over" only reveals what the second costs; the
  *  parent holds it so a finished rebuild can put it back. */
 const rebuildArmed = defineModel<boolean>('rebuildArmed', { required: true })
+/** Whether the waiting cards are open, or folded into a one-line banner. */
+const needsOpen = defineModel<boolean>('needsOpen', { default: false })
 
 const { t } = useI18n()
 
@@ -101,6 +103,15 @@ const togglePaused = (): void => emit('toggle-paused')
 const rebuildTrust = (): void => emit('rebuild-trust')
 
 /** Machines that are here right now; this one always is. */
+/** The first thing waiting, in a phrase, for the folded banner. */
+const needsSummary = computed(() => {
+  const device = props.trustPending[0]
+  if (device) return t('account.overview.needs-pair', { device: device.deviceName || device.deviceId })
+  const req = props.accessRequests[0]
+  if (req) return t('account.overview.needs-access', { device: req.deviceName || req.deviceId })
+  return ''
+})
+
 const onlineCount = computed(() => props.devices.filter((d) => d.isLocal || d.online).length)
 /** Panes working on any machine, filed the same way the computers page files them. */
 const runningCount = computed(() => {
@@ -294,6 +305,20 @@ const localDeviceName = computed(() => {
          whenever there were only access requests, which is the common case.
          So: one section, one heading, two lists. -->
     <section v-if="signedIn && needsYouCount" class="net">
+      <!-- Closed, the whole region is one line: how many, and the first of
+           them. "Review" opens the cards below, unchanged, and so does the
+           computers page's own "Review" (the parent sets the model). -->
+      <div v-if="!needsOpen" class="needs-bar" data-needs-bar>
+        <span class="dot needs-dot" aria-hidden="true"></span>
+        <span class="needs-text" v-truncate>
+          <b>{{ t('account.overview.needs-count', { count: needsYouCount }) }}</b>
+          <span v-if="needsSummary" class="needs-first">{{ needsSummary }}</span>
+        </span>
+        <button type="button" class="btn small" data-needs-open @click="needsOpen = true">
+          {{ t('settings.p2p.trust.review') }}
+        </button>
+      </div>
+      <div v-show="needsOpen" data-needs-cards>
       <h2 class="net-title">
         {{ t('settings.p2p.trust.needs-you', { count: needsYouCount }) }}
       </h2>
@@ -393,6 +418,7 @@ const localDeviceName = computed(() => {
       </div>
       <p v-if="accessRequests.length" class="hint">{{ t('settings.p2p.trust.requests-hint') }}</p>
       <p v-if="accessRequests.some((r) => r.org)" class="hint" data-org-hint>{{ t('settings.cloud.org.knock-hint') }}</p>
+      </div>
     </section>
 
     <!-- The three questions the window is opened to answer, before any list:
@@ -716,6 +742,18 @@ const localDeviceName = computed(() => {
 </template>
 
 <style scoped>
+/* The folded "needs you" region, as one line (c-1). */
+.needs-bar {
+  display: flex; align-items: center; gap: 10px; margin: 12px 0 4px;
+  padding: 9px 14px; font-size: 12.5px; color: var(--text-primary);
+  border: 1px solid color-mix(in srgb, var(--accent-fg) 40%, transparent);
+  border-radius: var(--radius-md, 8px); background: var(--accent-subtle);
+}
+.needs-bar .needs-dot { flex: none; margin: 0; background: var(--accent-fg); }
+.needs-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.needs-text b { color: var(--text-bright); font-weight: 600; }
+.needs-first { margin-left: 10px; }
+.needs-bar .btn { flex: none; }
 /* Three equal tiles under the questions: a number, then what it counts. */
 .ov-tiles { display: flex; gap: 6px; margin: 14px 0 4px; }
 .ov-tile {
