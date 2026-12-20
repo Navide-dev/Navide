@@ -2069,7 +2069,7 @@ class ChannelManager:
         if log_ended or not reply.strip():
             return
         if text.strip():
-            self._last_turn_text[pane_id] = redact.redact_text(text)  # whole, before any cut
+            self._last_turn_text[pane_id] = redact.redact_outgoing(text)  # whole, before any cut
         pending = self._pending.get(pane_id)
         if pending is None or pending.armed_at is None:
             return
@@ -2120,7 +2120,7 @@ class ChannelManager:
         final = str(entry.get("text") or "")
         source = str(entry.get("source") or "")
         if is_turn_end and final.strip():
-            self._last_turn_text[pane_id] = redact.redact_text(final)  # whole, before any cut
+            self._last_turn_text[pane_id] = redact.redact_outgoing(final)  # whole, before any cut
         # MSG blocks the turn wrote before its final message ride along with it. A textless
         # turn end stays textless (its words may follow in a second line); its blocks are
         # held and posted if no words come.
@@ -2455,7 +2455,7 @@ class ChannelManager:
         reply_lang = await self._lang()
         empty = notices.text(reply_lang, "empty_reply")
         body = result_text(pending.source, body or empty, pending.child, reply_lang) if pending.source else body
-        chunks = chunk_for(pending.loc.platform, redact.redact_text(body)) or [empty]
+        chunks = chunk_for(pending.loc.platform, redact.redact_outgoing(body)) or [empty]
         for index, chunk in enumerate(chunks):
             try:
                 ids = await self.mirror.send(pending.loc, chunk)

@@ -105,6 +105,15 @@ def redact_text(text: str) -> str:
     return _SECRET_QUERY.sub(r"\1" + REDACTED, text)
 
 
+
+def redact_outgoing(text: str) -> str:
+    """Pane text on its way to a chat platform: ``redact_text`` plus Guard's
+    secret shapes (bare token prefixes, JWTs, ``KEY=value``, bearer values,
+    URL passwords), as the copy kept in navide.db is masked."""
+    from ..guard.engine import redact
+
+    return redact_text(redact(text))
+
 #: ``-k <value>``: not when what follows is a flag, a path or a URL (curl's -k
 #: takes none); masked only when the value looks like a key (``_keylike``).
 _SHORT_K = re.compile(r"(?<!\S)(-k(?:=|\s+))(['\"]?)(?![-/.~]|https?://)([^\s'\"]+)")
