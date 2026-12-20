@@ -260,7 +260,7 @@ fun AgentWidgetsList(
                     }
                 }
             }
-            if (agentWidgetsShowUnknownComputerCard(notices, unknownComputers)) UnknownComputerCard(onPairAnotherComputer)
+            if (agentWidgetsShowUnknownComputerCard(notices, unknownComputers)) UnknownComputerCard(unknownComputers, onPairAnotherComputer)
             if (AgentWidgetsNotice.NeedsAnotherComputer !in notices) widgetSpace(sync)?.let { SpaceCard(it) }
             Text(stringResource(R.string.agentWidgets_footer), fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
         }
@@ -302,7 +302,7 @@ private fun NeedsAnotherComputerCard(onPair: () -> Unit) {
 
 /** After the widget list: widgets signed by computers this phone has not paired with, one card for all of them. */
 @Composable
-private fun UnknownComputerCard(onPair: () -> Unit) {
+private fun UnknownComputerCard(count: Int, onPair: () -> Unit) {
     val c = colors
     Column(
         Modifier.fillMaxWidth().card(c).padding(horizontal = 20.dp, vertical = 28.dp),
@@ -311,7 +311,7 @@ private fun UnknownComputerCard(onPair: () -> Unit) {
     ) {
         Icon(painterResource(R.drawable.aw_icon_warning), contentDescription = null, tint = c.attention, modifier = Modifier.size(40.dp))
         Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.agentWidgets_unknownComputer), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.agentWidgets_unknownComputers, count), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Button(onClick = onPair, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.agentWidgets_pairAnotherAction), fontWeight = FontWeight.SemiBold)
