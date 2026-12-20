@@ -257,6 +257,25 @@ struct WidgetSyncState: Codable, Equatable {
     var newerKeSince: Int64?
     /// The next `mobile.widgets` replaces everything (after changing over to a new K).
     var resetNext: Bool?
+    /// The computers on the keyring (`mobile.widgets`' `computers`) whose cert the account
+    /// signing key signed for epoch `computersKe`: pairing key by deviceId.
+    var computers: [String: String]?
+    var computersKe: Int64?
+}
+
+/// The pairing keys of the `computers` certs that the account signing key signed for epoch `ke`
+/// (`navide/widget-grant-by/v2`, `xpub` required); any other entry is left out.
+func verifiedComputerCerts(_ list: [Any], ke: Int64, accountSignPub: String) -> [String: String] {
+    var out: [String: String] = [:]
+    for case let c as JSONObject in list {
+        guard let deviceId = str(c["deviceId"]), let signingKey = str(c["signingKey"]), let xpub = str(c["xpub"]), let sig = str(c["sig"]),
+              isWireId(deviceId), isKey32(signingKey), isKey32(xpub),
+              verifySignature(publicKey: accountSignPub,
+                              message: widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey, xpub: xpub), signature: sig)
+        else { continue }
+        out[deviceId] = signingKey
+    }
+    return out
 }
 
 /// How long a phone shows its widgets' last content after seeing a newer key epoch it holds no grant for.
@@ -378,6 +397,14 @@ final class AgentWidgetSync {
     /// The epoch of the K this phone holds; nil before it has one.
     var ke: Int64? { held?.ke }
 
+    /// Pairing keys certified for the held epoch: by the rotation that granted K, and by the
+    /// keyring's `computers` list.
+    private var certifiedKeys: [String: String] {
+        guard let h = held else { return [:] }
+        let listed = state.computersKe == h.ke ? state.computers ?? [:] : [:]
+        return listed.merging(h.certified) { $1 }
+    }
+
     /// A newer key epoch has been seen and no grant for it came within a day: the
     /// widgets' content may be out of date, and the phone says it needs to sync again.
     var needsResync: Bool { state.newerKeSince.map { now() - $0 >= widgetStaleKeyLimit } ?? false }
@@ -408,6 +435,8 @@ final class AgentWidgetSync {
         state.removeIds = nil
         state.newerKe = nil
         state.newerKeSince = nil
+        state.computers = nil
+        state.computersKe = nil
         for w in HeldAgentWidget.all(store) { store.remove(w.id) }
         store.saveKVValues([:])
         store.saveNeedsAnotherComputer(true)
@@ -484,6 +513,13 @@ final class AgentWidgetSync {
             return []
         case "mobile.widgets":
             guard key != nil, let cursor = millis(f["cursor"]) else { return [] }
+            // The current list replaces the last one before this page's envelopes are checked;
+            // a computer the relay leaves out (or whose cert does not check out) no longer counts.
+            if let list = f["computers"] as? [Any], let h = held {
+                state.computers = verifiedComputerCerts(list, ke: h.ke, accountSignPub: h.accountSignPub)
+                state.computersKe = h.ke
+                forgetPairedComputers()
+            }
             apply(f)
             if resetting == nil, flag(f["reset"]) || state.resetNext == true { resetting = ([], []) }
             if let r = resetting, let ke = held?.ke {
@@ -630,20 +666,37 @@ final class AgentWidgetSync {
         let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
         guard ke >= 1, isWireId(phoneId), isWireId(deviceId), isWireId(reqId) || reqId == "rotate:\(ke)",
               isKey32(xpub), isKey32(epk), isKey32(accountSignPub) else { return [] }
+        let signer: String
+        var certified: [String: String] = [:]
         if let h = held, accountSignPub != h.accountSignPub {
-            // Taking a new account signing key is not implemented: such a grant is refused, and one
-            // no pinned computer signed means this phone was left out of a removal rotation.
+            // A new account signing key (a removal replaced R): taken only from a grant signed by a
+            // computer this phone pinned. A removed computer's pairing is gone from here once the
+            // relay revoked its credential, so its key no longer counts.
             let message = widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
                                                 nonce: nonce, ct: ct, accountSignPub: accountSignPub)
             // The deviceIds are the relay's to fill in: only `sig` under a pinned key counts
             // (`grantBy.sig` is the account signing key's, so it says nothing about the sender).
-            let pinnedSigned = desktops().contains { verifySignature(publicKey: $0.signingKey, message: message, signature: sig) }
-            if !pinnedSigned { enterNeedsAnotherComputer() }
-            return []
-        }
-        let signer: String
-        var certified: [String: String] = [:]
-        if let r = keyRequest, r.reqId == reqId, r.deviceId == deviceId {
+            guard let pinned = desktops().first(where: { verifySignature(publicKey: $0.signingKey, message: message, signature: sig) })
+            else {
+                // No pinned computer signed: this phone was left out of a removal rotation.
+                enterNeedsAnotherComputer()
+                return []
+            }
+            let answersRequest = keyRequest.map { $0.reqId == reqId && $0.deviceId == deviceId } ?? false
+            guard answersRequest || reqId == "rotate:\(ke)" else { return [] }
+            // A rotation's grantBy is signed by the new account signing key; it certifies the committer for `ke`.
+            if let by = f["grantBy"] as? JSONObject {
+                guard let byId = str(by["deviceId"]), byId == deviceId, let signingKey = str(by["signingKey"]),
+                      let byXpub = str(by["xpub"]), let bySig = str(by["sig"]), isKey32(signingKey), isKey32(byXpub),
+                      verifySignature(publicKey: accountSignPub,
+                                      message: widgetGrantByMessage(ke: ke, deviceId: byId, signingKey: signingKey, xpub: byXpub), signature: bySig)
+                else { return [] }
+                certified[byId] = signingKey
+            } else if !answersRequest {
+                return []
+            }
+            signer = pinned.signingKey
+        } else if let r = keyRequest, r.reqId == reqId, r.deviceId == deviceId {
             // Only a computer pinned at pairing may hand over accountSignPub.
             guard let pinned = desktops().first(where: { $0.deviceId == deviceId })?.signingKey else { return [] }
             signer = pinned
@@ -706,7 +759,7 @@ final class AgentWidgetSync {
         let rev = { (kind: String) in self.state.revs["\(e.wid)/\(kind)"] ?? -1 }
         let newest = e.kind == "removed" ? max(rev("def"), rev("data"), rev("removed")) : max(rev(e.kind), rev("removed"))
         guard e.rev > newest, e.rev <= now() + widgetRevAhead else { return }
-        switch openWidgetEnvelope(e, key: key, ke: ke, desktops: desktops(), certified: held?.certified ?? [:]) {
+        switch openWidgetEnvelope(e, key: key, ke: ke, desktops: desktops(), certified: certifiedKeys) {
         case .rejected: return
         case .unknownComputer(let by, let id):
             // Nothing checked this envelope: it never puts the prompt over a widget the phone has
@@ -748,7 +801,7 @@ final class AgentWidgetSync {
     /// A computer paired (or certified) since: what it signed is fetched again by the catch-up from
     /// scratch, so its widgets no longer ask to be paired.
     private func forgetPairedComputers() {
-        let trusted = Set(desktops().map(\.deviceId)).union((held?.certified ?? [:]).keys)
+        let trusted = Set(desktops().map(\.deviceId)).union(certifiedKeys.keys)
         let unknown = store.unknownComputerWidgets()
         let kept = unknown.filter { !trusted.contains($0.value) }
         guard kept.count != unknown.count else { return }
