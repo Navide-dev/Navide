@@ -2931,6 +2931,17 @@ export class FrontendPluginManager {
     if (count > 0) this.pluginSecretsNoticeHandler?.({ kind: 'cleared', pluginId, count })
   }
 
+  /** ``value`` with the package's own secret values redacted. */
+  private async redactPluginSecrets<T>(pluginId: string, value: T): Promise<T> {
+    let values: string[]
+    try {
+      values = (await this.pluginSecretStore?.values(pluginId)) ?? []
+    } catch {
+      values = []
+    }
+    return values.length === 0 ? value : redactSecretValues(value, values)
+  }
+
   /** An agent tool answer with the package's own secret values redacted.
    *  A chunked result is joined and parsed first; the core splits it again. */
   private async redactAgentToolSecrets(pluginId: string, response: HostAgentToolResponse): Promise<HostAgentToolResponse> {
@@ -8999,9 +9010,10 @@ export class FrontendPluginManager {
         timeoutMs: parsed.timeoutMs,
         developerCall: true,
       })
-      return { ...buildSuccess(reqId, result), packageVersion }
+      // An agent's answer never carries the package's own secrets.
+      return await this.redactPluginSecrets(spec.pluginId, { ...buildSuccess(reqId, result), packageVersion })
     } catch (error) {
-      return { ...this.backendError(reqId, error), packageVersion }
+      return await this.redactPluginSecrets(spec.pluginId, { ...this.backendError(reqId, error), packageVersion })
     } finally {
       this.agentToolCalls.delete(initiator.id)
     }

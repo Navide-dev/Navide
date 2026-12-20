@@ -13,6 +13,7 @@ import {
 } from './frontendPluginManager'
 import { PluginAgentToolsHost } from './pluginAgentToolsHost'
 import { manifestV2CapabilityPolicy } from './pluginPermissions'
+import { PluginSecretStore } from './pluginSecrets'
 import { readInstalledManifestV2, thirdPartyBackendLaunchSpec } from './pluginThirdPartyBackends'
 
 // plugins_developer_backend_call (0.2.40), Host side: a plugin loaded from a
@@ -156,6 +157,23 @@ describe('plugins_developer_backend_call on the Host', () => {
       kind: 'agent', source: 'mcp', caller: { kind: 'pane', paneId: 'p-7', workspace: f.workspace, verifiedTo: 'pane' },
     })
     expect(f.pids).toHaveLength(1)
+  }, 30_000)
+
+  it("never hands the plugin's own secret values to the agent", async () => {
+    const f = await live()
+    const root = mkdtempSync(join(tmpdir(), 'developer-backend-secrets-'))
+    cleanups.push(async () => rmSync(root, { recursive: true, force: true }))
+    const store = new PluginSecretStore(join(root, 'plugin-secrets'), {
+      available: async () => true,
+      encrypt: async (plain) => Buffer.from(plain, 'utf8').toString('base64'),
+      decrypt: async (enc) => Buffer.from(enc, 'base64').toString('utf8'),
+    })
+    const value = ['sk', 'live', 'devcall', String(process.pid)].join('_')
+    await store.set('acme.devtool', 'API_KEY', value)
+    f.mgr.setPluginSecretStore(store)
+    const response = await f.call('fixture.echo', { probe: value })
+    expect(response).toMatchObject({ ok: true, packageVersion: '0.1.0' })
+    expect(JSON.stringify(response)).not.toContain(value)
   }, 30_000)
 
   it.each([
