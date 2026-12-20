@@ -50,6 +50,8 @@ enum LaunchOptions {
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
     static let seedAgentWidgets = defaults.string(forKey: "NavideSeedAgentWidgets").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let agentWidgetsList = defaults.bool(forKey: "NavideAgentWidgetsList")
+    /// `-NavideScrolledToBottom YES` opens the agent widgets list scrolled to its end.
+    static let scrolledToBottom = defaults.bool(forKey: "NavideScrolledToBottom")
     static var agentWidgetRemove = defaults.bool(forKey: "NavideAgentWidgetRemove")
     static let openLink = defaults.string(forKey: "NavideOpenLink").flatMap(URL.init(string:))
     static let agentWidgetFixtures = defaults.string(forKey: "NavideAgentWidgetFixtures").map { URL(fileURLWithPath: $0, isDirectory: true) }

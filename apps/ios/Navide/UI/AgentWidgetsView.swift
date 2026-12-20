@@ -219,6 +219,9 @@ struct AgentWidgetsView: View {
             }
             }
         }
+        #if DEBUG
+        .defaultScrollAnchor(LaunchOptions.scrolledToBottom ? .bottom : nil)
+        #endif
         .navigationTitle(L("settings_local_agent_widgets"))
         .onAppear { held = HeldAgentWidget.all() }
         .onChange(of: cloud.signedIn) { _, _ in held = HeldAgentWidget.all() }
