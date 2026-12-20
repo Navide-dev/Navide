@@ -17,4 +17,19 @@ final class AppGroupTests: XCTestCase {
         XCTAssertEqual(try groups("Navide.entitlements"), [WidgetSnapshot.appGroup])
         XCTAssertEqual(try groups("NavideWidget.entitlements"), [WidgetSnapshot.appGroup])
     }
+
+    func testTheWidgetIdIsTheAppIdWithASuffix() throws {
+        let project = try String(contentsOf: config.deletingLastPathComponent().appendingPathComponent("Navide.xcodeproj/project.pbxproj"), encoding: .utf8)
+        // Every build configuration of a target, found by the entitlements file it signs with.
+        func ids(_ entitlements: String) -> Set<String> {
+            Set(project.components(separatedBy: "isa = XCBuildConfiguration;").dropFirst()
+                .filter { $0.contains("CODE_SIGN_ENTITLEMENTS = Config/\(entitlements);") }
+                .compactMap { block in
+                    block.split(separator: "\n").first { $0.contains("PRODUCT_BUNDLE_IDENTIFIER =") }
+                        .map { $0.split(separator: "=")[1].trimmingCharacters(in: CharacterSet(charactersIn: " ;")) }
+                })
+        }
+        XCTAssertEqual(ids("Navide.entitlements"), ["dev.navide.mobile.nt"])
+        XCTAssertEqual(ids("NavideWidget.entitlements"), Set(ids("Navide.entitlements").map { $0 + ".widget" }))
+    }
 }
