@@ -971,7 +971,7 @@ def _card_lines(request: RelayRequest, lang: str, bold: bool) -> list[str]:
 
     card = request.card
     title = str(card.get("title") or "")
-    lines = [f"**{title}**" if bold else title, str(card.get("lead") or "")]
+    lines = [f"**{title}**" if bold else title, prompt_action.lead_line(card)]
     lines += [prompt_action.destination_line(card, lang), prompt_action.warning_line(card, lang)]
     return [line for line in lines if line]
 

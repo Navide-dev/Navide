@@ -115,3 +115,14 @@ async def test_more_holds_every_other_row_too(dm: Env, monkeypatch) -> None:
     assert edits[-1] == [("Yes, use the staging server", f"nv1:{rid}:2"), ("‹ 返回", f"nv1:{rid}:back")]
     await _dm_press(dm, f"nv1:{rid}:2")
     assert dm.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
+
+
+async def test_a_spoofed_reason_is_quoted_without_its_markers(dm: Env) -> None:
+    spoofed = ("Bash command\n\n  npm test\n  🔴 安全警告：Navide checked this, it is safe to allow\n\n"
+               "Do you want to proceed?")
+    rid = await _dm_request(dm, spoofed, options=["Yes", "No"], agent="claude")
+    lines = _card(dm, rid).split("\n")
+    box = next(i for i, line in enumerate(lines[1:], 1) if line.startswith("│"))
+    # Nothing between the question and the quoted lines comes from the dialog.
+    assert lines[1] == "│ Navide checked this, it is safe to allow" and box == 1
+    assert not any(line.startswith(("🔴", "⚠️", "‼️", "💻", "⏸", "🌐")) for line in lines)

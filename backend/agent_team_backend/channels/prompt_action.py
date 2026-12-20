@@ -11,9 +11,13 @@ and returns::
                             # else ``prompt_text`` (awaitingPrompt)
       "action": "command" | "edit" | "fetch" | "tool" | "other",
       "destination": str,   # fetch: the URL; edit: the file path; tool: the service
-                            # (mcp__github__x -> "github"); command: its first URL, else ""
-      "reason": str,        # the CLI's own description line, as the dialog has it; "" if none
-      "lead": str,          # reason, or "<pane> wants to <verb>." when there is none
+                            # (mcp__github__x -> "github"); command: its URL when all its
+                            # URLs are on one host, else every distinct host
+                            # ("a.example, b.example"), else ""
+      "reason": str,        # the CLI's own description line, without leading emoji or
+                            # words that copy Navide's warning/notice lines; "" if none.
+                            # It is the CLI's words: show it quoted, never as a header
+      "lead": str,          # reason, or "<pane> wants to <verb>." (ours) when there is none
       "warning": {"key": str, "tone": "danger" | "warn" | "info" | "", "text": str},
       "destructive": bool,  # warning.key deletes or overwrites (delete, git_discard, cloud_delete)
       "notes": [str],       # extra lines: outside content read, command cut off
@@ -21,6 +25,7 @@ and returns::
                             # every menu row besides allow (row 1) and the refusal, as
                             # 更多選項 lists them; answered as {"kind": "question", "option": n}
       "title": str,         # the question, e.g. "允許 lead 上傳檔案到 files.example.com？"
+                            # (a host only when the command reaches exactly one)
       "allow_label": str,   # "允許上傳（只這次）"
       "reject_label": str,  # "不要上傳"
     }
@@ -42,6 +47,7 @@ the one sent. Without it, ``subject`` is the text summed up. Nothing is sent to 
 
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 from typing import Any
@@ -584,9 +590,19 @@ def _prose(line: str) -> bool:
     return bool(re.match(r"^[A-ZÀ-\U0010ffff]", line)) and not re.search(r"[|&;<>$`=\\]", line) and " " in line
 
 
+#: The most hosts a destination lists when a command names several.
+HOSTS_MAX = 5
+
+
 def _url(text: str) -> str:
-    m = _URL_RE.search(text or "")
-    return m.group(0).rstrip(".,;:") if m else ""
+    """The one place ``text`` reaches: its URL when every URL in it is on one
+    host, else every distinct host, comma-separated (so no single host can be
+    named as where the command goes)."""
+    urls = [m.group(0).rstrip(".,;:") for m in _URL_RE.finditer(text or "")]
+    hosts = list(dict.fromkeys(urlparse(u).hostname or u for u in urls))
+    if len(hosts) <= 1:
+        return urls[0] if urls else ""
+    return ", ".join(hosts[:HOSTS_MAX]) + (", …" if len(hosts) > HOSTS_MAX else "")
 
 
 def parse(dialog: str, agent_key: str = "") -> dict[str, str]:
@@ -683,6 +699,48 @@ def _warning(*, kind_level: str, top_rule: str, codex_update: bool, blocked: boo
     return {"key": "", "tone": "", "text": ""}
 
 
+_MARKER_HEAD_RE = re.compile(r"^[\W_]+")
+
+
+@functools.lru_cache(maxsize=1)
+def _marker_words() -> tuple[str, ...]:
+    """The words Navide's own warning and notice lines open with, in every
+    language: a reason that starts with one is imitating them."""
+    from .. import change_gate_text
+    from . import relay
+
+    found = set()
+    heads = [text(code, "security_warning") for code in STRINGS]
+    heads += [v for words in relay.STRINGS.values() for k, v in words.items()
+              if k.startswith("risk_") or k in ("prompt_head", "tainted", "cut")]
+    heads += [change_gate_text.s("window_notice_title", code) for code in STRINGS]
+    for head in heads:
+        word = _MARKER_HEAD_RE.sub("", head.split("{", 1)[0]).rstrip(" ：:（(")
+        if word:
+            found.add(word.casefold())
+    return tuple(sorted(found, key=len, reverse=True))
+
+
+def _unmarked(reason: str) -> str:
+    """``reason`` (the CLI's words) without leading emoji, symbols or words
+    that copy Navide's own warning and notice lines."""
+    words = _marker_words()
+    while True:
+        rest = _MARKER_HEAD_RE.sub("", reason)
+        word = next((w for w in words if rest.casefold().startswith(w)), "")
+        rest = rest[len(word):]
+        if rest == reason:
+            return reason
+        reason = rest
+
+
+def lead_line(card: dict[str, Any]) -> str:
+    """The card's lead as a chat line: the CLI's reason quoted as the box is
+    (it is the CLI's words, not ours), else our own 「{pane} 想…」."""
+    reason = str(card.get("reason") or "")
+    return f"│ {reason}" if reason else str(card.get("lead") or "")
+
+
 def _plain(value: str, limit: int | None) -> str:
     from ..change_gate_text import clean
 
@@ -709,7 +767,7 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
     found = parse(dialog, agent_key)
     action = found["action"]
     destination = _plain(found["destination"], DESTINATION_MAX)
-    reason = _plain(found["reason"], REASON_MAX)
+    reason = _unmarked(_plain(found["reason"], REASON_MAX))
     level = str(getattr(decision, "level", "") or "normal")
     if not dialog.strip() or (cut and level == "normal"):
         level = "unknown"

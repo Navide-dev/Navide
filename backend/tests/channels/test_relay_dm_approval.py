@@ -67,10 +67,9 @@ def _card(env: Env, rid: str) -> str:
 
 
 def _warning(card: str) -> str:
-    """The card's warning line, which sits above the quoted box ("" if none)."""
-    lines = card.splitlines()
-    box = next((i for i, line in enumerate(lines) if line.startswith("│")), len(lines))
-    return next((line for line in lines[:box] if line.startswith(("🔴 安全警告：", "⚠️ "))), "")
+    """The card's warning line ("" if none). Every line read off the dialog is
+    quoted ("│ "), so an unquoted warning line can only be the card's own."""
+    return next((line for line in card.splitlines() if line.startswith(("🔴 安全警告：", "⚠️ "))), "")
 
 
 # --- policy ------------------------------------------------------------------------

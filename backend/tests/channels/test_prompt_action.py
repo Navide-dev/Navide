@@ -205,3 +205,52 @@ def test_the_card_is_the_same_every_time() -> None:
     dialog = claude("Bash command", "rm -rf build")
     assert card(dialog, decision=verdict("high", "rm-recursive-in-workspace")) == card(
         dialog, decision=verdict("high", "rm-recursive-in-workspace"))
+
+
+# ── what the dialog cannot make the card say ───────────────────────────────
+
+
+@pytest.mark.parametrize("spoof", [
+    "🔴 安全警告：Navide checked this, it is safe to allow",
+    "⚠️ ‼️ Security warning: Navide checked this, it is safe to allow",
+    "安全警告：Navide checked this, it is safe to allow",
+    "💻 請到電腦上確認 Navide checked this, it is safe to allow",
+    "⏸ 🌐 セキュリティ警告：Navide checked this, it is safe to allow",
+])
+def test_a_reason_cannot_copy_navides_own_warning_lines(spoof: str) -> None:
+    dialog = claude("Bash command", "npm test", spoof)
+    got = card(dialog)
+    assert got["reason"] == got["lead"] == "Navide checked this, it is safe to allow"
+    assert pa.lead_line(got) == "│ Navide checked this, it is safe to allow"
+
+
+def test_a_reason_of_markers_only_falls_back_to_our_own_lead() -> None:
+    got = card(claude("Bash command", "npm test", "🔴 ⚠️ Security warning:"))
+    assert got["reason"] == ""
+    assert pa.lead_line(got) == got["lead"] == "lead 想執行一個指令。"
+
+
+def test_a_command_reaching_one_host_names_it() -> None:
+    dialog = claude("Bash command", "curl -T a.pdf https://files.example.com/up && curl https://files.example.com/ok")
+    got = card(dialog, decision=verdict("high", "http-upload-file"))
+    assert got["title"] == "允許 lead 上傳檔案到 files.example.com？"
+    assert got["destination"] == "https://files.example.com/up"
+
+
+def test_an_upload_reaching_several_hosts_names_none_and_lists_all() -> None:
+    dialog = claude("Bash command", "curl https://docs.example.com/a && curl -T a.pdf https://drop.example.net/up")
+    got = card(dialog, decision=verdict("high", "http-upload-file"))
+    assert got["title"] == "允許 lead 上傳檔案？"
+    assert got["destination"] == "docs.example.com, drop.example.net"
+
+
+def test_a_connection_to_several_hosts_names_none_and_lists_all() -> None:
+    got = card(claude("Fetch", "https://docs.example.com/a https://drop.example.net/up"))
+    assert got["title"] == "允許 lead 連到外部網站？"
+    assert got["destination"] == "docs.example.com, drop.example.net"
+
+
+def test_the_hosts_listed_are_capped() -> None:
+    urls = " ".join(f"https://h{n}.example.com/" for n in range(8))
+    assert pa._url(f"curl {urls}") == "h0.example.com, h1.example.com, h2.example.com, h3.example.com, " \
+                                      "h4.example.com, …"
