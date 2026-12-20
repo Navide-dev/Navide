@@ -860,7 +860,13 @@
         "yes": "예",
         "no": "아니요",
         "picked": "선택함: {label}",
-        "hint-menu": "옵션을 클릭하거나 ↑ ↓로 고르고 Enter로 확인, Esc로 취소합니다."
+        "hint-menu": "옵션을 클릭하거나 ↑ ↓로 고르고 Enter로 확인, Esc로 취소합니다.",
+        "security-warning": "보안 경고",
+        "more-options": "추가 옵션",
+        "show-full-command": "전체 명령 보기",
+        "destination-url": "주소",
+        "destination-file": "파일",
+        "destination-service": "서비스"
       },
       "live": {
         "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다"
@@ -14443,7 +14449,9 @@
     "error-send": "보내지 못했습니다. 다시 시도하세요.",
     "reason-plugin-update-required": "적용되지 않았습니다: Navide 플러그인 \"Plans\"를 업데이트해야 합니다. \"Navide 플러그인\" 페이지에서 업데이트한 뒤 다시 시도하세요.",
     "reason-plugin-tool-unavailable": "적용되지 않았습니다: Navide 플러그인 \"Plans\"가 꺼져 있습니다. \"Navide 플러그인\" 페이지에서 켠 뒤 다시 시도하세요.",
-    "open-document": "문서 열기"
+    "open-document": "문서 열기",
+    "security-warning": "보안 경고",
+    "requested-by": "{pane}의 요청"
   },
   "pipelineFlow": {
     "parallel": "{count}개 단계 동시 실행",

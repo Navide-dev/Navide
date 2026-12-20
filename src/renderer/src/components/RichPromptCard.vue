@@ -10,6 +10,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneInputKey } from '../composables/usePaneInputBridge'
+import { paneSendKey } from '../composables/usePaneSend'
 import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
 import { EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
@@ -36,7 +37,8 @@ const KEYS: Record<string, string> = {
 }
 
 const bridge = inject(paneInputKey, null)
-const { t } = useI18n()
+const send = inject(paneSendKey, null)
+const { t, locale } = useI18n()
 // What an answer picked, once its keys went in: the view keeps it in the turn
 // after the card goes away.
 const emit = defineEmits<{ picked: [label: string] }>()
@@ -181,6 +183,82 @@ watch(
   { immediate: true }
 )
 
+/** A permission prompt in plain words (backend pane.prompt_card): what the
+ *  agent wants, where to, and what it risks. Without one the menu shows as is. */
+interface PermissionCard {
+  action?: string
+  destination?: string
+  reason?: string
+  warning?: { key?: string; tone?: string; text?: string } | null
+  notes?: string[]
+  title?: string
+  allow_label?: string
+  reject_label?: string
+  /** Deletes or overwrites what can't be brought back. */
+  destructive?: boolean
+}
+
+/** A tool approval menu the way the chat relay tells one from a question
+ *  (backend channels/relay.prompt_kind): its first row "Yes", or "Allow" for
+ *  goose. Its first row allows once, its last refuses. */
+const permissionMenu = computed(() => {
+  const p = prompt.value
+  if (!awaiting.value || p?.kind !== 'menu' || p.multi || p.rows.length < 2) return false
+  const first = p.rows[0].label.trim().toLowerCase()
+  return first.startsWith('yes') || (bridge?.agentKey.value === 'goose' && /^allow\b/.test(first))
+})
+const permissionCard = ref<PermissionCard | null>(null)
+const moreOpen = ref(false)
+const commandOpen = ref(false)
+let cardAsk = 0
+
+async function loadCard(): Promise<void> {
+  const ask = ++cardAsk
+  permissionCard.value = null
+  moreOpen.value = false
+  commandOpen.value = false
+  if (!permissionMenu.value || !send || !bridge) return
+  let card: PermissionCard | null = null
+  try {
+    const resp = await send('pane.prompt_card', { pane_id: bridge.paneId, lang: String(locale.value) })
+    const payload = resp.ok ? (resp.payload as { ok?: boolean; card?: PermissionCard | null } | null) : null
+    card = payload?.ok && payload.card && typeof payload.card === 'object' && payload.card.title ? payload.card : null
+  } catch {
+    card = null
+  }
+  if (ask === cardAsk && permissionMenu.value) permissionCard.value = card
+}
+watch(() => (permissionMenu.value ? identity.value : ''), () => void loadCard(), { immediate: true })
+
+const lastRow = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.rows.length - 1 : -1))
+/** The rows the menu shows: all of them, or with the card only those behind
+ *  "More options" (the first and last are its two buttons). */
+const shownRows = computed(() => {
+  const p = prompt.value
+  if (p?.kind !== 'menu') return []
+  const all = p.rows.map((row, i) => ({ row, i }))
+  if (!permissionCard.value) return all
+  return moreOpen.value ? all.slice(1, -1) : []
+})
+/** The rows between allow and reject (the permanent allows), behind "More options". */
+const hasMoreRows = computed(() => prompt.value?.kind === 'menu' && prompt.value.rows.length > 2)
+const cardWarning = computed(() => {
+  const w = permissionCard.value?.warning
+  return w?.text && (w.tone === 'danger' || w.tone === 'warn' || w.tone === 'info') ? { tone: w.tone, text: w.text } : null
+})
+const DESTINATION_LABELS: Record<string, string> = {
+  command: 'pane.rich.prompt.destination-url',
+  fetch: 'pane.rich.prompt.destination-url',
+  edit: 'pane.rich.prompt.destination-file',
+  tool: 'pane.rich.prompt.destination-service',
+}
+/** A danger warning on a step that can't be taken back: the allow button is red. */
+const redAllow = computed(() => cardWarning.value?.tone === 'danger' && permissionCard.value?.destructive === true)
+const destinationLabel = computed(() => {
+  const key = DESTINATION_LABELS[permissionCard.value?.action ?? '']
+  return key ? t(key) : ''
+})
+
 function type(data: string): void {
   bridge?.answerKeys(data)
   setTimeout(read, STEP_GAP_MS)
@@ -303,9 +381,68 @@ function onKeydown(e: KeyboardEvent): void {
   >
     <div class="rpc-title">{{ $t('pane.rich.prompt.title') }}</div>
     <template v-if="prompt.kind === 'menu'">
-      <pre v-if="prompt.heading" class="rpc-text" data-testid="rich-prompt-heading">{{ prompt.heading }}</pre>
-      <div class="rpc-options" role="listbox">
-        <template v-for="(row, i) in prompt.rows" :key="i">
+      <div v-if="permissionCard" class="rpc-permission" data-testid="rich-prompt-permission">
+        <div class="rpc-question" data-testid="rich-prompt-question">{{ permissionCard.title }}</div>
+        <p v-if="permissionCard.reason" class="rpc-reason">{{ permissionCard.reason }}</p>
+        <div v-if="permissionCard.destination" class="rpc-dest" data-testid="rich-prompt-destination">
+          <span class="rpc-dest-key">{{ destinationLabel }}</span>
+          <span class="rpc-dest-value">{{ permissionCard.destination }}</span>
+        </div>
+        <div
+          v-if="cardWarning"
+          class="rpc-warning"
+          :class="`rpc-warning-${cardWarning.tone}`"
+          data-testid="rich-prompt-warning"
+          :data-tone="cardWarning.tone"
+        >
+          <div v-if="cardWarning.tone === 'danger'" class="rpc-warning-title">{{ $t('pane.rich.prompt.security-warning') }}</div>
+          <div>{{ cardWarning.text }}</div>
+        </div>
+        <p v-for="(note, n) in permissionCard.notes ?? []" :key="n" class="rpc-note">{{ note }}</p>
+        <div class="rpc-decide">
+          <button
+            type="button"
+            class="rpc-big primary"
+            :class="{ danger: redAllow }"
+            data-testid="rich-prompt-allow"
+            @click="pick(0)"
+          >{{ permissionCard.allow_label || prompt.rows[0].label }}</button>
+          <button type="button" class="rpc-big" data-testid="rich-prompt-reject" @click="pick(lastRow)">
+            {{ permissionCard.reject_label || prompt.rows[lastRow].label }}
+          </button>
+          <button
+            v-if="hasMoreRows"
+            type="button"
+            class="rpc-more"
+            data-testid="rich-prompt-more"
+            :aria-expanded="moreOpen"
+            @click="moreOpen = !moreOpen"
+          >{{ $t('pane.rich.prompt.more-options') }} <span aria-hidden="true">{{ moreOpen ? '▴' : '▾' }}</span></button>
+        </div>
+        <button
+          v-if="prompt.heading"
+          type="button"
+          class="rpc-more rpc-command-toggle"
+          data-testid="rich-prompt-show-command"
+          :aria-expanded="commandOpen"
+          @click="commandOpen = !commandOpen"
+        >{{ $t('pane.rich.prompt.show-full-command') }} <span aria-hidden="true">{{ commandOpen ? '▴' : '▾' }}</span></button>
+        <div v-if="editing === 0 || editing === lastRow" class="rpc-text-row">
+          <input
+            :ref="setTextInput"
+            v-model="text"
+            class="rpc-input"
+            data-testid="rich-prompt-text"
+            :placeholder="$t('pane.rich.prompt.text-placeholder')"
+          />
+          <button type="button" class="rpc-btn primary" data-testid="rich-prompt-send-text" :disabled="!text.trim()" @click="sendText">
+            {{ $t('pane.rich.prompt.send-text') }}
+          </button>
+        </div>
+      </div>
+      <pre v-if="prompt.heading && (!permissionCard || commandOpen)" class="rpc-text" data-testid="rich-prompt-heading">{{ prompt.heading }}</pre>
+      <div v-if="shownRows.length" class="rpc-options" role="listbox">
+        <template v-for="{ row, i } in shownRows" :key="i">
           <button
             type="button"
             class="rpc-option"
@@ -473,6 +610,63 @@ function onKeydown(e: KeyboardEvent): void {
 .rpc-btn.primary { border-color: var(--accent-focus); color: var(--accent-fg); }
 .rpc-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
 .rpc-btn:disabled { opacity: 0.6; cursor: default; }
+.rpc-permission { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.rpc-question { font-size: var(--font-md, 15px); font-weight: 600; color: var(--text-bright); word-break: break-word; }
+.rpc-reason, .rpc-note { margin: 0; font-size: var(--font-sm); line-height: 1.55; color: var(--text-primary); word-break: break-word; }
+.rpc-note { color: var(--text-secondary); }
+.rpc-dest {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+  font-size: var(--font-xs);
+}
+.rpc-dest-key { color: var(--text-muted); }
+.rpc-dest-value { font-family: var(--font-mono, ui-monospace, monospace); color: var(--text-primary); word-break: break-all; unicode-bidi: isolate; }
+.rpc-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  font-size: var(--font-xs);
+}
+.rpc-warning-danger { border-color: var(--danger-muted); background: var(--danger-subtle); color: var(--danger-fg); }
+.rpc-warning-title { font-weight: 600; }
+.rpc-warning-warn { border-color: var(--attention-muted); background: var(--attention-subtle); color: var(--attention-fg); }
+/* Info is a plain grey line, no box. */
+.rpc-warning-info { padding: 0; color: var(--text-muted); }
+.rpc-decide { display: flex; align-items: center; gap: 10px; }
+.rpc-big {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-muted);
+  color: var(--text-bright);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.rpc-big.primary { border-color: var(--accent-emphasis); background: var(--accent-emphasis); color: var(--text-on-emphasis); }
+.rpc-big:hover { filter: brightness(0.97); }
+.rpc-more {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-fg);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rpc-more:hover { text-decoration: underline; }
+.rpc-command-toggle { align-self: flex-start; }
+.rpc-big.primary.danger { border-color: var(--danger-emphasis); background: var(--danger-emphasis); }
 .rpc-hint {
   margin: 0;
   font-size: var(--font-2xs);
