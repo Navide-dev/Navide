@@ -31,6 +31,7 @@ def _pieces(token: str, size: int) -> list[str]:
     lambda t: {"a": "x" * 2000 + " " + t[:6], "b": t[6:]},                       # head after a long text
     lambda t: {"a": t[:-8], "b": int("1" + "0" * 7) + 2345678},                  # tail in a number
     lambda t: {"a": t[:6] + " " * 300, "b": t[6:]},                              # head, then padding
+    lambda t: {"a": "note " + "Q7" * 100 + t[:6], "b": t[6:]},                   # head in a long last word
     lambda t: {"a": t[:6] + "\u200b" * 300 + "\n" * 50, "b": t[6:]},
 ])
 @pytest.mark.parametrize("token", [_token, _aws])

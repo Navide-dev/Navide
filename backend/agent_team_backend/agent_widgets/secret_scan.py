@@ -86,6 +86,8 @@ def _containers(value: Any) -> list[list[str]]:
 _RUN_WINDOW = 600
 #: How much of a string's end a split token's head may sit in.
 _TAIL = 128
+#: How far back the tail may move to the start of the word it cut into.
+_WORD_BACK = 1024
 _TOKEN_CHAR = re.compile(r"[A-Za-z0-9_-]")
 
 
@@ -110,12 +112,21 @@ def _in_order(value: Any, keys: list[str], values: list[str], mixed: list[str]) 
 
 
 def _tail(piece: str) -> str:
-    """The last :data:`_TAIL` characters, without the word they cut into
-    (so "task-runner" never turns into "sk-runner")."""
+    """The last :data:`_TAIL` characters, from the start of the word they cut
+    into (so "task-runner" never turns into "sk-runner") when that start is
+    at most :data:`_WORD_BACK` further back; past a word longer than that,
+    from the next word, or, when the text ends in that word, its last
+    :data:`_TAIL` characters."""
     cut = max(0, len(piece) - _TAIL)
-    while 0 < cut < len(piece) and _TOKEN_CHAR.match(piece[cut - 1]):
-        cut += 1
-    return piece[cut:]
+    back = cut
+    while back > 0 and _TOKEN_CHAR.match(piece[back - 1]) and cut - back < _WORD_BACK:
+        back -= 1
+    if back == 0 or not _TOKEN_CHAR.match(piece[back - 1]):
+        return piece[back:]
+    ahead = cut
+    while ahead < len(piece) and _TOKEN_CHAR.match(piece[ahead]):
+        ahead += 1
+    return piece[ahead:] if ahead < len(piece) else piece[cut:]
 
 
 def _split_over(strings: list[str]) -> bool:
