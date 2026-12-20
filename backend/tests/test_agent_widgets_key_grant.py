@@ -13,33 +13,31 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from agent_team_backend.agent_widgets import crypto
 
-# The vector shared with iOS and Android: public test values, not keys anyone holds.
+# The vector the phones test against too: public test values, not keys anyone holds.
 VECTOR = {
-    "device_id": "0f8c2b9e-4d1a-4c3b-9e7f-2a6d5c4b3a21",
-    "phone_id": "ph_AbCdEfGhIjKlMnOp",
-    "req_id": "Zm9vYmFyYmF6cXV4cXV1eA",
-    "xpub": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
-    "epk": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "device_id": "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35",
+    "phone_id": "ph_q8Xk2LmN0pRs4TuV",
+    "req_id": "Zm9vYmFyYmF6cXV4MTIzNA",
+    "xpub": "B" * 42 + "A",
+    "epk": "C" * 42 + "A",
     "ke": 3,
-    "nonce": "AAAAAAAAAAAAAAAA",
-    "ct": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB",
-    "account_sign_pub": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "digest": "eea717bb32b2aa966c1ce8efc59a6bbb6b96a06b9be70850753e8906ec6bc235",
+    "account_sign_pub": "D" * 42 + "A",
 }
-VECTOR_MESSAGE = (
-    "navide/mobile-widget-key-grant/v1\n"
-    "0f8c2b9e-4d1a-4c3b-9e7f-2a6d5c4b3a21\n"
-    "ph_AbCdEfGhIjKlMnOp\n"
-    "Zm9vYmFyYmF6cXV4cXV1eA\n"
-    "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n"
-    "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n"
-    "3\n"
-    "ae4636067b59e10176124a3e3697bbdba62d2c13bf01017c02faa8d964dc1a0b\n"
-    "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"
-)
 
 
-def test_the_shared_vector_signs_this_exact_message() -> None:
-    assert crypto.key_grant_message(**VECTOR) == VECTOR_MESSAGE.encode("utf-8")
+@pytest.mark.parametrize(("req_id", "expected"), [
+    ("Zm9vYmFyYmF6cXV4MTIzNA", "27d1f2f6367ef39318e7bc9b26c1c4cc77a186c1740c23eec0b38a7a722a9b25"),
+    ("rotate:3", "f97220e396e3e674e2d6554524ce9376a10ba92b85d9eddcb8db806000a0a62d"),
+])
+def test_the_shared_vector_signs_this_exact_message(req_id: str, expected: str) -> None:
+    message = crypto.key_grant_message(**{**VECTOR, "req_id": req_id})
+    assert message == "\n".join(["navide/mobile-widget-key-grant/v1", VECTOR["device_id"], VECTOR["phone_id"],
+                                  req_id, VECTOR["xpub"], VECTOR["epk"], "3", VECTOR["digest"],
+                                  VECTOR["account_sign_pub"]]).encode("utf-8")
+    assert crypto.sha256hex(message) == expected
+    fields = {k: v for k, v in VECTOR.items() if k not in ("epk", "digest")}
+    crypto.check_key_grant_fields(**{**fields, "req_id": req_id})
 
 
 def _fields(**change) -> dict:

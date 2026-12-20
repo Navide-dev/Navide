@@ -238,9 +238,9 @@ def check_key_grant_fields(*, ke: Any, device_id: Any, phone_id: Any, req_id: An
     _check_grant_key("account_sign_pub", account_sign_pub)
 
 
-def key_grant_message(device_id: str, phone_id: str, req_id: str, xpub: str, epk: str, ke: int, nonce: str,
-                      ct: str, account_sign_pub: str) -> bytes:
-    digest = sha256hex(from_b64url(nonce) + from_b64url(ct))
+def key_grant_message(device_id: str, phone_id: str, req_id: str, xpub: str, epk: str, ke: int, digest: str,
+                      account_sign_pub: str) -> bytes:
+    """``digest`` is ``sha256hex(nonce + ct)``."""
     return (f"navide/mobile-widget-key-grant/v1\n{device_id}\n{phone_id}\n{req_id}\n{xpub}\n{epk}\n{ke}\n"
             f"{digest}\n{account_sign_pub}").encode("utf-8")
 
@@ -257,6 +257,7 @@ def key_grant(*, k: bytes, ke: int, device_id: str, phone_id: str, req_id: str, 
     nonce, ct = _seal(hkdf32(shared, info), k, info)
     epk = b64url(_raw_public(ephemeral.public_key()))
     _check_grant_key("epk", epk)
-    message = key_grant_message(device_id, phone_id, req_id, xpub, epk, ke, nonce, ct, account_sign_pub)
+    digest = sha256hex(from_b64url(nonce) + from_b64url(ct))
+    message = key_grant_message(device_id, phone_id, req_id, xpub, epk, ke, digest, account_sign_pub)
     return {"reqId": req_id, "ke": ke, "epk": epk, "nonce": nonce, "ct": ct,
             "sig": b64url(signer.sign(message)), "accountSignPub": account_sign_pub}
