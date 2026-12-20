@@ -258,4 +258,7 @@
     <string name="pane_desktopTooOld">Une fois Navide mis à jour sur « %1$s », vous pourrez envoyer des messages et répondre ici.</string>
     <string name="pairing_error_desktop_too_old">Ce téléphone nécessite Navide %1$s ou ultérieur sur l’ordinateur. Mettez Navide à jour vers la dernière version sur l’ordinateur, puis scannez à nouveau.</string>
     <string name="desktopTooOld_settings">Les paramètres de l’ordinateur reviendront une fois Navide mis à jour sur l’ordinateur.</string>
+    <string name="push_reply">%1$s a répondu</string>
+    <string name="push_confirm">Votre ordinateur vous demande de confirmer une modification</string>
+    <string name="push_channel">Agents</string>
 </resources>

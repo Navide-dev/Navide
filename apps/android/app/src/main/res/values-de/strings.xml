@@ -258,4 +258,7 @@
     <string name="pane_desktopTooOld">Sobald Navide auf „%1$s“ aktualisiert ist, können Sie hier Nachrichten senden und antworten.</string>
     <string name="pairing_error_desktop_too_old">Dieses Smartphone benötigt Navide %1$s oder neuer auf dem Computer. Aktualisieren Sie Navide auf dem Computer auf die neueste Version und scannen Sie dann erneut.</string>
     <string name="desktopTooOld_settings">Die Computereinstellungen sind wieder verfügbar, sobald Navide auf dem Computer aktualisiert ist.</string>
+    <string name="push_reply">%1$s hat geantwortet</string>
+    <string name="push_confirm">Ihr Computer bittet Sie, eine Änderung zu bestätigen</string>
+    <string name="push_channel">Agents</string>
 </resources>

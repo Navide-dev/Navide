@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import dev.navide.mobile.connection.MIN_MOBILE_PROTOCOL
 import dev.navide.mobile.local.inPickedLanguage
+import dev.navide.mobile.push.pushRoute
 import dev.navide.mobile.ui.AppRoot
 import dev.navide.mobile.ui.Appearance
 import dev.navide.mobile.ui.NavideTheme
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) {
             vm.offerLink(intent?.dataString)
-            vm.openLink(intent?.dataString)
+            vm.openLink(intent?.dataString ?: pushLink(intent))
         }
     }
 
@@ -85,7 +86,13 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         debugDemoDesktop(intent)
         vm.offerLink(intent.dataString)
-        vm.openLink(intent.dataString)
+        vm.openLink(intent.dataString ?: pushLink(intent))
+    }
+
+    /** A push notification the system showed itself (it had its own title and text): its data comes as extras. */
+    private fun pushLink(intent: Intent?): String? {
+        val extras = intent?.extras?.takeIf { it.getString("kind") != null } ?: return null
+        return pushRoute(extras.keySet().mapNotNull { k -> extras.getString(k)?.let { k to it } }.toMap())
     }
 
     /**

@@ -144,6 +144,15 @@ private fun Paired(vm: NavideViewModel) {
     BackHandler(enabled = tab == Tab.Settings && cloudPage != null) { cloudPage = if (cloudPage == CloudPage.Delete) CloudPage.Account else null }
     BackHandler(enabled = tab == Tab.Settings && vm.pairingAnother) { vm.closePairAnother() }
 
+    // Just paired: ask to allow notifications (Android 13 and later); the answer blocks nothing.
+    val askNotifications = rememberAskNotifications()
+    LaunchedEffect(vm.askNotifications) {
+        if (vm.askNotifications) {
+            vm.notificationsAsked()
+            askNotifications()
+        }
+    }
+
     // Pair another computer opens over Settings, also from a navide://pair link on another tab.
     LaunchedEffect(vm.pairingAnother) { if (vm.pairingAnother) tab = Tab.Settings }
 

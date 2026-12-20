@@ -259,4 +259,7 @@
     <string name="pane_desktopTooOld">「%1$s」上的 Navide 更新後，才能在這裡傳訊息和回應。</string>
     <string name="pairing_error_desktop_too_old">這支手機需要電腦上的 Navide %1$s 以上。請把電腦上的 Navide 更新到最新版，再重新掃碼。</string>
     <string name="desktopTooOld_settings">電腦上的 Navide 更新後，就能再使用電腦設定。</string>
+    <string name="push_reply">%1$s 已回覆</string>
+    <string name="push_confirm">電腦請你確認一項變更</string>
+    <string name="push_channel">Agent</string>
 </resources>

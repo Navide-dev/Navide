@@ -258,4 +258,7 @@
     <string name="pane_desktopTooOld">Sau khi cập nhật Navide trên “%1$s”, bạn có thể gửi tin nhắn và phản hồi tại đây.</string>
     <string name="pairing_error_desktop_too_old">Điện thoại này cần Navide %1$s trở lên trên máy tính. Hãy cập nhật Navide trên máy tính lên bản mới nhất rồi quét lại mã.</string>
     <string name="desktopTooOld_settings">Sau khi cập nhật Navide trên máy tính, bạn có thể dùng lại phần cài đặt máy tính.</string>
+    <string name="push_reply">%1$s đã trả lời</string>
+    <string name="push_confirm">Máy tính đang chờ bạn xác nhận một thay đổi</string>
+    <string name="push_channel">Agent</string>
 </resources>

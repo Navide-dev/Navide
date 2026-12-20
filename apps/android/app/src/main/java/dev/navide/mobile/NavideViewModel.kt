@@ -43,6 +43,7 @@ import dev.navide.mobile.local.LOCAL_PREFS
 import dev.navide.mobile.local.LocalPrefs
 import dev.navide.mobile.local.ReplyReader
 import dev.navide.mobile.local.alertFor
+import dev.navide.mobile.local.appLanguageFor
 import dev.navide.mobile.local.playAlert
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
@@ -58,6 +59,9 @@ import dev.navide.mobile.notifications.PaneEvent
 import dev.navide.mobile.notifications.diffRosters
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.parseOffer
+import dev.navide.mobile.push.PushHub
+import dev.navide.mobile.push.pushLocale
+import dev.navide.mobile.push.pushTransport
 import dev.navide.mobile.connection.helloLocale
 import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.ConfirmDecision
@@ -68,6 +72,7 @@ import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.FakeWidgetRelay
 import dev.navide.mobile.widgets.HeldAgentWidget
 import dev.navide.mobile.widgets.NoWidgetRelay
+import dev.navide.mobile.widgets.WidgetPushRegistration
 import dev.navide.mobile.widgets.WidgetRelay
 import dev.navide.mobile.widgets.WidgetRelayEvent
 import dev.navide.mobile.widgets.WidgetQuota
@@ -83,6 +88,7 @@ import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import dev.navide.mobile.widgets.glance.widgetResyncStatus
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -365,10 +371,38 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Tells each computer this phone unpaired, now or on a later start or connection. */
     private val unpairer = Unpairer(store) { pending, timeoutMs -> transport.unpair(pending, locale, timeoutMs) }
 
+    /** A token went to the relay; until then every ready connection tries again. */
+    @Volatile
+    private var pushSent = false
+
+    /** Keeps the relay told about this phone's push token, from the first ready connection on. */
+    private val pushRegistration = WidgetPushRegistration(pushTransport(app), { pushLocale(appLanguageFor(appLocale)?.tag) }) { frame ->
+        pushSent = true
+        transport.registerPush(frame)
+    }
+
+    private var pushJob: Job? = null
+
+    /** Sends the token now and on every new one; a start still waiting for its token gives way. */
+    private fun registerPush() {
+        pushJob?.cancel()
+        pushJob = viewModelScope.launch { pushRegistration.start() }
+    }
+
+    /** Just paired: the screen asks to allow notifications (Android 13 and later). */
+    var askNotifications by mutableStateOf(false)
+        private set
+
+    fun notificationsAsked() {
+        askNotifications = false
+    }
+
     private var previous: List<DesktopRoster>? = null
     private val unsubscribe = gate.subscribe { event -> main.post { handle(event) } }
 
     init {
+        // A widget push while the app runs: reconnect now, and the widget sync catches up once ready.
+        PushHub.sync = { main.post { resume() } }
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
         reloadAgentWidgets()
         viewModelScope.launch {
@@ -400,6 +434,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         when (event) {
             is TransportEvent.State -> {
                 connection = event.state
+                if (event.state == ConnectionState.Online && !pushSent) registerPush()
                 (widgetRelay as? FakeWidgetRelay)?.let { fake ->
                     val online = event.state == ConnectionState.Online
                     viewModelScope.launch(widgetIo) { if (online) fake.connect() else fake.disconnect() }
@@ -574,6 +609,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             }
             keepHistory = true
             revoked = false
+            askNotifications = true
             pairings = added.credentials
             phase = Phase.Paired
             // Another computer that may be on the account: read the widgets again once it is pinned.
@@ -754,7 +790,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The app language changed: a new `mobile.hello` so the computer words its settings in it. */
     fun localeChanged(value: Locale) {
+        val push = pushLocale(appLanguageFor(appLocale)?.tag)
         appLocale = value
+        // The push text follows the app language: the token goes again with the new one.
+        if (pushSent && pushLocale(appLanguageFor(value)?.tag) != push) registerPush()
         val tag = helloLocale(value)
         if (tag == locale) return
         locale = tag
@@ -848,6 +887,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        PushHub.sync = {}
+        pushRegistration.stop()
         unsubscribe()
         unsubscribeWidgets()
         transport.disconnect()

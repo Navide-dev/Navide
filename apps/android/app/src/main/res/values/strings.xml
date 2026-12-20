@@ -260,4 +260,7 @@
     <string name="pane_desktopTooOld">Once Navide on “%1$s” is updated, you can send messages and respond here.</string>
     <string name="pairing_error_desktop_too_old">This phone needs Navide %1$s or later on the computer. Update Navide on the computer to the latest version, then scan again.</string>
     <string name="desktopTooOld_settings">Computer settings come back once Navide on the computer is updated.</string>
+    <string name="push_reply">%1$s replied</string>
+    <string name="push_confirm">Your computer is asking you to confirm a change</string>
+    <string name="push_channel">Agents</string>
 </resources>

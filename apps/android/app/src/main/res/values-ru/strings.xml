@@ -258,4 +258,7 @@
     <string name="pane_desktopTooOld">После обновления Navide на «%1$s» здесь можно будет отправлять сообщения и отвечать.</string>
     <string name="pairing_error_desktop_too_old">Этому телефону нужен Navide %1$s или новее на компьютере. Обновите Navide на компьютере до последней версии и отсканируйте код снова.</string>
     <string name="desktopTooOld_settings">Настройки компьютера снова станут доступны после обновления Navide на компьютере.</string>
+    <string name="push_reply">%1$s: есть ответ</string>
+    <string name="push_confirm">Компьютер просит подтвердить изменение</string>
+    <string name="push_channel">Агенты</string>
 </resources>
