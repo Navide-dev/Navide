@@ -1096,6 +1096,11 @@ class Card:
     #: What it runs is a destructive catalog action: the phone shows Approve in
     #: the warning colour. Display only, never in digest(); sent only when true.
     destructive: bool = False
+    #: An agent's change request of a kind the computer alone answers
+    #: (change_gate NOTICE_ONLY_KINDS): the phone shows it as a notice with no
+    #: buttons, and an answer to it is refused. Display only, never in
+    #: digest(); sent only when true.
+    notice_only: bool = False
     timer: asyncio.Task | None = field(default=None, repr=False)
 
     def digest(self) -> str:
@@ -1104,13 +1109,15 @@ class Card:
     def payload(self) -> dict[str, Any]:
         out: dict[str, Any] = {"confirmId": self.confirm_id, "title": self.title, "body": self.body,
                                "items": self.items, "expiresAt": self.expires_at}
-        if self.gate_id and len(self.items) > 1:
+        if self.gate_id and len(self.items) > 1 and not self.notice_only:
             # Items can be ticked: an approval may name the ones to carry out.
             out["selectable"] = True
         if self.phone_id:
             out["phoneId"] = self.phone_id
         if self.destructive:
             out["destructive"] = True
+        if self.notice_only:
+            out["noticeOnly"] = True
         return out
 
 
@@ -1692,7 +1699,8 @@ class MobileSettings:
             card = Card(confirm_id=mobile_gate_cards.new_confirm_id(), title=title, body=body, items=items,
                         expires_at=int(float(request.get("expires_at") or time.time()) * 1000),
                         gate_id=request_id, gate_items=ids,
-                        destructive=mobile_gate_cards.destructive(request))
+                        destructive=mobile_gate_cards.destructive(request),
+                        notice_only=mobile_gate_cards.notice_only(request))
             await self._publish(card)
             return card
         finally:
@@ -1704,6 +1712,9 @@ class MobileSettings:
         window's or a chat's press is: the first decision wins."""
         from . import change_gate
 
+        if card.notice_only:
+            # Answered on the computer's card alone, as a chat's press is refused.
+            return "refused", "read_only"
         chosen = None if selected is None else [card.gate_items[i] for i in selected]
         card.answering.append(approve)
         try:

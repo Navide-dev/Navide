@@ -117,7 +117,8 @@ async def test_no_card_without_a_paired_phone(gate, link, env) -> None:
     assert _gate_cards(link) == []
 
 
-@pytest.mark.parametrize("kind", ["pairing.remove", "plugin.network_off", "developer.apply", "channel.bind_group"])
+@pytest.mark.parametrize("kind", ["pairing.remove", "plugin.network_off", "developer.apply", "channel.bind_group",
+                                  "plugin.web_credential_use_high"])
 async def test_trust_window_only_and_direct_chat_only_kinds_send_no_card(gate, link, phone_key, kind) -> None:
     await _request([], kind=kind)
     assert _gate_cards(link) == []
@@ -205,6 +206,32 @@ async def test_a_phone_rejection_turns_it_down(gate, link, phone_key) -> None:
     assert change_gate.requests.get(rid).status == "rejected"
     assert gate["announced"][-1]["status"] == "rejected"
     assert _sent(link, "mobile.confirm.cleared")[-1]["outcome"] == "rejected"
+
+
+async def test_a_phone_never_answers_a_notice_only_card(gate, link, phone_key, monkeypatch) -> None:
+    # A notice-only kind is also kept to a direct chat, so no card goes out
+    # today; however one came to be on a phone, it is a notice and its
+    # answer is refused, as a chat button's is (change_gate.decide_by_button).
+    kind = "plugin.web_credential_use_high"
+    assert kind in change_gate.NOTICE_ONLY_KINDS
+    monkeypatch.setattr(mobile_gate_cards, "phone_may_decide", lambda request: request.get("status") == "pending")
+    applied: list = []
+    rid = await _request(applied, [{"id": "s1", "label": "https://example.com"},
+                                   {"id": "s2", "label": "https://example.org"}], kind=kind)
+    [card] = _gate_cards(link)
+    assert card["noticeOnly"] is True and "selectable" not in card
+    for n, decision in enumerate(("approve", "reject")):
+        await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, decision, req_id=f"c-{n}"))
+        result = _result(link)
+        assert (result["reqId"], result["state"], result["reason"]) == (f"c-{n}", "refused", "read_only")
+    assert change_gate.requests.get(rid).status == "pending" and applied == []
+    assert _sent(link, "mobile.confirm.cleared") == []
+
+
+async def test_only_a_notice_only_card_says_so(gate, link, phone_key) -> None:
+    await _request([])
+    [card] = _gate_cards(link)
+    assert "noticeOnly" not in card
 
 
 async def test_any_trusted_phone_may_answer_the_first_wins(gate, link, phone_key) -> None:

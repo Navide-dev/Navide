@@ -154,10 +154,11 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
                 val o = raw as? JsonObject ?: return null
                 ConfirmItem(o["id"].str() ?: return null, o["label"].str() ?: return null)
             }
-            val selectable = (f["selectable"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true && items.size > 1
+            val noticeOnly = (f["noticeOnly"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
+            val selectable = (f["selectable"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true && items.size > 1 && !noticeOnly
             val destructive = (f["destructive"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
             TransportEvent.Confirm(
-                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null, selectable, destructive),
+                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null, selectable, destructive, noticeOnly),
             )
         }
         type == "mobile.confirm.cleared" -> TransportEvent.ConfirmCleared(

@@ -90,6 +90,22 @@ class DestructiveAndPickTest {
         assertFalse(plain.card.selectable)
     }
 
+    @Test
+    fun aNoticeOnlyCardIsReadFromTheFrameAndIsNeverSelectable() {
+        fun card(extra: String) = (sessionEvent(parseFrame(
+            """{"type":"mobile.confirm","deviceId":"dev-1","confirmId":"gate:1","title":"T","body":"B","items":[{"id":"i0","label":"A"},{"id":"i1","label":"B"}],"expiresAt":5$extra}""",
+        )!!) as TransportEvent.Confirm).card
+        val notice = card(""","noticeOnly":true,"selectable":true""")
+        assertTrue(notice.noticeOnly)
+        assertFalse(notice.selectable)
+        assertNull(notice.selection(setOf("i0")))
+        assertFalse(card("").noticeOnly)
+        assertFalse(card(""","noticeOnly":"true"""").noticeOnly)
+        assertTrue(card(""","selectable":true""").selectable)
+        // Display only: the digest is the same either way.
+        assertEquals(card("").digest, notice.digest)
+    }
+
     private val vectors: JsonObject = Json.parseToJsonElement(
         javaClass.classLoader!!.getResource("settings-signing-vectors.json")!!.readText(),
     ).jsonObject
@@ -147,6 +163,17 @@ class DestructiveAndPickTest {
             assertTrue(outcome, control.state.cards.none { it.confirmId == "gate:$outcome" })
         }
         assertTrue(control.state.cards.isEmpty())
+    }
+
+    @Test
+    fun aNoticeOnlyCardIsNeverAnsweredFromThePhone() {
+        control.handle(TransportEvent.Confirm(gate(selectable = false).copy(noticeOnly = true)))
+        val card = control.state.cards.single()
+        control.answer(card, ConfirmDecision.Approve, phone)
+        control.answer(card, ConfirmDecision.Reject, phone)
+        assertTrue(link.answers.isEmpty())
+        assertNull(control.state.cardNotes[card.confirmId])
+        assertEquals(listOf(card), control.state.cards)
     }
 
     @Test

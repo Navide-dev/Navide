@@ -564,6 +564,11 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
             }
         }
         NoteLine(note)
+        if (card.noticeOnly) {
+            // Only the computer answers it: no buttons here.
+            Text(stringResource(R.string.pairing_waitingTitle), fontSize = 13.sp, color = c.muted)
+            return@Column
+        }
         val pick = card.selection(ticked)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val approve = if (pick == null) stringResource(R.string.settings_approve) else stringResource(R.string.settings_approve_selected, pick.size)

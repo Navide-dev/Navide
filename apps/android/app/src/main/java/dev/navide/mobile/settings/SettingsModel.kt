@@ -211,6 +211,8 @@ data class ConfirmCard(
     val selectable: Boolean = false,
     /** Approving runs a destructive action: Approve is shown in the error colour. Display only, not in [digest]. */
     val destructive: Boolean = false,
+    /** Only the computer answers it: shown as a notice with no Approve or Decline. Display only, not in [digest]. */
+    val noticeOnly: Boolean = false,
 ) {
     val digest: String get() = confirmDigest(title, body, items, expiresAt)
 }
