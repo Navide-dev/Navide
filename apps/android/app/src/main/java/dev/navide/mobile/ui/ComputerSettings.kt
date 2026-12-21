@@ -547,7 +547,8 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
     val c = colors
     val note = ctx.state.cardNotes[card.confirmId]
     Column(
-        Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.attention)).padding(14.dp),
+        // A neutral frame: the card's level shows only in the warning box and the main button.
+        Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.border)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         card.wording.requestedByLine?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent) }

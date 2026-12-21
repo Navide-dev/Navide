@@ -147,10 +147,10 @@ class PermissionCardTest {
         assertNull(cardChoices(parsePrompt(frame(""","card":$card""", kind = "question"))!!))
     }
 
-    // Red allow button: a danger warning and a destructive action, nothing less.
+    // Red allow button (§11): a destructive action, unless its warning is milder than danger.
 
     @Test
-    fun allowIsRedOnlyForDangerAndDestructive() {
+    fun allowIsRedForDestructiveUnlessTheWarningIsMilder() {
         fun red(warning: String, destructive: String) =
             parsePrompt(frame(""","card":{"warning":$warning$destructive}"""))!!.card!!.redAllow
         assertTrue(red("""{"tone":"danger","text":"x"}""", ""","destructive":true"""))
@@ -158,7 +158,22 @@ class PermissionCardTest {
         assertFalse(red("""{"tone":"danger","text":"x"}""", ""","destructive":false"""))
         assertFalse(red("""{"tone":"danger","text":"x"}""", ""","destructive":"true""""))
         assertFalse(red("""{"tone":"warn","text":"x"}""", ""","destructive":true"""))
-        assertFalse(red("null", ""","destructive":true"""))
+        assertFalse(red("""{"tone":"info","text":"x"}""", ""","destructive":true"""))
+        assertTrue(red("null", ""","destructive":true"""))
+    }
+
+    @Test
+    fun destructiveWithoutAWarningIsRed() {
+        assertTrue(PermissionCard(destructive = true).redAllow)
+        assertTrue(PermissionCard(destructive = true, warningTone = "danger", warningText = "").redAllow)
+        assertFalse(PermissionCard(destructive = false).redAllow)
+    }
+
+    @Test
+    fun uploadCardThatIsNotDestructiveKeepsABlueAllowAndARedWarning() {
+        val card = PermissionCard(warningTone = "danger", warningText = "Sends a file to an outside website", destructive = false)
+        assertFalse(card.redAllow)
+        assertEquals(WarningTone.Danger, card.warning?.tone)
     }
 
     // The command: the subject (the whole command block) always shown, only the body's other lines behind "Show full command".
@@ -171,6 +186,17 @@ class PermissionCardTest {
         val p = commandPreview(body, "cd /tmp &&\nrm -rf build\nClean up the build folder")!!
         assertEquals("cd /tmp &&\nrm -rf build\nClean up the build folder", p.first)
         assertEquals("\u2502 Bash command \u2502", p.rest)
+    }
+
+    @Test
+    fun expandedLinesLeaveOutEveryLineOfTheCommand() {
+        // §13: the expanding box holds only the lines that do not overlap the subject; the command block shows above it.
+        val body = "Bash command\n\n  curl -X POST https://files.example.com/upload \\\n    -F file=@quote.xlsx\n\n  Send the quote to the client\n\nDo you want to proceed?"
+        val p = commandPreview(body, "curl -X POST https://files.example.com/upload \\\n  -F file=@quote.xlsx")!!
+        assertEquals("curl -X POST https://files.example.com/upload \\\n-F file=@quote.xlsx", p.first)
+        assertEquals("Bash command\n  Send the quote to the client\nDo you want to proceed?", p.rest)
+        assertFalse(p.rest.contains("curl"))
+        assertFalse(p.rest.contains("-F file="))
     }
 
     @Test

@@ -51,8 +51,8 @@ data class PermissionCard(
 ) {
     val warning: CardWarning? get() = shownWarning(warningTone, warningText)
 
-    /** The allow button is red only for a danger warning on a destructive action; otherwise blue. */
-    val redAllow: Boolean get() = destructive && warning?.tone == WarningTone.Danger
+    /** The allow button is red for a destructive action, unless its warning is milder than danger; otherwise blue. */
+    val redAllow: Boolean get() = destructive && warning.let { it == null || it.tone == WarningTone.Danger }
 
     /** With a danger warning the whole command shows from the start; the user may still fold it. */
     val commandStartsExpanded: Boolean get() = warning?.tone == WarningTone.Danger
