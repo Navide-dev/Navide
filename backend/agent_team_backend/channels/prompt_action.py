@@ -588,6 +588,8 @@ _CODEX_MCP_RE = re.compile(r"^allow (?:the )?[\"“]?([^\s\"”]+)[\"”]? mcp s
                            re.IGNORECASE)
 #: Where a box's body ends: its question, or its menu.
 _STOP_RE = re.compile(r"^(?:do you want\b|[❯›>]?\s*\d+\.\s|press enter\b)", re.IGNORECASE)
+#: A row of a CLI's menu ("❯ 1. Yes", "  2. No").
+_MENU_ROW_RE = re.compile(r"^[❯›>]?\s*\d+\.\s")
 _EDIT_TARGET_RE = re.compile(r"do you want to (?:make this edit to|create|overwrite|write to) (.+?)\?", re.IGNORECASE)
 _TOOL_LINE_RE = re.compile(r"^(.+?)\s+-\s+(.+?)(?:\s*\(MCP\))?$")
 _REASON_RE = re.compile(r"^reason:\s*(.+)$", re.IGNORECASE)
@@ -838,9 +840,15 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
         return {}  # no command block told apart: no card (the chat shows the box as it is)
     shown = _trim(_lines(dialog))
     subject_lines = found["block"].split("\n")
-    seen = iter(shown)
-    if not all(line in seen for line in subject_lines):
-        return {}  # the block must be the dialog's own lines, in order
+    at = 0
+    for line in subject_lines:
+        if line not in shown[at:]:
+            return {}  # the block must be the dialog's own lines, in order
+        at = shown.index(line, at) + 1
+    # The dialog ends where its menu starts: the rows are the card's buttons,
+    # and what follows them is the terminal's, not the CLI's question.
+    menu = next((i for i in range(at, len(shown)) if _MENU_ROW_RE.match(shown[i])), len(shown))
+    shown = _trim(shown[:menu])
     action = found["action"]
     destination = _plain(found["destination"], DESTINATION_MAX)
     reason = _unmarked(_plain(found["reason"], REASON_MAX))

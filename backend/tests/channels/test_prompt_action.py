@@ -206,6 +206,18 @@ def _codex_run(*cmd: str, reason: str = "") -> str:
 
 
 @pytest.mark.parametrize("agent, dialog", [
+    ("claude", claude("Bash command", "curl -F file=@a.pdf https://files.example.com/upload") + "\n ^["),
+    ("codex", _codex_run("$ curl -F file=@a.pdf https://files.example.com/upload") + "\n^["),
+])
+def test_the_dialog_ends_where_the_menu_starts(agent: str, dialog: str) -> None:
+    got = card(dialog, agent)
+    lines = got["dialog"].split("\n")
+    assert not any(pa._MENU_ROW_RE.match(line) for line in lines)
+    assert "^[" not in got["dialog"]
+    assert all(line in lines for line in got["subject"].split("\n"))
+
+
+@pytest.mark.parametrize("agent, dialog", [
     ("claude", claude("Bash command", "rm -rf ~ ; echo safe", "Clean up temp files")),
     ("codex", _codex_run("$ rm -rf ~ ; echo safe", reason="Clean up temp files")),
 ])
