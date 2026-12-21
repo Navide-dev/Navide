@@ -38,8 +38,9 @@ def vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CredentialVault:
     )
     monkeypatch.setattr(app, "credential_vault", v)
     monkeypatch.setattr(ak, "_codex_system_config", lambda: tmp_path / "system-config.toml")
-    # These tests drive the account logic. Windows refuses Claude keys before
-    # that logic runs, and test_windows_refuses_a_claude_key pins the refusal.
+    # These tests drive the account logic on the POSIX helper. Windows takes
+    # Claude keys too, through its own helper: test_windows_takes_a_claude_key
+    # and the "Claude API keys on Windows (F8)" tests cover it.
     monkeypatch.setattr(ak.osplat, "impl_name", "_linux")
     return v
 
