@@ -40,6 +40,7 @@ struct NavideApp: App {
             }
             store.savePairings(demo)
         }
+        if LaunchOptions.corruptPairings { store.debugCorruptPairings() }
         #endif
         let model = AppModel(transport: transport, store: store)
         #if DEBUG

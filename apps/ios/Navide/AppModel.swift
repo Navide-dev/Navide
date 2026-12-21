@@ -44,6 +44,9 @@ final class AppModel {
     /// Pinned computers whose roster offered an E2E key that does not match the pin: their row says so
     /// until they are paired again (or offer the pinned key again). The pin itself is kept.
     private(set) var e2eKeyChanged = Set<String>()
+    /// This phone's pairing data could be read but not used, so it was set aside and made again: the
+    /// user is asked to pair again (until they do).
+    private(set) var pairingRebuilt = false
     /// Every pairing, in the order made.
     private(set) var pairings: [Credential] = []
     /// The first pairing.
@@ -152,6 +155,7 @@ final class AppModel {
     /// Reads the pairings; a Keychain that cannot be read now (locked) leaves the app loading,
     /// and it is read again when the app comes back to the foreground.
     private func loadPairings() {
+        defer { notePairingRebuilt() }
         switch store.loadPairings() {
         case .found(let all):
             pairings = all
@@ -168,6 +172,9 @@ final class AppModel {
             phase = .loading
         }
     }
+
+    /// Picks up a rebuild of the pairing data (it can happen wherever the E2E key is read).
+    private func notePairingRebuilt() { pairingRebuilt = store.pairingRebuilt() }
 
     /// The pairing that holds this computer.
     private func pairing(of deviceId: String) -> Credential? {
@@ -220,6 +227,7 @@ final class AppModel {
             previous[from] = desktops
             rosters[from] = desktops
             takeEncKeys(desktops, from: from)
+            notePairingRebuilt()
             roster = mergedRoster()
             widgets.update(widgetSnapshot(roster: roster, paired: !pairings.isEmpty))
             if !fresh.isEmpty {
@@ -496,6 +504,8 @@ final class AppModel {
         }
         store.savePairings(pairings)
         e2eKeyChanged.subtract(computers)
+        store.clearPairingRebuilt()
+        pairingRebuilt = false
         for old in replaced {
             forgetLink(old.phoneId)
             tellUnpaired(old)
@@ -800,6 +810,8 @@ final class AppModel {
         widgetPhoneId = nil
         revokedComputers = []
         e2eKeyChanged = []
+        store.clearPairingRebuilt()
+        pairingRebuilt = false
         linkStates = [:]
         rosters = [:]
         previous = [:]

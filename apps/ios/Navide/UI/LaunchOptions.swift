@@ -28,6 +28,7 @@ import Foundation
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
 /// `-NavideDemoE2E plain|unreadable|stripped|keyChanged` plays the demo computer without E2E, with prompts that
 /// cannot be opened here, or pinned at launch with its key missing from the roster or no longer matching the pin.
+/// `-NavideCorruptPairings YES` stores pairings that read but do not decode, before the app reads them.
 /// `-NavideSettingsPairedDelay <seconds>` waits that long (default 1) before `-NavideSettingsPaired` scrolls.
 /// For end-to-end runs against a real relay (any transport):
 /// `-NavidePairOffer <url>` pairs with that navide://pair link as a scan would (digits shown, nothing typed),
@@ -56,6 +57,7 @@ enum LaunchOptions {
     /// `-NavideDemoDesktopProtocol none` (or a number) sets the demo computer's `mobileProtocol`.
     static let demoDesktopProtocol = defaults.string(forKey: "NavideDemoDesktopProtocol")
     static let demoE2E = defaults.string(forKey: "NavideDemoE2E")
+    static let corruptPairings = defaults.bool(forKey: "NavideCorruptPairings")
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
     static let seedAgentWidgets = defaults.string(forKey: "NavideSeedAgentWidgets").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let agentWidgetsList = defaults.bool(forKey: "NavideAgentWidgetsList")

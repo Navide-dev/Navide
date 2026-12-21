@@ -1,3 +1,4 @@
+import Security
 import XCTest
 @testable import Navide
 
@@ -48,6 +49,8 @@ final class AppModelE2ETests: XCTestCase {
         conversationStore.clear()
         replySeen.clear()
         store.clearAll()
+        // Items set aside (".unreadable-<ts>") are not in clearAll: everything of this test's service goes.
+        _ = SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: store.service] as CFDictionary)
     }
 
     private func roster(e2e: DesktopEncKey?) -> TransportEvent {
@@ -372,6 +375,37 @@ final class AppModelE2ETests: XCTestCase {
         let desk = PairedDesktop(deviceId: "desk-1", deviceName: "Desk", signingKey: toBase64Url(Ed25519.publicKey(seed: other)))
         model.paired(Credential(phoneId: "phone-2", token: "fake-" + "token", desktops: [desk]))
         XCTAssertTrue(model.e2eKeyChanged.isEmpty)
+    }
+
+    func testPairingsThatDoNotDecodeAreRebuiltAndTheUserIsAskedToPairAgain() throws {
+        store.debugCorruptPairings()
+        let rebuilt = AppModel(transport: RecordingTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                               conversation: conversationStore, makeTransport: { RecordingTransport() }, replySeen: replySeen)
+        XCTAssertEqual(rebuilt.phase, .unpaired)
+        XCTAssertTrue(rebuilt.pairingRebuilt)
+        rebuilt.paired(Credential(phoneId: "phone-3", token: "fake-" + "token", desktops: [PairedDesktop(deviceId: "desk-1", deviceName: "Desk", signingKey: "k")]))
+        XCTAssertFalse(rebuilt.pairingRebuilt)
+        XCTAssertFalse(store.pairingRebuilt())
+    }
+
+    func testAnE2EKeyThatIsNotAKeyIsRebuiltAndTheUserIsAskedToPairAgain() throws {
+        model.handle(roster(e2e: published()))
+        store.debugCorruptE2EKey()
+        model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        XCTAssertEqual(transport.dispatches.count, 1, "a new key is made; the computer's pin is unchanged")
+        model.handle(roster(e2e: published()))
+        XCTAssertTrue(model.pairingRebuilt)
+        XCTAssertEqual(storedDesktop()?.desktopEncKey, desktopKey.encKey)
+    }
+
+    func testAReadErrorIsNotARebuild() throws {
+        model.handle(roster(e2e: published()))
+        keychain.failing = ["navide.phone.e2eKey", "navide.phone.credential"]
+        model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        model.handle(roster(e2e: published()))
+        XCTAssertFalse(model.pairingRebuilt)
+        XCTAssertTrue(transport.dispatches.isEmpty)
+        XCTAssertFalse(keychain.added.contains { $0.contains(".unreadable-") })
     }
 
     func testAnOlderComputerIsReachedInTheClearAndSaysSo() throws {
