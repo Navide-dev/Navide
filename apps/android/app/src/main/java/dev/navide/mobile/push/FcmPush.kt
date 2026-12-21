@@ -67,7 +67,7 @@ class NavideMessagingService : FirebaseMessagingService() {
             return
         }
         // The pairing tokens are read only to look the push's ref up, and only for a push that carries one.
-        val n = pushNotice(data) { pushRefs(SecureStore(applicationContext).loadCredentials(), PushHub.roster) } ?: return
+        val n = pushNotice(data) { pushRefs(SecureStore(applicationContext).loadCredentials(), pushRosterStore(applicationContext).load()) } ?: return
         val m = n.message
         val prefs = LocalPrefs.fromMap(getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).all)
         if (!pushNotifies(m, prefs)) return

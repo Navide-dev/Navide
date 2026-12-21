@@ -8,13 +8,13 @@ import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.crypto.utf8
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.local.LocalPrefs
-import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.notifications.PaneEventKind
 import dev.navide.mobile.widgets.NoWidgetPush
 import dev.navide.mobile.widgets.WidgetPushTransport
 import dev.navide.mobile.widgets.agentWidgetRoute
 import dev.navide.mobile.widgets.paneRoute
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlinx.serialization.Serializable
 
 // Push notifications (protocol.md "Push"): the relay pushes only the kind of
 // event and the pane it is about, in FCM `data`; the phone words and shows the
@@ -91,21 +91,22 @@ private fun pushRefWithKey(key: ByteArray, deviceId: String, workspace: String?,
 }
 
 /** A pane a push `ref` names. */
+@Serializable
 data class PushTarget(val deviceId: String, val workspace: String, val paneName: String)
 
 /** The refs this phone can look a push up by: panes, and computers (for `confirm`, to their deviceId). */
 class PushRefs(val panes: Map<String, PushTarget>, val computers: Map<String, String>)
 
-/** Every computer of every pairing, with its token, and the panes of those in [roster]; the first of the same ref wins. */
-fun pushRefs(credentials: List<Credential>, roster: List<DesktopRoster>): PushRefs {
+/** Every computer of every pairing, with its token, and its panes in [targets]; the first of the same ref wins. */
+fun pushRefs(credentials: List<Credential>, targets: List<PushTarget>): PushRefs {
     val panes = LinkedHashMap<String, PushTarget>()
     val computers = LinkedHashMap<String, String>()
     for (c in credentials) {
         val key = sha256(utf8(c.token))
         for (desktop in c.desktops) {
             computers.putIfAbsent(pushRefWithKey(key, desktop.deviceId, null, null), desktop.deviceId)
-            for (pane in roster.firstOrNull { it.deviceId == desktop.deviceId }?.panes.orEmpty()) {
-                panes.putIfAbsent(pushRefWithKey(key, desktop.deviceId, pane.workspace, pane.name), PushTarget(desktop.deviceId, pane.workspace, pane.name))
+            for (t in targets) {
+                if (t.deviceId == desktop.deviceId) panes.putIfAbsent(pushRefWithKey(key, t.deviceId, t.workspace, t.paneName), t)
             }
         }
     }
@@ -211,8 +212,4 @@ object PushHub {
     /** Catches the widgets up after a widget push on the app's own connection; null while the app is not running. */
     @Volatile
     var sync: (() -> Unit)? = null
-
-    /** The running app's roster, for naming a push's pane; empty while the app is not running. */
-    @Volatile
-    var roster: List<DesktopRoster> = emptyList()
 }

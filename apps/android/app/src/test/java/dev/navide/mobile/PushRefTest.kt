@@ -13,6 +13,7 @@ import dev.navide.mobile.push.pushNotice
 import dev.navide.mobile.push.pushRef
 import dev.navide.mobile.push.pushRefs
 import dev.navide.mobile.push.pushTitle
+import dev.navide.mobile.push.syncedTargets
 import dev.navide.mobile.widgets.paneKeyOfRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +45,7 @@ class PushRefTest {
         DesktopRoster("dev-a", "A", listOf(pane("lead", ws), pane("build", ws))),
         DesktopRoster("dev-b", "B", listOf(pane("lead", "other"))),
     )
-    private val refs = { pushRefs(two, roster) }
+    private val refs = { pushRefs(two, syncedTargets(emptyList(), two, roster)) }
 
     @Test
     fun aFoundRefNamesThePaneAndOpensIt() {
@@ -93,7 +94,7 @@ class PushRefTest {
     @Test
     fun samePaneNameInOneWorkspaceOpensTheFirst() {
         val dup = listOf(DesktopRoster("dev-a", "A", listOf(pane("lead", ws), pane("lead", ws))))
-        val r = pushRefs(two, dup)
+        val r = pushRefs(two, syncedTargets(emptyList(), two, dup))
         assertEquals(1, r.panes.size)
         val n = pushNotice(mapOf("kind" to "completed", "ref" to pushRef(token(1), "dev-a", ws, "lead")), { r })!!
         assertEquals("dev-a\u0000$ws\u0000lead", paneKeyOfRoute(n.route!!))
