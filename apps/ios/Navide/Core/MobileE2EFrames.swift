@@ -150,6 +150,8 @@ let e2eUnavailableReason = "e2e_unavailable"
 
 /// How long a sealed reply's id is remembered, and the oldest `at` taken (spec 2.6).
 let e2eReplyWindowMs: Int64 = 24 * 60 * 60 * 1000
+/// How far in the future a sealed reply's `at` may be (clock skew); later is refused as bad_signature.
+let e2eReplyMaxFutureMs: Int64 = 10 * 60 * 1000
 
 /// The replyIds of sealed replies taken in the last 24 hours, on disk, so a reply the relay sends
 /// again (after a restart too) is taken once. Kept by time, not by count. Excluded from backups.
@@ -157,8 +159,10 @@ struct ReplySeenStore {
     var url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("e2e-reply-seen.json")
 
-    /// nil: take it (and it is remembered); otherwise why not: stale (`at` over 24 hours old) or replay.
+    /// nil: take it (and it is remembered); otherwise why not: bad_signature (`at` over 10 minutes
+    /// ahead), stale (`at` over 24 hours old) or replay.
     func take(replyId: String, at: Int64, now: Int64 = nowMillis()) -> E2EFailure? {
+        guard at <= now + e2eReplyMaxFutureMs else { return .badSignature }
         guard at >= now - e2eReplyWindowMs else { return .stale }
         var seen = load().filter { $0.value >= now - e2eReplyWindowMs }
         if seen[replyId] != nil { return .replay }

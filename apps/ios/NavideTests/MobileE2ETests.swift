@@ -459,13 +459,25 @@ final class ReplySeenStoreTests: XCTestCase {
 
     func testAReplyDatedInTheFutureCannotBeReplayedAfterThePrunePoint() {
         let now: Int64 = 1_766_300_000_000
-        let at = now + 2 * e2eReplyWindowMs
+        let at = now + e2eReplyMaxFutureMs
         XCTAssertNil(store.take(replyId: "future", at: at, now: now))
+        XCTAssertEqual(store.load()["future"], at, "kept from max(now, at)")
         // Past the point where a record kept from `now` would have been pruned: still a replay.
         XCTAssertEqual(store.take(replyId: "future", at: at, now: now + e2eReplyWindowMs + 1), .replay)
-        XCTAssertEqual(store.take(replyId: "future", at: at, now: now + 2 * e2eReplyWindowMs + 1), .replay)
         // Once `at` itself is over 24 hours old it is stale anyway.
         XCTAssertEqual(store.take(replyId: "future", at: at, now: at + e2eReplyWindowMs + 1), .stale)
+    }
+
+    func testAReplyMoreThanTenMinutesAheadIsRefused() {
+        let now: Int64 = 1_766_300_000_000
+        XCTAssertEqual(e2eReplyMaxFutureMs, 600_000)
+        XCTAssertNil(store.take(replyId: "nine", at: now + 9 * 60_000, now: now))
+        XCTAssertEqual(store.take(replyId: "eleven", at: now + 11 * 60_000, now: now), .badSignature)
+        XCTAssertNil(store.take(replyId: "edge", at: now + 600_000, now: now))
+        XCTAssertEqual(store.take(replyId: "over", at: now + 600_001, now: now), .badSignature)
+        XCTAssertNil(store.load()["over"], "a refused reply is not remembered")
+        // Once the clock catches up it can be taken.
+        XCTAssertNil(store.take(replyId: "over", at: now + 600_001, now: now + 1))
     }
 
     func testManyRepliesAreAllKept() {
