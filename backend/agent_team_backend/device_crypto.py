@@ -47,6 +47,7 @@ import json
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +115,13 @@ def _load_private() -> X25519PrivateKey:
         pass
     except (OSError, ValueError, KeyError, TypeError) as exc:
         log.warning("device key file %s is unusable (%s); generating a new one", path, exc)
+        # Kept aside, never overwritten: the old key may still be recovered.
+        aside = path.with_name(f"{path.name}.unreadable-{int(time.time() * 1000)}")
+        try:
+            os.replace(path, aside)
+        except FileNotFoundError:
+            pass
+        log.warning("kept the unusable device key file aside as %s", aside.name)
 
     key = X25519PrivateKey.generate()
     _write_private(

@@ -51,11 +51,14 @@ def phone_may_decide(request: dict[str, Any]) -> bool:
 
 def _shown(text: str, limit: int) -> str:
     """``text`` as the phone may see it: secrets masked, share links cut and
-    their keys dropped (channels' own rules for a chat that is not direct)."""
+    their keys dropped (channels' own rules for a chat that is not direct),
+    then the relay's credential patterns masked (mobile_mask), and only then
+    cut, never inside a mask."""
+    from . import mobile_mask
     from .channels import redact, share_cmds
 
-    text = share_cmds.mask_links(redact.redact_text(str(text or "")))
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    text = mobile_mask.mask_secrets(share_cmds.mask_links(redact.redact_text(str(text or ""))))
+    return mobile_mask.cut_chars(text, limit)
 
 
 def card_words(request: dict[str, Any], lang: str) -> tuple[str, str, list[dict[str, str]], dict[str, str]]:

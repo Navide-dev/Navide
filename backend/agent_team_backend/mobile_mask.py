@@ -30,7 +30,7 @@ _JS_SPACE = "\t\n\v\f\r    -     　﻿"
 _S = f"[{_JS_SPACE}]"
 
 _A = re.ASCII
-_PATTERNS: tuple[re.Pattern[str], ...] = (
+PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)", _A),
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}", _A),
     re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}", _A),
@@ -87,7 +87,7 @@ def _replace(match: re.Match[str]) -> str:
 def mask_secrets(text: str) -> str:
     """``text`` with anything that looks like a credential replaced by MASK."""
     out = _to_units(text)
-    for pattern in _PATTERNS:
+    for pattern in PATTERNS:
         out = pattern.sub(_replace, out)
     return _from_units(out)
 
@@ -132,6 +132,21 @@ def _utf16(text: str) -> int:
 
 def _utf8(text: str) -> int:
     return len(text.encode("utf-8"))
+
+
+def cut_utf16(text: str, limit: int) -> str:
+    """Cut already-masked text to ``limit`` UTF-16 code units."""
+    return _cut(text, limit, _utf16)
+
+
+def cut_chars(text: str, limit: int) -> str:
+    """Cut already-masked text to ``limit`` characters (code points)."""
+    return _cut(text, limit, len)
+
+
+def cut_utf8(text: str, limit: int) -> str:
+    """Cut already-masked text to ``limit`` UTF-8 bytes."""
+    return _cut(text, limit, _utf8)
 
 
 def mask_and_cut_utf16(text: str, limit: int) -> str:

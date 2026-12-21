@@ -334,6 +334,8 @@ def ct_chars_max(kind: str) -> int:
 class Opened:
     reason: str
     inner: dict[str, Any] | None = None
+    #: SHA-256 hex of the signed bytes (2.4), the answer's replay key.
+    signed_digest: str = ""
 
 
 def open_sealed(
@@ -382,7 +384,8 @@ def open_sealed(
     if private is None:
         return Opened(STALE_KEY)
     aad_text = aad(header, got_kid)
-    if not verify_strict(signer, signature, sig_message(direction, aad_text, e2e["epk"], e2e["nonce"], ct)):
+    signed = sig_message(direction, aad_text, e2e["epk"], e2e["nonce"], ct)
+    if not verify_strict(signer, signature, signed):
         return Opened(BAD_SIGNATURE)
     try:
         own = x25519_public(private)
@@ -394,7 +397,7 @@ def open_sealed(
         return Opened(OPEN_FAILED)
     if not isinstance(inner, dict):
         return Opened(OPEN_FAILED)
-    return Opened(OK, inner)
+    return Opened(OK, inner, hashlib.sha256(signed).hexdigest())
 
 
 # ---- plaintext downgrade (1.4) -------------------------------------------------

@@ -324,6 +324,54 @@ kind of event, in `data`:
 A new confirmation card (Settings) is pushed once with `data` `{kind:"confirm", deviceId}` only.
 `mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
 
+## End-to-end encryption (v1)
+
+Prompts (`mobile.prompt`), replies (`mobile.reply`), dispatches
+(`mobile.dispatch`) and prompt answers (`mobile.prompt.answer`) carry their
+content sealed end to end; the relay sees the routing fields and the
+ciphertext length only. The full rules are in plan 0-2-59_56ea32 (sections 1,
+2 and 5); `apps/docs/mobile/vectors/mobile-e2e-v1.json` and
+`mobile-mask-v1.json` are the byte-for-byte reference every side runs.
+
+- **Keys.** Each phone has one dedicated X25519 "E2E key", kept in the main
+  app only, and sends `e2e:1, encKey, encKeyAt, encKeySig` on every
+  `mobile.hello`; `encKeySig` is the pairing's `phoneKey` over
+  `navide/mobile-e2e/v1/enc-key/phone\n{deviceId}\n{phoneId}\n{encKey}\n{encKeyAt}`.
+  The relay forwards a checked change as
+  `{type:"mobile.phone.encKey", phoneId, e2e, encKey, encKeyAt, encKeySig}`.
+  The computer's E2E key is its device X25519 key; `auth.hello` carries
+  `mobileE2e:1` and every connection sends
+  `mobile.desktop.encKey.publish {encKey, encKeyAt, sig}` (signing key, over
+  `navide/mobile-e2e/v1/enc-key/desktop\n{deviceId}\n{encKey}\n{encKeyAt}`).
+  A server without the verb answers `UNKNOWN_TYPE`; the computer then keeps
+  the plaintext format.
+- **Pinning.** Once a side has checked the other's key it is `e2ePinned`:
+  plaintext from that peer is refused (`plaintext_downgrade`) and a missing
+  or bad key update keeps the pinned key. A new key needs a strictly later
+  `encKeyAt`.
+- **Seal.** `e2e: {v:1, kid, epk, nonce, ct, sig?}`: a one-time X25519 key,
+  HKDF-SHA256 (salt `epk‖recipient encKey`, info
+  `navide/mobile-e2e/v1/key/{d2p|p2d}\n{kind}`), AES-256-GCM over the inner
+  JSON with a ten-line AAD, and an Ed25519 signature: in `e2e.sig` from the
+  computer (d2p), in the frame's own `sig` from the phone (p2d).
+- **Inner JSON.** prompt `{title, body, options, allowText, multiSelect,
+  allowKeys, card?, moreOptions?}` (everything a prompt carries except
+  `promptId`, `workspace`, `paneName`, `kind`; a plaintext field of the same
+  name beside `e2e` is ignored); reply and dispatch `{text}`; answer
+  `{choice, optionIds?, text?, keys?, promptDigest}`.
+- **Clock.** A frame whose `at` (`sentAt`) is more than 10 minutes past the
+  recipient's clock is refused as `bad_signature`; within that it is taken,
+  and its replay entry is kept from `max(now, at)`.
+- **Publishing.** `mobile.prompt.publish` becomes `{promptId, workspace,
+  paneName, kind, at, e2e:{phoneId: …}, plain?, plainFor?}` once a phone has a
+  pinned key, with the masked plaintext only for the phones that never
+  registered one; with none, the computer sends the plaintext format above.
+  `mobile.reply.publish` carries `e2e` instead of `text` for a pinned phone.
+  Text is masked (`mobile-mask-v1.json`), then cut, then sealed.
+- **New reasons.** `e2e_stale_key` (unknown `kid`: resend once under the same
+  `msgKey` or `promptId`), `e2e_open_failed`, `e2e_required` (from 0.2.60),
+  `plaintext_downgrade`.
+
 ## Settings (v2)
 
 The phone shows the computer's settings in the order of its Settings window and

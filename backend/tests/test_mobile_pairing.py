@@ -475,6 +475,18 @@ async def test_state_merges_last_seen_from_the_server(link) -> None:
     assert "publicKey" not in body["phones"][0]
 
 
+async def test_state_marks_phones_that_are_not_encrypted(link) -> None:
+    mobile_pairing.add_trusted("ph-1", "Pixel", _phone_key())
+    link.replies["mobile.devices.list"] = {"ok": True, "payload": {"devices": [{"phoneId": "ph-1"}]}}
+    body = (await _call("p2p.mobile.state", {}))["payload"]
+    # A server without phones' encryption: no phone is shown as needing an update.
+    assert body["e2eAvailable"] is False and body["phones"][0]["encrypted"] is False
+    link._server_mobile_e2e, link._mobile_e2e_server = True, True
+    body = (await _call("p2p.mobile.state", {}))["payload"]
+    assert body["e2eAvailable"] is True and body["phones"][0]["encrypted"] is False
+    assert body["phones"][0]["paused"] is False
+
+
 async def test_state_without_a_server_says_so(monkeypatch) -> None:
     monkeypatch.setattr(server_link, "_link", None)
     reply = await _call("p2p.mobile.state", {})
