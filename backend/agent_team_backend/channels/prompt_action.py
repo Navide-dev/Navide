@@ -846,9 +846,14 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
             return {}  # the block must be the dialog's own lines, in order
         at = shown.index(line, at) + 1
     # The dialog ends where its menu starts: the rows are the card's buttons,
-    # and what follows them is the terminal's, not the CLI's question.
-    menu = next((i for i in range(at, len(shown)) if _MENU_ROW_RE.match(shown[i])), len(shown))
-    shown = _trim(shown[:menu])
+    # and what follows them is the terminal's, not the CLI's question. The menu
+    # is the LAST run of rows after the block, so a numbered line between the
+    # block and the menu (a description, say) is never cut away.
+    last = next((i for i in range(len(shown) - 1, at - 1, -1) if _MENU_ROW_RE.match(shown[i])), None)
+    if last is not None:
+        while last > at and _MENU_ROW_RE.match(shown[last - 1]):
+            last -= 1
+        shown = _trim(shown[:last])
     action = found["action"]
     destination = _plain(found["destination"], DESTINATION_MAX)
     reason = _unmarked(_plain(found["reason"], REASON_MAX))

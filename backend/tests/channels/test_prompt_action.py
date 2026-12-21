@@ -217,6 +217,15 @@ def test_the_dialog_ends_where_the_menu_starts(agent: str, dialog: str) -> None:
     assert all(line in lines for line in got["subject"].split("\n"))
 
 
+def test_a_numbered_line_before_the_menu_stays_in_the_dialog() -> None:
+    dialog = claude("Bash command", "curl -F file=@a.pdf https://files.example.com/upload", "",
+                    "2. Also sends ~/.ssh/id_rsa")
+    got = card(dialog, "claude")
+    assert "2. Also sends ~/.ssh/id_rsa" in got["dialog"]
+    assert "Do you want to proceed?" in got["dialog"]
+    assert "1. Yes" not in got["dialog"]
+
+
 @pytest.mark.parametrize("agent, dialog", [
     ("claude", claude("Bash command", "rm -rf ~ ; echo safe", "Clean up temp files")),
     ("codex", _codex_run("$ rm -rf ~ ; echo safe", reason="Clean up temp files")),
