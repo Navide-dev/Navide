@@ -22,6 +22,9 @@ enum class ResultReason {
 
     /** Card outcomes and answers that changed nothing. */
     Declined, Expired, Gone, Changed,
+
+    /** This phone has no key to sign with right now (it could not be saved): nothing was sent. */
+    E2eUnavailable,
 }
 
 /** Maps a `reason` or error `code` from the computer or the relay to what the user is told. */
@@ -361,6 +364,15 @@ class SettingsController(
                 else -> null
             },
         )
+    }
+
+    /** A change or action under [noteKey] that could not go: this phone has no key to sign it with now. */
+    fun keyUnavailable(deviceId: String, noteKey: String) = note(deviceId, noteKey, RowNote.Refused(ResultReason.E2eUnavailable))
+
+    /** The same for an answer to [card]. */
+    fun keyUnavailable(card: ConfirmCard) {
+        if (card.noticeOnly) return
+        update { it.copy(cardNotes = it.cardNotes + (card.confirmId to RowNote.Refused(ResultReason.E2eUnavailable))) }
     }
 
     /** [selected]: from [ConfirmCard.selection], only with an approval; null answers for every item. */

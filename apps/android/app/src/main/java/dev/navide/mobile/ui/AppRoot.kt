@@ -345,6 +345,8 @@ private fun Paired(vm: NavideViewModel) {
                     vm.e2eUnreadable,
                     vm.e2eRebuilt,
                     vm::dismissE2eRebuilt,
+                    vm.unpairNotSaved,
+                    vm.unpairNotSavedFor,
                     cloudRow = { CloudRow(vm.cloud) { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn } },
                     phoneRows = { LocalSettingsRows(vm) { localPage = it } },
                     agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size, signedIn) { widgetPage = "" } },

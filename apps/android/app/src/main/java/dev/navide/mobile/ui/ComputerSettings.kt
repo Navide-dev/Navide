@@ -121,6 +121,7 @@ fun reasonText(reason: ResultReason): String = stringResource(
         ResultReason.Expired -> R.string.settings_outcome_expired
         ResultReason.Gone -> R.string.settings_outcome_gone
         ResultReason.Changed -> R.string.settings_outcome_changed
+        ResultReason.E2eUnavailable -> R.string.pane_reason_e2e_unavailable
     },
 )
 

@@ -58,6 +58,10 @@ fun SettingsScreen(
     /** The pairing data was rebuilt from damaged data: a notice under the heading until [onDismissE2eRebuilt]. */
     e2eRebuilt: Boolean = false,
     onDismissE2eRebuilt: () -> Unit = {},
+    /** The last unpairing could not be written: a note under the unpair row. */
+    unpairNotSaved: Boolean = false,
+    /** Computers, by deviceId, whose own unpairing could not be written: a note under each one's name. */
+    unpairNotSavedFor: Set<String> = emptySet(),
     cloudRow: @Composable () -> Unit = {},
     phoneRows: @Composable () -> Unit = {},
     agentWidgets: @Composable () -> Unit = {},
@@ -156,6 +160,7 @@ fun SettingsScreen(
                         if (d.deviceId in e2eOld) Text(stringResource(R.string.e2e_desktopOld), fontSize = 13.sp, color = c.muted)
                         if (d.deviceId in e2eKeyChanged) Text(stringResource(R.string.e2e_keyChanged), fontSize = 13.sp, color = c.muted)
                         if (d.deviceId in e2eUnreadable) Text(stringResource(R.string.pane_reason_e2e_unavailable), fontSize = 13.sp, color = c.muted)
+                        if (d.deviceId in unpairNotSavedFor) Text(stringResource(R.string.settings_reason_failed), fontSize = 13.sp, color = c.danger)
                     }
                     // With one computer the row at the bottom already unpairs it.
                     if (computers.size > 1) {
@@ -185,6 +190,7 @@ fun SettingsScreen(
                 computers.size == 1 -> { { unpairing = computers.single() } }
                 else -> onUnpair
             })
+        if (unpairNotSaved) Text(stringResource(R.string.settings_reason_failed), fontSize = 13.sp, color = c.danger)
         if (demo != null) row(stringResource(R.string.settings_demoRevoke), c.accent) { demo.simulateRevoke() }
         hint(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
     }

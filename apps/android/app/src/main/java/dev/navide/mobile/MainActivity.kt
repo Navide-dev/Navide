@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("demoPinUnreadable")) vm.debugPinUnreadable = intent.getBooleanExtra("demoPinUnreadable", false)
         if (intent.hasExtra("demoNoResult")) vm.demo?.noResult = intent.getBooleanExtra("demoNoResult", false)
         if (intent.hasExtra("demoE2eRebuilt")) vm.debugE2eRebuilt = intent.getBooleanExtra("demoE2eRebuilt", false)
+        if (intent.getBooleanExtra("demoUnpairNotSaved", false)) vm.debugUnpairNotSaved()
+        if (intent.getBooleanExtra("demoUnpairOneNotSaved", false)) vm.debugUnpairOneNotSaved()
         if (intent.hasExtra("demoE2eUnavailable")) vm.demo?.e2eUnavailable = intent.getBooleanExtra("demoE2eUnavailable", false)
         if (!intent.hasExtra("demoDesktopOld")) return
         vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL
