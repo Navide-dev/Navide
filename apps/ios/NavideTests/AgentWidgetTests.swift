@@ -177,6 +177,27 @@ final class AgentWidgetTests: XCTestCase {
         XCTAssertTrue(store.unknownComputerWidgets().isEmpty)
     }
 
+    /// `-NavideNeedsAnotherComputer` holds for this launch only: nothing is written to the store's folder.
+    func testDebugNeedsAnotherComputerIsNotWrittenToTheStore() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-widgets-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir); AgentWidgetStore.debugNeedsAnotherComputer = false }
+        let store = AgentWidgetStore(directory: dir)
+        AgentWidgetStore.debugNeedsAnotherComputer = true
+        XCTAssertTrue(store.needsAnotherComputer())
+        XCTAssertEqual(agentWidgetsUnpairedComputers(store), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+        // The next launch (the in-memory value gone) starts as before.
+        AgentWidgetStore.debugNeedsAnotherComputer = false
+        XCTAssertFalse(AgentWidgetStore(directory: dir).needsAnotherComputer())
+    }
+
+    /// Japanese is cut off at the large title size on a phone, so that page shows it inline; the others stay large.
+    func testAgentWidgetsTitleFitsLargeExceptJapaneseOnAPhone() {
+        XCTAssertFalse(agentWidgetsTitleFitsLarge("エージェントウィジェット", width: 402))
+        XCTAssertTrue(agentWidgetsTitleFitsLarge("Agent 小工具", width: 402))
+        XCTAssertTrue(agentWidgetsTitleFitsLarge("Agent widgets", width: 402))
+    }
+
     func testPairAnotherComputerOpensPairingOnTopOfTheWidgetsPage() {
         XCTAssertEqual(pairingAnother(from: [.agentWidgets]), [.agentWidgets, .pairAnother])
         // Pressed twice: still one pairing page.

@@ -420,9 +420,18 @@ struct AgentWidgetStore {
         try? Data(String(since).utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    #if DEBUG
+    /// Debug only (`-NavideNeedsAnotherComputer YES`): this launch of the app waits for another computer,
+    /// held in memory and never written to the app group, so the next launch starts as before.
+    static var debugNeedsAnotherComputer = false
+    #endif
+
     /// Every computer this phone paired with left the account: the widgets wait for another one to be paired.
     func needsAnotherComputer() -> Bool {
-        anotherComputerFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        #if DEBUG
+        if Self.debugNeedsAnotherComputer { return true }
+        #endif
+        return anotherComputerFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
     func saveNeedsAnotherComputer(_ needs: Bool) {

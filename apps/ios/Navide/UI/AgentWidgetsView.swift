@@ -86,6 +86,14 @@ func agentWidgetsUnpairedComputers(_ store: AgentWidgetStore) -> [String] {
     store.needsAnotherComputer() ? [] : store.unknownComputers()
 }
 
+/// Whether the page title fits on one line at the large title size across `width`; when it does not
+/// (Japanese on a phone), the page shows it inline instead of cut off.
+func agentWidgetsTitleFitsLarge(_ title: String, width: CGFloat) -> Bool {
+    let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .largeTitle).pointSize, weight: .bold)
+    // The large title sits between the navigation bar's margins (16 to 20 points each side).
+    return (title as NSString).size(withAttributes: [.font: font]).width <= width - 40
+}
+
 /// The last row of the agent widgets list (the Space card).
 private let agentWidgetsEnd = "agentWidgets.end"
 
@@ -110,6 +118,8 @@ struct AgentWidgetsView: View {
     @Environment(CloudAccount.self) private var cloud
     @State private var held: [HeldAgentWidget] = HeldAgentWidget.all()
     @State private var signingIn = false
+    /// The page width, once laid out.
+    @State private var width: CGFloat?
     /// Opens pairing another computer.
     private let pairAnother: () -> Void
 
@@ -244,6 +254,9 @@ struct AgentWidgetsView: View {
         .modifier(DebugScrollToEnd())
         #endif
         .navigationTitle(L("settings_local_agent_widgets"))
+        .navigationBarTitleDisplayMode(width.map { agentWidgetsTitleFitsLarge(L("settings_local_agent_widgets"), width: $0) } ?? true
+                                       ? .automatic : .inline)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { held = HeldAgentWidget.all() }
         .onChange(of: cloud.signedIn) { _, _ in held = HeldAgentWidget.all() }
         .sheet(isPresented: $signingIn) { CloudSignInView() }
