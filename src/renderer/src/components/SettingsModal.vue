@@ -2146,6 +2146,7 @@ function onCustomEditorPresetChange(select: HTMLSelectElement): void {
 const {
   state: updateState,
   settings: updSettings,
+  settingsRead: updSettingsRead,
   isBusy: updIsBusy,
   checkForUpdates,
   startDownload,
@@ -5338,6 +5339,7 @@ watch(activeTab, (tab) => {
           <PrivacyNetworkPane
             :backend="props.backend"
             :auto-check="updSettings.autoCheck"
+            :auto-check-read="updSettingsRead"
             @update:auto-check="(v) => updUpdateSettings({ autoCheck: v })"
             @open-cloud="activeTab = 'cross-device'"
           />

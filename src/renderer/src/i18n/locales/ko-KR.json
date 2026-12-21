@@ -8543,7 +8543,8 @@
       "delete-button": "보낸 데이터 삭제",
       "updates": {
         "title": "업데이트 자동 확인",
-        "desc": "정기적으로 Navide 다운로드 사이트에 연결해 새 버전을 확인합니다."
+        "desc": "정기적으로 Navide 다운로드 사이트에 연결해 새 버전을 확인합니다.",
+        "unknown": "읽을 수 없음"
       },
       "trust": {
         "title": "Navide 마켓플레이스 신뢰 상태 새로 고침",

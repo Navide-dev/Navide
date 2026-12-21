@@ -8543,7 +8543,8 @@
       "delete-button": "刪除已送出的資料",
       "updates": {
         "title": "自動檢查更新",
-        "desc": "定期連到 Navide 下載站檢查新版本。"
+        "desc": "定期連到 Navide 下載站檢查新版本。",
+        "unknown": "無法讀取"
       },
       "trust": {
         "title": "Navide 市集信任狀態刷新",

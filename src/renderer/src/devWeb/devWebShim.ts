@@ -82,7 +82,7 @@ const EMPTY_RESULTS: Record<string, unknown> = {
   'appLock.status': { locked: false },
   'updater.getState': { status: 'unsupported', currentVersion: 'dev-web' },
   'updater.getSettings': {
-    autoCheck: false,
+    autoCheck: true,
     autoDownload: false,
     autoInstallOnQuit: false,
     channel: 'stable',

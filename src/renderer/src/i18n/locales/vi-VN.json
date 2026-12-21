@@ -8543,7 +8543,8 @@
       "delete-button": "Xóa Dữ Liệu Đã Gửi",
       "updates": {
         "title": "Tự động kiểm tra cập nhật",
-        "desc": "Định kỳ kết nối tới trang tải xuống của Navide để kiểm tra phiên bản mới."
+        "desc": "Định kỳ kết nối tới trang tải xuống của Navide để kiểm tra phiên bản mới.",
+        "unknown": "Không đọc được"
       },
       "trust": {
         "title": "Làm mới trạng thái tin cậy của Navide Marketplace",

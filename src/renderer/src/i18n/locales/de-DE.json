@@ -8543,7 +8543,8 @@
       "delete-button": "Gesendete Daten Löschen",
       "updates": {
         "title": "Automatisch nach Updates suchen",
-        "desc": "Verbindet sich regelmäßig mit der Navide-Downloadseite, um nach neuen Versionen zu suchen."
+        "desc": "Verbindet sich regelmäßig mit der Navide-Downloadseite, um nach neuen Versionen zu suchen.",
+        "unknown": "Nicht lesbar"
       },
       "trust": {
         "title": "Navide Marketplace: Vertrauensstatus aktualisieren",

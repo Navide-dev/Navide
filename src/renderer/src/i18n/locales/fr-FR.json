@@ -8543,7 +8543,8 @@
       "delete-button": "Supprimer les Données Envoyées",
       "updates": {
         "title": "Rechercher les mises à jour automatiquement",
-        "desc": "Se connecte régulièrement au site de téléchargement de Navide pour rechercher de nouvelles versions."
+        "desc": "Se connecte régulièrement au site de téléchargement de Navide pour rechercher de nouvelles versions.",
+        "unknown": "Lecture impossible"
       },
       "trust": {
         "title": "Actualisation de la confiance Navide Marketplace",

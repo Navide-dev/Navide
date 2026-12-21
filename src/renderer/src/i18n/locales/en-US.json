@@ -8543,7 +8543,8 @@
       "delete-button": "Delete Sent Data",
       "updates": {
         "title": "Check for updates automatically",
-        "desc": "Regularly connects to the Navide download site to check for new versions."
+        "desc": "Regularly connects to the Navide download site to check for new versions.",
+        "unknown": "Can't read"
       },
       "trust": {
         "title": "Navide Marketplace trust refresh",

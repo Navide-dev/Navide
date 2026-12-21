@@ -18,6 +18,8 @@ const props = defineProps<{
   backend: Pick<ReturnType<typeof useBackend>, 'send'>
   /** The Updates page's own automatic-check setting, shown here too. */
   autoCheck: boolean
+  /** Until the main process answers, `autoCheck` is only a default and is not shown as a switch. */
+  autoCheckRead: 'loading' | 'read' | 'failed'
 }>()
 const emit = defineEmits<{
   'update:autoCheck': [value: boolean]
@@ -80,6 +82,9 @@ async function setTrustRefresh(value: boolean): Promise<void> {
 function formatDate(date: Date): string {
   return date.toLocaleDateString(locale.value, { month: 'long', day: 'numeric' })
 }
+
+/** Something is on the server to delete: a send happened, or an earlier delete still waits. */
+const hasSent = computed(() => state.value.last_sent !== null || state.value.delete_pending)
 
 const sentDescription = computed(() => {
   if (state.value.delete_pending) return t('settings.privacy.sent.pending')
@@ -191,7 +196,14 @@ function copyPreview(): void {
       </SettingRow>
       <SettingRow :title="t('settings.privacy.sent.title')" :description="sentDescription">
         <template #control>
-          <button type="button" class="nv-btn nv-btn--sm nv-btn--danger" data-testid="privacy-delete" @click="dialog = { type: 'delete' }">{{ t('settings.privacy.delete-button') }}</button>
+          <button
+            type="button"
+            class="nv-btn nv-btn--sm"
+            :class="{ 'nv-btn--danger': hasSent }"
+            :disabled="!hasSent"
+            data-testid="privacy-delete"
+            @click="dialog = { type: 'delete' }"
+          >{{ t('settings.privacy.delete-button') }}</button>
         </template>
       </SettingRow>
     </SettingsCard>
@@ -202,11 +214,13 @@ function copyPreview(): void {
       <SettingRow :title="t('settings.privacy.updates.title')" :description="t('settings.privacy.updates.desc')">
         <template #control>
           <ToggleSwitch
+            v-if="autoCheckRead === 'read'"
             :model-value="autoCheck"
             :aria-label="t('settings.privacy.updates.title')"
             data-testid="privacy-auto-check"
             @update:model-value="(v) => emit('update:autoCheck', v)"
           />
+          <span v-else-if="autoCheckRead === 'failed'" class="pn-unknown" data-testid="privacy-auto-check-unknown">{{ t('settings.privacy.updates.unknown') }}</span>
         </template>
       </SettingRow>
       <SettingRow :title="t('settings.privacy.trust.title')" :description="t('settings.privacy.trust.desc')">
@@ -318,6 +332,7 @@ function copyPreview(): void {
 
 <style scoped>
 .pn-controls { display: inline-flex; align-items: center; gap: 8px; }
+.pn-unknown { font-size: var(--font-xs); color: var(--text-secondary); }
 /* Teleported to <body>: above the Settings dialog, with the app font. */
 .pn-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-modal) + 130); display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg-base) 55%, transparent); font-family: var(--font-ui); }
 .pn-dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 64px); display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-elevated); box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.3)); }

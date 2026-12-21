@@ -8543,7 +8543,8 @@
       "delete-button": "Eliminar Datos Enviados",
       "updates": {
         "title": "Buscar actualizaciones automáticamente",
-        "desc": "Se conecta periódicamente al sitio de descargas de Navide para buscar versiones nuevas."
+        "desc": "Se conecta periódicamente al sitio de descargas de Navide para buscar versiones nuevas.",
+        "unknown": "No se puede leer"
       },
       "trust": {
         "title": "Actualización de confianza de Navide Marketplace",

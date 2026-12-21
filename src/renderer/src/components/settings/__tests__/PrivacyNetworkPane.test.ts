@@ -12,13 +12,16 @@ import { createMockBackend } from '../../../composables/__tests__/mockBackend'
 
 const BODY = '{\n  "schema": 1,\n  "install_id": "3f9c",\n  "note": "<b>&amp;</b>"\n}'
 
-async function mountPane(state: Record<string, unknown> | null = { usage_enabled: false, crash_enabled: false, last_sent: null, delete_pending: false }) {
+async function mountPane(
+  state: Record<string, unknown> | null = { usage_enabled: false, crash_enabled: false, last_sent: null, delete_pending: false },
+  autoCheckRead: 'loading' | 'read' | 'failed' = 'read',
+) {
   const mock = createMockBackend()
   if (state) mock.setResponse('telemetry.get', state)
   else mock.setRejection('telemetry.get')
   mock.setResponse('telemetry.preview', { body: BODY, frozen: true })
   const w = mount(PrivacyNetworkPane, {
-    props: { backend: mock.backend, autoCheck: true },
+    props: { backend: mock.backend, autoCheck: true, autoCheckRead },
     // The dialogs teleport to <body>; render them in place so w.find sees them.
     global: { plugins: [i18n], stubs: { teleport: true } },
     attachTo: document.body,
@@ -87,8 +90,16 @@ describe('Settings → Privacy & network', () => {
     expect(sentTypes(mock)).not.toContain('telemetry.delete_sent')
   })
 
+  it('cannot delete when nothing was ever sent', async () => {
+    const { w } = await mountPane()
+    const button = w.get('[data-testid="privacy-delete"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.classes()).not.toContain('nv-btn--danger')
+  })
+
   it('deletes sent data only after confirming', async () => {
-    const { w, mock } = await mountPane()
+    const { w, mock } = await mountPane({ usage_enabled: false, crash_enabled: false, last_sent: { kind: 'usage', at: 1765670400 }, delete_pending: false })
+    expect(w.get('[data-testid="privacy-delete"]').classes()).toContain('nv-btn--danger')
     await w.get('[data-testid="privacy-delete"]').trigger('click')
     expect(sentTypes(mock)).not.toContain('telemetry.delete_sent')
     await w.get('[data-testid="privacy-delete-ok"]').trigger('click')
@@ -102,5 +113,15 @@ describe('Settings → Privacy & network', () => {
     expect(w.emitted('update:autoCheck')?.[0]).toEqual([false])
     await w.get('[data-testid="privacy-open-cloud"]').trigger('click')
     expect(w.emitted('open-cloud')).toHaveLength(1)
+  })
+
+  it('never shows the update check as off when its setting cannot be read', async () => {
+    const loading = (await mountPane(undefined, 'loading')).w
+    expect(loading.find('[data-testid="privacy-auto-check"]').exists()).toBe(false)
+    expect(loading.find('[data-testid="privacy-auto-check-unknown"]').exists()).toBe(false)
+    loading.unmount()
+    const failed = (await mountPane(undefined, 'failed')).w
+    expect(failed.find('[data-testid="privacy-auto-check"]').exists()).toBe(false)
+    expect(failed.get('[data-testid="privacy-auto-check-unknown"]').text()).toBe(i18n.global.t('settings.privacy.updates.unknown'))
   })
 })
