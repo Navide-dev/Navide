@@ -123,6 +123,15 @@ class E2eStore(private val box: SealedBox, private val clock: () -> Long = Syste
         }
     }
 
+    /**
+     * This phone's pairing key was made anew: no computer knows it, so every
+     * pairing held now reads as lost (pair again) and the rebuilt notice shows.
+     */
+    fun markAllLost() = synchronized(lock) {
+        box.putRaw(LOST, Json.encodeToString(StoredLost(null)))
+        box.putRaw(REBUILT, "1")
+    }
+
     /** [phoneId] is a pairing made just now (pairing again included): a lost marker does not cover it. */
     fun repaired(phoneId: String) = synchronized(lock) {
         val lost = readLost() as? LostMarker.Held ?: return@synchronized

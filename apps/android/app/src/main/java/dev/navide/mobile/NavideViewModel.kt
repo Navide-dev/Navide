@@ -154,7 +154,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** This phone's E2E key and pins: the main app only, never widget code. */
     private val e2eStore by lazy { E2eStore.open(app) }
     private val main = Handler(Looper.getMainLooper())
-    private val keyCache = PhoneKeyCache.shared(app)
+    private val keyCache = PhoneKeyCache.shared(app).also { PhoneKeyCache.markPairingsLost = { E2eStore.open(app).markAllLost() } }
     private val local = app.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE)
 
     /** History writes and the unpair wipe run in order, one at a time. */
@@ -791,19 +791,23 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun dropPairing(gone: Credential, left: List<Credential>, persist: suspend () -> Unit = { store.saveCredentials(left) }) {
         val ids = gone.desktops.map { it.deviceId }.toSet()
-        pairings = left
-        settingsControl.forget(gone)
-        prompts = prompts.filterNot { it.deviceId in ids }
-        previous = previous?.filterNot { it.deviceId in ids }
-        sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
-        replies = replies.filterNot { it.deviceId in ids }
+        unpairNotSavedFor = unpairNotSavedFor - ids
         viewModelScope.launch {
-            // Only once what stays is on disk: a failed write keeps the pairing, and its pin with it.
-            afterWritten({ withContext(historyIo) { persist() } }) { keepE2ePins(left) }
+            // Only once what stays is on disk: a failed write keeps the pairing, on screen and with its pin, and says so under it.
+            if (!afterWritten({ withContext(historyIo) { persist() } }) { keepE2ePins(left) }) {
+                unpairNotSavedFor = unpairNotSavedFor + ids
+                return@launch
+            }
+            pairings = left
+            settingsControl.forget(gone)
+            prompts = prompts.filterNot { it.deviceId in ids }
+            previous = previous?.filterNot { it.deviceId in ids }
+            sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
+            replies = replies.filterNot { it.deviceId in ids }
             saveHistory()
+            transport.connect(left, locale)
+            runWidgetSync()
         }
-        transport.connect(left, locale)
-        runWidgetSync()
     }
 
     /**
@@ -842,9 +846,18 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var unpairNotSaved by mutableStateOf(false)
         private set
 
+    /** Computers, by deviceId, whose own unpairing could not be written: a note under each one's row. */
+    var unpairNotSavedFor by mutableStateOf(emptySet<String>())
+        private set
+
     /** Debug builds, for screenshots: the note an unpairing that was not written leaves. */
     fun debugUnpairNotSaved() {
         if (demo != null) unpairNotSaved = true
+    }
+
+    /** Debug builds, for screenshots: the note under the demo's second computer when unpairing it was not written. */
+    fun debugUnpairOneNotSaved() {
+        if (demo != null) unpairNotSavedFor = unpairNotSavedFor + "demo-second"
     }
 
     /** The user unpaired: every computer is told, and nothing of the pairing stays but those frames until sent. */

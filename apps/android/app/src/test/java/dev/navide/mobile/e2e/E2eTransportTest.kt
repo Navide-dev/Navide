@@ -494,6 +494,11 @@ class E2eTransportTest {
         val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
         val drop = vm.substring(vm.indexOf("private fun dropPairing("), vm.indexOf("private fun runWidgetSync()"))
         assertTrue(drop.contains("afterWritten({ withContext(historyIo) { persist() } }) { keepE2ePins(left) }"))
+        // Not written: the computer stays in the list, with a note under it.
+        val dropFailed = drop.indexOf("unpairNotSavedFor = unpairNotSavedFor + ids")
+        assertTrue(dropFailed > 0 && drop.indexOf("return@launch", dropFailed) < drop.indexOf("pairings = left"))
+        assertTrue(java.io.File("src/main/java/dev/navide/mobile/ui/SettingsScreen.kt").readText()
+            .contains("if (d.deviceId in unpairNotSavedFor) Text(stringResource(R.string.settings_reason_failed)"))
         assertEquals(1, Regex("keepE2ePins\\(").findAll(drop).count())
         val forget = vm.substring(vm.indexOf("private fun forget("))
         val forgetBody = forget.substring(0, forget.indexOf("\n    }\n"))
@@ -569,43 +574,102 @@ class E2eTransportTest {
         }
     }
 
+    /** The phone's signing secret on a fake disk: "ok:" + base64 reads, anything else can never be read again. */
+    private class SecretDisk {
+        val values = linkedMapOf<String, String>()
+        var transient = false
+        var moveFails = false
+        var made = 0
+        val steps = mutableListOf<String>()
+
+        fun load(): PhoneKeys = PhoneKeys(
+            dev.navide.mobile.identity.loadOrMakeSecret(
+                read = {
+                    if (transient) throw java.security.ProviderException("keystore busy")
+                    val raw = values["secret"]
+                    when {
+                        raw == null -> dev.navide.mobile.identity.StoredSecret.None
+                        raw.startsWith("ok:") -> dev.navide.mobile.identity.StoredSecret.Value(java.util.Base64.getDecoder().decode(raw.removePrefix("ok:")))
+                        else -> dev.navide.mobile.identity.StoredSecret.Unreadable(raw)
+                    }
+                },
+                markLost = { steps += "lost" },
+                moveAside = {
+                    check(!moveFails) { "not written" }
+                    values["secret.unreadable-1"] = it.raw
+                    steps += "moved"
+                },
+                make = { made++; steps += "made"; ByteArray(32) { 7 } },
+                save = { values["secret"] = "ok:" + java.util.Base64.getEncoder().encodeToString(it) },
+            ),
+        )
+    }
+
     @Test
     fun aStoredPhoneKeyThatCannotBeReadNowIsKeptAndOnlyAMissingOneIsMade() {
-        val stored = ByteArray(32) { it.toByte() }
-        var onDisk: ByteArray? = stored.copyOf()
-        var transient = true
-        var made = 0
-        val read = {
-            if (transient) throw java.security.ProviderException("keystore busy")
-            onDisk
-        }
-        val make = { made++; ByteArray(32) { 7 } }
-        val save = { b: ByteArray -> onDisk = b }
-        val cache = dev.navide.mobile.identity.PhoneKeyCache {
-            PhoneKeys(dev.navide.mobile.identity.loadOrMakeSecret(read, make, save))
-        }
+        val disk = SecretDisk()
+        val stored = "ok:" + java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        disk.values["secret"] = stored
+        disk.transient = true
+        val cache = dev.navide.mobile.identity.PhoneKeyCache(disk::load)
         // A read that fails now: no new key, the stored one untouched, and the next call tries again.
         assertNull(cache.get())
-        assertEquals(0, made)
-        assertArrayEquals(stored, onDisk)
-        transient = false
-        assertArrayEquals(stored, cache.get()!!.secretKey)
-        assertEquals(0, made)
+        assertEquals(0, disk.made)
+        assertEquals(stored, disk.values["secret"])
+        disk.transient = false
+        assertArrayEquals(ByteArray(32) { it.toByte() }, cache.get()!!.secretKey)
+        assertEquals(0, disk.made)
         // None stored: made and saved once, then kept.
-        onDisk = null
-        val fresh = dev.navide.mobile.identity.PhoneKeyCache {
-            PhoneKeys(dev.navide.mobile.identity.loadOrMakeSecret(read, make, save))
-        }
+        val empty = SecretDisk()
+        val fresh = dev.navide.mobile.identity.PhoneKeyCache(empty::load)
         val k = fresh.get()!!
         assertSame(k, fresh.get())
-        assertEquals(1, made)
-        assertArrayEquals(k.secretKey, onDisk)
+        assertEquals(1, empty.made)
+        assertEquals(listOf("made"), empty.steps)
         // One cache for the whole process: the app, its transport's hello and the widget catch-up.
         val src = java.io.File("src/main/java/dev/navide/mobile")
-        val callers = src.walkTopDown().filter { it.extension == "kt" && it.readText().contains("loadOrCreateKeys()") }.map { it.name }.toList()
+        val callers = src.walkTopDown().filter { it.extension == "kt" && it.readText().contains("loadOrCreateKeys") }.map { it.name }.toList()
         assertEquals(listOf("SecureStore.kt"), callers)
-        assertTrue(java.io.File(src, "NavideViewModel.kt").readText().contains("private val keyCache = PhoneKeyCache.shared(app)"))
+        assertTrue(java.io.File(src, "NavideViewModel.kt").readText().contains("private val keyCache = PhoneKeyCache.shared(app).also"))
         assertTrue(java.io.File(src, "widgets/WidgetCatchUpWork.kt").readText().contains("PhoneKeyCache.shared(app).get()"))
+    }
+
+    @Test
+    fun aPhoneKeyThatCanNeverBeReadIsMovedAsideBeforeANewOneAndTheComputersAskToPairAgain() {
+        val damaged = "not-a-sealed-secret"
+        // The move fails: the stored value stays as it was, no key is made, and the next call tries again.
+        val disk = SecretDisk()
+        disk.values["secret"] = damaged
+        disk.moveFails = true
+        val cache = dev.navide.mobile.identity.PhoneKeyCache(disk::load)
+        assertNull(cache.get())
+        assertEquals(damaged, disk.values["secret"])
+        assertEquals(0, disk.made)
+        assertEquals(listOf("lost"), disk.steps)
+        // It goes through: the marker, then the stored value byte for byte under .unreadable-<ms>, then a new key.
+        disk.moveFails = false
+        val k = cache.get()!!
+        assertEquals(listOf("lost", "lost", "moved", "made"), disk.steps)
+        assertEquals(damaged, disk.values["secret.unreadable-1"])
+        assertEquals("ok:" + java.util.Base64.getEncoder().encodeToString(k.secretKey), disk.values["secret"])
+        // The marker is E2eStore's: every pairing held reads as lost (key changed, pair again), the notice shows,
+        // and a pairing made after it is not covered.
+        val pin = E2ePin(deskEnc.encKey, deskEnc.createdAt)
+        val store = E2eStore(FakeBox())
+        assertTrue(store.savePin("phone-a", pin))
+        store.markAllLost()
+        assertSame(E2eRead.Lost, store.loadPin("phone-a"))
+        assertTrue(store.rebuiltNotice())
+        store.repaired("phone-new")
+        assertSame(E2eRead.Absent, store.loadPin("phone-new"))
+        assertSame(E2eRead.Lost, store.loadPin("phone-a"))
+        // The app's one cache marks them in E2eStore before the move (a widget job alone cannot, so it stops there);
+        // every write is checked.
+        val secure = java.io.File("src/main/java/dev/navide/mobile/identity/SecureStore.kt").readText()
+        assertTrue(secure.contains("SecureStore(app).loadOrCreateKeys { (markPairingsLost ?: error(\"the app is not running\"))() }"))
+        assertTrue(java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
+            .contains("PhoneKeyCache.markPairingsLost = { E2eStore.open(app).markAllLost() }"))
+        assertTrue(secure.contains("putString(\"\$SECRET_KEY.unreadable-\${System.currentTimeMillis()}\", stored.raw).commitOrThrow()"))
     }
 
     @Test

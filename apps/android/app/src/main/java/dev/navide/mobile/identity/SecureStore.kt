@@ -39,12 +39,39 @@ fun encodePairings(stored: StoredPairings): String = pairingsJson.encodeToString
 /** Every write is on disk when it returns: a commit() that fails throws, never passes for done. */
 internal fun SharedPreferences.Editor.commitOrThrow() = check(commit()) { "not written" }
 
+/** What [SecureStore] holds for the phone's signing secret. */
+internal sealed interface StoredSecret {
+    data object None : StoredSecret
+
+    /** Stored but never readable again; [raw] is the stored value as it is. */
+    class Unreadable(val raw: String, val keystoreInvalid: Boolean = false) : StoredSecret
+
+    class Value(val bytes: ByteArray) : StoredSecret
+}
+
 /**
- * The phone's signing secret: made and saved only when [read] finds none. A
- * stored one that cannot be read now throws out of [read] and is never replaced.
+ * The phone's signing secret. None stored: made and saved. One that can never
+ * be read again, in the order the app moves damaged pairing data aside: [markLost]
+ * first (the pairings read as lost), then [moveAside] (the stored value kept
+ * as it is), then a new one made and saved; a step that throws stops there,
+ * and the next call tries again. A stored one that cannot be read now throws
+ * out of [read] and is never replaced.
  */
-internal fun loadOrMakeSecret(read: () -> ByteArray?, make: () -> ByteArray, save: (ByteArray) -> Unit): ByteArray =
-    read() ?: make().also(save)
+internal fun loadOrMakeSecret(
+    read: () -> StoredSecret,
+    markLost: () -> Unit,
+    moveAside: (StoredSecret.Unreadable) -> Unit,
+    make: () -> ByteArray,
+    save: (ByteArray) -> Unit,
+): ByteArray = when (val stored = read()) {
+    is StoredSecret.Value -> stored.bytes
+    StoredSecret.None -> make().also(save)
+    is StoredSecret.Unreadable -> {
+        markLost()
+        moveAside(stored)
+        make().also(save)
+    }
+}
 
 /**
  * This phone's signing key, read or made once and then kept. While it cannot
@@ -64,9 +91,20 @@ internal class PhoneKeyCache(private val load: () -> PhoneKeys) {
         @Volatile
         private var shared: PhoneKeyCache? = null
 
+        /**
+         * Set by the app: marks every pairing as needing to pair again. Without
+         * it (a widget job alone) a secret that can never be read is left as
+         * it is, with no key, until the app opens.
+         */
+        @Volatile
+        var markPairingsLost: (() -> Unit)? = null
+
         /** One per process: the app, its transport's hello and the widget catch-up all read the key through it. */
         fun shared(context: Context): PhoneKeyCache = shared ?: synchronized(this) {
-            shared ?: PhoneKeyCache { SecureStore(context.applicationContext).loadOrCreateKeys() }.also { shared = it }
+            val app = context.applicationContext
+            shared ?: PhoneKeyCache {
+                SecureStore(app).loadOrCreateKeys { (markPairingsLost ?: error("the app is not running"))() }
+            }.also { shared = it }
         }
     }
 }
@@ -75,36 +113,46 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val random = SecureRandom()
 
-    /** Through [PhoneKeyCache.shared] only, so every reader holds the same key. */
-    fun loadOrCreateKeys(): PhoneKeys =
-        PhoneKeys(loadOrMakeSecret(::readSecret, { ByteArray(32).also(random::nextBytes) }, { write(SECRET_KEY, it) }))
+    /**
+     * Through [PhoneKeyCache.shared] only, so every reader holds the same key.
+     * [markLost] runs before a stored secret that can never be read again is replaced.
+     */
+    fun loadOrCreateKeys(markLost: () -> Unit): PhoneKeys = PhoneKeys(
+        loadOrMakeSecret(::readSecret, markLost, ::moveSecretAside, { ByteArray(32).also(random::nextBytes) }) { write(SECRET_KEY, it) },
+    )
 
     /**
-     * Null when no secret is stored, or when the stored one can never be read
-     * again (not base64url, too short, a lost or invalidated Keystore key, a
-     * tag that does not match, the wrong length). Any other failure (a
-     * Keystore that is busy or locked, an I/O error) throws.
+     * Unreadable for good: not base64url, too short, an invalidated Keystore
+     * key, a tag that does not match (the Keystore key was lost), the wrong
+     * length. Any other failure (a Keystore that is busy or locked, an I/O
+     * error) throws.
      */
-    private fun readSecret(): ByteArray? {
-        val stored = prefs.getString(SECRET_KEY, null) ?: return null
+    private fun readSecret(): StoredSecret {
+        val stored = prefs.getString(SECRET_KEY, null) ?: return StoredSecret.None
         val sealed = try {
             fromBase64Url(stored)
         } catch (_: IllegalArgumentException) {
-            return null
+            return StoredSecret.Unreadable(stored)
         }
-        if (sealed.size < IV_BYTES + 16) return null
+        if (sealed.size < IV_BYTES + 16) return StoredSecret.Unreadable(stored)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         try {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV_BYTES))
         } catch (_: KeyPermanentlyInvalidatedException) {
-            return null
+            return StoredSecret.Unreadable(stored, keystoreInvalid = true)
         }
         val plain = try {
             cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
         } catch (_: AEADBadTagException) {
-            return null
+            return StoredSecret.Unreadable(stored)
         }
-        return plain.takeIf { it.size == 32 }
+        return if (plain.size == 32) StoredSecret.Value(plain) else StoredSecret.Unreadable(stored)
+    }
+
+    /** The stored value, byte for byte, under `<key>.unreadable-<ms>`; an invalidated Keystore key goes so a new one is made. */
+    private fun moveSecretAside(stored: StoredSecret.Unreadable) {
+        prefs.edit().putString("$SECRET_KEY.unreadable-${System.currentTimeMillis()}", stored.raw).commitOrThrow()
+        if (stored.keystoreInvalid) KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
     }
 
     /** Every credential, first one first; empty when none or unreadable. One stored without `pairings` reads as one. */
