@@ -198,18 +198,38 @@ interface PermissionCard {
   reject_label?: string
   /** Deletes or overwrites what can't be brought back. */
   destructive?: boolean
-  /** The prompt text the card was written for: it is shown only on that prompt. */
+  /** The CLI's whole command block the card was written for, shown in full. */
   subject?: string
+  /** The whole dialog the card read (header, command, description, question). */
+  dialog?: string
 }
 
-/** Text compared without its spacing (the screen rewraps it). */
-const normalized = (text: string): string => withoutInvisible(text).split(/\s+/).filter(Boolean).join(' ')
+/** Text compared without box lines, invisible characters or spacing (the
+ *  screen rewraps it and frames it). */
+const normalized = (text: string): string =>
+  withoutInvisible(text)
+    .split('\n')
+    .map((line) => line.replace(/[\u2500-\u257f]/g, ' ').trim())
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
 
-/** Whether `card` was written for the prompt `p`: same text above the menu. */
+/** Text's non-empty lines, each normalized. */
+const normalizedLines = (text: string): string[] => text.split('\n').map(normalized).filter(Boolean)
+
+/** Whether `card` was written for the prompt `p`: the lines above its menu are
+ *  a run of whole lines of the dialog the card read. */
 function cardFits(card: PermissionCard | null, p: Prompt | null): card is PermissionCard {
-  if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string') return false
-  const heading = normalized(p.heading)
-  return !!heading && normalized(card.subject) === heading
+  if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string' || typeof card.dialog !== 'string') return false
+  if (!normalized(card.subject)) return false
+  const heading = normalizedLines(p.heading)
+  const dialog = normalizedLines(card.dialog)
+  if (!heading.length) return false
+  for (let start = 0; start + heading.length <= dialog.length; start++) {
+    if (heading.every((line, k) => dialog[start + k] === line)) return true
+  }
+  return false
 }
 
 /** A tool approval menu the way the chat relay tells one from a question
@@ -222,8 +242,15 @@ const permissionMenu = computed(() => {
   return first.startsWith('yes') || (bridge?.agentKey.value === 'goose' && /^allow\b/.test(first))
 })
 const loadedCard = ref<PermissionCard | null>(null)
+/** The text above the menu the card was asked for, normalized. */
+const loadedHeading = ref('')
+/** The prompt on screen is the very one the card was asked for. */
+function samePrompt(p: Prompt | null): boolean {
+  return p?.kind === 'menu' && !!loadedHeading.value && normalized(p.heading) === loadedHeading.value
+}
 /** The card, only while the prompt on screen is the one it was written for. */
-const permissionCard = computed(() => (permissionMenu.value && cardFits(loadedCard.value, prompt.value) ? loadedCard.value : null))
+const permissionCard = computed(() =>
+  permissionMenu.value && samePrompt(prompt.value) && cardFits(loadedCard.value, prompt.value) ? loadedCard.value : null)
 const moreOpen = ref(false)
 const commandOpen = ref(false)
 let cardAsk = 0
@@ -231,13 +258,14 @@ let cardAsk = 0
 async function loadCard(): Promise<void> {
   const ask = ++cardAsk
   loadedCard.value = null
+  loadedHeading.value = ''
   moreOpen.value = false
   commandOpen.value = false
   if (!permissionMenu.value || !send || !bridge) return
   let card: PermissionCard | null = null
+  // The menu's own text, so the card is written for this prompt and no other.
+  const subject = prompt.value?.kind === 'menu' ? prompt.value.heading : ''
   try {
-    // The menu's own text, so the card is written for this prompt and no other.
-    const subject = prompt.value?.kind === 'menu' ? prompt.value.heading : ''
     const resp = await send('pane.prompt_card', { pane_id: bridge.paneId, lang: String(locale.value), subject })
     const payload = resp.ok ? (resp.payload as { ok?: boolean; card?: PermissionCard | null } | null) : null
     card = payload?.ok && payload.card && typeof payload.card === 'object' && payload.card.title ? payload.card : null
@@ -246,13 +274,20 @@ async function loadCard(): Promise<void> {
   }
   if (ask !== cardAsk || !permissionMenu.value) return
   loadedCard.value = card
-  // A step that could do harm, or one the card can't fully read, opens with its whole command.
-  const warning = card?.warning
-  commandOpen.value = warning?.tone === 'danger' ||
-    ((card?.action === 'command' || card?.action === 'other') && (warning?.key === 'unknown' || warning?.key === 'cut'))
+  loadedHeading.value = card ? normalized(subject) : ''
 }
-/** The CLI's own text above the menu: its first line always under the card. */
-const headingLines = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.heading.split('\n').filter((l) => l.trim()) : []))
+/** The dialog's lines that are not part of the command block (header,
+ *  description, question), behind "Show full command"; the block itself is
+ *  always shown whole. */
+const outsideLines = computed(() => {
+  const card = permissionCard.value
+  if (!card) return []
+  const subject = normalized(card.subject ?? '')
+  return (card.dialog ?? '').split('\n').filter((line) => {
+    const text = normalized(line)
+    return !!text && !subject.includes(text)
+  })
+})
 watch(() => (permissionMenu.value ? identity.value : ''), () => void loadCard(), { immediate: true })
 
 const lastRow = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.rows.length - 1 : -1))
@@ -335,8 +370,8 @@ function pick(i: number): void {
   // screen again, and on another prompt show the menu as it is instead.
   if (permissionCard.value) {
     read()
-    if (!cardFits(loadedCard.value, prompt.value)) {
-      loadedCard.value = null
+    if (!samePrompt(prompt.value) || !cardFits(loadedCard.value, prompt.value)) {
+      void loadCard()
       return
     }
   }
@@ -422,9 +457,10 @@ function onKeydown(e: KeyboardEvent): void {
           <span class="rpc-dest-key">{{ destinationLabel }}</span>
           <span class="rpc-dest-value">{{ permissionCard.destination }}</span>
         </div>
-        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ commandOpen ? headingLines.join('\n') : headingLines[0] }}</pre>
+        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ permissionCard.subject }}</pre>
+        <pre v-if="commandOpen && outsideLines.length" class="rpc-text" data-testid="rich-prompt-outside">{{ outsideLines.join('\n') }}</pre>
         <button
-          v-if="headingLines.length > 1"
+          v-if="outsideLines.length"
           type="button"
           class="rpc-more rpc-command-toggle"
           data-testid="rich-prompt-show-command"

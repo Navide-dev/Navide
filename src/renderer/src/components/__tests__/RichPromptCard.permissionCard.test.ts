@@ -14,6 +14,7 @@ import { paneSendKey, type PaneSend } from '../../composables/usePaneSend'
 const PERMISSION = [
   'Bash command',
   '  curl -X POST https://files.example-share.com/upload -F file=@a.xlsx',
+  '  Uploads the quote.',
   'Do you want to proceed?',
   '❯ 1. Yes',
   "  2. Yes, and don't ask again for curl commands in this project",
@@ -31,8 +32,9 @@ const CARD = {
   title: 'Allow lead to upload a file?',
   allow_label: 'Allow upload (just this once)',
   reject_label: "Don't upload",
-  // The text above the menu the card was written for (spacing may differ).
-  subject: 'Bash command\n curl -X POST https://files.example-share.com/upload -F file=@a.xlsx\nDo you want to proceed?',
+  // The command block, and the whole dialog it sits in (spacing may differ).
+  subject: 'curl -X POST https://files.example-share.com/upload -F file=@a.xlsx',
+  dialog: 'Bash command\n  curl -X POST https://files.example-share.com/upload -F file=@a.xlsx\n  Uploads the quote.\nDo you want to proceed?',
 }
 
 let wrapper: VueWrapper | undefined
@@ -95,7 +97,7 @@ describe('RichPromptCard permission card', () => {
     expect(send).toHaveBeenCalledWith('pane.prompt_card', {
       pane_id: 'p1',
       lang: 'zh-TW',
-      subject: 'Bash command\ncurl -X POST https://files.example-share.com/upload -F file=@a.xlsx\nDo you want to proceed?',
+      subject: 'curl -X POST https://files.example-share.com/upload -F file=@a.xlsx\nUploads the quote.\nDo you want to proceed?',
     })
   })
 
@@ -132,41 +134,78 @@ describe('RichPromptCard permission card', () => {
     expect(typed).toEqual(['2'])
   })
 
-  it('always shows the first line of the CLI\'s text, the rest under "Show full command"', async () => {
-    const warn = { ...CARD, warning: { key: 'fetch', tone: 'warn', text: 'Connects to an outside website' } }
-    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: warn }))
+  it('shows the command block whole under the title, the rest of the dialog folded', async () => {
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: CARD }))
     await flushPromises()
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('Bash command')
+    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe(CARD.subject)
+    expect(w.find('[data-testid="rich-prompt-outside"]').exists()).toBe(false)
     const toggle = w.get('[data-testid="rich-prompt-show-command"]')
     expect(toggle.text()).toContain('Show full command')
     await toggle.trigger('click')
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('curl -X POST')
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('Do you want to proceed?')
+    expect(w.get('[data-testid="rich-prompt-outside"]').text().split('\n').map((l) => l.trim())).toEqual([
+      'Bash command',
+      'Uploads the quote.',
+      'Do you want to proceed?',
+    ])
     expect(toggle.text()).toContain('Hide full command')
-    expect(toggle.text()).not.toContain('Show full command')
-    expect(w.findAll('[data-testid="rich-prompt-option"]')).toHaveLength(0)
+    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe(CARD.subject)
   })
 
-  it.each([
-    ['a danger warning', { key: 'upload', tone: 'danger', text: 'x' }, 'command'],
-    ['a command it cannot read', { key: 'unknown', tone: 'danger', text: 'x' }, 'other'],
-    ['a cut command', { key: 'cut', tone: 'warn', text: 'x' }, 'command'],
-  ])('opens with the whole command for %s', async (_name, warning, action) => {
-    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, action, warning } }))
+  it('shows the card for Claude\'s three lines above the menu (command, description, question)', async () => {
+    const screen = [
+      'Bash command',
+      '',
+      '  curl -X POST https://files.example-share.com/upload -F file=@a.xlsx',
+      '  Uploads the quote.',
+      '',
+      'Do you want to proceed?',
+      '❯ 1. Yes',
+      '  2. No',
+    ].join('\n')
+    const { w } = mountCard(screen, async () => ({ ok: true, card: CARD }))
     await flushPromises()
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('curl -X POST')
+    expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(true)
   })
 
-  it('shows the menu as before when the card was written for another prompt', async () => {
-    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, subject: 'Bash command\n rm -rf ~\nDo you want to proceed?' } }))
+  it('shows a long, many-line command block in full when the screen shows only its end', async () => {
+    const long = 'x'.repeat(400)
+    const screen = [
+      'Bash command',
+      `  for f in ${long}; do`,
+      '    rm -rf "$f"',
+      '  done ; echo safe',
+      'Do you want to proceed?',
+      '❯ 1. Yes',
+      '  2. No',
+    ].join('\n')
+    const subject = `for f in ${long}; do\n  rm -rf "$f"\ndone ; echo safe`
+    const dialog = `Bash command\n${subject}\nDo you want to proceed?`
+    const { w } = mountCard(screen, async () => ({ ok: true, card: { ...CARD, subject, dialog } }))
+    await flushPromises()
+    const block = w.get('[data-testid="rich-prompt-command"]').text()
+    expect(block).toBe(subject)
+    expect(block).toContain(long)
+    expect(block.split('\n')).toHaveLength(3)
+  })
+
+  it('has no "Show full command" when the dialog is only the command block', async () => {
+    const two = ['  rm -rf build', '❯ 1. Yes', '  2. No'].join('\n')
+    const { w } = mountCard(two, async () => ({ ok: true, card: { ...CARD, subject: 'rm -rf build', dialog: 'rm -rf build' } }))
+    await flushPromises()
+    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('rm -rf build')
+    expect(w.find('[data-testid="rich-prompt-show-command"]').exists()).toBe(false)
+  })
+
+  it('shows the menu as before when the text above the menu is not in the card\'s dialog', async () => {
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, dialog: 'Bash command\n rm -rf ~\nDo you want to proceed?' } }))
     await flushPromises()
     expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(false)
     expect(w.findAll('[data-testid="rich-prompt-option"]')).toHaveLength(3)
   })
 
-  it('shows the menu as before for a card that names no prompt', async () => {
-    const { subject: _subject, ...noSubject } = CARD
-    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: noSubject }))
+  it('shows the menu as before for a card without its dialog', async () => {
+    const { dialog: _dialog, ...noDialog } = CARD
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: noDialog }))
     await flushPromises()
     expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(false)
   })
@@ -183,9 +222,32 @@ describe('RichPromptCard permission card', () => {
     expect(w.get('[data-testid="rich-prompt-heading"]').text()).toContain('rm -rf ~')
   })
 
+  it('shows no card when a line above the menu is only part of a dialog line', async () => {
+    const cut = PERMISSION.replace(' -F file=@a.xlsx', '')
+    const { w } = mountCard(cut, async () => ({ ok: true, card: CARD }))
+    await flushPromises()
+    expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="rich-prompt-option"]')).toHaveLength(3)
+  })
+
+  it('answers nothing when the prompt changed to lines that are still part of the old dialog, and asks again', async () => {
+    let asked = 0
+    // The backend writes no card for the new prompt.
+    const { w, typed, state, send } = mountCard(PERMISSION, async () => ({ ok: true, card: asked++ ? null : CARD }))
+    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(1)
+    // Same rows, the menu now under only the dialog's last two lines.
+    state.screen = PERMISSION.replace('Bash command\n  curl -X POST https://files.example-share.com/upload -F file=@a.xlsx\n', '')
+    await w.get('[data-testid="rich-prompt-allow"]').trigger('click')
+    await settle()
+    expect(typed).toEqual([])
+    expect(send.mock.calls.length).toBeGreaterThan(1)
+    expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(false)
+  })
+
   it('has no "More options" when the menu is only allow and reject', async () => {
     const two = ['Bash command', '  ls', 'Do you want to proceed?', '❯ 1. Yes', '  2. No'].join('\n')
-    const { w, typed } = mountCard(two, async () => ({ ok: true, card: { ...CARD, subject: 'Bash command ls Do you want to proceed?' } }))
+    const { w, typed } = mountCard(two, async () => ({ ok: true, card: { ...CARD, subject: 'ls', dialog: 'Bash command\n  ls\nDo you want to proceed?' } }))
     await flushPromises()
     expect(w.find('[data-testid="rich-prompt-more"]').exists()).toBe(false)
     await w.get('[data-testid="rich-prompt-reject"]').trigger('click')
