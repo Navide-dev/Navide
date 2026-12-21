@@ -236,13 +236,16 @@ function splitDialog(subject: string, dialog: string): { command: string[]; outs
     spans.push({ line, start: joined.length, end: joined.length + text.length })
     joined += text
   }
-  const at = joined.indexOf(needle)
-  if (at < 0) return null
-  const stop = at + needle.length
+  // Every place the block occurs counts: better a line too many shown.
+  const hits: Array<[number, number]> = []
+  for (let at = joined.indexOf(needle); at >= 0; at = joined.indexOf(needle, at + 1)) {
+    hits.push([at, at + needle.length])
+  }
+  if (!hits.length) return null
   const command: string[] = []
   const outside: string[] = []
   for (const span of spans) {
-    if (span.start < stop && span.end > at) command.push(span.line.trimEnd())
+    if (hits.some(([at, stop]) => span.start < stop && span.end > at)) command.push(span.line.trimEnd())
     else outside.push(span.line)
   }
   return { command, outside }

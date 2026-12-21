@@ -221,6 +221,16 @@ describe('RichPromptCard permission card', () => {
     expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('echo a ; rm\n-rf ~ ; echo b')
   })
 
+  it('shows the lines of every place the command block occurs', async () => {
+    const screen = ['  rm -rf ~', '  rm -rf ~', '❯ 1. Yes', '  2. No'].join('\n')
+    const { w } = mountCard(screen, async () => ({
+      ok: true,
+      card: { ...CARD, subject: 'rm -rf ~', dialog: 'Bash command\nrm -rf ~\nrm -rf ~\nDo you want to proceed?' },
+    }))
+    await flushPromises()
+    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('rm -rf ~\nrm -rf ~')
+  })
+
   it('shows the menu as before when the command block cannot be placed in the dialog', async () => {
     const two = ['  ls', '❯ 1. Yes', '  2. No'].join('\n')
     const { w } = mountCard(two, async () => ({
