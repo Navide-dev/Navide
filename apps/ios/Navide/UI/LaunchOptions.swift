@@ -26,6 +26,8 @@ import Foundation
 /// `-NavideDemoApprove YES` approves the cards as they open (any computer), `-NavideDemoReject YES` rejects them,
 /// `-NavideLinkConnect YES` chooses Connect on that link's confirm screen (demo computer only),
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
+/// `-NavideDemoE2E plain|unreadable|stripped` plays the demo computer without E2E, with prompts that cannot be
+/// opened here, or with its key dropped from the roster after pinning.
 /// For end-to-end runs against a real relay (any transport):
 /// `-NavidePairOffer <url>` pairs with that navide://pair link as a scan would (digits shown, nothing typed),
 /// `-NavideBadProof YES` signs the code proof with a wrong code, so the computer refuses it,
@@ -51,6 +53,7 @@ enum LaunchOptions {
     static let demoStep = defaults.double(forKey: "NavideDemoStep")
     /// `-NavideDemoDesktopProtocol none` (or a number) sets the demo computer's `mobileProtocol`.
     static let demoDesktopProtocol = defaults.string(forKey: "NavideDemoDesktopProtocol")
+    static let demoE2E = defaults.string(forKey: "NavideDemoE2E")
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
     static let seedAgentWidgets = defaults.string(forKey: "NavideSeedAgentWidgets").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let agentWidgetsList = defaults.bool(forKey: "NavideAgentWidgetsList")

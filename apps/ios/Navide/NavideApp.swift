@@ -21,6 +21,7 @@ struct NavideApp: App {
         if LaunchOptions.demoStep > 0, let mock = transport as? MockTransport { mock.stepSeconds = LaunchOptions.demoStep }
         if let p = LaunchOptions.demoDesktopProtocol, let mock = transport as? MockTransport { mock.desktopProtocol = Int(p) }
         if let only = LaunchOptions.demoPermissionCards, let mock = transport as? MockTransport { mock.permissionCards = only }
+        if let e2e = LaunchOptions.demoE2E, let mock = transport as? MockTransport { mock.e2eDemo = e2e }
         if LaunchOptions.demoPaired, transport is MockTransport {
             var demo = [Credential(
                 phoneId: "mock-phone",
