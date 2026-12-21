@@ -13,7 +13,7 @@ from agent_team_backend.channels.base import ChannelSendError, InboundMessage, L
 from agent_team_backend.channels.text import chunk_for
 from agent_team_backend.prompt_skills import language
 
-from .test_manager import Env, _relay_posted, _until, fast_timers  # noqa: F401
+from .test_manager import _MIDS, Env, _relay_posted, _until, fast_timers  # noqa: F401
 
 PLATFORM = "ext.acme.chat.probe"
 ANNOUNCED = {
@@ -160,7 +160,7 @@ async def penv(tmp_path):
 async def _plugin_in(env: Env, text: str) -> None:
     await env.m.handle_inbound(InboundMessage(
         platform=PLATFORM, account="default", chat_id="c1", thread_id="", sender_id="7",
-        sender_name="alice", text=text, message_id=f"m{time.monotonic_ns()}", is_direct=True, ts=time.time()))
+        sender_name="alice", text=text, message_id=f"m{next(_MIDS)}", is_direct=True, ts=time.time()))
     await env.m.wait_idle()
 
 
@@ -188,12 +188,9 @@ async def test_a_permission_prompt_cannot_be_approved_from_a_plugin_chat(penv: E
     await _until(lambda: penv.m.relay._by_id and _relay_posted(penv))
     rid = next(iter(penv.m.relay._by_id))
     assert penv.m.relay.get(rid).local_only
-    before = len(ad.texts())
     await _plugin_in(penv, f"yes {rid}")
     assert penv.fake.answers == []
-    # Among the texts since the "yes", not the last one: a probe of the awaiting pane
-    # may post after the refusal on a slow runner.
-    assert mgr_mod.MSG_RELAY_PLUGIN_NO_ALLOW in ad.texts()[before:]
+    assert ad.texts()[-1] == mgr_mod.MSG_RELAY_PLUGIN_NO_ALLOW
     await _plugin_in(penv, f"no {rid}")
     assert penv.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
 

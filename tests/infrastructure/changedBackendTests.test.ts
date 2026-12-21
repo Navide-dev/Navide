@@ -99,7 +99,9 @@ describe('the base a pre-push check compares against', () => {
   })
 })
 
-describe('the base on a real branch cut from a long-lived one', () => {
+// Each case runs about 15 git commands in a fresh repository: on a Windows runner that
+// alone can pass the 5 s default.
+describe('the base on a real branch cut from a long-lived one', { timeout: 30_000 }, () => {
   let root = ''
   afterEach(() => {
     if (root) rmSync(root, { recursive: true, force: true })
