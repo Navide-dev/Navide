@@ -30,6 +30,8 @@ ENV_AUTH_SECRET = "REGISTRY_AUTH_SECRET"
 ENV_AUTH_RETURN_URL = "REGISTRY_AUTH_RETURN_URL"
 ENV_AUTH_UPSTREAM = "REGISTRY_AUTH_UPSTREAM"
 ENV_ACCOUNT_UPSTREAM = "REGISTRY_ACCOUNT_UPSTREAM"
+ENV_ACCOUNT_API_ORIGIN = "REGISTRY_ACCOUNT_API_ORIGIN"
+DEFAULT_ACCOUNT_API_ORIGIN = "https://server.navide.dev"
 ENV_SESSION_SECRET = "REGISTRY_SESSION_SECRET"
 ENV_ADMIN_MEMBER_IDS = "REGISTRY_ADMIN_MEMBER_IDS"
 ENV_COOKIE_SECURE = "REGISTRY_COOKIE_SECURE"
@@ -121,8 +123,13 @@ class Settings:
     account_upstream: str | None = None
     """navide-server's own address as this container reaches it, e.g.
     http://172.17.0.1:8080. Set, the registry serves the password-reset and
-    account-deletion pages (/account/reset, /account/delete) and relays their
-    forms to navide-server's /api/account/* (account_web.py)."""
+    page (/account/reset) and relays its forms to navide-server's
+    /api/account/* (account_web.py)."""
+    account_api_origin: str = DEFAULT_ACCOUNT_API_ORIGIN
+    """navide-server's public origin, which the account-deletion page
+    (/account/delete) calls straight from the browser, so navide-server's
+    per-address limits see each visitor (account_delete_web.py). A staging
+    registry points it at the staging server."""
     admin_member_ids: tuple[str, ...] = ()
     """Navide Cloud member ids allowed into the review queue and blocklist UI."""
     cookie_secure: bool = True
@@ -217,6 +224,10 @@ class Settings:
         self._validate_host_routing()
         self._validate_auth_upstream()
         self._validate_account_upstream()
+        if not _ORIGIN_PATTERN.match(self.account_api_origin):
+            raise ValueError(
+                "account_api_origin must be an http(s) origin with no path, e.g. https://server.navide.dev"
+            )
         self._validate_cloud_assertion_keys()
         self._validate_review_notify()
         self._validate_mirror_base_url()
@@ -584,6 +595,8 @@ def load_settings() -> Settings:
         session_secret=os.environ.get(ENV_SESSION_SECRET) or None,
         auth_upstream=(os.environ.get(ENV_AUTH_UPSTREAM) or "").strip().rstrip("/") or None,
         account_upstream=(os.environ.get(ENV_ACCOUNT_UPSTREAM) or "").strip().rstrip("/") or None,
+        account_api_origin=(os.environ.get(ENV_ACCOUNT_API_ORIGIN) or "").strip().rstrip("/")
+        or DEFAULT_ACCOUNT_API_ORIGIN,
         admin_member_ids=tuple(
             item.strip()
             for item in os.environ.get(ENV_ADMIN_MEMBER_IDS, "").split(",")
