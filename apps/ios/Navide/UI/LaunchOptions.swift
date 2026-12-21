@@ -65,7 +65,7 @@ enum LaunchOptions {
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
     static let seedAgentWidgets = defaults.string(forKey: "NavideSeedAgentWidgets").map { URL(fileURLWithPath: $0, isDirectory: true) }
     static let agentWidgetsList = defaults.bool(forKey: "NavideAgentWidgetsList")
-    /// `-NavideScrolledToBottom YES` opens the agent widgets list scrolled to its end.
+    /// `-NavideScrolledToBottom YES` opens the agent widgets list (or the opened pane) scrolled to its end.
     static let scrolledToBottom = defaults.bool(forKey: "NavideScrolledToBottom")
     static var agentWidgetRemove = defaults.bool(forKey: "NavideAgentWidgetRemove")
     static let openLink = defaults.string(forKey: "NavideOpenLink").flatMap(URL.init(string:))
@@ -99,6 +99,8 @@ enum LaunchOptions {
         v == "YES" ? [] : Set(v.split(separator: ",").map(String.init))
     }
     static let moreOptions = defaults.bool(forKey: "NavideMoreOptions")
+    /// `-NavideCommandFolded YES` opens the permission cards with the CLI's other lines folded.
+    static let commandFolded = defaults.bool(forKey: "NavideCommandFolded")
     static let demoApprove = defaults.bool(forKey: "NavideDemoApprove")
     static let demoReject = defaults.bool(forKey: "NavideDemoReject")
     static let linkConnect = defaults.bool(forKey: "NavideLinkConnect")

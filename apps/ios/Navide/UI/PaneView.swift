@@ -58,7 +58,7 @@ struct PaneView: View {
         let closed = seen.filter { p in !prompts.contains { $0.promptId == p.promptId } && model.answers[p.promptId] != nil }
         let items = conversation(sent, replies, key: { $0.msgKey }, at: { $0.at })
 
-        List {
+        debugScroll(List {
             Section {
                 if let desk, let pane {
                     Text([desk.deviceName, pane.workspace, pane.agentKey, model.statusLabels.label(pane.status, locale: appLocale)]
@@ -74,6 +74,9 @@ struct PaneView: View {
                     PromptCard(prompt: p, answer: model.answers[p.promptId], onAnswer: { model.answer(p, $0) },
                                locked: desk.map { model.tooOld.contains($0.deviceId) } ?? false)
                 }
+                #if DEBUG
+                .id(p.promptId)
+                #endif
             }
             ForEach(closed, id: \.promptId) { p in
                 Section {
@@ -101,7 +104,7 @@ struct PaneView: View {
                     .listRowBackground(Color.clear)
                     .padding(.top, 24)
             }
-        }
+        })
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner(state: model.connection) }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer(pane, tooOld: desk.map { model.tooOld.contains($0.deviceId) } ?? false) }
@@ -129,6 +132,23 @@ struct PaneView: View {
             }
             #endif
         }
+    }
+
+    /// Debug only (`-NavideScrolledToBottom YES`): scrolls to the end of the pane's last prompt. A release build returns the list as is.
+    @ViewBuilder private func debugScroll<V: View>(_ list: V) -> some View {
+        #if DEBUG
+        ScrollViewReader { proxy in
+            list.task {
+                guard LaunchOptions.scrolledToBottom else { return }
+                try? await Task.sleep(for: .seconds(2))
+                if let name = open?.1.name, let last = model.prompts.last(where: { $0.paneName == name }) {
+                    proxy.scrollTo(last.promptId, anchor: .bottom)
+                }
+            }
+        }
+        #else
+        list
+        #endif
     }
 
     private func remember(_ prompts: [Prompt]) {
