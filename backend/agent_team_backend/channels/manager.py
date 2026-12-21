@@ -205,6 +205,9 @@ LIMIT_PROBE_EVERY_S = 15.0  # a running chat run asks the window whether its CLI
 # Probes that may hold the usage-limit notice while a quota switch can still carry the pane
 # on; the next one sends it anyway, so the chat is never left without an answer.
 LIMIT_HOLD_MAX = 2
+# Probes running on which the visible screen must end with the limit menu before the chat
+# is told without the pane's quota flag (a screen replayed by a reload is seen only once).
+LIMIT_SCREEN_PROBES = 2
 RUN_TICK_S = 0.5
 # Claude can write one message as two end_turn lines, thinking only and then the text; across
 # 3912 such splits in local transcripts the text came 1.9 s later at the median, 26.6 s at p99
@@ -305,10 +308,6 @@ MSG_USAGE_LIMIT = _ZH["usage_limit"]
 MSG_USAGE_LIMIT_NO_RESET = _ZH["usage_limit_no_reset"]
 MSG_USAGE_LIMIT_MENU = _ZH["usage_limit_menu"]
 MSG_USAGE_LIMIT_KEPT = _ZH["usage_limit_kept"]
-# Claude Code's limit menu, read off the pane's screen (whitespace collapsed). The window's
-# awaiting detector does not match it (its footer says "confirm", not "select"), and widening
-# that detector would also hold deliveries to the pane, so the channel reads the menu itself.
-_LIMIT_MENU_RE = re.compile(r"Stop and wait for limit to reset.{0,300}?Enter to confirm · Esc to cancel")
 _LIMIT_RESETS_RE = re.compile(r"hit your .{0,40}?limit\W{0,5}resets\s+(.{3,60}?\([^)]+\))")
 MSG_OFFLINE = wake.text(wake.DEFAULT_LANGUAGE, "offline")
 MSG_RELAY_EXPIRED = _ZH["relay_expired"]
@@ -720,6 +719,7 @@ class _Pending:
     owner: str = ""  # pane whose messages these are, for reply-to routing
     limit_noticed: bool = False  # the chat was told this run's pane hit a usage limit
     limit_deferred: int = 0  # probes that held the notice while a quota switch could carry on
+    limit_screen_seen: int = 0  # probes running that saw the limit menu end the visible screen
     next_limit_probe: float = 0.0
     # The queued message whose place in the pane's queue the status message shows, and the
     # line last shown; cleared once a message of this chat goes in.
@@ -855,6 +855,9 @@ class ChannelManager:
         self._workers: dict[str, _Worker] = {}
         self._known_panes: set[str] = set()
         self._awaiting_posted: set[str] = set()
+        # Chat location -> the usage limit it was last told of, so one limit is told once
+        # however many runs (new chat messages, panes rebuilt by a reload) see it.
+        self._limit_told: dict[str, str] = {}
         self._awaiting_failures: dict[str, int] = {}
         self._awaiting_shown: dict[str, _Shown] = {}
         self._awaiting_busy: set[str] = set()  # panes whose prompt is being read or relayed
@@ -7592,9 +7595,24 @@ class ChannelManager:
         until = info.get("until")
         if isinstance(until, bool) or not isinstance(until, (int, float)) or until <= 0:
             until = None
-        screen = " ".join(str(info.get("buffer") or "").split())
-        menu = bool(_LIMIT_MENU_RE.search(screen))
+        # The window says whether the pane is parked on Claude's limit menu now (the menu is
+        # the live thing on screen and the pane's quota flag is up) and hands over that
+        # screen. The same words in scrollback, a menu answered or a screen replayed after a
+        # reload, are not the pane stopped (12-22).
+        # Without that flag, the menu ending the visible screen on LIMIT_SCREEN_PROBES probes
+        # running counts too, so a pane whose flag never came up is still told.
+        on_screen = info.get("menu_on_screen") is True
+        pending.limit_screen_seen = pending.limit_screen_seen + 1 if on_screen else 0
+        menu = info.get("menu") is True or pending.limit_screen_seen >= LIMIT_SCREEN_PROBES
+        screen = " ".join(str(info.get("screen") or "").split()) if menu else ""
+        told_key = pending.loc.key()
         if until is None and not menu:
+            self._limit_told.pop(told_key, None)  # working again: a later limit is news
+            return
+        found = None if until is not None else _LIMIT_RESETS_RE.search(screen)
+        episode = repr(until) if until is not None else (found.group(1) if found else "menu")
+        if self._limit_told.get(told_key) == episode:
+            pending.limit_noticed = True  # this chat already heard of this limit
             return
         if pending.limit_deferred < LIMIT_HOLD_MAX:
             # A quota switch may carry the pane on: hold "wait for the reset" a little.
@@ -7606,11 +7624,11 @@ class ChannelManager:
                 pending.limit_deferred += 1
                 return
         pending.limit_noticed = True
+        self._limit_told[told_key] = episode
         if until is not None:
             t = time.localtime(until / 1000)
             reset = f"{t.tm_mon}/{t.tm_mday} {t.tm_hour:02d}:{t.tm_min:02d}"
         else:
-            found = _LIMIT_RESETS_RE.search(screen)
             reset = found.group(1) if found else ""
         agent = self._seams.pane_agent(pane_id)
         agent = "Claude" if agent in ("", "claude") else agent

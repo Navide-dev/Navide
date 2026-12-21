@@ -15975,7 +15975,18 @@ registerCommand('ui.pane.getStatus', (args) => {
       : null,
   )
   // Messages still waiting to be typed into this pane (cli_get_status `ui`).
-  const reply = { ...status, queuedMessages: messaging.queuedCountFor(paneId) }
+  const reply: typeof status & {
+    queuedMessages: number; limitMenu?: true; limitMenuOnScreen?: true; limitScreen?: string
+  } = { ...status, queuedMessages: messaging.queuedCountFor(paneId) }
+  // Claude's limit menu on the visible screen now (lib/claudeLimitMenu), for
+  // the chat's "out of quota" notice: not the same words in scrollback.
+  // limitMenu: parked on it (the quota flag is up too, paneParkedOnLimitMenu).
+  const visible = !pane.isLogin && (paneScreenAgentKey(pane) ?? pane.agentKey) === 'claude' ? paneVisibleScreen(paneId) : ''
+  if (visible && screenShowsLimitMenu(visible)) {
+    reply.limitMenuOnScreen = true
+    reply.limitScreen = visible
+    if (paneParkedOnLimitMenu(pane.usageLimitAt, visible)) reply.limitMenu = true
+  }
   // What the pane is waiting on, for the chat-channel permission relay.
   const screen = !pane.isLogin && (ref?.displayStatus === 'awaiting' || pane.accountMismatch) ? (ref?.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '' : ''
   if (!screen.trim()) return reply
