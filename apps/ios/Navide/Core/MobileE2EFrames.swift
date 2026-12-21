@@ -1,0 +1,139 @@
+import Foundation
+
+// The phone's side of the mobile-e2e/v1 frames: it opens prompts and replies (d2p) and seals and
+// signs dispatches and answers (p2d). The AAD is rebuilt from the values this phone keeps or parses,
+// never from the frame's text.
+
+/// What this phone keeps of one paired computer for E2E.
+extension PairedDesktop {
+    /// Pinned: this computer's encKey was verified once; from then on nothing goes or is taken in the clear.
+    var isE2EPinned: Bool { e2ePinned == true && desktopEncKey != nil }
+
+    /// The computer's encKey and time as held, for `encKeyUpdate`.
+    var heldEncKey: (encKey: String, at: Int64)? {
+        guard let desktopEncKey, let desktopEncKeyAt else { return nil }
+        return (desktopEncKey, desktopEncKeyAt)
+    }
+
+    /// The computer as it is after a roster entry offered `offered`; nil when nothing changes (absent,
+    /// bad, or older: a pinned computer keeps the key it has, spec 1.4).
+    func taking(_ offered: DesktopEncKey?) -> PairedDesktop? {
+        guard let offered else { return nil }
+        switch checkDesktopEncKey(offered, deviceId: deviceId, signingKey: signingKey, held: heldEncKey) {
+        case .reject:
+            return nil
+        case .unchanged:
+            guard !isE2EPinned else { return nil }
+            fallthrough
+        case .accept:
+            var d = self
+            d.desktopEncKey = offered.encKey
+            d.desktopEncKeyAt = offered.encKeyAt
+            d.e2ePinned = true
+            return d
+        }
+    }
+}
+
+/// A sealed `mobile.prompt` opened: the routing fields from the frame, the rest from the box.
+/// `desktop` is the pairing's computer (its id and the signing key pinned at pairing).
+func openPromptFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey]) -> Result<Prompt, E2EFailure> {
+    guard let box = E2EBox(json: f["e2e"]), str(f["deviceId"]) == desktop.deviceId, let promptId = str(f["promptId"]), !promptId.isEmpty,
+          let paneName = str(f["paneName"]), !paneName.isEmpty, let at = millis(f["at"]) else { return .failure(.badSignature) }
+    let workspace = str(f["workspace"]) ?? "", kind = str(f["kind"]) ?? ""
+    let context = E2EContext(kind: .prompt, deviceId: desktop.deviceId, phoneId: phoneId, messageId: promptId, workspace: workspace,
+                             paneName: paneName, at: at, kid: box.kid, extra: kind)
+    switch e2eOpen(box, context: context, keys: keys, signerKey: desktop.signingKey, signature: box.sig) {
+    case .failure(let e):
+        return .failure(e)
+    case .success(var inner):
+        // The routing fields are the frame's (they are in the AAD); nothing else of the frame is read.
+        inner["deviceId"] = desktop.deviceId
+        inner["workspace"] = workspace
+        inner["paneName"] = paneName
+        inner["promptId"] = promptId
+        inner["kind"] = kind
+        guard let prompt = parsePrompt(inner) else { return .failure(.openFailed) }
+        return .success(prompt)
+    }
+}
+
+/// A sealed `mobile.reply` opened; the inner is `{text}`.
+func openReplyFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey]) -> Result<PaneReply, E2EFailure> {
+    guard let box = E2EBox(json: f["e2e"]), str(f["deviceId"]) == desktop.deviceId, let replyId = str(f["replyId"]), !replyId.isEmpty,
+          let paneName = str(f["paneName"]), !paneName.isEmpty, let at = millis(f["at"]) else { return .failure(.badSignature) }
+    let workspace = str(f["workspace"]) ?? "", inReplyTo = str(f["inReplyTo"]) ?? ""
+    let context = E2EContext(kind: .reply, deviceId: desktop.deviceId, phoneId: phoneId, messageId: replyId, workspace: workspace,
+                             paneName: paneName, at: at, kid: box.kid, extra: inReplyTo)
+    switch e2eOpen(box, context: context, keys: keys, signerKey: desktop.signingKey, signature: box.sig) {
+    case .failure(let e):
+        return .failure(e)
+    case .success(let inner):
+        guard let text = str(inner["text"]) else { return .failure(.openFailed) }
+        return .success(PaneReply(replyId: replyId, deviceId: desktop.deviceId, workspace: workspace, paneName: paneName,
+                                  inReplyTo: inReplyTo, text: text, at: at))
+    }
+}
+
+/// A `mobile.dispatch` sealed to the computer's encKey and signed with the phone key (spec 2.4, 2.5).
+func sealedDispatchFrame(_ r: DispatchRequest, phoneId: String, sentAt: Int64, desktopEncKey: String, sign: ([UInt8]) -> String,
+                         ephemeral: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> String {
+    guard !textTooLong(r.text) else { throw E2EFailure.tooLarge }
+    guard let raw = validEncKey(desktopEncKey) else { throw E2EFailure.openFailed }
+    let context = E2EContext(kind: .dispatch, deviceId: r.deviceId, phoneId: phoneId, messageId: r.msgKey, workspace: r.workspace,
+                             paneName: r.paneName, at: sentAt, kid: e2eKid(raw), extra: r.mode.rawValue)
+    let sealed = try e2eSeal(utf8(encodeFrame(["text": r.text])), to: desktopEncKey, context: context, ephemeral: ephemeral, nonce: nonce)
+    return encodeFrame([
+        "type": "mobile.dispatch",
+        "msgKey": r.msgKey,
+        "deviceId": r.deviceId,
+        "workspace": r.workspace,
+        "paneName": r.paneName,
+        "mode": r.mode.rawValue,
+        "sentAt": sentAt,
+        "sig": sign(sealed.signedMessage),
+        "e2e": sealed.box.json,
+    ])
+}
+
+/// The answer's inner: what the v2 answer frame carried in the clear, and the prompt digest.
+func answerInner(_ r: AnswerRequest) -> JSONObject {
+    var o: JSONObject = ["choice": r.answer.wire, "promptDigest": r.digest]
+    switch r.answer {
+    case .option:
+        o["optionIds"] = r.answer.chosenIds
+    case .options(let ids, let text):
+        o["optionIds"] = ids
+        if let text, !text.isEmpty { o["text"] = text }
+    case .text(let text):
+        o["text"] = text
+    case .keys(let keys):
+        o["keys"] = keys
+    }
+    return o
+}
+
+/// A `mobile.prompt.answer` sealed and signed; the AAD names the prompt's workspace and pane as received.
+func sealedAnswerFrame(_ r: AnswerRequest, phoneId: String, sentAt: Int64, desktopEncKey: String, sign: ([UInt8]) -> String,
+                       ephemeral: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> String {
+    guard let raw = validEncKey(desktopEncKey) else { throw E2EFailure.openFailed }
+    let context = E2EContext(kind: .answer, deviceId: r.deviceId, phoneId: phoneId, messageId: r.promptId, workspace: r.workspace,
+                             paneName: r.paneName, at: sentAt, kid: e2eKid(raw), extra: "")
+    let sealed = try e2eSeal(utf8(encodeFrame(answerInner(r))), to: desktopEncKey, context: context, ephemeral: ephemeral, nonce: nonce)
+    return encodeFrame([
+        "type": "mobile.prompt.answer",
+        "deviceId": r.deviceId,
+        "promptId": r.promptId,
+        "sentAt": sentAt,
+        "sig": sign(sealed.signedMessage),
+        "e2e": sealed.box.json,
+    ])
+}
+
+/// What became of a frame from a computer, before it is shown (spec 1.4): a pinned computer's
+/// plain prompt or reply is refused; an unpinned one's is shown marked as not encrypted.
+func plainFrameAllowed(from desktop: PairedDesktop?) -> Bool { !(desktop?.isE2EPinned ?? false) }
+
+/// A reason after which the same message is sent once more, under the same msgKey or promptId
+/// (spec 2.6): the relay can forge it, so never more than once, and the computer runs it once.
+let e2eStaleKeyReason = E2EFailure.staleKey.rawValue

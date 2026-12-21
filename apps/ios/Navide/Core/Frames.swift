@@ -70,6 +70,11 @@ struct AnswerRequest {
     let answer: AnswerChoice
     /// promptDigest() of the prompt being answered.
     let digest: String
+    /// The prompt's workspace and pane as received (in the E2E AAD).
+    var workspace = ""
+    var paneName = ""
+    /// The computer's pinned encKey: set, the answer is sealed to it and never sent in the clear.
+    var encKey: String? = nil
 }
 
 struct DispatchRequest {
@@ -79,6 +84,8 @@ struct DispatchRequest {
     let paneName: String
     let text: String
     let mode: DispatchMode
+    /// The computer's pinned encKey: set, the text is sealed to it and never sent in the clear.
+    var encKey: String? = nil
 }
 
 enum PairErrorCode: String, Error {

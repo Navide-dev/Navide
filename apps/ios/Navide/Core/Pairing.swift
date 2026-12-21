@@ -122,6 +122,11 @@ struct PairedDesktop: Codable, Equatable {
     /// This pairing, as the computer named it; an unpair notice only counts for it.
     /// Nil for a phone paired before the computer sent one.
     var pairingId: String? = nil
+    /// E2E (spec 1.4): set once this computer's encKey was verified; nil (never pinned) in older items.
+    var e2ePinned: Bool? = nil
+    /// The computer's verified encKey and its time.
+    var desktopEncKey: String? = nil
+    var desktopEncKeyAt: Int64? = nil
 }
 
 /// What a desktop issued when it trusted this phone.
