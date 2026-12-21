@@ -4059,6 +4059,10 @@ async def _start_log_watcher() -> None:
     from . import disk_monitor
 
     disk_monitor.start()
+    # Anonymous statistics and crash reports: nothing runs while both are off (telemetry).
+    from . import telemetry
+
+    telemetry.get().start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -4164,6 +4168,14 @@ async def _start_log_watcher() -> None:
     startup_timing.mark("startup hook")
     _warm_threads_for_preload(asyncio.get_running_loop())
     _start_pty_preload()
+
+
+@app.on_event("shutdown")
+async def _stop_telemetry() -> None:
+    # Registered before _stop_log_watcher so it stops before the database closes.
+    from . import telemetry
+
+    await telemetry.get().stop()
 
 
 @app.on_event("shutdown")

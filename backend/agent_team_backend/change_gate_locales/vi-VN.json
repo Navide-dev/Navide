@@ -1349,7 +1349,10 @@
    "agentTeam.loopFailoverResume": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
    "agentTeam.accounts.followSwitch": "Kéo theo các pane đã ghim khi chuyển tài khoản Claude",
    "agentTeam.autoResumeOnReconnect": "Tiếp tục session sau khi dịch vụ nền của Navide khởi động lại",
-   "agentTeam.resources.liveCliCap": "Số CLI chạy cùng lúc tối đa"
+   "agentTeam.resources.liveCliCap": "Số CLI chạy cùng lúc tối đa",
+   "telemetry.usage_enabled": "Thống kê sử dụng ẩn danh",
+   "telemetry.crash_enabled": "Báo cáo sự cố",
+   "marketplace.trustRefresh": "Làm mới trạng thái tin cậy của Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

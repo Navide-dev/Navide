@@ -2608,6 +2608,7 @@
       "appLock": "App Lock",
       "keybindings": "快捷键",
       "updates": "更新",
+      "privacy": "隐私与网络",
       "help": "说明",
       "localAccounts": "本机账号",
       "webCredentials": "已存账号密码"
@@ -2796,6 +2797,10 @@
             "updates": {
               "what": "检查／下载／安装三段开关",
               "more": "本页第 4 章"
+            },
+            "privacy": {
+              "what": "匿名使用统计、崩溃报告，以及 App 各项连接的开关",
+              "more": "各开关下方的说明"
             },
             "help": {
               "what": "唯读参考：用上方的主题页签切换本面板的每一篇说明",
@@ -8558,6 +8563,77 @@
       "no-cap": "不限制",
       "unit-minutes": "分钟",
       "save-failed": "流程设置没有保存成功"
+    },
+    "privacy": {
+      "intro": "Navide 默认不收集你的使用数据。下面列出 App 会连接到哪些地方，每一项都可以关闭。",
+      "section": {
+        "share": "分享给 Navide（默认关闭）",
+        "connections": "连接",
+        "other": "其他连接"
+      },
+      "usage-enabled": "匿名使用统计",
+      "usage": {
+        "desc": "每周发送一次各功能的使用次数，不含任何内容、路径、账号或设备信息。"
+      },
+      "crash-enabled": "崩溃报告",
+      "crash": {
+        "desc": "App 崩溃后，下次打开时发送错误代码和 App 版本。"
+      },
+      "sent": {
+        "title": "已发送的数据",
+        "last": "上次发送：{date}（{kind}）",
+        "none": "还没有发送过任何数据。",
+        "pending": "正在删除，下次连上网络时完成。"
+      },
+      "preview-button": "预览内容",
+      "delete-button": "删除已发送的数据",
+      "updates": {
+        "title": "自动检查更新",
+        "desc": "定期连接到 Navide 下载站检查新版本。"
+      },
+      "trust": {
+        "title": "Navide 市场信任状态刷新",
+        "desc": "每 15 分钟确认已安装 Navide 插件的信任状态。关闭后，安装或更新 Navide 插件时仍会即时确认一次。"
+      },
+      "cloud": {
+        "desc": "登录后同步设备连接。退出登录即停止。",
+        "go": "前往 Navide Cloud"
+      },
+      "manual": {
+        "title": "你主动操作时",
+        "desc": "搜索 Navide 市场、创建分享链接、安装 Skills，只在你点击时连接。"
+      },
+      "consent": {
+        "usage-title": "开启匿名使用统计",
+        "crash-title": "开启崩溃报告",
+        "usage-text": "开启后，每周发送一次下面这份内容给 Navide。你随时可以关闭，也可以删除已发送的数据。",
+        "crash-text": "开启后，App 崩溃时会在下次打开时发送下面这种内容。你随时可以关闭，也可以删除已发送的数据。",
+        "agree": "同意并开启"
+      },
+      "cancel": "取消",
+      "off": {
+        "usage-title": "已关闭匿名使用统计",
+        "crash-title": "已关闭崩溃报告",
+        "text": "之后不会再发送。要不要一并删除已经发送的数据？",
+        "keep": "保留",
+        "delete": "一并删除"
+      },
+      "preview": {
+        "title": "预览要发送的内容",
+        "text": "只有次数和 App 版本，不含任何内容、路径、repo 名称、账号、email 或设备标识符。",
+        "tab-usage": "使用统计",
+        "tab-crash": "崩溃报告",
+        "footer": "这就是实际会发送的内容，一字不差。里面的编号是随机生成的，与你的账号、设备无关，可以随时重置。",
+        "next": "下次发送：{date}",
+        "copy": "复制",
+        "close": "关闭"
+      },
+      "delete": {
+        "title": "删除已发送的数据？",
+        "text": "Navide 会删除这台电脑发送过的所有使用统计和崩溃报告。删除后会换一组新的随机编号。开关保持不变。",
+        "ok": "删除"
+      },
+      "unknown": "无法读取"
     }
   },
   "label": {

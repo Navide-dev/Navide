@@ -1811,7 +1811,10 @@
    "agentTeam.loopFailoverResume": "Reprendre une boucle juste après le changement à l’épuisement du quota",
    "agentTeam.accounts.followSwitch": "Déplacer les panes épinglés lors d’un changement de compte Claude",
    "agentTeam.autoResumeOnReconnect": "Reprendre les sessions après un redémarrage du service d’arrière-plan de Navide",
-   "agentTeam.resources.liveCliCap": "Nombre maximal de CLI en même temps"
+   "agentTeam.resources.liveCliCap": "Nombre maximal de CLI en même temps",
+   "telemetry.usage_enabled": "Statistiques d'utilisation anonymes",
+   "telemetry.crash_enabled": "Rapports de plantage",
+   "marketplace.trustRefresh": "Actualisation de la confiance Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

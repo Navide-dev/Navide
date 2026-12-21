@@ -1349,7 +1349,10 @@
    "agentTeam.loopFailoverResume": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
    "agentTeam.accounts.followSwitch": "Claude アカウントの切り替え時に、固定したペインも一緒に切り替える",
    "agentTeam.autoResumeOnReconnect": "Navide のバックグラウンドサービスの再起動後にセッションを再開",
-   "agentTeam.resources.liveCliCap": "同時に動かす CLI の上限"
+   "agentTeam.resources.liveCliCap": "同時に動かす CLI の上限",
+   "telemetry.usage_enabled": "匿名の利用統計",
+   "telemetry.crash_enabled": "クラッシュレポート",
+   "marketplace.trustRefresh": "Navide マーケットプレイスの信頼状態の更新"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

@@ -27,6 +27,7 @@ All notable released changes to Navide will be documented in this file. The form
 - **/account** in Telegram shows on each account button the window that runs out first and when it resets, and **/revoke all** in your direct chat revokes every share link after a confirmation.
 - A Navide plugin can ask you to confirm what an agent wants it to do on this computer before it does it. The card appears in Navide's window only, never in a chat, and if you don't answer within a minute nothing runs.
 - Navide plugin developers: an agent tool call now tells the plugin where the agent's instruction came from (typed on this computer, a chat app, or unknown), so a plugin can treat a request from a chat with more care. The new `agentConfirm` permission lets a plugin's agent tool ask the user to confirm a batch of actions on that card, optionally with the batch's risk and where it acts, and read the answer. The plugin API is now 1.6.0.
+- Settings → System → **Privacy & network**: **Anonymous usage statistics** and **Crash reports**, both off by default and sent only after you agree. You see exactly what will be sent before turning one on, **Preview Content** shows it any time, and **Delete Sent Data** removes it from the server. The same page also turns off **Check for updates automatically** and **Navide Marketplace trust refresh**, which stay on by default. See [Privacy and Data Flows](docs/en-US/privacy.md).
 
 ### Fixed
 

@@ -234,7 +234,7 @@ Exit Criteria：
 
 ## 進展衡量方式
 
-Navide 目前不收集產品 Telemetry。除非未來採用經隱私審查的 Telemetry 設計，衡量方式應來自本機 Report、Test、Opt-in Diagnostics 或使用者明確分享的 Issue 資料。
+Navide 預設不收集產品 Telemetry；只有自己打開的使用者才會送出匿名使用統計與當機回報（見[隱私與資料流](privacy.md#匿名使用統計與當機回報)）。衡量方式應來自本機 Report、Test、這些使用者同意後送出的統計，或使用者明確分享的 Issue 資料。
 
 有用指標包括：
 

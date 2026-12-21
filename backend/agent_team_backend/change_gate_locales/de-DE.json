@@ -1811,7 +1811,10 @@
    "agentTeam.loopFailoverResume": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",
    "agentTeam.accounts.followSwitch": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
    "agentTeam.autoResumeOnReconnect": "Sessions nach einem Neustart des Navide-Hintergrunddienstes fortsetzen",
-   "agentTeam.resources.liveCliCap": "Höchstens gleichzeitig laufende CLIs"
+   "agentTeam.resources.liveCliCap": "Höchstens gleichzeitig laufende CLIs",
+   "telemetry.usage_enabled": "Anonyme Nutzungsstatistik",
+   "telemetry.crash_enabled": "Absturzberichte",
+   "marketplace.trustRefresh": "Navide Marketplace: Vertrauensstatus aktualisieren"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

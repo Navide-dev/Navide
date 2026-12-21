@@ -28,7 +28,7 @@ describe('SettingsModal nav groups', () => {
       { title: 'accountsAgents', tabs: ['accounts', 'localAccounts', 'webCredentials', 'cliAgents', 'agents', 'taskRouting', 'analyzer', 'security', 'webhooks', 'channels'] },
       { title: 'integration', tabs: ['mcp', 'skills', 'prompts', 'memory', 'credentials', 'cliExtensions'] },
       { title: 'navidePlugins', tabs: ['cross-device', 'extensions', 'marketplace'] },
-      { title: 'system', tabs: ['keybindings', 'updates', 'help'] },
+      { title: 'system', tabs: ['keybindings', 'updates', 'privacy', 'help'] },
     ])
   })
 
@@ -56,7 +56,7 @@ describe('SettingsModal nav groups', () => {
     const start = helpSource.indexOf('const tabs: TabRow[] = [')
     const table = helpSource.slice(start, helpSource.indexOf('\n]', start))
     const helpKeys = [...table.matchAll(/navKey: '([\w.-]+)'/g)].map((m) => m[1])
-    expect(navLabelKeys()).toHaveLength(30)
+    expect(navLabelKeys()).toHaveLength(31)
     expect(helpKeys).toEqual(navLabelKeys())
   })
 })

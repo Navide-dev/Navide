@@ -1349,7 +1349,10 @@
    "agentTeam.loopFailoverResume": "循环遇到额度耗尽时，切换后立即继续",
    "agentTeam.accounts.followSwitch": "切换 Claude 账号时，固定账号的分格一起换",
    "agentTeam.autoResumeOnReconnect": "Navide 后台服务重启后自动接回工作阶段",
-   "agentTeam.resources.liveCliCap": "同时运行的 CLI 上限"
+   "agentTeam.resources.liveCliCap": "同时运行的 CLI 上限",
+   "telemetry.usage_enabled": "匿名使用统计",
+   "telemetry.crash_enabled": "崩溃报告",
+   "marketplace.trustRefresh": "Navide 市场信任状态刷新"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

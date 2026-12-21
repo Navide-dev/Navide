@@ -25,6 +25,7 @@ import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-pro
 import { APP_LOCK_REQUEST, handleAppLockRequest, type AppLockHost } from '../app-lock-host'
 import { SETTINGS_STATE_REQUEST, handleSettingsStateRequest, type SettingsStateHost } from '../settings-state-host'
 import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, handleAppUpdateRequest, type AppUpdateActions, type AppUpdateHost } from '../app-update-host'
+import { TRUST_REFRESH_REQUEST, handleTrustRefreshRequest, type TrustRefreshHost } from '../marketplace-trust-refresh'
 import { WINDOW_OPEN_REQUEST, handleWindowOpenRequest } from '../window-open-host'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
@@ -3690,12 +3691,34 @@ export class FrontendPluginManager {
     this.settingsStateHost = host
   }
 
+  private trustRefreshHost: TrustRefreshHost | null = null
+
+  /** The Marketplace trust refresh switch, for the settings registry (marketplace-trust-refresh.ts). */
+  setTrustRefreshHost(host: TrustRefreshHost | null): void {
+    this.trustRefreshHost = host
+  }
+
   /** One updater event for the backend, best effort: dropped while no Host
    *  session is registered (the next registration pushes the state again). */
   sendAppUpdateEvent(type: string, payload: Record<string, unknown>): void {
     const client = this.wsClient
     if (!client || !this.hostSessionRegistered) return
     void client.send(type, payload, 5_000).catch(() => undefined)
+  }
+
+  /** One event for the backend; null while no Host session is registered, so
+   *  the caller can hold it for the next registration. */
+  trySendHostEvent(type: string, payload: Record<string, unknown>): Promise<unknown> | null {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return null
+    return client.send(type, payload, 5_000)
+  }
+
+  private hostSessionRegisteredHandler: (() => void) | null = null
+
+  /** Observe each successful Host session registration. */
+  setHostSessionRegisteredHandler(handler: (() => void) | null): void {
+    this.hostSessionRegisteredHandler = handler
   }
 
   /** Observe a headless Plans child that stopped for good (its restart budget
@@ -11164,6 +11187,12 @@ export class FrontendPluginManager {
         if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
         void handleSettingsStateRequest(client, payload, host)
       })
+      client.on(TRUST_REFRESH_REQUEST, (payload) => {
+        // Same rule: only the backend this Host authenticated to.
+        const host = this.trustRefreshHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleTrustRefreshRequest(client, payload, host)
+      })
       client.on(WINDOW_OPEN_REQUEST, (payload) => {
         // Only the backend this Host authenticated to may open a window.
         const shell = this.hostShellHandlers
@@ -11321,6 +11350,7 @@ export class FrontendPluginManager {
             void this.channelBridge.announce().catch(() => undefined)
             const updateState = this.appUpdateHost?.getState()
             if (updateState) this.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(updateState))
+            this.hostSessionRegisteredHandler?.()
           }
         }
       } catch (error) {

@@ -1349,7 +1349,10 @@
    "agentTeam.loopFailoverResume": "할당량 소진 시 전환 직후 Loop 재개",
    "agentTeam.accounts.followSwitch": "Claude 계정 전환 시 고정된 pane도 함께 이동",
    "agentTeam.autoResumeOnReconnect": "Navide 백그라운드 서비스가 다시 시작된 뒤 session 재개",
-   "agentTeam.resources.liveCliCap": "동시에 실행할 CLI 상한"
+   "agentTeam.resources.liveCliCap": "동시에 실행할 CLI 상한",
+   "telemetry.usage_enabled": "익명 사용 통계",
+   "telemetry.crash_enabled": "충돌 보고",
+   "marketplace.trustRefresh": "Navide 마켓플레이스 신뢰 상태 새로 고침"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

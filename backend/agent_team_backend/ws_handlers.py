@@ -16526,6 +16526,17 @@ from . import pane_model_ws  # noqa: E402
 for _name, _model_handler in pane_model_ws.HANDLERS.items():
     handler(_name)(_model_handler)
 
+# Anonymous usage statistics and crash reports, with consent (telemetry.*).
+from . import telemetry  # noqa: E402
+
+for _name, _telemetry_handler in telemetry.HANDLERS.items():
+    handler(_name)(_telemetry_handler)
+
+# main's answer to the Marketplace trust refresh switch (settings registry).
+from . import marketplace_trust_refresh  # noqa: E402
+
+handler(marketplace_trust_refresh.RESULT_TYPE)(marketplace_trust_refresh.handle_result)
+
 
 # ── Task routing (task_routing.*) ──────────────────────────────────────────
 from . import task_routing_ws  # noqa: E402

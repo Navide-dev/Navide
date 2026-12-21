@@ -1965,7 +1965,10 @@
    "agentTeam.loopFailoverResume": "Возобновлять Loop сразу после переключения при исчерпании квоты",
    "agentTeam.accounts.followSwitch": "Переносить закреплённые панели при переключении аккаунтов Claude",
    "agentTeam.autoResumeOnReconnect": "Возобновлять сеансы после перезапуска фоновой службы Navide",
-   "agentTeam.resources.liveCliCap": "Не больше CLI одновременно"
+   "agentTeam.resources.liveCliCap": "Не больше CLI одновременно",
+   "telemetry.usage_enabled": "Анонимная статистика использования",
+   "telemetry.crash_enabled": "Отчёты о сбоях",
+   "marketplace.trustRefresh": "Обновление доверия Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {

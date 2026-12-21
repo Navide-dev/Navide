@@ -1811,7 +1811,10 @@
    "agentTeam.loopFailoverResume": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
    "agentTeam.accounts.followSwitch": "Mover los panes fijados al cambiar de cuenta de Claude",
    "agentTeam.autoResumeOnReconnect": "Reanudar las sessions tras reiniciarse el servicio en segundo plano de Navide",
-   "agentTeam.resources.liveCliCap": "Máximo de CLI en marcha a la vez"
+   "agentTeam.resources.liveCliCap": "Máximo de CLI en marcha a la vez",
+   "telemetry.usage_enabled": "Estadísticas de uso anónimas",
+   "telemetry.crash_enabled": "Informes de fallos",
+   "marketplace.trustRefresh": "Actualización de confianza de Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
