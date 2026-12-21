@@ -459,7 +459,7 @@ final class ReplySeenStoreTests: XCTestCase {
 
     func testAReplyDatedInTheFutureCannotBeReplayedAfterThePrunePoint() {
         let now: Int64 = 1_766_300_000_000
-        let at = now + e2eReplyMaxFutureMs
+        let at = now + e2eMaxFutureMs
         XCTAssertNil(store.take(replyId: "future", at: at, now: now))
         XCTAssertEqual(store.load()["future"], at, "kept from max(now, at)")
         // Past the point where a record kept from `now` would have been pruned: still a replay.
@@ -470,7 +470,7 @@ final class ReplySeenStoreTests: XCTestCase {
 
     func testAReplyMoreThanTenMinutesAheadIsRefused() {
         let now: Int64 = 1_766_300_000_000
-        XCTAssertEqual(e2eReplyMaxFutureMs, 600_000)
+        XCTAssertEqual(e2eMaxFutureMs, 600_000)
         XCTAssertNil(store.take(replyId: "nine", at: now + 9 * 60_000, now: now))
         XCTAssertEqual(store.take(replyId: "eleven", at: now + 11 * 60_000, now: now), .badSignature)
         XCTAssertNil(store.take(replyId: "edge", at: now + 600_000, now: now))

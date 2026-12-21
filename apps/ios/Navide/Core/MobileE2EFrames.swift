@@ -42,7 +42,7 @@ let plainReplyFields = ["text"]
 
 /// A sealed `mobile.prompt` opened: the routing fields from the frame, the rest from the box.
 /// `desktop` is the pairing's computer (its id and the signing key pinned at pairing).
-func openPromptFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey]) -> Result<Prompt, E2EFailure> {
+func openPromptFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey], now: Int64 = nowMillis()) -> Result<Prompt, E2EFailure> {
     if plainPromptFields.contains(where: { f[$0] != nil }) { return .failure(.plaintextDowngrade) }
     guard let box = E2EBox(json: f["e2e"]), str(f["deviceId"]) == desktop.deviceId, let promptId = str(f["promptId"]), !promptId.isEmpty,
           let paneName = str(f["paneName"]), !paneName.isEmpty, let at = millis(f["at"]) else { return .failure(.badSignature) }
@@ -53,6 +53,7 @@ func openPromptFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, k
     case .failure(let e):
         return .failure(e)
     case .success(var inner):
+        guard at <= now + e2eMaxFutureMs else { return .failure(.badSignature) }
         // The routing fields are the frame's (they are in the AAD); nothing else of the frame is read.
         inner["deviceId"] = desktop.deviceId
         inner["workspace"] = workspace
@@ -65,7 +66,7 @@ func openPromptFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, k
 }
 
 /// A sealed `mobile.reply` opened; the inner is `{text}`.
-func openReplyFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey]) -> Result<PaneReply, E2EFailure> {
+func openReplyFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey], now: Int64 = nowMillis()) -> Result<PaneReply, E2EFailure> {
     if plainReplyFields.contains(where: { f[$0] != nil }) { return .failure(.plaintextDowngrade) }
     guard let box = E2EBox(json: f["e2e"]), str(f["deviceId"]) == desktop.deviceId, let replyId = str(f["replyId"]), !replyId.isEmpty,
           let paneName = str(f["paneName"]), !paneName.isEmpty, let at = millis(f["at"]) else { return .failure(.badSignature) }
@@ -76,6 +77,7 @@ func openReplyFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, ke
     case .failure(let e):
         return .failure(e)
     case .success(let inner):
+        guard at <= now + e2eMaxFutureMs else { return .failure(.badSignature) }
         guard let text = str(inner["text"]) else { return .failure(.openFailed) }
         return .success(PaneReply(replyId: replyId, deviceId: desktop.deviceId, workspace: workspace, paneName: paneName,
                                   inReplyTo: inReplyTo, text: text, at: at))
@@ -150,8 +152,9 @@ let e2eUnavailableReason = "e2e_unavailable"
 
 /// How long a sealed reply's id is remembered, and the oldest `at` taken (spec 2.6).
 let e2eReplyWindowMs: Int64 = 24 * 60 * 60 * 1000
-/// How far in the future a sealed reply's `at` may be (clock skew); later is refused as bad_signature.
-let e2eReplyMaxFutureMs: Int64 = 10 * 60 * 1000
+/// How far ahead of this phone's clock a sealed prompt's or reply's `at` may be; later is refused as
+/// bad_signature, after the signature is checked (spec 1.6).
+let e2eMaxFutureMs: Int64 = 10 * 60 * 1000
 
 /// The replyIds of sealed replies taken in the last 24 hours, on disk, so a reply the relay sends
 /// again (after a restart too) is taken once. Kept by time, not by count. Excluded from backups.
@@ -162,7 +165,7 @@ struct ReplySeenStore {
     /// nil: take it (and it is remembered); otherwise why not: bad_signature (`at` over 10 minutes
     /// ahead), stale (`at` over 24 hours old) or replay.
     func take(replyId: String, at: Int64, now: Int64 = nowMillis()) -> E2EFailure? {
-        guard at <= now + e2eReplyMaxFutureMs else { return .badSignature }
+        guard at <= now + e2eMaxFutureMs else { return .badSignature }
         guard at >= now - e2eReplyWindowMs else { return .stale }
         var seen = load().filter { $0.value >= now - e2eReplyWindowMs }
         if seen[replyId] != nil { return .replay }

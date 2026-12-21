@@ -13,8 +13,8 @@ import XCTest
 final class MobileE2EVectorTests: XCTestCase {
     private static let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     private static let file = repo.appendingPathComponent("docs/mobile/vectors/mobile-e2e-v1.json")
-    /// The SHA-256 (lowercase hex) of the reviewed copy (desktop commit fd58c95a0).
-    private static let pinnedSha256 = "0cfd4d62568dd22d093e13a8707d59e590eaae54ccb546551e214de53296012b"
+    /// The SHA-256 (lowercase hex) of the reviewed copy (desktop commit ff752d938).
+    private static let pinnedSha256 = "878075ef561a933dd6aa7dac86469b9dc93dff34fae7db5b32493f6f30ef8d02"
 
     private func bytes(_ hex: String) -> [UInt8] {
         stride(from: 0, to: hex.count, by: 2).map { i in
@@ -173,8 +173,76 @@ final class MobileE2EVectorTests: XCTestCase {
                 var state = ReceiverState(c, name: name)
                 eq(receive(r, kind: e2eKind, c: c, state: &state, keys: k), str(c["open"]), "open", name)
             }
+        case "pairProof", "pairDigits", "approvalV3":
+            pairing(c, kind: kind, name: name, keys: k)
         default:
             check(false, "unknown kind \(kind)", name)
+        }
+    }
+
+    /// Cases 35-37: proof v2, the six digits v2 and approval v3, through the app's pairing functions.
+    private func pairing(_ c: JSONObject, kind: String, name: String, keys k: Keys) {
+        let i = (c["inputs"] as? JSONObject) ?? [:], expect = (c["expect"] as? JSONObject) ?? [:]
+        let tampered = (c["tampered"] as? [JSONObject]) ?? []
+        let s = { (key: String) in str(i[key]) ?? "" }
+        switch kind {
+        case "pairProof":
+            let v2 = codeProofV2(code: s("code"), phoneKey: s("phoneKey"), phoneNonce: s("phoneNonce"), encKey: s("encKey"))
+            eq(codeProof(code: s("code"), phoneKey: s("phoneKey"), phoneNonce: s("phoneNonce")), str(expect["proofV1"]), "proof v1", name)
+            eq(v2, str(expect["proofV2"]), "proof v2", name)
+            for t in tampered {
+                let tn = str(t["name"]) ?? "?"
+                let recomputed = tn == "e2e-stripped" ? codeProof(code: s("code"), phoneKey: s("phoneKey"), phoneNonce: s("phoneNonce"))
+                    : codeProofV2(code: s("code"), phoneKey: s("phoneKey"), phoneNonce: s("phoneNonce"), encKey: str(t["encKey"]) ?? "")
+                eq(v2, str(t["sent"]), "\(tn) sent", name)
+                eq(recomputed, str(t["recomputed"]), "\(tn) recomputed", name)
+                eq(recomputed == v2 ? "ok" : "bad_proof", str(t["result"]), tn, name)
+            }
+        case "pairDigits":
+            eq(pairingCode(desktopKey: s("desktopKey"), phoneKey: s("phoneKey"), desktopNonce: s("desktopNonce"), phoneNonce: s("phoneNonce")),
+               str(expect["digitsV1"]), "digits v1", name)
+            eq(pairingCodeV2(desktopKey: s("desktopKey"), phoneKey: s("phoneKey"), encKey: s("encKey"), desktopNonce: s("desktopNonce"), phoneNonce: s("phoneNonce")),
+               str(expect["digitsV2"]), "digits v2", name)
+            eq(pairingCodeV2(desktopKey: s("desktopKey"), phoneKey: s("phoneKey"), encKey: k.phone2Enc.encKey, desktopNonce: s("desktopNonce"), phoneNonce: s("phoneNonce")),
+               str(expect["digitsV2EncKeySwapped"]), "digits v2, encKey swapped", name)
+        default:
+            let expiresAt = millis(i["expiresAt"]) ?? 0, encKeyAt = millis(i["encKeyAt"]) ?? 0
+            let desktopEncKeyAt = millis(i["desktopEncKeyAt"]) ?? 0
+            let message = approvalMessageV3(desktopId: s("deviceId"), phoneKey: s("phoneKey"), phoneNonce: s("phoneNonce"), phoneId: s("phoneId"),
+                                            expiresAt: expiresAt, phoneEncKey: s("encKey"), phoneEncKeyAt: encKeyAt,
+                                            desktopEncKey: s("desktopEncKey"), desktopEncKeyAt: desktopEncKeyAt)
+            eq(String(decoding: message, as: UTF8.self), str(expect["messageUtf8"]), "message", name)
+            eq(toBase64Url(Ed25519.sign(seed: k.desktopSignSeed, message: message)), str(expect["sig"]), "sig", name)
+            // Through acceptApproval, as the phone that scanned an e2e=1 offer.
+            let offer = PairOffer(desktopId: s("deviceId"), desktopKey: k.desktopSignPub, desktopNonce: "n", code: "c", e2e: true)
+            let raw = [UInt8](k.phoneEnc.agreement.rawRepresentation)
+            let phoneKey = try? PhoneE2EKey(raw: raw, createdAt: encKeyAt)
+            eq(phoneKey?.encKey, s("encKey"), "phone encKey", name)
+            let frame: JSONObject = ["signature": str(expect["sig"]) ?? "", "token": "t", "phoneId": s("phoneId"), "signatureVersion": 3,
+                                     "expiresAt": expiresAt, "desktopEncKey": s("desktopEncKey"), "desktopEncKeyAt": desktopEncKeyAt]
+            let now = expiresAt - 60_000
+            let accepted = acceptApproval(offer: offer, phoneKey: s("phoneKey"), phoneNonce: s("phoneNonce"), frame: frame, now: now, e2eKey: phoneKey)
+            eq(accepted == nil ? "abort" : "ok", str(c["open"]), "accept", name)
+            eq(accepted?.desktops.first?.desktopEncKey, s("desktopEncKey"), "pinned desktop key", name)
+            for t in tampered {
+                let tn = str(t["name"]) ?? "?"
+                var f = frame, key = phoneKey
+                if let m = str(t["messageUtf8"]) {
+                    // v2 after an e2e=1 QR: its own message is what the app builds for v2, and it is still refused.
+                    eq(String(decoding: approvalMessageV2(desktopId: s("deviceId"), phoneId: s("phoneId"), phoneKey: s("phoneKey"),
+                                                          phoneNonce: s("phoneNonce"), expiresAt: expiresAt), as: UTF8.self), m, "\(tn) message", name)
+                    f["signatureVersion"] = 2
+                    f["signature"] = str(t["sig"]) ?? ""
+                    f["desktopEncKey"] = nil
+                    f["desktopEncKeyAt"] = nil
+                }
+                if let swapped = str(t["encKey"]) {
+                    key = try? PhoneE2EKey(raw: [UInt8](k.phone2Enc.agreement.rawRepresentation), createdAt: encKeyAt)
+                    eq(key?.encKey, swapped, "\(tn) key", name)
+                }
+                let r = acceptApproval(offer: offer, phoneKey: s("phoneKey"), phoneNonce: s("phoneNonce"), frame: f, now: now, e2eKey: key)
+                eq(r == nil ? "abort" : "ok", str(t["result"]), tn, name)
+            }
         }
     }
 
@@ -326,12 +394,12 @@ final class MobileE2EVectorTests: XCTestCase {
         guard f["e2e"] != nil else { return plainFrameAllowed(from: desktop) ? "ok" : E2EFailure.plaintextDowngrade.rawValue }
         switch kind {
         case .prompt:
-            switch openPromptFrame(f, phoneId: phoneId, desktop: desktop, keys: [key]) {
+            switch openPromptFrame(f, phoneId: phoneId, desktop: desktop, keys: [key], now: state.now) {
             case .success: return "ok"
             case .failure(let e): return e.rawValue
             }
         default:
-            switch openReplyFrame(f, phoneId: phoneId, desktop: desktop, keys: [key]) {
+            switch openReplyFrame(f, phoneId: phoneId, desktop: desktop, keys: [key], now: state.now) {
             case .success(let reply): return state.replies.take(replyId: reply.replyId, at: reply.at, now: state.now)?.rawValue ?? "ok"
             case .failure(let e): return e.rawValue
             }
@@ -353,6 +421,7 @@ final class MobileE2EVectorTests: XCTestCase {
         case .failure(let e): return e.rawValue
         case .success(let o): inner = o
         }
+        guard ctx.at <= state.now + e2eMaxFutureMs else { return E2EFailure.badSignature.rawValue }
         guard abs(ctx.at - state.now) <= 5 * 60 * 1000 else { return E2EFailure.stale.rawValue }
         if kind == .dispatch {
             guard state.seen.insert(ctx.messageId).inserted else { return E2EFailure.replay.rawValue }
