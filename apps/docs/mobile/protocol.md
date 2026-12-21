@@ -422,7 +422,11 @@ Shared vectors (fake tokens, built at runtime in tests; `ref` is the expected va
 
 #### iOS (Expo)
 
-An iOS push has the same `data` as above (`sub` absent, not null, for `reply`
+The native iOS app (`apps/ios`) does not use push today and registers no push
+token; this is what the relay sends to an Expo client. A native iOS client that
+adds push later uses the same `data` and `ref` vectors.
+
+An Expo push has the same `data` as above (`sub` absent, not null, for `reply`
 and `confirm`). Its visible text is fixed: `title` is always `"Navide"` and
 `body` is a fixed string for `kind`/`sub` in the phone's push language: the
 `locale` of `mobile.push.register` when it is `"zh-TW"`, otherwise (or when
