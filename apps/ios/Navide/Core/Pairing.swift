@@ -11,6 +11,9 @@ struct PairOffer: Equatable, CustomStringConvertible {
     let code: String
     /// The computer's name, for showing only (cleaned); not part of any check.
     var desktopName: String? = nil
+    /// `e2e=1`: the computer supports mobile-e2e/v1. The QR comes through the camera, so the relay
+    /// cannot strip it; the pairing then needs proof v2, digits v2 and approval v3.
+    var e2e = false
 
     var description: String { "PairOffer(desktopId=\(desktopId))" }
 
@@ -78,7 +81,8 @@ func parseOffer(_ text: String) -> PairOffer? {
     let desktopId = q["d"] ?? "", desktopKey = q["k"] ?? "", desktopNonce = q["n"] ?? "", code = q["c"] ?? ""
     if desktopId.isEmpty || code.isEmpty || desktopNonce.isEmpty { return nil }
     guard let key = fromBase64Url(desktopKey), key.count == 32 else { return nil }
-    return PairOffer(desktopId: desktopId, desktopKey: desktopKey, desktopNonce: desktopNonce, code: code, desktopName: cleanDesktopName(q[offerNameParam]))
+    return PairOffer(desktopId: desktopId, desktopKey: desktopKey, desktopNonce: desktopNonce, code: code, desktopName: cleanDesktopName(q[offerNameParam]),
+                     e2e: q["e2e"] == "1")
 }
 
 private let sasDomain = "navide/mobile-pair/v1"
@@ -93,16 +97,39 @@ func codeProof(code: String, phoneKey: String, phoneNonce: String) -> String {
     toBase64Url(hmacSha256(key: utf8(code), message: utf8(proofDomain) + (fromBase64Url(phoneKey) ?? []) + utf8(phoneNonce)))
 }
 
+/// Proof v2 (an `e2e=1` offer): also binds this phone's E2E key and the capability, so a relay that
+/// strips them or swaps the key makes the computer's own proof differ (bad_proof).
+func codeProofV2(code: String, phoneKey: String, phoneNonce: String, encKey: String) -> String {
+    toBase64Url(hmacSha256(key: utf8(code), message: utf8("navide/mobile-proof/v2") + (fromBase64Url(phoneKey) ?? []) + utf8(phoneNonce)
+                           + (fromBase64Url(encKey) ?? []) + utf8("e2e=1")))
+}
+
+/// The six digits v2, when both ends support E2E: the phone's E2E key is in them too.
+func pairingCodeV2(desktopKey: String, phoneKey: String, encKey: String, desktopNonce: String, phoneNonce: String) -> String {
+    sixDigits(sha256(utf8("navide/mobile-pair/v2") + (fromBase64Url(desktopKey) ?? []) + (fromBase64Url(phoneKey) ?? [])
+                     + (fromBase64Url(encKey) ?? []) + utf8(desktopNonce) + utf8(phoneNonce)))
+}
+
+private func sixDigits(_ d: [UInt8]) -> String {
+    let n = (UInt32(d[0]) << 24) | (UInt32(d[1]) << 16) | (UInt32(d[2]) << 8) | UInt32(d[3])
+    let s = String(n % 1_000_000)
+    return String(repeating: "0", count: 6 - s.count) + s
+}
+
+/// v3 (an `e2e=1` offer) binds both E2E keys as well: the phone's (it checks it is its own) and the computer's.
+func approvalMessageV3(desktopId: String, phoneKey: String, phoneNonce: String, phoneId: String, expiresAt: Int64,
+                       phoneEncKey: String, phoneEncKeyAt: Int64, desktopEncKey: String, desktopEncKeyAt: Int64) -> [UInt8] {
+    utf8(["navide/mobile-approval/v3", desktopId, phoneKey, phoneNonce, phoneId, String(expiresAt), phoneEncKey, String(phoneEncKeyAt),
+          desktopEncKey, String(desktopEncKeyAt)].joined(separator: "\n"))
+}
+
 /// The six digits both screens show. They are derived from both public keys
 /// and both nonces, so a relay that swapped the phone's key on the way to the
 /// desktop makes the two screens disagree.
 func pairingCode(desktopKey: String, phoneKey: String, desktopNonce: String, phoneNonce: String) -> String {
-    let d = sha256(
+    sixDigits(sha256(
         utf8(sasDomain) + (fromBase64Url(desktopKey) ?? []) + (fromBase64Url(phoneKey) ?? []) + utf8(desktopNonce) + utf8(phoneNonce)
-    )
-    let n = (UInt32(d[0]) << 24) | (UInt32(d[1]) << 16) | (UInt32(d[2]) << 8) | UInt32(d[3])
-    let s = String(n % 1_000_000)
-    return String(repeating: "0", count: 6 - s.count) + s
+    ))
 }
 
 /// The exact bytes the desktop signs when the user presses "Trust" (v1).
@@ -144,25 +171,38 @@ struct Credential: Codable, Equatable, CustomStringConvertible {
 /// Checks a `mobile.pair.approved` frame against the key from the QR code
 /// before anything is stored. v1 signs desktopId, phoneKey and phoneNonce; v2
 /// also binds the issued phoneId and an expiry that must not have passed.
-/// Returns nil when the approval must be refused.
-func acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, frame f: JSONObject, now: Int64) -> Credential? {
+/// Returns nil when the approval must be refused. An `e2e=1` offer takes only v3, signed over this
+/// phone's E2E key (`e2eKey`) and the computer's, which is pinned at once.
+func acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, frame f: JSONObject, now: Int64, e2eKey: PhoneE2EKey? = nil) -> Credential? {
     guard let signature = str(f["signature"]), let token = str(f["token"]), let phoneId = str(f["phoneId"]) else { return nil }
     let message: [UInt8]
+    var pinned: DesktopEncKey?
     switch millis(f["signatureVersion"]) {
     case nil, 1:
+        guard !offer.e2e else { return nil }
         message = approvalMessage(desktopId: offer.desktopId, phoneKey: phoneKey, phoneNonce: phoneNonce)
     case 2:
-        guard let expiresAt = millis(f["expiresAt"]), expiresAt > now else { return nil }
+        guard !offer.e2e, let expiresAt = millis(f["expiresAt"]), expiresAt > now else { return nil }
         message = approvalMessageV2(desktopId: offer.desktopId, phoneId: phoneId, phoneKey: phoneKey, phoneNonce: phoneNonce, expiresAt: expiresAt)
+    case 3:
+        guard offer.e2e, let e2eKey, let expiresAt = millis(f["expiresAt"]), expiresAt > now,
+              let desktopEncKey = str(f["desktopEncKey"]), let desktopEncKeyAt = millis(f["desktopEncKeyAt"]),
+              encKeyUpdate(held: nil, offered: desktopEncKey, at: desktopEncKeyAt) == .accept else { return nil }
+        message = approvalMessageV3(desktopId: offer.desktopId, phoneKey: phoneKey, phoneNonce: phoneNonce, phoneId: phoneId, expiresAt: expiresAt,
+                                    phoneEncKey: e2eKey.encKey, phoneEncKeyAt: e2eKey.createdAt, desktopEncKey: desktopEncKey, desktopEncKeyAt: desktopEncKeyAt)
+        pinned = DesktopEncKey(encKey: desktopEncKey, encKeyAt: desktopEncKeyAt)
     default:
         return nil
     }
-    guard verifySignature(publicKey: offer.desktopKey, message: message, signature: signature) else { return nil }
+    let verified = pinned == nil ? verifySignature(publicKey: offer.desktopKey, message: message, signature: signature)
+        : strictVerify(publicKey: offer.desktopKey, message: message, signature: signature)
+    guard verified else { return nil }
     return Credential(
         phoneId: phoneId,
         token: token,
         desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: offer.desktopName ?? cleanDesktopName(str(f["deviceName"])) ?? offer.desktopId, signingKey: offer.desktopKey,
-                               pairingId: str(f["pairingId"]))]
+                               pairingId: str(f["pairingId"]), e2ePinned: pinned == nil ? nil : true,
+                               desktopEncKey: pinned?.encKey, desktopEncKeyAt: pinned?.encKeyAt)]
     )
 }
 

@@ -52,6 +52,12 @@ final class ServerTransport: Transport {
     func pair(offer: PairOffer, keys: PhoneKeys, deviceName: String) async throws -> PairSession {
         let phoneNonce = newNonce()
         let phoneKey = keys.publicKey
+        // An e2e=1 offer: this phone's E2E key goes in the proof, the digits and the approval.
+        var e2eKey: PhoneE2EKey?
+        if offer.e2e {
+            guard let key = e2eKeyForPairing() else { throw PairErrorCode.keyUnavailable }
+            e2eKey = key
+        }
         let pending = Deferred<Void>()
         let approved = Deferred<Credential>()
         let accepted = Locked(false)
@@ -77,7 +83,7 @@ final class ServerTransport: Transport {
                     ws.cancel(with: .normalClosure, reason: nil)
                     return
                 case "mobile.pair.approved":
-                    if let c = acceptApproval(offer: offer, phoneKey: phoneKey, phoneNonce: phoneNonce, frame: f, now: nowMillis()) {
+                    if let c = acceptApproval(offer: offer, phoneKey: phoneKey, phoneNonce: phoneNonce, frame: f, now: nowMillis(), e2eKey: e2eKey) {
                         // Too old: nothing is stored and the token is dropped; the user scans again after updating.
                         if approvalFromTooOldDesktop(f) { fail(.desktopTooOld) } else { approved.complete(.success(c)) }
                     } else {
@@ -96,7 +102,7 @@ final class ServerTransport: Transport {
         #if DEBUG
         if LaunchOptions.badProof { proofCode = String(offer.code.reversed()) == offer.code ? "000000" : String(offer.code.reversed()) }
         #endif
-        let redeem = encodeFrame([
+        var redeemFields: JSONObject = [
             "type": "mobile.pair.redeem",
             "codeHash": codeHash(offer.code),
             "proof": codeProof(code: proofCode, phoneKey: keys.publicKey, phoneNonce: phoneNonce),
@@ -104,7 +110,16 @@ final class ServerTransport: Transport {
             "phoneKey": keys.publicKey,
             "phoneNonce": phoneNonce,
             "deviceName": deviceName,
-        ])
+        ]
+        if let e2eKey {
+            // No encKeySig here: there is no phoneId yet. Proof v2 and approval v3 cover the key; the
+            // first hello after pairing registers it signed.
+            redeemFields["e2e"] = 1
+            redeemFields["encKey"] = e2eKey.encKey
+            redeemFields["encKeyAt"] = e2eKey.createdAt
+            redeemFields["proof"] = codeProofV2(code: proofCode, phoneKey: keys.publicKey, phoneNonce: phoneNonce, encKey: e2eKey.encKey)
+        }
+        let redeem = encodeFrame(redeemFields)
         ws.send(.string(redeem)) { if $0 != nil { fail(.network) } }
         receive()
         do {
@@ -119,7 +134,8 @@ final class ServerTransport: Transport {
             throw error
         }
         return PairSession(
-            code: pairingCode(desktopKey: offer.desktopKey, phoneKey: keys.publicKey, desktopNonce: offer.desktopNonce, phoneNonce: phoneNonce),
+            code: e2eKey.map { pairingCodeV2(desktopKey: offer.desktopKey, phoneKey: keys.publicKey, encKey: $0.encKey, desktopNonce: offer.desktopNonce, phoneNonce: phoneNonce) }
+                ?? pairingCode(desktopKey: offer.desktopKey, phoneKey: keys.publicKey, desktopNonce: offer.desktopNonce, phoneNonce: phoneNonce),
             wait: { try await approved.value() },
             cancel: {
                 ws.cancel(with: .normalClosure, reason: nil)
@@ -231,6 +247,8 @@ final class ServerTransport: Transport {
 
     /// The Navide Cloud token for every `mobile.hello`.
     var accountToken: () -> String? = { nil }
+    /// This phone's E2E key for an `e2e=1` pairing; nil when it cannot be read now.
+    var e2eKeyForPairing: () -> PhoneE2EKey? = { try? SecureStore().loadOrCreateE2EKey() }
     /// The E2E fields for this pairing's `mobile.hello`; nil (none sent) when a key cannot be read now.
     var e2eHello: (Credential) -> JSONObject? = { phoneE2EHello($0, store: SecureStore()) }
     /// Requests waiting for the frame with their reqId (on `queue`).
