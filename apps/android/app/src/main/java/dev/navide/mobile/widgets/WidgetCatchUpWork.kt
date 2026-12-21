@@ -17,6 +17,7 @@ import dev.navide.mobile.connection.TransportEvent
 import dev.navide.mobile.connection.helloLocale
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
+import dev.navide.mobile.identity.PhoneKeyCache
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.push.PushHub
@@ -130,7 +131,8 @@ private suspend fun catchUpOnce(app: Context, url: String): WidgetCatchUp.Outcom
     if (pairings.isEmpty() || token == null) {
         WidgetCatchUp.Outcome(done = true, changed = false)
     } else {
-        val keys = store.loadOrCreateKeys()
+        // The process's one key cache; no key yet is a run that did not finish.
+        val keys = PhoneKeyCache.shared(app).get() ?: error("phone key unavailable")
         val transport = ServerTransport(url, dev = BuildConfig.DEBUG).apply { accountToken = { token } }
         val widgets = agentWidgetStore(app)
         WidgetCatchUp(

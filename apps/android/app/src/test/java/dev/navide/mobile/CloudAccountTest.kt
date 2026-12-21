@@ -327,6 +327,21 @@ class CloudAccountTest {
     }
 
     @Test
+    fun aSignOutWhoseWidgetKeysCannotBeClearedStaysSignedInAndCanBeTriedAgain() = runBlocking {
+        val cloud = FakeCloud()
+        val store = FakeStore()
+        var failing = true
+        val account = signedIn(cloud, store) { check(!failing) { "not written" } }
+        assertTrue(runCatching { account.signOut() }.isFailure)
+        assertTrue(account.signedIn)
+        assertNotNull(store.loadCloudCredential())
+        failing = false
+        account.signOut()
+        assertFalse(account.signedIn)
+        assertNull(store.loadCloudCredential())
+    }
+
+    @Test
     fun signingInAgainReplacesAPendingLogout() = runBlocking {
         val cloud = FakeCloud()
         val store = FakeStore()

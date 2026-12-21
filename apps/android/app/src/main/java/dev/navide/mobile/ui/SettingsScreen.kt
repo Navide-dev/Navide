@@ -58,6 +58,8 @@ fun SettingsScreen(
     /** The pairing data was rebuilt from damaged data: a notice under the heading until [onDismissE2eRebuilt]. */
     e2eRebuilt: Boolean = false,
     onDismissE2eRebuilt: () -> Unit = {},
+    /** The last unpairing could not be written: a note under the unpair row. */
+    unpairNotSaved: Boolean = false,
     cloudRow: @Composable () -> Unit = {},
     phoneRows: @Composable () -> Unit = {},
     agentWidgets: @Composable () -> Unit = {},
@@ -185,6 +187,7 @@ fun SettingsScreen(
                 computers.size == 1 -> { { unpairing = computers.single() } }
                 else -> onUnpair
             })
+        if (unpairNotSaved) Text(stringResource(R.string.settings_reason_failed), fontSize = 13.sp, color = c.danger)
         if (demo != null) row(stringResource(R.string.settings_demoRevoke), c.accent) { demo.simulateRevoke() }
         hint(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
     }

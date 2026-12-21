@@ -185,10 +185,11 @@ class CloudAccount(
         clear()
     }
 
+    /** The account's data goes first: if it cannot, this phone stays signed in and the sign-out can be tried again. */
     private suspend fun clear() {
+        forget()
         store.clearCloudCredential()
         credential = null
-        forget()
     }
 }
 
