@@ -154,10 +154,10 @@ describe('messages that were not encrypted', () => {
     const rows = wrapper!.findAll('.net-card .req')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain(t('settings.p2p.trust.plaintext-sent', { device: 'Old Mac' }))
-    expect(rows[0].text()).toContain(t('settings.p2p.trust.plaintext-sent-body'))
+    expect(rows[0].text()).toContain(t('settings.p2p.trust.plaintext-sent-body', { device: 'Old Mac' }))
     // No name from the directory: the id is what is left to show.
     expect(rows[1].text()).toContain(t('settings.p2p.trust.plaintext-received', { device: 'dev-older' }))
-    expect(rows[1].text()).toContain(t('settings.p2p.trust.plaintext-received-body'))
+    expect(rows[1].text()).toContain(t('settings.p2p.trust.plaintext-received-body', { device: 'dev-older' }))
     expect(rows.every((r) => !r.classes().includes('req-alert'))).toBe(true)
   })
 
@@ -167,5 +167,7 @@ describe('messages that were not encrypted', () => {
     const text = wrapper!.find('.net-card').text()
     expect(text).toContain('傳給 Old Mac 的訊息沒有加密')
     expect(text).toContain('收到 dev-older 的未加密訊息')
+    expect(text).toContain('請把 Old Mac 的 Navide 更新到最新版，之後的訊息就會加密。')
+    expect(text).toContain('請把 dev-older 的 Navide 更新到最新版。')
   })
 })

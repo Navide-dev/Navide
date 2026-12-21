@@ -491,7 +491,7 @@ const localDeviceName = computed(() => {
                 {{ t('settings.p2p.trust.plaintext-sent', { device: n.deviceName || n.deviceId }) }}
               </span>
             </div>
-            <p class="req-what">{{ t('settings.p2p.trust.plaintext-sent-body') }}</p>
+            <p class="req-what">{{ t('settings.p2p.trust.plaintext-sent-body', { device: n.deviceName || n.deviceId }) }}</p>
           </template>
 
           <template v-else-if="n.kind === 'plaintext-received'">
@@ -500,7 +500,7 @@ const localDeviceName = computed(() => {
                 {{ t('settings.p2p.trust.plaintext-received', { device: n.deviceName || n.deviceId }) }}
               </span>
             </div>
-            <p class="req-what">{{ t('settings.p2p.trust.plaintext-received-body') }}</p>
+            <p class="req-what">{{ t('settings.p2p.trust.plaintext-received-body', { device: n.deviceName || n.deviceId }) }}</p>
           </template>
 
           <template v-else-if="n.kind === 'member-changed'">
