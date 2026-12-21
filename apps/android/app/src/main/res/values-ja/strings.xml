@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">コンピューターがこの回答を受け付けませんでした。選び直してください。</string>
     <string name="prompt_state_offline">コンピューターがオフラインのため、送信していません。</string>
     <string name="prompt_state_failed">送信できませんでした。もう一度お試しください。</string>
+    <string name="prompt_state_unknown">回答が届いたか不明です。コンピューターで確認してください。</string>
     <string name="prompt_pickAny">当てはまるものをすべて選んでから送信してください。</string>
     <string name="prompt_sendChoices">選択を送信（%1$s）</string>
     <string name="prompt_keysHint">合う選択肢がない場合は、ペインに直接キーを送れます。</string>

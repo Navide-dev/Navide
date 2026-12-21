@@ -3,6 +3,7 @@ package dev.navide.mobile.e2e.store
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
@@ -27,6 +28,7 @@ interface SealedBox {
     /** Opens [raw]: throws [E2eDamaged] when its content is bad, anything else when it cannot be opened now. */
     fun open(raw: String): ByteArray
 
+    /** Every write is on disk when it returns; it throws when it is not. */
     fun put(name: String, plain: ByteArray)
 
     /** Stores [raw] as it is, unsealed: a moved-aside entry, or a plain flag. */
@@ -170,12 +172,16 @@ class E2eStore(private val box: SealedBox, private val clock: () -> Long = Syste
         return E2eRead.Value(value)
     }
 
+    /**
+     * The marker first, then the copy, then the removal: a stop at any step
+     * leaves the marker set, so the pairings never read as never pinned.
+     */
     private fun moveAside(name: String, raw: String): E2eRead<Nothing> {
-        box.putRaw("$name.unreadable-${clock()}", raw)
-        box.remove(name)
         // Every pairing held now pinned this phone's key, or had a pin: none falls back to "never pinned".
         box.putRaw(LOST, Json.encodeToString(StoredLost(null)))
         box.putRaw(REBUILT, "1")
+        box.putRaw("$name.unreadable-${clock()}", raw)
+        box.remove(name)
         return E2eRead.Absent
     }
 
@@ -229,10 +235,13 @@ private class KeystoreBox(private val prefs: SharedPreferences) : SealedBox {
     override fun raw(name: String): String? = prefs.getString(name, null)
 
     /**
-     * Damaged: not base64url, too short for an IV and a tag, or a tag that does
+     * Damaged: not base64url, too short for an IV and a tag, a tag that does
      * not match (AEADBadTagException, which is also what a lost Keystore key
-     * gives). Every other throw (KeyStoreException, UserNotAuthenticatedException,
-     * ProviderException, other GeneralSecurityException) is "cannot open now".
+     * gives), or a Keystore key that can never be used again
+     * (KeyPermanentlyInvalidatedException: the key is deleted, so the next
+     * write makes a new one). Every other throw (KeyStoreException,
+     * UserNotAuthenticatedException, ProviderException, other
+     * GeneralSecurityException) is "cannot open now".
      */
     override fun open(raw: String): ByteArray {
         val sealed = try {
@@ -242,7 +251,12 @@ private class KeystoreBox(private val prefs: SharedPreferences) : SealedBox {
         }
         if (sealed.size < IV_BYTES + TAG_BYTES) throw E2eDamaged()
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BYTES * 8, sealed, 0, IV_BYTES))
+        try {
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BYTES * 8, sealed, 0, IV_BYTES))
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(ALIAS)
+            throw E2eDamaged(e)
+        }
         return try {
             cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
         } catch (e: AEADBadTagException) {
@@ -253,15 +267,15 @@ private class KeystoreBox(private val prefs: SharedPreferences) : SealedBox {
     override fun put(name: String, plain: ByteArray) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        prefs.edit().putString(name, toBase64Url(cipher.iv + cipher.doFinal(plain))).commit()
+        check(prefs.edit().putString(name, toBase64Url(cipher.iv + cipher.doFinal(plain))).commit()) { "not written" }
     }
 
     override fun putRaw(name: String, raw: String) {
-        prefs.edit().putString(name, raw).commit()
+        check(prefs.edit().putString(name, raw).commit()) { "not written" }
     }
 
     override fun remove(name: String) {
-        prefs.edit().remove(name).commit()
+        check(prefs.edit().remove(name).commit()) { "not written" }
     }
 
     private fun key(): SecretKey {

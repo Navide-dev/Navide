@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">컴퓨터가 이 답을 받지 않았어요. 다시 선택하세요.</string>
     <string name="prompt_state_offline">컴퓨터가 오프라인이라 보내지 못했어요.</string>
     <string name="prompt_state_failed">보내지 못했어요. 다시 시도하세요.</string>
+    <string name="prompt_state_unknown">답변이 전달됐는지 확실하지 않아요. 컴퓨터에서 확인하세요.</string>
     <string name="prompt_pickAny">해당하는 항목을 모두 고른 뒤 보내세요.</string>
     <string name="prompt_sendChoices">선택 항목 보내기(%1$s)</string>
     <string name="prompt_keysHint">맞는 선택지가 없으면 pane에 키를 직접 보낼 수 있어요.</string>

@@ -110,6 +110,7 @@ fun answerText(status: AnswerStatus): String {
             AnswerState.Rejected -> R.string.prompt_state_rejected
             AnswerState.Offline -> R.string.prompt_state_offline
             AnswerState.Failed -> R.string.prompt_state_failed
+            AnswerState.Unknown -> R.string.prompt_state_unknown
         },
     )
     val reason = ANSWER_REASONS[status.reason] ?: return base
@@ -117,6 +118,9 @@ fun answerText(status: AnswerStatus): String {
 }
 
 /** A pane waiting on the user: its question and the pane's own choices. Choosing one here is the same as on the computer. */
+/** An answer on its way or delivered holds the card; any other outcome (unknown included) lets it be answered again. */
+fun answerLocksCard(state: AnswerState?): Boolean = state == AnswerState.Pending || state == AnswerState.Delivered
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PromptCard(prompt: Prompt, answer: AnswerStatus?, locked: Boolean = false, onAnswer: (AnswerChoice) -> Unit) {
@@ -125,7 +129,7 @@ fun PromptCard(prompt: Prompt, answer: AnswerStatus?, locked: Boolean = false, o
     var picked by rememberSaveable(prompt.promptId) { mutableStateOf(listOf<String>()) }
     var keys by rememberSaveable(prompt.promptId) { mutableStateOf(listOf<String>()) }
     var typed by rememberSaveable(prompt.promptId) { mutableStateOf("") }
-    val disabled = locked || answer?.state == AnswerState.Pending || answer?.state == AnswerState.Delivered
+    val disabled = locked || answerLocksCard(answer?.state)
     val attention = c.attention
     val choices = cardChoices(prompt)
     // The plain-words card keeps a neutral frame: its level shows only in the warning box and the main button.

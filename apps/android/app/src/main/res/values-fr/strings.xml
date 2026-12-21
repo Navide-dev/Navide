@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">Votre ordinateur n’a pas accepté cette réponse. Choisissez à nouveau.</string>
     <string name="prompt_state_offline">Votre ordinateur est hors ligne ; non envoyé.</string>
     <string name="prompt_state_failed">Non envoyé. Réessayez.</string>
+    <string name="prompt_state_unknown">Réception de votre réponse incertaine. Vérifiez sur votre ordinateur.</string>
     <string name="prompt_pickAny">Choisissez toutes les réponses qui conviennent, puis envoyez.</string>
     <string name="prompt_sendChoices">Envoyer les choix (%1$s)</string>
     <string name="prompt_keysHint">Si aucune option ne convient, envoyez directement des touches au pane.</string>

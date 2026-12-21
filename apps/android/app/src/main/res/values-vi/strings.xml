@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">Máy tính không nhận câu trả lời này. Hãy chọn lại.</string>
     <string name="prompt_state_offline">Máy tính ngoại tuyến; chưa gửi.</string>
     <string name="prompt_state_failed">Chưa gửi. Hãy thử lại.</string>
+    <string name="prompt_state_unknown">Không rõ câu trả lời đã đến chưa. Hãy kiểm tra trên máy tính.</string>
     <string name="prompt_pickAny">Chọn tất cả mục phù hợp rồi gửi.</string>
     <string name="prompt_sendChoices">Gửi lựa chọn (%1$s)</string>
     <string name="prompt_keysHint">Nếu không có lựa chọn nào phù hợp, hãy gửi phím trực tiếp đến pane.</string>

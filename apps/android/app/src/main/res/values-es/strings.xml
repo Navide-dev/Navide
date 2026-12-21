@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">Tu ordenador no aceptó esta respuesta. Vuelve a elegir.</string>
     <string name="prompt_state_offline">Tu ordenador está sin conexión; no enviado.</string>
     <string name="prompt_state_failed">No enviado. Vuelve a intentarlo.</string>
+    <string name="prompt_state_unknown">No se sabe si tu respuesta llegó. Compruébalo en tu ordenador.</string>
     <string name="prompt_pickAny">Elige todas las que correspondan y envía.</string>
     <string name="prompt_sendChoices">Enviar selección (%1$s)</string>
     <string name="prompt_keysHint">Si ninguna opción encaja, envía teclas directamente al pane.</string>

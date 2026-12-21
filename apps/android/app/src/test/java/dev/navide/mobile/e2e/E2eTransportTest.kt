@@ -408,6 +408,11 @@ class E2eTransportTest {
         var openFails: Exception? = null
         var puts = 0
 
+        /** Writes to these names fail, as a commit() that returns false does. */
+        var failWrite: (String) -> Boolean = { false }
+
+        private fun write(name: String) = check(!failWrite(name)) { "not written: $name" }
+
         override fun raw(name: String): String? {
             rawFails?.let { throw it }
             return entries[name]
@@ -420,19 +425,135 @@ class E2eTransportTest {
         }
 
         override fun put(name: String, plain: ByteArray) {
+            write(name)
             puts++
             entries[name] = "sealed:" + java.util.Base64.getEncoder().encodeToString(plain)
         }
 
         override fun putRaw(name: String, raw: String) {
+            write(name)
             puts++
             entries[name] = raw
         }
 
         override fun remove(name: String) {
+            write(name)
             entries.remove(name)
         }
     }
+
+    @Test
+    fun aStopWhileMovingAsideLeavesThePinsLostMarkerSet() {
+        val box = FakeBox()
+        val store = E2eStore(box) { 7L }
+        assertTrue(store.savePin("phone-a", E2ePin(deskEnc.encKey, deskEnc.createdAt)))
+        box.entries["e2ePins"] = "damaged"
+        // Stops at the copy, then at the removal: the marker is already there both times.
+        for (stop in listOf<(String) -> Boolean>({ it.contains(".unreadable-") }, { it == "e2ePins" })) {
+            box.failWrite = stop
+            assertTrue(runCatching { store.loadPin("phone-a") }.isFailure)
+            assertNotNull(box.entries["e2ePinsLost"])
+            box.failWrite = { false }
+            assertSame(E2eRead.Lost, store.loadPin("phone-a"))
+            box.entries["e2ePins"] = "damaged"
+        }
+        // The marker itself not written: the damaged pins stay where they were, and nothing reads as never pinned.
+        val box2 = FakeBox()
+        val store2 = E2eStore(box2)
+        box2.entries["e2ePins"] = "damaged"
+        box2.failWrite = { it == "e2ePinsLost" }
+        assertTrue(runCatching { store2.loadPin("phone-a") }.isFailure)
+        assertEquals("damaged", box2.entries["e2ePins"])
+        assertSame(E2eRead.Unreadable, PhoneE2e({ phoneSign }, { phoneEnc }, store2::loadPin).pin("phone-a"))
+    }
+
+    @Test
+    fun unpairingKeepsThePinUntilWhatStaysIsWritten() {
+        val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
+        val drop = vm.substring(vm.indexOf("private fun dropPairing("), vm.indexOf("private fun runWidgetSync()"))
+        // persist() throwing ends the coroutine before keepE2ePins: a failed write keeps the pin.
+        val persist = drop.indexOf("withContext(historyIo) { persist() }")
+        val keep = drop.indexOf("keepE2ePins(left)")
+        assertTrue(persist in 0 until keep)
+        assertEquals(1, Regex("keepE2ePins\\(").findAll(drop).count())
+        assertTrue(drop.substring(drop.indexOf("viewModelScope.launch {")).contains("keepE2ePins(left)"))
+    }
+
+    @Test
+    fun aResultThatNeverComesReadsAsUnknownInTheClear() {
+        transport.resultTimeoutMs = 100
+        online(null)
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        transport.answer(AnswerRequest("dev-a", "p-1", AnswerChoice.Text("yes"), "d", "w", "p"), phoneSign)
+        await("unknown") { unknownDispatch("m-1") && unknownAnswer("p-1") }
+    }
+
+    @Test
+    fun aResultThatNeverComesReadsAsUnknownSealed() {
+        transport.resultTimeoutMs = 100
+        val s = online(published(deskEnc))
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        transport.answer(AnswerRequest("dev-a", "p-1", AnswerChoice.Text("yes"), "d", "w", "p"), phoneSign)
+        await("sealed") { s.frames("mobile.dispatch").isNotEmpty() && s.frames("mobile.prompt.answer").isNotEmpty() }
+        assertNull(s.frames("mobile.dispatch").single()["text"])
+        await("unknown") { unknownDispatch("m-1") && unknownAnswer("p-1") }
+    }
+
+    @Test
+    fun aResultBeforeTheTimeoutCancelsIt() {
+        transport.resultTimeoutMs = 200
+        val s = online(null)
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        transport.answer(AnswerRequest("dev-a", "p-1", AnswerChoice.Text("yes"), "d", "w", "p"), phoneSign)
+        await("sent") { s.frames("mobile.dispatch").isNotEmpty() && s.frames("mobile.prompt.answer").isNotEmpty() }
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"delivered"}""")
+        s.frame("""{"type":"mobile.prompt.answer.result","promptId":"p-1","state":"delivered"}""")
+        await("results") {
+            events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.state == DispatchState.Delivered } &&
+                events.any { it is TransportEvent.Answer && it.promptId == "p-1" && it.state == AnswerState.Delivered }
+        }
+        Thread.sleep(400)
+        assertFalse(unknownDispatch("m-1") || unknownAnswer("p-1"))
+    }
+
+    @Test
+    fun aStaleKeyResendWaitsWithoutATimeoutThenArmsOneAgain() {
+        transport.resultTimeoutMs = 300
+        val s = online(published(deskEnc))
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("first send") { s.frames("mobile.dispatch").size == 1 }
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
+        // Held for the new key: the result timeout is off while it waits.
+        Thread.sleep(500)
+        assertFalse(unknownDispatch("m-1"))
+        s.frame(rosterFrame(published(deskEnc2)))
+        await("resend") { s.frames("mobile.dispatch").size == 2 }
+        // The resend waits for its own result again.
+        await("unknown") { unknownDispatch("m-1") }
+    }
+
+    @Test
+    fun anUnknownAnswerLetsTheCardBeAnsweredAgainAndReconnectsAskAboutSends() {
+        assertTrue(dev.navide.mobile.ui.answerLocksCard(AnswerState.Pending))
+        assertTrue(dev.navide.mobile.ui.answerLocksCard(AnswerState.Delivered))
+        assertFalse(dev.navide.mobile.ui.answerLocksCard(AnswerState.Unknown))
+        assertFalse(dev.navide.mobile.ui.answerLocksCard(null))
+        val card = java.io.File("src/main/java/dev/navide/mobile/ui/PromptCard.kt").readText()
+        assertTrue(card.contains("val disabled = locked || answerLocksCard(answer?.state)"))
+        assertTrue(card.contains("AnswerState.Unknown -> R.string.prompt_state_unknown"))
+        // Every connection coming up asks its computer about the messages still sending.
+        val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
+        assertTrue(vm.contains("val requests = statusRequests(sent.filter { it.deviceId() in deviceIds })"))
+        val online = vm.substring(vm.indexOf("is TransportEvent.PairingState ->"))
+        assertTrue(online.substring(0, online.indexOf("} else {")).contains("askStatuses(ids)"))
+        assertFalse(vm.contains("statusPending"))
+        val zh = java.io.File("src/main/res/values-zh-rTW/strings.xml").readText()
+        assertTrue(zh.contains("<string name=\"prompt_state_unknown\">不確定答覆有沒有送到，請到電腦上確認。</string>"))
+    }
+
+    private fun unknownDispatch(msgKey: String) = events.any { it is TransportEvent.Dispatch && it.msgKey == msgKey && it.state == DispatchState.Unknown }
+
+    private fun unknownAnswer(promptId: String) = events.any { it is TransportEvent.Answer && it.promptId == promptId && it.state == AnswerState.Unknown }
 
     @Test
     fun unpairingDropsThePinAndPairingAgainStartsWithNone() {
@@ -728,7 +849,7 @@ class E2eTransportTest {
         val res = listOf(java.io.File("src/main/res"), java.io.File("app/src/main/res")).first { it.isDirectory }
         fun strings(dir: String) =
             Regex("<string name=\"([^\"]+)\">(.*?)</string>").findAll(java.io.File(res, "$dir/strings.xml").readText()).associate { it.groupValues[1] to it.groupValues[2] }
-        val keys = listOf("pane_reason_e2e_unavailable", "e2e_desktopOld", "e2e_keyChanged")
+        val keys = listOf("pane_reason_e2e_unavailable", "e2e_desktopOld", "e2e_keyChanged", "e2e_rebuilt", "prompt_state_unknown")
         val en = strings("values")
         assertEquals("目前無法加密傳送，請稍後再試", strings("values-zh-rTW")["pane_reason_e2e_unavailable"])
         assertEquals("這台電腦的 Navide 需要更新。更新前，和這台電腦之間的內容不會加密。", strings("values-zh-rTW")["e2e_desktopOld"])

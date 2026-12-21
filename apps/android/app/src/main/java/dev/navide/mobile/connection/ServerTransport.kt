@@ -71,6 +71,9 @@ private const val CLOSE_REVOKED = 4401
 /** After e2e_stale_key, how long a resend waits for the computer's new key before the result stands. */
 private const val STALE_KEY_WAIT_MS = 60_000L
 
+/** How long a sent dispatch or answer waits for its result before it reads as unknown. */
+private const val RESULT_TIMEOUT_MS = 60_000L
+
 /** Ids of opened prompts and replies remembered against unreadable copies. */
 private const val OPENED_KEEP = 1024
 
@@ -200,6 +203,24 @@ class ServerTransport(
             }
             return true
         }
+    }
+
+    /** By "d:" + msgKey or "a:" + promptId: the result timeout of each message sent and still waiting. */
+    private val resultTimers = HashMap<String, ScheduledFuture<*>>()
+
+    /** How long a sent message waits for its result; tests shorten it. */
+    internal var resultTimeoutMs = RESULT_TIMEOUT_MS
+
+    /** Sealed or in the clear alike: no result within [resultTimeoutMs] and [key] reads as [unknown]. */
+    private fun awaitResult(key: String, unknown: TransportEvent) {
+        resultTimers.remove(key)?.cancel(false)
+        resultTimers[key] = exec.schedule({
+            if (resultTimers.remove(key) != null) emitter.emit(unknown)
+        }, resultTimeoutMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun resultCame(key: String) {
+        resultTimers.remove(key)?.cancel(false)
     }
 
     /** How long a resend waits for the computer's new key; tests shorten it. */
@@ -422,6 +443,8 @@ class ServerTransport(
         exec.execute {
             for (s in sessions.values) end(s)
             sessions.clear()
+            resultTimers.values.forEach { it.cancel(false) }
+            resultTimers.clear()
             anyPaired = false
             account?.let(::teardown)
             account = null
@@ -498,6 +521,7 @@ class ServerTransport(
             )
             ws.send(dispatchFrame(request, sentAt, sig))
         }
+        awaitResult("d:" + request.msgKey, TransportEvent.Dispatch(request.msgKey, DispatchState.Unknown))
         emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Pending))
     }
 
@@ -533,6 +557,7 @@ class ServerTransport(
             val sig = keys.sign(answerMessage(AnswerFields(request.promptId, c.phoneId, request.deviceId, sentAt, request.answer, request.digest)))
             ws.send(answerFrame(request, sentAt, sig))
         }
+        awaitResult("a:" + request.promptId, TransportEvent.Answer(request.promptId, AnswerState.Unknown))
         emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Pending))
     }
 
@@ -882,6 +907,7 @@ class ServerTransport(
             }
             is TransportEvent.Dispatch -> {
                 val key = "d:" + event.msgKey
+                if (event.state != DispatchState.Pending) resultCame(key)
                 if (event.reason == STALE_KEY && staleKey(key)) return
                 if (event.state != DispatchState.Pending) sealedSent.remove(key)?.waiting?.cancel(false)
                 // Let through, e2e_stale_key means the resend was given up.
@@ -889,6 +915,7 @@ class ServerTransport(
             }
             is TransportEvent.Answer -> {
                 val key = "a:" + event.promptId
+                if (event.state != AnswerState.Pending) resultCame(key)
                 if (event.reason == STALE_KEY && staleKey(key)) return
                 if (event.state != AnswerState.Pending) sealedSent.remove(key)?.waiting?.cancel(false)
                 emitter.emit(if (event.reason == STALE_KEY) event.copy(reason = E2E_UNAVAILABLE) else event)

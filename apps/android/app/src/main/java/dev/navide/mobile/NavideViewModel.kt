@@ -148,8 +148,6 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val historyIo = Dispatchers.IO.limitedParallelism(1)
     private var keepHistory = false
 
-    /** Status requests for messages restored as sending, until the first session is ready. */
-    private var statusPending: List<Pair<String, List<String>>> = emptyList()
     private val statusAsked = mutableMapOf<String, List<String>>()
 
     /** This phone's own look; not shared with the computer. */
@@ -529,7 +527,6 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 val h = withContext(historyIo) { decodeHistory(store.loadHistory()) }
                 sent = h.sent
                 replies = h.replies
-                statusPending = statusRequests(h.sent)
                 keepHistory = true
                 pairings = all
                 keepE2ePins(all)
@@ -650,10 +647,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Once per launch, as each connection comes up: ask its computers about the messages that were still sending when the app stopped. */
+    /**
+     * Each time a connection comes up: ask its computers about the messages
+     * still sending, from before the app stopped or before the connection dropped.
+     */
     private fun askStatuses(deviceIds: Set<String>) {
-        val requests = statusPending.filter { it.first in deviceIds }
-        statusPending = statusPending - requests.toSet()
+        val requests = statusRequests(sent.filter { it.deviceId() in deviceIds })
         for ((deviceId, msgKeys) in requests) {
             val reqId = newNonce()
             statusAsked[reqId] = msgKeys
@@ -774,15 +773,15 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private fun dropPairing(gone: Credential, left: List<Credential>, persist: suspend () -> Unit = { store.saveCredentials(left) }) {
         val ids = gone.desktops.map { it.deviceId }.toSet()
         pairings = left
-        keepE2ePins(left)
         settingsControl.forget(gone)
-        statusPending = statusPending.filterNot { it.first in ids }
         prompts = prompts.filterNot { it.deviceId in ids }
         previous = previous?.filterNot { it.deviceId in ids }
         sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
         replies = replies.filterNot { it.deviceId in ids }
         viewModelScope.launch {
             withContext(historyIo) { persist() }
+            // Only once what stays is on disk: a failed write keeps the pairing, and its pin with it.
+            keepE2ePins(left)
             saveHistory()
         }
         transport.connect(left, locale)
@@ -864,7 +863,6 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             stopWidgetSync()
             withContext(historyIo) { wipe() }
             previous = null
-            statusPending = emptyList()
             statusAsked.clear()
             pairings = emptyList()
             keepE2ePins(emptyList())
