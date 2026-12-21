@@ -451,4 +451,21 @@ class PermissionCardTest {
         const val BASE_CONFIRM_INPUT = "Revoke these 2 share links?\n\ni0\tA\ni1\tB\n4102444800000"
         const val CONFIRM_BASE_DIGEST = "e3c2c7e3c5040f107cc01bc9579eb45f37c0b09acd8cda078da229afb98796e6"
     }
+
+    // Names as shown: display only, the same three ways (spec).
+
+    @Test
+    fun shownNameDropsControlFormatAndBidiAndCollapsesSpacing() {
+        assertEquals("build bot", dev.navide.mobile.model.shownName("build\u202E\n\u2028bot\u0007", 40))
+        assertEquals("a b", dev.navide.mobile.model.shownName("  a\u200B\t\u2029b  ", 40))
+    }
+
+    @Test
+    fun shownNameCutsPastTheLimitWithAnEllipsis() {
+        val long = "x".repeat(41)
+        assertEquals("x".repeat(40) + "\u2026", dev.navide.mobile.model.shownName(long, 40))
+        assertEquals("x".repeat(40), dev.navide.mobile.model.shownName("x".repeat(40), 40))
+        // Counted in characters, not UTF-16 units.
+        assertEquals("\uD83D\uDE00".repeat(80) + "\u2026", dev.navide.mobile.model.shownName("\uD83D\uDE00".repeat(81), 80))
+    }
 }
