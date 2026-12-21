@@ -6599,14 +6599,26 @@ class ChannelManager:
         return sent
 
     async def notify_schedule_not_sent(self, *, name: str, target_pane_id: str, workspace: str,
-                                       wake_code: str = "", owner_pane_id: str = "", job_id: str = "") -> int:
+                                       wake_code: str = "", owner_pane_id: str = "", job_id: str = "",
+                                       model: str = "", resets_at: str = "") -> int:
         """A scheduled message that did not reach its pane (scheduler.LiveBridge.notify_not_sent),
         in the user's language: to the chats bound to the target pane (a parked binding still
         names it) and to the owner's — its pane's chats, or the main bot's direct chats when
-        the user owns the job. Returns how many chats it reached."""
+        the user owns the job. With ``model`` the run reached its pane but stopped at that
+        model's spent quota, which resets at ``resets_at`` (ISO 8601, may be empty). Returns
+        how many chats it reached."""
         from ..change_gate_text import clean
 
         lang, name = await self._lang(), clean(name)
+        if model:
+            reset = _local_reset(resets_at)
+            text = (notices.text(lang, "schedule_model_quota", name=name, model=clean(model), reset=reset) if reset
+                    else notices.text(lang, "schedule_model_quota_no_reset", name=name, model=clean(model)))
+            sent = await self._send_notice(self._schedule_chats(target_pane_id, owner_pane_id), text, None,
+                                           "a schedule model-quota notice")
+            log.info("channels: schedule %r stopped at a spent %s quota on %s; told %d chat(s)",
+                     name, model, target_pane_id, sent)
+            return sent
         reason = (notices.text(lang, "schedule_reason_wake", code=wake_code) if wake_code
                   else notices.text(lang, "schedule_reason_gone"))
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
@@ -7938,6 +7950,18 @@ def _bot_label(bot: BotKey) -> str:
 def _loc_log(msg: InboundMessage) -> str:
     """A chat location in the log: its bot and a hash of the chat, never the chat id."""
     return f"{_bot_label((msg.platform, msg.account))} chat={inbound.chat_hash(msg.location_key())}"
+
+
+def _local_reset(resets_at: str) -> str:
+    """An ISO 8601 reset time as the chat's usage-limit notice words it ("7/28 08:00",
+    local time), or "" when there is none."""
+    from ..pane_account_history import parse_event_time
+
+    at = parse_event_time(resets_at)
+    if at is None:
+        return ""
+    t = time.localtime(at)
+    return f"{t.tm_mon}/{t.tm_mday} {t.tm_hour:02d}:{t.tm_min:02d}"
 
 
 def _failure_text(exc: BaseException) -> str:

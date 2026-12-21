@@ -9249,6 +9249,9 @@
     "scheduler-not-sent": "Tác vụ theo lịch “{name}” lần này chưa được gửi: không tìm thấy pane đích",
     "scheduler-not-sent-note": "Pane đích không còn nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane.",
     "scheduler-not-sent-wake-note": "Pane đích chưa mở và không đánh thức được ({code}) nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane, hoặc mở pane đó trước.",
+    "scheduler-model-quota": "Lịch \"{name}\" lần này chưa hoàn tất",
+    "scheduler-model-quota-note": "Đã dùng hết hạn mức {model}; đặt lại lúc {time}.",
+    "scheduler-model-quota-note-no-reset": "Đã dùng hết hạn mức {model}.",
     "scheduler-retarget": "Chọn lại đích",
     "quota": {
       "status": {

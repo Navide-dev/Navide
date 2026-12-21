@@ -9249,6 +9249,9 @@
     "scheduler-not-sent": "排程「{name}」這次沒有送出：找不到目標分格",
     "scheduler-not-sent-note": "目標分格已不存在，這次的內容沒有送出。按「重新指定目標」選一個分格。",
     "scheduler-not-sent-wake-note": "目標分格沒有開著，喚醒失敗（{code}），這次的內容沒有送出。按「重新指定目標」選一個分格，或先開啟該分格。",
+    "scheduler-model-quota": "排程「{name}」這次沒有完成",
+    "scheduler-model-quota-note": "{model} 的額度已用完，{time} 重置。",
+    "scheduler-model-quota-note-no-reset": "{model} 的額度已用完。",
     "scheduler-retarget": "重新指定目標",
     "quota": {
       "status": {

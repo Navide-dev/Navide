@@ -9249,6 +9249,9 @@
     "scheduler-not-sent": "A tarefa agendada “{name}” não foi enviada desta vez: o pane de destino não foi encontrado",
     "scheduler-not-sent-note": "O pane de destino não existe mais, então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane.",
     "scheduler-not-sent-wake-note": "O pane de destino não está aberto e não pôde ser despertado ({code}), então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane ou abra esse pane primeiro.",
+    "scheduler-model-quota": "A tarefa agendada \"{name}\" não terminou desta vez",
+    "scheduler-model-quota-note": "A cota de {model} esgotou; ela é redefinida em {time}.",
+    "scheduler-model-quota-note-no-reset": "A cota de {model} esgotou.",
     "scheduler-retarget": "Redefinir destino",
     "quota": {
       "status": {

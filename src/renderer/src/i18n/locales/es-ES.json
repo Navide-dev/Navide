@@ -9249,6 +9249,9 @@
     "scheduler-not-sent": "La tarea programada «{name}» no se envió esta vez: no se encontró su pane de destino",
     "scheduler-not-sent-note": "Su pane de destino ya no existe, así que esta ejecución no se envió. Pulsa «Cambiar destino» para elegir un pane.",
     "scheduler-not-sent-wake-note": "Su pane de destino no está abierto y no se pudo despertar ({code}), así que esta ejecución no se envió. Pulsa «Cambiar destino» para elegir un pane o abre antes ese pane.",
+    "scheduler-model-quota": "La tarea programada \"{name}\" no terminó esta vez",
+    "scheduler-model-quota-note": "Se agotó la cuota de {model}; se restablece el {time}.",
+    "scheduler-model-quota-note-no-reset": "Se agotó la cuota de {model}.",
     "scheduler-retarget": "Cambiar destino",
     "quota": {
       "status": {

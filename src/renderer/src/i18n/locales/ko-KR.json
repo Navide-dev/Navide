@@ -9249,6 +9249,9 @@
     "scheduler-not-sent": "예약 작업 \"{name}\"이(가) 이번에 전송되지 않았어요: 대상 pane을 찾지 못했어요",
     "scheduler-not-sent-note": "대상 pane이 더 이상 없어 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"을 눌러 pane을 고르세요.",
     "scheduler-not-sent-wake-note": "대상 pane이 열려 있지 않아 깨우지 못했어요 ({code}). 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"으로 pane을 고르거나 먼저 그 pane을 여세요.",
+    "scheduler-model-quota": "예약 작업 \"{name}\"이 이번에는 끝나지 않았어요",
+    "scheduler-model-quota-note": "{model} 사용량을 다 썼어요. {time}에 초기화돼요.",
+    "scheduler-model-quota-note-no-reset": "{model} 사용량을 다 썼어요.",
     "scheduler-retarget": "대상 다시 지정",
     "quota": {
       "status": {

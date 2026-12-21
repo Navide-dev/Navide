@@ -7,6 +7,7 @@ import type { UpdateState } from '../../../shared/updater'
 import type { EvolveRun } from './useEvolve'
 import type { ConvenienceSnapshot } from './useConvenience'
 import { convenienceText } from '../lib/convenienceText'
+import { formatResetAbsolute } from './useUsage'
 
 /**
  * Announcements centre — the status-bar feed of version news.
@@ -481,6 +482,10 @@ export interface SchedulerNotSentNotice {
   wake_code?: string
   pane_id?: string
   workspace?: string
+  /** reason "model_quota": the run reached its pane but stopped at this model's
+   *  spent quota, which resets at `resets_at` (ISO 8601, may be empty). */
+  model?: string
+  resets_at?: string
 }
 
 /** The one button on a not-sent row: open that job's editor to pick its pane. */
@@ -491,7 +496,7 @@ const schedulerNotSent = ref<{ notice: SchedulerNotSentNotice; at: number }[]>([
 
 function schedulerNotSentItems(): Announcement[] {
   const t = i18n.global.t
-  return schedulerNotSent.value.map(({ notice, at }) => ({
+  return schedulerNotSent.value.map(({ notice, at }) => notice.reason === 'model_quota' ? modelQuotaItem(notice, at) : ({
     id: `scheduler-not-sent:${notice.id}:${at}`,
     kind: 'scheduler' as const,
     title: t('announce.scheduler-not-sent', { name: notice.name }),
@@ -503,6 +508,26 @@ function schedulerNotSentItems(): Announcement[] {
     read: false,
     actions: [{ kind: 'scheduler-retarget' as const, jobId: notice.id }],
   }))
+}
+
+/** A run that reached its pane but stopped at one model's spent quota: which
+ *  model, and when it resets. Nothing to retarget, so no button. */
+function modelQuotaItem(notice: SchedulerNotSentNotice, at: number): Announcement {
+  const t = i18n.global.t
+  const model = notice.model ?? ''
+  const time = formatResetAbsolute(notice.resets_at ?? null)
+  return {
+    id: `scheduler-not-sent:${notice.id}:${at}`,
+    kind: 'scheduler',
+    title: t('announce.scheduler-model-quota', { name: notice.name }),
+    highlights: [],
+    note: time
+      ? t('announce.scheduler-model-quota-note', { model, time })
+      : t('announce.scheduler-model-quota-note-no-reset', { model }),
+    createdAt: at,
+    read: false,
+    actions: [],
+  }
 }
 
 /** Record a run that missed its target; a newer notice of the same job replaces the older. */

@@ -9249,6 +9249,9 @@
     "scheduler-not-sent": "Geplanter Auftrag „{name}“ wurde diesmal nicht gesendet: Sein Zielbereich wurde nicht gefunden",
     "scheduler-not-sent-note": "Sein Zielbereich existiert nicht mehr, daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen.",
     "scheduler-not-sent-wake-note": "Sein Zielbereich ist nicht geöffnet und konnte nicht geweckt werden ({code}), daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen, oder öffnen Sie zuerst diesen Bereich.",
+    "scheduler-model-quota": "Die geplante Aufgabe „{name}“ wurde diesmal nicht abgeschlossen",
+    "scheduler-model-quota-note": "Das Kontingent für {model} ist aufgebraucht; Zurücksetzung am {time}.",
+    "scheduler-model-quota-note-no-reset": "Das Kontingent für {model} ist aufgebraucht.",
     "scheduler-retarget": "Ziel neu wählen",
     "quota": {
       "status": {
