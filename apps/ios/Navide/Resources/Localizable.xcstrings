@@ -4699,6 +4699,77 @@
         }
       }
     },
+    "e2e_rebuilt_repair": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopplungsdaten dieses Smartphones wurden neu erstellt. Koppeln Sie erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone’s pairing data was rebuilt. Pair again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los datos de emparejamiento de este teléfono se han reconstruido. Vuelve a emparejar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les données d’appairage de ce téléphone ont été reconstruites. Appairez à nouveau."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスマートフォンのペアリングデータを作り直しました。もう一度ペアリングしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 휴대폰의 페어링 데이터를 다시 만들었어요. 다시 페어링하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados de pareamento deste celular foram refeitos. Pareie de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные связи этого телефона созданы заново. Свяжите заново."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dữ liệu ghép đôi của điện thoại này đã được tạo lại. Hãy ghép đôi lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机配对数据已重建，请重新配对。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手機配對資料已重建，請重新配對。"
+          }
+        }
+      }
+    },
     "e2e_unencrypted": {
       "extractionState": "manual",
       "localizations": {

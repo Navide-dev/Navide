@@ -15,7 +15,7 @@ struct RootView: View {
                 ProgressView()
             case .unpaired:
                 PairingView(notice: model.revoked ? L("settings_revoked")
-                            : model.pairingRebuilt ? L("e2e_rebuilt") : nil)
+                            : model.pairingRebuilt ? L("e2e_rebuilt_repair") : nil)
             case .paired:
                 #if DEBUG
                 if LaunchOptions.widgetPreview {
