@@ -148,10 +148,10 @@ class PermissionCardTest {
         assertNull(cardChoices(parsePrompt(frame(""","card":$card""", kind = "question"))!!))
     }
 
-    // Red allow button (§11): a destructive action, unless its warning is milder than danger.
+    // Red allow button (§11, prompt cards): a danger warning and a destructive action, nothing less.
 
     @Test
-    fun allowIsRedForDestructiveUnlessTheWarningIsMilder() {
+    fun allowIsRedOnlyForDangerAndDestructive() {
         fun red(warning: String, destructive: String) =
             parsePrompt(frame(""","card":{"warning":$warning$destructive}"""))!!.card!!.redAllow
         assertTrue(red("""{"tone":"danger","text":"x"}""", ""","destructive":true"""))
@@ -160,14 +160,14 @@ class PermissionCardTest {
         assertFalse(red("""{"tone":"danger","text":"x"}""", ""","destructive":"true""""))
         assertFalse(red("""{"tone":"warn","text":"x"}""", ""","destructive":true"""))
         assertFalse(red("""{"tone":"info","text":"x"}""", ""","destructive":true"""))
-        assertTrue(red("null", ""","destructive":true"""))
+        assertFalse(red("null", ""","destructive":true"""))
     }
 
     @Test
-    fun destructiveWithoutAWarningIsRed() {
-        assertTrue(PermissionCard(destructive = true).redAllow)
-        assertTrue(PermissionCard(destructive = true, warningTone = "danger", warningText = "").redAllow)
-        assertFalse(PermissionCard(destructive = false).redAllow)
+    fun destructiveWithoutAWarningIsNotRed() {
+        assertFalse(PermissionCard(destructive = true).redAllow)
+        assertFalse(PermissionCard(destructive = true, warningTone = "danger", warningText = "").redAllow)
+        assertTrue(PermissionCard(destructive = true, warningTone = "danger", warningText = "x").redAllow)
     }
 
     @Test
