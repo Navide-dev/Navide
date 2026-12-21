@@ -425,6 +425,33 @@ class WidgetKeyringTest {
     }
 
     @Test
+    fun onNeedingAnotherComputerKIsAskedOfTheFirstAskableComputerAtOnce() {
+        val s = sync()
+        s.start()
+        val asked = requests(s.handle(stranger()))
+        s.handle(error("not_found", asked.single { it.s("deviceId") == a.deviceId }.s("reqId")))
+        val out = s.handle(error("not_found", asked.single { it.s("deviceId") == b.deviceId }.s("reqId")))
+        assertTrue(s.needsAnotherComputer)
+        assertEquals(a.deviceId, requests(out).single().s("deviceId"))
+        assertEquals(out, requests(out))
+        // That request's answer ends the state.
+        s.handle(a.grant(out.single(), "phone-1"))
+        assertFalse(s.needsAnotherComputer)
+        assertEquals(1L, s.epoch)
+    }
+
+    @Test
+    fun onNeedingAnotherComputerNothingIsSentWhenNoComputerIsAskable() {
+        // Pinned computers, none known to be on the account.
+        accountComputers = emptyList()
+        val s = sync()
+        s.start()
+        assertTrue(s.handle(stranger()).isEmpty())
+        assertTrue(s.needsAnotherComputer)
+        assertTrue(s.drain().isEmpty())
+    }
+
+    @Test
     fun accountComputersMatchTheDeviceIdAndTheKeyPinnedForIt() {
         // The same deviceId with another signing key is not this pairing.
         accountComputers = listOf(PairedDesktop(a.deviceId, "Studio Mac", PhoneKeys(randomBytes(32)).publicKey))

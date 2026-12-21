@@ -192,7 +192,11 @@ class WidgetSyncController(
         val due = (if (connected) sync?.askPinnedDueIn() else null) ?: return
         stopAskTimer = ticker.after(due) {
             stopAskTimer = null
-            if (sync?.askPinnedExpired() == true) publish()
+            val s = sync ?: return@after
+            if (s.askPinnedExpired()) {
+                send(s.drain())
+                publish()
+            }
         }
     }
 

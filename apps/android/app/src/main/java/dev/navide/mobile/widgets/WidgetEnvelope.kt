@@ -540,7 +540,9 @@ class AgentWidgetSync(
      * After `mobile.ready`: ask a paired computer for K, or send removals again,
      * catch up, and fetch the grant for a newer epoch recorded.
      */
-    fun start(): List<JsonObject> {
+    fun start(): List<JsonObject> = starting() + drain()
+
+    private fun starting(): List<JsonObject> {
         // A new connection: nothing asked on the last one will be answered.
         keyRequests.clear()
         if (waitingForComputer) return askAgain()
@@ -581,7 +583,9 @@ class AgentWidgetSync(
      * `rotating` goes again 60 seconds later, under the K held then (a rotation
      * can end without a commit).
      */
-    fun tick(): List<JsonObject> {
+    fun tick(): List<JsonObject> = ticking() + drain()
+
+    private fun ticking(): List<JsonObject> {
         if (askPinnedExpired()) return emptyList()
         if (waitingForComputer) return if (now() - waitingAskedAt >= WIDGET_ROTATING_RETRY_MS) askAgain() else emptyList()
         val due = refusedRotating.filterValues { now() - it >= WIDGET_ROTATING_RETRY_MS }.keys.sorted()
@@ -637,7 +641,15 @@ class AgentWidgetSync(
     private fun removalFrame(reqId: String): JsonObject? =
         state.pendingRemovals[reqId]?.let { runCatching { Json.parseToJsonElement(it.frame) as? JsonObject }.getOrNull() }
 
-    fun handle(f: JsonObject): List<JsonObject> {
+    fun handle(f: JsonObject): List<JsonObject> = handling(f) + drain()
+
+    /** Frames made outside an answer (the key request sent on needing to pair another computer); taken once. */
+    private val outbox = mutableListOf<JsonObject>()
+
+    /** What [outbox] holds, emptied. */
+    fun drain(): List<JsonObject> = outbox.toList().also { outbox.clear() }
+
+    private fun handling(f: JsonObject): List<JsonObject> {
         when (f["type"].s()) {
             "mobile.widgetKey" -> {
                 if (!grantFieldsValid(f)) return emptyList()
@@ -1057,6 +1069,8 @@ class AgentWidgetSync(
         store.clear()
         state = WidgetSyncState(revs = state.revs, needsAnotherComputer = true)
         save()
+        // Ask a computer known to be on the account for K right away; nothing when there is none.
+        keyRequestFrame()?.let(outbox::add)
         changed()
     }
 

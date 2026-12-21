@@ -364,6 +364,8 @@ class MultiConnectionTest {
         sockets[0].frame(readySame(true))
         sockets[1].frame(readyNoToken)
         await("widgets ready") { transport.widgets.connected }
+        // The carrier event that carries a's sameAccount comes right after the widgets turn ready.
+        await("a on the account") { lastCarrier().sameAccount == listOf("phone-a") }
         assertEquals(TransportEvent.WidgetCarrier("phone-a", listOf("phone-a", "phone-b"), otherAccountOnly = false, sameAccount = listOf("phone-a")), lastCarrier())
         transport.widgets.send(widgetSyncFrame("r-1"))
         transport.widgets.send(buildJsonObject { put("type", "mobile.account.status"); put("reqId", "r-2") })
