@@ -240,27 +240,27 @@ policy could say "all encrypted" again.
 
 ## Push notifications through Google
 
-**Push provider: Expo (exp.host) or none today; direct FCM later — pending
-AWS / commander.** Production Navide-Server sends push either through Expo
-or not at all (default `NAVIDE_PUSH_PROVIDER=none`; the production value is
-being asked from AWS). A direct-FCM branch (`feat/push-fcm`, `081a9e3`) is
-not merged; once live, push goes Server → FCM without Expo. Either way the
-provider is a service provider, not "sharing". The Android app itself has
-no Expo code; see open question 11.
+**Pending Server confirmation** (wording decided by the commander
+2026-12-21):
 
-Payload the Server sends (Navide-Server (private), per Server pane
-2026-12-21): push token; `title` = pane name, falling back to the
-**workspace name** when there is no pane name; a fixed-string body; `data`
-= `kind`, the computer's `deviceId`, `workspace`, `paneName`, plus an event
-field. No pane output, prompt text or message content. The phone builds its
-own text from `data` and never shows the workspace (branch
-`fix/android-push-no-workspace-0259`); the Server's title fallback to the
-workspace name should be dropped too, and `data.workspace` still reaches
-the provider in the clear. The push data is **not end-to-end encrypted**: it carries the
-computer id, workspace name, pane name and the kind of event in the clear
-(`protocol.md:353-360`), and the notification shows the workspace name as
-its second line (`M/push/FcmPush.kt:118-120`). The pane name and workspace
-pass through Google in plain text. Decided 2026-12-21: the notification shows the pane name and kind only (branch `fix/android-push-no-workspace-0259`); the payload stays as is, without further encryption (open question 5).
+- **Provider**: Android push goes directly Server → Google FCM, no Expo,
+  once the Server's direct-FCM change ships in the second deploy, which
+  needs the user's Firebase project. Until then push is **off by default**
+  and the app works without it (in the foreground over the relay
+  connection). FCM is a service provider: not "sharing".
+- **Payload**: the push token, the event kind and one opaque id only — no
+  workspace name and no pane name in the clear. The phone looks the pane
+  name up in its own synced pane list.
+- **On the phone today**: the app builds the notification text from the
+  push data only and never shows the workspace name; a push with no pane
+  name gets the kind alone (for example "Needs your approval") — branch
+  `fix/android-push-no-workspace-0259`, built for today's payload. Showing
+  the pane name for the opaque-id payload needs a follow-up on the phone:
+  look the id up in the pane list, and route the tap and pick the
+  notification id from it (today `M/push/Push.kt:59-77` use `deviceId`,
+  `workspace` and `paneName` from the data).
+- Data safety: the push token stays under "Device or other IDs"; no pane or
+  workspace names reach Google, so nothing more to declare for push.
 
 A store build has push only when built with `google-services.json`
 (`app/build.gradle.kts:19-31`); see `README.md`.
@@ -298,15 +298,11 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
    can ask for account deletion. The approved plan says deletion works in
    the app and on the web; which URL is it (for example a page on
    `cloud.navide.dev`), and is it live?
-5. **Push content through Google.** Pane name and workspace name go through
-   FCM unencrypted, and notifications show the workspace. The approved plan
-   said push content is end-to-end encrypted and notifications show only the
-   pane name and kind. Decided 2026-12-21: notifications show the pane name
-   and kind only (workspace line removed on `fix/android-push-no-workspace-0259`);
-   the commander confirmed push carries only the pane name and fixed
-   text, so the payload is not encrypted further. The provider still sees
-   the pane name and `data.workspace`; the Server's title fallback to the
-   workspace name should be dropped (Server side).
+5. **Push content through Google** — decided 2026-12-21, pending Server
+   confirmation: direct FCM, payload = push token, event kind, one opaque
+   id; no names in the clear. The phone already shows no workspace name
+   (`fix/android-push-no-workspace-0259`); the pane-name lookup by id is a
+   phone follow-up once the Server payload ships.
 6. **App access for Play review.** The release build has no demo computer,
    so reviewers see only the pairing screen. Provide reviewer instructions
    with a test desktop, or allow the demo computer in release builds?
@@ -321,13 +317,11 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
    The policy and this form must state the same number.
 10. **Retention still unknown** — S3 versioning and container logs: ask
    AWS. Automated backups: up to 7 days (navide-web PR #63).
-11. **Expo is not involved on Android.** The website page (PR #63) says
-   Android push goes through Expo's push service and Google FCM. The
-   Android app has no Expo code at all: no `expo-notifications`, no
-   `exp.host`, no `ExponentPushToken` (searched `apps/android`; the only
-   hits are comments naming "the removed Expo app"). It registers a raw FCM
-   token from `FirebaseMessaging.getToken()` (`M/push/FcmPush.kt:41-52`) as
-   `pushToken`, `platform:"android"` (`M/widgets/WidgetPush.kt:56-63`). Whether
-   Navide-Server still sends Android pushes through Expo is a Server
-   question; if it does not, the website sentence should name only Google
-   FCM for Android.
+11. **No Expo on Android.** The Android app has no Expo code at all: no
+   `expo-notifications`, no `exp.host`, no `ExponentPushToken` (searched
+   `apps/android`; the only hits are comments naming "the removed Expo
+   app"). It registers a raw FCM token from `FirebaseMessaging.getToken()`
+   (`M/push/FcmPush.kt:41-52`) as `pushToken`, `platform:"android"`
+   (`M/widgets/WidgetPush.kt:56-63`). The website page (navide-web PR #63)
+   names Expo for Android push; with the decided wording it should name
+   only Google FCM.
