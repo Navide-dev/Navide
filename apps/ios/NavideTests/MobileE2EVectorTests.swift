@@ -347,7 +347,7 @@ final class MobileE2EVectorTests: XCTestCase {
         if plainFields.contains(where: { f[$0] != nil }) { return E2EFailure.plaintextDowngrade.rawValue }
         guard let box = E2EBox(json: f["e2e"]) else { return E2EFailure.badSignature.rawValue }
         var keys: [PhoneE2EKey] = [k.desktopEnc]
-        if let published = state.currentKeyPublishedAt, state.now < published + 24 * 60 * 60 * 1000 { keys.append(k.desktopPrevEnc) }
+        if let published = state.currentKeyPublishedAt, state.now <= published + 24 * 60 * 60 * 1000 { keys.append(k.desktopPrevEnc) }
         guard let ctx = context(kind, f, kid: box.kid, prompt: state.prompt) else { return E2EFailure.badSignature.rawValue }
         let inner: JSONObject
         switch e2eOpen(box, context: ctx, keys: keys, signerKey: k.phoneSignPub, signature: str(f["sig"])) {

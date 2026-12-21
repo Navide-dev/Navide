@@ -250,7 +250,7 @@ final class MobileE2ETests: XCTestCase {
     }
 
     func testAnInnerOfJSONButNotAnObjectDoesNotOpen() throws {
-        for inner in ["1", "\"x\"", "null", "true", "[]"] {
+        for inner in ["10", "\"x\"", "null", "true", "[]"] {
             let box = try desktopSeal(inner, to: phoneKey, context: promptContext(phoneKey.kid))
             XCTAssertEqual(failure(openPromptFrame(promptFrame(box), phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .openFailed, inner)
         }
