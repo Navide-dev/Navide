@@ -367,9 +367,12 @@ def _http_put(url: str, data: bytes) -> None:
     urllib sets from ``data``."""
     if not url.startswith("https://"):
         raise ShareError("refusing to upload over a non-https URL")
+    from . import server_link
+
     req = Request(url, data=data, method="PUT", headers={"Content-Type": "application/octet-stream"})
     try:
-        with urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:  # noqa: S310 - a presigned https URL from the server
+        # The trust store a packaged build can find (server_link._tls_context).
+        with urlopen(req, timeout=_HTTP_TIMEOUT_S, context=server_link._tls_context()) as resp:  # noqa: S310 - a presigned https URL from the server
             if not 200 <= resp.status < 300:
                 raise ShareError(f"upload failed with HTTP {resp.status}")
     except HTTPError as err:
@@ -382,9 +385,12 @@ def _http_get(url: str) -> bytes:
     """GET a presigned object, refusing anything past the size a link may have."""
     if not url.startswith("https://"):
         raise ShareError("refusing to download over a non-https URL")
+    from . import server_link
+
     limit = MAX_PLAINTEXT + HEADER_LEN + SEGMENT_OVERHEAD * (MAX_PLAINTEXT // SEGMENT_SIZE + 1)
     try:
-        with urlopen(Request(url, method="GET"), timeout=_HTTP_TIMEOUT_S) as resp:  # noqa: S310 - presigned https
+        with urlopen(Request(url, method="GET"), timeout=_HTTP_TIMEOUT_S,
+                     context=server_link._tls_context()) as resp:  # noqa: S310 - presigned https
             if not 200 <= resp.status < 300:
                 raise ShareError(f"download failed with HTTP {resp.status}")
             body = resp.read(limit + 1)

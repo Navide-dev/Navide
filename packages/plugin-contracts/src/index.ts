@@ -14,6 +14,9 @@ import type { PluginsParams, PluginsResults } from './plugins.js'
 import type { WebEventPayloads, WebParams, WebResults } from './web.js'
 import type { SecretsParams, SecretsResults } from './secrets.js'
 import type { AgentNotifyParams, AgentNotifyResults } from './agentNotify.js'
+import type { AgentConfirmParams, AgentConfirmResults } from './agentConfirm.js'
+import type { AiCliAgentParams, AiCliAgentResults } from './aiCliAgents.js'
+import { GROUP_CHAT_EVENTS, type GroupChatEventAddress, type GroupChatEventPayloads, type GroupChatParams, type GroupChatResults } from './groupChat.js'
 import type { EditorPreferenceParams, EditorPreferenceResults, EditorPreferenceEvents } from './editorPreferences.js'
 import type { FilePickerRequest } from './filePicker.js'
 import { parseChannelAdapters, type PluginChannelAdapter } from './channelAdapters.js'
@@ -32,6 +35,9 @@ export * from './plugins.js'
 export * from './web.js'
 export * from './secrets.js'
 export * from './agentNotify.js'
+export * from './agentConfirm.js'
+export * from './aiCliAgents.js'
+export * from './groupChat.js'
 export * from './channelAdapters.js'
 export * from './editorPreferences.js'
 export * from './staticScan.js'
@@ -48,8 +54,11 @@ export type StorageGetResult =
 
 export const V2_VIEW_LOCATIONS = ['top', 'bottom', 'right', 'left', 'main', 'window', 'detail'] as const
 export const V2_RECEIVER_LOCATIONS = ['left', 'detail'] as const
-export const V2_SYSTEM_NAMESPACES = ['fs', 'ui', 'aiCli', 'web', 'agents', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share'] as const
+export const V2_SYSTEM_NAMESPACES = ['fs', 'ui', 'aiCli', 'web', 'agents', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share', 'agentConfirm', 'groupChat'] as const
 export const V2_SHELL_MODES = ['allowlist', 'full'] as const
+/** Every Host event `permissions.agents.events` may declare. */
+export const HOST_EVENTS = [...AGENTS_EVENTS, ...GROUP_CHAT_EVENTS] as const
+export type HostEventAddress = AgentsEventAddress | GroupChatEventAddress
 /** Most executables one package may declare in `permissions.shell.executables`. */
 export const MAX_SHELL_EXECUTABLES = 32
 /** One declared executable: a bare lowercase name as it is spelled on PATH
@@ -141,8 +150,9 @@ export type PluginManifestV2Permissions = {
   scopes?: PluginManifestV2Scopes
   /** Optional declared network hosts; enforced on views, disclosed everywhere. */
   network?: PluginManifestV2Network
-  /** Host events declared one by one; needs `agents` in `system`. */
-  agents?: { events: AgentsEventAddress[] }
+  /** Host events declared one by one: `agents.*` need `agents` in `system`,
+   *  `groupChat.*` need `groupChat`. */
+  agents?: { events: HostEventAddress[] }
   /** Ids of the installed plugins whose `contributes.api` this one calls. */
   plugins?: string[]
 }
@@ -726,7 +736,7 @@ function parsePermissions(value: unknown): PluginManifestV2Permissions {
   const network = Object.prototype.hasOwnProperty.call(permissions, 'network')
     ? parseNetwork(permissions.network)
     : undefined
-  let agents: { events: AgentsEventAddress[] } | undefined
+  let agents: { events: HostEventAddress[] } | undefined
   if (Object.prototype.hasOwnProperty.call(permissions, 'agents')) {
     const declared = assertObject(permissions.agents, 'manifest permissions.agents')
     assertOnlyKeys(declared, ['events'], 'manifest permissions.agents')
@@ -734,15 +744,21 @@ function parsePermissions(value: unknown): PluginManifestV2Permissions {
       required(declared, 'events', 'manifest permissions.agents'),
       'manifest permissions.agents.events',
       1,
-      AGENTS_EVENTS.length
+      HOST_EVENTS.length
     )
-    const unknown = events.find((event) => !(AGENTS_EVENTS as readonly string[]).includes(event))
+    const unknown = events.find((event) => !(HOST_EVENTS as readonly string[]).includes(event))
     if (unknown !== undefined) {
-      fail(`manifest permissions.agents.events contains an unknown event ${JSON.stringify(unknown)}; allowed: ${AGENTS_EVENTS.join(', ')}`)
+      fail(`manifest permissions.agents.events contains an unknown event ${JSON.stringify(unknown)}; allowed: ${HOST_EVENTS.join(', ')}`)
     }
-    // Host events are agent metadata: disclosed on top of the namespace.
-    if (!system?.includes('agents')) fail('manifest permissions.agents declares events without agents in permissions.system')
-    agents = { events: events as AgentsEventAddress[] }
+    // Host events are disclosed on top of their namespace: agent metadata
+    // needs `agents`, the package's own group chats need `groupChat`.
+    if (events.some((event) => event.startsWith('agents.')) && !system?.includes('agents')) {
+      fail('manifest permissions.agents declares events without agents in permissions.system')
+    }
+    if (events.some((event) => event.startsWith('groupChat.')) && !system?.includes('groupChat')) {
+      fail('manifest permissions.agents declares groupChat events without groupChat in permissions.system')
+    }
+    agents = { events: events as HostEventAddress[] }
   }
   let plugins: string[] | undefined
   if (Object.prototype.hasOwnProperty.call(permissions, 'plugins')) {
@@ -1631,7 +1647,7 @@ export class PluginError extends Error {
   }
 }
 
-export interface PublicMethodParams extends EditorFilesystemParams, EditorAiParams, AiTerminalParams, EditorNativeParams, GitCapabilityParams, GitAccountParams, IssueParams, EditorPreferenceParams, AgentsParams, PluginsParams, WebParams, SecretsParams, AgentNotifyParams {
+export interface PublicMethodParams extends EditorFilesystemParams, EditorAiParams, AiTerminalParams, EditorNativeParams, GitCapabilityParams, GitAccountParams, IssueParams, EditorPreferenceParams, AgentsParams, PluginsParams, WebParams, SecretsParams, AgentNotifyParams, AgentConfirmParams, AiCliAgentParams, GroupChatParams {
   'ui.openFilePicker': FilePickerRequest
   'fs.readFile': { path: string; encoding?: string; selectionGrant?: string }
   /** `encoding: 'base64'` (Navide 0.2.40+) writes binary: `content` is the base64 text of the bytes. */
@@ -1676,7 +1692,7 @@ export interface PublicMethodParams extends EditorFilesystemParams, EditorAiPara
   'storage.delete': { scope: StoragePartitionScope; key: string }
 }
 
-export interface PublicMethodResults extends EditorFilesystemResults, EditorAiResults, AiTerminalResults, EditorNativeResults, GitCapabilityResults, GitAccountResults, IssueResults, EditorPreferenceResults, AgentsResults, PluginsResults, WebResults, SecretsResults, AgentNotifyResults {
+export interface PublicMethodResults extends EditorFilesystemResults, EditorAiResults, AiTerminalResults, EditorNativeResults, GitCapabilityResults, GitAccountResults, IssueResults, EditorPreferenceResults, AgentsResults, PluginsResults, WebResults, SecretsResults, AgentNotifyResults, AgentConfirmResults, AiCliAgentResults, GroupChatResults {
   'ui.openFilePicker': { opened: boolean }
   'fs.readFile': {
     content: string
@@ -1748,7 +1764,7 @@ export type PublicMethod = keyof PublicMethodParams
 export type Params<M extends PublicMethod> = PublicMethodParams[M]
 export type Result<M extends PublicMethod> = PublicMethodResults[M]
 
-export interface PublicEventPayloads extends EditorAiEvents, EditorNativeEvents, EditorPreferenceEvents, GitCredentialEvents, AgentsEventPayloads, WebEventPayloads {
+export interface PublicEventPayloads extends EditorAiEvents, EditorNativeEvents, EditorPreferenceEvents, GitCredentialEvents, AgentsEventPayloads, GroupChatEventPayloads, WebEventPayloads {
   /** UI notification for a write to this receiver's own selected snapshot. */
   'ui.pluginStorageChanged': { scope: StoragePartitionScope; key: string; value: JsonValue; deleted: boolean }
   /** The interface switched language; `locale` is what `ui.getLocale` now returns (Navide 0.2.40+). */

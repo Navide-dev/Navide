@@ -37,6 +37,7 @@ function bridge(mark: { resumedAt: number; continued: boolean } | null, availabl
     agentKey: ref('claude'),
     displayStatus: ref('idle'),
     typeKeys: vi.fn(),
+    answerKeys: vi.fn(),
     typeNewline: vi.fn(),
     insertText: vi.fn(() => true),
     interrupt: vi.fn(async () => true),

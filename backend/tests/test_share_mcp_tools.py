@@ -102,7 +102,7 @@ COMMANDER_TOOLS = ["commander_list", "commander_get", "commander_tree", "command
 #: Registered after them: 0.2.52's group chat tools (mcp_server/group_chat_tools.py).
 GROUP_CHAT_TOOLS = ["group_list", "group_read", "group_say", "group_pass", "group_summary",
                     "group_moderate_start", "group_moderate_next", "group_moderate_converge",
-                    "group_moderate_end", "group_intervene"]
+                    "group_moderate_end", "group_intervene", "group_brief"]
 #: Registered after them: 0.2.52's Ask several (mcp_server/arena_tools.py).
 ARENA_TOOLS = ["cli_multi_ask"]
 #: Registered after it: 0.2.54's settings tools (mcp_server/settings_tools.py).
@@ -120,6 +120,8 @@ UI_PARITY_TOOLS = ["share_extend", "share_revoke_all", "cli_account_rename", "cl
 #: (mcp_server/device_tools.py).
 DEVICE_TOOLS = ["devices_block", "devices_unblock", "devices_unpair", "devices_defer", "devices_rebuild_trust"]
 GUARD_TOOLS = ["guard_rules_change"]
+#: Registered after them: 0.2.59's agent widget tools (mcp_server/widget_tools.py).
+WIDGET_TOOLS = ["widget_publish", "widget_update_data", "widget_remove", "widget_list"]
 SETTINGS_TOOLS = ["settings_list", "settings_get", "settings_set", "settings_reset", "settings_request_status"]
 #: Registered after them: 0.2.58's change_request_status (mcp_server/change_tools.py).
 CHANGE_GATE_TOOLS = ["change_request_status"]
@@ -164,7 +166,7 @@ def test_the_existing_tools_are_exactly_mains_and_the_share_tools_come_after() -
     # onto the same server; those are left out by their known prefixes, and
     # anything else that is not main's must make this fail.
     tools = [t for t in _tools() if t["name"] in core or not t["name"].startswith(PLUGIN_PREFIXES)]
-    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS + SET_CLI_TOOLS + CHANGE_GATE_TOOLS + UI_PARITY_TOOLS + GATED_ADMIN_TOOLS + GATED_SYSTEM_TOOLS + PLUGIN_ADMIN_TOOLS + WINDOW_ADMIN_TOOLS + DEVICE_TOOLS + GUARD_TOOLS
+    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS + SET_CLI_TOOLS + CHANGE_GATE_TOOLS + UI_PARITY_TOOLS + GATED_ADMIN_TOOLS + GATED_SYSTEM_TOOLS + PLUGIN_ADMIN_TOOLS + WINDOW_ADMIN_TOOLS + DEVICE_TOOLS + GUARD_TOOLS + WIDGET_TOOLS
     existing = [t for t in tools if t["name"] not in added]
     assert json.loads(json.dumps(existing, sort_keys=True)) == baseline
     assert [t["name"] for t in tools[-len(added):]] == added
@@ -180,7 +182,7 @@ def test_each_share_tool_says_it_needs_navide_cloud(name: str) -> None:
 def pane_caller(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mcp, "_resolve_caller", lambda ctx: mcp._Caller(kind="pane", pane_id="p1"))
     monkeypatch.setattr(
-        agent_messaging, "get", lambda pane_id: SimpleNamespace(name="release", agent_key="claude")
+        agent_messaging, "get", lambda pane_id: SimpleNamespace(name="release", agent_key="claude", workspace_path="")
     )
 
 
@@ -270,6 +272,22 @@ def home(tmp_path: Path, set_home, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
+def told(home: Path, pane_caller, monkeypatch: pytest.MonkeyPatch):
+    """The pane works in the plans' workspace and the user told it to share:
+    the receipt for that instruction (share_create asks the user without one)."""
+    from agent_team_backend import change_gate, user_commands
+
+    monkeypatch.setattr(agent_messaging, "get", lambda pane_id: SimpleNamespace(
+        name="release", agent_key="claude", workspace_path=str(home / "work")))
+    change_gate._reset_for_test()
+    user_commands._reset_for_test()
+    yield user_commands.issue("p1", "local", "share the roadmap")
+    change_gate._reset_for_test()
+    user_commands._reset_for_test()
+    mcp._share_revoked_on.clear()
+
+
+@pytest.fixture
 def connected(monkeypatch: pytest.MonkeyPatch) -> FakeLinks:
     fake = FakeLinks()
     monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
@@ -286,9 +304,9 @@ def connected(monkeypatch: pytest.MonkeyPatch) -> FakeLinks:
 
 
 async def test_an_agent_share_is_marked_with_its_pane_and_announced(
-    ring, home, connected, pane_caller, broadcasts
+    ring, home, connected, told, broadcasts
 ) -> None:
-    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None)
+    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, user_instruction=told)
 
     assert result["ok"] is True and result["url"].startswith("https://share.navide.dev/s/")
     [event] = broadcasts
@@ -308,9 +326,9 @@ async def test_a_key_file_is_refused_with_its_reason(ring, home, connected, pane
     assert connected.calls == [("caps", {})] and broadcasts == []
 
 
-async def test_revoke_goes_through(ring, home, connected, pane_caller, broadcasts) -> None:
-    created = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None)
-    result = await mcp.share_revoke(link_id=created["linkId"], ctx=None)
+async def test_revoke_goes_through(ring, home, connected, told, broadcasts) -> None:
+    created = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, user_instruction=told)
+    result = await mcp.share_revoke(link_id=created["linkId"], ctx=None, user_instruction=told)
     assert result["ok"] is True
     assert connected.rows[created["linkId"]]["active"] is False
 
@@ -329,10 +347,10 @@ def chat(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 async def test_an_agent_share_reaches_chat_only_with_send_to_chat(
-    ring, home, connected, pane_caller, broadcasts, chat
+    ring, home, connected, told, broadcasts, chat
 ) -> None:
-    await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None)
+    await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, user_instruction=told)
     assert chat == []
-    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, send_to_chat=True)
+    result = await mcp.share_create(path=str(_plan(home, "<p/>")), ctx=None, send_to_chat=True, user_instruction=told)
     [link] = chat
     assert link["url"] == result["url"] and link["paneId"] == "p1" and link["createdBy"] == "agent"

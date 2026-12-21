@@ -43,7 +43,14 @@ const props = withDefaults(defineProps<{
   pluginTabs?: PluginTabItem[]
   /** Key of the active plugin tab; null while a run-group tab is active. */
   activePluginTab?: string | null
+  /** Show the "♥ Favorites" tab after the run groups. Selecting it emits
+   *  update:modelValue with 'favorites'. */
+  showFavorites?: boolean
+  /** How many panes of the workspace on screen are hearted. */
+  favoritesCount?: number
 }>(), {
+  showFavorites: false,
+  favoritesCount: 0,
   canRebuildAll: false,
   rebuildingAll: false,
   rebuildAllTitle: 'Rebuild CLI panes in this tab',
@@ -247,6 +254,19 @@ function onRenameKeydown(e: KeyboardEvent, key: string): void {
       </button>
     </template>
     <button
+      v-if="showFavorites"
+      role="tab"
+      :aria-selected="modelValue === 'favorites'"
+      :class="['tab-btn', 'tab-type-favorites', { active: modelValue === 'favorites' }]"
+      data-testid="favorites-tab"
+      :title="$t('stageTab.favorites-tooltip')"
+      @click="emit('update:modelValue', 'favorites')"
+    >
+      <svg class="tab-fav-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>
+      <span class="tab-label">{{ $t('stageTab.favorites') }}</span>
+      <span class="tab-count">{{ favoritesCount }}</span>
+    </button>
+    <button
       v-for="tab in pluginTabs"
       :key="`plugin:${tab.key}`"
       role="tab"
@@ -390,6 +410,13 @@ function onRenameKeydown(e: KeyboardEvent, key: string): void {
 .tab-dot[data-state='awaiting'] { background: var(--status-badge-fg, var(--warning-fg)); }
 .tab-dot[data-state='active'] { background: var(--status-badge-fg, var(--success-fg)); }
 .tab-dot[data-state='idle'] { background: var(--status-badge-fg, var(--status-idle-emphasis)); }
+
+.tab-fav-mark {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: var(--danger-fg);
+}
 
 .tab-plugin-mark {
   flex: none;

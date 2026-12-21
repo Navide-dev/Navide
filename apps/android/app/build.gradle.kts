@@ -4,7 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val serverUrl: String = providers.gradleProperty("navideServerUrl").orElse("").get()
+// Release talks to production; debug runs the demo computer (empty address).
+// -PnavideServerUrl=<url> overrides the build type being built, e.g. staging for
+// debug: -PnavideServerUrl=wss://server-staging.navide.dev/ws.
+val serverUrlOverride: String? = providers.gradleProperty("navideServerUrl").orNull
+val releaseServerUrl: String = serverUrlOverride ?: "wss://server.navide.dev/ws"
+val debugServerUrl: String = serverUrlOverride ?: ""
 
 // Release signing comes from the publisher's own ~/.gradle/gradle.properties (never this repo):
 // navideUploadStoreFile, navideUploadStorePassword, navideUploadKeyAlias, navideUploadKeyPassword.
@@ -21,9 +26,7 @@ android {
         targetSdk = 36
         // Every upload to the store needs a higher versionCode: pass -PnavideVersionCode=<n>.
         versionCode = providers.gradleProperty("navideVersionCode").orElse("1").get().toInt()
-        versionName = "0.1.0"
-        // Empty: demo computer (MockTransport). Set -PnavideServerUrl to use the real server.
-        buildConfigField("String", "NAVIDE_SERVER_URL", "\"$serverUrl\"")
+        versionName = "1.0.0"
     }
 
     signingConfigs {
@@ -38,7 +41,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Empty: demo computer (MockTransport).
+            buildConfigField("String", "NAVIDE_SERVER_URL", "\"$debugServerUrl\"")
+        }
         release {
+            buildConfigField("String", "NAVIDE_SERVER_URL", "\"$releaseServerUrl\"")
             if (uploadStoreFile != null) signingConfig = signingConfigs.getByName("upload")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -61,6 +69,18 @@ android {
     }
 }
 
+// Without a server address a release falls back to the demo computer, so a
+// store build given an empty or non-wss:// address fails here instead of shipping it.
+val checkReleaseServerUrl by tasks.registering {
+    val url = releaseServerUrl
+    doLast {
+        if (!url.startsWith("wss://")) {
+            throw GradleException("A release build needs -PnavideServerUrl=wss://… (got \"$url\")")
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseServerUrl) }
+
 kotlin {
     jvmToolchain(21)
 }
@@ -75,6 +95,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.core)
+    implementation(libs.glance.appwidget)
     debugImplementation(libs.compose.ui.tooling)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)

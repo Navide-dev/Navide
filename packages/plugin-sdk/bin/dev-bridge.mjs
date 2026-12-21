@@ -17,6 +17,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { HOST_SHELL_EXECUTABLE_ALLOWLIST } from './dev-shell-policy.mjs'
 import { declaredExecutables, parseCommand, validatePublicArgv, ShellPolicyError } from './dev-shell-policy.mjs'
 
@@ -30,7 +31,12 @@ export class DevBridgeError extends Error {
 
 const PORTS = new Set([
   'filesystem', 'workspace-storage', 'terminal', 'agent-messaging', 'routes', 'streams', 'spawn', 'shell', 'web',
-  'agents', 'agent-message-bodies', 'secrets', 'agent-notify', 'network',
+  'agents', 'agent-message-bodies', 'secrets', 'agent-notify', 'agent-confirm', 'network', 'group-chat',
+])
+/** `group-chat`: every groupChat.* method but `open`, which is the window's (groupChat.ts). */
+const GROUP_CHAT_OPERATIONS = new Set([
+  'create', 'get', 'set_members', 'delete', 'set_private_brief', 'read', 'say', 'moderate_start', 'moderate_next',
+  'moderate_converge', 'moderate_end', 'intervene', 'summary',
 ])
 const FS_READ = new Set(['read_file', 'read_range', 'list_dir', 'stat_path'])
 const FS_WRITE = new Set(['write_file', 'write_part', 'write_commit', 'write_abort', 'delete', 'rename'])
@@ -38,6 +44,10 @@ const MAX_READ_BYTES = 5 * 1024 * 1024
 const MAX_RANGE_BYTES = 96 * 1024
 const MAX_DIR_ENTRIES = 2_000
 const SHELL_OUTPUT_CHARS = 8_000
+/** `agent-confirm`: how long a request is open, and how many may wait (agentConfirm.ts). */
+const AGENT_CONFIRM_TTL_MS = 60_000
+const AGENT_CONFIRM_MAX_PENDING = 3
+const AGENT_CONFIRM_STATES = new Set(['pending', 'approved', 'rejected', 'expired'])
 const SHELL_TIMEOUT_MS = 15_000
 
 function isRecord(value) { return typeof value === 'object' && value !== null && !Array.isArray(value) }
@@ -174,8 +184,14 @@ function realpathOrResolve(path) {
   try { return realpathSync(path) } catch { return resolve(path) }
 }
 
-export function createDevBridge({ manifest, workspaceRoot = null, allowWrites = false, providerAuth = false, activityFile, dataDir, runShell, now = Date.now }) {
+export function createDevBridge({
+  manifest, workspaceRoot = null, allowWrites = false, providerAuth = false, activityFile, dataDir, runShell, now = Date.now,
+  agentConfirmAnswer = 'pending',
+}) {
+  if (!AGENT_CONFIRM_STATES.has(agentConfirmAnswer)) throw new Error(`agentConfirmAnswer is one of ${[...AGENT_CONFIRM_STATES].join(', ')}`)
   const declared = declaredPermissions(manifest)
+  /** `agent-confirm` requests: there is no card here, so every one reads `agentConfirmAnswer`. */
+  const confirmations = new Map()
   const root = workspaceRoot === null ? null : realpathSync(workspaceRoot)
   if (root !== null && !statSync(root).isDirectory()) throw new Error(`--workspace is not a directory: ${workspaceRoot}`)
   const rows = []
@@ -424,6 +440,37 @@ export function createDevBridge({ manifest, workspaceRoot = null, allowWrites = 
     return process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
   }
 
+  /** `agent-confirm`: Navide shows the question on its desktop card and only
+   *  an agent-tool call may ask; here no card is shown, and every request
+   *  answers `agentConfirmAnswer` (`pending` by default). */
+  function agentConfirm(operation, args) {
+    const oneLine = (value) => typeof value === 'string' && value.trim().length > 0 && value.length <= 300 && !/[\r\n]/.test(value)
+    if (!isRecord(args)) throw new DevBridgeError('INVALID_ARGUMENT')
+    const keys = Object.keys(args)
+    if (operation === 'status') {
+      const id = args.confirmation_id
+      if (keys.length !== 1 || typeof id !== 'string' || id.length === 0 || id.length > 64) throw new DevBridgeError('INVALID_ARGUMENT')
+      const entry = confirmations.get(id)
+      if (!entry) return { state: 'expired', expires_at: null, decided_at: null }
+      const state = agentConfirmAnswer === 'pending' && now() > entry.expiresAt ? 'expired' : agentConfirmAnswer
+      return { state, expires_at: entry.expiresAt, decided_at: state === 'pending' ? null : entry.createdAt }
+    }
+    const lines = args.lines
+    if (!keys.every((key) => ['summary', 'lines', 'risk', 'destination'].includes(key)) || !oneLine(args.summary) ||
+      (lines !== undefined && (!Array.isArray(lines) || lines.length > 20 || !lines.every(oneLine))) ||
+      (args.risk !== undefined && !['low', 'medium', 'high'].includes(args.risk)) ||
+      (args.destination !== undefined && !oneLine(args.destination))) {
+      throw new DevBridgeError('INVALID_ARGUMENT')
+    }
+    if (agentConfirmAnswer === 'pending' && [...confirmations.values()].filter((entry) => entry.expiresAt > now()).length >= AGENT_CONFIRM_MAX_PENDING) {
+      throw new DevBridgeError('RESOURCE_LIMIT', undefined, `a plugin may have ${AGENT_CONFIRM_MAX_PENDING} confirmations waiting at once`)
+    }
+    const id = randomUUID()
+    const createdAt = now()
+    confirmations.set(id, { createdAt, expiresAt: createdAt + AGENT_CONFIRM_TTL_MS })
+    return { confirmation_id: id, expires_at: createdAt + AGENT_CONFIRM_TTL_MS }
+  }
+
   /** One `navide/host/call` `params`; returns `{ value }` or `{ error: { code, reason?, message? } }`. */
   async function handle(params) {
     if (!isRecord(params) || Object.keys(params).length !== 4 || !isRecord(params.origin) || typeof params.port !== 'string' ||
@@ -447,6 +494,8 @@ export function createDevBridge({ manifest, workspaceRoot = null, allowWrites = 
           : params.port === 'agent-message-bodies' ? declared.system.includes('agentMessages')
             : params.port === 'secrets' ? declared.system.includes('secrets')
               : params.port === 'agent-notify' ? declared.system.includes('agentNotify')
+                : params.port === 'agent-confirm' ? declared.system.includes('agentConfirm')
+                : params.port === 'group-chat' ? declared.system.includes('groupChat')
                 : params.port === 'network' ? declared.networkBackend
                   : false
     if (!declaredPort) return deny('CAPABILITY_DENIED', 'undeclared', `the manifest does not declare what '${params.port}' needs`)
@@ -463,6 +512,22 @@ export function createDevBridge({ manifest, workspaceRoot = null, allowWrites = 
     }
     if (params.port === 'agent-notify') {
       return deny('BACKEND_UNAVAILABLE', 'dev-backend', 'there are no agent panes in dev-backend; Navide serves this port')
+    }
+    if (params.port === 'group-chat') {
+      if (!GROUP_CHAT_OPERATIONS.has(params.operation)) return deny('METHOD_NOT_FOUND')
+      return deny('BACKEND_UNAVAILABLE', 'dev-backend', 'there are no group chats in dev-backend; Navide serves this port')
+    }
+    if (params.port === 'agent-confirm') {
+      if (params.operation !== 'request' && params.operation !== 'status') return deny('METHOD_NOT_FOUND')
+      try {
+        const value = agentConfirm(params.operation, params.arguments)
+        record({ source, address, outcome: 'allowed' })
+        return { value }
+      } catch (error) {
+        if (!(error instanceof DevBridgeError)) throw error
+        record({ source, address, outcome: 'error', denied_reason: error.code })
+        return { error: { code: error.code, ...(error.message !== error.code ? { message: error.message } : {}) } }
+      }
     }
     if (params.port === 'filesystem' && FS_WRITE.has(params.operation) && !allowWrites) {
       return deny('CAPABILITY_DENIED', 'write-not-granted', 'run dev-backend with --allow-writes to let the backend change the workspace')

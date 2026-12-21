@@ -64,7 +64,7 @@ export interface AiCliDispatchOutcome {
 
 /** Thrown by the Host adapter; the broker answers with `code`. */
 export class AiCliDispatchError extends Error {
-  constructor(readonly code: 'USER_CANCELLED' | 'CAPABILITY_DENIED', message: string) {
+  constructor(readonly code: 'USER_CANCELLED' | 'CAPABILITY_DENIED' | 'NOT_FOUND', message: string) {
     super(message)
   }
 }
@@ -79,11 +79,17 @@ export function validateAiCliDispatchRequest(value: unknown): value is Record<st
   )) return false
   return typeof record.agentKey === 'string' && record.agentKey.length > 0 &&
     record.agentKey.length <= MAX_AGENT_KEY && Object.hasOwn(AI_CLI_PROFILES, record.agentKey) &&
-    typeof record.prompt === 'string' && record.prompt.trim().length > 0 &&
-    record.prompt.length <= AI_CLI_DISPATCH_MAX_PROMPT && !PROMPT_CONTROL.test(record.prompt) &&
-    !BLANK_RUN.test(record.prompt) && !OTHER_SPACE.test(record.prompt) && !INVISIBLE.test(record.prompt) && !BLANK_GLYPH.test(record.prompt) &&
-    !COMMAND_PREFIX.test(record.prompt.trimStart()) && !hasWideGap(record.prompt) &&
-    record.prompt.split('\n').length <= AI_CLI_DISPATCH_MAX_LINES
+    isAiCliPromptText(record.prompt)
+}
+
+/** The text rules of a dispatch prompt, shared with aiCli.openAgents tasks:
+ *  a message (never a command) with nothing hidden in it. */
+export function isAiCliPromptText(prompt: unknown): prompt is string {
+  return typeof prompt === 'string' && prompt.trim().length > 0 &&
+    prompt.length <= AI_CLI_DISPATCH_MAX_PROMPT && !PROMPT_CONTROL.test(prompt) &&
+    !BLANK_RUN.test(prompt) && !OTHER_SPACE.test(prompt) && !INVISIBLE.test(prompt) && !BLANK_GLYPH.test(prompt) &&
+    !COMMAND_PREFIX.test(prompt.trimStart()) && !hasWideGap(prompt) &&
+    prompt.split('\n').length <= AI_CLI_DISPATCH_MAX_LINES
 }
 
 interface DispatchDialogStrings {

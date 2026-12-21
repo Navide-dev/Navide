@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { CLI_AGENT_SPECS } from '@navide/plugin-shell'
 import CliAccountsPane from '../CliAccountsPane.vue'
+import { expiringLogins } from '../../lib/identityNotices'
 import { i18n } from '@navide/plugin-ui/foundation'
 import {
   cliAccountDirActionsKey,
@@ -71,6 +72,8 @@ interface ApiOptions {
   scopes?: Record<string, string[]>
   /** Agents whose capability says loginIsolation === 'global'. */
   globalLogin?: string[]
+  /** Agents whose built-in Default the backend signs in in its own slot. */
+  defaultIsolated?: string[]
   /** Claude accounts signed in inside their own config dir. */
   accountDirs?: CliProfileAccountDirs
   /** agentKey -> the user's account order ("__default__" = Default). */
@@ -108,6 +111,7 @@ function makeApi(opts: ApiOptions = {}) {
     scopesFor: (agentKey: string) => opts.scopes?.[agentKey] ?? [],
     capabilityFor: () => undefined,
     loginIsGlobal: (agentKey: string) => opts.globalLogin?.includes(agentKey) ?? false,
+    defaultSignInIsolated: (agentKey: string) => opts.defaultIsolated?.includes(agentKey) ?? false,
     rename: vi.fn(async () => null),
     remove: vi.fn(async () => true),
     setDefault: vi.fn(async () => ({ ok: true as const })),
@@ -157,6 +161,7 @@ describe('CliAccountsPane', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
+    expiringLogins.clear()
     vi.clearAllMocks()
     usage.usageFor.mockReset()
     usage.accountUsageFor.mockReset()
@@ -210,6 +215,19 @@ describe('CliAccountsPane', () => {
     expect(claude.findAll('.cli-card')).toHaveLength(3) // Default + 2 profiles
     expect(buttonByText(claude, '+ New Account')).toBeDefined()
     expect(claude.find('.cli-unsupported').exists()).toBe(false)
+  })
+
+  it('says so when saved sign-ins are kept in a file, and only then', async () => {
+    const api = makeApi()
+    const w = mountPane(api)
+    expect(w.find('[data-testid="cli-plain-file-notice"]').exists()).toBe(false)
+
+    ;(api as unknown as { signInsInPlainFile: { value: boolean } }).signInsInPlainFile = ref(true)
+    const w2 = mount(CliAccountsPane, { props: { api, workspaceOpen: true }, global: { plugins: [i18n] } })
+    const notice = w2.find('[data-testid="cli-plain-file-notice"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('local files only')
+    w2.unmount()
   })
 
   it('shows the cards in the user\'s order and saves a drag as the new order', async () => {
@@ -311,7 +329,9 @@ describe('CliAccountsPane', () => {
       .findAll('.cli-card-id')
       .map((n) => n.text())
     // Row 0 is the built-in Default (no identity -> "Original login" label).
-    expect(names).toEqual(['Original login', 'me@example.com', 'Account 3', 'Not signed in'])
+    // A signed-out account keeps its saved name; "Not signed in" is the line below.
+    expect(names).toEqual(['Original login', 'me@example.com', 'Account 3', 'Account 4'])
+    expect(section(w, 0).findAll('.cli-card-meta').map((n) => n.text())).toContain('Not signed in')
   })
 
   // ── renaming a card ────────────────────────────────────────────────────────
@@ -464,6 +484,53 @@ describe('CliAccountsPane', () => {
     expect(cards[2].get('.cli-card-dup').text()).toContain('"Account 5" and Account 3')
     // Deleting stays the user's call — the existing Delete button, nothing new.
     expect(buttonByText(cards[1], 'Delete')).toBeDefined()
+  })
+
+  it('says when a sign-in ends and signs that account in again from its card', async () => {
+    expiringLogins.set('claude:p1', { days: 3 })
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 3'), profile('p2', 'claude', 'Account 5')],
+      identities: {
+        claude: {
+          __default__: { email: 'home@example.com', signedIn: true },
+          p1: { email: 'work@example.com', signedIn: true },
+          p2: { email: 'side@example.com', signedIn: true },
+        },
+      },
+    })
+    const w = mountPane(api)
+
+    const cards = section(w, 0).findAll('.cli-card')
+    expect(cards[0].find('[data-testid="account-login-expiry"]').exists()).toBe(false)
+    expect(cards[2].find('[data-testid="account-login-expiry"]').exists()).toBe(false)
+    const line = cards[1].get('[data-testid="account-login-expiry"]')
+    expect(line.text()).toContain('Sign-in ends in 3 days')
+    await line.findAll('button').find((b) => b.text() === 'Sign in again')!.trigger('click')
+    expect(w.emitted('login')).toEqual([['claude', 'p1']])
+
+    expiringLogins.delete('claude:p1')
+    await nextTick()
+    expect(cards[1].find('[data-testid="account-login-expiry"]').exists()).toBe(false)
+  })
+
+  it('signs the built-in Default in again the way its card always has', async () => {
+    expiringLogins.set('claude:__default__', { days: 2 })
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 3')],
+      identities: {
+        claude: {
+          __default__: { email: 'home@example.com', signedIn: true },
+          p1: { email: 'work@example.com', signedIn: true },
+        },
+      },
+    })
+    const w = mountPane(api)
+
+    const line = section(w, 0).findAll('.cli-card')[0].get('[data-testid="account-login-expiry"]')
+    expect(line.text()).toContain('Sign-in ends in 2 days')
+    await line.findAll('button').find((b) => b.text() === 'Sign in again')!.trigger('click')
+    await nextTick()
+    expect(w.emitted('login')).toEqual([['claude']])
   })
 
   it('shows no duplicate warning when every card holds its own account', () => {
@@ -652,7 +719,47 @@ describe('CliAccountsPane', () => {
     expect(w.emitted('login')).toEqual([['claude']])
   })
 
-  it('signIn on a non-active Default row still switches first, then logs in live', async () => {
+  it('signIn on a non-active Default row signs in in its own slot: no confirm, no switch', async () => {
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 2')],
+      defaults: { claude: 'p1' },
+      identities: { claude: { p1: { email: 'me@example.com', signedIn: true } } },
+      defaultIsolated: ['claude'],
+    })
+    const w = mountPane(api)
+
+    const defaultRow = section(w, 0).findAll('.cli-card')[0]
+    await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
+    await flushPromises()
+
+    // The active account (and its live login) is left alone.
+    expect(notify.confirm).not.toHaveBeenCalled()
+    expect(api.setDefault).not.toHaveBeenCalled()
+    expect(w.emitted('login')).toEqual([['claude', '__default__']])
+  })
+
+  it('Sign In on a signed-in (expired) non-active Default re-signs it in its own slot', async () => {
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 2')],
+      defaults: { claude: 'p1' },
+      identities: { claude: { __default__: { email: 'a@b.c', signedIn: true } } },
+      defaultIsolated: ['claude'],
+    })
+    usage.accountUsageFor.mockImplementation((_key, profileId) =>
+      profileId === null ? usageSnapshot({ status: 'expired' }) : undefined,
+    )
+    const w = mountPane(api)
+
+    const defaultRow = section(w, 0).findAll('.cli-card')[0]
+    await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
+    await flushPromises()
+
+    expect(notify.confirm).not.toHaveBeenCalled()
+    expect(api.setDefault).not.toHaveBeenCalled()
+    expect(w.emitted('login')).toEqual([['claude', '__default__']])
+  })
+
+  it('a Default the backend cannot isolate still switches first, after asking', async () => {
     const api = makeApi({
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
@@ -663,7 +770,6 @@ describe('CliAccountsPane', () => {
     await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
     await flushPromises()
 
-    // The Default is empty, so the switch clears the live login: asked first.
     expect(notify.confirm).toHaveBeenCalledTimes(1)
     const [body, opts] = notify.confirm.mock.calls[0] as [string, { title?: string; confirmText?: string }]
     expect(opts.title).toBe('Switch to the Original Login?')
@@ -673,7 +779,7 @@ describe('CliAccountsPane', () => {
     expect(w.emitted('login')).toEqual([['claude']])
   })
 
-  it('a declined confirm on the empty Default neither switches nor signs in', async () => {
+  it('a declined confirm on a Default the backend cannot isolate neither switches nor signs in', async () => {
     const api = makeApi({
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
@@ -689,25 +795,6 @@ describe('CliAccountsPane', () => {
     expect((notify.confirm.mock.calls[0] as [string])[0]).toContain('(me@example.com)')
     expect(api.setDefault).not.toHaveBeenCalled()
     expect(w.emitted('login')).toBeUndefined()
-  })
-
-  it('Sign In on a signed-in (expired) Default switches without the empty-slot confirm', async () => {
-    const api = makeApi({
-      profiles: [profile('p1', 'claude', 'Account 2')],
-      defaults: { claude: 'p1' },
-      identities: { claude: { __default__: { email: 'a@b.c', signedIn: true } } },
-    })
-    usage.accountUsageFor.mockImplementation((_key, profileId) =>
-      profileId === null ? usageSnapshot({ status: 'expired' }) : undefined,
-    )
-    const w = mountPane(api)
-
-    const defaultRow = section(w, 0).findAll('.cli-card')[0]
-    await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
-    await flushPromises()
-
-    expect(notify.confirm).not.toHaveBeenCalled()
-    expect(api.setDefault).toHaveBeenCalledWith('claude', null)
   })
 
   // ── the built-in Default card ──────────────────────────────────────────────

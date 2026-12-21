@@ -13,7 +13,7 @@ import { MCP_CATALOG, isMcpInstalled, type McpCatalogEntry } from '../data/mcpCa
 import { AVAILABLE_UI_LOCALES, isBetaUiLocale, useNotify, useTheme, vTruncate } from '@navide/plugin-ui/foundation'
 import { useSettings } from '../composables/useSettings'
 import { usePairingState } from '../composables/usePairingState'
-import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import { isMacPlatform, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import {
   chooseLaunchCommand,
   cliPermissionKey,
@@ -45,11 +45,22 @@ import {
   type RestoreScope,
 } from '../lib/resumeBehavior'
 import {
+  RESUME_MENU_AUTO_SETTING_KEY,
+  normalizeResumeMenuAuto,
+  type ResumeMenuAuto,
+} from '../lib/resumeMenuAuto'
+import {
   RESUME_CONCURRENCY_SETTING_KEY,
   DEFAULT_RESUME_CONCURRENCY,
   MIN_RESUME_CONCURRENCY,
   MAX_RESUME_CONCURRENCY,
   clampResumeConcurrency,
+  chatFontSize,
+  paneText,
+  setChatFontSize,
+  setPaneText,
+  setTerminalFontSize,
+  terminalFontSize,
 } from '@navide/terminal'
 import {
   DEFAULT_EDITOR_SETTING_KEY,
@@ -114,6 +125,7 @@ import { platformId } from '../../../shared/osplat'
 import { useUpdater } from '../composables/useUpdater'
 import { updateStages } from '../lib/updaterStages'
 import InstallVersionSection from './settings/InstallVersionSection.vue'
+import PrivacyNetworkPane from './settings/PrivacyNetworkPane.vue'
 import type { UpdateChannel } from '../../../shared/updater'
 import {
   CHECK_FAILURE_THRESHOLD_RANGE,
@@ -171,6 +183,7 @@ import AppLockPane from './settings/AppLockPane.vue'
 import WebhooksPane from './settings/WebhooksPane.vue'
 import TaskRoutingTable from './settings/TaskRoutingTable.vue'
 import LocalAccountsPane, { type LocalAccountsTarget } from './settings/LocalAccountsPane.vue'
+import WebCredentialsPane from './settings/WebCredentialsPane.vue'
 import NavideCloudMark from './NavideCloudMark.vue'
 import SettingsNavItem from './settings/SettingsNavItem.vue'
 import SettingsNavSubItem from './settings/SettingsNavSubItem.vue'
@@ -187,6 +200,7 @@ import SchedulerRunsSection from './settings/SchedulerRunsSection.vue'
 import MessageLogRetentionSection from './settings/MessageLogRetentionSection.vue'
 import PipelineLimitsSection from './settings/PipelineLimitsSection.vue'
 import VoiceSettingsSection from './settings/VoiceSettingsSection.vue'
+import PaneTextSettings from './settings/PaneTextSettings.vue'
 import { formatBytes } from '../lib/formatBytes'
 import { UI_SCALE_STEPS, formatUiScale, getUiScale, setUiScale } from '../lib/uiScale'
 import {
@@ -287,7 +301,7 @@ const reclaimNowSize = computed(() => formatBytes(props.reclaimableNowBytes ?? 0
 /** Active high-risk credential findings, shown as the nav badge. */
 const credentialsHighCount = ref(0)
 
-type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
+type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'privacy' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
 
 /** Topics inside the Help tab — read-only reference material, no settings. */
 type HelpTopic =
@@ -1231,6 +1245,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'language locale 語言 繁體中文 english 日本語 japanese en-us zh-tw ja-jp 简体中文 한국어 español français deutsch português русский tiếng việt zh-cn ko-kr es-es fr-fr de-de pt-br ru-ru vi-vn',
   },
   {
+    id: 'appearance-pane-text',
+    tab: 'appearance',
+    section: 'appearance-pane-text',
+    title: t('settings.search.item.appearance-pane-text.title'),
+    group: t('settings.nav.appearance'),
+    summary: t('settings.search.item.appearance-pane-text.summary'),
+    keywords: 'pane text font size family color background conversation rich view code terminal monospace zoom 分格 文字 字型 字體 大小 顏色 背景 對話 美化 程式碼 終端 等寬',
+  },
+  {
     id: 'appearance-ui-scale',
     tab: 'appearance',
     section: 'appearance-ui-scale',
@@ -1283,6 +1306,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     group: t('settings.nav.group.accountsAgents'),
     summary: t('settings.search.item.local-accounts.summary'),
     keywords: 'local accounts credentials keychain secrets tokens bot git cli webhook plugin 本機 帳號 憑證 鑰匙圈 金鑰 不上雲',
+  },
+  {
+    id: 'web-credentials',
+    tab: 'webCredentials',
+    section: 'webCredentials',
+    title: t('settings.search.item.web-credentials.title'),
+    group: t('settings.nav.group.accountsAgents'),
+    summary: t('settings.search.item.web-credentials.summary'),
+    keywords: 'saved sign-ins passwords logins websites browser keychain delete 已存 帳密 密碼 登入 網站 瀏覽器 鑰匙圈 刪除',
   },
   {
     id: 'app-lock',
@@ -1594,6 +1626,7 @@ const SETTINGS_TAB_NAV: Partial<Record<Tab, { group: string; label: string }>> =
   appLock: { group: 'settings.nav.group.general', label: 'settings.nav.appLock' },
   accounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.accounts' },
   localAccounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.localAccounts' },
+  webCredentials: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.webCredentials' },
   cliAgents: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.cliAgents' },
   agents: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.agents' },
   analyzer: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.analyzer' },
@@ -1611,6 +1644,7 @@ const SETTINGS_TAB_NAV: Partial<Record<Tab, { group: string; label: string }>> =
   marketplace: { group: 'settings.nav.group.navidePlugins', label: 'settings.nav.marketplace' },
   keybindings: { group: 'settings.nav.group.system', label: 'settings.nav.keybindings' },
   updates: { group: 'settings.nav.group.system', label: 'settings.nav.updates' },
+  privacy: { group: 'settings.nav.group.system', label: 'settings.nav.privacy' },
   help: { group: 'settings.nav.group.system', label: 'settings.nav.help' },
 }
 function settingsTabLabel(tab: Tab): string {
@@ -1974,6 +2008,14 @@ function onResumeBehaviorChange(value: string): void {
   resumeBehaviorModel.value = normalizeResumeBehavior(value)
   settingsSet(RESUME_BEHAVIOR_SETTING_KEY, resumeBehaviorModel.value)
 }
+
+const resumeMenuAutoModel = ref<ResumeMenuAuto>(
+  normalizeResumeMenuAuto(settingsGet(RESUME_MENU_AUTO_SETTING_KEY, 'ask'))
+)
+function onResumeMenuAutoChange(value: string): void {
+  resumeMenuAutoModel.value = normalizeResumeMenuAuto(value)
+  settingsSet(RESUME_MENU_AUTO_SETTING_KEY, resumeMenuAutoModel.value)
+}
 const restoreScopeModel = ref<RestoreScope>(
   normalizeRestoreScope(settingsGet(RESTORE_SCOPE_SETTING_KEY, 'single'))
 )
@@ -2104,6 +2146,7 @@ function onCustomEditorPresetChange(select: HTMLSelectElement): void {
 const {
   state: updateState,
   settings: updSettings,
+  settingsRead: updSettingsRead,
   isBusy: updIsBusy,
   checkForUpdates,
   startDownload,
@@ -2173,6 +2216,8 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   // which is why the cards say so themselves rather than showing a path.
   'cross-device': { scope: 'accountServer', storage: 'safeStorage' },
   updates: { scope: 'user', storage: 'mainProcess' },
+  // The two opt-in switches are the backend's; the trust refresh switch is main's.
+  privacy: { scope: 'user', storage: 'mainProcess' },
   appearance: { scope: 'user', storage: 'localStorage' },
   language: { scope: 'user', storage: 'localStorage' },
   // The user's own names and colours for the pane status badges.
@@ -2191,6 +2236,7 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   // A read-only summary of the pages that keep local credentials; every
   // secret stays in the Keychain or an encrypted / owner-only file here.
   localAccounts: { scope: 'user', storage: 'safeStorage' },
+  webCredentials: { scope: 'user', storage: 'safeStorage' },
   extensions: { scope: 'user', storage: 'mainProcess' },
   // Browsing the registry reads nothing of the user's, so this page has no
   // scope badge; the entry exists because the map covers every nav page.
@@ -2280,6 +2326,11 @@ async function exportSettingsBundle(): Promise<void> {
         language: currentLanguage.value,
         health_check_timeout_sec: healthCheckTimeoutSec.value,
         auto_restore_windows: autoRestoreWindows.value,
+        pane_text: {
+          chatFontSize: chatFontSize.value,
+          codeFontSize: terminalFontSize.value,
+          ...Object.fromEntries(Object.entries(paneText).map(([key, value]) => [key, value.value])),
+        },
       },
     }
     const result = await window.agentTeam.saveJson({
@@ -2319,6 +2370,15 @@ async function importSettingsBundle(): Promise<void> {
       if (typeof appearance.auto_restore_windows === 'boolean') {
         autoRestoreWindows.value = appearance.auto_restore_windows
         await onAutoRestoreChange()
+      }
+      const paneTextBundle = appearance.pane_text as Record<string, unknown> | undefined
+      if (paneTextBundle && typeof paneTextBundle === 'object') {
+        if (typeof paneTextBundle.chatFontSize === 'number') setChatFontSize(paneTextBundle.chatFontSize)
+        if (typeof paneTextBundle.codeFontSize === 'number') setTerminalFontSize(paneTextBundle.codeFontSize)
+        for (const key of Object.keys(paneText) as (keyof typeof paneText)[]) {
+          const value = paneTextBundle[key]
+          if (typeof value === 'string') setPaneText(key, value)
+        }
       }
     }
     if (resp.payload?.paths) settingsPaths.value = resp.payload.paths
@@ -3322,6 +3382,11 @@ watch(activeTab, (tab) => {
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3" width="11.6" height="7.6" rx="1.4"/><path d="M5.6 13.2h4.8M8 10.6v2.6"/><circle cx="6.6" cy="6.8" r="1.3"/><path d="M7.8 6.8h2.8M9.8 6.8v1"/></svg>
                 </template>
               </SettingsNavItem>
+              <SettingsNavItem :label="$t('settings.nav.webCredentials')" :active="activeTab === 'webCredentials'" data-testid="settings-nav-web-credentials" @select="activeTab = 'webCredentials'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.4" cy="10.6" r="2.6"/><path d="M7.3 8.7 13.2 2.8M11.2 4.8l1.6 1.6M9.6 6.4l1.2 1.2"/></svg>
+                </template>
+              </SettingsNavItem>
               <SettingsNavItem :label="$t('settings.nav.cliAgents')" :active="activeTab === 'cliAgents'" @select="activeTab = 'cliAgents'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.3" y="5" width="9.4" height="7" rx="1.6"/><path d="M8 2.3V5"/><circle cx="8" cy="2.1" r="0.6"/><path d="M6 8.3v0.01M10 8.3v0.01"/></svg>
@@ -3436,6 +3501,11 @@ watch(activeTab, (tab) => {
               <SettingsNavItem :label="$t('settings.nav.updates')" :active="activeTab === 'updates'" @select="activeTab = 'updates'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.3V2.8M8 2.8 5.3 5.5M8 2.8l2.7 2.7"/><path d="M3.3 10.5v1.6a1.2 1.2 0 0 0 1.2 1.2h7a1.2 1.2 0 0 0 1.2-1.2v-1.6"/></svg>
+                </template>
+              </SettingsNavItem>
+              <SettingsNavItem :label="$t('settings.nav.privacy')" :active="activeTab === 'privacy'" @select="activeTab = 'privacy'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 2.9 3.6v4.1c0 3.1 2.2 5.4 5.1 6.5 2.9-1.1 5.1-3.4 5.1-6.5V3.6L8 1.8Z"/></svg>
                 </template>
               </SettingsNavItem>
               <SettingsNavItem :label="$t('settings.nav.help')" :active="activeTab === 'help'" @select="activeTab = 'help'">
@@ -4433,6 +4503,20 @@ watch(activeTab, (tab) => {
               </SettingRow>
 
               <SettingRow
+                data-settings-section="general-resume-menu-auto"
+                :title="$t('settings.appearance.resume-menu-auto')"
+                :description="$t('settings.appearance.resume-menu-auto-hint')"
+              >
+                <template #control>
+                  <select :value="resumeMenuAutoModel" @change="onResumeMenuAutoChange(($event.target as HTMLSelectElement).value)">
+                    <option value="ask">{{ $t('settings.appearance.resume-menu-auto-ask') }}</option>
+                    <option value="summary">{{ $t('settings.appearance.resume-menu-auto-summary') }}</option>
+                    <option value="full">{{ $t('settings.appearance.resume-menu-auto-full') }}</option>
+                  </select>
+                </template>
+              </SettingRow>
+
+              <SettingRow
                 v-if="resumeBehaviorModel === 'always'"
                 data-settings-section="general-restore-scope"
                 :title="$t('settings.appearance.restore-scope')"
@@ -5248,6 +5332,19 @@ watch(activeTab, (tab) => {
           <InstallVersionSection v-if="activeTab === 'updates'" />
         </div>
 
+        <!-- ══ PRIVACY & NETWORK TAB ══ -->
+        <div v-if="activeTab === 'privacy'" class="s-body privacy-body" data-settings-section="privacy">
+          <h1 class="s-page-title">{{ $t('settings.nav.privacy') }}</h1>
+          <p class="s-page-intro">{{ $t('settings.privacy.intro') }}</p>
+          <PrivacyNetworkPane
+            :backend="props.backend"
+            :auto-check="updSettings.autoCheck"
+            :auto-check-read="updSettingsRead"
+            @update:auto-check="(v) => updUpdateSettings({ autoCheck: v })"
+            @open-cloud="activeTab = 'cross-device'"
+          />
+        </div>
+
         <!-- ══ APPEARANCE TAB ══ -->
         <div v-show="activeTab === 'appearance'" class="s-body appearance-body">
           <h1 class="s-page-title">{{ $t('settings.nav.appearance') }}</h1>
@@ -5317,12 +5414,14 @@ watch(activeTab, (tab) => {
             </div>
           </SettingsSection>
 
+          <PaneTextSettings />
+
           <SettingsSection :label="$t('settings.section.other')">
             <SettingsCard>
               <SettingRow
                 data-settings-section="appearance-ui-scale"
                 :title="$t('settings.appearance.ui-scale')"
-                :description="$t('settings.appearance.ui-scale-hint')"
+                :description="$t('settings.appearance.ui-scale-hint', { keys: isMacPlatform() ? '⌘= / ⌘-' : 'Ctrl+= / Ctrl+-' })"
               >
                 <template #control>
                   <select :value="uiScaleModel" @change="onUiScaleChange(($event.target as HTMLSelectElement).value)">
@@ -5413,6 +5512,10 @@ watch(activeTab, (tab) => {
           <h1 class="s-page-title">{{ $t('settings.nav.localAccounts') }}</h1>
           <LocalAccountsPane v-if="activeTab === 'localAccounts'" :backend="props.backend" @open="openLocalAccountsTarget" />
         </div>
+        <div v-show="activeTab === 'webCredentials'" class="s-body web-credentials-body" data-settings-section="webCredentials">
+          <h1 class="s-page-title">{{ $t('settings.nav.webCredentials') }}</h1>
+          <WebCredentialsPane v-if="activeTab === 'webCredentials'" />
+        </div>
 
         <!-- ── KEYBOARD SHORTCUTS TAB ────────────────────────────────────── -->
         <!-- ── HELP TAB (read-only reference: messaging + shortcuts) ─────── -->
@@ -5500,6 +5603,7 @@ watch(activeTab, (tab) => {
               :page="pluginsPage === 'developer' ? 'developer' : 'plugins'"
               @open-disclosure-overview="openDisclosureOverview"
               @open-marketplace="activeTab = 'marketplace'"
+              @open-guard="activeTab = 'security'"
               @developer-on="(switches) => (developerSwitchesOn = switches)"
             />
             <!-- Plan B D5, D-f: records only, it changes nothing a Navide plugin may do. -->
@@ -5590,7 +5694,7 @@ watch(activeTab, (tab) => {
         </div>
         <div v-show="activeTab === 'webhooks'" class="s-body webhooks-body" data-settings-section="webhooks">
           <h1 class="s-page-title">{{ $t('webhooks.nav') }}</h1>
-          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" />
+          <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" @open-guard="activeTab = 'security'" />
         </div>
 
         <!-- ── VOICE TAB ─────────────────────────────────────────────────── -->
@@ -6370,6 +6474,7 @@ watch(activeTab, (tab) => {
 }
 .cli-agents-body { position: relative; }
 .updates-body { overflow-y: auto; padding: 18px 22px; }
+.privacy-body { overflow-y: auto; padding: 18px 22px; }
 /* Accounts tab stacks two tall blocks (git + CLI accounts); scroll the tab so
    neither squeezes the other to zero height inside the overflow-hidden s-body. */
 .accounts-body { display: block; overflow-y: auto; }
@@ -6396,6 +6501,7 @@ watch(activeTab, (tab) => {
 .status-badges-body { overflow-y: auto; padding: 18px 22px; }
 .app-lock-body { overflow-y: auto; padding: 18px 22px; }
 .local-accounts-body { overflow-y: auto; padding: 18px 22px; }
+.web-credentials-body { overflow-y: auto; padding: 18px 22px; }
 /* Same as the other padded tabs: without a modifier the bare .s-body is
    overflow:hidden with no gutter, which clips the shortcut list instead of
    scrolling it. */

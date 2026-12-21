@@ -70,14 +70,18 @@ describe('TerminalPane – Switch CLI chip', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows for a pane that can switch, right after the usage badge', () => {
+  // The account's own marks (API key, 📌) sit right beside the usage badge;
+  // the chip follows them.
+  it('shows for a pane that can switch, after the usage badge and its API key mark', () => {
     wrapper = mountPane({ switchCli: vi.fn() })
     const chip = wrapper.find('[data-testid="pane-switch-cli"]')
     expect(chip.exists()).toBe(true)
     expect(chip.text()).toContain('paneCliSwitch.button')
     const order = wrapper.findAll('.header-main > *').map((e) => e.element)
     const badge = wrapper.find('usage-badge-stub').element
-    expect(order.indexOf(chip.element)).toBe(order.indexOf(badge) + 1)
+    const apiKey = wrapper.find('api-key-pane-chip-stub').element
+    expect(order.indexOf(apiKey)).toBe(order.indexOf(badge) + 1)
+    expect(order.indexOf(chip.element)).toBe(order.indexOf(apiKey) + 1)
   })
 
   it('still shows when there is no usage reading (the badge renders nothing)', () => {

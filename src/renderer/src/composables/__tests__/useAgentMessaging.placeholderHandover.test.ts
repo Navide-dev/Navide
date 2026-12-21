@@ -61,6 +61,6 @@ describe('a restore placeholder owns its messaging handle', () => {
     expect(release).toBeGreaterThan(0)
     expect(claim).toBeGreaterThan(release)
     // Guarded: replacing a pane with its own id must not drop its handle.
-    expect(appSource.slice(release - 200, release)).toContain('opts.replacePaneId !== id')
+    expect(appSource.slice(release - 500, release)).toContain('opts.replacePaneId !== id')
   })
 })

@@ -3,6 +3,17 @@ import { OUTPUT_CLIP_LINES, SUMMARY_MAX_CHARS, clipOutput, firstLine, groupSteps
 import type { RichStep } from '../richTurns'
 
 describe('groupSteps', () => {
+  it('keeps a thinking step as an item of its own, never folded into a tool card', () => {
+    const items = groupSteps([
+      { kind: 'tool_call', id: 'a', name: 'Bash', input: '{}' },
+      { kind: 'thinking', text: 'wait for it' },
+      { kind: 'tool_result', id: 'a', output: 'ok' },
+    ])
+    expect(items.map((i) => i.kind)).toEqual(['tool', 'thinking'])
+    expect(items[0]).toMatchObject({ result: { output: 'ok' } })
+    expect(items[1]).toMatchObject({ kind: 'thinking', at: 1, step: { text: 'wait for it' } })
+  })
+
   it('folds each result into the card of the call it answers, in order', () => {
     const steps: RichStep[] = [
       { kind: 'image', label: '[Image #1]' },

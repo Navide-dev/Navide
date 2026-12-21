@@ -78,9 +78,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} 正在執行中，沒有中斷它。",
         "busy_awaiting": "它在等確認，可以先用 /pending 回答。",
         "wait_button": "⏳ 閒置後切換",
-        "queued": "⏳ 等 {pane} 閒置後切到 {model}（最多等 {minutes} 分鐘）。",
+        "queued": "⏳ 這一輪結束後把 {pane} 切到 {model}。要取消請傳 {cmd} cancel。",
         "replaced": "先前排隊要把 {pane} 切到 {model} 的請求，已由新的取代。",
-        "timeout": "⌛ 等了 {minutes} 分鐘 {pane} 仍未閒置，沒有切到 {model}。",
+        "unqueue_button": "✖ 取消排隊",
+        "unqueued": "已取消，{pane} 維持目前的模型。",
+        "unqueued_elsewhere": "{pane} 排隊要切到 {model} 的請求，已在電腦上取消。",
+        "cleared_gone": "{pane} 已關閉或重建，排隊要切到 {model} 的請求已取消。",
+        "cleared_cli-changed": "{pane} 換了 CLI，排隊要切到 {model} 的請求已取消。",
+        "cleared_ended": "{pane} 已結束，排隊要切到 {model} 的請求已取消。",
+        "nothing_queued": "沒有排隊中的模型切換。",
         "list_hint": "回覆 {cmd} <編號> <模型> 切換，例如：{cmd} 1 sonnet",
         "restart_note": "換模型會重新啟動分格，對話會接著進行。",
     },
@@ -110,9 +116,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} is working; it was not interrupted.",
         "busy_awaiting": "It is waiting for a confirmation; answer it with /pending first.",
         "wait_button": "⏳ Switch when idle",
-        "queued": "⏳ {pane} switches to {model} once idle (waiting up to {minutes} minutes).",
+        "queued": "⏳ {pane} switches to {model} when this turn ends. To cancel, send {cmd} cancel.",
         "replaced": "The queued switch of {pane} to {model} was replaced by a newer one.",
-        "timeout": "⌛ {pane} was still busy after {minutes} minutes; it was not switched to {model}.",
+        "unqueue_button": "✖ Cancel switch",
+        "unqueued": "Cancelled; {pane} stays on its current model.",
+        "unqueued_elsewhere": "The queued switch of {pane} to {model} was cancelled on the computer.",
+        "cleared_gone": "{pane} was closed or rebuilt; its queued switch to {model} was cancelled.",
+        "cleared_cli-changed": "{pane} changed CLI; its queued switch to {model} was cancelled.",
+        "cleared_ended": "{pane} stopped; its queued switch to {model} was cancelled.",
+        "nothing_queued": "No model switch is queued.",
         "list_hint": "Reply {cmd} <number> <model> to switch, e.g. {cmd} 1 sonnet",
         "restart_note": "Changing the model restarts the pane; the conversation continues.",
     },
@@ -142,9 +154,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} は実行中です。中断はしていません。",
         "busy_awaiting": "確認待ちです。先に /pending で回答できます。",
         "wait_button": "⏳ 待機後に切替",
-        "queued": "⏳ {pane} が待機状態になったら {model} に切り替えます（最大 {minutes} 分）。",
+        "queued": "⏳ このターンが終わったら {pane} を {model} に切り替えます。取り消すには {cmd} cancel を送ってください。",
         "replaced": "{pane} を {model} に切り替える予約は、新しい予約に置き換えられました。",
-        "timeout": "⌛ {minutes} 分待っても {pane} は待機状態にならず、{model} には切り替えていません。",
+        "unqueue_button": "✖ 予約を取り消す",
+        "unqueued": "取り消しました。{pane} は今のモデルのままです。",
+        "unqueued_elsewhere": "{pane} を {model} に切り替える予約は、コンピューターで取り消されました。",
+        "cleared_gone": "{pane} が閉じられたか作り直されたため、{model} への切り替え予約を取り消しました。",
+        "cleared_cli-changed": "{pane} の CLI が変わったため、{model} への切り替え予約を取り消しました。",
+        "cleared_ended": "{pane} が終了したため、{model} への切り替え予約を取り消しました。",
+        "nothing_queued": "予約中のモデル切り替えはありません。",
         "list_hint": "{cmd} <番号> <モデル> で切り替え。例：{cmd} 1 sonnet",
         "restart_note": "モデルを変えるとペインが再起動します。会話はそのまま続きます。",
     },
@@ -174,9 +192,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} 正在执行中，没有中断它。",
         "busy_awaiting": "它在等确认，可以先用 /pending 回答。",
         "wait_button": "⏳ 闲置后切换",
-        "queued": "⏳ 等 {pane} 闲置后切到 {model}（最多等 {minutes} 分钟）。",
+        "queued": "⏳ 这一轮结束后把 {pane} 切到 {model}。要取消请发送 {cmd} cancel。",
         "replaced": "先前排队要把 {pane} 切到 {model} 的请求，已由新的取代。",
-        "timeout": "⌛ 等了 {minutes} 分钟 {pane} 仍未闲置，没有切到 {model}。",
+        "unqueue_button": "✖ 取消排队",
+        "unqueued": "已取消，{pane} 保持当前的模型。",
+        "unqueued_elsewhere": "{pane} 排队要切到 {model} 的请求，已在电脑上取消。",
+        "cleared_gone": "{pane} 已关闭或重建，排队要切到 {model} 的请求已取消。",
+        "cleared_cli-changed": "{pane} 换了 CLI，排队要切到 {model} 的请求已取消。",
+        "cleared_ended": "{pane} 已结束，排队要切到 {model} 的请求已取消。",
+        "nothing_queued": "没有排队中的模型切换。",
         "list_hint": "回复 {cmd} <编号> <模型> 切换，例如：{cmd} 1 sonnet",
         "restart_note": "更换模型会重新启动分格，对话会接着进行。",
     },
@@ -206,9 +230,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane}이(가) 작업 중이에요. 중단하지 않았어요.",
         "busy_awaiting": "확인을 기다리는 중이에요. 먼저 /pending으로 답할 수 있어요.",
         "wait_button": "⏳ 유휴 시 전환",
-        "queued": "⏳ {pane}이(가) 유휴 상태가 되면 {model}(으)로 전환해요(최대 {minutes}분).",
+        "queued": "⏳ 이번 턴이 끝나면 {pane}을(를) {model}(으)로 전환해요. 취소하려면 {cmd} cancel을 보내세요.",
         "replaced": "{pane}을(를) {model}(으)로 바꾸려던 대기 요청은 새 요청으로 대체됐어요.",
-        "timeout": "⌛ {minutes}분을 기다려도 {pane}이(가) 유휴 상태가 아니어서 {model}(으)로 전환하지 않았어요.",
+        "unqueue_button": "✖ 대기 취소",
+        "unqueued": "취소했어요. {pane}은(는) 지금 모델을 유지해요.",
+        "unqueued_elsewhere": "{pane}을(를) {model}(으)로 바꾸려던 대기 요청이 컴퓨터에서 취소됐어요.",
+        "cleared_gone": "{pane}이(가) 닫히거나 다시 만들어져 {model}(으)로의 대기 전환을 취소했어요.",
+        "cleared_cli-changed": "{pane}의 CLI가 바뀌어 {model}(으)로의 대기 전환을 취소했어요.",
+        "cleared_ended": "{pane}이(가) 종료되어 {model}(으)로의 대기 전환을 취소했어요.",
+        "nothing_queued": "대기 중인 모델 전환이 없어요.",
         "list_hint": "{cmd} <번호> <모델>로 답하면 전환돼요. 예: {cmd} 1 sonnet",
         "restart_note": "모델을 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
     },
@@ -238,9 +268,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} está trabajando; no se interrumpió.",
         "busy_awaiting": "Espera una confirmación; respóndela primero con /pending.",
         "wait_button": "⏳ Cambiar al quedar libre",
-        "queued": "⏳ {pane} cambiará a {model} cuando quede libre (espera hasta {minutes} minutos).",
+        "queued": "⏳ {pane} cambiará a {model} cuando termine este turno. Para cancelar, envía {cmd} cancel.",
         "replaced": "El cambio en cola de {pane} a {model} se sustituyó por uno más reciente.",
-        "timeout": "⌛ {pane} seguía ocupado tras {minutes} minutos; no se cambió a {model}.",
+        "unqueue_button": "✖ Cancelar cambio",
+        "unqueued": "Cancelado; {pane} sigue con su modelo actual.",
+        "unqueued_elsewhere": "El cambio en cola de {pane} a {model} se canceló en el ordenador.",
+        "cleared_gone": "{pane} se cerró o se reconstruyó; se canceló su cambio en cola a {model}.",
+        "cleared_cli-changed": "{pane} cambió de CLI; se canceló su cambio en cola a {model}.",
+        "cleared_ended": "{pane} se detuvo; se canceló su cambio en cola a {model}.",
+        "nothing_queued": "No hay ningún cambio de modelo en cola.",
         "list_hint": "Responde {cmd} <número> <modelo> para cambiar, p. ej. {cmd} 1 sonnet",
         "restart_note": "Cambiar el modelo reinicia el panel; la conversación continúa.",
     },
@@ -270,9 +306,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} travaille ; il n’a pas été interrompu.",
         "busy_awaiting": "Il attend une confirmation ; répondez d’abord avec /pending.",
         "wait_button": "⏳ Changer une fois libre",
-        "queued": "⏳ {pane} passera à {model} une fois libre (attente de {minutes} minutes au plus).",
+        "queued": "⏳ {pane} passera à {model} à la fin de ce tour. Pour annuler, envoyez {cmd} cancel.",
         "replaced": "Le changement en attente de {pane} vers {model} a été remplacé par un plus récent.",
-        "timeout": "⌛ {pane} était encore occupé après {minutes} minutes ; il n’est pas passé à {model}.",
+        "unqueue_button": "✖ Annuler le changement",
+        "unqueued": "Annulé ; {pane} garde son modèle actuel.",
+        "unqueued_elsewhere": "Le changement en attente de {pane} vers {model} a été annulé sur l’ordinateur.",
+        "cleared_gone": "{pane} a été fermé ou reconstruit ; son changement en attente vers {model} est annulé.",
+        "cleared_cli-changed": "{pane} a changé de CLI ; son changement en attente vers {model} est annulé.",
+        "cleared_ended": "{pane} s’est arrêté ; son changement en attente vers {model} est annulé.",
+        "nothing_queued": "Aucun changement de modèle en attente.",
         "list_hint": "Répondez {cmd} <numéro> <modèle> pour changer, par ex. {cmd} 1 sonnet",
         "restart_note": "Changer de modèle redémarre le panneau ; la conversation continue.",
     },
@@ -302,9 +344,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} arbeitet gerade; es wurde nicht unterbrochen.",
         "busy_awaiting": "Es wartet auf eine Bestätigung; beantworte sie zuerst mit /pending.",
         "wait_button": "⏳ Wechseln, wenn frei",
-        "queued": "⏳ {pane} wechselt zu {model}, sobald es frei ist (höchstens {minutes} Minuten).",
+        "queued": "⏳ {pane} wechselt zu {model}, sobald diese Runde endet. Zum Abbrechen {cmd} cancel senden.",
         "replaced": "Der wartende Wechsel von {pane} zu {model} wurde durch einen neueren ersetzt.",
-        "timeout": "⌛ {pane} war nach {minutes} Minuten noch beschäftigt; es wurde nicht auf {model} umgestellt.",
+        "unqueue_button": "✖ Wechsel abbrechen",
+        "unqueued": "Abgebrochen; {pane} bleibt beim aktuellen Modell.",
+        "unqueued_elsewhere": "Der wartende Wechsel von {pane} zu {model} wurde am Computer abgebrochen.",
+        "cleared_gone": "{pane} wurde geschlossen oder neu aufgebaut; der wartende Wechsel zu {model} wurde abgebrochen.",
+        "cleared_cli-changed": "{pane} hat die CLI gewechselt; der wartende Wechsel zu {model} wurde abgebrochen.",
+        "cleared_ended": "{pane} wurde beendet; der wartende Wechsel zu {model} wurde abgebrochen.",
+        "nothing_queued": "Kein Modellwechsel wartet.",
         "list_hint": "Antworte {cmd} <Nummer> <Modell> zum Wechseln, z. B. {cmd} 1 sonnet",
         "restart_note": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
     },
@@ -334,9 +382,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} está trabalhando; não foi interrompido.",
         "busy_awaiting": "Ele espera uma confirmação; responda primeiro com /pending.",
         "wait_button": "⏳ Trocar quando livre",
-        "queued": "⏳ {pane} troca para {model} quando ficar livre (espera de até {minutes} minutos).",
+        "queued": "⏳ {pane} troca para {model} quando este turno terminar. Para cancelar, envie {cmd} cancel.",
         "replaced": "A troca na fila de {pane} para {model} foi substituída por uma mais nova.",
-        "timeout": "⌛ {pane} ainda estava ocupado após {minutes} minutos; não trocou para {model}.",
+        "unqueue_button": "✖ Cancelar troca",
+        "unqueued": "Cancelado; {pane} continua no modelo atual.",
+        "unqueued_elsewhere": "A troca na fila de {pane} para {model} foi cancelada no computador.",
+        "cleared_gone": "{pane} foi fechado ou reconstruído; a troca na fila para {model} foi cancelada.",
+        "cleared_cli-changed": "{pane} trocou de CLI; a troca na fila para {model} foi cancelada.",
+        "cleared_ended": "{pane} parou; a troca na fila para {model} foi cancelada.",
+        "nothing_queued": "Nenhuma troca de modelo na fila.",
         "list_hint": "Responda {cmd} <número> <modelo> para trocar, por ex. {cmd} 1 sonnet",
         "restart_note": "Mudar o modelo reinicia o painel; a conversa continua.",
     },
@@ -366,9 +420,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} работает; её не прерывали.",
         "busy_awaiting": "Она ждёт подтверждения; сначала ответьте через /pending.",
         "wait_button": "⏳ Сменить, когда свободна",
-        "queued": "⏳ {pane} переключится на {model}, когда освободится (ожидание до {minutes} минут).",
+        "queued": "⏳ {pane} переключится на {model}, когда закончится этот ход. Чтобы отменить, отправьте {cmd} cancel.",
         "replaced": "Ожидавшая смена {pane} на {model} заменена более новой.",
-        "timeout": "⌛ {pane} была занята и через {minutes} минут; на {model} не переключена.",
+        "unqueue_button": "✖ Отменить смену",
+        "unqueued": "Отменено; {pane} остаётся на текущей модели.",
+        "unqueued_elsewhere": "Ожидавшая смена {pane} на {model} отменена на компьютере.",
+        "cleared_gone": "{pane} закрыта или пересоздана; ожидавшая смена на {model} отменена.",
+        "cleared_cli-changed": "У {pane} сменился CLI; ожидавшая смена на {model} отменена.",
+        "cleared_ended": "{pane} остановлена; ожидавшая смена на {model} отменена.",
+        "nothing_queued": "Нет ожидающей смены модели.",
         "list_hint": "Ответьте {cmd} <номер> <модель>, например {cmd} 1 sonnet",
         "restart_note": "Смена модели перезапустит панель; разговор продолжится.",
     },
@@ -398,9 +458,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "busy": "⏳ {pane} đang làm việc; không bị ngắt.",
         "busy_awaiting": "Pane đang chờ xác nhận; hãy trả lời bằng /pending trước.",
         "wait_button": "⏳ Đổi khi rảnh",
-        "queued": "⏳ {pane} sẽ đổi sang {model} khi rảnh (chờ tối đa {minutes} phút).",
+        "queued": "⏳ {pane} sẽ đổi sang {model} khi lượt này kết thúc. Để hủy, gửi {cmd} cancel.",
         "replaced": "Yêu cầu đổi {pane} sang {model} đang chờ đã được thay bằng yêu cầu mới.",
-        "timeout": "⌛ Sau {minutes} phút {pane} vẫn bận; chưa đổi sang {model}.",
+        "unqueue_button": "✖ Hủy đổi",
+        "unqueued": "Đã hủy; {pane} giữ mô hình hiện tại.",
+        "unqueued_elsewhere": "Yêu cầu đổi {pane} sang {model} đang chờ đã bị hủy trên máy tính.",
+        "cleared_gone": "{pane} đã đóng hoặc được dựng lại; yêu cầu đổi sang {model} đang chờ đã bị hủy.",
+        "cleared_cli-changed": "{pane} đã đổi CLI; yêu cầu đổi sang {model} đang chờ đã bị hủy.",
+        "cleared_ended": "{pane} đã dừng; yêu cầu đổi sang {model} đang chờ đã bị hủy.",
+        "nothing_queued": "Không có yêu cầu đổi mô hình nào đang chờ.",
         "list_hint": "Trả lời {cmd} <số> <mô hình> để đổi, ví dụ {cmd} 1 sonnet",
         "restart_note": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
     },
@@ -488,16 +554,17 @@ def current_row(rows: tuple[tuple[str, str], ...], model: str, running: str) -> 
 
 
 def model_options(agent_key: str, current: str, known: list[str],
-                  running: str = "") -> tuple[tuple[str, str], ...]:
+                  running: str = "", offered: list[str] | tuple[str, ...] = ()) -> tuple[tuple[str, str], ...]:
     """What the model step offers: claude's picker families, each named with the version
     the pane answered on or this workspace used, else its current one; for any other CLI, the
     models this workspace's panes of the same CLI were opened or switched on (no
-    maintained per-vendor list — it would go stale). The current one is kept first."""
+    maintained per-vendor list — it would go stale), then the ones the CLI itself lists
+    (`offered`, VendorSpec.list_models). The current one is kept first."""
     if agent_key == "claude":
         hints = [running, current, *known]
         return tuple((m, model_label(agent_key, m, hints)) for m, _, _ in CLAUDE_MODELS)
     seen: list[str] = []
-    for m in [current, *known]:
+    for m in [current, *known, *offered]:
         m = (m or "").strip()
         if m and m not in seen:
             seen.append(m)
@@ -513,7 +580,7 @@ class Menu:
     root_pane_id: str
     panes: list[PaneRow]
     created: float
-    step: str = "pane"  # pane | model | effort | busy | restart
+    step: str = "pane"  # pane | model | effort | busy | restart | queued
     pane_id: str = ""
     model: str = ""
     effort: str = ""
@@ -529,7 +596,7 @@ class Menu:
 @dataclass
 class Press:
     menu: Menu
-    action: str  # pane | model | effort-step (toggle) | effort | back | cancel | wait | restart
+    action: str  # pane | model | effort-step (toggle) | effort | back | cancel | wait | restart | unqueue
     value: str = ""
 
 
@@ -636,6 +703,8 @@ class ModelMenus:
             return "", [[button(text(lang, "wait_button"), "wait")], [cancel]]
         if menu.step == "restart":
             return "", [[button(text(lang, "restart_button"), "restart")], [cancel]]
+        if menu.step == "queued":
+            return "", [[button(text(lang, "unqueue_button"), "unqueue")]]
         if menu.step == "effort":
             efforts = [button(e, "effort", e) for e in row.efforts]
             body = text(lang, "pick_effort", pane=row.name, model=menu.model)

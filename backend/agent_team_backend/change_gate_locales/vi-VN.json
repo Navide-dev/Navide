@@ -1,0 +1,1486 @@
+{
+ "_ASKS": {
+  "guard_allow.rules.add": [
+   "thêm một quy tắc cho phép của Guard",
+   "thêm {n} quy tắc cho phép của Guard"
+  ],
+  "guard_allow.rules.remove": [
+   "gỡ một quy tắc chặn của Guard",
+   "gỡ {n} quy tắc chặn của Guard"
+  ],
+  "guard_allow.terminal.set_category": [
+   "tắt một mục kiểm tra lệnh terminal",
+   "tắt {n} mục kiểm tra lệnh terminal"
+  ],
+  "guard_allow.add_pattern": [
+   "thêm một mẫu lệnh terminal được phép",
+   "thêm {n} mẫu lệnh terminal được phép"
+  ],
+  "guard_allow.remove_pattern": [
+   "gỡ một mẫu lệnh terminal bị chặn",
+   "gỡ {n} mẫu lệnh terminal bị chặn"
+  ],
+  "guard_allow.add_exemption": [
+   "thêm một ngoại lệ terminal",
+   "thêm {n} ngoại lệ terminal"
+  ],
+  "guard_allow.builtin.set_level": [
+   "hạ mức một quy tắc có sẵn của Guard",
+   "hạ mức {n} quy tắc có sẵn của Guard"
+  ],
+  "guard_allow.branches.remove": [
+   "gỡ một nhánh được bảo vệ",
+   "gỡ {n} nhánh được bảo vệ"
+  ],
+  "share.extend": [
+   "gia hạn một liên kết chia sẻ",
+   "gia hạn {n} liên kết chia sẻ"
+  ],
+  "share.purge": [
+   "thu hồi một liên kết chia sẻ",
+   "thu hồi {n} liên kết chia sẻ"
+  ],
+  "account.rename": [
+   "đổi tên một tài khoản",
+   "đổi tên {n} tài khoản"
+  ],
+  "pane.wake_elsewhere": [
+   "đánh thức pane này",
+   "đánh thức pane này"
+  ],
+  "pane.wake_key_unclear": [
+   "đánh thức pane này",
+   "đánh thức pane này"
+  ],
+  "pane.new_conversation": [
+   "tiếp tục trong một cuộc trò chuyện mới với tài khoản bên dưới",
+   "tiếp tục trong một cuộc trò chuyện mới với tài khoản bên dưới"
+  ],
+  "account.switch": [
+   "chuyển sang tài khoản bên dưới",
+   "chuyển sang tài khoản bên dưới"
+  ],
+  "account.reorder": [
+   "sắp xếp lại các tài khoản{of}",
+   "sắp xếp lại các tài khoản{of}"
+  ],
+  "workspace.rename": [
+   "đổi tên workspace",
+   "đổi tên {n} workspace"
+  ],
+  "pane.reorder": [
+   "di chuyển một pane",
+   "di chuyển {n} pane"
+  ],
+  "plugin.setting": [
+   "thay đổi một cài đặt plugin",
+   "thay đổi {n} cài đặt plugin"
+  ],
+  "plan.pin": [
+   "ghim một Plan",
+   "ghim {n} Plan",
+   "Ghim:"
+  ],
+  "plan.unpin": [
+   "bỏ ghim một Plan",
+   "bỏ ghim {n} Plan",
+   "Bỏ ghim:"
+  ],
+  "plan.archive": [
+   "lưu trữ một Plan",
+   "lưu trữ {n} Plan",
+   "Lưu trữ:"
+  ],
+  "plan.unarchive": [
+   "bỏ lưu trữ một Plan",
+   "bỏ lưu trữ {n} Plan",
+   "Bỏ lưu trữ:"
+  ],
+  "plan.delete": [
+   "chuyển một Plan vào Thùng rác",
+   "chuyển {n} Plan vào Thùng rác"
+  ],
+  "plan.rename": [
+   "đổi tên một Plan",
+   "đổi tên {n} Plan"
+  ],
+  "plan.approve": [
+   "phê duyệt một Plan",
+   "phê duyệt {n} Plan"
+  ],
+  "plan_note.edit": [
+   "sửa một ghi chú xem xét",
+   "sửa {n} ghi chú xem xét"
+  ],
+  "plan_note.delete": [
+   "xóa một ghi chú xem xét",
+   "xóa {n} ghi chú xem xét"
+  ],
+  "plan_todo.edit": [
+   "sửa một việc cần làm",
+   "sửa {n} việc cần làm"
+  ],
+  "plan_todo.delete": [
+   "xóa một việc cần làm",
+   "xóa {n} việc cần làm"
+  ],
+  "scheduler.remove": [
+   "xóa một lịch chạy",
+   "xóa {n} lịch chạy"
+  ],
+  "scheduler.update": [
+   "thay đổi một lịch chạy",
+   "thay đổi {n} lịch chạy"
+  ],
+  "scheduler.enable": [
+   "bật một lịch chạy",
+   "bật {n} lịch chạy"
+  ],
+  "scheduler.disable": [
+   "tắt một lịch chạy",
+   "tắt {n} lịch chạy"
+  ],
+  "scheduler.run_now": [
+   "chạy ngay một lịch chạy",
+   "chạy ngay {n} lịch chạy"
+  ],
+  "channel_bot.remove": [
+   "xóa một bot",
+   "xóa {n} bot"
+  ],
+  "channel.bind": [
+   "liên kết một cuộc trò chuyện",
+   "liên kết {n} cuộc trò chuyện"
+  ],
+  "channel.bind_group": [
+   "liên kết một cuộc trò chuyện nhóm",
+   "liên kết {n} cuộc trò chuyện nhóm"
+  ],
+  "channel.bind_new_chat": [
+   "liên kết một cuộc trò chuyện",
+   "liên kết {n} cuộc trò chuyện"
+  ],
+  "skill.install": [
+   "cài một skill",
+   "cài {n} skill"
+  ],
+  "skill.delivery": [
+   "cung cấp một skill cho thêm CLI",
+   "cung cấp {n} skill cho thêm CLI"
+  ],
+  "plugin.install": [
+   "cài một plugin",
+   "cài {n} plugin"
+  ],
+  "plugin.update": [
+   "cập nhật một plugin",
+   "cập nhật {n} plugin"
+  ],
+  "plugin.rollback": [
+   "đưa một plugin về phiên bản cũ",
+   "đưa {n} plugin về phiên bản cũ"
+  ],
+  "plugin.remove": [
+   "gỡ một plugin, giữ lại dữ liệu",
+   "gỡ {n} plugin, giữ lại dữ liệu"
+  ],
+  "plugin.purge": [
+   "gỡ một plugin và xóa dữ liệu",
+   "gỡ {n} plugin và xóa dữ liệu"
+  ],
+  "plugin.enable": [
+   "bật một plugin",
+   "bật {n} plugin"
+  ],
+  "plugin.disable": [
+   "tắt một plugin",
+   "tắt {n} plugin"
+  ],
+  "plugin.install_file": [
+   "cài một plugin từ tệp trên máy",
+   "cài {n} plugin từ tệp trên máy"
+  ],
+  "setting.set": [
+   "thay đổi một cài đặt",
+   "thay đổi {n} cài đặt"
+  ],
+  "plugin.git_account_add": [
+   "thêm một tài khoản Git",
+   "thêm {n} tài khoản Git"
+  ],
+  "plugin.git_account_bind": [
+   "gắn một tài khoản Git vào workspace",
+   "gắn {n} tài khoản Git vào workspace"
+  ],
+  "plugin.git_account_use": [
+   "dùng một tài khoản Git",
+   "dùng {n} tài khoản Git"
+  ],
+  "plugin.issue_dispatch": [
+   "giao một issue cho pane agent",
+   "giao {n} issue cho pane agent"
+  ],
+  "plugin.issue_spawn": [
+   "mở một pane agent cho một issue",
+   "mở pane agent cho {n} issue"
+  ],
+  "plugin.send_to_pane": [
+   "gửi văn bản vào một pane",
+   "gửi văn bản vào {n} pane"
+  ],
+  "plugin.open_panes": [
+   "mở một pane",
+   "mở {n} pane"
+  ],
+  "plugin.group_members": [
+   "thêm một pane vào nhóm trò chuyện",
+   "thêm {n} pane vào nhóm trò chuyện"
+  ],
+  "plugin.action_confirm": [
+   "chạy một loạt thao tác",
+   "chạy {n} loạt thao tác"
+  ],
+  "plugin.share_publish": [
+   "đăng một tài liệu lên Navide Cloud",
+   "đăng {n} tài liệu lên Navide Cloud"
+  ],
+  "plugin.share_chat": [
+   "gửi một liên kết vào cuộc trò chuyện",
+   "gửi {n} liên kết vào cuộc trò chuyện"
+  ],
+  "plugin.keybindings": [
+   "thêm phím tắt mới",
+   "thêm {n} phím tắt"
+  ],
+  "plugin.browser_write": [
+   "cho agent dùng một công cụ thao tác trang web",
+   "cho agent dùng {n} công cụ thao tác trang web"
+  ],
+  "plugin.web_credential_use": [
+   "đăng nhập một trang web bằng thông tin đăng nhập đã lưu",
+   "đăng nhập {n} trang web bằng thông tin đăng nhập đã lưu"
+  ],
+  "plugin.web_credential_use_high": [
+   "đăng nhập một trang web bằng thông tin đăng nhập đã lưu",
+   "đăng nhập {n} trang web bằng thông tin đăng nhập đã lưu"
+  ],
+  "plugin.web_credential_enter": [
+   "nhờ bạn nhập thông tin đăng nhập của một trang web trên máy tính",
+   "nhờ bạn nhập thông tin đăng nhập của {n} trang web trên máy tính"
+  ],
+  "plugin.web_port": [
+   "thao tác các trang web đã đăng nhập",
+   "thao tác {n} trang web"
+  ],
+  "plugin.backend_run": [
+   "chạy backend của nó",
+   "chạy {n} backend"
+  ],
+  "device.approve_access": [
+   "điều khiển một pane",
+   "điều khiển {n} pane"
+  ],
+  "device.confirm_pairing": [
+   "ghép đôi với một thiết bị",
+   "ghép đôi với {n} thiết bị"
+  ],
+  "device.block": [
+   "chặn một thiết bị",
+   "chặn {n} thiết bị"
+  ],
+  "device.unblock": [
+   "bỏ chặn một thiết bị",
+   "bỏ chặn {n} thiết bị"
+  ],
+  "device.unpair": [
+   "hủy ghép đôi một thiết bị",
+   "hủy ghép đôi {n} thiết bị"
+  ],
+  "device.defer": [
+   "tạm gác một thiết bị",
+   "tạm gác {n} thiết bị"
+  ],
+  "device.rebuild_trust": [
+   "tạo lại bản ghi tin cậy",
+   "tạo lại {n} bản ghi tin cậy"
+  ],
+  "account.sign_in": [
+   "đăng nhập một tài khoản",
+   "đăng nhập {n} tài khoản"
+  ],
+  "plugin.workspace_write": [
+   "sửa tệp trong một workspace",
+   "sửa tệp trong {n} workspace"
+  ],
+  "plugin.agent_write": [
+   "cho agent dùng một công cụ sửa tệp",
+   "cho agent dùng {n} công cụ sửa tệp"
+  ],
+  "pairing.approve": [
+   "ra lệnh qua bot",
+   "ra lệnh qua bot"
+  ],
+  "pairing.remove": [
+   "gỡ một thành viên khỏi danh sách cho phép",
+   "gỡ {n} thành viên khỏi danh sách cho phép"
+  ],
+  "developer.sign_in": [
+   "bắt đầu đăng nhập Navide Marketplace",
+   "bắt đầu đăng nhập Navide Marketplace"
+  ],
+  "developer.apply": [
+   "gửi đơn đăng ký nhà phát triển Navide Marketplace",
+   "gửi đơn đăng ký nhà phát triển Navide Marketplace"
+  ],
+  "developer_key.register": [
+   "tạo và đăng ký khóa để phát hành plugin",
+   "tạo và đăng ký khóa để phát hành plugin"
+  ],
+  "developer_member.add": [
+   "thêm một thành viên phát hành",
+   "thêm {n} thành viên phát hành"
+  ],
+  "developer_member.remove": [
+   "gỡ một thành viên phát hành",
+   "gỡ {n} thành viên phát hành"
+  ],
+  "plugin_version.publish": [
+   "phát hành một phiên bản plugin",
+   "phát hành {n} phiên bản plugin"
+  ],
+  "plugin_version.publish_changed": [
+   "phát hành một phiên bản plugin",
+   "phát hành {n} phiên bản plugin"
+  ],
+  "plugin_version.yank": [
+   "rút lại một phiên bản plugin",
+   "rút lại {n} phiên bản plugin"
+  ],
+  "account.add": [
+   "thêm một tài khoản CLI",
+   "thêm {n} tài khoản CLI"
+  ],
+  "account.delete": [
+   "xóa một tài khoản CLI",
+   "xóa {n} tài khoản CLI"
+  ],
+  "mcp_server.add": [
+   "thêm một máy chủ MCP",
+   "thêm {n} máy chủ MCP"
+  ],
+  "mcp_server.update": [
+   "thay đổi một máy chủ MCP",
+   "thay đổi {n} máy chủ MCP"
+  ],
+  "mcp_server.command": [
+   "đặt lệnh mà một máy chủ MCP chạy trên máy tính này",
+   "đặt lệnh mà {n} máy chủ MCP chạy trên máy tính này"
+  ],
+  "mcp_server.enable": [
+   "bật một máy chủ MCP",
+   "bật {n} máy chủ MCP"
+  ],
+  "mcp_server.disable": [
+   "tắt một máy chủ MCP",
+   "tắt {n} máy chủ MCP"
+  ],
+  "memory.update": [
+   "sửa một tệp hướng dẫn",
+   "sửa {n} tệp hướng dẫn"
+  ],
+  "memory.restore": [
+   "khôi phục một tệp hướng dẫn về phiên bản trước",
+   "khôi phục {n} tệp hướng dẫn về phiên bản trước"
+  ],
+  "skill.create": [
+   "thêm một skill vào thư viện skill",
+   "thêm {n} skill vào thư viện skill"
+  ],
+  "skill.update": [
+   "sửa một skill",
+   "sửa {n} skill"
+  ],
+  "skill.delete": [
+   "chuyển một skill vào Thùng rác",
+   "chuyển {n} skill vào Thùng rác"
+  ],
+  "skill.migrate": [
+   "chuyển một skill vào thư viện dùng chung",
+   "chuyển {n} skill vào thư viện dùng chung"
+  ],
+  "skill.restore": [
+   "chuyển một skill ra khỏi thư viện dùng chung",
+   "chuyển {n} skill ra khỏi thư viện dùng chung"
+  ],
+  "group_chat.create": [
+   "tạo một cuộc trò chuyện nhóm",
+   "tạo {n} cuộc trò chuyện nhóm"
+  ],
+  "commander.create": [
+   "tạo một chỉ huy",
+   "tạo {n} chỉ huy"
+  ],
+  "ship_log.detection_confirm": [
+   "ghi một lệnh triển khai phát hiện được vào Nhật ký phát hành",
+   "ghi {n} lệnh triển khai phát hiện được vào Nhật ký phát hành"
+  ],
+  "ship_log.detection_dismiss": [
+   "bỏ qua một lệnh triển khai phát hiện được",
+   "bỏ qua {n} lệnh triển khai phát hiện được"
+  ],
+  "group_chat.update": [
+   "thay đổi một cuộc trò chuyện nhóm",
+   "thay đổi {n} cuộc trò chuyện nhóm"
+  ],
+  "group_chat.members": [
+   "thay đổi thành viên của một cuộc trò chuyện nhóm",
+   "thay đổi thành viên của {n} cuộc trò chuyện nhóm"
+  ],
+  "group_chat.delete": [
+   "xóa một cuộc trò chuyện nhóm",
+   "xóa {n} cuộc trò chuyện nhóm"
+  ],
+  "execution.enable": [
+   "bật một tác vụ hệ thống",
+   "bật {n} tác vụ hệ thống"
+  ],
+  "execution.disable": [
+   "tắt một tác vụ hệ thống",
+   "tắt {n} tác vụ hệ thống"
+  ],
+  "execution.remove": [
+   "xóa một tác vụ hệ thống",
+   "xóa {n} tác vụ hệ thống"
+  ],
+  "webhook.create": [
+   "tạo một trình kích hoạt webhook",
+   "tạo {n} trình kích hoạt webhook"
+  ],
+  "webhook.create_unguarded": [
+   "tạo một trình kích hoạt webhook mà người khác có thể khởi chạy",
+   "tạo {n} trình kích hoạt webhook mà người khác có thể khởi chạy"
+  ],
+  "webhook.enable": [
+   "bật một trình kích hoạt webhook",
+   "bật {n} trình kích hoạt webhook"
+  ],
+  "webhook.disable": [
+   "tắt một trình kích hoạt webhook",
+   "tắt {n} trình kích hoạt webhook"
+  ],
+  "webhook.attended": [
+   "tắt chạy không giám sát của một trình kích hoạt webhook",
+   "tắt chạy không giám sát của {n} trình kích hoạt webhook"
+  ],
+  "webhook.unattended_on": [
+   "cho một trình kích hoạt webhook chạy không giám sát",
+   "cho {n} trình kích hoạt webhook chạy không giám sát"
+  ],
+  "webhook.rotate": [
+   "thay khóa của một trình kích hoạt webhook",
+   "thay khóa của {n} trình kích hoạt webhook"
+  ],
+  "channel.remove": [
+   "gỡ liên kết cuộc trò chuyện của một pane",
+   "gỡ liên kết cuộc trò chuyện của {n} pane"
+  ],
+  "failover.policy": [
+   "thay đổi cách chuyển tài khoản khi hết hạn mức",
+   "thay đổi cách chuyển tài khoản khi hết hạn mức"
+  ],
+  "share.rekey": [
+   "thay một liên kết chia sẻ (liên kết cũ sẽ không mở được nữa)",
+   "thay {n} liên kết chia sẻ (liên kết cũ sẽ không mở được nữa)"
+  ],
+  "share.export": [
+   "xuất một gói cài đặt",
+   "xuất một gói cài đặt"
+  ],
+  "share.import": [
+   "nhập một mục từ gói cài đặt",
+   "nhập {n} mục từ gói cài đặt"
+  ],
+  "share.import_command": [
+   "nhập một mục từ gói cài đặt, trong đó có máy chủ MCP chạy lệnh trên máy tính này",
+   "nhập {n} mục từ gói cài đặt, trong đó có máy chủ MCP chạy lệnh trên máy tính này"
+  ],
+  "plugin.resume_all": [
+   "tiếp tục mọi plugin Navide của bên thứ ba",
+   "tiếp tục mọi plugin Navide của bên thứ ba"
+  ],
+  "plugin.network_on": [
+   "bật Chỉ cho phép máy chủ mạng đã khai báo cho một plugin Navide",
+   "bật Chỉ cho phép máy chủ mạng đã khai báo cho {n} plugin Navide"
+  ],
+  "plugin.network_off": [
+   "tắt Chỉ cho phép máy chủ mạng đã khai báo cho một plugin Navide",
+   "tắt Chỉ cho phép máy chủ mạng đã khai báo cho {n} plugin Navide"
+  ],
+  "plugin.prerelease": [
+   "thay đổi Nhận bản thử nghiệm cho một plugin Navide",
+   "thay đổi Nhận bản thử nghiệm cho {n} plugin Navide"
+  ],
+  "plugin.notify_agents_on": [
+   "bật Thông báo cho pane agent cho một plugin Navide",
+   "bật Thông báo cho pane agent cho {n} plugin Navide"
+  ],
+  "plugin.notify_agents_off": [
+   "tắt Thông báo cho pane agent cho một plugin Navide",
+   "tắt Thông báo cho pane agent cho {n} plugin Navide"
+  ],
+  "plugin.restart": [
+   "khởi động lại một plugin Navide",
+   "khởi động lại {n} plugin Navide"
+  ],
+  "plugin_pack.remove": [
+   "gỡ cài đặt một gói plugin Navide",
+   "gỡ cài đặt {n} gói plugin Navide"
+  ],
+  "plugin_dev.reload": [
+   "tải lại một plugin Navide đang phát triển",
+   "tải lại {n} plugin Navide đang phát triển"
+  ],
+  "plugin_dev.remove": [
+   "gỡ một thư mục plugin Navide đang phát triển khỏi Navide",
+   "gỡ {n} thư mục plugin Navide đang phát triển khỏi Navide"
+  ],
+  "testplace.join": [
+   "tham gia thử nghiệm bằng mã bạn đã đưa",
+   "tham gia thử nghiệm bằng mã bạn đã đưa"
+  ],
+  "testplace.leave": [
+   "rời một thử nghiệm",
+   "rời {n} thử nghiệm"
+  ],
+  "testplace.code_revoke": [
+   "thu hồi một mã thử nghiệm công khai",
+   "thu hồi {n} mã thử nghiệm công khai"
+  ],
+  "testplace.promote": [
+   "gửi một bản thử nghiệm để Navide Marketplace xét duyệt",
+   "gửi {n} bản thử nghiệm để Navide Marketplace xét duyệt"
+  ],
+  "app_update.download": [
+   "tải phiên bản Navide mới",
+   "tải phiên bản Navide mới"
+  ],
+  "app_update.install": [
+   "khởi động lại Navide để cài phiên bản mới",
+   "khởi động lại Navide để cài phiên bản mới"
+  ],
+  "app_update.settings": [
+   "thay đổi cài đặt cập nhật Navide",
+   "thay đổi cài đặt cập nhật Navide"
+  ],
+  "app_update.channel_beta": [
+   "chuyển kênh cập nhật Navide sang Beta",
+   "chuyển kênh cập nhật Navide sang Beta"
+  ],
+  "tab.reorder": [
+   "sắp xếp lại các tab",
+   "sắp xếp lại các tab"
+  ],
+  "window.detach_group": [
+   "mở một tab trong cửa sổ mới",
+   "mở {n} tab trong cửa sổ mới"
+  ],
+  "pane.minimize": [
+   "thu nhỏ một pane vào thanh bên",
+   "thu nhỏ {n} pane vào thanh bên"
+  ],
+  "pane.restore": [
+   "khôi phục một pane từ thanh bên",
+   "khôi phục {n} pane từ thanh bên"
+  ],
+  "pane.collapse": [
+   "thu gọn một pane",
+   "thu gọn {n} pane"
+  ],
+  "pane.expand": [
+   "mở rộng một pane",
+   "mở rộng {n} pane"
+  ],
+  "pane.mute": [
+   "tắt thông báo của một pane",
+   "tắt thông báo của {n} pane"
+  ],
+  "pane.unmute": [
+   "bật lại thông báo của một pane",
+   "bật lại thông báo của {n} pane"
+  ],
+  "workspace.pin": [
+   "ghim một workspace trong danh sách gần đây",
+   "ghim {n} workspace trong danh sách gần đây"
+  ],
+  "workspace.unpin": [
+   "bỏ ghim một workspace trong danh sách gần đây",
+   "bỏ ghim {n} workspace trong danh sách gần đây"
+  ],
+  "workspace.remove": [
+   "gỡ một workspace khỏi danh sách gần đây",
+   "gỡ {n} workspace khỏi danh sách gần đây"
+  ],
+  "share.create": [
+   "chia sẻ một tài liệu bằng liên kết",
+   "chia sẻ {n} tài liệu bằng liên kết"
+  ],
+  "share.revoke": [
+   "thu hồi một liên kết chia sẻ",
+   "thu hồi {n} liên kết chia sẻ"
+  ]
+ },
+ "_AREA_VERBS": {
+  "guard_allow.rules.add": "Đã thêm quy tắc cho phép của Guard",
+  "guard_allow.rules.remove": "Đã gỡ quy tắc chặn của Guard",
+  "guard_allow.terminal.set_category": "Đã tắt mục kiểm tra lệnh terminal",
+  "guard_allow.add_pattern": "Đã thêm mẫu lệnh terminal được phép",
+  "guard_allow.remove_pattern": "Đã gỡ mẫu lệnh terminal bị chặn",
+  "guard_allow.add_exemption": "Đã thêm ngoại lệ terminal",
+  "guard_allow.builtin.set_level": "Đã hạ mức quy tắc có sẵn của Guard",
+  "guard_allow.branches.remove": "Đã gỡ nhánh được bảo vệ",
+  "channel_bot.remove": "Đang xóa bot",
+  "channel.bind": "Đã liên kết cuộc trò chuyện",
+  "channel.bind_group": "Đã liên kết cuộc trò chuyện nhóm",
+  "channel.bind_new_chat": "Đã liên kết cuộc trò chuyện",
+  "skill.install": "Đã cài skill",
+  "skill.delivery": "Đã cung cấp skill cho thêm CLI",
+  "plugin.install": "Đã cài plugin",
+  "plugin.update": "Đã cập nhật plugin",
+  "plugin.rollback": "Đã đưa plugin về phiên bản cũ",
+  "plugin.remove": "Đã gỡ plugin, giữ lại dữ liệu",
+  "plugin.purge": "Đã gỡ plugin và xóa dữ liệu",
+  "plugin.enable": "Đã bật plugin",
+  "plugin.disable": "Đã tắt plugin",
+  "plugin.install_file": "Đã cài plugin từ tệp trên máy",
+  "plugin.workspace_write": "Đã cho phép plugin sửa tệp trong workspace",
+  "device.approve_access": "Đã cho phép thiết bị khác điều khiển pane",
+  "device.confirm_pairing": "Đã xác nhận ghép đôi",
+  "device.block": "Đã chặn thiết bị",
+  "device.unblock": "Đã bỏ chặn thiết bị",
+  "device.unpair": "Đã hủy ghép đôi thiết bị",
+  "device.defer": "Đã tạm gác thiết bị",
+  "device.rebuild_trust": "Đã tạo lại bản ghi tin cậy",
+  "account.sign_in": "Đã mở đăng nhập tài khoản",
+  "plugin.agent_write": "Đã cho phép agent dùng công cụ sửa tệp",
+  "plugin.backend_run": "Đã cho phép plugin chạy backend",
+  "plugin.web_port": "Đã cho phép plugin thao tác trang web",
+  "plugin.browser_write": "Đã cho phép agent dùng công cụ thao tác trang web",
+  "plugin.web_credential_use": "Đã điền thông tin đăng nhập đã lưu vào trang web",
+  "plugin.web_credential_use_high": "Đã điền thông tin đăng nhập đã lưu vào trang web",
+  "plugin.web_credential_enter": "Hãy nhập thông tin đăng nhập trong cửa sổ trên máy tính",
+  "plugin.git_account_add": "Đã cho phép plugin thêm tài khoản Git",
+  "plugin.git_account_bind": "Đã cho phép plugin gắn tài khoản Git",
+  "plugin.git_account_use": "Đã cho phép plugin dùng tài khoản Git",
+  "plugin.issue_dispatch": "Đã cho phép plugin giao issue cho agent",
+  "plugin.issue_spawn": "Đã cho phép plugin mở pane agent cho issue",
+  "plugin.share_publish": "Đã cho phép plugin đăng tài liệu lên Navide Cloud",
+  "plugin.share_chat": "Đã cho phép plugin gửi liên kết vào cuộc trò chuyện",
+  "plugin.keybindings": "Đã cho phép plugin thêm phím tắt",
+  "plugin.send_to_pane": "Đã cho phép plugin gửi văn bản vào pane",
+  "plugin.open_panes": "Đã cho phép plugin mở pane",
+  "plugin.group_members": "Đã cho phép plugin thêm pane vào nhóm trò chuyện",
+  "plugin.action_confirm": "Đã xác nhận các thao tác của plugin",
+  "setting.set": "Đã thay đổi cài đặt",
+  "pairing.remove": "Đang gỡ khỏi danh sách cho phép",
+  "pairing.approve": "Đã thêm vào danh sách cho phép",
+  "developer.sign_in": "Đã bắt đầu đăng nhập Navide Marketplace",
+  "developer_key.register": "Đã đăng ký khóa để phát hành plugin",
+  "developer.apply": "Đã gửi đơn đăng ký nhà phát triển Navide Marketplace",
+  "developer_member.add": "Đã thêm thành viên phát hành",
+  "developer_member.remove": "Đã gỡ thành viên phát hành",
+  "plugin_version.yank": "Đã rút lại phiên bản plugin",
+  "plugin_version.publish": "Đã gửi phiên bản plugin để xét duyệt",
+  "plugin_version.publish_changed": "Đã gửi phiên bản plugin để xét duyệt"
+ },
+ "_NOTES": {
+  "developer.sign_in": "Navide đăng nhập bằng tài khoản Navide Cloud trên máy tính này.",
+  "developer.apply": "Thông tin này được gửi đến bộ phận xét duyệt nhà phát triển của Navide Cloud. Chọn Thực hiện nghĩa là bạn đồng ý với điều khoản nhà phát triển của Navide Marketplace.",
+  "developer_key.register": "Khóa này có thể phát hành plugin dưới tên bạn.",
+  "developer_member.add": "Họ có thể phát hành plugin dưới nhà phát hành này.",
+  "developer_member.remove": "Sau khi gỡ, quyền phát hành của họ chấm dứt ngay.",
+  "plugin_version.publish": "Navide ký trên máy tính này rồi tải lên; phiên bản được công khai khi Navide Marketplace duyệt.",
+  "plugin_version.publish_changed": "Navide ký trên máy tính này rồi tải lên; phiên bản được công khai khi Navide Marketplace duyệt.",
+  "plugin_version.yank": "Sau khi rút lại, lượt cài mới không thể nhận phiên bản này nữa.",
+  "device.unpair": "Sau khi hủy, thiết bị phải ghép đôi lại mới kết nối được; lệnh chặn vẫn giữ nguyên. Không thể hoàn tác.",
+  "device.block": "Sau khi chặn, mọi yêu cầu của thiết bị đều bị từ chối và các yêu cầu đang chờ bị xóa.",
+  "device.unblock": "Bỏ chặn không cấp quyền gì: yêu cầu của thiết bị được xét theo quy tắc, mặc định là từ chối.",
+  "device.defer": "Phạm vi thiết bị được dùng không đổi; bạn sẽ không bị hỏi lại cho đến khi nó liên lạc.",
+  "device.rebuild_trust": "Mọi ghép đôi trên máy tính này bị xóa và từng thiết bị phải ghép đôi lại. Không thể hoàn tác.",
+  "account.sign_in": "Cho phép sẽ mở một pane đăng nhập trên máy tính; bạn hoàn tất đăng nhập trong trình duyệt của nó.",
+  "plugin.browser_write": "Agent tự yêu cầu việc này, không phải bạn. Công cụ này thao tác trang web (nhấp, gõ, gửi). Sau khi cho phép, phiên bản này sẽ không hỏi lại trong workspace này; bạn sẽ được hỏi lại sau khi cập nhật hoặc khi có quyền mới. Bạn có thể thu hồi trong Cài đặt.",
+  "plugin.web_credential_use": "Agent tự yêu cầu việc này. Sau khi cho phép, thông tin đăng nhập bạn đã lưu trên máy tính này sẽ được điền vào trang web này; mật khẩu không bao giờ hiện ở đây.",
+  "plugin.web_credential_use_high": "Agent tự yêu cầu việc này. Sau khi cho phép, thông tin đăng nhập bạn đã lưu trên máy tính này sẽ được điền vào trang web này; mật khẩu không bao giờ hiện ở đây. Đây là lần đăng nhập có rủi ro cao: khi xác nhận sẽ cần Touch ID hoặc mật khẩu hệ thống.",
+  "plugin.web_credential_enter": "Hãy nhập thông tin đăng nhập trong cửa sổ trên máy tính; không thể gõ ở đây. Thực hiện nghĩa là bạn sẽ nhập ở đó; Không sẽ đóng cửa sổ đó.",
+  "plugin.web_port": "Câu trả lời của bạn được ghi nhớ và sẽ không hỏi lại; bạn có thể đổi trong Cài đặt.",
+  "plugin.backend_run": "Khi bạn từ chối, phiên bản này sẽ không hỏi lại; bạn có thể cho phép trong Cài đặt.",
+  "plugin.workspace_write": "Sau khi cho phép, sẽ không hỏi lại trong workspace này. Bạn có thể thu hồi trong Cài đặt.",
+  "plugin.agent_write": "Agent tự yêu cầu việc này, không phải bạn. Sau khi cho phép, phiên bản này sẽ không hỏi lại trong workspace này; bạn sẽ được hỏi lại sau khi cập nhật hoặc khi có quyền mới. Bạn có thể thu hồi trong Cài đặt.",
+  "webhook.create": "Khóa không hiện ở đây: hãy thay khóa trong trang cài đặt Webhook để xem.",
+  "webhook.create_unguarded": "Khóa không hiện ở đây: hãy thay khóa trong trang cài đặt Webhook để xem.",
+  "webhook.rotate": "Khóa không hiện ở đây: hãy thay khóa trong trang cài đặt Webhook để xem.",
+  "app_update.install": "Navide khởi động lại để cài: mọi pane sẽ bị gián đoạn.",
+  "channel.bind_group": "Sau khi liên kết, mọi người trong nhóm đều đọc được những gì pane trả lời.",
+  "channel.bind_new_chat": "Chưa ai trong cuộc trò chuyện này được cho phép; sau khi liên kết, ai nhắn ở đây cũng đọc được những gì pane trả lời.",
+  "pairing.approve": "Sau khi cho phép, họ có thể ra lệnh qua bot này cho các pane bạn liên kết.",
+  "pane.wake_elsewhere": "Cuộc trò chuyện này đang mở ở một cửa sổ khác; sau khi đánh thức, cả hai sẽ tiếp tục cùng một cuộc trò chuyện.",
+  "pane.wake_key_unclear": "Navide không thể xác nhận khóa này thuộc về pane này.",
+  "pane.new_conversation": "Thao tác này bắt đầu một cuộc trò chuyện mới; ngữ cảnh của cuộc trò chuyện hiện tại không được mang theo.",
+  "account.switch": "Đăng nhập trên máy tính này đã thay đổi kể từ lần lưu trước và Navide không biết có phải cùng một tài khoản không. Chỉ thực hiện nếu không ai đăng nhập tài khoản khác.",
+  "pairing.remove": "Sau khi gỡ, người này không thể ra lệnh qua bot nữa.",
+  "channel_bot.remove": "Sau khi xóa, mọi cuộc trò chuyện với bot này bị ngắt kết nối và không nhận thêm tin nhắn.",
+  "plugin.install": "Thực hiện nghĩa là đồng ý với các quyền ở trên; plugin được cài khi chữ ký được xác minh.",
+  "plugin.update": "Thực hiện nghĩa là đồng ý với các quyền ở trên; plugin được cập nhật khi chữ ký được xác minh.",
+  "plugin.purge": "Thực hiện sẽ gỡ plugin và xóa dữ liệu của nó. Khóa bí mật của plugin được giữ lại.",
+  "plugin.rollback": "Thực hiện nghĩa là đồng ý với các quyền ở trên và đưa plugin về phiên bản cũ.",
+  "plugin.install_file": "Tệp trên máy, chưa được Navide Marketplace xét duyệt. Thực hiện nghĩa là đồng ý với các quyền ở trên và cài plugin.",
+  "plugin.action_confirm": "Nếu bạn không trả lời trong một phút thì sẽ không có gì xảy ra.",
+  "plugin.group_members": "Khi đã tham gia, plugin sẽ nói chuyện với các pane này trong nhóm trò chuyện và có thể gửi riêng chỉ dẫn cho chúng."
+ },
+ "_AREA_FAILED": {
+  "plugin.install": "Không cài được plugin",
+  "plugin.update": "Không cập nhật được plugin",
+  "plugin.rollback": "Không đưa được plugin về phiên bản cũ",
+  "plugin.remove": "Không gỡ được plugin",
+  "plugin.purge": "Không gỡ được plugin",
+  "plugin.enable": "Không bật được plugin",
+  "plugin.disable": "Không tắt được plugin",
+  "plugin.install_file": "Không cài được plugin từ tệp trên máy"
+ },
+ "_SETTING_DONE": {
+  "guard.enabled=false": "Guard đã tắt; lệnh agent chạy không còn được kiểm tra, giới hạn mạng của plugin không còn áp dụng, và các lượt chạy webhook không người giám sát cũng không còn được kiểm tra.",
+  "guard.commands_enabled=false": "Kiểm tra lệnh nguy hiểm đã tắt; lệnh agent chạy sẽ không còn được Guard kiểm tra.",
+  "agentTeam.yolo=true": "YOLO đã bật; từ giờ không CLI nào hỏi quyền nữa."
+ },
+ "_LEADS": {
+  "plugin_version.publish_changed": "Gói đã thay đổi sau khi bạn được hỏi; đây là nội dung mới."
+ },
+ "_BUILTIN_PLUGIN_NOTES": {
+  "plugin.disable": "Đây là plugin có sẵn trong Navide. Có thể bật lại trong Cài đặt → Plugin Navide.",
+  "plugin.enable": "Đây là plugin có sẵn trong Navide."
+ },
+ "_SETTING_NOTES": {
+  "agentTeam.yolo=true": "Khi bật, không CLI nào hỏi quyền.",
+  "agentTeam.cliPermission=force-on": "Khi bật, CLI này không hỏi quyền nữa."
+ },
+ "_WARNINGS": {
+  "widened": "⚠️ Plugin yêu cầu nhiều hơn thẻ trước đã liệt kê. Đây là danh sách đầy đủ",
+  "unconfirmed": "⚠️ Không thể xác nhận quyền của phiên bản này: những gì nó làm được có thể khác danh sách",
+  "revoked": "⚠️ Chữ ký của nhà phát hành này đã bị thu hồi: không thể xác nhận nguồn gốc"
+ },
+ "_FAILURE_REASONS": {
+  "cancelled": "bạn đã hủy trong Navide",
+  "interrupted": "Navide đã đóng trước khi hoàn tất",
+  "consent-required": "quay về phiên bản đó cần bạn đồng ý lại trong Navide",
+  "version-gone": "phiên bản được giữ không còn là phiên bản bạn đã duyệt",
+  "incomplete": "yêu cầu thiếu thông tin cần thiết",
+  "download-failed": "tải xuống thất bại, hãy thử lại sau",
+  "signature": "chữ ký hoặc nội dung không được xác minh",
+  "disclosure-changed": "plugin yêu cầu nhiều hơn thẻ đã liệt kê; đã gửi thẻ mới",
+  "disclosure-unconfirmed": "không thể xác nhận quyền của plugin; đã gửi thẻ mới",
+  "unknown": "đã xảy ra sự cố nên chưa hoàn tất"
+ },
+ "_VERBS": {
+  "scheduler.remove": "Đã xóa lịch chạy",
+  "scheduler.update": "Đã thay đổi lịch chạy",
+  "scheduler.enable": "Đã bật lịch chạy",
+  "scheduler.disable": "Đã tắt lịch chạy",
+  "scheduler.run_now": "Đã chạy ngay lịch chạy",
+  "plan.approve": "Đã phê duyệt Plan",
+  "share.extend": "Đã gia hạn liên kết chia sẻ",
+  "share.purge": "Đã thu hồi liên kết chia sẻ",
+  "account.rename": "Đã đổi tên tài khoản",
+  "account.reorder": "Đã sắp xếp lại tài khoản",
+  "workspace.rename": "Đã đổi tên workspace",
+  "pane.reorder": "Đã di chuyển pane",
+  "plugin.setting": "Đã thay đổi cài đặt plugin",
+  "plan.pin": "Đã thay đổi ghim Plan",
+  "plan.delete": "Đã chuyển Plan vào Thùng rác",
+  "plan.archive": "Đã thay đổi lưu trữ Plan",
+  "plan.rename": "Đã đổi tên Plan",
+  "plan_note.edit": "Đã sửa ghi chú xem xét",
+  "plan_note.delete": "Đã xóa ghi chú xem xét",
+  "plan_todo.edit": "Đã sửa việc cần làm",
+  "plan_todo.delete": "Đã xóa việc cần làm",
+  "account.add": "Đã thêm tài khoản CLI",
+  "account.delete": "Đã xóa tài khoản CLI",
+  "mcp_server.add": "Đã thêm máy chủ MCP",
+  "mcp_server.update": "Đã thay đổi máy chủ MCP",
+  "mcp_server.command": "Đã đặt lệnh của máy chủ MCP",
+  "mcp_server.enable": "Đã bật máy chủ MCP",
+  "mcp_server.disable": "Đã tắt máy chủ MCP",
+  "memory.update": "Đã sửa tệp hướng dẫn",
+  "memory.restore": "Đã khôi phục tệp hướng dẫn",
+  "skill.create": "Đã tạo skill",
+  "skill.update": "Đã sửa skill",
+  "skill.delete": "Đã chuyển skill vào Thùng rác",
+  "skill.migrate": "Đã chuyển skill vào thư viện dùng chung",
+  "skill.restore": "Đã chuyển skill về thư mục CLI của chúng",
+  "group_chat.create": "Đã tạo cuộc trò chuyện nhóm",
+  "commander.create": "Đã tạo chỉ huy",
+  "ship_log.detection_confirm": "AI đã ghi vào Nhật ký phát hành theo câu trả lời của bạn",
+  "ship_log.detection_dismiss": "Đã bỏ qua lệnh triển khai phát hiện được",
+  "group_chat.update": "Đã thay đổi cuộc trò chuyện nhóm",
+  "group_chat.members": "Đã thay đổi thành viên trò chuyện nhóm",
+  "group_chat.delete": "Đã xóa cuộc trò chuyện nhóm",
+  "execution.enable": "Đã bật tác vụ hệ thống",
+  "execution.disable": "Đã tắt tác vụ hệ thống",
+  "execution.remove": "Đã xóa tác vụ hệ thống",
+  "webhook.create": "Đã tạo trình kích hoạt webhook",
+  "webhook.enable": "Đã bật trình kích hoạt webhook",
+  "webhook.disable": "Đã tắt trình kích hoạt webhook",
+  "webhook.attended": "Đã tắt chạy không giám sát cho trình kích hoạt webhook",
+  "webhook.rotate": "Đã thay khóa của trình kích hoạt webhook",
+  "channel.remove": "Đã gỡ liên kết cuộc trò chuyện khỏi pane",
+  "failover.policy": "Đã thay đổi cách chuyển tài khoản khi hết hạn mức",
+  "share.rekey": "Đã thay liên kết chia sẻ",
+  "share.export": "Đã xuất gói cài đặt",
+  "share.import": "Đã nhập gói cài đặt",
+  "share.import_command": "Đã nhập gói cài đặt",
+  "webhook.create_unguarded": "Đã tạo trình kích hoạt webhook",
+  "webhook.unattended_on": "Đã bật chạy không giám sát cho trình kích hoạt webhook",
+  "plugin.resume_all": "Đã tiếp tục mọi plugin Navide của bên thứ ba",
+  "plugin.network_on": "Đã bật Chỉ cho phép máy chủ mạng đã khai báo",
+  "plugin.network_off": "Đã tắt Chỉ cho phép máy chủ mạng đã khai báo",
+  "plugin.prerelease": "Đã thay đổi Nhận bản thử nghiệm",
+  "plugin.notify_agents_on": "Đã bật Thông báo cho pane agent",
+  "plugin.notify_agents_off": "Đã tắt Thông báo cho pane agent",
+  "plugin.restart": "Đã khởi động lại plugin Navide",
+  "plugin_pack.remove": "Đã gỡ cài đặt gói plugin Navide",
+  "plugin_dev.reload": "Đã tải lại plugin Navide đang phát triển",
+  "plugin_dev.remove": "Đã gỡ thư mục plugin Navide đang phát triển",
+  "testplace.join": "Đã tham gia thử nghiệm",
+  "testplace.leave": "Đã rời thử nghiệm",
+  "testplace.code_revoke": "Đã thu hồi mã thử nghiệm công khai",
+  "testplace.promote": "Đã gửi bản thử nghiệm để Navide Marketplace xét duyệt",
+  "app_update.download": "Đã bắt đầu tải phiên bản Navide mới",
+  "app_update.install": "Navide sắp khởi động lại để cài phiên bản mới",
+  "app_update.settings": "Đã thay đổi cài đặt cập nhật Navide",
+  "app_update.channel_beta": "Đã chuyển kênh cập nhật Navide sang Beta",
+  "tab.reorder": "Đã sắp xếp lại các tab",
+  "window.detach_group": "Đã mở tab trong cửa sổ riêng",
+  "pane.minimize": "Đã thu nhỏ pane vào thanh bên",
+  "pane.restore": "Đã khôi phục pane",
+  "pane.collapse": "Đã thu gọn pane",
+  "pane.expand": "Đã mở rộng pane",
+  "pane.mute": "Đã tắt thông báo của pane",
+  "pane.unmute": "Đã bật lại thông báo của pane",
+  "workspace.pin": "Đã ghim workspace gần đây",
+  "workspace.unpin": "Đã bỏ ghim workspace gần đây",
+  "workspace.remove": "Đã gỡ workspace khỏi danh sách gần đây",
+  "share.create": "Đã tạo liên kết chia sẻ",
+  "share.revoke": "Đã thu hồi liên kết chia sẻ"
+ },
+ "_STRINGS": {
+  "fallback": "Đã xong",
+  "count": " ({n})",
+  "more": "và {n} mục khác",
+  "by": " · {pane}",
+  "restore": "Lịch chạy đã xóa có thể khôi phục trong tab Đã xóa của bảng Lịch chạy trong 24 giờ.",
+  "unasked": "Bạn không yêu cầu việc này — {pane} đã yêu cầu.",
+  "unasked_outside": "Bạn không yêu cầu việc này — một công cụ bên ngoài đã yêu cầu.",
+  "button_only": "Chỉ bạn mới xác nhận được việc này, bằng cách bấm nút.",
+  "irreversible": "Đã xóa thì không thể hoàn tác.",
+  "card_title": "{pane} muốn thực hiện thay đổi này. Thực hiện?",
+  "approve": "Thực hiện",
+  "reject": "Không",
+  "decided_ok": "Đã thực hiện.",
+  "decided_no": "Đã hủy.",
+  "spent": "Nút này đã được dùng hoặc đã hết hạn.",
+  "press_in_dm": "Hãy bấm thẻ này trong tin nhắn riêng với bot.",
+  "press_not_listed": "Chỉ người trong danh sách cho phép mới bấm được thẻ này.",
+  "wrong_chat": "Thẻ này không thuộc cuộc trò chuyện này.",
+  "part": "({i}/{n}) ",
+  "continued": "(tiếp theo)",
+  "resend_hint": "Thẻ chưa được gửi đầy đủ. Trả lời \"gửi lại\" để gửi lại thẻ.",
+  "not_applied": "Chưa áp dụng.",
+  "not_applied_why": "Chưa áp dụng: {reason}.",
+  "elsewhere_completed": "Thay đổi này đã được duyệt và áp dụng trên máy tính.",
+  "elsewhere_failed": "Thay đổi này đã được duyệt trên máy tính nhưng không áp dụng được.",
+  "elsewhere_rejected": "Thay đổi này đã bị từ chối trên máy tính.",
+  "still_working": "Máy tính vẫn đang xử lý; bạn sẽ nhận kết quả khi xong.",
+  "no_record": "Đã áp dụng nhưng không lưu bản ghi thay đổi.",
+  "resend_word": "gửi lại",
+  "security_warning": "🔴 Cảnh báo bảo mật: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Hãy xác nhận trên máy tính",
+  "window_notice_body": "Loại yêu cầu này chỉ có thể xác nhận trên máy tính.",
+  "window_notice_wants": "{pane} muốn thực hiện một thay đổi trên máy tính.",
+  "requested_by": "{pane} yêu cầu"
+ },
+ "_GRAMMAR": {
+  "colon": ": ",
+  "list_sep": ", ",
+  "value_hidden": "(giá trị bị ẩn)",
+  "unknown_workspace": "một workspace không xác định",
+  "workspace_pair": "{pane} ({workspace})",
+  "pair": "{key}: {value}",
+  "could_not": "Không thực hiện được thay đổi",
+  "reason": "Lý do: {reason}",
+  "hidden_args_one": "Giá trị của tham số {v} bị ẩn",
+  "hidden_args_many": "Giá trị của tham số {first} và {last} bị ẩn",
+  "cjk_spacing": false,
+  "of": " {of}"
+ },
+ "_ASK_WRAP": {
+  "title": "{subject} muốn {phrases}. Thực hiện?",
+  "sep": ", ",
+  "last": " và ",
+  "says": "{subject} muốn {phrases}."
+ },
+ "_SPEAKER_REFUSAL": "Bạn không thể gỡ tài khoản đang dùng để ra lệnh.",
+ "_CLI_FORCE_ON": "{cli} giờ sẽ bỏ qua các lời hỏi quyền.",
+ "_CORRECTION": "Đính chính: ",
+ "_MOVES": [
+  "Sẽ chuyển {b} liên kết trò chuyện và {s} lịch chạy của pane này sang chỉ huy.",
+  "Đã chuyển {b} liên kết trò chuyện và {s} lịch chạy của pane này sang chỉ huy."
+ ],
+ "_GROUP_CHAT_BIND_NOTE": "Sau khi liên kết, mọi người trong cuộc trò chuyện đều đọc được nội dung thảo luận của trò chuyện nhóm này, và người trong danh sách cho phép có thể tham gia.",
+ "_VERBS_WAY": {
+  "plan.pin=true": "Đã ghim Plan",
+  "plan.pin=false": "Đã bỏ ghim Plan",
+  "plan.archive=true": "Đã lưu trữ Plan",
+  "plan.archive=false": "Đã bỏ lưu trữ Plan"
+ },
+ "_NAMES": {
+  "default_account": "Tài khoản mặc định",
+  "untitled_link": "Liên kết chia sẻ chưa đặt tên",
+  "outside": "Một công cụ bên ngoài",
+  "unnamed": "(chưa đặt tên)",
+  "note_pos": "ghi chú {n}",
+  "todo_pos": "việc cần làm {n}",
+  "same_name": "đã có mục trùng tên",
+  "pane_hint": "pane có tên “{name}”",
+  "next_run_hint": "lần chạy tới: {time}",
+  "developer_account": "Tài khoản nhà phát triển",
+  "developer_application": "Đơn đăng ký nhà phát triển",
+  "developer_publish": "Quyền phát hành plugin, không gian tên {id}",
+  "developer_key_new": "Một khóa mới",
+  "developer_key_replace": "Thay khóa hiện tại; khóa cũ sẽ ngừng hoạt động",
+  "cloud_account": "Tài khoản Navide Cloud {id}",
+  "detected_deploy": "Lệnh triển khai phát hiện được"
+ },
+ "_DETAIL": {
+  "new_name": "Tên mới: {v}",
+  "clear_name": "Xóa tên",
+  "new_value": "Giá trị mới: {v}",
+  "on": "Bật",
+  "off": "Tắt",
+  "new_text": "Nội dung mới: {v}",
+  "current_text": "Nội dung: {v}",
+  "new_order": "Thứ tự mới: {v}",
+  "by_quota": "Theo hạn mức còn lại",
+  "days": "Gia hạn thêm {v} ngày",
+  "place_of": "Chuyển đến vị trí của “{v}”",
+  "with_hint": "{v} ({h})",
+  "action_message": "Hành động mới: Gửi chỉ thị đến pane “{v}”",
+  "action_message_any": "Hành động mới: Gửi chỉ thị đến một pane",
+  "action_pipeline": "Hành động mới: Khởi chạy pipeline “{v}”",
+  "action_pipeline_any": "Hành động mới: Khởi chạy một pipeline",
+  "action_text": "Chỉ thị mới: {v}",
+  "when": "Thời gian mới: {v}",
+  "until": "Thời gian kết thúc: {v}",
+  "enable": "Bật lịch chạy này",
+  "disable": "Tắt lịch chạy này",
+  "max_runs": "Giới hạn mỗi ngày: {v} lần",
+  "every_minutes": "Mỗi {n} phút",
+  "every_hours": "Mỗi {n} giờ",
+  "daily_at": "Hằng ngày lúc {time}",
+  "weekly_at": "Mỗi {days} lúc {time}",
+  "day_separator": ", ",
+  "once_at": "Một lần, lúc {time}",
+  "days_of_week": [
+   "T2",
+   "T3",
+   "T4",
+   "T5",
+   "T6",
+   "T7",
+   "CN"
+  ],
+  "action_commander": "Hành động mới: Gửi chỉ thị đến chỉ huy",
+  "action_evolve": "Hành động mới: Tự tiến hóa",
+  "action_ship_digest": "Hành động mới: Bản tóm tắt Nhật ký phát hành",
+  "action_task": "Tác vụ mới: {v}",
+  "catch_up": "Nếu bị lỡ: {v}",
+  "catch_up_once": "Chạy một lần",
+  "catch_up_skip": "Bỏ qua",
+  "max_runs_default": "Giới hạn mỗi ngày: theo Cài đặt",
+  "timeout": "Mỗi lần chạy tối đa {v} phút",
+  "heavy_on": "Đánh dấu là tác vụ nặng",
+  "heavy_off": "Không đánh dấu là tác vụ nặng",
+  "until_clear": "Không có thời gian kết thúc",
+  "anchor": "Tính từ {time}",
+  "remote_workspace": "Không gian làm việc: {v}",
+  "remote_org": "Từ tổ chức khác: {v}",
+  "block_hint": "Để chặn thiết bị này, hãy trả lời “chặn {v}”.",
+  "pair_code": "Mã ghép đôi: {v} (chỉ cho phép nếu cả hai thiết bị hiện cùng dãy số)",
+  "fingerprint": "Dấu vân tay khóa: {v}",
+  "device_ref": "ID thiết bị: {v}"
+ },
+ "_TELL_APART": {
+  "group": "nhóm",
+  "direct": "tin nhắn riêng",
+  "chat": "trò chuyện",
+  "open": " (",
+  "close": ")"
+ },
+ "_NAMESPACE_LINE": "Không gian tên: {ns}",
+ "_BUILTIN_KEEPS_SECRETS": "Plugin có sẵn trong Navide giữ lại khóa bí mật của nó",
+ "_BIND_ON_APPROVE": "Sau khi cho phép, cuộc trò chuyện của họ cũng được liên kết với pane “{pane}” ({asker} yêu cầu)",
+ "_RESTART_NOTE": "Các pane đang mở sẽ áp dụng khi khởi động lại.",
+ "_SETTING_ADDED": "Đã thêm: ",
+ "_APPLICATION_FIELDS": {
+  "applicant_type": "Đăng ký với tư cách",
+  "legal_name": "Tên pháp lý",
+  "display_name": "Tên hiển thị",
+  "contact_email": "Email liên hệ",
+  "country": "Quốc gia",
+  "intended_namespace": "Không gian tên bạn muốn",
+  "description": "Nội dung bạn định phát hành",
+  "organization_name": "Tên tổ chức",
+  "organization_id": "Mã số đăng ký tổ chức",
+  "website": "Trang web",
+  "source_url": "Liên kết sản phẩm hoặc mã nguồn",
+  "needs_native_backend": "Cần backend gốc",
+  "domain": "Tên miền cần xác minh"
+ },
+ "_APPLICATION_VALUES": {
+  "individual": "Cá nhân",
+  "organization": "Tổ chức",
+  "true": "Có",
+  "false": "Không"
+ },
+ "_APPLICATION_LINE": "{label}: {value}",
+ "_BY_AGENT": " (Do agent điền)",
+ "_FIELDS": {
+  "type": "Loại: {v}",
+  "action": "Khi nhập: {v}",
+  "cli": "CLI: {v}",
+  "provider": "Nhà cung cấp: {v}",
+  "command": "Lệnh: {v}",
+  "url": "URL: {v}",
+  "env": "Biến môi trường: {v} (giá trị bị ẩn)",
+  "headers": "Header: {v} (giá trị bị ẩn)",
+  "schedule": "Lịch chạy: {v}",
+  "location": "Vị trí: {v}",
+  "workspace": "Không gian làm việc: {v}",
+  "description": "Mô tả: {v}",
+  "content": "Nội dung: {v}",
+  "members": "Thành viên: {v}",
+  "add": "Thêm: {v}",
+  "remove": "Gỡ: {v}",
+  "receive": "Mỗi thành viên nhận: {v}",
+  "commander": "Người điều phối: {v}",
+  "budget": "Ngân sách mỗi giờ (token): {v}",
+  "rounds": "Số lượt mỗi đoạn điều phối: {v}",
+  "offline": "Khi người điều phối ngoại tuyến: {v}",
+  "summary_writer": "Tóm tắt: {v}",
+  "elsewhere": "Pane ở workspace khác: {v}",
+  "source": "Nguồn: {v}",
+  "pipeline": "Pipeline: {v}",
+  "chat": "Cuộc trò chuyện: {v}",
+  "mode": "Đổi thành: {v}",
+  "prompts": "Prompt: {v}",
+  "mcp": "Máy chủ MCP: {v}",
+  "skills": "Skill: {v}",
+  "memory": "Tệp hướng dẫn: {v}",
+  "env_values": "Biến môi trường: {v}",
+  "keys_dropped_program": "Chương trình cần chạy đã thay đổi nên {v} khóa đã lưu không được mang sang; để dùng, hãy nhập lại trong Navide trên máy tính này.",
+  "keys_dropped_destination": "Địa chỉ kết nối đã thay đổi nên {v} khóa đã lưu không được mang sang; để dùng, hãy nhập lại trong Navide trên máy tính này.",
+  "keys_dropped_neighbours": "Các cài đặt đi kèm đã thay đổi nên {v} khóa đã lưu không được mang sang; để dùng, hãy nhập lại trong Navide trên máy tính này.",
+  "keys_dropped_unstored": "{v} khóa chưa có giá trị đã lưu nên không được lưu; để dùng, hãy nhập trong Navide trên máy tính này.",
+  "publisher": "Nhà phát hành: {v}",
+  "version": "Phiên bản: {v}",
+  "folder": "Thư mục: {v}",
+  "plugin_source": "Nguồn: {v}",
+  "turn": "Đổi thành: {v}",
+  "uninstall_members": "Gỡ cài đặt cùng: {v}",
+  "keep_members": "Giữ lại: {v}",
+  "code_id": "Mã thử nghiệm công khai: #{v}",
+  "duty": "Nhiệm vụ: {v}",
+  "account": "Tài khoản: {v}",
+  "model": "Mô hình: {v}",
+  "effort": "Mức suy luận: {v}",
+  "body_pane": "Pane trở thành chỉ huy: {v}",
+  "shipped_line": "Nội dung phát hành: {v}",
+  "detected_at": "Thời gian: {v}",
+  "masked_keys": "Đã ẩn {v} khóa; người nhập gói sẽ tự thêm lại.",
+  "unattended_warning": "Tin nhắn gửi từ bên ngoài sẽ khởi động agent ngay, không hỏi bạn.",
+  "public_warning": "Bất kỳ ai có URL đều có thể điền biểu mẫu và kích hoạt nó.",
+  "network_warning": "Plugin này có thể kết nối đến bất kỳ trang web nào.",
+  "notify_warning": "Plugin này có thể gửi tin nhắn vào agent.",
+  "resume": "Sẽ tiếp tục: {v}",
+  "also_resume": "Cũng tiếp tục những plugin bạn tự dừng: {v}",
+  "current_version": "Phiên bản hiện tại: {v}",
+  "update_settings": "{v}",
+  "old_order": "Trước đó: {v}",
+  "beta_warning": "Bản Beta chưa được kiểm thử đầy đủ và có thể kém ổn định hơn.",
+  "recent_note": "Chỉ mục trong danh sách gần đây bị gỡ: thư mục và các tệp bên trong không bị động đến.",
+  "resume_note": "Đưa các công tắc về như trước và bật lại các plugin Navide đã bị tắt trong lần dừng này.",
+  "reload_note": "Nếu quyền hoặc chương trình nền của nó thay đổi trước khi bạn duyệt, nó sẽ không được tải lại.",
+  "folder_note": "Chỉ gỡ khỏi Navide: thư mục và các tệp bên trong vẫn ở trên máy tính này.",
+  "leave_note": "Bản đã cài vẫn được giữ, nhưng bạn sẽ không nhận bản thử nghiệm mới nữa.",
+  "revoke_note": "Không ai mới có thể tham gia bằng mã này; người thử nghiệm đã tham gia vẫn giữ quyền truy cập.",
+  "promote_note": "Gửi phiên bản này để Navide Marketplace xét duyệt; khi được duyệt, ai cũng có thể cài từ Marketplace.",
+  "share_days": "Mở được trong: {v} ngày",
+  "share_login": "Người mở phải đăng nhập",
+  "share_no_login": "Không cần đăng nhập: ai có liên kết cũng mở được",
+  "share_to_chat": "Liên kết cũng được gửi tới tin nhắn riêng gắn với pane này",
+  "share_outside": "Đây là một dự án khác: {v}"
+ },
+ "_VALUES": {
+  "mode": {
+   "off": "Tắt",
+   "notify": "Thông báo cho tôi",
+   "auto": "Tự động chuyển"
+  },
+  "offline": {
+   "free": "Quay lại thảo luận tự do",
+   "ask": "Hỏi tôi để chọn người điều phối khác"
+  },
+  "receive": {
+   "all": "Mọi tin nhắn",
+   "mention": "Chỉ khi được @ nhắc tên"
+  },
+  "source": {
+   "webhook": "Webhook",
+   "github": "GitHub",
+   "form": "Biểu mẫu"
+  },
+  "type": {
+   "prompts": "Prompt",
+   "mcp": "Máy chủ MCP",
+   "skills": "Skill",
+   "memory": "Tệp hướng dẫn"
+  },
+  "action": {
+   "create": "Mới",
+   "overwrite": "Ghi đè mục hiện có",
+   "skip": "Không thể nhập"
+  },
+  "label": {
+   "bundle": "Gói cài đặt",
+   "resume_all": "Mọi plugin Navide của bên thứ ba",
+   "code": "Mã mời hoặc mã thử nghiệm công khai (không hiển thị)",
+   "app_update_settings": "Cài đặt cập nhật Navide"
+  },
+  "update_setting": {
+   "autoCheck": "Tự động kiểm tra cập nhật",
+   "autoDownload": "Tự động tải bản cập nhật",
+   "autoInstallOnQuit": "Cài bản cập nhật khi bạn thoát",
+   "notifyOnCheckFailure": "Báo cho tôi khi kiểm tra cập nhật thất bại liên tục",
+   "retryDownload": "Thử lại khi tải về thất bại",
+   "channel": "Kênh cập nhật",
+   "checkFailureThreshold": "Số lần kiểm tra thất bại trước khi nhắc",
+   "downloadRetryCount": "Số lần thử tải lại",
+   "installTimeoutSeconds": "Thời gian chờ cài đặt (giây)"
+  },
+  "update_settings": {
+   "True": "Bật",
+   "False": "Tắt",
+   "stable": "Ổn định",
+   "beta": "Beta"
+  },
+  "turn": {
+   "True": "Bật",
+   "False": "Tắt"
+  },
+  "plugin_source": {
+   "marketplace": "Đã xét duyệt",
+   "prerelease": "Bản thử nghiệm (đã xét duyệt)",
+   "testplace": "Bản thử nghiệm, chưa được người xét duyệt",
+   "local-signed": "Tệp trên máy, đã được nhà phát hành ký; phiên bản này chưa được Navide xét duyệt",
+   "local-unsigned": "Tệp trên máy, chưa được Navide xét duyệt, chưa ký",
+   "developer-unpacked": "Thư mục trên máy"
+  }
+ },
+ "_CAPS": {
+  "nativeBackend": "Kèm mã gốc (chạy trong sandbox)",
+  "files.read": "Đọc tệp trong dự án của bạn và được báo khi dự án mở",
+  "files.readWrite": "Đọc và ghi tệp trong dự án của bạn và được báo khi dự án mở",
+  "shell.allowlist": "Chạy lệnh: {executables}",
+  "shell.full": "Chạy bất kỳ lệnh nào",
+  "networkViaShell": "Có thể kết nối máy chủ từ xa qua các lệnh đó",
+  "agentEvents": "Nhận sự kiện Host về pane, Plan, pipeline và lịch chạy của bạn (chỉ tên và trạng thái): {events}",
+  "pluginCalls": "Gọi các plugin Navide này: {plugins}",
+  "api": "Cho các plugin Navide khác gọi {count} phương thức của nó",
+  "pipelineNodes": "Thêm {count} bước pipeline; pipeline do agent, lịch chạy hoặc webhook khởi chạy cũng chạy các bước này",
+  "aiCli": "Khởi chạy phiên AI CLI và đọc đầu ra của chúng; có thể mở, đóng pane AI và giao việc cho chúng",
+  "web": "Có thể mở và duyệt bất kỳ trang web nào; thông tin đăng nhập trang web được giữ trên máy tính này; agent dùng thông tin đăng nhập của bạn trong plugin Navide này (có thể thay bạn gửi yêu cầu trên trang web) và đọc được mọi trang nó mở cùng trạng thái đăng nhập; sau khi bạn tiếp quản, script agent đang chạy trong trang chỉ dừng khi bạn tải lại trang; khi bạn để agent điều khiển một trang, chính plugin Navide này cũng có thể chạy script trong trang đó và đọc nội dung cùng trạng thái đăng nhập; nó có thể mở nhiều trang web cùng lúc, mỗi trang đều tốn bộ nhớ.",
+  "agents": "Thấy các pane agent của bạn trong dự án này, pane nào mở pane nào, bản ghi gửi tin nhắn (không gồm nội dung) và danh sách phiên (không gồm nội dung trò chuyện)",
+  "agentMessages": "Đọc toàn văn tin nhắn giữa các agent của bạn trong dự án này, có thể chứa mã, nội dung tệp hoặc thông tin bí mật",
+  "agentNotify": "Có thể gửi thông báo đến các pane agent của dự án này sau khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không bao giờ là chỉ thị",
+  "agentConfirm": "Có thể nhờ bạn xác nhận các thao tác của nó trên máy tính này",
+  "groupChat": "Có thể tạo cuộc trò chuyện nhóm và điều phối chúng: đọc mọi điều được nói trong các cuộc trò chuyện đó, chọn ai nói tiếp theo, và gửi ghi chú, lời nhắc cho các AI trong đó. Chỉ những cuộc trò chuyện do nó tạo.",
+  "gitAccounts": "Có thể push và pull bằng các tài khoản Git bạn đã lưu trong Navide, sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên plugin không bao giờ thấy token",
+  "share": "Có thể đăng tài liệu Plan của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
+  "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện đến các pane agent bạn liên kết và đọc những gì các pane đó trả lời. Nó quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể duyệt yêu cầu quyền từ đó. Token bot của nó được gửi đến: {hosts}",
+  "secrets": "Giữ khóa API và token của riêng nó được mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng",
+  "ui": "Hiển thị giao diện riêng",
+  "agentTools": "Cung cấp công cụ cho agent gọi ({read} chỉ đọc, {write} ghi)",
+  "network": "Giao diện của nó có thể kết nối đến: {hosts}",
+  "networkBackend": "Backend của nó có thể kết nối qua Navide đến: {hosts}",
+  "noPermissions": "Không khai báo quyền nào",
+  "noDisclosure": "Gói này không có danh sách quyền nên không thể cho thấy nó làm được gì"
+ },
+ "_RISK": {
+  "label": "Rủi ro: {level}",
+  "low": "Thấp",
+  "medium": "Trung bình",
+  "high": "Cao",
+  "highest": "Cao nhất"
+ },
+ "_LOCAL_PATH": "Tệp: {path}",
+ "_OTHER_CAPS": "Quyền khác: còn {n} quyền không thể hiển thị ở đây; Thực hiện cũng là đồng ý với chúng",
+ "_NEW_PERMISSIONS": "Lần tải lại này cấp cho nó quyền mới.",
+ "_GAVE_PERMISSIONS": "Lần tải lại này đã cấp cho nó quyền mới:",
+ "_UNTRUSTED_FOLDER": "Một chương trình khác đã thêm thư mục này; Navide chưa tin cậy nó.",
+ "_FOLDER": "Thư mục: {path}",
+ "_UNSIGNED": "Chưa ký: không thể xác nhận ai đã phát hành",
+ "_UNLISTED": "Không liệt kê được quyền của phiên bản này",
+ "_REPLACES": "Thay thế {name} đã cài (từ {source})",
+ "_REPLACED_SOURCE": {
+  "local": "một tệp trên máy",
+  "marketplace": "Navide Marketplace"
+ },
+ "_REPLACES_STAGED": "Thay thế phiên bản {version} từ tệp trên máy đang chờ khởi động lại",
+ "_ADDED": " (mới)",
+ "_ROLLBACK": {
+  "delisted": "⚠️ Navide Marketplace không còn liệt kê phiên bản cũ này",
+  "unlisted": "Không liệt kê được quyền của phiên bản cũ nên không thể so sánh",
+  "uncompared": "Không liệt kê được quyền của phiên bản đã cài nên không thể so sánh",
+  "same": "Quyền giống phiên bản đã cài",
+  "dropped": " (không còn sau khi quay về)"
+ },
+ "_SYNC_WHAT": {
+  "mcp": "máy chủ MCP",
+  "skills": "mục skill",
+  "skill-files": "mục skill",
+  "prompts": "mục prompt"
+ },
+ "_SYNC_TEXT": {
+  "from": "Thiết bị “{device}” của bạn",
+  "from_unknown": "Một thiết bị khác",
+  "new": "{who} đã đồng bộ {what} mới “{name}”. Bật ở đây?",
+  "changed": "{who} đã đồng bộ thay đổi của {what} “{name}”. Áp dụng ở đây?",
+  "delete": "{who} đã xóa {what} “{name}”. Cũng xóa ở đây?",
+  "not_displayable": "Không thể hiển thị đầy đủ mục này.",
+  "command": "Lệnh: {v}",
+  "args": "Tham số: {v}",
+  "env": "Biến môi trường (chỉ tên): {v}",
+  "headers": "Header (chỉ tên): {v}",
+  "transport": "Phương thức kết nối: {v}",
+  "url": "URL: {v}",
+  "cwd": "Thư mục làm việc: {v}",
+  "changes": "Thay đổi: {v}",
+  "files": "Tệp: {v}",
+  "targets": "Áp dụng cho: {v}",
+  "all_targets": "Áp dụng cho: mọi CLI",
+  "enabled": "Bật: {v}",
+  "skill_md": "Đầu SKILL.md:",
+  "prompt": "Phần đầu:",
+  "yes": "có",
+  "no": "không",
+  "skill_full": "Nội dung SKILL.md:",
+  "prompt_full": "Nội dung:",
+  "only_first": "Chỉ hiển thị {n} dòng đầu trong {m} dòng; toàn văn có trong tệp đính kèm.",
+  "hidden": "{n} chỗ trông giống khóa đã bị ẩn; trang cài đặt trên máy tính này hiển thị đầy đủ.",
+  "hidden_one": "1 chỗ trông giống khóa đã bị ẩn; trang cài đặt trên máy tính này hiển thị đầy đủ.",
+  "partial": "Một phần mục này không được hiển thị; duyệt sẽ áp dụng toàn bộ.",
+  "runs": "Lưu ý: sau khi duyệt, lệnh này sẽ chạy trên máy tính này.",
+  "executable": "Lưu ý: có tệp thực thi: {v}",
+  "fields": {
+   "command": "lệnh",
+   "args": "tham số",
+   "env": "biến môi trường",
+   "headers": "header",
+   "transport": "phương thức kết nối",
+   "url": "URL",
+   "cwd": "thư mục làm việc",
+   "enabled": "bật/tắt"
+  }
+ },
+ "_HIDDEN": "‹đã ẩn›",
+ "_FAILURE_CODES": {
+  "PLUGIN_UPDATE_REQUIRED": "plugin Navide Plans cần được cập nhật. Hãy cập nhật trong trang Plugin Navide rồi thử lại",
+  "PLUGIN_TOOL_UNAVAILABLE": "plugin Navide Plans đang tắt. Hãy bật trong trang Plugin Navide rồi thử lại"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "Thông báo điền thông tin đăng nhập — Rủi ro cao",
+  "line": "Pane “{pane}” muốn điền {username} vào {label} (rủi ro cao).",
+  "confirm": "Hãy xác nhận trên máy tính bằng Touch ID hoặc mật khẩu hệ thống."
+ },
+ "settings_registry": {
+  "NAMES": {
+   "guard.enabled": "Guard",
+   "guard.commands_enabled": "Kiểm tra lệnh nguy hiểm",
+   "agentTeam.yolo": "Mặc định bỏ qua lời hỏi quyền",
+   "agentTeam.cliPermission": "Bỏ qua quyền",
+   "guard.allow_prefixes": "Ngoại lệ cho phép của Guard",
+   "agentTeam.limits.arenaMaxCandidates": "Số mô hình tối đa mỗi lần so sánh",
+   "agentTeam.resources.autoReclaim": "Thu hồi pane rảnh khi thiếu bộ nhớ",
+   "agentTeam.resources.idleMinutes": "Thời gian rảnh trước khi thu hồi",
+   "agentTeam.resources.maxLiveClisMode": "Cách đặt giới hạn CLI đang chạy",
+   "agentTeam.resources.maxLiveClis": "Số CLI tối đa chạy cùng lúc",
+   "agentTeam.limits.evolveTimeoutReclaimMinutes": "Thu hồi pane tự tiến hóa bị quá giờ",
+   "agentTeam.limits.focusedReclaimHours": "Thu hồi cả pane đang được chọn khi lâu không dùng",
+   "agentTeam.plugins.webViewsPerPlugin": "Số trang web mỗi plugin Navide",
+   "agentTeam.plugins.webViewsAttached": "Số trang web một plugin Navide hiển thị cùng lúc",
+   "agentTeam.plugins.uploadFiles": "Số tệp mỗi lần plugin Navide tải lên",
+   "agentTeam.plugins.uploadTotalMb": "Dung lượng mỗi lần plugin Navide tải lên",
+   "agentTeam.plugins.backendRestarts": "Số lần khởi động lại backend plugin Navide bị sập (mỗi 10 phút)",
+   "agentTeam.plugins.networkResponseMb": "Dung lượng tải xuống của plugin Navide",
+   "agentTeam.plugins.networkTimeoutSeconds": "Thời gian chờ yêu cầu của plugin Navide",
+   "agentTeam.plugins.networkRequests": "Số yêu cầu cùng lúc của plugin Navide",
+   "agentTeam.plugins.networkWebSockets": "Số kết nối trực tiếp cùng lúc của plugin Navide",
+   "scheduler.settings.max_runs_per_day": "Số lần chạy mỗi ngày của một lịch chạy",
+   "scheduler.settings.agent_max_runs_per_day": "Số lần chạy mỗi ngày của lịch chạy do pane tạo",
+   "scheduler.settings.agent_min_every_ms": "Khoảng cách ngắn nhất cho lịch chạy do pane tạo",
+   "scheduler.settings.max_every_ms": "Khoảng cách dài nhất",
+   "channels.chat_rate_max": "Số tin nhắn mỗi phút",
+   "pipeline.limits.max_loops": "Số lần trả lại tối đa mỗi vòng lặp",
+   "pipeline.limits.max_tries": "Số lần thử tối đa mỗi bước",
+   "pipeline.limits.max_retry_wait_ms": "Thời gian chờ dài nhất giữa các lần thử",
+   "pipeline.limits.max_subpipeline_depth": "Số cấp pipeline con lồng nhau tối đa",
+   "agent_message_log.retention_days": "Giữ tin nhắn trong",
+   "agentTeam.resources.diskFreeGb": "Cảnh báo dung lượng đĩa thấp",
+   "agentTeam.systemNotifyEnabled": "Thông báo hệ thống",
+   "agentTeam.voiceReadbackEnabled": "Đọc to câu trả lời",
+   "agentTeam.resources.autoReclaimIdlePanes": "Tự động thu hồi pane rảnh",
+   "agentTeam.idleReclaim": "Thu hồi CLI rảnh",
+   "agentTeam.idleReclaimMinutes": "Thu hồi sau",
+   "agentTeam.resumeBehavior": "Tiếp tục cuộc trò chuyện khi mở",
+   "agentTeam.resumeMenuAuto": "Khi khung được đánh thức tự động",
+   "agentTeam.restoreScope": "Phạm vi tiếp tục",
+   "agentTeam.resumeInterruptedOnLaunch": "Tiếp tục các pane đang làm việc sau khi khởi động lại Navide",
+   "agentTeam.resumeConcurrency": "Giới hạn tiếp tục cùng lúc",
+   "agentTeam.quotaResetResume": "Tiếp tục khi hạn mức được khôi phục",
+   "agentTeam.paneRescue.auto": "Tự động đưa pane bị dừng trở lại",
+   "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở",
+   "quota_failover.policy": "Chuyển tài khoản khi hết hạn mức",
+   "agentTeam.loopFailoverResume": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
+   "agentTeam.accounts.followSwitch": "Kéo theo các pane đã ghim khi chuyển tài khoản Claude",
+   "agentTeam.autoResumeOnReconnect": "Tiếp tục session sau khi dịch vụ nền của Navide khởi động lại",
+   "agentTeam.resources.liveCliCap": "Số CLI chạy cùng lúc tối đa",
+   "telemetry.usage_enabled": "Thống kê sử dụng ẩn danh",
+   "telemetry.crash_enabled": "Báo cáo sự cố",
+   "marketplace.trustRefresh": "Làm mới trạng thái tin cậy của Navide Marketplace"
+  },
+  "ENUM_WORDS": {
+   "agentTeam.idleReclaimMinutes": {
+    "never": "Không bao giờ"
+   },
+   "agentTeam.resumeBehavior": {
+    "always": "Luôn tiếp tục",
+    "never": "Luôn bắt đầu mới",
+    "ask": "Hỏi mỗi lần"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Luôn hỏi tôi",
+    "summary": "Tiếp tục từ bản tóm tắt",
+    "full": "Tiếp tục toàn bộ phiên"
+   },
+   "agentTeam.restoreScope": {
+    "single": "Một CLI",
+    "page": "Trang Grid hiện tại",
+    "tab": "Tab đang mở",
+    "all": "Mọi CLI",
+    "auto": "Tự động"
+   },
+   "quota_failover.policy": {
+    "off": "Tắt",
+    "notify": "Báo cho tôi",
+    "auto": "Tự động chuyển"
+   }
+  },
+  "WORDS": {
+   "true": "Bật",
+   "false": "Tắt",
+   "null": "Không giới hạn",
+   "unlimited": "Không giới hạn",
+   "auto": "Tự động",
+   "manual": "Thủ công",
+   "inherit": "Theo cài đặt chung",
+   "force-on": "Luôn bỏ qua",
+   "force-off": "Không bao giờ bỏ qua"
+  },
+  "UNITS": {
+   "minutes": "{n} phút",
+   "hours": "{n} giờ",
+   "seconds": "{n} giây",
+   "days": "{n} ngày",
+   "MB": "{n} MB",
+   "ms": "{n} ms"
+  },
+  "GRAMMAR": {
+   "cli_pair": "{base} ({cli})",
+   "list_sep": ", ",
+   "none": "(không có)"
+  }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Tiện ích này sau đó có thể gửi dữ liệu tới bất kỳ trang web nào",
+  "share_revoke": "Người có liên kết sẽ không mở được ngay, và không thể hoàn tác",
+  "account_delete": "Sẽ xóa tài khoản này cùng dữ liệu trong đó, không thể hoàn tác",
+  "chat_remove": "Sau đó sẽ không điều khiển máy tính từ cuộc trò chuyện này được nữa",
+  "device": "Thiết bị này sau đó có thể điều khiển máy tính của bạn",
+  "web_credential": "Sẽ điền tài khoản và mật khẩu đã lưu vào {site}",
+  "mcp_add": "Các ô sau đó có thể dùng dịch vụ này và gửi dữ liệu cho nó",
+  "relax": "Sau này sẽ không hỏi lại các thao tác tương tự",
+  "account_settings": "Sẽ thay đổi cài đặt tài khoản",
+  "action_high": "Thao tác của tiện ích này có thể thay đổi máy tính hoặc dữ liệu của bạn",
+  "action_medium": "Hãy kiểm tra việc tiện ích này sắp làm"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Bỏ giới hạn",
+   "Giữ giới hạn",
+   ""
+  ],
+  "share_revoke": [
+   "Thu hồi {n} liên kết",
+   "Không thu hồi",
+   "Thu hồi {n} liên kết"
+  ],
+  "account_delete": [
+   "Xóa tài khoản",
+   "Không xóa",
+   ""
+  ],
+  "chat_remove": [
+   "Gỡ bỏ",
+   "Không gỡ",
+   ""
+  ],
+  "device": [
+   "Cho phép thiết bị này",
+   "Không cho phép",
+   ""
+  ],
+  "web_credential": [
+   "Cho phép điền",
+   "Không cho phép",
+   ""
+  ],
+  "mcp_add": [
+   "Thêm",
+   "Không thêm",
+   ""
+  ],
+  "relax": [
+   "Nới lỏng",
+   "Không nới lỏng",
+   ""
+  ],
+  "account_settings": [
+   "Áp dụng",
+   "Không áp dụng",
+   ""
+  ],
+  "action": [
+   "Cho phép",
+   "Không cho phép",
+   ""
+  ]
+ }
+}

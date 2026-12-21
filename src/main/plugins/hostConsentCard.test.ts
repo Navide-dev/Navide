@@ -44,6 +44,15 @@ describe('HostConsentCards', () => {
     expect(sent.items[0].document).toEqual({ workspace_path: '/ws', rel_path: '.agent-team/plans/p.html' })
   })
 
+  it('passes on a declared risk and destination, the destination spelled out like a line', async () => {
+    const { client, send } = clientAnswering({ ok: false })
+    await new HostConsentCards(() => client).ask({
+      ...REQUEST, items: [{ id: '1', label: 'Upload', risk: 'high', destination: 'https://a.example\u202e/x' }],
+    })
+    const sent = send.mock.calls[0][1] as { items: Array<Record<string, unknown>> }
+    expect(sent.items[0]).toMatchObject({ risk: 'high', destination: 'https://a.example\\u{202e}/x' })
+  })
+
   it('spells out what package text hides, as the dialogs did', async () => {
     const { client, send } = clientAnswering({ ok: false })
     await new HostConsentCards(() => client).ask({

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, change_gate, user_commands
+from agent_team_backend import agent_messaging, change_gate, prompt_skills, user_commands
 from agent_team_backend.db import Database
 
 
@@ -145,7 +145,7 @@ async def test_one_instruction_deletes_any_number_of_schedules(gate) -> None:
 
 
 IRREVERSIBLE_DELETES = ["channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove",
-                    "plugin.purge", "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete"]
+                    "plugin.purge", "share.purge", "plan_note.delete", "plan_todo.delete"]
 
 
 @pytest.mark.parametrize("kind", IRREVERSIBLE_DELETES)
@@ -166,6 +166,23 @@ async def test_a_delete_that_cannot_be_undone_asks_even_with_a_receipt(gate, kin
     assert "刪了就不能復原。" in zh and "thing one" in zh
     assert "Once deleted, this can't be undone." in en
     assert "刪了就不能復原。" in change_gate_text.window_card(req, "zh-TW")["notes"]
+
+
+async def test_a_plan_delete_says_the_trash_and_still_asks_with_a_receipt(gate) -> None:
+    from agent_team_backend import change_gate_text
+
+    assert "plan.delete" not in change_gate_text.IRREVERSIBLE_DELETES
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "刪掉", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.delete", "x", [{"id": "t1", "label": "Plan A"}],
+                                gate["ws"], rid, _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == [], out
+    req = gate["seen"]["announced"][-1]
+    zh, en = change_gate_text.card_text(req, "zh-TW"), change_gate_text.card_text(req, "en")
+    assert "移至垃圾桶" in zh and "不能復原" not in zh
+    assert "to the Trash" in en and "can't be undone" not in en
+    assert change_gate_text.summary_text({"kind": "plan.delete", "items": [{"id": "t1", "label": "Plan A"}]},
+                                         "zh-TW").startswith("已將計畫移至垃圾桶")
 
 
 async def test_a_schedule_delete_tells_it_can_be_restored_not_that_it_cannot(gate) -> None:
@@ -215,12 +232,18 @@ WIDENING_KINDS = ["webhook.unattended_on", "webhook.create_unguarded", "plugin.n
 
 
 @pytest.mark.parametrize("kind", WIDENING_KINDS)
-async def test_a_trust_widening_kind_runs_with_a_receipt(gate, kind) -> None:
+@pytest.mark.parametrize("source", ["telegram", "local"])
+async def test_a_trust_widening_kind_runs_with_a_receipt(gate, kind, source) -> None:
+    """What lowers a protection under Guard's master switch is refused for a
+    chat's instruction, as switching Guard off is; typed here, it runs."""
     applied: list = []
-    rid = user_commands.issue("p-1", "telegram", "do it", TG)
+    rid = user_commands.issue("p-1", source, "do it", TG if source == "telegram" else None)
     out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "t"}], gate["ws"], rid,
                                 _applier(applied))
-    assert out["status"] == "executed" and applied == ["t"], out
+    if source == "telegram" and kind in change_gate.WINDOW_ONLY_KINDS:
+        assert out["code"] == "CHANGE_REFUSED" and applied == [], out
+    else:
+        assert out["status"] == "executed" and applied == ["t"], out
 
 
 @pytest.mark.parametrize("kind", WIDENING_KINDS)
@@ -336,7 +359,9 @@ async def test_window_summary_carries_the_chat_summary_text(gate, monkeypatch) -
     (event,) = [e for e in sent if e.get("type") == change_gate.EXECUTED_EVENT]
     payload = event["payload"]
     bare = {k: v for k, v in payload.items() if k not in ("text",)}
-    assert payload["text"] == {"zh-TW": summary_text(bare, "zh-TW"), "en": summary_text(bare, "en")}
+    every = {lang: summary_text(bare, lang) for lang in prompt_skills.LANGUAGES}
+    assert payload["text"] == {**every, "en": every["en-US"]}
+    assert payload["text"]["zh-TW"] == summary_text(bare, "zh-TW") and payload["text"]["en"] == summary_text(bare, "en")
     assert payload["text"]["en"] and "disclose" not in payload
 
 
@@ -348,7 +373,9 @@ def test_window_text_keeps_the_lines_a_reload_gave() -> None:
                "items": [{"id": "dev.tool", "label": "devtool 0.0.1",
                           "detail": {"new_permissions": True, "capabilities": [], "untrusted": True}}]}
     text = change_gate_ws.with_text(payload)["text"]
-    assert text == {"zh-TW": summary_text(payload, "zh-TW"), "en": summary_text(payload, "en")}
+    every = {lang: summary_text(payload, lang) for lang in prompt_skills.LANGUAGES}
+    assert text == {**every, "en": every["en-US"]}
+    assert text["zh-TW"] == summary_text(payload, "zh-TW") and text["en"] == summary_text(payload, "en")
     assert "這次重新載入給了它新的權限：" in text["zh-TW"] and "This reload gave it new permissions:" in text["en"]
     assert "Navide has not trusted it yet." in text["en"]
 
@@ -630,3 +657,96 @@ def test_the_permission_bypass_and_guard_loosening_are_ordinary_kinds() -> None:
     assert not change_gate.is_trust_kind("guard_allow.add_pattern")
     for kind in ("credential.update", "password.set", "key.rotate", "app_lock.disable", "bot_credential.set"):
         assert change_gate.is_trust_kind(kind)
+
+
+# ── what a press is answered with when the change did not go through ─────────
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_a_failure_the_user_can_act_on_says_why(lang) -> None:
+    from agent_team_backend import change_gate_text
+
+    update = change_gate_text.failure_text("PLUGIN_UPDATE_REQUIRED: raw text", lang, "PLUGIN_UPDATE_REQUIRED")
+    off = change_gate_text.failure_text("x", lang, "PLUGIN_TOOL_UNAVAILABLE")
+    assert update != change_gate_text.s("not_applied", lang) and "raw text" not in update
+    assert ("Navide 外掛「Plans」" if lang == "zh-TW" else "Navide plugin Plans") in update
+    assert off != update and off != change_gate_text.s("not_applied", lang)
+    # Any other error is still told only as not applied, never in its own words.
+    assert change_gate_text.failure_text("boom", lang, "SOMETHING_ELSE") == change_gate_text.s("not_applied", lang)
+    assert change_gate_text.failure_text("boom", lang) == change_gate_text.s("not_applied", lang)
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_a_press_is_answered_with_the_reason(lang) -> None:
+    from agent_team_backend import change_gate_text
+
+    why = change_gate_text.failure_text("", lang, "PLUGIN_UPDATE_REQUIRED")
+    failed = {"ok": True, "status": "completed",
+              "results": [{"id": "a", "ok": False, "error": "PLUGIN_UPDATE_REQUIRED: x",
+                           "error_code": "PLUGIN_UPDATE_REQUIRED"}]}
+    assert change_gate_text.result_text(failed, lang) == why
+    crashed = {"ok": False, "error_code": "apply-failed", "error": "x", "reason_code": "PLUGIN_UPDATE_REQUIRED"}
+    assert change_gate_text.result_text(crashed, lang) == why
+    assert change_gate_text.result_text({"ok": False, "error_code": "apply-failed", "error": "x"}, lang) == \
+        change_gate_text.s("not_applied", lang)
+
+
+async def test_a_crashed_change_hands_back_its_error_code(gate) -> None:
+    from agent_team_backend.fs_service import FsError
+
+    async def crash(_items: list) -> list:
+        raise FsError("nope", code="PLUGIN_UPDATE_REQUIRED")
+
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.rename", "x", [{"id": "t1", "label": "A"}],
+                                gate["ws"], "", crash)
+    decided = await change_gate.decide(out["request_id"], True)
+    assert decided["error_code"] == "apply-failed" and decided["reason_code"] == "PLUGIN_UPDATE_REQUIRED", decided
+
+
+def test_the_chat_and_the_desktop_card_say_the_same() -> None:
+    import json
+    from pathlib import Path
+
+    from agent_team_backend import change_gate_text
+
+    locales = Path(__file__).resolve().parents[2] / "src/renderer/src/i18n/locales"
+    keys = {"PLUGIN_UPDATE_REQUIRED": "reason-plugin-update-required",
+            "PLUGIN_TOOL_UNAVAILABLE": "reason-plugin-tool-unavailable"}
+    assert set(keys) == change_gate_text.FAILURE_CODES
+    for lang, file in (("zh-TW", "zh-TW.json"), ("en", "en-US.json")):
+        card = json.loads((locales / file).read_text(encoding="utf-8"))["change-card"]
+        for code, key in keys.items():
+            assert card[key] == change_gate_text.failure_text("", lang, code)
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en", "ja-JP"])
+def test_a_setting_set_to_a_list_still_gets_its_summary(lang: str) -> None:
+    """A list value has no carried-out note to look up; the summary is still
+    written and the change is not shown as a disclosure."""
+    from agent_team_backend import change_gate_text
+
+    payload = {"kind": "setting.set",
+               "items": [{"id": "k", "label": "k", "detail": {"setting": "agentTeam.someList", "to": ["a", "b"]}}]}
+    assert change_gate_text.summary_text(payload, lang)
+    assert change_gate_text.discloses("agentTeam.someList", ["a", "b"]) is False
+    assert change_gate_text.discloses("agentTeam.someMap", {"a": 1}) is False
+
+
+async def test_the_pane_that_asked_is_told_when_its_request_expires(gate, monkeypatch) -> None:
+    import asyncio
+
+    told: list[tuple[str, str]] = []
+
+    async def tell(pane_id: str, text: str) -> None:
+        told.append((pane_id, text))
+
+    monkeypatch.setattr(change_gate, "REQUEST_TTL_S", 0.05)
+    change_gate.notify_requester = tell
+    lapsing = await change_gate.run(_actor("p-1", gate["ws"]), "plan.approve", "x", [{"id": "plan"}],
+                                    gate["ws"], "", _applier([]))
+    decided = await change_gate.run(_actor("p-2", gate["ws"]), "plan.approve", "y", [{"id": "plan"}],
+                                    gate["ws"], "", _applier([]))
+    await change_gate.decide(decided["request_id"], False)
+    await asyncio.sleep(0.3)
+    assert [p for p, _ in told] == ["p-1"]
+    assert lapsing["request_id"] in told[0][1] and "expired" in told[0][1]

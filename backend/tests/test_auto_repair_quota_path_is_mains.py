@@ -163,12 +163,122 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: outgoing slot) — the end stuck-expired would reach hours later. A manual
 #: switch back onto the exhausted account keeps the old behaviour (open,
 #: notify-stopped). Detection, ranking, the budget and the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.57 by three reviewed and
+#: merged commits (Navide指揮 confirmed, 12-15 fullsuite fix): 3655f982c adds
+#: add_confirmation_listener / _tell_confirmations, a notice when a manual
+#: switch starts or stops waiting for its new conversation (the chat asks the
+#: same question); 2bc690174 adds cancel_confirmation, which refuses a late no
+#: once the switch was confirmed; f36a981d8 adds holds_limit_notice, a
+#: read-only check whether a chat holds its usage-limit notice while a switch
+#: carries on. No auto-repair change; detection, ranking, the budget, the swap
+#: and the audit row are unchanged.
+#: Both modules were updated deliberately for Antigravity quotas read through
+#: `agy usage --json`, which are per model group ("-model" kinds).
+#: quota_failover: _ledger_vetoes skips open cycles of a "-model" window, as
+#: _binding_windows already does for readings, so one spent model group no
+#: longer excludes the account from the candidates. This also applies to
+#: claude's weekly-model. usage_service: only the docstring and comments about
+#: the antigravity fetcher changed. Detection, the ranking order, the budget
+#: and the swap are unchanged.
+#: usage_service: a reading flagged ``costlyRead`` by a vendor other than
+#: claude (``agy usage`` starts the CLI) now waits CLI_USAGE_READ_INTERVAL
+#: before the next read, as claude's panel read already does. The poll order,
+#: what is read and the failover notices are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (12-15 incident
+#: 593effc65c1c, Navide指揮 dispatch fix/failover-no-candidate-0258):
+#: _ledger_vetoes takes the candidates' snapshots, and a usage reading taken
+#: after a slot's exhaustion stamp lifts that slot's ledger veto (the reading
+#: then decides, so a reading at 100 % still excludes it). A stamp newer than
+#: the last reading still vetoes. Detection, the ranking order, the budget and
+#: the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (12-14 03:29:50Z stamp on
+#: Account 5, Navide指揮 dispatch fix/failover-stamp-wrong-slot-0258): adds
+#: cli_text_repaint, a read-only wrapper of _cli_text_contradicted that
+#: tokens.quota_exhausted asks before stamping the quota ledger, so a limit
+#: message repainted by a resume onto a new account does not stamp it.
+#: Detection, the ranking, the budget and the swap are unchanged.
+#: Both modules were updated deliberately in 0.2.58 for one config home per
+#: codex / kimi account (CLI credential standard, line B, user-approved
+#: 12-16): quota_failover.config_dir_switch adds codex / kimi to the agents
+#: whose switch moves no credential once account_home_migration has run, and
+#: _login_state reads the target account's own home (account_homes.signed_in).
+#: usage_service reads the active codex / kimi account's quota from that
+#: account's own home, in memory only (_active_account_home,
+#: _fetch_account_home), and a sign-in into an account home is watched by its
+#: login file (start_account_home_login_watch). A committed codex / kimi
+#: switch also repoints the real home's login link to the incoming account
+#: (account_homes.point_real_home), so the CLI run outside Navide follows it
+#: as it did when the switch rewrote the live file. Detection, ranking, the
+#: budget, the restart/resume transaction and every other vendor are unchanged.
+#: usage_service was updated deliberately in 0.2.58 (user, 12-16 16:06, Navide指揮
+#: dispatch fix/agy-usage-interval-30m-0258): CLI_USAGE_READ_INTERVAL, the wait
+#: after an ``agy usage`` read, goes from 15 to 30 minutes. Claude's panel read
+#: interval, the poll order, what is read and the failover notices are unchanged.
+#: usage_service was updated deliberately in 0.2.58 (user, 12-16 21:02, Navide指揮
+#: R7 a, feat/quota-reset-persist-0258): a successful read of another vendor's
+#: active account is saved to usage-cache.json through _cache_safe_snapshot
+#: (figures, reset times, plan name; never errors or tokens), and _load_cache
+#: restores every vendor's accounts instead of only Claude's. What is read,
+#: when, switch decisions, credentials and failover are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (user, 12-16 a, Navide指揮
+#: dispatch fix/failover-same-account-0258): candidates() reads each slot's
+#: account identity and marks a slot holding the account already in use
+#: excluded "same-account", so an automatic switch never targets the same
+#: login under another slot. A manual switch, detection, the budget and the
+#: restart/resume transaction are unchanged.
+#: quota_failover was updated deliberately in 0.2.58 (12-17, Navide指揮 dispatch
+#: feat/failover-earliest-reset-0258): after the user's own account order,
+#: accounts with quota rank by the soonest quota reset, then by headroom, and
+#: candidate rows carry resetsAt; with every account spent the stopped run
+#: arms a timer for the first reset and takes that account up then (auto
+#: policy only). Spent accounts stay excluded.
+#: quota_failover was updated deliberately in 0.2.58 (12-17, Navide指揮 dispatch
+#: fix/failover-reset-timer-persist-0258): that wait (account, the account it
+#: left, reset time) is kept in navide.db and armed again at startup, so a
+#: restart no longer drops it; it is dropped once taken or when the pool moved.
+#: Detection, the budget, manual switches and the restart/resume transaction
+#: are unchanged by both.
+#: quota_failover was updated deliberately in 0.2.59 (12-14 .. 12-17 no-candidate
+#: stops, Navide指揮 dispatch fix/failover-exclusion-reason-0259): a no-candidate
+#: stop logs why each account was passed over (c2db9d925), and a cli-text
+#: report is a repaint (untrusted, nothing stamped) when it arrives within
+#: CLI_TEXT_REPAINT_GRACE_S of the pool switching onto the account it is
+#: attributed to (any switch, not only one it would chain onto) or of the
+#: pane's own process starting, unless the account's own reading is spent
+#: (_cli_text_repaint_reason). Ranking, the budget and the swap are unchanged.
+#: cli_text_repaint, asked by tokens.quota_exhausted before a ledger stamp,
+#: also declines a pane whose running process is on another account and the
+#: same repaint window. A newer successful reading still lifts a wrong stamp.
+#: _try_automatic: a run for an account that is no longer the active one
+#: reopens the panes still running on it (those a switch moves) on the active
+#: account when that one is usable (_slot_usable, _move_to_current: no
+#: credential moves, one automatic-swap row, the same spacing), and otherwise
+#: switches the pool from the active account to the first eligible one in the
+#: user's order instead of stopping on stale_state / no-candidate.
+#: _move_to_current moves only panes whose spawn asked for no account or for
+#: the active one (_spawn_request, ws_handlers records requested_profile_id);
+#: with none left nothing is recorded or spent and the run goes on as before.
+#: usage_service was updated deliberately in 0.2.59 (Navide指揮 dispatch
+#: fix/default-login-isolated-0259): the pending login-home harvest also covers
+#: each CLI's built-in Default slot and returns (agent, slot) pairs, and the
+#: "login-harvest" broadcast names the CLIs whose Default was harvested
+#: (_harvested). Quota reads, snapshots and the failover hand-off are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (Navide指揮 dispatch
+#: fix/release-restore-and-reset-precision-0259): report() called
+#: quota_ledger.mark_exhausted without reset_precision, which the ledger reads
+#: as "unknown" and declines, so a report never stamped. It now stamps only a
+#: report whose reset_precision is "exact", with its window kind, and only when
+#: cli_text_repaint (the check tokens.quota_exhausted asks: the pane's running
+#: account, the repaint grace after a switch or the pane's start, a reading
+#: with headroom) lets it; the usage poll's own report says "exact" (the reset
+#: time is the reading's). Detection, trust, ranking, the budget and the swap
+#: are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
+        "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "15e06d36eeef23c49963c74badde123b63254d92f3b4681037ab0267e679ce10", frozenset(),
+        "6b9f1381b88dc6f2118c3160785a3365678a6916d7d86626627b0ee53a8edbfa", frozenset(),
     ),
 }
 

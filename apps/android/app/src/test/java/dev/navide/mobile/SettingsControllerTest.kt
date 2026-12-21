@@ -22,6 +22,7 @@ import dev.navide.mobile.settings.ResultReason
 import dev.navide.mobile.settings.RowNote
 import dev.navide.mobile.settings.SealedShareUrl
 import dev.navide.mobile.settings.SettingsController
+import dev.navide.mobile.settings.SettingsStandIn
 import dev.navide.mobile.settings.SettingsViewFields
 import dev.navide.mobile.settings.SettingsViewVerb
 import dev.navide.mobile.settings.ShareUrlContext
@@ -33,6 +34,8 @@ import dev.navide.mobile.settings.sealedShareMessage
 import dev.navide.mobile.settings.settingsViewMessage
 import dev.navide.mobile.settings.shareUrlInfo
 import dev.navide.mobile.settings.shareUrlKey
+import dev.navide.mobile.settings.standIn
+import dev.navide.mobile.settings.stateBool
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -109,6 +112,50 @@ class SettingsControllerTest {
         assertNull(sections())
         control.handle(TransportEvent.SettingsView(SettingsViewVerb.Catalog, "dev-1", reqId, catalogBody, null))
         assertNull(sections())
+    }
+
+    private fun standIn() = control.state.computers["dev-1"]?.standIn()
+
+    @Test
+    fun aComputerNotReadYetIsLoadingNotUnverified() {
+        control.refresh(credential)
+        assertEquals(SettingsStandIn.Loading, standIn())
+        loaded()
+        assertNull(standIn())
+    }
+
+    @Test
+    fun anOfflineComputerIsOfflineNotUnverified() {
+        control.refresh(credential)
+        control.offline()
+        assertEquals(SettingsStandIn.Offline, standIn())
+        control.refresh(credential)
+        control.handle(TransportEvent.RequestError(link.lists.last(), "desktop_offline"))
+        assertEquals(SettingsStandIn.Offline, standIn())
+    }
+
+    @Test
+    fun onlyACatalogThatFailsItsChecksIsUnverified() {
+        control.refresh(credential)
+        control.handle(view(SettingsViewVerb.Catalog, link.lists.last(), catalogBody, signer = phone))
+        assertEquals(SettingsStandIn.Unverified, standIn())
+        // Going offline afterwards does not hide it; reading again starts over.
+        control.offline()
+        assertEquals(SettingsStandIn.Unverified, standIn())
+        control.refresh(credential)
+        assertEquals(SettingsStandIn.Loading, standIn())
+        control.handle(view(SettingsViewVerb.Catalog, link.lists.last(), "{}"))
+        assertEquals(SettingsStandIn.Unverified, standIn())
+    }
+
+    @Test
+    fun aStateTrueOrFalseIsShownAsOnOrOff() {
+        assertEquals(true, stateBool(JsonPrimitive(true)))
+        assertEquals(false, stateBool(JsonPrimitive(false)))
+        assertNull(stateBool(JsonPrimitive("true")))
+        assertNull(stateBool(JsonPrimitive("Running")))
+        assertNull(stateBool(JsonPrimitive(3)))
+        assertNull(stateBool(kotlinx.serialization.json.JsonNull))
     }
 
     @Test
@@ -338,5 +385,40 @@ class SettingsControllerTest {
         assertEquals(TransportEvent.Confirm(ConfirmCard("dev-1", "c", "T", "B", listOf(ConfirmItem("i", "L")), 5)), card)
         val result = sessionEvent(parseFrame("""{"type":"mobile.settings.action.result","reqId":"r","state":"done","sealed":{"epk":"e","nonce":"n","ct":"c","sig":"s"}}""")!!)
         assertNotNull((result as TransportEvent.SettingsActionResult).sealed)
+    }
+
+    private fun catalogFrom(deviceId: String, reqId: String, phoneId: String, signer: PhoneKeys): TransportEvent.SettingsView {
+        val sig = signer.sign(settingsViewMessage(SettingsViewFields(SettingsViewVerb.Catalog, deviceId, phoneId, reqId, catalogBody)))
+        return TransportEvent.SettingsView(SettingsViewVerb.Catalog, deviceId, reqId, catalogBody, sig)
+    }
+
+    @Test
+    fun eachComputersViewIsCheckedWithThePhoneIdOfItsOwnCredential() {
+        val laptop = PhoneKeys(ByteArray(32) { (it + 90).toByte() })
+        val second = Credential("phone-2", "t" + n, listOf(PairedDesktop("dev-2", "Laptop", laptop.publicKey)))
+        control.refresh(credential)
+        val reqA = link.lists.last()
+        control.refresh(second)
+        val reqB = link.lists.last()
+        control.handle(catalogFrom("dev-2", reqB, "phone-2", laptop))
+        assertNotNull(control.state.computers["dev-2"]?.sections)
+        // dev-1 belongs to phone-1: a view signed for phone-2 is not shown.
+        control.handle(catalogFrom("dev-1", reqA, "phone-2", computer))
+        assertNull(sections())
+        assertTrue(control.state.computers["dev-1"]!!.unverified)
+    }
+
+    @Test
+    fun oneCredentialEndingOrDroppingLeavesTheOtherComputersSettings() {
+        val laptop = PhoneKeys(ByteArray(32) { (it + 90).toByte() })
+        val second = Credential("phone-2", "t" + n, listOf(PairedDesktop("dev-2", "Laptop", laptop.publicKey)))
+        loaded()
+        control.refresh(second)
+        control.handle(catalogFrom("dev-2", link.lists.last(), "phone-2", laptop))
+        control.offline(setOf("dev-2"))
+        assertNotNull(sections())
+        control.forget(second)
+        assertNull(control.state.computers["dev-2"])
+        assertNotNull(sections())
     }
 }

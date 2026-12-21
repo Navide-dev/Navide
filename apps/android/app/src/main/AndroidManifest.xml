@@ -3,7 +3,15 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The Vibration setting: a short buzz with a new notification while the app is open. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Read replies aloud: the phone's speech engine. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -30,6 +38,28 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="navide" android:host="pair" />
+            </intent-filter>
+        </activity>
+        <!-- The home-screen Agent widget and the screen that picks which agent widget it shows. -->
+        <receiver
+            android:name=".widgets.glance.AgentWidgetReceiver"
+            android:exported="true"
+            android:label="@string/agent_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/agent_widget_info" />
+        </receiver>
+        <activity
+            android:name=".widgets.glance.AgentWidgetPickActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/settings_local_agent_widgets"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
         <meta-data

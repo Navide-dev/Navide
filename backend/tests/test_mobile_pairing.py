@@ -9,6 +9,7 @@ both sides are held to byte for byte.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -266,6 +267,36 @@ async def test_a_refused_offer_is_withdrawn(link) -> None:
     assert mobile_pairing.active_offer() is None
 
 
+async def test_two_offers_at_once_reach_the_server_in_the_order_they_were_minted(link, monkeypatch) -> None:
+    # The first offer's request is held up; the second must not overtake it,
+    # or the server keeps the first code while this machine shows the second.
+    server_hashes: list[str] = []
+    first_in = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async def slow_first_carry(msg_type: str, payload: dict) -> dict:
+        if not first_in.is_set():
+            first_in.set()
+            await release_first.wait()
+        server_hashes.append(payload["codeHash"])
+        return {"ok": True, "payload": {}}
+
+    monkeypatch.setattr(link, "_carry", slow_first_carry)
+    first = asyncio.ensure_future(link.create_mobile_offer())
+    await asyncio.wait_for(first_in.wait(), 1)
+    second = asyncio.ensure_future(link.create_mobile_offer())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    release_first.set()
+    replies = await asyncio.wait_for(asyncio.gather(first, second), 1)
+    assert [r["ok"] for r in replies] == [True, True]
+    offer = mobile_pairing.active_offer()
+    assert offer is not None
+    assert len(server_hashes) == 2
+    assert server_hashes[-1] == offer.code_hash
+    assert f"c={offer.code}" in replies[1]["payload"]["qr"]
+
+
 async def test_an_inbound_request_is_stored_and_announced(link) -> None:
     offer = mobile_pairing.create_offer()
     await link._on_mobile_pair_request(_scan(offer))
@@ -478,3 +509,34 @@ def test_the_roster_says_what_an_awaiting_pane_waits_on(_registry) -> None:
     # Not awaiting any more: the word goes, even if the window has not cleared it.
     agent_messaging.set_busy("pm1", False, "running")
     assert "awaitingKind" not in server_link._session_payload(entry)
+
+
+async def test_state_with_no_phone_and_no_pairing_asks_the_server_nothing(link) -> None:
+    # A link that cannot answer: nothing of it may show while no phone is
+    # paired and no pairing was started.
+    link.replies["mobile.devices.list"] = {"ok": False, "error": {"code": "LINK_OFFLINE", "message": "down"}}
+    reply = await _call("p2p.mobile.state", {})
+    body = reply["payload"]
+    assert not [m for m, _ in link.sent if m == "mobile.devices.list"]
+    assert body["configured"] is True and body["reachable"] is True and body["linkError"] == ""
+    assert body["phones"] == [] and body["requests"] == [] and body["offer"] is None
+    # Once a code is live the server is asked, and its trouble is shown.
+    mobile_pairing.create_offer()
+    body = (await _call("p2p.mobile.state", {}))["payload"]
+    assert [m for m, _ in link.sent if m == "mobile.devices.list"] and body["reachable"] is False
+
+
+async def test_the_phones_settings_loop_starts_only_once_a_phone_is_trusted(link, monkeypatch) -> None:
+    started: list[str] = []
+
+    def spawn(coro: Any) -> None:
+        started.append(coro.__qualname__)
+        coro.close()
+
+    monkeypatch.setattr(link, "_spawn", spawn)
+    await link._start_mobile_settings()
+    assert started == [] and link._mobile_settings_running is False
+    mobile_pairing.add_trusted("ph-1", "Pixel", _phone_key())
+    await link._start_mobile_settings()
+    await link._start_mobile_settings()
+    assert started == ["MobileSettings.run"]

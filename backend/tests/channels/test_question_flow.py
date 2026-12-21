@@ -6,12 +6,12 @@ from __future__ import annotations
 import asyncio
 
 from .test_manager import (  # noqa: F401 — fixtures and helpers shared with the manager suite
-    Env, _awaiting, _relay_id, _until, _until_relay_prompt, clocked, env, fast_timers,
+    Env, _awaiting, _is_prompt, _relay_id, _until, _until_relay_prompt, clocked, env, fast_timers,
 )
 
 
 def _prompts(env: Env) -> list[str]:
-    return [t for t in env.tg.texts() if t.startswith("⏸")]
+    return [t for t in env.tg.texts() if _is_prompt(t)]
 
 
 def _set_status(env: Env, status: str) -> None:
@@ -52,7 +52,7 @@ async def test_a_wrong_option_number_can_be_corrected(env: Env) -> None:
     assert env.tg.texts()[-1] == "⚠️ 請回覆有效的選項編號" and env.fake.answers == []
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 2"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 2「Discard」"
 
 
 async def test_a_failed_send_can_be_retried(env: Env) -> None:
@@ -62,7 +62,7 @@ async def test_a_failed_send_can_be_retried(env: Env) -> None:
     assert env.tg.texts()[-1] == "⚠️ 送出失敗：the window did not answer"
     env.fake.answer_result = {"ok": True}
     await env.inbound(f"1 {rid}")
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 1" and len(env.fake.answers) == 2
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 1「Keep」" and len(env.fake.answers) == 2
 
 
 async def test_an_answer_to_a_stale_screen_brings_the_current_prompt(env: Env) -> None:
@@ -216,7 +216,7 @@ async def _multi(env: Env, options: list[str] = _CHECKS) -> str:
 async def test_a_multi_select_question_is_relayed_with_how_to_pick_several(env: Env) -> None:
     sent = _capture_buttons(env)
     rid = await _multi(env)
-    text, buttons = next((t, b) for t, b in sent if t.startswith("⏸"))
+    text, buttons = next((t, b) for t, b in sent if _is_prompt(t))
     # Tick buttons for the boxes (not the free-text row, which needs its text), then 送出.
     assert buttons == [("☐ 1. Lint", f"nv1:{rid}:t1"), ("☐ 2. Unit tests", f"nv1:{rid}:t2"),
                        ("送出", f"nv1:{rid}:s")]
@@ -239,7 +239,7 @@ async def test_box_buttons_tick_untick_and_send_the_ticked_boxes(env: Env) -> No
     assert labels == ["☐ 1. Lint", "✓ 2. Unit tests", "送出"]
     await _press(env, f"nv1:{rid}:s")
     assert env.fake.answers == [("pane-1", {"kind": "multi", "options": [2]})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 2"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 2「Unit tests」"
     assert env.m.relay.get(rid) is None  # used up
 
 
@@ -287,7 +287,7 @@ async def test_several_options_are_picked_with_a_comma_list(env: Env) -> None:
     rid = await _multi(env)
     await env.inbound(f"2, 1 {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "multi", "options": [1, 2]})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 1、2"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 1、2「Lint、Unit tests」"
 
 
 async def test_a_multi_select_answer_can_carry_the_free_text(env: Env) -> None:
@@ -295,7 +295,7 @@ async def test_a_multi_select_answer_can_carry_the_free_text(env: Env) -> None:
     await env.inbound(f"1,3 {rid} also run the docs build")
     assert env.fake.answers == [
         ("pane-1", {"kind": "multi", "options": [1, 3], "text": "also run the docs build"})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 1、3（含自由輸入）"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 1、3「Lint」（含自由輸入）"
 
 
 async def test_free_text_needs_its_own_option_in_a_multi_select(env: Env) -> None:
@@ -323,7 +323,7 @@ async def test_a_permanent_allow_box_is_never_picked_from_chat(env: Env) -> None
 async def test_a_free_text_row_takes_the_text_after_the_id(env: Env) -> None:
     sent = _capture_buttons(env)
     rid = await _question(env, ["Keep", "Discard", "Type something."])
-    text, buttons = next((t, b) for t, b in sent if t.startswith("⏸"))
+    text, buttons = next((t, b) for t, b in sent if _is_prompt(t))
     assert [label for label, _ in buttons] == ["1. Keep", "2. Discard"]
     assert "3. Type something." in text and f"3 {rid} <你的文字>" in text
     await env.inbound(f"3 {rid}")
@@ -370,7 +370,7 @@ async def test_text_after_yes_is_not_a_relay_answer(env: Env) -> None:
 async def test_the_second_question_is_relayed_after_the_first_is_answered(env: Env) -> None:
     rid = await _question(env, ["Red", "Blue"], prompt="Q1: which color?")
     await env.inbound(f"1 {rid}")
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 1"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 1「Red」"
     env.fake.prompt, env.fake.options = "Q2: which size?", ["Small", "Large"]  # still awaiting
     await _until(lambda: any("Q2: which size?" in t for t in _prompts(env)))
     rid2 = _relay_id(env)
@@ -417,7 +417,7 @@ async def test_a_bare_option_number_answers_the_only_live_prompt(env: Env) -> No
     delivered = len(env.fake.delivered)
     await env.inbound("2")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 2" and len(env.fake.delivered) == delivered
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 2「Discard」" and len(env.fake.delivered) == delivered
 
 
 async def test_a_bare_yes_answers_a_permission_prompt(env: Env) -> None:
@@ -466,7 +466,7 @@ async def test_a_prompt_left_by_a_status_change_is_settled_in_the_chat(env: Env)
 
     await _awaiting(env)
     await _until_relay_prompt(env)
-    i = max(n for n, t in enumerate(env.tg.texts()) if t.startswith("⏸"))
+    i = max(n for n, t in enumerate(env.tg.texts()) if _is_prompt(t))
     mid, text = str(i + 1), env.tg.texts()[i]
     _set_status(env, "running")
     await _until(lambda: any(m == mid for m, _ in env.tg.edits))

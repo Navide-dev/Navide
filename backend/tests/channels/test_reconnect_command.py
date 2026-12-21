@@ -173,9 +173,12 @@ def other_cli(env: Env, ui, monkeypatch) -> dict[str, Any]:
 
 async def test_a_cli_that_cannot_reconnect_is_offered_a_restart_not_sent_to_type(env: Env, ui, other_cli) -> None:
     await _say(env, "/reconnect Build")
-    await _until(lambda: len(ui["calls"]) == 1 and "Build" in _texts(env)[-1])
+    # The progress line names the pane too, so wait for the answer itself: on a
+    # slow runner the progress line is still the last text when the call lands.
+    expected = notice_text.text("zh-TW", "reconnect_unsupported", pane="Build")
+    await _until(lambda: len(ui["calls"]) == 1 and _texts(env)[-1] == expected)
     text = _texts(env)[-1]
-    assert text == notice_text.text("zh-TW", "reconnect_unsupported", pane="Build")
+    assert text == expected
     assert [label for label, _ in env.tg.buttons.get(text, [])] == [notice_text.text("zh-TW", "rebuild_button")]
 
 

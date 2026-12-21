@@ -846,7 +846,7 @@ async def test_awaiting_posts_relay_prompt_once(env: Env) -> None:
     env.fake.options = ["Keep", "Discard"]
     await _until(lambda: any(t.startswith("⏸ 分格需要確認（question）") for t in env.tg.texts()))
     await asyncio.sleep(0.1)
-    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
 
 
 async def test_kill_switch_stops_everything(env: Env) -> None:
@@ -1464,17 +1464,23 @@ def _relay_posted(env: Env) -> bool:
     return any(req.message_id for req in env.m.relay._by_id.values())
 
 
+def _is_prompt(text: str) -> bool:
+    """A relay prompt in the chat: a question (or a permission without a card)
+    opens on its head, a permission card on its bold question."""
+    return text.startswith(("⏸", "**允許"))
+
+
 async def _until_relay_prompt(env: Env) -> None:
     # The relay registers its id before the prompt is sent, so waiting on the id
     # alone lets a slow runner assert (or send the next message) before the
-    # prompt has reached the chat. Wait for the prompt itself, and its message id.
-    await _until(lambda: env.m.relay._by_id and any(t.startswith("⏸") for t in env.tg.texts())
+    # prompt has reached the chat. Wait for the prompt itself (it names its id), and its message id.
+    await _until(lambda: env.m.relay._by_id and any(rid in t for rid in env.m.relay._by_id for t in env.tg.texts())
                  and _relay_posted(env))
 
 
 async def test_stale_relay_off_config_is_ignored(env: Env) -> None:
     await _awaiting(env, stale_off_config=True)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()))
     assert env.m.relay._by_id != {}
     assert "⏸ 分格等待確認（permission）" not in env.tg.texts()
 
@@ -1483,10 +1489,10 @@ async def test_relay_on_prompt_buttons_and_yes(env: Env) -> None:
     import re
 
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) and _relay_posted(env))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()) and _relay_posted(env))
     rid = _relay_id(env)
     assert re.fullmatch(r"[a-km-z]{5}", rid)
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "Allow Bash(npm run build)?" in text and f"yes {rid} / no {rid}" in text
     delivered_before = len(env.fake.delivered)
     await env.inbound(f"YES {rid}")
@@ -1520,7 +1526,7 @@ async def test_relay_buttons_via_callback_and_question_option(env: Env) -> None:
         callback_data=f"nv1:{rid}:2"))
     await env.m.wait_idle()
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 2"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 2「Discard」"
 
 
 async def test_relay_rejects_stranger_and_reports_seam_error(env: Env) -> None:
@@ -1554,7 +1560,7 @@ async def test_relay_id_expires_when_pane_leaves_awaiting_or_ttl(clocked) -> Non
 
 def _prompt_message(env: Env) -> tuple[str, str]:
     """(message id, text) of the relay prompt the FakeAdapter sent last."""
-    i = max(n for n, t in enumerate(env.tg.texts()) if t.startswith("⏸"))
+    i = max(n for n, t in enumerate(env.tg.texts()) if _is_prompt(t))
     return str(i + 1), env.tg.texts()[i]
 
 
@@ -1634,7 +1640,7 @@ def _fail_relay_sends(env: Env, times: int) -> list[int]:
     orig = env.tg.send_text
 
     async def flaky(loc, text, *, buttons=None):
-        if text.startswith("⏸") and failed[0] < times:
+        if _is_prompt(text) and failed[0] < times:
             failed[0] += 1
             raise RuntimeError("chat unreachable")
         return await orig(loc, text, buttons=buttons)
@@ -1646,10 +1652,10 @@ def _fail_relay_sends(env: Env, times: int) -> list[int]:
 async def test_failed_relay_prompt_is_resent_on_next_probe(env: Env) -> None:
     failed = _fail_relay_sends(env, 1)
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()))
     await asyncio.sleep(0.1)
     assert failed[0] == 1
-    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
     assert len(env.m.relay._by_id) == 1  # only the delivered prompt's id is answerable
 
 
@@ -1667,7 +1673,7 @@ async def test_awaiting_info_failure_is_retried(env: Env) -> None:
     await _awaiting(env)
     await _until(lambda: any("Allow Bash(npm run build)?" in t for t in env.tg.texts()))
     await asyncio.sleep(0.1)
-    assert sum(t.startswith("⏸") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
 
 
 async def test_failed_relay_send_leaves_no_answerable_id(env: Env) -> None:
@@ -1677,7 +1683,7 @@ async def test_failed_relay_send_leaves_no_answerable_id(env: Env) -> None:
     await asyncio.sleep(0.3)  # every retry the cap allows has run by now
     assert env.m.relay._by_id == {}
     assert failed[0] == mgr_mod.AWAITING_RETRY_MAX  # capped: no tight retry loop
-    assert not any(t.startswith("⏸") for t in env.tg.texts())
+    assert not any(_is_prompt(t) for t in env.tg.texts())
 
 
 # --- receive loop never waits on a slow chat ------------------------------------------
@@ -1793,7 +1799,7 @@ async def test_options_not_starting_with_yes_relay_as_question(env: Env) -> None
     await _awaiting(env)
     await _until_relay_prompt(env)
     rid = _relay_id(env)
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "（question）" in text and "1. Keep it" in text and f"回覆 <選項編號> {rid}" in text
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
@@ -1805,7 +1811,7 @@ async def test_options_starting_with_yes_relay_as_permission(env: Env) -> None:
     await _awaiting(env)
     await _until_relay_prompt(env)
     rid = _relay_id(env)
-    assert f"yes {rid} / no {rid}" in next(t for t in env.tg.texts() if t.startswith("⏸"))
+    assert f"yes {rid} / no {rid}" in next(t for t in env.tg.texts() if _is_prompt(t))
     await env.inbound(f"no {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
 
@@ -1827,7 +1833,7 @@ async def test_permanent_allow_option_is_neither_offered_nor_accepted(env: Env) 
     rid = _relay_id(env)
     # Offered options keep their on-screen numbers; the permanent one is left out.
     assert sent_buttons[0] == [("1. Run it once", f"nv1:{rid}:1"), ("3. Cancel", f"nv1:{rid}:3")]
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "2. Always allow" not in text and "3. Cancel" in text
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == []
@@ -2604,7 +2610,7 @@ async def test_answered_question_leaves_no_second_prompt_in_the_chat(clocked) ->
     for _ in range(3):
         clock.t += mgr_mod.AWAITING_PROBE_EVERY_S + 1
         await asyncio.sleep(0.05)
-    assert sum(t.startswith("⏸") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
     assert not any("esc to interrupt" in t for t in env.tg.texts())
     assert not any(m == mid for m, _ in env.tg.edits)  # the question's prompt is not superseded
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
@@ -2619,7 +2625,7 @@ async def test_input_box_alone_is_not_relayed_as_a_prompt(clocked) -> None:
     for _ in range(3):
         clock.t += mgr_mod.AWAITING_PROBE_EVERY_S + 1
         await asyncio.sleep(0.05)
-    assert not any(t.startswith("⏸") for t in env.tg.texts())
+    assert not any(_is_prompt(t) for t in env.tg.texts())
     assert env.m.relay._by_id == {}
     # The menu that paints next is relayed.
     env.fake.prompt = _CLAUDE_PERMISSION
@@ -3337,26 +3343,85 @@ async def test_an_unasked_card_goes_to_the_parents_direct_chat(env: Env, gate_re
     assert [chat for chat, _ in sent] == ["43"]
 
 
-async def test_an_unasked_card_skips_a_group_for_the_main_bots_direct_chat(env: Env, gate_reset) -> None:
+async def test_an_unasked_card_goes_up_to_the_commanders_direct_chat(env: Env, gate_reset) -> None:
+    _chat(env, "43", "direct", seen=5)
+    env.m._seams.pane_directory = lambda: [{"pane_id": "pane-2", "spawned_by": "pane-1"},  # noqa: SLF001
+                                            {"pane_id": "pane-1", "spawned_by": "pane-0"},
+                                            {"pane_id": "pane-0", "spawned_by": ""}]
+    env.store.unbind("pane-1")
+    env.store.bind("pane-0", Location("telegram", "default", "43", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["43"]
+
+
+async def test_an_unasked_card_of_a_pane_bound_to_the_main_bots_group_goes_to_its_latest_direct_chat(
+    env: Env, gate_reset,
+) -> None:
+    """The group takes no card; the main bot it is on is the pane's: its direct chat
+    that last had a message in, as in 0.2.57."""
     _chat(env, "-100", "group", seen=9)
+    _chat(env, "41", "direct", seen=3)
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "41", ""))
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
     assert [chat for chat, _ in sent] == ["42"]
 
 
-async def test_an_unasked_card_goes_to_the_main_bots_latest_direct_chat_only(env: Env, gate_reset) -> None:
+async def test_a_main_bot_group_panes_card_may_go_to_the_main_bots_direct_chat_on_another_platform(
+    env: Env, gate_reset,
+) -> None:
+    """As in 0.2.57: any main bot's direct chat, whichever platform the group is on."""
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), "61", "61", "direct", False, 9, "u-61")  # noqa: SLF001
+    env.store.add_allow("discord", "u-61", "alice", 1)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "42", ""))
+    await _unasked(env)
+    assert [loc.chat_id for loc, _ in d.sent] == ["61"]
+
+
+async def test_an_unasked_card_of_a_pane_bound_to_a_client_bots_group_stays_on_the_computer(
+    env: Env, gate_reset,
+) -> None:
+    from agent_team_backend import change_gate
+
+    b = await _second_bot(env)
+    env.store.remember_chat("telegram", mgr_mod._bot_key(b), "-200", "client", "group", False, 9)  # noqa: SLF001
+    env.store.bind("pane-2", Location("telegram", "bot-b1", "-200", ""))
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and b.sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_of_a_pane_no_chat_is_bound_to_stays_on_the_computer(env: Env, gate_reset) -> None:
+    """Only a chat related to the pane takes its card (2026-12-17: a plan card of a
+    pane no chat was bound to reached another project's chat): never the main bot's
+    latest direct chat."""
+    from agent_team_backend import change_gate
+
     _chat(env, "41", "direct", seen=5)
     _chat(env, "42", "direct", seen=9)
     _chat(env, "44", "direct", seen=7)
     for pane, chat in (("pane-7", "41"), ("pane-8", "42"), ("pane-9", "44")):
         env.store.bind(pane, Location("telegram", "default", chat, ""))
-    sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"]
-    # An outside tool has no pane: straight to the main bot.
-    sent, _, _ = await _unasked(env, {"kind": "external"})
-    assert [chat for chat, _ in sent] == ["42"]
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_of_an_outside_tool_stays_on_the_computer(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, rid = await _unasked(env, {"kind": "external"})
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
 async def test_an_unasked_card_with_no_direct_chat_stays_in_the_window(env: Env, gate_reset) -> None:
@@ -3378,7 +3443,7 @@ async def test_an_unasked_card_answered_in_the_chat_closes_the_window_card(env: 
 
     change_gate.announce_request = announce
     _chat(env, "42", "direct", seen=9)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
     sent, applied, rid = await _unasked(env)
     assert sent and sent[-1][1] in env.tg.buttons
     (_, approve), _ = env.tg.buttons[sent[-1][1]]
@@ -3389,7 +3454,7 @@ async def test_an_unasked_card_answered_in_the_chat_closes_the_window_card(env: 
 
 async def test_an_unasked_card_says_the_user_did_not_ask_for_it(env: Env, gate_reset) -> None:
     _chat(env, "42", "direct", seen=9)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
     assert sent[0][1].split("\n")[1] == "這不是你下的指令，是 lead 自己提出的。"
 
@@ -3404,10 +3469,10 @@ async def test_an_unasked_card_skips_the_direct_chat_of_someone_no_longer_allowe
     env.store.bind("pane-2", Location("telegram", "default", "41", ""))
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"]
+    assert sent == []
     # Asked from that chat, it still does not go back there.
     sent, _, _ = await _unasked(env, kind="pairing.approve", chat_ref=_at("41"))
-    assert {chat for chat, _ in sent} == {"42"}
+    assert sent == []
 
 
 async def test_an_unasked_card_skips_a_client_bots_direct_chat(env: Env, gate_reset) -> None:
@@ -3418,7 +3483,7 @@ async def test_an_unasked_card_skips_a_client_bots_direct_chat(env: Env, gate_re
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"] and b.sent == []
+    assert sent == [] and b.sent == []
 
 
 async def test_an_unasked_card_skips_a_direct_chat_whose_buttons_cannot_be_pressed(env: Env, gate_reset) -> None:
@@ -3431,7 +3496,7 @@ async def test_an_unasked_card_skips_a_direct_chat_whose_buttons_cannot_be_press
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
-    assert [chat for chat, _ in sent] == ["42"] and d.sent == []
+    assert sent == [] and d.sent == []
 
 
 @pytest.mark.parametrize("platform", ["discord", "slack"])
@@ -3461,11 +3526,13 @@ async def test_a_telegram_private_chat_remembered_without_its_sender_still_takes
     assert [chat for chat, _ in sent] == ["41"]
 
 
-async def test_the_main_bot_fallback_finds_a_telegram_private_chat_remembered_without_its_sender(env: Env) -> None:
+async def test_a_notice_of_a_pane_no_chat_is_bound_to_reaches_no_chat(env: Env) -> None:
+    """A plan in review of a pane no chat is bound to: never the main bot's latest direct chat."""
     env.store.unbind("pane-1")
-    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "41", "alice", "direct", False, 9)  # noqa: SLF001
-    env.store.add_allow("telegram", "41", "alice", 1)
-    assert [loc.chat_id for loc in env.m._user_dms_for("pane-9")] == ["41"]  # noqa: SLF001
+    _chat(env, "41", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "41", ""))
+    assert env.m._user_dms_for("pane-9") == []  # noqa: SLF001
+    assert [loc.chat_id for loc in env.m._user_dms_for("pane-8")] == ["41"]  # noqa: SLF001
 
 
 async def test_a_group_remembered_without_a_sender_is_never_taken_for_a_private_chat(env: Env, gate_reset) -> None:
@@ -3529,11 +3596,47 @@ async def test_a_dm_only_card_with_no_direct_chat_stays_in_the_window(env: Env, 
     assert sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
+async def _discord_main_dm(env: Env, chat_id: str = "61", seen: int = 9):
+    """The main bot on Discord too, with an allowed direct chat: its adapter."""
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), chat_id, chat_id, "direct", False, seen,  # noqa: SLF001
+                            "u-" + chat_id)
+    env.store.add_allow("discord", "u-" + chat_id, "alice", 1)
+    return d
+
+
+async def test_a_dm_only_card_asked_from_a_telegram_group_stays_on_telegram(env: Env, gate_reset) -> None:
+    """2026-12-17 (user, option b): a card asked from a chat goes only to that
+    platform's main bot, never another platform's, even its latest chat."""
+    d = await _discord_main_dm(env)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert [chat for chat, _ in sent] == ["42"] and d.sent == []
+
+
+async def test_a_dm_only_card_asked_from_a_platform_with_no_direct_chat_stays_in_the_window(
+    env: Env, gate_reset,
+) -> None:
+    from agent_team_backend import change_gate
+
+    d = await _discord_main_dm(env)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert sent == [] and d.sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
 async def test_a_developer_application_card_goes_to_a_direct_chat_never_a_group(env: Env, gate_reset) -> None:
     # The application carries the user's legal name and email: a group never sees it.
     _chat(env, "-100", "group", seen=9)
     _chat(env, "42", "direct", seen=5)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
     assert {chat for chat, _ in sent} == {"42"}
 
@@ -3545,20 +3648,6 @@ async def test_a_developer_application_card_with_no_direct_chat_stays_in_the_win
     env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
     sent, _, rid = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
     assert sent == [] and change_gate.requests.get(rid).status == "pending"
-
-
-async def test_a_synced_records_card_never_goes_to_a_group(env: Env, gate_reset) -> None:
-    from agent_team_backend import change_gate
-
-    sync = {"kind": "sync", "pane_id": "", "pane_name": "Studio Mac", "workspace": ""}
-    _chat(env, "-100", "group", seen=9)
-    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
-    sent, _, rid = await _unasked(env, sync, kind="sync.approve_incoming")
-    assert sent == [] and change_gate.requests.get(rid).status == "pending"
-    _chat(env, "42", "direct", seen=5)
-    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
-    sent, _, _ = await _unasked(env, sync, kind="sync.approve_incoming")
-    assert {chat for chat, _ in sent} == {"42"}
 
 
 async def test_a_change_filed_with_no_receipt_through_run_reaches_the_users_direct_chat(env: Env, gate_reset) -> None:

@@ -16,8 +16,8 @@ export interface RendererCrashWatchOptions {
   kind: string
   log: (line: string) => void
   /** Told about a renderer that died (anything but a clean exit), for the
-   *  on-disk error ledger. */
-  fault?: (line: string) => void
+   *  on-disk error ledger and the crash report event. */
+  fault?: (line: string, details: RenderProcessGoneDetails) => void
   /** Told once a crash finds the reload limit spent and the window is left as
    *  it is, so the user hears of it away from the computer. */
   gaveUp?: (line: string) => void
@@ -60,7 +60,7 @@ export function watchRendererCrashes(win: CrashWatchedWindow, opts: RendererCras
       opts.log(`${what}; not reloading`)
       return
     }
-    opts.fault?.(what)
+    opts.fault?.(what, details)
     if (win.isDestroyed() || contents.isDestroyed()) {
       opts.log(`${what}; window already destroyed, not reloading`)
       return

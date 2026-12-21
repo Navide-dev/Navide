@@ -54,6 +54,8 @@ import { formatCpuPercent, machineCpuShare, machineMemoryShare } from './lib/res
 import { useStatusBarDensity } from './lib/statusBarDensity'
 import { cliRiskKey, useResourceUsage, type ResourceUsageWire } from './composables/useResourceUsage'
 import { channelsKey, useChannels, type ChannelAgentRequest } from './composables/useChannels'
+import { usePaneModelQueue } from './composables/usePaneModelQueue'
+import { hasQueuedModel } from './lib/paneModelQueue'
 import { useCommanders } from './composables/useCommanders'
 import { guardKey, useGuard } from './composables/useGuard'
 import { agentConsoleKey, createAgentConsole } from './composables/useAgentConsole'
@@ -66,7 +68,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, boldMenuRow, CHOICE_ROW_LABELS, isChoiceRowVendor, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, readsBoldCursor, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptDisplay, awaitingPromptText, boldMenuRow, CHOICE_ROW_LABELS, isChoiceRowVendor, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, readsBoldCursor, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
 import { readSelectedChoice } from './platform/terminal/lib/selectedChoice'
 import type { ScreenRow } from './platform/terminal/lib/liveScreenRows'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
@@ -122,6 +124,7 @@ import {
   spawnAdvisoriesFor,
 } from './lib/agentSpawnGate'
 import StageTabBar, { type TabItem } from './components/StageTabBar.vue'
+import PaneFavoriteHeart from './components/PaneFavoriteHeart.vue'
 import RunGroupContextMenu from './components/RunGroupContextMenu.vue'
 import { countLivePanes, rollupTabStatus, sameRenderedTabs } from './lib/tabStatus'
 import { sameRenderedPaneViews } from './lib/paneViews'
@@ -148,11 +151,13 @@ import { signalsAfterKickoff } from './lib/pipelineDagRun'
 import type { NodeRunState } from './lib/pipelineGraph'
 import { detailsAction, startRefusalText, type StartRefusal } from './lib/pipelineErrors'
 import { resetConfirmDialog } from './lib/pipelineResetConfirm'
+import { reclaimNowConfirmDialog } from './lib/reclaimNowConfirm'
 import { pipelineAbortLogLine, pipelineAbortReason, type PipelineAbortReason } from './lib/pipelineAbortReason'
 import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
+import { FAVORITES_TAB, isPaneFavorite, setPaneFavorite } from './composables/usePaneFavorites'
 import { cliNoticeAccount, installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
 import { usePluginNotifyRefusals } from './composables/usePluginNotifyRefusals'
 import { useUpdater } from './composables/useUpdater'
@@ -193,7 +198,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, screenShowsLiveShells, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, chatForcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, screenShowsLiveShells, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -261,12 +266,12 @@ import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/s
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
 import { recordDiagnostic, readDiagnostics, diagnosticsNextSeq, setDiagnosticSink, injectFailedMessage } from './lib/uiDiagnostics'
-import { reportErrorToasts } from './lib/errorToastLedger'
+import { reportErrorToasts, toastForPane } from './lib/errorToastLedger'
 import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnostics'
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
-import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
+import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueTellDue, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsResumeMenu, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -375,6 +380,7 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
+import { normalizeResumeMenuAuto, resumeMenuAutoOption, RESUME_MENU_AUTO_SETTING_KEY, RESUME_MENU_AUTO_WINDOW_MS } from './lib/resumeMenuAuto'
 import { RESTORE_ANSWER_EVENT, createRestoreAnswers, parseRestoreAnswer } from './lib/restoreScopeAnswers'
 import { registryBusy } from './lib/paneBusyReport'
 import {
@@ -387,6 +393,12 @@ import {
   type UpdateRestartPane,
   type UpdateRestartSettle,
 } from './lib/updateRestart'
+import {
+  UPDATE_RESTART_SLOT_HOLD_MS,
+  createPriorityGate,
+  updateRestartConcurrency,
+  updateRestartPriority,
+} from './lib/updateRestartQueue'
 import { getResumeConcurrency } from './platform/terminal/lib/resumeConcurrency'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
 import { retryInterruptedResumes, type InterruptedAttempt, type InterruptedFinal } from './lib/interruptedRetry'
@@ -410,6 +422,7 @@ const SlotTasker = defineAsyncComponent(() => import('./components/TaskerPanel.v
 const SlotMessages = defineAsyncComponent(() => import('./components/AgentMessagesPanel.vue'))
 import { pickWhatsNew, pickWhatsNewOnDemand, type WhatsNewEntry } from './lib/whatsNew'
 import { showPortableRemovalNotice } from './lib/portableRemovalNotice'
+import { showSignInTrashNotice } from './lib/signInTrashNotice'
 import type { TourPrepare } from './lib/tours'
 import { useReleaseTour } from './composables/useReleaseTour'
 import { useWelcomeTour, welcomeActionTimes } from './composables/useWelcomeTour'
@@ -455,6 +468,7 @@ import {
   hasAwaitingPattern,
   holdOutlivedBox,
   isToolResultHook,
+  isInformationalNotice,
   matchAwaitingInput,
   notificationEndsAwaiting,
   notificationMeansAwaiting,
@@ -569,7 +583,9 @@ import {
   chainsDirLogin,
   dirLoginLanded,
   dirLoginReminderTargets,
+  harvestedLogins,
   loadDirLoginReminded,
+  pendingLoginKey,
   saveDirLoginReminded,
   skippedDirLogins,
   type PendingLogin,
@@ -577,13 +593,16 @@ import {
 import type { FollowDialogRow } from './components/AccountFollowSwitchDialog.vue'
 import { plaintextTokenStoreMessage, tLogin } from './composables/useCliProfiles'
 import { useStatusBarPopover } from './composables/useStatusBarPopover'
+import { progress, type ProgressJob } from './composables/useProgressIsland'
+import { useProgressIslandFeeds } from './composables/useProgressIslandFeeds'
+import { useStatusBarIslandJobs } from './composables/useStatusBarIslandJobs'
 import { UNSUPPORTED_REASON as MCP_RESTART_UNSUPPORTED, useMcpHealth } from './composables/useMcpHealth'
 import { notifySoundOn, setNotifySoundOn, setSystemNotifyOn, systemNotifyOn } from './composables/useNotifyPrefs'
 import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
-import { DISK_LOW_EVENT, DISK_LOW_SETTINGS_SECTION, diskLowNotice } from './lib/diskLowNotice'
+import { DISK_LOW_EVENT, DISK_LOW_KEY_PREFIX, DISK_LOW_SETTINGS_SECTION, DISK_LOW_WITHDRAWN_EVENT, DISK_RECOVERED_EVENT, diskLowKey, diskLowNotice, diskRecoveredNotice } from './lib/diskLowNotice'
 import { userSpawnProfileId } from './lib/spawnAccountOptions'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
@@ -638,6 +657,8 @@ const NotifyPanel = defineAsyncComponent(() => import('./components/NotifyPanel.
 // Plan P2: the status bar's Navide plugins item and its Stop popover.
 const PluginStopStatusItem = defineAsyncComponent(() => import('./components/PluginStopStatusItem.vue'))
 const ResourceLevelStatusItem = defineAsyncComponent(() => import('./components/ResourceLevelStatusItem.vue'))
+// The status bar's progress island (plan 102303), left of the bell.
+const ProgressIslandStatusItem = defineAsyncComponent(() => import('./components/ProgressIslandStatusItem.vue'))
 
 const backend = useBackend()
 // Agent panes (spec kind 'agent'): identities, turn clock, schedules — read by
@@ -741,6 +762,8 @@ const pipelineDag = usePipelineDag({
   },
 })
 const analyzerApi = useAnalyzer(backend)
+// Skill file syncs and the voice model download, shown in the status bar's progress island.
+useProgressIslandFeeds(backend)
 const { recent: recentWorkspaces, touch: touchRecentWorkspace } = useRecentWorkspaces(backend)
 // Every surface that names a workspace reads this instead of taking the last
 // path segment for itself — there used to be six separate basename derivations,
@@ -917,7 +940,9 @@ async function checkOnboarding(): Promise<void> {
       if (!entry.candidates.some((candidate) => candidate.path === selectedPath)) {
         // Kept: an unmounted volume can bring the install back next launch.
         console.warn(`[onboarding] ${entry.agent_key} binary override ${selectedPath} not found; not migrated`)
-        notifyRestore.toast(i18n.global.t('cli-health.override-missing', notice), { type: 'error' })
+        notifyRestore.toast(i18n.global.t('cli-health.override-missing', notice), {
+          type: 'error', report: { key: 'cli-health.override-missing' }
+        })
         continue
       }
       let persisted: Awaited<ReturnType<typeof backend.send<{ ok: boolean; error?: string }>>>
@@ -949,6 +974,7 @@ async function checkOnboarding(): Promise<void> {
     }
     cliHealthGuide.value = cliHealthGuideForLaunch(resp.payload)
     void showPortableRemovalNotice(backend, notifyRestore.toast, (key) => i18n.global.t(key))
+    void showSignInTrashNotice(backend, notifyRestore.toast, (key) => i18n.global.t(key))
   } catch (e) {
     console.warn('[onboarding] status check failed; failing open and retrying:', e)
     // If the check fails, don't lock the user out — fail open.
@@ -3167,8 +3193,9 @@ function seedTurnClocks(paneId: string, activity: RegisteredPaneActivity | undef
 }
 
 /** keepPersisted: pane handed off to another window (detach) — it re-registers
- *  there under the same persisted name. */
-function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean } = {}): void {
+ *  there under the same persisted name. replacedBy: the pane that takes this
+ *  id as a former one, so the backend keeps its activity for that pane. */
+function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean; replacedBy?: string } = {}): void {
   messaging.unregisterPane(paneId)
   forgetBackgroundTasks(paneId)
   paneBusyReported.delete(paneId)
@@ -3178,7 +3205,10 @@ function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean
   pushUnclearAt.delete(paneId)
   paneInjectedAt.delete(paneId)
   leftoverStash.clearPane(paneId)
-  backend.send('agent_msg.unregister', { pane_id: paneId }).catch(() => { /* best effort */ })
+  backend.send('agent_msg.unregister', {
+    pane_id: paneId,
+    ...(opts.replacedBy ? { replaced_by: opts.replacedBy } : {}),
+  }).catch(() => { /* best effort */ })
   if (!opts.keepPersisted) dropPersistedMessagingName(paneId)
 }
 
@@ -3551,6 +3581,9 @@ function deliveryHoldKey(paneId: string, opts: { ignoreTyping?: boolean } = {}):
   // An account switch will restart it and has not yet: the old process would
   // answer on the account being left. Held until it is back on the new one.
   if (switchPendingHolds.has(paneId)) return key ?? 'starting'
+  // A model switch waits for this turn to end (lib/paneModelQueue): the next
+  // message goes in after it, so it is answered on the new model.
+  if (hasQueuedModel(paneId)) return key ?? 'model-switch'
   if (key !== null && key !== 'mid-turn' && key !== 'settling') return key
   // Claude's numbered limit menu up: a message waits until it is left
   // (lib/claudeLimitMenu). Here and not in messagingHoldKey, whose other
@@ -5397,6 +5430,7 @@ function pollAwaitingPanes(): void {
     try {
       const screen = ref.readScreenTail(AWAITING_SCREEN_LINES) as unknown as string
       syncPaneAccountMismatch(pane, screenKey, screen)
+      syncPaneResumeMenu(pane, screenKey, screen)
       // The account dialog reads as awaiting whichever way it is drawn, so
       // its header, the busy report and cli_get_status show the pane waiting
       // - except while Navide is answering it itself.
@@ -5506,6 +5540,7 @@ function syncViews(): void {
       slotLabel: p.slotLabel,
       isMinimized: minimizedPanes.value.has(p.id),
       isMuted: isPaneMuted(p.id),
+      isFavorite: isPaneFavorite(p.id),
       loopActive: p.loopActive,
       loopWaitUntil: p.loopWaitUntil,
       rebuildVisible: p.realized && paneRebuildVisible(p),
@@ -7954,6 +7989,41 @@ function resumeTypingHeld(pane: ActivePane): boolean {
   return verdict.hold
 }
 
+/** Panes Navide opened on its own (a message, a schedule, a chat's wake), by
+ *  when: Claude Code's resume menu right after is answered as the user chose
+ *  (lib/resumeMenuAuto). A pane the user opens is never in it. */
+const autoOpenedAt = new Map<string, number>()
+
+function noteAutoOpened(paneId: string): void {
+  autoOpenedAt.set(paneId, Date.now())
+}
+
+/** Answer the resume menu once, on a pane opened automatically within
+ *  RESUME_MENU_AUTO_WINDOW_MS, unless the user chose to be asked. */
+function syncPaneResumeMenu(pane: ActivePane, screenKey: string, screen: string): void {
+  const at = autoOpenedAt.get(pane.id)
+  if (at === undefined) return
+  if (Date.now() - at > RESUME_MENU_AUTO_WINDOW_MS) {
+    autoOpenedAt.delete(pane.id)
+    return
+  }
+  if (screenKey !== 'claude' || !screenShowsResumeMenu(screen)) return
+  autoOpenedAt.delete(pane.id) // one try: a menu still up afterwards is the user's
+  const mode = normalizeResumeMenuAuto(settingsGet<string | null>(RESUME_MENU_AUTO_SETTING_KEY, null))
+  const options = parseMenuOptions(screen)
+  const option = resumeMenuAutoOption(mode, options)
+  if (option === null) return
+  void invokeCommand('ui.pane.sendKeys', {
+    paneId: pane.id,
+    answer: { kind: 'question', option },
+    expected: { prompt: awaitingPromptText(screen), options },
+  }).then((r) => {
+    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu answered (${mode}, option ${option}): ${JSON.stringify(r)}`)
+  }).catch((e) => {
+    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu not answered: ${e instanceof Error ? e.message : String(e)}`)
+  })
+}
+
 /** Keep pane.accountMismatch in step with Claude Code's dialog on screen; a
  *  dialog seen for the first time is answered when copying is allowed, and
  *  one still up after an answer that did not take is answered again. */
@@ -8592,7 +8662,9 @@ onMounted(() => {
     notifyRestore.toast(plansBackendStoppedNotice(workspacePath), { type: 'error' })
   }) ?? null
   stopPluginBackendCrashLoop = window.agentTeam?.onPluginBackendCrashLoop?.(({ name }) => {
-    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), { type: 'error' })
+    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), {
+      type: 'error', report: { key: 'label.plugin-backend-crash-loop' }
+    })
   }) ?? null
   stopMiniIdeUnavailable = window.agentTeam?.onMiniIdeUnavailable?.((notice) => {
     miniIdeUnavailable.value = notice
@@ -10008,7 +10080,12 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
     if (opts.replacePaneId !== id) {
       // Queued messages go with the identity (see handOverQueue).
       messaging.handOverQueue(opts.replacePaneId, id)
-      unregisterPaneMessaging(opts.replacePaneId, { keepPersisted: true })
+      // The backend keeps the old id's turn and background tasks for the new
+      // pane only when it registers with the old id as a former one.
+      unregisterPaneMessaging(opts.replacePaneId, {
+        keepPersisted: true,
+        replacedBy: opts.formerPaneIds?.includes(opts.replacePaneId) ? id : undefined,
+      })
       useChannels(backend).paneReplaced(opts.replacePaneId, id)
     }
     const idx = panes.value.findIndex(p => p.id === opts.replacePaneId)
@@ -10260,7 +10337,9 @@ async function onAcpSpawn(payload: SpawnPayload): Promise<string | null> {
     display: 'acp',
     profileId: payload.profileId,
   }
-  return duringAcpSpawn(() => spawnPane(opts))
+  const paneId = await duringAcpSpawn(() => spawnPane(opts))
+  if (paneId && onScreen) followSpawnOffFavorites(paneId)
+  return paneId
 }
 
 async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: string; originalPaneId: string }): Promise<string | null> {
@@ -10305,6 +10384,7 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
     quotaOriginalPaneId: quota?.originalPaneId,
   })
   if (paneId && payload.profileId && payload.agentKey === FOLLOW_SWITCH_AGENT) noteAccountPicked(paneId)
+  if (paneId && onScreen) followSpawnOffFavorites(paneId)
   if (paneId) {
     const resp = await sendQuiet<ProjectPayload>('manual_pane.spawn', {
       workspace_path: payload.workspacePath,
@@ -10411,7 +10491,7 @@ async function onCliLoginSpawn(
   showSettings.value = false
   const pendingProfileId = dirProfileId ?? loginProfileId
   if (pendingProfileId) {
-    pendingLoginPanes.set(pendingProfileId, { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
+    pendingLoginPanes.set(pendingLoginKey(agentKey, pendingProfileId), { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
   } else if (cliProfilesApi.capabilityFor(agentKey)?.loginCommand === true) {
     // Only a vendor whose sign-in is an auth subcommand: that one exits once
     // the sign-in landed. The others run their ordinary CLI here, where an
@@ -10674,6 +10754,7 @@ async function onManualResume(payload: { agentKey: string, workspacePath: string
     model: modelRequest.model || undefined,
     effort: modelRequest.effort || undefined,
   })
+  if (paneId) followSpawnOffFavorites(paneId)
   if (paneId) {
     await sendQuiet<ProjectPayload>('manual_pane.spawn', {
       workspace_path: workspacePath,
@@ -11041,6 +11122,7 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   // record is about to be REUSED by a different pane is handled by the caller
   // (activateStage) before it gets here.
   if (!keepInList) setPaneMuted(paneId, false)
+  if (!keepInList) setPaneFavorite(paneId, false)
   // The stage this pane was a slot of is now waiting for a signal that can
   // never arrive: its watcher is cancelled and its PTY is gone. Release the
   // slot so the stage can still reach N/N. Done last, once the pane is out of
@@ -11234,6 +11316,10 @@ async function flushPtyLostResumes(): Promise<void> {
   // here reads error while it waits for its next try. Released at once if the
   // wave throws, since its retries would never run to release it.
   const revival = revivalHolds.hold([...plan.resume, ...plan.notResumed.filter((p) => p.reason === 'over-limit').map((p) => p.id)])
+  // The status bar's progress island counts the wave; its toasts stay as they are.
+  const job = plan.resume.length
+    ? progress.start({ label: i18n.global.t('progressIsland.job.backendRestart'), total: plan.resume.length })
+    : null
   await heldThrough(revival, () => runWithConcurrency(plan.resume, ALL_SCOPE_RESTORE_CONCURRENCY, async (paneId) => {
     const failure = await rebuildPaneViaResume(paneId, {
       suppressBusyToast: true,
@@ -11261,7 +11347,19 @@ async function flushPtyLostResumes(): Promise<void> {
         persistPaneReportDebt(revived)
       }
     }
-  }))
+    job?.update({ done: resumed + failed })
+  })).catch((err: unknown) => {
+    job?.finish()
+    throw err
+  })
+  if (failed > 0) {
+    job?.fail({
+      summary: i18n.global.t('pane.terminal.session-resume-failed', { count: failed }),
+      details: failedIds.map((id) => names.get(id) ?? id),
+    })
+  } else {
+    job?.finish({ summary: i18n.global.t('pane.terminal.session-resumed', { count: resumed }) })
+  }
   // The panes the wave brought back are looked at once they had time to boot.
   if (replacedIds.size) schedulePaneRecoveryCheck('backend-restart', { paneIds: replacedIds.values() })
   if (resumed > 0) {
@@ -11619,6 +11717,7 @@ async function rebuildPaneViaResume(
       model: pane.model,
       effort: pane.effort,
       muted: isPaneMuted(paneId),
+      favorite: isPaneFavorite(paneId),
       // The quota gate's anchors follow the conversation, not the pane id: a
       // replacement pane with a blank usageLimitSeenAt would let a pipeline
       // stage advance on the very turn that ran out (see completion.ts).
@@ -11700,6 +11799,8 @@ async function rebuildPaneViaResume(
       rekeyLineage(paneId, newId)
       setPaneMuted(paneId, false)
       if (snap.muted) setPaneMuted(newId, true)
+      setPaneFavorite(paneId, false)
+      if (snap.favorite) setPaneFavorite(newId, true)
       const revived = panes.value.find((p) => p.id === newId)
       if (revived) {
         if (snap.usageLimitSeenAt != null) revived.usageLimitSeenAt = snap.usageLimitSeenAt
@@ -11747,6 +11848,7 @@ async function rebuildPaneViaResume(
       // once manual_pane.spawn / pipeline.slot_spawn has re-keyed it, and
       // set_pane_muted is a silent no-op for a pane the store cannot find.
       if (snap.muted) persistPaneMuted(newId, true)
+      if (snap.favorite) persistPaneFavorite(newId, true)
       // Same reason for the order: a drag during the swap wrote it with an id
       // the record did not hold yet; it holds newId now, so write it again.
       const reorderedDuringSwap = paneOrderSwaps.end(paneId)
@@ -11754,6 +11856,7 @@ async function rebuildPaneViaResume(
     } else {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
+      setPaneFavorite(paneId, false)
       return 'spawn-failed'
     }
   } finally {
@@ -12143,6 +12246,9 @@ const rescueSeen = new Map<string, { key: string; since: number; told: boolean; 
  *  when first seen ended before the window opened: it is listed, not revived. */
 const rescueSeenRunning = new Set<string>()
 const rescueDeadAtLoad = new Set<string>()
+/** By workspace and name, which outlive a pane id: the user-only findings
+ *  last told (rescueTellDue). */
+const rescueTold = new Map<string, { finding: string; at: number }>()
 /** Per pane: when the watch rescued it, for the back-off (rescueAllowed). */
 const rescueAttempts = new Map<string, number[]>()
 let rescueSweeping = false
@@ -12230,7 +12336,9 @@ async function sweepPanesForRescue(): Promise<void> {
           pipelineLog(`[pane ${row.paneId.slice(0, 8)}] rescue (auto): queue-stuck -> pump`)
         } else if (!seen.told && now - pumpedAt >= RESCUE_PUMP_GIVE_UP_MS) {
           seen.told = true
-          recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')
+          if (rescueTellDue(rescueTold, rescueIdentity(pane), `${key}|queue-not-moving`, now)) {
+            recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')
+          }
         }
         continue
       }
@@ -12241,7 +12349,9 @@ async function sweepPanesForRescue(): Promise<void> {
           seen.backedOff = true
           if (!seen.told) {
             seen.told = true
-            recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')
+            if (rescueTellDue(rescueTold, rescueIdentity(pane), `${key}|backed-off`, now)) {
+              recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')
+            }
           }
           continue
         }
@@ -12262,7 +12372,9 @@ async function sweepPanesForRescue(): Promise<void> {
         }
       } else if ((row.needsUser.length || row.suggestClose) && !seen.told) {
         seen.told = true
-        recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
+        if (rescueTellDue(rescueTold, rescueIdentity(pane), key, now)) {
+          recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
+        }
       }
     }
   } catch (e) {
@@ -12270,6 +12382,13 @@ async function sweepPanesForRescue(): Promise<void> {
   } finally {
     rescueSweeping = false
   }
+}
+
+/** A pane as rescueTold knows it: its workspace and name outlive its id, which
+ *  a reclaim and a wake, or the watch forgetting it (a stalled window, a
+ *  rescue by hand), all change or drop. */
+function rescueIdentity(pane: ActivePane): string {
+  return `${pane.workspacePath}\u0000${paneRescueName(pane)}`
 }
 
 /** The user (or an agent) rescued a pane by hand: the watch starts over on it. */
@@ -12709,7 +12828,9 @@ function announceSwitchInterrupted(agentKey: string, paneId: string, previousPan
   const profileId = cliProfilesApi.defaultProfileId(agentKey)
   const account = accountLabel(cliProfilesApi, agentKey, profileId, i18n.global.t)
   markSwitchInterrupted(paneId, account)
-  notifyRestore.toast(i18n.global.t('cli-account.switch-interrupted', { pane: name, account }), { type: 'error' })
+  notifyRestore.toast(i18n.global.t('cli-account.switch-interrupted', { pane: name, account }), {
+    type: 'error', report: { key: 'cli-account.switch-interrupted' }
+  })
   pipelineLog(`⚠ account-switch restart interrupted a running turn in ${previousPaneId.slice(0, 8)} → ${paneId.slice(0, 8)}`)
   void sendQuiet('cli_profiles.switch_interrupted', {
     pane_id: paneId,
@@ -12968,6 +13089,7 @@ function noteAccountPicked(paneId: string): void {
 // it really runs on, so the switch restart and the pane check (#30) judge it
 // by that; the user hears about it when the account was one somebody chose,
 // or when a following pane did not land on the active account.
+usePaneModelQueue(backend)
 backend.on('pane.account_resolved', (raw) => {
   const ev = raw as { pane_id?: string; profile_id?: string; requested_profile_id?: string }
   if (!ev?.pane_id || !ev.profile_id) return
@@ -13299,17 +13421,36 @@ async function rebuildPanesViaResume(
     `↻ rebuilding ${ids.length} CLI pane(s) in ${onlyPaneIds ? 'one run group' : scope === 'all' ? 'all tabs' : 'the active tab'}`
   )
   let busyCount = 0
+  // The status bar's progress island counts the batch; names are read before
+  // a rebuild retires the old pane id.
+  const job = progress.start({ label: i18n.global.t('progressIsland.job.rebuild'), total: ids.length })
+  const nameOf = new Map(ids.map((id) => {
+    const pane = panes.value.find((p) => p.id === id)
+    return [id, pane ? revealInvisibleText(pane.messagingName || pane.customName || pane.autoName || pane.agentLabel) : id]
+  }))
+  const notRebuilt: string[] = []
+  let rebuilt = 0
   try {
-    for (const id of ids) {
+    for (const [index, id] of ids.entries()) {
       try {
-        if ((await rebuildPaneViaResume(id, { suppressBusyToast: true, forceWhenRunning })) === 'busy') busyCount++
+        const failure = await rebuildPaneViaResume(id, { suppressBusyToast: true, forceWhenRunning })
+        if (failure === 'busy') busyCount++
+        else if (failure) notRebuilt.push(nameOf.get(id) ?? id)
+        else rebuilt++
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         pipelineLog(`⚠ rebuild pane ${id.slice(0, 8)} failed: ${message}`)
+        notRebuilt.push(nameOf.get(id) ?? id)
       }
+      job.update({ done: index + 1 })
     }
   } finally {
     rebuildingTabPanes.value = false
+    if (notRebuilt.length) {
+      job.fail({ summary: i18n.global.t('progressIsland.job.rebuildFailed', { count: notRebuilt.length }), details: notRebuilt })
+    } else {
+      job.finish({ summary: i18n.global.t('progressIsland.job.rebuildDone', { count: rebuilt }) })
+    }
   }
   noteUntouched()
   if (busyCount > 0) {
@@ -13353,6 +13494,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
     model: pane.model,
     effort: pane.effort,
     muted: isPaneMuted(paneId),
+    favorite: isPaneFavorite(paneId),
     // A remote pane reconnects to the same container.
     remote: pane.remote,
     // An SSH Remote pane reconnects to the same host, resuming its session.
@@ -13390,6 +13532,8 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       rekeyLineage(paneId, newId)
       setPaneMuted(paneId, false)
       if (snap.muted) setPaneMuted(newId, true)
+      setPaneFavorite(paneId, false)
+      if (snap.favorite) setPaneFavorite(newId, true)
       if (snap.sshRemote) {
         // Carries the SSH target: a record without it would come back after
         // a restart as a LOCAL pane.
@@ -13424,6 +13568,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       // Same ordering rule as the resume rebuild: the store can only find
       // newId after the spawn above re-keyed its record.
       if (snap.muted) persistPaneMuted(newId, true)
+      if (snap.favorite) persistPaneFavorite(newId, true)
       const reorderedDuringSwap = paneOrderSwaps.end(paneId)
       if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
       const pane = panes.value.find((p) => p.id === newId)
@@ -13437,6 +13582,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
     } else {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
+      setPaneFavorite(paneId, false)
     }
   } finally {
     paneOrderSwaps.cancel(paneId)
@@ -13493,6 +13639,7 @@ async function switchPaneCli(
     model: pane.model,
     effort: pane.effort,
     muted: isPaneMuted(paneId),
+    favorite: isPaneFavorite(paneId),
   }
   const common = {
     customName: snap.customName,
@@ -13566,12 +13713,15 @@ async function switchPaneCli(
     if (!newId) {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
+      setPaneFavorite(paneId, false)
       return { failure: 'spawn-failed', restored: false }
     }
     messaging.handOverQueue(queueHold, newId)
     rekeyLineage(paneId, newId)
     setPaneMuted(paneId, false)
     if (snap.muted) setPaneMuted(newId, true)
+    setPaneFavorite(paneId, false)
+    if (snap.favorite) setPaneFavorite(newId, true)
     if (!restored) opts.onReplaced?.(newId)
     const replacement = panes.value.find((p) => p.id === newId)
     if (snap.origin !== 'pipeline') {
@@ -13592,6 +13742,7 @@ async function switchPaneCli(
       })
     }
     if (snap.muted) persistPaneMuted(newId, true)
+    if (snap.favorite) persistPaneFavorite(newId, true)
     const reorderedDuringSwap = paneOrderSwaps.end(paneId)
     if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     if (!restored && opts.kickoff) {
@@ -13840,7 +13991,11 @@ function onChannelMonitorFocusPane(paneId: string): void {
   showChannelMonitor.value = false
   void focusPaneFromNotification(paneId)
 }
-function openAccountModal(): void {
+/** The account window page to open on; unset opens its overview. */
+const accountModalSection = ref<string | undefined>(undefined)
+function openAccountModal(section?: unknown): void {
+  // Template click handlers pass their event here; only a page name is one.
+  accountModalSection.value = typeof section === 'string' ? section : undefined
   accountModalEverOpened.value = true
   showAccount.value = true
 }
@@ -15129,10 +15284,15 @@ registerCommand('ui.pane.reclaim', async (args) => {
   const ids = reclaimRequestPaneIds(args)
   if (!ids.length) throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))
   const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
-  // `force` comes only from the backend stopping a webhook run whose pane is
-  // still on a prompt nobody answered (ui_invoke refuses it to agents).
-  if ((args as { force?: unknown } | undefined)?.force === true) {
+  // `force` comes only from the backend (ui_invoke refuses it to agents): true
+  // when it stops a webhook run whose pane is still on a prompt nobody
+  // answered, "chat" for a chat's "Reclaim anyway" on a pane on a menu or on
+  // screen (chatForcedReclaimBlockedBy).
+  const force = (args as { force?: unknown } | undefined)?.force
+  if (force === true) {
     await reclaimPanesNow(ids, false, outcome, undefined, true)
+  } else if (force === 'chat') {
+    await reclaimPanesNow(ids, false, outcome, undefined, 'chat')
   } else {
     await reclaimPanesNow(ids, false, outcome, 'agent')
   }
@@ -15186,6 +15346,26 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
     void window.agentTeam?.reclaimIdlePluginWebViews?.(Number(a.idleMinutes))?.catch(() => 0)
   }
   return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
+})
+// "Reclaim now" asked by the backend (auto_reclaim.py now_candidates /
+// reclaim_now, for the phone and the window's resource.reclaim_now): the rule
+// of this window's own "Reclaim now" button, reclaimableNowIds and
+// reclaimPanesNow, each pane judged again when it is reached.
+registerCommand('ui.pane.reclaimNowCandidates', async () => ({
+  panes: reclaimableNowIds.value.flatMap((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return p ? [{ paneId: p.id, name: paneNotifyLabel(p) || p.id.slice(0, 8), workspacePath: p.workspacePath }] : []
+  }),
+}))
+registerCommand('ui.pane.reclaimNow', async (args) => {
+  const ids = reclaimRequestPaneIds(args)
+  const names = new Map(ids.map((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return [id, (p && paneNotifyLabel(p)) || id.slice(0, 8)] as const
+  }))
+  const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
+  await reclaimPanesNow(ids, false, outcome)
+  return { reclaimed: outcome.reclaimed.map((id) => names.get(id) ?? id.slice(0, 8)) }
 })
 // Where a pane sits: its tab group and its parent. Both halves are optional
 // and independent — pass only what should change; a key that is absent is
@@ -15291,6 +15471,7 @@ registerCommand('ui.pane.rename', async (args) => {
 async function openPlaceholderForMessage(
   paneId: string,
   requireResume = false,
+  byUser = false,
 ): Promise<{ reason: RealizeOutcome; paneId: string; realized: boolean }> {
   // Joining an open already under way starts nothing, so it takes no slot.
   const release = restoringPanePromises.has(paneId) ? null : await startingSlots.acquire()
@@ -15302,6 +15483,7 @@ async function openPlaceholderForMessage(
     throw err
   }
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
+  if (opened?.realized && reason !== 'already-open' && !byUser) noteAutoOpened(opened.id)
   if (release) {
     if (opened?.realized) void waitForPanePrepSettled(opened.id).finally(release)
     else release()
@@ -15317,8 +15499,8 @@ async function openPlaceholderForMessage(
 // an alias), so the answer carries the id it is known by now. `throttle`: a
 // message's open (cli_send), through openPlaceholderForMessage.
 registerCommand('ui.pane.open', async (args) => {
-  const { paneId, requireResume, throttle } =
-    (args as { paneId?: string; requireResume?: boolean; throttle?: boolean } | undefined) ?? {}
+  const { paneId, requireResume, throttle, byUser } =
+    (args as { paneId?: string; requireResume?: boolean; throttle?: boolean; byUser?: boolean } | undefined) ?? {}
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.open', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.open', paneId)
@@ -15331,13 +15513,16 @@ registerCommand('ui.pane.open', async (args) => {
       launchedSessionId: pane.launchedSessionId })
   }
   if (throttle === true) {
-    const woke = await openPlaceholderForMessage(paneId, required)
+    const woke = await openPlaceholderForMessage(paneId, required, byUser === true)
     const now = panes.value.find((p) => p.id === woke.paneId)
     return paneOpenAnswer({ paneId: woke.paneId, reason: woke.reason, realized: woke.realized,
       requireResume: required, launchedSessionId: now?.launchedSessionId })
   }
   const reason = await realizeRestoredPane(paneId, false, { explicit: true, requireResume: required })
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
+  // Asked by the backend for a chat's message or wake, or an agent: not the user's own open.
+  // A chat's "Bring back now" is the user's own open (`byUser`): asked as usual.
+  if (opened?.realized && reason !== 'already-open' && byUser !== true) noteAutoOpened(opened.id)
   return paneOpenAnswer({ paneId: opened?.id ?? paneId, reason, realized: opened?.realized === true,
     requireResume: required, launchedSessionId: opened?.launchedSessionId })
 })
@@ -15696,6 +15881,8 @@ registerCommand('ui.pane.getStatus', (args) => {
   return {
     ...reply,
     awaitingPrompt: awaitingPromptText(screen),
+    // The same prompt from its box's start, for the chat status card and the phone to show.
+    awaitingPromptDisplay: awaitingPromptDisplay(paneScreenAgentKey(pane) ?? pane.agentKey, screen),
     ...(options.length ? { awaitingOptions: options } : {}),
     ...(scopes.some((s) => s !== null) ? { awaitingOptionScopes: scopes } : {}),
     ...(command ? { awaitingCommand: command.text, ...(command.cut ? { awaitingCommandCut: true } : {}) } : {}),
@@ -16883,6 +17070,17 @@ function noteViewJump(source: string, detail: { tab?: string; paneId?: string })
 
 /** The sidebar agent list shows panes from every tab; focusing one that lives
  *  in another tab must also activate that tab, or the pane stays v-show-hidden. */
+/** A pane opened while the favorites tab is on screen lands in a run group
+ *  (or the manual tab) like any other, and the favorites view would hide it.
+ *  Go to the tab it landed on, so the pane asked for is the pane you see. */
+function followSpawnOffFavorites(paneId: string): void {
+  if (activeTab.value !== FAVORITES_TAB || isPaneFavorite(paneId)) return
+  revealPaneTab(paneId)
+  // Non-grid layouts draw the focused pane only and follow a new pane (see
+  // watch(panes)); that follow ran while the pane was still off screen here.
+  if (layoutMode.value !== 'grid') selectPane(paneId, { userInitiated: false })
+}
+
 function revealPaneTab(paneId: string): void {
   // A plugin tab covers the grid even when the pane is on the active run-group tab.
   leavePluginMainTab()
@@ -17240,6 +17438,7 @@ interface ProjectPane {
   auto_name_source?: string
   is_minimized?: boolean
   is_muted?: boolean
+  is_favorite?: boolean
   collapsed?: boolean
   output_log_file?: string
   stopped?: boolean
@@ -17876,7 +18075,9 @@ async function onWorkspaceCheck(path: string, opts?: { force?: boolean }): Promi
         const groupKey = p.runGroupId || 'manual'
         paneCountByGroup[groupKey] = (paneCountByGroup[groupKey] ?? 0) + 1
       }
-      const activeHasPanes = (paneCountByGroup[activeTab.value] ?? 0) > 0
+      const activeHasPanes = activeTab.value === FAVORITES_TAB
+        ? favoritePaneIdsInView.value.size > 0
+        : (paneCountByGroup[activeTab.value] ?? 0) > 0
       if (!activeHasPanes) {
         const firstFull = stageTabs.value.find((t) => (paneCountByGroup[t.key] ?? 0) > 0)
         if (firstFull) activeTab.value = firstFull.key
@@ -18274,6 +18475,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         minimizedPanes.value = new Set([...minimizedPanes.value, saved.pane_id])
       }
       if (saved.is_muted) setPaneMuted(saved.pane_id, true)
+      if (saved.is_favorite) setPaneFavorite(saved.pane_id, true)
       if (saved.collapsed) {
         collapsedPanes.value = new Set([...collapsedPanes.value, saved.pane_id])
       }
@@ -18345,6 +18547,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         minimizedPanes.value = new Set([...minimizedPanes.value, paneId])
       }
       if (saved.is_muted) setPaneMuted(paneId, true)
+      if (saved.is_favorite) setPaneFavorite(paneId, true)
       if (saved.collapsed) {
         collapsedPanes.value = new Set([...collapsedPanes.value, paneId])
       }
@@ -18595,7 +18798,6 @@ async function reattachLivePanes(workspacePath: string): Promise<void> {
 async function advanceRestoreSession(
   trigger: RestoreSessionTrigger,
   coldBatch?: ColdRestoreBatch,
-  opts: { liveOnly?: boolean } = {},
 ): Promise<void> {
   // A UI trigger means the workspace on screen — an active tab and a Grid page
   // are properties of what is being looked at. A cold trigger names its own.
@@ -18627,10 +18829,11 @@ async function advanceRestoreSession(
       await reattachLivePanes(session.workspacePath)
       return
     }
-    // The launch after an update restart: every pane comes back, whatever the
-    // restore settings say, and the working ones continue (lib/updateRestart).
+    // The launch after an update restart: every pane live at the last close
+    // comes back, whatever the restore settings say, and the working ones
+    // continue (lib/updateRestart).
     if (firstThisPage && await updateRestartLaunchPromise) {
-      await restoreAfterUpdate(session, { liveOnly: opts.liveOnly === true })
+      await restoreAfterUpdate(session)
       return
     }
   }
@@ -18773,18 +18976,18 @@ function updateRestartSettleOf(paneId: string): UpdateRestartSettle {
   })
 }
 
-/** Bring back every placeholder of a workspace after an update restart, onto
- *  its saved conversation only, and tell the backend what came back. The panes
- *  that were working are told to continue once they can take input. */
-async function restoreAfterUpdate(session: RestoreSession, opts: { liveOnly?: boolean } = {}): Promise<void> {
+/** Bring back every placeholder of a workspace live at the last close after an
+ *  update restart, onto its saved conversation only, and tell the backend what
+ *  came back. The panes that were working are told to continue once they can
+ *  take input. */
+async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   const workspacePath = session.workspacePath
   // For this launch only; the user's restore settings stay as they are.
   if (!session.decision || session.decision === 'cancelled') session.decision = 'resume'
-  // liveOnly (a held workspace): a reclaimed placeholder is not a row at all,
-  // so it is neither started nor reported as one that did not come back.
+  // On screen or held, a reclaimed placeholder is not a row at all, so it is
+  // neither started nor reported as one that did not come back.
   const previousLaunchId = settingsGet<unknown>(PREVIOUS_LAUNCH_ID_SETTING_KEY, '')
   const rows = new Map(updateRestartPendingIds(pendingRestorePaneIds(panes.value, workspacePath), {
-    liveOnly: opts.liveOnly === true,
     liveAtLastLaunchIds: new Set(panes.value
       .filter((pane) => pane.deferredRestore && wasLiveAtLastLaunch(pane.deferredRestore.saved, previousLaunchId))
       .map((pane) => pane.id)),
@@ -18797,29 +19000,70 @@ async function restoreAfterUpdate(session: RestoreSession, opts: { liveOnly?: bo
     }]
   }))
   const ids = [...rows].filter(([, row]) => !row.manual).map(([id]) => id)
-  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${normWs(workspacePath) === normWs(currentWorkspace.value)} live_only=${opts.liveOnly === true} pending=${rows.size} resuming=${ids.length}`)
-  const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
+  const onScreen = normWs(workspacePath) === normWs(currentWorkspace.value)
+  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${onScreen} pending=${rows.size} resuming=${ids.length}`)
   for (const id of ids) scheduledRestoreIds.add(id)
+  // The chat's report waits for every workspace that has started (app_update.py).
+  if (rows.size > 0) void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, pending: true })
+  // The status bar's progress island counts the panes as they come back.
+  const job = rows.size > 0
+    ? progress.start({ label: i18n.global.t('progressIsland.job.updateRestart', { workspace: wsDisplayName(workspacePath) }), total: ids.length })
+    : null
+  // Not awaited: the held workspaces are restored one after another, and
+  // waiting here kept a later workspace's working panes behind an earlier
+  // one's idle panes. The window's shared gate paces them all instead.
+  void resumeAfterUpdate(workspacePath, rows, ids, onScreen, job).catch((err: unknown) => {
+    job?.finish()
+    diagLog(terminalPort, 'update-restart', `restore failed workspace=${workspacePath}: ${err instanceof Error ? err.message : String(err)}`)
+  })
+}
+
+/** CLIs a window starts at once after an update restart, across all its
+ *  workspaces (lib/updateRestartQueue). Never above useTerminal's resume gate,
+ *  so no pane waits in that one as well. */
+const updateRestartSlots = createPriorityGate(() =>
+  updateRestartConcurrency(navigator.hardwareConcurrency, getResumeConcurrency()))
+
+/** restoreAfterUpdate's batch: resume `ids` through the window's gate — the
+ *  panes that were working first, then the workspace on screen, then the rest —
+ *  each holding its slot until its CLI is up, then report what came back. */
+async function resumeAfterUpdate(
+  workspacePath: string,
+  rows: ReadonlyMap<string, { name: string; manual: boolean; interrupted: boolean }>,
+  ids: readonly string[],
+  onScreen: boolean,
+  job: ProgressJob | null = null,
+): Promise<void> {
+  const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
   try {
-    // The same limit as useTerminal's resume gate, so no pane waits in it.
-    await runWithConcurrency(ids, getResumeConcurrency(), async (id) => {
-      // requireResume: a pane that cannot reopen its conversation stays a
-      // placeholder and is reported, never started as a new one.
-      const outcome = await realizeRestoredPane(id, true, { requireResume: true })
-      const newId = realizedPaneIds.get(id) ?? null
-      realizedPaneIds.delete(id)
-      if (newId) {
-        await waitForPanePrepSettled(newId)
-        // A resume behind a hidden tab is parked until the tab is shown; this
-        // launch starts it now, inside the same concurrency slot.
-        const ref = paneRefs[newId] as { status?: string; createParkedNow?: () => Promise<void> } | undefined
-        if (ref?.status === 'starting') await ref.createParkedNow?.()
-        // A spawn still being retried (useTerminal) has not settled yet.
-        await waitUntil(() => !(paneRefs[newId] as { spawnRetry?: unknown } | undefined)?.spawnRetry,
-          UPDATE_RESTART_RETRY_WAIT_MS, 1000)
+    await Promise.all(ids.map(async (id) => {
+      const release = await updateRestartSlots.acquire(updateRestartPriority(!!rows.get(id)?.interrupted, onScreen))
+      try {
+        // requireResume: a pane that cannot reopen its conversation stays a
+        // placeholder and is reported, never started as a new one.
+        const outcome = await realizeRestoredPane(id, true, { requireResume: true })
+        const newId = realizedPaneIds.get(id) ?? null
+        realizedPaneIds.delete(id)
+        if (newId) {
+          await waitForPanePrepSettled(newId)
+          // A resume behind a hidden tab is parked until the tab is shown; this
+          // launch starts it now, inside the same slot.
+          const ref = paneRefs[newId] as { status?: string; createParkedNow?: () => Promise<void> } | undefined
+          if (ref?.status === 'starting') await ref.createParkedNow?.()
+          // A spawn still being retried (useTerminal) has not settled yet.
+          await waitUntil(() => !(paneRefs[newId] as { spawnRetry?: unknown } | undefined)?.spawnRetry,
+            UPDATE_RESTART_RETRY_WAIT_MS, 1000)
+          // The CLI's own boot is the heavy part: the slot is held until it is
+          // up, so the next pane does not boot alongside it.
+          await waitUntil(() => updateRestartSettleOf(newId) !== 'pending',
+            UPDATE_RESTART_SLOT_HOLD_MS, 500)
+        }
+        results.set(id, { outcome, newId })
+        job?.update({ done: results.size })
+      } finally {
+        release()
       }
-      results.set(id, { outcome, newId })
-    })
+    }))
   } finally {
     for (const id of ids) scheduledRestoreIds.delete(id)
   }
@@ -18857,11 +19101,19 @@ async function restoreAfterUpdate(session: RestoreSession, opts: { liveOnly?: bo
       : f.reason === 'fresh' ? t('update-restart.reason-fresh')
         : f.detail ? t('update-restart.reason-failed-detail', { detail: f.detail })
           : t('update-restart.reason-failed')
+  const summary = t('update-restart.panes-back', { back: outcome.resumed.length, total: report.length })
+  const problems = outcome.failed.map((f) => t('update-restart.problem', { name: f.name, reason: reason(f) }))
+  if (problems.length) job?.fail({ summary, details: problems })
+  else job?.finish({ summary })
+  // With the status bar shown, the island carries the result (a failure stays
+  // there with the same reasons); without it, the toast as before.
+  if (job && shellLayout.value.chrome.statusbar) return
   notifyRestore.toast(
-    [t('update-restart.panes-back', { back: outcome.resumed.length, total: report.length }),
-      ...outcome.failed.map((f) => `• ${t('update-restart.problem', { name: f.name, reason: reason(f) })}`)].join('\n'),
+    [summary, ...problems.map((line) => `• ${line}`)].join('\n'),
     {
-      type: outcome.failed.length ? 'error' : 'success',
+      // Restore progress, not an error: an error toast reaches the chat as
+      // "something went wrong", and the chat gets the full report anyway.
+      type: outcome.failed.length ? 'info' : 'success',
       title: t('update-restart.title'),
       // Stays until dismissed when a pane did not come back.
       duration: outcome.failed.length ? 0 : undefined,
@@ -19264,7 +19516,9 @@ async function performRealizeRestoredPane(
     if (ghostConfirmed && !reconnectId) {
       wasDisconnected = supportsGhostReconnect(saved.agent)
       pipelineLog(`⚠ ${saved.agent}: previous conversation ${sessionId} not found at ${batch.workspacePath}; opened a fresh one`)
-      notifyRestore.toast(i18n.global.t('restore.session-not-found', { agent: saved.agent }), { type: 'error', duration: 8000 })
+      toastForPane(paneId, () => notifyRestore.toast(i18n.global.t('restore.session-not-found', { agent: saved.agent }), {
+        type: 'error', duration: 8000, report: { key: 'restore.session-not-found' }
+      }))
     }
     const isResume = !!resumeCmd
     const effectiveResumeId = reconnectId || sessionId
@@ -19277,6 +19531,7 @@ async function performRealizeRestoredPane(
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const wasMinimized = minimizedPanes.value.has(paneId)
     const wasMuted = isPaneMuted(paneId)
+    const wasFavorite = isPaneFavorite(paneId)
     const resumeStartedAt = Date.now()
     const restored = await spawnRestoredPane({
       saved,
@@ -19369,6 +19624,11 @@ async function performRealizeRestoredPane(
     if (wasMuted) {
       setPaneMuted(newId, true)
       persistPaneMuted(newId, true)
+    }
+    setPaneFavorite(paneId, false)
+    if (wasFavorite) {
+      setPaneFavorite(newId, true)
+      persistPaneFavorite(newId, true)
     }
 
     if (saved.stopped) paneRefs[newId]?.setStopped(true)
@@ -19619,6 +19879,19 @@ const backfill = reactive({ active: false, count: 0 })
 // events would otherwise never arrive and the pill would stick on. Switching
 // back to a still-backfilling workspace re-lights it on the next broadcast.
 watch(currentWorkspace, () => { backfill.active = false; backfill.count = 0 })
+// The update download, this backfill and the pipeline run report to the
+// status bar's progress island rather than items of their own.
+useStatusBarIslandJobs({
+  update: () => updateState.value,
+  openUpdates: () => { void onUpdateBadgeClick() },
+  backfill: () => backfill,
+  pipeline: () => ({
+    state: pipeline.state,
+    stageIndex: pipeline.stageIndex,
+    totalStages: stagesApi.stages.value.length,
+    gateLabel: pipelineDag.awaitingGate.value?.label || pipelineDag.awaitingGate.value?.gateId || null,
+  }),
+})
 
 async function refreshOrphanCount(): Promise<void> {
   if (isDetachedWindow) return
@@ -20062,6 +20335,7 @@ async function activateStage(index: number, opts: { only?: string; note?: string
     // never muted. Cleared here, while the pane is still in the list, because
     // onKill itself never touches the persisted flag.
     for (const paneId of unrealizedPaneIds) persistPaneMuted(paneId, false)
+    for (const paneId of unrealizedPaneIds) persistPaneFavorite(paneId, false)
     await Promise.all(unrealizedPaneIds.map((paneId) => onKill(paneId, { markRemoved: false })))
   }
 
@@ -20999,7 +21273,9 @@ async function pauseStalledRun(step: string, why: string): Promise<void> {
   pipelineLog(`⏸ ${why} — no progress, pipeline paused`)
   const workspacePath = pipeline.workspacePath
   await onPipelineAbort('user', false)
-  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), { type: 'error' })
+  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), {
+    type: 'error', report: { key: 'pipelineErrors.run.stalled' }
+  })
   announcements.notePipelineStalled({ id, name, step })
   void sendQuiet('pipeline.stalled_notice', { name, step, workspace_path: workspacePath })
 }
@@ -21407,7 +21683,10 @@ async function startChildRun(
     child_pipeline_id: call.pipelineId,
   })
   if (!resp?.frame_id) {
-    await failRunOnCall(call.nodeId, call.label, 'the run could not be suspended for its sub-pipeline — see the line above')
+    const reason = 'the run could not be suspended for its sub-pipeline — see the line above'
+    // This step is what failed, not one cut short by another's failure.
+    pipelineDag.callFinished(call.nodeId, { status: 'failed', error: reason })
+    await failRunOnCall(call.nodeId, call.label, reason)
     return
   }
   pipelineDag.setRunStack(resp.project?.run_stack)
@@ -22064,8 +22343,11 @@ backend.on('agent.activity', (raw) => {
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
     // read a finished pane as mid-turn and hold its queued messages. A tool
     // result (async hook) can land after Stop for the same effect, and only
-    // releases a permission hold below.
-    const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)
+    // releases a permission hold below. So can any other Notification that asks
+    // the user nothing (push_notification, agent_completed, ...): 12-17 one
+    // fired 0.23 s after Stop and held a finished pane mid-turn for 30 minutes.
+    const work = !replayed && ev.notification_type !== 'idle_prompt'
+      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)
     if (work) {
       // First activity after the last turn end = this turn's start. The quota
       // failover's settle needs it: a turn that began under the old account and
@@ -22569,6 +22851,7 @@ backend.on(DISK_LOW_EVENT, (raw) => {
     duration: 0,
     title: notice.title,
     key: notice.key,
+    report: notice.report,
     action: {
       label: i18n.global.t('resource.disk-low-settings'),
       run: () => {
@@ -22578,6 +22861,31 @@ backend.on(DISK_LOW_EVENT, (raw) => {
     },
   })
 })
+// The disk has room again: the notice still on screen turns into a short
+// "back" one that goes by itself. One the user already closed stays closed.
+const diskLowToastId = (key: string | null): number | undefined =>
+  key ? notifyRestore.toasts.value.find((t) => t.key === key)?.id : undefined
+backend.on(DISK_RECOVERED_EVENT, (raw) => {
+  const notice = diskRecoveredNotice(raw)
+  if (!notice || diskLowToastId(notice.key) === undefined) return
+  notifyRestore.toast(notice.message, { type: 'success', duration: 10000, title: notice.title, key: notice.key })
+})
+// No longer watched, or the alert was turned off: the notice just goes.
+backend.on(DISK_LOW_WITHDRAWN_EVENT, (raw) => {
+  const id = diskLowToastId(diskLowKey(raw))
+  if (id !== undefined) notifyRestore.dismissToast(id)
+})
+// A restarted backend forgets which disks it told about, so it could never take
+// these back; its first check, right after it starts, tells again any still low.
+watch(
+  () => backend.status.value,
+  (s) => {
+    if (s !== 'connected') return
+    for (const t of notifyRestore.toasts.value) {
+      if (t.key?.startsWith(DISK_LOW_KEY_PREFIX)) notifyRestore.dismissToast(t.id)
+    }
+  },
+)
 backend.on('channels.agent_request.changed', (raw) => {
   const req = (raw ?? {}) as Partial<ChannelAgentRequest>
   if (req.status !== 'pending' || !req.id || !req.target) return
@@ -22719,7 +23027,7 @@ backend.on('mcp.never_connected', (raw) => {
   const title = i18n.global.t('pane.terminal.mcp-never-connected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-never-connected-body', { name })
   showMcpToast(notifyRestore, paneId, title, body,
-    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } }, 'pane.terminal.mcp-never-connected-title')
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -22735,7 +23043,7 @@ backend.on('mcp.disconnected', (raw) => {
   const title = i18n.global.t('pane.terminal.mcp-disconnected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-disconnected-body', { name })
   showMcpToast(notifyRestore, paneId, title, body,
-    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } }, 'pane.terminal.mcp-disconnected-title')
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -23259,6 +23567,7 @@ backend.on('cli_profiles.changed', (raw) => {
     forced?: boolean
     unattended?: boolean
     harvestedProfileIds?: string[]
+    harvestedDefaultAgents?: string[]
     identities?: Record<string, Record<string, { email?: string | null }>>
     accountDirs?: Record<string, Record<string, { signedIn?: boolean }>>
     defaults?: Record<string, string | null>
@@ -23312,12 +23621,12 @@ backend.on('cli_profiles.changed', (raw) => {
   // composable's copy may not have taken it yet.
   const dirSignedIn = (id: string): boolean =>
     (ev.accountDirs?.[FOLLOW_SWITCH_AGENT]?.[id]?.signedIn ?? followDirSignedIn(id)) === true
-  for (const profileId of ev.harvestedProfileIds ?? []) {
-    const pending = pendingLoginPanes.get(profileId)
+  for (const { key, profileId } of harvestedLogins(ev.harvestedProfileIds ?? [], ev.harvestedDefaultAgents ?? [])) {
+    const pending = pendingLoginPanes.get(key)
     if (!pending) continue
     // The own-folder pane stays open until its folder reads signed in.
     if (pending.step === 'dir' && !dirLoginLanded(pending, profileId, dirSignedIn)) continue
-    pendingLoginPanes.delete(profileId)
+    pendingLoginPanes.delete(key)
     if (panes.value.some((p) => p.id === pending.paneId)) void onKill(pending.paneId)
     const email = ev.identities?.[pending.agentKey]?.[profileId]?.email || ''
     if (chainsDirLogin(pending, profileId, dirSignedIn, cliProfilesApi.defaultProfileId(pending.agentKey))) {
@@ -25097,8 +25406,22 @@ function releaseStageSlot(stageIndex: number, slotKey: string, why: string): voi
     disposeStageRouter(stageIndex)
     stopGlobalManagerRouter()
     stageCompletions.delete(stageIndex)
-    // Close the run's nodes too, or the canvas shows them running forever.
-    void pipelineDag.end('aborted')
+    // Close the run's nodes and its stored record too, or the canvas and
+    // Executions show it running forever and nothing offers to resume it.
+    // Losing the panes pauses a sub-pipeline's run like an abort does, so its
+    // parent is not told it failed.
+    const workspace = pipeline.workspacePath
+    void pipelineDag.end('aborted').then(async (current) => {
+      // A run started meanwhile has replaced this one: the abort would end it.
+      if (!current) return
+      const resp = await sendQuiet<ProjectPayload>('pipeline.abort', { workspace_path: workspace, reason: 'failed' })
+      // The user may have switched workspace meanwhile; do not pull them back.
+      if (!workspace || normWs(currentWorkspace.value) !== normWs(workspace)) return
+      applyProjectPaths(resp ?? undefined)
+      await onWorkspaceCheck(workspace)
+    }).catch((err: unknown) => {
+      pipelineLog(`Stage ${stageLabel} ⚠ could not record the aborted run: ${err instanceof Error ? err.message : String(err)}`)
+    })
     return
   }
   pipelineLog(`Stage ${stageLabel} ✓ every remaining slot finished — advancing`)
@@ -25879,6 +26202,7 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
     auto_name_source: pane.autoNameSource,
     is_minimized: minimizedPanes.value.has(pane.id),
     is_muted: isPaneMuted(pane.id),
+    is_favorite: isPaneFavorite(pane.id),
     // Parity only: realize passes the live `placeholder.spawnedBy`, which
     // shadows the value here, and nothing on that path reads `collapsed`. Both
     // are written because this function claims to mirror the cold-restore
@@ -26200,7 +26524,7 @@ interface ReclaimOutcome {
  *  `source`, set only by an agent's request (ui.pane.reclaim), lets a
  *  long-running dispatched pane write three lines first (S5b); a reclaim the
  *  user clicked passes none and never waits. */
-async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force = false): Promise<number> {
+async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force: boolean | 'chat' = false): Promise<number> {
   const targets = paneIds ?? reclaimableNowIds.value
   let reclaimed = 0
   for (const paneId of targets) {
@@ -26212,7 +26536,9 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
       outcome?.refused.push({ paneId, reason: 'not-found' })
       continue
     }
-    const blocked = force
+    const blocked = force === 'chat'
+      ? chatForcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
+      : force
       ? forcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
       : named
         ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
@@ -26325,7 +26651,10 @@ async function onReclaimWorkspacePanes(path: string): Promise<void> {
   const ids = reclaimableNowIds.value.filter(
     (id) => normWs(panes.value.find((p) => p.id === id)?.workspacePath ?? '') === key
   )
-  if (ids.length && (await reclaimPanesNow(ids))) return
+  if (ids.length) {
+    if (!(await confirmReclaim(ids.length))) return
+    if (await reclaimPanesNow(ids)) return
+  }
   notifyRestore.toast(i18n.global.t('resource.reclaim-blocked'), { type: 'info' })
 }
 
@@ -26673,6 +27002,7 @@ function handleGroupDetached(groupId: string): void {
       // window rebuilds both from the persisted record.
       sysNotify.forgetPane(p.id)
       setPaneMuted(p.id, false)
+      setPaneFavorite(p.id, false)
     }
   }
   panes.value = panes.value.filter((p) => (p.runGroupId ?? '') !== groupId)
@@ -27255,6 +27585,7 @@ async function runRunGroupCtxAction(
   }
   if (action === 'reclaim') {
     const ids = runGroupReclaimableIds(m.workspacePath, m.key)
+    if (ids.length && !(await confirmReclaim(ids.length))) return
     if (normWs(m.workspacePath) === normWs(currentWorkspace.value)) {
       const reclaimable = new Set(reclaimableNowIds.value)
       noteOtherWorkspacesUntouched((p) => inRunGroup(p, m.key) && reclaimable.has(p.id))
@@ -27297,6 +27628,12 @@ async function runRunGroupCtxAction(
   }
 }
 
+/** The hearted panes of the workspace on screen — favorites are kept per
+ *  workspace, so free mode's wider stage does not pull in another one's. */
+const favoritePaneIdsInView = computed<Set<string>>(() =>
+  new Set(panesInView.value.filter((p) => isPaneFavorite(p.id)).map((p) => p.id))
+)
+
 const tabFilteredPaneIds = computed<Set<string>>(() =>
   // Structure, not stageTabs: this drives pane visibility and grid sizing, and
   // must not re-run when a status dot ticks.
@@ -27304,6 +27641,7 @@ const tabFilteredPaneIds = computed<Set<string>>(() =>
     hasTabs: stageTabShapes.value.length > 0,
     activeTab: activeTab.value,
     groupIds: runGroups.value.map((g) => g.id),
+    favoriteIds: favoritePaneIdsInView.value,
   })
 )
 
@@ -27749,7 +28087,7 @@ async function runHeldColdRestore(path: string, batch: ColdRestoreBatch): Promis
   // After an update restart only the panes live at the last close: the
   // reclaimed ones stay placeholders (all held workspaces together hold far
   // more of those than a machine can run at once).
-  await advanceRestoreSession('cold', batch, { liveOnly: true })
+  await advanceRestoreSession('cold', batch)
   schedulePaneRecoveryCheck('restore')
 }
 
@@ -28205,6 +28543,7 @@ function dropWorkspacePanes(path: string): void {
     // for a pane nobody can see.
     sysNotify.forgetPane(p.id)
     setPaneMuted(p.id, false)
+    setPaneFavorite(p.id, false)
   }
   panes.value = panes.value.filter((p) => normWs(p.workspacePath) !== normWs(path))
   syncViews()
@@ -28420,6 +28759,26 @@ function togglePaneMuted(id: string): void {
   syncViews()
 }
 
+// Per-pane favorite heart: the pane header, the sidebar row and the pane card
+// all toggle this one flag. Runtime state lives in usePaneFavorites; this
+// mirrors it to the pane's record in its own workspace, like persistPaneMuted.
+function persistPaneFavorite(id: string, isFavorite: boolean): void {
+  const pane = panes.value.find((p) => p.id === id)
+  if (!pane) return
+  backend.send('project.set_pane_favorite', {
+    workspace_path: pane.workspacePath,
+    pane_id: pane.id,
+    is_favorite: isFavorite,
+  })
+}
+
+function togglePaneFavorite(id: string): void {
+  const next = !isPaneFavorite(id)
+  setPaneFavorite(id, next)
+  persistPaneFavorite(id, next)
+  syncViews()
+}
+
 function persistPaneStopped(id: string, stopped: boolean): void {
   const pane = panes.value.find((p) => p.id === id)
   if (!pane) return
@@ -28453,7 +28812,7 @@ watch(panes, (newPanes, oldPanes) => {
   }
   // If the current tab's run group was removed, fall back to first available group
   if (activeTab.value && stageTabs.value.length > 0) {
-    const tabStillExists = stageTabs.value.some((t) => t.key === activeTab.value)
+    const tabStillExists = activeTab.value === FAVORITES_TAB || stageTabs.value.some((t) => t.key === activeTab.value)
     if (!tabStillExists) {
       const fallbackTab = stageTabs.value[0]?.key ?? ''
       noteViewJump('active tab vanished from pane list', { tab: fallbackTab })
@@ -28805,8 +29164,25 @@ function onResourceJump(paneId: string): void {
   onSidebarFocusPane(paneId)
 }
 
+/** A user's reclaim of several idle panes at once (the project menu, a run
+ *  group's menu, "Reclaim Selected") asks first, in the words of "Reclaim now". */
+async function confirmReclaim(count: number): Promise<boolean> {
+  const dialog = reclaimNowConfirmDialog(i18n.global.t, count)
+  return notifyRestore.confirm(dialog.message, dialog)
+}
+
+/** "Reclaim now" pressed in the status bar's resource panel or in Settings: it
+ *  ends every idle pane at once, so it asks first and says how many. */
+async function reclaimNowAfterConfirm(): Promise<number> {
+  const count = reclaimableNowIds.value.length
+  if (count === 0) return 0
+  const dialog = reclaimNowConfirmDialog(i18n.global.t, count)
+  if (!(await notifyRestore.confirm(dialog.message, dialog))) return 0
+  return reclaimPanesNow()
+}
+
 async function onResourceReclaim(): Promise<void> {
-  const reclaimed = await reclaimPanesNow()
+  const reclaimed = await reclaimNowAfterConfirm()
   // Re-measured rather than closed: the point of the panel is to show the
   // machine getting its resources back, and the rows that are left are the
   // answer to "what is still holding them".
@@ -29648,7 +30024,10 @@ async function reclaimPaneFromMenu(paneId: string): Promise<void> {
 
 async function reclaimSelectedFromMenu(): Promise<void> {
   const ids = [...ctxTargetIds.value]
+  // Read before the menu closes: the count is the one the item showed.
+  const count = ctxReclaimableIds.value.length
   closePaneCtxMenu()
+  if (count && !(await confirmReclaim(count))) return
   if (await reclaimPanesNow(ids, true)) return
   notifyRestore.toast(i18n.global.t('resource.reclaim-blocked'), { type: 'info' })
 }
@@ -31450,6 +31829,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @kill="onKill"
       @minimize="minimizePane"
       @toggle-collapsed="togglePaneCollapsed"
+      @toggle-favorite="togglePaneFavorite"
       @toggle-workspace="toggleWorkspaceCollapsed"
       @collapse-workspace-subtrees="setWorkspaceSubtreesCollapsed"
       @collapse-pane-subtrees="setPaneSubtreesCollapsed"
@@ -31602,7 +31982,7 @@ function paneIsCommander(p: ActivePane): boolean {
       v-model:idle-reclaim-minutes="idleReclaimMinutes"
       :reclaimable-now-count="reclaimableNowIds.length"
       :reclaimable-now-bytes="reclaimableNowIds.length * RECLAIM_ESTIMATE_BYTES_PER_CLI"
-      @reclaim-now="() => void reclaimPanesNow()"
+      @reclaim-now="() => void reclaimNowAfterConfirm()"
       @close="showSettings = false; settingsInitialTab = 'general'"
       @open-resource-manager="showSettings = false; settingsInitialTab = 'general'; openResourceManager()"
       @open-account="openAccountModal"
@@ -31636,6 +32016,7 @@ function paneIsCommander(p: ActivePane): boolean {
       v-if="accountModalEverOpened"
       :open="showAccount"
       :backend="backend"
+      :initial-section="accountModalSection"
       @close="showAccount = false"
       @changed="() => void loadP2pAccount()"
       @open-rules="openPanePolicySettings"
@@ -31765,6 +32146,8 @@ function paneIsCommander(p: ActivePane): boolean {
         :rebuild-all-title="$t('action.rebuild-tab-cli-panes')"
         :all-families-collapsed="tabFamiliesCollapsed"
         :family-toggle-disabled-reason="tabFamilyToggleDisabledReason"
+        :show-favorites="!isDetachedWindow && (favoritePaneIdsInView.size > 0 || activeTab === FAVORITES_TAB)"
+        :favorites-count="favoritePaneIdsInView.size"
         @add="createRunGroup()"
         @rebuild-all="rebuildPanesViaResume('tab')"
         @toggle-families="toggleTabFamilies"
@@ -31968,6 +32351,8 @@ function paneIsCommander(p: ActivePane): boolean {
           :update-available="paneUpdateAvailable(p)"
           :open-cli-update="() => openCliUpdate(p.agentKey)"
           :muted="isPaneMuted(p.id)"
+          :favorite="isPaneFavorite(p.id)"
+          :toggle-favorite="() => togglePaneFavorite(p.id)"
           :readback-available="readbackOffered"
           :readback="isPaneReadback(p.id)"
           :readback-speaking="readback.current.value?.paneIds.includes(p.id) ?? false"
@@ -32107,6 +32492,11 @@ function paneIsCommander(p: ActivePane): boolean {
                   :title="$t('action.rename')"
                   @dblclick.stop="startInlineRename(p)"
                 >{{ p.agentLabel }}</span>
+                <PaneFavoriteHeart
+                  v-if="inlineRenamingId !== p.id"
+                  :on="!!p.isFavorite"
+                  @toggle="togglePaneFavorite(p.id)"
+                />
                 <span
                   v-if="p.autoNamed && inlineRenamingId !== p.id"
                   class="auto-name-mark"
@@ -32412,7 +32802,10 @@ function paneIsCommander(p: ActivePane): boolean {
       :expanded="tokenPanelExpanded"
       :views="shellLayout.slots.right.views"
       :cli-profiles="cliProfilesApi"
+      :pipelines="pipelinesApi.pipelines.value"
+      :host-run="pmHostRun"
       @update:expanded="tokenPanelExpanded = $event"
+      @open-pipeline-manager="openPipelineManager"
     />
     <Welcome
       v-if="!workspaceSelected"
@@ -32819,7 +33212,7 @@ function paneIsCommander(p: ActivePane): boolean {
           </span>
         </span>
         <span
-          v-if="['available', 'downloading', 'downloaded', 'error'].includes(updateState.status)"
+          v-if="['available', 'downloaded', 'error'].includes(updateState.status)"
           class="sb-item sb-update sb-clickable"
           :class="'sb-update-' + updateState.status"
           role="button"
@@ -32828,22 +33221,19 @@ function paneIsCommander(p: ActivePane): boolean {
             ? updateState.message
             : updateState.status === 'downloaded'
               ? (updateState.availableVersion ? `v${updateState.availableVersion} — ${$t('updater.install')}` : $t('updater.install'))
-              : updateState.status === 'available'
-                ? (updateState.availableVersion ? `v${updateState.availableVersion} — ${$t('updater.download')}` : $t('updater.download'))
-                : (updateState.availableVersion ? `v${updateState.availableVersion}` : undefined)"
+              : (updateState.availableVersion ? `v${updateState.availableVersion} — ${$t('updater.download')}` : $t('updater.download'))"
           @click="onUpdateBadgeClick"
           @keydown.enter="onUpdateBadgeClick"
         >
           <span class="sb-dot" />
-          <template v-if="updateState.status === 'downloading'">↓{{ updateState.percent ?? 0 }}%</template>
-          <template v-else-if="updateState.status === 'downloaded'">
+          <template v-if="updateState.status === 'downloaded'">
             {{ updateState.quitInstallArmed ? $t('updater.restart-on-quit') : $t('updater.restart') }}
           </template>
           <template v-else-if="updateState.status === 'error'">{{ $t('updater.badge-error') }}</template>
           <template v-else>↑{{ updateState.availableVersion }}</template>
         </span>
         <span
-          v-else-if="showUpdateCheckFailure"
+          v-else-if="showUpdateCheckFailure && updateState.status !== 'downloading'"
           class="sb-item sb-update sb-update-check-failed sb-clickable"
           role="button"
           tabindex="0"
@@ -32866,16 +33256,6 @@ function paneIsCommander(p: ActivePane): boolean {
           @click="runPluginCommand(item.commandId)"
           @keydown.enter="runPluginCommand(item.commandId)"
         >{{ pluginSlotLabel(item) }}</span>
-        <span v-if="pipeline.state !== 'idle'" class="sb-item sb-pipeline" :class="'sb-' + pipeline.state">
-          {{ pipeline.state === 'running'
-            ? $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: stagesApi.stages.value.length || '?' })
-            : $t('label.pipeline-pill-' + pipeline.state) }}
-        </span>
-        <span
-          v-if="backfill.active"
-          class="sb-item sb-backfill"
-          :title="$t('backfill.title')"
-        >↻ {{ $t('backfill.tidying', { count: backfill.count }) }}</span>
         <span
           v-if="orphanCount > 0"
           class="sb-item sb-orphans"
@@ -32899,6 +33279,11 @@ function paneIsCommander(p: ActivePane): boolean {
           @toggle="togglePopover('plugins')"
           @close="closePopover()"
           @open-settings="closePopover(); openSettingsAt('extensions')"
+        />
+        <ProgressIslandStatusItem
+          :open="openPopover === 'progress'"
+          @toggle="togglePopover('progress')"
+          @close="closePopover()"
         />
         <span
           class="sb-item sb-clickable sb-notify"
@@ -33648,16 +34033,11 @@ function paneIsCommander(p: ActivePane): boolean {
   box-shadow: inset 0 0 0 1px var(--danger-fg);
   background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
 }
-.sb-pipeline.sb-running { color: var(--accent-fg); }
-.sb-pipeline.sb-completed { color: var(--success-fg); }
-.sb-pipeline.sb-aborted { color: var(--danger-fg); }
 
 /* Same weight as the agent count beside it — this is an ambient reading, not
    an alert, even when it is offering something to reclaim. */
 .sb-resource { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.sb-backfill { color: var(--text-secondary); opacity: 0.85; }
 .sb-update-available .sb-dot { background: var(--accent-fg); }
-.sb-update-downloading .sb-dot { background: var(--attention-fg); }
 .sb-update-downloaded .sb-dot { background: var(--success-fg); }
 .sb-update-error .sb-dot { background: var(--danger-fg); }
 .sb-update-check-failed { color: var(--text-muted); }
@@ -34162,6 +34542,10 @@ function paneIsCommander(p: ActivePane): boolean {
 .meeting-item:hover {
   background: var(--bg-subtle);
   border-color: var(--accent-muted);
+}
+/* An unhearted pane's heart shows only while the pointer is over its card. */
+.meeting-item:hover :deep(.pane-fav-heart) {
+  opacity: 1;
 }
 .meeting-item--active {
   border-color: var(--accent-focus);

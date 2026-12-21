@@ -16,6 +16,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,6 +46,23 @@ fun NavButton(label: String, onClick: () -> Unit, quiet: Boolean = false, modifi
     ) {
         Text(label, color = if (quiet) c.accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/**
+ * Every switch in the app. On: the accent track. Off: a muted outline and thumb
+ * on a gray track, so the switch stays visible on cards (at least 3:1).
+ */
+@Composable
+fun navideSwitchColors(): SwitchColors {
+    val c = colors
+    return SwitchDefaults.colors(
+        checkedTrackColor = c.accent,
+        checkedThumbColor = Color.White,
+        disabledCheckedTrackColor = c.accent,
+        uncheckedThumbColor = c.muted,
+        uncheckedBorderColor = c.muted,
+        uncheckedTrackColor = c.border,
+    )
 }
 
 /** The bordered card every list row uses. */
@@ -90,19 +109,20 @@ fun NavTextField(
 
 /** A compact button: filled accent, or outlined in accent when [secondary]. */
 @Composable
-fun SmallButton(label: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Boolean = false, modifier: Modifier = Modifier) {
+fun SmallButton(label: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Boolean = false, modifier: Modifier = Modifier, tint: Color? = null, onTint: Color? = null) {
     val c = colors
+    val accent = tint ?: c.accent
     Box(
         modifier
             .heightIn(min = 44.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .clip(FieldShape)
-            .background(if (secondary) c.card else c.accent)
-            .let { if (secondary) it.border(1.dp, c.accent, FieldShape) else it }
+            .background(if (secondary) c.card else accent)
+            .let { if (secondary) it.border(1.dp, accent, FieldShape) else it }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (secondary) c.accent else Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(label, color = if (secondary) accent else onTint ?: Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }

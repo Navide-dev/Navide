@@ -31,6 +31,11 @@ export interface HostConsentItem {
   lines?: string[]
   /** The plan document it is about: the desktop card offers to open it. */
   document?: { workspacePath: string; relPath: string }
+  /** The plugin's own reading of an `agentConfirm` batch: the card warns on
+   *  medium and high. */
+  risk?: 'low' | 'medium' | 'high'
+  /** Where an `agentConfirm` batch acts or sends data, on its own line. */
+  destination?: string
 }
 
 export interface HostConsentRequest {
@@ -55,7 +60,9 @@ export class HostConsentCards {
     private readonly waitMs = HOST_CONSENT_WAIT_MS,
   ) {}
 
-  async ask(request: HostConsentRequest): Promise<HostConsentAnswer> {
+  /** `signal`: the asker no longer needs the answer (it got one elsewhere);
+   *  the card is withdrawn and the answer is null. */
+  async ask(request: HostConsentRequest, signal?: AbortSignal): Promise<HostConsentAnswer> {
     const client = this.client()
     if (!client) return null
     let requestId = ''
@@ -76,6 +83,8 @@ export class HostConsentCards {
           ...(item.document
             ? { document: { workspace_path: item.document.workspacePath, rel_path: item.document.relPath } }
             : {}),
+          ...(item.risk ? { risk: item.risk } : {}),
+          ...(item.destination ? { destination: revealUnsafeLineText(item.destination) } : {}),
         })),
         client_ref: clientRef,
       }, 15_000)
@@ -90,6 +99,8 @@ export class HostConsentCards {
     return new Promise<HostConsentAnswer>((resolve) => {
       const timer = setTimeout(() => this.giveUp(requestId), this.waitMs)
       this.waiting.set(requestId, { resolve, timer })
+      if (signal?.aborted) this.giveUp(requestId)
+      else signal?.addEventListener('abort', () => this.giveUp(requestId), { once: true })
     })
   }
 

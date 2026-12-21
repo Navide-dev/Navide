@@ -164,6 +164,8 @@ describe('resolveMarketplaceRegistryRoot', () => {
       'https://marketplace.navide.dev/registry',
       'https://developers.navide.dev',
       'https://developers.navide.dev/registry',
+      'https://cloud.navide.dev',
+      'https://cloud.navide.dev/registry',
     ]) {
       expect(() => resolve(url)).toThrow(/explicit root approval/)
     }

@@ -74,10 +74,44 @@ def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
         digest = mobile_pairing.confirm_digest(i["title"], i["body"], i["items"], i["expiresAt"])
         assert digest == case["confirmDigest"]
         message = mobile_pairing.confirm_message(
-            i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], digest)
+            i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], digest, i.get("selected"))
+        assert case["kind"] == ("confirmPick" if "selected" in i else "confirm")
     assert message.decode("utf-8") == case["message"]
     key = Ed25519PublicKey.from_public_bytes(mobile_pairing.from_b64url(case["publicKey"]))
     key.verify(mobile_pairing.from_b64url(case["signature"]), message)
+
+
+#: The shared vectors' bytes: the confirm card's display-only fields
+#: (``destructive``, ``selectable``) never enter what is signed, so no new field
+#: may need them changed (protocol.md "Confirmation cards").
+VECTORS_SHA256 = "30493ee50c3e7ac3abbd6f6844a030463a80b4fe7bc890b1d00f80f91eb63320"
+
+
+def test_the_shared_vectors_are_unchanged() -> None:
+    import hashlib
+
+    assert hashlib.sha256(VECTORS.read_bytes()).hexdigest() == VECTORS_SHA256
+
+
+@pytest.mark.parametrize("case", [c for c in _vector_cases() if c["kind"] in ("confirm", "confirmPick")],
+                         ids=lambda c: c["name"])
+def test_a_destructive_card_signs_as_the_vectors(case: dict[str, Any]) -> None:
+    i = case["inputs"]
+    card = mobile_settings.Card(confirm_id=i["confirmId"], title=i["title"], body=i["body"], items=i["items"],
+                                expires_at=i["expiresAt"], destructive=True)
+    assert card.payload()["destructive"] is True
+    assert card.digest() == case["confirmDigest"]
+    message = mobile_pairing.confirm_message(
+        i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], card.digest(), i.get("selected"))
+    assert message.decode("utf-8") == case["message"]
+    key = Ed25519PublicKey.from_public_bytes(mobile_pairing.from_b64url(case["publicKey"]))
+    key.verify(mobile_pairing.from_b64url(case["signature"]), message)
+
+
+def test_a_card_says_destructive_only_when_it_is() -> None:
+    card = mobile_settings.Card(confirm_id="c", title="t", body="b", items=[], expires_at=1)
+    assert "destructive" not in card.payload()
+    assert set(card.payload()) == {"confirmId", "title", "body", "items", "expiresAt"}
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────
@@ -216,10 +250,16 @@ def _action_frame(key: Ed25519PrivateKey, action_id: str, *, req_id: str = "a-1"
     return frame
 
 
+def _wording(card: dict[str, Any]) -> dict[str, Any]:
+    """A confirm card's wording fields as the phone reads them (protocol.md "confirm-wording/v1")."""
+    return {k: card[k] for k in mobile_pairing.CONFIRM_WORDING_KEYS if k in card}
+
+
 def _answer_frame(key: Ed25519PrivateKey, card: dict[str, Any], decision: str, *, phone_id: str = PHONE,
                   req_id: str = "c-1") -> dict[str, Any]:
     sent_at = int(time.time() * 1000)
-    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"])
+    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"],
+                                          _wording(card), card.get("destructive") is True)
     message = mobile_pairing.confirm_message(card["confirmId"], phone_id, DEVICE, decision, sent_at, digest)
     return {"reqId": req_id, "phoneId": phone_id, "deviceId": DEVICE, "confirmId": card["confirmId"],
             "decision": decision, "sentAt": sent_at, "sig": mobile_pairing.b64url(key.sign(message))}
@@ -292,7 +332,7 @@ async def test_the_catalog_is_worded_in_the_phones_language(link, phone_key) -> 
     alerts = _find(en["sections"], "agentTeam.resources.alerts")
     assert alerts["type"] == "bool" and alerts["tier"] == "a" and alerts["value"] is True
     guard = _find(en["sections"], "guard.enabled")
-    assert guard == {"id": "guard.enabled", "label": "Navide Guard", "type": "state", "value": "On",
+    assert guard == {"id": "guard.enabled", "label": "Guard master switch", "type": "state", "value": "On",
                      "writable": False, "tier": "c"}
     cap = _find(en["sections"], "agentTeam.resources.liveCliCap")
     assert cap["type"] == "limit" and cap["value"] == "auto" and [w["value"] for w in cap["words"]] == ["auto", "unlimited"]
@@ -723,6 +763,32 @@ async def test_a_card_push_is_retried_after_a_dropped_link(link, phone_key, monk
     assert len(link._mobile_settings.cards) == 1
 
 
+async def test_a_resend_retry_never_follows_the_cards_cleared(link, monkeypatch) -> None:
+    # The resend's first try fails; clear runs during the backoff. The retry
+    # must not put the card back on a phone that was already told it is gone.
+    monkeypatch.setattr(mobile_settings, "PUSH_BACKOFF_S", (0.05,))
+    ms = link._mobile_settings
+    card = _held_card("c-race", PHONE)
+    ms.cards[card.confirm_id] = card
+    first_failed = asyncio.Event()
+    real_carry = link._carry
+
+    async def gated_carry(msg_type: str, payload: dict) -> dict:
+        if msg_type == "mobile.confirm" and not first_failed.is_set():
+            link.sent.append((msg_type, payload))
+            first_failed.set()
+            return {"ok": False, "error": {"code": "LINK_OFFLINE", "message": "x"}}
+        return await real_carry(msg_type, payload)
+
+    monkeypatch.setattr(link, "_carry", gated_carry)
+    resend = asyncio.ensure_future(ms.resend_open())
+    await asyncio.wait_for(first_failed.wait(), 1)
+    await ms.clear(card, "expired")
+    await asyncio.wait_for(resend, 1)
+    verbs = [t for t, _ in link.sent if t.startswith("mobile.confirm")]
+    assert verbs == ["mobile.confirm", "mobile.confirm.cleared"]
+
+
 async def test_a_phone_that_loses_the_race_hears_gone_not_its_own_answer(link, phone_key, monkeypatch) -> None:
     card = await _needs_confirm(link, phone_key)
     approval_id = changes.requests.pending()[0]["approval_id"]
@@ -795,7 +861,7 @@ async def test_each_phone_gets_its_own_signed_change(link, phone_key) -> None:
         _opened("mobile.settings.changed", {**raw[0], "phoneId": raw[1]["phoneId"]})
 
 
-def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
+def test_rev_never_goes_back_across_a_restart(env, phone_key, monkeypatch) -> None:
     first = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
     # The clock is set back a day before the next start.
     real = time.time()
@@ -804,6 +870,21 @@ def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
     assert second.rev > first.rev
     third = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
     assert third.rev > second.rev
+
+
+def test_no_rev_file_is_written_until_a_phone_is_trusted(env) -> None:
+    mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert not mobile_settings._rev_path().exists()
+    _trust(PHONE)
+    mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert mobile_settings._rev_path().exists()
+
+
+async def test_a_rev_is_kept_before_it_first_goes_to_a_phone_paired_later(env, link) -> None:
+    assert not mobile_settings._rev_path().exists()
+    _trust(PHONE)
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": "en-US"})
+    assert mobile_settings._stored_rev() == link._mobile_settings.rev
 
 
 # ── lists ─────────────────────────────────────────────────────────────────
@@ -983,6 +1064,23 @@ async def test_task_routing_picks_are_added_removed_and_reordered_on_cards(link,
     table = routing.read_global()["categories"]
     assert [c["name"] for c in table] == ["Code", "Images"]
     assert table[0]["picks"] == [{"cli": "claude"}, {"cli": "codex"}]
+
+
+async def test_only_a_removal_card_of_a_task_routing_pick_is_destructive(link, phone_key, routing) -> None:
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.addPick", row_id="1:0"))
+    assert "destructive" not in _sent(link, "mobile.confirm")[-1]
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.removePick", row_id="0:0",
+                                                        req_id="a-2"))
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["destructive"] is True
+    # Signed as any other card: the field is not in the digest.
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve", req_id="c-2"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "approved"
+    assert routing.read_global()["categories"][0]["picks"] == [{"cli": "codex"}]
+    # A field change on a card is not a catalog action.
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.model", "\"m9\"", row_id="1:0",
+                                                  req_id="r-3"))
+    assert "destructive" not in _sent(link, "mobile.confirm")[-1]
 
 
 def _no_effort_cli() -> str:
@@ -1542,9 +1640,65 @@ async def test_the_read_only_states_send_only_a_state_or_a_count(link, phone_key
         assert secret not in sent
     # The window's sidebar order; credentials appears with its state only.
     order = ["general", "statusBadges", "appLock", "accounts", "cliAgents", "agents", "taskRouting", "security",
-             "webhooks", "channels", "mcp", "credentials", "sharing", "cross-device", "updates"]
+             "webhooks", "channels", "mcp", "credentials", "sharing", "cross-device", "extensions", "updates"]
     ids = [s["id"] for s in sections]
     assert ids == [i for i in order if i in ids] and {"security", "mcp", "credentials"} <= set(ids)
+
+
+def _host_answers(monkeypatch, answer: dict) -> None:
+    from agent_team_backend import host_settings_state
+
+    async def request_state() -> dict:
+        return answer
+
+    monkeypatch.setattr(host_settings_state, "request_state", request_state)
+
+
+async def test_browser_control_and_plugin_permissions_send_only_switches_and_counts(link, phone_key,
+                                                                                     monkeypatch) -> None:
+    _host_answers(monkeypatch, {
+        "ok": True,
+        "browser": {"firstPartyTools": True, "installed": True, "disabled": False},
+        "plugins": {"installed": 4, "withGrants": 2, "shellFull": 1, "nativeBackendsEnabled": False},
+    })
+    sections = await _catalog(link)
+    expected = {
+        "extensions.browserControl": "On",
+        "extensions.permissions": "4 installed · 2 with permissions · 1 with full shell access",
+        "extensions.nativeBackends": "Off",
+    }
+    for item_id, value in expected.items():
+        item = _find(sections, item_id)
+        assert item == {"id": item_id, "label": item["label"], "type": "state", "value": value,
+                        "writable": False, "tier": "c"}
+    assert [s["id"] for s in sections][-2:] == ["extensions", "updates"]
+
+
+@pytest.mark.parametrize("browser", [
+    {"firstPartyTools": False, "installed": True, "disabled": False},
+    {"firstPartyTools": True, "installed": False, "disabled": False},
+    {"firstPartyTools": True, "installed": True, "disabled": True},
+])
+async def test_browser_control_is_off_unless_every_switch_allows_it(link, phone_key, monkeypatch,
+                                                                    browser: dict) -> None:
+    _host_answers(monkeypatch, {"ok": True, "browser": browser, "plugins": {}})
+    assert _find(await _catalog(link), "extensions.browserControl")["value"] == "Off"
+
+
+async def test_without_the_hosts_answer_the_rows_say_unavailable_never_off(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend import app_lock_host, host_settings_state
+
+    async def no_answer(event: dict) -> bool:
+        return True  # sent, but the Host never answers
+
+    monkeypatch.setattr(app, "unicast_host", no_answer)
+    monkeypatch.setattr(host_settings_state, "ANSWER_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(app_lock_host, "ANSWER_TIMEOUT_S", 0.01)
+    sections = await _catalog(link)
+    for item_id in ("extensions.browserControl", "extensions.permissions", "extensions.nativeBackends"):
+        assert _find(sections, item_id)["value"] == "Unavailable"
+    zh = await _catalog(link, "zh-TW")
+    assert _find(zh, "extensions.browserControl")["value"] == "無法使用"
 
 
 async def test_permission_bypass_reads_as_the_window_stores_it(link, phone_key) -> None:

@@ -171,6 +171,13 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     private val answered = HashSet<String>()
     private var deviceId = "mock-desktop"
 
+    /** The credential the demo computer answers on. */
+    private var phoneId: String? = null
+
+    /** What the demo computer reports as its `mobileProtocol`; debug builds set it lower or null for screenshots. */
+    @Volatile
+    var desktopProtocol: Int? = MIN_MOBILE_PROTOCOL
+
     override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
 
     override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession {
@@ -179,6 +186,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             "rate-limited" -> throw PairError(PairErrorCode.RateLimited)
             "expired" -> throw PairError(PairErrorCode.Expired)
             "desktop-offline" -> throw PairError(PairErrorCode.DesktopOffline)
+            "phone-limit" -> throw PairError(PairErrorCode.PhoneLimit)
         }
         val approved = CompletableDeferred<Credential>()
         val timer = scope.launch {
@@ -186,9 +194,14 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             when (offer.code) {
                 "rejected" -> approved.completeExceptionally(PairError(PairErrorCode.Rejected))
                 "timed-out" -> approved.completeExceptionally(PairError(PairErrorCode.TimedOut))
-                else -> approved.complete(
-                    Credential(MOCK_PHONE, "mock", listOf(PairedDesktop(offer.desktopId, DEMO_COMPUTER, offer.desktopKey, newNonce()))),
-                )
+                // The real relay adds the computer's mobileProtocol to the approval; too old is refused.
+                else -> if (protocolTooOld(desktopProtocol)) {
+                    approved.completeExceptionally(PairError(PairErrorCode.DesktopTooOld))
+                } else {
+                    approved.complete(
+                        Credential(MOCK_PHONE, "mock", listOf(PairedDesktop(offer.desktopId, DEMO_COMPUTER, offer.desktopKey, newNonce()))),
+                    )
+                }
             }
         }
         return PairSession(
@@ -198,16 +211,22 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
         )
     }
 
-    override fun connect(credential: Credential, locale: String) {
+    /** The demo has one computer: it answers on the first credential's connection. */
+    override fun connect(credentials: List<Credential>, locale: String) {
+        val credential = credentials.firstOrNull() ?: return disconnect()
         scope.launch {
             if (locale != this@MockTransport.locale) forgetSettings()
             this@MockTransport.locale = locale
             stop()
+            phoneId = credential.phoneId
             emitter.emit(TransportEvent.State(ConnectionState.Connecting))
+            emitter.emit(TransportEvent.PairingState(credential.phoneId, ConnectionState.Connecting))
             deviceId = credential.desktops.firstOrNull()?.deviceId ?: "mock-desktop"
             running = scope.launch {
                 delay(300)
                 emitter.emit(TransportEvent.State(ConnectionState.Online))
+                emitter.emit(TransportEvent.PairingState(credential.phoneId, ConnectionState.Online))
+                openDebugCards()
                 cards.values.forEach { emitter.emit(TransportEvent.Confirm(it.card)) }
                 while (true) {
                     publish()
@@ -252,7 +271,8 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     private fun publish() {
         val panes = scriptAt(step).map(::withPrompt)
         step++
-        emitter.emit(TransportEvent.Roster(listOf(DesktopRoster(deviceId, DEMO_COMPUTER, panes))))
+        val protocol = desktopProtocol
+        emitter.emit(TransportEvent.Roster(listOf(DesktopRoster(deviceId, DEMO_COMPUTER, panes, if (protocol == null) null else MIN_DESKTOP_VERSION, protocol))))
     }
 
     /** Keeps a pane waiting while its prompt is open, and opens one when the script parks it. */
@@ -345,8 +365,25 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     private fun t(text: String): String {
         val w = words ?: (if (locale.startsWith("zh")) loadAsset("demo-settings-zh-TW.json") else null)
             ?.let { raw -> Json.parseToJsonElement(raw).jsonObject.mapValues { it.value.jsonPrimitive.content } }
-            .orEmpty().also { words = it }
+            .orEmpty().let { w -> if (locale.startsWith("zh")) w + debugExtras()?.get("words")?.jsonObject.orEmpty().mapValues { it.value.jsonPrimitive.content } else w }
+            .also { words = it }
         return w[text] ?: text
+    }
+
+    /** Debug builds only (src/debug/assets): extra rows by group id, cards and their zh-TW words. */
+    private fun debugExtras(): JsonObject? = loadAsset("demo-settings-debug.json")?.let { Json.parseToJsonElement(it).jsonObject }
+
+    /** The debug extras' cards, opened once per demo pairing. */
+    private fun openDebugCards() {
+        for (raw in debugExtras()?.get("cards")?.jsonArray.orEmpty()) {
+            val o = raw.jsonObject
+            val confirmId = o.str("confirmId") ?: continue
+            if (confirmId in cards) continue
+            val items = o["items"]?.jsonArray.orEmpty().map { val i = it.jsonObject; ConfirmItem(i.str("id")!!, t(i.str("label")!!)) }
+            val selectable = (o["selectable"] as? JsonPrimitive)?.content == "true" && items.size > 1
+            val destructive = (o["destructive"] as? JsonPrimitive)?.content == "true"
+            cards[confirmId] = DemoCard(ConfirmCard(deviceId, confirmId, t(o.str("title")!!), t(o.str("body").orEmpty()), items, System.currentTimeMillis() + 60 * 60_000, selectable, destructive), {})
+        }
     }
 
     private fun worded(e: JsonElement): JsonElement = when (e) {
@@ -369,7 +406,16 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
 
     private fun catalog(): JsonObject = catalog ?: Json.parseToJsonElement(loadAsset("demo-settings-catalog.json") ?: """{"rev":1,"sections":[]}""").jsonObject.let { o ->
         rev = o["rev"].millis() ?: 1
-        JsonObject(mapOf("rev" to JsonPrimitive(rev), "sections" to worded(o["sections"] ?: JsonArray(emptyList()))))
+        val extra = debugExtras()?.get("items")?.jsonObject.orEmpty()
+        val sections = (o["sections"] as? JsonArray ?: JsonArray(emptyList())).map { s ->
+            val so = s.jsonObject
+            JsonObject(so + ("groups" to JsonArray(so["groups"]!!.jsonArray.map { g ->
+                val go = g.jsonObject
+                val more = go.str("id")?.let { extra[it] }?.jsonArray ?: return@map g
+                JsonObject(go + ("items" to JsonArray(go["items"]!!.jsonArray + more)))
+            })))
+        }
+        JsonObject(mapOf("rev" to JsonPrimitive(rev), "sections" to worded(JsonArray(sections))))
     }.also { catalog = it }
 
     private fun items(): List<JsonObject> = catalog()["sections"]!!.jsonArray.flatMap { s ->
@@ -529,7 +575,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
 
     override fun confirmAnswer(request: ConfirmAnswerRequest, keys: PhoneKeys) {
         scope.launch {
-            keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, MOCK_PHONE, request.deviceId, request.decision, System.currentTimeMillis(), request.digest)))
+            keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, MOCK_PHONE, request.deviceId, request.decision, System.currentTimeMillis(), request.digest, request.selected)))
             delay(400)
             val card = cards.remove(request.confirmId)
             if (card == null) {
@@ -551,7 +597,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     fun simulateRevoke() {
         scope.launch {
             stop()
-            emitter.emit(TransportEvent.Revoked)
+            emitter.emit(TransportEvent.Revoked(phoneId = phoneId))
         }
     }
 }

@@ -229,3 +229,33 @@ async def test_pipeline_resume_records_running(
     )
     assert store.list()[0]["last_known_state"] == "running"
     assert session.sent
+
+
+@pytest.mark.parametrize(
+    ("handler", "store_method", "state"),
+    [
+        (ws_handlers.pipeline_complete, "complete_pipeline", "completed"),
+        (ws_handlers.pipeline_abort, "abort_pipeline", "aborted"),
+        (ws_handlers.pipeline_reset, "reset_pipeline", "idle"),
+        (ws_handlers.pipeline_resume, "resume_pipeline", "running"),
+    ],
+)
+async def test_a_change_of_run_state_reaches_every_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    wired: tuple[RecentWorkspacesStore, list],
+    stub_app: None,
+    handler: object,
+    store_method: str,
+    state: str,
+) -> None:
+    """The engine's node states go out before the project changes state;
+    without this event a window keeps showing an ended run as live."""
+    _, events = wired
+    project = _project(tmp_path, state)
+    monkeypatch.setattr(
+        app_module, "project_store", SimpleNamespace(**{store_method: lambda *a, **k: (project, 0) if state == "running" else project}), raising=False
+    )
+    await handler(_Session(), "1", "pipeline.end", {"workspace_path": project.workspace_path})
+    ends = [e["payload"] for e in events if e["type"] == "pipeline.node_states_changed"]
+    assert [(e["workspace_path"], e["state"]) for e in ends] == [(project.workspace_path, state)]

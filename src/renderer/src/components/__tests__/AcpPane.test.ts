@@ -235,6 +235,25 @@ describe('AcpPane', () => {
     expect(pane.displayStatus).toBe('running')
   })
 
+  it('keeps the option the user picked in the transcript once it was answered', async () => {
+    const port = new FakePort()
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ command: [], cwd: '/work' })
+    port.emit('acp.state', { state: 'running' })
+    port.emit('acp.permission', {
+      request_id: 'r1',
+      toolCall: { title: 'Write notes.md' },
+      options: [{ optionId: 'yes', name: 'Allow once', kind: 'allow_once' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }],
+    })
+    await flushPromises()
+    await wrapper.findAll('[data-testid="acp-permission"] button')[0].trigger('click')
+    port.emit('acp.permission_closed', { request_id: 'r1' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="acp-picked"]').text()).toBe(i18n.global.t('pane.acp.picked', { label: 'Allow once' }))
+    expect(wrapper.find('[data-testid="acp-permission"]').exists()).toBe(false)
+  })
+
   it('interrupts with a cancel of the turn', async () => {
     const port = new FakePort()
     const { pane } = mountPane(port)

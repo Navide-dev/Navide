@@ -45,7 +45,7 @@ import {
   resolveWorkspaceRelativePath,
   workspaceMutationPathError,
 } from './workspacePathPolicy'
-import { PLAN_DOC_DIRS, isPlanDocumentChangePath } from './plansDirectories'
+import { PLAN_DOC_DIRS, isPlanDirectoryPath, isPlanDocumentChangePath } from './plansDirectories'
 
 export const BACKEND_BRIDGE_PORTS = [
   'filesystem',
@@ -72,6 +72,14 @@ export const BACKEND_BRIDGE_PORTS = [
   // Third-party package backends only (plan P4): a notification to one agent
   // pane, when the manifest declares `agentNotify`. Plans never declares it.
   'agent-notify',
+  // Third-party package backends only (0.2.59): ask the user to confirm one
+  // batch of actions on the desktop card and read the answer, when the
+  // manifest declares `agentConfirm`. Plans never declares it.
+  'agent-confirm',
+  // Third-party package backends only (0.2.59): the package's own group chats
+  // (every groupChat method but open), when the manifest declares `groupChat`.
+  // Plans never declares it.
+  'group-chat',
   // Third-party package backends only (C2, API 1.5.0): HTTP(S) and outbound
   // WebSocket to the declared hosts, when the manifest declares
   // `permissions.network.backend`. Plans never declares it.
@@ -290,11 +298,16 @@ const PORT_OPERATIONS: PortOperation = {
   // shell broker, under the same allowlist as a view's shell.run.
   shell: ['run'],
   // Section 9.3 of the browser contract; dispatched by the Host's web port.
-  web: ['list', 'create', 'close', 'cdp', 'setState'],
+  web: ['list', 'create', 'close', 'cdp', 'setState', 'credentials', 'requestCredential', 'fillCredential'],
   agents: ['list_panes', 'lineage', 'list_messages', 'list_sessions'],
   'agent-message-bodies': ['read_message'],
   secrets: ['set', 'get', 'delete', 'list'],
   'agent-notify': ['send'],
+  'agent-confirm': ['request', 'status'],
+  'group-chat': [
+    'create', 'get', 'set_members', 'delete', 'set_private_brief', 'read', 'say',
+    'moderate_start', 'moderate_next', 'moderate_converge', 'moderate_end', 'intervene', 'summary',
+  ],
   network: ['fetch', 'websocket_open', 'websocket_send', 'websocket_close'],
 }
 
@@ -983,6 +996,10 @@ export function createPlansBridgeDispatcher(ports: PlansCorePorts): BackendBridg
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no secrets port.')
         case 'agent-notify':
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no agent-notify port.')
+        case 'agent-confirm':
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no agent-confirm port.')
+        case 'group-chat':
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no group-chat port.')
         case 'network':
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no network port.')
       }
@@ -1017,6 +1034,10 @@ export function createTestPlansFilesystemPort(): PlansFilesystemPort {
       // so the half that classifies and the half that reports cannot disagree.
       const relPath = path === null ? null : path.replace(/\\/g, '/')
       if (relPath !== null && !isPlanDocumentChangePath(relPath, root)) return
+      // A plan directory moving in or out arrives as a rename naming it. A
+      // change naming it is Windows reporting the parent of a document that
+      // was written: that document has its own event, so this one is noise.
+      if (relPath !== null && event !== 'rename' && isPlanDirectoryPath(relPath)) return
       emitChanged(context, root, event, relPath)
     }
     const watcherHandles: FSWatcher[] = []

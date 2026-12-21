@@ -842,6 +842,10 @@ function executionPolicyNamespaceForBridgePort(
       return 'secrets'
     case 'agent-notify':
       return 'agentNotify'
+    case 'agent-confirm':
+      return 'agentConfirm'
+    case 'group-chat':
+      return 'groupChat'
     case 'shell':
       // The agent shell policy is judged on the command itself, like shell.run.
       return 'shell'

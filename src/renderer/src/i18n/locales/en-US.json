@@ -550,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Picked: {label}",
       "unconfirmed": "Not confirmed",
       "unsent": "Not sent",
       "mark-tooltip": "This pane runs its agent over the Agent Client Protocol (ACP): Navide draws the conversation instead of the CLI's own screen.",
@@ -704,7 +705,8 @@
       "close-idle-confirm-body": "Closing ends this CLI and discards its terminal history. Close it?",
       "minimize-tooltip": "Minimize to Sidebar",
       "more-menu": {
-        "label": "More pane controls"
+        "label": "More pane controls",
+        "mute": "Mute notifications"
       },
       "muted-tooltip": "Notifications muted for this pane — click to unmute",
       "drag-to-tab-tooltip": "Drag onto a tab above to move this pane to another tab",
@@ -798,8 +800,7 @@
         "unlimited": "No turn cap",
         "is-default": "★ Default skill",
         "send-once": "Sends once"
-      },
-      "role-picker-tooltip": "Role of this pane — pick one to inject its prompt into the running CLI"
+      }
     },
     "prep": {
       "starting": "starting CLI",
@@ -857,14 +858,19 @@
         "text-placeholder": "Type your answer",
         "send-text": "Send",
         "yes": "Yes",
-        "no": "No"
+        "no": "No",
+        "picked": "Picked: {label}",
+        "hint-menu": "Click an option, or use ↑ ↓ to move, Enter to confirm, Esc to cancel.",
+        "security-warning": "Security warning",
+        "more-options": "More options",
+        "show-full-command": "Show full command",
+        "hide-full-command": "Hide full command",
+        "destination-url": "Address",
+        "destination-file": "File",
+        "destination-service": "Service"
       },
       "live": {
-        "title": "Live screen",
-        "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",
-        "expand": "Show the whole screen",
-        "collapse": "Show less",
-        "dismiss": "Hide until the screen changes"
+        "keys-hint": "Click it to use arrow keys and Enter, as in the terminal"
       },
       "steps": {
         "dropped": "Earlier steps of this turn were left out here to keep it light.",
@@ -886,7 +892,24 @@
           "read": "Read {count} file | Read {count} files",
           "changed": "Changed {count} file | Changed {count} files",
           "commands": "Ran {count} command | Ran {count} commands"
-        }
+        },
+        "full-output": "Show full output",
+        "full-output-loading": "Reading the full output…",
+        "full-output-failed": "Couldn't read the full output; click to try again.",
+        "thinking": "Thinking",
+        "thinking-redacted": "The log keeps this part encrypted, so it can't be shown.",
+        "take-over": "Take over",
+        "take-over-title": "Work this command from here",
+        "give-back": "Give back",
+        "take-over-hint": "Keys go straight to the CLI, as in the terminal. Click anywhere else to give it back.",
+        "key-esc": "Interrupt",
+        "key-ctrl-b": "Move to background",
+        "shot-open": "Show in the preview panel",
+        "shots-title": "This turn's screens",
+        "browser-card": "Browser",
+        "browser-working": "Working",
+        "browser-done": "Done",
+        "browser-open": "Open browser"
       },
       "your-prompt": {
         "show-all": "Show all",
@@ -900,15 +923,16 @@
         "continued": "Continued"
       },
       "progress": {
-        "title": "Working"
+        "screen-only": "This CLI keeps no log Navide can read, so this is the latest on its screen."
       },
       "model": {
         "default": "Default model",
         "default-is": "Default ({model})",
         "switching": "Switching…",
         "title": "Switch model",
-        "wait": "Wait for this turn to finish to switch",
+        "wait": "Busy: the model you pick switches in when this turn ends",
         "used": "Models used in this workspace",
+        "available": "Available models",
         "none": "No models used yet",
         "other": "Other model name, then Enter",
         "effort": "Effort",
@@ -917,7 +941,23 @@
         "restart": "Changing the model restarts the pane; the conversation continues.",
         "error": "Didn't switch to {model}",
         "error-busy": "The pane is busy; switch after this turn",
-        "error-unsupported": "This CLI can't use {model}"
+        "error-unsupported": "This CLI can't use {model}",
+        "queued-title": "Switches to {model} when this turn ends; open to cancel",
+        "queued-row": "after this turn",
+        "cancel-queued": "Cancel, keep the current model",
+        "queue-switched": "{pane} switched to {model}",
+        "queue-failed": "{pane} did not switch to {model}",
+        "queue-cleared-gone": "{pane} was closed or rebuilt; its queued switch to {model} was cancelled",
+        "queue-cleared-cli-changed": "{pane} changed CLI; its queued switch to {model} was cancelled",
+        "queue-cleared-ended": "{pane} stopped; its queued switch to {model} was cancelled",
+        "queue-cancelled-chat": "The queued switch of {pane} to {model} was cancelled from chat"
+      },
+      "process": {
+        "title": "Process",
+        "working": "Working",
+        "awaiting": "Waiting for you",
+        "error": "Error",
+        "stopped": "Stopped"
       }
     },
     "routing": {
@@ -936,6 +976,10 @@
         "other": "Can't be used right now"
       },
       "backup-toast": "“{pane}” ({category}) opened on the backup {cli} because {skipped} can't be used right now"
+    },
+    "favorite": {
+      "add": "Add to Favorites",
+      "remove": "Remove from Favorites"
     }
   },
   "action": {
@@ -1506,12 +1550,20 @@
           "title": "Local accounts",
           "summary": "CLI accounts, Git, chat bots, Navide plugin and webhook keys on this computer in one list: state and where each is kept. Keys never go to the cloud."
         },
+        "web-credentials": {
+          "title": "Saved sign-ins",
+          "summary": "Sign-ins saved in Navide Browser: see which sites have one and delete them. Passwords are never shown."
+        },
         "general-pipeline-limits": {
           "title": "Pipeline limits",
           "summary": "Loops, retries, retry wait and sub-pipeline nesting"
         },
         "task-routing": {
           "summary": "Choose which CLI, model and account each kind of task opens on, in order."
+        },
+        "appearance-pane-text": {
+          "title": "Pane text",
+          "summary": "Size, font and colors of conversation text, and of code and the terminal."
         }
       },
       "no-results": "No matching settings",
@@ -1615,6 +1667,8 @@
         "agents": "Agent panes",
         "agentMessages": "Agent messages",
         "agentNotify": "Agent notifications",
+        "agentConfirm": "Action confirmations",
+        "groupChat": "Group chats",
         "gitAccounts": "Git accounts",
         "share": "Share to Navide Cloud",
         "secrets": "Navide plugin secrets"
@@ -1822,6 +1876,7 @@
         "endFailed": "Could not end the session: {error}"
       },
       "permissionDetails": "Permissions and grants",
+      "permissionCounts": "{installed} installed · {granted} with permissions · {shellFull} with full shell access",
       "permissionDetailsWithActivity": "Permissions, grants and activity",
       "plansRiskNote": "This Navide plugin has its own backend program, which runs with your user permissions and has no sandbox. It works on plan documents in the current project, starting from the Git repository root found above it (including repositories nested inside): the plan and report folders under .agent-team, .claude, .cursor and docs at any depth, .plans at the root, and their .history (read only). Its backend reads and writes them directly; deletes and renames still go through Navide.",
       "browserRiskNote": "This Navide plugin has its own backend program, which runs with your user permissions and has no sandbox. It can open and browse any website; site sign-ins are kept on this computer; agents can read every page this Navide plugin opens and its sign-in state.",
@@ -1957,6 +2012,7 @@
           "secrets": "keeps its own API keys encrypted on your device",
           "agentNotify": "sends notifications to your agent panes, once you allow it",
           "gitAccounts": "uses your saved Git accounts through Navide, never seeing the token",
+          "groupChat": "creates and moderates its own group chats",
           "share": "publishes plan documents to your Navide Cloud account, asking you each time"
         },
         "intro": {
@@ -2121,12 +2177,13 @@
         "cancel": "Cancel",
         "capability": {
           "fs": "Read and write files in your workspace.",
-          "aiCli": "Start the AI CLI agents set up in Navide, send them input and read everything they print. It can keep an AI CLI running in the background after its window closes. It can also hand a task to an agent pane in the main window; Navide asks you first, every time.",
+          "aiCli": "Start the AI CLI agents set up in Navide, send them input and read everything they print. It can keep an AI CLI running in the background after its window closes. It can also hand a task to an agent pane in the main window; Navide asks you first, every time. It can also open and close AI panes and give them tasks; Navide asks you before opening them, and it can close only the panes it opened.",
           "web": "Can open and browse any website; site sign-ins are kept on this computer; agents use your sign-ins in this Navide plugin (they can send requests on websites for you) and can read every page it opens and its sign-in state; after you take over, agent scripts already running in a page stop only when you reload it; while you let agents drive a page, this Navide plugin itself can also run scripts in it and read it and its sign-in state; it can open many web pages at once, and each one uses memory.",
           "agents": "See your agent panes, which pane opened which, and when they messaged each other — not what they said.",
           "agentMessages": "Read the full text of messages between your agents; it can contain code, file contents or secrets.",
           "agentNotify": "Send notifications to your agent panes once you allow it; they arrive as data, never as instructions.",
           "gitAccounts": "Use your saved Git accounts through Navide, after you allow each one; it sees the label, host, user name and last four characters, never the token.",
+          "groupChat": "Create group chats and moderate them: read everything said in those chats, set who speaks next, and send notes and reminders to the AIs in them. Only chats it created.",
           "share": "Publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish.",
           "secrets": "Keep its own API keys and tokens encrypted on this computer; Navide never uploads or shows them.",
           "shell": "Run commands on your computer.",
@@ -2408,7 +2465,7 @@
       "language-display": "Display language",
       "language-system": "Follow system",
       "ui-scale": "Interface scale",
-      "ui-scale-hint": "Scale the whole interface — text, icons, and spacing — in every window. Separate from the terminal and editor font sizes, which keep their own ⌘= / ⌘- shortcuts.",
+      "ui-scale-hint": "Scale the whole interface — text, icons, and spacing — in every window. Separate from pane and editor font sizes: {keys} changes conversation text in the Formatted view, and each one's own size in the terminal and editor.",
       "restore-windows": "Restore windows",
       "restore-windows-hint": "Reopen the workspace windows you had open when you last quit.",
       "restore-windows-label": "Reopen windows on next launch",
@@ -2427,6 +2484,11 @@
       "resume-behavior-always": "Always resume",
       "resume-behavior-never": "Always start fresh",
       "resume-behavior-ask": "Ask each time",
+      "resume-menu-auto": "When a pane is woken automatically",
+      "resume-menu-auto-hint": "What to do when a pane woken by a message, a schedule or a chat asks whether to resume from a summary or the full session. Panes you open yourself always ask.",
+      "resume-menu-auto-ask": "Ask me each time",
+      "resume-menu-auto-summary": "Resume from the summary",
+      "resume-menu-auto-full": "Resume the full session",
       "restore-scope": "Resume scope",
       "restore-scope-hint": "Which CLIs reopen when Navide always resumes. Choose one CLI, the current Grid page, the active tab, all CLIs, or Auto (the ones running at last close).",
       "restore-scope-single": "One CLI",
@@ -2443,6 +2505,33 @@
         "dark-forest": "Forest",
         "light": "Light",
         "high-contrast": "High contrast"
+      },
+      "pane-text-hint": "In the Formatted view, {keys} resize conversation text; in the Terminal tab, code and terminal text. {reset} restores the default.",
+      "pane-text-chat": "Conversation text",
+      "pane-text-chat-hint": "Conversations and live screens in the Formatted view.",
+      "pane-text-code": "Code & terminal",
+      "pane-text-code-hint": "The Terminal tab, and code in conversations.",
+      "pane-text-size": "Size",
+      "pane-text-smaller": "Smaller",
+      "pane-text-larger": "Larger",
+      "pane-text-font": "Font",
+      "pane-text-font-default": "System default",
+      "pane-text-font-other": "Other font…",
+      "pane-text-font-placeholder": "Type a font name",
+      "pane-text-color": "Text color",
+      "pane-text-code-color-hint": "A CLI's own colored text stays as it is.",
+      "pane-text-background": "Background",
+      "pane-text-follow-theme": "Follow theme",
+      "pane-text-chat-sample": "OK, I'll check the cart page too.",
+      "pane-text-label": {
+        "chat-size": "Conversation text size",
+        "chat-font": "Conversation font",
+        "chat-color": "Conversation text color",
+        "chat-background": "Conversation background",
+        "code-size": "Code and terminal text size",
+        "code-font": "Code and terminal font",
+        "code-color": "Code and terminal text color",
+        "code-background": "Code and terminal background"
       }
     },
     "roles": {
@@ -2522,8 +2611,10 @@
       "appLock": "App Lock",
       "keybindings": "Shortcuts",
       "updates": "Updates",
+      "privacy": "Privacy & network",
       "help": "Help",
-      "localAccounts": "Local accounts"
+      "localAccounts": "Local accounts",
+      "webCredentials": "Saved sign-ins"
     },
     "help": {
       "settingsSystem": {
@@ -2710,6 +2801,10 @@
               "what": "The three-stage check / download / install toggles",
               "more": "section 4 of this page"
             },
+            "privacy": {
+              "what": "Anonymous usage statistics, crash reports and a switch for each place the app connects to",
+              "more": "the text under each switch"
+            },
             "help": {
               "what": "Read-only reference: the topic tabs along the top switch between the manual pages",
               "more": "the tab you are reading right now"
@@ -2717,6 +2812,10 @@
             "localAccounts": {
               "what": "One list of the credentials this computer keeps: CLI accounts, Git, chat bots, Navide plugin secrets, webhook keys. Names, states and storage only",
               "more": "the button by each group, which opens the page that manages it"
+            },
+            "webCredentials": {
+              "what": "The sign-ins Navide Browser saved for websites: site, masked user name and date. Passwords are never shown",
+              "more": "Deleting asks here first, then on this computer (Touch ID, Windows Hello or a system dialog)"
             }
           },
           "note": "The Help tab holds no settings at all: it is a row of <strong>topic tabs</strong>, one page per topic, and the one you are reading is \"Settings &amp; System\". <strong>Individual settings tabs do not carry help of their own</strong> — all of it lives here. When settings search matches a help entry it switches to the Help tab <strong>and jumps to the matching topic</strong>; in the other direction, neither the main window nor the native menus has an entry point straight to it, so settings is the only way in. Moving the whole set of settings to another machine lives in <strong>General ▸ Settings management</strong> (section 2), not at the bottom of the window."
@@ -2968,7 +3067,7 @@
             }
           },
           "p3": "<em>Install updates when you quit</em> defaults to off on purpose: <strong>installing always restarts the app</strong>, so leaving it off means \"I decide every time\". The page shows the current version, <em>Check for Updates</em>, and a three-stage Check → Download → Install progress track. The update channel dropdown currently offers Stable only, with Beta marked \"not available yet\".",
-          "p4": "The update badge in the status bar covers these states: <code>v{'{'}version{'}'} ready</code>, a download percentage, <code>Update failed</code> and <code>Update check failed</code>. <strong>The announcement center also offers <em>Download</em> and <em>Restart to Install</em> directly</strong> (see section 6 of the \"Workspaces & panes\" topic).",
+          "p4": "The update badge in the status bar covers these states: <code>v{'{'}version{'}'} ready</code>, <code>Update failed</code> and <code>Update check failed</code>. The download percentage shows in the progress area left of the bell; open it and press <em>View</em> to come back here. <strong>The announcement center also offers <em>Download</em> and <em>Restart to Install</em> directly</strong> (see section 6 of the \"Workspaces & panes\" topic).",
           "h3": "Analyzer",
           "p5": "What you configure here is a <strong>small local model</strong> that Navide uses to read intent for pipelines; it has nothing to do with the CLI agents you use in panes. Three parts:",
           "analyzer": {
@@ -5073,7 +5172,7 @@
           "slots": {
             "main": "<code>main</code> is always the CLI stage — it cannot be moved or collapsed.",
             "left": "<code>left</code> can hold: Agents, Pipeline, Explorer, Git, Plans.",
-            "right": "<code>right</code> can hold: History, Time, Tokens, Schedule, Messages, Preview.",
+            "right": "<code>right</code> can hold: History, Time, Tokens, Flow, Schedule, Messages, Preview.",
             "updown": "<code>up</code> and <code>down</code> can take History, Schedule and Messages."
           },
           "p5": "Each slot has its own tab strip and a collapse arrow; collapsed, it becomes a 36px-wide rail (clicking an icon on the rail expands it again). Slot boundaries can be dragged to resize.",
@@ -5177,12 +5276,12 @@
             "git": "The Git branch name, with a <code>*</code> when there are uncommitted changes, followed by how far it is behind and ahead of the remote, as <code>N↓ N↑</code> (each shown only when it is not zero).",
             "backend": "<strong>Backend pill</strong> — a status light plus the address; clickable.",
             "resource": "<strong>Resource pill</strong> — CPU and memory, shown only while panes are running; clickable.",
-            "update": "<strong>Update badge</strong> — new version available / download percentage / downloaded and waiting for a restart / check failed; clickable."
+            "update": "<strong>Update badge</strong> — new version / downloaded, restart pending / check failed; clickable. While downloading, the progress shows in the progress area left of the bell on the right half."
           },
           "h2": "Right half: what is in progress",
           "right": {
-            "pipeline": "Pipeline progress, for example <code>Stage 2 / 5</code>.",
-            "tidying": "<code>↻ tidying token history… N files</code> — background tidying in progress.",
+            "pipeline": "Pipeline progress, for example <code>Stage 2 / 5</code>, shown in the progress area left of the bell; while waiting for your approval it names the gate.",
+            "tidying": "<code>tidying token history… N files</code> — background tidying in progress, shown in the progress area left of the bell.",
             "leftover": "<code>⚠ N leftover</code> — leftover orphan terminal processes; click to clean them up.",
             "disconnected": "<code>⚡ N conversations may have been disconnected — click to recover</code> — click to open the reconnect picker, or press <code>✕</code> to ignore it.",
             "announcements": "<strong>📢 Announcement badge</strong> plus the version number and the unread count.",
@@ -5910,8 +6009,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Backfilling historical token usage in the background</code>, shown as <code>↻ tidying token history… N files</code>",
-              "where": "Right half of the status bar",
+              "name": "<code>Backfilling historical token usage in the background</code>, shown as <code>tidying token history… N files</code>",
+              "where": "The progress area left of the bell, right half of the status bar",
               "what": "Display only: historical usage is being backfilled in the background. Nothing to do."
             },
             "leftover": {
@@ -6504,7 +6603,7 @@
               },
               "rail": {
                 "label": "Chapter 7 · Right rail and Messages",
-                "text": "The right-hand panel collapsed to a rail: History, Tokens, Schedule, Messages, Preview."
+                "text": "The right-hand panel collapsed to a rail: History, Tokens, Flow, Schedule, Messages, Preview."
               }
             }
           },
@@ -7195,10 +7294,10 @@
         "title": "Organizations you can pair with",
         "intro": "Your organization {org} is linked with the organizations below. Only machines their members chose to share are listed. Pairing still uses the six-digit comparison, and is done only when both sides press Match.",
         "intro-generic": "Your organization is linked with the organizations below. Only machines their members chose to share are listed. Pairing still uses the six-digit comparison, and is done only when both sides press Match.",
-        "manage": "Manage on teams.navide.dev",
+        "manage": "Manage on {site}",
         "manage-failed": "Could not open the organization site: {reason}",
         "not-joined": "Not in an organization yet. Once you join or create one, machines shared by linked organizations appear here.",
-        "not-exposed": "Not in an organization yet, or this machine is not shared with one. You can view and set this up on teams.navide.dev.",
+        "not-exposed": "Not in an organization yet, or this machine is not shared with one. You can view and set this up on {site}.",
         "machines": "{count} machines shared",
         "linked": "Linked",
         "owner": "Owner {name}",
@@ -7211,8 +7310,8 @@
         "reason-org-deleted": "Organization deleted",
         "reason-lapsed": "Organization link expired",
         "revoked-on": "{when} {reason}",
-        "revoked-body": "Pairings with every machine of this organization are back to “not approved”, and messages from them are no longer delivered. The records stay below. To restore, link the organizations again on teams.navide.dev, then pair with six digits again.",
-        "repair-hint": "Link the organizations again on teams.navide.dev, then pair with six digits again",
+        "revoked-body": "Pairings with every machine of this organization are back to “not approved”, and messages from them are no longer delivered. The records stay below. To restore, link the organizations again on {site}, then pair with six digits again.",
+        "repair-hint": "Link the organizations again on {site}, then pair with six digits again",
         "pair": "Pair",
         "unpair": "Unpair",
         "offline-title": "Pairing needs both machines online",
@@ -7241,7 +7340,7 @@
         "manage-opening": "Opening…",
         "manage-hint-signin": "sign this machine in to Navide Cloud, then try again.",
         "manage-hint-unreachable": "the organization site could not be reached right now; try again in a moment.",
-        "reshare-hint": "Its owner can share this machine again on teams.navide.dev; pair with six digits after that",
+        "reshare-hint": "Its owner can share this machine again on {site}; pair with six digits after that",
         "rejoin-hint": "Once its owner is back in the organization and shares this machine, pair with six digits again"
       },
       "account": {
@@ -7545,7 +7644,8 @@
       "other": "Other",
       "scheduler": "Scheduler",
       "message-log": "Message log",
-      "pipelines": "Pipelines"
+      "pipelines": "Pipelines",
+      "pane-text": "Pane text"
     },
     "p2p": {
       "title": "Connection",
@@ -7616,7 +7716,7 @@
         "failed-remote-trust-unavailable": "{device} cannot read its trust record right now, so it refused this pairing and the pairing has ended. On {device}, deal with the “Navide Cloud is stopped” card in the account window (for example, press “Start Over”), then press “Pair” again.",
         "failed-remote-policy-denied": "{device} refused this pairing, so it has ended. This machine may be on the block list on {device}; check there in the account window, then press “Pair” again.",
         "failed-remote-unauthenticated": "{device} could not verify this pairing’s signature, so it refused it and the pairing has ended. Make sure both machines run the latest Navide, then press “Pair” again.",
-        "failed-remote-pairing-refused": "{device} refused this pairing, so it has ended. Usually {device} already has a pairing in progress (for example, both sides pressed “Pair” at once). Wait for it to finish or cancel it on {device}, then press “Pair” again. It may also be that the two machines are on different accounts and not linked through an organization; link them on teams.navide.dev first.",
+        "failed-remote-pairing-refused": "{device} refused this pairing, so it has ended. Usually {device} already has a pairing in progress (for example, both sides pressed “Pair” at once). Wait for it to finish or cancel it on {device}, then press “Pair” again. It may also be that the two machines are on different accounts and not linked through an organization; link them on {site} first.",
         "failed-remote-other": "{device} refused this pairing ({reason}), so it has ended. Press “Pair” to try again.",
         "busy": "A pairing with {device} is still in progress and ends by itself in about {minutes} min. To start over now, press “Cancel Request” in the Pairing section above, then press “Pair” again.",
         "trust-unavailable-start": "This machine cannot read its trust record right now, so pairing cannot succeed. Deal with the “Navide Cloud is stopped” card below first (for example, press “Start Over”), then press “Pair”."
@@ -7832,7 +7932,8 @@
         "err-generic": "That did not go through.",
         "save-failed": "Navide Cloud trusts this phone, but it could not be saved on this machine. Try saving again, or decline to take the approval back.",
         "retry-save": "Save Again"
-      }
+      },
+      "token-own-device": "Don't paste a token from another computer."
     },
     "cliAgents": {
       "title": "CLI Agents",
@@ -8165,6 +8266,8 @@
         "title": "CLI accounts",
         "hint": "Click \"Sign In\" or \"+ New Account\" to open a temporary login pane; it closes once you authorize in the browser. \"Switch to This Account\" moves this CLI's live login to that account, and new panes use it. Running panes finish their current turn, then restart on the new account with their conversations resumed.",
         "hint-detail": "All accounts share your home directory, so sessions and history carry over; switching swaps the stored credentials in place, and signing in never touches the active account.",
+        "plain-file-notice": "This computer has no system password store, so account data is saved as local files only.",
+        "sign-ins-trashed": "Old sign-in copies were moved to the Trash. Empty the Trash to remove them completely.",
         "hint-more": "Details",
         "login-no-workspace": "Open a workspace first — signing in launches a temporary login pane.",
         "login-spawn-failed": "Could not start the login pane.",
@@ -8257,7 +8360,8 @@
         "login-in-progress-error": "A sign-in for this account is still running. Finish or close its login pane first.",
         "account-dir-in-use-error": "{count} running pane uses this account's own folder. Close it before deleting the account. | {count} running panes use this account's own folder. Close them before deleting the account.",
         "portable-removed-title": "“Paste Credential” has been removed",
-        "portable-removed-text": "Navide no longer hands pasted credentials to new panes, and the ones stored on this device were erased during the update. New Claude panes now use Claude’s own sign-in, which may be a different account and draws on that account’s quota."
+        "portable-removed-text": "Navide no longer hands pasted credentials to new panes, and the ones stored on this device were erased during the update. New Claude panes now use Claude’s own sign-in, which may be a different account and draws on that account’s quota.",
+        "login-ends": "Sign-in ends in {days} day | Sign-in ends in {days} days"
       }
     },
     "color": {
@@ -8409,6 +8513,48 @@
         "safeStorage": "Encrypted file · not in the cloud"
       }
     },
+    "webCredentials": {
+      "intro": "Sign-ins you saved in Navide Browser. They stay in this computer's keychain.",
+      "loading": "Loading…",
+      "empty": "No saved sign-ins yet.",
+      "unavailable": "This computer's keychain isn't available right now, so sign-ins can't be deleted.",
+      "loadFailed": "Couldn't load your saved sign-ins.",
+      "saved": "Saved {date}",
+      "used": "Last used {date}",
+      "risk": {
+        "normal": "Normal",
+        "high": "High risk"
+      },
+      "filter": {
+        "all": "All",
+        "label": "Filter by risk level"
+      },
+      "filterEmpty": {
+        "normal": "No normal sign-ins.",
+        "high": "No high-risk sign-ins."
+      },
+      "add": "Add",
+      "edit": "Edit",
+      "delete": "Delete",
+      "confirm": {
+        "title": "Delete this sign-in?",
+        "subtitle": "You'll need to enter it again next time.",
+        "site": "Website",
+        "username": "Username",
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "verifying": "Confirm on your computer…",
+        "close": "Close"
+      },
+      "error": {
+        "notVerified": "Not confirmed. Nothing was deleted.",
+        "unavailable": "The keychain isn't available right now. Nothing was deleted.",
+        "busy": "Finish the confirmation that's already open.",
+        "failed": "Couldn't delete this sign-in. Try again.",
+        "notChanged": "Not confirmed. Nothing was changed.",
+        "saveFailed": "Couldn't save. Please try again."
+      }
+    },
     "pipelineLimits": {
       "max-loops": "Most send-backs per loop",
       "max-loops-hint": "How many times one send-back link may repeat in a run.",
@@ -8421,6 +8567,77 @@
       "no-cap": "No limit",
       "unit-minutes": "minutes",
       "save-failed": "Couldn't save the pipeline setting"
+    },
+    "privacy": {
+      "intro": "Navide doesn't collect your usage data by default. Below is every place the app connects to, and each one can be turned off.",
+      "section": {
+        "share": "Share with Navide (off by default)",
+        "connections": "Connections",
+        "other": "Other connections"
+      },
+      "usage-enabled": "Anonymous usage statistics",
+      "usage": {
+        "desc": "Sends how often each feature was used, once a week. No content, paths, accounts or device information."
+      },
+      "crash-enabled": "Crash reports",
+      "crash": {
+        "desc": "After the app crashes, sends the error code and app version the next time it opens."
+      },
+      "sent": {
+        "title": "Data already sent",
+        "last": "Last sent: {date} ({kind})",
+        "none": "No data has been sent yet.",
+        "pending": "Deleting. It finishes the next time you're online."
+      },
+      "preview-button": "Preview Content",
+      "delete-button": "Delete Sent Data",
+      "updates": {
+        "title": "Check for updates automatically",
+        "desc": "Regularly connects to the Navide download site to check for new versions."
+      },
+      "trust": {
+        "title": "Navide Marketplace trust refresh",
+        "desc": "Checks the trust status of installed Navide plugins every 15 minutes. When off, installing or updating a Navide plugin still checks once right then."
+      },
+      "cloud": {
+        "desc": "Syncs device connections after you sign in. Signing out stops it.",
+        "go": "Go to Navide Cloud"
+      },
+      "manual": {
+        "title": "When you take an action",
+        "desc": "Searching the Navide Marketplace, creating share links and installing Skills connect only when you click."
+      },
+      "consent": {
+        "usage-title": "Turn on anonymous usage statistics",
+        "crash-title": "Turn on crash reports",
+        "usage-text": "Once on, the content below is sent to Navide once a week. You can turn it off at any time, and delete data already sent.",
+        "crash-text": "Once on, content like the one below is sent the next time the app opens after a crash. You can turn it off at any time, and delete data already sent.",
+        "agree": "Agree and Turn On"
+      },
+      "cancel": "Cancel",
+      "off": {
+        "usage-title": "Anonymous usage statistics turned off",
+        "crash-title": "Crash reports turned off",
+        "text": "Nothing more will be sent. Delete the data already sent as well?",
+        "keep": "Keep",
+        "delete": "Delete Too"
+      },
+      "preview": {
+        "title": "Preview what will be sent",
+        "text": "Only counts and the app version. No content, paths, repo names, accounts, email or device identifiers.",
+        "tab-usage": "Usage statistics",
+        "tab-crash": "Crash reports",
+        "footer": "This is exactly what will be sent, word for word. The ID in it is random, unrelated to your account or device, and can be reset at any time.",
+        "next": "Next send: {date}",
+        "copy": "Copy",
+        "close": "Close"
+      },
+      "delete": {
+        "title": "Delete sent data?",
+        "text": "Navide will delete all usage statistics and crash reports this computer has sent, then use a new random ID. The switches stay as they are.",
+        "ok": "Delete"
+      },
+      "unknown": "Can't read"
     }
   },
   "label": {
@@ -8783,7 +9000,8 @@
     "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing",
     "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it.",
     "all-types": "all types",
-    "confirm-title": "Confirm"
+    "confirm-title": "Confirm",
+    "flow": "Flow"
   },
   "layout": {
     "expand": "Expand Panel",
@@ -8864,7 +9082,9 @@
     "remove-panes": "Remove This Group's CLIs ({count})",
     "move-to-group": "Move to Another Group",
     "close-all-panes": "Close All Panes",
-    "free-mode-untouched": "Only the current workspace was affected: {count} pane from another workspace was left as it is. | Only the current workspace was affected: {count} panes from other workspaces were left as they are."
+    "free-mode-untouched": "Only the current workspace was affected: {count} pane from another workspace was left as it is. | Only the current workspace was affected: {count} panes from other workspaces were left as they are.",
+    "favorites": "Favorites",
+    "favorites-tooltip": "Show only your favorite panes"
   },
   "hint": {
     "pipelines-stored-locally": "Saved on this computer with Navide's settings, not in the workspace. To copy them to another computer, use Export Settings Bundle in Settings.",
@@ -9116,6 +9336,9 @@
     "scheduler-not-sent": "Scheduled job \"{name}\" was not sent this time: its target pane was not found",
     "scheduler-not-sent-note": "Its target pane no longer exists, so this run was not sent. Press \"Retarget\" to pick a pane.",
     "scheduler-not-sent-wake-note": "Its target pane is not open and could not be woken ({code}), so this run was not sent. Press \"Retarget\" to pick a pane, or open that pane first.",
+    "scheduler-model-quota": "Scheduled job \"{name}\" did not finish this time",
+    "scheduler-model-quota-note": "The {model} quota is used up; it resets at {time}.",
+    "scheduler-model-quota-note-no-reset": "The {model} quota is used up.",
     "scheduler-retarget": "Retarget",
     "quota": {
       "status": {
@@ -9210,6 +9433,7 @@
       },
       "excluded": {
         "current": "current account",
+        "same-account": "same account as the current one",
         "signed-out": "not signed in",
         "expired": "sign-in expired",
         "login-pending": "signing in",
@@ -9382,7 +9606,20 @@
     "age-minutes": "{n}m",
     "age-hours": "{n}h",
     "age-days": "{n}d",
-    "foreign-workspace": "other workspace"
+    "foreign-workspace": "other workspace",
+    "image-prev": "Previous",
+    "image-next": "Next",
+    "browser": {
+      "title": "Browser",
+      "working": "Working",
+      "done": "Done",
+      "taken": "You are in control",
+      "stop": "Stop",
+      "take-over": "Take over",
+      "give-back": "Give back",
+      "live": "Live · updates every second",
+      "taken-hint": "You are using this page; choose Give back to let the agent continue"
+    }
   },
   "restore": {
     "dialog-title": "Restore previous session?",
@@ -9967,6 +10204,7 @@
     "auto-switch-cancel": "Cancel",
     "auto-switch-tag-queued": "Queued → {to}",
     "auto-switch-tag-next": "Next",
+    "auto-switch-tag-same": "Same account",
     "auto-switch-goto-accounts": "See its status and the switch log under Accounts ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Switch",
@@ -9993,7 +10231,41 @@
     "api-key-chip": "API key",
     "api-key-chip-tooltip": "This pane runs on an API key. Usage is billed to the key.",
     "key-reopen": "Reopen ›",
-    "key-reopen-tooltip": "Reopen this pane on {account} and continue the conversation"
+    "key-reopen-tooltip": "Reopen this pane on {account} and continue the conversation",
+    "reset-at-weekday": "Resets {weekday} {date} at {time} ({city})",
+    "window-unlimited-note": "This account has no 5-hour limit",
+    "duration-hours": "{n}h",
+    "duration-minutes": "{n} min",
+    "acct-resets-in": "Resets in {time}",
+    "acct-resets-at": "Resets {date} at {time} ({city})",
+    "acct-recovers-in": "Used up · back in {time}",
+    "acct-recovers-at": "Used up · back {date} at {time} ({city})",
+    "acct-used-up": "Used up",
+    "acct-reset-passed": "Reset time passed · should be available again",
+    "acct-reset-signed-out": "Sign in to see when it resets",
+    "tz-city": {
+      "Asia-Taipei": "Taipei",
+      "Asia-Tokyo": "Tokyo",
+      "Asia-Seoul": "Seoul",
+      "Asia-Shanghai": "Shanghai",
+      "Asia-Hong_Kong": "Hong Kong",
+      "Asia-Singapore": "Singapore",
+      "Asia-Bangkok": "Bangkok",
+      "Asia-Ho_Chi_Minh": "Ho Chi Minh City",
+      "Asia-Kolkata": "Kolkata",
+      "Asia-Dubai": "Dubai",
+      "Europe-London": "London",
+      "Europe-Paris": "Paris",
+      "Europe-Berlin": "Berlin",
+      "Europe-Madrid": "Madrid",
+      "Europe-Moscow": "Moscow",
+      "America-New_York": "New York",
+      "America-Chicago": "Chicago",
+      "America-Los_Angeles": "Los Angeles",
+      "America-Sao_Paulo": "São Paulo",
+      "Australia-Sydney": "Sydney"
+    },
+    "login-ends": "Sign-in ends in {days} day | Sign-in ends in {days} days"
   },
   "onboard": {
     "step": {
@@ -10524,6 +10796,8 @@
     "disk-low-body": "The disk holding {path} has only {free} free (of {total}). Clear out files you no longer need.",
     "disk-low-growth": "Folders in the temp folder that grew the most recently:\n{folders}",
     "disk-low-settings": "Open settings",
+    "disk-recovered-title": "Disk space is back",
+    "disk-recovered-body": "The disk holding {path} now has {free} free.",
     "statusbar-title": "CLI resources",
     "close": "Close",
     "cpu": "CPU",
@@ -10579,6 +10853,9 @@
     "disk-scanning": "Scanning…",
     "disk-failed": "The scan could not run.",
     "reclaimable-hint": "{count} reclaimable",
+    "reclaim-confirm": "Close {count} idle pane now? | Close {count} idle panes now?",
+    "reclaim-confirm-ok": "OK",
+    "reclaim-confirm-cancel": "Cancel",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Storage",
@@ -10745,7 +11022,85 @@
     "err-offline": "Cannot reach the server right now. Check your connection and try again.",
     "err-generic": "Something went wrong. Please try again.",
     "token-stored": "A token is stored on this device",
-    "token-linked": "Linked with a token"
+    "token-linked": "Linked with a token",
+    "nav": {
+      "overview": "Overview",
+      "computers": "Computers",
+      "phones": "Phones",
+      "security": "Account & security",
+      "attention": "Needs your attention"
+    },
+    "overview": {
+      "subtitle": "One account, every device.",
+      "computers-count": "{count} computer | {count} computers",
+      "computers-online": "{count} online",
+      "panes-count": "{count} CLI pane | {count} CLI panes",
+      "panes-running": "running",
+      "phones-count": "{count} phone | {count} phones",
+      "phones-label": "trusted",
+      "needs-count": "{count} item needs you | {count} items need you",
+      "needs-pair": "{device} wants to pair with you",
+      "needs-access": "{device} wants to reach one of your panes"
+    },
+    "recovery": {
+      "title": "Save your new recovery code",
+      "body": "You'll need it on a new computer to keep seeing your phone widgets. Once you confirm it's saved, this code won't be shown again.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "download": "Download text file",
+      "print": "Print",
+      "confirm-label": "To confirm, type the last 4 characters of the code",
+      "placeholder": "e.g. AB12",
+      "confirm": "I've saved it",
+      "mismatch": "That doesn't match the last 4 characters. Check the code and try again.",
+      "file-heading": "Navide Cloud recovery code"
+    },
+    "remove": {
+      "row": "Remove",
+      "title": "Remove {device}?",
+      "effect-signout": "This computer will be signed out of Navide Cloud and has to sign in again to rejoin.",
+      "effect-widgets": "It will no longer see your phone widgets or synced content.",
+      "effect-new-code": "A new recovery code is created when this finishes. Remember to save it.",
+      "lost-note": "Use this too if the computer is lost or stolen.",
+      "cancel": "Cancel",
+      "confirm": "Remove",
+      "progress-title": "Removing {device}",
+      "step-signout": "Sign out {device}",
+      "step-update": "Update your other computers and phones",
+      "step-new-code": "Create a new recovery code",
+      "keep-open": "Keep Navide open. This takes about a minute.",
+      "removing": "Removing…",
+      "password": "Account password",
+      "password-placeholder": "Enter your password to confirm",
+      "err-password": "Incorrect password",
+      "err-rate-limited": "Too many attempts. Try again later.",
+      "no-password": "This account doesn't have a password yet. Set one before removing a computer.",
+      "no-password-effect": "Once it's set, every computer and phone will need to sign in again.",
+      "set-password": "Set password"
+    },
+    "widgets": {
+      "title": "Agent widgets",
+      "toggle": "Let agents make phone widgets",
+      "toggle-body": "Agents can make widgets for your phone's home screen. Add them from \"Add widget\" on your phone.",
+      "count": "You have {count} widget | You have {count} widgets",
+      "off-note": "Off: agents can't add or update widgets. Widgets already on your phone stay and show their last content.",
+      "off-note-count": "Off: agents can't add or update widgets. The widget already on your phone stays and shows its last content. | Off: agents can't add or update widgets. The {count} already on your phone stay and show their last content."
+    },
+    "stale": {
+      "tag": "Inactive for a long time",
+      "last-seen": "Last seen {ago}",
+      "note": "Computers that have been inactive for a long time still count toward your limit. If you no longer use one, remove it."
+    },
+    "logout-pending": {
+      "title": "This computer is still on your account",
+      "body": "On another computer, open the account window's Computers page and remove “{device}”.",
+      "notify": "On another computer, open the account window and remove “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Enter your recovery code to reconnect phone widgets",
+      "body": "You signed in to this computer again. Enter your saved recovery code to keep updating your phone widgets.",
+      "action": "Enter recovery code"
+    }
   },
   "channels": {
     "model-switched": "{who} switched {pane} to {model} from a chat ({method})",
@@ -10837,8 +11192,11 @@
       "search-placeholder": "Search name, {'@'}handle, id, pane or workspace",
       "search-empty": "No bots match",
       "search-clear": "Clear",
-      "bound-none": "Not linked to any pane",
+      "bound-none": "Not linked to any pane or group chat",
       "bound-many": "{n} panes ({workspaces})",
+      "bound-group": "Group chat: {name}",
+      "bound-groups": "{n} group chats",
+      "bound-mixed": "Panes: {panes}, group chats: {groups}",
       "flag-running": "Running",
       "flag-unbound": "Not linked",
       "flag-pane-closed": "Pane closed",
@@ -10861,7 +11219,9 @@
       "section-chats": "Chats and panes",
       "chats-empty": "No chats yet. Link one here once the bot is connected.",
       "choose-platform": "Choose a platform for the new bot.",
-      "remove-ask": "Remove this bot? {n} pane connected through it will be disconnected. | Remove this bot? {n} panes connected through it will be disconnected."
+      "remove-ask": "Remove this bot? {n} pane connected through it will be disconnected. | Remove this bot? {n} panes connected through it will be disconnected.",
+      "remove-ask-groups": "Remove this bot? {n} group chat connected through it will be disconnected. | Remove this bot? {n} group chats connected through it will be disconnected.",
+      "remove-ask-mixed": "Remove this bot? Everything connected through it will be disconnected (panes: {panes}, group chats: {groups})."
     },
     "platform-summary": "Bots: {bots} · Chats: {chats} · Bound panes: {panes}",
     "menu": {
@@ -10891,6 +11251,7 @@
       "batch-note": "The {n} chat will be told it was disconnected. | Each of the {n} chats will be told it was disconnected.",
       "partial": "{n} could not be unbound:",
       "bound-at": "bound {at}",
+      "group-chat": "Group chat",
       "focus-no-window": "“{name}” is not open in any window.",
       "focus-failed": "Could not jump to the pane: {error}"
     },
@@ -10994,6 +11355,10 @@
       "verbosity-minimal-hint": "Also sends every turn's result and confirmation prompts, including turns you start on this machine",
       "verbosity-standard-hint": "Also says when you type locally, plus progress and the full results of child panes",
       "verbosity-full-hint": "Sends everything to the chat: what you type on this machine, every result and delegation text",
+      "group-verbosity-replies-hint": "Only conclusions, and each member's first reply after you speak",
+      "group-verbosity-minimal-hint": "Only conclusions and summaries; members' messages are not sent",
+      "group-verbosity-standard-hint": "Every member's message, what you type in Navide, conclusions and summaries",
+      "group-verbosity-full-hint": "Everything, including members who pass, system messages and segment notices",
       "redact-note": "Mirrored text is sent as is: redaction only masks this channel's own bot credentials, not API keys or other secrets in prompts or results.",
       "children": "Sub-agents",
       "child-topic": "Sub-agent topic"
@@ -11065,10 +11430,6 @@
   "guard": {
     "nav": "Security",
     "unavailable": "Navide Guard is not available from this backend yet. Restart Navide after updating.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it. Even when this is off, terminal command protection keeps working."
-    },
     "counts": {
       "critical": "Critical {n}",
       "high": "High {n}",
@@ -11295,7 +11656,35 @@
     "error": {
       "generic": "Something went wrong. Try again."
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "master": {
+      "title": "Guard master switch",
+      "descOn": "While on, each protection below follows its own setting; turning it off stops them all. It can only be switched on this computer. Even when this is off, terminal command protection keeps working.",
+      "descOff": "Off, so none of the protections below apply. Turning it on brings back the settings below. Even when this is off, terminal command protection keeps working."
+    },
+    "commands": {
+      "title": "Check dangerous commands",
+      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it."
+    },
+    "network": {
+      "title": "Navide plugin network",
+      "hint": "A Navide plugin switched on here can reach only the hosts it declares; anything else is refused and recorded.",
+      "empty": "No Navide plugins to set."
+    },
+    "webhooks": {
+      "title": "Webhooks run unattended",
+      "hint": "A trigger switched on here runs without stopping to ask you.",
+      "empty": "No webhook triggers yet."
+    },
+    "place": {
+      "on": "On",
+      "off": "Off",
+      "masterOff": "Guard's master switch is off, so this does nothing for now",
+      "link": "Set in Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Your Navide plugins' network limits still apply, and the dangerous-command check stays off. You can change this in Settings › Security."
+    }
   },
   "tour": {
     "progress": "Step {n} of {total}",
@@ -12408,11 +12797,13 @@
       "pluginCalls": "Calls these Navide plugins: {plugins}",
       "api": "Lets other Navide plugins call {count} of its methods",
       "pipelineNodes": "Adds {count} pipeline step(s); pipelines started by an agent, a schedule or a webhook run them too",
-      "aiCli": "Starts AI CLI sessions and reads their output",
+      "aiCli": "Starts AI CLI sessions and reads their output; can open and close AI panes and give them tasks",
       "web": "Can open and browse any website; site sign-ins are kept on this computer; agents use your sign-ins in this Navide plugin (they can send requests on websites for you) and can read every page it opens and its sign-in state; after you take over, agent scripts already running in a page stop only when you reload it; while you let agents drive a page, this Navide plugin itself can also run scripts in it and read it and its sign-in state; it can open many web pages at once, and each one uses memory.",
       "agents": "Sees your agent panes in this project, which pane opened which, message delivery records (not what was said) and the session list (no conversation content)",
       "agentMessages": "Reads the full text of messages between your agents in this project, which can contain code, file contents or secrets",
       "agentNotify": "Can send notifications to the agent panes of this project once you turn it on in Settings; they arrive as data, never as instructions",
+      "agentConfirm": "Can ask you to confirm its actions on this computer",
+      "groupChat": "Can create group chats and moderate them: read everything said in those chats, set who speaks next, and send notes and reminders to the AIs in them. Only chats it created.",
       "gitAccounts": "Can push and pull with the Git accounts you saved in Navide, after you allow each account; Navide sends the requests, so it never sees the token",
       "share": "Can publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish and shows what its credential scan found",
       "channelAdapters": "Can send and receive {platforms} messages on your behalf: it delivers chat messages to the agent panes you bind and reads what those panes post back. It decides who is speaking in those chats, and permission requests cannot be approved from them. Its bot tokens are sent to: {hosts}",
@@ -12670,7 +13061,7 @@
         "publish": "Next: publish a version; it goes public on the Navide Marketplace after review."
       },
       "guide": "Open Build for Navide",
-      "console": "Open developers.navide.dev",
+      "console": "Open {site}",
       "template": "Open Template",
       "copy": "Copy",
       "copied": "Copied",
@@ -13058,7 +13449,6 @@
     "unattended": {
       "chip": "Unattended",
       "title": "Run unattended",
-      "desc": "Off by default. Panes of this trigger's runs skip permission prompts. Turning it on explains what that means.",
       "unsupported": "Not available on Windows yet.",
       "confirmTitle": "Before running unattended",
       "skips": "The agent skips permission prompts. Nobody confirms its tool calls.",
@@ -13980,19 +14370,27 @@
       "conclusion": "Conclusion",
       "save-plan": "Save as plan",
       "saved": "Saved as plan: {path} (open it in the Plan view)",
-      "round-open": "Round {round}"
+      "round-open": "Round {round}",
+      "your-turn": "Your turn",
+      "skip": "Skip",
+      "plugin-offline": "The moderating Navide plugin isn't open",
+      "plugin-offline-hint": "This part is done and is waiting for the moderating Navide plugin to write the conclusion.",
+      "open-plugin": "Open Navide plugin",
+      "end": "End this part"
     },
     "panel": {
       "members": "{count} members",
       "commander": "Commander: {name}",
-      "close": "Close"
+      "close": "Close",
+      "moderated-by": "Moderated by {name}"
     },
     "member": {
       "focus": "Go to this pane",
       "mention-only": "Receives {'@'}-mentions only",
       "mode-all": "Every message",
       "mode-mention": "{'@'}-mentions only",
-      "used": "{tokens} tokens used"
+      "used": "{tokens} tokens used",
+      "brief": "Private note"
     },
     "settings": {
       "title": "Chat settings",
@@ -14000,6 +14398,8 @@
       "budget": "Hourly budget (tokens)",
       "offline": "When the commander is offline",
       "modes": "What each member receives",
+      "channel": "Messaging app",
+      "channel-hint": "Once connected, messages here appear in that chat, and what you send there is posted here.",
       "delete": "Delete chat",
       "delete-confirm": "This removes the chat's messages. The member panes are not affected.",
       "cancel": "Cancel",
@@ -14258,6 +14658,89 @@
     "minutes-ago": "{n} min ago",
     "error-failed": "This change didn't go through.",
     "error-send": "Couldn't send. Try again.",
-    "open-document": "Open document"
+    "reason-plugin-update-required": "Not applied: the Navide plugin Plans needs an update. Update it on the Navide Plugins page, then try again.",
+    "reason-plugin-tool-unavailable": "Not applied: the Navide plugin Plans is turned off. Turn it on on the Navide Plugins page, then try again.",
+    "open-document": "Open document",
+    "security-warning": "Security warning",
+    "requested-by": "Requested by {pane}"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} steps in parallel",
+    "load-failed": "Could not load this pipeline's steps",
+    "reload": "Try again",
+    "empty-starting": "The run is starting",
+    "empty-title": "No pipeline has run here yet",
+    "empty-hint": "Start one from the Pipeline tab, and its steps show up here as they run.",
+    "retry": "Retry this step",
+    "retry-wait": "You can retry once the run has stopped.",
+    "open-pane": "Open its pane",
+    "open-graph": "Open full graph",
+    "next-failure": "Next failed step",
+    "view": "View",
+    "view-graph": "Steps",
+    "view-time": "Time",
+    "minutes": "min",
+    "headline": {
+      "gate": "{name} needs your approval",
+      "failed-one": "{name} failed",
+      "failed-in": "{name}: {count} failed",
+      "failed-many": "{count} steps failed",
+      "done": "All done",
+      "stopped": "The run stopped before the end",
+      "finishing": "Finishing up",
+      "running": "{name} is running"
+    },
+    "sub": {
+      "done": "{total} steps in {time}.",
+      "longest": "{name} took the longest.",
+      "total": "{total} steps.",
+      "step": "Step {n} of {total}.",
+      "passed": "{ok} of {count} passed.",
+      "gate-elsewhere": "Approve it in the window that runs this pipeline."
+    },
+    "count": {
+      "bad": "{n} failed",
+      "live": "{n} running",
+      "await": "{n} waiting for approval",
+      "todo": "{n} to do",
+      "ok": "{n} passed",
+      "off": "{n} skipped"
+    },
+    "detail": {
+      "status": "Status",
+      "tries": "Attempts",
+      "took": "Time taken",
+      "error": "Full error",
+      "output": "Output",
+      "summary": "Summary"
+    }
+  },
+  "progressIsland": {
+    "heading": "Progress",
+    "running": "{count} in progress",
+    "failedCount": "{count} did not finish",
+    "view": "View",
+    "dismiss": "Dismiss",
+    "close": "Close",
+    "job": {
+      "updateRestart": "Reopening panes · {workspace}",
+      "backendRestart": "Reopening panes",
+      "rebuild": "Rebuilding panes",
+      "rebuildDone": "Rebuilt {count} pane | Rebuilt {count} panes",
+      "rebuildFailed": "{count} pane was not rebuilt | {count} panes were not rebuilt",
+      "pluginInstall": "Installing {name}",
+      "pluginInstalled": "Installed {name}",
+      "pluginInstallFailed": "Could not install {name}",
+      "skillUpload": "Uploading skill {name}",
+      "skillDownload": "Downloading skill {name}",
+      "voiceModel": "Downloading the voice model",
+      "voiceModelDone": "Voice model downloaded",
+      "voiceModelFailed": "Voice model download failed",
+      "ollamaModel": "Downloading {name}",
+      "ollamaModelDone": "Downloaded {name}",
+      "ollamaModelFailed": "Could not download {name}",
+      "appUpdate": "Downloading update",
+      "appUpdateVersion": "Downloading v{version}"
+    }
   }
 }

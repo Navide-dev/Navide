@@ -196,6 +196,8 @@ async def test_the_new_conversation_choice_opens_a_new_one(env: Env) -> None:
 
 
 async def test_cancel_and_presses_from_others_wake_nothing(env: Env) -> None:
+    from agent_team_backend.channels import notices
+
     w = _install(env, windows_open=lambda: True)
     w.results = [{"ok": False, "code": "ask-refused", "started": False}]
     await _press_wake(env)
@@ -207,7 +209,8 @@ async def test_cancel_and_presses_from_others_wake_nothing(env: Env) -> None:
     await env.inbound("", callback=cancel, direct=True, chat="7", thread="")
     await env.inbound("", callback=page, direct=True, chat="7", thread="")  # the card answered once
     assert len(w.calls) == 1 and w.fresh_calls == []
-    assert env.tg.texts()[-1] == wake.text("zh-TW", "scope_cancelled")
+    # Cancelled, and the press after it is answered as an expired card, not left silent.
+    assert env.tg.texts()[-2:] == [wake.text("zh-TW", "scope_cancelled"), notices.text("zh-TW", "relay_expired")]
 
 
 async def test_a_scope_card_pressed_after_the_hold_expired_wakes_nothing(clocked) -> None:
@@ -292,6 +295,47 @@ async def test_a_conversation_open_in_another_window_asks_on_a_card(env: Env, ga
     assert (loc.chat_id, loc.thread_id) == ("7", "")
     await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
     assert w.calls[-1] == {"pane": "pane-1", "elsewhere": True}
+
+
+async def test_a_confirmed_open_elsewhere_wake_does_not_ask_again_after_the_scope_card(
+        env: Env, gate: None) -> None:
+    w = _install(env, windows_open=lambda: True)
+    env.store.bind("other-1", mgr_mod.Location("telegram", "default", "-100", "60", "x"), verbosity="full")
+    w.results = [{"ok": False, "code": "session-open-elsewhere", "started": False,
+                  "open_pane_id": "other-1", "open_pane_name": "Other"},
+                 {"ok": False, "code": "ask-refused", "started": False}]
+    await _press_wake(env)
+    await change_gate.cards_sent()
+
+    def elsewhere_cards() -> list[str]:
+        ask = change_gate_text.ask_line("pane.wake_elsewhere", 1, "api", "zh-TW")
+        return [t for _, t in env.tg.sent if t.split("\n")[0] == ask]
+
+    [card] = elsewhere_cards()
+    await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+    scope = next(t for _, t in reversed(env.tg.sent) if t in env.tg.buttons
+                 and env.tg.buttons[t][0][1].startswith(mgr_mod.WAKE_SCOPE_PREFIX))
+    page = next(data for _, data in env.tg.buttons[scope] if data.endswith(":page"))
+    await env.inbound("", callback=page, direct=True, chat="7", thread="")
+    await change_gate.cards_sent()
+    assert w.calls[-1] == {"pane": "pane-1", "restore": "page", "elsewhere": True}
+    assert len(elsewhere_cards()) == 1 and _zh("woke") in env.tg.texts()
+
+
+async def test_approving_the_open_elsewhere_card_after_a_rebind_wakes_nothing(env: Env, gate: None) -> None:
+    w = _install(env, windows_open=lambda: True)
+    env.store.bind("other-1", mgr_mod.Location("telegram", "default", "-100", "60", "x"), verbosity="full")
+    w.results = [{"ok": False, "code": "session-open-elsewhere", "started": False,
+                  "open_pane_id": "other-1", "open_pane_name": "Other"}]
+    await _press_wake(env)
+    await change_gate.cards_sent()
+    card = next(t for _, t in reversed(env.tg.sent) if t in env.tg.buttons
+                and env.tg.buttons[t][0][1].startswith("nv4:cg:"))
+    loc = next(b for b in env.store.bindings() if b.pane_id == "pane-1").location()
+    env.store.bind("pane-9", loc, verbosity="full")
+    await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+    assert w.calls == [{"pane": "pane-1"}]
+    assert _zh("card_pane_changed") in env.tg.texts()
 
 
 async def test_the_seam_wakes_past_another_open_pane_when_told_to(seam) -> None:

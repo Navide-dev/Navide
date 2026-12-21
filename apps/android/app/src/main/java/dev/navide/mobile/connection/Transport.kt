@@ -32,11 +32,33 @@ enum class DispatchState(val wire: String) {
 data class DispatchStatus(val msgKey: String, val state: DispatchState, val reason: String? = null)
 
 sealed interface TransportEvent {
+    /** All connections together: online while any one is. */
     data class State(val state: ConnectionState) : TransportEvent
-    data class Roster(val desktops: List<DesktopRoster>) : TransportEvent
 
-    /** A desktop removed this phone. The app forgets its credential. */
-    data object Revoked : TransportEvent
+    /** One credential's connection. */
+    data class PairingState(val phoneId: String, val state: ConnectionState) : TransportEvent
+
+    /**
+     * Every paired computer, each once. [offline]: computers whose connection
+     * is down, their panes shown as offline; never compared for notifications.
+     */
+    data class Roster(val desktops: List<DesktopRoster>, val offline: Set<String> = emptySet()) : TransportEvent
+
+    /**
+     * A desktop removed this phone: the credential [phoneId] has ended (the
+     * one of the connection it came on, or the one [deviceId] belongs to).
+     * The app forgets that credential only.
+     */
+    data class Revoked(val deviceId: String? = null, val phoneId: String? = null) : TransportEvent
+
+    /**
+     * Which credential's connection carries the account token and the widget
+     * sync ([phoneId], null for none), the credentials whose computer may be on
+     * the signed-in account ([pinned]: last `sameAccount` true or not yet
+     * known), and whether every credential's last `sameAccount` is false while
+     * signed in ([otherAccountOnly]).
+     */
+    data class WidgetCarrier(val phoneId: String?, val pinned: List<String>, val otherAccountOnly: Boolean) : TransportEvent
     data class Dispatch(val msgKey: String, val state: DispatchState, val reason: String? = null) : TransportEvent
     data class PromptOpened(val prompt: Prompt) : TransportEvent
     data class PromptCleared(val deviceId: String, val promptId: String) : TransportEvent
@@ -79,7 +101,15 @@ data class SettingsActionRequest(val reqId: String, val deviceId: String, val ac
     override fun toString(): String = "SettingsActionRequest($reqId, $actionId)"
 }
 
-data class ConfirmAnswerRequest(val reqId: String, val deviceId: String, val confirmId: String, val decision: ConfirmDecision, val digest: String)
+/** [selected]: the ticked item ids of a selectable card, in card order; null approves (or rejects) every item. */
+data class ConfirmAnswerRequest(
+    val reqId: String,
+    val deviceId: String,
+    val confirmId: String,
+    val decision: ConfirmDecision,
+    val digest: String,
+    val selected: List<String>? = null,
+)
 
 /** The settings frames; results arrive as settings events. */
 interface SettingsLink {
@@ -118,6 +148,12 @@ enum class PairErrorCode(val key: String) {
     DesktopOffline("desktop-offline"),
     Rejected("rejected"),
     BadApproval("bad-approval"),
+
+    /** The computer's Navide is too old for this app; its approval was not kept. */
+    DesktopTooOld("desktop-too-old"),
+
+    /** The account already has as many phones paired as it may. */
+    PhoneLimit("phone-limit"),
     Network("network"),
 }
 
@@ -133,8 +169,13 @@ class PairSession(
 
 interface Transport : SettingsLink {
     suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession
-    /** [locale] is the app language as a BCP 47 tag, sent in `mobile.hello`. */
-    fun connect(credential: Credential, locale: String)
+    /**
+     * One connection per credential, all at once. Connections already open
+     * for an unchanged credential stay as they are unless [locale] changed;
+     * a credential left out is disconnected. [locale] is the app language as
+     * a BCP 47 tag, sent in `mobile.hello`.
+     */
+    fun connect(credentials: List<Credential>, locale: String)
     fun disconnect()
     fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit
 

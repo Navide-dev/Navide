@@ -237,7 +237,7 @@ describe('idle reclaim wiring', () => {
   // to watch the machine get its resources back.
   it('re-measures after an explicit reclaim from the panel', () => {
     const fn = block('async function onResourceReclaim(', 'function openResourceManager(')
-    expect(fn).toContain('await reclaimPanesNow()')
+    expect(fn).toContain('await reclaimNowAfterConfirm()')
     expect(fn).toContain('void resourceUsage.refresh()')
   })
 
@@ -538,5 +538,23 @@ describe('idle reclaim after a window reload', () => {
     const held = fn.indexOf('idleSweepHeldAfterLoad(idleSweepLoadedAt, idleReclaimThresholdMs(idleReclaimMinutes.value), now)')
     expect(held).toBeGreaterThan(-1)
     expect(held).toBeLessThan(fn.indexOf('idleSweepDue(now)'))
+  })
+})
+
+// The backend's "reclaim now" (auto_reclaim.py now_candidates / reclaim_now,
+// for the phone and resource.reclaim_now) asks the window through these two
+// actions; until they existed every such ask came back empty.
+describe('the backend reclaim-now actions', () => {
+  it('lists the panes by the window button\'s rule', () => {
+    const fn = block("registerCommand('ui.pane.reclaimNowCandidates'", "registerCommand('ui.pane.reclaimNow',")
+    expect(fn).toContain('reclaimableNowIds.value')
+    expect(fn).toContain('paneId: p.id')
+  })
+
+  it('reclaims through the button\'s own path and answers with names', () => {
+    const fn = block("registerCommand('ui.pane.reclaimNow',", '\n})\n')
+    expect(fn).toContain('reclaimRequestPaneIds(args)')
+    expect(fn).toContain('await reclaimPanesNow(ids, false, outcome)')
+    expect(fn).toContain('reclaimed: outcome.reclaimed.map(')
   })
 })

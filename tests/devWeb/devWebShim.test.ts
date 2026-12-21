@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createDevWebBridge } from '../../src/renderer/src/devWeb/devWebShim'
+import { createDevWebBridge, installedPluginsOf } from '../../src/renderer/src/devWeb/devWebShim'
 import { versionsScenarioOf } from '../../src/renderer/src/devWeb/versionsFixtures'
 
 function bridgeWith(fetchImpl: (url: string, init?: RequestInit) => Promise<unknown> = async () => ({})) {
@@ -72,6 +72,20 @@ describe('dev web bridge', () => {
     expect(bridge.platform).toBe('darwin')
     expect(JSON.parse(bridge.getBootstrapSettings())).toEqual({})
     expect(typeof bridge.version).toBe('string')
+  })
+
+  it('lists sample installed Navide plugins only for a picked scenario', async () => {
+    const { bridge, notices } = bridgeWith()
+    await expect(bridge.plugins.listInstalled()).resolves.toEqual([])
+    expect(notices).toEqual(['plugins.listInstalled'])
+    expect(installedPluginsOf('?navide_dev_web_plugins=nope')).toBeNull()
+    const picked = createDevWebBridge({
+      fetchJson: async () => ({}),
+      notify: () => {},
+      platform: 'darwin',
+      installedPlugins: installedPluginsOf('?navide_dev_web_plugins=group-chat'),
+    }) as Record<string, any>
+    await expect(picked.plugins.listInstalled()).resolves.toEqual([expect.objectContaining({ id: 'acme.rehearsal', displayName: '對手排練' })])
   })
 
   it('leaves versions unsupported unless a sample scenario is picked', async () => {

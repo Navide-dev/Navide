@@ -2,14 +2,16 @@
 // The model chip under the Formatted view's input box: the pane's current
 // model (and effort), and a menu to switch it. The switch is cli_set_model's,
 // asked of the backend (pane.set_model), so it is checked, persisted and
-// audited the same way. Only an idle pane switches; while the CLI works the
-// chip is greyed out. A CLI with no model list offers the models this
-// workspace used and a field for any other name.
+// audited the same way. A model picked while the CLI works waits for the turn
+// to end (backend pane_model_queue): the chip shows it until then, and the menu
+// can cancel it. A CLI with no model list offers the models this workspace used
+// and a field for any other name.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { i18n, vTruncate } from '@navide/plugin-ui/foundation'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { paneSendKey } from '../composables/usePaneSend'
 import ComposerChip from './ComposerChip.vue'
+import { queuedModel, queuedModelName, setQueuedModel, type QueuedModel } from '../lib/paneModelQueue'
 
 interface ModelOptions {
   agent_key: string
@@ -19,6 +21,8 @@ interface ModelOptions {
   efforts: string[]
   models: { id: string; label: string }[]
   listed: boolean
+  /** Some rows come from the CLI's own model list, not only from this workspace. */
+  offered?: boolean
   /** The model's name as the chat /model shows it, version included; "" on the default. */
   label?: string
   /** On the default: the model it is, named the same way; "" when not known yet. */
@@ -27,8 +31,10 @@ interface ModelOptions {
   current?: string
   /** A switch restarts the pane (the CLI cannot switch in place). */
   restarts?: boolean
+  /** A switch waiting for this turn to end. */
+  queued?: QueuedModel | null
 }
-interface SwitchAnswer { ok: boolean; error_code?: string; error?: string }
+interface SwitchAnswer { ok: boolean; queued?: boolean; error_code?: string; error?: string }
 
 const ERROR_KEYS: Record<string, string> = {
   'pane-busy': 'pane.rich.model.error-busy',
@@ -82,10 +88,14 @@ function labelFor(id: string): string {
   return rows.value.find((m) => m.id === id)?.label ?? id
 }
 
+/** The switch waiting for this turn to end, kept current by pane.model_queue events. */
+const pending = computed(() => (bridge ? queuedModel(bridge.paneId) : undefined))
+
 const label = computed(() => {
   const o = options.value
   if (!o) return ''
   if (switching.value) return t('pane.rich.model.switching')
+  if (pending.value) return `⏳ ${queuedModelName(pending.value)}`
   const name = o.model && o.model !== 'default'
     ? o.label || labelFor(o.model)
     : o.default_label ? t('pane.rich.model.default-is', { model: o.default_label }) : t('pane.rich.model.default')
@@ -93,6 +103,7 @@ const label = computed(() => {
 })
 const title = computed(() => {
   if (!switchable.value) return label.value
+  if (pending.value) return t('pane.rich.model.queued-title', { model: queuedModelName(pending.value) })
   return idle.value ? t('pane.rich.model.title') : t('pane.rich.model.wait')
 })
 /** Shown at all: a model to switch, or a known one to name. */
@@ -103,7 +114,10 @@ async function load(): Promise<void> {
   if (!send || !bridge) return
   try {
     const resp = await send('pane.model_options', { pane_id: bridge.paneId })
-    if (resp.ok && resp.payload) options.value = resp.payload as ModelOptions
+    if (resp.ok && resp.payload) {
+      options.value = resp.payload as ModelOptions
+      setQueuedModel(bridge.paneId, options.value.queued)
+    }
   } catch {
     /* no backend: the chip stays hidden */
   }
@@ -146,7 +160,8 @@ async function choose(model: string): Promise<void> {
   switching.value = true
   error.value = ''
   try {
-    const resp = await send('pane.set_model', { pane_id: bridge.paneId, model: name, effort: effort.value }, 60_000)
+    // Busy: the backend holds it until this turn ends (when_idle) instead of refusing.
+    const resp = await send('pane.set_model', { pane_id: bridge.paneId, model: name, effort: effort.value, when_idle: true }, 60_000)
     const answer = resp.payload as SwitchAnswer | null
     if (!resp.ok || !answer?.ok) {
       const key = ERROR_KEYS[answer?.error_code ?? '']
@@ -156,6 +171,17 @@ async function choose(model: string): Promise<void> {
     error.value = t('pane.rich.model.error', { model: name })
   } finally {
     switching.value = false
+  }
+  await load()
+}
+
+async function cancelQueued(): Promise<void> {
+  if (!send || !bridge) return
+  close()
+  try {
+    await send('pane.cancel_model_switch', { pane_id: bridge.paneId })
+  } catch {
+    /* no backend: the next load shows what still waits */
   }
   await load()
 }
@@ -177,12 +203,12 @@ onBeforeUnmount(close)
 </script>
 
 <template>
-  <div v-if="shown" ref="root" class="rich-model" :class="{ 'in-title-bar': inTitleBar }" :data-testid="inTitleBar ? 'pane-model' : 'rich-model'" @keydown="onMenuKeydown">
+  <div v-if="shown" ref="root" class="rich-model" :class="{ 'in-title-bar': inTitleBar, queued: !!pending }" :data-testid="inTitleBar ? 'pane-model' : 'rich-model'" @keydown="onMenuKeydown">
     <ComposerChip
       :label="label"
       :title="title"
       :interactive="switchable"
-      :disabled="!idle || switching"
+      :disabled="switching"
       :expanded="open"
       :data-testid="inTitleBar ? 'pane-model-chip' : 'rich-model-chip'"
       @click="toggle"
@@ -201,7 +227,8 @@ onBeforeUnmount(close)
       }"
       @keydown="onMenuKeydown"
     >
-      <p v-if="!options.listed" class="rich-model-head">{{ $t('pane.rich.model.used') }}</p>
+      <p v-if="!idle" class="rich-model-head rich-model-busy" data-testid="rich-model-busy">{{ $t('pane.rich.model.wait') }}</p>
+      <p v-if="!options.listed" class="rich-model-head">{{ $t(options.offered ? 'pane.rich.model.available' : 'pane.rich.model.used') }}</p>
       <button
         v-for="m in rows"
         :key="m.id"
@@ -211,7 +238,7 @@ onBeforeUnmount(close)
         :aria-checked="m.id === currentId ? 'true' : 'false'"
         data-testid="rich-model-item"
         @click="choose(m.id)"
-      ><span class="rich-model-mark" aria-hidden="true">{{ m.id === currentId ? '✓' : '' }}</span><span v-truncate class="rich-model-name">{{ m.label }}</span></button>
+      ><span class="rich-model-mark" aria-hidden="true">{{ m.id === pending?.model ? '⏳' : m.id === currentId ? '✓' : '' }}</span><span v-truncate class="rich-model-name">{{ m.label }}</span><span v-if="m.id === pending?.model" class="rich-model-when">{{ $t('pane.rich.model.queued-row') }}</span></button>
       <p v-if="!options.listed && !options.models.length" class="rich-model-none">{{ $t('pane.rich.model.none') }}</p>
       <form v-if="!options.listed" class="rich-model-typed" @submit.prevent="choose(typed)">
         <input
@@ -225,6 +252,14 @@ onBeforeUnmount(close)
           autocomplete="off"
         />
       </form>
+      <button
+        v-if="pending"
+        type="button"
+        role="menuitem"
+        class="rich-model-item rich-model-cancel"
+        data-testid="rich-model-cancel-queued"
+        @click="cancelQueued"
+      ><span class="rich-model-mark" aria-hidden="true">✕</span><span v-truncate class="rich-model-name">{{ $t('pane.rich.model.cancel-queued') }}</span></button>
       <p v-if="options.restarts" class="rich-model-note" data-testid="rich-model-restart-note">{{ $t('pane.rich.model.restart') }}</p>
       <template v-if="options.efforts.length">
         <p class="rich-model-head">{{ $t('pane.rich.model.effort') }}</p>
@@ -257,6 +292,11 @@ onBeforeUnmount(close)
 }
 /* A long name is cut short (the chip's v-truncate) rather than widening the title bar. */
 .rich-model.in-title-bar { flex: 0 1 auto; max-width: 160px; }
+/* A switch waits for this turn to end. */
+.rich-model.queued :deep(.composer-chip) {
+  border-color: var(--attention-fg);
+  background: color-mix(in srgb, var(--attention-fg) 10%, transparent);
+}
 .rich-model-error {
   min-width: 0;
   overflow: hidden;
@@ -302,6 +342,9 @@ onBeforeUnmount(close)
 .rich-model-item:hover,
 .rich-model-item:focus-visible { outline: none; background: var(--bg-muted); }
 .rich-model-mark { flex: none; width: 12px; color: var(--accent-fg); }
+.rich-model-when { flex: none; color: var(--text-secondary); font-size: var(--font-2xs); }
+.rich-model-busy { color: var(--attention-fg); }
+.rich-model-cancel { margin-top: 2px; border-top: 1px solid var(--border-muted); border-radius: 0; }
 .rich-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rich-model-none,
 .rich-model-note {

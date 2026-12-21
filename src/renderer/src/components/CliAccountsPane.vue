@@ -26,7 +26,8 @@ import {
 } from '../composables/useUsage'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { relativeTime } from '../lib/relativeTime'
-import { FOLLOW_SWITCH_AGENT } from '../lib/accountFollowSwitch'
+import { DEFAULT_SLOT_ID, FOLLOW_SWITCH_AGENT } from '../lib/accountFollowSwitch'
+import { loginDaysLeft } from '../lib/identityNotices'
 import SettingsNotice from './settings/SettingsNotice.vue'
 import AddAccountPanel from './accounts/AddAccountPanel.vue'
 import ApiKeyDetail from './accounts/ApiKeyDetail.vue'
@@ -223,7 +224,13 @@ function cardAlias(agentKey: string, profile: CliProfile | null): string {
 }
 
 function cardTitle(agentKey: string, profile: CliProfile | null): string {
-  return cardAlias(agentKey, profile) || rowName(agentKey, profile)
+  return cardAlias(agentKey, profile) || signedOutName(agentKey, profile) || rowName(agentKey, profile)
+}
+
+// A signed-out account keeps the name it was saved under as its headline, so
+// the row still says which account it is; "Not signed in" goes on the line below.
+function signedOutName(agentKey: string, profile: CliProfile | null): string {
+  return profile && cardSaysSignedOut(agentKey, profile) ? profile.name : ''
 }
 
 function cardSubtitle(agentKey: string, profile: CliProfile | null): string {
@@ -472,14 +479,37 @@ async function signIn(agentKey: string, profileId: string | null): Promise<void>
     emit('login', agentKey, profileId)
     return
   }
-  // Active profile or built-in Default: live login (harvested into the slot
-  // by the usage poller). Signing in on a non-active Default row still
-  // switches to it first, as before.
+  // Non-active built-in Default the backend can isolate: signs in in its own
+  // slot like any other account; the active account and every pane stay put,
+  // and switching to it stays the user's choice.
+  if (activeId !== profileId && props.api.defaultSignInIsolated(agentKey)) {
+    emit('login', agentKey, DEFAULT_SLOT_ID)
+    return
+  }
+  // Active profile: live login (harvested into the slot by the usage poller).
+  // Any other non-active Default (a global or per-provider vendor, or claude
+  // while the Default owns the real ~/.claude) still switches first.
   if (activeId !== profileId) {
     if (!(await confirmEmptyDefaultSignIn(agentKey))) return
     if (!(await requestSetDefault(agentKey, profileId))) return
   }
   emit('login', agentKey)
+}
+
+// ── A sign-in nearing its end (identity notice): days left and a re-sign-in ──
+function cardLoginDays(agentKey: string, p: { id: string } | null | undefined): number | null {
+  return loginDaysLeft(agentKey, p?.id ?? '__default__')
+}
+
+/** The sign-in the notice's "Sign in again" opens: a managed account's own
+ *  sign-in pane; the built-in Default signs in as its card always has. */
+function signInBeforeEnd(agentKey: string, profileId: string | null): void {
+  if (profileId === null) {
+    void signIn(agentKey, null)
+    return
+  }
+  if (!requireWorkspace()) return
+  emit('login', agentKey, profileId)
 }
 
 // ── Sign in inside the account's own folder (Claude) ────────────────────────
@@ -920,6 +950,13 @@ onMounted(() => refreshUsage())
     />
 
     <SettingsNotice v-if="error" class="cli-banner danger" tone="danger" role="alert" :message="error" />
+    <SettingsNotice
+      v-if="api.signInsInPlainFile?.value"
+      class="cli-banner"
+      tone="warning"
+      data-testid="cli-plain-file-notice"
+      :message="$t('settings.accounts.cli.plain-file-notice')"
+    />
 
     <div class="acct-md">
       <nav class="acct-list" :aria-label="$t('settings.accounts.api-keys.list.aria')">
@@ -1138,6 +1175,9 @@ onMounted(() => refreshUsage())
           <span v-if="cardSubtitle(spec.agentKey, p)" class="cli-card-meta">{{
             cardSubtitle(spec.agentKey, p)
           }}</span>
+          <span v-else-if="signedOutName(spec.agentKey, p)" class="cli-card-meta">{{
+            $t('settings.accounts.cli.not-signed-in')
+          }}</span>
           <span v-if="!p" class="cli-card-meta">{{
             rowIdentity(spec.agentKey, null)?.signedIn
               ? $t('settings.accounts.cli.default-hint')
@@ -1161,6 +1201,23 @@ onMounted(() => refreshUsage())
                   email: d.email,
                 })
               }}</span>
+            </div>
+          </template>
+
+          <!-- This sign-in ends soon and cannot be renewed: say when, and sign in again. -->
+          <template
+            v-for="days in [cardLoginDays(spec.agentKey, p)]"
+            :key="'expiry'"
+          >
+            <div v-if="days !== null" class="cli-card-expiry" data-testid="account-login-expiry">
+              <span class="cli-card-expiry-text">{{ $t('settings.accounts.cli.login-ends', { days }, days) }}</span>
+              <button
+                class="cli-btn ghost sm"
+                :disabled="switching !== null"
+                @click="signInBeforeEnd(spec.agentKey, p?.id ?? null)"
+              >
+                {{ $t('identity.notice.sign-in-again') }}
+              </button>
             </div>
           </template>
 
@@ -1308,7 +1365,8 @@ onMounted(() => refreshUsage())
                 }}
               </button>
               <!-- An empty Default has nothing to switch to: switching would
-                   only clear the live login. Its Sign In asks first. -->
+                   only clear the live login. Its Sign In signs in in its own slot
+                   where the backend can isolate it, else asks first. -->
               <button
                 v-if="
                   api.defaultProfileId(spec.agentKey) !== (p?.id ?? null) &&
@@ -1580,6 +1638,15 @@ onMounted(() => refreshUsage())
   align-items: baseline;
   flex-wrap: wrap;
   gap: 3px 6px;
+  font-size: var(--font-xs);
+  line-height: 1.4;
+  color: var(--attention-fg);
+}
+.cli-card-expiry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: var(--font-xs);
   line-height: 1.4;
   color: var(--attention-fg);

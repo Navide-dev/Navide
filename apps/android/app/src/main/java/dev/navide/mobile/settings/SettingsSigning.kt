@@ -73,20 +73,17 @@ data class ConfirmAnswerFields(
     val sentAt: Long,
     /** confirmDigest() of the card as the phone showed it. */
     val digest: String,
+    /** A `selectable` card's ticked item ids, in the order sent; only with approve. Null: every item. */
+    val selected: List<String>? = null,
 )
 
-/** The exact bytes the phone signs for `mobile.confirm.answer`. */
-fun confirmAnswerMessage(f: ConfirmAnswerFields): ByteArray = utf8(
-    listOf(
-        "navide/mobile-confirm/v1",
-        f.confirmId,
-        f.phoneId,
-        f.deviceId,
-        f.decision.wire,
-        f.sentAt.toString(),
-        f.digest,
-    ).joinToString("\n"),
-)
+/** The exact bytes the phone signs for `mobile.confirm.answer` (v2 when it names the ticked items). */
+fun confirmAnswerMessage(f: ConfirmAnswerFields): ByteArray {
+    val head = listOf(f.confirmId, f.phoneId, f.deviceId, f.decision.wire, f.sentAt.toString(), f.digest)
+    val parts = if (f.selected == null) listOf("navide/mobile-confirm/v1") + head
+    else listOf("navide/mobile-confirm/v2") + head + f.selected.joinToString(",")
+    return utf8(parts.joinToString("\n"))
+}
 
 enum class SettingsViewVerb(val wire: String) {
     Catalog("mobile.settings.catalog"),

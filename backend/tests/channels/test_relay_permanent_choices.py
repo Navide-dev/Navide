@@ -43,8 +43,11 @@ async def _dm_menu_request(env: Env, options: list[str], agent: str = "claude") 
 
 async def test_private_chat_offers_the_clis_rows(dm: Env) -> None:
     rid = await _dm_menu_request(dm, CLAUDE_MENU)
+    # The CLI's other rows sit behind "More options", with the same callbacks.
     assert dm.tg.buttons[_card(dm, rid)] == [
-        ("只允許這次", f"nv1:{rid}:y"), ("這次工作階段不再問", f"nv1:{rid}:2"), ("拒絕", f"nv1:{rid}:n")]
+        ("允許執行（只這次）", f"nv1:{rid}:y"), ("不要執行", f"nv1:{rid}:n"), ("更多選項 ▾", f"nv1:{rid}:more")]
+    assert relay.more_buttons(dm.m.relay.get(rid), "zh-TW") == [
+        ("這次工作階段不再問", f"nv1:{rid}:2"), ("‹ 返回", f"nv1:{rid}:back")]
 
 
 async def test_private_chat_presses_a_dont_ask_again_row(dm: Env) -> None:
@@ -61,7 +64,7 @@ async def test_allow_once_is_not_permanent(dm: Env) -> None:
 
 async def test_a_menu_without_such_rows_keeps_allow_and_deny(dm: Env) -> None:
     rid = await _dm_menu_request(dm, ["Yes", "No, and tell Claude what to do differently (esc)"])
-    assert dm.tg.buttons[_card(dm, rid)] == [("允許", f"nv1:{rid}:y"), ("拒絕", f"nv1:{rid}:n")]
+    assert dm.tg.buttons[_card(dm, rid)] == [("允許執行（只這次）", f"nv1:{rid}:y"), ("不要執行", f"nv1:{rid}:n")]
 
 
 async def test_private_chat_offers_grok_folder_trust(dm: Env) -> None:

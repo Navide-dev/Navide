@@ -179,6 +179,23 @@ export function windowStalled(sinceLastRoundMs: number, pingMs: number | null): 
   return sinceLastRoundMs >= RESCUE_STALL_GAP_MS || pingMs === null || pingMs >= RESCUE_SLOW_PING_MS
 }
 
+/** The same finding on the same pane is not told again for this long, even
+ *  across a reclaim and a wake (12-17: each wake landed on the resume menu
+ *  again under a new pane id and was told again). A different finding is told
+ *  at once. */
+export const RESCUE_RETELL_MS = 30 * 60_000
+
+/** Whether to tell `finding` for the pane known as `identity` (one that
+ *  outlives its pane id: workspace and name), recording it when so. */
+export function rescueTellDue(told: Map<string, { finding: string; at: number }>, identity: string,
+  finding: string, now: number): boolean {
+  for (const [id, entry] of told) if (now - entry.at >= RESCUE_RETELL_MS) told.delete(id)
+  const last = told.get(identity)
+  if (last && last.finding === finding) return false
+  told.set(identity, { finding, at: now })
+  return true
+}
+
 /** A pump that did not move a stuck queue in this long is told to the user. */
 export const RESCUE_PUMP_GIVE_UP_MS = 5 * 60_000
 

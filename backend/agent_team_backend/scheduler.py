@@ -162,6 +162,13 @@ RUNAWAY_WINDOW_MS = 10 * 60_000
 RUNAWAY_MIN_RUNS = 10
 RUNAWAY_FACTOR = 3
 RUNAWAY_BACKOFF_MS = 30 * 60_000
+#: A run that hit one model's spent quota (the CLI's limit message names the
+#: model): the run is recorded as an error with this reason and the user is told
+#: which model ran out and when it resets.
+MODEL_QUOTA = "model_quota"
+#: How long after a run was delivered its pane's limit message still counts as
+#: that run's.
+MODEL_QUOTA_AFTER_RUN_MS = 30 * 60_000
 
 #: What the user sets in Settings → Scheduler. For the run counts None means
 #: "no cap", the default: max_runs_per_day is any job's daily runs unless its
@@ -849,22 +856,32 @@ class LiveBridge:
         entry = mcp._mcp_message_status.get(msg_key)
         return None if entry is None else {"status": entry.get("status"), "reason": entry.get("reason")}
 
+    async def _target_entry(self, action: dict[str, Any]) -> Any:
+        """The registered pane a message job's action names now, or None."""
+        from . import agent_messaging
+
+        action = await asyncio.to_thread(commander_target, action)
+        if action.get(_WORKSPACE_MISMATCH):
+            return None
+        if action.get("pane_id"):
+            return agent_messaging.current(action["pane_id"])
+        if action.get("pane_name"):
+            return agent_messaging.resolve("", _qualified(action)).pane
+        return None
+
+    async def target_pane_id(self, action: dict[str, Any]) -> str:
+        """The pane id a message job's action names now, or ""."""
+        entry = await self._target_entry(action)
+        return str(entry.pane_id) if entry is not None else ""
+
     async def budget_limited(self, action: dict[str, Any]) -> bool:
         """True when the target pane's CLI is marked out of quota in the usage cache.
 
         Cache only — never asks a vendor for a fresh reading.
         """
-        from . import agent_messaging
         from .usage_service import service
 
-        action = await asyncio.to_thread(commander_target, action)
-        if action.get(_WORKSPACE_MISMATCH):
-            return False
-        entry = None
-        if action.get("pane_id"):
-            entry = agent_messaging.current(action["pane_id"])
-        elif action.get("pane_name"):
-            entry = agent_messaging.resolve("", _qualified(action)).pane
+        entry = await self._target_entry(action)
         if entry is None or not entry.agent_key:
             return False
         try:
@@ -877,7 +894,10 @@ class LiveBridge:
         if snap.get("status") == "rate-limited":
             return True
         for window in snap.get("windows") or []:
-            used = window.get("usedPercent") if isinstance(window, dict) else None
+            # A "-model" window is one model's quota, not the account's.
+            if not isinstance(window, dict) or str(window.get("kind") or "").endswith("-model"):
+                continue
+            used = window.get("usedPercent")
             if isinstance(used, (int, float)) and used >= 100:
                 return True
         return False
@@ -972,6 +992,8 @@ class LiveBridge:
             "wake_code": outcome.get("wake_code") or "",
             "pane_id": action.get("pane_id") or "", "workspace": action.get("workspace") or "",
         }
+        if outcome.get("reason") == MODEL_QUOTA:
+            notice.update(model=outcome.get("model") or "", resets_at=outcome.get("resets_at") or "")
         await app.broadcast(make_event("scheduler.job_not_sent", notice))
         manager = get_manager()
         if manager is not None:
@@ -981,6 +1003,8 @@ class LiveBridge:
                 name=str(notice["name"]), target_pane_id=str(notice["pane_id"]),
                 workspace=str(notice["workspace"]), wake_code=str(notice["wake_code"]),
                 owner_pane_id=str(owner.get("pane_id") or "") if owner.get("kind") == "pane" else "",
+                **({"model": str(notice["model"]), "resets_at": str(notice["resets_at"])}
+                   if outcome.get("reason") == MODEL_QUOTA else {}),
             )
 
     async def deliver_evolve(self, action: dict[str, Any], manual: bool) -> dict[str, Any]:
@@ -1972,6 +1996,59 @@ class SchedulerService:
             "started_at": now, "ended_at": now, "status": "skipped",
             "reason": reason, "detail": detail,
         })
+
+    async def _target_pane(self, action: dict[str, Any]) -> str:
+        resolve = getattr(self.bridge, "target_pane_id", None)
+        if resolve is None:
+            return str(action.get("pane_id") or "")
+        try:
+            return await resolve(action)
+        except Exception:  # noqa: BLE001 — an unresolvable target is not this pane
+            return ""
+
+    async def note_model_quota(self, pane_id: str, model: str, resets_at: str, at_ms: int) -> list[str]:
+        """``pane_id`` stopped at ``model``'s spent quota at ``at_ms``. A scheduled
+        run delivered to it within MODEL_QUOTA_AFTER_RUN_MS before is recorded as
+        an error for that reason, and its owner and chats are told which model ran
+        out and when it resets. Each run is told once. Returns the jobs told."""
+        if not pane_id or not model:
+            return []
+        detail = f"the {model} quota is used up" + (f"; it resets at {resets_at}" if resets_at else "")
+        told: list[dict[str, Any]] = []
+        async with self._lock:
+            for job in await self.store.list_jobs():
+                state = job["state"]
+                started = state.get("last_run_at")
+                if (state.get("last_status") != "ok"
+                        or not isinstance(started, int) or not started <= at_ms <= started + MODEL_QUOTA_AFTER_RUN_MS
+                        or state.get("model_quota_run") == started):
+                    continue
+                action = job.get("action") or {}
+                if action.get("kind") != "message" or await self._target_pane(action) != pane_id:
+                    continue
+                # Recorded and told, but the schedule keeps its pace: no error
+                # count, no backoff — by the next slot the model may have reset,
+                # or the pane may run another one.
+                state["last_status"] = "error"
+                state["last_error"] = detail
+                state["last_error_code"] = MODEL_QUOTA
+                state["model_quota_run"] = started
+                await self.store.set_state(job["id"], state)
+                await self.store.fail_run(job["id"], started, MODEL_QUOTA, detail)
+                told.append(job)
+        if not told:
+            return []
+        await self._changed()
+        notify = getattr(self.bridge, "notify_not_sent", None)
+        for job in told:
+            if notify is None:
+                break
+            try:
+                await notify(job, {"status": "error", "reason": MODEL_QUOTA, "detail": detail,
+                                   "model": model, "resets_at": resets_at})
+            except Exception as err:  # noqa: BLE001 — the run is recorded either way
+                log.warning("scheduler: model quota notice failed: %s", err)
+        return [job["id"] for job in told]
 
     async def _changed(self) -> None:
         try:

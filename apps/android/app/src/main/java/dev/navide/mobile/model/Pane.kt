@@ -23,7 +23,14 @@ data class PaneSummary(
     val workspace: String,
 )
 
-data class DesktopRoster(val deviceId: String, val deviceName: String, val panes: List<PaneSummary>)
+/** [navideVersion] is for display only; [mobileProtocol] decides whether the computer's Navide is too old. */
+data class DesktopRoster(
+    val deviceId: String,
+    val deviceName: String,
+    val panes: List<PaneSummary>,
+    val navideVersion: String? = null,
+    val mobileProtocol: Int? = null,
+)
 
 /** How the app groups the desktop's many status words. */
 enum class PaneState { Busy, Attention, Idle, Offline }

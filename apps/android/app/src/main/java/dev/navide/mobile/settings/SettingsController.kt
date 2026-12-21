@@ -8,6 +8,7 @@ import dev.navide.mobile.connection.TransportEvent
 import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.identity.Credential
+import dev.navide.mobile.identity.credentialFor
 import dev.navide.mobile.identity.PhoneKeys
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -53,11 +54,24 @@ sealed interface RowNote {
 data class ComputerSettings(
     val sections: List<SettingSection>? = null,
     val loading: Boolean = false,
+    /** The last catalog asked for failed its checks. */
+    val unverified: Boolean = false,
     /** By [noteKey]: the line under an item or a list row. */
     val notes: Map<String, RowNote> = emptyMap(),
     /** A share link that passed every check, ready to copy. */
     val shareLink: String? = null,
 )
+
+/** What is shown in place of a computer's settings before a verified catalog arrived. */
+enum class SettingsStandIn { Loading, Offline, Unverified }
+
+/** Null once [ComputerSettings.sections] can be shown. */
+fun ComputerSettings.standIn(): SettingsStandIn? = when {
+    sections != null -> null
+    loading -> SettingsStandIn.Loading
+    unverified -> SettingsStandIn.Unverified
+    else -> SettingsStandIn.Offline
+}
 
 data class SettingsState(
     val computers: Map<String, ComputerSettings> = emptyMap(),
@@ -95,7 +109,10 @@ class SettingsController(
     var state = SettingsState()
         private set
 
-    private var credential: Credential? = null
+    /** Each connected credential, by phoneId: a computer's views are checked with the phoneId of the credential it belongs to. */
+    private val credentials = LinkedHashMap<String, Credential>()
+
+    private fun owner(deviceId: String): Credential? = credentialFor(credentials.values, deviceId)
 
     /** reqId → deviceId of a catalog or values request still open. */
     private val pendingViews = HashMap<String, String>()
@@ -119,34 +136,50 @@ class SettingsController(
     private fun note(deviceId: String, key: String, note: RowNote?) =
         computer(deviceId) { it.copy(notes = if (note == null) it.notes - key else it.notes + (key to note)) }
 
-    /** Connected (or reconnected): read every paired computer's settings again. */
+    /** [c]'s connection is up (again): read its computers' settings again. */
     fun refresh(c: Credential) {
-        credential = c
+        credentials[c.phoneId] = c
         for (d in c.desktops) {
             val reqId = newReqId()
             pendingViews[reqId] = d.deviceId
-            computer(d.deviceId) { it.copy(loading = true) }
+            computer(d.deviceId) { it.copy(loading = true, unverified = false) }
             link.settingsList(reqId, d.deviceId)
         }
     }
 
-    /** The connection dropped: open requests will not be answered. Open cards are sent again after reconnecting. */
-    fun offline() {
-        pendingViews.clear()
-        pendingOps.clear()
-        answering.clear()
-        shares.values.removeAll { it.confirmId == null }
+    /**
+     * A connection dropped: open requests to its computers ([deviceIds]; null
+     * for every computer) will not be answered. Open cards are sent again after
+     * reconnecting.
+     */
+    fun offline(deviceIds: Set<String>? = null) {
+        val hit = { id: String -> deviceIds == null || id in deviceIds }
+        val gone = state.cards.filter { hit(it.deviceId) }.map { it.confirmId }.toSet()
+        pendingViews.values.removeAll(hit)
+        pendingOps.values.removeAll { hit(it.deviceId) }
+        if (deviceIds == null) answering.clear() else answering.values.removeAll { it in gone }
+        shares.values.removeAll { it.confirmId == null && hit(it.deviceId) }
         update { s ->
             s.copy(
-                computers = s.computers.mapValues { (_, v) -> v.copy(loading = false, notes = v.notes.filterValues { it != RowNote.Sending }) },
-                cards = emptyList(),
-                cardNotes = emptyMap(),
+                computers = s.computers.mapValues { (id, v) -> if (hit(id)) v.copy(loading = false, notes = v.notes.filterValues { it != RowNote.Sending }) else v },
+                cards = s.cards.filterNot { it.confirmId in gone },
+                cardNotes = if (deviceIds == null) emptyMap() else s.cardNotes - gone,
             )
         }
     }
 
+    /** The credential [c] has ended: its computers' settings and cards go. */
+    fun forget(c: Credential) {
+        credentials.remove(c.phoneId)
+        val ids = c.desktops.map { it.deviceId }.toSet()
+        offline(ids)
+        shares.values.removeAll { it.deviceId in ids }
+        ids.forEach(revs::remove)
+        update { s -> s.copy(computers = s.computers - ids) }
+    }
+
     fun clear() {
-        credential = null
+        credentials.clear()
         pendingViews.clear()
         revs.clear()
         pendingOps.clear()
@@ -170,13 +203,15 @@ class SettingsController(
     }
 
     private fun onView(e: TransportEvent.SettingsView) {
-        val c = credential ?: return
+        val c = owner(e.deviceId) ?: return
         val desktop = c.desktops.firstOrNull { it.deviceId == e.deviceId } ?: return
         val reqId = if (e.verb == SettingsViewVerb.Changed) "" else e.reqId
         if (requireSignature) {
-            val sig = e.sig ?: return
-            if (!verifySettingsView(desktop.signingKey, SettingsViewFields(e.verb, e.deviceId, c.phoneId, reqId, e.body), sig)) {
-                if (e.verb != SettingsViewVerb.Changed && pendingViews.remove(reqId) != null) computer(e.deviceId) { it.copy(loading = false) }
+            val sig = e.sig
+            if (sig == null || !verifySettingsView(desktop.signingKey, SettingsViewFields(e.verb, e.deviceId, c.phoneId, reqId, e.body), sig)) {
+                if (e.verb != SettingsViewVerb.Changed && pendingViews.remove(reqId) != null) {
+                    computer(e.deviceId) { it.copy(loading = false, unverified = true) }
+                }
                 return
             }
         }
@@ -186,7 +221,7 @@ class SettingsController(
                 pendingViews.remove(reqId)
                 val catalog = parseCatalogBody(e.body)
                 if (catalog == null) {
-                    computer(e.deviceId) { it.copy(loading = false) }
+                    computer(e.deviceId) { it.copy(loading = false, unverified = true) }
                     return
                 }
                 revs[e.deviceId] = maxOf(revs[e.deviceId] ?: Long.MIN_VALUE, catalog.rev)
@@ -286,7 +321,7 @@ class SettingsController(
 
     /** Keeps a link only once it is verified, opened and on the share site; the key pair is dropped either way. */
     private fun takeLink(share: ShareRequest, sealed: SealedShareUrl?, demoUrl: String?) {
-        val c = credential ?: return
+        val c = owner(share.deviceId) ?: return
         val url = when {
             sealed != null -> {
                 val key = c.desktops.firstOrNull { it.deviceId == share.deviceId }?.signingKey ?: return
@@ -299,9 +334,13 @@ class SettingsController(
     }
 
     private fun onCard(card: ConfirmCard) {
-        if (credential?.desktops?.any { it.deviceId == card.deviceId } != true) return
+        if (owner(card.deviceId) == null) return
         shares.values.filter { it.confirmId == card.confirmId }.forEach { it.expiresAt = card.expiresAt }
-        update { s -> s.copy(cards = s.cards.filterNot { it.confirmId == card.confirmId } + card) }
+        // A card sent again (each reconnect) replaces itself where it is, never a second one.
+        update { s ->
+            val known = s.cards.any { it.confirmId == card.confirmId }
+            s.copy(cards = if (known) s.cards.map { if (it.confirmId == card.confirmId) card else it } else s.cards + card)
+        }
     }
 
     private fun dropCard(confirmId: String, outcome: ResultReason?) {
@@ -324,11 +363,13 @@ class SettingsController(
         )
     }
 
-    fun answer(card: ConfirmCard, decision: ConfirmDecision, keys: PhoneKeys) {
+    /** [selected]: from [ConfirmCard.selection], only with an approval; null answers for every item. */
+    fun answer(card: ConfirmCard, decision: ConfirmDecision, keys: PhoneKeys, selected: List<String>? = null) {
         update { it.copy(cardNotes = it.cardNotes + (card.confirmId to RowNote.Sending)) }
         val reqId = newReqId()
         answering[reqId] = card.confirmId
-        link.confirmAnswer(ConfirmAnswerRequest(reqId, card.deviceId, card.confirmId, decision, card.digest), keys)
+        val pick = selected?.takeIf { decision == ConfirmDecision.Approve && card.selectable }
+        link.confirmAnswer(ConfirmAnswerRequest(reqId, card.deviceId, card.confirmId, decision, card.digest, pick), keys)
     }
 
     private fun onAnswerResult(e: TransportEvent.ConfirmAnswerResult) {

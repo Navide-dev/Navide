@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { usePluginInventory } from './usePluginInventory'
 import { usePluginUpdates } from './usePluginUpdates'
+import { progress } from './useProgressIsland'
 import { formatBytes } from '../lib/formatBytes'
 import { localizeDeveloperModeError } from '../lib/developerModeErrors'
 import { diffDisclosure, type ManifestDisclosure } from '../../../shared/pluginDisclosure'
@@ -232,6 +233,10 @@ export function usePluginInstallFlow() {
     if (!plugins) return
     busy.value = true
     error.value = ''
+    // The status bar's progress island: a spinner while the package downloads
+    // and installs. Held for the trust dialog, it leaves without a summary.
+    const label = `${namespace}.${name}`
+    const job = progress.start({ label: t('progressIsland.job.pluginInstall', { name: label }) })
     try {
       const prepared = await plugins.prepareInstall({
         namespace,
@@ -250,6 +255,7 @@ export function usePluginInstallFlow() {
         publisherConfirmed.value = false
         replaceConfirmed.value = false
         reattachBackendData.value = false
+        job.finish()
         return
       }
       await commit(prepared.id, {})
@@ -257,6 +263,8 @@ export function usePluginInstallFlow() {
       fail(err)
     } finally {
       busy.value = false
+      if (error.value) job.fail({ summary: t('progressIsland.job.pluginInstallFailed', { name: label }), details: [error.value] })
+      else job.finish({ summary: t('progressIsland.job.pluginInstalled', { name: label }) })
     }
   }
 

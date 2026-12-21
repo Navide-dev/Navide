@@ -757,7 +757,6 @@ class TestOrphanParent:
 #: reached only through the Darwin implementation, so its branch is a guard on
 #: an unreachable path rather than a live decision.
 PLATFORM_BRANCH_ALLOWLIST = {
-    "cli_vendors/antigravity.py",
     "cli_vendors/claude.py",
     "cli_vendors/cursor.py",
     "credential_vault.py",

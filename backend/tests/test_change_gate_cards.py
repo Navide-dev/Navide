@@ -197,8 +197,9 @@ async def test_plan_changes(gate, plan_file, kind, tool, args, detail) -> None:
         card = _card(gate, lang)
         _check(card, lang, ASKED_AS.get(kind, kind), "• Release plan [Go ahead]", shown,
                hidden=("_1a2b3c", "n1", "t1", "\x07", "]("))
-        # A deleted plan, note or todo is gone for good, and the card says so last.
-        irreversible = kind.endswith(".delete")
+        # A deleted note or todo is gone for good, and the card says so last;
+        # a deleted plan goes to the Trash.
+        irreversible = kind.endswith(".delete") and kind != "plan.delete"
         assert len(card.split("\n")) == (3 if shown else 2) + irreversible, card
         if irreversible:
             assert card.split("\n")[-1] == change_gate_text.s("irreversible", lang), card
@@ -354,8 +355,10 @@ def same_named_links(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
 
     async def list_links(client: Any) -> list[dict[str, Any]]:
-        return [{"linkId": LINK_ID, "title": "Report", "createdAt": "2026-12-01T01:00:00Z"},
-                {"linkId": "cd" * 16, "title": "Report", "createdAt": "2026-12-05T01:00:00Z"},
+        # Noon UTC: the card shows local time, and noon stays on the same day
+        # in every zone from UTC-12 to UTC+11 (the Windows runner is UTC-8).
+        return [{"linkId": LINK_ID, "title": "Report", "createdAt": "2026-12-01T12:00:00Z"},
+                {"linkId": "cd" * 16, "title": "Report", "createdAt": "2026-12-05T12:00:00Z"},
                 {"linkId": "ef" * 16, "title": "Other", "createdAt": "2026-12-06T01:00:00Z"}]
 
     monkeypatch.setattr(share_links, "list_links", list_links)
@@ -442,11 +445,11 @@ async def test_same_named_accounts_with_no_email_to_tell_them_apart(gate, accoun
 
 
 def test_a_chinese_pane_name_reads_without_a_space() -> None:
-    assert change_gate_text.ask_line("plan.delete", 1, "規劃", "zh-TW") == "規劃想刪除計畫，要執行嗎？"
-    assert change_gate_text.ask_line("plan.delete", 1, "lead", "zh-TW") == "lead 想刪除計畫，要執行嗎？"
-    assert change_gate_text.ask_line("plan.delete", 1, "worker2", "zh-TW") == "worker2 想刪除計畫，要執行嗎？"
+    assert change_gate_text.ask_line("plan.delete", 1, "規劃", "zh-TW") == "規劃想把計畫移至垃圾桶，要執行嗎？"
+    assert change_gate_text.ask_line("plan.delete", 1, "lead", "zh-TW") == "lead 想把計畫移至垃圾桶，要執行嗎？"
+    assert change_gate_text.ask_line("plan.delete", 1, "worker2", "zh-TW") == "worker2 想把計畫移至垃圾桶，要執行嗎？"
     assert change_gate_text.ask_line("scheduler.remove", 8, "", "zh-TW") == "外部工具想刪除 8 個排程，要執行嗎？"
-    assert change_gate_text.ask_line("plan.delete", 1, "規劃", "en") == "規劃 wants to delete a plan. Go ahead?"
+    assert change_gate_text.ask_line("plan.delete", 1, "規劃", "en") == "規劃 wants to move a plan to the Trash. Go ahead?"
 
 
 async def test_an_account_named_like_one_of_another_cli_shows_its_cli(gate, accounts) -> None:
@@ -654,7 +657,7 @@ def test_a_title_of_fillers_cannot_pose_as_a_second_question() -> None:
     fake = {"zh-TW": "要執行嗎？", "en": "Go ahead?"}
     for lang in LANGS:
         title = "\u3164" * 40 + "\u2800\u200b" + "lead 想刪除 1 個計畫，" + fake[lang] + "\u3164" * 20 + "\u2022 Release plan"
-        card = change_gate_text.card_text(_request("plan.delete", {"id": "a", "label": title}), lang)
+        card = change_gate_text.card_text(_request("plan_note.delete", {"id": "a", "label": title}), lang)
         lines = card.split("\n")
         assert len(lines) == 3 and lines[2] == change_gate_text.s("irreversible", lang), card
         assert lines[1].startswith("\u2022 lead 想刪除"), card
@@ -828,7 +831,11 @@ def test_the_window_card_warns_as_the_chat_card_does(name: str) -> None:
         card = change_gate_text.window_card(request, lang)
         chat = change_gate_text.card_text(request, lang)
         assert said[lang] in [line.strip() for line in chat.split("\n")], (lang, chat)
-        assert said[lang] in [*card["lead"], *(line for item in card["items"] for line in item["lines"])], card
+        shown = [*card["lead"], *(line for item in card["items"] for line in item["lines"])]
+        if said[lang] not in shown:
+            # The first plugin warning moved out of the lead into the warning box.
+            assert card["warning"] == {"tone": "danger", "text": said[lang].removeprefix("\u26a0\ufe0f").strip()}, card
+            card = {**card, "lead": [said[lang], *card["lead"]]}
         assert _as_chat(card, kind) == chat
 
 

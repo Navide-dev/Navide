@@ -178,6 +178,54 @@ describe('useChangeRequests', () => {
     api.dispose()
   })
 
+  it('says why on the card when an item it carried out did not go through', async () => {
+    const { api, emit, decideReplies } = harness()
+    await flush()
+    emit(request('r1'))
+    const results = [{ id: 'a', ok: false, error_code: 'PLUGIN_UPDATE_REQUIRED' }]
+    decideReplies.push({ ok: true, status: 'completed', results })
+    const deciding = api.actions.decide('r1', true)
+    // The backend announces the outcome before it answers.
+    emit(request('r1', { status: 'completed', result: results }))
+    await deciding
+    expect(api.entries.value[0]).toMatchObject({ error: 'failed', reason: 'PLUGIN_UPDATE_REQUIRED' })
+    vi.advanceTimersByTime(FAILED_NOTICE_MS)
+    expect(api.entries.value).toHaveLength(0)
+    api.dispose()
+  })
+
+  it('says why from the answer alone, and only for a reason it knows', async () => {
+    const { api, emit, decideReplies } = harness()
+    await flush()
+    emit(request('r1'))
+    emit(request('r2'))
+    emit(request('r3'))
+    decideReplies.push({ ok: true, status: 'completed', results: [{ id: 'a', ok: false, error_code: 'PLUGIN_TOOL_UNAVAILABLE' }] })
+    await api.actions.decide('r1', true)
+    decideReplies.push({ ok: false, error_code: 'apply-failed', error: 'x', reason_code: 'PLUGIN_UPDATE_REQUIRED' })
+    await api.actions.decide('r2', true)
+    decideReplies.push({ ok: true, status: 'completed', results: [{ id: 'a', ok: false, error_code: 'OTHER' }] })
+    await api.actions.decide('r3', true)
+    const by = Object.fromEntries(api.entries.value.map((e) => [e.request.request_id, e]))
+    expect(by.r1).toMatchObject({ error: 'failed', reason: 'PLUGIN_TOOL_UNAVAILABLE' })
+    expect(by.r2).toMatchObject({ error: 'failed', reason: 'PLUGIN_UPDATE_REQUIRED' })
+    expect(by.r3).toMatchObject({ error: 'failed', reason: '' })
+    api.dispose()
+  })
+
+  it('still lets a request whose items all went through go at once', async () => {
+    const { api, emit, decideReplies } = harness()
+    await flush()
+    emit(request('r1'))
+    const results = [{ id: 'a', ok: true }, { id: 'b', ok: true }]
+    decideReplies.push({ ok: true, status: 'completed', results })
+    const deciding = api.actions.decide('r1', true)
+    emit(request('r1', { status: 'completed', result: results }))
+    await deciding
+    expect(api.entries.value).toHaveLength(0)
+    api.dispose()
+  })
+
   it('keeps the card with a message when the answer could not be sent', async () => {
     const { api, emit, decideReplies } = harness()
     await flush()
@@ -193,10 +241,17 @@ describe('useChangeRequests', () => {
   })
 
   it('picks the card language from the UI locale', () => {
-    const r = request('r1')
+    const zhCN = { title: 'lead 想删除 2 个排程，要执行吗？', lines: [], items: [] }
+    const ja = { title: 'lead が 2 件のスケジュールを削除します。実行しますか？', lines: [], items: [] }
+    const en = { title: 'lead wants to delete 2 schedules. Go ahead?', lines: [], items: [] }
+    const r = request('r1', { card: { ...request('r1').card, 'zh-CN': zhCN, 'ja-JP': ja, 'en-US': en } })
     expect(cardFor(r, 'zh-TW').title).toContain('要執行嗎')
-    expect(cardFor(r, 'zh-CN').title).toContain('要執行嗎')
-    expect(cardFor(r, 'ja-JP').title).toContain('Go ahead?')
+    expect(cardFor(r, 'zh-CN')).toBe(zhCN)
+    expect(cardFor(r, 'ja-JP')).toBe(ja)
+    expect(cardFor(r, 'en-US')).toBe(en)
+    // A locale the card lacks, or a backend that sent only zh-TW and en: English.
+    expect(cardFor(r, 'ko-KR')).toBe(en)
+    expect(cardFor(request('r1'), 'ja-JP').title).toContain('Go ahead?')
     expect(cardFor({ ...r, card: undefined, summary: 's', items: [{ id: 'a', label: 'Alpha' }] }, 'en-US'))
       .toEqual({ title: 's', lines: [], items: [{ id: 'a', lines: ['Alpha'] }] })
   })
@@ -225,6 +280,8 @@ describe('useChangeRequests: carried-out notice', () => {
     i18n.global.locale.value = 'ja-JP'
     executed(done())
     expect(toast.mock.calls[1][0]).toBe('Disabled a schedule (lead)\n• nightly')
+    executed(done({ text: { ...done().text, 'ja-JP': 'スケジュールを無効にしました（lead）\n• nightly' } }))
+    expect(toast.mock.calls[2][0]).toBe('スケジュールを無効にしました（lead）\n• nightly')
     api.dispose()
   })
 

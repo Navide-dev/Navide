@@ -129,7 +129,7 @@ def test_v6_gives_old_bindings_no_wake_target_and_keeps_one_across_a_rename(tmp_
         cur.execute("INSERT INTO channel_bindings (pane_id, platform, account, chat_id, thread_id, title,"
                     " created_at) VALUES ('p1', 'telegram', 'default', '-1', '5', 't', 9)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 12
+    assert db.schema_version("channels") == 14
     [b] = s.bindings()
     assert (b.workspace_path, b.session_id) == ("", "")
     assert s.set_wake_target("p1", "/ws", "sess-1")
@@ -225,7 +225,7 @@ async def test_stop_on_an_offline_pane_is_not_kept(env: Env) -> None:
 
 
 @pytest.mark.parametrize(("result", "expected"), [
-    ({"ok": False, "code": "quota", "agent": "claude", "started": False}, _zh("quota", agent="claude")),
+    ({"ok": False, "code": "quota", "agent": "claude", "started": False}, _zh("quota_switch", agent="claude")),
     ({"ok": False, "code": "unknown-session-id", "started": False},
      _zh("unresumable", reason=_zh("reason_unavailable"))),
     ({"ok": False, "code": "fresh-refused", "started": True}, _zh("unresumable", reason=_zh("reason_fresh"))),

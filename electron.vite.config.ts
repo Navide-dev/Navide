@@ -59,7 +59,8 @@ export default defineConfig({
           'plugin-preload': resolve(__dirname, 'src/preload/plugin-preload.ts'),
           'terminal-owner-preload': resolve(__dirname, 'src/preload/terminal-owner-preload.ts'),
           'file-picker-preload': resolve(__dirname, 'src/preload/file-picker-preload.ts'),
-          'app-lock-preload': resolve(__dirname, 'src/preload/app-lock-preload.ts')
+          'app-lock-preload': resolve(__dirname, 'src/preload/app-lock-preload.ts'),
+          'credential-prompt-preload': resolve(__dirname, 'src/preload/credential-prompt-preload.ts')
         }
       }
     },

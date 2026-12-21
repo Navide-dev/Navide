@@ -53,7 +53,7 @@ from .base import (
     MediaTooLarge,
     backoff_delay,
 )
-from . import proxy, redact
+from . import proxy, redact, relay
 from .inbound import chat_hash
 from .adapter_runtime import READY_STABLE_S, cancel_and_wait, download_to, media_client
 from .report import Caption
@@ -102,6 +102,7 @@ MISSED_NOTICE_EVERY_S = 3600.0
 # is handled by the channel manager.
 BOT_COMMANDS = [
     {"command": "pending", "description": "列出等待確認的分格"},
+    {"command": "sync", "description": "列出其他裝置同步過來、等你確認的項目"},
     {"command": "prompts", "description": "Prompt 技能清單"},
     {"command": "skills", "description": "技能清單"},
     {"command": "mcp", "description": "MCP server 清單"},
@@ -124,6 +125,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "zh-TW": {c["command"]: c["description"] for c in BOT_COMMANDS},
     "en-US": {
         "pending": "List panes waiting for confirmation",
+        "sync": "List items synced from other devices, waiting for you",
         "prompts": "Prompt list",
         "skills": "Skill list",
         "mcp": "MCP server list",
@@ -143,6 +145,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "ja-JP": {
         "pending": "確認待ちの pane を一覧表示",
+        "sync": "ほかのデバイスから同期され確認待ちの項目を一覧表示",
         "prompts": "プロンプト一覧",
         "skills": "スキル一覧",
         "mcp": "MCP server 一覧",
@@ -162,6 +165,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "zh-CN": {
         "pending": "列出等待确认的分格",
+        "sync": "列出其他设备同步过来、等你确认的项目",
         "prompts": "Prompt 技能列表",
         "skills": "技能列表",
         "mcp": "MCP server 列表",
@@ -181,6 +185,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "ko-KR": {
         "pending": "확인 대기 중인 pane 목록",
+        "sync": "다른 기기에서 동기화되어 확인을 기다리는 항목 목록",
         "prompts": "프롬프트 목록",
         "skills": "스킬 목록",
         "mcp": "MCP 서버 목록",
@@ -200,6 +205,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "es-ES": {
         "pending": "Panes en espera de confirmación",
+        "sync": "Elementos sincronizados de otros dispositivos que esperan tu confirmación",
         "prompts": "Lista de prompts",
         "skills": "Lista de skills",
         "mcp": "Lista de servidores MCP",
@@ -219,6 +225,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "fr-FR": {
         "pending": "Lister les panes en attente de confirmation",
+        "sync": "Lister les éléments synchronisés depuis d’autres appareils, en attente",
         "prompts": "Liste des prompts",
         "skills": "Liste des skills",
         "mcp": "Liste des serveurs MCP",
@@ -238,6 +245,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "de-DE": {
         "pending": "Panes auflisten, die auf Bestätigung warten",
+        "sync": "Von anderen Geräten synchronisierte Elemente auflisten, die warten",
         "prompts": "Prompt-Liste",
         "skills": "Skill-Liste",
         "mcp": "MCP-Server-Liste",
@@ -257,6 +265,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "pt-BR": {
         "pending": "Panes aguardando confirmação",
+        "sync": "Itens sincronizados de outros dispositivos aguardando você",
         "prompts": "Lista de prompts",
         "skills": "Lista de skills",
         "mcp": "Lista de servidores MCP",
@@ -276,6 +285,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "ru-RU": {
         "pending": "Pane, ожидающие подтверждения",
+        "sync": "Синхронизированное с других устройств и ждущее подтверждения",
         "prompts": "Список промптов",
         "skills": "Список skills",
         "mcp": "Список серверов MCP",
@@ -295,6 +305,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "vi-VN": {
         "pending": "Liệt kê các pane đang chờ xác nhận",
+        "sync": "Liệt kê mục đồng bộ từ thiết bị khác đang chờ bạn xác nhận",
         "prompts": "Danh sách prompt",
         "skills": "Danh sách skill",
         "mcp": "Danh sách máy chủ MCP",
@@ -394,6 +405,10 @@ class OffsetStore(Protocol):
     def get_offset(self, platform: str, account: str, bot_id: str) -> int | None: ...
 
     def set_offset(self, platform: str, account: str, bot_id: str, offset: int) -> None: ...
+
+    def update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> bool: ...
+
+    def mark_update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> None: ...
 
 
 @dataclass
@@ -685,10 +700,17 @@ class TelegramAdapter:
                 if self._offset is not None and uid > self._offset:
                     await self._missed(uid - self._offset, self._offset, uid)
                 self._last_update_at = time.time()
-                try:
-                    await self._handle_update(update)
-                except Exception:  # noqa: BLE001 — one bad update must not stop polling
-                    log.exception("telegram: update %s failed", uid)
+                # Handled before a crash that came ahead of the offset write: only move past it.
+                if self._offsets is not None and self._offsets.update_seen(
+                        self.platform, self.account, self.bot_id, uid):
+                    log.info("telegram[%s]: update %d already handled; skipped", self.account, uid)
+                else:
+                    try:
+                        await self._handle_update(update)
+                    except Exception:  # noqa: BLE001 — one bad update must not stop polling
+                        log.exception("telegram: update %s failed", uid)
+                    if self._offsets is not None:
+                        self._offsets.mark_update_seen(self.platform, self.account, self.bot_id, uid)
                 self._offset = uid + 1
                 if self._offsets is not None:
                     self._offsets.set_offset(self.platform, self.account, self.bot_id, self._offset)
@@ -859,6 +881,9 @@ class TelegramAdapter:
 
     @staticmethod
     def _button_rows(buttons: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
+        if relay.one_per_row(buttons):
+            # A permission card's buttons (更多選項 swaps them): one to a row, as the card reads.
+            return [[button] for button in buttons]
         rows: list[list[tuple[str, str]]] = []
         for label, data in buttons:
             row = rows[-1] if rows else None

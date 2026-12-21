@@ -86,7 +86,7 @@ async def test_the_warnings_are_settled_with_the_prompt(env: Env) -> None:
     held_id = str(len(env.tg.sent))  # the fake numbers messages in send order
     held_text = _held(calls)["text"]
     await env.inbound(f"2 {rid}")
-    note = f"{mgr_mod.MSG_RELAY_ANSWERED_IN_CHAT}選項 2"
+    note = f"{mgr_mod.MSG_RELAY_ANSWERED_IN_CHAT}選項 2「Discard」"
     await _until(lambda: (held_id, f"{held_text}\n\n{note}") in env.tg.edits)
 
 

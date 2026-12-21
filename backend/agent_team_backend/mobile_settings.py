@@ -10,7 +10,8 @@ what a phone can touch.
 
 Every pending tier b settings request, whoever filed it, is also sent to the
 paired phones as a card; the first answer (window or phone) wins and the other
-side is cleared.
+side is cleared. So is every change request an agent files through the change
+gate (mobile_gate_cards), its card id starting with ``gate:``.
 
 Labels are the window's own i18n keys, read from ``mobile_settings_labels.json``
 (generated from the renderer's locale files; see ``write_labels``) in the
@@ -123,9 +124,10 @@ def prompt_language(trusted_ids: list[str], desktop: str) -> str:
 
 
 def _reset_for_test() -> None:
-    global _lock_status
+    global _lock_status, _host_state
     _phone_langs.clear()
     _lock_status = (0.0, {})
+    _host_state = (0.0, {})
     _load_labels.cache_clear()
 
 
@@ -217,6 +219,9 @@ class Action:
     on_row: Callable[[dict[str, Any]], bool] | None = None
     #: lang -> [{value, label, ...}] the phone picks one of (``args.target``).
     choices: Callable[[str], Awaitable[list[dict[str, Any]]]] | None = None
+    #: Shown in the warning colour on the phone; sent only when true, so the
+    #: catalog of every other row is unchanged.
+    destructive: bool = False
 
 
 @dataclass(frozen=True)
@@ -445,6 +450,56 @@ async def _lock_idle(lang: str) -> str | None:
     return text("usage.settings-refresh-minutes", lang, n=minutes)
 
 
+_host_state: tuple[float, dict[str, Any]] = (0.0, {})
+_UNAVAILABLE = "settings.extensions.state.unavailable"
+
+
+async def _host_settings_state() -> dict[str, Any]:
+    """Browser control and plugin permission counts from the Host, read once
+    for all their rows of a catalog; {} when the Host did not answer."""
+    global _host_state
+    from . import host_settings_state
+
+    at, cached = _host_state
+    if time.monotonic() - at < 2.0:
+        return cached
+    answer = await host_settings_state.request_state()
+    state = answer if answer.get("ok") else {}
+    _host_state = (time.monotonic(), state)
+    return state
+
+
+def _host_part(state: dict[str, Any], name: str) -> dict[str, Any]:
+    part = state.get(name)
+    return part if isinstance(part, dict) else {}
+
+
+async def _browser_control_state(lang: str) -> str:
+    """On while agents may call first-party tools and Navide Browser is
+    installed and not disabled; "Unavailable" (never Off) when unread."""
+    browser = _host_part(await _host_settings_state(), "browser")
+    if not browser:
+        return text(_UNAVAILABLE, lang)
+    on = browser.get("firstPartyTools") is True and browser.get("installed") is True \
+        and browser.get("disabled") is not True
+    return _on_off(on, lang)
+
+
+async def _plugin_permissions_state(lang: str) -> str:
+    plugins = _host_part(await _host_settings_state(), "plugins")
+    counts = [plugins.get(k) for k in ("installed", "withGrants", "shellFull")]
+    if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in counts):
+        return text(_UNAVAILABLE, lang)
+    installed, granted, shell_full = counts
+    return text("settings.extensions.permissionCounts", lang,
+                installed=installed, granted=granted, shellFull=shell_full)
+
+
+async def _native_backends_state(lang: str) -> str:
+    enabled = _host_part(await _host_settings_state(), "plugins").get("nativeBackendsEnabled")
+    return _on_off(enabled, lang) if isinstance(enabled, bool) else text(_UNAVAILABLE, lang)
+
+
 def _updater_message(answer: dict[str, Any], lang: str) -> str:
     state = answer.get("state") if isinstance(answer.get("state"), dict) else {}
     status = state.get("status")
@@ -629,7 +684,7 @@ CATALOG: tuple[Section, ...] = (
     )),
     Section("security", "guard.nav", (
         Group("guard", "guard.nav", (
-            State("guard.enabled", "guard.enabled.title", _guard_state),
+            State("guard.enabled", "guard.master.title", _guard_state),
             State("guard.rules", "guard.rules.title", _guard_rules_count),
         )),
         Group("guard-terminal", "guard.terminal.title", (
@@ -679,6 +734,8 @@ CATALOG: tuple[Section, ...] = (
             ListItem("share.links", "settings.cloud.share.title", "a", L.share_rows, pushed=False),
             Action("share.create", "share-create", "b", L.create_share, card=L.share_card,
                    choices=L.share_choices),
+            Action("share.revoke_all", "settings.cloud.share.revoke-all", "b", L.revoke_all_shares,
+                   card=L.revoke_all_card, destructive=True),
         )),
     )),
     Section("cross-device", "settings.nav.crossDevice", (
@@ -687,6 +744,15 @@ CATALOG: tuple[Section, ...] = (
             State("sync.connection", "settings.nav.crossDevice", _cloud_state),
             State("sync.scope", "settings.sync.title", _sync_scope_state),
             State("devices.trusted", "settings.p2p.trust.state-trusted", _trusted_devices_count),
+        )),
+    )),
+    Section("extensions", "settings.nav.extensions", (
+        Group("extensions-plugins", "settings.extensions.installedTitle", (
+            State("extensions.browserControl", "settings.extensions.bundledBrowser", _browser_control_state),
+            State("extensions.permissions", "settings.extensions.permissionDetails", _plugin_permissions_state),
+        )),
+        Group("extensions-native", "settings.extensions.developerNative", (
+            State("extensions.nativeBackends", "settings.extensions.nativeBackends.enable", _native_backends_state),
         )),
     )),
     Section("updates", "settings.nav.updates", (
@@ -761,6 +827,8 @@ async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
             described = {"actionId": action_id, "label": text(action.label, lang)}
             if action.confirm:
                 described["confirmText"] = text(action.confirm, lang)
+            if action.destructive:
+                described["destructive"] = True
             entry["actions"].append(described)
         shown.append(entry)
     fields = []
@@ -799,6 +867,7 @@ def label_keys() -> list[str]:
         "settings-agent.off", "settings-agent.no-limit", "settings-agent.auto", "updater.available",
         "updater.downloading", "updater.downloaded", "updater.error", "updater.up-to-date",
         "updater.restart-confirm-body", "settings-agent.decide-failed",
+        "settings.extensions.state.unavailable", "settings.extensions.permissionCounts",
         *(f"settings.cliPermission.mode-{m}" for m in ("inherit", "force-on", "force-off")),
         *(f"settings.sync.scope-{s}" for s in ("prompts", "mcp", "skills", "memory")),
     ]
@@ -891,6 +960,8 @@ async def _describe(item: Any, lang: str) -> dict[str, Any] | None:
             out["confirmText"] = text(item.confirm, lang)
         if item.choices is not None:
             out["choices"] = await item.choices(lang)
+        if item.destructive:
+            out["destructive"] = True
         return out
     if isinstance(item, State):
         value = await item.read(lang)
@@ -1007,6 +1078,10 @@ class Card:
     expires_at: int
     #: The settings request behind it (decided through settings_changes), or "".
     approval_id: str = ""
+    #: An agent's change request behind it (decided through change_gate), or "";
+    #: ``gate_items`` maps the card's item ids to the request's.
+    gate_id: str = ""
+    gate_items: dict[str, str] = field(default_factory=dict)
     #: An action card's work, run on approval.
     action: Action | None = None
     context: ActionContext | None = None
@@ -1018,16 +1093,30 @@ class Card:
     answering: list[bool] = field(default_factory=list)
     #: Why the relay did not take it, when it did not.
     error: str = ""
+    #: What it runs is a destructive catalog action: the phone shows Approve in
+    #: the warning colour. Display only, never in digest() unless ``wording``
+    #: is sent; sent only when true.
+    destructive: bool = False
+    #: A change card's wording as sent to its phone(s), wire names
+    #: (mobile_pairing.CONFIRM_WORDING_KEYS); kept as sent, never worded again.
+    wording: dict[str, Any] = field(default_factory=dict)
     timer: asyncio.Task | None = field(default=None, repr=False)
 
     def digest(self) -> str:
-        return mobile_pairing.confirm_digest(self.title, self.body, self.items, self.expires_at)
+        return mobile_pairing.confirm_digest(self.title, self.body, self.items, self.expires_at,
+                                             self.wording, self.destructive)
 
     def payload(self) -> dict[str, Any]:
         out: dict[str, Any] = {"confirmId": self.confirm_id, "title": self.title, "body": self.body,
                                "items": self.items, "expiresAt": self.expires_at}
+        if self.gate_id and len(self.items) > 1:
+            # Items can be ticked: an approval may name the ones to carry out.
+            out["selectable"] = True
         if self.phone_id:
             out["phoneId"] = self.phone_id
+        if self.destructive:
+            out["destructive"] = True
+        out.update(self.wording)
         return out
 
 
@@ -1095,10 +1184,13 @@ class MobileSettings:
         self._carry = carry
         self._device_id = device_id
         self._connected = connected
-        # Kept at once: a catalog sent with it counts as shown, even if
-        # nothing changes before the next restart.
+        # A catalog sent with it counts as shown, even if nothing changes
+        # before the next restart: kept on disk at once while a phone is
+        # trusted, else before it first goes out (_keep_rev). No phone, no file.
         self.rev = _next_rev(_stored_rev())
-        _store_rev(self.rev)
+        self._rev_kept = False
+        if mobile_pairing.load_trusted():
+            self._keep_rev_now()
         self.cards: dict[str, Card] = {}
         self._last_values: dict[str, dict[str, Any]] | None = None
         # approval id -> why the relay refused the card of a phone's own request.
@@ -1126,9 +1218,14 @@ class MobileSettings:
         task.add_done_callback(self._tasks.discard)
         return task
 
-    async def _send_retrying(self, verb: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _send_retrying(self, verb: str, payload: dict[str, Any],
+                             still_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """``still_current``, when given, is asked before every try: once it
+        says no, nothing more goes out (a card cleared during a backoff)."""
         reply: dict[str, Any] = {}
         for attempt in range(PUSH_TRIES):
+            if still_current is not None and not still_current():
+                return {"ok": False, "error": {"code": "GONE", "message": "no longer current"}}
             try:
                 reply = await self._send(verb, payload)
             except Exception as err:  # noqa: BLE001 - only the kind is logged
@@ -1174,6 +1271,7 @@ class MobileSettings:
             return
         lang = self._lang(data)
         sections = await build_catalog(lang)
+        await self._keep_rev()
         await self._send_view("mobile.settings.catalog", {"phoneId": phone_id, "reqId": req_id},
                               {"rev": self.rev, "sections": sections})
 
@@ -1186,8 +1284,17 @@ class MobileSettings:
             ids = []
         # Unknown ids are left out; the relay holds a phone to GET_IDS_MAX.
         items = await read_values(self._lang(data), ids[:GET_IDS_MAX])
+        await self._keep_rev()
         await self._send_view("mobile.settings.values", {"phoneId": phone_id, "reqId": req_id},
                               {"rev": self.rev, "items": items})
+
+    def _keep_rev_now(self) -> None:
+        _store_rev(self.rev)
+        self._rev_kept = True
+
+    async def _keep_rev(self) -> None:
+        if not self._rev_kept:
+            await asyncio.to_thread(self._keep_rev_now)
 
     async def _trusted(self, phone_id: str) -> bool:
         return bool(phone_id) and await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id) is not None
@@ -1414,6 +1521,9 @@ class MobileSettings:
                 card = await self._action_card(action, ctx)
             except ValueError:
                 return {"state": "refused", "reason": "invalid_value"}
+            except Exception:  # noqa: BLE001 - e.g. the share list could not be read
+                log.warning("the card for phone action %s could not be made", action.id, exc_info=True)
+                return {"state": "refused", "reason": "failed"}
             if card is None:
                 return {"state": "refused", "reason": "failed"}
             return {"state": "needs_confirm", "confirmId": card.confirm_id}
@@ -1442,7 +1552,7 @@ class MobileSettings:
             body = text("updater.restart-confirm-body", lang, version=state.get("availableVersion", ""))
         card = Card(confirm_id=secrets.token_urlsafe(16), title=title, body=body, items=items,
                     expires_at=int((time.time() + ACTION_CARD_TTL_S) * 1000), action=action, context=ctx,
-                    phone_id=ctx.phone_id)
+                    phone_id=ctx.phone_id, destructive=action.destructive)
         return card if await self._publish(card) else None
 
     # -- cards ---------------------------------------------------------------
@@ -1458,9 +1568,13 @@ class MobileSettings:
             return False
         reply = await self._send_retrying("mobile.confirm", card.payload())
         if not reply.get("ok"):
-            # NOT_FOUND (no phone) included: never retried.
+            # NOT_FOUND (no phone; for a card with phoneId, that phone is not
+            # paired with this computer any more) included: never retried, and
+            # never held, so the other phones' cards are left as they are.
             error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
             card.error = str(error.get("code") or "refused").lower()[:32]
+            if card.phone_id and card.error == "not_found":
+                log.info("a phone's own card was not taken: the relay knows no such phone")
             return False
         self.cards[card.confirm_id] = card
         card.timer = asyncio.ensure_future(self._expire_later(card))
@@ -1471,6 +1585,12 @@ class MobileSettings:
             record = settings_changes.requests.get(card.approval_id)
             if record is None or record.get("status") in _SETTLED:
                 await self.clear(card, _outcome(record or {"status": "expired"}, card))
+        if card.gate_id:
+            from . import change_gate, mobile_gate_cards
+
+            rec = change_gate.requests.get(card.gate_id)
+            if rec is None or rec.status != "pending":
+                await self.clear(card, mobile_gate_cards.outcome(rec.status if rec else "expired", card.answering))
         return True
 
     async def _expire_later(self, card: Card) -> None:
@@ -1481,6 +1601,12 @@ class MobileSettings:
 
                 record = settings_changes.requests.get(card.approval_id)
                 if record is not None and record["status"] not in ("pending", "expired"):
+                    return  # decided: the announcement clears it
+            if card.gate_id:
+                from . import change_gate
+
+                rec = change_gate.requests.get(card.gate_id)
+                if rec is not None and rec.status not in ("pending", "expired"):
                     return  # decided: the announcement clears it
             await self.clear(card, "expired")
 
@@ -1559,6 +1685,78 @@ class MobileSettings:
             card.error = "refused"
         return card
 
+    async def on_gate_event(self, request: dict[str, Any]) -> None:
+        """change_gate listener: an agent's change request filed or settled.
+        Nothing here waits on the relay: the decide that called us does not."""
+        from . import mobile_gate_cards
+
+        request_id = str(request.get("request_id") or "")
+        cards = [c for c in self.cards.values() if c.gate_id == request_id]
+        status = str(request.get("status") or "")
+        if status == "pending":
+            if (not cards and f"gate:{request_id}" not in self._carding
+                    and mobile_gate_cards.phone_may_decide(request)):
+                self._carding.add(f"gate:{request_id}")
+                self._spawn(self._gate_card(request))
+            return
+        for card in cards:
+            self._spawn(self.clear(card, mobile_gate_cards.outcome(status, card.answering)))
+
+    async def _gate_card(self, request: dict[str, Any]) -> "Card | None":
+        """The request's card for every trusted phone, worded once in their
+        shared language; when the phones reported different languages, one
+        card per phone (its own confirmId and phoneId) in that phone's. Each
+        card keeps the words it was sent with: answers and resends use them."""
+        from . import change_gate_text, mobile_gate_cards
+
+        request_id = str(request.get("request_id") or "")
+        try:
+            trusted = [p["phoneId"] for p in await asyncio.to_thread(mobile_pairing.load_trusted)]
+            if not trusted:
+                return None
+            reported = {_phone_langs[p] for p in trusted if _phone_langs.get(p)}
+            if len(reported) > 1:
+                targets = [(p, phone_language(p)) for p in trusted]
+            else:
+                targets = [("", prompt_language(trusted, desktop_language()))]
+            # Never fewer red buttons than either says: the phone action's mark
+            # or the window card's (deletes or cannot be undone).
+            destructive = mobile_gate_cards.destructive(request) or change_gate_text.destructive(
+                str(request.get("kind") or ""))
+            card = None
+            for phone_id, lang in targets:
+                title, body, items, ids, wording = mobile_gate_cards.card_words(request, lang)
+                card = Card(confirm_id=mobile_gate_cards.new_confirm_id(), title=title, body=body, items=items,
+                            expires_at=int(float(request.get("expires_at") or time.time()) * 1000),
+                            gate_id=request_id, gate_items=ids, phone_id=phone_id,
+                            destructive=destructive, wording=wording)
+                await self._publish(card)
+            return card
+        finally:
+            self._carding.discard(f"gate:{request_id}")
+
+    async def _gate_answer(self, card: Card, approve: bool, selected: list[str] | None,
+                           phone_id: str) -> tuple[str, str]:
+        """A phone's answer to an agent's change request, decided as the
+        window's or a chat's press is: the first decision wins."""
+        from . import change_gate
+
+        chosen = None if selected is None else [card.gate_items[i] for i in selected]
+        card.answering.append(approve)
+        try:
+            out = await change_gate.decide(card.gate_id, approve, chosen, decided_by=f"mobile:{phone_id}")
+        finally:
+            card.answering.remove(approve)
+        if not out.get("ok"):
+            if out.get("error_code") in ("apply-failed", "no-apply"):
+                return "refused", "failed"
+            return "gone", ""
+        if out.get("status") == "waiting":
+            # Being carried out; settled from there. The phones' card goes now.
+            await self.clear(card, "approved")
+            return "approved", ""
+        return ("approved", "") if out.get("status") == "completed" else ("rejected", "")
+
     async def on_confirm_answer(self, data: dict[str, Any]) -> None:
         phone_id, req_id = str(data.get("phoneId") or ""), data.get("reqId")
         confirm_id = data.get("confirmId")
@@ -1577,19 +1775,31 @@ class MobileSettings:
         decision = data.get("decision")
         if decision not in ("approve", "reject"):
             return "refused", "bad_request"
+        selected = data.get("selected")
+        if selected is not None and (
+            decision != "approve" or not isinstance(selected, list) or not selected
+            or not all(isinstance(i, str) for i in selected) or len(set(selected)) != len(selected)
+        ):
+            return "refused", "bad_request"
         card = self.cards.get(confirm_id)
         if card is None:
             # Still checked, so a forged answer to a card that is gone tells nothing.
             return "gone", ""
         if card.phone_id and card.phone_id != phone_id:
             return "refused", "bad_signature"
+        if selected is not None and ("selectable" not in card.payload()
+                                     or any(i not in card.gate_items for i in selected)):
+            return "refused", "bad_request"
         message = mobile_pairing.confirm_message(
-            confirm_id, phone_id, str(data.get("deviceId") or ""), decision, data.get("sentAt"), card.digest()
+            confirm_id, phone_id, str(data.get("deviceId") or ""), decision, data.get("sentAt"), card.digest(),
+            selected,
         )
         verdict = await self._check(data, message, f"confirm:{phone_id}:{confirm_id}")
         if verdict:
             return "refused", verdict
         approve = decision == "approve"
+        if card.gate_id:
+            return await self._gate_answer(card, approve, selected, phone_id)
         if card.approval_id:
             from . import settings_changes
 
@@ -1629,9 +1839,49 @@ class MobileSettings:
 
     def on_connected(self) -> None:
         """A new connection: phones re-list on reconnect, so the baseline is
-        re-read and nothing is pushed for what changed while away."""
+        re-read and nothing is pushed for what changed while away. Open cards
+        go out again (resend_open)."""
         self._last_values = None
         self.mark_dirty()
+        self._spawn(self.resend_open())
+
+    async def resend_open(self) -> None:
+        """The relay keeps cards in memory only, and a request filed while the
+        link was down has none: every card still open goes out again under its
+        own confirmId (the relay and the phone keep one card per id), and every
+        pending request without a card gets one. Decided and expired ones are
+        left out."""
+        from . import change_gate, settings_changes
+
+        if not self._connected():
+            return
+        now_ms = int(time.time() * 1000)
+        for card in list(self.cards.values()):
+            if card.expires_at <= now_ms:
+                continue
+            if card.gate_id:
+                rec = change_gate.requests.get(card.gate_id)
+                if rec is None or rec.status != "pending":
+                    continue
+            if card.approval_id:
+                record = settings_changes.requests.get(card.approval_id)
+                if record is None or record.get("status") != "pending":
+                    continue
+            reply = await self._send_retrying("mobile.confirm", card.payload(),
+                                              still_current=lambda card=card: self.cards.get(card.confirm_id) is card)
+            error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+            if card.phone_id and error.get("code") == "NOT_FOUND" and self.cards.get(card.confirm_id) is card:
+                # That phone is no longer paired with this computer: its card
+                # goes; the other phones' stay.
+                log.info("dropping a phone's own card: the relay knows no such phone")
+                del self.cards[card.confirm_id]
+                if card.timer is not None:
+                    card.timer.cancel()
+        for rec in change_gate.requests.pending():
+            if rec.window:
+                await self.on_gate_event(rec.public())
+        for record in settings_changes.requests.pending():
+            await self.on_settings_event(settings_changes.REQUEST_EVENT, record)
 
     async def push_changes(self) -> None:
         """Send ``mobile.settings.changed`` for every value that differs from
@@ -1649,7 +1899,7 @@ class MobileSettings:
         if not changed:
             return
         self.rev = _next_rev(self.rev)
-        await asyncio.to_thread(_store_rev, self.rev)
+        await asyncio.to_thread(self._keep_rev_now)
         # One per phone: each is signed for the phone that receives it; long
         # lists are split so each frame stays under the relay's limit.
         for chunk in _chunks(changed, CHANGED_BODY_MAX_BYTES):

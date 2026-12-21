@@ -13,7 +13,8 @@ import kotlinx.serialization.json.intOrNull
 /** One `{value, label}` choice; [hex] only for colors. */
 data class SettingOption(val value: String, val label: String, val hex: String? = null)
 
-data class RowAction(val actionId: String, val label: String, val confirmText: String? = null)
+/** [destructive]: shown in the error colour; the computer sends it only when true. */
+data class RowAction(val actionId: String, val label: String, val confirmText: String? = null, val destructive: Boolean = false)
 
 data class SettingRow(
     val rowId: String,
@@ -48,10 +49,15 @@ data class SettingItem(
     val reorder: Boolean = false,
     val fields: List<SettingItem> = emptyList(),
     val choices: List<ShareChoice> = emptyList(),
+    /** An action shown in the error colour (absent on the wire means false). */
+    val destructive: Boolean = false,
 ) {
     /** Tier c and anything not writable is shown greyed and never sent. */
     val editable: Boolean get() = writable && tier != "c" && type != "state"
 }
+
+/** A JSON true or false, which a read-only `state` item shows as On or Off; null for any other value. */
+fun stateBool(value: JsonElement): Boolean? = (value as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 
 data class SettingGroup(val id: String, val label: String, val items: List<SettingItem>)
 
@@ -83,7 +89,7 @@ private fun parseRow(o: JsonObject): SettingRow? {
         values = (o["values"] as? JsonObject).orEmpty(),
         actions = o.objs("actions").mapNotNull { a ->
             val actionId = a.s("actionId") ?: return@mapNotNull null
-            RowAction(actionId, a.s("label") ?: return@mapNotNull null, a.s("confirmText"))
+            RowAction(actionId, a.s("label") ?: return@mapNotNull null, a.s("confirmText"), a.b("destructive") == true)
         },
     )
 }
@@ -117,6 +123,7 @@ fun parseItem(o: JsonObject): SettingItem? {
             val value = c.s("value") ?: return@mapNotNull null
             ShareChoice(value, c.s("label") ?: value, c.s("kind").orEmpty(), c["modifiedAt"].millis())
         },
+        destructive = o.b("destructive") == true,
     )
 }
 
@@ -200,6 +207,21 @@ data class ConfirmCard(
     val body: String,
     val items: List<ConfirmItem>,
     val expiresAt: Long,
+    /** The user may untick items before approving (a change card with more than one item). */
+    val selectable: Boolean = false,
+    /** Approving runs a destructive action: Approve is shown in the error colour. Display only, not in [digest]. */
+    val destructive: Boolean = false,
 ) {
     val digest: String get() = confirmDigest(title, body, items, expiresAt)
+}
+
+/**
+ * What `selected` carries when [this] card is approved with [ticked] items:
+ * null for a plain answer (not selectable, or every item ticked), otherwise
+ * the ticked ids in card order. Empty means there is nothing to approve.
+ */
+fun ConfirmCard.selection(ticked: Set<String>): List<String>? {
+    if (!selectable) return null
+    val ids = items.map { it.id }.filter { it in ticked }
+    return if (ids.size == items.size) null else ids
 }

@@ -120,9 +120,174 @@ describe('ChangeRequestCard', () => {
     expect(wrapper.get('[data-act="reject"]').attributes('disabled')).toBeDefined()
   })
 
+  it('says why a change failed when the user can do something about it', () => {
+    for (const [reason, key] of [
+      ['PLUGIN_UPDATE_REQUIRED', 'change-card.reason-plugin-update-required'],
+      ['PLUGIN_TOOL_UNAVAILABLE', 'change-card.reason-plugin-tool-unavailable'],
+      ['OTHER', 'change-card.error-failed'],
+      ['', 'change-card.error-failed'],
+    ]) {
+      const { wrapper } = mountCard(entry({ error: 'failed', reason }))
+      expect(wrapper.get('[data-testid="change-request-error"]').text()).toBe(i18n.global.t(key))
+      wrapper.unmount()
+    }
+  })
+
   it('shows its age in the bell', () => {
     i18n.global.locale.value = 'zh-TW'
     const { wrapper } = mountCard(entry(), actions(), 'bell')
     expect(wrapper.get('[data-testid="change-request-age"]').text()).toBe('3 分鐘前')
+  })
+
+  function revokeEntry(over: Partial<ChangeRequestEntry> = {}, card: Record<string, unknown> = {}): ChangeRequestEntry {
+    return entry({
+      request: {
+        request_id: 'r2',
+        kind: 'share.revoke',
+        status: 'pending',
+        created_at: Date.now() / 1000,
+        expires_at: Date.now() / 1000 + 600,
+        items: [{ id: 'a' }, { id: 'b' }],
+        card: {
+          'zh-TW': {
+            title: '要撤銷這 2 個分享連結嗎？',
+            lines: ['lead 想撤銷兩個分享連結。', '網址：https://share.example.com/s/abc'],
+            items: [{ id: 'a', lines: ['設計審查'] }, { id: 'b', lines: ['版本說明草稿'] }],
+            warning: { tone: 'danger', text: '拿到連結的人會立刻打不開，撤銷後無法復原' },
+            approve_label: '撤銷 2 個連結',
+            reject_label: '不要撤銷',
+            ...card,
+          },
+        },
+      },
+      ...over,
+    })
+  }
+
+  it.each(['pane', 'bell'] as const)('shows the card\'s own button words, a red go-ahead for a deletion (%s)', (variant) => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry(), actions(), variant)
+    const approve = wrapper.get('[data-act="approve"]')
+    expect(approve.text()).toBe('撤銷 2 個連結')
+    expect(approve.classes()).toContain('cr-danger')
+    expect(wrapper.get('[data-act="reject"]').text()).toBe('不要撤銷')
+    const warning = wrapper.get('[data-testid="change-request-warning"]')
+    expect(warning.attributes('data-tone')).toBe('danger')
+    expect(warning.text()).toContain('安全警告')
+    expect(warning.text()).toContain('拿到連結的人會立刻打不開，撤銷後無法復原')
+  })
+
+  it('puts a line with an address in the grey box', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry())
+    expect(wrapper.get('[data-testid="change-request-destination"]').text()).toBe('網址：https://share.example.com/s/abc')
+    expect(wrapper.get('.cr-text').text()).not.toContain('https://')
+    expect(wrapper.get('.cr-text').text()).toContain('lead 想撤銷兩個分享連結。')
+  })
+
+  it('shows the card\'s destination in the grey box', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({}, { destination: 'https://api.example.com/v1', lines: ['lead 想同步資料。'] }))
+    expect(wrapper.get('[data-testid="change-request-destination"]').text()).toBe('https://api.example.com/v1')
+    expect(wrapper.get('.cr-text').text()).not.toContain('https://')
+  })
+
+  it('counts a ticked subset in the usual words', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({ selected: ['a'] }))
+    expect(wrapper.get('[data-act="approve"]').text()).toBe('執行（1 項）')
+  })
+
+  it('counts a ticked subset in the card\'s own words when it gives them', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({ selected: ['a'] }, { approve_label_template: '撤銷 {n} 個連結' }))
+    expect(wrapper.get('[data-act="approve"]').text()).toBe('撤銷 1 個連結')
+  })
+
+  it('follows the card on whether the change can be taken back', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({}, { destructive: false }))
+    expect(wrapper.get('[data-act="approve"]').classes()).not.toContain('cr-danger')
+    wrapper.unmount()
+    const e = revokeEntry({}, { destructive: true })
+    e.request.kind = 'account.delete_custom'
+    const second = mountCard(e)
+    expect(second.wrapper.get('[data-act="approve"]').classes()).toContain('cr-danger')
+  })
+
+  it('says who asked in the bell only', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry()
+    e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'lead' }
+    const { wrapper } = mountCard(e, actions(), 'bell')
+    expect(wrapper.get('[data-testid="change-request-requested-by"]').text()).toBe('lead 提出')
+    wrapper.unmount()
+    const pane = mountCard(e, actions(), 'pane')
+    expect(pane.wrapper.find('[data-testid="change-request-requested-by"]').exists()).toBe(false)
+  })
+
+  it('makes the asking pane\'s name safe to show', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry()
+    e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'le\u202Ead\u200b\n  x' + 'y'.repeat(60) }
+    const { wrapper } = mountCard(e, actions(), 'bell')
+    const text = wrapper.get('[data-testid="change-request-requested-by"]').text()
+    expect(text).not.toMatch(/[\u202A-\u202E\u200B\n]/)
+    expect(text.startsWith('le ad x')).toBe(true)
+    expect(text).toContain('…')
+    expect([...text.replace(' 提出', '')].length).toBe(41)
+  })
+
+  it('makes the card\'s own "requested by" line safe to show, at most 80 characters', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry({}, { requested_by: 'le\u202Ead\u200b\n  x' + 'y'.repeat(100) + ' 提出' })
+    const { wrapper } = mountCard(e, actions(), 'bell')
+    const text = wrapper.get('[data-testid="change-request-requested-by"]').text()
+    expect(text).not.toMatch(/[\u202A-\u202E\u200B\n]/)
+    expect(text.startsWith('le ad x')).toBe(true)
+    expect([...text].length).toBe(81)
+    expect(text.endsWith('…')).toBe(true)
+  })
+
+  it('uses the card\'s own words for who asked', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry({}, { requested_by: 'lead 提出' })
+    e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'ignored' }
+    const { wrapper } = mountCard(e, actions(), 'bell')
+    expect(wrapper.get('[data-testid="change-request-requested-by"]').text()).toBe('lead 提出')
+  })
+
+  it('keeps a red go-ahead for a deletion without a warning, and a blue one under a milder warning', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({}, { warning: null }))
+    expect(wrapper.get('[data-act="approve"]').classes()).toContain('cr-danger')
+    wrapper.unmount()
+    const milder = mountCard(revokeEntry({}, { warning: { tone: 'warn', text: '會改變帳號設定' } }))
+    expect(milder.wrapper.get('[data-act="approve"]').classes()).not.toContain('cr-danger')
+  })
+
+  it('keeps a blue go-ahead when nothing is deleted', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry({}, { approve_label: '取消限制', reject_label: '保持限制' })
+    e.request.kind = 'plugin.network_off'
+    const { wrapper } = mountCard(e)
+    expect(wrapper.get('[data-act="approve"]').text()).toBe('取消限制')
+    expect(wrapper.get('[data-act="approve"]').classes()).not.toContain('cr-danger')
+  })
+
+  it.each(['warn', 'info'] as const)('shows a %s warning without the security title', (tone) => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(revokeEntry({}, { warning: { tone, text: '會改變帳號設定' } }))
+    const warning = wrapper.get('[data-testid="change-request-warning"]')
+    expect(warning.classes()).toContain(`cr-warning-${tone}`)
+    expect(warning.text()).toBe('會改變帳號設定')
+  })
+
+  it('has no warning and the usual buttons for a card without them', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = mountCard(entry())
+    expect(wrapper.find('[data-testid="change-request-warning"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="change-request-destination"]').exists()).toBe(false)
+    expect(wrapper.get('[data-act="approve"]').classes()).not.toContain('cr-danger')
   })
 })

@@ -15,23 +15,23 @@
       }
     },
     "navide.browser": {
-      "version": "1.1.8",
+      "version": "1.2.0",
       "artifacts": {
-        "darwin-arm64": "dad019ce153d0c403107484a7f4a12452a64d6bd43d527bee30efc75f0ac3abf",
-        "linux-arm64": "14b32a40e2d7d327eb363382387a8da0e0ad4f6eb84b9231ffe9b615ef0e2c2d",
-        "linux-x64": "f2beadf7fb60656c6f45fb49d124069924f0caf16e572a8cfa3178ef38a51ede",
-        "win32-arm64": "9da998b5688b58cb5304e795c17bc002fa8c8aa91a284b77cfdd3cc1a14e050e",
-        "win32-x64": "0ff6498b2d1ea12faf8bb857d93a516ec6efc388ada2f0f4b5f32f9c3c1e291d"
+        "darwin-arm64": "98b6c9d9e2a3e3627ff1615adfa723851643e2aa345b69a9a484f21f99b24464",
+        "linux-arm64": "9f436ec3c7480c0e4236bc7d42dfd93cb3278c320f3a0d7fd40306a8d54254db",
+        "linux-x64": "ec798a4bec3cf39b8694a0dd00a7ae0f4026225cbe3be06224ffa1ead6416d20",
+        "win32-arm64": "634b615ad5b24a1938b7df7bba271eb00c9fc69be0378920612c6d2a6a36650a",
+        "win32-x64": "2e534b277586e693b8085956f729519aaf3b45738e7a648cc6fee0f6fdb7d007"
       }
     },
     "navide.plans": {
-      "version": "1.2.0",
+      "version": "1.4.0",
       "artifacts": {
-        "darwin-arm64": "e85f64b131b16228080ea726a617b4ea0bad58b35f80eeac5b4a96227c4a97b1",
-        "linux-arm64": "9f10c5934a1a64beec754ec47bb511f91be585b70292776d0303bff3acd471df",
-        "linux-x64": "4d2e8719917cc231821cac6eae5e43556f89bddf61c98cf650f2f78f0dcd04be",
-        "win32-arm64": "60fb2acba05dbe6124721c76a50c6361495c0b073e1332becf79563a6d6a1390",
-        "win32-x64": "c9002eea74e88273d6c335d6f11e7b0422ce88a93dd459caa5bdbd3dd47d63e9"
+        "darwin-arm64": "0f4b229d7bc003aae24c94a57c3d053304b57609cfff2da39c0f0fa610ec8554",
+        "linux-arm64": "f182d26840f292c2281076c8eb197196baa61518710bb191623df5a9073fcfe6",
+        "linux-x64": "e97212f7a53e115eb67a965efaee9c295458a15b9b10c5b34e00d409b0356001",
+        "win32-arm64": "63bc79830522e53dd42e1110057d96f77653a729042dcf40fa8bb7b0bf05a18e",
+        "win32-x64": "b5e738af121b1bd4f30201671f4620e92c4c227a263e833dde74fdbb7fdb5032"
       }
     }
   }

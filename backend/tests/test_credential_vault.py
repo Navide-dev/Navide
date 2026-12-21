@@ -715,14 +715,17 @@ def test_mac_clear_live_deletes_keychain_and_file(tmp_path: Path) -> None:
     assert "oauthAccount" not in config
 
 
-def test_mac_non_claude_agents_use_files_not_keychain(tmp_path: Path) -> None:
+def test_mac_non_claude_slots_live_in_the_keychain(tmp_path: Path) -> None:
+    # The live login stays the CLI's own file; Navide's slot copy is its own
+    # Keychain item, not a file.
     vault, sec = _mac_vault(tmp_path)
     _write(tmp_path / "home" / ".codex" / "auth.json", "{}")
 
     vault.capture("codex", "slot1")
 
-    assert sec.calls == []
-    assert (vault.slot_dir("codex", "slot1") / "auth.json").exists()
+    assert set(sec.items) == {"Navide CLI account codex-slot1"}
+    assert not (vault.slot_dir("codex", "slot1") / "auth.json").exists()
+    assert vault.read_slot("codex", "slot1").secret == "{}"
 
 
 def test_mac_harvest_legacy_claude_home(tmp_path: Path) -> None:

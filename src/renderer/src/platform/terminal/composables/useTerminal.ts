@@ -8,6 +8,7 @@ import '@xterm/xterm/css/xterm.css'
 import { bufferTail, createRedrawGuard, dropNoiseRows, dropTuiNoise, isSpinnerFragment, stripAnsi } from '../lib/buffer'
 import { createResizeController, type ResizeController } from './useTerminalResize'
 import { installTerminalZoomShortcuts, terminalFontSize } from './useTerminalFontSize'
+import { codeFontStack, paneText } from './paneText'
 import { getResumeConcurrency } from '../lib/resumeConcurrency'
 import {
   applyMentionPickToInput,
@@ -716,6 +717,15 @@ function releaseResumeSpawnSlot(): void {
   _resumeSpawnActive--
 }
 
+/** The theme's terminal colours with the user's code text colours on top.
+ *  Only the default foreground and background change; ANSI colours stay. */
+function themeWithPaneText(): ReturnType<typeof readXtermTheme> {
+  const theme = { ...readXtermTheme() }
+  if (paneText.codeColor.value) theme.foreground = paneText.codeColor.value
+  if (paneText.codeBackground.value) theme.background = paneText.codeBackground.value
+  return theme
+}
+
 export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts?: UseTerminalOptions) {
   installTerminalZoomShortcuts()
   installTerminalSelectionGlobal()
@@ -737,7 +747,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // column selection on macOS (xterm binds both to the same gesture and
     // makes them mutually exclusive); Navide never surfaced column select.
     macOptionClickForcesSelection: true,
-    fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+    fontFamily: codeFontStack(paneText.codeFontFamily.value),
     // Seeded from the shared size so a pane spawned after a zoom matches the rest.
     fontSize: terminalFontSize.value,
     cursorBlink: true,
@@ -748,7 +758,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // recolor a CLI's alt-buffer output directly, but this WCAG-AAA ratio forces
     // xterm to nudge unreadable fg/bg pairs into legibility across all panes.
     minimumContrastRatio: 7,
-    theme: readXtermTheme(),
+    theme: themeWithPaneText(),
     // Required for `term.unicode` below — the unicode API is still a proposed
     // API in xterm 6; without this flag its getter throws at setup time and
     // the whole pane renders blank.
@@ -2477,6 +2487,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // because the manual-paste path bypasses term.onData and has to feed it too —
   // otherwise pasting "/clear" and pressing Enter stops triggering onClear.
   let inputBuffer = ''
+  /** Set while answerKeys feeds a prompt answer through term.onData: the keys
+   *  take every step of that path except landing in inputBuffer, since they
+   *  answer a menu rather than write a line. */
+  let answeringPrompt = false
 
   /** When a real keystroke last reached this pane (mouse reports excluded).
    *  Zero until the user types. */
@@ -2780,7 +2794,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         promptBuffer = promptBuffer.replace(/\s*\S+\s*$/, '')
       } else if (data.length === 1 && data.charCodeAt(0) >= 32) {
         resumeFromStop()
-        inputBuffer += data
+        if (!answeringPrompt) inputBuffer += data
         appendPrompt(data)
       } else if (data.length > 1) {
         resumeFromStop()
@@ -2789,7 +2803,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         // encodes the button and coordinates as three PRINTABLE bytes after
         // `ESC[M`, which would land in the buffer as a draft that never clears.
         if (!isTerminalReport(data)) {
-          inputBuffer += stripInputSequences(data)
+          if (!answeringPrompt) inputBuffer += stripInputSequences(data)
           appendPrompt(promptChars(data))
         }
       }
@@ -3430,6 +3444,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       if (!resp.ok || !resp.payload) {
         if (resp.error?.code === 'CREATE_REAP_TIMEOUT'
           && scheduleSpawnRetry(opts, createGeneration, 'reap-timeout', false)) return
+        // A full disk or an sqlite I/O error clears once the volume does; one
+        // failed create must not leave the pane in error for good.
+        const storageFault = resp.error?.code === 'STORAGE_UNAVAILABLE'
+        if (storageFault && scheduleSpawnRetry(opts, createGeneration, 'storage-unavailable', false)) return
         clearSpawnRetry()
         activeCreateGeneration = null
         void requestCreateCancel(createGeneration)
@@ -3438,6 +3456,13 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         const failureReason = typeof failureDetails.reason === 'string' ? failureDetails.reason : ''
         const described = failureReason ? describeStartupFailure?.(failureReason, failureDetails) : undefined
         error.value = described ?? resp.error?.message ?? 'spawn failed'
+        if (storageFault) {
+          // Same ending as a transport give-up: the pane's Restart card, and
+          // the raw backend text for diagnostics only.
+          spawnGaveUp.value = true
+          diagLog(terminalPort, 'spawn-retry', `pane=${paneId} gave up after ${SPAWN_RETRY_DELAYS_MS.length} retries: ${error.value}`, 'warning')
+          return
+        }
         const binaryPath = String(resp.error?.details?.binary_path ?? '')
         if (described) {
           // The user's words alone on screen; the backend's own wording and
@@ -3629,6 +3654,17 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // changes, so ResizeObserver may stay silent. Redraw after settlement.
     resizeCtrl.requestResizeRedraw()
   })
+  // A new code font changes the cell size the same way a new size does.
+  watch(paneText.codeFontFamily, (name) => {
+    term.options.fontFamily = codeFontStack(name)
+    resizeCtrl.applyFit()
+    resizeCtrl.requestResizeRedraw()
+  })
+  watch([paneText.codeColor, paneText.codeBackground], () => updateXtermTheme())
+  // The host's padding around the grid shows its own background: match it.
+  watch([containerRef, paneText.codeBackground], ([el, bg]) => {
+    if (el) el.style.background = bg
+  }, { immediate: true })
 
   async function spawn(opts: SpawnOptions): Promise<void> {
     if (status.value === 'starting' || status.value === 'running') {
@@ -4035,7 +4071,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   }
 
   function updateXtermTheme(): void {
-    term.options.theme = readXtermTheme()
+    term.options.theme = themeWithPaneText()
   }
 
   function cleanupSession(): void {
@@ -4249,6 +4285,18 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
      *  view), fed through xterm as user input: they take term.onData's exact
      *  path — draft tracking, the stdin gate, the transport guard. */
     typeKeys: (data: string) => term.input(data, true),
+    /** Keys answering the prompt the CLI is waiting on (the Formatted view's
+     *  prompt card): typeKeys exactly, except that they are not kept as the
+     *  unsent line, so no draft shows in the view's input box or holds
+     *  delivery. */
+    answerKeys: (data: string) => {
+      answeringPrompt = true
+      try {
+        term.input(data, true)
+      } finally {
+        answeringPrompt = false
+      }
+    },
     /** The newline chord (⇧↩) as the key handler sends it for this CLI. */
     typeNewline: () => {
       appendPrompt('\n')
@@ -4256,6 +4304,27 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     },
     /** True while the CLI has mouse reporting on, so xterm forwards clicks to it. */
     isMouseTracking: () => term.modes.mouseTrackingMode !== 'none',
+    /** A left click on a cell of the visible screen (0-based), reported to the
+     *  CLI exactly as xterm reports one made on the terminal; false when the
+     *  CLI has mouse reporting off. */
+    clickCell: (row: number, col: number): boolean => {
+      if (term.modes.mouseTrackingMode === 'none') return false
+      type Mouse = { triggerMouseEvent(e: Record<string, number | boolean>): boolean }
+      const mouse = (term as unknown as { _core?: { coreMouseService?: Mouse } })._core?.coreMouseService
+      if (!mouse) return false
+      const at = { col, row, x: 0, y: 0, button: 0, ctrl: false, alt: false, shift: false }
+      const down = mouse.triggerMouseEvent({ ...at, action: 1 })
+      if (down) mouse.triggerMouseEvent({ ...at, action: 0 })
+      return down
+    },
+    /** The cursor's cell on the screen readStyledScreen reads (0-based), or
+     *  null while the CLI hides it (it then draws its own). */
+    cursorCell: (): { row: number; col: number } | null => {
+      type Core = { coreService?: { isCursorHidden?: boolean } }
+      if ((term as unknown as { _core?: Core })._core?.coreService?.isCursorHidden) return null
+      const buffer = term.buffer.active
+      return { row: buffer.cursorY, col: buffer.cursorX }
+    },
     setDisableStdin: (disabled: boolean) => {
       if (_stdinGated === disabled) return
       _stdinGated = disabled

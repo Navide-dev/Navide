@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent, type WebContentsView } from 'electron'
 import { devUserDataPath } from './devUserData'
 import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pluginGuestAttach'
 import { guardLastWindowClose } from './last-window-close'
@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import {
   startBackend,
   setBackendDisabledBuiltinsProvider,
+  setBackendNetworkStrictProvider,
   getResolvedUserPath,
   getFreshResolvedUserPath,
   warmRegistryPath,
@@ -66,6 +67,19 @@ import { currentPluginHostTarget, UNIVERSAL_PLUGIN_TARGET } from './plugins/plug
 import { PluginStorageStore } from './plugins/pluginStorage'
 import { TerminalStorageOwnerService } from './terminalStorageOwner'
 import { FilePickerHostService } from './filePicker'
+import { CredentialPromptOverlay } from './webCredentials/credentialPromptOverlay'
+import {
+  credentialAddPresenceStrings,
+  credentialEditPresenceStrings,
+  credentialPresenceStrings,
+  credentialPromptStrings,
+  credentialRemovePresenceStrings,
+  credentialRiskPresenceStrings,
+  type CredentialPresenceStrings,
+} from './webCredentials/credentialPromptStrings'
+import { registerWebCredentialSettingsIpc } from './webCredentials/webCredentialSettingsIpc'
+import { WebCredentialService } from './webCredentials/webCredentialService'
+import { systemSecretItemStore, WEB_CREDENTIALS_FILE, WebCredentialStore } from './webCredentials/webCredentialStore'
 import { PluginCapabilityGrantStore } from './plugins/pluginCapabilityGrantStore'
 import {
   ExecutionPolicySourceStore,
@@ -76,6 +90,7 @@ import { WorkbenchSourceStore } from './plugins/workbenchSourceStore'
 import { FAIL_CLOSED_EXECUTION_POLICY, type ExecutionPolicySnapshot } from './plugins/executionPolicy'
 import { PluginFactoryOptOutStore } from './plugins/pluginFactoryOptOutStore'
 import { BuiltinRemovedEarlierStore, migrateBuiltinRemovalsToDisabled, PluginDisabledStore } from './plugins/pluginDisabledStore'
+import { PluginNetworkStrictStore } from './plugins/pluginNetworkStrictStore'
 import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler'
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
@@ -93,6 +108,7 @@ import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDi
 import { pluginUserConsentCard } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
 import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
+import { AiCliOpenedPanes, aiCliPanesKeptNotice } from './plugins/aiCliOpenAgents'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -210,6 +226,8 @@ import { isRendererCrashWatched, watchRendererCrashes } from './renderer-crash-r
 import { watchConsoleMessages, watchProcessGone } from './renderer-diagnostics'
 import { PDF_PARTITION } from './channel-pdf'
 import { recordMainFault, setMainLedgerDataDir } from './error-ledger'
+import { backendExitEvent, childProcessGoneEvent, CRASH_EVENT_TYPE, createCrashEventReporter, MAIN_UNCAUGHT_EVENT, rendererGoneEvent } from './crash-events'
+import { createTrustRefreshSchedule, readTrustRefreshEnabled, writeTrustRefreshEnabled } from './marketplace-trust-refresh'
 import { createPlansBackendStoppedRelay } from './plansBackendStoppedRelay'
 import { createPluginCrashLoopRelay } from './pluginCrashLoopRelay'
 import { setPluginLimitSettingsReader } from './plugins/pluginLimitSettings'
@@ -251,7 +269,7 @@ import { PluginAgentToolsHost, isBackendAgentToolPackage, type AgentToolPackage 
 import { canonicalExistingDirectory } from './plugins/workspacePathPolicy'
 import { pluginDeveloperModeEnabled } from './plugins/pluginDeveloperMode'
 import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin, isNavideFirstPartyPackage } from './plugins/pluginFirstPartyBackends'
-import { isPluginWebGuest } from './plugins/pluginWebViews'
+import { isPluginWebGuest, PANE_PANEL_HOST, type WebGuestView, type WebHostSurface } from './plugins/pluginWebViews'
 import { guardPlanFrameNavigation } from './planFrameNavigation'
 import {
   declaredAgentInstructions,
@@ -1377,6 +1395,13 @@ async function preflightCandidateBackend(
 }
 
 const pluginCapabilityGrants = new PluginCapabilityGrantStore(pluginsRoot())
+// aiCli.openAgents: which panes each package opened, beside its grant. A
+// removed package's panes stay open, and the user is told on the desktop.
+frontendPluginManager.setAiCliOpenedPanes(new AiCliOpenedPanes(pluginsRoot()), ({ pluginName, count }) => {
+  if (!Notification.isSupported()) return
+  const { title, body } = aiCliPanesKeptNotice(pluginName, count, currentUiLocale())
+  new Notification({ title, body }).show()
+})
 const executionPolicySourceStore = new ExecutionPolicySourceStore(app.getPath('userData'))
 const pluginFactoryOptOuts = new PluginFactoryOptOutStore(pluginsRoot())
 // Installed before the first load: a package the user disabled is still
@@ -1386,6 +1411,8 @@ frontendPluginManager.setDisabledPluginResolver((pluginId) => pluginDisabledSwit
 // Every backend start learns the disabled built-ins from its spawn env, so it
 // refuses Plans work even before this Host session registers.
 setBackendDisabledBuiltinsProvider(() => frontendPluginManager.listDisabledBuiltinPlugins())
+// Guard's upgrade reads which plugins keep their network limit (backend.ts).
+setBackendNetworkStrictProvider(() => new PluginNetworkStrictStore(pluginsRoot()).list())
 // Built-ins can no longer be removed, only disabled. A Git or Mini-IDE removal
 // an earlier version recorded becomes Disabled here, before anything loads: the
 // bundled package comes back, off, with Enable one click away. That removal
@@ -1509,6 +1536,8 @@ const thirdPartyBackends = new ThirdPartyBackendController({
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
+  agentConfirmPort: () => frontendPluginManager.createThirdPartyAgentConfirmPort(),
+  groupChatPort: () => frontendPluginManager.createThirdPartyGroupChatPort(),
   webPort: () => frontendPluginManager.createPackageWebPort(),
   networkPort: () => frontendPluginManager.createThirdPartyNetworkPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),
@@ -2045,6 +2074,80 @@ const refreshWindowsHello = (): void => {
   void windowsHello.refresh().then((changed) => { if (changed) publishAppLockStatus(appLock.status()) })
 }
 app.on('browser-window-created', (_event, win) => appLockOverlay.watch(win))
+// The credential vault: sign-ins the user saved for agents, kept in the
+// system store (Keychain, Credential Manager, Secret Service). Agents get
+// handles; the dialog, the store and the fill stay in this process.
+const credentialPromptOverlay = new CredentialPromptOverlay({
+  preloadPath: join(__dirname, '../preload/credential-prompt-preload.js'),
+  entry: process.env['ELECTRON_RENDERER_URL']
+    ? { url: process.env['ELECTRON_RENDERER_URL'] }
+    : { filePath: join(__dirname, '../renderer/index.html') },
+})
+const webCredentialStore = new WebCredentialStore({
+  filePath: join(app.getPath('userData'), WEB_CREDENTIALS_FILE),
+  secrets: systemSecretItemStore(isLinux()),
+  // Never a store that would keep the secret as plain text.
+  available: () => app.isReady() && !linuxKeyringDowngraded
+    && (!isLinux() || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+})
+function credentialWindow(workspace: string | null | undefined): BrowserWindow | null {
+  const own = workspace ? findMainWindowForWorkspace(workspace) : null
+  return own ?? BrowserWindow.getFocusedWindow() ?? [...mainWindows].find((win) => !win.isDestroyed()) ?? null
+}
+// Only Navide Browser reaches the vault (webBridge.ts WEB_CREDENTIAL_PLUGIN).
+const pluginDisplayName = (pluginId: string): string => (pluginId === 'navide.browser' ? 'Navide Browser' : pluginId)
+/** The person at this computer confirms a use or a removal of a saved sign-in:
+ *  Touch ID, Windows Hello, or a system dialog — never a chat. */
+async function verifyCredentialPresence(strings: CredentialPresenceStrings): Promise<boolean> {
+  try {
+    if (isMac() && systemPreferences.canPromptTouchID()) {
+      await systemPreferences.promptTouchID(strings.reason)
+      return true
+    }
+    const win = credentialWindow(null)
+    if (windowsHello.supported() && windowsHello.isAvailable() && win) {
+      await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
+      return true
+    }
+  } catch {
+    return false
+  }
+  // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
+  // a sensor): the user confirms on this computer, never from a chat.
+  const win = credentialWindow(null)
+  const options = {
+    type: 'question' as const,
+    message: strings.confirmMessage,
+    buttons: [strings.cancel, strings.allow],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+  return response === 1
+}
+const webCredentialService = new WebCredentialService({
+  store: webCredentialStore,
+  views: frontendPluginManager.pluginWebViews(),
+  prompt: (context, origin, canSave) => {
+    const win = credentialWindow(context.caller?.workspace)
+    if (!win) return { done: Promise.resolve(null), close: () => undefined }
+    return credentialPromptOverlay.open({
+      window: win,
+      origin,
+      canSave,
+      dark: currentUiTheme() !== 'light',
+      strings: credentialPromptStrings(currentUiLocale()),
+    })
+  },
+  ask: (request, signal) => frontendPluginManager.askConsentCard(
+    { ...request, plugin: { id: request.plugin.id, name: pluginDisplayName(request.plugin.id) } },
+    signal,
+  ),
+  provePresence: (origin) => verifyCredentialPresence(credentialPresenceStrings(currentUiLocale(), origin)),
+  log: logMain,
+})
+frontendPluginManager.setWebCredentials(webCredentialService)
 const filePickerHostService = new FilePickerHostService({
   preloadPath: join(__dirname, '../preload/file-picker-preload.js'),
   entry: process.env['ELECTRON_RENDERER_URL']
@@ -2957,10 +3060,28 @@ const refreshInstalledPluginTrustAndUpdates = (): void => {
     warn: (message) => console.warn(message),
   }))
 }
+// Settings → Privacy & network can turn this background refresh off. Install
+// and update keep their own live trust check either way (pluginIpc.ts).
+const trustRefreshPath = (): string => join(app.getPath('userData'), 'marketplace-settings.json')
+const trustRefreshSchedule = createTrustRefreshSchedule({
+  refresh: refreshInstalledPluginTrustAndUpdates,
+  enabled: true,
+})
 app.whenReady().then(() => {
-  refreshInstalledPluginTrustAndUpdates()
-  const timer = setInterval(refreshInstalledPluginTrustAndUpdates, 15 * 60 * 1000)
-  timer.unref()
+  trustRefreshSchedule.setEnabled(readTrustRefreshEnabled(trustRefreshPath()))
+  trustRefreshSchedule.start()
+})
+ipcMain.handle('marketplace:get-trust-refresh', () => readTrustRefreshEnabled(trustRefreshPath()))
+const setTrustRefresh = (value: boolean): boolean => {
+  const enabled = writeTrustRefreshEnabled(trustRefreshPath(), value)
+  trustRefreshSchedule.setEnabled(enabled)
+  return enabled
+}
+ipcMain.handle('marketplace:set-trust-refresh', (_e, value: unknown) => setTrustRefresh(value === true))
+// The settings registry's marketplace.trustRefresh, over the Host socket.
+frontendPluginManager.setTrustRefreshHost({
+  get: () => readTrustRefreshEnabled(trustRefreshPath()),
+  set: setTrustRefresh,
 })
 const approvedBackendPluginCatalog = () =>
   writeBackendPluginActivationCatalog(
@@ -3128,9 +3249,10 @@ ipcMain.handle('backend:proveWindow', (event, nonce: unknown) =>
 // the existing Retry UI take over, so an unrecoverable backend is still
 // visible rather than respawning forever.
 function watchBackendCrash(b: BackendHandle): void {
-  watchBackendExit(b.proc, () => backend === b, (message) => {
+  watchBackendExit(b.proc, () => backend === b, (message, code, signal) => {
     errorMain(`[main] ${message}`)
     recordMainFault('backend.crash', message, backendDataDir(process.env))
+    crashEvents.report(backendExitEvent(code, signal))
     backend = null
     const attempt = backendAutoRestart.onCrash()
     if (attempt === null) {
@@ -3145,9 +3267,18 @@ function watchBackendCrash(b: BackendHandle): void {
   })
 }
 
+// Crash report events (only kind, reason, exit code and a fixed code); held
+// in memory while no backend can take them, sent once one registers again.
+const crashEvents = createCrashEventReporter((event) =>
+  frontendPluginManager.trySendHostEvent(CRASH_EVENT_TYPE, { ...event }),
+)
+frontendPluginManager.setHostSessionRegisteredHandler(() => crashEvents.flush())
+app.on('child-process-gone', (_event, details) => crashEvents.report(childProcessGoneEvent(details)))
+
 /** A renderer that died, for the on-disk error ledger the backend owns. */
-function recordRendererGone(line: string): void {
+function recordRendererGone(line: string, details: { reason: string; exitCode: number }): void {
   recordMainFault('renderer.gone', line, backendDataDir(process.env))
+  crashEvents.report(rendererGoneEvent(details))
 }
 
 /** A renderer crash loop main stopped reloading: an error diagnostic for the
@@ -3165,6 +3296,7 @@ process.on('uncaughtExceptionMonitor', (err, origin) => {
   const text = err instanceof Error ? (err.stack ?? err.message) : String(err)
   logMain(`[main] uncaught exception (${origin}): ${text}`)
   recordMainFault('main.uncaught', `${origin}: ${text}`, backendDataDir(process.env))
+  crashEvents.report(MAIN_UNCAUGHT_EVENT)
 })
 
 // Serialize lifecycle ops so a double-click can't spawn two backends or race a
@@ -3417,6 +3549,68 @@ ipcMain.handle('app:total-memory', () => totalmem())
 ipcMain.handle('plugins:web-reclaim-idle', (_event, idleMinutes: unknown) => {
   if (typeof idleMinutes !== 'number' || !Number.isFinite(idleMinutes) || idleMinutes < 1) return 0
   return pluginWebViewRegistry().reclaimIdle(idleMinutes * 60_000)
+})
+
+// The rich view's live thumbnail of a pane's latest browser step (password
+// fields masked). Asked only while that step is on screen.
+ipcMain.handle('plugins:web-pane-shot', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return { dataUrl: '' }
+  return pluginWebViewRegistry().paneShot(paneId).catch(() => ({ dataUrl: '' }))
+})
+// The browser panel's header: the pane's latest view, and its take over / give back.
+ipcMain.handle('plugins:web-pane-view', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return null
+  return pluginWebViewRegistry().paneView(paneId)
+})
+// The browser panel's real page, placed in the panel while the person drives
+// it (the registry refuses it otherwise). The rect is in the page's CSS pixels.
+const panePanelSurfaces = new Map<number, WebHostSurface>()
+function panePanelSurface(win: BrowserWindow): WebHostSurface {
+  const known = panePanelSurfaces.get(win.id)
+  if (known) return known
+  const key = `${PANE_PANEL_HOST}${win.id}`
+  const surface: WebHostSurface = {
+    key,
+    addChildView: (view: WebGuestView) => win.contentView.addChildView(view as unknown as WebContentsView),
+    removeChildView: (view: WebGuestView) => {
+      if (!win.isDestroyed()) win.contentView.removeChildView(view as unknown as WebContentsView)
+    },
+    bounds: () => {
+      if (win.isDestroyed()) return null
+      const [width, height] = win.getContentSize()
+      return { x: 0, y: 0, width, height }
+    },
+    visible: () => !win.isDestroyed() && win.isVisible(),
+  }
+  panePanelSurfaces.set(win.id, surface)
+  win.once('closed', () => {
+    panePanelSurfaces.delete(win.id)
+    pluginWebViewRegistry().hostClosed(key)
+  })
+  return surface
+}
+ipcMain.handle('plugins:web-pane-embed', (event, paneId: unknown, rect: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || typeof paneId !== 'string' || !paneId) return false
+  let place: { x: number; y: number; width: number; height: number } | null = null
+  if (rect !== null) {
+    const r = rect as Record<string, unknown> | undefined
+    const nums = ['x', 'y', 'width', 'height'].map((k) => r?.[k])
+    if (!nums.every((n) => typeof n === 'number' && Number.isFinite(n))) return false
+    const zoom = event.sender.getZoomFactor()
+    const [x, y, width, height] = (nums as number[]).map((n) => n * zoom)
+    place = { x, y, width, height }
+  }
+  return pluginWebViewRegistry().paneEmbed(paneId, place, panePanelSurface(win))
+})
+ipcMain.handle('plugins:web-pane-control', (_event, paneId: unknown, take: unknown) => {
+  if (typeof paneId !== 'string' || !paneId || typeof take !== 'boolean') return false
+  try {
+    pluginWebViewRegistry().paneControl(paneId, take)
+    return true
+  } catch {
+    return false
+  }
 })
 
 /**
@@ -6146,6 +6340,8 @@ ipcMain.handle('shell:revealPath', async (event, target: string) => {
 const TRUST_CONFIRM_ACTIONS = new Set([
   'p2p.policy.set',
   'p2p.trust.device.unpair',
+  // Removes another computer from the account (with the account password).
+  'p2p.account.device.remove',
   'p2p.trust.device.defer',
   'p2p.trust.block',
   'p2p.trust.unblock',
@@ -6209,7 +6405,7 @@ ipcMain.handle('legal:open', async (_event, route: unknown) => {
   }
 })
 
-// "Manage on teams.navide.dev": the same handoff as navide://org/login. The
+// The organisation site's Manage button: the same handoff as navide://org/login. The
 // renderer names nothing; the address and the secrets stay in main.
 ipcMain.handle('org:open-site', async (event) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
@@ -6661,7 +6857,7 @@ app.on('open-file', (event, p) => {
 // created for it once startup has opened (or skipped) its own.
 let startupWindowsSettled = false
 // Signing in to the organisation site from the app (navide://org/login and
-// "Manage on teams.navide.dev"). The address can be overridden while the site is
+// its Manage button in Settings). The address can be overridden while the site is
 // not live yet; see orgHandoff.ts.
 const orgHandoff = createOrgHandoff({
   assertion: (challenge) => frontendPluginManager.requestCloudOrgAssertion(challenge),
@@ -6817,6 +7013,28 @@ app.whenReady().then(async () => {
     openExternal: (url) => shell.openExternal(url),
     isTrusted: (event) => isAppWindowSender(event),
     isMac,
+  })
+  // Settings → Saved sign-ins (see webCredentialSettingsIpc.ts).
+  registerWebCredentialSettingsIpc(ipcMain, {
+    store: webCredentialStore,
+    isAppWindow: (event) => isAppWindowSender(event),
+    provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
+    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
+    proveAdd: () => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale())),
+    proveEdit: (origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin)),
+    prompt: (event, request) => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? credentialWindow(null)
+      if (!win) return { done: Promise.resolve(null), close: () => undefined }
+      return credentialPromptOverlay.open({
+        window: win,
+        origin: request.mode === 'edit' ? request.origin : '',
+        canSave: true,
+        dark: currentUiTheme() !== 'light',
+        strings: credentialPromptStrings(currentUiLocale()),
+        ...request,
+      })
+    },
+    log: logMain,
   })
   // Settings → App Lock, plus the lock screens themselves (see app-lock-ipc.ts).
   registerAppLockIpc(ipcMain, {
@@ -7033,6 +7251,15 @@ app.whenReady().then(async () => {
   onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
   // Lock now from a paired phone: lock only, never unlock.
   frontendPluginManager.setAppLockHost({ lock: () => appLock.lock(), isLocked: () => appLock.isLocked(), status: () => appLock.status() })
+  // A paired phone's read-only rows: browser control by agents, plugin permission counts.
+  frontendPluginManager.setSettingsStateHost({
+    firstPartyAgentTools: () => nativeBackendStore.agentToolSwitches().firstParty !== false,
+    nativeBackendsEnabled: () => nativeBackendStore.isEnabled(),
+    browserInstalled: () => frontendPluginManager.getDescriptor(BROWSER_PLUGIN_ID) !== undefined,
+    browserDisabled: () => frontendPluginManager.isBuiltinPluginDisabled(BROWSER_PLUGIN_ID),
+    installedPackages: () => frontendPluginManager.listInstalledPackages(),
+    grant: (pluginId, packageVersion) => pluginCapabilityGrants.get(pluginId, packageVersion),
+  })
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
   registerVersionSwitchIpc({

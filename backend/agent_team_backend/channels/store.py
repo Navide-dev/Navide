@@ -197,6 +197,25 @@ def _v12(cur: sqlite3.Cursor) -> None:
     )
 
 
+def _v13(cur: sqlite3.Cursor) -> None:
+    # A binding may target a group chat (0.2.58) instead of a pane: '' keeps the pane, as
+    # before. Such a row's pane_id is GROUP_CHAT_PANE_PREFIX + the chat's id, never a real
+    # pane, so it stays out of bindings() and every pane path that reads it.
+    cur.execute("ALTER TABLE channel_bindings ADD COLUMN group_chat_id TEXT NOT NULL DEFAULT ''")
+
+
+def _v14(cur: sqlite3.Cursor) -> None:
+    # Telegram updates already handled, so one handled but not yet past the stored offset
+    # (a crash in between) is not handed to its pane again after a restart. Kept for
+    # SEEN_UPDATE_TTL_S, as long as Telegram itself keeps an unconfirmed update.
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS channel_seen_updates ("
+        " platform TEXT NOT NULL, account TEXT NOT NULL, bot_id TEXT NOT NULL, update_id INTEGER NOT NULL,"
+        " seen_at REAL NOT NULL, PRIMARY KEY (platform, account, bot_id, update_id))"
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS channel_seen_updates_seen_at ON channel_seen_updates (seen_at)")
+
+
 def _drop_outbound_at(cur: sqlite3.Cursor, loc: Location) -> None:
     """Forget the messages kept for ``loc`` (channels.outbound): it was unbound or paused."""
     cur.execute("DELETE FROM channel_outbound WHERE platform = ? AND account = ? AND chat_id = ? AND thread_id = ?",
@@ -204,12 +223,25 @@ def _drop_outbound_at(cur: sqlite3.Cursor, loc: Location) -> None:
 
 
 DEFAULT_ACCOUNT = "default"
+SEEN_UPDATE_TTL_S = 24 * 3600
 
 # "replies": only answers to turns the chat started (the pre-mirror behaviour).
 VERBOSITIES = ("replies", "minimal", "standard", "full")
 # A bind that names no level mirrors nothing the chat did not ask for; the user
 # picks a louder level explicitly when binding or later from the pane's chip.
 DEFAULT_VERBOSITY = "replies"
+# A group chat's chat sees its members' discussion unless the user picks another level.
+GROUP_CHAT_DEFAULT_VERBOSITY = "standard"
+# The pane_id column of a group chat binding: never a real pane id.
+GROUP_CHAT_PANE_PREFIX = "groupchat:"
+
+
+class LocationTaken(Exception):
+    """A bind refused because another binding holds the location (``holder``)."""
+
+    def __init__(self, holder: "Binding") -> None:
+        super().__init__(f"location held by {holder.pane_id}")
+        self.holder = holder
 
 
 @dataclass
@@ -246,6 +278,7 @@ class Binding:
     closed_at: int = 0  # when its pane was closed (0 = active)
     commander_id: str = ""  # the commander this chat drives ("" = its pane, as before)
     paused: bool = False  # its commander is archived: kept, routed nowhere
+    group_chat_id: str = ""  # the group chat this chat follows ("" = a pane or commander)
 
     @property
     def dormant(self) -> bool:
@@ -261,6 +294,8 @@ class Binding:
                "state": self.state, "closed_at": self.closed_at}
         if self.commander_id:
             out["commander_id"] = self.commander_id
+        if self.group_chat_id:
+            out["group_chat_id"] = self.group_chat_id
         return out
 
 
@@ -279,6 +314,8 @@ class ChannelStore:
         db.migrate(COMPONENT, 10, _v10)
         db.migrate(COMPONENT, 11, _v11)
         db.migrate(COMPONENT, 12, _v12)
+        db.migrate(COMPONENT, 13, _v13)
+        db.migrate(COMPONENT, 14, _v14)
 
     # --- channel_outbound (channels.outbound) ------------------------------------------
 
@@ -539,18 +576,71 @@ class ChannelStore:
         return Binding(r["pane_id"], r["platform"], r["account"], r["chat_id"], r["thread_id"],
                        r["title"], int(r["created_at"]), r["verbosity"], r["parent_pane_id"], bool(r["auto"]),
                        r["workspace_path"], r["session_id"], r["state"], r["agent"], int(r["closed_at"]),
-                       r["commander_id"], bool(r["paused"]))
+                       r["commander_id"], bool(r["paused"]), r["group_chat_id"])
 
     def bindings(self) -> list[Binding]:
         """Every binding a message or a pane's activity may follow; a paused one (its
         commander archived) is left out until it is resumed."""
         return [self._binding(r) for r in self._rows("SELECT * FROM channel_bindings WHERE paused = 0"
+                                                      " AND group_chat_id = '' ORDER BY created_at")]
+
+    def group_chat_bindings(self) -> list[Binding]:
+        """The bindings that follow a group chat (left out of bindings())."""
+        return [self._binding(r) for r in self._rows("SELECT * FROM channel_bindings WHERE group_chat_id != ''"
                                                       " ORDER BY created_at")]
+
+    def holder_at(self, loc: Location) -> Binding | None:
+        """Whatever binding holds ``loc``, a group chat's or a paused one included."""
+        rows = self._rows("SELECT * FROM channel_bindings WHERE platform = ? AND account = ? AND chat_id = ?"
+                          " AND thread_id = ?", (loc.platform, loc.account, loc.chat_id, loc.thread_id))
+        return self._binding(rows[0]) if rows else None
+
+    def bind_group_chat(self, group_chat_id: str, loc: Location, *,
+                        verbosity: str = GROUP_CHAT_DEFAULT_VERBOSITY) -> tuple[Binding, Binding | None]:
+        """One group chat <-> one location: binding it again moves it. (binding, the
+        location it moved from or None). Raises LocationTaken, checked in the same
+        transaction as the write, when a pane or another group chat holds ``loc``."""
+        pane_id = GROUP_CHAT_PANE_PREFIX + group_chat_id
+        now = int(time.time())
+        with self._db.transaction() as cur:
+            holder = cur.execute("SELECT * FROM channel_bindings WHERE platform = ? AND account = ?"
+                                 " AND chat_id = ? AND thread_id = ? AND pane_id != ?",
+                                 (loc.platform, loc.account, loc.chat_id, loc.thread_id, pane_id)).fetchone()
+            if holder is not None:
+                raise LocationTaken(self._binding(holder))
+            moved = cur.execute("SELECT * FROM channel_bindings WHERE pane_id = ?", (pane_id,)).fetchone()
+            cur.execute("DELETE FROM channel_bindings WHERE pane_id = ?", (pane_id,))
+            if moved is not None and self._binding(moved).location().key() != loc.key():
+                _drop_outbound_at(cur, self._binding(moved).location())
+            cur.execute("INSERT INTO channel_bindings (pane_id, platform, account, chat_id, thread_id, title,"
+                        " created_at, verbosity, group_chat_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (pane_id, loc.platform, loc.account, loc.chat_id, loc.thread_id, loc.title, now,
+                         verbosity, group_chat_id))
+        left = self._binding(moved) if moved is not None else None
+        if left is not None and left.location().key() == loc.key():
+            left = None
+        if left is not None:
+            _log_change("removed", left.location(), pane_id, "")
+        _log_change("bound", loc, "", pane_id)
+        return Binding(pane_id, loc.platform, loc.account, loc.chat_id, loc.thread_id, loc.title, now,
+                       verbosity, group_chat_id=group_chat_id), left
+
+    def unbind_group_chat(self, group_chat_id: str) -> Binding | None:
+        return self.unbind(GROUP_CHAT_PANE_PREFIX + group_chat_id)
+
+    def set_group_chat_verbosity(self, group_chat_id: str, verbosity: str) -> Binding | None:
+        return self.set_verbosity(GROUP_CHAT_PANE_PREFIX + group_chat_id, verbosity)
 
     def bind(self, pane_id: str, loc: Location, *, verbosity: str = DEFAULT_VERBOSITY,
              parent_pane_id: str = "", auto: bool = False) -> Binding:
         now = int(time.time())
         with self._db.transaction() as cur:
+            # A group chat's location is never taken by a pane: checked with the write.
+            group = cur.execute("SELECT * FROM channel_bindings WHERE platform = ? AND account = ?"
+                                " AND chat_id = ? AND thread_id = ? AND group_chat_id != ''",
+                                (loc.platform, loc.account, loc.chat_id, loc.thread_id)).fetchone()
+            if group is not None:
+                raise LocationTaken(self._binding(group))
             # One pane <-> one location: rebinding either side replaces the old row.
             replaced = cur.execute("SELECT pane_id FROM channel_bindings WHERE platform = ? AND account = ?"
                                    " AND chat_id = ? AND thread_id = ?",
@@ -696,6 +786,18 @@ class ChannelStore:
         self._exec("INSERT INTO channel_offsets VALUES (?, ?, ?, ?) ON CONFLICT(platform, account)"
                    " DO UPDATE SET bot_id = excluded.bot_id, offset = excluded.offset",
                    (platform, account, bot_id, int(offset)))
+
+    def update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> bool:
+        return bool(self._rows("SELECT 1 FROM channel_seen_updates WHERE platform = ? AND account = ?"
+                               " AND bot_id = ? AND update_id = ?", (platform, account, bot_id, int(update_id))))
+
+    def mark_update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> None:
+        """Record a handled update; rows older than SEEN_UPDATE_TTL_S go in the same write."""
+        now = time.time()
+        with self._db.transaction() as cur:
+            cur.execute("DELETE FROM channel_seen_updates WHERE seen_at < ?", (now - SEEN_UPDATE_TTL_S,))
+            cur.execute("INSERT OR IGNORE INTO channel_seen_updates VALUES (?, ?, ?, ?, ?)",
+                        (platform, account, bot_id, int(update_id), now))
 
     # --- inbound messages not yet settled (survive a restart) -------------------------
 

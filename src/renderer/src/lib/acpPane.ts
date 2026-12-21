@@ -39,7 +39,7 @@ export function acpMessagingHoldKey(status: DisplayStatus | undefined): string |
   return 'not-ready'
 }
 
-export type TranscriptRole = 'user' | 'agent' | 'thought' | 'tool' | 'notice' | 'plan' | 'mode'
+export type TranscriptRole = 'user' | 'agent' | 'thought' | 'tool' | 'notice' | 'plan' | 'mode' | 'picked'
 
 export type PlanStepStatus = 'pending' | 'in_progress' | 'completed'
 

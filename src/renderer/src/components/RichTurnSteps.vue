@@ -7,15 +7,21 @@
 // latest STEPS_WINDOW items first, and folded bodies are not rendered at all.
 // Once the turn has ended its steps fold into one line that counts them, a
 // failed call left out in the open; a click shows the list again.
+// A shell command still running shows the latest lines it printed, read off
+// the pane's screen (nothing when they cannot be told apart from the rest).
 // Mid-turn words go back to the parent through the #text slot, so they share
 // the reply's styles, link handling and copy buttons.
-import { computed, inject, reactive, ref, watchEffect } from 'vue'
+import { computed, inject, onBeforeUnmount, reactive, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
-import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
+import { renderMarkdown, type RenderedMarkdown, type RichStep, type RichTurn } from '../lib/richTurns'
 import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, stepsSummary, toolSummary } from '../lib/richSteps'
+import RichScreenCard from './RichScreenCard.vue'
 import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { callCommand, runningOutputLines } from '../lib/richLiveScreen'
+import { usePreview } from '../preview/usePreview'
 
 const props = defineProps<{
   steps: readonly RichStep[]
@@ -26,6 +32,8 @@ const props = defineProps<{
   /** A quit cut the turn off: folded, its last call with no output stays in
    *  view, where it stopped. */
   cutOff?: boolean
+  /** The turn the steps belong to, for reading a cut output whole. */
+  turn?: RichTurn
 }>()
 defineSlots<{ text(props: { out: RenderedMarkdown; at: number }): unknown }>()
 const { t } = useI18n()
@@ -75,14 +83,216 @@ const shown = computed(() => {
 // on this machine through the backend; the label alone otherwise, as before.
 const store = inject(richTurnsKey, null)
 const thumbs = reactive(new Map<string, string>())
+/** The screenshot a step shows: what its tool returned, else the file its
+ *  call wrote (a browser step's); "" for none. */
+function stepImage(item: (typeof shown.value)[number]): string {
+  return item.kind === 'tool' ? item.result?.image || item.call?.image || '' : ''
+}
 watchEffect(() => {
   for (const item of shown.value) {
-    const path = item.kind === 'image' ? item.path : undefined
+    const path = item.kind === 'image' ? item.path : stepImage(item) || undefined
     if (!path || !store || thumbs.has(path)) continue
     thumbs.set(path, '')
     void store.imageUrl(path).then((url) => thumbs.set(path, url))
   }
 })
+
+// A step's screenshot opens in the preview panel, with the turn's others to page through.
+const preview = usePreview()
+function shotList() {
+  const shots = shown.value.filter((item) => shotSrc(item))
+  const items = shots.map((item) => {
+    const call = item.kind === 'tool' ? item.call : undefined
+    const what = call ? firstLine(toolSummary(call.input)) : ''
+    return { src: shotSrc(item), caption: [call?.name, what].filter(Boolean).join(' · ') }
+  })
+  return { shots, items }
+}
+/** A step that drives a browser: a browser tool, or a command naming one. */
+function isBrowserStep(item: (typeof shown.value)[number]): boolean {
+  if (item.kind !== 'tool' || !item.call) return false
+  return /browser/i.test(item.call.name) || /browser/i.test(inputText(item.call.input))
+}
+// The browser panel this turn opened, kept in step with the turn.
+let opened: object | null = null
+function openShot(key: string): void {
+  const { shots, items } = shotList()
+  const index = shots.findIndex((item) => item.key === key)
+  if (index < 0) return
+  if (bridge && isBrowserStep(shots[index])) {
+    const stop = bridge.stop ? () => bridge.stop() : undefined
+    preview.show({ kind: 'browser', source: 'user', paneId: bridge.paneId, items, index, live: !!props.live, stop })
+    opened = preview.current.value
+    return
+  }
+  preview.show({ kind: 'image', source: 'user', title: t('pane.rich.steps.shots-title'), items, index })
+}
+// The turn's last browser step with a picture shows as a card with a large
+// thumbnail and a button to open the browser panel; earlier ones keep the
+// small thumbnail in their header.
+const cardKey = computed(() => {
+  for (let i = shown.value.length - 1; i >= 0; i--) {
+    const item = shown.value[i]
+    if (isBrowserStep(item) && shotSrc(item)) return item.key
+  }
+  return ''
+})
+
+// The latest browser step with no screenshot of its own shows what the
+// pane's browser shows now (password fields masked), captured every few
+// seconds only while that step is on screen and the window is in front.
+const LIVE_SHOT_MS = 2000
+const liveShot = ref({ key: '', src: '' })
+const liveShotKey = computed(() => {
+  if (!props.live) return ''
+  const last = items.value[items.value.length - 1]
+  if (last?.kind !== 'tool' || !last.call || stepImage(last) || !/browser/i.test(last.call.name)) return ''
+  return last.key
+})
+const liveShotEl = ref<HTMLElement | null>(null)
+let liveSeen = false
+let windowShown = true
+let liveTimer = 0
+let liveObserver: IntersectionObserver | null = null
+const offWindow = window.agentTeam?.onWindowVisibility?.((visible: boolean) => { windowShown = visible; liveShotTick() })
+async function captureLive(): Promise<void> {
+  const capture = window.agentTeam?.paneBrowserShot
+  if (!capture || !bridge || !liveShotKey.value || !liveSeen || !windowShown || bridge.onScreen?.() === false) return
+  const key = liveShotKey.value
+  const dataUrl = (await capture(bridge.paneId).catch(() => null))?.dataUrl
+  if (dataUrl && key === liveShotKey.value) liveShot.value = { key, src: dataUrl }
+}
+let capturing = false
+let disposed = false
+function liveShotTick(): void {
+  clearTimeout(liveTimer)
+  liveTimer = 0
+  if (capturing) return
+  capturing = true
+  void captureLive().finally(() => {
+    capturing = false
+    if (!disposed && liveShotKey.value && liveSeen && windowShown) liveTimer = window.setTimeout(liveShotTick, LIVE_SHOT_MS)
+  })
+}
+watch(liveShotEl, (el) => {
+  liveObserver?.disconnect()
+  liveObserver = null
+  liveSeen = false
+  if (!el || typeof IntersectionObserver === 'undefined') return
+  liveObserver = new IntersectionObserver((entries) => {
+    liveSeen = entries.some((entry) => entry.isIntersecting)
+    liveShotTick()
+  })
+  liveObserver.observe(el)
+})
+watch(liveShotKey, () => liveShotTick())
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(liveTimer)
+  liveObserver?.disconnect()
+  offWindow?.()
+})
+/** A step's thumbnail: its own screenshot, else the live one. */
+function shotSrc(item: (typeof shown.value)[number]): string {
+  return thumbs.get(stepImage(item)) || (item.key === liveShot.value.key ? liveShot.value.src : '')
+}
+function liveShotRef(key: string) {
+  return (el: unknown) => {
+    if (key === liveShotKey.value) liveShotEl.value = (el as HTMLElement | null) ?? null
+  }
+}
+
+watch([() => props.live, () => shotList().items], ([live, items]) => {
+  const now = preview.current.value
+  if (!opened || now !== opened || now?.kind !== 'browser') return
+  now.live = !!live
+  now.items = items
+})
+
+// The running shell call's latest output, from the screen, while the turn runs.
+const RUNNING_LINES = 5
+const bridge = inject(paneInputKey, null)
+const running = computed(() => {
+  if (!props.live || !bridge) return null
+  const last = items.value[items.value.length - 1]
+  if (last?.kind !== 'tool' || !last.call || last.result) return null
+  const command = callCommand(last.call.input)
+  return command ? { key: last.key, command } : null
+})
+const runningLines = ref<string[]>([])
+let frame = 0
+let unsubscribe: (() => void) | null = null
+function readRunning(): void {
+  const now = running.value
+  if (!now || !bridge) {
+    runningLines.value = []
+    return
+  }
+  const screen = bridge.readVisibleLines?.().join('\n') ?? bridge.readVisibleScreen()
+  runningLines.value = runningOutputLines(screen, now.command, RUNNING_LINES)
+}
+function scheduleRunning(): void {
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; readRunning() })
+}
+watch(
+  () => running.value?.key ?? '',
+  (key) => {
+    unsubscribe?.()
+    unsubscribe = key && bridge ? bridge.onScreenChange(scheduleRunning) : null
+    readRunning()
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => {
+  unsubscribe?.()
+  if (frame) cancelAnimationFrame(frame)
+})
+
+// The running step the person took over: its keys go straight to the CLI.
+const takenOver = ref('')
+watch(() => running.value?.key ?? '', (key) => {
+  if (takenOver.value !== key) takenOver.value = ''
+})
+function toggleTakeOver(key: string): void {
+  takenOver.value = takenOver.value === key ? '' : key
+}
+/** A click in the running output takes the command over, unless it selected text. */
+function takeOverByClick(key: string): void {
+  const sel = window.getSelection()
+  if (sel && !sel.isCollapsed && sel.toString() !== '') return
+  takenOver.value = key
+}
+
+// A cut output read whole on request ("show full output"), shown in pieces
+// the browser lays out only when scrolled into view, with no link scan: an
+// output of megabytes never stalls the view.
+const FULL_PIECE_CHARS = 50_000
+function wholeOutput(id: string | undefined) {
+  return props.turn && id && store ? store.fullOutputFor(props.turn.id, id) : null
+}
+function canLoadOutput(id: string | undefined): boolean {
+  const turn = props.turn
+  return !!(turn && id && store && bridge && (turn.seq !== undefined || (turn.startedAt && turn.prompt)))
+}
+function loadOutput(id: string | undefined): void {
+  if (props.turn && id && store && bridge) void store.loadOutput(bridge.paneId, props.turn, id)
+}
+/** The text in pieces of about FULL_PIECE_CHARS, each cut after a line end
+ *  (a line longer than that is cut where it must be). */
+function pieces(text: string): string[] {
+  const out: string[] = []
+  let i = 0
+  while (i < text.length) {
+    let end = Math.min(text.length, i + FULL_PIECE_CHARS)
+    if (end < text.length) {
+      const nl = text.lastIndexOf('\n', end - 1)
+      if (nl >= i) end = nl + 1
+    }
+    out.push(end < text.length || text.endsWith('\n') ? text.slice(i, end).replace(/\n$/, '') : text.slice(i, end))
+    i = end
+  }
+  return out
+}
 
 // What the user opened, by item key: a call's input, a result, its full text.
 const openInput = reactive(new Set<string>())
@@ -134,6 +344,30 @@ function toggle(set: Set<string>, key: string): void {
         <slot name="text" :out="markdown(item.step.text)" :at="item.at" />
         <p v-if="item.step.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
       </div>
+      <!-- What the agent was thinking: one line, the whole on a click. -->
+      <div v-else-if="item.kind === 'thinking'" class="rich-step rich-thinking" data-testid="rich-step-thinking">
+        <span v-if="item.step.redacted" class="rich-thinking-head is-redacted">
+          <span class="rich-thinking-label">{{ t('pane.rich.steps.thinking') }}</span>
+          <span v-truncate class="rich-tool-summary">{{ t('pane.rich.steps.thinking-redacted') }}</span>
+        </span>
+        <template v-else>
+          <button
+            type="button"
+            class="rich-thinking-head"
+            data-testid="rich-step-thinking-toggle"
+            :aria-expanded="openInput.has(item.key)"
+            @click="toggle(openInput, item.key)"
+          >
+            <span class="rich-tool-caret" :class="{ open: openInput.has(item.key) }" aria-hidden="true">›</span>
+            <span class="rich-thinking-label">{{ t('pane.rich.steps.thinking') }}</span>
+            <span v-if="!openInput.has(item.key)" v-truncate class="rich-tool-summary">{{ firstLine(item.step.text).replace(/\*\*/g, '') }}</span>
+          </button>
+          <div v-if="openInput.has(item.key)" class="rich-thinking-body">
+            <slot name="text" :out="markdown(item.step.text)" :at="item.at" />
+            <p v-if="item.step.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
+          </div>
+        </template>
+      </div>
       <div v-else-if="item.kind === 'image'" class="rich-step rich-step-image" data-testid="rich-step-image">
         <img
           v-if="item.path && thumbs.get(item.path)"
@@ -152,6 +386,7 @@ function toggle(set: Set<string>, key: string): void {
         class="rich-step rich-tool"
         :class="{ 'is-error': item.result?.is_error, 'is-running': live && item.call && !item.result }"
         data-testid="rich-tool"
+        :ref="liveShotRef(item.key)"
         :data-tool="toolIcon(item.call?.name)"
         :data-step-call="item.callAt"
         :data-step-result="item.resultAt"
@@ -169,7 +404,54 @@ function toggle(set: Set<string>, key: string): void {
           <span class="rich-tool-name">{{ item.call.name || t('pane.rich.steps.tool') }}</span>
           <span v-truncate class="rich-tool-summary"><RichLinkText :text="toolSummary(item.call.input)" /></span>
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
+          <span v-if="running?.key === item.key" class="rich-tool-take-room" aria-hidden="true"></span>
+          <img
+            v-if="shotSrc(item) && cardKey !== item.key"
+            class="rich-tool-thumb"
+            :src="shotSrc(item)"
+            alt=""
+            data-testid="rich-tool-thumb"
+            data-copy-skip
+            :title="t('pane.rich.steps.shot-open')"
+            @click.stop="openShot(item.key)"
+          />
         </button>
+        <div v-if="cardKey === item.key" class="rich-browser-card" data-testid="rich-browser-card" data-copy-skip>
+          <div class="rich-browser-card-head">
+            <span class="rich-browser-card-icon" aria-hidden="true">◎</span>
+            <span class="rich-browser-card-text">
+              <b>{{ t('pane.rich.steps.browser-card') }}</b>
+              <span v-truncate>{{ live ? t('pane.rich.steps.browser-working') : t('pane.rich.steps.browser-done') }} · {{ firstLine(toolSummary(item.call?.input ?? '')) }}</span>
+            </span>
+          </div>
+          <img class="rich-browser-card-shot" :src="shotSrc(item)" alt="" @click="openShot(item.key)" />
+          <button type="button" class="rich-browser-card-open" data-testid="rich-browser-card-open" @click="openShot(item.key)">{{ t('pane.rich.steps.browser-open') }}</button>
+        </div>
+        <button
+          v-if="running?.key === item.key"
+          type="button"
+          class="rich-tool-take"
+          :class="{ on: takenOver === item.key }"
+          data-testid="rich-tool-take"
+          data-copy-skip
+          :title="takenOver === item.key ? undefined : t('pane.rich.steps.take-over-title')"
+          @mousedown.prevent
+          @click="toggleTakeOver(item.key)"
+        >{{ takenOver === item.key ? t('pane.rich.steps.give-back') : t('pane.rich.steps.take-over') }}</button>
+        <RichScreenCard
+          v-if="running?.key === item.key && takenOver === item.key"
+          :command="running.command"
+          data-copy-skip
+          @release="takenOver = ''"
+        />
+        <div
+          v-else-if="live && !item.result && running?.key === item.key && runningLines.length"
+          class="rich-tool-live"
+          data-testid="rich-tool-live"
+          data-copy-skip
+          :title="t('pane.rich.steps.take-over-title')"
+          @click="takeOverByClick(item.key)"
+        ><div v-for="(line, n) in runningLines" :key="n"><RichLinkText :text="line" /></div></div>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
           <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
           <pre class="rich-tool-pre" data-step-raw="input"><RichLinkText :text="inputText(item.call.input)" /></pre>
@@ -196,7 +478,11 @@ function toggle(set: Set<string>, key: string): void {
             <span class="rich-tool-label">{{ item.result.is_error ? t('pane.rich.steps.error') : t('pane.rich.steps.output') }}</span>
             <span v-truncate class="rich-tool-summary">{{ firstLine(item.result.output) || t('pane.rich.steps.no-output') }}</span>
           </button>
-          <div v-if="openOutput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-output">
+          <div v-if="openOutput.has(item.key) && wholeOutput(item.result.id)?.status === 'ready'" class="rich-tool-body" data-testid="rich-tool-output">
+            <pre class="rich-tool-pre is-full" data-step-raw="output" data-full data-testid="rich-tool-output-full"><span
+              v-for="(piece, n) in pieces(wholeOutput(item.result.id)!.text)" :key="n" class="rich-tool-piece">{{ piece }}</span></pre>
+          </div>
+          <div v-else-if="openOutput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-output">
             <pre class="rich-tool-pre" data-step-raw="output"><RichLinkText :text="fullOutput.has(item.key) ? item.result.output : clipOutput(item.result.output).text" /></pre>
             <button
               v-if="clipOutput(item.result.output).clipped"
@@ -205,11 +491,17 @@ function toggle(set: Set<string>, key: string): void {
               data-testid="rich-tool-output-all"
               @click="toggle(fullOutput, item.key)"
             >{{ fullOutput.has(item.key) ? t('pane.rich.steps.show-less') : t('pane.rich.steps.show-all') }}</button>
-            <p
-              v-if="item.result.truncated && (fullOutput.has(item.key) || !clipOutput(item.result.output).clipped)"
-              class="rich-step-cut"
-              data-copy-skip
-            >{{ t('pane.rich.steps.cut') }}</p>
+            <template v-if="item.result.truncated && (fullOutput.has(item.key) || !clipOutput(item.result.output).clipped)">
+              <p v-if="wholeOutput(item.result.id)?.status === 'loading'" class="rich-step-cut" role="status" data-copy-skip>{{ t('pane.rich.steps.full-output-loading') }}</p>
+              <button
+                v-else-if="canLoadOutput(item.result.id)"
+                type="button"
+                class="rich-steps-more"
+                data-testid="rich-tool-output-whole"
+                @click="loadOutput(item.result.id)"
+              >{{ wholeOutput(item.result.id)?.status === 'error' ? t('pane.rich.steps.full-output-failed') : t('pane.rich.steps.full-output') }}</button>
+              <p v-else class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
+            </template>
           </div>
         </template>
       </div>
@@ -345,7 +637,7 @@ function toggle(set: Set<string>, key: string): void {
   background: none;
   color: var(--text-primary);
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--pane-chat-scale, 1));
   line-height: 1.5;
   text-align: left;
   cursor: pointer;
@@ -373,7 +665,7 @@ function toggle(set: Set<string>, key: string): void {
 @media (prefers-reduced-motion: reduce) { .rich-tool-caret { transition: none; } }
 .rich-tool-name {
   flex: none;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -401,7 +693,7 @@ function toggle(set: Set<string>, key: string): void {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
   color: var(--text-secondary);
 }
 .rich-tool-label {
@@ -414,6 +706,99 @@ function toggle(set: Set<string>, key: string): void {
 }
 .rich-tool.is-error .rich-tool-result-head .rich-tool-label,
 .rich-tool.is-error .rich-tool-result-head .rich-tool-summary { color: var(--danger-fg); }
+.rich-tool-live {
+  cursor: text;
+  margin: 2px 0 4px 22px;
+  padding: 6px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-fg) 40%, var(--border-muted));
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+/* A step's screenshot, 96×60 at the right end of its header; a click opens it
+   in the preview panel. */
+.rich-tool-thumb {
+  flex: none;
+  align-self: center;
+  width: 96px;
+  height: 60px;
+  object-fit: cover;
+  object-position: top left;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  cursor: zoom-in;
+}
+.rich-tool-thumb:hover { border-color: var(--accent-fg); }
+.rich-browser-card {
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100% - 24px);
+  margin: 2px 12px 10px;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-subtle);
+}
+.rich-browser-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.rich-browser-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-fg) 12%, transparent);
+  color: var(--accent-fg);
+}
+.rich-browser-card-text { display: flex; flex-direction: column; min-width: 0; }
+.rich-browser-card-text b { font-size: var(--font-sm, 13px); color: var(--text-bright); }
+.rich-browser-card-text span { font-size: var(--font-xs); color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rich-browser-card-shot {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top left;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+  background: var(--bg-base);
+  cursor: zoom-in;
+}
+.rich-browser-card-open {
+  width: 100%;
+  height: 32px;
+  margin-top: 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.rich-browser-card-open:hover { border-color: var(--accent-fg); }
+/* Take over / give back, at the right end of the running step's header. */
+.rich-tool-take-room { flex: none; width: 44px; }
+.rich-tool-take {
+  position: absolute;
+  top: 5px;
+  right: 10px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-fg);
+  border-radius: 999px;
+  background: var(--bg-base);
+  color: var(--accent-fg);
+  font: inherit;
+  font-size: var(--font-2xs);
+  line-height: 1.7;
+  cursor: pointer;
+}
+.rich-tool-take:hover { background: color-mix(in srgb, var(--accent-fg) 10%, var(--bg-base)); }
+.rich-tool-take.on { background: var(--accent-fg); color: var(--bg-base); }
 .rich-tool-running {
   flex: none;
   font-size: var(--font-2xs);
@@ -426,15 +811,47 @@ function toggle(set: Set<string>, key: string): void {
   padding: 4px 10px 8px;
   border-top: 1px solid var(--border-muted);
 }
+/* Thinking: quieter than the agent's words. */
+.rich-thinking-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.rich-thinking-head.is-redacted { cursor: default; }
+.rich-thinking-label { flex: none; font-style: italic; }
+.rich-thinking-body {
+  margin: 2px 0 4px 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-muted);
+  color: var(--text-secondary);
+}
+
+/* A whole output: pieces laid out only when in view. */
+.rich-tool-piece {
+  display: block;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}
 .rich-tool-pre {
   margin: 4px 0 0;
   max-height: 480px;
   overflow: auto;
   padding: 6px 8px;
   border-radius: var(--radius-xs);
-  background: var(--bg-inset, var(--bg-base));
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--font-xs);
+  background: var(--pane-code-bg, var(--bg-inset, var(--bg-base)));
+  color: var(--pane-code-color, currentColor);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;

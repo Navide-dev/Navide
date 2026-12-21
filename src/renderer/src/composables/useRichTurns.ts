@@ -217,20 +217,26 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
   // Full replies by turn id (ids are unique across panes), oldest first.
   const fullReplies = shallowReactive(new Map<number, RichFullReplyState & { paneId: string }>())
 
-  /** Read one cut reply whole from the CLI's log (`rich.history` full). */
-  async function loadFull(paneId: string, turn: RichTurn): Promise<void> {
-    if (!backend.send || !opts.accepts(paneId) || !canLoadFullReply(turn)) return
-    const held = fullReplies.get(turn.id)
-    if (held && held.status !== 'error') return
+  /** Read one turn's reply (or, with `toolId`, that call's output) whole
+   *  from the CLI's log (`rich.history` full) into `st`, held in `held` under
+   *  `key`; the oldest ready ones beyond RICH_FULL_REPLIES_KEPT are let go. */
+  async function readWhole<K>(
+    paneId: string,
+    turn: RichTurn,
+    toolId: string,
+    held: Map<K, RichFullReplyState & { paneId: string }>,
+    key: K
+  ): Promise<void> {
     const gen = generation.get(paneId) ?? 0
     const st = reactive<RichFullReplyState & { paneId: string }>({ status: 'loading', text: '', error: '', paneId })
-    fullReplies.delete(turn.id)
-    fullReplies.set(turn.id, st)
+    held.delete(key)
+    held.set(key, st)
+    const stale = () => (generation.get(paneId) ?? 0) !== gen || held.get(key) !== st
     try {
       // In segments: a reply of megabytes never travels in one answer.
       let text = ''
       for (;;) {
-        const resp = await backend.send<FullReply>('rich.history', {
+        const resp = await backend.send!<FullReply>('rich.history', {
           pane_id: paneId,
           ...source(paneId),
           full: true,
@@ -238,8 +244,9 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
           ...(turn.seq !== undefined ? { index: turn.seq } : {}),
           ...(turn.startedAt ? { started_at: turn.startedAt } : {}),
           prompt: turn.prompt,
+          ...(toolId ? { tool_id: toolId } : {}),
         })
-        if ((generation.get(paneId) ?? 0) !== gen || fullReplies.get(turn.id) !== st) return
+        if (stale()) return
         const body = resp.payload
         if (!resp.ok || !body || body.ok === false || typeof body.reply !== 'string') {
           st.status = 'error'
@@ -252,13 +259,34 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
       }
       st.text = text
       st.status = 'ready'
-      const ready = [...fullReplies].filter(([, v]) => v.status === 'ready')
-      for (const [id] of ready.slice(0, Math.max(0, ready.length - RICH_FULL_REPLIES_KEPT))) fullReplies.delete(id)
+      const ready = [...held].filter(([, v]) => v.status === 'ready')
+      for (const [id] of ready.slice(0, Math.max(0, ready.length - RICH_FULL_REPLIES_KEPT))) held.delete(id)
     } catch {
-      if ((generation.get(paneId) ?? 0) !== gen || fullReplies.get(turn.id) !== st) return
+      if (stale()) return
       st.status = 'error'
       st.error = 'scan-failed'
     }
+  }
+
+  /** Read one cut reply whole from the CLI's log (`rich.history` full). */
+  async function loadFull(paneId: string, turn: RichTurn): Promise<void> {
+    if (!backend.send || !opts.accepts(paneId) || !canLoadFullReply(turn)) return
+    const held = fullReplies.get(turn.id)
+    if (held && held.status !== 'error') return
+    await readWhole(paneId, turn, '', fullReplies, turn.id)
+  }
+
+  // Full outputs of cut tool results, by `turn id:tool id`, oldest first.
+  const fullOutputs = shallowReactive(new Map<string, RichFullReplyState & { paneId: string }>())
+
+  /** Read one cut tool output whole from the CLI's log ("show full output"). */
+  async function loadOutput(paneId: string, turn: RichTurn, toolId: string): Promise<void> {
+    if (!backend.send || !opts.accepts(paneId) || !toolId) return
+    if (turn.seq === undefined && !(turn.startedAt && turn.prompt)) return
+    const key = `${turn.id}:${toolId}`
+    const held = fullOutputs.get(key)
+    if (held && held.status !== 'error') return
+    await readWhole(paneId, turn, toolId, fullOutputs, key)
   }
 
   /** Log index of the oldest turn read back, undefined when none was. */
@@ -286,10 +314,16 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     fullReplyFor: (turnId: number): Readonly<RichFullReplyState> | null => fullReplies.get(turnId) ?? null,
     /** Read a cut reply whole ("show full reply"). */
     loadFull,
+    /** A cut tool output read whole on request, null when never asked. */
+    fullOutputFor: (turnId: number, toolId: string): Readonly<RichFullReplyState> | null =>
+      fullOutputs.get(`${turnId}:${toolId}`) ?? null,
+    /** Read a cut tool output whole ("show full output"). */
+    loadOutput,
     /** Drop a pane's turns when the window lets go of it (close, rebuild,
      *  reclaim, detach). */
     forget: (paneId: string): void => {
       for (const [id, v] of [...fullReplies]) if (v.paneId === paneId) fullReplies.delete(id)
+      for (const [id, v] of [...fullOutputs]) if (v.paneId === paneId) fullOutputs.delete(id)
       byPane.delete(paneId)
       history.delete(paneId)
       maxTurns.delete(paneId)

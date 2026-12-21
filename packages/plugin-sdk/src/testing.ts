@@ -12,11 +12,11 @@ import type { PluginAppearanceSnapshot, PluginContext, WorkspaceTarget } from '.
 
 /** The parts of a Manifest v2 `permissions` block the test Host enforces. */
 export interface TestHostPermissions {
-  /** `permissions.system` namespaces (fs, ui, aiCli, web, agents, agentMessages, secrets, agentNotify, gitAccounts, share). */
+  /** `permissions.system` namespaces (fs, ui, aiCli, web, agents, agentMessages, secrets, agentNotify, gitAccounts, share, agentConfirm, groupChat). */
   system?: readonly string[]
   /** `permissions.shell`: any value lets `shell.*` through. */
   shell?: 'allowlist' | 'full'
-  /** `permissions.agents.events`: the agents.* events the plugin receives. */
+  /** `permissions.agents.events`: the agents.* and groupChat.* events the plugin receives. */
   agentEvents?: readonly string[]
   /** `permissions.plugins`: the plugins `plugins.call` may reach. */
   plugins?: readonly string[]
@@ -181,7 +181,10 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
     effects,
     emit<E extends PublicEvent>(event: E, payload: Payload<E>): boolean {
       const name = String(event)
-      if (name.startsWith('agents.') && (!system.has('agents') || !(permissions.agentEvents ?? []).includes(name))) {
+      // agents.* and groupChat.* events are each declared under
+      // permissions.agents.events and need their own system namespace.
+      const namespace = name.startsWith('agents.') ? 'agents' : name.startsWith('groupChat.') ? 'groupChat' : null
+      if (namespace && (!system.has(namespace) || !(permissions.agentEvents ?? []).includes(name))) {
         return false
       }
       for (const listener of [...(listeners.get(name) ?? [])]) listener(payload as unknown as JsonValue)

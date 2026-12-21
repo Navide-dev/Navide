@@ -3676,3 +3676,24 @@ async def test_cloud_token_writes_never_call_the_cli_keychain_writer(path, tmp_p
         store.write("nvd_from-rotate", CUR, store.generation())
     else:
         server_link.set_access_token(None)
+
+
+async def test_the_relays_prompt_card_flag_is_read_per_connection():
+    """``promptCard: 1`` in the hello reply: this relay forwards a prompt's
+    card. A later connection whose reply lacks it (an older relay) has none."""
+    def responder(conn: "FakeConnection", message: dict) -> dict | None:
+        reply = default_responder(conn, message)
+        if message.get("type") == "auth.hello" and len(server.opened) == 1:
+            reply["payload"]["promptCard"] = 1
+        return reply
+
+    server = FakeServer(responder)
+    link = make_link(server)
+    await link.start()
+    try:
+        await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
+        assert link._prompt_card is True
+        await _reconnect(server, link)
+        assert link._prompt_card is False
+    finally:
+        await link.stop()

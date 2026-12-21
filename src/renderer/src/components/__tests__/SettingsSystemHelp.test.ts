@@ -25,7 +25,7 @@ const LITERAL_OPTIONS = ['繁體中文', '日本語']
 // The first table is the settings nav: twenty-nine pages in five groups,
 // counted from SettingsModal.vue's `.s-nav-group` blocks rather than from the
 // prose. The last one is section 8's which-surface-is-which table.
-const TABLE_ROWS = [29, 15, 9, 4, 3, 6, 2, 6, 3, 8, 4, 10, 3]
+const TABLE_ROWS = [31, 15, 9, 4, 3, 6, 2, 6, 3, 8, 4, 10, 3]
 
 function unexpectedWarnings(warn: ReturnType<typeof vi.spyOn>): unknown[][] {
   return warn.mock.calls.filter(([first]) => !String(first).startsWith(HTML_ADVISORY))
@@ -110,7 +110,7 @@ describe('SettingsSystemHelp', () => {
     expect(figures.map((f) => f.findAll('.mk-fig-legend li').length)).toEqual([3, 3])
     // The nav picture draws the real sidebar: five groups, twenty-nine pages.
     expect(figures[0].findAll('.mk-set-grouptitle')).toHaveLength(5)
-    expect(figures[0].findAll('.mk-set-navitem')).toHaveLength(29)
+    expect(figures[0].findAll('.mk-set-navitem')).toHaveLength(31)
     // ...and the search box with the two hits it drops down.
     expect(figures[0].findAll('.mk-set-result')).toHaveLength(2)
     // The resource picture: a header row plus one row per pane.
@@ -155,7 +155,7 @@ describe('SettingsSystemHelp', () => {
       ['mcp', 'skills', 'prompts', 'memory', 'credentials', 'cliExtensions'].map((k) => t(`settings.nav.${k}`))
     )
     expect(group('settings.nav.group.accountsAgents')).toEqual(
-      ['settings.nav.accounts', 'settings.nav.localAccounts', 'settings.nav.cliAgents', 'settings.nav.agents', 'taskRouting.nav', 'settings.nav.analyzer', 'guard.nav', 'webhooks.nav', 'channels.nav'].map(t)
+      ['settings.nav.accounts', 'settings.nav.localAccounts', 'settings.nav.webCredentials', 'settings.nav.cliAgents', 'settings.nav.agents', 'taskRouting.nav', 'settings.nav.analyzer', 'guard.nav', 'webhooks.nav', 'channels.nav'].map(t)
     )
     expect(group('settings.nav.group.navidePlugins')).toEqual(
       ['settings.nav.crossDevice', 'settings.nav.extensions', 'settings.nav.marketplace'].map(t)

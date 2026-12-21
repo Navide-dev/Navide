@@ -44,6 +44,9 @@ async def test_a_backlog_is_said_once_and_again_only_after_it_drains(env: Env) -
         await env.inbound(f"m{n}")
     assert len(env.fake.delivered) == mgr_mod.BACKLOG_NOTICE_AT + 5  # none refused
     notice = MSG_BACKLOG.format(name="指揮", n=mgr_mod.BACKLOG_NOTICE_AT)
+    # The notice may come from the delivery watcher, a background task wait_idle does not
+    # wait for: on a loaded runner it sees the tenth message queued before the handoff does.
+    await _until(lambda: notice in env.tg.texts())
     assert env.tg.texts().count(notice) == 1
     assert sum("則在排隊" in t for t in env.tg.texts()) == 1
     assert env.tg.buttons[notice] == QUEUE_FULL_BUTTONS
@@ -52,6 +55,8 @@ async def test_a_backlog_is_said_once_and_again_only_after_it_drains(env: Env) -
     await _until(lambda: not env.m._queued.get("pane-1"))
     for n in range(mgr_mod.BACKLOG_NOTICE_AT):
         await env.inbound(f"again {n}")
+    await _until(lambda: sum("則在排隊" in t for t in env.tg.texts()) == 2)
+    await asyncio.sleep(0.05)
     assert sum("則在排隊" in t for t in env.tg.texts()) == 2
 
 

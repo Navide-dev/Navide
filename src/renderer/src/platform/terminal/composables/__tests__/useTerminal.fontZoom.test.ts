@@ -89,6 +89,7 @@ import {
   zoomReset,
 } from '../useTerminalFontSize'
 import { nextTick } from 'vue'
+import { setPaneText } from '../paneText'
 
 /** Dispatch a real window keydown, as the browser would. */
 async function press(key: string, mods: Partial<KeyboardEventInit> = {}): Promise<KeyboardEvent> {
@@ -99,13 +100,14 @@ async function press(key: string, mods: Partial<KeyboardEventInit> = {}): Promis
 }
 
 /** Mount a terminal pane and return its live xterm options. */
-async function spawnPane(paneId: string): Promise<{ opts: { fontSize: number }; scope: { stop(): void } }> {
+async function spawnPane(paneId: string): Promise<{ opts: { fontSize: number }; scope: { stop(): void }; host: HTMLElement }> {
   const mock = createMockBackend()
   mock.setResponse('terminal.create', { terminal_session_id: `sess-${paneId}`, pid: 42 })
   const { result, scope } = withScope(() => useTerminal(paneId, mock.backend))
-  result.mount(document.createElement('div'))
+  const host = document.createElement('div')
+  result.mount(host)
   await result.spawn({ command: 'bash', cwd: '/tmp' })
-  return { opts: captured.instances.at(-1)!, scope }
+  return { opts: captured.instances.at(-1)!, scope, host }
 }
 
 describe('terminal font zoom — app-wide', () => {
@@ -301,6 +303,56 @@ describe('terminal font size — cross-window storage sync', () => {
       expect(terminalFontSize.value).toBe(DEFAULT_FONT_SIZE)
     }
   )
+})
+
+// Settings ▸ Appearance ▸ Pane text, code & terminal group: the font and the
+// default foreground/background are laid over the theme; ANSI colours stay.
+describe('terminal — pane text code settings', () => {
+  afterEach(() => {
+    setPaneText('codeFontFamily', '')
+    setPaneText('codeColor', '')
+    setPaneText('codeBackground', '')
+    vi.clearAllMocks()
+    captured.instances.length = 0
+  })
+
+  it('uses the theme and the built-in font stack while nothing is set', async () => {
+    const a = await spawnPane('pane-a')
+    const opts = a.opts as unknown as { fontFamily: string; theme: Record<string, string> }
+    expect(opts.fontFamily).toBe('Menlo, Monaco, "Courier New", monospace')
+    expect(opts.theme.foreground).toBe('#e6edf3')
+    expect(opts.theme.background).toBe('#0d1117')
+    a.scope.stop()
+  })
+
+  it('lays the chosen text and background colours over the theme, keeping ANSI colours', async () => {
+    const a = await spawnPane('pane-a')
+    const opts = a.opts as unknown as { theme: Record<string, string> }
+    const red = opts.theme.red
+    setPaneText('codeColor', '#24292f')
+    setPaneText('codeBackground', '#f6f8fa')
+    await nextTick()
+    expect(opts.theme.foreground).toBe('#24292f')
+    expect(opts.theme.background).toBe('#f6f8fa')
+    expect(opts.theme.red).toBe(red)
+    expect(a.host.style.background).toBe('#f6f8fa')
+    setPaneText('codeBackground', '')
+    await nextTick()
+    expect(opts.theme.background).toBe('#0d1117')
+    expect(a.host.style.background).toBe('')
+    a.scope.stop()
+  })
+
+  it('switches the font live and refits, as a size change does', async () => {
+    const a = await spawnPane('pane-a')
+    const opts = a.opts as unknown as { fontFamily: string }
+    ctrl.applyFit.mockClear()
+    setPaneText('codeFontFamily', 'Monaco')
+    await nextTick()
+    expect(opts.fontFamily).toBe('"Monaco", Menlo, Monaco, "Courier New", monospace')
+    expect(ctrl.applyFit).toHaveBeenCalledTimes(1)
+    a.scope.stop()
+  })
 })
 
 // loadPersisted guards the module-init read of localStorage. It is not

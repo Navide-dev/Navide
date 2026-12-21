@@ -19,7 +19,11 @@ growth list rather than shown with a partial size.
 Repeats: a disk is told when it turns low, then at most once per
 ``ALERT_EVERY_S`` while it stays low. It counts as recovered only once it has
 ``RECOVER_MARGIN`` more than the threshold free, so a disk hovering at the line
-is not told again and again.
+is not told again and again. A told disk that recovers is told once more
+(event ``resource.disk_recovered`` and the same chats), so the window notice
+does not outlive the problem. One that stops being watched, or every disk when
+the alert is turned off, only has its window notice taken back
+(``resource.disk_low_withdrawn``): neither is a recovery.
 
 Setting (ui_settings): ``DISK_FREE_KEY``, a whole number of GB or
 ``"unlimited"`` (no alert). Must match src/shared/limitSettings.ts DISK_FREE_LIMIT.
@@ -34,7 +38,7 @@ import os
 import shutil
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from . import osplat
@@ -263,6 +267,7 @@ def growth(before: Scan | None, after: Scan, limit: int = TOP_FOLDERS) -> list[d
 # ---- state and the check -------------------------------------------------------
 
 _low: dict[str, float] = {}  # disk key -> when it was last told
+_told_path: dict[str, str] = {}  # disk key -> the path its notice named (the window keys it by path)
 _scans: list[Scan] = []  # the last two, oldest first
 _task: asyncio.Task[None] | None = None
 
@@ -282,8 +287,13 @@ def _keep_scan(scan: Scan) -> None:
     del _scans[:-2]
 
 
-def due_alerts(disks: list[Disk], threshold: int, now: float) -> list[Disk]:
-    """The low disks to tell now; records them as told and forgets recovered ones."""
+def due_alerts(disks: list[Disk], threshold: int, now: float,
+               recovered: list[Disk] | None = None, gone: list[str] | None = None) -> list[Disk]:
+    """The low disks to tell now; records them as told and forgets recovered ones.
+
+    A told disk that recovered goes into ``recovered`` (named by the path its
+    notice used); the path of one no longer watched goes into ``gone``.
+    """
     due = []
     seen = set()
     for disk in disks:
@@ -292,15 +302,24 @@ def due_alerts(disks: list[Disk], threshold: int, now: float) -> list[Disk]:
         if disk.free < threshold:
             if told is None or now - told >= ALERT_EVERY_S:
                 _low[disk.key] = now
-                due.append(disk)
+                _told_path.setdefault(disk.key, disk.path)
+                due.append(replace(disk, path=_told_path[disk.key]))
         elif told is not None and disk.free >= threshold + RECOVER_MARGIN:
             del _low[disk.key]
+            path = _told_path.pop(disk.key, disk.path)
+            if recovered is not None:
+                recovered.append(replace(disk, path=path))
     for key in [k for k in _low if k not in seen]:
         del _low[key]
+        path = _told_path.pop(key, None)
+        if path is not None and gone is not None:
+            gone.append(path)
     return due
 
 
 DISK_LOW_EVENT = "resource.disk_low"
+DISK_RECOVERED_EVENT = "resource.disk_recovered"
+DISK_LOW_WITHDRAWN_EVENT = "resource.disk_low_withdrawn"
 
 
 async def _notify(disk: Disk, threshold: int, folders: list[dict[str, Any]]) -> None:
@@ -320,13 +339,46 @@ async def _notify(disk: Disk, threshold: int, folders: list[dict[str, Any]]) -> 
         await manager.notify_disk_low(info, folders)
 
 
+async def _notify_recovered(disk: Disk) -> None:
+    """Tell the main windows and the chats that were told: a low disk has room again."""
+    from . import app
+    from .channels import get_manager
+    from .ipc import make_event
+
+    info = {"path": disk.path, "free_bytes": disk.free, "total_bytes": disk.total}
+    try:
+        await app.broadcast_main_windows(make_event(DISK_RECOVERED_EVENT, info))
+    except Exception as err:  # noqa: BLE001
+        log.warning("disk monitor: the window recovery notice failed: %s", err)
+    manager = get_manager()
+    if manager is not None:
+        await manager.notify_disk_recovered(info)
+
+
+async def _withdraw(paths: list[str]) -> None:
+    """Take back the window notices for ``paths`` without calling it a recovery."""
+    if not paths:
+        return
+    from . import app
+    from .ipc import make_event
+
+    for path in paths:
+        try:
+            await app.broadcast_main_windows(make_event(DISK_LOW_WITHDRAWN_EVENT, {"path": path}))
+        except Exception as err:  # noqa: BLE001
+            log.warning("disk monitor: taking back the window notice failed: %s", err)
+
+
 async def tick(settings: dict[str, Any] | None = None, now: float | None = None,
                workspaces: list[str] | None = None, temp_dir: str | None = None) -> list[Disk]:
     """One check; returns the disks it told about."""
     settings = await asyncio.to_thread(_settings) if settings is None else settings
     threshold = threshold_bytes(settings)
     if threshold is None:
+        paths = list(_told_path.values())
         _low.clear()
+        _told_path.clear()
+        await _withdraw(paths)
         return []
     now = time.time() if now is None else now
     temp_dir = user_temp_dir() if temp_dir is None else temp_dir
@@ -334,7 +386,9 @@ async def tick(settings: dict[str, Any] | None = None, now: float | None = None,
     disks = await asyncio.to_thread(read_disks, workspaces, temp_dir)
     if not _scans or now - _scans[-1].at >= SCAN_EVERY_S:
         _keep_scan(await asyncio.to_thread(scan_temp, temp_dir, now=now))
-    due = due_alerts(disks, threshold, now)
+    recovered: list[Disk] = []
+    gone: list[str] = []
+    due = due_alerts(disks, threshold, now, recovered, gone)
     for disk in due:
         folders = growth(_scans[0] if len(_scans) == 2 else None, _scans[-1])
         log.warning("disk monitor: %s has %d bytes free (threshold %d)", disk.path, disk.free, threshold)
@@ -342,6 +396,13 @@ async def tick(settings: dict[str, Any] | None = None, now: float | None = None,
             await _notify(disk, threshold, folders)
         except Exception as err:  # noqa: BLE001
             log.warning("disk monitor: the alert failed: %s", err)
+    for disk in recovered:
+        log.info("disk monitor: %s has %d bytes free again", disk.path, disk.free)
+        try:
+            await _notify_recovered(disk)
+        except Exception as err:  # noqa: BLE001
+            log.warning("disk monitor: the recovery notice failed: %s", err)
+    await _withdraw(gone)
     return due
 
 
@@ -373,6 +434,7 @@ async def stop() -> None:
 
 def _reset_for_tests() -> None:
     _low.clear()
+    _told_path.clear()
     _scans.clear()
 
 

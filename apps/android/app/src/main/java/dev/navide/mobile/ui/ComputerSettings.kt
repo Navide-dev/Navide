@@ -19,13 +19,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,8 +62,12 @@ import dev.navide.mobile.settings.RowNote
 import dev.navide.mobile.settings.SettingItem
 import dev.navide.mobile.settings.SettingRow
 import dev.navide.mobile.settings.SettingSection
+import dev.navide.mobile.settings.SettingsStandIn
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.settings.noteKey
+import dev.navide.mobile.settings.selection
+import dev.navide.mobile.settings.standIn
+import dev.navide.mobile.settings.stateBool
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.serialization.json.JsonArray
@@ -122,10 +129,10 @@ private fun NoteLine(note: RowNote?) {
 /** The settings of every paired computer, below the phone's own. */
 @Composable
 fun ComputerSettingsList(vm: NavideViewModel) {
-    val credential = vm.credential ?: return
+    val computers = vm.pairedComputers.takeIf { it.isNotEmpty() } ?: return
     val state = vm.settings
     var pending by remember { mutableStateOf<Pending?>(null) }
-    for (d in credential.desktops) {
+    for (d in computers) {
         ComputerBlock(Ctx(vm, d.deviceId, state.computers[d.deviceId] ?: ComputerSettings(), state) { pending = it }, d.deviceName)
     }
     pending?.let { p ->
@@ -151,10 +158,20 @@ fun ComputerSettingsList(vm: NavideViewModel) {
 private fun ComputerBlock(ctx: Ctx, deviceName: String) {
     val c = colors
     Text(deviceName.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
+    if (ctx.deviceId in ctx.vm.tooOld) {
+        DesktopTooOldSettings()
+        return
+    }
     val sections = ctx.computer.sections
     if (sections == null) {
         Text(
-            stringResource(if (ctx.computer.loading) R.string.settings_computer_loading else R.string.settings_computer_unverified),
+            stringResource(
+                when (ctx.computer.standIn()) {
+                    SettingsStandIn.Loading -> R.string.settings_computer_loading
+                    SettingsStandIn.Unverified -> R.string.settings_computer_unverified
+                    else -> R.string.settings_computer_offline
+                },
+            ),
             fontSize = 15.sp,
             color = c.muted,
             modifier = Modifier.fillMaxWidth().card(c).padding(14.dp),
@@ -266,12 +283,17 @@ private fun ValueControl(item: SettingItem, value: JsonElement, enabled: Boolean
                 checked = on,
                 onCheckedChange = { onSet(if (it) "true" else "false") },
                 enabled = enabled,
-                colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = Color.White, disabledCheckedTrackColor = c.accent),
+                colors = navideSwitchColors(),
             )
         }
         "state" -> Row(dim.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Label(item, Modifier.weight(1f))
-            Text(value.text().orEmpty(), fontSize = 15.sp, color = c.muted)
+            val text = when (stateBool(value)) {
+                true -> stringResource(R.string.settings_on)
+                false -> stringResource(R.string.settings_off)
+                null -> value.text().orEmpty()
+            }
+            Text(text, fontSize = 15.sp, color = c.muted)
         }
         "enum", "color" -> Column(dim.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label(item)
@@ -378,7 +400,8 @@ private fun ActionItem(ctx: Ctx, item: SettingItem) {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(item.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (item.editable) c.accent else c.muted)
+            val tint = if (item.destructive) MaterialTheme.colorScheme.error else c.accent
+            Text(item.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (item.editable) tint else c.muted)
             item.help?.let { Text(it, fontSize = 13.sp, color = c.muted) }
             NoteLine(ctx.computer.notes[key])
         }
@@ -474,7 +497,7 @@ private fun ListItem(ctx: Ctx, list: SettingItem) {
                             SmallButton(a.label, {
                                 val run = { ctx.vm.runAction(ctx.deviceId, a.actionId, row.rowId, key) }
                                 if (a.confirmText != null) ctx.ask(Pending(a.confirmText, run)) else run()
-                            }, enabled = list.editable, secondary = true)
+                            }, enabled = list.editable, secondary = true, tint = if (a.destructive) MaterialTheme.colorScheme.error else null)
                         }
                     }
                 }
@@ -517,12 +540,42 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
     ) {
         Text(card.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         if (card.body.isNotEmpty()) Text(card.body, fontSize = 14.sp, color = c.text)
-        for (i in card.items) Text("• ${i.label}", fontSize = 14.sp, color = c.text)
+        val busy = note == RowNote.Sending
+        // Every item starts ticked; a card sent again unchanged keeps what the user ticked.
+        var ticked by remember(card) { mutableStateOf(card.items.map { it.id }.toSet()) }
+        for (i in card.items) {
+            if (!card.selectable) {
+                Text("• ${i.label}", fontSize = 14.sp, color = c.text)
+                continue
+            }
+            val on = i.id in ticked
+            Row(
+                Modifier.fillMaxWidth().toggleable(value = on, enabled = !busy, role = Role.Checkbox) { ticked = if (it) ticked + i.id else ticked - i.id },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = on, onCheckedChange = null, enabled = !busy)
+                Text(
+                    i.label,
+                    fontSize = 14.sp,
+                    color = if (on) c.text else c.muted,
+                    textDecoration = if (on) null else TextDecoration.LineThrough,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
         NoteLine(note)
+        val pick = card.selection(ticked)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val busy = note == RowNote.Sending
-            SmallButton(stringResource(R.string.settings_approve), { ctx.vm.answerCard(card, ConfirmDecision.Approve) }, enabled = !busy, modifier = Modifier.weight(1f))
+            val approve = if (pick == null) stringResource(R.string.settings_approve) else stringResource(R.string.settings_approve_selected, pick.size)
+            SmallButton(
+                approve, { ctx.vm.answerCard(card, ConfirmDecision.Approve, pick) }, enabled = !busy && pick?.isEmpty() != true, modifier = Modifier.weight(1f),
+                tint = if (card.destructive) MaterialTheme.colorScheme.error else null,
+                onTint = if (card.destructive) MaterialTheme.colorScheme.onError else null,
+            )
             SmallButton(stringResource(R.string.settings_reject), { ctx.vm.answerCard(card, ConfirmDecision.Reject) }, enabled = !busy, secondary = true, modifier = Modifier.weight(1f))
+        }
+        if (pick != null) {
+            Text(stringResource(if (pick.isEmpty()) R.string.settings_card_pick_one else R.string.settings_card_unticked), fontSize = 13.sp, color = c.muted)
         }
     }
 }

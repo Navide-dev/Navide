@@ -152,7 +152,7 @@ describe('a pane a relaunch resumed after its turn was cut off', () => {
   it('counts only work, not the idle reminder or a late tool result, as picking the turn up', () => {
     // idle_prompt fires on a CLI parked at its prompt, and a tool result can
     // land after the turn: neither is the user or the agent going on.
-    expect(activeBranch).toContain("const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)")
+    expect(activeBranch).toContain("const work = !replayed && ev.notification_type !== 'idle_prompt'\n      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)")
     expect(activeBranch).toContain('    if (work) {')
   })
 

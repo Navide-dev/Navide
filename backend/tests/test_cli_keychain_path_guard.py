@@ -30,14 +30,33 @@ PINNED = {
     "_kc_quote": "623b7e1cc205f16d2b33f83d5e298eb9fd035037a238f23910da9e1d5654b829",
     "_parse_security_password": "233f3ecb3ac3cc88ce6e3df0ec9d3100d2378be18902262dcf6698b64705cdd4",
     "CredentialVault._keychain_read": "009a4d99d530d15850cc86f00cdb97891b93e70eec06b0cc8052179909ef6d37",
-    # Re-pinned 2026-10-16: oversized writes fall back to a hex argv write
-    # (Claude Code credentials with MCP logins exceed the security -i line).
-    "CredentialVault._keychain_write": "fcf29ef287e652fa4eaef9a0bdc89ffe9cc636a6ad5709f7372ccb722da59fb8",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): an
+    # oversized value is refused before the item is touched, except for the
+    # one caller passing ``argv_hex_if_oversized`` — Claude Code's own live
+    # item (commander decision 2026-12-16, pending a VM-verified
+    # Security.framework replacement).
+    # Re-pinned again 2026-12-16 per the same plan (receipt
+    # uc_sOAYvpv4KOeT4jMfq9eCCg): the comment now names the second caller
+    # allowed the argv fallback, write_claude_login (Claude Code's account-dir
+    # item, read verbatim; commander decision 2026-12-16, pending a
+    # VM-verified Security.framework replacement). Code unchanged.
+    "CredentialVault._keychain_write": "fa208665369696c7d1a0192f0a477ca833eebdaab8c4674072d2098143feeee3",
     "CredentialVault._keychain_delete": "b288dc4e76b41871a5c7fd9166b26dd5908c94279f693a100889c510dc925264",
-    "CredentialVault.app_secret_path": "5202557703ddd1f9bebae65a6aeef4964616c976129ec6a21269568704fda799",
+    # Re-pinned 2026-12-20 for feat/mobile-app a5b46baa3 (dev web file vault),
+    # on the commander's ruling (re 40a4c5e6:f1672515d85bca3a): only Navide's
+    # own app secrets move, and only when dev_web_vault.secrets_dir() is on
+    # (NAVIDE_DEV_WEB=1 plus a secrets dir inside NAVIDE_DEV_WEB_DIR; the
+    # module is excluded from release builds). Dropping that branch and putting
+    # `_is_macos` back for `_app_secrets_in_keychain` gives the old fingerprints
+    # exactly, so every other run takes the unchanged Keychain/file paths; no
+    # CLI credential function changed. The user approved this re-pin on
+    # 2026-12-21 02:32 (Q24=a) after the review found the files stay 0600 in a
+    # 0700 dir under the OS temp dir, outside the repo, and never in a release.
+    "CredentialVault.app_secret_path": "4361c049d3bd217abf8ab6a5dfff03c1e8479d9b7e1ca5befeb6c89d802bd995",
     "CredentialVault.app_secret_service": "010a5bb31525a00691deb93dd60d4e33323a87278fb026528b2adaef0e20058e",
-    "CredentialVault.read_app_secret": "2d5f0d88e0916f91c627a42d26dc396de35730bf03fe40661e54fdd141976c18",
-    "CredentialVault.write_app_secret": "683cc37bd887ecd07b5129d4cfcd61fe43b89c6de2fa3e3d06688e11b974b8fa",
+    "CredentialVault.read_app_secret": "ca0b83f4829dd9a4ec4ccbcf8f8dd3deaf9993acf49e421499b62fcb47420ab0",
+    "CredentialVault.write_app_secret": "b7fe09fffbe971186b2829a9106f6162e8e74161f9a25efa4bc779540da66aca",
     # Review KC-7: the names the items are stored under, and the live/slot
     # read-write methods built on the functions above.
     "CLAUDE_LIVE_KEYCHAIN_SERVICE": "33cbe407a0a3ca48a9a5419ddf09d4c9825fc0d38e48afcdd6fffb2fec04b4b1",
@@ -47,15 +66,32 @@ PINNED = {
     "CredentialVault._read_vendor_keychain": "845903f7aeab553e042a1e084d4c7858d5a5dc0c706c002f0d3f9b913b16de15",
     "CredentialVault._write_vendor_keychain": "cd1794eca85a85ea59bf4be52956101868bea1dfeea544c29beca6ee1801ed3f",
     "CredentialVault.read_live": "8796ab7fcdb80bb5c3a3df80c50c5e79da71b083f74e38d868a30ac4faf602b5",
-    "CredentialVault.write_live": "99c2d40e831a559a12df8fbdbaac8093250e1ad8388b496915bdd36e59e53a10",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg): the
+    # claude live write is the sole caller allowed the argv fallback.
+    "CredentialVault.write_live": "e0be5878f957e941d950b584477e33794572d960d990ff2f0cd756c7fb3660e3",
     "CredentialVault._app_secret_suffix": "d8c96ee22d696df809fc0a930702a9ff25ebf475623206ffcc0e44b3bf2be6c8",
     # Re-pinned 2026-11-30 (user-approved 0.2.51 "one login per claude
     # account", 40ceb22eb): with `claude_single_login()` on, a claude slot read
     # returns the account's own CLI login and a claude slot write is a no-op.
     # Both are early returns ahead of the unchanged Keychain/file paths; every
     # other vendor, and claude with single login off, take the old code.
-    "CredentialVault.read_slot": "c004d040b625c9d1d39a8632a34fbaf55f94b07245e5e88bd007917a89f52523",
-    "CredentialVault.write_slot": "82628a31008efeca491ec5c659631fa39a1e7176f2b5c2c8deff3ea22e1607d9",
+    # Re-pinned 2026-12-16 per the user-approved plan cli-token_629f43
+    # (approved 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg; 0.2.58
+    # line A): a non-claude slot's copy moves from a 0600 file into the OS
+    # secret store (``read_slot_document`` / ``_write_slot_document``), same
+    # item naming as claude's slot; claude's own slot item splits a login too
+    # long for one `security -i` line over part items instead of the argv.
+    # Re-pinned 2026-12-16 per the same plan cli-token_629f43 (approved
+    # 2026-12-16 08:27, receipt uc_sOAYvpv4KOeT4jMfq9eCCg; 0.2.58 line B,
+    # standard 1 "one config folder per account"): once codex / kimi accounts
+    # have their own config homes (``account_home_single_login``, packaged
+    # app only), a login account's slot read returns its home's login and its
+    # slot write is a no-op — early returns ahead of the unchanged store /
+    # file paths, as for claude above. API key accounts and every other
+    # vendor take the old code.
+    "CredentialVault.read_slot": "ccf405e479bfc0fa26b05d889968919afb7befb12805230c018834a3d16e2ce8",
+    "CredentialVault.write_slot": "21e39a427ed546862656f33049870f21b4429a8cfb30f526dc6f20b46cfb1035",
 }
 
 #: The owner-only file writer slots use off macOS (and on macOS for files), as
@@ -90,6 +126,28 @@ def _fingerprints() -> dict[str, str]:
 
 def test_the_cli_credential_keychain_functions_are_unchanged():
     assert _fingerprints() == PINNED
+
+
+def test_only_claude_codes_own_items_may_go_on_the_argv():
+    """``argv_hex_if_oversized=True`` puts an oversized secret on the argv.
+    Exactly two callers may pass it: Claude Code's live item (write_live) and
+    an account dir's item (write_claude_login), both read verbatim by Claude
+    Code and so impossible to split (commander decision 2026-12-16)."""
+    source = Path(inspect.getsourcefile(credential_vault)).read_text(encoding="utf-8")
+    callers: list[str] = []
+    for node in ast.parse(source).body:
+        members = node.body if isinstance(node, ast.ClassDef) else [node]
+        for member in members:
+            if not isinstance(member, ast.FunctionDef):
+                continue
+            for call in ast.walk(member):
+                if isinstance(call, ast.Call) and any(
+                    kw.arg == "argv_hex_if_oversized"
+                    and not (isinstance(kw.value, ast.Constant) and kw.value.value is False)
+                    for kw in call.keywords
+                ):
+                    callers.append(member.name)
+    assert sorted(callers) == ["write_claude_login", "write_live"]
 
 
 def test_the_owner_only_file_writer_is_unchanged():

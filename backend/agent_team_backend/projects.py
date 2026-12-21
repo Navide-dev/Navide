@@ -134,6 +134,7 @@ class PaneRecord:
     stopped: bool = False           # STOP badge: a stop action was issued and the user hasn't taken over yet
     is_minimized: bool = False      # collapsed to the sidebar. The renderer has been sending this since the feature shipped; the handler was missing, so it never persisted.
     is_muted: bool = False          # per-pane mute: no desktop notification and no sound for this pane; the Dock badge still counts it
+    is_favorite: bool = False       # the user hearted this pane: it shows in the workspace's favorites view. A view only — the pane stays in its run group
     collapsed: bool = False         # lineage subtree folded in the agent lists. Lives here, not in a Project-level id set: pane_id is regenerated every restart, so such a set would silently empty itself.
     surface: str = ""               # embedded AI panel (AiCliDock) host surface ("pm" / "plans" / "git" / "editor"); "" = a main-window pane, which is every record written before this field existed
     window_kind: str = ""           # the window that surface lives in ("main" for the Pipeline Manager modal); "" alongside surface
@@ -1650,6 +1651,23 @@ class ProjectStore:
             if pane is None:
                 return project
             pane.is_muted = is_muted
+            self.save(project)
+        return project
+
+    def set_pane_favorite(
+        self,
+        workspace_path: str,
+        *,
+        pane_id: str,
+        is_favorite: bool,
+    ) -> Project:
+        """Persist the per-pane favorite heart. No-op if pane not found."""
+        with self._save_lock:
+            project = self.load_or_create(workspace_path)
+            pane = next((p for p in project.panes if p.pane_id == pane_id), None)
+            if pane is None:
+                return project
+            pane.is_favorite = is_favorite
             self.save(project)
         return project
 

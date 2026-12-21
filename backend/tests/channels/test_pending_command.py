@@ -58,7 +58,7 @@ async def test_a_relisted_prompt_answers_and_settles_the_new_message(env: Env) -
     new_id, new_text = calls[-1]["id"], calls[-1]["text"]
     await env.inbound("", callback=f"nv1:{rid}:2")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
-    note = f"{mgr_mod.MSG_RELAY_ANSWERED_IN_CHAT}選項 2"
+    note = f"{mgr_mod.MSG_RELAY_ANSWERED_IN_CHAT}選項 2「Discard」"
     await _until(lambda: (new_id, f"{new_text}\n\n{note}") in env.tg.edits)
 
 

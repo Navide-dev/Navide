@@ -1,5 +1,6 @@
 package dev.navide.mobile.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -62,9 +63,58 @@ fun AppRoot(vm: NavideViewModel) {
             CircularProgressIndicator(color = c.accent)
         }
         Phase.Unpaired -> Box(Modifier.fillMaxSize().background(c.bg).systemBarsPadding()) {
-            PairingScreen(vm, if (vm.revoked) stringResource(R.string.settings_revoked) else null)
+            Unpaired(vm)
         }
         Phase.Paired -> Paired(vm)
+    }
+}
+
+/** The pairing screen, with Navide Cloud's sign-in or account and their pages over it. */
+@Composable
+private fun Unpaired(vm: NavideViewModel) {
+    val c = colors
+    var cloudPage by rememberSaveable { mutableStateOf<CloudPage?>(null) }
+    var askSignOut by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = cloudPage != null) { cloudPage = if (cloudPage == CloudPage.Delete) CloudPage.Account else null }
+
+    val signedIn = vm.cloud != null
+    var wasSignedIn by rememberSaveable { mutableStateOf(signedIn) }
+    LaunchedEffect(signedIn) {
+        if (signedIn != wasSignedIn) {
+            cloudPage = pairingCloudPageAfter(cloudPage, signedIn)
+            wasSignedIn = signedIn
+        }
+    }
+
+    val openCloud = { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn }
+    when (cloudPage) {
+        CloudPage.SignIn -> CloudSignInPage(vm.cloudBusy, vm::cloudSignIn) { cloudPage = null }
+        CloudPage.Account -> CloudAccountPage(
+            vm.cloud,
+            vm.cloudBusy,
+            askFirst = askSignOut,
+            onSignOut = {
+                askSignOut = false
+                vm.cloudSignOut()
+            },
+            onDelete = {
+                askSignOut = false
+                cloudPage = CloudPage.Delete
+            },
+            onBack = {
+                askSignOut = false
+                cloudPage = null
+            },
+        )
+        CloudPage.Delete -> CloudDeletePage(vm.cloudBusy, vm::cloudDelete) { cloudPage = CloudPage.Account }
+        null -> PairingScreen(vm, if (vm.revoked) stringResource(R.string.settings_revoked) else null) {
+            when (pairingCloudEntry(vm.cloud)) {
+                PairingCloudEntry.SignInButton ->
+                    NavButton(stringResource(R.string.cloud_signIn_title), openCloud, quiet = true, modifier = Modifier.card(c))
+                PairingCloudEntry.AccountRow ->
+                    Column(Modifier.fillMaxWidth().card(c)) { CloudRow(vm.cloud, divider = false, onClick = openCloud) }
+            }
+        }
     }
 }
 
@@ -77,7 +127,79 @@ private fun Paired(vm: NavideViewModel) {
     var openPane by rememberSaveable { mutableStateOf<String?>(null) }
     val latest = vm.latest
 
+    /** Where the settings tab has gone: null for Settings, "" for the agent widgets, else one widget's id. */
+    var widgetPage by rememberSaveable { mutableStateOf<String?>(null) }
+
+    /** A subpage of Settings → This phone that is open. */
+    var localPage by rememberSaveable { mutableStateOf<LocalPage?>(null) }
+
+    /** A Navide Cloud page that is open, over Settings or the agent widgets. */
+    var cloudPage by rememberSaveable { mutableStateOf<CloudPage?>(null) }
+    var askSignOut by rememberSaveable { mutableStateOf(false) }
+
     BackHandler(enabled = openPane != null) { openPane = null }
+    BackHandler(enabled = tab == Tab.Settings && localPage != null) { localPage = null }
+    BackHandler(enabled = tab == Tab.Settings && widgetPage != null) { widgetPage = if (widgetPage == "") null else "" }
+    BackHandler(enabled = tab == Tab.Settings && cloudPage != null) { cloudPage = if (cloudPage == CloudPage.Delete) CloudPage.Account else null }
+    BackHandler(enabled = tab == Tab.Settings && vm.pairingAnother) { vm.closePairAnother() }
+
+    // Pair another computer opens over Settings, also from a navide://pair link on another tab.
+    LaunchedEffect(vm.pairingAnother) { if (vm.pairingAnother) tab = Tab.Settings }
+
+    // Signed in: the sign-in page closes. Signed out or deleted: the account's pages close.
+    val signedIn = vm.cloud != null
+    var wasSignedIn by rememberSaveable { mutableStateOf(signedIn) }
+    LaunchedEffect(signedIn) {
+        if (signedIn != wasSignedIn) {
+            if (signedIn && cloudPage == CloudPage.SignIn) cloudPage = null
+            if (!signedIn && cloudPage != CloudPage.SignIn) cloudPage = null
+            wasSignedIn = signedIn
+        }
+    }
+
+    // Debug builds, for screenshots: open a Navide Cloud page.
+    LaunchedEffect(Unit) {
+        val screen = vm.debugCloudScreen ?: return@LaunchedEffect
+        vm.debugCloudScreen = null
+        tab = Tab.Settings
+        when (screen) {
+            "signin" -> cloudPage = CloudPage.SignIn
+            "account" -> cloudPage = CloudPage.Account
+            "signout" -> {
+                askSignOut = true
+                cloudPage = CloudPage.Account
+            }
+            "delete" -> cloudPage = CloudPage.Delete
+            "widgets" -> widgetPage = ""
+        }
+    }
+
+    // A widget was tapped: open its pane, the panes, the notifications, or its own page.
+    val route = vm.openRoute
+    LaunchedEffect(route) {
+        val uri = route?.let(Uri::parse) ?: return@LaunchedEffect
+        when (uri.host) {
+            "widget" -> {
+                tab = Tab.Settings
+                widgetPage = uri.pathSegments.firstOrNull()
+            }
+            "widgets" -> {
+                tab = Tab.Settings
+                widgetPage = ""
+            }
+            "notifications" -> tab = Tab.Notifications
+            "pane" -> {
+                tab = Tab.Panes
+                openPane = uri.path?.removePrefix("/")
+            }
+            else -> {
+                tab = Tab.Panes
+                openPane = null
+            }
+        }
+        vm.routeOpened()
+    }
+    LaunchedEffect(tab, widgetPage) { if (tab == Tab.Settings) vm.reloadAgentWidgets() }
 
     val locale = LocalConfiguration.current.locales[0]
     LaunchedEffect(locale) { vm.localeChanged(locale) }
@@ -122,7 +244,7 @@ private fun Paired(vm: NavideViewModel) {
         Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
             when {
                 tab == Tab.Panes && openPane == null ->
-                    PanesScreen(vm.roster, vm.connection, vm.statusLabels) { openPane = it }
+                    PanesScreen(vm.roster, vm.connection, vm.statusLabels, vm.tooOld) { openPane = it }
                 tab == Tab.Panes -> {
                     val desk = open?.first
                     val pane = open?.second
@@ -143,13 +265,72 @@ private fun Paired(vm: NavideViewModel) {
                         onAnswer = vm::answer,
                         onBack = { openPane = null },
                         banner = banner,
+                        tooOld = desk != null && desk.deviceId in vm.tooOld,
                     )
                 }
                 tab == Tab.Notifications -> NotificationsScreen(vm.events) {
                     openPane = it
                     tab = Tab.Panes
                 }
-                else -> SettingsScreen(vm.credential, vm.demo, vm.appearance, vm::chooseAppearance, vm::unpair) { ComputerSettingsList(vm) }
+                vm.pairingAnother -> PairingScreen(vm, null, another = true, onClose = vm::closePairAnother)
+                cloudPage == CloudPage.SignIn -> CloudSignInPage(vm.cloudBusy, vm::cloudSignIn) { cloudPage = null }
+                cloudPage == CloudPage.Account -> CloudAccountPage(
+                    vm.cloud,
+                    vm.cloudBusy,
+                    askFirst = askSignOut,
+                    onSignOut = {
+                        askSignOut = false
+                        vm.cloudSignOut()
+                    },
+                    onDelete = {
+                        askSignOut = false
+                        cloudPage = CloudPage.Delete
+                    },
+                    onBack = {
+                        askSignOut = false
+                        cloudPage = null
+                    },
+                )
+                cloudPage == CloudPage.Delete -> CloudDeletePage(vm.cloudBusy, vm::cloudDelete) { cloudPage = CloudPage.Account }
+                localPage == LocalPage.NotificationKinds -> NotificationKindsPage(vm.localPrefs, vm::updateLocalPrefs) { localPage = null }
+                localPage == LocalPage.ReadAloud -> ReadAloudPage(vm) { localPage = null }
+                widgetPage == "" -> AgentWidgetsList(
+                    signedIn,
+                    { cloudPage = CloudPage.SignIn },
+                    vm.agentWidgets,
+                    vm.pairedComputers,
+                    vm.agentWidgetStore::kvValue,
+                    onBack = { widgetPage = null },
+                    onOpen = { widgetPage = it },
+                    needsResync = vm.agentWidgetsNeedResync,
+                    needsAnotherComputer = vm.agentWidgetsNeedAnotherComputer,
+                    onPairAnotherComputer = vm::pairAnotherComputer,
+                    sync = vm.agentWidgetsSync,
+                    email = vm.cloud?.email,
+                )
+                widgetPage != null -> AgentWidgetPage(
+                    vm.agentWidgets.firstOrNull { it.id == widgetPage },
+                    vm.pairedComputers,
+                    vm.agentWidgetStore::kvValue,
+                    onBack = { widgetPage = "" },
+                    onRemove = {
+                        vm.removeAgentWidget(it)
+                        widgetPage = ""
+                    },
+                )
+                else -> SettingsScreen(
+                    vm.pairedComputers,
+                    vm.demo.takeUnless { vm.debugHideDemo },
+                    vm.appearance,
+                    vm::chooseAppearance,
+                    vm::unpair,
+                    vm::pairAnotherComputer,
+                    vm::unpairComputer,
+                    vm.removedComputers,
+                    cloudRow = { CloudRow(vm.cloud) { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn } },
+                    phoneRows = { LocalSettingsRows(vm) { localPage = it } },
+                    agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size, signedIn) { widgetPage = "" } },
+                ) { ComputerSettingsList(vm) }
             }
             if (banner != null && !paneOpen) Box(Modifier.align(Alignment.TopCenter)) { banner() }
         }

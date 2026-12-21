@@ -132,8 +132,11 @@ directory.
 
 A plugin-owned Vite and TypeScript configuration must resolve Navide public
 packages (`@navide/plugin-contracts`, `@navide/plugin-sdk`, and
-`@navide/plugin-ui`) through normal package resolution. Do not alias them to
-repository `packages/*/src` paths, and never alias another plugin's source.
+`@navide/plugin-ui`) through normal package resolution, installed from their
+`plugin-packages` release tarballs (they are not on npm; see
+[Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin)).
+Do not alias them to repository `packages/*/src` paths, and never alias
+another plugin's source.
 A copied plugin directory must build from its own configuration after its public
 framework and third-party dependencies are installed; it must not need the Host
 source tree or sibling plugin package metadata.
@@ -510,7 +513,7 @@ The archive is a ZIP with `manifest.json` at its root; its format is
 (`resources/official-registry-root.pem`), and only that exact URL (scheme,
 host, and the `/registry` path; a trailing slash is ignored) carries Official
 Registry authority. The website hosts, `https://marketplace.navide.dev` and
-`https://developers.navide.dev`, serve no API and carry no Registry authority.
+`https://cloud.navide.dev`, serve no API and carry no Registry authority.
 Development builds default to a local self-hosted Registry
 at `http://localhost:8787`. `AGENT_TEAM_MARKETPLACE_URL` overrides either
 default, and plaintext HTTP is rejected outside loopback in production builds.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -76,10 +77,16 @@ class FakeVault:
     def switch_lock(self, agent_key: str) -> asyncio.Lock:
         return self._locks.setdefault(agent_key, asyncio.Lock())
 
+    def slot_secrets_in_plain_file(self) -> bool:
+        return False
+
     # The vault's one-login claude layout (plan fb667e): the built-in Default
     # owns ~/.claude and every account's login is usable unless a test says so.
     def claude_owns_home(self, slot_id: str | None) -> bool:
         return (slot_id or "__default__") == "__default__"
+
+    def claude_single_login(self) -> bool:
+        return True
 
     def claude_config_dir(self, slot_id: str | None) -> Path:
         if self.claude_owns_home(slot_id):
@@ -452,6 +459,43 @@ async def test_candidates_follow_the_stored_account_order(h: Harness) -> None:
     assert ordered[:3] == [b, a, c]
 
 
+def test_same_account_compares_ids_first_then_emails() -> None:
+    assert qf.same_account({"id": "u|org", "email": "a@x"}, {"id": "u|org", "email": "b@x"})
+    # One email, a personal and a team account: two accounts.
+    assert not qf.same_account({"id": "u|personal", "email": "a@x"}, {"id": "u|team", "email": "a@x"})
+    assert qf.same_account({"id": None, "email": "a@x"}, {"id": "u|org", "email": "a@x"})
+    assert not qf.same_account({"id": None, "email": None}, {"id": None, "email": None})
+
+
+def test_ranking_never_targets_a_slot_holding_the_account_in_use() -> None:
+    snapshots = {slot: snap("codex", [window("session", 10, 3600)]) for slot in ("cur", "twin", "other")}
+    rows = qf.rank_candidates(
+        slot_ids=list(snapshots), current_slot_id="cur", snapshots=snapshots,
+        login_states={}, tried=set(), now=NOW, slot_order=["twin", "other"], same_account_slots={"twin"},
+    )
+    assert [r["slotId"] for r in rows if r["excluded"] is None] == ["other"]
+    assert {r["slotId"]: r["excluded"] for r in rows if r["excluded"]} == {"cur": "current", "twin": "same-account"}
+
+
+@pytest.mark.asyncio
+async def test_candidates_skip_slots_holding_the_account_in_use(h: Harness) -> None:
+    twin = h.profile("codex", "Twin", secret=_codex_secret("me@example.com", "acct-me", 1))
+    live_twin = h.profile("codex", "Live", secret=_codex_secret("live@example.com", "acct-live", 1))
+    other = h.profile("codex", "Other", secret=_codex_secret("me@example.com", "acct-team", 1))
+    # The current (built-in Default) slot stores acct-me; the live login is acct-live.
+    h.vault.slot_secrets[("codex", "__default__")] = _codex_secret("me@example.com", "acct-me", 2)
+    h.vault.live_secrets = {"codex": _codex_secret("live@example.com", "acct-live", 2)}
+    for slot in (twin, live_twin, other):
+        h.headroom_reading("codex", slot, used=20)
+    h.store.set_slot_order("codex", [twin, live_twin, other])
+    rows = {r["slotId"]: r["excluded"] for r in await h.service.candidates("codex")}
+    assert rows[twin] == "same-account"
+    assert rows[live_twin] == "same-account"
+    # Same email, another account id: a different account, still a target.
+    assert rows[other] is None
+    assert rows["__default__"] == "current"
+
+
 # ── policy / budget persistence ─────────────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -714,6 +758,47 @@ async def test_report_stamps_the_quota_ledger_like_tokens_quota_exhausted(h: Har
     assert cycles and cycles[0]["exhausted_at"] is not None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("precision", "stamped"), [("exact", True), ("minute", False), (None, False)])
+async def test_report_passes_its_reset_precision_to_the_ledger(
+    h: Harness, precision: str | None, stamped: bool,
+) -> None:
+    # 0.2.58: report() called mark_exhausted without reset_precision, and the
+    # ledger declines every "unknown" precision, so a report never stamped.
+    # Only an exact reset time stamps from a report. The ledger saw the window
+    # below 100 %; only the report can stamp it.
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__")
+    h.headroom_reading("codex", "__default__", used=90)
+    h.ledger.observe("codex", "__default__", h.usage.account_snapshots["codex"]["__default__"])
+    h.exhausted_reading("codex", "__default__")
+    h.clock.advance(60)
+    over = {} if precision is None else {"reset_precision": precision}
+    incident, _ = await h.service.report(h.report_payload(
+        "codex", "pane-1", resets_at=iso(h.clock.now() + 3600 - 60), **over))
+    assert incident.trusted
+    session = next(c for c in h.ledger.cycles("codex", "__default__", now=h.clock.now())
+                   if c["window_kind"] == "session")
+    assert (session["exhausted_source"] == "cli") is stamped, session
+
+
+@pytest.mark.asyncio
+async def test_usage_poll_report_says_its_reset_time_is_exact(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def capture(payload: dict[str, Any], *, _slot_id: str | None = None) -> None:
+        sent.append(payload)
+
+    monkeypatch.setattr(h.service, "report", capture)
+    h.exhausted_reading("codex", "__default__")
+    reading = h.usage.account_snapshots["codex"]["__default__"]
+    h.service._open_from_reading("codex", "__default__", reading, h.clock.now(), h.clock.now())
+    await asyncio.sleep(0)
+    assert [p["reset_precision"] for p in sent] == ["exact"]
+
+
 # ── automatic hot switch (claude) ───────────────────────────────────────────
 
 async def _claude_two_accounts(h: Harness) -> str:
@@ -788,6 +873,23 @@ async def test_auto_stops_with_no_candidate_and_never_tries_a_second_one(h: Harn
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
     assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
     assert h.vault.switch_calls == []
+
+
+@pytest.mark.asyncio
+async def test_no_candidate_logs_why_each_account_was_passed_over(
+    h: Harness, caplog: pytest.LogCaptureFixture,
+) -> None:
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__")
+    h.exhausted_reading("claude", "__default__")
+    h.exhausted_reading("claude", b)
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.quota_failover"):
+        incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.reason == "no-candidate"
+    line = next(r.getMessage() for r in caplog.records if "candidates:" in r.getMessage())
+    assert "__default__=current/" in line and f"{b}=exhausted/" in line
 
 
 @pytest.mark.asyncio
@@ -1819,6 +1921,7 @@ async def test_scope_unknown_panes_stop_a_provider_bound_switch(h: Harness) -> N
     # A default-launched pane of a multi-provider store may use any provider
     # in the file; nothing observes which, so the run stops rather than guess.
     await h.service.set_policy("auto")
+    h.vault.emails = {}  # no account identity: none of these slots names the same account
     a = h.profile("opencode", "A", scope="anthropic")
     b = h.profile("opencode", "B", scope="anthropic")
     h.vault.slot_secrets[("opencode", a)] = "sa"
@@ -1876,6 +1979,7 @@ async def test_compound_default_round_trip_keeps_other_providers_and_one_budget(
 @pytest.mark.asyncio
 async def test_kilo_legacy_and_explicit_profiles_share_one_pool_and_one_budget(h: Harness) -> None:
     await h.service.set_policy("auto")
+    h.vault.emails = {}  # no account identity: none of these slots names the same account
     h.vault.slot_secrets[("kilo", "__default__")] = "sd"
     b = h.profile("kilo", "B")  # scope defaulted to the single declared one
     s = h.session()
@@ -2054,7 +2158,8 @@ async def test_a_repainted_limit_on_an_account_with_quota_does_not_chain(h: Harn
     h.exhausted_reading("claude", "__default__")
     h.headroom_reading("claude", b)
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
-    h.clock.advance(5)
+    # Past the switch's own repaint grace: the reading is what decides here.
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 5)
     h.service.observe_usage("claude", b, snap("claude", [
         window("session", 62, 3600, now=h.clock.now()), window("weekly", 62, 86400, now=h.clock.now()),
     ], fetched_at=h.clock.now()))
@@ -2070,6 +2175,49 @@ async def test_a_repainted_limit_on_an_account_with_quota_does_not_chain(h: Harn
     chained, _ = await h.service.report(h.report_payload(
         "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:real"))
     assert chained.trusted and chained.reason == "chained-exhaustion"
+
+
+async def _ws_call(msg_type: str, **payload: Any) -> dict[str, Any]:
+    session = app.Session(FakeWebSocket())  # type: ignore[arg-type]
+    await app.handle_message(session, {"id": "m1", "type": msg_type, "payload": payload})
+    return session.websocket.sent[-1]["payload"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_repainted_limit_does_not_stamp_the_new_accounts_ledger(h: Harness) -> None:
+    """12-14 03:29:50Z: a pane rebuilt onto Account 5 by an automatic switch
+    resumed a session holding the Default account's "resets Dec 18 at 12pm"
+    message, and tokens.quota_exhausted stamped Account 5's weekly cycle —
+    the two accounts reset at the same moment — while the failover had judged
+    the same text a repaint. The ledger stamp follows the failover's
+    judgement; a really spent account is still stamped."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    assert len(h.vault.switch_calls) == 1
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 60)
+    h.headroom_reading("claude", b, used=62)
+    reading = h.usage.account_snapshots["claude"][b]
+    h.service.observe_usage("claude", b, reading)
+    h.ledger.observe("claude", b, reading, now=h.clock.now())
+    weekly_reset = next(w["resetsAt"] for w in reading["windows"] if w["kind"] == "weekly")
+    h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
+    payload = {"agent_key": "claude", "pane_id": "pane-2", "at": iso(h.clock.now()),
+               "resets_at": weekly_reset, "reset_precision": "minute"}
+    repaint = await _ws_call("tokens.quota_exhausted", **payload)
+    assert repaint["updated"] == []
+    assert not any(c["exhausted_at"] for c in h.ledger.cycles("claude", b, now=h.clock.now()))
+    # The same message with the account's own reading at 100 % is stamped.
+    h.usage.account_snapshots["claude"][b] = snap("claude", [
+        window("session", 40, 3600, now=h.clock.now()), window("weekly", 100, 86400, now=h.clock.now()),
+    ], fetched_at=h.clock.now())
+    real = await _ws_call("tokens.quota_exhausted", **payload)
+    assert real["updated"] == ["weekly"]
 
 
 @pytest.mark.asyncio
@@ -2127,7 +2275,7 @@ async def test_a_repaint_right_after_a_switch_does_not_chain_without_a_reading(h
     h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
     stray, _ = await h.service.report(h.report_payload(
         "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:repaint"))
-    assert stray.trusted is False and stray.reason == "cli-text-usage-has-headroom"
+    assert stray.trusted is False and stray.reason == "cli-text-switch-grace"
     assert not any(i.reason == "chained-exhaustion" for i in h.service.incidents.values())
     h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S)
     chained, _ = await h.service.report(h.report_payload(
@@ -2989,3 +3137,202 @@ async def test_no_to_the_new_conversation_question_cancels_while_it_is_still_ask
     got = await _call(s, "quota_failover.cancel_confirmation", {"transaction_id": tx.id})
     assert got["ok"] and got["payload"]["transaction"]["state"] == "cancelled"
     assert h.vault.switch_calls == []
+
+
+# ── the account whose quota resets soonest ────────────────────────────────────
+
+def test_ranking_prefers_the_account_that_resets_soonest_after_the_users_order() -> None:
+    soon = snap("claude", [window("session", 70, 3600), window("weekly", 70, 86400)])
+    late = snap("claude", [window("session", 10, 3600), window("weekly", 10, 5 * 86400)])
+    spent = snap("claude", [window("session", 100, 600)])
+    args = dict(
+        slot_ids=["__default__", "late", "soon", "spent"], current_slot_id="__default__",
+        snapshots={"late": late, "soon": soon, "spent": spent}, login_states={},
+        tried=set(), now=NOW,
+    )
+    rows = qf.rank_candidates(**args)
+    # Soonest reset first, though it has less headroom; a spent account is
+    # still left out, however soon it resets.
+    assert [(r["slotId"], r["excluded"]) for r in rows] == [
+        ("soon", None), ("late", None), ("__default__", "current"), ("spent", "exhausted"),
+    ]
+    assert rows[0]["resetsAt"] == iso(NOW + 86400)
+    assert rows[-1]["resetsAt"] == iso(NOW + 600)
+    # The user's own order still comes first.
+    ordered = qf.rank_candidates(**args, slot_order=["late", "soon"])
+    assert [r["slotId"] for r in ordered][:2] == ["late", "soon"]
+
+
+async def _claude_accounts(h: Harness, *names: str) -> list[str]:
+    h.vault.slot_secrets[("claude", "__default__")] = CLAUDE_SECRET
+    return [h.profile("claude", name, secret=CLAUDE_SECRET) for name in names]
+
+
+def _reading(h: Harness, slot: str, used: float, weekly_resets_in: float) -> None:
+    now = h.clock.now()
+    h.usage.account_snapshots.setdefault("claude", {})[slot] = snap(
+        "claude", [window("session", min(used, 50), 3600, now=now),
+                   window("weekly", used, weekly_resets_in, now=now)], fetched_at=now,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_auto_switches_to_the_account_that_resets_soonest(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    late, soon, spent = await _claude_accounts(h, "Late", "Soon", "Spent")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    _reading(h, late, 10, 5 * 86400)
+    _reading(h, soon, 80, 86400)
+    h.exhausted_reading("claude", spent, resets_in=600)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", soon, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_every_account_spent_switches_when_the_first_one_resets(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    later, first = await _claude_accounts(h, "Later", "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__", resets_in=9 * 86400)
+    h.exhausted_reading("claude", later, resets_in=2 * 86400)
+    h.exhausted_reading("claude", first, resets_in=86400)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+    key = f"reset:{incident.id}:{first}"
+    assert key in h.service._timers and f"reset:{incident.id}:{later}" not in h.service._timers
+    # Before the reset nothing moves.
+    await h.service.tick(key)
+    await _settle_tasks()
+    assert h.vault.switch_calls == []
+    incident.rearmed.clear()
+    # Once it has reset — no new usage reading needed — the run takes it.
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await h.service.tick(key)
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_an_account_that_recovers_early_is_taken_without_waiting(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    early, first = await _claude_accounts(h, "Early", "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__", resets_in=9 * 86400)
+    h.exhausted_reading("claude", early, resets_in=3 * 86400)
+    h.exhausted_reading("claude", first, resets_in=86400)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert f"reset:{incident.id}:{first}" in h.service._timers
+    # Another account reads headroom well before that reset.
+    h.clock.advance(3600)
+    h.headroom_reading("claude", early)
+    h.service.observe_usage("claude", early, h.usage.account_snapshots["claude"][early])
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", early, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_no_reset_wait_outside_the_auto_policy(h: Harness) -> None:
+    await h.service.set_policy("notify")
+    (first,) = await _claude_accounts(h, "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.exhausted_reading("claude", first, resets_in=600)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    await _settle_tasks()
+    assert not [k for k in h.service._timers if k.startswith("reset:")]
+
+
+# ── the reset wait outlives a restart ─────────────────────────────────────────
+
+async def _spent_run_waiting(h: Harness) -> tuple[qf.Incident, str, str]:
+    await h.service.set_policy("auto")
+    later, first = await _claude_accounts(h, "Later", "First")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__", resets_in=9 * 86400)
+    h.exhausted_reading("claude", later, resets_in=2 * 86400)
+    h.exhausted_reading("claude", first, resets_in=86400)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.reason == "no-candidate"
+    return incident, later, first
+
+
+def _restart(h: Harness, monkeypatch: pytest.MonkeyPatch) -> qf.QuotaFailoverService:
+    for handle in h.service._timers.values():
+        handle.cancel()
+    h.service = qf.QuotaFailoverService(h.db, now=h.clock.now)
+    monkeypatch.setattr(app, "quota_failover", h.service)
+    return h.service
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_reset_wait_is_kept_and_taken_after_a_restart(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    _incident, _later, first = await _spent_run_waiting(h)
+    wait = h.service.store.reset_waits()["claude"]
+    assert wait["slotId"] == first and wait["from"] == "__default__"
+    assert wait["at"] == pytest.approx(h.clock.now() + 86400, abs=1)
+    service = _restart(h, monkeypatch)
+    service.restore_reset_waits()
+    assert "reset-wait:claude" in service._timers
+    # The reset has passed by the time it is due: a fresh run takes the account.
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await service.tick("reset-wait:claude")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+    assert service.store.reset_waits() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_reset_wait_already_past_at_restart_is_looked_at_at_once(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _incident, _later, first = await _spent_run_waiting(h)
+    h.clock.advance(2 * 3600 + 86400)
+    service = _restart(h, monkeypatch)
+    service.restore_reset_waits()
+    assert service._timers["reset-wait:claude"].when() <= asyncio.get_running_loop().time() + 0.01
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_restored_wait_does_nothing_once_the_pool_moved_or_outside_auto(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _incident, later, _first = await _spent_run_waiting(h)
+    service = _restart(h, monkeypatch)
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await service.set_policy("notify")
+    await service.tick("reset-wait:claude")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [] and service.store.reset_waits() == {}
+    # The user moved the pool themselves: a wait left from the old account is dropped.
+    await service.set_policy("auto")
+    service.store.set_reset_wait("claude", {"slotId": later, "from": later, "at": h.clock.now()}, now=h.clock.now())
+    await service.tick("reset-wait:claude")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [] and service.store.reset_waits() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_the_wait_is_cleared_when_the_run_takes_the_reset_account(h: Harness) -> None:
+    incident, _later, first = await _spent_run_waiting(h)
+    h.clock.advance(86400 + qf.RESET_GRACE_S)
+    await h.service.tick(f"reset:{incident.id}:{first}")
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", first, None)]
+    assert h.service.store.reset_waits() == {}

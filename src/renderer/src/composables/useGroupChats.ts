@@ -151,6 +151,10 @@ export function createGroupChatStore() {
     offs = [
       next.on('group_chat.changed', (p) => applyChanged(p as GroupChatEvents['group_chat.changed'])),
       next.on('group_chat.message', (p) => applyMessage(p as GroupChatEvents['group_chat.message'])),
+      next.on('group_chat.open_requested', (p) => {
+        const id = (p as Partial<GroupChatEvents['group_chat.open_requested']> | null)?.chat_id
+        if (typeof id === 'string' && id) open(id)
+      }),
     ]
     stopStatusWatch = watch(
       () => next.status.value,
@@ -246,6 +250,33 @@ export function createGroupChatStore() {
     return answer?.rel_path ?? ''
   }
 
+  /** The user passes their turn in the moderated segment. */
+  async function pass(id: string): Promise<boolean> {
+    const answer = await mutate('group_chat.pass', { id })
+    if (answer) applyMessage({ chat_id: id, message: answer.message })
+    return !!answer
+  }
+
+  /** The user ends the open segment without a conclusion. */
+  async function endSegment(id: string): Promise<boolean> {
+    const answer = await mutate('group_chat.end_segment', { id })
+    if (answer) applyMessage({ chat_id: id, message: answer.message })
+    return !!answer
+  }
+
+  /** A member's private note; null when it could not be read (see opError). */
+  async function getBrief(id: string, paneId: string): Promise<string | null> {
+    opError.value = ''
+    planErrorCode.value = ''
+    try {
+      const answer = await call('group_chat.get_brief', { id, pane_id: paneId })
+      return answer ? answer.text : null
+    } catch (err) {
+      opError.value = err instanceof Error ? err.message : String(err)
+      return null
+    }
+  }
+
   async function post(id: string, text: string): Promise<boolean> {
     const body = text.trim()
     if (!body) return false
@@ -257,7 +288,7 @@ export function createGroupChatStore() {
   return {
     chats, loaded, listError, opError, planErrorCode, busy, openId, thread, segments, createOpen, current,
     bind, unbind, refresh, open, close, openCreate, create, update, setMembers, remove, post, askConverge,
-    saveConclusion,
+    saveConclusion, pass, endSegment, getBrief,
   }
 }
 

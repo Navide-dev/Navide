@@ -5,6 +5,7 @@ without one the plugin is not called and the user is asked first."""
 
 from __future__ import annotations
 
+import ast
 from typing import Any
 
 from pathlib import Path
@@ -51,7 +52,7 @@ def plugin(gate, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, A
     return calls
 
 
-#: A deleted plan, note or todo cannot be brought back: asked even with a receipt.
+#: Deleting a plan (it goes to the Trash), a note or a todo: asked even with a receipt.
 UNDOABLE = [case for case in CASES if case[2].endswith(".delete")]
 
 
@@ -88,6 +89,40 @@ async def test_a_plugin_without_the_method_asks_for_an_update(gate, plugin, monk
     assert [row["status"] for row in change_gate.audit().recent()] == ["failed"]
 
 
+@pytest.mark.parametrize(("tool", "args", "kind", "method", "sent"), CASES)
+async def test_a_change_the_plugin_does_not_offer_is_not_put_to_the_user(
+        gate, plugin, monkeypatch, tool, args, kind, method, sent) -> None:  # noqa: F811
+    from agent_team_backend import app
+
+    asked: list[str] = []
+    monkeypatch.setattr(app, "plans_agent_method_offered", lambda name: asked.append(name) or False)
+    with pytest.raises(FsError) as raised:
+        await getattr(plan_tools, tool)(ctx=None, **args)
+    assert raised.value.code == "PLUGIN_UPDATE_REQUIRED"
+    assert asked == [method]
+    assert plugin == [] and gate["seen"]["announced"] == [] and change_gate.audit().recent() == []
+
+
+async def test_a_change_the_plugin_offers_is_put_to_the_user_as_before(gate, plugin, monkeypatch) -> None:  # noqa: F811
+    from agent_team_backend import app
+
+    for offered in (True, None):  # None: no Host session said, so the call finds out
+        monkeypatch.setattr(app, "plans_agent_method_offered", lambda name, o=offered: o)
+        out = await plan_tools.plan_delete(rel_path=PLAN, ctx=None)
+        _pending(out, gate)
+        assert plugin == []
+
+
+async def test_a_change_with_plans_turned_off_is_not_put_to_the_user(gate, plugin, monkeypatch) -> None:  # noqa: F811
+    from agent_team_backend import app
+
+    monkeypatch.setattr(app, "plans_plugin_disabled", lambda: True)
+    with pytest.raises(FsError) as raised:
+        await plan_tools.plan_delete(rel_path=PLAN, ctx=None)
+    assert raised.value.code == "PLUGIN_TOOL_UNAVAILABLE"
+    assert plugin == [] and gate["seen"]["announced"] == []
+
+
 @pytest.mark.parametrize("new_name", ["Beta.html", "beta.html", "beta_12345.html", "../x_1a2b3c.html", ""])
 async def test_plan_rename_rejects_a_bad_new_name(gate, plugin, new_name) -> None:  # noqa: F811
     with pytest.raises(FsError) as raised:
@@ -102,12 +137,11 @@ _GATED_METHODS = {"plans.delete", "plans.update_archive", "plans.rename", "plans
                   "plans.review_note_delete", "plans.todo_edit", "plans.todo_delete"}
 
 
-def _backend_sources() -> list[tuple[str, "ast.Module"]]:
-    import ast
+def _backend_sources() -> list[tuple[str, ast.Module]]:
     import agent_team_backend
 
     root = Path(agent_team_backend.__file__).resolve().parent
-    return [(str(path.relative_to(root)), ast.parse(path.read_text(encoding="utf-8")))
+    return [(path.relative_to(root).as_posix(), ast.parse(path.read_text(encoding="utf-8")))
             for path in sorted(root.rglob("*.py"))]
 
 

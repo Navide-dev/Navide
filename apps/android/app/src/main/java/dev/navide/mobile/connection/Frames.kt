@@ -1,5 +1,6 @@
 package dev.navide.mobile.connection
 
+import dev.navide.mobile.BuildConfig
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
@@ -43,7 +45,13 @@ fun parseRoster(raw: JsonElement?): List<DesktopRoster> {
         val r = d as? JsonObject ?: return@mapNotNull null
         val deviceId = r["deviceId"].str() ?: return@mapNotNull null
         val panes = r["panes"] as? JsonArray ?: return@mapNotNull null
-        DesktopRoster(deviceId, r["deviceName"].str() ?: deviceId, panes.mapNotNull(::pickPaneSummary))
+        DesktopRoster(
+            deviceId,
+            r["deviceName"].str() ?: deviceId,
+            panes.mapNotNull(::pickPaneSummary),
+            r["navideVersion"].str(),
+            r["mobileProtocol"].mobileProtocol(),
+        )
     }
 }
 
@@ -71,7 +79,7 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
     return when {
         type == "mobile.ready" -> TransportEvent.State(ConnectionState.Online)
         type == "mobile.roster" -> TransportEvent.Roster(parseRoster(f["desktops"]))
-        type == "mobile.revoked" -> TransportEvent.Revoked
+        type == "mobile.revoked" -> TransportEvent.Revoked(f["deviceId"].str())
         type == "mobile.dispatch.result" -> {
             val msgKey = f["msgKey"].str() ?: return null
             val state = DispatchState.entries.firstOrNull { it.wire == f["state"].str() && it != DispatchState.Offline && it != DispatchState.Unknown }
@@ -146,8 +154,10 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
                 val o = raw as? JsonObject ?: return null
                 ConfirmItem(o["id"].str() ?: return null, o["label"].str() ?: return null)
             }
+            val selectable = (f["selectable"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true && items.size > 1
+            val destructive = (f["destructive"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
             TransportEvent.Confirm(
-                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null),
+                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null, selectable, destructive),
             )
         }
         type == "mobile.confirm.cleared" -> TransportEvent.ConfirmCleared(
@@ -236,11 +246,24 @@ fun helloLocale(locale: Locale): String {
     return if (short.length <= 35) short else locale.language.take(35)
 }
 
-fun helloFrame(phoneId: String, token: String, locale: String): String = buildJsonObject {
+/**
+ * [accountToken]: the phone's Navide Cloud sign-in, sent again on every connection.
+ * [appVersion] and `mobileProtocol` tell the computers which app this is.
+ */
+fun helloFrame(phoneId: String, token: String, locale: String, accountToken: String? = null, appVersion: String = BuildConfig.VERSION_NAME): String = buildJsonObject {
     put("type", "mobile.hello")
     put("phoneId", phoneId)
     put("token", token)
     put("locale", locale)
+    if (accountToken != null) put("accountToken", accountToken)
+    put("appVersion", appVersion)
+    put("mobileProtocol", MIN_MOBILE_PROTOCOL)
+}.toString()
+
+/** A phone that is not paired: a session for its account frames only. */
+fun accountHelloFrame(accountToken: String): String = buildJsonObject {
+    put("type", "mobile.hello")
+    put("accountToken", accountToken)
 }.toString()
 
 fun settingsListFrame(reqId: String, deviceId: String): String = buildJsonObject {
@@ -279,4 +302,5 @@ fun confirmAnswerFrame(r: ConfirmAnswerRequest, sentAt: Long, sig: String): Stri
     put("decision", r.decision.wire)
     put("sentAt", sentAt)
     put("sig", sig)
+    r.selected?.let { ids -> putJsonArray("selected") { ids.forEach { add(JsonPrimitive(it)) } } }
 }.toString()

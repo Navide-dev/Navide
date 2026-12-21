@@ -4,13 +4,17 @@
 // and cli_answer_prompt do (lib/paneAnswerKeys) and answers only with the keys
 // a person would press in Terminal, through the pane's own input
 // (paneInputKey). The person at the computer may pick any option, permanent
-// allows included, exactly as at the terminal. A prompt it cannot read shows
-// as the screen's own text, and the keyboard still reaches the CLI.
+// allows included, exactly as at the terminal. A menu on the idle screen (the
+// picker a slash command such as /model opens) gets the same card. A prompt it
+// cannot read shows as the screen card (RichScreenCard), keys going to the CLI.
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { paneInputKey } from '../composables/usePaneInputBridge'
+import { paneSendKey } from '../composables/usePaneSend'
 import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
-import { claimLiveScreen, EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
+import { EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
+import RichScreenCard from './RichScreenCard.vue'
 
 // The awaiting-prompt watcher's window and step gap (App.vue).
 const SCREEN_LINES = 25
@@ -33,6 +37,11 @@ const KEYS: Record<string, string> = {
 }
 
 const bridge = inject(paneInputKey, null)
+const send = inject(paneSendKey, null)
+const { t, locale } = useI18n()
+// What an answer picked, once its keys went in: the view keeps it in the turn
+// after the card goes away.
+const emit = defineEmits<{ picked: [label: string] }>()
 const screen = ref('')
 const root = ref<HTMLElement | null>(null)
 const textInput = ref<HTMLInputElement | null>(null)
@@ -45,33 +54,49 @@ function setTextInput(el: unknown): void {
 }
 
 const awaiting = computed(() => bridge?.displayStatus.value === 'awaiting')
+const idle = computed(() => bridge?.displayStatus.value === 'idle')
 
 // The screen's tail without the frame the CLI draws around its prompt, so a
 // boxed menu reads as the options it is.
 const readTail = (): string => (bridge ? unframeScreen(bridge.readScreenTail(SCREEN_LINES)) : '')
 
 function read(): void {
-  if (!bridge || !awaiting.value) {
+  if (!bridge || !(awaiting.value || idle.value)) {
     screen.value = ''
     return
   }
-  const now = readTail()
+  let now = readTail()
+  // Idle, only a menu is a prompt: the rest of the screen is the CLI at rest.
+  if (!awaiting.value && !readMenu(now).options.length) now = ''
   if (now !== screen.value) screen.value = now
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
+let unsubscribe: (() => void) | null = null
 watch(
-  awaiting,
-  (on) => {
+  () => (awaiting.value ? 'awaiting' : idle.value ? 'idle' : ''),
+  (mode) => {
     if (timer) clearInterval(timer)
-    timer = on ? setInterval(read, POLL_MS) : null
+    timer = mode === 'awaiting' ? setInterval(read, POLL_MS) : null
+    // Idle, the screen is read as it is painted rather than polled.
+    unsubscribe?.()
+    unsubscribe = mode === 'idle' && bridge ? bridge.onScreenChange(read) : null
     read()
   },
   { immediate: true }
 )
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
+  unsubscribe?.()
 })
+
+/** The idle menu the card shows is still up: the same options, still idle. */
+function sameIdleMenu(before: string, displayStatus: string | undefined, now: string): boolean {
+  if (displayStatus !== 'idle') return false
+  const labels = (text: string) => readMenu(text).options.map((o) => o.label).join('\n')
+  const was = labels(before)
+  return !!was && was === labels(now)
+}
 
 type Row = { label: string; box: boolean; checked: boolean; freeText: boolean }
 type Prompt =
@@ -88,6 +113,7 @@ const prompt = computed<Prompt | null>(() => {
     .filter((l) => !EMPTY_INPUT_ROW.test(l))
     .join('\n')
   const menu = readMenu(screen.value)
+  if (!awaiting.value && !menu.options.length) return null
   if (menu.options.length) {
     return {
       kind: 'menu',
@@ -115,23 +141,6 @@ const prompt = computed<Prompt | null>(() => {
   if (agent === 'grok') return { kind: 'yes-no', text: tail, yes: 'y', no: 'n' }
   return { kind: 'raw', text: tail }
 })
-
-// Shown raw, the prompt is the screen's own text: the live screen strip below
-// folds rather than show the same text twice, until the card shows something
-// else or goes away.
-let releaseScreen: (() => void) | null = null
-watch(
-  () => prompt.value?.kind === 'raw',
-  (raw) => {
-    if (raw && !releaseScreen && bridge) releaseScreen = claimLiveScreen(bridge.paneId)
-    else if (!raw && releaseScreen) {
-      releaseScreen()
-      releaseScreen = null
-    }
-  },
-  { immediate: true }
-)
-onBeforeUnmount(() => releaseScreen?.())
 
 // A new prompt takes the keyboard, as the terminal's menu had it — but only
 // from this pane (its input box, its terminal, its header) or from nowhere,
@@ -174,8 +183,177 @@ watch(
   { immediate: true }
 )
 
+/** A permission prompt in plain words (backend pane.prompt_card): what the
+ *  agent wants, where to, and what it risks. Without one the menu shows as is. */
+interface PermissionCard {
+  action?: string
+  destination?: string
+  reason?: string
+  /** The sentence under the title: the reason cleaned, or who wants what. */
+  lead?: string
+  warning?: { key?: string; tone?: string; text?: string } | null
+  notes?: string[]
+  title?: string
+  allow_label?: string
+  reject_label?: string
+  /** Deletes or overwrites what can't be brought back. */
+  destructive?: boolean
+  /** The CLI's whole command block the card was written for, shown in full. */
+  subject?: string
+  /** The whole dialog the card read (header, command, description, question). */
+  dialog?: string
+}
+
+/** Text compared without box lines, invisible characters or spacing (the
+ *  screen rewraps it and frames it). */
+const normalized = (text: string): string =>
+  withoutInvisible(text)
+    .split('\n')
+    .map((line) => line.replace(/[\u2500-\u257f]/g, ' ').trim())
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+
+/** Text's non-empty lines, each normalized. */
+const normalizedLines = (text: string): string[] => text.split('\n').map(normalized).filter(Boolean)
+
+/** The dialog's own lines split by where the command block sits in it: the
+ *  normalized subject is found in the normalized dialog, and every dialog line
+ *  that overlaps that stretch (even partly) is the command, shown whole in the
+ *  dialog's order; the rest (header, description, question) may fold. Null
+ *  when the subject cannot be placed in the dialog — then no card is shown. */
+function splitDialog(subject: string, dialog: string): { command: string[]; outside: string[] } | null {
+  const needle = normalized(subject)
+  if (!needle) return null
+  const lines = dialog.split('\n')
+  const spans: Array<{ line: string; start: number; end: number }> = []
+  let joined = ''
+  for (const line of lines) {
+    const text = normalized(line)
+    if (!text) continue
+    if (joined) joined += ' '
+    spans.push({ line, start: joined.length, end: joined.length + text.length })
+    joined += text
+  }
+  // Every place the block occurs counts: better a line too many shown.
+  const hits: Array<[number, number]> = []
+  for (let at = joined.indexOf(needle); at >= 0; at = joined.indexOf(needle, at + 1)) {
+    hits.push([at, at + needle.length])
+  }
+  if (!hits.length) return null
+  const command: string[] = []
+  const outside: string[] = []
+  for (const span of spans) {
+    if (hits.some(([at, stop]) => span.start < stop && span.end > at)) command.push(span.line.trimEnd())
+    else outside.push(span.line)
+  }
+  return { command, outside }
+}
+
+/** Whether `card` was written for the prompt `p`: its command block can be
+ *  placed in the dialog it read, and the lines above its menu are a run of
+ *  whole lines of that dialog. */
+function cardFits(card: PermissionCard | null, p: Prompt | null): card is PermissionCard {
+  if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string' || typeof card.dialog !== 'string') return false
+  if (!splitDialog(card.subject, card.dialog)) return false
+  const heading = normalizedLines(p.heading)
+  const dialog = normalizedLines(card.dialog)
+  if (!heading.length) return false
+  for (let start = 0; start + heading.length <= dialog.length; start++) {
+    if (heading.every((line, k) => dialog[start + k] === line)) return true
+  }
+  return false
+}
+
+/** A tool approval menu the way the chat relay tells one from a question
+ *  (backend channels/relay.prompt_kind): its first row "Yes", or "Allow" for
+ *  goose. Its first row allows once, its last refuses. */
+const permissionMenu = computed(() => {
+  const p = prompt.value
+  if (!awaiting.value || p?.kind !== 'menu' || p.multi || p.rows.length < 2) return false
+  const first = p.rows[0].label.trim().toLowerCase()
+  return first.startsWith('yes') || (bridge?.agentKey.value === 'goose' && /^allow\b/.test(first))
+})
+const loadedCard = ref<PermissionCard | null>(null)
+/** The text above the menu the card was asked for, normalized. */
+const loadedHeading = ref('')
+/** The prompt on screen is the very one the card was asked for. */
+function samePrompt(p: Prompt | null): boolean {
+  return p?.kind === 'menu' && !!loadedHeading.value && normalized(p.heading) === loadedHeading.value
+}
+/** The card, only while the prompt on screen is the one it was written for. */
+const permissionCard = computed(() =>
+  permissionMenu.value && samePrompt(prompt.value) && cardFits(loadedCard.value, prompt.value) ? loadedCard.value : null)
+const moreOpen = ref(false)
+const commandOpen = ref(false)
+let cardAsk = 0
+
+async function loadCard(): Promise<void> {
+  const ask = ++cardAsk
+  loadedCard.value = null
+  loadedHeading.value = ''
+  moreOpen.value = false
+  commandOpen.value = false
+  if (!permissionMenu.value || !send || !bridge) return
+  let card: PermissionCard | null = null
+  // The menu's own text, so the card is written for this prompt and no other.
+  const subject = prompt.value?.kind === 'menu' ? prompt.value.heading : ''
+  try {
+    const resp = await send('pane.prompt_card', { pane_id: bridge.paneId, lang: String(locale.value), subject })
+    const payload = resp.ok ? (resp.payload as { ok?: boolean; card?: PermissionCard | null } | null) : null
+    card = payload?.ok && payload.card && typeof payload.card === 'object' && payload.card.title ? payload.card : null
+  } catch {
+    card = null
+  }
+  if (ask !== cardAsk || !permissionMenu.value) return
+  loadedCard.value = card
+  // A danger card opens with the whole dialog shown.
+  commandOpen.value = card?.warning?.tone === 'danger'
+  loadedHeading.value = card ? normalized(subject) : ''
+}
+/** The command lines (always shown whole) and the rest (behind "Show full
+ *  command"), placed by position — see splitDialog. */
+const dialogParts = computed(() => {
+  const card = permissionCard.value
+  const parts = card ? splitDialog(card.subject ?? '', card.dialog ?? '') : null
+  return parts ?? { command: [] as string[], outside: [] as string[] }
+})
+const commandLines = computed(() => dialogParts.value.command)
+const outsideLines = computed(() => dialogParts.value.outside)
+watch(() => (permissionMenu.value ? identity.value : ''), () => void loadCard(), { immediate: true })
+
+const lastRow = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.rows.length - 1 : -1))
+/** The rows the menu shows: all of them, or with the card only those behind
+ *  "More options" (the first and last are its two buttons). */
+const shownRows = computed(() => {
+  const p = prompt.value
+  if (p?.kind !== 'menu') return []
+  const all = p.rows.map((row, i) => ({ row, i }))
+  if (!permissionCard.value) return all
+  return moreOpen.value ? all.slice(1, -1) : []
+})
+/** The rows between allow and reject (the permanent allows), behind "More options". */
+const hasMoreRows = computed(() => prompt.value?.kind === 'menu' && prompt.value.rows.length > 2)
+const cardWarning = computed(() => {
+  const w = permissionCard.value?.warning
+  return w?.text && (w.tone === 'danger' || w.tone === 'warn' || w.tone === 'info') ? { tone: w.tone, text: w.text } : null
+})
+const DESTINATION_LABELS: Record<string, string> = {
+  command: 'pane.rich.prompt.destination-url',
+  fetch: 'pane.rich.prompt.destination-url',
+  edit: 'pane.rich.prompt.destination-file',
+  tool: 'pane.rich.prompt.destination-service',
+}
+/** A danger warning on a step that can't be taken back: the allow button is red. */
+const redAllow = computed(() => cardWarning.value?.tone === 'danger' && permissionCard.value?.destructive === true)
+const destinationLabel = computed(() => {
+  const key = DESTINATION_LABELS[permissionCard.value?.action ?? '']
+  return key ? t(key) : ''
+})
+
 function type(data: string): void {
-  bridge?.typeKeys(data)
+  bridge?.answerKeys(data)
   setTimeout(read, STEP_GAP_MS)
 }
 
@@ -187,34 +365,49 @@ function sameAsShown(): boolean {
   const now = readTail()
   const shown = screen.value
   const same =
-    prompt.value?.kind === 'menu'
+    !awaiting.value
+      ? sameIdleMenu(shown, bridge.displayStatus.value, now)
+      : prompt.value?.kind === 'menu'
       ? stillOnMenu(shown, bridge.displayStatus.value, now)
       : bridge.displayStatus.value === 'awaiting' && awaitingPromptText(now) === awaitingPromptText(shown)
   if (!same) read()
   return same
 }
 
-function answer(data: string): void {
-  if (sameAsShown()) type(data)
+function answer(data: string, label: string): void {
+  if (!sameAsShown()) return
+  type(data)
+  emit('picked', label)
 }
 
 /** Keys one at a time, each after the first only while the same menu is up. */
-async function typeSteps(steps: string[]): Promise<void> {
+async function typeSteps(steps: string[], label = ''): Promise<void> {
   if (!bridge || !steps.length || !sameAsShown()) return
-  await writeAnswerSteps({
+  const result = await writeAnswerSteps({
     steps,
     menu: screen.value,
     read: () => ({ displayStatus: bridge.displayStatus.value, screen: readTail() }),
     write: async (data) => {
-      bridge.typeKeys(data)
+      bridge.answerKeys(data)
       return { ok: true }
     },
     gapMs: STEP_GAP_MS,
+    stillOn: awaiting.value ? undefined : sameIdleMenu,
   })
   read()
+  if (label && typeof result === 'object' && result.ok) emit('picked', label)
 }
 
 function pick(i: number): void {
+  // A button on the card answers only the prompt it was written for: read the
+  // screen again, and on another prompt show the menu as it is instead.
+  if (permissionCard.value) {
+    read()
+    if (!samePrompt(prompt.value) || !cardFits(loadedCard.value, prompt.value)) {
+      void loadCard()
+      return
+    }
+  }
   const p = prompt.value
   if (p?.kind !== 'menu') return
   if (p.rows[i].freeText) {
@@ -224,12 +417,13 @@ function pick(i: number): void {
   }
   if (!p.numbered) {
     // Unnumbered rows: the arrows to the row, then Enter.
-    void typeSteps([...moves(Math.max(p.cursor, 0), i), '\r'])
+    void typeSteps([...moves(Math.max(p.cursor, 0), i), '\r'], p.rows[i].label)
     return
   }
   // On the text row a digit would be typed into it, so step off it first.
   const off = p.multi && p.cursor >= 0 && p.rows[p.cursor].freeText ? [UP] : []
-  void typeSteps([...off, String(i + 1)])
+  // A multi-select's digit ticks a box; only Submit answers it.
+  void typeSteps([...off, String(i + 1)], p.multi ? '' : p.rows[i].label)
 }
 
 function sendText(): void {
@@ -242,14 +436,15 @@ function sendText(): void {
   text.value = ''
   editing.value = -1
   root.value?.focus({ preventScroll: true })
-  void typeSteps(steps)
+  void typeSteps(steps, p.multi ? '' : typed)
 }
 
 function submitBoxes(): void {
   const p = prompt.value
   if (p?.kind !== 'menu' || !p.multi || p.cursor < 0) return
   const last = p.rows.reduce((at, r, i) => (r.box ? i : at), -1)
-  void typeSteps([...moves(p.cursor, last), DOWN, '\r'])
+  const ticked = p.rows.filter((r) => r.box && r.checked).map((r) => r.label)
+  void typeSteps([...moves(p.cursor, last), DOWN, '\r'], ticked.join(', '))
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -288,9 +483,71 @@ function onKeydown(e: KeyboardEvent): void {
   >
     <div class="rpc-title">{{ $t('pane.rich.prompt.title') }}</div>
     <template v-if="prompt.kind === 'menu'">
-      <pre v-if="prompt.heading" class="rpc-text" data-testid="rich-prompt-heading">{{ prompt.heading }}</pre>
-      <div class="rpc-options" role="listbox">
-        <template v-for="(row, i) in prompt.rows" :key="i">
+      <div v-if="permissionCard" class="rpc-permission" data-testid="rich-prompt-permission">
+        <div class="rpc-question" data-testid="rich-prompt-question">{{ permissionCard.title }}</div>
+        <p v-if="permissionCard.lead || permissionCard.reason" class="rpc-reason" data-testid="rich-prompt-lead">{{ permissionCard.lead || permissionCard.reason }}</p>
+        <div v-if="permissionCard.destination" class="rpc-dest" data-testid="rich-prompt-destination">
+          <span class="rpc-dest-key">{{ destinationLabel }}</span>
+          <span class="rpc-dest-value">{{ permissionCard.destination }}</span>
+        </div>
+        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ commandLines.length ? commandLines.join('\n') : permissionCard.subject }}</pre>
+        <pre v-if="commandOpen && outsideLines.length" class="rpc-text" data-testid="rich-prompt-outside">{{ outsideLines.join('\n') }}</pre>
+        <button
+          v-if="outsideLines.length"
+          type="button"
+          class="rpc-more rpc-command-toggle"
+          data-testid="rich-prompt-show-command"
+          :aria-expanded="commandOpen"
+          @click="commandOpen = !commandOpen"
+        >{{ commandOpen ? $t('pane.rich.prompt.hide-full-command') : $t('pane.rich.prompt.show-full-command') }} <span aria-hidden="true">{{ commandOpen ? '▴' : '▾' }}</span></button>
+        <div
+          v-if="cardWarning"
+          class="rpc-warning"
+          :class="`rpc-warning-${cardWarning.tone}`"
+          data-testid="rich-prompt-warning"
+          :data-tone="cardWarning.tone"
+        >
+          <div v-if="cardWarning.tone === 'danger'" class="rpc-warning-title">{{ $t('pane.rich.prompt.security-warning') }}</div>
+          <div>{{ cardWarning.text }}</div>
+        </div>
+        <p v-for="(note, n) in permissionCard.notes ?? []" :key="n" class="rpc-note">{{ note }}</p>
+        <div class="rpc-decide">
+          <button
+            type="button"
+            class="rpc-big primary"
+            :class="{ danger: redAllow }"
+            data-testid="rich-prompt-allow"
+            @click="pick(0)"
+          >{{ permissionCard.allow_label || prompt.rows[0].label }}</button>
+          <button type="button" class="rpc-big" data-testid="rich-prompt-reject" @click="pick(lastRow)">
+            {{ permissionCard.reject_label || prompt.rows[lastRow].label }}
+          </button>
+          <button
+            v-if="hasMoreRows"
+            type="button"
+            class="rpc-more"
+            data-testid="rich-prompt-more"
+            :aria-expanded="moreOpen"
+            @click="moreOpen = !moreOpen"
+          >{{ $t('pane.rich.prompt.more-options') }} <span aria-hidden="true">{{ moreOpen ? '▴' : '▾' }}</span></button>
+        </div>
+
+        <div v-if="editing === 0 || editing === lastRow" class="rpc-text-row">
+          <input
+            :ref="setTextInput"
+            v-model="text"
+            class="rpc-input"
+            data-testid="rich-prompt-text"
+            :placeholder="$t('pane.rich.prompt.text-placeholder')"
+          />
+          <button type="button" class="rpc-btn primary" data-testid="rich-prompt-send-text" :disabled="!text.trim()" @click="sendText">
+            {{ $t('pane.rich.prompt.send-text') }}
+          </button>
+        </div>
+      </div>
+      <pre v-if="prompt.heading && !permissionCard" class="rpc-text" data-testid="rich-prompt-heading">{{ prompt.heading }}</pre>
+      <div v-if="shownRows.length" class="rpc-options" role="listbox">
+        <template v-for="{ row, i } in shownRows" :key="i">
           <button
             type="button"
             class="rpc-option"
@@ -326,21 +583,22 @@ function onKeydown(e: KeyboardEvent): void {
     <template v-else-if="prompt.kind === 'yes-no'">
       <pre class="rpc-text">{{ prompt.text }}</pre>
       <div class="rpc-actions">
-        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-yes" @click="answer(prompt.yes)">{{ $t('pane.rich.prompt.yes') }}</button>
-        <button type="button" class="rpc-btn" data-testid="rich-prompt-no" @click="answer(prompt.no)">{{ $t('pane.rich.prompt.no') }}</button>
+        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-yes" @click="answer(prompt.yes, t('pane.rich.prompt.yes'))">{{ $t('pane.rich.prompt.yes') }}</button>
+        <button type="button" class="rpc-btn" data-testid="rich-prompt-no" @click="answer(prompt.no, t('pane.rich.prompt.no'))">{{ $t('pane.rich.prompt.no') }}</button>
       </div>
     </template>
     <template v-else>
-      <pre class="rpc-text raw" data-testid="rich-prompt-raw">{{ prompt.text }}</pre>
+      <RichScreenCard class="rpc-screen" data-testid="rich-prompt-raw" />
     </template>
-    <p class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
+    <p v-if="prompt.kind !== 'raw'" class="rpc-hint">{{ $t(awaiting ? 'pane.rich.prompt.hint' : 'pane.rich.prompt.hint-menu') }}</p>
   </div>
 </template>
 
 <style scoped>
 .rich-prompt-card {
   position: relative;
-  margin: 8px 0;
+  max-width: 880px;
+  margin: 8px auto;
   padding: 12px 14px 12px 18px;
   border: 1px solid color-mix(in srgb, var(--accent-fg) 22%, var(--bg-base));
   border-radius: var(--radius-tile);
@@ -391,21 +649,20 @@ function onKeydown(e: KeyboardEvent): void {
 .rpc-text {
   unicode-bidi: isolate;
   margin: 0 0 8px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--font-xs);
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text-primary);
 }
-.rpc-text.raw {
-  max-height: 220px;
+/* The screen card inside the prompt card: the prompt card is its frame. */
+.rpc-screen {
+  max-height: 320px;
   overflow-y: auto;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent-fg) 10%, var(--border-muted));
-  border-radius: var(--radius-md);
-  background: var(--bg-base);
-  font-size: 12.5px;
-  line-height: 1.7;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 .rpc-options { display: flex; flex-direction: column; gap: 4px; }
 .rpc-option {
@@ -458,6 +715,69 @@ function onKeydown(e: KeyboardEvent): void {
 .rpc-btn.primary { border-color: var(--accent-focus); color: var(--accent-fg); }
 .rpc-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
 .rpc-btn:disabled { opacity: 0.6; cursor: default; }
+.rpc-permission { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.rpc-question { font-size: var(--font-md, 15px); font-weight: 600; color: var(--text-bright); word-break: break-word; }
+.rpc-reason, .rpc-note { margin: 0; font-size: var(--font-sm); line-height: 1.55; color: var(--text-primary); word-break: break-word; }
+.rpc-note { color: var(--text-secondary); }
+.rpc-dest {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+  font-size: var(--font-xs);
+}
+.rpc-dest-key { color: var(--text-muted); }
+.rpc-dest-value { font-family: var(--font-mono, ui-monospace, monospace); color: var(--text-primary); word-break: break-all; unicode-bidi: isolate; }
+.rpc-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  font-size: var(--font-xs);
+}
+.rpc-warning-danger { border-color: var(--danger-muted); background: var(--danger-subtle); color: var(--danger-fg); }
+.rpc-warning-title { font-weight: 600; }
+.rpc-warning-warn { border-color: var(--attention-muted); background: var(--attention-subtle); color: var(--attention-fg); }
+/* Info is a plain grey line, no box. */
+.rpc-warning-info { padding: 0; color: var(--text-muted); }
+.rpc-decide { display: flex; align-items: center; gap: 10px; }
+.rpc-big {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-muted);
+  color: var(--text-bright);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.rpc-big.primary { border-color: var(--accent-emphasis); background: var(--accent-emphasis); color: var(--text-on-emphasis); }
+.rpc-big:hover { filter: brightness(0.97); }
+.rpc-more {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-fg);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rpc-more:hover { text-decoration: underline; }
+.rpc-command-toggle { align-self: flex-start; }
+.rpc-command {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+}
+.rpc-big.primary.danger { border-color: var(--danger-emphasis); background: var(--danger-emphasis); }
 .rpc-hint {
   margin: 0;
   font-size: var(--font-2xs);

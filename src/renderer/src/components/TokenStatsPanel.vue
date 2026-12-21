@@ -17,6 +17,8 @@ import AgentMessagesPanel from './AgentMessagesPanel.vue'
 import DevTimePanel from './DevTimePanel.vue'
 import TokenByModel from './TokenByModel.vue'
 import TokenByAccountQuota from './TokenByAccountQuota.vue'
+import PipelineFlowPanel from './PipelineFlowPanel.vue'
+import type { HostRun } from '../composables/usePipelineRunState'
 import PreviewPanel from '../preview/PreviewPanel.vue'
 import { usePreview } from '../preview/usePreview'
 import type { PipelineStatusView } from './ControlPane.vue'
@@ -63,10 +65,16 @@ interface Props {
    *  and finds each account's own quota. Optional — without it the rows show
    *  ids and no quota. */
   cliProfiles?: ReturnType<typeof useCliProfiles>
+  /** For the Flow tab: pipeline names, and this window's own run. */
+  pipelines?: readonly { id: string; name: string }[]
+  hostRun?: HostRun | null
 }
 
 const props = defineProps<Props>()
-const emit = defineEmits<{ (e: 'update:expanded', v: boolean): void }>()
+const emit = defineEmits<{
+  (e: 'update:expanded', v: boolean): void
+  (e: 'open-pipeline-manager', pipelineId?: string): void
+}>()
 
 // We expose the workspace path as a ref so useTokens can watch() it.
 const workspacePathRef: Ref<string> = computed(() => props.workspacePath) as unknown as Ref<string>
@@ -85,10 +93,11 @@ function setExpanded(v: boolean): void {
 }
 
 // Active right-panel tab — the pipeline History timeline (default), token stats,
+// the running pipeline's steps (Flow),
 // Tasker (machine-level crontab / LaunchAgents), the inter-CLI message log, or
 // the read-only preview panel.
 // Unknown or legacy persisted values fall back to the default.
-type RightTab = 'history' | 'tokens' | 'time' | 'tasker' | 'messages' | 'preview'
+type RightTab = 'history' | 'tokens' | 'time' | 'flow' | 'tasker' | 'messages' | 'preview'
 
 // Icon and label per tab, in the panel's own order. Which of them actually
 // render is the layout's decision (`props.views`); this table only says how.
@@ -119,6 +128,12 @@ const TABS: { id: RightTab; icon: string; labelKey: string; paths: string[] }[] 
     paths: [
       'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 1.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z',
       'M7.4 4.75h1.2v3.1l2.2 1.3-.6 1.04L7.4 8.6Z',
+    ],
+  },
+  {
+    id: 'flow', icon: '\u{1F500}', labelKey: 'label.flow',
+    paths: [
+      'M4 1.25a2.25 2.25 0 0 1 .75 4.37v1.13h4.5A2.75 2.75 0 0 1 12 9.5v.88a2.25 2.25 0 1 1-1.5 0V9.5c0-.69-.56-1.25-1.25-1.25h-4.5v2.13a2.25 2.25 0 1 1-1.5 0V5.62A2.25 2.25 0 0 1 4 1.25Z',
     ],
   },
   {
@@ -429,6 +444,14 @@ function openTurnStats(): void {
 
       <HistoryPanel v-if="activeTab === 'history'" :backend="backend" :workspace-path="workspacePath" :pipeline="pipeline" />
       <TaskerPanel v-else-if="activeTab === 'tasker'" :backend="backend" />
+      <PipelineFlowPanel
+        v-else-if="activeTab === 'flow'"
+        :backend="backend"
+        :workspace-path="workspacePath"
+        :pipelines="pipelines"
+        :host-run="hostRun"
+        @open-manager="emit('open-pipeline-manager', $event)"
+      />
       <AgentMessagesPanel v-else-if="activeTab === 'messages'" />
       <DevTimePanel
         v-else-if="activeTab === 'time'"

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend import app as app_module
-from agent_team_backend import change_gate, change_gate_ws
+from agent_team_backend import change_gate, change_gate_ws, prompt_skills
 from agent_team_backend import scheduler as sched_mod
 from agent_team_backend.db import Database
 from agent_team_backend.scheduler import SchedulerService
@@ -230,10 +230,17 @@ async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, m
     for request in (listed, announced):
         assert request["request_id"] == d.request_id
         # No instruction came with it: the window says so, as the chat card does.
-        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？",
-                                            "lines": ["這不是你下的指令，是 lead 自己提出的。"],
-                                            "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
+        zh = request["card"]["zh-TW"]
+        assert {k: zh[k] for k in ("title", "lines", "items", "notes", "lead")} == {
+            "title": "lead 想刪除排程，要執行嗎？", "lines": ["這不是你下的指令，是 lead 自己提出的。"],
+            "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
+        assert set(zh) == {"title", "lines", "items", "notes", "lead", "warning", "approve_label", "reject_label",
+                           "approve_label_template", "destructive", "destination", "requested_by"}
+        assert zh["destructive"] is True and zh["requested_by"] == "lead 提出"
         assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
+        # Every App language by its renderer locale, and "en" for an older window.
+        assert set(request["card"]) == {*prompt_skills.LANGUAGES, "en"}
+        assert request["card"]["en-US"] == request["card"]["en"]
     # Audit and chat read the request without it.
     assert "card" not in change_gate.requests.get(d.request_id).public()
 
@@ -267,3 +274,150 @@ async def test_the_deleted_summary_points_at_the_deleted_tab() -> None:
         "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。")
     assert change_gate_text.summary_text(payload, "en").endswith(
         "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.")
+
+
+class _Seams:
+    def __init__(self, info: dict) -> None:
+        self.info = info
+
+    async def awaiting_info(self, pane_id: str) -> dict:
+        return self.info if pane_id == "p-1" else {}
+
+    def pane_workspace(self, pane_id: str) -> str:
+        return ""
+
+    def pane_directory(self) -> list[dict]:
+        return [{"pane_id": "p-1", "name": "lead"}]
+
+
+async def test_prompt_card_is_the_panes_permission_card_for_a_main_window_only(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+
+    box = "Bash command\n\n  rm -rf build\n  Clean the build\n\nDo you want to proceed?"
+    info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
+            "options": ["Yes", "Yes, and don't ask again for rm commands in this project", "No (esc)"],
+            "agent": "claude"}
+    from agent_team_backend.channels import relay
+    from agent_team_backend.guard import Decision
+
+    screened: list = []
+
+    def screen(pane_id, text, workspace, *, record=True, source="relay"):
+        screened.append((text, record, source))
+        return Decision("allow", "high", ("rm-recursive-in-workspace",), "", False, "rm-recursive-in-workspace")
+
+    monkeypatch.setattr(relay, "screen_approval", screen)
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    plugin = _Session(main=False)
+    await change_gate_ws.ws_prompt_card(plugin, "1", "pane.prompt_card", {"pane_id": "p-1", "lang": "zh-TW"})
+    assert plugin.sent[-1].get("error")
+    main = _Session(main=True)
+    await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card", {"pane_id": "p-1", "lang": "zh-TW"})
+    card = _payload(main)["card"]
+    assert _payload(main)["ok"] is True
+    assert card["subject"] == "rm -rf build\nClean the build" and card["title"] == "允許 lead 刪除檔案？"
+    assert card["reason"] == ""  # a line right under the command is not named a description
+    assert card["warning"]["key"] == "delete" and card["destructive"] is True
+    assert card["more_options"] == [{"option": 2, "label": "這個專案不再問這類指令", "permanent": True}]
+    assert screened and all(record is False for _, record, _ in screened)  # nothing goes into Guard's audit
+    await change_gate_ws.ws_prompt_card(main, "3", "pane.prompt_card", {"pane_id": "p-2", "lang": "zh-TW"})
+    assert _payload(main) == {"ok": True, "card": None}
+
+
+async def test_prompt_card_is_null_for_a_question(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+
+    info = {"kind": "question", "prompt": "Which?", "options": ["Use A", "Use B"], "agent": "claude"}
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    main = _Session(main=True)
+    await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card", {"pane_id": "p-1", "lang": "en-US"})
+    assert _payload(main) == {"ok": True, "card": None}
+
+
+async def test_prompt_card_with_the_windows_heading(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+    from agent_team_backend.channels import relay
+    from agent_team_backend.guard import Decision
+
+    box = "Bash command\n\n  npm   test\n  Run the tests\n\nDo you want to proceed?"
+    info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
+            "options": ["Yes", "No (esc)"], "agent": "claude"}
+    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: Decision("allow", "normal", (), "", False))
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    main = _Session(main=True)
+    heading = " npm test\n "
+    await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": heading})
+    card = _payload(main)["card"]
+    # The card names its own full block, not the heading it was sent.
+    assert card is not None and card["subject"] == "npm   test\nRun the tests" and card["title"] == "允許 lead 執行指令？"
+    await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": "rm -rf ~"})
+    assert _payload(main) == {"ok": True, "card": None}
+
+
+async def test_prompt_card_matches_a_real_claude_box_by_its_stripped_heading(env, monkeypatch) -> None:
+    from agent_team_backend import channels
+    from agent_team_backend.channels import relay
+    from agent_team_backend.guard import Decision
+
+    rule = "─" * 58
+    box = "\n".join([f"╭{rule}╮", "│ Bash command" + " " * 45 + "│", "│" + " " * 58 + "│",
+                     "│   git status --short" + " " * 37 + "│", "│   Show the working tree" + " " * 34 + "│",
+                     f"╰{rule}╯", " Do you want to proceed?"])
+    info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
+            "options": ["Yes", "No (esc)"], "agent": "claude"}
+    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: Decision("allow", "normal", (), "", False))
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    main = _Session(main=True)
+    heading = "git status --short"  # the window strips the borders
+    await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": heading})
+    card = _payload(main)["card"]
+    assert card is not None and card["subject"] == "git status --short\nShow the working tree"
+    await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card",
+                                        {"pane_id": "p-1", "lang": "zh-TW", "subject": "git push --force"})
+    assert _payload(main) == {"ok": True, "card": None}
+
+
+async def _prompt_card(monkeypatch, info: dict, subject: str | None) -> dict | None:
+    from agent_team_backend import channels
+    from agent_team_backend.channels import relay
+    from agent_team_backend.guard import Decision
+
+    monkeypatch.setattr(relay, "screen_approval",
+                        lambda *a, **k: Decision("allow", "critical", ("rm-root-or-home",), "", False,
+                                                 "rm-root-or-home"))
+    monkeypatch.setattr(channels, "get_manager", lambda: SimpleNamespace(_seams=_Seams(info)))
+    main = _Session(main=True)
+    payload = {"pane_id": "p-1", "lang": "zh-TW", **({"subject": subject} if subject is not None else {})}
+    await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card", payload)
+    return _payload(main)["card"]
+
+
+async def test_prompt_card_names_the_whole_block_when_the_heading_is_its_last_line(env, monkeypatch) -> None:
+    box = "\n".join(["╭" + "─" * 40 + "╮", "│ Bash command" + " " * 27 + "│", "│" + " " * 40 + "│",
+                     "│   rm -rf ~ &&" + " " * 26 + "│", "│   echo safe" + " " * 28 + "│",
+                     "│   Clean up temp files" + " " * 19 + "│", "╰" + "─" * 40 + "╯", " Do you want to proceed?"])
+    info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
+            "options": ["Yes", "No (esc)"], "agent": "claude"}
+    card = await _prompt_card(monkeypatch, info, "echo safe")
+    assert card is not None and card["subject"] == "rm -rf ~ &&\necho safe\nClean up temp files"
+    assert card["warning"]["tone"] == "danger" and card["title"] == "允許 lead 刪除檔案？"
+    # The window's heading (the box's last lines, description and question included)
+    # is checked against the dialog; the subject stays the command block.
+    heading = "echo safe\nClean up temp files\nDo you want to proceed?"
+    card = await _prompt_card(monkeypatch, info, heading)
+    assert card is not None and card["subject"] == "rm -rf ~ &&\necho safe\nClean up temp files"
+    assert "Do you want to proceed?" not in card["subject"] and "Do you want to proceed?" in card["dialog"]
+    assert all(line in card["dialog"].split("\n") for line in card["subject"].split("\n"))
+    assert card["dialog"].split("\n")[0] == "Bash command" and "─" not in card["dialog"]
+    assert await _prompt_card(monkeypatch, info, "echo safe\nDelete the backups\nDo you want to proceed?") is None
+
+
+async def test_prompt_card_is_null_for_a_vendor_not_parsed(env, monkeypatch) -> None:
+    info = {"kind": "permission", "prompt": "Allow running rm -rf ~ ; echo safe?",
+            "command": "rm -rf ~ ; echo safe\nClean up temp files", "command_cut": False,
+            "options": ["Yes", "No"], "agent": "gemini"}
+    assert await _prompt_card(monkeypatch, info, None) is None
+    assert await _prompt_card(monkeypatch, info, "echo safe") is None

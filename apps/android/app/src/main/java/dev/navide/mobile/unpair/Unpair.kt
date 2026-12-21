@@ -117,6 +117,9 @@ class UnpairReply(private val pending: PendingUnpair) {
 interface UnpairStore {
     /** Drops the credential and everything kept for it; the pending records become [pending]. */
     fun replacePairing(pending: List<PendingUnpair>)
+
+    /** In one write: only [credentials] stay paired, and the pending records become [pending]. */
+    fun keepPairings(credentials: List<Credential>, pending: List<PendingUnpair>)
     fun loadPendingUnpairs(): List<PendingUnpair>
 
     /** An empty list deletes the records. */
@@ -137,8 +140,19 @@ class Unpairer(private val store: UnpairStore, private val sender: UnpairSender)
     private val lock = Mutex()
 
     /** Signs the frames and clears the pairing; records still waiting from earlier unpairs stay. Call [flush] afterwards. */
-    suspend fun begin(c: Credential, keys: PhoneKeys, now: Long, newReqId: () -> String) = lock.withLock {
-        store.replacePairing(store.loadPendingUnpairs() + signUnpair(c, keys, now, newReqId))
+    suspend fun begin(c: Credential, keys: PhoneKeys, now: Long, newReqId: () -> String) = beginAll(listOf(c), keys, now, newReqId)
+
+    /** As [begin], for every credential: one record each. */
+    suspend fun beginAll(credentials: List<Credential>, keys: PhoneKeys, now: Long, newReqId: () -> String) = lock.withLock {
+        store.replacePairing(store.loadPendingUnpairs() + credentials.map { signUnpair(it, keys, now, newReqId) })
+    }
+
+    /**
+     * Unpairs only [ended] and keeps [kept] paired, in one write (the same
+     * computer paired again: its old credential goes). Call [flush] afterwards.
+     */
+    suspend fun replace(ended: List<Credential>, kept: List<Credential>, keys: PhoneKeys, now: Long, newReqId: () -> String) = lock.withLock {
+        store.keepPairings(kept, store.loadPendingUnpairs() + ended.map { signUnpair(it, keys, now, newReqId) })
     }
 
     /** Sends whatever is still waiting, each record with its own credential; a record goes once every frame is accepted. */
@@ -151,13 +165,6 @@ class Unpairer(private val store: UnpairStore, private val sender: UnpairSender)
             val frames = if (out.revoked) emptyList() else pending.frames.filterNot { it.reqId in out.accepted }
             if (frames.isEmpty()) null else pending.copy(frames = frames)
         }
-        if (left != all) store.savePendingUnpairs(left)
-    }
-
-    /** The phone was paired again with these computers: their old frames would remove the new pairing. */
-    suspend fun forget(deviceIds: Collection<String>) = lock.withLock {
-        val all = store.loadPendingUnpairs()
-        val left = all.mapNotNull { p -> p.copy(frames = p.frames.filterNot { it.deviceId in deviceIds }).takeIf { it.frames.isNotEmpty() } }
         if (left != all) store.savePendingUnpairs(left)
     }
 }

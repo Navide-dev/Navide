@@ -31,8 +31,9 @@ def host(env: Env, tmp_path, monkeypatch) -> list[str]:
     monkeypatch.setattr(app_update, "_file", lambda: tmp_path / "app-update.json")
     monkeypatch.setattr(app_update, "_state", None)
     monkeypatch.setattr(app_update, "_notified_at", None)
+    monkeypatch.setattr(app_update, "_auto", None)
     monkeypatch.setattr(channels_pkg, "get_manager", lambda: env.m)
-    monkeypatch.setattr(agent_messaging, "list_panes", lambda: [
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: [
         SimpleNamespace(name="build", qualified_name="", busy=True, workspace_path="/ws/a"),
         SimpleNamespace(name="idle-one", qualified_name="", busy=False, workspace_path="/ws/a"),
         SimpleNamespace(name="docs", qualified_name="", busy=False, workspace_path="/ws/b"),
@@ -181,6 +182,13 @@ async def _outcome(workspace: str, resumed: list[str], failed: list[dict[str, st
     await _settle()
 
 
+async def _restoring(workspace: str) -> None:
+    """A window says it has started bringing a workspace's panes back."""
+    await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
+                                    {"workspace_path": workspace, "pending": True})
+    await _settle()
+
+
 async def test_the_relaunched_app_reports_the_new_version_once(env: Env, host: list[str]) -> None:
     app_update.remember_request("0.2.55")
     await _push({"status": "not-available", "currentVersion": "0.2.56"})
@@ -203,6 +211,7 @@ async def test_the_report_counts_the_panes_back_and_names_the_rest(env: Env, hos
     assert notices.text("zh-TW", "update_panes_back", back=2, total=3) in report
     assert notices.text("zh-TW", "update_pane_problem", name="idle-one",
                         reason=notices.text("zh-TW", "update_reason_fresh")) in report
+    assert notices.text("zh-TW", "update_panes_resumed", names="build、docs") in report
     assert "report" not in app_update._read()
 
 
@@ -219,9 +228,62 @@ async def test_a_workspace_that_never_reports_is_listed_after_the_wait(env: Env,
                         reason=notices.text("zh-TW", "update_reason_missing")) in report
 
 
-async def test_an_outcome_without_a_chat_request_is_dropped(env: Env, host: list[str]) -> None:
-    await _outcome("/ws/a", ["build"])
+async def test_an_update_no_chat_asked_for_names_the_panes_back_and_the_rest(
+        env: Env, host: list[str], monkeypatch) -> None:
+    # 12-16: an automatic update's "1/3 panes back" reached the chat only as the
+    # error toast, told as "an error happened". The windows' outcomes are the report.
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 0.01)
+    app_update._state = {"status": "not-available", "currentVersion": "0.2.56"}
+    before = len(env.tg.sent)
+    await _restoring("/ws/a")
+    await _restoring("/ws/b")
+    await _outcome("/ws/a", ["build"], [{"name": "idle-one", "reason": "fresh"}])
+    await asyncio.sleep(0.05)
+    assert len(env.tg.sent) == before  # /ws/b is still bringing its panes back
+    await _outcome("/ws/b/", ["docs"])
+    report = await _report(env)
+    assert notices.text("zh-TW", "update_panes_back", back=2, total=3) in report
+    assert notices.text("zh-TW", "update_panes_resumed", names="build、docs") in report
+    assert notices.text("zh-TW", "update_pane_problem", name="idle-one",
+                        reason=notices.text("zh-TW", "update_reason_fresh")) in report
+    assert len(env.tg.sent) == before + 1
     assert app_update._read() == {}
+
+
+async def test_an_update_no_chat_asked_for_names_only_panes_that_are_registered(
+        env: Env, host: list[str], monkeypatch) -> None:
+    # No remembered pane list to check against: a name no pane of that workspace has
+    # is not reported as back, and the failed list is bounded.
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 0.01)
+    app_update._state = {"status": "not-available", "currentVersion": "0.2.56"}
+    await _outcome("/ws/a", ["build", "made-up"],
+                   [{"name": "x" * 500, "reason": "failed"}] * (app_update.AUTO_NAMES_MAX + 5))
+    report = await _report(env)
+    assert notices.text("zh-TW", "update_panes_resumed", names="build") in report
+    assert "made-up" not in report
+    assert "x" * (app_update.AUTO_NAME_LEN_MAX + 1) not in report
+    assert notices.text("zh-TW", "update_panes_back", back=1, total=1 + app_update.AUTO_NAMES_MAX) in report
+
+
+async def test_an_update_no_chat_asked_for_with_no_panes_stays_quiet(
+        env: Env, host: list[str], monkeypatch) -> None:
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 0.01)
+    before = len(env.tg.sent)
+    await _outcome("/ws/a", [])
+    await asyncio.sleep(0.05)
+    assert len(env.tg.sent) == before
+
+
+async def test_an_update_no_chat_asked_for_reports_after_the_wait_without_a_window(
+        env: Env, host: list[str], monkeypatch) -> None:
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 10.0)
+    monkeypatch.setattr(app_update, "REPORT_WAIT_S", 0.02)
+    app_update._state = {"status": "not-available", "currentVersion": "0.2.56"}
+    await _restoring("/ws/a")
+    await _restoring("/ws/b")
+    await _outcome("/ws/a", ["build"])
+    report = await _report(env)
+    assert notices.text("zh-TW", "update_panes_back", back=1, total=1) in report
 
 
 def test_summarize_reports_manual_and_failed_reasons() -> None:
@@ -312,17 +374,24 @@ async def test_a_minor_update_is_offered_once_with_a_download_button(env: Env, h
 
 
 async def test_a_download_the_host_cannot_start_says_where_the_update_stands(env: Env, host: list[str], actions) -> None:
-    from agent_team_backend.channels import notice_text
+    from agent_team_backend.channels import notice_actions, notice_text
 
     await _push(AVAILABLE)
     data = env.tg.buttons[_texts(env)[-1]][0][1]
     actions["answer"] = {"ok": False, "state": {"status": "downloading", "availableVersion": "0.3.0"}}
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
     assert _texts(env)[-1] == notices.text("zh-TW", "update_downloading", version="0.3.0")
+    # Already downloading: that button is spent, not offered as the same dead end again.
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["download"]
+    assert notice_text.text("zh-TW", "expired") in _texts(env)
+    data = notice_actions.download_button("zh-TW", "0.3.0")[1]
     actions["answer"] = {"ok": False, "error": "no-host"}
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
     assert _texts(env)[-1] == notices.text("zh-TW", "update_no_app")
-    assert notice_text.text("zh-TW", "expired") not in _texts(env)
+    actions["answer"] = {"ok": True}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)  # Navide open again
+    assert _texts(env)[-1] == notice_text.text("zh-TW", "download_started", version="0.3.0")
 
 
 async def test_an_available_update_with_a_download_button_says_to_press_it(env: Env, host: list[str], actions) -> None:

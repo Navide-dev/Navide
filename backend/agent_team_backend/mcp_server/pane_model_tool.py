@@ -45,6 +45,7 @@ def _audit(
 @core.server.tool()
 async def cli_set_model(
     target: core.PaneAddress, model: str, ctx: Context, effort: str = "", pane_id: str = "",
+    when_idle: bool = False,
 ) -> dict[str, Any]:
     """Switch the model of a CLI pane that is already running.
 
@@ -81,6 +82,15 @@ async def cli_set_model(
     retry. Your own pane, terminal panes, ACP panes, sign-in panes, restore
     placeholders and panes on another device are refused too.
 
+    `when_idle` (default false) waits instead of refusing a busy pane: the
+    answer is {ok, queued: true, target, pane_id, model} and the switch is made
+    once the pane's turn ends, with no time limit. One switch waits per pane;
+    a newer request replaces the older. It is dropped if the pane closes, is
+    rebuilt, switches CLI or its CLI stops. The Navide window shows it on the
+    pane's model chip, where the user can cancel it, and tells the user how it
+    ended. With `when_idle` your own pane can be named too: it switches after
+    this turn.
+
     Afterwards cli_get_status reports the new model under `ui.model`, and a
     restore relaunches on it. The switch is written to the pane's Guard audit
     trail. Returns {ok, target, pane_id, model, effort?, method, fallback?}
@@ -107,6 +117,11 @@ async def cli_set_model(
             )
         return failure
     pane = result.pane
+    if pane.agent_key != core._TERMINAL_AGENT and when_idle and caller.kind == "pane" \
+            and pane.pane_id == caller.pane_id:
+        # Its own turn is the one running: nothing to try now, wait for it to end.
+        return await queue_pane_model(pane, model, effort, caller=caller, who=core._caller_label(caller),
+                                      source="agent", origin="agent")
     if caller.kind == "pane" and pane.pane_id == caller.pane_id:
         return _refusal(
             "self-set-model",
@@ -118,9 +133,53 @@ async def cli_set_model(
     if pane.agent_key == core._TERMINAL_AGENT:
         return _refusal("not-agent-pane", "a terminal pane is a plain shell — it has no model",
                         target=pane.qualified_name)
-    return await switch_pane_model(
+    answer = await switch_pane_model(
         pane, model, effort, caller=caller, who=core._caller_label(caller), source="agent",
     )
+    from agent_team_backend.pane_model_queue import RETRY_CODES
+
+    if when_idle and answer.get("error_code") in RETRY_CODES:
+        return await queue_pane_model(pane, model, effort, caller=caller, who=core._caller_label(caller),
+                                      source="agent", origin="agent")
+    return answer
+
+
+async def _no_notify(outcome: str, detail: dict[str, Any]) -> None:
+    """The window hears every outcome (pane_model_queue's event) and tells the user."""
+
+
+async def queue_pane_model(
+    pane: Any, model: str, effort: str, *, caller: Any, who: str, source: str, origin: str,
+    restart: bool = True, notify: Any = None, allowed: Any = None,
+) -> dict[str, Any]:
+    """Hold a switch until `pane`'s turn ends (pane_model_queue), made then by
+    switch_pane_model with the same arguments. A model the pane's CLI cannot
+    take is refused now rather than after the wait."""
+    from agent_team_backend import agent_messaging, pane_model_queue
+    from agent_team_backend.channels import model_menu
+
+    refusal = core._refuse_unsupported_model(pane.agent_key, model, effort)
+    if refusal:
+        return _refusal("model-unsupported", refusal, target=pane.qualified_name)
+
+    async def switch(pane_id: str) -> dict[str, Any]:
+        live = agent_messaging.current(pane_id)
+        if live is None:
+            return {"ok": False, "error": "pane is gone", "error_code": "pane-gone"}
+        return await switch_pane_model(live, model, effort, caller=caller, who=who, source=source,
+                                       restart=restart)
+
+    await pane_model_queue.queue(pane_model_queue.Pending(
+        pane_id=pane.pane_id, agent_key=pane.agent_key or "", model=model, effort=effort,
+        origin=origin, who=who, switch=switch, notify=notify or _no_notify, allowed=allowed,
+        label=model_menu.model_label(pane.agent_key or "", model),
+        pane_name=getattr(pane, "name", "") or "",
+    ))
+    answer: dict[str, Any] = {"ok": True, "queued": True, "target": pane.qualified_name,
+                              "pane_id": pane.pane_id, "model": model}
+    if effort:
+        answer["effort"] = effort
+    return answer
 
 
 async def switch_pane_model(
@@ -225,7 +284,8 @@ def pane_model_info(pane_id: str) -> dict[str, Any]:
     """A pane's model as Navide knows it: its CLI, the model and effort it was
     opened or switched on, the efforts its CLI takes, and `known`, the models
     this workspace's panes of the same CLI used (most recent first), and
-    `running`, the model a claude pane last answered on. {} for a
+    `running`, the model a claude pane last answered on, and `offered`, the
+    models the CLI itself lists (VendorSpec.list_models; blocking). {} for a
     pane that is gone. Shared by the chat /model menu and the window's model
     chip (pane_model_ws)."""
     from agent_team_backend import agent_messaging, app
@@ -251,4 +311,5 @@ def pane_model_info(pane_id: str) -> dict[str, Any]:
         "efforts": list(spec.known_efforts) if spec and spec.supports_effort else [],
         "known": known,
         "running": running_model(pane.pane_id) if pane.agent_key == "claude" else "",
+        "offered": list(spec.list_models()) if spec and spec.list_models else [],
     }

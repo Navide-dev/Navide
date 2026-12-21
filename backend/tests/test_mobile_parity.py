@@ -132,5 +132,10 @@ async def test_the_phone_is_offered_the_rows_the_chat_is(dm: Env) -> None:
         next(t for t in dm.tg.texts() if rid in t)]]
     seams = dm.m._seams
     entry = agent_messaging.register("pane-1", "worker", "/ws/alpha", agent_key="claude")
-    prompt = server_link._build_mobile_prompt(entry, await seams.awaiting_info("pane-1"), seams)
-    assert [(o["label"], o["id"]) for o in prompt.payload["options"]] == chat
+    prompt = server_link._build_mobile_prompt(entry, await seams.awaiting_info("pane-1"), seams, cards=True)
+    # The chat's card shows its own two labels and 更多選項 (card B); the phone
+    # gets the same labels in its card and the same rows behind moreOptions.
+    card = prompt.payload["card"]
+    assert chat[:2] == [(card["allowLabel"], "y"), (card["rejectLabel"], "n")] and chat[2][1] == "more"
+    more = [o["id"] for o in prompt.payload.get("moreOptions", [])]
+    assert [o["id"] for o in prompt.payload["options"]] == ["y", *more, "n"]
