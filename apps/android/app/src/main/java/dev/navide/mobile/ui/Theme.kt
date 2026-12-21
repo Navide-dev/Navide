@@ -5,12 +5,15 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import dev.navide.mobile.model.PaneState
 
 /** Same colors as apps/mobile/src/ui/theme.ts in the removed Expo app (see git history). */
@@ -82,6 +85,24 @@ fun Appearance.applyNightMode(context: Context) {
 
 val LocalNavideColors = staticCompositionLocalOf { LightColors }
 
+/**
+ * Phrase-based line breaking (API 33+; ignored below): Japanese wraps
+ * between phrases, not inside a word. Only the word break differs from
+ * Compose's default.
+ */
+private val PhraseBreak = LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)
+
+private val NavideTypography = Typography().run {
+    fun TextStyle.phrase() = copy(lineBreak = PhraseBreak)
+    Typography(
+        displayLarge = displayLarge.phrase(), displayMedium = displayMedium.phrase(), displaySmall = displaySmall.phrase(),
+        headlineLarge = headlineLarge.phrase(), headlineMedium = headlineMedium.phrase(), headlineSmall = headlineSmall.phrase(),
+        titleLarge = titleLarge.phrase(), titleMedium = titleMedium.phrase(), titleSmall = titleSmall.phrase(),
+        bodyLarge = bodyLarge.phrase(), bodyMedium = bodyMedium.phrase(), bodySmall = bodySmall.phrase(),
+        labelLarge = labelLarge.phrase(), labelMedium = labelMedium.phrase(), labelSmall = labelSmall.phrase(),
+    )
+}
+
 @Composable
 fun NavideTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val c = if (dark) DarkColors else LightColors
@@ -99,7 +120,7 @@ fun NavideTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -
         )
     }
     CompositionLocalProvider(LocalNavideColors provides c) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme, typography = NavideTypography, content = content)
     }
 }
 
