@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">Компьютер не принял этот ответ. Выберите ещё раз.</string>
     <string name="prompt_state_offline">Компьютер не в сети; не отправлено.</string>
     <string name="prompt_state_failed">Не отправлено. Повторите.</string>
+    <string name="prompt_state_unknown">Неизвестно, дошёл ли ответ. Проверьте на компьютере.</string>
     <string name="prompt_pickAny">Выберите все подходящие варианты и отправьте.</string>
     <string name="prompt_sendChoices">Отправить выбор (%1$s)</string>
     <string name="prompt_keysHint">Если ни один вариант не подходит, отправьте клавиши прямо в панель.</string>
@@ -276,4 +277,5 @@
     <string name="pane_reason_e2e_unavailable">сейчас нельзя отправить в зашифрованном виде; попробуйте позже</string>
     <string name="e2e_desktopOld">Navide на этом компьютере нужно обновить. До обновления обмен с этим компьютером не шифруется.</string>
     <string name="e2e_keyChanged">Ключ безопасности этого компьютера изменился. Свяжите его заново.</string>
+    <string name="e2e_rebuilt">Данные связывания телефона созданы заново. Если содержимое не приходит, свяжите устройства заново.</string>
 </resources>

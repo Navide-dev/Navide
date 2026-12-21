@@ -32,7 +32,7 @@ data class Prompt(
     val digest: String get() = promptDigest(title, body, options, multiSelect, allowText, allowKeys, cardDigestText(card, moreOptions))
 }
 
-enum class AnswerState { Pending, Delivered, Gone, Rejected, Offline, Failed }
+enum class AnswerState { Pending, Delivered, Gone, Rejected, Offline, Failed, Unknown }
 
 private fun JsonObject.flag(name: String): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull == true
 

@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">电脑没有接受这个回复，请重新选择。</string>
     <string name="prompt_state_offline">电脑离线，没有发出。</string>
     <string name="prompt_state_failed">没有发出，请再试一次。</string>
+    <string name="prompt_state_unknown">不确定答复是否送达，请到电脑上确认。</string>
     <string name="prompt_pickAny">可以多选，选好后发送。</string>
     <string name="prompt_sendChoices">发送所选（%1$s）</string>
     <string name="prompt_keysHint">选项都不合适时，可以直接向分格发送按键。</string>
@@ -276,4 +277,5 @@
     <string name="pane_reason_e2e_unavailable">目前无法加密发送，请稍后再试</string>
     <string name="e2e_desktopOld">这台电脑的 Navide 需要更新。更新前，和这台电脑之间的内容不会加密。</string>
     <string name="e2e_keyChanged">这台电脑的安全密钥已变更，请重新配对。</string>
+    <string name="e2e_rebuilt">手机配对数据已重建。如果收不到内容，请重新配对。</string>
 </resources>

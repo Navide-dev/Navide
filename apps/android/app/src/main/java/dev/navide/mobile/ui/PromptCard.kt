@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.navide.mobile.AnswerStatus
 import dev.navide.mobile.R
+import dev.navide.mobile.connection.E2E_KEY_CHANGED
 import dev.navide.mobile.connection.E2E_UNAVAILABLE
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.PromptOption
@@ -95,6 +96,7 @@ private val ANSWER_REASONS = mapOf(
     "bad_signature" to R.string.pane_reason_bad_signature,
     "rate_limited" to R.string.pane_reason_rate_limited,
     E2E_UNAVAILABLE to R.string.pane_reason_e2e_unavailable,
+    E2E_KEY_CHANGED to R.string.e2e_keyChanged,
 )
 
 /** What became of an answer, with the reason when the phone knows how to say it. */
@@ -108,11 +110,15 @@ fun answerText(status: AnswerStatus): String {
             AnswerState.Rejected -> R.string.prompt_state_rejected
             AnswerState.Offline -> R.string.prompt_state_offline
             AnswerState.Failed -> R.string.prompt_state_failed
+            AnswerState.Unknown -> R.string.prompt_state_unknown
         },
     )
     val reason = ANSWER_REASONS[status.reason] ?: return base
     return stringResource(R.string.pane_stateWithReason, base, stringResource(reason))
 }
+
+/** An answer on its way or delivered holds the card; any other outcome (unknown included) lets it be answered again. */
+fun answerLocksCard(state: AnswerState?): Boolean = state == AnswerState.Pending || state == AnswerState.Delivered
 
 /** A pane waiting on the user: its question and the pane's own choices. Choosing one here is the same as on the computer. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,7 +129,7 @@ fun PromptCard(prompt: Prompt, answer: AnswerStatus?, locked: Boolean = false, o
     var picked by rememberSaveable(prompt.promptId) { mutableStateOf(listOf<String>()) }
     var keys by rememberSaveable(prompt.promptId) { mutableStateOf(listOf<String>()) }
     var typed by rememberSaveable(prompt.promptId) { mutableStateOf("") }
-    val disabled = locked || answer?.state == AnswerState.Pending || answer?.state == AnswerState.Delivered
+    val disabled = locked || answerLocksCard(answer?.state)
     val attention = c.attention
     val choices = cardChoices(prompt)
     // The plain-words card keeps a neutral frame: its level shows only in the warning box and the main button.

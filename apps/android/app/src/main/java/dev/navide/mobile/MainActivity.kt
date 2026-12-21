@@ -108,7 +108,10 @@ class MainActivity : ComponentActivity() {
      * plain-words permission prompts and cards of the debug extras.
      * `demoDesktopNoE2e` true shows the demo computer as reached without E2E;
      * `demoE2eUnavailable` true refuses sends as when its E2E key is missing;
-     * `demoDesktopKeyChanged` true shows its E2E key as changed (pair again).
+     * `demoDesktopKeyChanged` true shows its E2E key as changed (pair again) and
+     * refuses sends for it; `demoPinUnreadable` true shows its pin as unreadable;
+     * `demoE2eRebuilt` true shows the notice that the pairing data was rebuilt;
+     * `demoNoResult` true never answers sends or answers, so they read as unknown.
      */
     private fun debugDemoDesktop(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
@@ -119,7 +122,13 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("demoPairAnother", false)) vm.pairAnotherComputer()
         if (intent.getBooleanExtra("demoPermissionCards", false)) vm.demo?.showPermissionCards()
         if (intent.hasExtra("demoDesktopNoE2e")) vm.debugDesktopNoE2e = intent.getBooleanExtra("demoDesktopNoE2e", false)
-        if (intent.hasExtra("demoDesktopKeyChanged")) vm.debugDesktopKeyChanged = intent.getBooleanExtra("demoDesktopKeyChanged", false)
+        if (intent.hasExtra("demoDesktopKeyChanged")) {
+            vm.debugDesktopKeyChanged = intent.getBooleanExtra("demoDesktopKeyChanged", false)
+            vm.demo?.e2eKeyChanged = vm.debugDesktopKeyChanged
+        }
+        if (intent.hasExtra("demoPinUnreadable")) vm.debugPinUnreadable = intent.getBooleanExtra("demoPinUnreadable", false)
+        if (intent.hasExtra("demoNoResult")) vm.demo?.noResult = intent.getBooleanExtra("demoNoResult", false)
+        if (intent.hasExtra("demoE2eRebuilt")) vm.debugE2eRebuilt = intent.getBooleanExtra("demoE2eRebuilt", false)
         if (intent.hasExtra("demoE2eUnavailable")) vm.demo?.e2eUnavailable = intent.getBooleanExtra("demoE2eUnavailable", false)
         if (!intent.hasExtra("demoDesktopOld")) return
         vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL

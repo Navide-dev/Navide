@@ -187,6 +187,14 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     @Volatile
     var e2eUnavailable = false
 
+    /** Debug builds, for screenshots: work is refused as when the computer's E2E key changed (pair again). */
+    @Volatile
+    var e2eKeyChanged = false
+
+    /** Debug builds, for screenshots: no result ever comes back, so sends and answers read as unknown. */
+    @Volatile
+    var noResult = false
+
     override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
 
     override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession {
@@ -321,6 +329,10 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
         scope.launch {
             keys.sign(answerMessage(AnswerFields(request.promptId, MOCK_PHONE, request.deviceId, System.currentTimeMillis(), request.answer, request.digest)))
             emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Pending))
+            if (noResult) {
+                delay(1_500)
+                return@launch emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Unknown))
+            }
             val entry = prompts.values.firstOrNull { it.promptId == request.promptId }
             delay(700)
             if (entry == null || prompts[entry.paneName]?.promptId != entry.promptId) {
@@ -341,6 +353,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     override fun dispatch(request: DispatchRequest, keys: PhoneKeys) {
         scope.launch {
             if (e2eUnavailable) return@launch emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, E2E_UNAVAILABLE))
+            if (e2eKeyChanged) return@launch emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, E2E_KEY_CHANGED))
             val sentAt = System.currentTimeMillis()
             keys.sign(
                 dispatchMessage(
@@ -349,6 +362,10 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
             )
             fun emit(state: DispatchState) = emitter.emit(TransportEvent.Dispatch(request.msgKey, state))
             emit(DispatchState.Pending)
+            if (noResult) {
+                delay(1_500)
+                return@launch emit(DispatchState.Unknown)
+            }
             val pane = scriptAt(maxOf(step - 1, 0)).firstOrNull { it.name == request.paneName }
             val queued = pane?.status == "running" && request.mode == DispatchMode.Queue
             if (queued) {

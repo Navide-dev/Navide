@@ -53,6 +53,11 @@ fun SettingsScreen(
     e2eOld: Set<String> = emptySet(),
     /** Computers whose E2E key changed: a prompt to pair again under each one's name. */
     e2eKeyChanged: Set<String> = emptySet(),
+    /** Computers whose pin cannot be read now: nothing is sent to them. */
+    e2eUnreadable: Set<String> = emptySet(),
+    /** The pairing data was rebuilt from damaged data: a notice under the heading until [onDismissE2eRebuilt]. */
+    e2eRebuilt: Boolean = false,
+    onDismissE2eRebuilt: () -> Unit = {},
     cloudRow: @Composable () -> Unit = {},
     phoneRows: @Composable () -> Unit = {},
     agentWidgets: @Composable () -> Unit = {},
@@ -125,6 +130,23 @@ fun SettingsScreen(
                     .background(c.accent.copy(alpha = 0.12f)).padding(14.dp),
             )
         }
+        if (e2eRebuilt) {
+            Row(
+                Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)))
+                    .background(c.accent.copy(alpha = 0.12f)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.e2e_rebuilt), fontSize = 16.sp, color = c.text, modifier = Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.settings_dialog_ok),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.accent,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onDismissE2eRebuilt),
+                )
+            }
+        }
         // Every paired computer and "pair another" in one card.
         Column(Modifier.fillMaxWidth().card(c)) {
             for (d in computers) {
@@ -133,6 +155,7 @@ fun SettingsScreen(
                         Text(d.deviceName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                         if (d.deviceId in e2eOld) Text(stringResource(R.string.e2e_desktopOld), fontSize = 13.sp, color = c.muted)
                         if (d.deviceId in e2eKeyChanged) Text(stringResource(R.string.e2e_keyChanged), fontSize = 13.sp, color = c.muted)
+                        if (d.deviceId in e2eUnreadable) Text(stringResource(R.string.pane_reason_e2e_unavailable), fontSize = 13.sp, color = c.muted)
                     }
                     // With one computer the row at the bottom already unpairs it.
                     if (computers.size > 1) {

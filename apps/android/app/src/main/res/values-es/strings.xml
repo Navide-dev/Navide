@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">Tu ordenador no aceptó esta respuesta. Vuelve a elegir.</string>
     <string name="prompt_state_offline">Tu ordenador está sin conexión; no enviado.</string>
     <string name="prompt_state_failed">No enviado. Vuelve a intentarlo.</string>
+    <string name="prompt_state_unknown">No se sabe si tu respuesta llegó. Compruébalo en tu ordenador.</string>
     <string name="prompt_pickAny">Elige todas las que correspondan y envía.</string>
     <string name="prompt_sendChoices">Enviar selección (%1$s)</string>
     <string name="prompt_keysHint">Si ninguna opción encaja, envía teclas directamente al pane.</string>
@@ -276,4 +277,5 @@
     <string name="pane_reason_e2e_unavailable">ahora no se puede enviar cifrado; inténtalo más tarde</string>
     <string name="e2e_desktopOld">Navide en este ordenador necesita una actualización. Hasta entonces, lo que intercambies con él no estará cifrado.</string>
     <string name="e2e_keyChanged">La clave de seguridad de este ordenador ha cambiado. Vuelve a emparejarlo.</string>
+    <string name="e2e_rebuilt">Los datos de emparejamiento del teléfono se han reconstruido. Si no recibes contenido, vuelve a emparejarlo.</string>
 </resources>

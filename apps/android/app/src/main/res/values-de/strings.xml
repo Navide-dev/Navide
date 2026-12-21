@@ -102,6 +102,7 @@
     <string name="prompt_state_rejected">Ihr Computer hat diese Antwort nicht angenommen. Wählen Sie erneut.</string>
     <string name="prompt_state_offline">Ihr Computer ist offline; nicht gesendet.</string>
     <string name="prompt_state_failed">Nicht gesendet. Versuchen Sie es erneut.</string>
+    <string name="prompt_state_unknown">Unklar, ob Ihre Antwort angekommen ist. Prüfen Sie es auf Ihrem Computer.</string>
     <string name="prompt_pickAny">Wählen Sie alle passenden aus und senden Sie dann.</string>
     <string name="prompt_sendChoices">Auswahl senden (%1$s)</string>
     <string name="prompt_keysHint">Wenn keine Option passt, senden Sie Tasten direkt an den Bereich.</string>
@@ -276,4 +277,5 @@
     <string name="pane_reason_e2e_unavailable">kann gerade nicht verschlüsselt gesendet werden; versuchen Sie es später erneut</string>
     <string name="e2e_desktopOld">Navide auf diesem Computer muss aktualisiert werden. Bis dahin werden Inhalte zwischen Ihnen und diesem Computer nicht verschlüsselt.</string>
     <string name="e2e_keyChanged">Der Sicherheitsschlüssel dieses Computers hat sich geändert. Koppeln Sie ihn erneut.</string>
+    <string name="e2e_rebuilt">Die Kopplungsdaten des Smartphones wurden neu erstellt. Wenn keine Inhalte ankommen, koppeln Sie erneut.</string>
 </resources>
