@@ -235,8 +235,8 @@
     <string name="agentWidgets_pairAnotherTitle">別のコンピューターとのペアリングが必要です</string>
     <string name="agentWidgets_pairAnotherBody">ペアリングしていたコンピューターがアカウントから削除されました。同じアカウントにサインインしている別のコンピューターとペアリングすると、ウィジェットが戻ります。</string>
     <string name="agentWidgets_pairAnotherAction">別のコンピューターとペアリング</string>
-    <string name="agent_pairAnotherTitle">再ペアリングが必要です</string>
-    <string name="agent_pairAnotherBody">別のコンピューターでこのスマートフォンをペアリングしてください。</string>
+    <string name="agent_pairAnotherTitle">再ペ\u2060ア\u2060リ\u2060ン\u2060グが必要です</string>
+    <string name="agent_pairAnotherBody">別のコ\u2060ン\u2060ピ\u2060ュ\u2060ー\u2060タ\u2060ーでこのス\u2060マ\u2060ー\u2060ト\u2060フ\u2060ォ\u2060ンをペ\u2060ア\u2060リ\u2060ン\u2060グし\u2060て\u2060く\u2060だ\u2060さ\u2060い。</string>
     <string name="agentWidgets_unknownComputers">このスマートフォンとまだペアリングしていないコンピューター：%1$d 台</string>
     <string name="agent_unknownComputerTitle">このコ\u2060ン\u2060ピ\u2060ュ\u2060ー\u2060タ\u2060ーとペ\u2060ア\u2060リ\u2060ン\u2060グすると</string>
     <string name="agent_unknownComputerBody">このウ\u2060ィ\u2060ジ\u2060ェ\u2060ッ\u2060ト\u2060を表\u2060示\u2060で\u2060き\u2060ま\u2060す</string>
