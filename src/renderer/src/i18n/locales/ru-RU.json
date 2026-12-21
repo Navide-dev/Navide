@@ -14742,5 +14742,9 @@
       "appUpdate": "Загрузка обновления",
       "appUpdateVersion": "Загрузка v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Дважды щёлкните, чтобы назвать это окно",
+    "placeholder": "Название окна"
   }
 }

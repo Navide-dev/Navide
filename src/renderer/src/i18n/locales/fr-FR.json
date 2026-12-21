@@ -14742,5 +14742,9 @@
       "appUpdate": "Téléchargement de la mise à jour",
       "appUpdateVersion": "Téléchargement de la v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Double-cliquez pour nommer cette fenêtre",
+    "placeholder": "Nom de la fenêtre"
   }
 }

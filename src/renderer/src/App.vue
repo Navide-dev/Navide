@@ -155,6 +155,7 @@ import { reclaimNowConfirmDialog } from './lib/reclaimNowConfirm'
 import { pipelineAbortLogLine, pipelineAbortReason, type PipelineAbortReason } from './lib/pipelineAbortReason'
 import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
+import { WINDOW_NAME_MAX, useWindowNames, windowNameKey } from './composables/useWindowNames'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
 import { FAVORITES_TAB, isPaneFavorite, setPaneFavorite } from './composables/usePaneFavorites'
@@ -14724,6 +14725,42 @@ const workspaceBaseName = computed(() => {
   return wsDisplayName(currentWorkspace.value) || 'Navide'
 })
 
+// The window's own name, set by double-clicking the titlebar identity block
+// (the same gesture as a pane's header title). Shown above the path; a window
+// with no name keeps the bar exactly as it was.
+const windowNames = useWindowNames()
+const currentWindowNameKey = computed(() => windowNameKey(currentWorkspace.value, detachedGroupId))
+const windowName = computed(() => windowNames.nameOf(currentWindowNameKey.value))
+const editingWindowName = ref(false)
+const windowNameDraft = ref('')
+const windowNameInput = ref<HTMLInputElement | null>(null)
+let windowNameCancelled = false
+
+async function startWindowNameEdit(e: MouseEvent): Promise<void> {
+  // The back and reveal buttons sit inside the block; a double click on them
+  // is two clicks on the button, not a rename.
+  if ((e.target as HTMLElement | null)?.closest('button')) return
+  if (!currentWindowNameKey.value) return
+  windowNameCancelled = false
+  windowNameDraft.value = windowName.value
+  editingWindowName.value = true
+  await nextTick()
+  windowNameInput.value?.focus()
+  windowNameInput.value?.select()
+}
+
+function commitWindowNameEdit(): void {
+  if (windowNameCancelled || !editingWindowName.value) return
+  editingWindowName.value = false
+  windowNames.setName(currentWindowNameKey.value, windowNameDraft.value)
+}
+
+function onWindowNameKeydown(e: KeyboardEvent): void {
+  if (e.isComposing) return
+  if (e.key === 'Enter') { e.preventDefault(); commitWindowNameEdit() }
+  if (e.key === 'Escape') { e.preventDefault(); windowNameCancelled = true; editingWindowName.value = false }
+}
+
 /** The workspace's path for the titlebar, home collapsed to ~. Empty until
  *  the home directory arrives, which only means it renders in full a moment
  *  later — never a bare path where a shortened one was expected. */
@@ -16462,6 +16499,7 @@ registerCommand('ui.window.describe', async () => {
     on_screen: currentWorkspace.value,
     workspaces: held,
     ...(isDetachedWindow ? { detached_group: detachedGroupId } : {}),
+    window_name: windowName.value,
     focused: document.hasFocus(),
     panes: panes.value.map((p) => ({ pane_id: p.id, name: p.messagingName ?? '', workspace_path: p.workspacePath })),
     app_lock: await appLockState(),
@@ -31633,7 +31671,31 @@ function paneIsCommander(p: ActivePane): boolean {
              asked for, so hovering swaps one for the other rather than showing
              both at once. Home is collapsed to ~, the same shortening the
              sidebar's paths use. -->
-        <span class="titlebar-id">
+        <span
+          class="titlebar-id"
+          :class="{ 'titlebar-id--named': windowName || editingWindowName }"
+          @dblclick="startWindowNameEdit"
+        >
+          <!-- A named window shows its name on a line of its own above the
+               path; the input takes that line while renaming. -->
+          <input
+            v-if="editingWindowName"
+            ref="windowNameInput"
+            v-model="windowNameDraft"
+            class="titlebar-window-input"
+            :maxlength="WINDOW_NAME_MAX"
+            :placeholder="$t('windowName.placeholder')"
+            @keydown="onWindowNameKeydown"
+            @blur="commitWindowNameEdit"
+            @mousedown.stop
+            @dblclick.stop
+          />
+          <span
+            v-else-if="windowName"
+            class="titlebar-window-name"
+            v-truncate
+            :title="$t('windowName.tooltip')"
+          >{{ windowName }}</span>
           <!-- Back to the Welcome picker, which doubles as the workspace
                switcher. Reads as "back" from here: leading the workspace
                identity it takes you out of, rather than sitting in the
@@ -31656,7 +31718,7 @@ function paneIsCommander(p: ActivePane): boolean {
             v-icon-tip="$t('action.switch-workspace')"
           >↺</button>
           <span class="titlebar-name titlebar-name--ws" v-truncate>{{ workspaceBaseName }}</span>
-          <span v-if="workspaceDisplayPath" class="titlebar-path" v-truncate>{{ workspaceDisplayPath }}</span>
+          <span v-if="workspaceDisplayPath" class="titlebar-path" v-truncate :title="$t('windowName.tooltip')">{{ workspaceDisplayPath }}</span>
           <!-- Rides with the path rather than the name: it acts on the folder,
                and the folder is what is on screen while hovering. -->
           <button
@@ -33792,6 +33854,51 @@ function paneIsCommander(p: ActivePane): boolean {
    so moving this above it silently makes the button permanent. */
 .titlebar-back { display: none; }
 .titlebar-id:hover .titlebar-back { display: flex; }
+/* A named window: name on top, path below, both always on screen. The back and
+   reveal buttons keep their slots either side of the path and only turn
+   visible on hover, so showing them never shifts the path sideways. */
+.titlebar-id--named {
+  display: grid;
+  grid-template-columns: minmax(18px, 1fr) minmax(0, auto) minmax(18px, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  line-height: 1.25;
+}
+.titlebar-window-name,
+.titlebar-window-input {
+  grid-row: 1;
+  grid-column: 1 / 4;
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--font-xs);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.titlebar-window-name {
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.titlebar-window-input {
+  width: 240px;
+  height: 18px;
+  padding: 0 6px;
+  text-align: center;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-muted);
+  border-radius: 4px;
+  outline: none;
+}
+.titlebar-id--named .titlebar-name--ws { display: none; }
+.titlebar-id--named .titlebar-path { display: block; grid-row: 2; grid-column: 2; }
+.titlebar-id--named .titlebar-back,
+.titlebar-id--named .titlebar-reveal { display: flex; visibility: hidden; grid-row: 2; }
+.titlebar-id--named .titlebar-back { grid-column: 1; justify-self: end; width: 18px; height: 14px; font-size: var(--font-2xs); }
+.titlebar-id--named .titlebar-reveal { grid-column: 3; justify-self: start; }
+.titlebar-id--named:hover .titlebar-back,
+.titlebar-id--named:hover .titlebar-reveal { visibility: visible; }
 .titlebar-gear {
   -webkit-app-region: no-drag;
   flex-shrink: 0;

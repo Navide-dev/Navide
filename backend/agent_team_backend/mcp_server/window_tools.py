@@ -31,7 +31,8 @@ async def window_list(ctx: Context) -> dict[str, Any]:
     pane caller (the window mirroring you) and null for a host or external
     caller. Each window: {window_id, kind ("main" | "detached-group"),
     on_screen (the project it shows), workspaces (every project it holds),
-    detached_group? (the tab group a detached window carries), focused,
+    detached_group? (the tab group a detached window carries), window_name
+    (the name the user gave the window, "" when it has none), focused,
     panes: [{pane_id, address, workspace_path}], is_yours, answered}.
 
     `window_id` is the key window_focus takes. It names one page load: after
@@ -70,6 +71,7 @@ async def window_list(ctx: Context) -> dict[str, Any]:
             "kind": "detached-group" if result.get("kind") == "detached-group" else "main",
             "on_screen": str(result.get("on_screen") or ""),
             "workspaces": [str(p) for p in result.get("workspaces") or []],
+            "window_name": str(result.get("window_name") or ""),
             "focused": bool(result.get("focused")),
             "panes": panes,
             "is_yours": session.window_id in yours,

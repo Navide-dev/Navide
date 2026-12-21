@@ -44,6 +44,12 @@ describe('ui.window.describe', () => {
     expect(body).toContain('workspace_path: p.workspacePath')
   })
 
+  it('carries the name the user gave the window', () => {
+    expect(body).toContain('window_name: windowName.value')
+    // Keyed by what survives a reload and a restart, never the page-load id.
+    expect(appSource).toContain('windowNameKey(currentWorkspace.value, detachedGroupId)')
+  })
+
   it('changes nothing', () => {
     expect(body).not.toContain('switchToWorkspace')
     expect(body).not.toContain('focusSelf')

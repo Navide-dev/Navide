@@ -14742,5 +14742,9 @@
       "appUpdate": "アップデートをダウンロード中",
       "appUpdateVersion": "v{version} をダウンロード中"
     }
+  },
+  "windowName": {
+    "tooltip": "ダブルクリックでこのウィンドウに名前を付けます",
+    "placeholder": "ウィンドウ名"
   }
 }

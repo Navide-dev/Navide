@@ -14742,5 +14742,9 @@
       "appUpdate": "正在下載更新",
       "appUpdateVersion": "正在下載 v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "雙擊可為此視窗命名",
+    "placeholder": "視窗名稱"
   }
 }
