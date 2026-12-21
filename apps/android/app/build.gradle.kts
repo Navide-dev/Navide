@@ -95,6 +95,19 @@ val checkReleaseServerUrl by tasks.registering {
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseServerUrl) }
 
+// The push demo posts notifications from adb for screenshots: it must exist in debug only.
+val checkDebugPushDemoManifest by tasks.registering {
+    dependsOn("processDebugMainManifest", "processReleaseMainManifest")
+    val merged = layout.buildDirectory.dir("intermediates/merged_manifest")
+    doLast {
+        val debug = merged.get().file("debug/processDebugMainManifest/AndroidManifest.xml").asFile.readText()
+        val release = merged.get().file("release/processReleaseMainManifest/AndroidManifest.xml").asFile.readText()
+        if (!debug.contains("DebugPushActivity")) throw GradleException("The debug manifest lacks DebugPushActivity")
+        if (release.contains("DebugPushActivity")) throw GradleException("The release manifest declares DebugPushActivity")
+    }
+}
+tasks.named("check") { dependsOn(checkDebugPushDemoManifest) }
+
 kotlin {
     jvmToolchain(21)
 }
