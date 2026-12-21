@@ -16,6 +16,13 @@ sealed interface E2eRead<out T> {
     /** Present but cannot be read now: refuse to send or receive, write nothing over it, read again next time. */
     object Unreadable : E2eRead<Nothing>
 
+    /**
+     * Pinned once, but the pin was lost to damaged data: treated as pinned and
+     * unverified. Nothing is sent or taken, no key is pinned on trust, and the
+     * computer asks to be paired again.
+     */
+    object Lost : E2eRead<Nothing>
+
     data class Value<T>(val value: T) : E2eRead<T>
 }
 
@@ -70,8 +77,20 @@ fun acceptDesktopEncKey(pinned: E2ePin?, deviceId: String, desktopSigningKey: St
 
 /**
  * Computers reached in the clear, for the note on their row in Settings: in the
- * roster and online, new enough for this app, and never pinned ([pinned] by deviceId).
+ * roster and online, new enough for this app, publishing no E2E key at all, and
+ * never pinned ([pinned] by deviceId). One that publishes a key this phone cannot
+ * use now gets no note: its Navide is not what is out of date.
  */
 fun e2eOldDesktops(roster: List<DesktopRoster>, offline: Set<String>, pinned: (String) -> Boolean): Set<String> =
-    roster.filter { it.deviceId !in offline && !desktopOffline(it) && !desktopTooOld(it) && !pinned(it.deviceId) }
+    roster.filter { it.deviceId !in offline && !desktopOffline(it) && !desktopTooOld(it) && it.e2e?.encKey == null && !pinned(it.deviceId) }
         .map { it.deviceId }.toSet()
+
+/** What each computer's row in Settings says about E2E (by deviceId): reached in the clear, or its pin unreadable. */
+data class E2eNotes(val old: Set<String>, val unreadable: Set<String>)
+
+/** [pins]: each roster computer's pin as read from the store. */
+fun e2eNotes(roster: List<DesktopRoster>, offline: Set<String>, pins: Map<String, E2eRead<*>>): E2eNotes =
+    E2eNotes(
+        old = e2eOldDesktops(roster, offline) { pins[it] != E2eRead.Absent },
+        unreadable = roster.map { it.deviceId }.filter { pins[it] == E2eRead.Unreadable }.toSet(),
+    )

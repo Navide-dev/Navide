@@ -187,6 +187,10 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     @Volatile
     var e2eUnavailable = false
 
+    /** Debug builds, for screenshots: work is refused as when the computer's E2E key changed (pair again). */
+    @Volatile
+    var e2eKeyChanged = false
+
     override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
 
     override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession {
@@ -341,6 +345,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     override fun dispatch(request: DispatchRequest, keys: PhoneKeys) {
         scope.launch {
             if (e2eUnavailable) return@launch emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, E2E_UNAVAILABLE))
+            if (e2eKeyChanged) return@launch emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, E2E_KEY_CHANGED))
             val sentAt = System.currentTimeMillis()
             keys.sign(
                 dispatchMessage(

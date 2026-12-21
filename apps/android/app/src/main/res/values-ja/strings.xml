@@ -276,4 +276,5 @@
     <string name="pane_reason_e2e_unavailable">今は暗号化して送信できません。しばらくしてからもう一度お試しください</string>
     <string name="e2e_desktopOld">このコンピューターの Navide は更新が必要です。更新するまで、このコンピューターとのやり取りは暗号化されません。</string>
     <string name="e2e_keyChanged">このコンピューターのセキュリティキーが変更されました。もう一度ペアリングしてください。</string>
+    <string name="e2e_rebuilt">このスマートフォンのペアリングデータを再構築しました。内容が届かない場合は、もう一度ペアリングしてください。</string>
 </resources>

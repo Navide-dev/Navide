@@ -276,4 +276,5 @@
     <string name="pane_reason_e2e_unavailable">kann gerade nicht verschlüsselt gesendet werden; versuchen Sie es später erneut</string>
     <string name="e2e_desktopOld">Navide auf diesem Computer muss aktualisiert werden. Bis dahin werden Inhalte zwischen Ihnen und diesem Computer nicht verschlüsselt.</string>
     <string name="e2e_keyChanged">Der Sicherheitsschlüssel dieses Computers hat sich geändert. Koppeln Sie ihn erneut.</string>
+    <string name="e2e_rebuilt">Die Kopplungsdaten des Smartphones wurden neu erstellt. Wenn keine Inhalte ankommen, koppeln Sie erneut.</string>
 </resources>

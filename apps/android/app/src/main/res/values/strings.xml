@@ -278,4 +278,5 @@
     <string name="pane_reason_e2e_unavailable">can’t be sent securely right now; try again later</string>
     <string name="e2e_desktopOld">Navide on this computer needs an update. Until then, what you exchange with it isn’t encrypted.</string>
     <string name="e2e_keyChanged">This computer’s security key has changed. Pair it again.</string>
+    <string name="e2e_rebuilt">This phone\'s pairing data was rebuilt. If content doesn\'t come through, pair again.</string>
 </resources>

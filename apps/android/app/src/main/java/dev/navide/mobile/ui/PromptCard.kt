@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.navide.mobile.AnswerStatus
 import dev.navide.mobile.R
+import dev.navide.mobile.connection.E2E_KEY_CHANGED
 import dev.navide.mobile.connection.E2E_UNAVAILABLE
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.PromptOption
@@ -95,6 +96,7 @@ private val ANSWER_REASONS = mapOf(
     "bad_signature" to R.string.pane_reason_bad_signature,
     "rate_limited" to R.string.pane_reason_rate_limited,
     E2E_UNAVAILABLE to R.string.pane_reason_e2e_unavailable,
+    E2E_KEY_CHANGED to R.string.e2e_keyChanged,
 )
 
 /** What became of an answer, with the reason when the phone knows how to say it. */

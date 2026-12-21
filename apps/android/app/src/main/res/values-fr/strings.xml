@@ -276,4 +276,5 @@
     <string name="pane_reason_e2e_unavailable">impossible d’envoyer de façon chiffrée pour le moment ; réessayez plus tard</string>
     <string name="e2e_desktopOld">Navide doit être mis à jour sur cet ordinateur. D’ici là, les échanges avec cet ordinateur ne sont pas chiffrés.</string>
     <string name="e2e_keyChanged">La clé de sécurité de cet ordinateur a changé. Appairez-le à nouveau.</string>
+    <string name="e2e_rebuilt">Les données d’appairage du téléphone ont été reconstruites. Si vous ne recevez pas de contenu, appairez-le à nouveau.</string>
 </resources>

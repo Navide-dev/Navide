@@ -276,4 +276,5 @@
     <string name="pane_reason_e2e_unavailable">目前无法加密发送，请稍后再试</string>
     <string name="e2e_desktopOld">这台电脑的 Navide 需要更新。更新前，和这台电脑之间的内容不会加密。</string>
     <string name="e2e_keyChanged">这台电脑的安全密钥已变更，请重新配对。</string>
+    <string name="e2e_rebuilt">手机配对数据已重建。如果收不到内容，请重新配对。</string>
 </resources>

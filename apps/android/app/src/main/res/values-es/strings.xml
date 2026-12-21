@@ -276,4 +276,5 @@
     <string name="pane_reason_e2e_unavailable">ahora no se puede enviar cifrado; inténtalo más tarde</string>
     <string name="e2e_desktopOld">Navide en este ordenador necesita una actualización. Hasta entonces, lo que intercambies con él no estará cifrado.</string>
     <string name="e2e_keyChanged">La clave de seguridad de este ordenador ha cambiado. Vuelve a emparejarlo.</string>
+    <string name="e2e_rebuilt">Los datos de emparejamiento del teléfono se han reconstruido. Si no recibes contenido, vuelve a emparejarlo.</string>
 </resources>

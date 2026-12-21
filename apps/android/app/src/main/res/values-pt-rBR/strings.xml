@@ -276,4 +276,5 @@
     <string name="pane_reason_e2e_unavailable">não é possível enviar com criptografia agora; tente mais tarde</string>
     <string name="e2e_desktopOld">O Navide neste computador precisa ser atualizado. Até lá, o que você troca com ele não é criptografado.</string>
     <string name="e2e_keyChanged">A chave de segurança deste computador mudou. Pareie de novo.</string>
+    <string name="e2e_rebuilt">Os dados de pareamento do celular foram recriados. Se o conteúdo não chegar, pareie de novo.</string>
 </resources>

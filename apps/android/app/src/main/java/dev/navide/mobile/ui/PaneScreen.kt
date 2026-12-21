@@ -45,6 +45,7 @@ import dev.navide.mobile.R
 import dev.navide.mobile.SentMessage
 import dev.navide.mobile.connection.ConnectionState
 import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.connection.E2E_KEY_CHANGED
 import dev.navide.mobile.connection.E2E_UNAVAILABLE
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
@@ -68,6 +69,7 @@ private val DISPATCH_REASONS = mapOf(
     "rate_limited" to R.string.pane_reason_rate_limited,
     "busy" to R.string.pane_reason_busy,
     E2E_UNAVAILABLE to R.string.pane_reason_e2e_unavailable,
+    E2E_KEY_CHANGED to R.string.e2e_keyChanged,
 )
 
 @Composable

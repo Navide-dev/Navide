@@ -276,4 +276,5 @@
     <string name="pane_reason_e2e_unavailable">지금은 암호화해서 보낼 수 없어요. 잠시 후 다시 시도해 주세요</string>
     <string name="e2e_desktopOld">이 컴퓨터의 Navide를 업데이트해야 해요. 업데이트하기 전까지 이 컴퓨터와 주고받는 내용은 암호화되지 않아요.</string>
     <string name="e2e_keyChanged">이 컴퓨터의 보안 키가 변경됐어요. 다시 페어링하세요.</string>
+    <string name="e2e_rebuilt">휴대폰 페어링 데이터를 다시 만들었어요. 내용이 오지 않으면 다시 페어링하세요.</string>
 </resources>

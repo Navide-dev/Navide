@@ -34,7 +34,7 @@ import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
 import dev.navide.mobile.e2e.E2eRead
 import dev.navide.mobile.e2e.PhoneE2e
-import dev.navide.mobile.e2e.e2eOldDesktops
+import dev.navide.mobile.e2e.e2eNotes
 import dev.navide.mobile.e2e.store.E2eStore
 import dev.navide.mobile.i18n.StatusLabels
 import dev.navide.mobile.identity.Credential
@@ -199,6 +199,42 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Pinned computers whose E2E key changed outside a signed rotation: they need pairing again. */
     var e2eKeyChanged by mutableStateOf<Set<String>>(emptySet())
         private set
+
+    /** Computers whose pin cannot be read now: nothing is sent to them. */
+    var e2eUnreadable by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** The E2E store was rebuilt from damaged data: a notice on the Settings page until dismissed. */
+    var e2eRebuilt by mutableStateOf(false)
+        private set
+
+    fun dismissE2eRebuilt() {
+        e2eRebuilt = false
+        if (demo != null) {
+            debugE2eRebuilt = false
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { e2eStore.dismissRebuiltNotice() } }
+    }
+
+    private var e2eNotes: Job? = null
+
+    /** The notes on each computer's row, from [event]; the pins are read off the main thread. */
+    private fun refreshE2eNotes(event: TransportEvent.Roster) {
+        e2eNotes?.cancel()
+        e2eNotes = viewModelScope.launch {
+            val pins = withContext(Dispatchers.IO) { event.desktops.associate { it.deviceId to pinState(it.deviceId) } }
+            e2eRebuilt = if (demo != null) debugE2eRebuilt else withContext(Dispatchers.IO) { runCatching { e2eStore.rebuiltNotice() }.getOrDefault(false) }
+            val notes = e2eNotes(event.desktops, event.offline, pins)
+            e2eOld = notes.old
+            e2eUnreadable = notes.unreadable
+            e2eKeyChanged = if (demo != null && debugDesktopKeyChanged) {
+                event.desktops.map { it.deviceId }.toSet()
+            } else {
+                event.keyChanged + pins.filterValues { it == E2eRead.Lost }.keys
+            }
+        }
+    }
     var events by mutableStateOf<List<PaneEvent>>(emptyList())
         private set
     var latest by mutableStateOf<PaneEvent?>(null)
@@ -361,12 +397,30 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds, for screenshots: the demo computer's E2E key changed and it needs pairing again. */
     var debugDesktopKeyChanged by mutableStateOf(false)
 
-    /** Whether the pairing with [deviceId] has its computer's E2E key pinned; the demo computer always does, unless [debugDesktopNoE2e]. */
-    private fun e2ePinned(deviceId: String): Boolean {
-        if (demo != null) return !debugDesktopNoE2e
-        val phoneId = pairings.firstOrNull { c -> c.desktops.any { it.deviceId == deviceId } }?.phoneId ?: return false
-        // Unreadable counts as pinned: no note, and sends to it are refused.
-        return runCatching { e2eStore.loadPin(phoneId) }.getOrDefault(E2eRead.Unreadable) != E2eRead.Absent
+    /** Debug builds, for screenshots: the demo computer's pin cannot be read. */
+    var debugPinUnreadable by mutableStateOf(false)
+
+    /** Debug builds, for screenshots: the E2E store was rebuilt from damaged data. */
+    var debugE2eRebuilt = false
+        set(value) {
+            field = value
+            e2eRebuilt = value
+        }
+
+    /**
+     * The pairing with [deviceId]'s pin, read from the store (off the main thread);
+     * the demo computer's is pinned unless [debugDesktopNoE2e] or [debugPinUnreadable].
+     */
+    private fun pinState(deviceId: String): E2eRead<Any> {
+        if (demo != null) {
+            return when {
+                debugPinUnreadable -> E2eRead.Unreadable
+                debugDesktopNoE2e -> E2eRead.Absent
+                else -> E2eRead.Value(Unit)
+            }
+        }
+        val phoneId = pairings.firstOrNull { c -> c.desktops.any { it.deviceId == deviceId } }?.phoneId ?: return E2eRead.Absent
+        return runCatching { e2eStore.loadPin(phoneId) }.getOrDefault(E2eRead.Unreadable)
     }
 
     /** A pin goes with its pairing: unpairing drops it; pairing again gets a new phoneId and none. */
@@ -536,8 +590,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 // A computer whose connection is down is shown offline, never compared.
                 previous = event.desktops.filterNot { it.deviceId in event.offline }
                 roster = event.desktops
-                e2eOld = e2eOldDesktops(event.desktops, event.offline, ::e2ePinned)
-                e2eKeyChanged = if (demo != null && debugDesktopKeyChanged) event.desktops.map { it.deviceId }.toSet() else event.keyChanged
+                refreshE2eNotes(event)
                 if (fresh.isNotEmpty()) {
                     events = (fresh.reversed() + events).take(MAX_EVENTS)
                     alertFor(fresh, localPrefs)?.let {
@@ -673,6 +726,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val another = pairings.isNotEmpty()
             val added = addPairing(pairings, c)
+            // Before it connects: pins lost to damaged data do not cover a pairing made now.
+            if (demo == null) withContext(Dispatchers.IO) { runCatching { e2eStore.repaired(c.phoneId) } }
             withContext(historyIo) {
                 if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
                 else unpairer.replace(added.replaced, added.credentials, keys(), System.currentTimeMillis(), ::newNonce)
@@ -818,8 +873,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             resetAfterPairing = null
             pairingAnother = false
             roster = emptyList()
+            e2eNotes?.cancel()
             e2eOld = emptySet()
             e2eKeyChanged = emptySet()
+            e2eUnreadable = emptySet()
             events = emptyList()
             latest = null
             sent = emptyList()
