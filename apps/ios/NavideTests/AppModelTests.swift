@@ -254,6 +254,28 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.settingResults[settingKey(d, "updates.check")]?.message)
     }
 
+    func testTheDemoComputerWordsItsSettingsInTheAppLanguage() async throws {
+        let saved = UserDefaults.standard.string(forKey: AppLanguage.storageKey)
+        defer { UserDefaults.standard.set(saved, forKey: AppLanguage.storageKey) }
+        UserDefaults.standard.set(AppLanguage.traditionalChinese.rawValue, forKey: AppLanguage.storageKey)
+        let mock = MockTransport()
+        mock.stepSeconds = 60
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        model.paired(try await model.startPairing(mockOffer).approved())
+        await waitUntil { model.connection == .online }
+        let d = try XCTUnwrap(model.credential?.desktops.first?.deviceId)
+        model.loadSettings(d)
+        await waitUntil { model.settings[d] != nil }
+        XCTAssertEqual(model.settings[d]?.sections.first?.label, "一般")
+        XCTAssertEqual(model.settings[d]?.sections.last?.label, "更新")
+
+        // Picked English: the next read is the file's own words.
+        UserDefaults.standard.set(AppLanguage.english.rawValue, forKey: AppLanguage.storageKey)
+        model.loadSettings(d)
+        await waitUntil { model.settings[d]?.sections.first?.label == "General" }
+        XCTAssertEqual(model.settings[d]?.sections.last?.label, "Updates")
+    }
+
     func testANoticeOnlyCardIsNeverAnsweredFromThePhone() {
         let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         var card = ConfirmCard(deviceId: "d1", confirmId: "gate:n", title: "T", body: "", items: [], expiresAt: nowMillis() + 600_000)
