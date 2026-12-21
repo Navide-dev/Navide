@@ -57,6 +57,9 @@ NAVIDE_DEV_WEB=1 NAVIDE_DEV_WEB_DIR=<scratch>/devweb \
   ... Operation not permitted` are expected. App secrets (the Navide-Server
   device token, channel tokens) go to 0600 files under
   `<NAVIDE_DEV_WEB_DIR>/secrets` instead.
+  `/bin/ps` is setuid, which a sandboxed process cannot exec, so the profile
+  lets that one path run unsandboxed; without it the backend cannot see
+  processes and idle reclaim refuses every pane.
 - To link that backend to a local relay, set `NAVIDE_DEV_WEB_SERVER_URL`
   (for example `ws://127.0.0.1:8787/ws`); it becomes the backend's
   `NAVIDE_SERVER_URL`.

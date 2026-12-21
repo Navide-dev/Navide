@@ -3,9 +3,12 @@
 // costs, then the three steps it takes, drawn from whatever state the parent
 // reports. The dialog does none of the work itself — `confirm` asks for it to
 // start, and `done` says every step has finished.
-import { computed, watch } from 'vue'
+//
+// Removing another computer takes the account password. The field keeps what
+// was typed when the server refuses it, so a typo is fixed rather than retyped.
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { RemoveStepState } from './types'
+import type { RemoveError, RemoveStepState } from './types'
 
 const props = withDefaults(
   defineProps<{
@@ -15,14 +18,29 @@ const props = withDefaults(
     /** Sign that machine out, tell the other machines and phones, make a new
      *  recovery code — in that order. */
     steps?: [RemoveStepState, RemoveStepState, RemoveStepState]
+    /** Why the server refused the last try; '' before any. */
+    error?: RemoveError
   }>(),
-  { steps: () => ['todo', 'todo', 'todo'] },
+  { steps: () => ['todo', 'todo', 'todo'], error: '' },
 )
 const emit = defineEmits<{
   (e: 'cancel'): void
-  (e: 'confirm'): void
+  (e: 'confirm', password: string): void
   (e: 'done'): void
+  (e: 'set-password'): void
 }>()
+
+const password = ref('')
+const noPassword = computed(() => props.error === 'no-password')
+const canConfirm = computed(() => !noPassword.value && password.value.length > 0)
+const errorText = computed(() => {
+  if (props.error === 'wrong-password') return t('account.remove.err-password')
+  if (props.error === 'rate-limited') return t('account.remove.err-rate-limited')
+  return ''
+})
+function confirm(): void {
+  if (canConfirm.value) emit('confirm', password.value)
+}
 
 const { t } = useI18n()
 
@@ -56,12 +74,39 @@ watch(finished, (now) => { if (now) emit('done') }, { immediate: true })
           <li>{{ t('account.remove.effect-new-code') }}</li>
         </ul>
         <p class="rm-note">{{ t('account.remove.lost-note') }}</p>
+        <!-- An account with no password cannot confirm here: it is told how
+             to set one, and what setting it does to its other machines. -->
+        <div v-if="noPassword" class="rm-nopw" data-remove-no-password>
+          <p class="rm-nopw-text">{{ t('account.remove.no-password') }}</p>
+          <p class="rm-nopw-text">{{ t('account.remove.no-password-effect') }}</p>
+          <button type="button" class="btn ghost small" data-act="set-password" @click="emit('set-password')">
+            {{ t('account.remove.set-password') }}
+          </button>
+        </div>
+        <div v-else class="rm-pw">
+          <label class="rm-pw-lbl" for="rm-password">{{ t('account.remove.password') }}</label>
+          <input
+            id="rm-password"
+            v-model="password"
+            class="rm-pw-in"
+            :class="{ bad: !!errorText }"
+            type="password"
+            autocomplete="current-password"
+            spellcheck="false"
+            :placeholder="t('account.remove.password-placeholder')"
+            :aria-invalid="!!errorText"
+            :aria-describedby="errorText ? 'rm-pw-err' : undefined"
+            data-remove-password
+            @keyup.enter="confirm"
+          />
+          <p v-if="errorText" id="rm-pw-err" class="rm-err" role="alert" data-remove-error>{{ errorText }}</p>
+        </div>
       </div>
       <div class="rm-foot">
         <button type="button" class="btn ghost" data-act="cancel" @click="emit('cancel')">
           {{ t('account.remove.cancel') }}
         </button>
-        <button type="button" class="btn rm-go" data-act="confirm" @click="emit('confirm')">
+        <button type="button" class="btn rm-go" data-act="confirm" :disabled="!canConfirm" @click="confirm">
           {{ t('account.remove.confirm') }}
         </button>
       </div>
@@ -127,7 +172,25 @@ watch(finished, (now) => { if (now) emit('done') }, { immediate: true })
   display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px;
   background: var(--bg-subtle); border-top: 1px solid var(--border-muted);
 }
-.rm-go { background: var(--danger-fg); border-color: var(--danger-fg); color: var(--text-on-emphasis); }
+.btn.rm-go { background: var(--danger-fg); border-color: var(--danger-fg); color: var(--text-on-emphasis); }
+.btn.rm-go:disabled { opacity: 0.45; }
+.rm-pw { margin: 12px 0 0 44px; }
+.rm-pw-lbl { display: block; margin-bottom: 6px; font-size: 12px; color: var(--text-primary); }
+.rm-pw-in {
+  display: block; width: 100%; box-sizing: border-box; padding: 6px 10px;
+  font: inherit; font-size: 12.5px; color: var(--text-bright);
+  background: var(--bg-base); border: 1px solid var(--border-default); border-radius: var(--radius-md);
+}
+.rm-pw-in.bad { border-color: var(--danger-fg); }
+.rm-err { margin: 6px 0 0; font-size: 12px; color: var(--danger-fg); }
+.rm-nopw {
+  margin: 12px 0 0 44px; padding: 10px 12px; border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--attention-fg) 55%, transparent);
+  background: color-mix(in srgb, var(--attention-fg) 7%, var(--bg-base));
+  font-size: 12.5px; color: var(--text-primary);
+}
+.rm-nopw-text { margin: 0 0 4px; }
+.rm-nopw .btn { margin-top: 4px; }
 .rm-steps { list-style: none; margin: 14px 0 10px 44px; padding: 0; font-size: 12.5px; color: var(--text-primary); }
 .rm-steps li { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .rm-s { width: 14px; flex: none; text-align: center; font-size: 12px; }

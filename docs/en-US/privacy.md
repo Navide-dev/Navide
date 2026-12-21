@@ -34,7 +34,7 @@ Depending on enabled features, Navide stores:
 - API key accounts for Claude Code and Codex: the keys, and a local record of each account's name, the key's last four characters, the monthly budget note and the automatic-switch choice. See [Credentials](#credentials) for where each key is kept
 - Action buttons in `workbench.json` in the app's data folder, and which version of a repository's `.navide/workbench.json` you accepted. Neither is written to the repository
 
-Navide does not operate a project telemetry service and does not require a Navide account.
+By default Navide collects nothing about how you use it, and it does not require a Navide account. Anonymous usage statistics and crash reports are sent only if you turn them on; see [Anonymous usage statistics and crash reports](#anonymous-usage-statistics-and-crash-reports).
 
 Uninstalling a Navide plugin removes its local storage after the cleanup step
 succeeds; a later reinstall does not restore it. The bundled Git plugin's
@@ -50,6 +50,35 @@ Do not remove `.agent-team/` from `.gitignore` or publish it as a substitute for
 
 A future portability feature should use explicit local export/import with redaction and selection controls. Navide must not silently turn private project intelligence into cloud or repository state.
 
+## Where the app connects and how to turn it off
+
+| Connection | Destination | When | How to turn it off |
+|---|---|---|---|
+| Update checks | dl.navide.dev, then GitHub when it cannot be reached | On by default | **Check for updates automatically**, in Settings › System › Updates or Settings › System › Privacy & network |
+| Navide Marketplace trust refresh | server.navide.dev/registry, or the self-hosted Registry you approved | At start-up and every 15 minutes while a Navide plugin from the Navide Marketplace is installed; on by default | **Navide Marketplace trust refresh** in Settings › System › Privacy & network. When it is off, installing or updating a Navide plugin still checks its trust once, live |
+| Navide Cloud connection | The Navide Cloud server you sign in to | Only after you sign in; sends the app version, device name and device ID | Sign out; the connection stops |
+| Actions you start yourself | Navide Marketplace search, share links, Skills install | Only when you press them | Not needed |
+| Anonymous usage statistics and crash reports | server.navide.dev/telemetry/v1 | Off by default; only after you agree | **Anonymous usage statistics** and **Crash reports** in Settings › System › Privacy & network |
+
+## Anonymous usage statistics and crash reports
+
+By default Navide collects nothing. First launch does not ask: both switches, under **Share with Navide (off by default)** in Settings › System › Privacy & network, stay off until you turn them on.
+
+- **Anonymous usage statistics**, once a week: bucketed counts of feature use, how many calls each kind of CLI made, how many panes you used, and error counts in four groups; plus the app version, update channel, operating system and architecture.
+- **Crash reports**, on the next launch after a crash: the crash kind, reason, exit code, a fixed error code, the app version, operating system, architecture and a count.
+
+Never sent: any content, prompts or replies, file contents, paths, repository, workspace or pane names, Navide plugin names, accounts, email, host name, device identifiers, keys or tokens, error message text, stacks or minidumps.
+
+Each report includes a random install ID, unrelated to your account or device, so that what was sent can be deleted. It is replaced after a delete.
+
+Before you turn either switch on, Navide shows the exact content it will send, byte for byte, and turns it on only when you choose **Agree and Turn On**. **Preview Content** shows it again at any time. **Delete Sent Data** deletes what was sent from the server's live data immediately, from inside the app; turning a switch off asks whether to delete it too.
+
+Reports go only to `https://server.navide.dev/telemetry/v1`, over HTTPS, without passing through a CDN, and are stored in Tokyo, Japan. The server's load balancer keeps no access logs. The server keeps usage statistics for 12 months and crash reports for 90 days, then deletes them.
+<!-- TODO(q27): IP retention pending infra/log review -->
+Automatic backups are kept for 7 days, and database snapshots taken before a deployment are deleted automatically after 30 days. After you delete your data, all copies are removed within 30 days.
+
+The Navide mobile app sends no statistics.
+
 ## Features that may communicate externally
 
 | Feature | Possible recipient | Data involved |
@@ -60,9 +89,10 @@ A future portability feature should use explicit local export/import with redact
 | Context7 injection | Context7 and its MCP distribution/runtime dependencies | Detected library names and documentation queries |
 | Web search | Search provider | Search query text |
 | Git operations and Issue detection | Configured Git host, through local `git`, `gh`, or `glab` CLIs | Repository and Issue data, plus credentials handled by the CLI or Host account flow |
-| Update checks | dl.navide.dev, then GitHub Releases when the mirror cannot be reached | Application version and normal network metadata |
+| Update checks | dl.navide.dev, then GitHub Releases when the mirror cannot be reached | Application version and normal network metadata. On by default; see [Where the app connects](#where-the-app-connects-and-how-to-turn-it-off) |
 | Navide Cloud sign-in | The Navide Cloud server you sign in to | This machine's host name, used as its device name |
-| Plugin Registry trust refresh | The selected Official Registry or an explicitly approved self-hosted Registry | The namespace/name of an installed marketplace plugin; no plugin source or archive is sent by the refresh |
+| Plugin Registry trust refresh | The selected Official Registry or an explicitly approved self-hosted Registry | The namespace/name of an installed marketplace plugin; no plugin source or archive is sent by the refresh. On by default; can be turned off in Settings › System › Privacy & network |
+| Anonymous usage statistics and crash reports | server.navide.dev/telemetry/v1 | Off by default; see [Anonymous usage statistics and crash reports](#anonymous-usage-statistics-and-crash-reports) |
 | Skills package retrieval | GitHub API and codeload | Requested repository/ref and normal network metadata; downloads a public archive without uploading local skill contents |
 | CLI risk DNS lookups | Operating system resolver and its configured upstream service | Declared expected hostnames and configured allowed hostnames |
 | MCP servers | The configured MCP server and any service it uses | Depends entirely on that server's tools and configuration |
@@ -123,9 +153,11 @@ refresh does not upload plugin source, package archives, or workspace files.
 
 Navide retains the latest signed trust snapshot locally with the plugin
 installation so restart checks can continue; the Registry controls retention
-of its own request logs. There is no separate refresh toggle today. Removing
-the installed marketplace plugins stops this flow; other external-service
-flows are governed by their own settings and configuration.
+of its own request logs. Turning off **Navide Marketplace trust refresh** in
+Settings › System › Privacy & network, or removing the installed marketplace
+plugins, stops this flow; installing or updating a Navide plugin still checks its
+trust once, live. Other external-service flows are governed by their own
+settings and configuration.
 
 ## CLI risk observation data
 

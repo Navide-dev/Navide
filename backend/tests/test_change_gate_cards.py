@@ -831,7 +831,11 @@ def test_the_window_card_warns_as_the_chat_card_does(name: str) -> None:
         card = change_gate_text.window_card(request, lang)
         chat = change_gate_text.card_text(request, lang)
         assert said[lang] in [line.strip() for line in chat.split("\n")], (lang, chat)
-        assert said[lang] in [*card["lead"], *(line for item in card["items"] for line in item["lines"])], card
+        shown = [*card["lead"], *(line for item in card["items"] for line in item["lines"])]
+        if said[lang] not in shown:
+            # The first plugin warning moved out of the lead into the warning box.
+            assert card["warning"] == {"tone": "danger", "text": said[lang].removeprefix("\u26a0\ufe0f").strip()}, card
+            card = {**card, "lead": [said[lang], *card["lead"]]}
         assert _as_chat(card, kind) == chat
 
 

@@ -110,6 +110,9 @@ describe('watchRendererCrashes — fault hook', () => {
     expect(fault).not.toHaveBeenCalled()
     win.gone('crashed', 11)
     expect(fault).toHaveBeenCalledTimes(1)
-    expect(fault).toHaveBeenCalledWith(expect.stringContaining('kind=plans reason=crashed exitCode=11'))
+    expect(fault).toHaveBeenCalledWith(
+      expect.stringContaining('kind=plans reason=crashed exitCode=11'),
+      expect.objectContaining({ reason: 'crashed', exitCode: 11 }),
+    )
   })
 })

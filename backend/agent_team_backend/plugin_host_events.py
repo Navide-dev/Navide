@@ -57,8 +57,9 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _emit(event: str, workspace_path: str, payload: dict[str, Any]) -> None:
-    """Schedule one broadcast on the backend loop; safe from any thread."""
+def _emit(event: str, workspace_path: str, payload: dict[str, Any], *, plugin_id: str = "") -> None:
+    """Schedule one broadcast on the backend loop; safe from any thread.
+    ``plugin_id`` (groupChat.* only) names the one plugin the Host may give it to."""
     loop = _loop
     if loop is None or loop.is_closed() or not workspace_path:
         return
@@ -67,6 +68,7 @@ def _emit(event: str, workspace_path: str, payload: dict[str, Any]) -> None:
     frame = make_event(EVENT_TYPE, {
         "event": event,
         "workspace_path": workspace_path,
+        **({"plugin_id": plugin_id} if plugin_id else {}),
         "payload": payload,
     })
 
@@ -92,6 +94,22 @@ def _emit(event: str, workspace_path: str, payload: dict[str, Any]) -> None:
 def _log_failure(task: asyncio.Task[None]) -> None:
     if not task.cancelled() and task.exception() is not None:
         log.warning("plugin host event broadcast failed: %s", task.exception())
+
+
+#: The groupChat.* events (group_chat_host_api): each for the plugin that owns
+#: the chat only, never a workspace-wide event. Pinned against capabilities-v1.json.
+GROUP_CHAT_EVENTS = (
+    "groupChat.message",
+    "groupChat.turn",
+    "groupChat.conclusionRequested",
+    "groupChat.segmentEnded",
+)
+
+
+def emit_group_chat(event: str, workspace_path: str, plugin_id: str, payload: dict[str, Any]) -> None:
+    """One groupChat.* event for the views of ``plugin_id`` at ``workspace_path``."""
+    if event in GROUP_CHAT_EVENTS and plugin_id:
+        _emit(event, workspace_path, payload, plugin_id=plugin_id)
 
 
 def on_registry(event: str, pane_id: str) -> None:

@@ -1950,6 +1950,7 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       await handlers.get('plugins:restart')!(null, { id: 'acme.demo' })
       const row = () => (handlers.get('plugins:listInstalled')!(null) as Array<Record<string, unknown>>).find((entry) => entry.id === 'acme.demo')!
       expect(row().notifyAgents).toBe(false)
+      expect(row().displayName).toBe('Demo')
       expect(allowed!('acme.demo')).toBe(false)
       expect(handlers.get('plugins:setNotifyAgents')!(null, { id: 'acme.demo', allowed: true })).toEqual({ id: 'acme.demo', notifyAgents: true })
       expect(row().notifyAgents).toBe(true)

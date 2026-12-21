@@ -188,12 +188,12 @@ def test_the_tool_is_registered_last() -> None:
     assert core_names[-8] == "change_request_status"
     core_names = core_names[:-8]
     # 0.2.51's commander tools (commander_tools.py) are registered after these.
-    assert core_names[-27:-24] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
-    assert core_names[-24:-20] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
-    # 0.2.52's group chat tools (group_chat_tools.py) come after those.
-    assert core_names[-20:-10] == ["group_list", "group_read", "group_say", "group_pass", "group_summary",
+    assert core_names[-28:-25] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
+    assert core_names[-25:-21] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
+    # 0.2.52's group chat tools (group_chat_tools.py; 0.2.59's group_brief last) come after those.
+    assert core_names[-21:-10] == ["group_list", "group_read", "group_say", "group_pass", "group_summary",
                                   "group_moderate_start", "group_moderate_next", "group_moderate_converge",
-                                  "group_moderate_end", "group_intervene"]
+                                  "group_moderate_end", "group_intervene", "group_brief"]
     # 0.2.52's Ask several (arena_tools.py) after them.
     assert core_names[-10:-9] == ["cli_multi_ask"]
     # 0.2.54's settings tools (settings_tools.py) after it.

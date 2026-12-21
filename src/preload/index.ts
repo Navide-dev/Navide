@@ -311,6 +311,8 @@ export type PermissionStatus = 'granted' | 'denied' | 'unknown' | 'not-applicabl
 
 export interface InstalledPluginSummary {
   id: string
+  /** The manifest's `name`, when the plugin is loaded. */
+  displayName?: string
   requires: string[]
   sensitive: string[]
   packageVersion?: string
@@ -1419,6 +1421,10 @@ contextBridge.exposeInMainWorld('agentTeam', {
   storage: {
     clearElectronCaches: (opts: ClearElectronCachesOptions): Promise<ClearElectronCachesResult> =>
       ipcRenderer.invoke('storage:clear-electron-caches', opts),
+  },
+  trustRefresh: {
+    get: (): Promise<boolean> => ipcRenderer.invoke('marketplace:get-trust-refresh'),
+    set: (enabled: boolean): Promise<boolean> => ipcRenderer.invoke('marketplace:set-trust-refresh', enabled),
   },
   updater: {
     getState: (): Promise<UpdateState> => ipcRenderer.invoke('updater:get-state'),

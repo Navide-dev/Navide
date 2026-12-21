@@ -161,3 +161,58 @@ def test_the_auto_budget_grows_with_the_members():
     assert effective_budget(BUDGET_AUTO, 8) == 200_000
     assert effective_budget(BUDGET_UNLIMITED, 8) == 0
     assert effective_budget(30_000, 8) == 30_000
+
+
+def test_a_chat_from_before_briefs_upgrades_unchanged(tmp_path):
+    from agent_team_backend.group_chat_store import _create_schema, _store_limits_readably
+
+    path = tmp_path / "navide.db"
+    db = Database(path)
+    db.migrate("group_chats", 1, _create_schema)
+    db.migrate("group_chats", 2, _store_limits_readably)
+    with db.transaction() as cur:
+        cur.execute("INSERT INTO group_chats (id, name, workspace, commander_kind, commander_ref, budget_per_hour,"
+                    " max_rounds, offline_policy, summary_writer, summary, summary_seq, created_at, updated_at)"
+                    " VALUES ('g', 'old', '/ws', 'pane', 'p1', 50000, 3, 'ask', 'p2', 'so far', 1, 10, 20)")
+        for pos, pane in enumerate(("p1", "p2")):
+            cur.execute("INSERT INTO group_chat_members (chat_id, pane_id, position, mode, pass_streak, seen_seq,"
+                        " joined_at) VALUES ('g', ?, ?, 'all', 1, 2, 10)", (pane, pos))
+        cur.execute("INSERT INTO group_chat_messages (chat_id, seq, kind, sender, sender_name, text, tokens,"
+                    " segment_id, created_at) VALUES ('g', 1, 'message', 'p1', 'alpha', 'hello', 2, 's', 11)")
+        cur.execute("INSERT INTO group_chat_segments (id, chat_id, topic, speaking_order, word_limit, max_rounds,"
+                    " budget_tokens, used_tokens, round, turn, state, reason, conclusion, started_at, ended_at)"
+                    " VALUES ('s', 'g', 't', '[\"p2\", \"p1\"]', 150, 3, 1000, 30, 2, 1, 'active', 'r', '', 12, 0)")
+    db.close()
+    store = GroupChatStore(Database(path))
+    chat = store.get("g")
+    assert (chat.name, chat.workspace, chat.commander_kind, chat.commander_ref, chat.budget_per_hour,
+            chat.max_rounds, chat.offline_policy, chat.summary_writer, chat.summary, chat.summary_seq,
+            chat.created_at, chat.updated_at, chat.owner_plugin) == (
+        "old", "/ws", "pane", "p1", 50_000, 3, "ask", "p2", "so far", 1, 10, 20, "")
+    assert [(m.pane_id, m.position, m.pass_streak, m.seen_seq) for m in store.members("g")] == [
+        ("p1", 0, 1, 2), ("p2", 1, 1, 2)]
+    (msg,) = store.messages("g")
+    assert (msg.seq, msg.kind, msg.sender, msg.sender_name, msg.text, msg.segment_id, msg.to_pane) == (
+        1, "message", "p1", "alpha", "hello", "s", "")
+    seg = store.segment("s")
+    assert (seg.order, seg.round, seg.turn, seg.state, seg.used_tokens, seg.budget_tokens) == (
+        ["p2", "p1"], 2, 1, "active", 30, 1000)
+    assert store.brief("g", "p1") == "" and store.briefed("g") == set()
+
+
+def test_briefs_are_kept_apart_and_masked(store):
+    chat = store.create(name="A", members=["p1", "p2"], owner_plugin="acme.x", commander_kind="plugin",
+                        commander_ref="acme.x")
+    assert store.get(chat.id).owner_plugin == "acme.x"
+    secret = "sk-" + "ant-" + "api03-" + "x" * 40
+    store.set_brief(chat.id, "p1", f"role with {secret}")
+    assert secret not in store.brief(chat.id, "p1") and store.briefed(chat.id) == {"p1"}
+    assert store.messages(chat.id) == []
+    with pytest.raises(GroupChatInvalid):
+        store.set_brief(chat.id, "p1", "x" * 20_001)
+    store.set_brief(chat.id, "p1", "   ")
+    assert store.briefed(chat.id) == set()
+    store.set_brief(chat.id, "p2", "b")
+    store.delete(chat.id)
+    with store.db.transaction() as cur:
+        assert cur.execute("SELECT COUNT(*) FROM group_chat_briefs").fetchone()[0] == 0

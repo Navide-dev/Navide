@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{% block html_lang %}en{% endblock %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,6 +24,7 @@
   <meta name="twitter:image" content="{{ site_url }}/static/og-card.png">
   {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
   <link rel="stylesheet" href="{{ base }}/static/style.css">
+  {% block head %}{% endblock %}
 </head>
 <body>
   <header class="site-header">

@@ -72,6 +72,9 @@ _AREA_VERBS = {
     "plugin.share_chat": {"zh-TW": "已允許外掛把連結貼到聊天", "en": "Allowed plugin to post a link to a chat"},
     "plugin.keybindings": {"zh-TW": "已允許外掛新增快捷鍵", "en": "Allowed plugin to add shortcuts"},
     "plugin.send_to_pane": {"zh-TW": "已允許外掛把文字送進分格", "en": "Allowed plugin to send text to a pane"},
+    "plugin.open_panes": {"zh-TW": "已允許外掛開啟分格", "en": "Allowed plugin to open panes"},
+    "plugin.group_members": {"zh-TW": "已允許外掛把分格加進群組對話",
+                             "en": "Allowed plugin to add panes to a group chat"},
     "plugin.action_confirm": {"zh-TW": "已確認外掛要執行的動作", "en": "Confirmed the plugin's actions"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
@@ -253,6 +256,11 @@ _NOTES = {
         "en": "A local file, not reviewed by the Navide Marketplace. Going ahead agrees to the permissions above "
               "and installs it.",
     },
+    "plugin.group_members": {
+        "zh-TW": "加入後，外掛會在群組對話裡對這些分格發言，也能私下交代事情給它們。",
+        "en": "Once they join, the plugin talks to these panes in the group chat and can give them private "
+              "instructions.",
+    },
     "plugin.action_confirm": {
         "zh-TW": "一分鐘內沒有回答就不會執行。",
         "en": "Nothing happens if you don't answer within a minute.",
@@ -262,7 +270,8 @@ _NOTES = {
 #: Notes that only hold before the change is made: on the card, never in the summary.
 _CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
                               "plugin.purge", "plugin.web_credential_use", "plugin.web_credential_enter",
-                              "plugin.web_credential_use_high", "plugin.action_confirm"})
+                              "plugin.web_credential_use_high", "plugin.action_confirm",
+                              "plugin.group_members"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
@@ -486,6 +495,10 @@ _STRINGS = {
         "still_working": "電腦還在處理，有結果會再通知你。",
         "no_record": "已套用，但沒有留下變更紀錄。",
         "resend_word": "重送",
+        "security_warning": "🔴 安全警告：{text}", "warn_line": "⚠️ {text}",
+        "window_notice_title": "請到電腦上確認", "window_notice_body": "這類請求只能在電腦上確認。",
+        "window_notice_wants": "{pane} 想在電腦上做一項修改。",
+        "requested_by": "{pane} 提出",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -509,6 +522,11 @@ _STRINGS = {
         "still_working": "The computer is still working on this; you'll get the result when it's done.",
         "no_record": "Applied, but no change record was kept.",
         "resend_word": "resend",
+        "security_warning": "🔴 Security warning: {text}", "warn_line": "⚠️ {text}",
+        "window_notice_title": "Confirm on your computer",
+        "window_notice_body": "This kind of request can only be confirmed on your computer.",
+        "window_notice_wants": "{pane} wants to make a change on the computer.",
+        "requested_by": "Requested by {pane}",
     },
 }
 #: Kinds whose chat card only tells the user: no buttons, no question; they
@@ -550,7 +568,8 @@ _GRAMMAR = {
 #: locale data (every language but zh-TW and en): ``title`` holds
 #: ``{subject}`` (who asks) and ``{phrases}`` (what, joined with ``sep``
 #: and, before the last, ``last``).
-_ASK_WRAP = {"en": {"title": "{subject} wants to {phrases}. Go ahead?", "sep": ", ", "last": " and "}}
+_ASK_WRAP = {"en": {"title": "{subject} wants to {phrases}. Go ahead?", "says": "{subject} wants to {phrases}.",
+                    "sep": ", ", "last": " and "}}
 
 #: The card languages: zh-TW and en are worded here, the rest in
 #: change_gate_locales/<code>.json (en is the renderer's en-US).
@@ -871,8 +890,38 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
                 block = [f"\u2022 {said[0]}"] + ["  " + line for line in said[1:]]
             blocks.append(sub + block)
             sub = []
+    line = _warning_line(request, code)
+    if line:
+        blocks.append([line])
     blocks.extend([note] for note in _closing(request, kind, code))
     return [b for b in ([line for line in block if line] for block in blocks) if b]
+
+
+def _warning_line(request: dict[str, Any], code: str) -> str:
+    """A chat card's warning line for what the change does ("🔴 安全警告：…"); a
+    plugin card's own warnings already head it, so none here then."""
+    if card_warnings(request.get("items") or [], code):
+        return ""
+    warning = card_warning(request, code)
+    if warning is None:
+        return ""
+    return s("security_warning" if warning["tone"] == "danger" else "warn_line", code, text=warning["text"])
+
+
+def window_notice_text(request: dict[str, Any], lang: str = "") -> str:
+    """The direct chat's notice of a card that is answered only on the computer
+    (change_gate.WINDOW_ONLY_KINDS): its question, and where it is confirmed.
+    No buttons go with it, and nothing it says is a link, an account or a file.
+    Nothing in the chat answers it, so it says what is asked, not a question."""
+    code = _lang(lang)
+    kind = str(request.get("kind") or "")
+    pane = clean((request.get("requester") or {}).get("pane_name") or "")
+    items = _labelled(request.get("items") or [], kind, code)
+    groups = _groups(items, lambda item: _way_kind(kind, item))
+    (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
+    of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
+    wants = ask_line(first, n, pane, code, others, of=of, statement=True)
+    return "\n".join([f"\U0001f4bb {s('window_notice_title', code)}", wants, s("window_notice_body", code)])
 
 
 def _notice_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
@@ -895,9 +944,23 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
     first line, ``lead`` what comes above it, ``lines`` what follows it
     before the items, ``notes`` what
     follows the items, and each item has its lines without the bullet or indent (``group`` is the sub-line
-    it sits under when a card holds two ways). Every item is listed."""
+    it sits under when a card holds two ways). Every item is listed.
+
+    Also: ``warning`` ({tone: "danger" | "warn", text} or None), ``approve_label``
+    and ``reject_label`` (for all the items), ``approve_label_template`` (the
+    approve label for a ticked subset, with a literal ``{n}``; None when it has
+    no count), ``destructive`` (it deletes or cannot be undone) and
+    ``destination`` (where a plugin's action confirmation goes, or None) and
+    ``requested_by`` ("lead 提出"; "" with no pane)."""
     code = _lang(lang)
     kind, head, groups = _card_head(request, code)
+    approve, reject, counted = card_labels(request, code)
+    pane = clean((request.get("requester") or {}).get("pane_name") or "")
+    labels = {"warning": card_warning(request, code), "approve_label": approve, "reject_label": reject,
+              "approve_label_template": counted, "destructive": destructive(kind),
+              "requested_by": s("requested_by", code, pane=pane) if pane else "",
+              "destination": (clean(_first_detail(request, "destination"), 300) or None)
+              if kind == "plugin.action_confirm" else None}
     items: list[dict[str, Any]] = []
     for way, group in groups:
         for item in group:
@@ -908,10 +971,13 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             items.append(entry)
     if kind == SYNC_KIND and len(head) > 1:
         # A synced record that cannot be shown in full says so above its question.
-        return {"lead": head[:-1], "title": head[-1], "lines": [], "items": items, "notes": []}
-    return {"lead": _card_lead(kind, request, code),
+        return {"lead": head[:-1], "title": head[-1], "lines": [], "items": items, "notes": [], **labels}
+    lead = _card_lead(kind, request, code)
+    if labels["warning"] is not None and card_warnings(request.get("items") or [], code):
+        lead = lead[1:]  # the first plugin warning is the warning box now
+    return {"lead": lead,
             "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
-            "notes": _closing(request, kind, code)}
+            "notes": _closing(request, kind, code), **labels}
 
 
 #: The Navide Marketplace developer terms, the same page for every language.
@@ -981,7 +1047,8 @@ def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:
 
 
 def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
-             also: list[tuple[str, int]] | tuple[tuple[str, int], ...] = (), of: str = "") -> str:
+             also: list[tuple[str, int]] | tuple[tuple[str, int], ...] = (), of: str = "",
+             statement: bool = False) -> str:
     """A confirmation card's first line: who asks to do what, to how many.
 
     ``kind`` is a change gate kind (pin and archive also have their way back:
@@ -992,24 +1059,25 @@ def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
     An empty ``pane`` is an outside tool. ``of`` is whose items they are,
     for a kind that says so (an account order names its CLI: "reorder the
     Claude Code accounts"). A kind without wording gets the generic
-    question."""
+    question. ``statement``: what is asked, as a sentence, not a question
+    ("lead wants to delete 8 schedules.")."""
     code = _lang(lang)
     subject = clean(pane) or _NAMES[code]["outside"]
     parts = [(kind, count), *also]
     if any(k not in _ASKS for k, _ in parts):
-        return s("card_title", code, pane=subject)
+        return s("window_notice_wants" if statement else "card_title", code, pane=subject)
     counted = len(parts) > 1
     phrases = [_ask_phrase(k, n, code, counted, clean(of)) for k, n in parts]
     if code == "zh-TW":
         # A space only after a Latin name ("lead 想"), none after Chinese ("規劃想").
         gap = " " if subject[-1].isascii() and subject[-1].isalnum() else ""
-        return f"{subject}{gap}想{'、'.join(phrases)}，要執行嗎？"
+        return f"{subject}{gap}想{'、'.join(phrases)}" + ("。" if statement else "，要執行嗎？")
     if code != "en":
         wrap = _ASK_WRAP[code]
         joined = phrases[0] if len(phrases) == 1 else wrap["sep"].join(phrases[:-1]) + wrap["last"] + phrases[-1]
-        return _fill(wrap["title"], code, subject=subject, phrases=joined)
+        return _fill(wrap["says" if statement else "title"], code, subject=subject, phrases=joined)
     joined = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
-    return f"{subject} wants to {joined}. Go ahead?"
+    return f"{subject} wants to {joined}." + ("" if statement else " Go ahead?")
 
 
 #: How many plural forms a counted title phrase has in a locale that tells
@@ -1246,6 +1314,10 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                            "en": ("open an agent pane for", "an", "issue", "issues", "", "")},
     "plugin.send_to_pane": {"zh-TW": ("把文字送進", "個", "分格", "", ""),
                             "en": ("send text to", "a", "pane", "panes", "", "")},
+    "plugin.open_panes": {"zh-TW": ("開", "個", "分格", "", ""),
+                          "en": ("open", "a", "pane", "panes", "", "")},
+    "plugin.group_members": {"zh-TW": ("把", "個", "分格", "加進群組對話", ""),
+                             "en": ("add", "a", "pane", "panes", " to a group chat", "")},
     "plugin.action_confirm": {"zh-TW": ("執行", "批", "動作", "", ""),
                               "en": ("run", "a", "batch of actions", "batches of actions", "", "")},
     "plugin.share_publish": {"zh-TW": ("發佈", "份", "文件", "到 Navide Cloud", ""),
@@ -1630,6 +1702,9 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return []
     # The desktop card's "Open document" button, never a line of the card.
     detail = {k: v for k, v in detail.items() if k != "open_document"}
+    if kind == "plugin.action_confirm":
+        # The plugin's declared risk and destination: the card's warning box and destination line.
+        detail = {k: v for k, v in detail.items() if k not in ("risk", "destination")}
     if detail.get("setting"):
         return _setting_note_lines(str(detail["setting"]), detail.get("from"), detail.get("to"), code)
     if set(detail) == {"namespace"}:
@@ -2170,12 +2245,13 @@ _CAPS = {
         "pluginCalls": "呼叫這些 Navide 外掛：{plugins}",
         "api": "讓其他 Navide 外掛呼叫它的 {count} 個方法",
         "pipelineNodes": "新增 {count} 個 pipeline 步驟；由 agent、排程或 webhook 啟動的 pipeline 也會執行這些步驟",
-        "aiCli": "啟動 AI CLI 工作階段並讀取其輸出",
+        "aiCli": "啟動 AI CLI 工作階段並讀取其輸出；可以開啟和關閉 AI 分格，並交給它們任務",
         "web": "可開啟並瀏覽任何網站；網站登入資料會儲存在本機；agent 會使用你在此 Navide 外掛中的登入身分（可代你在網頁上發送請求），並可讀取它開啟的所有網頁內容與登入狀態；你接手後，頁面內已經在跑的 agent 腳本要重新載入才會停止；交給 agent 操作的網頁，此 Navide 外掛本身也能在其中執行腳本並讀取內容與登入狀態；可同時開啟多個網頁，每個網頁都會占用記憶體。",
         "agents": "可看到這個專案裡的 agent 分格、哪個分格開了哪個、訊息的送達紀錄（不含內容）與 session 清單（不含對話內容）",
         "agentMessages": "可讀取這個專案裡 agent 之間訊息的完整內文，內文可能包含程式碼、檔案內容或機密",
         "agentNotify": "在你於設定開啟後，可以通知這個專案的 agent 分格；通知是資料，不會當成指令",
         "agentConfirm": "可以在電腦上請你確認它要執行的動作",
+        "groupChat": "可以建立群組對話並擔任主持人：讀取這些群組裡的完整對話、替成員排發言順序、把說明和提醒送給群組裡的 AI。只能操作它自己建立的群組。",
         "gitAccounts": "在你逐一允許每個帳號後，可以用你在 Navide 儲存的 Git 帳號推送與拉取；請求由 Navide 代發，看不到 token",
         "share": "可以透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你，並顯示憑證掃描的結果",
         "channelAdapters": "可以代你收發 {platforms} 的訊息：把聊天訊息送進你綁定的 agent 分格，也會讀到這些分格回覆的內容。這些聊天裡由它判斷是誰在說話，所以權限請求不能在這些聊天裡核准。bot 的 token 會送到：{hosts}",
@@ -2198,12 +2274,13 @@ _CAPS = {
         "pluginCalls": "Calls these Navide plugins: {plugins}",
         "api": "Lets other Navide plugins call {count} of its methods",
         "pipelineNodes": "Adds {count} pipeline step(s); pipelines started by an agent, a schedule or a webhook run them too",
-        "aiCli": "Starts AI CLI sessions and reads their output",
+        "aiCli": "Starts AI CLI sessions and reads their output; can open and close AI panes and give them tasks",
         "web": "Can open and browse any website; site sign-ins are kept on this computer; agents use your sign-ins in this Navide plugin (they can send requests on websites for you) and can read every page it opens and its sign-in state; after you take over, agent scripts already running in a page stop only when you reload it; while you let agents drive a page, this Navide plugin itself can also run scripts in it and read it and its sign-in state; it can open many web pages at once, and each one uses memory.",
         "agents": "Sees your agent panes in this project, which pane opened which, message delivery records (not what was said) and the session list (no conversation content)",
         "agentMessages": "Reads the full text of messages between your agents in this project, which can contain code, file contents or secrets",
         "agentNotify": "Can send notifications to the agent panes of this project once you turn it on in Settings; they arrive as data, never as instructions",
         "agentConfirm": "Can ask you to confirm its actions on this computer",
+        "groupChat": "Can create group chats and moderate them: read everything said in those chats, set who speaks next, and send notes and reminders to the AIs in them. Only chats it created.",
         "gitAccounts": "Can push and pull with the Git accounts you saved in Navide, after you allow each account; Navide sends the requests, so it never sees the token",
         "share": "Can publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish and shows what its credential scan found",
         "channelAdapters": "Can send and receive {platforms} messages on your behalf: it delivers chat messages to the agent panes you bind and reads what those panes post back. It decides who is speaking in those chats, and permission requests cannot be approved from them. Its bot tokens are sent to: {hosts}",
@@ -2253,6 +2330,102 @@ _WARNINGS = {
     "revoked": {"zh-TW": "\u26a0\ufe0f 這個發布者的簽章已被撤銷，無法確認來源",
                 "en": "\u26a0\ufe0f This publisher's signature was revoked: where it comes from can't be confirmed"},
 }
+
+
+#: A card's warning box and its buttons, by what the change does (card_warning, card_labels).
+_CARD_KINDS = {
+    "plugin.network_off": "network_off", "share.revoke": "share_revoke", "share.purge": "share_revoke",
+    "account.delete": "account_delete", "channel.remove": "chat_remove", "channel_bot.remove": "chat_remove",
+    **dict.fromkeys(("pairing.approve", "device.approve_access", "device.confirm_pairing", "device.rebuild_trust"),
+                    "device"),
+    **dict.fromkeys(("plugin.web_credential_use", "plugin.web_credential_use_high", "plugin.web_credential_enter"),
+                    "web_credential"),
+    "mcp_server.add": "mcp_add", "failover.policy": "account_settings", "plugin.action_confirm": "action",
+    **{kind: "relax" for kind in _AREA_VERBS if kind.startswith("guard_allow.")},
+}
+_CARD_TONES = {"network_off": "danger", "share_revoke": "danger", "account_delete": "danger",
+               "chat_remove": "danger", "device": "danger", "web_credential": "danger", "mcp_add": "warn",
+               "relax": "warn", "account_settings": "warn", "action_high": "danger", "action_medium": "warn"}
+#: What the card warns of, in its box (and first on a chat card).
+_CARD_WARNING = {
+    "network_off": {"zh-TW": "這個外掛之後可以把資料傳到任何網站",
+                    "en": "This plugin can then send data to any website"},
+    "share_revoke": {"zh-TW": "拿到連結的人會立刻打不開，撤銷後無法復原",
+                     "en": "Anyone with the link loses access at once, and this can't be undone"},
+    "account_delete": {"zh-TW": "會刪除這個帳號和裡面的資料，無法復原",
+                       "en": "Deletes this account and its data; this can't be undone"},
+    "chat_remove": {"zh-TW": "之後就不能從這個聊天控制電腦",
+                    "en": "You won't be able to control the computer from this chat any more"},
+    "device": {"zh-TW": "這台裝置之後可以操作你的電腦", "en": "This device can then operate your computer"},
+    "web_credential": {"zh-TW": "會把你存的帳號密碼填進 {site}",
+                       "en": "Fills your saved sign-in details in on {site}"},
+    "mcp_add": {"zh-TW": "分格之後可以使用這個服務，並把資料送給它",
+                "en": "Panes can then use this service and send data to it"},
+    "relax": {"zh-TW": "之後同類動作不會再問你", "en": "You won't be asked about actions like this again"},
+    "account_settings": {"zh-TW": "會改變帳號設定", "en": "Changes account settings"},
+    "action_high": {"zh-TW": "這個外掛的動作可能會改動你的電腦或資料",
+                    "en": "This plugin's actions may change your computer or your data"},
+    "action_medium": {"zh-TW": "請確認這個外掛要做的事", "en": "Check what this plugin is going to do"},
+}
+#: A card's buttons: approve, reject, and the approve label for {n} ticked items ("": no count).
+_CARD_BUTTONS = {
+    "network_off": {"zh-TW": ("取消限制", "保持限制", ""), "en": ("Lift the limit", "Keep the limit", "")},
+    "share_revoke": {"zh-TW": ("撤銷 {n} 個連結", "不要撤銷", "撤銷 {n} 個連結"),
+                     "en": ("Revoke {n} links", "Don't revoke", "Revoke {n} links")},
+    "account_delete": {"zh-TW": ("刪除帳號", "不要刪除", ""), "en": ("Delete account", "Don't delete", "")},
+    "chat_remove": {"zh-TW": ("移除", "不要移除", ""), "en": ("Remove", "Don't remove", "")},
+    "device": {"zh-TW": ("允許這台裝置", "不要", ""), "en": ("Allow this device", "Don't", "")},
+    "web_credential": {"zh-TW": ("允許代填", "不要", ""), "en": ("Allow filling in", "Don't", "")},
+    "mcp_add": {"zh-TW": ("新增", "不要", ""), "en": ("Add", "Don't", "")},
+    "relax": {"zh-TW": ("放寬", "不要", ""), "en": ("Loosen", "Don't", "")},
+    "account_settings": {"zh-TW": ("套用", "不要", ""), "en": ("Apply", "Don't", "")},
+    "action": {"zh-TW": ("允許", "不要", ""), "en": ("Allow", "Don't", "")},
+}
+#: The plugin-declared risk of an action confirmation, and its warning.
+_ACTION_RISK = {"high": "action_high", "medium": "action_medium"}
+
+
+def _first_detail(request: dict[str, Any], key: str) -> str:
+    for item in request.get("items") or []:
+        detail = item.get("detail") if isinstance(item, dict) and isinstance(item.get("detail"), dict) else {}
+        if detail.get(key):
+            return str(detail[key])
+    return ""
+
+
+def card_warning(request: dict[str, Any], lang: str = "") -> dict[str, str] | None:
+    """The card's warning box: ``{tone, text}``, or None for a card that has none.
+    A plugin card's own warnings (widened, unconfirmed, revoked) come first."""
+    code = _lang(lang)
+    kind = str(request.get("kind") or "")
+    first = next(iter(card_warnings(request.get("items") or [], code)), "")
+    if first:
+        return {"tone": "danger", "text": first.removeprefix("\u26a0\ufe0f").strip()}
+    key = _CARD_KINDS.get(kind, "")
+    if key == "action":
+        key = _ACTION_RISK.get(_first_detail(request, "risk"), "")
+    if key not in _CARD_WARNING:
+        return None
+    site = clean(next((i.get("label") for i in request.get("items") or [] if isinstance(i, dict)), "") or "")
+    return {"tone": _CARD_TONES[key], "text": _fill(_CARD_WARNING[key][code], code, site=site)}
+
+
+def card_labels(request: dict[str, Any], lang: str = "") -> tuple[str, str, str | None]:
+    """The card's approve and reject labels for all its items, and the approve
+    label with a literal ``{n}`` for a ticked subset (None: it has no count)."""
+    code = _lang(lang)
+    key = _CARD_KINDS.get(str(request.get("kind") or ""), "")
+    if key not in _CARD_BUTTONS:
+        return s("approve", code), s("reject", code), None
+    approve, reject, counted = _CARD_BUTTONS[key][code]
+    n = len(request.get("items") or [])
+    return approve.replace("{n}", str(n)), reject, counted or None
+
+
+def destructive(kind: str) -> bool:
+    """A change that deletes or cannot be undone: its approve button is red."""
+    return (kind in IRREVERSIBLE_DELETES or kind.rsplit(".", 1)[-1] in ("remove", "delete", "purge")
+            or kind == "share.revoke")
 
 
 def warning_keys(detail: dict[str, Any]) -> list[str]:
@@ -2617,7 +2790,7 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
 #             title has several parts; either may hold {of}. In a locale of
 #             PLURAL_FORMS ``counted`` is a list of that many forms, in CLDR
 #             order (one, other; ru: one, few, many).
-#   _ASK_WRAP {title, sep, last}: title holds {subject} and {phrases}.
+#   _ASK_WRAP {title, says, sep, last}: title (a question) and says (a statement) hold {subject} and {phrases}.
 # _VERBS leaves out the kinds _AREA_VERBS words (it takes them from there)
 # and _FIELDS leaves out hidden_args (worded through _GRAMMAR). The
 # "settings_registry" section is read by settings_registry.py. Whatever a
@@ -2625,7 +2798,7 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
 
 _LOCALE_DIR = Path(__file__).with_name("change_gate_locales")
 _KIND_FIRST = ("_AREA_VERBS", "_NOTES", "_AREA_FAILED", "_SETTING_DONE", "_LEADS", "_BUILTIN_PLUGIN_NOTES",
-               "_SETTING_NOTES", "_WARNINGS")
+               "_SETTING_NOTES", "_WARNINGS", "_CARD_WARNING", "_CARD_BUTTONS")
 _LANGUAGE_FIRST = (
     "_FAILURE_REASONS", "_VERBS", "_STRINGS", "_GRAMMAR", "_ASK_WRAP", "_SPEAKER_REFUSAL", "_CLI_FORCE_ON",
     "_CORRECTION", "_MOVES", "_GROUP_CHAT_BIND_NOTE", "_VERBS_WAY", "_NAMES", "_DETAIL", "_TELL_APART",

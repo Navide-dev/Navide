@@ -6178,6 +6178,14 @@ async def p2p_link_set_paused(
     await session.send_json(make_response(msg_id, msg_type, {"status": status}))
 
 
+def _logout_pending_value(device_name: str, revoked: bool) -> dict[str, str] | None:
+    """What LOGOUT_PENDING_SETTING becomes after a sign-out: set only when this
+    machine was linked and the server did not confirm the sign-out."""
+    if revoked or not device_name:
+        return None
+    return {"deviceName": device_name, "at": datetime.now(timezone.utc).isoformat()}
+
+
 @handler("p2p.link.configure")
 @outlives_requester
 async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
@@ -6205,12 +6213,19 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
     # An install upgrading from the configurable era still carries the address
     # its user typed. Nothing reads it any more, so drop it rather than leave a
     # value that looks like it is in effect.
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.SERVER_URL_SETTING: None})
+    settings: dict[str, Any] = {server_link.SERVER_URL_SETTING: None}
+    revoked: bool | None = None
     if token == "":
         # Clearing is a sign-out: revoke on the server first, as
         # p2p.account.logout does, or the token stays valid there.
-        if not await server_link.logout_on_server():
+        device_name = server_link.link_device_name()
+        revoked = await server_link.logout_on_server()
+        if not revoked:
             log.info("cleared the navide-server token locally only: the server did not confirm the sign-out")
+        settings[server_link.LOGOUT_PENDING_SETTING] = _logout_pending_value(device_name, revoked)
+    elif token:
+        settings[server_link.LOGOUT_PENDING_SETTING] = None  # signed in again
+    delta = await run_in_db_thread(app.ui_settings_store.set, settings)
     if token is not None:
         try:
             await vault_to_thread(server_link.replace_access_token, token)
@@ -6224,9 +6239,10 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
     await server_link.reconfigure(
         rotate_pasted_token=bool(token) and not token.startswith(server_link.DEVICE_TOKEN_PREFIX)
     )
-    await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
-    )
+    reply: dict[str, Any] = {"status": await server_link.status()}
+    if revoked is not None:
+        reply["revoked"] = revoked
+    await session.send_json(make_response(msg_id, msg_type, reply))
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
 
@@ -6296,6 +6312,7 @@ async def _account_call(
             # any stale user-entered one is cleared on the way past.
             server_link.SERVER_URL_SETTING: None,
             server_link.ACCOUNT_EMAIL_SETTING: str(result.get("email") or email).strip(),
+            server_link.LOGOUT_PENDING_SETTING: None,
         }
     )
     try:
@@ -6454,6 +6471,7 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
 
     # Revoke the token on the server first, while the link can still carry the
     # request; offline that is skipped and the local token is erased anyway.
+    device_name = server_link.link_device_name()
     revoked = await server_link.logout_on_server()
     # N1b: this token is never used again here, so its member pin goes too;
     # otherwise every sign-out and sign-in adds an entry to the trust record.
@@ -6472,10 +6490,19 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
             "(offline, or a server without auth.logout), so this device's token may "
             "stay valid there until it is revoked from another device"
         )
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.ACCOUNT_EMAIL_SETTING: None})
+    delta = await run_in_db_thread(
+        app.ui_settings_store.set,
+        {
+            server_link.ACCOUNT_EMAIL_SETTING: None,
+            # The sign-in form says which computer still has to be removed.
+            server_link.LOGOUT_PENDING_SETTING: _logout_pending_value(device_name, revoked),
+        },
+    )
     await server_link.reconfigure()
     await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
+        make_response(
+            msg_id, msg_type, {"status": await server_link.status(), "revoked": revoked}
+        )
     )
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
@@ -7124,6 +7151,61 @@ async def unpair_device(session: "Session", msg_id: str, msg_type: str, device_i
         # showing the device empties in the same tick it is forgotten.
         await _announce_trust_notices()
     await session.send_json(make_response(msg_id, msg_type, {"removed": removed}))
+
+
+@handler("p2p.account.device.remove")
+@outlives_requester
+async def p2p_account_device_remove(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """Remove another computer from the account, with the account password.
+
+    The server checks the password and that the caller is a computer. The
+    password is used for this one request and never stored or logged.
+    """
+    device_id = str(payload.get("deviceId") or "").strip()
+    password = payload.get("password")
+    if not device_id or not isinstance(password, str):
+        await session.send_json(
+            make_error(msg_id, msg_type, "BAD_REQUEST", "deviceId and password are required")
+        )
+        return
+    # Another computer only: this one signs out instead.
+    local = server_link.local_device_id()
+    if local and device_id == local:
+        await session.send_json(
+            make_error(msg_id, msg_type, "FORBIDDEN", "this machine cannot remove itself here")
+        )
+        return
+    # A window's act, like unpairing: MCP and plugins share this socket.
+    if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
+        return
+    try:
+        reply = await server_link.remove_device(device_id, password)
+    except Exception as err:  # noqa: BLE001 - offline, or the answer never came
+        await session.send_json(
+            make_error(msg_id, msg_type, "LINK_OFFLINE", str(err) or "server unreachable")
+        )
+        return
+    if not reply.get("ok"):
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        details = error.get("details") if isinstance(error.get("details"), dict) else {}
+        # The server's own code (AUTH_REJECTED, RATE_LIMITED, FORBIDDEN,
+        # NOT_FOUND) and its reason (no_password): the dialog tells them apart.
+        extra = {k: details[k] for k in ("reason", "retryAfterMs") if k in details}
+        await session.send_json(
+            make_error(
+                msg_id,
+                msg_type,
+                str(error.get("code") or "SERVER_ERROR"),
+                str(error.get("message") or ""),
+                extra,
+            )
+        )
+        return
+    # The pin of a paired computer goes through p2p.trust.device.unpair, which
+    # the window sends next: changing trust here would skip its confirmation.
+    await session.send_json(make_response(msg_id, msg_type, {"deviceId": device_id, "removed": True}))
 
 
 @handler("p2p.trust.rebuild")
@@ -9232,21 +9314,37 @@ async def tokens_quota_exhausted(session: "Session", msg_id: str, msg_type: str,
         return
     profile_id = app.pane_account_history.profile_at(pane_id, at)
     updated: list[str] = []
+    window_kind = str(payload.get("window_kind") or "")
+    model_scope = str(payload.get("model_scope") or "")
     # A pane resumed onto a new account repaints the previous account's limit
     # message; the failover already declines to believe it, and the stamp must
     # not land on the new account either (12-14: two accounts sharing a reset).
     # Nor on an account the pane's running process is not on, nor right after
     # a switch or the pane's own restart, when a resume repaints old text
     # (12-14 11:29:50 / 18:25:50).
-    if (at is not None and profile_id != UNKNOWN_PROFILE_ID
-            and not app.quota_failover.cli_text_repaint(agent_key, profile_id, pane_id=pane_id, at=at)):
+    fresh = (at is not None and profile_id != UNKNOWN_PROFILE_ID
+             and not app.quota_failover.cli_text_repaint(agent_key, profile_id, pane_id=pane_id, at=at))
+    if fresh:
         updated = await asyncio.to_thread(
             app.quota_ledger.mark_exhausted, agent_key, profile_id, at, resets_at,
-            window_kind=str(payload.get("window_kind") or "") or None,
-            model_scope=str(payload.get("model_scope") or "") or None,
+            window_kind=window_kind or None,
+            model_scope=model_scope or None,
             reset_precision=str(payload.get("reset_precision") or "unknown"),
         )
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "updated": updated}))
+    # One model's quota ran out (a "-model" window naming that model): a scheduled
+    # run that went to this pane just before is told as failed, naming the model.
+    model = re.sub(r"\s+only$", "", model_scope.strip(), flags=re.IGNORECASE)
+    if fresh and at is not None and window_kind.split(":", 1)[0].endswith("-model") and model \
+            and model.casefold() != "all":
+        from .scheduler import get_service as scheduler_service
+
+        reset_iso = (datetime.fromtimestamp(resets_at, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+                     if resets_at is not None else "")
+        try:
+            await scheduler_service().note_model_quota(pane_id, model, reset_iso, int(at * 1000))
+        except Exception as err:  # noqa: BLE001 — the stamp above stands either way
+            log.warning("scheduler: model quota note for %s failed: %s", pane_id, err)
     for window_kind in updated:
         await app.broadcast(make_event("tokens.quota_cycles_changed", {
             "agent_key": agent_key, "profile_id": profile_id, "window_kind": window_kind,
@@ -16547,6 +16645,17 @@ from . import pane_model_ws  # noqa: E402
 for _name, _model_handler in pane_model_ws.HANDLERS.items():
     handler(_name)(_model_handler)
 
+# Anonymous usage statistics and crash reports, with consent (telemetry.*).
+from . import telemetry  # noqa: E402
+
+for _name, _telemetry_handler in telemetry.HANDLERS.items():
+    handler(_name)(_telemetry_handler)
+
+# main's answer to the Marketplace trust refresh switch (settings registry).
+from . import marketplace_trust_refresh  # noqa: E402
+
+handler(marketplace_trust_refresh.RESULT_TYPE)(marketplace_trust_refresh.handle_result)
+
 
 # ── Task routing (task_routing.*) ──────────────────────────────────────────
 from . import task_routing_ws  # noqa: E402
@@ -16668,3 +16777,19 @@ from . import arena  # noqa: E402
 
 for _arena_type, _arena_fn in arena.MESSAGE_HANDLERS.items():
     handler(_arena_type)(_arena_fn)
+
+# ── Plugin AI CLI panes (plugins.ai_cli.*) ──
+# Host-only: aiCli.openAgents / aiCli.closeAgent after the Host's own checks
+# and the user's confirmation; logic in plugin_ai_cli_panes.
+from . import plugin_ai_cli_panes  # noqa: E402
+
+for _ai_cli_pane_type, _ai_cli_pane_fn in plugin_ai_cli_panes.HANDLERS.items():
+    handler(_ai_cli_pane_type)(_ai_cli_pane_fn)
+
+# ── Plugin group chats (groupChat.public, plugins.group_chat.presence) ──
+# Host-only: the plugin id and workspace come from the Host binding; logic in
+# group_chat_host_api.
+from . import group_chat_host_api  # noqa: E402
+
+for _group_chat_api_type, _group_chat_api_fn in group_chat_host_api.HANDLERS.items():
+    handler(_group_chat_api_type)(_group_chat_api_fn)

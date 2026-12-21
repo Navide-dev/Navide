@@ -63,8 +63,38 @@ npm run build        # writes dist/package, then npm run check validates it
 The first `npm install` writes the two tarball addresses into `package.json`
 (a template from SDK 1.0.1 or earlier names the 1.0.0 files; from 1.0.2 on,
 the template names the release it came from). After that
-`npx navide-plugin` and the `package.json` scripts use the local copy. The
-release's SHA-256 sums, to compare with `shasum -a 256` on a downloaded file:
+`npx navide-plugin` and the `package.json` scripts use the local copy.
+
+Nobody publishes these names on npm, so a dependency written as a version
+range (`"@navide/plugin-sdk": "^1.0.0"`) or a bare `npm install @navide/plugin-sdk`
+asks the npm registry for a name Navide does not own, and would install
+whatever someone else registered under it. Name every `@navide/plugin-*`
+package you use as a direct dependency whose value is its release tarball
+address, as the templates do; that includes `@navide/plugin-contracts` next to
+`@navide/plugin-sdk`, and both next to `@navide/plugin-ui`, because each is a
+peer of the next and npm installs a missing peer from the registry:
+
+```json
+"dependencies": {
+  "@navide/plugin-contracts": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-contracts-1.0.4.tgz",
+  "@navide/plugin-sdk": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-sdk-1.0.4.tgz",
+  "@navide/plugin-ui": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-ui-1.0.4.tgz"
+}
+```
+
+Before the first install, download the tarballs and compare their SHA-256
+with the sums below:
+
+```bash
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+curl -fL -O $R/navide-plugin-contracts-1.0.4.tgz -O $R/navide-plugin-sdk-1.0.4.tgz -O $R/navide-plugin-ui-1.0.4.tgz
+shasum -a 256 navide-plugin-*-1.0.4.tgz
+```
+
+On Windows: `certutil -hashfile navide-plugin-sdk-1.0.4.tgz SHA256`, once per
+file. Stop if any sum differs. The lockfile (`package-lock.json`,
+`pnpm-lock.yaml`) then records each tarball's integrity, and later installs
+refuse different bytes; commit it. The release's SHA-256 sums:
 
 ```text
 9de827779f2f1723355108394abd2c7d6871d0f87e74c6871df7812b3b6547cf  navide-plugin-contracts-1.0.4.tgz

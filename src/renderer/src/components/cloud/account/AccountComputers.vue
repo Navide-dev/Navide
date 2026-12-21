@@ -91,8 +91,20 @@ function paneCountLabel(count: number): string {
 function deviceMeta(device: NetworkDevice): string {
   if (device.isLocal || device.online) return paneCountLabel(device.paneCount)
   const seen = lastSeenLabel(device.lastSeenAt)
+  if (isStale(device)) return t('account.stale.last-seen', { ago: seen })
   const off = t('settings.p2p.network.device-offline')
   return seen ? `${off} · ${seen}` : off
+}
+
+/** Offline this long and a computer is marked as long gone (Q8). */
+const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000
+
+/** Not here for over 30 days. Never this machine, never one that is online,
+ *  and never one whose last visit is unknown: nothing says it is old. */
+function isStale(device: NetworkDevice): boolean {
+  if (device.isLocal || device.online) return false
+  const at = device.lastSeenAt ? Date.parse(device.lastSeenAt) : Number.NaN
+  return Number.isFinite(at) && Date.now() - at > STALE_AFTER_MS
 }
 
 /** "8 minutes ago", in the window's language — the row printed the ISO string
@@ -259,6 +271,7 @@ function blockedLabel(entry: BlockedEntry): string {
   return entry.deviceName || entry.deviceId || entry.memberId
 }
 /** The common case for a new account, and the one a blank box would fail. */
+const hasStale = computed(() => devices.value.some(isStale))
 const soloDevice = computed(() => devices.value.length === 1 && devices.value[0].isLocal)
 /** The link is down, so what is on screen is the last thing the server said. */
 const networkStale = computed(
@@ -380,8 +393,13 @@ const networkStale = computed(
               <!-- Presence moved to the line below. It is a fact that
                    changes on its own; trust is a decision somebody made,
                    and only the second one belongs beside the name. -->
+              <span v-if="isStale(device)" class="dev-tag ts-stale" data-stale-tag v-truncate>
+                {{ t('account.stale.tag') }}
+              </span>
+              <!-- A long-gone row says so instead of "not paired"; any other
+                   trust state (paired, blocked) is still shown beside it. -->
               <span
-                v-if="!device.isLocal && device.trustState"
+                v-if="!device.isLocal && device.trustState && !(isStale(device) && device.trustState === 'pending')"
                 class="dev-tag"
                 v-truncate
                 :class="'ts-' + device.trustState"
@@ -518,6 +536,8 @@ const networkStale = computed(
       <!-- One machine is not an error, it is what every new account looks
            like — and "nobody else is here" is not an answer to "how do I
            get somebody else here". -->
+      <!-- Points at the remove button, so it shows only where that button does. -->
+      <p v-if="hasStale && canRemoveComputer" class="hint" data-stale-note>{{ t('account.stale.note') }}</p>
       <div v-if="soloDevice" class="solo-guide">
         <p class="hint">{{ t('settings.p2p.network.solo') }}</p>
         <p class="solo-title">{{ t('settings.p2p.first-pair-title') }}</p>

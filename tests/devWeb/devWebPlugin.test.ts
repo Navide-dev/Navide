@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createDevWebGate, devTokenFile, devWebPlugins, DEV_WEB_PREFIX, ensurePrivateDir } from '../../scripts/dev-web/devWebPlugin'
+import { spawnSync } from 'node:child_process'
+import { BACKEND_SANDBOX_PROFILE, createDevWebGate, devTokenFile, devWebPlugins, DEV_WEB_PREFIX, ensurePrivateDir } from '../../scripts/dev-web/devWebPlugin'
 
 const TOKEN = 'a'.repeat(64)
 const HOST = '127.0.0.1:5274'
@@ -239,5 +240,21 @@ describe('isolated backend run dir', () => {
   it('records the server\'s own PID next to the backend\'s, so the documented stop never hits a wrapper shell', () => {
     const src = readFileSync(new URL('../../scripts/dev-web/devWebPlugin.ts', import.meta.url), 'utf8')
     expect(src).toMatch(/writeFileSync\(join\(runDir, 'server\.pid'\), String\(process\.pid\)\)/)
+  })
+})
+
+describe('isolated backend sandbox', () => {
+  it('denies the real security and lets only /bin/ps out of the sandbox', () => {
+    expect(BACKEND_SANDBOX_PROFILE).toContain('(deny process-exec (literal "/usr/bin/security"))')
+    expect(BACKEND_SANDBOX_PROFILE).toContain('(allow process-exec (literal "/bin/ps") (with no-sandbox))')
+    expect(BACKEND_SANDBOX_PROFILE.match(/no-sandbox/g)).toHaveLength(1)
+  })
+
+  it.runIf(process.platform === 'darwin')('reads the process table and still cannot reach security', () => {
+    const ps = spawnSync('/usr/bin/sandbox-exec', ['-p', BACKEND_SANDBOX_PROFILE, '/bin/ps', '-p', String(process.pid), '-o', 'pid='])
+    expect(ps.status).toBe(0)
+    expect(ps.stdout.toString().trim()).toBe(String(process.pid))
+    const sec = spawnSync('/usr/bin/sandbox-exec', ['-p', BACKEND_SANDBOX_PROFILE, '/usr/bin/security', 'help'])
+    expect(sec.status).not.toBe(0)
   })
 })

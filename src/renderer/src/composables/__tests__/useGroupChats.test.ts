@@ -4,7 +4,7 @@ import { flushPromises } from '@vue/test-utils'
 import { createGroupChatStore, resetGroupChatsForTest } from '../useGroupChats'
 import { completeMention, mentionQuery, budgetRatio } from '../../lib/groupChat'
 import { chatView, message } from './groupChatFixtures'
-import { fakeBackend } from './commanderFixtures'
+import { fakeBackend, refusal } from './commanderFixtures'
 
 function backend() {
   return fakeBackend({
@@ -54,6 +54,44 @@ describe('useGroupChats', () => {
     expect(be.sent.find((s) => s.type === 'group_chat.post')?.payload).toEqual({ id: 'g1', text: 'hello @beta' })
     expect(store.thread.value.at(-1)?.sender).toBe('user')
     expect(await store.post('g1', '   ')).toBe(false)
+    store.unbind()
+  })
+
+  it("opens the chat a plugin's groupChat.open asks for", async () => {
+    const store = createGroupChatStore()
+    const be = backend()
+    store.bind(be)
+    await flushPromises()
+    be.emit('group_chat.open_requested', { chat_id: 'g1' })
+    await flushPromises()
+    expect(store.openId.value).toBe('g1')
+    expect(store.thread.value.map((m) => m.seq)).toEqual([1])
+    be.emit('group_chat.open_requested', { chat_id: 7 })
+    expect(store.openId.value).toBe('g1')
+    store.unbind()
+  })
+
+  it("passes the user's turn, ends a part and reads a private note", async () => {
+    const store = createGroupChatStore()
+    const be = fakeBackend({
+      'group_chat.list': { chats: [chatView()] },
+      'group_chat.get': { chat: chatView(), messages: [message(1)], segments: [] },
+      'group_chat.pass': { message: message(2, { kind: 'pass', sender: 'user' }) },
+      'group_chat.end_segment': { message: message(3, { kind: 'system', sender: '' }) },
+      'group_chat.get_brief': (p: Record<string, unknown>) => (p.pane_id === 'p1' ? { text: 'note' } : refusal('NOT_FOUND')),
+    })
+    store.bind(be)
+    store.open('g1')
+    await flushPromises()
+    expect(await store.pass('g1')).toBe(true)
+    expect(await store.endSegment('g1')).toBe(true)
+    expect(store.thread.value.map((m) => m.seq)).toEqual([1, 2, 3])
+    expect(await store.getBrief('g1', 'p1')).toBe('note')
+    expect(await store.getBrief('g1', 'p9')).toBeNull()
+    expect(store.opError.value).not.toBe('')
+    expect(be.sent.filter((s) => s.type.startsWith('group_chat.') && s.type !== 'group_chat.list' && s.type !== 'group_chat.get').map((s) => s.payload)).toEqual([
+      { id: 'g1' }, { id: 'g1' }, { id: 'g1', pane_id: 'p1' }, { id: 'g1', pane_id: 'p9' },
+    ])
     store.unbind()
   })
 

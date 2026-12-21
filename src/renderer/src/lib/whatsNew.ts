@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.58',
+    videos: [
+      { url: 'https://youtu.be/cLuZnv9nx3E', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/QCTshHewAzo', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': '已存帳密交給 Navide 保管、美化檢視變成一段對話、群組頻道接上 Telegram',
       'en-US': 'Saved Sign-ins Kept by Navide, the Formatted View as One Conversation and Group Chats in Telegram',

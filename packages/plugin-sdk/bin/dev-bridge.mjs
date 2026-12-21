@@ -31,7 +31,12 @@ export class DevBridgeError extends Error {
 
 const PORTS = new Set([
   'filesystem', 'workspace-storage', 'terminal', 'agent-messaging', 'routes', 'streams', 'spawn', 'shell', 'web',
-  'agents', 'agent-message-bodies', 'secrets', 'agent-notify', 'agent-confirm', 'network',
+  'agents', 'agent-message-bodies', 'secrets', 'agent-notify', 'agent-confirm', 'network', 'group-chat',
+])
+/** `group-chat`: every groupChat.* method but `open`, which is the window's (groupChat.ts). */
+const GROUP_CHAT_OPERATIONS = new Set([
+  'create', 'get', 'set_members', 'delete', 'set_private_brief', 'read', 'say', 'moderate_start', 'moderate_next',
+  'moderate_converge', 'moderate_end', 'intervene', 'summary',
 ])
 const FS_READ = new Set(['read_file', 'read_range', 'list_dir', 'stat_path'])
 const FS_WRITE = new Set(['write_file', 'write_part', 'write_commit', 'write_abort', 'delete', 'rename'])
@@ -451,8 +456,10 @@ export function createDevBridge({
       return { state, expires_at: entry.expiresAt, decided_at: state === 'pending' ? null : entry.createdAt }
     }
     const lines = args.lines
-    if (!keys.every((key) => key === 'summary' || key === 'lines') || !oneLine(args.summary) ||
-      (lines !== undefined && (!Array.isArray(lines) || lines.length > 20 || !lines.every(oneLine)))) {
+    if (!keys.every((key) => ['summary', 'lines', 'risk', 'destination'].includes(key)) || !oneLine(args.summary) ||
+      (lines !== undefined && (!Array.isArray(lines) || lines.length > 20 || !lines.every(oneLine))) ||
+      (args.risk !== undefined && !['low', 'medium', 'high'].includes(args.risk)) ||
+      (args.destination !== undefined && !oneLine(args.destination))) {
       throw new DevBridgeError('INVALID_ARGUMENT')
     }
     if (agentConfirmAnswer === 'pending' && [...confirmations.values()].filter((entry) => entry.expiresAt > now()).length >= AGENT_CONFIRM_MAX_PENDING) {
@@ -488,6 +495,7 @@ export function createDevBridge({
             : params.port === 'secrets' ? declared.system.includes('secrets')
               : params.port === 'agent-notify' ? declared.system.includes('agentNotify')
                 : params.port === 'agent-confirm' ? declared.system.includes('agentConfirm')
+                : params.port === 'group-chat' ? declared.system.includes('groupChat')
                 : params.port === 'network' ? declared.networkBackend
                   : false
     if (!declaredPort) return deny('CAPABILITY_DENIED', 'undeclared', `the manifest does not declare what '${params.port}' needs`)
@@ -504,6 +512,10 @@ export function createDevBridge({
     }
     if (params.port === 'agent-notify') {
       return deny('BACKEND_UNAVAILABLE', 'dev-backend', 'there are no agent panes in dev-backend; Navide serves this port')
+    }
+    if (params.port === 'group-chat') {
+      if (!GROUP_CHAT_OPERATIONS.has(params.operation)) return deny('METHOD_NOT_FOUND')
+      return deny('BACKEND_UNAVAILABLE', 'dev-backend', 'there are no group chats in dev-backend; Navide serves this port')
     }
     if (params.port === 'agent-confirm') {
       if (params.operation !== 'request' && params.operation !== 'status') return deny('METHOD_NOT_FOUND')

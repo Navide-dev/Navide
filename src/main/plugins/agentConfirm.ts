@@ -1,20 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import {
+  AGENT_CONFIRM_MAX_DESTINATION_LENGTH,
   AGENT_CONFIRM_MAX_LINE_LENGTH,
   AGENT_CONFIRM_MAX_LINES,
   AGENT_CONFIRM_MAX_PENDING,
   AGENT_CONFIRM_MAX_SUMMARY_LENGTH,
+  AGENT_CONFIRM_RISKS,
   AGENT_CONFIRM_TTL_MS,
+  type AgentConfirmRisk,
   type AgentConfirmState,
 } from '../../../packages/plugin-contracts/src/agentConfirm'
 import type { HostConsentAnswer, HostConsentRequest } from './hostConsentCard'
 
 export {
+  AGENT_CONFIRM_MAX_DESTINATION_LENGTH,
   AGENT_CONFIRM_MAX_LINE_LENGTH,
   AGENT_CONFIRM_MAX_LINES,
   AGENT_CONFIRM_MAX_PENDING,
   AGENT_CONFIRM_MAX_SUMMARY_LENGTH,
+  AGENT_CONFIRM_RISKS,
   AGENT_CONFIRM_TTL_MS,
+  type AgentConfirmRisk,
   type AgentConfirmState,
 }
 
@@ -61,7 +67,10 @@ function isLine(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\r\n]/.test(value)
 }
 
-/** `request`: `{summary, lines?}`, one line each, plain text.
+const REQUEST_KEYS = new Set(['summary', 'lines', 'risk', 'destination'])
+
+/** `request`: `{summary, lines?, risk?, destination?}`, one line each, plain
+ *  text; `risk` one of AGENT_CONFIRM_RISKS.
  *  `status`: `{confirmation_id}`. Nothing else. */
 export function validateAgentConfirmOperation(operation: string, value: unknown): value is Record<string, unknown> {
   if (!isPlainObject(value)) return false
@@ -70,8 +79,10 @@ export function validateAgentConfirmOperation(operation: string, value: unknown)
     return keys.length === 1 && typeof value.confirmation_id === 'string' &&
       value.confirmation_id.length > 0 && value.confirmation_id.length <= 64
   }
-  if (operation !== 'request' || !keys.every((key) => key === 'summary' || key === 'lines')) return false
+  if (operation !== 'request' || !keys.every((key) => REQUEST_KEYS.has(key))) return false
   if (!isLine(value.summary, AGENT_CONFIRM_MAX_SUMMARY_LENGTH)) return false
+  if (value.risk !== undefined && !(AGENT_CONFIRM_RISKS as readonly unknown[]).includes(value.risk)) return false
+  if (value.destination !== undefined && !isLine(value.destination, AGENT_CONFIRM_MAX_DESTINATION_LENGTH)) return false
   const lines = value.lines
   return lines === undefined || (
     Array.isArray(lines) && lines.length <= AGENT_CONFIRM_MAX_LINES &&
@@ -123,12 +134,20 @@ export class AgentConfirmations {
     // The card is withdrawn when the time is up, so a later press does nothing.
     const timer = setTimeout(() => controller.abort(), this.ttlMs)
     const lines = (args.lines as string[] | undefined) ?? []
+    const risk = args.risk as AgentConfirmRisk | undefined
+    const destination = (args.destination as string | undefined)?.trim()
     void this.ask({
       kind: AGENT_CONFIRM_KIND,
       plugin: { id: caller.pluginId, name: caller.name },
       ...(caller.workspace ? { workspace: caller.workspace } : {}),
       ...(caller.paneId ? { paneId: caller.paneId } : {}),
-      items: [{ id: '1', label: args.summary as string, ...(lines.length ? { lines } : {}) }],
+      items: [{
+        id: '1',
+        label: args.summary as string,
+        ...(lines.length ? { lines } : {}),
+        ...(risk ? { risk } : {}),
+        ...(destination ? { destination } : {}),
+      }],
     }, controller.signal).then((answer) => answer, () => null).then((answer) => {
       clearTimeout(timer)
       if (entry.state !== 'pending') return

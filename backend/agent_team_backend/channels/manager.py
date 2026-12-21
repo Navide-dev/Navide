@@ -36,8 +36,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
-from .. import error_ledger, prompt_skills
+from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, prompt_action, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
+from .. import error_ledger, pane_model_queue, prompt_skills
 from ..db_executor import run_in_db_thread
 from . import outbound
 from .outbound import OutboundRetry
@@ -195,9 +195,6 @@ CHAT_RATE_WINDOW_S = 60.0
 REPEAT_LIMIT = 3
 REPEAT_WINDOW_S = 60.0
 STATUS_EDIT_MIN_INTERVAL_S = 1.0
-# /model on a busy pane: how often its idle state is checked, and how long it is waited for.
-MODEL_WAIT_POLL_S = 1.0
-MODEL_WAIT_TIMEOUT_S = 900.0
 STATUS_EDIT_MAX_FAILURES = 3
 STATUS_EDIT_EVERY_S = 5.0
 STATUS_SEND_WAIT_S = 5.0  # how long a turn's end waits for a status message still on its way
@@ -609,7 +606,12 @@ def _relay_buttons(adapter: ChannelAdapter, request: relay.RelayRequest, lang: s
         return None
     if request.multi and request.kind == "question" and hasattr(adapter, "edit_buttons"):
         return relay.toggle_buttons(request, lang)
-    return relay.buttons_for(request, lang)
+    return relay.buttons_for(request, lang, stacked=hasattr(adapter, "edit_buttons"))
+
+
+def _bold(loc: Location) -> bool:
+    """Whether ``loc``'s chat shows ``**bold**`` as bold (Markdown)."""
+    return loc.platform in ("telegram", "discord")
 
 
 def _direct_sender(platform: str, chat: dict[str, Any]) -> str:
@@ -845,8 +847,6 @@ class ChannelManager:
         self.sync_menus = sync_menu.SyncMenus(clock=clock)
         self.accounts = account_menu.AccountMenus(clock=clock)
         self.cli_menus = cli_menu.CliMenus(clock=clock)
-        # pane id -> (its wait task, the message that asked, pane name, model shown, lang)
-        self._model_waits: dict[str, tuple[asyncio.Task[Any], InboundMessage, str, str, str]] = {}
         self.share_buttons = share_cmds.RevokeButtons(clock=clock)
         self.resend_buttons = resend.ResendButtons(clock=clock)
         self._debounce: dict[tuple[str, str], _Debounce] = {}
@@ -3673,9 +3673,9 @@ class ChannelManager:
         for request in sorted(live, key=lambda r: r.created):
             minutes = int(max(self._clock() - request.created, 0) // 60)
             head = notices.text(lang, "pending_head", name=names.get(request.pane_id) or request.pane_id, minutes=minutes)
-            text = f"{head}\n{relay.prompt_text(request, request.command or request.prompt, lang)}"
-            buttons = _relay_buttons(adapter, request, lang)
             to = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id) if everywhere else request.loc
+            text = f"{head}\n{relay.prompt_text(request, request.command or request.prompt, lang, bold=_bold(to))}"
+            buttons = _relay_buttons(adapter, request, lang)
             try:
                 ids = await self.mirror.send(to, text, owner=request.pane_id, buttons=buttons or None)
             except Exception as exc:  # noqa: BLE001
@@ -3868,6 +3868,9 @@ class ChannelManager:
         if request is None or request.loc.key() != msg.location_key():
             await self._reply(msg, notices.text(lang, "relay_expired"))
             return
+        if answer.choice in ("more", "back"):
+            await self._relay_swap(msg, request, more=answer.choice == "more")
+            return
         if answer.choice.startswith("t"):
             await self._relay_toggle(msg, request, int(answer.choice[1:]))
             return
@@ -3991,6 +3994,7 @@ class ChannelManager:
                                  agent_key=request.agent_key, multi=request.multi)
         card.command, card.cut, card.scopes, card.direct = request.command, request.cut, list(request.scopes), True
         decision = self._grade(card)
+        self._describe(card, decision, lang)
         if decision is not None and decision.action != "allow":
             self.relay.take(card.id)
             rule = _block_rule(decision)
@@ -4006,7 +4010,7 @@ class ChannelManager:
                          if str(p.get("pane_id") or "") == request.pane_id), "")
             head = notices.text(lang, "relay_from_group", group=group or request.loc.title or request.loc.chat_id,
                                 pane=pane or request.pane_id)
-            text = head + "\n" + relay.prompt_text(card, card.command or card.prompt, lang)
+            text = head + "\n" + relay.prompt_text(card, card.command or card.prompt, lang, bold=_bold(dm))
             buttons = _relay_buttons(adapter, card, lang)
         try:
             ids = await self.mirror.send(dm, text, owner=request.pane_id, buttons=buttons or None)
@@ -4053,6 +4057,24 @@ class ChannelManager:
             await self._reply(msg, notices.text(lang, "relay_draft_not_cleared"))
         else:
             await self._reply(msg, notices.text(lang, "answer_failed", error=result.get("error") or "not sent"))
+
+    async def _relay_swap(self, msg: InboundMessage, request: relay.RelayRequest, *, more: bool) -> None:
+        """更多選項 / 返回 on a permission card: its buttons become its permanent-allow
+        rows and 返回, or the card's own again, in place. Nothing reaches the pane."""
+        adapter = self._adapters.get((request.loc.platform, request.loc.account))
+        lang = await self._lang()
+        rows = relay.more_buttons(request, lang)
+        if not hasattr(adapter, "edit_buttons") or not rows:
+            await self._reply(msg, f"⚠️ {relay.answer_hint(request, lang)}")
+            return
+        buttons = rows if more else _relay_buttons(adapter, request, lang) or []
+        for message_id in [request.message_id, *(mid for mid, _ in request.held)]:
+            if not message_id:
+                continue
+            try:
+                await adapter.edit_buttons(request.loc, message_id, buttons)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("channels: swapping relay buttons in %s failed: %s", request.loc.key(), exc)
 
     async def _relay_toggle(self, msg: InboundMessage, request: relay.RelayRequest, n: int) -> None:
         """A box button: tick or untick it and redraw the request's buttons. Nothing
@@ -5004,12 +5026,18 @@ class ChannelManager:
                              parsed: tuple[int | None, str, str]) -> None:
         """``/model`` opens the menu (numbered lines where there are no buttons);
         ``/model [n] <model> [effort]`` switches pane n (default: the bound one) at once,
-        and on a busy pane waits for it to go idle."""
+        and on a busy pane waits for its turn to end; ``/model [n] cancel`` drops that wait."""
         lang = await self._lang()
         index, model, effort = parsed
         rows = await self._model_rows(pane_id, binding)
         if not rows:
             await self._reply(msg, model_menu.text(lang, "no_panes"))
+            return
+        if model.lower() == "cancel" and not effort:
+            if index is not None and not 1 <= index <= len(rows):
+                await self._reply(msg, self._model_list(rows, lang, msg.platform))
+                return
+            await self._model_unqueue(msg, rows if index is None else [rows[index - 1]], lang)
             return
         if model:
             if index is not None and not 1 <= index <= len(rows):
@@ -5118,6 +5146,12 @@ class ChannelManager:
             self.models.close(menu)
             await self._model_settle(msg, menu, model_menu.text(lang, "cancelled"))
             return
+        if press.action == "unqueue":
+            # The wait's own notify settles the menu; nothing pending any more says so here.
+            if await pane_model_queue.cancel(menu.pane_id, by="chat") is None:
+                self.models.close(menu)
+                await self._model_settle(msg, menu, model_menu.text(lang, "nothing_queued"))
+            return
         if press.action == "back":
             menu.step, menu.pane_id, menu.with_effort = "pane", "", False
             await self._model_show(msg, menu)
@@ -5166,10 +5200,10 @@ class ChannelManager:
             if not menu.model:
                 await expired()
                 return
-            self.models.close(menu)
-            await self._model_settle(msg, menu, self._model_queued_text(
-                row.name, self._model_name(row, menu.model), menu.effort, lang))
-            self._model_queue(msg, row, menu.model, menu.effort, lang, restart=menu.restart)
+            menu.step = "queued"
+            await self._model_show(msg, menu, body=self._model_queued_text(
+                row.name, self._model_name(row, menu.model), menu.effort, lang, msg.platform))
+            await self._model_queue(msg, row, menu.model, menu.effort, lang, restart=menu.restart, menu=menu)
             return
         await self._model_switch(msg, row, menu.model, menu.effort, lang, menu=menu)
 
@@ -5177,9 +5211,9 @@ class ChannelManager:
     def _model_shown(model: str, effort: str) -> str:
         return f"{model} · {effort}" if effort else model
 
-    def _model_queued_text(self, pane: str, model: str, effort: str, lang: str) -> str:
+    def _model_queued_text(self, pane: str, model: str, effort: str, lang: str, platform: str) -> str:
         return model_menu.text(lang, "queued", pane=pane, model=self._model_shown(model, effort),
-                               minutes=int(MODEL_WAIT_TIMEOUT_S // 60))
+                               cmd=_typed_command(model_menu.OPEN_CALLBACK, platform))
 
     @staticmethod
     def _model_name(row: model_menu.PaneRow, model: str) -> str:
@@ -5215,8 +5249,9 @@ class ChannelManager:
                 menu.step, menu.restart = "busy", restart
                 await self._model_show(msg, menu, body=body)
                 return
-            await self._reply(msg, body + "\n" + self._model_queued_text(row.name, self._model_name(row, model), effort, lang))
-            self._model_queue(msg, row, model, effort, lang, restart=restart)
+            await self._reply(msg, body + "\n" + self._model_queued_text(
+                row.name, self._model_name(row, model), effort, lang, msg.platform))
+            await self._model_queue(msg, row, model, effort, lang, restart=restart)
             return
         if menu is not None:
             self.models.close(menu)
@@ -5242,16 +5277,74 @@ class ChannelManager:
             lines = [model_menu.text(lang, "failed", pane=row.name, model=shown, error=error)]
         await self._reply(msg, redact.redact_text("\n".join(lines)))
 
-    def _model_queue(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
-                     lang: str, *, restart: bool) -> None:
-        """Switch once the pane is idle; one wait per pane, the newer replacing the older."""
-        old = self._model_waits.pop(row.pane_id, None)
-        if old is not None:
-            task, old_msg, pane, old_shown, old_lang = old
-            task.cancel()
-            self._spawn(self._reply(old_msg, model_menu.text(old_lang, "replaced", pane=pane, model=old_shown)))
-        task = self._spawn(self._model_wait(msg, row, model, effort, lang, restart=restart))
-        self._model_waits[row.pane_id] = (task, msg, row.name, self._model_shown(model, effort), lang)
+    async def _model_queue(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
+                           lang: str, *, restart: bool, menu: model_menu.Menu | None = None) -> None:
+        """Switch once this turn ends (pane_model_queue: one per pane, the newer replacing
+        the older, no time limit). The chat is told how it ended; `menu`, showing the
+        queued step's cancel button, is settled then."""
+        shown = self._model_shown(self._model_name(row, model), effort)
+        queued_text = self._model_queued_text(row.name, self._model_name(row, model), effort, lang, msg.platform)
+        cmd = _typed_command(model_menu.OPEN_CALLBACK, msg.platform)
+
+        async def notify(outcome: str, detail: dict[str, Any]) -> None:
+            if outcome == "cancelled" and detail.get("by") == "chat":
+                text = model_menu.text(lang, "unqueued", pane=row.name)
+                if menu is not None and menu.message_id:
+                    self.models.close(menu)
+                    await self._model_settle(msg, menu, text)
+                    return
+                await self._reply(msg, text)
+                return
+            if menu is not None:
+                self.models.close(menu)
+                await self._model_settle(msg, menu, queued_text)
+            result = detail.get("result") or {}
+            if outcome == "replaced":
+                await self._reply(msg, model_menu.text(lang, "replaced", pane=row.name, model=shown))
+            elif outcome == "cancelled":
+                await self._reply(msg, model_menu.text(lang, "unqueued_elsewhere", pane=row.name, model=shown))
+            elif outcome == "cleared" and detail.get("reason") == "not-allowed":
+                await self._reply(msg, model_menu.text(lang, "expired", cmd=cmd))
+            elif outcome == "cleared":
+                await self._reply(msg, model_menu.text(lang, f"cleared_{detail.get('reason')}",
+                                                       pane=row.name, model=shown))
+            elif result.get("error_code") == "needs-restart":
+                # Never agreed to a restart and nobody is there to ask: the chat says how to.
+                await self._reply(msg, model_menu.text(lang, "needs_restart_retry", pane=row.name,
+                                                       model=self._model_name(row, model), cmd=cmd))
+            else:
+                await self._model_report(msg, row, model, effort, result, lang)
+
+        def state(pane_id: str) -> dict[str, Any]:
+            resolved = self._seams.resolve_pane(pane_id)
+            return self._seams.pane_state(resolved) if resolved else {"exists": False}
+
+        async def switch(pane_id: str) -> dict[str, Any]:
+            return await self._seams.set_model(pane_id, model, effort, self._model_who(msg), restart=restart)
+
+        async def allowed(pane_id: str) -> bool:
+            # The wait may have been long: the switch is made only on what holds now.
+            return await self._model_still_allowed(msg, pane_id)
+
+        await pane_model_queue.queue(pane_model_queue.Pending(
+            pane_id=row.pane_id, agent_key=row.agent_key, model=model, effort=effort, origin="chat",
+            who=self._model_who(msg), switch=switch, notify=notify, state=state, allowed=allowed,
+            label=self._model_name(row, model),
+            pane_name=row.name,
+        ))
+
+    async def _model_unqueue(self, msg: InboundMessage, rows: list[model_menu.PaneRow], lang: str) -> None:
+        """``/model [n] cancel``: drop the queued switch of pane n, or of every pane listed."""
+        any_cancelled = False
+        for r in rows:
+            entry = await pane_model_queue.cancel(r.pane_id, by="chat")
+            if entry is None:
+                continue
+            any_cancelled = True
+            if entry.origin != "chat":  # a chat's own wait says so through its notify
+                await self._reply(msg, model_menu.text(lang, "unqueued", pane=r.name))
+        if not any_cancelled:
+            await self._reply(msg, model_menu.text(lang, "nothing_queued"))
 
     async def _model_still_allowed(self, msg: InboundMessage, pane_id: str) -> bool:
         """What a press checks, asked again: channels on, the sender still allowed, the chat
@@ -5265,47 +5358,6 @@ class ChannelManager:
         if binding is None or not root:
             return False
         return pane_id in {r.pane_id for r in await self._model_rows(root, binding)}
-
-    async def _model_wait(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
-                          lang: str, *, restart: bool) -> None:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + MODEL_WAIT_TIMEOUT_S
-        me = asyncio.current_task()
-        try:
-            while loop.time() < deadline:
-                await asyncio.sleep(MODEL_WAIT_POLL_S)
-                pane_id = self._seams.resolve_pane(row.pane_id)
-                state = self._seams.pane_state(pane_id) if pane_id else {"exists": False}
-                if not state.get("exists", True):
-                    await self._model_report(msg, row, model, effort,
-                                             {"ok": False, "error": "pane is gone", "error_code": "pane-gone"}, lang)
-                    return
-                if state.get("busy") or state.get("display_status") == "awaiting":
-                    continue
-                # Up to 15 minutes may have passed: the switch is made only on what holds now.
-                if not await self._model_still_allowed(msg, pane_id):
-                    await self._reply(msg, model_menu.text(
-                        lang, "expired", cmd=_typed_command(model_menu.OPEN_CALLBACK, msg.platform)))
-                    return
-                result = await self._seams.set_model(pane_id, model, effort, self._model_who(msg),
-                                                     restart=restart)
-                if not result.get("ok") and result.get("error_code") == "pane-busy":
-                    continue  # busy again the moment it was asked: keep waiting
-                if not result.get("ok") and result.get("error_code") == "needs-restart":
-                    # Never agreed to a restart and nobody is there to ask: the chat says how to.
-                    await self._reply(msg, model_menu.text(lang, "needs_restart_retry", pane=row.name,
-                                                           model=self._model_name(row, model),
-                                                           cmd=_typed_command(model_menu.OPEN_CALLBACK, msg.platform)))
-                    return
-                await self._model_report(msg, row, model, effort, result, lang)
-                return
-            await self._reply(msg, model_menu.text(lang, "timeout", pane=row.name,
-                                                   model=self._model_shown(model, effort),
-                                                   minutes=int(MODEL_WAIT_TIMEOUT_S // 60)))
-        finally:
-            held_wait = self._model_waits.get(row.pane_id)
-            if held_wait is not None and held_wait[0] is me:
-                del self._model_waits[row.pane_id]
 
     # --- /cli: switch the pane to another CLI in place (channels.cli_menu) -----------------
 
@@ -6111,8 +6163,8 @@ class ChannelManager:
         # Sent again (/pending moved it): the card before loses its buttons, which answer nothing now.
         await self._drop_card_buttons(str(request.get("request_id") or ""))
         buttons = sorted(request.get("buttons", {}).items(), key=lambda kv: kv[1] != "approve")
-        rows = [(change_gate_text.s("approve" if d == "approve" else "reject", lang), CHANGE_CALLBACK_PREFIX + t)
-                for t, d in buttons]
+        approve, reject, _counted = change_gate_text.card_labels(request, lang)
+        rows = [(approve if d == "approve" else reject, CHANGE_CALLBACK_PREFIX + t) for t, d in buttons]
         try:
             parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
             for i, part in enumerate(parts):
@@ -6155,6 +6207,16 @@ class ChannelManager:
                 platform != "telegram" or len(text.encode("utf-16-le")) // 2 <= TELEGRAM_MESSAGE_MAX)
 
         return fits, shown
+
+    async def post_window_notice(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
+        """Tell a direct chat that a request waits on the computer: its question and
+        where it is confirmed, with no buttons (change_gate.WINDOW_ONLY_KINDS)."""
+        from .. import change_gate_text
+
+        if self._kind_at(self._chat_ref_loc(chat_ref)) != "direct":
+            return  # never a group, whatever found it
+        lang = str(chat_ref.get("lang") or await self._lang())
+        await self._post_to_chat(chat_ref, change_gate_text.window_notice_text(request, lang), None, plain=True)
 
     async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
         """Tell the chat an instruction it gave was carried out."""
@@ -6574,14 +6636,26 @@ class ChannelManager:
         return sent
 
     async def notify_schedule_not_sent(self, *, name: str, target_pane_id: str, workspace: str,
-                                       wake_code: str = "", owner_pane_id: str = "", job_id: str = "") -> int:
+                                       wake_code: str = "", owner_pane_id: str = "", job_id: str = "",
+                                       model: str = "", resets_at: str = "") -> int:
         """A scheduled message that did not reach its pane (scheduler.LiveBridge.notify_not_sent),
         in the user's language: to the chats bound to the target pane (a parked binding still
         names it) and to the owner's — its pane's chats, or the main bot's direct chats when
-        the user owns the job. Returns how many chats it reached."""
+        the user owns the job. With ``model`` the run reached its pane but stopped at that
+        model's spent quota, which resets at ``resets_at`` (ISO 8601, may be empty). Returns
+        how many chats it reached."""
         from ..change_gate_text import clean
 
         lang, name = await self._lang(), clean(name)
+        if model:
+            reset = _local_reset(resets_at)
+            text = (notices.text(lang, "schedule_model_quota", name=name, model=clean(model), reset=reset) if reset
+                    else notices.text(lang, "schedule_model_quota_no_reset", name=name, model=clean(model)))
+            sent = await self._send_notice(self._schedule_chats(target_pane_id, owner_pane_id), text, None,
+                                           "a schedule model-quota notice")
+            log.info("channels: schedule %r stopped at a spent %s quota on %s; told %d chat(s)",
+                     name, model, target_pane_id, sent)
+            return sent
         reason = (notices.text(lang, "schedule_reason_wake", code=wake_code) if wake_code
                   else notices.text(lang, "schedule_reason_gone"))
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
@@ -7665,8 +7739,8 @@ class ChannelManager:
         # Offered the "don't ask again" rows only where an answer can count as the
         # user's own (user_chat, as counts_as_user decides it for the answer).
         request.direct = user_chat(loc.platform, self._kind_at(loc) == "direct")
-        self._grade(request)
-        text = who + relay.prompt_text(request, request.command or prompt, lang)
+        self._describe(request, self._grade(request), lang)
+        text = who + relay.prompt_text(request, request.command or prompt, lang, bold=_bold(loc))
         buttons = _relay_buttons(adapter, request, lang)
         try:
             ids = await self.mirror.send(loc, text, owner=pane_id, buttons=buttons or None)
@@ -7702,6 +7776,17 @@ class ChannelManager:
         request.top_rule = getattr(decision, "top_rule", "")
         request.tainted = bool(decision.tainted)
         return decision
+
+    def _describe(self, request: relay.RelayRequest, decision: Any, lang: str) -> None:
+        """What the permission card says it asks for (prompt_action), kept on the request."""
+        if request.kind != "permission":
+            return
+        pane = next((str(p.get("name") or "") for p in self._seams.pane_directory()
+                     if str(p.get("pane_id") or "") == request.pane_id), "")
+        request.card = prompt_action.describe(
+            request.prompt, request.command, request.agent_key, decision, request.kind, lang, pane=pane,
+            cut=request.cut, options=request.options, scopes=request.scopes,
+            blocked=request.local_only and request.top_rule.startswith("user-deny:"))
 
     def _retire_relay(self, pane_id: str, note: str) -> None:
         """Expire the pane's relay requests and mark their chat prompts settled, so a
@@ -7913,6 +7998,18 @@ def _bot_label(bot: BotKey) -> str:
 def _loc_log(msg: InboundMessage) -> str:
     """A chat location in the log: its bot and a hash of the chat, never the chat id."""
     return f"{_bot_label((msg.platform, msg.account))} chat={inbound.chat_hash(msg.location_key())}"
+
+
+def _local_reset(resets_at: str) -> str:
+    """An ISO 8601 reset time as the chat's usage-limit notice words it ("7/28 08:00",
+    local time), or "" when there is none."""
+    from ..pane_account_history import parse_event_time
+
+    at = parse_event_time(resets_at)
+    if at is None:
+        return ""
+    t = time.localtime(at)
+    return f"{t.tm_mon}/{t.tm_mday} {t.tm_hour:02d}:{t.tm_min:02d}"
 
 
 def _failure_text(exc: BaseException) -> str:

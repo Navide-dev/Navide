@@ -926,6 +926,35 @@ async def test_a_peer_that_has_been_encrypting_cannot_revert_to_plaintext(broadc
         await link.stop()
 
 
+async def test_a_refused_downgrade_is_announced_to_the_windows(monkeypatch):
+    """Recording the refusal is not enough: the account view only learns of it
+    from a broadcast, and the one sent earlier for the remote command went out
+    before the refusal was recorded — so the notice waited for the next
+    unrelated refresh."""
+    seen: list[dict] = []
+
+    async def capture(event: dict, **_kwargs) -> None:
+        seen.append(event)
+
+    monkeypatch.setattr(app, "broadcast", capture)
+    agent_messaging.register("p1", "reviewer", "/tmp/proj-a", agent_key="claude")
+    _already_paired()
+    server = FakeServer(policy=ALLOW_ALL_POLICY)
+    link = await _connected(server)
+    try:
+        conn = server.opened[0]
+        trust_store.note_encrypted_peer(PEER.device_id)
+
+        await conn.push({"type": "messages.pending", "payload": _pending("k-plain")})
+        await _until(lambda: bool(conn.acks))
+        announced = [e for e in seen if e["type"] == "p2p.trust_notices.changed"]
+        assert announced
+        kinds = [n["kind"] for n in announced[-1]["payload"]["notices"]]
+        assert trust_store.NOTICE_PLAINTEXT_REFUSED in kinds
+    finally:
+        await link.stop()
+
+
 async def test_plaintext_from_a_peer_that_never_encrypted_still_lands(broadcasts):
     """The other direction, and the reason this is not simply "refuse plaintext".
 

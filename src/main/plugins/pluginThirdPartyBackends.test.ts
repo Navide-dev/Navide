@@ -1413,6 +1413,26 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
     expect(query).toHaveBeenCalledOnce()
   })
 
+  it('serves the package its own group chats through group-chat only when it declares groupChat', async () => {
+    const run = vi.fn(async () => ({ chatId: 'c-1' }))
+    const { instance } = controller({ promptConsent: allow, groupChatPort: () => ({ run }) })
+    const create = agentsRequest('group-chat', 'create', { name: 'drill', members: ['p-1'] })
+
+    const undeclared = await instance.admit(writePackage({ system: ['agents'] }), root)
+    await expect(undeclared.bridgeDispatcher.dispatch(create, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+
+    const admission = await instance.admit(writePackage({ system: ['groupChat'] }), root)
+    // open is the window's; malformed arguments never reach the port.
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('group-chat', 'open', { chatId: 'c-1' }), context(root)))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_FOUND' })
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('group-chat', 'create', { name: 'drill', members: [], pluginId: 'acme.other' }), context(root)))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+    expect(run).not.toHaveBeenCalled()
+
+    await expect(admission.bridgeDispatcher.dispatch(create, context(root))).resolves.toEqual({ chatId: 'c-1' })
+    expect(run).toHaveBeenCalledWith('create', { name: 'drill', members: ['p-1'] }, expect.objectContaining({ authorizedPlanRoot: root }))
+  })
+
   it('opens a confirmation only for a declared package inside its own admitted agent-tool call', async () => {
     const run = vi.fn(async () => ({ confirmation_id: 'c-1', expires_at: 1 }))
     let call: { pluginId: string; risk: 'read' | 'write'; workspaceRoot: string } | undefined

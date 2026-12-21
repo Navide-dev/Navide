@@ -846,7 +846,7 @@ async def test_awaiting_posts_relay_prompt_once(env: Env) -> None:
     env.fake.options = ["Keep", "Discard"]
     await _until(lambda: any(t.startswith("⏸ 分格需要確認（question）") for t in env.tg.texts()))
     await asyncio.sleep(0.1)
-    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
 
 
 async def test_kill_switch_stops_everything(env: Env) -> None:
@@ -1464,17 +1464,23 @@ def _relay_posted(env: Env) -> bool:
     return any(req.message_id for req in env.m.relay._by_id.values())
 
 
+def _is_prompt(text: str) -> bool:
+    """A relay prompt in the chat: a question (or a permission without a card)
+    opens on its head, a permission card on its bold question."""
+    return text.startswith(("⏸", "**允許"))
+
+
 async def _until_relay_prompt(env: Env) -> None:
     # The relay registers its id before the prompt is sent, so waiting on the id
     # alone lets a slow runner assert (or send the next message) before the
-    # prompt has reached the chat. Wait for the prompt itself, and its message id.
-    await _until(lambda: env.m.relay._by_id and any(t.startswith("⏸") for t in env.tg.texts())
+    # prompt has reached the chat. Wait for the prompt itself (it names its id), and its message id.
+    await _until(lambda: env.m.relay._by_id and any(rid in t for rid in env.m.relay._by_id for t in env.tg.texts())
                  and _relay_posted(env))
 
 
 async def test_stale_relay_off_config_is_ignored(env: Env) -> None:
     await _awaiting(env, stale_off_config=True)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()))
     assert env.m.relay._by_id != {}
     assert "⏸ 分格等待確認（permission）" not in env.tg.texts()
 
@@ -1483,10 +1489,10 @@ async def test_relay_on_prompt_buttons_and_yes(env: Env) -> None:
     import re
 
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) and _relay_posted(env))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()) and _relay_posted(env))
     rid = _relay_id(env)
     assert re.fullmatch(r"[a-km-z]{5}", rid)
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "Allow Bash(npm run build)?" in text and f"yes {rid} / no {rid}" in text
     delivered_before = len(env.fake.delivered)
     await env.inbound(f"YES {rid}")
@@ -1554,7 +1560,7 @@ async def test_relay_id_expires_when_pane_leaves_awaiting_or_ttl(clocked) -> Non
 
 def _prompt_message(env: Env) -> tuple[str, str]:
     """(message id, text) of the relay prompt the FakeAdapter sent last."""
-    i = max(n for n, t in enumerate(env.tg.texts()) if t.startswith("⏸"))
+    i = max(n for n, t in enumerate(env.tg.texts()) if _is_prompt(t))
     return str(i + 1), env.tg.texts()[i]
 
 
@@ -1634,7 +1640,7 @@ def _fail_relay_sends(env: Env, times: int) -> list[int]:
     orig = env.tg.send_text
 
     async def flaky(loc, text, *, buttons=None):
-        if text.startswith("⏸") and failed[0] < times:
+        if _is_prompt(text) and failed[0] < times:
             failed[0] += 1
             raise RuntimeError("chat unreachable")
         return await orig(loc, text, buttons=buttons)
@@ -1646,10 +1652,10 @@ def _fail_relay_sends(env: Env, times: int) -> list[int]:
 async def test_failed_relay_prompt_is_resent_on_next_probe(env: Env) -> None:
     failed = _fail_relay_sends(env, 1)
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()))
     await asyncio.sleep(0.1)
     assert failed[0] == 1
-    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
     assert len(env.m.relay._by_id) == 1  # only the delivered prompt's id is answerable
 
 
@@ -1667,7 +1673,7 @@ async def test_awaiting_info_failure_is_retried(env: Env) -> None:
     await _awaiting(env)
     await _until(lambda: any("Allow Bash(npm run build)?" in t for t in env.tg.texts()))
     await asyncio.sleep(0.1)
-    assert sum(t.startswith("⏸") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
 
 
 async def test_failed_relay_send_leaves_no_answerable_id(env: Env) -> None:
@@ -1677,7 +1683,7 @@ async def test_failed_relay_send_leaves_no_answerable_id(env: Env) -> None:
     await asyncio.sleep(0.3)  # every retry the cap allows has run by now
     assert env.m.relay._by_id == {}
     assert failed[0] == mgr_mod.AWAITING_RETRY_MAX  # capped: no tight retry loop
-    assert not any(t.startswith("⏸") for t in env.tg.texts())
+    assert not any(_is_prompt(t) for t in env.tg.texts())
 
 
 # --- receive loop never waits on a slow chat ------------------------------------------
@@ -1793,7 +1799,7 @@ async def test_options_not_starting_with_yes_relay_as_question(env: Env) -> None
     await _awaiting(env)
     await _until_relay_prompt(env)
     rid = _relay_id(env)
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "（question）" in text and "1. Keep it" in text and f"回覆 <選項編號> {rid}" in text
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
@@ -1805,7 +1811,7 @@ async def test_options_starting_with_yes_relay_as_permission(env: Env) -> None:
     await _awaiting(env)
     await _until_relay_prompt(env)
     rid = _relay_id(env)
-    assert f"yes {rid} / no {rid}" in next(t for t in env.tg.texts() if t.startswith("⏸"))
+    assert f"yes {rid} / no {rid}" in next(t for t in env.tg.texts() if _is_prompt(t))
     await env.inbound(f"no {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
 
@@ -1827,7 +1833,7 @@ async def test_permanent_allow_option_is_neither_offered_nor_accepted(env: Env) 
     rid = _relay_id(env)
     # Offered options keep their on-screen numbers; the permanent one is left out.
     assert sent_buttons[0] == [("1. Run it once", f"nv1:{rid}:1"), ("3. Cancel", f"nv1:{rid}:3")]
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "2. Always allow" not in text and "3. Cancel" in text
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == []
@@ -2604,7 +2610,7 @@ async def test_answered_question_leaves_no_second_prompt_in_the_chat(clocked) ->
     for _ in range(3):
         clock.t += mgr_mod.AWAITING_PROBE_EVERY_S + 1
         await asyncio.sleep(0.05)
-    assert sum(t.startswith("⏸") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
     assert not any("esc to interrupt" in t for t in env.tg.texts())
     assert not any(m == mid for m, _ in env.tg.edits)  # the question's prompt is not superseded
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
@@ -2619,7 +2625,7 @@ async def test_input_box_alone_is_not_relayed_as_a_prompt(clocked) -> None:
     for _ in range(3):
         clock.t += mgr_mod.AWAITING_PROBE_EVERY_S + 1
         await asyncio.sleep(0.05)
-    assert not any(t.startswith("⏸") for t in env.tg.texts())
+    assert not any(_is_prompt(t) for t in env.tg.texts())
     assert env.m.relay._by_id == {}
     # The menu that paints next is relayed.
     env.fake.prompt = _CLAUDE_PERMISSION

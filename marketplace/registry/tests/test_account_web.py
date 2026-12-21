@@ -1,6 +1,7 @@
-"""The password-reset and account-deletion pages (account_web.py): plain
-forms whose posts the registry relays, server to server, to navide-server's
-/api/account/* on a stand-in navide-server on loopback."""
+"""The password-reset page (account_web.py): plain forms whose posts the
+registry relays, server to server, to navide-server's /api/account/* on a
+stand-in navide-server on loopback. The account-deletion page calls
+navide-server from the browser instead: test_account_delete_web.py."""
 
 from __future__ import annotations
 
@@ -100,8 +101,8 @@ def dev(hosts) -> TestClient:
 
 
 # -- the pages ---------------------------------------------------------------
-@pytest.mark.parametrize("path", ["/account/reset", "/account/delete"])
-def test_console_serves_the_pages_script_free(dev, path) -> None:
+def test_console_serves_the_page_script_free(dev) -> None:
+    path = "/account/reset"
     resp = dev.get(path)
     assert resp.status_code == 200, resp.text
     csp = resp.headers["content-security-policy"]
@@ -115,11 +116,15 @@ def test_console_serves_the_pages_script_free(dev, path) -> None:
 
 
 @pytest.mark.parametrize("path", ["/account/reset", "/account/delete"])
-def test_store_and_legacy_send_the_pages_to_the_console(hosts, path) -> None:
+def test_store_and_legacy_send_the_pages_to_the_console_without_the_email(hosts, path) -> None:
     for name, prefix in (("store", ""), ("legacy", PREFIX)):
-        resp = hosts[name].get(prefix + path, params={"email": "a@example.com"})
-        assert resp.status_code == 301, (name, resp.text)
-        assert resp.headers["location"] == f"{DEV}{path}?email=a%40example.com"
+        for query in ("email=a%40example.com", "Email=a%40example.com&email=b%40example.com"):
+            resp = hosts[name].get(f"{prefix}{path}?{query}")
+            assert resp.status_code == 301, (name, resp.text)
+            assert resp.headers["location"] == f"{DEV}{path}", (name, query)
+        # Only the email goes; whatever else the link carried is kept.
+        resp = hosts[name].get(f"{prefix}{path}?lang=ja&email=a%40example.com&e%6Dail=c")
+        assert resp.headers["location"] == f"{DEV}{path}?lang=ja"
 
 
 def test_email_in_the_query_fills_the_forms(dev) -> None:
@@ -130,7 +135,7 @@ def test_email_in_the_query_fills_the_forms(dev) -> None:
 def test_without_upstream_the_pages_are_not_served(tmp_path) -> None:
     dev = _clients(create_app(_settings(tmp_path)))["dev"]
     assert dev.get("/account/reset").status_code == 404
-    assert dev.post("/account/delete/confirm", data={"email": "a@example.com", "code": "1"}).status_code == 404
+    assert dev.post("/account/reset/confirm", data={"email": "a@example.com", "code": "1", "next": "new-password"}).status_code == 404
 
 
 # -- the relay ---------------------------------------------------------------
@@ -143,18 +148,6 @@ def test_without_upstream_the_pages_are_not_served(tmp_path) -> None:
             {"email": "a@example.com", "code": "123456", "next": "new-password"},
             "/api/account/password-reset/confirm",
             {"email": "a@example.com", "code": "123456", "next": "new-password"},
-        ),
-        (
-            "/account/delete/request",
-            {"email": "a@example.com", "password": "pw"},
-            "/api/account/delete/request",
-            {"email": "a@example.com", "password": "pw"},
-        ),
-        (
-            "/account/delete/confirm",
-            {"email": "a@example.com", "code": "123456"},
-            "/api/account/delete/confirm",
-            {"email": "a@example.com", "code": "123456"},
         ),
     ],
 )
@@ -184,12 +177,6 @@ def test_reset_confirm_success(dev) -> None:
     assert 'action="/account/reset/confirm"' not in resp.text
 
 
-def test_delete_confirm_success(dev) -> None:
-    resp = dev.post("/account/delete/confirm", data={"email": "a@example.com", "code": "1"})
-    assert "Your account has been deleted" in resp.text
-    assert 'action="/account/delete/confirm"' not in resp.text
-
-
 @pytest.mark.parametrize(
     ("status", "code", "details", "headers", "message"),
     [
@@ -215,7 +202,7 @@ def test_upstream_errors_show_a_message_and_keep_the_email(dev, fake, status, co
 
 def test_unreachable_upstream_is_a_502(tmp_path) -> None:
     dev = _clients(create_app(_settings(tmp_path, account_upstream="http://127.0.0.1:9")))["dev"]
-    resp = dev.post("/account/delete/request", data={"email": "a@example.com", "password": "pw"})
+    resp = dev.post("/account/reset/request", data={"email": "a@example.com"})
     assert resp.status_code == 502
     assert "Something went wrong" in resp.text
 

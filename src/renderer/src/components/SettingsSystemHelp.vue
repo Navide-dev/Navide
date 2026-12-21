@@ -78,8 +78,9 @@ const tabs: TabRow[] = [
   { key: 'cloud', groupKey: 'settings.nav.group.navidePlugins', groupSpan: 3, navKey: 'settings.nav.crossDevice' },
   { key: 'extensions', navKey: 'settings.nav.extensions' },
   { key: 'marketplace', navKey: 'settings.nav.marketplace' },
-  { key: 'shortcuts', groupKey: 'settings.nav.group.system', groupSpan: 3, navKey: 'settings.nav.keybindings' },
+  { key: 'shortcuts', groupKey: 'settings.nav.group.system', groupSpan: 4, navKey: 'settings.nav.keybindings' },
   { key: 'updates', navKey: 'settings.nav.updates' },
+  { key: 'privacy', navKey: 'settings.nav.privacy' },
   { key: 'help', navKey: 'settings.nav.help' },
 ]
 
@@ -417,6 +418,7 @@ const settingsGroups = computed(() => [
     items: [
       { label: t('settings.nav.keybindings') },
       { label: t('settings.nav.updates') },
+      { label: t('settings.nav.privacy') },
       { label: t('settings.nav.help') },
     ],
   },

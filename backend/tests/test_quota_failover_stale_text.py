@@ -387,3 +387,57 @@ async def test_the_report_does_not_stamp_for_a_pane_that_just_started(
         reset_precision="exact"))
     assert incident.trusted
     assert not _stamped(h, b)
+
+
+# ── 0.2.59: one model's weekly quota ran out ─────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_a_spent_model_window_keeps_the_account_and_tells_the_schedule(
+        h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pane's "Fable only" weekly limit: the account stays a switch candidate
+    (no ledger veto), and a scheduled run that went to the pane hears which
+    model ran out and when it resets."""
+    from agent_team_backend import scheduler
+
+    a, b, c = await _three_accounts(h)
+    _pane(h, "pane-1", b)
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 60)
+    told: list[tuple[str, str, str, int]] = []
+
+    async def note_model_quota(pane_id: str, model: str, resets_at: str, at_ms: int) -> list[str]:
+        told.append((pane_id, model, resets_at, at_ms))
+        return []
+
+    monkeypatch.setattr(scheduler, "get_service", lambda: type("S", (), {"note_model_quota": staticmethod(note_model_quota)})())
+    resets = h.clock.now() + 3 * 86400
+    payload = {"agent_key": "claude", "pane_id": "pane-1", "at": iso(h.clock.now()),
+               "resets_at": iso(resets), "reset_precision": "minute",
+               "window_kind": "weekly-model", "model_scope": "Fable only"}
+    assert (await _ws_call("tokens.quota_exhausted", **payload))["ok"] is True
+
+    assert h.service._ledger_vetoes("claude", [b], {}) == set()
+    [(pane_id, model, reset_iso, at_ms)] = told
+    assert (pane_id, model) == ("pane-1", "Fable")
+    assert qf._parse_iso(reset_iso) == pytest.approx(resets, abs=1)
+    assert at_ms == int(h.clock.now() * 1000)
+
+
+@pytest.mark.asyncio
+async def test_an_account_limit_does_not_tell_the_schedule_a_model(
+        h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend import scheduler
+
+    a, b, c = await _three_accounts(h)
+    _pane(h, "pane-1", b)
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 60)
+    told: list[Any] = []
+
+    async def note_model_quota(*args: Any) -> list[str]:
+        told.append(args)
+        return []
+
+    monkeypatch.setattr(scheduler, "get_service", lambda: type("S", (), {"note_model_quota": staticmethod(note_model_quota)})())
+    payload = {"agent_key": "claude", "pane_id": "pane-1", "at": iso(h.clock.now()),
+               "resets_at": iso(h.clock.now() + 86400), "reset_precision": "minute", "window_kind": "weekly"}
+    await _ws_call("tokens.quota_exhausted", **payload)
+    assert told == []

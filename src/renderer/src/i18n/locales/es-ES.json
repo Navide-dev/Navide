@@ -860,7 +860,14 @@
         "yes": "Sí",
         "no": "No",
         "picked": "Elegido: {label}",
-        "hint-menu": "Haz clic en una opción o usa ↑ ↓ para elegir, Intro para confirmar y Esc para cancelar."
+        "hint-menu": "Haz clic en una opción o usa ↑ ↓ para elegir, Intro para confirmar y Esc para cancelar.",
+        "security-warning": "Aviso de seguridad",
+        "more-options": "Más opciones",
+        "show-full-command": "Ver el comando completo",
+        "hide-full-command": "Ocultar el comando completo",
+        "destination-url": "Dirección",
+        "destination-file": "Archivo",
+        "destination-service": "Servicio"
       },
       "live": {
         "keys-hint": "Haz clic para usar las flechas y Enter como en la terminal"
@@ -923,7 +930,7 @@
         "default-is": "Predeterminado ({model})",
         "switching": "Cambiando…",
         "title": "Cambiar de modelo",
-        "wait": "Espera a que termine este turno para cambiar",
+        "wait": "Ocupado: el modelo que elijas se cambia al terminar este turno",
         "used": "Modelos usados en este espacio de trabajo",
         "available": "Modelos disponibles",
         "none": "Aún no se ha usado ningún modelo",
@@ -934,7 +941,16 @@
         "restart": "Cambiar el modelo reinicia el panel; la conversación continúa.",
         "error": "No se cambió a {model}",
         "error-busy": "El panel está ocupado; cambia cuando termine este turno",
-        "error-unsupported": "Esta CLI no puede usar {model}"
+        "error-unsupported": "Esta CLI no puede usar {model}",
+        "queued-title": "Cambia a {model} al terminar este turno; ábrelo para cancelar",
+        "queued-row": "tras este turno",
+        "cancel-queued": "Cancelar y mantener el modelo actual",
+        "queue-switched": "{pane} cambió a {model}",
+        "queue-failed": "{pane} no cambió a {model}",
+        "queue-cleared-gone": "{pane} se cerró o se reconstruyó; se canceló su cambio en cola a {model}",
+        "queue-cleared-cli-changed": "{pane} cambió de CLI; se canceló su cambio en cola a {model}",
+        "queue-cleared-ended": "{pane} se detuvo; se canceló su cambio en cola a {model}",
+        "queue-cancelled-chat": "El cambio en cola de {pane} a {model} se canceló desde el chat"
       },
       "process": {
         "title": "Proceso",
@@ -1652,6 +1668,7 @@
         "agentMessages": "Mensajes entre agentes",
         "agentNotify": "Notificaciones a agentes",
         "agentConfirm": "Confirmación de acciones",
+        "groupChat": "Chats de grupo",
         "gitAccounts": "Cuentas de Git",
         "share": "Compartir en Navide Cloud",
         "secrets": "Secretos del complemento de Navide"
@@ -1995,6 +2012,7 @@
           "secrets": "guarda sus propias claves de API cifradas en tu dispositivo",
           "agentNotify": "envía notificaciones a los paneles de tus agentes, cuando lo permitas",
           "gitAccounts": "usa tus cuentas de Git guardadas a través de Navide, sin ver nunca el token",
+          "groupChat": "crea y modera sus propios chats de grupo",
           "share": "publica documentos de plan en tu cuenta de Navide Cloud y te pregunta cada vez"
         },
         "intro": {
@@ -2159,12 +2177,13 @@
         "cancel": "Cancelar",
         "capability": {
           "fs": "Leer y escribir archivos en tu área de trabajo.",
-          "aiCli": "Iniciar los agents CLI de AI configurados en Navide, enviarles entradas y leer todo lo que muestran; también puede mantener una CLI de AI en segundo plano después de cerrar su ventana. También puede pasar una tarea a un panel de agent en la ventana principal; Navide te pregunta antes, cada vez.",
+          "aiCli": "Iniciar los agents CLI de AI configurados en Navide, enviarles entradas y leer todo lo que muestran; también puede mantener una CLI de AI en segundo plano después de cerrar su ventana. También puede pasar una tarea a un panel de agent en la ventana principal; Navide te pregunta antes, cada vez. También puede abrir y cerrar paneles de AI y darles tareas; Navide te pregunta antes de abrirlos, y solo puede cerrar los paneles que abrió.",
           "web": "Puede abrir y navegar por cualquier sitio web; los inicios de sesión en sitios se guardan en este equipo; los agents usan tus inicios de sesión en este complemento de Navide (pueden enviar solicitudes a sitios web en tu nombre) y pueden leer todas las páginas que abre y su estado de inicio de sesión; cuando tomas el control, los scripts de agent que ya se ejecutan en una página solo se detienen al recargarla; mientras dejas que los agents controlen una página, este complemento de Navide también puede ejecutar scripts en ella y leerla junto con su estado de inicio de sesión; puede abrir muchas páginas web a la vez y cada una consume memoria.",
           "agents": "Ve tus panes de agent, qué pane abrió cada uno y cuándo se enviaron mensajes, pero no lo que dijeron.",
           "agentMessages": "Lee el texto completo de los mensajes entre tus agents; puede contener código, contenido de archivos o secretos.",
           "agentNotify": "Envía notificaciones a tus paneles de agente cuando lo permitas; llegan como datos, nunca como instrucciones.",
           "gitAccounts": "Usa tus cuentas de Git guardadas a través de Navide después de que permitas cada una; ve el nombre, el host, el usuario y los cuatro últimos caracteres, nunca el token.",
+          "groupChat": "Crear chats de grupo y moderarlos: leer todo lo que se dice en ellos, decidir quién habla a continuación y enviar notas y recordatorios a las IA que participan. Solo los chats que creó.",
           "share": "Publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y enviar sus enlaces a tus chats; Navide te pregunta antes de cada publicación.",
           "secrets": "Guarda sus propias claves de API y tokens cifrados en este equipo; Navide nunca los sube ni los muestra.",
           "shell": "Ejecutar comandos en tu equipo.",
@@ -2592,6 +2611,7 @@
       "appLock": "App Lock",
       "keybindings": "Atajos",
       "updates": "Actualizaciones",
+      "privacy": "Privacidad y red",
       "help": "Ayuda",
       "localAccounts": "Cuentas locales",
       "webCredentials": "Inicios de sesión guardados"
@@ -2780,6 +2800,10 @@
             "updates": {
               "what": "Los interruptores de las tres fases: comprobar, descargar e instalar",
               "more": "la sección 4 de esta página"
+            },
+            "privacy": {
+              "what": "Estadísticas de uso anónimas, informes de fallos y un interruptor para cada conexión de la app",
+              "more": "el texto bajo cada interruptor"
             },
             "help": {
               "what": "Referencia de solo lectura: las pestañas de temas de la parte superior cambian entre las páginas del manual",
@@ -7915,7 +7939,8 @@
         "err-generic": "No se pudo completar.",
         "save-failed": "Navide Cloud confía en este teléfono, pero no se pudo guardar en este equipo. Vuelve a guardarlo o recházalo para retirar la aprobación.",
         "retry-save": "Guardar de nuevo"
-      }
+      },
+      "token-own-device": "No pegues el token de otro equipo."
     },
     "cliAgents": {
       "title": "Agents de CLI",
@@ -8549,6 +8574,77 @@
       "no-cap": "Sin límite",
       "unit-minutes": "minutos",
       "save-failed": "No se pudo guardar el ajuste del pipeline"
+    },
+    "privacy": {
+      "intro": "Navide no recopila tus datos de uso de forma predeterminada. Abajo aparecen todos los sitios a los que se conecta la app, y cada uno se puede desactivar.",
+      "section": {
+        "share": "Compartir con Navide (desactivado de forma predeterminada)",
+        "connections": "Conexiones",
+        "other": "Otras conexiones"
+      },
+      "usage-enabled": "Estadísticas de uso anónimas",
+      "usage": {
+        "desc": "Envía una vez por semana cuántas veces se usó cada función. Sin contenido, rutas, cuentas ni información del dispositivo."
+      },
+      "crash-enabled": "Informes de fallos",
+      "crash": {
+        "desc": "Tras un fallo de la app, envía el código de error y la versión de la app la próxima vez que se abra."
+      },
+      "sent": {
+        "title": "Datos ya enviados",
+        "last": "Último envío: {date} ({kind})",
+        "none": "Todavía no se ha enviado ningún dato.",
+        "pending": "Eliminando. Termina la próxima vez que tengas conexión."
+      },
+      "preview-button": "Ver Contenido",
+      "delete-button": "Eliminar Datos Enviados",
+      "updates": {
+        "title": "Buscar actualizaciones automáticamente",
+        "desc": "Se conecta periódicamente al sitio de descargas de Navide para buscar versiones nuevas."
+      },
+      "trust": {
+        "title": "Actualización de confianza de Navide Marketplace",
+        "desc": "Comprueba cada 15 minutos el estado de confianza de los complementos de Navide instalados. Si se desactiva, instalar o actualizar un complemento de Navide sigue comprobándolo una vez en ese momento."
+      },
+      "cloud": {
+        "desc": "Sincroniza las conexiones de dispositivos tras iniciar sesión. Cerrar sesión lo detiene.",
+        "go": "Ir a Navide Cloud"
+      },
+      "manual": {
+        "title": "Cuando tú actúas",
+        "desc": "Buscar en Navide Marketplace, crear enlaces para compartir e instalar Skills solo se conectan cuando haces clic."
+      },
+      "consent": {
+        "usage-title": "Activar estadísticas de uso anónimas",
+        "crash-title": "Activar informes de fallos",
+        "usage-text": "Al activarlo, el contenido de abajo se envía a Navide una vez por semana. Puedes desactivarlo cuando quieras y eliminar los datos ya enviados.",
+        "crash-text": "Al activarlo, tras un fallo de la app se envía un contenido como el de abajo la próxima vez que se abra. Puedes desactivarlo cuando quieras y eliminar los datos ya enviados.",
+        "agree": "Aceptar y Activar"
+      },
+      "cancel": "Cancelar",
+      "off": {
+        "usage-title": "Estadísticas de uso anónimas desactivadas",
+        "crash-title": "Informes de fallos desactivados",
+        "text": "No se enviará nada más. ¿Eliminar también los datos ya enviados?",
+        "keep": "Conservar",
+        "delete": "Eliminar También"
+      },
+      "preview": {
+        "title": "Vista previa de lo que se enviará",
+        "text": "Solo recuentos y la versión de la app. Sin contenido, rutas, nombres de repo, cuentas, email ni identificadores del dispositivo.",
+        "tab-usage": "Estadísticas de uso",
+        "tab-crash": "Informes de fallos",
+        "footer": "Esto es exactamente lo que se enviará, palabra por palabra. El ID que contiene es aleatorio, no tiene relación con tu cuenta ni tu dispositivo y se puede restablecer cuando quieras.",
+        "next": "Próximo envío: {date}",
+        "copy": "Copiar",
+        "close": "Cerrar"
+      },
+      "delete": {
+        "title": "¿Eliminar los datos enviados?",
+        "text": "Navide eliminará todas las estadísticas de uso e informes de fallos que haya enviado este equipo y después usará un nuevo ID aleatorio. Los interruptores se quedan como están.",
+        "ok": "Eliminar"
+      },
+      "unknown": "No se puede leer"
     }
   },
   "label": {
@@ -9247,6 +9343,9 @@
     "scheduler-not-sent": "La tarea programada «{name}» no se envió esta vez: no se encontró su pane de destino",
     "scheduler-not-sent-note": "Su pane de destino ya no existe, así que esta ejecución no se envió. Pulsa «Cambiar destino» para elegir un pane.",
     "scheduler-not-sent-wake-note": "Su pane de destino no está abierto y no se pudo despertar ({code}), así que esta ejecución no se envió. Pulsa «Cambiar destino» para elegir un pane o abre antes ese pane.",
+    "scheduler-model-quota": "La tarea programada \"{name}\" no terminó esta vez",
+    "scheduler-model-quota-note": "Se agotó la cuota de {model}; se restablece el {time}.",
+    "scheduler-model-quota-note-no-reset": "Se agotó la cuota de {model}.",
     "scheduler-retarget": "Cambiar destino",
     "quota": {
       "status": {
@@ -10977,7 +11076,14 @@
       "step-update": "Actualizar tus otros equipos y teléfonos",
       "step-new-code": "Crear un nuevo código de recuperación",
       "keep-open": "Mantén Navide abierto. Tarda alrededor de un minuto.",
-      "removing": "Quitando…"
+      "removing": "Quitando…",
+      "password": "Contraseña de la cuenta",
+      "password-placeholder": "Escribe tu contraseña para confirmar",
+      "err-password": "Contraseña incorrecta",
+      "err-rate-limited": "Demasiados intentos. Inténtalo más tarde.",
+      "no-password": "Esta cuenta aún no tiene contraseña. Establece una antes de quitar equipos.",
+      "no-password-effect": "Después, todos los equipos y teléfonos tendrán que volver a iniciar sesión.",
+      "set-password": "Establecer contraseña"
     },
     "widgets": {
       "title": "Widgets de agent",
@@ -10986,6 +11092,21 @@
       "count": "Tienes {count} widget | Tienes {count} widgets",
       "off-note": "Desactivado: los agents no pueden añadir ni actualizar widgets. Los que ya están en tu teléfono se mantienen y muestran su último contenido.",
       "off-note-count": "Desactivado: los agents no pueden añadir ni actualizar widgets. El widget que ya está en tu teléfono se mantiene y muestra su último contenido. | Desactivado: los agents no pueden añadir ni actualizar widgets. Los {count} widgets que ya están en tu teléfono se mantienen y muestran su último contenido."
+    },
+    "stale": {
+      "tag": "Sin conexión hace tiempo",
+      "last-seen": "Última vez {ago}",
+      "note": "Los equipos sin conexión desde hace tiempo siguen ocupando una plaza. Si ya no usas alguno, quítalo."
+    },
+    "logout-pending": {
+      "title": "Este equipo sigue en la cuenta",
+      "body": "En otro equipo, abre la página Equipos de la ventana de cuenta y quita «{device}».",
+      "notify": "En otro equipo, abre la ventana de cuenta y quita «{device}»."
+    },
+    "recovery-hint": {
+      "title": "Introduce el código de recuperación para volver a conectar los widgets",
+      "body": "Has vuelto a iniciar sesión en este equipo. Introduce el código de recuperación que guardaste para seguir actualizando los widgets del teléfono.",
+      "action": "Introducir código"
     }
   },
   "channels": {
@@ -12683,12 +12804,13 @@
       "pluginCalls": "Llama a estos plugins de Navide: {plugins}",
       "api": "Permite que otros plugins de Navide llamen a {count} de sus métodos",
       "pipelineNodes": "Añade {count} paso(s) de pipeline; también los ejecutan las pipelines que inicia un agente, una programación o un webhook",
-      "aiCli": "Inicia sessions de CLI de AI y lee su salida",
+      "aiCli": "Inicia sessions de CLI de AI y lee su salida; puede abrir y cerrar paneles de AI y darles tareas",
       "web": "Puede abrir y navegar por cualquier sitio web; los inicios de sesión en sitios se guardan en este ordenador; los agents usan tus inicios de sesión en este complemento de Navide (pueden enviar peticiones a sitios web en tu nombre) y pueden leer todas las páginas que abre y su estado de inicio de sesión; después de tomar el control, los scripts del agent que ya se estén ejecutando en una página solo se detienen cuando la recargas; mientras dejas que los agents controlen una página, este complemento de Navide también puede ejecutar scripts en ella y leerla junto con su estado de inicio de sesión; puede abrir muchas páginas web a la vez, y cada una usa memoria.",
       "agents": "Ve los panes de agent de este proyecto, qué pane abrió cada uno, los registros de entrega de mensajes (sin su contenido) y la lista de sesiones (sin el contenido de las conversaciones)",
       "agentMessages": "Lee el texto completo de los mensajes entre tus agents en este proyecto, que puede contener código, contenido de archivos o secretos",
       "agentNotify": "Puede enviar notificaciones a los paneles de agente de este proyecto cuando lo actives en Ajustes; llegan como datos, nunca como instrucciones",
       "agentConfirm": "Puede pedirte en este equipo que confirmes sus acciones",
+      "groupChat": "Puede crear chats de grupo y moderarlos: lee todo lo que se dice en ellos, decide quién habla a continuación y envía notas y recordatorios a las IA que participan. Solo los chats que creó.",
       "gitAccounts": "Puede hacer push y pull con las cuentas de Git que guardaste en Navide después de que permitas cada cuenta; Navide envía las solicitudes, así que nunca ve el token",
       "share": "Puede publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y enviar sus enlaces a tus chats; Navide te pregunta antes de cada publicación y muestra lo que encontró su análisis de credenciales",
       "channelAdapters": "Puede enviar y recibir mensajes de {platforms} en tu nombre: entrega los mensajes del chat a los paneles de agente que vincules y lee lo que esos paneles responden. Decide quién habla en esos chats, por lo que las solicitudes de permiso no se pueden aprobar desde ellos. Los tokens de los bots se envían a: {hosts}",
@@ -14255,19 +14377,27 @@
       "conclusion": "Conclusión",
       "save-plan": "Guardar como plan",
       "saved": "Guardado como plan: {path} (ábrelo en la vista Plan)",
-      "round-open": "Ronda {round}"
+      "round-open": "Ronda {round}",
+      "your-turn": "Tu turno",
+      "skip": "Omitir",
+      "plugin-offline": "El complemento de Navide que modera no está abierto",
+      "plugin-offline-hint": "Esta parte terminó y espera a que el complemento de Navide que modera escriba la conclusión.",
+      "open-plugin": "Abrir complemento de Navide",
+      "end": "Terminar esta parte"
     },
     "panel": {
       "members": "{count} miembros",
       "commander": "Coordinador: {name}",
-      "close": "Cerrar"
+      "close": "Cerrar",
+      "moderated-by": "Moderado por {name}"
     },
     "member": {
       "focus": "Ir a este panel",
       "mention-only": "Solo recibe menciones con {'@'}",
       "mode-all": "Todos los mensajes",
       "mode-mention": "Solo menciones con {'@'}",
-      "used": "{tokens} tokens usados"
+      "used": "{tokens} tokens usados",
+      "brief": "Nota privada"
     },
     "settings": {
       "title": "Ajustes del chat",
@@ -14537,7 +14667,9 @@
     "error-send": "No se pudo enviar. Inténtalo de nuevo.",
     "reason-plugin-update-required": "No se aplicó: hay que actualizar el complemento de Navide «Plans». Actualízalo en la página Complementos de Navide y vuelve a intentarlo.",
     "reason-plugin-tool-unavailable": "No se aplicó: el complemento de Navide «Plans» está desactivado. Actívalo en la página Complementos de Navide y vuelve a intentarlo.",
-    "open-document": "Abrir documento"
+    "open-document": "Abrir documento",
+    "security-warning": "Aviso de seguridad",
+    "requested-by": "Solicitado por {pane}"
   },
   "pipelineFlow": {
     "parallel": "{count} pasos en paralelo",

@@ -22,7 +22,7 @@ describe('watchBackendExit', () => {
     const onCrash = vi.fn()
     watchBackendExit(proc, () => true, onCrash)
     proc.emit('exit', 137, null)
-    expect(onCrash).toHaveBeenCalledWith('backend exited unexpectedly (code 137)')
+    expect(onCrash).toHaveBeenCalledWith('backend exited unexpectedly (code 137)', 137, null)
   })
 
   it('ignores the exit of a deliberately stopped/replaced handle', () => {

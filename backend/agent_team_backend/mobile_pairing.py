@@ -666,14 +666,70 @@ def answer_message_v2(
     ).encode("utf-8")
 
 
+def enc(value: str | None) -> str:
+    """One display field of a digest suffix (protocol.md "card/v1"): its UTF-8
+    byte length, ":", then the text; "-" when it was not sent."""
+    return "-" if value is None else f"{len(value.encode('utf-8'))}:{value}"
+
+
+def _bit(value: Any) -> str:
+    return "1" if value is True else "0"
+
+
+def _sent_str(obj: dict[str, Any], key: str) -> str | None:
+    value = obj.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _warning_fields(obj: dict[str, Any]) -> str:
+    warning = obj.get("warning") if isinstance(obj.get("warning"), dict) else {}
+    return enc(_sent_str(warning, "tone")) + enc(_sent_str(warning, "text"))
+
+
+def card_digest_suffix(payload: dict[str, Any]) -> str:
+    """What a prompt's ``card`` and ``moreOptions`` add to its digest input,
+    or "" when it has neither (the digest stays what it always was)."""
+    if "card" not in payload and "moreOptions" not in payload:
+        return ""
+    card = payload.get("card") if isinstance(payload.get("card"), dict) else {}
+    notes = [n for n in card.get("notes") or [] if isinstance(n, str)]
+    more = payload.get("moreOptions") or []
+    return (
+        "\ncard/v1\n" + enc(_sent_str(card, "title")) + enc(_sent_str(card, "reason"))
+        + enc(_sent_str(card, "destination")) + _warning_fields(card)
+        + f"{len(notes)}:" + "".join(enc(n) for n in notes)
+        + enc(_sent_str(card, "allowLabel")) + enc(_sent_str(card, "rejectLabel")) + _bit(card.get("destructive"))
+        + f"{len(more)}:" + "".join(enc(o["id"]) + enc(o["label"]) for o in more)
+        + enc(_sent_str(card, "subject"))
+    )
+
+
+#: A confirm card's wording fields: any of them sent puts the wording in the digest.
+CONFIRM_WORDING_KEYS = ("warning", "approveLabel", "rejectLabel", "approveLabelTemplate", "requestedBy",
+                        "destination")
+
+
+def confirm_wording_suffix(wording: dict[str, Any], destructive: bool) -> str:
+    """What a confirm card's wording adds to its digest input, or "" when it
+    has none (``destructive`` alone adds nothing)."""
+    if not any(k in wording for k in CONFIRM_WORDING_KEYS):
+        return ""
+    return (
+        "\nconfirm-wording/v1\n" + _warning_fields(wording)
+        + "".join(enc(_sent_str(wording, k)) for k in CONFIRM_WORDING_KEYS[1:]) + _bit(destructive)
+    )
+
+
 def prompt_digest(payload: dict[str, Any]) -> str:
-    """What a v2 answer binds: the published prompt's title, body, options and
-    answer modes, exactly as they went to the phone."""
+    """What a v2 answer binds: the published prompt's title, body, options,
+    answer modes and card, exactly as they went to the phone."""
     flags = "".join(
         "1" if payload.get(k) else "0" for k in ("multiSelect", "allowText", "allowKeys")
     )
     options = "\n".join(f"{o['id']}\t{o['label']}" for o in payload.get("options") or [])
-    return sha256hex(f"{payload.get('title', '')}\n{payload.get('body', '')}\n{options}\n{flags}")
+    return sha256hex(
+        f"{payload.get('title', '')}\n{payload.get('body', '')}\n{options}\n{flags}" + card_digest_suffix(payload)
+    )
 
 
 def settings_set_message(
@@ -810,10 +866,12 @@ def open_share_url(sealed: dict[str, str], reply_private: bytes, req_id: str, ph
     return url if is_share_link(url) else None
 
 
-def confirm_digest(title: str, body: str, items: list[dict[str, str]], expires_at: int) -> str:
-    """What a confirmation answer binds: the card exactly as it went to the phone."""
+def confirm_digest(title: str, body: str, items: list[dict[str, str]], expires_at: int,
+                   wording: dict[str, Any] | None = None, destructive: bool = False) -> str:
+    """What a confirmation answer binds: the card exactly as it went to the
+    phone, its wording fields (``wording``, wire names) included."""
     joined = "\n".join(f"{i['id']}\t{i['label']}" for i in items)
-    return sha256hex(f"{title}\n{body}\n{joined}\n{expires_at}")
+    return sha256hex(f"{title}\n{body}\n{joined}\n{expires_at}" + confirm_wording_suffix(wording or {}, destructive))
 
 
 def confirm_message(

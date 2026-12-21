@@ -9,7 +9,7 @@ import { warnDeprecatedCapability } from './pluginCapabilityDeprecation'
 import { EDITOR_AI_EVENTS, validateEditorAiEvent } from './editorAiCapability'
 import { isPreferenceJsonValue, validateEditorPreferencesEvent } from './editorPreferenceCapability'
 import { validateWebChangedEvent } from './webCapability'
-import { isAgentsEvent } from './agentsEvents'
+import { isAgentsEvent, isGroupChatEvent } from './agentsEvents'
 import {
   HOST_SHELL_EXECUTABLE_ALLOWLIST,
   publicCapabilityEntry,
@@ -64,6 +64,7 @@ export type CapabilityErrorCode =
   | 'BACKEND_UNAVAILABLE'
   | 'PLUGIN_STOPPING'
   | 'CREDENTIAL_REQUIRED'
+  | 'NOT_FOUND'
   | 'STORAGE_QUOTA_EXCEEDED'
   | 'INTERNAL_ERROR'
 
@@ -842,6 +843,9 @@ export function executionPolicyAllows(
   // A notification into an agent pane: never allowed by omission, and the
   // Host default allowlist leaves it out (plan P4).
   if (namespace === 'agentNotify') return policy.mode === 'allowlist' && policy.system.includes('agentNotify')
+  // The plugin's own group chats (0.2.59): never allowed by omission, like
+  // agent data. The Host default allowlist names it.
+  if (namespace === 'groupChat') return policy.mode === 'allowlist' && policy.system.includes('groupChat')
   // A Git account is the user's own hosting identity: an agent never uses
   // one through a plugin, whatever the policy names (G6).
   if (namespace === 'gitAccounts') return false
@@ -1256,6 +1260,12 @@ export function isPublicCapabilityEventAllowed(
   if (isAgentsEvent(event)) {
     // Each agents.* event is declared on its own (permissions.agents.events);
     // the payload was validated field by field when the Host parsed the frame.
+    return Boolean(policy.agentEvents?.includes(event) && sourceBinding && sameBinding(sourceBinding, binding))
+  }
+  if (isGroupChatEvent(event)) {
+    // The same rule for the plugin's own group chats, which also need the
+    // `groupChat` grant (checked above); the dispatcher sends each one only to
+    // the chat's owner.
     return Boolean(policy.agentEvents?.includes(event) && sourceBinding && sameBinding(sourceBinding, binding))
   }
   if ((EDITOR_AI_EVENTS as readonly string[]).includes(event)) {

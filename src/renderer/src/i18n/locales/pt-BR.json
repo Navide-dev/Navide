@@ -860,7 +860,14 @@
         "yes": "Sim",
         "no": "Não",
         "picked": "Escolhido: {label}",
-        "hint-menu": "Clique em uma opção ou use ↑ ↓ para escolher, Enter para confirmar e Esc para cancelar."
+        "hint-menu": "Clique em uma opção ou use ↑ ↓ para escolher, Enter para confirmar e Esc para cancelar.",
+        "security-warning": "Aviso de segurança",
+        "more-options": "Mais opções",
+        "show-full-command": "Ver o comando completo",
+        "hide-full-command": "Ocultar o comando completo",
+        "destination-url": "Endereço",
+        "destination-file": "Arquivo",
+        "destination-service": "Serviço"
       },
       "live": {
         "keys-hint": "Clique para usar as setas e Enter como no terminal"
@@ -923,7 +930,7 @@
         "default-is": "Padrão ({model})",
         "switching": "Trocando…",
         "title": "Trocar modelo",
-        "wait": "Espere este turno terminar para trocar",
+        "wait": "Ocupado: o modelo escolhido entra quando este turno terminar",
         "used": "Modelos usados neste espaço de trabalho",
         "available": "Modelos disponíveis",
         "none": "Nenhum modelo usado ainda",
@@ -934,7 +941,16 @@
         "restart": "Mudar o modelo reinicia o painel; a conversa continua.",
         "error": "Não trocou para {model}",
         "error-busy": "O painel está ocupado; troque depois deste turno",
-        "error-unsupported": "Esta CLI não pode usar {model}"
+        "error-unsupported": "Esta CLI não pode usar {model}",
+        "queued-title": "Troca para {model} quando este turno terminar; abra para cancelar",
+        "queued-row": "após este turno",
+        "cancel-queued": "Cancelar e manter o modelo atual",
+        "queue-switched": "{pane} trocou para {model}",
+        "queue-failed": "{pane} não trocou para {model}",
+        "queue-cleared-gone": "{pane} foi fechado ou reconstruído; a troca na fila para {model} foi cancelada",
+        "queue-cleared-cli-changed": "{pane} trocou de CLI; a troca na fila para {model} foi cancelada",
+        "queue-cleared-ended": "{pane} parou; a troca na fila para {model} foi cancelada",
+        "queue-cancelled-chat": "A troca na fila de {pane} para {model} foi cancelada pelo chat"
       },
       "process": {
         "title": "Processo",
@@ -1652,6 +1668,7 @@
         "agentMessages": "Mensagens entre agentes",
         "agentNotify": "Notificações a agentes",
         "agentConfirm": "Confirmação de ações",
+        "groupChat": "Chats em grupo",
         "gitAccounts": "Contas do Git",
         "share": "Compartilhar no Navide Cloud",
         "secrets": "Segredos do plug-in do Navide"
@@ -1995,6 +2012,7 @@
           "secrets": "guarda as próprias chaves de API criptografadas no seu dispositivo",
           "agentNotify": "envia notificações aos painéis dos seus agentes, depois que você permitir",
           "gitAccounts": "usa suas contas do Git salvas por meio do Navide, sem nunca ver o token",
+          "groupChat": "cria e modera os próprios chats em grupo",
           "share": "publica documentos de plano na sua conta do Navide Cloud e pergunta toda vez"
         },
         "intro": {
@@ -2159,12 +2177,13 @@
         "cancel": "Cancelar",
         "capability": {
           "fs": "Ler e gravar arquivos no seu workspace.",
-          "aiCli": "Iniciar os agents de CLI de AI configurados no Navide, enviar entradas a eles e ler tudo o que exibem; também pode manter uma CLI de AI em execução em segundo plano depois que a janela for fechada. Também pode passar uma tarefa a um painel de agent na janela principal; o Navide pergunta antes, todas as vezes.",
+          "aiCli": "Iniciar os agents de CLI de AI configurados no Navide, enviar entradas a eles e ler tudo o que exibem; também pode manter uma CLI de AI em execução em segundo plano depois que a janela for fechada. Também pode passar uma tarefa a um painel de agent na janela principal; o Navide pergunta antes, todas as vezes. Também pode abrir e fechar painéis de AI e passar tarefas a eles; o Navide pergunta antes de abri-los, e só pode fechar os painéis que ele abriu.",
           "web": "Pode abrir e navegar por qualquer site; os logins nos sites ficam guardados neste computador; os agents usam seus logins neste plug-in do Navide (eles podem enviar solicitações a sites em seu nome) e podem ler todas as páginas que ele abre e o estado de login delas; depois que você assume o controle, os scripts de agent que já estão em execução em uma página só param quando você a recarrega; enquanto você deixa os agents controlarem uma página, este plug-in do Navide também pode executar scripts nela e lê-la junto com o estado de login; ele pode abrir muitas páginas ao mesmo tempo, e cada uma usa memória.",
           "agents": "Vê seus panes de agent, qual pane abriu qual e quando trocaram mensagens, mas não o que disseram.",
           "agentMessages": "Lê o texto completo das mensagens entre seus agents; ele pode conter código, conteúdo de arquivos ou segredos.",
           "agentNotify": "Envia notificações aos seus painéis de agente quando você permitir; chegam como dados, nunca como instruções.",
           "gitAccounts": "Usa suas contas do Git salvas por meio do Navide depois que você permitir cada uma; vê o nome, o host, o usuário e os quatro últimos caracteres, nunca o token.",
+          "groupChat": "Criar chats em grupo e moderá-los: ler tudo o que é dito neles, definir quem fala em seguida e enviar notas e lembretes às IAs que participam. Somente chats que ele criou.",
           "share": "Publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação.",
           "secrets": "Guarda as próprias chaves de API e tokens criptografados neste computador; o Navide nunca os envia nem os mostra.",
           "shell": "Executar comandos no seu computador.",
@@ -2592,6 +2611,7 @@
       "appLock": "App Lock",
       "keybindings": "Atalhos",
       "updates": "Atualizações",
+      "privacy": "Privacidade e rede",
       "help": "Ajuda",
       "localAccounts": "Contas locais",
       "webCredentials": "Logins salvos"
@@ -2780,6 +2800,10 @@
             "updates": {
               "what": "As chaves das três etapas: verificar, baixar e instalar",
               "more": "seção 4 desta página"
+            },
+            "privacy": {
+              "what": "Estatísticas de uso anônimas, relatórios de falha e uma chave para cada conexão do app",
+              "more": "o texto abaixo de cada chave"
             },
             "help": {
               "what": "Referência somente leitura: as guias de tópicos no topo alternam entre as páginas do manual",
@@ -7915,7 +7939,8 @@
         "err-generic": "Não deu certo.",
         "save-failed": "O Navide Cloud confia neste celular, mas não foi possível salvá-lo neste computador. Salve de novo ou recuse para desfazer a aprovação.",
         "retry-save": "Salvar de novo"
-      }
+      },
+      "token-own-device": "Não cole o token de outro computador."
     },
     "cliAgents": {
       "title": "Agents de CLI",
@@ -8549,6 +8574,77 @@
       "no-cap": "Sem limite",
       "unit-minutes": "minutos",
       "save-failed": "Não foi possível salvar a configuração do pipeline"
+    },
+    "privacy": {
+      "intro": "O Navide não coleta seus dados de uso por padrão. Abaixo estão todos os lugares aos quais o app se conecta, e cada um pode ser desligado.",
+      "section": {
+        "share": "Compartilhar com o Navide (desligado por padrão)",
+        "connections": "Conexões",
+        "other": "Outras conexões"
+      },
+      "usage-enabled": "Estatísticas de uso anônimas",
+      "usage": {
+        "desc": "Envia uma vez por semana quantas vezes cada recurso foi usado. Sem conteúdo, caminhos, contas ou informações do dispositivo."
+      },
+      "crash-enabled": "Relatórios de falhas",
+      "crash": {
+        "desc": "Depois que o app falha, envia o código de erro e a versão do app na próxima vez que ele abrir."
+      },
+      "sent": {
+        "title": "Dados já enviados",
+        "last": "Último envio: {date} ({kind})",
+        "none": "Nenhum dado foi enviado ainda.",
+        "pending": "Excluindo. Termina na próxima vez que você estiver on-line."
+      },
+      "preview-button": "Ver Conteúdo",
+      "delete-button": "Excluir Dados Enviados",
+      "updates": {
+        "title": "Verificar atualizações automaticamente",
+        "desc": "Conecta-se periodicamente ao site de downloads do Navide para verificar novas versões."
+      },
+      "trust": {
+        "title": "Atualização de confiança do Navide Marketplace",
+        "desc": "Verifica a cada 15 minutos o status de confiança dos plug-ins do Navide instalados. Desligado, instalar ou atualizar um plug-in do Navide ainda verifica uma vez na hora."
+      },
+      "cloud": {
+        "desc": "Sincroniza as conexões de dispositivos depois que você entra. Sair interrompe.",
+        "go": "Ir para o Navide Cloud"
+      },
+      "manual": {
+        "title": "Quando você age",
+        "desc": "Pesquisar no Navide Marketplace, criar links de compartilhamento e instalar Skills só se conectam quando você clica."
+      },
+      "consent": {
+        "usage-title": "Ligar estatísticas de uso anônimas",
+        "crash-title": "Ligar relatórios de falhas",
+        "usage-text": "Depois de ligado, o conteúdo abaixo é enviado ao Navide uma vez por semana. Você pode desligar a qualquer momento e excluir os dados já enviados.",
+        "crash-text": "Depois de ligado, quando o app falha, um conteúdo como o abaixo é enviado na próxima vez que ele abrir. Você pode desligar a qualquer momento e excluir os dados já enviados.",
+        "agree": "Concordar e Ligar"
+      },
+      "cancel": "Cancelar",
+      "off": {
+        "usage-title": "Estatísticas de uso anônimas desligadas",
+        "crash-title": "Relatórios de falhas desligados",
+        "text": "Nada mais será enviado. Excluir também os dados já enviados?",
+        "keep": "Manter",
+        "delete": "Excluir Também"
+      },
+      "preview": {
+        "title": "Prévia do que será enviado",
+        "text": "Só contagens e a versão do app. Sem conteúdo, caminhos, nomes de repo, contas, email ou identificadores do dispositivo.",
+        "tab-usage": "Estatísticas de uso",
+        "tab-crash": "Relatórios de falhas",
+        "footer": "Isto é exatamente o que será enviado, palavra por palavra. O ID nele é aleatório, sem relação com sua conta ou dispositivo, e pode ser redefinido a qualquer momento.",
+        "next": "Próximo envio: {date}",
+        "copy": "Copiar",
+        "close": "Fechar"
+      },
+      "delete": {
+        "title": "Excluir os dados enviados?",
+        "text": "O Navide excluirá todas as estatísticas de uso e relatórios de falhas que este computador enviou e depois usará um novo ID aleatório. As chaves continuam como estão.",
+        "ok": "Excluir"
+      },
+      "unknown": "Não foi possível ler"
     }
   },
   "label": {
@@ -9247,6 +9343,9 @@
     "scheduler-not-sent": "A tarefa agendada “{name}” não foi enviada desta vez: o pane de destino não foi encontrado",
     "scheduler-not-sent-note": "O pane de destino não existe mais, então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane.",
     "scheduler-not-sent-wake-note": "O pane de destino não está aberto e não pôde ser despertado ({code}), então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane ou abra esse pane primeiro.",
+    "scheduler-model-quota": "A tarefa agendada \"{name}\" não terminou desta vez",
+    "scheduler-model-quota-note": "A cota de {model} esgotou; ela é redefinida em {time}.",
+    "scheduler-model-quota-note-no-reset": "A cota de {model} esgotou.",
     "scheduler-retarget": "Redefinir destino",
     "quota": {
       "status": {
@@ -10977,7 +11076,14 @@
       "step-update": "Atualizar seus outros computadores e celulares",
       "step-new-code": "Criar um novo código de recuperação",
       "keep-open": "Mantenha o Navide aberto. Leva cerca de um minuto.",
-      "removing": "Removendo…"
+      "removing": "Removendo…",
+      "password": "Senha da conta",
+      "password-placeholder": "Digite sua senha para confirmar",
+      "err-password": "Senha incorreta",
+      "err-rate-limited": "Muitas tentativas. Tente novamente mais tarde.",
+      "no-password": "Esta conta ainda não tem senha. Defina uma antes de remover computadores.",
+      "no-password-effect": "Depois disso, todos os computadores e celulares precisarão entrar de novo.",
+      "set-password": "Definir senha"
     },
     "widgets": {
       "title": "Widgets de agent",
@@ -10986,6 +11092,21 @@
       "count": "Você tem {count} widget | Você tem {count} widgets",
       "off-note": "Desativado: os agents não podem adicionar nem atualizar widgets. Os que já estão no celular continuam e mostram o último conteúdo.",
       "off-note-count": "Desativado: os agents não podem adicionar nem atualizar widgets. O widget que já está no celular continua e mostra o último conteúdo. | Desativado: os agents não podem adicionar nem atualizar widgets. Os {count} widgets que já estão no celular continuam e mostram o último conteúdo."
+    },
+    "stale": {
+      "tag": "Sem conexão há muito tempo",
+      "last-seen": "Visto {ago}",
+      "note": "Computadores sem conexão há muito tempo continuam ocupando uma vaga. Se não usa mais algum, remova-o."
+    },
+    "logout-pending": {
+      "title": "Este computador ainda está na conta",
+      "body": "Em outro computador, abra a página Computadores da janela da conta e remova “{device}”.",
+      "notify": "Em outro computador, abra a janela da conta e remova “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Digite o código de recuperação para reconectar os widgets",
+      "body": "Você entrou de novo neste computador. Digite o código de recuperação salvo para continuar atualizando os widgets do celular.",
+      "action": "Digitar código"
     }
   },
   "channels": {
@@ -12683,12 +12804,13 @@
       "pluginCalls": "Chama estes plugins do Navide: {plugins}",
       "api": "Permite que outros plugins do Navide chamem {count} de seus métodos",
       "pipelineNodes": "Adiciona {count} etapa(s) de pipeline; pipelines iniciados por um agente, um agendamento ou um webhook também as executam",
-      "aiCli": "Inicia sessions de CLIs de AI e lê a saída delas",
+      "aiCli": "Inicia sessions de CLIs de AI e lê a saída delas; pode abrir e fechar painéis de AI e passar tarefas a eles",
       "web": "Pode abrir e navegar em qualquer site; os logins nos sites ficam guardados neste computador; os agents usam seus logins neste plug-in do Navide (podem enviar solicitações a sites em seu nome) e podem ler todas as páginas que ele abre e o estado de login delas; depois que você assume o controle, os scripts de agent já em execução em uma página só param quando você a recarrega; enquanto você deixa os agents controlarem uma página, este plug-in do Navide também pode executar scripts nela e lê-la junto com o estado de login; ele pode abrir muitas páginas ao mesmo tempo, e cada uma usa memória.",
       "agents": "Vê os panes de agent deste projeto, qual pane abriu qual, os registros de entrega das mensagens (sem o conteúdo) e a lista de sessions (sem o conteúdo das conversas)",
       "agentMessages": "Lê o texto completo das mensagens entre seus agents neste projeto, que pode conter código, conteúdo de arquivos ou segredos",
       "agentNotify": "Pode enviar notificações aos painéis de agente deste projeto quando você ativar nas Configurações; chegam como dados, nunca como instruções",
       "agentConfirm": "Pode pedir que você confirme as ações dele neste computador",
+      "groupChat": "Pode criar chats em grupo e moderá-los: lê tudo o que é dito neles, define quem fala em seguida e envia notas e lembretes às IAs que participam. Somente chats que ele criou.",
       "gitAccounts": "Pode fazer push e pull com as contas do Git salvas no Navide depois que você permitir cada conta; o Navide envia as solicitações, então ele nunca vê o token",
       "share": "Pode publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação e mostra o que a verificação de credenciais encontrou",
       "channelAdapters": "Pode enviar e receber mensagens do {platforms} em seu nome: entrega as mensagens do chat aos painéis de agente que você vincular e lê o que esses painéis respondem. Ele decide quem está falando nesses chats, então pedidos de permissão não podem ser aprovados por eles. Os tokens dos bots são enviados para: {hosts}",
@@ -14255,19 +14377,27 @@
       "conclusion": "Conclusão",
       "save-plan": "Salvar como plano",
       "saved": "Salvo como plano: {path} (abra na visualização Plan)",
-      "round-open": "Rodada {round}"
+      "round-open": "Rodada {round}",
+      "your-turn": "Sua vez",
+      "skip": "Pular",
+      "plugin-offline": "O plugin do Navide que modera não está aberto",
+      "plugin-offline-hint": "Esta parte terminou e aguarda a conclusão do plugin do Navide que modera.",
+      "open-plugin": "Abrir plugin do Navide",
+      "end": "Encerrar esta parte"
     },
     "panel": {
       "members": "{count} membros",
       "commander": "Coordenador: {name}",
-      "close": "Fechar"
+      "close": "Fechar",
+      "moderated-by": "Moderado por {name}"
     },
     "member": {
       "focus": "Ir para este painel",
       "mention-only": "Recebe só menções com {'@'}",
       "mode-all": "Todas as mensagens",
       "mode-mention": "Só menções com {'@'}",
-      "used": "{tokens} tokens usados"
+      "used": "{tokens} tokens usados",
+      "brief": "Nota privada"
     },
     "settings": {
       "title": "Configurações do chat",
@@ -14537,7 +14667,9 @@
     "error-send": "Não foi possível enviar. Tente de novo.",
     "reason-plugin-update-required": "Não aplicado: o plug-in do Navide “Plans” precisa ser atualizado. Atualize-o na página Plug-ins do Navide e tente de novo.",
     "reason-plugin-tool-unavailable": "Não aplicado: o plug-in do Navide “Plans” está desativado. Ative-o na página Plug-ins do Navide e tente de novo.",
-    "open-document": "Abrir documento"
+    "open-document": "Abrir documento",
+    "security-warning": "Aviso de segurança",
+    "requested-by": "Solicitado por {pane}"
   },
   "pipelineFlow": {
     "parallel": "{count} etapas em paralelo",

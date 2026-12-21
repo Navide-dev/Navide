@@ -203,6 +203,16 @@ function attachedBackend(env: NodeJS.ProcessEnv): DevWebBackend {
  * bin/ goes first on the backend's PATH — a dir someone else made first
  * would let them plant executables there.
  */
+/** The isolated backend's macOS sandbox: exec of the real `security` is
+ * denied, so no keychain is reached. `/bin/ps` is setuid, and a sandboxed
+ * process may not exec a setuid binary at all, so without its own rule the
+ * backend cannot read the process table (pane.reclaim_probe fails and no idle
+ * pane is ever reclaimed). That one literal path runs outside the sandbox;
+ * nothing else changes. */
+export const BACKEND_SANDBOX_PROFILE =
+  '(version 1)(allow default)(deny process-exec (literal "/usr/bin/security"))' +
+  '(allow process-exec (literal "/bin/ps") (with no-sandbox))'
+
 export function ensurePrivateDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const st = lstatSync(dir)
@@ -263,7 +273,7 @@ function isolatedBackend(env: NodeJS.ProcessEnv, repoRoot: string): DevWebBacken
     // macOS: also deny exec of the real `security`, whatever PATH a child builds.
     const [cmd, argv] =
       process.platform === 'darwin'
-        ? ['/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny process-exec (literal "/usr/bin/security"))', python, ...args]]
+        ? ['/usr/bin/sandbox-exec', ['-p', BACKEND_SANDBOX_PROFILE, python, ...args]]
         : [python, args]
     child = spawn(cmd, argv, { cwd: runDir, env: childEnv, stdio: ['pipe', 'inherit', 'inherit'] })
     child.stdin?.write(`${randomBytes(32).toString('hex')} ${hostToken}\n`)
