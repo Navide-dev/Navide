@@ -856,6 +856,8 @@ final class AppModel {
             switch openPromptFrame(f, phoneId: c.phoneId, desktop: desktop, keys: keys) {
             case .success(let prompt):
                 handle(.promptOpened(prompt), from: phoneId)
+            case .failure(.plaintextDowngrade):
+                return
             case .failure:
                 guard let promptId = str(f["promptId"]), !promptId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty else { return }
                 handle(.promptOpened(Prompt(deviceId: deviceId, workspace: str(f["workspace"]) ?? "", paneName: paneName, promptId: promptId,
@@ -868,6 +870,8 @@ final class AppModel {
                 // Over 24 hours old, or taken already (the relay sent it again): dropped.
                 guard replySeen.take(replyId: reply.replyId, at: reply.at) == nil else { return }
                 handle(.reply(reply), from: phoneId)
+            case .failure(.plaintextDowngrade):
+                return
             case .failure:
                 guard let replyId = str(f["replyId"]), !replyId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty else { return }
                 handle(.reply(PaneReply(replyId: replyId, deviceId: deviceId, workspace: str(f["workspace"]) ?? "", paneName: paneName,

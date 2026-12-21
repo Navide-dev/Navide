@@ -210,6 +210,33 @@ final class MobileE2ETests: XCTestCase {
         }
     }
 
+    func testASealedFrameThatAlsoCarriesPlainFieldsIsADowngrade() throws {
+        let box = try desktopSeal(promptInner, to: phoneKey, context: promptContext(phoneKey.kid))
+        for field in plainPromptFields {
+            var f = promptFrame(box)
+            f[field] = field == "options" ? [["id": "1", "label": "Yes"]] : "x"
+            XCTAssertEqual(failure(openPromptFrame(f, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .plaintextDowngrade, field)
+        }
+        // Even with a box that would not verify: the plain field decides.
+        var broken = box; broken.sig = String(repeating: "A", count: 86)
+        var f = promptFrame(broken); f["title"] = "Run tests?"
+        XCTAssertEqual(failure(openPromptFrame(f, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .plaintextDowngrade)
+        // Without plain fields, a bad signature is only that.
+        XCTAssertEqual(failure(openPromptFrame(promptFrame(broken), phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .badSignature)
+        // Fields outside the plain set (routing) are not a downgrade.
+        var extra = promptFrame(box); extra["somethingElse"] = "x"
+        XCTAssertNoThrow(try openPromptFrame(extra, phoneId: "phone-1", desktop: desktop, keys: [phoneKey]).get())
+
+        let ctx = E2EContext(kind: .reply, deviceId: "desk-1", phoneId: "phone-1", messageId: "r1", workspace: "navide", paneName: "api",
+                             at: 1_766_300_001_000, kid: phoneKey.kid, extra: "")
+        let replyBox = try desktopSeal(#"{"text":"done"}"#, to: phoneKey, context: ctx)
+        var reply: JSONObject = ["type": "mobile.reply", "deviceId": "desk-1", "workspace": "navide", "paneName": "api", "replyId": "r1",
+                                 "at": 1_766_300_001_000, "e2e": replyBox.json]
+        XCTAssertNoThrow(try openReplyFrame(reply, phoneId: "phone-1", desktop: desktop, keys: [phoneKey]).get())
+        reply["text"] = "done"
+        XCTAssertEqual(failure(openReplyFrame(reply, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .plaintextDowngrade)
+    }
+
     func testAReplyOpensWithItsInReplyToBound() throws {
         let ctx = E2EContext(kind: .reply, deviceId: "desk-1", phoneId: "phone-1", messageId: "r1", workspace: "navide", paneName: "api",
                              at: 1_766_300_001_000, kid: phoneKey.kid, extra: "m1")

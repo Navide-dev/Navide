@@ -160,6 +160,15 @@ final class MobileE2EVectorTests: XCTestCase {
         // Opening: the receiver's steps on expect.e2e give `open`.
         guard let want = str(c["open"]), !box.isEmpty else { return }
         let (f, b) = mutated(c, frame: frame, box: box)
+        // A sealed frame that also carries v1/v2-signed plain fields is a downgrade, before anything else.
+        let plain: [String]
+        switch kind {
+        case .prompt: plain = plainPromptFields
+        case .reply: plain = plainReplyFields
+        case .dispatch: plain = ["text"]
+        case .answer: plain = ["text", "optionId", "choice", "optionIds", "keys", "promptDigest"]
+        }
+        if plain.contains(where: { f[$0] != nil }) { return XCTAssertEqual(want, E2EFailure.plaintextDowngrade.rawValue, name) }
         guard let e2e = E2EBox(json: b) else { return XCTAssertEqual(want, E2EFailure.badSignature.rawValue, name) }
         let signer = kind.direction == .d2p ? k.desktopSignPub : k.phoneSignPub
         let signature = kind.direction == .d2p ? e2e.sig : (str(f["sig"]) ?? str(expect["sig"]))

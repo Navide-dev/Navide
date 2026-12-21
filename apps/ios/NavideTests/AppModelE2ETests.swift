@@ -104,6 +104,14 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertTrue(transport.answers.isEmpty)
     }
 
+    func testASealedPromptWithPlainFieldsShowsNothing() throws {
+        model.handle(roster(e2e: published()))
+        var f = try XCTUnwrap(parseFrame(try sealedPrompt(to: try store.loadOrCreateE2EKey())))
+        f["title"] = "Shown in the clear"
+        model.handle(.sealed(.prompt, encodeFrame(f)))
+        XCTAssertTrue(model.prompts.isEmpty, "a downgrade is dropped, not shown as a notice")
+    }
+
     func testAStaleKeyIsSentOnceMoreUnderTheSameMsgKey() throws {
         model.handle(roster(e2e: published()))
         model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)

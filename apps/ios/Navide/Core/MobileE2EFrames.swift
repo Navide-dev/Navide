@@ -35,9 +35,15 @@ extension PairedDesktop {
     }
 }
 
+/// The fields a plain prompt or reply carries in the clear. A sealed frame that also carries any of
+/// them is a downgrade (spec 7.3 case 30), whatever else is wrong with it.
+let plainPromptFields = ["title", "body", "options", "allowText", "multiSelect", "allowKeys", "card", "moreOptions"]
+let plainReplyFields = ["text"]
+
 /// A sealed `mobile.prompt` opened: the routing fields from the frame, the rest from the box.
 /// `desktop` is the pairing's computer (its id and the signing key pinned at pairing).
 func openPromptFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey]) -> Result<Prompt, E2EFailure> {
+    if plainPromptFields.contains(where: { f[$0] != nil }) { return .failure(.plaintextDowngrade) }
     guard let box = E2EBox(json: f["e2e"]), str(f["deviceId"]) == desktop.deviceId, let promptId = str(f["promptId"]), !promptId.isEmpty,
           let paneName = str(f["paneName"]), !paneName.isEmpty, let at = millis(f["at"]) else { return .failure(.badSignature) }
     let workspace = str(f["workspace"]) ?? "", kind = str(f["kind"]) ?? ""
@@ -60,6 +66,7 @@ func openPromptFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, k
 
 /// A sealed `mobile.reply` opened; the inner is `{text}`.
 func openReplyFrame(_ f: JSONObject, phoneId: String, desktop: PairedDesktop, keys: [PhoneE2EKey]) -> Result<PaneReply, E2EFailure> {
+    if plainReplyFields.contains(where: { f[$0] != nil }) { return .failure(.plaintextDowngrade) }
     guard let box = E2EBox(json: f["e2e"]), str(f["deviceId"]) == desktop.deviceId, let replyId = str(f["replyId"]), !replyId.isEmpty,
           let paneName = str(f["paneName"]), !paneName.isEmpty, let at = millis(f["at"]) else { return .failure(.badSignature) }
     let workspace = str(f["workspace"]) ?? "", inReplyTo = str(f["inReplyTo"]) ?? ""
