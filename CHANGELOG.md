@@ -2,6 +2,32 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- The account window has **Overview**, **Computers**, **Phones** and **Account & security** pages. **Remove** takes a computer off your account after you enter the account password, also when it is lost or stolen. A computer not seen for 30 days is marked, and when signing out does not reach Navide Cloud, Navide tells you to remove that computer from another one.
+- Settings → System → **Privacy & network**: **Anonymous usage statistics** and **Crash reports**, both off by default and sent only after you agree. You see exactly what will be sent before turning one on, **Preview Content** shows it any time, and **Delete Sent Data** removes it from the server. The same page also turns off **Check for updates automatically** and **Navide Marketplace trust refresh**, which stay on by default. See [Privacy and Data Flows](docs/en-US/privacy.md).
+- Pick a model for a busy pane and it switches when the current turn ends; the model menu shows the queued switch and lets you cancel it.
+- A Navide plugin can ask you to confirm what an agent wants it to do on this computer before it does it. The card appears in Navide's window only, never in a chat, and if you don't answer within a minute nothing runs.
+- A Navide plugin with the new **Group chats** permission can create its own group chats and moderate them, and asks you before it adds panes to one.
+- Navide plugin developers: an agent tool call now tells the plugin where the agent's instruction came from (typed on this computer, a chat app, or unknown), so a plugin can treat a request from a chat with more care. The new `agentConfirm` permission lets a plugin's agent tool ask the user to confirm a batch of actions on that card, optionally with the batch's risk and where it acts, and read the answer. The plugin API is now 1.6.0.
+<!-- release-0259: desktop side of the phone end-to-end encryption, add a user-facing line once it merges (or none if nothing shows) -->
+
+### Fixed
+
+- A scheduled job stopped by a used-up model quota now tells you, with the reset time when known, and the schedule keeps its pace.
+- A pane is told when its change request expires instead of waiting on it.
+- The low disk space notice goes away once the disk has room again.
+- Automatic account switching moves panes off a spent account instead of stopping, moves only the panes that follow the active account, and no longer treats a limit message redrawn after a switch or a pane restart as a new one.
+- Signing in on the built-in Default account of a CLI no longer changes another account's sign-in, and Claude Code with one sign-in per account no longer follows `~/.claude`.
+- Telegram messages handled before a restart are not handled a second time.
+- Navide tells you when an old Navide Cloud link token stops working, and replaces a pasted token with a new one.
+<!-- release-0259: Telegram messages not reaching panes, add the line once the fix merges -->
+<!-- release-0259: automatic account switching required fixes, add the line once the fix merges -->
+<!-- release-0259: plugin group chat security fixes, add the line once the fix merges -->
+<!-- release-0259: installing an older version (0.2.57 / 0.2.58), add the line once the fix merges -->
+
 ## [0.2.58] — 2026-12-20
 
 ### Added
@@ -25,9 +51,6 @@ All notable released changes to Navide will be documented in this file. The form
 - A **Guard master switch** in Settings → Security over three protections: the dangerous-command check, Navide plugin network limits and unattended webhooks. The plugin and webhook pages show a read-only status with a link to it, and none of the three can be turned off from a chat.
 - Settings → General → **When a pane is woken automatically** chooses what happens at the resume menu: ask every time (the default), resume from the summary, or resume the full session. A pane you open yourself always asks.
 - **/account** in Telegram shows on each account button the window that runs out first and when it resets, and **/revoke all** in your direct chat revokes every share link after a confirmation.
-- A Navide plugin can ask you to confirm what an agent wants it to do on this computer before it does it. The card appears in Navide's window only, never in a chat, and if you don't answer within a minute nothing runs.
-- Navide plugin developers: an agent tool call now tells the plugin where the agent's instruction came from (typed on this computer, a chat app, or unknown), so a plugin can treat a request from a chat with more care. The new `agentConfirm` permission lets a plugin's agent tool ask the user to confirm a batch of actions on that card, optionally with the batch's risk and where it acts, and read the answer. The plugin API is now 1.6.0.
-- Settings → System → **Privacy & network**: **Anonymous usage statistics** and **Crash reports**, both off by default and sent only after you agree. You see exactly what will be sent before turning one on, **Preview Content** shows it any time, and **Delete Sent Data** removes it from the server. The same page also turns off **Check for updates automatically** and **Navide Marketplace trust refresh**, which stay on by default. See [Privacy and Data Flows](docs/en-US/privacy.md).
 
 ### Fixed
 
