@@ -104,6 +104,11 @@ SERVER_URL_SETTING = "agentTeam.p2p.serverUrl"
 # the vault.
 ACCOUNT_EMAIL_SETTING = "agentTeam.p2p.accountEmail"
 
+#: Set when a sign-out could not tell the server, so this machine's token may
+#: still work there until another computer removes it: {"deviceName", "at"}.
+#: Cleared by the next sign-in.
+LOGOUT_PENDING_SETTING = "agentTeam.p2p.logoutPending"
+
 #: Vault secret name for the access token: this device's own token (servers
 #: with per-device tokens) or, from an older sign-in, the account-wide one. It
 #: is rewritten only by a rotation, and only after the server handed out the
@@ -504,6 +509,16 @@ def account_email() -> str:
 
     value = app.ui_settings_store.get().get(ACCOUNT_EMAIL_SETTING)
     return value.strip() if isinstance(value, str) else ""
+
+
+def logout_pending() -> dict[str, str] | None:
+    """The sign-out the server never confirmed, if any (LOGOUT_PENDING_SETTING)."""
+    from . import app
+
+    value = app.ui_settings_store.get().get(LOGOUT_PENDING_SETTING)
+    if not isinstance(value, dict) or not isinstance(value.get("deviceName"), str):
+        return None
+    return {"deviceName": value["deviceName"], "at": str(value.get("at") or "")}
 
 
 def access_token() -> str:
@@ -6878,6 +6893,7 @@ async def status() -> dict[str, Any]:
             # Still on the account-wide token: true after connecting means the
             # rotation is stuck (the log says why).
             "legacyToken": link.legacy_token,
+            "logoutPending": await asyncio.to_thread(logout_pending),
             "selfFingerprint": await asyncio.to_thread(self_fingerprint),
             # Read by every surface that has to explain a refusal. The error
             # message above already carries whichever of these was most recent,
@@ -6916,6 +6932,9 @@ async def status() -> dict[str, Any]:
         # notice for an account it can actually see.
         "emailVerified": False,
         "legacyToken": False,
+        # Shown on the sign-in form: this machine still has to be removed
+        # from the account on another computer.
+        "logoutPending": await asyncio.to_thread(logout_pending),
         "lastError": "",
         "lastErrorAt": None,
         "nextRetryInS": None,
@@ -7058,6 +7077,23 @@ def connection_token() -> object | None:
     and changes on every reconnect (None without one) — for caching what the
     server on the other end supports."""
     return getattr(_link, "_ws", None) if _link is not None else None
+
+
+def link_device_name() -> str:
+    """The name this machine gives the server, or "" when no link is running."""
+    return _link._device_name if _link is not None else ""
+
+
+async def remove_device(device_id: str, password: str) -> dict[str, Any]:
+    """Remove one of the account's devices on the server (devices.remove).
+
+    Returns the server's reply as is. The password goes in this one request
+    only: it is not stored, and nothing here logs the payload.
+    """
+    link = _link
+    if link is None or not link._authenticated:  # noqa: SLF001 - same module
+        raise ConnectionError("the navide-server link is not connected")
+    return await link._request("devices.remove", {"deviceId": device_id, "password": password})  # noqa: SLF001
 
 
 def local_device_id() -> str:

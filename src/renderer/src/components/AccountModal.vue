@@ -30,6 +30,7 @@ import AccountOverview from './cloud/account/AccountOverview.vue'
 import AccountComputers from './cloud/account/AccountComputers.vue'
 import AccountPhones from './cloud/account/AccountPhones.vue'
 import AccountSecurity from './cloud/account/AccountSecurity.vue'
+import RemoveComputerDialog from './cloud/account/RemoveComputerDialog.vue'
 import { deviceLabel, type PaneGroupKey } from './cloud/account/paneGroups'
 import {
   isAccountSection,
@@ -41,8 +42,12 @@ import {
   type NetworkSnapshot,
   type Pairing,
   type PendingDevice,
+  type RemoveError,
   type TrustNotice,
 } from './cloud/account/types'
+
+/** Where an account without a password sets one (the server's reset page). */
+const PASSWORD_RESET_URL = 'https://cloud.navide.dev/account/reset'
 
 const props = defineProps<{
   open: boolean
@@ -362,6 +367,58 @@ async function deferDevice(row: PendingDevice): Promise<void> {
  * not ask for a fingerprint to be compared; what it costs is that the machine
  * shows up as a first sighting again the next time it says anything.
  */
+/** The computer the remove dialog is asking about; null when it is closed. */
+const removeTarget = ref<NetworkDevice | null>(null)
+const removeError = ref<RemoveError>('')
+
+function openRemove(device: NetworkDevice): void {
+  removeError.value = ''
+  removeTarget.value = device
+}
+
+/**
+ * Remove another computer from the account (devices.remove, password checked
+ * by the server). A paired one is then unpaired here through the confirmed
+ * path, so its pin does not outlive it.
+ */
+async function removeComputer(password: string): Promise<void> {
+  const device = removeTarget.value
+  if (!device || pending.value) return
+  pending.value = device.deviceId
+  removeError.value = ''
+  try {
+    const resp = await props.backend.send(
+      'p2p.account.device.remove',
+      await withConfirmation('p2p.account.device.remove', device.deviceId, { deviceId: device.deviceId, password }),
+    )
+    if (!resp.ok) {
+      const code = resp.error?.code
+      const reason = (resp.error?.details as { reason?: string } | undefined)?.reason
+      if (code === 'AUTH_REJECTED' && reason === 'no_password') removeError.value = 'no-password'
+      else if (code === 'AUTH_REJECTED') removeError.value = 'wrong-password'
+      else if (code === 'RATE_LIMITED') removeError.value = 'rate-limited'
+      else {
+        removeTarget.value = null
+        error.value = resp.error?.message ?? t('account.err-generic')
+      }
+      return
+    }
+    removeTarget.value = null
+    pending.value = ''
+    if (device.trustState === 'trusted') await unpairDevice(device.deviceId)
+    else await loadNetwork()
+  } catch (err) {
+    removeTarget.value = null
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    if (pending.value === device.deviceId) pending.value = ''
+  }
+}
+
+function openPasswordReset(): void {
+  void window.agentTeam?.openExternal?.(PASSWORD_RESET_URL)
+}
+
 async function unpairDevice(deviceId: string): Promise<void> {
   if (pending.value || !deviceId) return
   pending.value = deviceId
@@ -764,8 +821,8 @@ async function signOut(): Promise<void> {
     await window.agentTeam?.developer?.signOut?.().catch(() => undefined)
     // A pasted token has no account to log out of; clearing it is the same act.
     const resp = signedIn.value
-      ? await props.backend.send<{ status: LinkStatus }>('p2p.account.logout', {})
-      : await props.backend.send<{ status: LinkStatus }>('p2p.link.configure', { token: '' })
+      ? await props.backend.send<{ status: LinkStatus; revoked?: boolean }>('p2p.account.logout', {})
+      : await props.backend.send<{ status: LinkStatus; revoked?: boolean }>('p2p.link.configure', { token: '' })
     if (!resp.ok) {
       error.value = resp.error?.message ?? t('account.err-generic')
       return
@@ -778,6 +835,15 @@ async function signOut(): Promise<void> {
     // machines.
     pairingState.clear()
     if (resp.payload?.status) status.value = resp.payload.status
+    // The server never heard it: this machine stays on the account until
+    // another computer removes it, and the user may not be looking here.
+    const stillOn = resp.payload?.revoked === false ? resp.payload.status?.logoutPending : null
+    if (stillOn) {
+      void window.agentTeam?.notify?.({
+        title: t('account.logout-pending.title'),
+        body: t('account.logout-pending.notify', { device: stillOn.deviceName }),
+      })
+    }
     emit('changed')
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -1090,10 +1156,17 @@ onUnmounted(() => {
               @unpair-device="unpairDevice"
               @unblock="unblock"
               @open-rules="emit('open-rules')"
+              @remove-computer="openRemove"
             />
             <!-- The phone app's own section is passed in here; the widget
                  switch below it is the page's own. -->
-            <AccountPhones v-else-if="section === 'phones'" :widget-count="widgetCount">
+            <!-- needs-recovery-code has no source yet: entering the code
+                 needs a backend command that is still to come. -->
+            <AccountPhones
+              v-else-if="section === 'phones'"
+              :widget-count="widgetCount"
+              :needs-recovery-code="false"
+            >
               <MobileAppSection v-if="signedIn" :backend="backend" />
             </AccountPhones>
             <AccountSecurity
@@ -1127,6 +1200,15 @@ onUnmounted(() => {
           <!-- Under the page rather than inside it: it is about the act
                somebody just performed, and it stays put when they switch pages. -->
           <p v-if="error" class="err acct-err">{{ error }}</p>
+          <RemoveComputerDialog
+            v-if="removeTarget"
+            :device-name="deviceLabel(removeTarget)"
+            phase="confirm"
+            :error="removeError"
+            @cancel="removeTarget = null"
+            @confirm="removeComputer"
+            @set-password="openPasswordReset"
+          />
         </div>
       </div>
 
@@ -1171,6 +1253,7 @@ onUnmounted(() => {
               @keyup.enter="submit"
             />
             <p class="hint">{{ t('settings.p2p.token-hint') }}</p>
+            <p class="hint" data-token-own-device>{{ t('settings.p2p.token-own-device') }}</p>
           </template>
 
           <template v-else>
@@ -1209,6 +1292,13 @@ onUnmounted(() => {
             {{ t('settings.p2p.account.submit-' + mode) }}
           </button>
           <p v-if="mode === 'register'" class="hint">{{ t('account.no-recovery') }}</p>
+          <div v-if="status?.logoutPending" class="logout-pending" role="status" data-logout-pending>
+            <span class="lp-dot" aria-hidden="true"></span>
+            <div>
+              <p class="lp-title">{{ t('account.logout-pending.title') }}</p>
+              <p class="lp-body">{{ t('account.logout-pending.body', { device: status.logoutPending.deviceName }) }}</p>
+            </div>
+          </div>
         </section>
 
         <footer class="acct-foot">
@@ -1571,6 +1661,19 @@ onUnmounted(() => {
 .acct-modal .dev-tag.ts-local { background: var(--accent-subtle); color: var(--accent-fg); }
 .acct-modal .dev-tag.ts-trusted { background: color-mix(in srgb, var(--success-fg) 12%, transparent); color: var(--success-fg); }
 .acct-modal .dev-tag.ts-pending { background: var(--bg-muted); color: var(--text-secondary); }
+.acct-modal .logout-pending {
+  display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--attention-fg) 55%, transparent); border-radius: var(--radius-md);
+  background: var(--bg-base); font-size: 12.5px;
+}
+.acct-modal .lp-dot { width: 8px; height: 8px; flex: none; margin-top: 18px; border-radius: 50%; background: var(--attention-fg); }
+.acct-modal .lp-title { margin: 0; font-weight: 600; color: var(--text-bright); }
+.acct-modal .lp-body { margin: 2px 0 0; color: var(--text-secondary); line-height: 1.5; }
+/* The stale mark gives way before the device name does in long languages. */
+.acct-modal .dev-tag.ts-stale {
+  background: var(--attention-subtle); color: var(--attention-fg);
+  flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .acct-modal .dev-tag.ts-blocked { color: var(--danger-fg); }
 .acct-modal .dev-tag.ts-revoked { color: var(--danger-fg); }
 /* Another organization's machine, on the pairing and knock cards. */

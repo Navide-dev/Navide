@@ -1242,7 +1242,9 @@ describe('a device that is not there', () => {
     // the moment either went away. They are now on two lines rather than side
     // by side — the trust pill beside the name, presence under it — so what
     // this holds is that both are still drawn for an offline device.
-    expect(LIST).toMatch(/v-if="!device\.isLocal && device\.trustState"/)
+    // The one exception: a long-gone machine that was never paired shows the
+    // stale mark instead of "not paired" (Q8); a paired one keeps both.
+    expect(LIST).toMatch(/v-if="!device\.isLocal && device\.trustState && !\(isStale\(device\) && device\.trustState === 'pending'\)"/)
     expect(LIST).toContain('deviceMeta(device)')
     // Rendered proof that both survive an offline row, since a slice of source
     // cannot tell a drawn element from a dead branch: see

@@ -16,9 +16,12 @@ withDefaults(
   defineProps<{
     /** Widgets the phone currently holds; null until that number is known here. */
     widgetCount?: number | null
+    /** Signed in again and the widget keys wait for the saved recovery code. */
+    needsRecoveryCode?: boolean
   }>(),
-  { widgetCount: null },
+  { widgetCount: null, needsRecoveryCode: false },
 )
+const emit = defineEmits<{ (e: 'enter-recovery-code'): void }>()
 
 const { t } = useI18n()
 
@@ -40,6 +43,15 @@ onUnmounted(stopSync)
 <template>
   <div class="acct-page">
     <h1 class="page-title">{{ t('account.nav.phones') }}</h1>
+    <div v-if="needsRecoveryCode" class="ph-recover" data-recovery-hint>
+      <span class="ph-recover-dot" aria-hidden="true"></span>
+      <p class="ph-recover-text">
+        <b>{{ t('account.recovery-hint.title') }}</b>　{{ t('account.recovery-hint.body') }}
+      </p>
+      <button type="button" class="btn primary" data-act="enter-recovery-code" @click="emit('enter-recovery-code')">
+        {{ t('account.recovery-hint.action') }}
+      </button>
+    </div>
     <slot />
 
     <h2 class="ph-title">{{ t('account.widgets.title') }}</h2>
@@ -97,4 +109,12 @@ onUnmounted(stopSync)
   margin: 10px 0 0; padding: 8px 12px; border-radius: var(--radius-sm);
   background: var(--attention-subtle); color: var(--text-primary); font-size: 12px;
 }
+.ph-recover {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--attention-fg) 55%, transparent); border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--attention-fg) 7%, var(--bg-base));
+}
+.ph-recover-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--attention-fg); }
+.ph-recover-text { flex: 1; margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
+.ph-recover-text b { color: var(--text-bright); }
 </style>

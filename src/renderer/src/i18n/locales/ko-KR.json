@@ -7929,7 +7929,8 @@
         "err-generic": "처리되지 않았습니다.",
         "save-failed": "Navide Cloud는 이 휴대폰을 신뢰했지만 이 컴퓨터에 저장하지 못했습니다. 다시 저장하거나, 거절해서 신뢰를 취소하세요.",
         "retry-save": "다시 저장"
-      }
+      },
+      "token-own-device": "다른 컴퓨터의 토큰을 붙여넣지 마세요."
     },
     "cliAgents": {
       "title": "CLI Agent",
@@ -11062,7 +11063,14 @@
       "step-update": "다른 컴퓨터와 휴대폰 업데이트",
       "step-new-code": "새 복구 코드 만들기",
       "keep-open": "Navide를 열어 두세요. 1분 정도 걸립니다.",
-      "removing": "제거 중…"
+      "removing": "제거 중…",
+      "password": "계정 비밀번호",
+      "password-placeholder": "확인을 위해 비밀번호 입력",
+      "err-password": "비밀번호가 올바르지 않아요",
+      "err-rate-limited": "시도 횟수가 너무 많아요. 잠시 후 다시 시도하세요",
+      "no-password": "이 계정에는 아직 비밀번호가 없어요. 컴퓨터를 제거하려면 먼저 비밀번호를 설정하세요.",
+      "no-password-effect": "설정하면 모든 컴퓨터와 휴대폰에서 다시 로그인해야 해요.",
+      "set-password": "비밀번호 설정"
     },
     "widgets": {
       "title": "Agent 위젯",
@@ -11071,6 +11079,21 @@
       "count": "현재 위젯 {count}개",
       "off-note": "꺼짐: agent가 위젯을 추가하거나 업데이트할 수 없습니다. 휴대폰에 둔 위젯은 그대로 남아 마지막 내용을 보여 줍니다.",
       "off-note-count": "꺼짐: agent가 위젯을 추가하거나 업데이트할 수 없습니다. 휴대폰에 둔 위젯 {count}개는 그대로 남아 마지막 내용을 보여 줍니다."
+    },
+    "stale": {
+      "tag": "오랫동안 연결 안 됨",
+      "last-seen": "마지막 연결 {ago}",
+      "note": "오랫동안 연결되지 않은 컴퓨터도 기기 수에 포함돼요. 더 이상 쓰지 않으면 제거하세요."
+    },
+    "logout-pending": {
+      "title": "이 컴퓨터가 아직 계정에서 제거되지 않았어요",
+      "body": "다른 컴퓨터의 계정 창에서 '컴퓨터' 페이지를 열고 '{device}'을(를) 제거하세요.",
+      "notify": "다른 컴퓨터의 계정 창에서 '{device}'을(를) 제거하세요."
+    },
+    "recovery-hint": {
+      "title": "복구 코드를 입력해 휴대폰 위젯 다시 연결",
+      "body": "이 컴퓨터에 다시 로그인했어요. 저장한 복구 코드를 입력하면 휴대폰 위젯을 계속 업데이트할 수 있어요.",
+      "action": "복구 코드 입력"
     }
   },
   "channels": {

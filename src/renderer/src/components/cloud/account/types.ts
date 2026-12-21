@@ -30,6 +30,9 @@ export interface AgentWidgetsSummary {
 /** One step of removing a computer, as the progress dialog draws it. */
 export type RemoveStepState = 'done' | 'now' | 'todo'
 
+/** Why the server refused a removal, as the dialog shows it; '' before any. */
+export type RemoveError = '' | 'wrong-password' | 'rate-limited' | 'no-password'
+
 export interface LinkStatus {
   state:
     | 'unconfigured'
@@ -60,6 +63,9 @@ export interface LinkStatus {
    * would blame the network for their own switch.
    */
   paused?: boolean
+  /** Signed out without the server hearing it: this machine still has to be
+   *  removed from the account on another computer. */
+  logoutPending?: { deviceName: string; at: string } | null
 }
 
 /**

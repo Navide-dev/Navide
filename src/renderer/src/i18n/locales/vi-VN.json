@@ -7929,7 +7929,8 @@
         "err-generic": "Thao tác chưa thành công.",
         "save-failed": "Navide Cloud đã tin cậy điện thoại này nhưng máy này chưa lưu được. Hãy lưu lại, hoặc từ chối để thu hồi lần tin cậy này.",
         "retry-save": "Lưu lại"
-      }
+      },
+      "token-own-device": "Đừng dán token của máy tính khác."
     },
     "cliAgents": {
       "title": "CLI agent",
@@ -11062,7 +11063,14 @@
       "step-update": "Cập nhật các máy tính và điện thoại khác",
       "step-new-code": "Tạo mã khôi phục mới",
       "keep-open": "Hãy để Navide mở. Mất khoảng một phút.",
-      "removing": "Đang gỡ…"
+      "removing": "Đang gỡ…",
+      "password": "Mật khẩu tài khoản",
+      "password-placeholder": "Nhập mật khẩu để xác nhận",
+      "err-password": "Mật khẩu không đúng",
+      "err-rate-limited": "Thử quá nhiều lần. Vui lòng thử lại sau.",
+      "no-password": "Tài khoản này chưa có mật khẩu. Hãy đặt mật khẩu trước khi gỡ máy tính.",
+      "no-password-effect": "Sau khi đặt, mọi máy tính và điện thoại đều phải đăng nhập lại.",
+      "set-password": "Đặt mật khẩu"
     },
     "widgets": {
       "title": "Tiện ích Agent",
@@ -11071,6 +11079,21 @@
       "count": "Hiện có {count} tiện ích",
       "off-note": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. Các tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng.",
       "off-note-count": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. {count} tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng."
+    },
+    "stale": {
+      "tag": "Lâu không kết nối",
+      "last-seen": "Lần cuối {ago}",
+      "note": "Máy tính lâu không kết nối vẫn chiếm chỗ trong giới hạn. Nếu không dùng nữa, hãy gỡ nó."
+    },
+    "logout-pending": {
+      "title": "Máy tính này vẫn còn trong tài khoản",
+      "body": "Trên một máy tính khác, mở trang Máy tính trong cửa sổ tài khoản và gỡ “{device}”.",
+      "notify": "Trên một máy tính khác, mở cửa sổ tài khoản và gỡ “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Nhập mã khôi phục để kết nối lại tiện ích điện thoại",
+      "body": "Bạn vừa đăng nhập lại máy tính này. Nhập mã khôi phục đã lưu để tiếp tục cập nhật tiện ích điện thoại.",
+      "action": "Nhập mã khôi phục"
     }
   },
   "channels": {

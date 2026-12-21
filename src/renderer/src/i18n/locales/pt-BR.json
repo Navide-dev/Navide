@@ -7929,7 +7929,8 @@
         "err-generic": "Não deu certo.",
         "save-failed": "O Navide Cloud confia neste celular, mas não foi possível salvá-lo neste computador. Salve de novo ou recuse para desfazer a aprovação.",
         "retry-save": "Salvar de novo"
-      }
+      },
+      "token-own-device": "Não cole o token de outro computador."
     },
     "cliAgents": {
       "title": "Agents de CLI",
@@ -11062,7 +11063,14 @@
       "step-update": "Atualizar seus outros computadores e celulares",
       "step-new-code": "Criar um novo código de recuperação",
       "keep-open": "Mantenha o Navide aberto. Leva cerca de um minuto.",
-      "removing": "Removendo…"
+      "removing": "Removendo…",
+      "password": "Senha da conta",
+      "password-placeholder": "Digite sua senha para confirmar",
+      "err-password": "Senha incorreta",
+      "err-rate-limited": "Muitas tentativas. Tente novamente mais tarde.",
+      "no-password": "Esta conta ainda não tem senha. Defina uma antes de remover computadores.",
+      "no-password-effect": "Depois disso, todos os computadores e celulares precisarão entrar de novo.",
+      "set-password": "Definir senha"
     },
     "widgets": {
       "title": "Widgets de agent",
@@ -11071,6 +11079,21 @@
       "count": "Você tem {count} widget | Você tem {count} widgets",
       "off-note": "Desativado: os agents não podem adicionar nem atualizar widgets. Os que já estão no celular continuam e mostram o último conteúdo.",
       "off-note-count": "Desativado: os agents não podem adicionar nem atualizar widgets. O widget que já está no celular continua e mostra o último conteúdo. | Desativado: os agents não podem adicionar nem atualizar widgets. Os {count} widgets que já estão no celular continuam e mostram o último conteúdo."
+    },
+    "stale": {
+      "tag": "Sem conexão há muito tempo",
+      "last-seen": "Visto {ago}",
+      "note": "Computadores sem conexão há muito tempo continuam ocupando uma vaga. Se não usa mais algum, remova-o."
+    },
+    "logout-pending": {
+      "title": "Este computador ainda está na conta",
+      "body": "Em outro computador, abra a página Computadores da janela da conta e remova “{device}”.",
+      "notify": "Em outro computador, abra a janela da conta e remova “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Digite o código de recuperação para reconectar os widgets",
+      "body": "Você entrou de novo neste computador. Digite o código de recuperação salvo para continuar atualizando os widgets do celular.",
+      "action": "Digitar código"
     }
   },
   "channels": {

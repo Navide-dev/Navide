@@ -7929,7 +7929,8 @@
         "err-generic": "這個動作沒有完成。",
         "save-failed": "Navide Cloud 已經信任這台手機，但這台電腦沒能存下來。可以再存一次，或按「拒絕」撤回這次信任。",
         "retry-save": "再存一次"
-      }
+      },
+      "token-own-device": "不要貼上別台電腦的權杖。"
     },
     "cliAgents": {
       "title": "CLI Agents",
@@ -11062,7 +11063,14 @@
       "step-update": "更新其他電腦和手機",
       "step-new-code": "產生新的復原碼",
       "keep-open": "請讓 Navide 保持開啟，約需一分鐘。",
-      "removing": "移除中…"
+      "removing": "移除中…",
+      "password": "帳號密碼",
+      "password-placeholder": "輸入密碼以確認",
+      "err-password": "密碼不正確",
+      "err-rate-limited": "嘗試次數過多，請稍後再試",
+      "no-password": "這個帳號還沒有設定密碼，請先設定密碼再移除電腦。",
+      "no-password-effect": "設定完成後，所有電腦和手機都需要重新登入。",
+      "set-password": "設定密碼"
     },
     "widgets": {
       "title": "Agent 小工具",
@@ -11071,6 +11079,21 @@
       "count": "目前有 {count} 個小工具",
       "off-note": "已關閉：agent 不能新增或更新小工具。手機上已放的會保留，顯示最後一次的內容。",
       "off-note-count": "已關閉：agent 不能新增或更新小工具。手機上已放的 {count} 個會保留，顯示最後一次的內容。"
+    },
+    "stale": {
+      "tag": "很久沒連線",
+      "last-seen": "上次 {ago}",
+      "note": "很久沒連線的電腦也會佔用名額。確定不用了，就把它移除。"
+    },
+    "logout-pending": {
+      "title": "這台電腦還沒從帳號移除",
+      "body": "請到另一台電腦的帳號視窗「電腦」頁，把「{device}」移除。",
+      "notify": "請到另一台電腦的帳號視窗，把「{device}」移除。"
+    },
+    "recovery-hint": {
+      "title": "輸入復原碼，接回手機小工具",
+      "body": "你重新登入了這台電腦，輸入保存的復原碼後，就能繼續更新手機小工具。",
+      "action": "輸入復原碼"
     }
   },
   "channels": {

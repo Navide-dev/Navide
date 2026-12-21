@@ -7929,7 +7929,8 @@
         "err-generic": "That did not go through.",
         "save-failed": "Navide Cloud trusts this phone, but it could not be saved on this machine. Try saving again, or decline to take the approval back.",
         "retry-save": "Save Again"
-      }
+      },
+      "token-own-device": "Don't paste a token from another computer."
     },
     "cliAgents": {
       "title": "CLI Agents",
@@ -11062,7 +11063,14 @@
       "step-update": "Update your other computers and phones",
       "step-new-code": "Create a new recovery code",
       "keep-open": "Keep Navide open. This takes about a minute.",
-      "removing": "Removing…"
+      "removing": "Removing…",
+      "password": "Account password",
+      "password-placeholder": "Enter your password to confirm",
+      "err-password": "Incorrect password",
+      "err-rate-limited": "Too many attempts. Try again later.",
+      "no-password": "This account doesn't have a password yet. Set one before removing a computer.",
+      "no-password-effect": "Once it's set, every computer and phone will need to sign in again.",
+      "set-password": "Set password"
     },
     "widgets": {
       "title": "Agent widgets",
@@ -11071,6 +11079,21 @@
       "count": "You have {count} widget | You have {count} widgets",
       "off-note": "Off: agents can't add or update widgets. Widgets already on your phone stay and show their last content.",
       "off-note-count": "Off: agents can't add or update widgets. The widget already on your phone stays and shows its last content. | Off: agents can't add or update widgets. The {count} already on your phone stay and show their last content."
+    },
+    "stale": {
+      "tag": "Inactive for a long time",
+      "last-seen": "Last seen {ago}",
+      "note": "Computers that have been inactive for a long time still count toward your limit. If you no longer use one, remove it."
+    },
+    "logout-pending": {
+      "title": "This computer is still on your account",
+      "body": "On another computer, open the account window's Computers page and remove “{device}”.",
+      "notify": "On another computer, open the account window and remove “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Enter your recovery code to reconnect phone widgets",
+      "body": "You signed in to this computer again. Enter your saved recovery code to keep updating your phone widgets.",
+      "action": "Enter recovery code"
     }
   },
   "channels": {

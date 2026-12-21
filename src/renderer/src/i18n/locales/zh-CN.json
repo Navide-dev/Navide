@@ -7929,7 +7929,8 @@
         "err-generic": "操作没有完成。",
         "save-failed": "Navide Cloud 已信任这台手机，但这台电脑没能保存。可以再保存一次，或点“拒绝”撤回这次信任。",
         "retry-save": "再保存一次"
-      }
+      },
+      "token-own-device": "不要粘贴其他电脑的令牌。"
     },
     "cliAgents": {
       "title": "CLI Agents",
@@ -11062,7 +11063,14 @@
       "step-update": "更新其他电脑和手机",
       "step-new-code": "生成新的恢复码",
       "keep-open": "请让 Navide 保持打开，约需一分钟。",
-      "removing": "移除中…"
+      "removing": "移除中…",
+      "password": "账号密码",
+      "password-placeholder": "输入密码以确认",
+      "err-password": "密码不正确",
+      "err-rate-limited": "尝试次数过多，请稍后再试",
+      "no-password": "这个账号还没有设置密码，请先设置密码再移除电脑。",
+      "no-password-effect": "设置完成后，所有电脑和手机都需要重新登录。",
+      "set-password": "设置密码"
     },
     "widgets": {
       "title": "Agent 小组件",
@@ -11071,6 +11079,21 @@
       "count": "目前有 {count} 个小组件",
       "off-note": "已关闭：agent 不能新增或更新小组件。手机上已放的会保留，显示最后一次的内容。",
       "off-note-count": "已关闭：agent 不能新增或更新小组件。手机上已放的 {count} 个会保留，显示最后一次的内容。"
+    },
+    "stale": {
+      "tag": "很久没连线",
+      "last-seen": "上次 {ago}",
+      "note": "很久没连线的电脑也会占用名额。确定不用了，就把它移除。"
+    },
+    "logout-pending": {
+      "title": "这台电脑还没从账号移除",
+      "body": "请到另一台电脑的账号窗口「电脑」页，把「{device}」移除。",
+      "notify": "请到另一台电脑的账号窗口，把「{device}」移除。"
+    },
+    "recovery-hint": {
+      "title": "输入恢复码，接回手机小组件",
+      "body": "你重新登录了这台电脑，输入保存的恢复码后，就能继续更新手机小组件。",
+      "action": "输入恢复码"
     }
   },
   "channels": {

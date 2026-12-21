@@ -7929,7 +7929,8 @@
         "err-generic": "Das hat nicht geklappt.",
         "save-failed": "Navide Cloud vertraut diesem Smartphone, aber es konnte auf diesem Rechner nicht gespeichert werden. Speichern Sie erneut oder lehnen Sie ab, um die Freigabe zurückzunehmen.",
         "retry-save": "Erneut speichern"
-      }
+      },
+      "token-own-device": "Füge kein Token von einem anderen Computer ein."
     },
     "cliAgents": {
       "title": "CLI-Agents",
@@ -11062,7 +11063,14 @@
       "step-update": "Andere Computer und Smartphones aktualisieren",
       "step-new-code": "Neuen Wiederherstellungscode erstellen",
       "keep-open": "Lass Navide geöffnet. Das dauert etwa eine Minute.",
-      "removing": "Wird entfernt…"
+      "removing": "Wird entfernt…",
+      "password": "Kontopasswort",
+      "password-placeholder": "Passwort zur Bestätigung eingeben",
+      "err-password": "Falsches Passwort",
+      "err-rate-limited": "Zu viele Versuche. Versuche es später erneut.",
+      "no-password": "Für dieses Konto ist noch kein Passwort festgelegt. Lege zuerst eines fest, um Computer zu entfernen.",
+      "no-password-effect": "Danach müssen sich alle Computer und Smartphones neu anmelden.",
+      "set-password": "Passwort festlegen"
     },
     "widgets": {
       "title": "Agent-Widgets",
@@ -11071,6 +11079,21 @@
       "count": "Du hast {count} Widget | Du hast {count} Widgets",
       "off-note": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt.",
       "off-note-count": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Das Widget auf deinem Smartphone bleibt und zeigt seinen letzten Inhalt. | Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Die {count} Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt."
+    },
+    "stale": {
+      "tag": "Lange nicht verbunden",
+      "last-seen": "Zuletzt {ago}",
+      "note": "Lange nicht verbundene Computer zählen weiter zu deinem Kontingent. Wenn du einen nicht mehr nutzt, entferne ihn."
+    },
+    "logout-pending": {
+      "title": "Dieser Computer ist noch mit dem Konto verbunden",
+      "body": "Öffne auf einem anderen Computer im Kontofenster die Seite „Computer“ und entferne „{device}“.",
+      "notify": "Öffne auf einem anderen Computer das Kontofenster und entferne „{device}“."
+    },
+    "recovery-hint": {
+      "title": "Wiederherstellungscode eingeben, um Smartphone-Widgets wieder zu verbinden",
+      "body": "Du hast dich auf diesem Computer neu angemeldet. Gib deinen gespeicherten Wiederherstellungscode ein, um deine Smartphone-Widgets weiter zu aktualisieren.",
+      "action": "Code eingeben"
     }
   },
   "channels": {

@@ -7929,7 +7929,8 @@
         "err-generic": "No se pudo completar.",
         "save-failed": "Navide Cloud confía en este teléfono, pero no se pudo guardar en este equipo. Vuelve a guardarlo o recházalo para retirar la aprobación.",
         "retry-save": "Guardar de nuevo"
-      }
+      },
+      "token-own-device": "No pegues el token de otro equipo."
     },
     "cliAgents": {
       "title": "Agents de CLI",
@@ -11062,7 +11063,14 @@
       "step-update": "Actualizar tus otros equipos y teléfonos",
       "step-new-code": "Crear un nuevo código de recuperación",
       "keep-open": "Mantén Navide abierto. Tarda alrededor de un minuto.",
-      "removing": "Quitando…"
+      "removing": "Quitando…",
+      "password": "Contraseña de la cuenta",
+      "password-placeholder": "Escribe tu contraseña para confirmar",
+      "err-password": "Contraseña incorrecta",
+      "err-rate-limited": "Demasiados intentos. Inténtalo más tarde.",
+      "no-password": "Esta cuenta aún no tiene contraseña. Establece una antes de quitar equipos.",
+      "no-password-effect": "Después, todos los equipos y teléfonos tendrán que volver a iniciar sesión.",
+      "set-password": "Establecer contraseña"
     },
     "widgets": {
       "title": "Widgets de agent",
@@ -11071,6 +11079,21 @@
       "count": "Tienes {count} widget | Tienes {count} widgets",
       "off-note": "Desactivado: los agents no pueden añadir ni actualizar widgets. Los que ya están en tu teléfono se mantienen y muestran su último contenido.",
       "off-note-count": "Desactivado: los agents no pueden añadir ni actualizar widgets. El widget que ya está en tu teléfono se mantiene y muestra su último contenido. | Desactivado: los agents no pueden añadir ni actualizar widgets. Los {count} widgets que ya están en tu teléfono se mantienen y muestran su último contenido."
+    },
+    "stale": {
+      "tag": "Sin conexión hace tiempo",
+      "last-seen": "Última vez {ago}",
+      "note": "Los equipos sin conexión desde hace tiempo siguen ocupando una plaza. Si ya no usas alguno, quítalo."
+    },
+    "logout-pending": {
+      "title": "Este equipo sigue en la cuenta",
+      "body": "En otro equipo, abre la página Equipos de la ventana de cuenta y quita «{device}».",
+      "notify": "En otro equipo, abre la ventana de cuenta y quita «{device}»."
+    },
+    "recovery-hint": {
+      "title": "Introduce el código de recuperación para volver a conectar los widgets",
+      "body": "Has vuelto a iniciar sesión en este equipo. Introduce el código de recuperación que guardaste para seguir actualizando los widgets del teléfono.",
+      "action": "Introducir código"
     }
   },
   "channels": {
