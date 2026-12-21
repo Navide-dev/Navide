@@ -160,11 +160,22 @@ final class ServerTransport: Transport {
                 return self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .offline, reason: nil))
             }
             let sentAt = nowMillis()
-            let sig = keys.sign(dispatchMessage(DispatchFields(
-                msgKey: request.msgKey, phoneId: c.phoneId, deviceId: request.deviceId, workspace: request.workspace,
-                paneName: request.paneName, mode: request.mode, sentAt: sentAt, text: request.text
-            )))
-            ws.send(.string(dispatchFrame(request, sentAt: sentAt, sig: sig))) { _ in }
+            let frame: String
+            if let encKey = request.encKey {
+                // A pinned computer: sealed, or not sent at all (never in the clear).
+                do {
+                    frame = try sealedDispatchFrame(request, phoneId: c.phoneId, sentAt: sentAt, desktopEncKey: encKey) { keys.sign($0) }
+                } catch {
+                    return self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .failed, reason: (error as? E2EFailure)?.rawValue))
+                }
+            } else {
+                let sig = keys.sign(dispatchMessage(DispatchFields(
+                    msgKey: request.msgKey, phoneId: c.phoneId, deviceId: request.deviceId, workspace: request.workspace,
+                    paneName: request.paneName, mode: request.mode, sentAt: sentAt, text: request.text
+                )))
+                frame = dispatchFrame(request, sentAt: sentAt, sig: sig)
+            }
+            ws.send(.string(frame)) { _ in }
             self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .pending, reason: nil))
         }
     }
@@ -175,11 +186,21 @@ final class ServerTransport: Transport {
                 return self.emitter.emit(.answer(promptId: request.promptId, state: .offline, reason: nil))
             }
             let sentAt = nowMillis()
-            let sig = keys.sign(answerMessage(AnswerFields(
-                promptId: request.promptId, phoneId: c.phoneId, deviceId: request.deviceId, sentAt: sentAt,
-                answer: request.answer, digest: request.digest
-            )))
-            ws.send(.string(answerFrame(request, sentAt: sentAt, sig: sig))) { _ in }
+            let frame: String
+            if let encKey = request.encKey {
+                do {
+                    frame = try sealedAnswerFrame(request, phoneId: c.phoneId, sentAt: sentAt, desktopEncKey: encKey) { keys.sign($0) }
+                } catch {
+                    return self.emitter.emit(.answer(promptId: request.promptId, state: .failed, reason: (error as? E2EFailure)?.rawValue))
+                }
+            } else {
+                let sig = keys.sign(answerMessage(AnswerFields(
+                    promptId: request.promptId, phoneId: c.phoneId, deviceId: request.deviceId, sentAt: sentAt,
+                    answer: request.answer, digest: request.digest
+                )))
+                frame = answerFrame(request, sentAt: sentAt, sig: sig)
+            }
+            ws.send(.string(frame)) { _ in }
             self.emitter.emit(.answer(promptId: request.promptId, state: .pending, reason: nil))
         }
     }

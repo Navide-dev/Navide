@@ -4486,6 +4486,219 @@
         }
       }
     },
+    "e2e_desktopOld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide auf diesem Computer muss aktualisiert werden. Bis dahin werden Inhalte zwischen Ihnen und diesem Computer nicht verschlüsselt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide on this computer needs an update. Until then, what you exchange with it isn’t encrypted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide en este ordenador necesita una actualización. Hasta entonces, lo que intercambies con él no estará cifrado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide doit être mis à jour sur cet ordinateur. D’ici là, les échanges avec cet ordinateur ne sont pas chiffrés."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコンピューターの Navide は更新が必要です。更新するまで、このコンピューターとのやり取りは暗号化されません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 컴퓨터의 Navide를 업데이트해야 해요. 업데이트하기 전까지 이 컴퓨터와 주고받는 내용은 암호화되지 않아요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Navide neste computador precisa ser atualizado. Até lá, o que você troca com ele não é criptografado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide на этом компьютере нужно обновить. До обновления обмен с этим компьютером не шифруется."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navide trên máy tính này cần được cập nhật. Trước khi cập nhật, nội dung trao đổi với máy tính này sẽ không được mã hóa."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑的 Navide 需要更新。更新前，和这台电脑之间的内容不会加密。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這台電腦的 Navide 需要更新。更新前，和這台電腦之間的內容不會加密。"
+          }
+        }
+      }
+    },
+    "e2e_unencrypted": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht verschlüsselt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not encrypted"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin cifrar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non chiffré"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化なし"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "암호화 안 됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem criptografia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без шифрования"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa mã hóa"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未加密"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未加密"
+          }
+        }
+      }
+    },
+    "e2e_unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Inhalt lässt sich auf diesem Smartphone nicht öffnen. Sehen Sie ihn auf Ihrem Computer an."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This can’t be opened on this phone. View it on your computer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este contenido no se puede abrir en este teléfono. Consúltalo en tu ordenador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce contenu ne peut pas être ouvert sur ce téléphone. Consultez-le sur votre ordinateur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この内容はこのスマートフォンでは開けません。コンピューターで確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 내용은 이 휴대폰에서 열 수 없어요. 컴퓨터에서 확인해 주세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este conteúdo não pode ser aberto neste celular. Veja no seu computador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это содержимое нельзя открыть на этом телефоне. Посмотрите его на компьютере."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể mở nội dung này trên điện thoại này. Hãy xem trên máy tính."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这条内容无法在这台手机上打开，请在电脑上查看。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這則內容無法在這支手機上開啟，請在電腦上查看。"
+          }
+        }
+      }
+    },
     "hide_full_command": {
       "extractionState": "manual",
       "localizations": {

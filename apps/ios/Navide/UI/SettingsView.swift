@@ -96,7 +96,12 @@ struct SettingsView: View {
                 ForEach(model.pairings, id: \.phoneId) { c in
                     ForEach(c.desktops, id: \.deviceId) { d in
                         HStack {
-                            Text(d.deviceName).font(.body.weight(.semibold))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.deviceName).font(.body.weight(.semibold))
+                                if model.e2eOld.contains(d.deviceId) {
+                                    Text(L("e2e_desktopOld")).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
                             if model.pairings.count > 1 {
                                 Spacer()
                                 Button(L("settings_unpairOne")) { unpairing = c }

@@ -107,6 +107,10 @@ final class AppModel {
     @ObservationIgnored private var restoredSending = Set<String>()
     /// Which messages each status question asked about.
     @ObservationIgnored private var statusQueries: [String: [String]] = [:]
+    /// Messages and answers already sent again after an e2e_stale_key (at most once each: the relay can forge it).
+    @ObservationIgnored private var staleResent = Set<String>()
+    /// The answers sent this session, by promptId, to send one again after an e2e_stale_key.
+    @ObservationIgnored private var answerRequests: [String: AnswerRequest] = [:]
     @ObservationIgnored private var unsubscribe: (() -> Void)?
     /// The agent widget sync over this connection, while paired.
     @ObservationIgnored private(set) var widgetLink: AgentWidgetLink?
@@ -206,6 +210,7 @@ final class AppModel {
             let fresh = diffRosters(previous[from], desktops)
             previous[from] = desktops
             rosters[from] = desktops
+            takeEncKeys(desktops, from: from)
             roster = mergedRoster()
             widgets.update(widgetSnapshot(roster: roster, paired: !pairings.isEmpty))
             if !fresh.isEmpty {
@@ -217,6 +222,7 @@ final class AppModel {
                 }
             }
         case .dispatch(let msgKey, let state, let reason):
+            if state == .rejected, reason == e2eStaleKeyReason, resendAfterStaleKey(msgKey: msgKey) { return }
             sent = sent.map { m in
                 guard m.msgKey == msgKey else { return m }
                 var m = m
@@ -226,16 +232,23 @@ final class AppModel {
             }
             saveConversation()
         case .promptOpened(let prompt):
+            // A pinned computer's prompt in the clear is refused (plaintext_downgrade).
+            if prompt.plain, !plainFrameAllowed(from: pairedDesktop(prompt.deviceId)) { return }
             prompts = prompts.filter { $0.promptId != prompt.promptId } + [prompt]
         case .promptCleared(let deviceId, let promptId):
             prompts = prompts.filter { !($0.promptId == promptId && $0.deviceId == deviceId) }
         case .answer(let promptId, let state, let reason):
+            if state == .rejected, reason == e2eStaleKeyReason, resendAfterStaleKey(promptId: promptId) { return }
             answers[promptId] = AnswerStatus(state: state, reason: reason)
         case .reply(let reply):
+            if reply.plain == true, !plainFrameAllowed(from: pairedDesktop(reply.deviceId)) { return }
             let isNew = !replies.contains { $0.replyId == reply.replyId }
             replies = addReply(replies, reply)
             saveConversation()
-            if isNew && ReplyReader.enabled { ReplyReader.shared.speak(reply.text) }
+            if isNew && reply.unreadable != true && ReplyReader.enabled { ReplyReader.shared.speak(reply.text) }
+        case .sealed(let kind, let text):
+            guard let f = parseFrame(text), let from else { return }
+            openSealed(kind, f, from: from)
         case .settingsView(let view):
             // Only the key pinned at pairing, never one sent later.
             let c = pairing(of: view.deviceId)
@@ -797,6 +810,92 @@ final class AppModel {
 
     func dismissLatest() { latest = nil }
 
+    // MARK: - End-to-end encryption
+
+    /// The paired computer with this id, as stored (its pinned keys included).
+    private func pairedDesktop(_ deviceId: String) -> PairedDesktop? {
+        pairing(of: deviceId)?.desktops.first { $0.deviceId == deviceId }
+    }
+
+    /// The computer's pinned encKey; nil while it is not pinned (then it is talked to in the clear).
+    private func pinnedEncKey(_ deviceId: String) -> String? {
+        pairedDesktop(deviceId).flatMap { $0.isE2EPinned ? $0.desktopEncKey : nil }
+    }
+
+    /// Computers reached in the clear: online, new enough, and with no verified E2E key.
+    var e2eOld: Set<String> {
+        Set(roster.filter { !$0.needsUpdate && !$0.offline && !(pairedDesktop($0.deviceId)?.isE2EPinned ?? false) }.map(\.deviceId))
+    }
+
+    /// Takes each computer's encKey from this connection's roster when signed with the key pinned at
+    /// pairing and newer than the one held (spec 1.4); a missing or bad one leaves what is held.
+    private func takeEncKeys(_ desktops: [DesktopRoster], from phoneId: String) {
+        guard let i = pairings.firstIndex(where: { $0.phoneId == phoneId }) else { return }
+        let c = pairings[i]
+        var changed = false
+        let updated = c.desktops.map { d -> PairedDesktop in
+            guard let entry = desktops.first(where: { $0.deviceId == d.deviceId }), let next = d.taking(entry.e2e) else { return d }
+            changed = true
+            return next
+        }
+        guard changed else { return }
+        pairings[i] = Credential(phoneId: c.phoneId, token: c.token, desktops: updated, sameAccount: c.sameAccount)
+        store.savePairings(pairings)
+    }
+
+    /// Opens a sealed prompt or reply from this connection's own computer. One that cannot be
+    /// opened here is still listed, as a notice to look on the computer (no way to answer it).
+    private func openSealed(_ kind: E2EKind, _ f: JSONObject, from phoneId: String) {
+        guard let deviceId = str(f["deviceId"]), let c = pairing(of: deviceId), c.phoneId == phoneId,
+              let desktop = c.desktops.first(where: { $0.deviceId == deviceId }) else { return }
+        let keys = (try? store.loadOrCreateE2EKey()).map { [$0] } ?? []
+        switch kind {
+        case .prompt:
+            switch openPromptFrame(f, phoneId: c.phoneId, desktop: desktop, keys: keys) {
+            case .success(let prompt):
+                handle(.promptOpened(prompt), from: phoneId)
+            case .failure:
+                guard let promptId = str(f["promptId"]), !promptId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty else { return }
+                handle(.promptOpened(Prompt(deviceId: deviceId, workspace: str(f["workspace"]) ?? "", paneName: paneName, promptId: promptId,
+                                            kind: str(f["kind"]) == "question" ? .question : .permission, title: "", body: "", options: [],
+                                            allowText: false, multiSelect: false, allowKeys: false, unreadable: true)), from: phoneId)
+            }
+        case .reply:
+            switch openReplyFrame(f, phoneId: c.phoneId, desktop: desktop, keys: keys) {
+            case .success(let reply):
+                handle(.reply(reply), from: phoneId)
+            case .failure:
+                guard let replyId = str(f["replyId"]), !replyId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty else { return }
+                handle(.reply(PaneReply(replyId: replyId, deviceId: deviceId, workspace: str(f["workspace"]) ?? "", paneName: paneName,
+                                        inReplyTo: str(f["inReplyTo"]) ?? "", text: "", at: millis(f["at"]) ?? nowMillis(), unreadable: true)), from: phoneId)
+            }
+        case .dispatch, .answer:
+            return
+        }
+    }
+
+    /// After e2e_stale_key the message goes once more under the same msgKey, sealed to the key now
+    /// pinned, with a new sentAt (spec 2.6). False when it was sent again already or cannot be.
+    private func resendAfterStaleKey(msgKey: String) -> Bool {
+        guard !staleResent.contains("m:" + msgKey), let m = sent.first(where: { $0.msgKey == msgKey }) else { return false }
+        let parts = m.paneKey.split(separator: "\u{0}", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, let encKey = pinnedEncKey(parts[0]), let keys = try? phoneKeys() else { return false }
+        staleResent.insert("m:" + msgKey)
+        link(for: parts[0]).dispatch(DispatchRequest(msgKey: msgKey, deviceId: parts[0], workspace: parts[1], paneName: parts[2],
+                                                     text: m.text, mode: m.mode, encKey: encKey), keys: keys)
+        return true
+    }
+
+    /// The same for an answer: once more under the same promptId.
+    private func resendAfterStaleKey(promptId: String) -> Bool {
+        guard !staleResent.contains("a:" + promptId), var r = answerRequests[promptId], let encKey = pinnedEncKey(r.deviceId),
+              let keys = try? phoneKeys() else { return false }
+        staleResent.insert("a:" + promptId)
+        r.encKey = encKey
+        link(for: r.deviceId).answer(r, keys: keys)
+        return true
+    }
+
     func send(deviceId: String, pane: PaneSummary, text: String, mode: DispatchMode) {
         let msgKey = newNonce()
         sent = Array(([SentMessage(msgKey: msgKey, paneKey: paneKey(deviceId, pane), text: text, mode: mode, state: .pending, at: nowMillis())] + sent).prefix(maxSent))
@@ -810,7 +909,8 @@ final class AppModel {
             return
         }
         link(for: deviceId).dispatch(
-            DispatchRequest(msgKey: msgKey, deviceId: deviceId, workspace: pane.workspace, paneName: pane.name, text: text, mode: mode),
+            DispatchRequest(msgKey: msgKey, deviceId: deviceId, workspace: pane.workspace, paneName: pane.name, text: text, mode: mode,
+                            encKey: pinnedEncKey(deviceId)),
             keys: keys
         )
     }
@@ -824,7 +924,11 @@ final class AppModel {
             answers[prompt.promptId] = AnswerStatus(state: .failed, reason: keyUnavailableReason)
             return
         }
-        link(for: prompt.deviceId).answer(AnswerRequest(deviceId: prompt.deviceId, promptId: prompt.promptId, answer: choice, digest: prompt.digest), keys: keys)
+        guard !prompt.unreadable else { return }
+        let request = AnswerRequest(deviceId: prompt.deviceId, promptId: prompt.promptId, answer: choice, digest: prompt.digest,
+                                    workspace: prompt.workspace, paneName: prompt.paneName, encKey: pinnedEncKey(prompt.deviceId))
+        answerRequests[prompt.promptId] = request
+        link(for: prompt.deviceId).answer(request, keys: keys)
     }
 }
 

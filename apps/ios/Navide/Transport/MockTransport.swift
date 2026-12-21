@@ -3,6 +3,14 @@ import Foundation
 /// The offer behind "Use the demo computer".
 /// The demo computer's signing seed. Not a secret: it only signs the demo's own settings.
 private let demoSeed = sha256(utf8("navide demo computer"))
+/// The demo computer's published E2E key, so the demo looks like a computer that supports it.
+/// Its private half is never used: the demo reads the requests themselves.
+func demoEncKey(_ deviceId: String) -> DesktopEncKey {
+    let key = (try? PhoneE2EKey(raw: sha256(utf8("navide demo computer e2e")), createdAt: 1_766_300_000_000))?.encKey ?? ""
+    let at: Int64 = 1_766_300_000_000
+    return DesktopEncKey(encKey: key, encKeyAt: at,
+                         sig: toBase64Url(Ed25519.sign(seed: demoSeed, message: desktopEncKeyMessage(deviceId: deviceId, encKey: key, encKeyAt: at))))
+}
 let mockOffer = PairOffer(desktopId: "mock-desktop", desktopKey: toBase64Url(Ed25519.publicKey(seed: demoSeed)), desktopNonce: "mock-nonce", code: "mock")
 
 /// A settings view frame signed as the demo computer signs it.
@@ -200,7 +208,8 @@ final class MockTransport: Transport {
         #endif
         panes = panes.map(withPrompt)
         step += 1
-        emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: desktopProtocol)]))
+        emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: desktopProtocol,
+                                               e2e: demoEncKey(deviceId))]))
     }
 
     /// Keeps a pane waiting while its prompt is open, and opens one when the script parks it.
