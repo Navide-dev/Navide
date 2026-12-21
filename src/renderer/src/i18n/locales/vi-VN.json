@@ -7927,6 +7927,13 @@
         "never-seen": "Chưa kết nối",
         "remove": "Gỡ điện thoại này",
         "remove-hint": "Điện thoại bị gỡ sẽ không còn thấy máy này ngay lập tức. Bạn có thể ghép nối lại bất cứ lúc nào.",
+        "legacy-banner": "Điện thoại cần cập nhật ứng dụng Navide: {n}. Cho đến khi cập nhật, các lời nhắc và phản hồi gửi tới những điện thoại này sẽ không được mã hóa.",
+        "unencrypted": "Chưa mã hóa",
+        "unencrypted-hint": "Hãy cập nhật ứng dụng Navide trên điện thoại này",
+        "e2e-paused": "Điện thoại này đã được mã hóa nhưng máy chủ đang kết nối không hỗ trợ mã hóa, nên tạm dừng gửi đến điện thoại này",
+        "needs-repair": "Điện thoại này cần được ghép nối lại.",
+        "pairing-rebuilt": "Không đọc được dữ liệu ghép nối điện thoại nên đã tạo lại. Nếu điện thoại không nhận được nội dung, hãy ghép nối lại.",
+        "pairing-rebuilt-dismiss": "Đã hiểu",
         "not-configured": "Máy này chưa thiết lập máy chủ Navide Cloud nên chưa thể ghép nối điện thoại.",
         "unreachable": "Hiện không kết nối được Navide Cloud nên điện thoại chưa thể ghép nối hoặc kết nối. {reason}",
         "err-generic": "Thao tác chưa thành công.",
@@ -9234,6 +9241,8 @@
       "open-backups-failed": "Không mở được thư mục sao lưu.",
       "cancel": "Hủy",
       "still-usable": "Không có gì thay đổi. Bạn vẫn dùng được phiên bản này.",
+      "skip-project": "Chuyển phiên bản mà không sao lưu dự án này",
+      "skipped-cloud": "Dữ liệu của dự án này nằm trên đám mây và chưa được tải về máy này, nên lần này chưa được sao lưu: {projects}",
       "last-failure": "Việc đổi sang {version} chưa hoàn tất. Phiên bản và dữ liệu gốc không thay đổi.",
       "last-failure-aside": "Việc đổi sang {version} chưa hoàn tất. Một phần dữ liệu gốc vẫn đang để riêng; hãy dùng Nối lại dữ liệu gốc để lấy lại.",
       "last-failure-reattach": "Việc nối lại dữ liệu gốc chưa hoàn tất. Dữ liệu vẫn đang để riêng; hãy thử lại.",
@@ -9367,6 +9376,7 @@
         "no-candidate": "Không có tài khoản nào để chuyển sang. Hãy đăng nhập tài khoản khác hoặc chờ đặt lại.",
         "auto_budget_exhausted": "Các lần tự động chuyển cách nhau ít nhất 10 phút. Hãy chuyển thủ công hoặc thử lại sau vài phút.",
         "chained-exhaustion": "{target} cũng đã hết. Không thử thêm tài khoản nào khác.",
+        "current-usable": "Tài khoản đang dùng vẫn còn hạn mức nên không chuyển.",
         "pane-unowned": "Một pane trong lần chuyển này không thuộc cửa sổ nào đang mở.",
         "pane-no-session": "Một pane không có session để tiếp tục, nên không chuyển gì cả.",
         "pane-not-resumable": "Một pane không tiếp tục được, nên không chuyển gì cả.",
@@ -9459,6 +9469,10 @@
       "switch-refused": "Chuyển tài khoản bị từ chối ({code}): {message}",
       "pane-not-switched": "Ô \"{pane}\" chưa được đổi tài khoản: thông tin đăng nhập của nó lấy từ biến môi trường. Hãy xử lý thủ công.",
       "stuck": "Việc tự động tiếp tục cho {agent} đã dừng ({reason}) và đã chờ {minutes} phút. Hãy đổi tài khoản.",
+      "stuck-awaiting": "Việc tự động tiếp tục cho {agent} đang tạm dừng: pane \"{pane}\" đang chờ bạn trả lời đã {minutes} phút. Hãy trả lời trong pane đó hoặc đổi tài khoản.",
+      "held-unanswered": "Pane \"{pane}\" chưa được trả lời nên vẫn ở tài khoản cũ. Sau khi trả lời, hãy đổi tài khoản trong cửa sổ tài khoản.",
+      "held-no-account": "Không có tài khoản nào để chuyển sang, nên pane \"{pane}\" vẫn ở tài khoản cũ.",
+      "held-failed": "Đổi tài khoản không thành công, nên pane \"{pane}\" vẫn ở tài khoản cũ. Hãy đổi thủ công trong cửa sổ tài khoản.",
       "stuck-expired": "Lượt tiếp tục bị dừng của {agent} đã hết hạn ({reason}); lần tới khi hết hạn mức sẽ lại tự động tiếp tục.",
       "confirm-new-conversation-title": "Mở cuộc hội thoại mới?",
       "confirm-new-conversation-body": "{agent} không tiếp tục cuộc hội thoại trên tài khoản khác được. Chuyển sang {target} sẽ giữ nguyên pane này (trên tài khoản cũ, không tiếp tục) và mở một cuộc hội thoại mới trên {target}. Thông tin xác thực chỉ thay đổi nếu bạn xác nhận.",
@@ -14412,6 +14426,7 @@
     "thread": {
       "you": "Bạn",
       "system": "Hệ thống",
+      "plugin": "Plugin Navide {name}",
       "summary": "Tóm tắt",
       "empty": "Chưa có tin nhắn. Hãy nói gì đó hoặc {'@'} một thành viên.",
       "pass": "{name} không có gì thêm",
@@ -14742,5 +14757,9 @@
       "appUpdate": "Đang tải bản cập nhật",
       "appUpdateVersion": "Đang tải v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Nhấp đúp để đặt tên cho cửa sổ này",
+    "placeholder": "Tên cửa sổ"
   }
 }

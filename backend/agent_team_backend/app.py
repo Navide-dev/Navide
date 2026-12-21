@@ -469,6 +469,22 @@ _BROADCASTS: set["asyncio.Task[None]"] = set()
 _broadcast_cap_logged = False
 
 
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _without_lone_surrogates(value: Any) -> Any:
+    """``value`` with every surrogate code point in its strings replaced by
+    U+FFFD. A Python str holds a surrogate only unpaired, and UTF-8 cannot
+    encode one."""
+    if isinstance(value, str):
+        return _LONE_SURROGATE.sub("�", value)
+    if isinstance(value, dict):
+        return {_without_lone_surrogates(k): _without_lone_surrogates(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_lone_surrogates(v) for v in value]
+    return value
+
+
 async def _send_within_timeout(session: "Session", event: dict[str, Any]) -> None:
     try:
         await asyncio.wait_for(session.send_json(event), BROADCAST_SEND_TIMEOUT_S)
@@ -478,10 +494,15 @@ async def _send_within_timeout(session: "Session", event: dict[str, Any]) -> Non
             event.get("type", "?"), id(session), BROADCAST_SEND_TIMEOUT_S,
         )
     except Exception as err:  # noqa: BLE001
-        # send_json already marks dead + discards on send failure; this is
-        # a defensive net for anything unexpected it re-raised.
-        log.warning("broadcast send failed: %s", err)
-        _SESSIONS.discard(session)
+        # send_json already marks dead + discards on a disconnect; anything
+        # else it re-raised is about this event, not the window. Dropping the
+        # live session here cut it off from every later broadcast while its
+        # socket stayed open (no reconnect), so messages to its panes sat
+        # "queued" until a reload (2026-12-21). Only this event is lost.
+        log.warning("broadcast %s to session %#x failed: %s; that window misses it",
+                    event.get("type", "?"), id(session), err)
+        if session.dead:
+            _SESSIONS.discard(session)
 
 
 async def _deliver(sends: list[tuple["Session", dict[str, Any]]]) -> None:
@@ -624,8 +645,11 @@ async def unicast_any(event: dict[str, Any]) -> bool:
         except Exception as err:  # noqa: BLE001
             # Same defensive net as broadcast(): try the next session rather
             # than failing the request outright.
+            # About this event, not the window (see _send_within_timeout):
+            # a live session stays reachable.
             log.warning("unicast send failed: %s", err)
-            _SESSIONS.discard(session)
+            if session.dead:
+                _SESSIONS.discard(session)
             continue
         if session.dead:
             # send_json marks a vanished peer dead instead of raising.
@@ -720,8 +744,11 @@ async def unicast_host(event: dict[str, Any]) -> bool:
         try:
             await session.send_json(event)
         except Exception as err:  # noqa: BLE001
+            # About this event, not the window (see _send_within_timeout):
+            # a live session stays reachable.
             log.warning("host unicast send failed: %s", err)
-            _SESSIONS.discard(session)
+            if session.dead:
+                _SESSIONS.discard(session)
             continue
         return not session.dead
     return False
@@ -973,7 +1000,14 @@ class Session:
                 # failure sets dead=True; the rest must no-op as documented.
                 if self.dead:
                     return
-                await self.websocket.send_json(data)
+                try:
+                    await self.websocket.send_json(data)
+                except UnicodeEncodeError:
+                    # A lone surrogate (half a character from a string cut at a
+                    # byte boundary) cannot go out as UTF-8. It fails before
+                    # anything is written, so the socket is fine: send the
+                    # event with each one replaced.
+                    await self.websocket.send_json(_without_lone_surrogates(data))
             # Outside the lock deliberately: this probe logs, and a log write
             # blocks the event loop whenever the stderr pipe is full — holding
             # the lock across that would worsen the very contention it exists

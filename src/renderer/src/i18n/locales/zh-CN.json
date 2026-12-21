@@ -7927,6 +7927,13 @@
         "never-seen": "尚未连接",
         "remove": "移除这台手机",
         "remove-hint": "移除后，这台手机会立刻看不到这台电脑。之后随时可以重新配对。",
+        "legacy-banner": "有 {n} 台手机的 Navide App 需要更新。更新前，发到这些手机的提示和回复不会加密。",
+        "unencrypted": "未加密",
+        "unencrypted-hint": "请在这台手机上更新 Navide App",
+        "e2e-paused": "这台手机已加密，当前连接的服务器不支持加密，已暂停发送到这台手机",
+        "needs-repair": "这台手机需要重新配对。",
+        "pairing-rebuilt": "手机配对数据无法读取，已重新建立。如果手机收不到内容，请重新配对。",
+        "pairing-rebuilt-dismiss": "知道了",
         "not-configured": "这台电脑尚未设置 Navide Cloud 服务器，所以还不能配对手机。",
         "unreachable": "目前连不上 Navide Cloud，手机暂时无法配对或连接。{reason}",
         "err-generic": "操作没有完成。",
@@ -9234,6 +9241,8 @@
       "open-backups-failed": "无法打开备份文件夹。",
       "cancel": "取消",
       "still-usable": "当前版本没有变动，可以照常使用。",
+      "skip-project": "不备份这个项目，直接切换版本",
+      "skipped-cloud": "这个项目的数据在云端、没有下载到本机，这次没有备份：{projects}",
       "last-failure": "切换到 {version} 没有完成，原来的版本和数据都没有变动。",
       "last-failure-aside": "切换到 {version} 没有完成，部分原来的数据还放在另一个位置；可以点“接回原来的数据”接回。",
       "last-failure-reattach": "接回原来的数据没有完成，数据还放在另一个位置，请再试一次。",
@@ -9367,6 +9376,7 @@
         "no-candidate": "没有可切换的账号。可登录其他账号，或等待重置。",
         "auto_budget_exhausted": "自动切换两次至少间隔 10 分钟。可手动切换，或几分钟后再试。",
         "chained-exhaustion": "{target} 也已耗尽。未再尝试其他账号。",
+        "current-usable": "当前使用中的账号还有额度，没有切换账号。",
         "pane-unowned": "此次切换中有分格不属于任何打开中的窗口。",
         "pane-no-session": "有分格没有可接续的 session，未进行切换。",
         "pane-not-resumable": "有分格无法接续，未进行切换。",
@@ -9459,6 +9469,10 @@
       "switch-refused": "账号切换被拒（{code}）：{message}",
       "pane-not-switched": "分格「{pane}」没有切换账号：它的凭据来自环境变量，请手动处理。",
       "stuck": "{agent} 额度用完后的自动接续停住了（{reason}），已经 {minutes} 分钟没有处理，请切换账号。",
+      "stuck-awaiting": "{agent} 额度用完后的自动接续停住了：分格「{pane}」在等你回答，已经 {minutes} 分钟。请到那个分格回答，或切换账号。",
+      "held-unanswered": "分格「{pane}」一直没有回答，已停止等待，留在原账号。回答后请到账号窗口切换。",
+      "held-no-account": "没有可以换过去的账号，分格「{pane}」留在原账号。",
+      "held-failed": "换号失败，分格「{pane}」留在原账号，请到账号窗口手动切换。",
       "stuck-expired": "{agent} 停住的自动接续已到期结束（{reason}），下次额度用完会重新自动接续。",
       "confirm-new-conversation-title": "另开新对话？",
       "confirm-new-conversation-body": "{agent} 无法在另一个账号上接续对话。切换到 {target} 会保留此分格原状（留在旧账号、不接续），并以 {target} 另开一个新对话。你确认后才会更动凭据。",
@@ -14412,6 +14426,7 @@
     "thread": {
       "you": "你",
       "system": "系统",
+      "plugin": "Navide 插件 {name}",
       "summary": "摘要",
       "empty": "还没有消息。说点什么，或用 {'@'} 点名成员。",
       "pass": "{name} 选择不发言",
@@ -14742,5 +14757,9 @@
       "appUpdate": "正在下载更新",
       "appUpdateVersion": "正在下载 v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "双击可为此窗口命名",
+    "placeholder": "窗口名称"
   }
 }

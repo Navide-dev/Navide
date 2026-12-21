@@ -581,3 +581,12 @@ def test_an_audit_kept_before_decided_by_is_upgraded(tmp_path) -> None:
     audit.add(kind="k", target_id="t", label="", before=None, after=None, actor={}, instruction={},
               status="confirmed", request_id="r", decided_by="desktop")
     assert audit.recent(1)[0]["decided_by"] == "desktop"
+
+
+def test_shown_text_masks_credentials_before_cutting() -> None:
+    from agent_team_backend import mobile_gate_cards, mobile_mask
+
+    key = "sk-" + "ant-" + "a1B2" * 6  # made up here, not a credential
+    assert mobile_gate_cards._shown(f"use {key} now", 200) == f"use {mobile_mask.MASK} now"
+    # Cut after masking, and never inside the mask.
+    assert mobile_gate_cards._shown(f"use {key} now", 8) == "use …"

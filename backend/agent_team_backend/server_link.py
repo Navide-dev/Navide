@@ -51,6 +51,7 @@ import secrets
 import ssl
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -68,6 +69,9 @@ from . import (
     device_pairing,
     device_signing,
     device_trust,
+    mobile_e2e,
+    mobile_e2e_state,
+    mobile_mask,
     mobile_pairing,
     mobile_settings,
     org_peers,
@@ -302,32 +306,18 @@ MOBILE_OPTIONS_MAX = 10
 MOBILE_CARD_NOTES_MAX = 10  # a card's notes past this are not sent (the relay's cap)
 MOBILE_CARD_TONES = ("danger", "warn", "info")  # a warning of any other tone is not sent
 MOBILE_NAME_MAX = 512  # workspace and paneName: addresses, never cut
-MOBILE_MASK = "••••"
-#: The server relay's secret detector, ported one for one (server e728ae0;
-#: re.ASCII for JS's ASCII \b and \s). The relay refuses a prompt that any of
-#: them would change, so each is masked before publishing: the whole match,
-#: except the name:value pattern, whose value group alone is masked (the
-#: relay's value excludes "•", so "token: ••••" passes).
-_MOBILE_NAME_VALUE = re.compile(
-    r"\b([A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|private[_-]?key|access[_-]?key)"
-    r"[A-Za-z0-9_.-]*)(\s*[:=]\s*[\"']?)([^\s\"'&,;•]{4,})",
-    re.ASCII | re.IGNORECASE,
-)
-MOBILE_SECRET_PATTERNS = [
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.ASCII),
-    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}", re.ASCII),
-    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}", re.ASCII),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}", re.ASCII),
-    re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}", re.ASCII),
-    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}", re.ASCII),
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII),
-    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b", re.ASCII),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", re.ASCII),
-    re.compile(r"\bnv[ms]_[A-Za-z0-9_-]{20,}", re.ASCII),
-    re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}", re.ASCII | re.IGNORECASE),
-    _MOBILE_NAME_VALUE,
-    re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}", re.ASCII),
-]
+MOBILE_MASK = mobile_mask.MASK
+#: The relay's secret detector (mobile_mask, ported character for character
+#: and pinned by apps/docs/mobile/vectors/mobile-mask-v1.json).
+MOBILE_SECRET_PATTERNS = list(mobile_mask.PATTERNS)
+#: The fields of mobile.prompt.publish that stay in the clear (plan
+#: 0-2-59_56ea32, 2.5); everything else in a prompt is sealed.
+MOBILE_PROMPT_ROUTING = frozenset({"promptId", "workspace", "paneName", "kind"})
+#: A sealed phone frame that fails its signature check (a kid that is not
+#: ours included) is dropped without a result (plan 0-2-59_56ea32, 1.6, 5.3).
+#: Closed prompts remembered for checking a late sealed answer.
+MOBILE_CLOSED_PROMPTS_MAX = 512
+MOBILE_E2E_SILENT_DROP = frozenset({mobile_e2e.BAD_SIGNATURE, mobile_e2e.STALE_KEY})
 #: Prompts open on the server for this device at once.
 MOBILE_OPEN_PROMPTS_MAX = 50
 #: Phone dispatches remembered for mobile.dispatch.status, newest last.
@@ -807,6 +797,8 @@ class _MobilePrompt:
     refused: bool = False
     #: The language its labels were worded in (mobile_settings.prompt_language).
     lang: str = ""
+    #: When it was built, epoch ms: the sealed prompt's ``at`` (AAD line 7).
+    at: int = 0
 
     def matches(self, entry: agent_messaging.RegisteredPane, info: dict[str, Any]) -> bool:
         from .channels import relay
@@ -837,12 +829,7 @@ def _valid_keys(keys: list[str]) -> bool:
 
 
 def _mask_secrets(text: str) -> str:
-    for pattern in MOBILE_SECRET_PATTERNS:
-        if pattern is _MOBILE_NAME_VALUE:
-            text = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{MOBILE_MASK}", text)
-        else:
-            text = pattern.sub(MOBILE_MASK, text)
-    return text
+    return mobile_mask.mask_secrets(text)
 
 
 def _utf16_len(text: str) -> int:
@@ -850,17 +837,9 @@ def _utf16_len(text: str) -> int:
 
 
 def _cut(text: str, limit: int) -> str:
-    """``text`` within ``limit`` UTF-16 code units, ending in "…" when cut."""
-    if _utf16_len(text) <= limit:
-        return text
-    out, used = [], 0
-    for ch in text:
-        width = _utf16_len(ch)
-        if used + width > limit - 1:
-            break
-        out.append(ch)
-        used += width
-    return "".join(out) + "…"
+    """``text`` within ``limit`` UTF-16 code units, ending in "…" when cut;
+    never inside a mask (the text is masked before it is cut)."""
+    return mobile_mask.cut_utf16(text, limit)
 
 
 def _build_mobile_prompt(
@@ -937,6 +916,7 @@ def _build_mobile_prompt(
         request=request,
         free_option=free,
         lang=lang,
+        at=int(time.time() * 1000),
         payload={
             "promptId": prompt_id,
             "workspace": entry.workspace_label,
@@ -1271,6 +1251,20 @@ class ServerLink:
         # Prompt ids this connection has published; cleared on connect so a
         # new connection gets every open prompt again.
         self._mobile_prompts_sent: set[str] = set()
+        # Closed prompts' routing, promptId -> (workspace, paneName, closed at ms).
+        self._mobile_prompts_closed: OrderedDict[str, tuple[str, str, int]] = OrderedDict()
+        # Whether the server takes mobile.desktop.encKey.publish: None until
+        # it answered on this connection, False for a server without phones'
+        # end-to-end encryption (it then never sends mobile.phone.encKey, and
+        # prompts keep going out in the plaintext format).
+        self._mobile_e2e_server: bool | None = None
+        # The encKey the server last took from this computer: a key
+        # device_crypto rebuilt since is published again on the next pass.
+        self._published_enc_key: str | None = None
+        self._enc_key_publishing = False
+        # Whether this server's auth.hello reply carried mobileE2e: 1. An
+        # older server drops e2e fields, so without it nothing is sealed.
+        self._server_mobile_e2e = False
         #: The relay said ``promptCard: 1`` in this connection's auth.hello
         #: reply: it forwards a prompt's card and moreOptions. An older relay
         #: drops them, which would break every carded prompt's digest.
@@ -1388,6 +1382,8 @@ class ServerLink:
         if task is not None:
             task.cancel()
             await _quiet(task)
+        # A publish cancelled before its try block never clears this itself.
+        self._enc_key_publishing = False
 
     def _spawn(self, coro: Any) -> None:
         """Run a coroutine off the read loop.
@@ -1554,6 +1550,13 @@ class ServerLink:
                 self._sync_backoff_s = 0.0
                 self._sync_cap = SESSIONS_SYNC_MAX
                 self._mobile_prompts_sent.clear()
+                self._published_enc_key = None
+                if self._server_mobile_e2e:
+                    self._mobile_e2e_server = None
+                    self._enc_key_publishing = True  # before the task runs: one publish at a time
+                    self._spawn(self._publish_desktop_enc_key())
+                else:
+                    self._mobile_e2e_server = False
                 self._mobile_settings.on_connected()
                 await self._start_mobile_settings()
                 self._roster_dirty.set()
@@ -1708,6 +1711,9 @@ class ServerLink:
             return
         if msg_type == "mobile.phone.locale":
             self._on_mobile_phone_locale(message.get("payload"))
+            return
+        if msg_type == "mobile.phone.encKey":
+            self._spawn(self._on_mobile_phone_enc_key(message.get("payload")))
             return
         settings_frame = _MOBILE_SETTINGS_FRAMES.get(msg_type)
         if settings_frame is not None:
@@ -2319,6 +2325,9 @@ class ServerLink:
                 # only when a pairing completes; this copy only lets a peer
                 # notice that a pinned key changed, and show its fingerprint.
                 "signPublicKey": await asyncio.to_thread(device_signing.public_key),
+                # Phones' end-to-end encryption (plan 0-2-59_56ea32, 1.2): the
+                # one signal the relay and phones go by.
+                "mobileE2e": 1,
             },
         )
 
@@ -2364,6 +2373,8 @@ class ServerLink:
         )
         await self._adopt_member(config, member)
         self.display_name = str(payload.get("displayName") or "")
+        flag = payload.get("mobileE2e")
+        self._server_mobile_e2e = type(flag) is int and flag == 1  # True is not 1 here
         # Servers before per-device tokens send none of these, and nothing
         # below treats their absence as "rotate": an old server cannot.
         self._token_id = str(payload.get("tokenId") or "")
@@ -5115,7 +5126,10 @@ class ServerLink:
         return await self._carry("mobile.pair.reject", {"requestId": request_id, "reason": "declined"})
 
     async def list_mobile_devices(self) -> dict[str, Any]:
-        return await self._carry("mobile.devices.list", {})
+        reply = await self._carry("mobile.devices.list", {})
+        if reply.get("ok"):
+            await self._record_listed_phone_keys(reply)
+        return reply
 
     async def revoke_mobile_device(self, phone_id: str) -> dict[str, Any]:
         """Remove a phone. Kept in the local list until the server confirms, so
@@ -5130,6 +5144,8 @@ class ServerLink:
         await asyncio.to_thread(mobile_pairing.remove_trusted, phone_id)
         self._mobile_senders = None  # its senders went with it; read again
         self._mobile_settings.drop_phone(phone_id)
+        # Its sealed copy goes from the open prompts (1.6).
+        await self._republish_mobile_prompts()
         await self._announce_mobile_changed()
 
     async def _on_mobile_unpair(self, payload: Any) -> None:
@@ -5204,34 +5220,78 @@ class ServerLink:
             log.debug("navide-server refused mobile.dispatch.result for %s: %s",
                       msg_key, reply.get("error"))
 
+    def _open_phone_frame(
+        self, kind: str, data: dict[str, Any], phone: dict[str, Any] | None, header: mobile_e2e.Header
+    ) -> tuple[str, dict[str, Any] | None, str]:
+        """(reason, inner, replay digest) for a sealed phone frame: opened with
+        this computer's keys and checked against the pairing's phoneKey.
+        Blocking."""
+        public = mobile_e2e.strict_b64url((phone or {}).get("publicKey"), mobile_e2e.KEY_LEN)
+        if phone is None or public is None or header.device_id != self._device_id:
+            return mobile_e2e.BAD_SIGNATURE, None, ""
+        opened = mobile_e2e.open_sealed(header, data.get("e2e"), mobile_e2e_state.desktop_keys(), public, data.get("sig"))
+        return opened.reason, opened.inner, opened.signed_digest
+
     async def _receive_mobile_dispatch(self, data: dict[str, Any], msg_key: str) -> None:
         text = data.get("text")
         mode = data.get("mode")
         fields = [data.get(k) for k in ("phoneId", "deviceId", "workspace", "paneName")]
+        phone_id = fields[0] if isinstance(fields[0], str) else ""
+        try:
+            phone = await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id, True)
+        except mobile_pairing.TrustStoreUnreadable:
+            # Never taken as "no pin": nothing is accepted until it reads again.
+            log.warning("dropping phone dispatch %s: the trusted phone list is unreadable", msg_key)
+            return
+        downgrade = mobile_e2e.downgrade_reason("dispatch", data, mobile_e2e_state.is_pinned(phone))
+        if downgrade:
+            await self._mobile_dispatch_result(msg_key, "rejected", downgrade)
+            return
+        sealed = "e2e" in data
         if (
-            not isinstance(text, str)
+            (not sealed and not isinstance(text, str))
             or mode not in ("queue", "interrupt")
             or not all(isinstance(f, str) for f in fields)
-            or len(text.encode("utf-8")) > mobile_pairing.MAX_DISPATCH_TEXT
+            or (not sealed and len(text.encode("utf-8")) > mobile_pairing.MAX_DISPATCH_TEXT)
         ):
             await self._mobile_dispatch_result(msg_key, "rejected", "bad_request")
             return
         phone_id, device_id, workspace, pane_name = fields
         sent_at = data.get("sentAt")
-        verdict = await asyncio.to_thread(
-            mobile_pairing.check_signed,
-            phone_id,
-            device_id,
-            self._device_id,
-            sent_at,
-            data.get("sig"),
-            mobile_pairing.dispatch_message(
-                msg_key, phone_id, device_id, workspace, pane_name, mode, sent_at, text
-            ),
-            f"dispatch:{phone_id}:{msg_key}",
-        )
+        if sealed:
+            # Plan 0-2-59_56ea32, 2.4 and 2.6: open first; the msgKey is
+            # taken only once it opened, so a resend after a forged
+            # e2e_stale_key runs once.
+            header = mobile_e2e.Header(
+                "dispatch", device_id, phone_id, msg_key, workspace, pane_name,
+                sent_at if mobile_e2e.is_epoch_ms(sent_at) else 0, mode,
+            )
+            verdict, inner, _digest = await asyncio.to_thread(self._open_phone_frame, "dispatch", data, phone, header)
+            if verdict == mobile_e2e.OK:
+                text = inner.get("text")
+                if not isinstance(text, str) or len(text.encode("utf-8")) > mobile_pairing.MAX_DISPATCH_TEXT:
+                    verdict = mobile_e2e.OPEN_FAILED
+                else:
+                    verdict = await asyncio.to_thread(
+                        mobile_pairing.check_fresh, sent_at, f"dispatch:{phone_id}:{msg_key}"
+                    )
+        else:
+            verdict = await asyncio.to_thread(
+                mobile_pairing.check_signed,
+                phone_id,
+                device_id,
+                self._device_id,
+                sent_at,
+                data.get("sig"),
+                mobile_pairing.dispatch_message(
+                    msg_key, phone_id, device_id, workspace, pane_name, mode, sent_at, text
+                ),
+                f"dispatch:{phone_id}:{msg_key}",
+            )
         if verdict:
             log.warning("refusing phone dispatch %s: %s", msg_key, verdict)
+            if sealed and verdict in MOBILE_E2E_SILENT_DROP:
+                return
             await self._mobile_dispatch_result(msg_key, "rejected", verdict)
             return
         self._mobile_dispatches.pop((phone_id, msg_key), None)
@@ -5353,6 +5413,105 @@ class ServerLink:
 
     # ---- phone settings (mobile_settings) ---------------------------------
 
+    def _e2e_on(self) -> bool:
+        """Seal for phones only on a server that said mobileE2e: 1 in its
+        hello reply and did not then turn the key publication away."""
+        return self._server_mobile_e2e and self._mobile_e2e_server is not False
+
+    def _phone_e2e_key(self, phone: dict[str, Any]) -> bytes | None:
+        """The phone's pinned E2E key to seal for, or None for plaintext."""
+        return mobile_e2e_state.phone_enc_key(phone) if self._e2e_on() else None
+
+    def _e2e_withheld(self, phone: dict[str, Any]) -> bool:
+        """A phone once encrypted never gets plaintext again: on a server
+        that cannot carry sealed copies nothing goes to it (only unpairing
+        clears its pin)."""
+        return not self._e2e_on() and mobile_e2e_state.is_pinned(phone)
+
+    async def _republish_rebuilt_enc_key(self) -> None:
+        """device_crypto rebuilds an unreadable key file; the key phones seal
+        to then changed, so it is published again at once (with a later
+        encKeyAt). Sealing to a phone does not use this key: a pinned phone
+        keeps getting sealed copies only."""
+        if not self._server_mobile_e2e or self._mobile_e2e_server is False or self._enc_key_publishing:
+            return
+        self._enc_key_publishing = True  # before any await: one publish at a time
+        try:
+            try:
+                current = await asyncio.to_thread(mobile_e2e_state.current_enc_key)
+            except Exception:  # noqa: BLE001 - the next pass reads it again
+                return
+            if current != self._published_enc_key:
+                # Not yet taken on this connection, changed, or a publish that
+                # failed: tried again on every pass until the server takes it.
+                if self._published_enc_key is not None:
+                    log.warning("this computer's E2E key changed; publishing it again")
+                await self._publish_desktop_enc_key()
+        finally:
+            self._enc_key_publishing = False
+
+    async def _publish_desktop_enc_key(self) -> None:
+        """Publish this computer's E2E key on every connection (1.2); sending
+        it again changes nothing. A server that has no such verb is noted
+        once and left alone: it is a server without phones' encryption."""
+        # The caller set _enc_key_publishing (on connect, or the pass that found
+        # the key unpublished); it is cleared once this publish is done.
+        try:
+            try:
+                payload = await asyncio.to_thread(mobile_e2e_state.desktop_publication, self._device_id)
+            except Exception as err:  # noqa: BLE001 - the next pass tries again
+                log.warning("could not prepare this computer's E2E key for phones: %s", err)
+                return
+            reply = await self._carry("mobile.desktop.encKey.publish", payload)
+        finally:
+            self._enc_key_publishing = False
+        if reply.get("ok"):
+            self._mobile_e2e_server = True
+            self._published_enc_key = payload["encKey"]
+        elif self._conflict_code(reply) == "UNKNOWN_TYPE":
+            self._mobile_e2e_server = False
+            log.info("navide-server has no phones' end-to-end encryption; prompts stay in the plaintext format")
+        else:
+            log.debug("navide-server refused this computer's E2E key: %s", reply.get("error"))
+
+    async def _on_mobile_phone_enc_key(self, payload: Any) -> None:
+        """A phone registered (or changed) its E2E key. Checked against the
+        pairing's phoneKey and the 1.4 rules; once taken, every open prompt
+        is published again so the phone gets its own sealed copy."""
+        data = payload if isinstance(payload, dict) else {}
+        phone_id = data.get("phoneId")
+        if not isinstance(phone_id, str) or not phone_id or not self._server_mobile_e2e:
+            # Only a server that said mobileE2e: 1 has a phone's key taken and pinned.
+            return
+        verdict = await asyncio.to_thread(
+            mobile_e2e_state.record_phone_enc_key, self._device_id, phone_id, data
+        )
+        if verdict == mobile_e2e.OK:
+            await self._republish_mobile_prompts()
+            await self._announce_mobile_changed()
+
+    async def _record_listed_phone_keys(self, reply: dict[str, Any]) -> None:
+        """mobile.devices.list carries each phone's registration too (1.1)."""
+        if not self._server_mobile_e2e:
+            return
+        payload = reply.get("payload") if isinstance(reply.get("payload"), dict) else {}
+        phones = payload.get("devices") if isinstance(payload.get("devices"), list) else []
+        changed = False
+        for phone in phones:
+            if isinstance(phone, dict) and isinstance(phone.get("phoneId"), str) and "encKey" in phone:
+                verdict = await asyncio.to_thread(
+                    mobile_e2e_state.record_phone_enc_key, self._device_id, phone["phoneId"], phone
+                )
+                changed = changed or verdict == mobile_e2e.OK
+        if changed:
+            await self._republish_mobile_prompts()
+
+    async def _republish_mobile_prompts(self) -> None:
+        """Send every open prompt again, in its current format (1.6)."""
+        for prompt in list(self._mobile_prompts.values()):
+            if prompt.prompt_id in self._mobile_prompts_sent and not prompt.refused:
+                await self._publish_mobile_prompt(prompt, again=True)
+
     def _on_mobile_phone_locale(self, payload: Any) -> None:
         """The relay names a phone's language on its hello and on reconnect."""
         data = payload if isinstance(payload, dict) else {}
@@ -5451,32 +5610,51 @@ class ServerLink:
         pane = agent_messaging.current(pane_id)
         phone_id = entry["phoneId"] if entry is not None else ""
         # Only to a phone still trusted that sent this very pane a message.
-        if phone_id and (
-            pane is None
-            or pane.pane_id not in entry["lastMsgKeys"]
-            or not await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id)
-        ):
+        try:
+            phone = await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id, True) if phone_id else None
+        except mobile_pairing.TrustStoreUnreadable:
+            log.warning("not sending a reply to %s: the trusted phone list is unreadable", sender)
+            return {"ok": False, "error": {"code": "MOBILE_E2E_UNAVAILABLE",
+                                           "message": "the paired phones could not be read"}}
+        if phone_id and (pane is None or pane.pane_id not in entry["lastMsgKeys"] or not phone):
             phone_id = ""
         if not phone_id or pane is None:
             log.info("dropping a reply to %s: no trusted phone under that name sent this pane anything", sender)
             return {"ok": False, "error": {"code": "MOBILE_UNKNOWN_SENDER",
                                            "message": f"no phone is known as {sender}"}}
-        body = redact.redact_text(text)
-        raw = body.encode("utf-8")
-        if len(raw) > MOBILE_REPLY_MAX:
-            body = raw[: MOBILE_REPLY_MAX - len("…".encode())].decode("utf-8", "ignore") + "…"
-        reply = await self._carry(
-            "mobile.reply.publish",
-            {
-                "replyId": secrets.token_urlsafe(16),
-                "phoneId": phone_id,
-                "workspace": pane.workspace_label,
-                "paneName": pane.name,
-                "inReplyTo": entry["lastMsgKeys"][pane.pane_id],
-                "text": body,
-                "at": int(time.time() * 1000),
-            },
-        )
+        # Masked, then cut (never inside a mask), then sealed (plan 3).
+        body = mobile_mask.mask_and_cut_utf8(redact.redact_text(text), MOBILE_REPLY_MAX)
+        frame: dict[str, Any] = {
+            "replyId": secrets.token_urlsafe(16),
+            "phoneId": phone_id,
+            "workspace": pane.workspace_label,
+            "paneName": pane.name,
+            "inReplyTo": entry["lastMsgKeys"][pane.pane_id],
+            "at": int(time.time() * 1000),
+        }
+        if self._e2e_withheld(phone):
+            return {"ok": False, "error": {"code": "MOBILE_E2E_UNAVAILABLE",
+                                           "message": "this phone is encrypted and the server cannot carry it"}}
+        key = self._phone_e2e_key(phone)
+        if key is None and mobile_e2e_state.is_pinned(phone):
+            # Pinned, but its stored key is not usable: never plaintext instead.
+            return {"ok": False, "error": {"code": "MOBILE_E2E_UNAVAILABLE",
+                                           "message": "this phone's encryption key is not usable"}}
+        if key is None:
+            frame["text"] = body
+        else:
+            header = mobile_e2e.Header(
+                "reply", self._device_id, phone_id, frame["replyId"], frame["workspace"], frame["paneName"],
+                frame["at"], frame["inReplyTo"],
+            )
+            inner = json.dumps({"text": body}, ensure_ascii=False, separators=(",", ":"))
+            try:
+                frame["e2e"] = (await asyncio.to_thread(mobile_e2e.seal, header, inner, key, mobile_e2e_state.sign)).e2e
+            except (ValueError, device_signing.SigningError) as err:
+                # Never the plaintext instead: this phone is pinned.
+                log.warning("could not seal a reply to %s: %s", sender, type(err).__name__)
+                return {"ok": False, "error": {"code": "MOBILE_SEAL_FAILED", "message": "the reply could not be sealed"}}
+        reply = await self._carry("mobile.reply.publish", frame)
         if not reply.get("ok"):
             log.warning("navide-server refused a reply to %s: %s", sender, reply.get("error"))
         return reply
@@ -5486,7 +5664,13 @@ class ServerLink:
         ones that went away. Runs after every roster pass."""
         if self._ws is None or not self._authenticated:
             return
-        if not await asyncio.to_thread(mobile_pairing.load_trusted):
+        await self._republish_rebuilt_enc_key()
+        try:
+            trusted = await asyncio.to_thread(mobile_pairing.load_trusted, True)
+        except mobile_pairing.TrustStoreUnreadable:
+            log.warning("not publishing prompts: the trusted phone list is unreadable")
+            return
+        if not trusted:
             for pane_id in list(self._mobile_prompts):
                 await self._clear_mobile_prompt(pane_id)
             return
@@ -5521,10 +5705,66 @@ class ServerLink:
                 self._mobile_prompts[pane_id] = built
                 await self._publish_mobile_prompt(built)
 
-    async def _publish_mobile_prompt(self, prompt: "_MobilePrompt") -> None:
-        if len(self._mobile_prompts_sent) >= MOBILE_OPEN_PROMPTS_MAX:
+    def _mobile_prompt_frame(self, prompt: "_MobilePrompt") -> dict[str, Any] | None:
+        """What mobile.prompt.publish carries (plan 0-2-59_56ea32, 4.1): one
+        sealed copy per phone with a pinned E2E key, and the masked plaintext
+        for the phones that have none. With no pinned phone at all it is the
+        plaintext format as before, which every server takes. Blocking."""
+        payload = prompt.payload
+        try:
+            trusted = mobile_pairing.load_trusted(strict=True)
+        except mobile_pairing.TrustStoreUnreadable:
+            return None  # neither copy: a pin that cannot be read is not "no pin"
+        if not self._e2e_on():
+            # The plaintext format reaches every phone of this device. While
+            # one has never encrypted it is published as before (an encrypted
+            # phone refuses it and shows sending as paused); once all have,
+            # nothing is published until the server carries sealed copies.
+            return None if trusted and all(mobile_e2e_state.is_pinned(p) for p in trusted) else payload
+        # Everything but the routing fields is content and goes sealed: the
+        # card, moreOptions and wording a prompt may carry included.
+        inner = {k: v for k, v in payload.items() if k not in MOBILE_PROMPT_ROUTING}
+        inner_text = json.dumps(inner, ensure_ascii=False, separators=(",", ":"))
+        sealed: dict[str, Any] = {}
+        plain_for: list[str] = []
+        for phone in trusted:
+            phone_id = str(phone["phoneId"])
+            key = self._phone_e2e_key(phone)
+            if key is None and mobile_e2e_state.is_pinned(phone):
+                continue  # pinned, but its stored key is not usable: skipped, never plaintext
+            if key is None:
+                plain_for.append(phone_id)
+                continue
+            header = mobile_e2e.Header(
+                "prompt", self._device_id, phone_id, prompt.prompt_id, payload["workspace"],
+                payload["paneName"], prompt.at, payload["kind"],
+            )
+            try:
+                sealed[phone_id] = mobile_e2e.seal(header, inner_text, key, mobile_e2e_state.sign).e2e
+            except (ValueError, device_signing.SigningError) as err:
+                log.warning("could not seal prompt %s for phone %s: %s", prompt.prompt_id, phone_id, type(err).__name__)
+        if not sealed and len(plain_for) == len(trusted):
+            return payload  # no pinned phone: the plaintext format as before
+        if not sealed and not plain_for:
+            return None  # every phone is pinned and none could be sealed: the next pass tries again
+        # A pinned phone whose copy could not be sealed gets nothing, never the
+        # plaintext: that goes only to the phones plainFor names (e2e may be {}).
+        frame: dict[str, Any] = {
+            "promptId": prompt.prompt_id, "workspace": payload["workspace"], "paneName": payload["paneName"],
+            "kind": payload["kind"], "at": prompt.at, "e2e": sealed,
+        }
+        if plain_for:
+            frame["plain"] = inner
+            frame["plainFor"] = plain_for
+        return frame
+
+    async def _publish_mobile_prompt(self, prompt: "_MobilePrompt", again: bool = False) -> None:
+        if not again and len(self._mobile_prompts_sent) >= MOBILE_OPEN_PROMPTS_MAX:
             return  # the server's cap; a later pass publishes it once one clears
-        reply = await self._carry("mobile.prompt.publish", prompt.payload)
+        frame = await asyncio.to_thread(self._mobile_prompt_frame, prompt)
+        if frame is None:
+            return  # withheld: an encrypted phone and a server without E2E
+        reply = await self._carry("mobile.prompt.publish", frame)
         if reply.get("ok"):
             self._mobile_prompts_sent.add(prompt.prompt_id)
             return
@@ -5541,8 +5781,21 @@ class ServerLink:
                 prompt.prompt_id, details.get("reason"), str(details.get("field") or "?")[:64],
             )
 
+    def _remember_closed_prompt(self, prompt: "_MobilePrompt") -> None:
+        """Kept so a sealed answer to a prompt that is gone can still be
+        checked before it is told so (an unchecked frame learns nothing)."""
+        now = int(time.time() * 1000)
+        closed = self._mobile_prompts_closed
+        closed.pop(prompt.prompt_id, None)
+        closed[prompt.prompt_id] = (prompt.payload["workspace"], prompt.payload["paneName"], now)
+        while closed and (len(closed) > MOBILE_CLOSED_PROMPTS_MAX
+                          or now - next(iter(closed.values()))[2] > mobile_e2e_state.ANSWERED_KEEP_MS):
+            del closed[next(iter(closed))]
+
     async def _clear_mobile_prompt(self, pane_id: str) -> None:
         prompt = self._mobile_prompts.pop(pane_id, None)
+        if prompt is not None:
+            self._remember_closed_prompt(prompt)
         if prompt is not None and prompt.prompt_id in self._mobile_prompts_sent:
             self._mobile_prompts_sent.discard(prompt.prompt_id)
             await self._carry("mobile.prompt.clear", {"promptId": prompt.prompt_id})
@@ -5557,11 +5810,14 @@ class ServerLink:
         except Exception:  # noqa: BLE001 - a spawned task's error is otherwise lost
             log.exception("could not handle a phone's answer to %s", prompt_id)
             state, reason = "gone", ""
+        if state == "dropped":
+            return
         if state in ("delivered", "gone"):
             # The server drops the prompt on either answer, so this side
             # forgets it too: a prompt still on screen is published afresh.
             for pane_id, prompt in list(self._mobile_prompts.items()):
                 if prompt.prompt_id == prompt_id:
+                    self._remember_closed_prompt(prompt)
                     del self._mobile_prompts[pane_id]
                     self._mobile_prompts_sent.discard(prompt_id)
             self._roster_dirty.set()
@@ -5581,7 +5837,69 @@ class ServerLink:
         sent_at = data.get("sentAt")
         prompt = next((p for p in self._mobile_prompts.values() if p.prompt_id == prompt_id), None)
         keys: list[str] = []
-        if "choice" not in data:
+        try:
+            phone = await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id, True)
+        except mobile_pairing.TrustStoreUnreadable:
+            log.warning("dropping an answer to %s: the trusted phone list is unreadable", prompt_id)
+            return "dropped", ""
+        downgrade = mobile_e2e.downgrade_reason("answer", data, mobile_e2e_state.is_pinned(phone))
+        if downgrade:
+            return "rejected", downgrade
+        sealed = "e2e" in data
+        if sealed:
+            # Plan 0-2-59_56ea32, 2.5 and 2.6. The AAD's workspace and pane
+            # name are this computer's own record of the prompt.
+            if prompt is not None:
+                workspace, pane_name = prompt.payload["workspace"], prompt.payload["paneName"]
+            elif prompt_id in self._mobile_prompts_closed:
+                workspace, pane_name, _ = self._mobile_prompts_closed[prompt_id]
+            else:
+                # Never published or long gone: nothing to check it against.
+                log.warning("dropping an answer to unknown prompt %s", prompt_id[:64])
+                return "dropped", ""
+            header = mobile_e2e.Header(
+                "answer", device_id, phone_id, prompt_id, workspace, pane_name,
+                sent_at if mobile_e2e.is_epoch_ms(sent_at) else 0, "",
+            )
+            verdict, inner, signed_digest = await asyncio.to_thread(
+                self._open_phone_frame, "answer", data, phone, header
+            )
+            if verdict in MOBILE_E2E_SILENT_DROP:
+                log.warning("dropping an answer to %s: %s", prompt_id, verdict)
+                return "dropped", ""
+            if verdict != mobile_e2e.OK:
+                return "rejected", verdict
+            if prompt is None:
+                return "gone", ""  # checked first: only a genuine answer learns it is gone
+            kind = inner.get("choice")
+            option_ids = inner.get("optionIds") or []
+            raw_text = inner.get("text") or ""
+            keys = inner.get("keys") or []
+            if (
+                kind not in ("option", "options", "text", "keys")
+                or not isinstance(option_ids, list)
+                or len(option_ids) > MOBILE_OPTIONS_MAX
+                or not all(isinstance(o, str) and len(o) <= 64 for o in option_ids)
+                or not isinstance(raw_text, str)
+                or len(raw_text.encode("utf-8")) > 8 * 1024
+                or not isinstance(keys, list)
+                or len(keys) > 32
+                or not all(isinstance(k, str) for k in keys)
+            ):
+                return "rejected", "bad_request"
+            verdict = await asyncio.to_thread(mobile_pairing.check_fresh, sent_at, f"answer:{phone_id}:{signed_digest}")
+            if verdict in MOBILE_E2E_SILENT_DROP:
+                log.warning("dropping an answer to %s: %s", prompt_id, verdict)
+                return "dropped", ""
+            if verdict:
+                return "rejected", verdict
+            if mobile_e2e_state.is_answered(prompt_id):
+                return "gone", ""
+            if inner.get("promptDigest") != mobile_pairing.prompt_digest(prompt.payload):
+                return "rejected", "changed"
+            if not mobile_e2e_state.take_answer(prompt_id):
+                return "gone", ""
+        elif "choice" not in data:
             option_id, raw_text = data.get("optionId") or "", data.get("text") or ""
             if not isinstance(option_id, str) or not isinstance(raw_text, str):
                 return "rejected", "bad_request"
@@ -5633,6 +5951,7 @@ class ServerLink:
             verdict = await self._check_answer(phone_id, device_id, sent_at, data.get("sig"), message)
             if verdict:
                 return "rejected", verdict
+        if "choice" in data or sealed:
             published = prompt.payload
             offered = [o["id"] for o in published["options"]]
             text = ""
@@ -7048,6 +7367,13 @@ async def list_mobile_devices() -> dict[str, Any] | None:
 
 async def revoke_mobile_device(phone_id: str) -> dict[str, Any] | None:
     return None if _link is None else await _link.revoke_mobile_device(phone_id)
+
+
+def mobile_e2e_available() -> bool:
+    """Whether the connected server carries phones' end-to-end encryption:
+    only then can a phone that never registered a key be told apart as one
+    whose app needs an update."""
+    return _link is not None and _link._e2e_on()  # noqa: SLF001
 
 
 def own_member_id() -> str:

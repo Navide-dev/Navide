@@ -7927,6 +7927,13 @@
         "never-seen": "Noch nicht verbunden",
         "remove": "Dieses Smartphone entfernen",
         "remove-hint": "Ein entferntes Smartphone sieht diesen Rechner sofort nicht mehr. Sie können es jederzeit erneut koppeln.",
+        "legacy-banner": "Smartphones, deren Navide-App ein Update braucht: {n}. Bis dahin werden Rückfragen und Antworten an diese Smartphones nicht verschlüsselt.",
+        "unencrypted": "Nicht verschlüsselt",
+        "unencrypted-hint": "Aktualisieren Sie die Navide-App auf diesem Smartphone",
+        "e2e-paused": "Dieses Smartphone ist verschlüsselt, aber der verbundene Server unterstützt keine Verschlüsselung. Das Senden an dieses Smartphone ist pausiert",
+        "needs-repair": "Dieses Smartphone muss erneut gekoppelt werden.",
+        "pairing-rebuilt": "Die Kopplungsdaten der Smartphones konnten nicht gelesen werden und wurden neu angelegt. Wenn ein Smartphone nichts mehr empfängt, koppeln Sie es erneut.",
+        "pairing-rebuilt-dismiss": "Verstanden",
         "not-configured": "Auf diesem Rechner ist kein Navide-Cloud-Server eingerichtet, daher kann noch kein Smartphone gekoppelt werden.",
         "unreachable": "Navide Cloud ist gerade nicht erreichbar, daher können Smartphones weder koppeln noch sich verbinden. {reason}",
         "err-generic": "Das hat nicht geklappt.",
@@ -9234,6 +9241,8 @@
       "open-backups-failed": "Der Sicherungsordner konnte nicht geöffnet werden.",
       "cancel": "Abbrechen",
       "still-usable": "Nichts wurde geändert. Du kannst diese Version weiter nutzen.",
+      "skip-project": "Ohne Sicherung dieses Projekts wechseln",
+      "skipped-cloud": "Die Daten dieses Projekts liegen in der Cloud und sind nicht auf diesen Computer heruntergeladen, deshalb wurden sie diesmal nicht gesichert: {projects}",
       "last-failure": "Der Wechsel zu {version} wurde nicht abgeschlossen. Deine ursprüngliche Version und deine Daten wurden nicht geändert.",
       "last-failure-aside": "Der Wechsel zu {version} wurde nicht abgeschlossen. Ein Teil deiner ursprünglichen Daten liegt noch woanders; hole ihn mit „Ursprüngliche Daten einbinden“ zurück.",
       "last-failure-reattach": "Das Einbinden deiner ursprünglichen Daten wurde nicht abgeschlossen. Sie liegen noch woanders; versuche es erneut.",
@@ -9367,6 +9376,7 @@
         "no-candidate": "Kein Konto zum Wechseln vorhanden. Melden Sie sich bei einem anderen Konto an oder warten Sie auf das Zurücksetzen.",
         "auto_budget_exhausted": "Zwischen automatischen Wechseln liegen mindestens 10 Minuten. Wechseln Sie manuell oder versuchen Sie es in ein paar Minuten erneut.",
         "chained-exhaustion": "Auch {target} ist aufgebraucht. Es wurde nichts weiter versucht.",
+        "current-usable": "Das aktive Konto hat noch Kontingent, daher wurde nicht gewechselt.",
         "pane-unowned": "Ein Bereich in diesem Wechsel gehört zu keinem geöffneten Fenster.",
         "pane-no-session": "Ein Bereich hat keine Session zum Fortsetzen, daher wurde nicht gewechselt.",
         "pane-not-resumable": "Ein Bereich kann nicht fortgesetzt werden, daher wurde nicht gewechselt.",
@@ -9459,6 +9469,10 @@
       "switch-refused": "Kontowechsel abgelehnt ({code}): {message}",
       "pane-not-switched": "Bereich „{pane}“ wurde nicht umgestellt: seine Anmeldedaten kommen aus der Umgebung. Bitte von Hand erledigen.",
       "stuck": "Die automatische Fortsetzung für {agent} ist stehen geblieben ({reason}) und wartet seit {minutes} Min. Wechsle das Konto.",
+      "stuck-awaiting": "Die automatische Fortsetzung für {agent} wartet: Der Bereich „{pane}“ wartet seit {minutes} Min. auf deine Antwort. Antworte dort oder wechsle das Konto.",
+      "held-unanswered": "Der Bereich „{pane}“ wurde nicht beantwortet und bleibt bei seinem Konto. Wechsle nach deiner Antwort das Konto im Kontenfenster.",
+      "held-no-account": "Es gibt kein Konto, zu dem gewechselt werden kann. Der Bereich „{pane}“ bleibt bei seinem Konto.",
+      "held-failed": "Der Kontowechsel ist fehlgeschlagen. Der Bereich „{pane}“ bleibt bei seinem Konto. Wechsle es von Hand im Kontenfenster.",
       "stuck-expired": "Die stehengebliebene Fortsetzung für {agent} ist abgelaufen ({reason}); beim nächsten aufgebrauchten Kontingent geht es wieder automatisch weiter.",
       "confirm-new-conversation-title": "Neue Unterhaltung öffnen?",
       "confirm-new-conversation-body": "{agent} kann seine Unterhaltung auf einem anderen Konto nicht fortsetzen. Der Wechsel zu {target} lässt diesen Bereich unverändert (auf dem alten Konto, nicht fortgesetzt) und öffnet eine neue Unterhaltung auf {target}. Die Anmeldeinformationen ändern sich nur, wenn Sie bestätigen.",
@@ -14412,6 +14426,7 @@
     "thread": {
       "you": "Du",
       "system": "Systemhinweis",
+      "plugin": "Navide-Plug-in {name}",
       "summary": "Zusammenfassung",
       "empty": "Noch keine Nachrichten. Schreib etwas oder erwähne ein Mitglied mit {'@'}.",
       "pass": "{name} hat nichts hinzuzufügen",
@@ -14742,5 +14757,9 @@
       "appUpdate": "Update wird heruntergeladen",
       "appUpdateVersion": "v{version} wird heruntergeladen"
     }
+  },
+  "windowName": {
+    "tooltip": "Doppelklicken, um dieses Fenster zu benennen",
+    "placeholder": "Fenstername"
   }
 }

@@ -30,9 +30,12 @@ title = "Agent-Team gitleaks config"
   paths = [
     '''backend/tests/''',
     '''backend/scripts/''',
-    # Copied unchanged from fd58c95a0 (sha256 pinned in MobileE2eVectorsTest);
-    # its private values are fixed test seeds produced by the desktop generator.
+    # The two cross-platform test-vector files, by exact name: only values
+    # derived from fixed seed labels, which
+    # backend/tests/test_mobile_vectors_seed_derived.py checks in CI. Any
+    # other file in that folder is scanned.
     '''^apps/docs/mobile/vectors/mobile-e2e-v1\.json$''',
+    '''^apps/docs/mobile/vectors/mobile-mask-v1\.json$''',
     '''__tests__/''',
     '''\.test\.[jt]sx?$''',
     '''defaults\.ts$''',

@@ -8,6 +8,8 @@ export type GroupMemberMode = 'all' | 'mention'
 
 /** Sender id the backend uses for the user typing in the window. */
 export const USER_SENDER = 'user'
+/** Sender id prefix the backend uses for a Navide plugin's own lines. */
+export const PLUGIN_SENDER = 'plugin:'
 
 export interface GroupMessage {
   chat_id: string

@@ -6921,7 +6921,7 @@ async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, paylo
     them while the link is down; ``lastSeenAt`` is filled in only when the server
     answered, and ``reachable`` says whether it did.
     """
-    from . import mobile_pairing
+    from . import mobile_e2e_state, mobile_pairing
 
     offer = mobile_pairing.active_offer()
     requests = [r.to_dict() for r in mobile_pairing.pending_requests()]
@@ -6937,6 +6937,9 @@ async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, paylo
     seen: dict[str, Any] = {}
     reachable = bool(reply and reply.get("ok"))
     link_error = ""
+    if reachable and phones:
+        # The listing may have just recorded a phone's E2E key: read again.
+        phones = await asyncio.to_thread(mobile_pairing.load_trusted)
     if reachable:
         body = reply.get("payload") if isinstance(reply.get("payload"), dict) else {}
         for row in body.get("devices") or []:
@@ -6955,18 +6958,36 @@ async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, paylo
                 "linkError": link_error,
                 "offer": {"expiresAt": offer.expires_at} if offer else None,
                 "requests": requests,
+                "e2eAvailable": reachable and server_link.mobile_e2e_available(),
+                # The list was unreadable and rebuilt: phones may need pairing again.
+                "trustRebuilt": await asyncio.to_thread(mobile_pairing.trust_rebuilt),
                 "phones": [
                     {
                         "phoneId": p.get("phoneId"),
                         "deviceName": p.get("deviceName") or "",
                         "pairedAt": p.get("pairedAt"),
                         "lastSeenAt": seen.get(str(p.get("phoneId"))),
+                        "encrypted": p.get("e2ePinned") is True,
+                        # Encrypted, and this server cannot carry it: nothing is sent to it.
+                        "paused": p.get("e2ePinned") is True and not server_link.mobile_e2e_available(),
+                        # Encrypted, but its stored key is not usable: nothing is sent
+                        # to it until it registers a good key again (re-pairing does).
+                        "needsRepair": p.get("e2ePinned") is True and mobile_e2e_state.phone_enc_key(p) is None,
                     }
                     for p in phones
                 ],
             },
         )
     )
+
+
+@handler("p2p.mobile.rebuilt.dismiss")
+async def p2p_mobile_rebuilt_dismiss(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """The user read the notice that the paired-phone list was rebuilt."""
+    from . import mobile_pairing
+
+    await asyncio.to_thread(mobile_pairing.dismiss_trust_rebuilt)
+    await session.send_json(make_response(msg_id, msg_type, {}))
 
 
 @handler("p2p.mobile.offer")

@@ -273,12 +273,57 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: with headroom) lets it; the usage poll's own report says "exact" (the reset
 #: time is the reading's). Detection, trust, ranking, the budget and the swap
 #: are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (Navide指揮 decision on
+#: the 12-20 five-hour stall, fix/failover-stall-0259): when ack() cancels a
+#: run because one pane is not ready (a pane on a permission prompt, say), it
+#: logs the incident, the reason, the pane and its workspace, and keeps that
+#: pane on the incident (blocked_pane, "blockedPane" in to_dict and in the
+#: quota_failover.stuck event while that answer is still the stop reason) so
+#: a reminder can name it. When and why a run stops, ranking, the budget and
+#: the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (12-20 five-hour stall;
+#: design B decided by the CEO (Navide指揮) under the user's authority
+#: (12-20 12:24); fix/failover-stall-0259 →
+#: feat/failover-per-pane-0259): in an automatic restart switch of an agent
+#: whose accounts each run in their own config dir (config_dir_switch), a pane
+#: answering permission-pending no longer cancels the run. ack() moves it to
+#: the transaction's deferred_panes, the commit leaves it on its account, and
+#: the others switch as before. Once it answers ready it alone follows the
+#: account the pool is on then (_follow_deferred: a follow-up transaction of
+#: the same incident, automatic=False so the budget does not count it, proven
+#: and settled through the existing restart path), or stays and is reported
+#: when that account cannot take it. The stop log line and the reminder naming
+#: the pane fire only where the run still stops: other vendors and manual
+#: switches (unchanged), or a held pane still waiting after DEFERRED_WAIT_S,
+#: reminded about on the STUCK_* clock until it expires. Busy and
+#: input-pending handling, ranking, the budget and the swap are unchanged.
+#: quota_failover was updated again in 0.2.59 for the same decision (12-20
+#: five-hour stall; design B decided by the CEO (Navide指揮) under the user's
+#: authority): the final quota_failover.stuck notice of a held pane that did
+#: not follow carries heldPane {paneId, workspacePath, end}, end being
+#: "unanswered", "no-account" or "failed" (_held_end), so the window and the
+#: chats can say how it ended in the user's words instead of a reason code.
+#: When a pane is held, follows or stays is unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (開發指揮 dispatch
+#: fix/failover-pinned-exhaustion-0259, 12-21 restart: six chained-exhaustion
+#: runs from panes fixed to three spent accounts while Default had quota):
+#: report() refuses (PANE_FIXED, no incident) a usage-window report from a pane
+#: whose live terminal is fixed in its own account dir on an account other
+#: than the active one, only when it is a claude pane under the automatic
+#: policy and the window says it will move that pane back itself
+#: (pin_release); every other report opens the run as before; when a run for
+#: an account the pool already left finds the active account usable but no
+#: following pane to move, it closes ("current-usable") instead of proposing a
+#: switch with the stale expected_current; Incident keeps the accounts that ran
+#: out in ``exhausted`` apart from the candidates switched to in ``tried``, so
+#: an account back from its reset is a candidate again. The budget, the swap
+#: and the audit row are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "6b9f1381b88dc6f2118c3160785a3365678a6916d7d86626627b0ee53a8edbfa", frozenset(),
+        "2669d1234908a07a425ff84ade9247ccb56a967dbce6bab6b059b66fcea2f0ce", frozenset(),
     ),
 }
 

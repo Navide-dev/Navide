@@ -92,9 +92,12 @@ describe('deliverAgentMessage does not vouch for a resumed CLI on growth alone',
   })
 
   it('confirms it later from the user record the transcript reader reports', () => {
+    // Every injected user record confirms: the call sits in that branch itself,
+    // before its `} else {`, not behind a further condition.
     const consume = appSource.indexOf('if (isInjectedMessageText(ev.text)) {')
     expect(consume).toBeGreaterThan(-1)
-    expect(appSource.slice(consume, consume + 300)).toContain('messaging.confirmDelivery(ev.pane_id, ev.text)')
+    const branch = appSource.slice(consume, appSource.indexOf('} else {', consume))
+    expect(branch).toMatch(/\n {8}messaging\.confirmDelivery\(ev\.pane_id, ev\.text\)\n/)
   })
 })
 

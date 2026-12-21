@@ -4271,6 +4271,12 @@ class ChannelManager:
             agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
             return
+        if status == "loading":
+            # The window has not read its account list yet (just after a restart):
+            # an empty list then is not "only one account".
+            await self._reply(msg, account_menu.text(lang, "loading",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
+            return
         if status != "ok":
             await self._reply(msg, account_menu.text(lang, "no_window"))
             return
@@ -4303,6 +4309,12 @@ class ChannelManager:
                        and str(c.get("slotId")) != menu.active_id), "")
         if not target:
             self.accounts.close(menu)
+            excluded = {str(c.get("slotId")): c.get("excluded") for c in ranked}
+            others = [r.id for r in rows if r.id != menu.active_id]
+            if others and all(excluded.get(i) == "exhausted" for i in others):
+                # Every other account is spent: say how many, not just "none".
+                await self._reply(msg, notices.text(lang, "switch_others_exhausted", n=len(others)))
+                return
             await self._reply(msg, notices.text(lang, "switch_no_headroom"))
             return
         await self._account_switch(msg, pane_id, menu, target)
@@ -5503,6 +5515,12 @@ class ChannelManager:
         if status == "unsupported":
             agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
+            return
+        if status == "loading":
+            # The window has not read its account list yet (just after a restart):
+            # an empty list then is not "only one account".
+            await self._reply(msg, account_menu.text(lang, "loading",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
             return
         if status != "ok":
             await self._reply(msg, account_menu.text(lang, "no_window"))
@@ -7224,17 +7242,40 @@ class ChannelManager:
         return told
 
     async def notify_failover_stuck(self, *, agent_key: str, pane_ids: list[str], reason: str,
-                                    minutes: int, expires_in: str, final: bool) -> int:
+                                    minutes: int, expires_in: str, final: bool,
+                                    blocked_pane: dict[str, Any] | None = None,
+                                    held_pane: dict[str, Any] | None = None) -> int:
         """A stopped automatic continuation nobody acted on (a reminder), or its
         expiry (``final``): once per bound direct chat whose pane reported the
         exhaustion. Where the chat has buttons, a Telegram one carries "switch
         account": the /account menu, the same as typing it. Returns the chats told."""
         lang = await self._lang()
         agent = agent_key.capitalize()
-        body = (account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
-                if final else
-                account_menu.text(lang, "failover_stuck", agent=agent, reason=reason,
-                                  minutes=minutes, expires=expires_in))
+        # Stopped by one pane waiting on a prompt: name it, so the reader knows
+        # which pane to answer.
+        def named_pane(ref: dict[str, Any]) -> str:
+            ref_id = str(ref.get("paneId") or "")
+            name = next((str(p.get("name") or "") for p in self._seams.pane_directory()
+                         if str(p.get("pane_id")) == ref_id), "")
+            return name or os.path.basename(str(ref.get("workspacePath") or "").rstrip("/\\"))
+
+        blocked_name = ""
+        if not final and blocked_pane and blocked_pane.get("reason") == "permission-pending":
+            blocked_name = named_pane(blocked_pane)
+        # A pane the switch left behind that did not follow: how it ended.
+        held_key = {"unanswered": "failover_held_unanswered", "no-account": "failover_held_no_account",
+                    "failed": "failover_held_failed"}.get(str((held_pane or {}).get("end") or ""))
+        held_name = named_pane(held_pane) if final and held_pane and held_key else ""
+        if held_name and held_key:
+            body = account_menu.text(lang, held_key, agent=agent, pane=held_name)
+        elif final:
+            body = account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
+        elif blocked_name:
+            body = account_menu.text(lang, "failover_stuck_awaiting", agent=agent, pane=blocked_name,
+                                     minutes=minutes, expires=expires_in)
+        else:
+            body = account_menu.text(lang, "failover_stuck", agent=agent, reason=reason,
+                                     minutes=minutes, expires=expires_in)
         named = set(pane_ids)
         told = 0
         seen: set[str] = set()

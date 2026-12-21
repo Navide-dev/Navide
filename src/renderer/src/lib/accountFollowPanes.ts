@@ -168,6 +168,22 @@ export function releasesPinOnLimit(p: {
 }
 
 /**
+ * The restore half of releasesPinOnLimit: a pane fixed to an account whose
+ * reading says it is spent opens on the live login instead of on that
+ * account, and follows it from then on. Without this a restored placeholder
+ * kept its pin and came back on an account that cannot answer (12-21).
+ */
+export function restoreReleasesSpentPin(p: {
+  fixed: boolean
+  spent: boolean
+  policyMode: 'off' | 'notify' | 'auto' | undefined
+  remote: boolean
+  isLogin: boolean
+}): boolean {
+  return p.spent && releasesPinOnLimit({ ...p, canRebuild: true })
+}
+
+/**
  * The following panes a new default `target` would move: claude panes that
  * can be rebuilt and do not already run on it. On the shared login or on an
  * account dir alike — the rebuild pins the pane to the target either way.

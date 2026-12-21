@@ -48,6 +48,15 @@ const progress = ref<VersionInstallProgress | null>(null)
 const failure = ref<VersionInstallFailure | null>(null)
 /** With 'project-database-busy': the project that blocked the backup. */
 const blockedWorkspace = ref<string | undefined>(undefined)
+/** Projects left out of the backup because their data is only in the cloud, by name. */
+const skippedCloud = computed(() => {
+  const phase = progress.value?.phase
+  if (!phase || phase === 'failed' || phase === 'cancelled') return ''
+  const names = (progress.value?.skippedProjects ?? []).map((p) => p.split(/[\\/]/).filter(Boolean).pop() ?? p)
+  return names.join(', ')
+})
+/** The last install started here, with the projects the user chose to switch without. */
+const attempt = ref<{ release: CatalogRelease; skipProjects: string[] } | null>(null)
 const revealed = ref<{ release: CatalogRelease; asset: CatalogAsset; path: string } | null>(null)
 const reattach = ref<DataReattachState | null>(null)
 const lastFailure = ref<SwitchFailureRecord | null>(null)
@@ -158,6 +167,31 @@ async function confirmInstall(): Promise<void> {
   if (!release || !api) return
   if (release.grade === 'red' && !acknowledged.value) return
   pending.value = null
+  await runInstall(release, [])
+}
+
+/** The failed version, when its backup was blocked by a project the user can skip. */
+const skippable = computed<CatalogRelease | null>(() => {
+  const version = progress.value?.phase === 'failed' ? progress.value.version : null
+  if (failure.value !== 'project-database-busy' || !blockedWorkspace.value || !version) return null
+  const release = releases.value.find((r) => r.version === version) ?? null
+  // A red version needs "I understand" ticked here first.
+  if (release?.grade === 'red' && attempt.value?.release.version !== version) return null
+  return release
+})
+
+/** Tries the install again without the project that blocked its backup. */
+async function skipBlockedProject(): Promise<void> {
+  const release = skippable.value
+  const project = blockedWorkspace.value
+  if (!release || !project) return
+  const earlier = attempt.value?.release.version === release.version ? attempt.value.skipProjects : []
+  await runInstall(release, [...earlier, project])
+}
+
+async function runInstall(release: CatalogRelease, skipProjects: string[]): Promise<void> {
+  if (!api) return
+  attempt.value = { release, skipProjects }
   failure.value = null
   blockedWorkspace.value = undefined
   revealed.value = null
@@ -167,6 +201,7 @@ async function confirmInstall(): Promise<void> {
     const result = await api.install({
       version: release.version,
       ...(release.grade === 'red' ? { acknowledgedRisk: true } : {}),
+      ...(skipProjects.length > 0 ? { skipProjects } : {}),
     })
     if (!result.ok && !result.failure) {
       // Cancelled: main stopped and says so with no failure.
@@ -272,9 +307,17 @@ onUnmounted(() => {
       <div class="s-fullrow">
         <!-- Install progress and its outcome. -->
         <div v-if="progress" class="iv-status iv-inset" data-testid="iv-status" aria-live="polite">
+          <p v-if="skippedCloud" class="iv-hint" data-testid="iv-skipped-cloud">{{ t('updater.versions.skipped-cloud', { projects: skippedCloud }) }}</p>
           <template v-if="progress.phase === 'failed'">
             <p class="iv-err" role="alert" data-testid="iv-failure">{{ failureText(failure ?? 'install-failed', blockedWorkspace) }}</p>
             <p class="iv-hint">{{ t('updater.versions.still-usable') }}</p>
+            <button
+              v-if="skippable"
+              type="button"
+              class="nv-btn nv-btn--sm iv-skip-project"
+              data-testid="iv-skip-project"
+              @click="skipBlockedProject"
+            >{{ t('updater.versions.skip-project') }}</button>
           </template>
           <template v-else-if="progress.phase === 'cancelled'">
             <p class="iv-hint">{{ t('updater.versions.phase.cancelled') }}</p>
@@ -498,6 +541,7 @@ onUnmounted(() => {
 .iv-dialog-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--font-xs); line-height: 1.45; }
 .iv-check { display: flex; align-items: center; gap: 6px; font-size: var(--font-xs); font-weight: 600; }
 .iv-dialog-backups { align-self: flex-start; }
+.iv-skip-project { align-self: flex-start; }
 .iv-dialog-key { font-weight: 600; }
 .iv-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>

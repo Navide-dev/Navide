@@ -27,6 +27,7 @@ import {
   type InstallShape,
   type VersionSwitchService,
 } from './service'
+import { isCloudOnlyFile } from './cloud-only'
 import { isInSyncedFolder } from './synced-folder'
 import { listKnownWorkspaces } from './workspaces'
 import { isLinux, isMac, isWindows, platformId } from '../../shared/osplat'
@@ -109,6 +110,7 @@ export function registerVersionSwitchIpc(options: {
     manualDownloadDir: join(app.getPath('downloads'), 'Navide'),
     catalogCachePath: join(userDataDir, 'release-catalog-cache.json'),
     listWorkspaces: async () => listKnownWorkspaces(dataDir),
+    isCloudOnly: (path) => isCloudOnlyFile(path),
     fetchText,
     fetchStream,
     installShape: shape,
@@ -146,7 +148,12 @@ export function registerVersionSwitchIpc(options: {
   ipcMain.handle(RELEASE_CATALOG_IPC.list, (_event, opts?: { refresh?: boolean }) => service.list(opts ?? {}))
   ipcMain.handle(RELEASE_CATALOG_IPC.install, (_event, request: VersionInstallRequest) => {
     if (!request || !isCatalogVersion(request.version)) return { ok: false, failure: 'unknown-version' }
-    return service.install({ version: request.version, acknowledgedRisk: request.acknowledgedRisk === true })
+    const skipProjects = Array.isArray(request.skipProjects) ? request.skipProjects.filter((p): p is string => typeof p === 'string') : []
+    return service.install({
+      version: request.version,
+      acknowledgedRisk: request.acknowledgedRisk === true,
+      ...(skipProjects.length > 0 ? { skipProjects } : {}),
+    })
   })
   ipcMain.handle(RELEASE_CATALOG_IPC.cancelInstall, () => service.cancelInstall())
   ipcMain.handle(RELEASE_CATALOG_IPC.openBackupFolder, () => service.openBackupFolder())

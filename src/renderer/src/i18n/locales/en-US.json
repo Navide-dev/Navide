@@ -7927,6 +7927,13 @@
         "never-seen": "Not connected yet",
         "remove": "Remove This Phone",
         "remove-hint": "A removed phone stops seeing this machine at once. You can pair it again any time.",
+        "legacy-banner": "Phones that need a Navide app update: {n}. Until they update, prompts and replies sent to them are not encrypted.",
+        "unencrypted": "Not encrypted",
+        "unencrypted-hint": "Update the Navide app on this phone",
+        "e2e-paused": "This phone is encrypted and the connected server can't carry encrypted messages, so nothing is sent to it for now",
+        "needs-repair": "This phone needs to be paired again.",
+        "pairing-rebuilt": "Your phone pairing data couldn't be read and has been rebuilt. If a phone stops receiving anything, pair it again.",
+        "pairing-rebuilt-dismiss": "Got it",
         "not-configured": "No Navide Cloud server is set up on this machine, so a phone cannot be paired yet.",
         "unreachable": "Navide Cloud cannot be reached right now, so phones cannot pair or connect. {reason}",
         "err-generic": "That did not go through.",
@@ -9234,6 +9241,8 @@
       "open-backups-failed": "Couldn't open the backup folder.",
       "cancel": "Cancel",
       "still-usable": "Nothing was changed. You can keep using this version.",
+      "skip-project": "Switch without backing up this project",
+      "skipped-cloud": "This project's data is in the cloud and not downloaded to this computer, so it wasn't backed up this time: {projects}",
       "last-failure": "The switch to {version} didn't finish. Your original version and data were not changed.",
       "last-failure-aside": "The switch to {version} didn't finish. Part of your original data is still set aside; use Reattach Original Data to bring it back.",
       "last-failure-reattach": "Reattaching your original data didn't finish. It is still set aside; try again.",
@@ -9367,6 +9376,7 @@
         "no-candidate": "No account to switch to. Sign in to another account or wait for the reset.",
         "auto_budget_exhausted": "Automatic switches are at least 10 minutes apart. Switch manually or try again in a few minutes.",
         "chained-exhaustion": "{target} ran out as well. Nothing else was tried.",
+        "current-usable": "The active account still has quota, so it was not switched.",
         "pane-unowned": "A pane in this switch belongs to no open window.",
         "pane-no-session": "A pane has no session to resume, so nothing was switched.",
         "pane-not-resumable": "A pane cannot be resumed, so nothing was switched.",
@@ -9459,6 +9469,10 @@
       "switch-refused": "Account switch refused ({code}): {message}",
       "pane-not-switched": "Pane \"{pane}\" was not switched: its credential comes from the environment. Handle it by hand.",
       "stuck": "Automatic continuation for {agent} stopped ({reason}) and has waited {minutes} min. Switch accounts.",
+      "stuck-awaiting": "Automatic continuation for {agent} is on hold: pane \"{pane}\" is waiting for your answer. It has waited {minutes} min. Answer it in that pane, or switch accounts.",
+      "held-unanswered": "Pane \"{pane}\" was never answered, so it stays on its account. After you answer it, switch accounts in the account window.",
+      "held-no-account": "No account is available to switch to, so pane \"{pane}\" stays on its account.",
+      "held-failed": "The account switch failed, so pane \"{pane}\" stays on its account. Switch it by hand in the account window.",
       "stuck-expired": "The stopped continuation for {agent} expired ({reason}); the next time the quota runs out it continues automatically again.",
       "confirm-new-conversation-title": "Open a new conversation?",
       "confirm-new-conversation-body": "{agent} cannot resume its conversation on another account. Switching to {target} keeps this pane as it is (on the old account, not resumed) and opens a new conversation on {target}. Credentials change only if you confirm.",
@@ -14412,6 +14426,7 @@
     "thread": {
       "you": "You",
       "system": "System",
+      "plugin": "Navide plugin {name}",
       "summary": "Summary",
       "empty": "No messages yet. Say something, or {'@'}-mention a member.",
       "pass": "{name} has nothing to add",
@@ -14742,5 +14757,9 @@
       "appUpdate": "Downloading update",
       "appUpdateVersion": "Downloading v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Double-click to name this window",
+    "placeholder": "Window name"
   }
 }

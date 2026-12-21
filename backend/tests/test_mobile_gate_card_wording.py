@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from agent_team_backend import change_gate, change_gate_text, mobile_pairing, mobile_settings
+from agent_team_backend.mobile_mask import MASK
 
 from .test_mobile_gate_cards import _gate_cards, _request, _result, gate  # noqa: F401 - gate is a fixture
 from .test_mobile_settings import (  # noqa: F401 - env, link and phone_key are fixtures
@@ -176,8 +177,8 @@ async def test_a_shaped_key_is_masked_in_the_confirm_wording(gate, link, phone_k
         await _request([])
     [card] = _gate_cards(link)
     assert _raw(token) not in repr(card)
-    assert "••••" in card["title"] and "••••" in card["warning"]["text"]
-    assert all("••••" in card[k] for k in ("approveLabel", "rejectLabel", "requestedBy"))
+    assert MASK in card["title"] and MASK in card["warning"]["text"]
+    assert all(MASK in card[k] for k in ("approveLabel", "rejectLabel", "requestedBy"))
     held = link._mobile_settings.cards[card["confirmId"]]
     assert held.digest() == mobile_pairing.confirm_digest(
         card["title"], card["body"], card["items"], card["expiresAt"], _wording(card),
@@ -200,4 +201,4 @@ async def test_a_key_across_the_cards_cut_is_masked_before_the_cut(gate, link, p
     for card, token in zip(cards, _SHAPED, strict=True):
         for sent in (card["title"], card["requestedBy"]):
             assert len(sent) <= limit and token[:4] not in sent, (token[:6], sent[-12:])
-            assert sent.endswith("…") and " •••• " in sent
+            assert sent.endswith("…") and f" {MASK}" in sent

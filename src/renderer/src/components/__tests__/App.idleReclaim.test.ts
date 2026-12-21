@@ -103,7 +103,8 @@ describe('idle reclaim wiring', () => {
   // unreclaimable however short memory got.
   it('ends the quiet turn at an interrupt as well as at a turn end', () => {
     const quiet = block('function paneQuietTurnInFlight(', '\n}\n')
-    expect(quiet).toContain('trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)')
+    expect(quiet).toContain('const trustsTurnEnd = !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)')
+    expect(quiet).toMatch(/quietTurnInFlight\(\{\s*trustsTurnEnd,/)
     expect(quiet).toMatch(/lastTurnEndAt: Math\.max\(paneTurnCompleteAt\.get\(pane\.id\) \?\? 0, paneTurnInterruptedAt\.get\(pane\.id\) \?\? 0\)/)
     const handler = block("} else if (ev.event_type === 'agent_active') {", 'markAgentTurnStart')
     expect(handler).toMatch(/paneLastActiveAt\.set\(ev\.pane_id, Date\.now\(\)\)[\s\S]*if \(ev\.detail === INTERRUPT_ACTIVITY_DETAIL\) \{[\s\S]*?paneTurnInterruptedAt\.set\(ev\.pane_id, paneLastActiveAt\.get\(ev\.pane_id\) \?\? Date\.now\(\)\)/)

@@ -38,7 +38,6 @@ async def open_agent(session: Any, msg_id: str, msg_type: str, payload: dict) ->
     """One pane of a confirmed aiCli.openAgents batch. Answers {ok, pane_id,
     name} or {ok: false, error, error_code}."""
     from .commander_swap import _host_ctx
-    from .guard.taint import safe_mark_tainted
     from .mcp_server import server as mcp
     from .mcp_server.plugin_agent_tools import TAINT_SOURCE
 
@@ -59,19 +58,23 @@ async def open_agent(session: Any, msg_id: str, msg_type: str, payload: dict) ->
     ):
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", f"{msg_type} is malformed"))
         return
-    # Only what the plugin gave: no model means the CLI's own default, and no
-    # effort is ever added.
-    opened = await mcp.cli_open_agent(
-        payload["agent_key"], payload["name"], payload["task"], _host_ctx(),
-        workspace_path=payload["workspace_path"],
-        model=payload.get("model") or "",
-        effort=payload.get("effort") or "",
-    )
+    # The user confirmed the pane, not the task text, which is the plugin's:
+    # the pane is marked as holding third-party content as soon as the window
+    # names it, before that task is typed.
+    token = mcp.spawn_taint.set((TAINT_SOURCE, f"opened by Navide plugin {payload['plugin_id']}"))
+    try:
+        # Only what the plugin gave: no model means the CLI's own default, and
+        # no effort is ever added.
+        opened = await mcp.cli_open_agent(
+            payload["agent_key"], payload["name"], payload["task"], _host_ctx(),
+            workspace_path=payload["workspace_path"],
+            model=payload.get("model") or "",
+            effort=payload.get("effort") or "",
+        )
+    finally:
+        mcp.spawn_taint.reset(token)
     pane_id = str(opened.get("pane_id") or "") if opened.get("ok") else ""
     if pane_id:
-        # The user confirmed the pane, not the task text, which is the
-        # plugin's: the pane starts marked as holding third-party content.
-        safe_mark_tainted(pane_id, TAINT_SOURCE, f"opened by Navide plugin {payload['plugin_id']}")
         answer: dict[str, Any] = {"ok": True, "pane_id": pane_id, "name": str(opened.get("name") or payload["name"])}
     else:
         answer = {

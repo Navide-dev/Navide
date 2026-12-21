@@ -139,7 +139,8 @@ async def test_a_stopped_continuation_is_told_to_the_chats(wired) -> None:
         "stoppedForSec": 900, "expiresAt": expires, "final": False, "paneIds": ["pane-1"],
     })
     assert manager.calls == [{"agent_key": "claude", "pane_ids": ["pane-1"], "reason": "credential-override",
-                              "minutes": 15, "expires_in": "3h00m", "final": False}]
+                              "minutes": 15, "expires_in": "3h00m", "final": False,
+                              "blocked_pane": None, "held_pane": None}]
 
 
 def _tx(**kw: Any) -> SimpleNamespace:

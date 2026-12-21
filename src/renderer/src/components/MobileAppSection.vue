@@ -30,6 +30,12 @@ interface TrustedPhone {
   deviceName: string
   pairedAt?: number
   lastSeenAt?: number | string | null
+  /** Its prompts and replies are end-to-end encrypted. */
+  encrypted?: boolean
+  /** Encrypted, on a server that cannot carry it: nothing is sent to it. */
+  paused?: boolean
+  /** Encrypted, but its stored key is not usable: it needs pairing again. */
+  needsRepair?: boolean
 }
 interface MobileState {
   configured: boolean
@@ -38,6 +44,10 @@ interface MobileState {
   offer: { expiresAt: number } | null
   requests: PhoneRequest[]
   phones: TrustedPhone[]
+  /** The server encrypts for phones: an unencrypted phone runs an old app. */
+  e2eAvailable?: boolean
+  /** The paired-phone list could not be read and was rebuilt; not yet dismissed. */
+  trustRebuilt?: boolean
 }
 
 const state = ref<MobileState | null>(null)
@@ -51,6 +61,13 @@ const actionError = ref('')
 
 const requests = computed(() => state.value?.requests ?? [])
 const phones = computed(() => state.value?.phones ?? [])
+/** Phones whose app cannot encrypt yet; they still get everything, unencrypted. */
+const unencryptedPhones = computed(() =>
+  state.value?.e2eAvailable ? phones.value.filter((p) => !p.encrypted) : [],
+)
+function unencrypted(phone: TrustedPhone): boolean {
+  return Boolean(state.value?.e2eAvailable) && !phone.encrypted
+}
 /** The QR stays up only while the backend still holds the offer: a phone that
  *  redeemed it consumes it, and the digits card takes its place. */
 const offerLive = computed(
@@ -150,6 +167,15 @@ async function decide(
   }
 }
 
+async function dismissRebuilt(): Promise<void> {
+  try {
+    await props.backend.send('p2p.mobile.rebuilt.dismiss', {})
+  } catch {
+    // Shown again on the next refresh; nothing else to do.
+  }
+  await refresh()
+}
+
 function lastSeen(phone: TrustedPhone): string {
   const raw = phone.lastSeenAt
   let at = Number.NaN
@@ -185,6 +211,13 @@ onUnmounted(() => {
 
       <p v-if="unavailableMessage" class="hint" data-mobile-unavailable>{{ unavailableMessage }}</p>
       <p v-else-if="loadError" class="hint" data-mobile-unavailable>{{ loadError }}</p>
+
+      <div v-if="state?.trustRebuilt" class="rebuilt" data-mobile-trust-rebuilt>
+        <p class="req-what">{{ t('settings.p2p.mobile.pairing-rebuilt') }}</p>
+        <button class="btn ghost small" data-mobile-trust-rebuilt-dismiss @click="dismissRebuilt">
+          {{ t('settings.p2p.mobile.pairing-rebuilt-dismiss') }}
+        </button>
+      </div>
 
       <!-- A phone that scanned the code: the digits to compare, and the answer. -->
       <div v-for="req in requests" :key="req.requestId" class="req pair-card" data-mobile-request>
@@ -246,11 +279,20 @@ onUnmounted(() => {
 
       <p class="pair-label">{{ t('settings.p2p.mobile.trusted-title') }}</p>
       <p v-if="!phones.length" class="req-what">{{ t('settings.p2p.mobile.none') }}</p>
+      <p v-if="unencryptedPhones.length" class="hint" data-mobile-unencrypted-banner>
+        {{ t('settings.p2p.mobile.legacy-banner', { n: unencryptedPhones.length }) }}
+      </p>
       <div v-for="phone in phones" :key="phone.phoneId" class="req" data-mobile-phone>
         <div class="req-head">
           <span class="dev-name" v-truncate>{{ phone.deviceName || t('settings.p2p.mobile.unnamed-phone') }}</span>
+          <span v-if="unencrypted(phone)" class="dev-tag" data-mobile-unencrypted>
+            {{ t('settings.p2p.mobile.unencrypted') }}
+          </span>
           <span class="dev-count">{{ lastSeen(phone) }}</span>
         </div>
+        <p v-if="unencrypted(phone)" class="req-what">{{ t('settings.p2p.mobile.unencrypted-hint') }}</p>
+        <p v-if="phone.needsRepair" class="req-what" data-mobile-needs-repair>{{ t('settings.p2p.mobile.needs-repair') }}</p>
+        <p v-else-if="phone.paused" class="req-what" data-mobile-e2e-paused>{{ t('settings.p2p.mobile.e2e-paused') }}</p>
         <div class="req-acts">
           <button
             class="btn ghost small danger"
@@ -277,6 +319,8 @@ onUnmounted(() => {
 }
 .net-card { min-height: 62px; padding: 10px 14px; }
 .hint { margin: 8px 0 0; font-size: 11.5px; color: var(--text-secondary); }
+.rebuilt { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
+.rebuilt .req-what { flex: 1; margin: 0; }
 .req { padding: 8px 0; border-bottom: 1px solid var(--border-muted); }
 .req:last-of-type { border-bottom: none; }
 .req-head { display: flex; align-items: baseline; gap: 8px; }
@@ -290,6 +334,10 @@ onUnmounted(() => {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dev-count { margin-left: auto; font-size: 11px; color: var(--text-secondary); flex-shrink: 0; }
+.dev-tag {
+  flex-shrink: 0; padding: 0 6px; border: 1px solid var(--border-default); border-radius: var(--radius-sm);
+  font-size: 11px; color: var(--text-secondary);
+}
 .pair-label {
   margin: 8px 0 0; font-size: var(--font-3xs); text-transform: uppercase;
   letter-spacing: 0.06em; color: var(--text-secondary);

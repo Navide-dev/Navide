@@ -70,6 +70,22 @@ secret_files: spec.SecretFiles = _impl.secret_files
 
 __all__ += ["secret_files"]
 
+#: Windows errors from DPAPI that mean the stored bytes are broken, not that
+#: the read failed: ERROR_INVALID_DATA and NTE_BAD_DATA (as HRESULT, either sign).
+_CONTENT_WINERRORS = frozenset({13, 0x80090005, 0x80090005 - (1 << 32)})
+
+
+def is_content_error(exc: BaseException) -> bool:
+    """Whether a `secret_files.read_private` failure (or parsing what it read)
+    means the file's content is broken, rather than a read that failed now
+    (EMFILE, EACCES) and may succeed next time."""
+    if isinstance(exc, (ValueError, KeyError, TypeError)):
+        return True
+    return isinstance(exc, OSError) and getattr(exc, "winerror", None) in _CONTENT_WINERRORS
+
+
+__all__ += ["is_content_error"]
+
 durable_secret_files: spec.DurableSecretFiles = _impl.durable_secret_files
 
 __all__ += ["durable_secret_files"]

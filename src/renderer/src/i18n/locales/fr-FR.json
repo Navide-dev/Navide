@@ -7927,6 +7927,13 @@
         "never-seen": "Pas encore connecté",
         "remove": "Retirer ce téléphone",
         "remove-hint": "Un téléphone retiré ne voit plus cette machine immédiatement. Vous pouvez l’associer à nouveau à tout moment.",
+        "legacy-banner": "Téléphones dont l’app Navide doit être mise à jour : {n}. D’ici là, les demandes et réponses qui leur sont envoyées ne sont pas chiffrées.",
+        "unencrypted": "Non chiffré",
+        "unencrypted-hint": "Mettez à jour l’app Navide sur ce téléphone",
+        "e2e-paused": "Ce téléphone est chiffré et le serveur connecté ne prend pas en charge le chiffrement : l’envoi vers ce téléphone est suspendu",
+        "needs-repair": "Ce téléphone doit être associé à nouveau.",
+        "pairing-rebuilt": "Les données d’association des téléphones étaient illisibles et ont été recréées. Si un téléphone ne reçoit plus rien, associez-le à nouveau.",
+        "pairing-rebuilt-dismiss": "Compris",
         "not-configured": "Aucun serveur Navide Cloud n’est configuré sur cette machine, il n’est donc pas encore possible d’associer un téléphone.",
         "unreachable": "Navide Cloud est injoignable pour le moment : les téléphones ne peuvent ni s’associer ni se connecter. {reason}",
         "err-generic": "L’opération n’a pas abouti.",
@@ -9234,6 +9241,8 @@
       "open-backups-failed": "Impossible d’ouvrir le dossier de sauvegarde.",
       "cancel": "Annuler",
       "still-usable": "Rien n’a changé. Vous pouvez continuer à utiliser cette version.",
+      "skip-project": "Changer sans sauvegarder ce projet",
+      "skipped-cloud": "Les données de ce projet sont dans le cloud et pas téléchargées sur cet ordinateur ; elles n’ont donc pas été sauvegardées cette fois : {projects}",
       "last-failure": "Le passage à {version} n’a pas abouti. Votre version et vos données d’origine n’ont pas changé.",
       "last-failure-aside": "Le passage à {version} n’a pas abouti. Une partie de vos données d’origine est encore à part ; utilisez Rattacher les données d’origine pour la récupérer.",
       "last-failure-reattach": "Le rattachement de vos données d’origine n’a pas abouti. Elles sont encore à part ; réessayez.",
@@ -9367,6 +9376,7 @@
         "no-candidate": "Aucun compte vers lequel basculer. Connectez-vous à un autre compte ou attendez la réinitialisation.",
         "auto_budget_exhausted": "Les changements automatiques sont espacés d’au moins 10 minutes. Changez manuellement ou réessayez dans quelques minutes.",
         "chained-exhaustion": "{target} est aussi épuisé. Rien d’autre n’a été tenté.",
+        "current-usable": "Le compte actif a encore du quota, il n’a donc pas été changé.",
         "pane-unowned": "Un pane concerné par ce changement n’appartient à aucune fenêtre ouverte.",
         "pane-no-session": "Un pane n’a pas de session à reprendre, rien n’a donc été changé.",
         "pane-not-resumable": "Un pane ne peut pas être repris, rien n’a donc été changé.",
@@ -9459,6 +9469,10 @@
       "switch-refused": "Changement de compte refusé ({code}) : {message}",
       "pane-not-switched": "Le volet « {pane} » n'a pas changé de compte : son identifiant vient de l'environnement. Traitez-le à la main.",
       "stuck": "La reprise automatique de {agent} s'est arrêtée ({reason}) et attend depuis {minutes} min. Changez de compte.",
+      "stuck-awaiting": "La reprise automatique de {agent} est en attente. Le pane « {pane} » attend votre réponse depuis {minutes} min. Répondez dans ce pane ou changez de compte.",
+      "held-unanswered": "Le pane « {pane} » n’a pas reçu de réponse, il reste donc sur son compte. Après avoir répondu, changez de compte dans la fenêtre des comptes.",
+      "held-no-account": "Aucun compte n’est disponible, le pane « {pane} » reste donc sur son compte.",
+      "held-failed": "Le changement de compte a échoué, le pane « {pane} » reste donc sur son compte. Changez-le manuellement dans la fenêtre des comptes.",
       "stuck-expired": "La reprise arrêtée de {agent} a expiré ({reason}) ; au prochain quota épuisé, elle reprendra automatiquement.",
       "confirm-new-conversation-title": "Ouvrir une nouvelle conversation ?",
       "confirm-new-conversation-body": "{agent} ne peut pas reprendre sa conversation sur un autre compte. Passer à {target} laisse ce pane tel quel (sur l’ancien compte, non repris) et ouvre une nouvelle conversation sur {target}. Les identifiants ne changent que si vous confirmez.",
@@ -14412,6 +14426,7 @@
     "thread": {
       "you": "Vous",
       "system": "Système",
+      "plugin": "Plugin Navide {name}",
       "summary": "Résumé",
       "empty": "Aucun message pour l'instant. Écrivez quelque chose ou mentionnez un membre avec {'@'}.",
       "pass": "{name} n'a rien à ajouter",
@@ -14742,5 +14757,9 @@
       "appUpdate": "Téléchargement de la mise à jour",
       "appUpdateVersion": "Téléchargement de la v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Double-cliquez pour nommer cette fenêtre",
+    "placeholder": "Nom de la fenêtre"
   }
 }

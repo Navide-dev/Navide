@@ -81,6 +81,14 @@ _MODERATED = ("active", "closing")
 _MARK_TOKENS = estimate_tokens(TRUNCATED_MARK) + 1
 #: A plugin commander's identity in the engine's commander calls and as a sender.
 PLUGIN_PREFIX = "plugin:"
+
+
+def plugin_label(msg: GroupMessage) -> str:
+    """How members read a plugin's line: always under the plugin's own label,
+    so no plugin name reads as the user's or the system's."""
+    return f"Navide 外掛 {msg.sender_name or msg.sender[len(PLUGIN_PREFIX):]}"
+
+
 #: What ``order`` may name the user by in a moderated segment.
 _USER_IN_ORDER = ("user", "使用者")
 _PASS_RE = re.compile(r"^\W*pass\W*$", re.IGNORECASE)
@@ -626,7 +634,8 @@ class GroupChatEngine:
         dropped = 0
         for msg in reversed(new):
             who = (msg.sender_name or "你（使用者）") if msg.sender == USER_SENDER else (
-                "系統" if not msg.sender else (msg.sender_name or names.get(msg.sender, msg.sender)))
+                "系統" if not msg.sender else plugin_label(msg) if msg.sender.startswith(PLUGIN_PREFIX)
+                else (msg.sender_name or names.get(msg.sender, msg.sender)))
             line = f"#{msg.seq} {one_line(who)}：{one_line(msg.text)}"
             cost = estimate_tokens(line) + 1
             if used + cost > room:
@@ -917,7 +926,8 @@ class GroupChatEngine:
         lines: list[str] = []
         used = 0
         for m in reversed([m for m in msgs if m.segment_id == seg.id and m.kind in ("message", "pass")]):
-            line = f"#{m.seq} {one_line(m.sender_name or '使用者')}：{one_line(m.text)}"
+            who = plugin_label(m) if m.sender.startswith(PLUGIN_PREFIX) else (m.sender_name or '使用者')
+            line = f"#{m.seq} {one_line(who)}：{one_line(m.text)}"
             if used + estimate_tokens(line) + 1 > room:
                 break
             lines.append(line)

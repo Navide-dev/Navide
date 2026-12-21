@@ -670,11 +670,12 @@ async def test_secrets_are_masked_before_publishing_and_the_digest(link, phone_k
     published = await _open(link, info)
     assert commit not in published["title"] + published["body"]
     assert key not in published["body"]
-    assert published["title"] == "Push ••••?" and published["body"] == "Use •••• for the call."
+    mask = server_link.MOBILE_MASK
+    assert published["title"] == f"Push {mask}?" and published["body"] == f"Use {mask} for the call."
     prompt = next(iter(link._mobile_prompts.values()))
     assert mobile_pairing.prompt_digest(published) == mobile_pairing.prompt_digest(prompt.payload)
     assert mobile_pairing.prompt_digest(published) == mobile_pairing.sha256hex(
-        "Push ••••?\nUse •••• for the call.\n"
+        f"Push {mask}?\nUse {mask} for the call.\n"
         + "\n".join(f"{o['id']}\t{o['label']}" for o in published["options"])
         + "\n010"
     )
@@ -897,4 +898,4 @@ def test_every_detector_pattern_is_masked_until_none_matches() -> None:
         assert masked != text and server_link.MOBILE_MASK in masked
         for pattern in server_link.MOBILE_SECRET_PATTERNS:
             assert pattern.sub("", masked) == masked, (sample[:12], pattern.pattern)
-    assert server_link._mask_secrets("token: " + _fake(8)) == "token: ••••"
+    assert server_link._mask_secrets("token: " + _fake(8)) == "token: " + server_link.MOBILE_MASK

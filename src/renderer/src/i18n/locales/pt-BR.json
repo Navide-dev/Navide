@@ -7927,6 +7927,13 @@
         "never-seen": "Ainda não conectado",
         "remove": "Remover este celular",
         "remove-hint": "Um celular removido deixa de ver este computador na hora. Você pode pareá-lo de novo quando quiser.",
+        "legacy-banner": "Celulares que precisam atualizar o app Navide: {n}. Até lá, as solicitações e respostas enviadas a eles não são criptografadas.",
+        "unencrypted": "Sem criptografia",
+        "unencrypted-hint": "Atualize o app Navide neste celular",
+        "e2e-paused": "Este celular está criptografado e o servidor conectado não oferece criptografia, então o envio para ele está pausado",
+        "needs-repair": "Este celular precisa ser pareado novamente.",
+        "pairing-rebuilt": "Não foi possível ler os dados de pareamento dos celulares, então eles foram recriados. Se um celular parar de receber conteúdo, pareie-o novamente.",
+        "pairing-rebuilt-dismiss": "Entendi",
         "not-configured": "Nenhum servidor Navide Cloud está configurado neste computador, então ainda não é possível parear um celular.",
         "unreachable": "Não foi possível acessar o Navide Cloud agora, então os celulares não podem parear nem se conectar. {reason}",
         "err-generic": "Não deu certo.",
@@ -9234,6 +9241,8 @@
       "open-backups-failed": "Não foi possível abrir a pasta de cópias.",
       "cancel": "Cancelar",
       "still-usable": "Nada foi alterado. Você pode continuar usando esta versão.",
+      "skip-project": "Trocar sem fazer backup deste projeto",
+      "skipped-cloud": "Os dados deste projeto estão na nuvem e não foram baixados para este computador, então não houve backup desta vez: {projects}",
       "last-failure": "A troca para a {version} não terminou. Sua versão e seus dados originais não foram alterados.",
       "last-failure-aside": "A troca para a {version} não terminou. Parte dos seus dados originais ainda está separada; use Reconectar dados originais para trazê-la de volta.",
       "last-failure-reattach": "A reconexão dos seus dados originais não terminou. Eles ainda estão separados; tente de novo.",
@@ -9367,6 +9376,7 @@
         "no-candidate": "Não há conta para a qual trocar. Entre em outra conta ou aguarde a redefinição.",
         "auto_budget_exhausted": "As trocas automáticas têm pelo menos 10 minutos de intervalo. Troque manualmente ou tente de novo em alguns minutos.",
         "chained-exhaustion": "{target} também ficou sem cota. Nada mais foi tentado.",
+        "current-usable": "A conta ativa ainda tem cota, então não foi trocada.",
         "pane-unowned": "Um pane desta troca não pertence a nenhuma janela aberta.",
         "pane-no-session": "Um pane não tem session para retomar; por isso, nada foi trocado.",
         "pane-not-resumable": "Um pane não pode ser retomado; por isso, nada foi trocado.",
@@ -9459,6 +9469,10 @@
       "switch-refused": "Troca de conta recusada ({code}): {message}",
       "pane-not-switched": "O painel \"{pane}\" não trocou de conta: a credencial dele vem do ambiente. Resolva manualmente.",
       "stuck": "A continuação automática do {agent} parou ({reason}) e está esperando há {minutes} min. Troque de conta.",
+      "stuck-awaiting": "A continuação automática do {agent} está em espera: o pane \"{pane}\" está aguardando sua resposta há {minutes} min. Responda nesse pane ou troque de conta.",
+      "held-unanswered": "O pane \"{pane}\" não recebeu resposta, então continua na conta dele. Depois de responder, troque de conta na janela de contas.",
+      "held-no-account": "Não há nenhuma conta para onde trocar, então o pane \"{pane}\" continua na conta dele.",
+      "held-failed": "A troca de conta falhou, então o pane \"{pane}\" continua na conta dele. Troque manualmente na janela de contas.",
       "stuck-expired": "A continuação parada do {agent} expirou ({reason}); na próxima vez que a cota acabar, ela continua automaticamente.",
       "confirm-new-conversation-title": "Abrir uma nova conversa?",
       "confirm-new-conversation-body": "{agent} não consegue retomar a conversa em outra conta. Trocar para {target} mantém este pane como está (na conta antiga, sem retomar) e abre uma nova conversa em {target}. As credenciais só mudam se você confirmar.",
@@ -14412,6 +14426,7 @@
     "thread": {
       "you": "Você",
       "system": "Sistema",
+      "plugin": "Plugin do Navide {name}",
       "summary": "Resumo",
       "empty": "Ainda não há mensagens. Diga algo ou mencione um membro com {'@'}.",
       "pass": "{name} não tem nada a acrescentar",
@@ -14742,5 +14757,9 @@
       "appUpdate": "Baixando atualização",
       "appUpdateVersion": "Baixando v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Clique duas vezes para dar um nome a esta janela",
+    "placeholder": "Nome da janela"
   }
 }
