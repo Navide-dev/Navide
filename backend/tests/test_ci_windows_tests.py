@@ -388,3 +388,55 @@ def test_a_stall_also_saves_cdb_stacks_of_every_native_thread(tmp_path, monkeypa
 
     assert calls == [["cdb.exe", "-pv", "-p", "21", "-c", ci_windows_tests.CDB_COMMANDS], "killed"]
     assert rows[0].startswith(f"    cdb 21: exit killed after {ci_windows_tests.CDB_SECONDS}s, stacks in ")
+
+
+def test_pytest_runs_with_its_temp_dir_on_the_runner_work_disk(tmp_path, monkeypatch):
+    """TEMP stays on the runner's slow OS disk unless pytest is given RUNNER_TEMP's."""
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path / "runner-temp"))
+    env = ci_windows_tests._pytest_env()
+    expected = str(tmp_path / "runner-temp" / "pytest-temp")
+    assert env["TEMP"] == env["TMP"] == expected
+    assert Path(expected).is_dir()
+    monkeypatch.delenv("RUNNER_TEMP")
+    assert ci_windows_tests._pytest_env() is None
+
+
+def test_main_starts_pytest_with_that_temp_dir(tmp_path, monkeypatch):
+    seen = {}
+
+    class _Child:
+        pid = 789
+
+        def poll(self):
+            return 0
+
+    def popen(*_args, **kwargs):
+        seen.update(kwargs)
+        return _Child()
+
+    class _Output:
+        def reconfigure(self, **_kwargs):
+            pass
+
+        def write(self, text):
+            return len(text)
+
+        def flush(self):
+            pass
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path / "runner-temp"))
+    monkeypatch.setattr(ci_windows_tests.sys, "argv", ["ci_windows_tests.py"])
+    monkeypatch.setattr(ci_windows_tests.sys, "stdout", _Output())
+    monkeypatch.setattr(ci_windows_tests, "_join_job", lambda: object())
+    monkeypatch.setattr(ci_windows_tests, "_job_pids", lambda _job: [])
+    monkeypatch.setattr(ci_windows_tests, "_runner_procs", lambda: "(none)")
+    monkeypatch.setattr(ci_windows_tests.subprocess, "Popen", popen)
+    monkeypatch.setattr(ci_windows_tests.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(ci_windows_tests.psutil, "virtual_memory", lambda: types.SimpleNamespace(percent=1, total=1 << 30))
+    monkeypatch.setattr(ci_windows_tests.psutil, "cpu_percent", lambda: 1)
+    monkeypatch.setattr(ci_windows_tests.psutil, "pids", lambda: [])
+    monkeypatch.setattr(ci_windows_tests, "_stall_diagnostics", lambda _job: "")
+
+    assert ci_windows_tests.main() == 0
+    assert seen["env"]["TEMP"] == str(tmp_path / "runner-temp" / "pytest-temp")
