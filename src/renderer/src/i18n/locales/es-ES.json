@@ -8543,8 +8543,7 @@
       "delete-button": "Eliminar Datos Enviados",
       "updates": {
         "title": "Buscar actualizaciones automáticamente",
-        "desc": "Se conecta periódicamente al sitio de descargas de Navide para buscar versiones nuevas.",
-        "unknown": "No se puede leer"
+        "desc": "Se conecta periódicamente al sitio de descargas de Navide para buscar versiones nuevas."
       },
       "trust": {
         "title": "Actualización de confianza de Navide Marketplace",
@@ -8587,7 +8586,8 @@
         "title": "¿Eliminar los datos enviados?",
         "text": "Navide eliminará todas las estadísticas de uso e informes de fallos que haya enviado este equipo y después usará un nuevo ID aleatorio. Los interruptores se quedan como están.",
         "ok": "Eliminar"
-      }
+      },
+      "unknown": "No se puede leer"
     }
   },
   "label": {

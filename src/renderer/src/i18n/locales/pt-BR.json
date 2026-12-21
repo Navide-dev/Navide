@@ -8543,8 +8543,7 @@
       "delete-button": "Excluir Dados Enviados",
       "updates": {
         "title": "Verificar atualizações automaticamente",
-        "desc": "Conecta-se periodicamente ao site de downloads do Navide para verificar novas versões.",
-        "unknown": "Não foi possível ler"
+        "desc": "Conecta-se periodicamente ao site de downloads do Navide para verificar novas versões."
       },
       "trust": {
         "title": "Atualização de confiança do Navide Marketplace",
@@ -8587,7 +8586,8 @@
         "title": "Excluir os dados enviados?",
         "text": "O Navide excluirá todas as estatísticas de uso e relatórios de falhas que este computador enviou e depois usará um novo ID aleatório. As chaves continuam como estão.",
         "ok": "Excluir"
-      }
+      },
+      "unknown": "Não foi possível ler"
     }
   },
   "label": {

@@ -81,6 +81,7 @@ const EMPTY_RESULTS: Record<string, unknown> = {
   'gitAccounts.list': { ok: true, accounts: [] },
   'appLock.status': { locked: false },
   'updater.getState': { status: 'unsupported', currentVersion: 'dev-web' },
+  'trustRefresh.get': true,
   'updater.getSettings': {
     autoCheck: true,
     autoDownload: false,

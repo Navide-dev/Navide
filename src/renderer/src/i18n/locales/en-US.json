@@ -8543,8 +8543,7 @@
       "delete-button": "Delete Sent Data",
       "updates": {
         "title": "Check for updates automatically",
-        "desc": "Regularly connects to the Navide download site to check for new versions.",
-        "unknown": "Can't read"
+        "desc": "Regularly connects to the Navide download site to check for new versions."
       },
       "trust": {
         "title": "Navide Marketplace trust refresh",
@@ -8587,7 +8586,8 @@
         "title": "Delete sent data?",
         "text": "Navide will delete all usage statistics and crash reports this computer has sent, then use a new random ID. The switches stay as they are.",
         "ok": "Delete"
-      }
+      },
+      "unknown": "Can't read"
     }
   },
   "label": {

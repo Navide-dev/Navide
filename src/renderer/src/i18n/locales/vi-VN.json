@@ -8543,8 +8543,7 @@
       "delete-button": "Xóa Dữ Liệu Đã Gửi",
       "updates": {
         "title": "Tự động kiểm tra cập nhật",
-        "desc": "Định kỳ kết nối tới trang tải xuống của Navide để kiểm tra phiên bản mới.",
-        "unknown": "Không đọc được"
+        "desc": "Định kỳ kết nối tới trang tải xuống của Navide để kiểm tra phiên bản mới."
       },
       "trust": {
         "title": "Làm mới trạng thái tin cậy của Navide Marketplace",
@@ -8587,7 +8586,8 @@
         "title": "Xóa dữ liệu đã gửi?",
         "text": "Navide sẽ xóa mọi thống kê sử dụng và báo cáo sự cố mà máy tính này đã gửi, rồi dùng một ID ngẫu nhiên mới. Các công tắc giữ nguyên.",
         "ok": "Xóa"
-      }
+      },
+      "unknown": "Không đọc được"
     }
   },
   "label": {

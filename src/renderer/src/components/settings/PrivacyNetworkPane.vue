@@ -68,15 +68,25 @@ async function load(): Promise<void> {
 
 const trustRefresh = ref(true)
 const trustRefreshBridge = window.agentTeam?.trustRefresh
+/** Shown as a switch only once main answered with a real value, never as a guessed default. */
+const trustRefreshRead = ref<'loading' | 'read' | 'failed'>(trustRefreshBridge ? 'loading' : 'failed')
 
 onMounted(() => {
   void load()
-  void trustRefreshBridge?.get().then((value) => { trustRefresh.value = value }).catch(() => undefined)
+  void trustRefreshBridge?.get().then((value) => {
+    if (typeof value !== 'boolean') {
+      trustRefreshRead.value = 'failed'
+      return
+    }
+    trustRefresh.value = value
+    trustRefreshRead.value = 'read'
+  }).catch(() => { trustRefreshRead.value = 'failed' })
 })
 
 async function setTrustRefresh(value: boolean): Promise<void> {
   if (!trustRefreshBridge) return
-  trustRefresh.value = await trustRefreshBridge.set(value).catch(() => trustRefresh.value)
+  const next = await trustRefreshBridge.set(value).catch(() => trustRefresh.value)
+  if (typeof next === 'boolean') trustRefresh.value = next
 }
 
 function formatDate(date: Date): string {
@@ -220,18 +230,19 @@ function copyPreview(): void {
             data-testid="privacy-auto-check"
             @update:model-value="(v) => emit('update:autoCheck', v)"
           />
-          <span v-else-if="autoCheckRead === 'failed'" class="pn-unknown" data-testid="privacy-auto-check-unknown">{{ t('settings.privacy.updates.unknown') }}</span>
+          <span v-else-if="autoCheckRead === 'failed'" class="pn-unknown" data-testid="privacy-auto-check-unknown">{{ t('settings.privacy.unknown') }}</span>
         </template>
       </SettingRow>
       <SettingRow :title="t('settings.privacy.trust.title')" :description="t('settings.privacy.trust.desc')">
         <template #control>
           <ToggleSwitch
+            v-if="trustRefreshRead === 'read'"
             :model-value="trustRefresh"
-            :disabled="!trustRefreshBridge"
             :aria-label="t('settings.privacy.trust.title')"
             data-testid="privacy-trust-refresh"
             @update:model-value="(v) => setTrustRefresh(v)"
           />
+          <span v-else-if="trustRefreshRead === 'failed'" class="pn-unknown" data-testid="privacy-trust-refresh-unknown">{{ t('settings.privacy.unknown') }}</span>
         </template>
       </SettingRow>
     </SettingsCard>

@@ -8543,8 +8543,7 @@
       "delete-button": "Supprimer les Données Envoyées",
       "updates": {
         "title": "Rechercher les mises à jour automatiquement",
-        "desc": "Se connecte régulièrement au site de téléchargement de Navide pour rechercher de nouvelles versions.",
-        "unknown": "Lecture impossible"
+        "desc": "Se connecte régulièrement au site de téléchargement de Navide pour rechercher de nouvelles versions."
       },
       "trust": {
         "title": "Actualisation de la confiance Navide Marketplace",
@@ -8587,7 +8586,8 @@
         "title": "Supprimer les données envoyées ?",
         "text": "Navide supprimera toutes les statistiques d'utilisation et tous les rapports de plantage envoyés par cet ordinateur, puis utilisera un nouvel identifiant aléatoire. Les interrupteurs restent tels quels.",
         "ok": "Supprimer"
-      }
+      },
+      "unknown": "Lecture impossible"
     }
   },
   "label": {

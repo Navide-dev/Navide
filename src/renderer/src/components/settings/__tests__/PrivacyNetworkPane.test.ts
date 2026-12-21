@@ -2,7 +2,7 @@
 // Settings → System → Privacy & network: the opt-in switches only turn on
 // through the consent dialog, turning off asks whether to delete what was
 // sent, and the preview shows the backend's body byte for byte.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import { i18n } from '@navide/plugin-ui/foundation'
@@ -122,6 +122,29 @@ describe('Settings → Privacy & network', () => {
     loading.unmount()
     const failed = (await mountPane(undefined, 'failed')).w
     expect(failed.find('[data-testid="privacy-auto-check"]').exists()).toBe(false)
-    expect(failed.get('[data-testid="privacy-auto-check-unknown"]').text()).toBe(i18n.global.t('settings.privacy.updates.unknown'))
+    expect(failed.get('[data-testid="privacy-auto-check-unknown"]').text()).toBe(i18n.global.t('settings.privacy.unknown'))
+  })
+
+  it('shows the trust refresh switch only once main answered with a real value', async () => {
+    const saved = window.agentTeam
+    try {
+      window.agentTeam = { trustRefresh: { get: vi.fn().mockResolvedValue(true), set: vi.fn() } } as unknown as typeof window.agentTeam
+      const read = (await mountPane()).w
+      expect(read.get('[data-testid="privacy-trust-refresh"]').attributes('aria-checked')).toBe('true')
+      read.unmount()
+
+      window.agentTeam = { trustRefresh: { get: vi.fn().mockResolvedValue(undefined), set: vi.fn() } } as unknown as typeof window.agentTeam
+      const garbled = (await mountPane()).w
+      expect(garbled.find('[data-testid="privacy-trust-refresh"]').exists()).toBe(false)
+      expect(garbled.find('[data-testid="privacy-trust-refresh-unknown"]').exists()).toBe(true)
+      garbled.unmount()
+
+      window.agentTeam = undefined as unknown as typeof window.agentTeam
+      const missing = (await mountPane()).w
+      expect(missing.find('[data-testid="privacy-trust-refresh"]').exists()).toBe(false)
+      expect(missing.find('[data-testid="privacy-trust-refresh-unknown"]').exists()).toBe(true)
+    } finally {
+      window.agentTeam = saved
+    }
   })
 })
