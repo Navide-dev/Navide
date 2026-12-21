@@ -172,7 +172,7 @@ fun PairingScreen(
                 val s = vm.startPairing(offer)
                 session = s
                 val g = PairingGate(s.code, entryRequired = linked) { c ->
-                    vm.paired(c)
+                    vm.paired(c) { step = Step.Error(R.string.settings_reason_failed) }
                     if (another) step = Step.Done(c.desktops.firstOrNull()?.deviceName.orEmpty())
                 }
                 gate = g

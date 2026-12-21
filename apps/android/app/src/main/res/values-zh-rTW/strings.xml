@@ -50,13 +50,16 @@
     <string name="notifications_question">%1$s 有問題要問你</string>
     <string name="notifications_where">%2$s 上的 %1$s</string>
     <string name="notifications_openWhileRunning">App 開著時會顯示通知。</string>
+    <string name="notifications_evenWhenClosed">App 沒開時也會收到通知。</string>
     <string name="settings_pairedWith">已配對的電腦</string>
     <string name="settings_unpair">解除這台手機的配對</string>
     <string name="settings_unpairAll">解除這台手機的所有配對</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">解除配對</string>
     <string name="settings_unpairOne_confirmTitle">解除與「%1$s」的配對？</string>
     <string name="settings_unpairOne_confirmMessage">這支手機將看不到這台電腦上的 Agent，也收不到它的通知。其他電腦的配對會保留。</string>
+    <string name="settings_unpairLast_confirmMessage">這支手機將看不到這台電腦上的 Agent，也收不到它的通知。</string>
+    <string name="settings_unpairAll_confirmTitle">解除所有配對？</string>
+    <string name="settings_unpairAll_confirmMessage">這支手機將看不到任何電腦上的 Agent，也收不到它們的通知。</string>
     <string name="settings_unpairOne_confirm">解除配對</string>
     <string name="settings_pairAnother">＋ 配對另一台電腦</string>
     <string name="settings_revoked">這台手機已在電腦上被移除，重新配對後就能繼續使用。</string>
@@ -91,12 +94,16 @@
     <string name="pane_reason_busy">分格正在忙，請稍後再試</string>
     <string name="prompt_textPlaceholder">或直接輸入回覆</string>
     <string name="prompt_reply">回覆</string>
+    <string name="prompt_moreOptions">更多選項</string>
+    <string name="show_full_command">查看完整指令</string>
+    <string name="hide_full_command">收合指令</string>
     <string name="prompt_state_pending">傳送中…</string>
     <string name="prompt_state_delivered">已回覆，分格會接著做。</string>
     <string name="prompt_state_gone">這個問題已經不在了，可能已在電腦上回答。</string>
     <string name="prompt_state_rejected">電腦沒有接受這個回覆，請重新選擇。</string>
     <string name="prompt_state_offline">電腦離線，沒有送出。</string>
     <string name="prompt_state_failed">沒有送出，請再試一次。</string>
+    <string name="prompt_state_unknown">不確定答覆有沒有送到，請到電腦上確認。</string>
     <string name="prompt_pickAny">可以複選，選好再送出。</string>
     <string name="prompt_sendChoices">送出選擇（%1$s）</string>
     <string name="prompt_keysHint">選項對不上時，可以直接送按鍵給分格。</string>
@@ -170,6 +177,10 @@
     <string name="settings_copied">已複製</string>
     <string name="settings_approve">核准</string>
     <string name="settings_reject">拒絕</string>
+    <string name="confirm_windowOnlyTitle">請到電腦上確認</string>
+    <string name="confirm_windowOnlyBody">這類請求只能在電腦上確認。</string>
+    <string name="security_warning">安全警告</string>
+    <string name="requested_by">%1$s 提出</string>
     <string name="settings_approve_selected">核准所選 %1$d 項</string>
     <string name="settings_card_unticked">沒勾的項目不會套用。</string>
     <string name="settings_card_pick_one">至少選一項才能核准。</string>
@@ -229,6 +240,9 @@
     <string name="agentWidgets_pairAnotherAction">配對另一台電腦</string>
     <string name="agent_pairAnotherTitle">需要重新配對</string>
     <string name="agent_pairAnotherBody">在另一台電腦上配對這支手機</string>
+    <string name="agentWidgets_unknownComputers">有 %1$d 台電腦還沒和這台手機配對</string>
+    <string name="agent_unknownComputerTitle">請先配對這台電腦</string>
+    <string name="agent_unknownComputerBody">才能顯示這個小工具</string>
     <string name="cloud_signedOut">未登入</string>
     <string name="cloud_signIn_title">登入 Navide Cloud</string>
     <string name="cloud_email">Email</string>
@@ -257,4 +271,12 @@
     <string name="pane_desktopTooOld">「%1$s」上的 Navide 更新後，才能在這裡傳訊息和回應。</string>
     <string name="pairing_error_desktop_too_old">這支手機需要電腦上的 Navide %1$s 以上。請把電腦上的 Navide 更新到最新版，再重新掃碼。</string>
     <string name="desktopTooOld_settings">電腦上的 Navide 更新後，就能再使用電腦設定。</string>
+    <string name="push_reply">%1$s 已回覆</string>
+    <string name="push_confirm">電腦請你確認一項變更</string>
+    <string name="push_channel">Agent</string>
+    <string name="e2e_unreadable">這則內容無法在這支手機上開啟，請在電腦上查看。</string>
+    <string name="pane_reason_e2e_unavailable">目前無法加密傳送，請稍後再試</string>
+    <string name="e2e_desktopOld">這台電腦的 Navide 需要更新。更新前，和這台電腦之間的內容不會加密。</string>
+    <string name="e2e_keyChanged">這台電腦的安全金鑰已變更，請重新配對。</string>
+    <string name="e2e_rebuilt">手機配對資料已重建。如果收不到內容，請重新配對。</string>
 </resources>

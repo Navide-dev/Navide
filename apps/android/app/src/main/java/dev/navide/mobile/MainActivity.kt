@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import dev.navide.mobile.connection.MIN_MOBILE_PROTOCOL
 import dev.navide.mobile.local.inPickedLanguage
+import dev.navide.mobile.push.pushRoute
 import dev.navide.mobile.ui.AppRoot
 import dev.navide.mobile.ui.Appearance
 import dev.navide.mobile.ui.NavideTheme
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) {
             vm.offerLink(intent?.dataString)
-            vm.openLink(intent?.dataString)
+            vm.openLink(intent?.dataString ?: pushLink(intent))
         }
     }
 
@@ -85,7 +86,16 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         debugDemoDesktop(intent)
         vm.offerLink(intent.dataString)
-        vm.openLink(intent.dataString)
+        vm.openLink(intent.dataString ?: pushLink(intent))
+    }
+
+    /**
+     * A push notification the system showed itself (one with a notification block that arrived while the
+     * app was in the background, which the app cannot filter): its data comes as extras, used only for where to go.
+     */
+    private fun pushLink(intent: Intent?): String? {
+        val extras = intent?.extras?.takeIf { it.getString("kind") != null } ?: return null
+        return pushRoute(extras.keySet().mapNotNull { k -> extras.getString(k)?.let { k to it } }.toMap())
     }
 
     /**
@@ -93,13 +103,35 @@ class MainActivity : ComponentActivity() {
      * report no mobileProtocol (Navide too old), false the current one again.
      * `demoNeedsAnotherComputer` true puts the demo's widgets in "needs to pair
      * another computer" (signed in to Navide Cloud, the sync running), false out.
+     * `demoUnknownComputer` marks that widget id as from a computer not paired
+     * yet; an empty value clears the marks. `demoPermissionCards` true adds the
+     * plain-words permission prompts and cards of the debug extras.
+     * `demoDesktopNoE2e` true shows the demo computer as reached without E2E;
+     * `demoE2eUnavailable` true refuses sends as when its E2E key is missing;
+     * `demoDesktopKeyChanged` true shows its E2E key as changed (pair again) and
+     * refuses sends for it; `demoPinUnreadable` true shows its pin as unreadable;
+     * `demoE2eRebuilt` true shows the notice that the pairing data was rebuilt;
+     * `demoNoResult` true never answers sends or answers, so they read as unknown.
      */
     private fun debugDemoDesktop(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
         if (intent.hasExtra("demoNeedsAnotherComputer")) vm.debugNeedsAnotherComputer(intent.getBooleanExtra("demoNeedsAnotherComputer", false))
         intent.getStringExtra("demoSecondComputer")?.let(vm::debugSecondComputer)
         intent.getStringExtra("demoRemovedComputer")?.let(vm::debugRemovedComputer)
+        intent.getStringExtra("demoUnknownComputer")?.let { vm.debugUnknownComputer(it.ifEmpty { null }) }
         if (intent.getBooleanExtra("demoPairAnother", false)) vm.pairAnotherComputer()
+        if (intent.getBooleanExtra("demoPermissionCards", false)) vm.demo?.showPermissionCards()
+        if (intent.hasExtra("demoDesktopNoE2e")) vm.debugDesktopNoE2e = intent.getBooleanExtra("demoDesktopNoE2e", false)
+        if (intent.hasExtra("demoDesktopKeyChanged")) {
+            vm.debugDesktopKeyChanged = intent.getBooleanExtra("demoDesktopKeyChanged", false)
+            vm.demo?.e2eKeyChanged = vm.debugDesktopKeyChanged
+        }
+        if (intent.hasExtra("demoPinUnreadable")) vm.debugPinUnreadable = intent.getBooleanExtra("demoPinUnreadable", false)
+        if (intent.hasExtra("demoNoResult")) vm.demo?.noResult = intent.getBooleanExtra("demoNoResult", false)
+        if (intent.hasExtra("demoE2eRebuilt")) vm.debugE2eRebuilt = intent.getBooleanExtra("demoE2eRebuilt", false)
+        if (intent.getBooleanExtra("demoUnpairNotSaved", false)) vm.debugUnpairNotSaved()
+        if (intent.getBooleanExtra("demoUnpairOneNotSaved", false)) vm.debugUnpairOneNotSaved()
+        if (intent.hasExtra("demoE2eUnavailable")) vm.demo?.e2eUnavailable = intent.getBooleanExtra("demoE2eUnavailable", false)
         if (!intent.hasExtra("demoDesktopOld")) return
         vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL
     }

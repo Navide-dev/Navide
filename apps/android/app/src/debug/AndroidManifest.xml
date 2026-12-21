@@ -7,5 +7,10 @@
             android:name=".AgentWidgetDebugActivity"
             android:exported="true"
             android:theme="@style/Theme.Navide" />
+        <!-- Screenshots only: posts a push notification from adb extras, through the service's own code. -->
+        <activity
+            android:name=".push.DebugPushActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
     </application>
 </manifest>

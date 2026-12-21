@@ -16,6 +16,20 @@ val debugServerUrl: String = serverUrlOverride ?: ""
 // Without them a release build is left unsigned.
 val uploadStoreFile: String? = providers.gradleProperty("navideUploadStoreFile").orNull
 
+// Push (Firebase Cloud Messaging) needs the Firebase project's google-services.json,
+// which is never in this repo: -PnavideGoogleServices=<absolute path> copies it into this
+// module (app/google-services.json, ignored by Git) and turns on the google-services
+// plugin. Without the property the plugin is not applied and the app builds with push off.
+val googleServicesSource: String? = providers.gradleProperty("navideGoogleServices").orNull
+if (googleServicesSource != null) {
+    val source = File(googleServicesSource)
+    if (!source.isAbsolute || !source.isFile) {
+        throw GradleException("-PnavideGoogleServices needs the absolute path of a google-services.json file")
+    }
+    source.copyTo(file("google-services.json"), overwrite = true)
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "dev.navide.mobile"
     compileSdk = 36
@@ -64,6 +78,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The shared E2E test vectors (mobile-e2e-v1.json) are read where the desktop side writes them.
+    sourceSets["test"].resources.directories += "../../docs/mobile/vectors"
+
     packaging {
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES")
     }
@@ -80,6 +97,19 @@ val checkReleaseServerUrl by tasks.registering {
     }
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseServerUrl) }
+
+// The push demo posts notifications from adb for screenshots: it must exist in debug only.
+val checkDebugPushDemoManifest by tasks.registering {
+    dependsOn("processDebugMainManifest", "processReleaseMainManifest")
+    val merged = layout.buildDirectory.dir("intermediates/merged_manifest")
+    doLast {
+        val debug = merged.get().file("debug/processDebugMainManifest/AndroidManifest.xml").asFile.readText()
+        val release = merged.get().file("release/processReleaseMainManifest/AndroidManifest.xml").asFile.readText()
+        if (!debug.contains("DebugPushActivity")) throw GradleException("The debug manifest lacks DebugPushActivity")
+        if (release.contains("DebugPushActivity")) throw GradleException("The release manifest declares DebugPushActivity")
+    }
+}
+tasks.named("check") { dependsOn(checkDebugPushDemoManifest) }
 
 kotlin {
     jvmToolchain(21)
@@ -105,5 +135,8 @@ dependencies {
     implementation(libs.bouncycastle)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.junit)
 }

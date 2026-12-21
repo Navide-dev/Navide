@@ -600,6 +600,15 @@ exactly as before. Like `selectable` and `phoneId` it is display only: it is
 not in `confirmDigest` and not in any signed message, so answers and the test
 vectors below are the same with or without it.
 
+`noticeOnly:true` (change cards only) marks a request the computer alone
+answers (change_gate `NOTICE_ONLY_KINDS`, e.g. a high-risk saved sign-in,
+confirmed there with Touch ID or the system password). The phone shows it as
+a notice: the words and items, a line saying to confirm on the computer, and
+no Approve or Decline; such a card never carries `selectable`. An answer to
+it, either decision, is refused with `read_only`. Today every such kind is
+also kept to a direct chat, so no such card is sent yet. Display only, like
+`destructive`: not in `confirmDigest` or any signed message.
+
 Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, sentAt, sig, selected?}`
 with `decision` `"approve"` or `"reject"`, `sig` over
 `navide/mobile-confirm/v1, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest`,
@@ -649,7 +658,8 @@ the reference `apps/mobile/src/features/settings/signing.ts` with a fake seed.
 
 Reply: `{type:"mobile.confirm.answer.result", reqId, confirmId, state, reason?}`
 with `state` `approved`, `rejected`, `gone` (already decided or expired) or
-`refused` (`stale`, `replay`, `changed`, `bad_signature`, `bad_request`, or
+`refused` (`stale`, `replay`, `changed`, `bad_signature`, `bad_request`,
+`read_only`: a `noticeOnly` card, answered on the computer alone, or
 `failed`: approved, but the change could not be carried out).
 
 ### Errors from the computer
@@ -903,7 +913,14 @@ meets one anyway leaves the icon out.
 `tap` is `{route}`, where `route` is one of:
 
 - `navide://panes`: the panes tab;
-- `navide://pane/<paneKey>`: one pane, as the existing widgets open it;
+- `navide://pane/<paneKey>`: one pane, as the existing widgets open it. The
+  paneKey is deviceId, workspace and paneName, each non-empty, joined by NUL
+  (`\0`). It is UTF-8 encoded and every byte except ASCII `A-Z a-z 0-9 - . _ ~`
+  is percent-encoded (`%XX`), so CJK text, `/` and spaces are encoded too. The
+  part after `pane/` must match `(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1024}`
+  (at most 1024 characters, encoded). The phone decodes it as strict UTF-8 and
+  takes it only when it splits into exactly three non-empty parts on NUL with no
+  other control character (Unicode category Cc: C0, DEL, C1);
 - `navide://notifications`: the notifications tab;
 - `navide://widget/<id>`: the widget's own page (title, the computer and
   agent that made it, when it was updated, a Remove button).

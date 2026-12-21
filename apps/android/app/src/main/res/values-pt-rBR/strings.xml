@@ -49,13 +49,16 @@
     <string name="notifications_question">%1$s tem uma pergunta</string>
     <string name="notifications_where">%1$s em %2$s</string>
     <string name="notifications_openWhileRunning">As notificações aparecem enquanto o app está aberto.</string>
+    <string name="notifications_evenWhenClosed">Você recebe notificações mesmo com o app fechado.</string>
     <string name="settings_pairedWith">Computadores pareados</string>
     <string name="settings_unpair">Desfazer pareamento deste celular</string>
     <string name="settings_unpairAll">Desfazer pareamento deste celular com todos os computadores</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Desfazer pareamento</string>
     <string name="settings_unpairOne_confirmTitle">Desfazer pareamento com %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Este celular não verá mais os agentes deste computador nem receberá as notificações dele. Os outros computadores pareados continuam pareados.</string>
+    <string name="settings_unpairLast_confirmMessage">Este celular não verá mais os agentes deste computador nem receberá as notificações dele.</string>
+    <string name="settings_unpairAll_confirmTitle">Desfazer pareamento com todos os computadores?</string>
+    <string name="settings_unpairAll_confirmMessage">Este celular não verá mais os agentes de nenhum computador nem receberá as notificações deles.</string>
     <string name="settings_unpairOne_confirm">Desfazer pareamento</string>
     <string name="settings_pairAnother">+ Parear outro computador</string>
     <string name="settings_revoked">Este celular foi removido no seu computador. Pareie de novo para continuar.</string>
@@ -90,12 +93,16 @@
     <string name="pane_reason_busy">o pane está ocupado; tente de novo em instantes</string>
     <string name="prompt_textPlaceholder">Ou digite uma resposta</string>
     <string name="prompt_reply">Responder</string>
+    <string name="prompt_moreOptions">Mais opções</string>
+    <string name="show_full_command">Ver o comando completo</string>
+    <string name="hide_full_command">Ocultar o comando completo</string>
     <string name="prompt_state_pending">Enviando…</string>
     <string name="prompt_state_delivered">Respondido. O pane continua.</string>
     <string name="prompt_state_gone">Esta pergunta não está mais aberta; talvez tenha sido respondida no seu computador.</string>
     <string name="prompt_state_rejected">Seu computador não aceitou esta resposta. Escolha de novo.</string>
     <string name="prompt_state_offline">Seu computador está offline; não enviado.</string>
     <string name="prompt_state_failed">Não enviado. Tente de novo.</string>
+    <string name="prompt_state_unknown">Não se sabe se sua resposta chegou. Confira no seu computador.</string>
     <string name="prompt_pickAny">Escolha todas as que se aplicam e envie.</string>
     <string name="prompt_sendChoices">Enviar escolhas (%1$s)</string>
     <string name="prompt_keysHint">Se nenhuma opção servir, envie teclas diretamente ao pane.</string>
@@ -169,6 +176,10 @@
     <string name="settings_copied">Copiado</string>
     <string name="settings_approve">Aprovar</string>
     <string name="settings_reject">Rejeitar</string>
+    <string name="confirm_windowOnlyTitle">Confirme no seu computador</string>
+    <string name="confirm_windowOnlyBody">Esse tipo de solicitação só pode ser confirmado no seu computador.</string>
+    <string name="security_warning">Aviso de segurança</string>
+    <string name="requested_by">Solicitado por %1$s</string>
     <string name="settings_approve_selected">Aprovar %1$d selecionados</string>
     <string name="settings_card_unticked">Os itens desmarcados não serão aplicados.</string>
     <string name="settings_card_pick_one">Marque pelo menos um item para aprovar.</string>
@@ -228,6 +239,9 @@
     <string name="agentWidgets_pairAnotherAction">Parear outro computador</string>
     <string name="agent_pairAnotherTitle">Pareie de novo</string>
     <string name="agent_pairAnotherBody">Pareie este celular em outro computador.</string>
+    <string name="agentWidgets_unknownComputers">Computadores ainda não pareados com este celular: %1$d</string>
+    <string name="agent_unknownComputerTitle">Pareie este computador</string>
+    <string name="agent_unknownComputerBody">para mostrar este widget</string>
     <string name="cloud_signedOut">Não conectado</string>
     <string name="cloud_signIn_title">Entrar no Navide Cloud</string>
     <string name="cloud_email">E-mail</string>
@@ -256,4 +270,12 @@
     <string name="pane_desktopTooOld">Depois de atualizar o Navide em “%1$s”, você poderá enviar mensagens e responder aqui.</string>
     <string name="pairing_error_desktop_too_old">Este celular precisa do Navide %1$s ou mais recente no computador. Atualize o Navide no computador para a versão mais recente e escaneie de novo.</string>
     <string name="desktopTooOld_settings">As configurações do computador voltam depois que o Navide no computador for atualizado.</string>
+    <string name="push_reply">%1$s respondeu</string>
+    <string name="push_confirm">Seu computador pede que você confirme uma alteração</string>
+    <string name="push_channel">Agentes</string>
+    <string name="e2e_unreadable">Este conteúdo não pode ser aberto neste celular. Veja no seu computador.</string>
+    <string name="pane_reason_e2e_unavailable">não é possível enviar com criptografia agora; tente mais tarde</string>
+    <string name="e2e_desktopOld">O Navide neste computador precisa ser atualizado. Até lá, o que você troca com ele não é criptografado.</string>
+    <string name="e2e_keyChanged">A chave de segurança deste computador mudou. Pareie de novo.</string>
+    <string name="e2e_rebuilt">Os dados de pareamento do celular foram recriados. Se o conteúdo não chegar, pareie de novo.</string>
 </resources>

@@ -29,6 +29,7 @@ import dev.navide.mobile.ui.AgentWidgetListRow
 import dev.navide.mobile.ui.NavideTheme
 import dev.navide.mobile.ui.card
 import dev.navide.mobile.ui.colors
+import dev.navide.mobile.widgets.WidgetWrites
 
 /**
  * Picks which agent widget a home-screen Agent widget shows: opened when the
@@ -47,7 +48,9 @@ class AgentWidgetPickActivity : ComponentActivity() {
         }
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         val store = agentWidgetStore(this)
-        val held = store.held(resources.configuration.locales[0])
+        // A widget signed by a computer this phone has not paired with is not offered.
+        val unknown = widgetResyncStatus(this).unknownWidgets
+        val held = store.held(resources.configuration.locales[0]).filter { it.id !in unknown }
         val desktops = pairedDesktops(SecureStore(this).loadCredentials())
         enableEdgeToEdge()
         setContent {
@@ -65,7 +68,7 @@ class AgentWidgetPickActivity : ComponentActivity() {
                             held.forEachIndexed { i, w ->
                                 if (i > 0) HorizontalDivider(color = c.border, modifier = Modifier.padding(start = 90.dp))
                                 AgentWidgetListRow(w, desktops, store::kvValue) {
-                                    store.place(appWidgetId, w.id)
+                                    WidgetWrites.writeBlocking { store.place(appWidgetId, w.id) }
                                     refreshAgentWidgets(this@AgentWidgetPickActivity)
                                     finish()
                                 }

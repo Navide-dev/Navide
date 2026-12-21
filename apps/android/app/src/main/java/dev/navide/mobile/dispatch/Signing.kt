@@ -69,7 +69,9 @@ data class PromptOption(val id: String, val label: String)
 
 /**
  * Binds an answer to the prompt the phone displayed: the desktop rebuilds it
- * from what it published and refuses an answer to anything else.
+ * from what it published and refuses an answer to anything else. [card] is
+ * the encoded card and moreOptions (cardDigestText), appended after a "\n"
+ * only when the prompt carries either; without them the input is unchanged.
  */
 fun promptDigest(
     title: String,
@@ -78,9 +80,11 @@ fun promptDigest(
     multiSelect: Boolean,
     allowText: Boolean,
     allowKeys: Boolean,
+    card: String? = null,
 ): String {
     val flags = listOf(multiSelect, allowText, allowKeys).joinToString("") { if (it) "1" else "0" }
-    return sha256hex("$title\n$body\n${options.joinToString("\n") { "${it.id}\t${it.label}" }}\n$flags")
+    val extra = if (card == null) "" else "\n$card"
+    return sha256hex("$title\n$body\n${options.joinToString("\n") { "${it.id}\t${it.label}" }}\n$flags$extra")
 }
 
 data class AnswerFields(

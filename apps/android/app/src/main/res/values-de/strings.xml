@@ -49,13 +49,16 @@
     <string name="notifications_question">%1$s hat eine Frage</string>
     <string name="notifications_where">%1$s auf %2$s</string>
     <string name="notifications_openWhileRunning">Benachrichtigungen erscheinen, solange die App geöffnet ist.</string>
+    <string name="notifications_evenWhenClosed">Sie erhalten Benachrichtigungen auch, wenn die App geschlossen ist.</string>
     <string name="settings_pairedWith">Gekoppelte Computer</string>
     <string name="settings_unpair">Kopplung dieses Smartphones aufheben</string>
     <string name="settings_unpairAll">Kopplung dieses Smartphones mit allen Computern aufheben</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Entkoppeln</string>
     <string name="settings_unpairOne_confirmTitle">Kopplung mit %1$s aufheben?</string>
     <string name="settings_unpairOne_confirmMessage">Dieses Smartphone sieht die Agents dieses Computers nicht mehr und erhält keine Mitteilungen mehr von ihm. Andere gekoppelte Computer bleiben gekoppelt.</string>
+    <string name="settings_unpairLast_confirmMessage">Dieses Smartphone sieht die Agents dieses Computers nicht mehr und erhält keine Mitteilungen mehr von ihm.</string>
+    <string name="settings_unpairAll_confirmTitle">Kopplung mit allen Computern aufheben?</string>
+    <string name="settings_unpairAll_confirmMessage">Dieses Smartphone sieht die Agents keines Computers mehr und erhält keine Mitteilungen mehr von ihnen.</string>
     <string name="settings_unpairOne_confirm">Entkoppeln</string>
     <string name="settings_pairAnother">+ Weiteren Computer koppeln</string>
     <string name="settings_revoked">Dieses Smartphone wurde auf Ihrem Computer entfernt. Koppeln Sie erneut, um fortzufahren.</string>
@@ -90,12 +93,16 @@
     <string name="pane_reason_busy">der Bereich ist beschäftigt; versuchen Sie es gleich noch einmal</string>
     <string name="prompt_textPlaceholder">Oder eine Antwort eingeben</string>
     <string name="prompt_reply">Antworten</string>
+    <string name="prompt_moreOptions">Weitere Optionen</string>
+    <string name="show_full_command">Vollständigen Befehl anzeigen</string>
+    <string name="hide_full_command">Vollständigen Befehl ausblenden</string>
     <string name="prompt_state_pending">Wird gesendet…</string>
     <string name="prompt_state_delivered">Beantwortet. Der Bereich arbeitet weiter.</string>
     <string name="prompt_state_gone">Diese Frage ist nicht mehr offen; vielleicht wurde sie auf Ihrem Computer beantwortet.</string>
     <string name="prompt_state_rejected">Ihr Computer hat diese Antwort nicht angenommen. Wählen Sie erneut.</string>
     <string name="prompt_state_offline">Ihr Computer ist offline; nicht gesendet.</string>
     <string name="prompt_state_failed">Nicht gesendet. Versuchen Sie es erneut.</string>
+    <string name="prompt_state_unknown">Unklar, ob Ihre Antwort angekommen ist. Prüfen Sie es auf Ihrem Computer.</string>
     <string name="prompt_pickAny">Wählen Sie alle passenden aus und senden Sie dann.</string>
     <string name="prompt_sendChoices">Auswahl senden (%1$s)</string>
     <string name="prompt_keysHint">Wenn keine Option passt, senden Sie Tasten direkt an den Bereich.</string>
@@ -169,6 +176,10 @@
     <string name="settings_copied">Kopiert</string>
     <string name="settings_approve">Genehmigen</string>
     <string name="settings_reject">Ablehnen</string>
+    <string name="confirm_windowOnlyTitle">Bitte am Computer bestätigen</string>
+    <string name="confirm_windowOnlyBody">Diese Art von Anfrage kann nur am Computer bestätigt werden.</string>
+    <string name="security_warning">Sicherheitswarnung</string>
+    <string name="requested_by">Angefragt von %1$s</string>
     <string name="settings_approve_selected">%1$d ausgewählte genehmigen</string>
     <string name="settings_card_unticked">Nicht angehakte Einträge werden nicht übernommen.</string>
     <string name="settings_card_pick_one">Haken Sie mindestens einen Eintrag an, um zu genehmigen.</string>
@@ -228,6 +239,9 @@
     <string name="agentWidgets_pairAnotherAction">Anderen Computer koppeln</string>
     <string name="agent_pairAnotherTitle">Erneute Kopplung nötig</string>
     <string name="agent_pairAnotherBody">Koppeln Sie dieses Smartphone auf einem anderen Computer.</string>
+    <string name="agentWidgets_unknownComputers">Noch nicht mit diesem Smartphone gekoppelte Computer: %1$d</string>
+    <string name="agent_unknownComputerTitle">Mit diesem Computer koppeln</string>
+    <string name="agent_unknownComputerBody">um dieses Widget anzuzeigen</string>
     <string name="cloud_signedOut">Nicht angemeldet</string>
     <string name="cloud_signIn_title">Bei Navide Cloud anmelden</string>
     <string name="cloud_email">E-Mail</string>
@@ -256,4 +270,12 @@
     <string name="pane_desktopTooOld">Sobald Navide auf „%1$s“ aktualisiert ist, können Sie hier Nachrichten senden und antworten.</string>
     <string name="pairing_error_desktop_too_old">Dieses Smartphone benötigt Navide %1$s oder neuer auf dem Computer. Aktualisieren Sie Navide auf dem Computer auf die neueste Version und scannen Sie dann erneut.</string>
     <string name="desktopTooOld_settings">Die Computereinstellungen sind wieder verfügbar, sobald Navide auf dem Computer aktualisiert ist.</string>
+    <string name="push_reply">%1$s hat geantwortet</string>
+    <string name="push_confirm">Ihr Computer bittet Sie, eine Änderung zu bestätigen</string>
+    <string name="push_channel">Agents</string>
+    <string name="e2e_unreadable">Dieser Inhalt kann auf diesem Smartphone nicht geöffnet werden. Sehen Sie ihn auf Ihrem Computer an.</string>
+    <string name="pane_reason_e2e_unavailable">kann gerade nicht verschlüsselt gesendet werden; versuchen Sie es später erneut</string>
+    <string name="e2e_desktopOld">Navide auf diesem Computer muss aktualisiert werden. Bis dahin werden Inhalte zwischen Ihnen und diesem Computer nicht verschlüsselt.</string>
+    <string name="e2e_keyChanged">Der Sicherheitsschlüssel dieses Computers hat sich geändert. Koppeln Sie ihn erneut.</string>
+    <string name="e2e_rebuilt">Die Kopplungsdaten des Smartphones wurden neu erstellt. Wenn keine Inhalte ankommen, koppeln Sie erneut.</string>
 </resources>

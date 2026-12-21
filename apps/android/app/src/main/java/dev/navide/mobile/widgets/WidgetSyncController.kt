@@ -67,6 +67,16 @@ data class WidgetSyncStatus(
 /** Runs [block] every [ms] until the returned function is called. */
 fun interface WidgetTicker {
     fun every(ms: Long, block: () -> Unit): () -> Unit
+
+    /** Runs [block] once, [ms] from now, unless the returned function is called first. */
+    fun after(ms: Long, block: () -> Unit): () -> Unit {
+        var stop: () -> Unit = {}
+        stop = every(ms) {
+            stop()
+            block()
+        }
+        return { stop() }
+    }
 }
 
 /**
@@ -109,12 +119,19 @@ class WidgetSyncController(
         sync = s
         needsResync = s.needsResync
         if (connected) begin()
+        scheduleAsk()
         publish()
     }
 
     /** Debug builds only: see [AgentWidgetSync.debugNeedsAnotherComputer]. */
     fun debugNeedsAnotherComputer(on: Boolean) {
         sync?.debugNeedsAnotherComputer(on)
+        publish()
+    }
+
+    /** Debug builds only: see [AgentWidgetSync.debugUnknownComputer]. */
+    fun debugUnknownComputer(id: String?) {
+        sync?.debugUnknownComputer(id)
         publish()
     }
 
@@ -129,6 +146,8 @@ class WidgetSyncController(
     private fun drop() {
         stopTicking?.invoke()
         stopTicking = null
+        stopAskTimer?.invoke()
+        stopAskTimer = null
         sync?.forgetKey()
         sync = null
         statusReqId = null
@@ -145,6 +164,11 @@ class WidgetSyncController(
         send(frames)
     }
 
+    /** Computers paired again: see [AgentWidgetSync.readmit]. */
+    fun repaired(deviceIds: Set<String>) {
+        sync?.readmit(deviceIds)
+    }
+
     /** Removes a widget on this phone and tells the account; sent now or on the next connection. */
     fun remove(id: String) {
         val f = sync?.remove(id) ?: return
@@ -154,8 +178,26 @@ class WidgetSyncController(
     fun tick() {
         val s = sync ?: return
         if (connected) send(s.tick())
+        scheduleAsk()
         checkResync()
         publish()
+    }
+
+    /** The one-shot timer that ends the wait on the pinned computers at exactly 60 seconds connected; none while offline. */
+    private var stopAskTimer: (() -> Unit)? = null
+
+    private fun scheduleAsk() {
+        stopAskTimer?.invoke()
+        stopAskTimer = null
+        val due = (if (connected) sync?.askPinnedDueIn() else null) ?: return
+        stopAskTimer = ticker.after(due) {
+            stopAskTimer = null
+            val s = sync ?: return@after
+            if (s.askPinnedExpired()) {
+                send(s.drain())
+                publish()
+            }
+        }
     }
 
     fun onEvent(e: WidgetRelayEvent) {
@@ -165,6 +207,7 @@ class WidgetSyncController(
                 if (connected) {
                     begin()
                 } else {
+                    sync?.disconnected()
                     stopTicking?.invoke()
                     stopTicking = null
                     sentReqIds.clear()
@@ -173,6 +216,7 @@ class WidgetSyncController(
             }
             is WidgetRelayEvent.Frame -> handle(e.frame)
         }
+        scheduleAsk()
         checkResync()
         publish()
     }

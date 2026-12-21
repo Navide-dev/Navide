@@ -51,13 +51,16 @@
     <string name="notifications_question">%1$s has a question</string>
     <string name="notifications_where">%1$s on %2$s</string>
     <string name="notifications_openWhileRunning">Notifications appear while the app is open.</string>
+    <string name="notifications_evenWhenClosed">You get notifications even when the app is closed.</string>
     <string name="settings_pairedWith">Paired computers</string>
     <string name="settings_unpair">Unpair this phone</string>
     <string name="settings_unpairAll">Unpair This Phone From All Computers</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Unpair</string>
     <string name="settings_unpairOne_confirmTitle">Unpair from %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">This phone will no longer see this computer\'s agents or get its notifications. Your other paired computers stay paired.</string>
+    <string name="settings_unpairLast_confirmMessage">This phone will no longer see this computer\'s agents or get its notifications.</string>
+    <string name="settings_unpairAll_confirmTitle">Unpair from all computers?</string>
+    <string name="settings_unpairAll_confirmMessage">This phone will no longer see any computer\'s agents or get their notifications.</string>
     <string name="settings_unpairOne_confirm">Unpair</string>
     <string name="settings_pairAnother">+ Pair Another Computer</string>
     <string name="settings_revoked">This phone was removed on your computer. Pair again to continue.</string>
@@ -92,12 +95,16 @@
     <string name="pane_reason_busy">the pane is busy; try again shortly</string>
     <string name="prompt_textPlaceholder">Or type a reply</string>
     <string name="prompt_reply">Reply</string>
+    <string name="prompt_moreOptions">More options</string>
+    <string name="show_full_command">Show full command</string>
+    <string name="hide_full_command">Hide full command</string>
     <string name="prompt_state_pending">Sending…</string>
     <string name="prompt_state_delivered">Answered. The pane carries on.</string>
     <string name="prompt_state_gone">This question is no longer open; it may have been answered on your computer.</string>
     <string name="prompt_state_rejected">Your computer did not accept this answer. Choose again.</string>
     <string name="prompt_state_offline">Your computer is offline; not sent.</string>
     <string name="prompt_state_failed">Not sent. Try again.</string>
+    <string name="prompt_state_unknown">Not sure your answer arrived. Check on your computer.</string>
     <string name="prompt_pickAny">Pick any that apply, then send.</string>
     <string name="prompt_sendChoices">Send choices (%1$s)</string>
     <string name="prompt_keysHint">If no option fits, send keys to the pane directly.</string>
@@ -171,6 +178,10 @@
     <string name="settings_copied">Copied</string>
     <string name="settings_approve">Approve</string>
     <string name="settings_reject">Reject</string>
+    <string name="confirm_windowOnlyTitle">Confirm on your computer</string>
+    <string name="confirm_windowOnlyBody">This kind of request can only be confirmed on your computer.</string>
+    <string name="security_warning">Security warning</string>
+    <string name="requested_by">Requested by %1$s</string>
     <string name="settings_approve_selected">Approve %1$d selected</string>
     <string name="settings_card_unticked">Unticked items are not applied.</string>
     <string name="settings_card_pick_one">Tick at least one item to approve.</string>
@@ -230,6 +241,9 @@
     <string name="agentWidgets_pairAnotherAction">Pair Another Computer</string>
     <string name="agent_pairAnotherTitle">Needs to Pair Again</string>
     <string name="agent_pairAnotherBody">Pair this phone on another computer.</string>
+    <string name="agentWidgets_unknownComputers">Computers not yet paired with this phone: %1$d</string>
+    <string name="agent_unknownComputerTitle">Pair with this computer</string>
+    <string name="agent_unknownComputerBody">to show this widget</string>
     <string name="cloud_signedOut">Not signed in</string>
     <string name="cloud_signIn_title">Sign In to Navide Cloud</string>
     <string name="cloud_email">Email</string>
@@ -258,4 +272,12 @@
     <string name="pane_desktopTooOld">Once Navide on “%1$s” is updated, you can send messages and respond here.</string>
     <string name="pairing_error_desktop_too_old">This phone needs Navide %1$s or later on the computer. Update Navide on the computer to the latest version, then scan again.</string>
     <string name="desktopTooOld_settings">Computer settings come back once Navide on the computer is updated.</string>
+    <string name="push_reply">%1$s replied</string>
+    <string name="push_confirm">Your computer is asking you to confirm a change</string>
+    <string name="push_channel">Agents</string>
+    <string name="e2e_unreadable">This can\'t be opened on this phone. View it on your computer.</string>
+    <string name="pane_reason_e2e_unavailable">can’t be sent securely right now; try again later</string>
+    <string name="e2e_desktopOld">Navide on this computer needs an update. Until then, what you exchange with it isn’t encrypted.</string>
+    <string name="e2e_keyChanged">This computer’s security key has changed. Pair it again.</string>
+    <string name="e2e_rebuilt">This phone’s pairing data was rebuilt. If content doesn’t come through, pair again.</string>
 </resources>

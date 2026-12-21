@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      Overrides Glance 1.2.0's private style Glance.AppWidget.Text, which every
+      Glance Text TextView layout uses, to add phrase-based line breaking so
+      Japanese widget text wraps between phrases. Glance gives no API for this.
+      The name is private to Glance: recheck it on every Glance upgrade (the
+      glance_text*.xml layouts in the glance-appwidget aar must still use it).
+      Lint sees no use of it because only those library layouts refer to it.
+    -->
+    <style name="Glance.AppWidget.Text" parent="" tools:ignore="PrivateResource,UnusedResources">
+        <item name="android:ellipsize">end</item>
+        <item name="android:lineBreakWordStyle">phrase</item>
+    </style>
+</resources>

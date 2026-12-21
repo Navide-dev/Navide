@@ -42,6 +42,7 @@ import dev.navide.mobile.NavideViewModel
 import dev.navide.mobile.Phase
 import dev.navide.mobile.R
 import dev.navide.mobile.model.paneKey
+import dev.navide.mobile.widgets.paneKeyOfRoute
 import dev.navide.mobile.model.repliesFor
 import dev.navide.mobile.notifications.PaneEventKind
 import dev.navide.mobile.settings.waitingCards
@@ -143,6 +144,15 @@ private fun Paired(vm: NavideViewModel) {
     BackHandler(enabled = tab == Tab.Settings && cloudPage != null) { cloudPage = if (cloudPage == CloudPage.Delete) CloudPage.Account else null }
     BackHandler(enabled = tab == Tab.Settings && vm.pairingAnother) { vm.closePairAnother() }
 
+    // Just paired: ask to allow notifications (Android 13 and later); the answer blocks nothing.
+    val askNotifications = rememberAskNotifications()
+    LaunchedEffect(vm.askNotifications) {
+        if (vm.askNotifications) {
+            vm.notificationsAsked()
+            askNotifications()
+        }
+    }
+
     // Pair another computer opens over Settings, also from a navide://pair link on another tab.
     LaunchedEffect(vm.pairingAnother) { if (vm.pairingAnother) tab = Tab.Settings }
 
@@ -188,9 +198,11 @@ private fun Paired(vm: NavideViewModel) {
                 widgetPage = ""
             }
             "notifications" -> tab = Tab.Notifications
+            // The home-screen notice for a widget from a computer not paired yet.
+            "pair-another" -> vm.pairAnotherComputer()
             "pane" -> {
                 tab = Tab.Panes
-                openPane = uri.path?.removePrefix("/")
+                openPane = paneKeyOfRoute(route)
             }
             else -> {
                 tab = Tab.Panes
@@ -268,7 +280,7 @@ private fun Paired(vm: NavideViewModel) {
                         tooOld = desk != null && desk.deviceId in vm.tooOld,
                     )
                 }
-                tab == Tab.Notifications -> NotificationsScreen(vm.events) {
+                tab == Tab.Notifications -> NotificationsScreen(vm.events, rememberPushUsable()) {
                     openPane = it
                     tab = Tab.Panes
                 }
@@ -307,6 +319,7 @@ private fun Paired(vm: NavideViewModel) {
                     onPairAnotherComputer = vm::pairAnotherComputer,
                     sync = vm.agentWidgetsSync,
                     email = vm.cloud?.email,
+                    unknownComputers = vm.agentWidgetsUnknownComputers,
                 )
                 widgetPage != null -> AgentWidgetPage(
                     vm.agentWidgets.firstOrNull { it.id == widgetPage },
@@ -327,6 +340,13 @@ private fun Paired(vm: NavideViewModel) {
                     vm::pairAnotherComputer,
                     vm::unpairComputer,
                     vm.removedComputers,
+                    vm.e2eOld,
+                    vm.e2eKeyChanged,
+                    vm.e2eUnreadable,
+                    vm.e2eRebuilt,
+                    vm::dismissE2eRebuilt,
+                    vm.unpairNotSaved,
+                    vm.unpairNotSavedFor,
                     cloudRow = { CloudRow(vm.cloud) { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn } },
                     phoneRows = { LocalSettingsRows(vm) { localPage = it } },
                     agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size, signedIn) { widgetPage = "" } },

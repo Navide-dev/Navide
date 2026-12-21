@@ -111,6 +111,12 @@ def destructive(request: dict[str, Any]) -> bool:
     return action is not None and action.destructive
 
 
+def notice_only(request: dict[str, Any]) -> bool:
+    """Whether the request is answered on the computer's card alone: the
+    phone shows it as a notice, with no buttons (as a chat does)."""
+    return str(request.get("kind") or "") in change_gate.NOTICE_ONLY_KINDS
+
+
 def new_confirm_id() -> str:
     return ID_PREFIX + secrets.token_urlsafe(16)
 

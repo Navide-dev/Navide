@@ -251,6 +251,25 @@ class SettingsControllerTest {
         assertEquals(ResultReason.Failed, resultReason(null))
     }
 
+    @Test
+    fun withoutAKeyAChangeOrAnswerSaysSoUnderItAndSendsNothing() {
+        loaded()
+        val sends = link.sets.size + link.actions.size + link.answers.size
+        control.keyUnavailable("dev-1", noteKey("alerts"))
+        assertEquals(RowNote.Refused(ResultReason.E2eUnavailable), control.state.computers["dev-1"]!!.notes[noteKey("alerts")])
+        control.keyUnavailable(card("c-1"))
+        assertEquals(RowNote.Refused(ResultReason.E2eUnavailable), control.state.cardNotes["c-1"])
+        assertEquals(sends, link.sets.size + link.actions.size + link.answers.size)
+        // Worded with the existing "cannot send encrypted now" line, under the row like every other refusal.
+        val ui = java.io.File("src/main/java/dev/navide/mobile/ui/ComputerSettings.kt").readText()
+        assertTrue(ui.contains("ResultReason.E2eUnavailable -> R.string.pane_reason_e2e_unavailable"))
+        // Each of the four settings paths says so instead of doing nothing.
+        val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
+        assertEquals(3, Regex("phoneKeys\\(\\) \\?: return@launch settingsControl.keyUnavailable\\(deviceId, noteKey\\)").findAll(vm).count())
+        assertTrue(vm.contains("phoneKeys() ?: return@launch settingsControl.keyUnavailable(card)"))
+        assertFalse(vm.contains("phoneKeys()?.let { settingsControl."))
+    }
+
     private fun card(confirmId: String, expiresAt: Long = Long.MAX_VALUE) =
         ConfirmCard("dev-1", confirmId, "Cap", "Approve?", listOf(ConfirmItem("cap", "Cap: 4 → 8")), expiresAt)
 

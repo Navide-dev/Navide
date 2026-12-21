@@ -16,6 +16,8 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -52,22 +54,36 @@ class NeedsAnotherComputerTriggerTest {
         saveKey = {},
         exchangeKey = { exchange },
         dropKey = { keyDropped = true },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     /** A computer this phone never paired with, at epoch 2 under [account]. */
     private fun stranger(deviceId: String = "dev-9", account: PhoneKeys = newAccount) = FakeComputer(deviceId, account).follow(computer).rotate()
 
+    /** Hands [grant] over; the pinned computers this phone then asks answer `not_found`. */
+    private fun refused(s: AgentWidgetSync, grant: JsonObject) {
+        for (f in s.handle(grant).filter { it.s("type") == "mobile.widgetKey.request" }) {
+            s.handle(buildJsonObject { put("type", "error"); put("code", "not_found"); put("reqId", f.s("reqId")) })
+        }
+    }
+
     private fun enters(grant: JsonObject): Boolean {
         val s = sync()
         assertEquals(1L, s.epoch)
-        s.handle(grant)
+        refused(s, grant)
         return s.needsAnotherComputer
     }
 
     @Test
     fun aHigherGrantUnderANewAccountKeyFromAnUnpinnedSignerEntersIt() {
         val s = sync()
-        assertTrue(s.handle(stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount)).isEmpty())
+        // The pinned computer is asked first; K stays until it answers.
+        val asked = s.handle(stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount)).single()
+        assertEquals("mobile.widgetKey.request", asked.s("type"))
+        assertEquals(computer.deviceId, asked.s("deviceId"))
+        assertFalse(s.needsAnotherComputer)
+        assertEquals(1L, s.epoch)
+        s.handle(buildJsonObject { put("type", "error"); put("code", "not_found"); put("reqId", asked.s("reqId")) })
         assertTrue(s.needsAnotherComputer)
         assertEquals(0L, s.epoch)
         assertTrue(keyDropped)
@@ -116,7 +132,7 @@ class NeedsAnotherComputerTriggerTest {
     @Test
     fun takingAnotherComputersKeyEndsIt() {
         val s = sync()
-        s.handle(stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount))
+        refused(s, stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount))
         assertTrue(s.needsAnotherComputer)
         // A newly paired computer answers the key request.
         val request = s.start().single()
@@ -157,7 +173,7 @@ class NeedsAnotherComputerTriggerTest {
     @Test
     fun enteringItFromAGrantErasesKAndEveryWidgetAndValue() {
         val s = holding()
-        s.handle(stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount))
+        refused(s, stranger().rotationGrant(xpub, "phone-1", certifyWith = newAccount))
         assertTrue(keyDropped)
         assertEquals(0L, s.epoch)
         assertOnlyTheNoticeLeft()

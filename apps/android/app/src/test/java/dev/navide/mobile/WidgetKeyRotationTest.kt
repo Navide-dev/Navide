@@ -1,6 +1,7 @@
 package dev.navide.mobile
 
 import dev.navide.mobile.crypto.toBase64Url
+import dev.navide.mobile.crypto.utf8
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
 import dev.navide.mobile.widgets.AGENT_WIDGETS_ROUTE
@@ -22,6 +23,7 @@ import dev.navide.mobile.widgets.homeWidgetFace
 import dev.navide.mobile.widgets.nextWidgetWakeAt
 import dev.navide.mobile.widgets.openWidgetEnvelope
 import dev.navide.mobile.widgets.widgetEnvelopeAad
+import dev.navide.mobile.widgets.widgetGrantByMessage
 import dev.navide.mobile.widgets.widgetOpen
 import dev.navide.mobile.widgets.widgetSignedMessage
 import dev.navide.mobile.widgets.x25519Public
@@ -77,6 +79,7 @@ class WidgetKeyRotationTest {
         saveKey = { savedKey = it },
         exchangeKey = { exchange },
         now = { clock },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     private fun held(s: AgentWidgetSync) = s.store.held().map { it.id }.sorted()
@@ -150,6 +153,36 @@ class WidgetKeyRotationTest {
     }
 
     @Test
+    fun aGrantByOnlyCountsAsTheV2CertWithTheComputersXpub() {
+        val s = phoneAtEpoch1()
+        val good = rotator.rotationGrant(xpub, "phone-1")
+        val cert = good["grantBy"] as JsonObject
+        // Signed over the v1 text, which leaves xpub out.
+        val v1 = utf8(listOf("navide/widget-grant-by/v1", "2", rotator.deviceId, rotator.signer.publicKey).joinToString("\n"))
+        val v1Cert = JsonObject(cert + ("sig" to JsonPrimitive(computer.account.sign(v1))))
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to v1Cert))).isEmpty())
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(v1Cert - "xpub")))).isEmpty())
+        // No xpub, or one outside its form.
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(cert - "xpub")))).isEmpty())
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(cert + ("xpub" to JsonPrimitive("x")))))).isEmpty())
+        // Another xpub than the one the account signing key signed.
+        val otherXpub = toBase64Url(x25519Public(randomBytes(32)))
+        assertTrue(s.handle(JsonObject(good + ("grantBy" to JsonObject(cert + ("xpub" to JsonPrimitive(otherXpub)))))).isEmpty())
+        assertNull(savedKey)
+        assertEquals(1L, s.epoch)
+        assertTrue(isResetSync(s.handle(good).last()))
+        assertEquals(2L, s.epoch)
+    }
+
+    @Test
+    fun theGrantByTextIsTheV2OneWithXpubLast() {
+        assertEquals(
+            "navide/widget-grant-by/v2\n7\ndev-1\nSK\nXP",
+            widgetGrantByMessage(7, "dev-1", "SK", "XP").toString(Charsets.UTF_8),
+        )
+    }
+
+    @Test
     fun aBadGrantByOrABadSignatureIsRefused() {
         val s = phoneAtEpoch1()
         // grantBy not signed by the account signing key.
@@ -193,15 +226,20 @@ class WidgetKeyRotationTest {
 
         val s = phoneAtEpoch1()
         // A rotation certified by another account signing key. Higher, under another key and signed by no
-        // pinned computer, it also means the phone needs to pair another computer (condition 1): K goes.
-        assertTrue(s.handle(attacker.rotationGrant(xpub, "phone-1", ke = 2)).isEmpty())
+        // pinned computer: the pinned computer is asked, and when it has no grant the phone needs to pair
+        // another computer (condition 1): K goes.
+        val asked = s.handle(attacker.rotationGrant(xpub, "phone-1", ke = 2)).single()
+        assertEquals("mobile.widgetKey.request", asked.s("type"))
+        assertEquals(1L, s.epoch)
+        s.handle(error("not_found", asked.s("reqId")))
         assertNull(savedKey)
         assertTrue(s.needsAnotherComputer)
         assertEquals(0L, s.epoch)
         // A grant whose accountSignPub differs from the one held, even with grantBy signed by the real account key.
         val t = sync(at = File(dir, "other"))
         assertEquals(1L, t.epoch)
-        assertTrue(t.handle(rotator.rotationGrant(xpub, "phone-1", accountSignPub = attacker.accountSignPub)).isEmpty())
+        val askedT = t.handle(rotator.rotationGrant(xpub, "phone-1", accountSignPub = attacker.accountSignPub)).single()
+        t.handle(error("not_found", askedT.s("reqId")))
         assertNull(savedKey)
         assertTrue(t.needsAnotherComputer)
     }

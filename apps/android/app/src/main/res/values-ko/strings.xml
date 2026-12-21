@@ -49,13 +49,16 @@
     <string name="notifications_question">%1$s에 질문이 있어요</string>
     <string name="notifications_where">%2$s의 %1$s</string>
     <string name="notifications_openWhileRunning">알림은 앱이 열려 있을 때 표시돼요.</string>
+    <string name="notifications_evenWhenClosed">앱이 열려 있지 않아도 알림을 받아요.</string>
     <string name="settings_pairedWith">페어링된 컴퓨터</string>
     <string name="settings_unpair">이 휴대폰 페어링 해제</string>
     <string name="settings_unpairAll">모든 컴퓨터와 이 휴대폰 페어링 해제</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">페어링 해제</string>
     <string name="settings_unpairOne_confirmTitle">%1$s와(과)의 페어링을 해제할까요?</string>
     <string name="settings_unpairOne_confirmMessage">이 휴대폰에서 이 컴퓨터의 Agent를 볼 수 없고 알림도 받지 않아요. 다른 컴퓨터와의 페어링은 유지돼요.</string>
+    <string name="settings_unpairLast_confirmMessage">이 휴대폰에서 이 컴퓨터의 Agent를 볼 수 없고 알림도 받지 않아요.</string>
+    <string name="settings_unpairAll_confirmTitle">모든 페어링을 해제할까요?</string>
+    <string name="settings_unpairAll_confirmMessage">이 휴대폰에서 어떤 컴퓨터의 Agent도 볼 수 없고 알림도 받지 않아요.</string>
     <string name="settings_unpairOne_confirm">해제</string>
     <string name="settings_pairAnother">＋ 다른 컴퓨터와 페어링</string>
     <string name="settings_revoked">컴퓨터에서 이 휴대폰을 제거했어요. 계속하려면 다시 페어링하세요.</string>
@@ -90,12 +93,16 @@
     <string name="pane_reason_busy">pane이 바빠요. 잠시 후 다시 시도하세요</string>
     <string name="prompt_textPlaceholder">또는 답장 입력</string>
     <string name="prompt_reply">답장</string>
+    <string name="prompt_moreOptions">추가 옵션</string>
+    <string name="show_full_command">전체 명령 보기</string>
+    <string name="hide_full_command">명령 접기</string>
     <string name="prompt_state_pending">보내는 중…</string>
     <string name="prompt_state_delivered">답했어요. pane이 계속 작업해요.</string>
     <string name="prompt_state_gone">이 질문은 더 이상 열려 있지 않아요. 컴퓨터에서 이미 답했을 수 있어요.</string>
     <string name="prompt_state_rejected">컴퓨터가 이 답을 받지 않았어요. 다시 선택하세요.</string>
     <string name="prompt_state_offline">컴퓨터가 오프라인이라 보내지 못했어요.</string>
     <string name="prompt_state_failed">보내지 못했어요. 다시 시도하세요.</string>
+    <string name="prompt_state_unknown">답변이 전달됐는지 확실하지 않아요. 컴퓨터에서 확인하세요.</string>
     <string name="prompt_pickAny">해당하는 항목을 모두 고른 뒤 보내세요.</string>
     <string name="prompt_sendChoices">선택 항목 보내기(%1$s)</string>
     <string name="prompt_keysHint">맞는 선택지가 없으면 pane에 키를 직접 보낼 수 있어요.</string>
@@ -169,6 +176,10 @@
     <string name="settings_copied">복사됨</string>
     <string name="settings_approve">승인</string>
     <string name="settings_reject">거부</string>
+    <string name="confirm_windowOnlyTitle">컴퓨터에서 확인하세요</string>
+    <string name="confirm_windowOnlyBody">이런 요청은 컴퓨터에서만 확인할 수 있어요.</string>
+    <string name="security_warning">보안 경고</string>
+    <string name="requested_by">%1$s의 요청</string>
     <string name="settings_approve_selected">선택한 %1$d개 승인</string>
     <string name="settings_card_unticked">체크하지 않은 항목은 적용되지 않아요.</string>
     <string name="settings_card_pick_one">승인하려면 하나 이상 선택하세요.</string>
@@ -228,6 +239,9 @@
     <string name="agentWidgets_pairAnotherAction">다른 컴퓨터와 페어링</string>
     <string name="agent_pairAnotherTitle">다시 페어링해야 해요</string>
     <string name="agent_pairAnotherBody">다른 컴퓨터에서 이 휴대폰을 페어링하세요.</string>
+    <string name="agentWidgets_unknownComputers">이 휴대폰과 아직 페어링하지 않은 컴퓨터가 %1$d대 있어요</string>
+    <string name="agent_unknownComputerTitle">먼\u2060저 이 컴\u2060퓨\u2060터\u2060와 페\u2060어\u2060링\u2060하\u2060세\u2060요</string>
+    <string name="agent_unknownComputerBody">그래야 이 위젯이 표시돼요</string>
     <string name="cloud_signedOut">로그인 안 됨</string>
     <string name="cloud_signIn_title">Navide Cloud에 로그인</string>
     <string name="cloud_email">이메일</string>
@@ -256,4 +270,12 @@
     <string name="pane_desktopTooOld">\'%1$s\'의 Navide를 업데이트하면 여기서 메시지를 보내고 응답할 수 있어요.</string>
     <string name="pairing_error_desktop_too_old">이 휴대폰에는 컴퓨터의 Navide %1$s 이상이 필요해요. 컴퓨터의 Navide를 최신 버전으로 업데이트한 뒤 다시 스캔하세요.</string>
     <string name="desktopTooOld_settings">컴퓨터의 Navide를 업데이트하면 컴퓨터 설정을 다시 사용할 수 있어요.</string>
+    <string name="push_reply">%1$s에서 답장이 왔어요</string>
+    <string name="push_confirm">컴퓨터에서 변경 사항을 확인해 달라고 요청했어요</string>
+    <string name="push_channel">Agent</string>
+    <string name="e2e_unreadable">이 내용은 이 휴대폰에서 열 수 없어요. 컴퓨터에서 확인하세요.</string>
+    <string name="pane_reason_e2e_unavailable">지금은 암호화해서 보낼 수 없어요. 잠시 후 다시 시도해 주세요</string>
+    <string name="e2e_desktopOld">이 컴퓨터의 Navide를 업데이트해야 해요. 업데이트하기 전까지 이 컴퓨터와 주고받는 내용은 암호화되지 않아요.</string>
+    <string name="e2e_keyChanged">이 컴퓨터의 보안 키가 변경됐어요. 다시 페어링하세요.</string>
+    <string name="e2e_rebuilt">휴대폰 페어링 데이터를 다시 만들었어요. 내용이 오지 않으면 다시 페어링하세요.</string>
 </resources>

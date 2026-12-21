@@ -49,13 +49,16 @@
     <string name="notifications_question">%1$s có câu hỏi</string>
     <string name="notifications_where">%1$s trên %2$s</string>
     <string name="notifications_openWhileRunning">Thông báo hiện khi ứng dụng đang mở.</string>
+    <string name="notifications_evenWhenClosed">Bạn vẫn nhận thông báo khi ứng dụng không mở.</string>
     <string name="settings_pairedWith">Máy tính đã ghép đôi</string>
     <string name="settings_unpair">Hủy ghép đôi điện thoại này</string>
     <string name="settings_unpairAll">Hủy ghép đôi điện thoại này với mọi máy tính</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Hủy ghép đôi</string>
     <string name="settings_unpairOne_confirmTitle">Hủy ghép đôi với %1$s?</string>
     <string name="settings_unpairOne_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên máy tính này và không nhận thông báo từ máy tính này nữa. Các máy tính đã ghép đôi khác vẫn được giữ nguyên.</string>
+    <string name="settings_unpairLast_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên máy tính này và không nhận thông báo từ máy tính này nữa.</string>
+    <string name="settings_unpairAll_confirmTitle">Hủy ghép đôi với mọi máy tính?</string>
+    <string name="settings_unpairAll_confirmMessage">Điện thoại này sẽ không còn thấy các agent trên bất kỳ máy tính nào và không nhận thông báo từ chúng nữa.</string>
     <string name="settings_unpairOne_confirm">Hủy ghép đôi</string>
     <string name="settings_pairAnother">+ Ghép đôi máy tính khác</string>
     <string name="settings_revoked">Điện thoại này đã bị gỡ trên máy tính. Hãy ghép đôi lại để tiếp tục.</string>
@@ -90,12 +93,16 @@
     <string name="pane_reason_busy">pane đang bận; hãy thử lại sau ít phút</string>
     <string name="prompt_textPlaceholder">Hoặc nhập câu trả lời</string>
     <string name="prompt_reply">Trả lời</string>
+    <string name="prompt_moreOptions">Thêm tùy chọn</string>
+    <string name="show_full_command">Xem toàn bộ lệnh</string>
+    <string name="hide_full_command">Thu gọn lệnh</string>
     <string name="prompt_state_pending">Đang gửi…</string>
     <string name="prompt_state_delivered">Đã trả lời. Pane sẽ làm tiếp.</string>
     <string name="prompt_state_gone">Câu hỏi này không còn mở; có thể đã được trả lời trên máy tính.</string>
     <string name="prompt_state_rejected">Máy tính không nhận câu trả lời này. Hãy chọn lại.</string>
     <string name="prompt_state_offline">Máy tính ngoại tuyến; chưa gửi.</string>
     <string name="prompt_state_failed">Chưa gửi. Hãy thử lại.</string>
+    <string name="prompt_state_unknown">Không rõ câu trả lời đã đến chưa. Hãy kiểm tra trên máy tính.</string>
     <string name="prompt_pickAny">Chọn tất cả mục phù hợp rồi gửi.</string>
     <string name="prompt_sendChoices">Gửi lựa chọn (%1$s)</string>
     <string name="prompt_keysHint">Nếu không có lựa chọn nào phù hợp, hãy gửi phím trực tiếp đến pane.</string>
@@ -169,6 +176,10 @@
     <string name="settings_copied">Đã sao chép</string>
     <string name="settings_approve">Phê duyệt</string>
     <string name="settings_reject">Từ chối</string>
+    <string name="confirm_windowOnlyTitle">Hãy xác nhận trên máy tính</string>
+    <string name="confirm_windowOnlyBody">Loại yêu cầu này chỉ có thể xác nhận trên máy tính.</string>
+    <string name="security_warning">Cảnh báo bảo mật</string>
+    <string name="requested_by">%1$s yêu cầu</string>
     <string name="settings_approve_selected">Phê duyệt %1$d mục đã chọn</string>
     <string name="settings_card_unticked">Các mục không được đánh dấu sẽ không được áp dụng.</string>
     <string name="settings_card_pick_one">Chọn ít nhất một mục để phê duyệt.</string>
@@ -228,6 +239,9 @@
     <string name="agentWidgets_pairAnotherAction">Ghép đôi máy tính khác</string>
     <string name="agent_pairAnotherTitle">Cần ghép đôi lại</string>
     <string name="agent_pairAnotherBody">Ghép đôi điện thoại này trên một máy tính khác.</string>
+    <string name="agentWidgets_unknownComputers">Có %1$d máy tính chưa ghép đôi với điện thoại này</string>
+    <string name="agent_unknownComputerTitle">Ghép đôi máy tính này</string>
+    <string name="agent_unknownComputerBody">để hiển thị tiện ích này</string>
     <string name="cloud_signedOut">Chưa đăng nhập</string>
     <string name="cloud_signIn_title">Đăng nhập Navide Cloud</string>
     <string name="cloud_email">Email</string>
@@ -256,4 +270,12 @@
     <string name="pane_desktopTooOld">Sau khi cập nhật Navide trên “%1$s”, bạn có thể gửi tin nhắn và phản hồi tại đây.</string>
     <string name="pairing_error_desktop_too_old">Điện thoại này cần Navide %1$s trở lên trên máy tính. Hãy cập nhật Navide trên máy tính lên bản mới nhất rồi quét lại mã.</string>
     <string name="desktopTooOld_settings">Sau khi cập nhật Navide trên máy tính, bạn có thể dùng lại phần cài đặt máy tính.</string>
+    <string name="push_reply">%1$s đã trả lời</string>
+    <string name="push_confirm">Máy tính đang chờ bạn xác nhận một thay đổi</string>
+    <string name="push_channel">Agent</string>
+    <string name="e2e_unreadable">Không thể mở nội dung này trên điện thoại này. Hãy xem trên máy tính.</string>
+    <string name="pane_reason_e2e_unavailable">hiện chưa thể gửi có mã hóa; hãy thử lại sau</string>
+    <string name="e2e_desktopOld">Navide trên máy tính này cần được cập nhật. Trước khi cập nhật, nội dung trao đổi với máy tính này sẽ không được mã hóa.</string>
+    <string name="e2e_keyChanged">Khóa bảo mật của máy tính này đã thay đổi. Hãy ghép đôi lại.</string>
+    <string name="e2e_rebuilt">Dữ liệu ghép đôi của điện thoại đã được tạo lại. Nếu không nhận được nội dung, hãy ghép đôi lại.</string>
 </resources>

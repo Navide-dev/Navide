@@ -49,13 +49,16 @@
     <string name="notifications_question">%1$s a une question</string>
     <string name="notifications_where">%1$s sur %2$s</string>
     <string name="notifications_openWhileRunning">Les notifications s’affichent tant que l’app est ouverte.</string>
+    <string name="notifications_evenWhenClosed">Vous recevez les notifications même quand l’app est fermée.</string>
     <string name="settings_pairedWith">Ordinateurs appairés</string>
     <string name="settings_unpair">Dissocier ce téléphone</string>
     <string name="settings_unpairAll">Dissocier ce téléphone de tous les ordinateurs</string>
-    <!-- PLACEHOLDER: pending review -->
     <string name="settings_unpairOne">Dissocier</string>
     <string name="settings_unpairOne_confirmTitle">Dissocier de %1$s ?</string>
     <string name="settings_unpairOne_confirmMessage">Ce téléphone ne verra plus les agents de cet ordinateur et ne recevra plus ses notifications. Les autres ordinateurs appairés le restent.</string>
+    <string name="settings_unpairLast_confirmMessage">Ce téléphone ne verra plus les agents de cet ordinateur et ne recevra plus ses notifications.</string>
+    <string name="settings_unpairAll_confirmTitle">Dissocier de tous les ordinateurs ?</string>
+    <string name="settings_unpairAll_confirmMessage">Ce téléphone ne verra plus les agents d\'aucun ordinateur et ne recevra plus leurs notifications.</string>
     <string name="settings_unpairOne_confirm">Dissocier</string>
     <string name="settings_pairAnother">+ Appairer un autre ordinateur</string>
     <string name="settings_revoked">Ce téléphone a été retiré sur votre ordinateur. Appairez-le à nouveau pour continuer.</string>
@@ -90,12 +93,16 @@
     <string name="pane_reason_busy">le pane est occupé ; réessayez dans un instant</string>
     <string name="prompt_textPlaceholder">Ou saisissez une réponse</string>
     <string name="prompt_reply">Répondre</string>
+    <string name="prompt_moreOptions">Plus d’options</string>
+    <string name="show_full_command">Voir la commande complète</string>
+    <string name="hide_full_command">Masquer la commande complète</string>
     <string name="prompt_state_pending">Envoi…</string>
     <string name="prompt_state_delivered">Réponse envoyée. Le pane continue.</string>
     <string name="prompt_state_gone">Cette question n’est plus ouverte ; elle a peut-être reçu une réponse sur votre ordinateur.</string>
     <string name="prompt_state_rejected">Votre ordinateur n’a pas accepté cette réponse. Choisissez à nouveau.</string>
     <string name="prompt_state_offline">Votre ordinateur est hors ligne ; non envoyé.</string>
     <string name="prompt_state_failed">Non envoyé. Réessayez.</string>
+    <string name="prompt_state_unknown">Réception de votre réponse incertaine. Vérifiez sur votre ordinateur.</string>
     <string name="prompt_pickAny">Choisissez toutes les réponses qui conviennent, puis envoyez.</string>
     <string name="prompt_sendChoices">Envoyer les choix (%1$s)</string>
     <string name="prompt_keysHint">Si aucune option ne convient, envoyez directement des touches au pane.</string>
@@ -169,6 +176,10 @@
     <string name="settings_copied">Copié</string>
     <string name="settings_approve">Approuver</string>
     <string name="settings_reject">Rejeter</string>
+    <string name="confirm_windowOnlyTitle">Confirmez sur votre ordinateur</string>
+    <string name="confirm_windowOnlyBody">Ce type de demande ne peut être confirmé que sur votre ordinateur.</string>
+    <string name="security_warning">Avertissement de sécurité</string>
+    <string name="requested_by">Demandé par %1$s</string>
     <string name="settings_approve_selected">Approuver la sélection (%1$d)</string>
     <string name="settings_card_unticked">Les éléments non cochés ne seront pas appliqués.</string>
     <string name="settings_card_pick_one">Cochez au moins un élément pour approuver.</string>
@@ -228,6 +239,9 @@
     <string name="agentWidgets_pairAnotherAction">Appairer un autre ordinateur</string>
     <string name="agent_pairAnotherTitle">Nouvel appairage requis</string>
     <string name="agent_pairAnotherBody">Appairez ce téléphone sur un autre ordinateur.</string>
+    <string name="agentWidgets_unknownComputers">Ordinateurs pas encore appairés avec ce téléphone : %1$d</string>
+    <string name="agent_unknownComputerTitle">Appairez cet ordinateur</string>
+    <string name="agent_unknownComputerBody">pour afficher ce widget</string>
     <string name="cloud_signedOut">Non connecté</string>
     <string name="cloud_signIn_title">Se connecter à Navide Cloud</string>
     <string name="cloud_email">E-mail</string>
@@ -256,4 +270,12 @@
     <string name="pane_desktopTooOld">Une fois Navide mis à jour sur « %1$s », vous pourrez envoyer des messages et répondre ici.</string>
     <string name="pairing_error_desktop_too_old">Ce téléphone nécessite Navide %1$s ou ultérieur sur l’ordinateur. Mettez Navide à jour vers la dernière version sur l’ordinateur, puis scannez à nouveau.</string>
     <string name="desktopTooOld_settings">Les paramètres de l’ordinateur reviendront une fois Navide mis à jour sur l’ordinateur.</string>
+    <string name="push_reply">%1$s a répondu</string>
+    <string name="push_confirm">Votre ordinateur vous demande de confirmer une modification</string>
+    <string name="push_channel">Agents</string>
+    <string name="e2e_unreadable">Ce contenu ne peut pas être ouvert sur ce téléphone. Consultez-le sur votre ordinateur.</string>
+    <string name="pane_reason_e2e_unavailable">impossible d’envoyer de façon chiffrée pour le moment ; réessayez plus tard</string>
+    <string name="e2e_desktopOld">Navide doit être mis à jour sur cet ordinateur. D’ici là, les échanges avec cet ordinateur ne sont pas chiffrés.</string>
+    <string name="e2e_keyChanged">La clé de sécurité de cet ordinateur a changé. Appairez-le à nouveau.</string>
+    <string name="e2e_rebuilt">Les données d’appairage du téléphone ont été reconstruites. Si vous ne recevez pas de contenu, appairez-le à nouveau.</string>
 </resources>

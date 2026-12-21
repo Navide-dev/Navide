@@ -49,6 +49,19 @@ fun SettingsScreen(
     onUnpairOne: (String) -> Unit = {},
     /** Computers that removed this phone since the app opened: a notice each under the heading. */
     removed: List<String> = emptyList(),
+    /** Computers reached without E2E, by deviceId: a note under each one's name. */
+    e2eOld: Set<String> = emptySet(),
+    /** Computers whose E2E key changed: a prompt to pair again under each one's name. */
+    e2eKeyChanged: Set<String> = emptySet(),
+    /** Computers whose pin cannot be read now: nothing is sent to them. */
+    e2eUnreadable: Set<String> = emptySet(),
+    /** The pairing data was rebuilt from damaged data: a notice under the heading until [onDismissE2eRebuilt]. */
+    e2eRebuilt: Boolean = false,
+    onDismissE2eRebuilt: () -> Unit = {},
+    /** The last unpairing could not be written: a note under the unpair row. */
+    unpairNotSaved: Boolean = false,
+    /** Computers, by deviceId, whose own unpairing could not be written: a note under each one's name. */
+    unpairNotSavedFor: Set<String> = emptySet(),
     cloudRow: @Composable () -> Unit = {},
     phoneRows: @Composable () -> Unit = {},
     agentWidgets: @Composable () -> Unit = {},
@@ -56,6 +69,7 @@ fun SettingsScreen(
 ) {
     val c = colors
     var unpairing by remember { mutableStateOf<PairedDesktop?>(null) }
+    var unpairingAll by remember { mutableStateOf(false) }
     val hint = @Composable { text: String -> Text(text, fontSize = 13.sp, color = c.muted) }
     val row = @Composable { text: String, color: Color, onClick: (() -> Unit)? ->
         Text(
@@ -120,11 +134,34 @@ fun SettingsScreen(
                     .background(c.accent.copy(alpha = 0.12f)).padding(14.dp),
             )
         }
+        if (e2eRebuilt) {
+            Row(
+                Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)))
+                    .background(c.accent.copy(alpha = 0.12f)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.e2e_rebuilt), fontSize = 16.sp, color = c.text, modifier = Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.settings_dialog_ok),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.accent,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onDismissE2eRebuilt),
+                )
+            }
+        }
         // Every paired computer and "pair another" in one card.
         Column(Modifier.fillMaxWidth().card(c)) {
             for (d in computers) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(d.deviceName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(d.deviceName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                        if (d.deviceId in e2eOld) Text(stringResource(R.string.e2e_desktopOld), fontSize = 13.sp, color = c.muted)
+                        if (d.deviceId in e2eKeyChanged) Text(stringResource(R.string.e2e_keyChanged), fontSize = 13.sp, color = c.muted)
+                        if (d.deviceId in e2eUnreadable) Text(stringResource(R.string.pane_reason_e2e_unavailable), fontSize = 13.sp, color = c.muted)
+                        if (d.deviceId in unpairNotSavedFor) Text(stringResource(R.string.settings_reason_failed), fontSize = 13.sp, color = c.danger)
+                    }
                     // With one computer the row at the bottom already unpairs it.
                     if (computers.size > 1) {
                         Text(
@@ -146,20 +183,47 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onPairAnother).padding(14.dp),
             )
         }
-        row(stringResource(if (computers.size > 1) R.string.settings_unpairAll else R.string.settings_unpair), c.danger, onUnpair)
+        // Unpairing asks first: the only computer as one of several, and all of them at once.
+        row(stringResource(if (computers.size > 1) R.string.settings_unpairAll else R.string.settings_unpair), c.danger,
+            when {
+                computers.size > 1 -> { { unpairingAll = true } }
+                computers.size == 1 -> { { unpairing = computers.single() } }
+                else -> onUnpair
+            })
+        if (unpairNotSaved) Text(stringResource(R.string.settings_reason_failed), fontSize = 13.sp, color = c.danger)
         if (demo != null) row(stringResource(R.string.settings_demoRevoke), c.accent) { demo.simulateRevoke() }
         hint(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
+    }
+    if (unpairingAll) {
+        AlertDialog(
+            onDismissRequest = { unpairingAll = false },
+            containerColor = c.card,
+            title = { Text(stringResource(R.string.settings_unpairAll_confirmTitle), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+            text = { Text(stringResource(R.string.settings_unpairAll_confirmMessage), color = c.muted, fontSize = 15.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    unpairingAll = false
+                    onUnpair()
+                }) { Text(stringResource(R.string.settings_unpairOne_confirm), color = c.danger, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { unpairingAll = false }) { Text(stringResource(R.string.settings_dialog_cancel), color = c.accent) }
+            },
+        )
     }
     unpairing?.let { d ->
         AlertDialog(
             onDismissRequest = { unpairing = null },
             containerColor = c.card,
             title = { Text(stringResource(R.string.settings_unpairOne_confirmTitle, d.deviceName), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
-            text = { Text(stringResource(R.string.settings_unpairOne_confirmMessage), color = c.muted, fontSize = 15.sp) },
+            text = {
+                val last = computers.size <= 1
+                Text(stringResource(if (last) R.string.settings_unpairLast_confirmMessage else R.string.settings_unpairOne_confirmMessage), color = c.muted, fontSize = 15.sp)
+            },
             confirmButton = {
                 TextButton(onClick = {
                     unpairing = null
-                    onUnpairOne(d.deviceId)
+                    if (computers.size <= 1) onUnpair() else onUnpairOne(d.deviceId)
                 }) { Text(stringResource(R.string.settings_unpairOne_confirm), color = c.danger, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {

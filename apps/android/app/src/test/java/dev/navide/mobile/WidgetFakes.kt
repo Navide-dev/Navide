@@ -52,6 +52,8 @@ internal fun seal(key: ByteArray, plain: ByteArray, aad: String): Pair<String, S
  */
 internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKeys = PhoneKeys(randomBytes(32))) {
     val signer = PhoneKeys(randomBytes(32))
+    /** The computer's widget key-exchange key, which its cert (`grantBy`) signs too. */
+    val exchangePub: String = toBase64Url(x25519Public(randomBytes(32)))
     var ke = 1L
     var k = randomBytes(32)
     var dataPriv: ByteArray = X25519PrivateKeyParameters(testRandom).encoded
@@ -125,6 +127,14 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
         }
 
     /** `{ke, pub, sig}` for this epoch's data public key, signed by [signWith] (the account signing key). */
+    /** This computer's cert for the account at [ke]: `{deviceId, signingKey, xpub, sig}`, signed by [certifyWith]. */
+    fun cert(ke: Long = this.ke, certifyWith: PhoneKeys = account): JsonObject = buildJsonObject {
+        put("deviceId", deviceId)
+        put("signingKey", signer.publicKey)
+        put("xpub", exchangePub)
+        put("sig", certifyWith.sign(widgetGrantByMessage(ke, deviceId, signer.publicKey, exchangePub)))
+    }
+
     fun dataKeyNotice(signWith: PhoneKeys = account, ke: Long = this.ke): JsonObject {
         val pub = toBase64Url(x25519Public(dataPriv))
         return buildJsonObject {
@@ -157,7 +167,8 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
         signWith: PhoneKeys = signer,
         ke: Long = this.ke,
         accountSignPub: String = this.accountSignPub,
-    ): JsonObject = grantFrame(request.s("reqId"), request.s("xpub"), phoneId, ke, accountSignPub, signWith, grantBy = null)
+        removed: List<String> = emptyList(),
+    ): JsonObject = grantFrame(request.s("reqId"), request.s("xpub"), phoneId, ke, accountSignPub, signWith, grantBy = null, removed)
 
     /**
      * A grant a rotation made ahead of time for the phone with [xpub]: `reqId`
@@ -173,14 +184,17 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
         certifyWith: PhoneKeys = account,
         certifiedKey: String = signer.publicKey,
         certifiedDevice: String = deviceId,
+        certifiedXpub: String = exchangePub,
         accountSignPub: String = this.accountSignPub,
+        removed: List<String> = emptyList(),
     ): JsonObject {
         val grantBy = buildJsonObject {
             put("deviceId", certifiedDevice)
             put("signingKey", certifiedKey)
-            put("sig", certifyWith.sign(widgetGrantByMessage(ke, certifiedDevice, certifiedKey)))
+            put("xpub", certifiedXpub)
+            put("sig", certifyWith.sign(widgetGrantByMessage(ke, certifiedDevice, certifiedKey, certifiedXpub)))
         }
-        return grantFrame(reqId, xpub, phoneId, ke, accountSignPub, signWith, grantBy)
+        return grantFrame(reqId, xpub, phoneId, ke, accountSignPub, signWith, grantBy, removed)
     }
 
     private fun grantFrame(
@@ -191,12 +205,13 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
         accountSignPub: String,
         signWith: PhoneKeys,
         grantBy: JsonObject?,
+        removed: List<String>,
     ): JsonObject {
         val eph = X25519PrivateKeyParameters(testRandom).encoded
         val info = widgetKeyInfo(phoneId, reqId, ke)
         val (nonce, ct) = seal(hkdf32(x25519(eph, fromBase64Url(xpub))!!, info), k, info)
         val epk = toBase64Url(x25519Public(eph))
-        val sig = signWith.sign(widgetKeyGrantMessage(deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub))
+        val sig = signWith.sign(widgetKeyGrantMessage(deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub, removed))
         return buildJsonObject {
             put("type", "mobile.widgetKey")
             put("reqId", reqId)
@@ -207,6 +222,7 @@ internal class FakeComputer(val deviceId: String = "dev-1", val account: PhoneKe
             put("ct", ct)
             put("sig", sig)
             put("accountSignPub", accountSignPub)
+            put("removed", JsonArray(removed.map(::JsonPrimitive)))
             if (grantBy != null) put("grantBy", grantBy)
         }
     }

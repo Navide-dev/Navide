@@ -19,6 +19,8 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+# The Android app's Firebase config (carries an API key): copied in by -PnavideGoogleServices only.
+apps/android/app/google-services.json
 
 # ─── Python backend ─────────────────────────────────────────────────────────
 backend/.venv/

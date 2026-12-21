@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
 import dev.navide.mobile.cloud.CloudAccount
 import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudError
@@ -21,6 +22,7 @@ import dev.navide.mobile.connection.AnswerRequest
 import dev.navide.mobile.connection.ConnectionState
 import dev.navide.mobile.connection.DispatchRequest
 import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.connection.E2E_UNAVAILABLE
 import dev.navide.mobile.connection.MockTransport
 import dev.navide.mobile.connection.PairSession
 import dev.navide.mobile.connection.ServerTransport
@@ -31,18 +33,26 @@ import dev.navide.mobile.connection.createTransport
 import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
+import dev.navide.mobile.e2e.E2eRead
+import dev.navide.mobile.e2e.PhoneE2e
+import dev.navide.mobile.e2e.e2eNotes
+import dev.navide.mobile.e2e.store.E2eStore
 import dev.navide.mobile.i18n.StatusLabels
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.addPairing
 import dev.navide.mobile.identity.credentialFor
 import dev.navide.mobile.identity.pairedDesktops
+import dev.navide.mobile.identity.PhoneKeyCache
+import dev.navide.mobile.unpair.PairingDrops
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.local.LOCAL_PREFS
 import dev.navide.mobile.local.LocalPrefs
 import dev.navide.mobile.local.ReplyReader
 import dev.navide.mobile.local.alertFor
+import dev.navide.mobile.local.appLanguageFor
+import dev.navide.mobile.local.inPickedLanguage
 import dev.navide.mobile.local.playAlert
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
@@ -58,16 +68,21 @@ import dev.navide.mobile.notifications.PaneEvent
 import dev.navide.mobile.notifications.diffRosters
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.parseOffer
+import dev.navide.mobile.push.PushHub
+import dev.navide.mobile.push.pushRosterStore
+import dev.navide.mobile.push.pushKinds
+import dev.navide.mobile.push.pushLocale
+import dev.navide.mobile.push.pushTransport
 import dev.navide.mobile.connection.helloLocale
 import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.ConfirmDecision
 import dev.navide.mobile.settings.SettingsController
 import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.unpair.Unpairer
-import dev.navide.mobile.widgets.AgentWidgetSync
 import dev.navide.mobile.widgets.FakeWidgetRelay
 import dev.navide.mobile.widgets.HeldAgentWidget
 import dev.navide.mobile.widgets.NoWidgetRelay
+import dev.navide.mobile.widgets.WidgetPushRegistration
 import dev.navide.mobile.widgets.WidgetRelay
 import dev.navide.mobile.widgets.WidgetRelayEvent
 import dev.navide.mobile.widgets.WidgetQuota
@@ -75,17 +90,23 @@ import dev.navide.mobile.widgets.WidgetSyncController
 import dev.navide.mobile.widgets.WidgetSyncProblem
 import dev.navide.mobile.widgets.WidgetSyncStatus
 import dev.navide.mobile.widgets.WidgetTicker
+import dev.navide.mobile.widgets.WidgetWrites
+import dev.navide.mobile.widgets.WIDGET_CATCH_UP_WORK
 import dev.navide.mobile.widgets.appRoute
 import dev.navide.mobile.widgets.markNeedsAnotherComputer
+import dev.navide.mobile.widgets.unknownComputerCards
+import dev.navide.mobile.widgets.widgetSyncOn
+import dev.navide.mobile.widgets.widgetAccountScope
+import dev.navide.mobile.widgets.widgetSyncScope
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
 import dev.navide.mobile.widgets.glance.widgetResyncStatus
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
@@ -109,6 +130,19 @@ data class AnswerStatus(val state: AnswerState, val reason: String? = null)
 
 enum class Phase { Loading, Unpaired, Paired }
 
+/** Runs [write], then [then] only once it is on disk: a write that throws (a failed commit) skips it. */
+internal suspend fun afterWritten(write: suspend () -> Unit, then: () -> Unit): Boolean {
+    try {
+        write()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        return false
+    }
+    then()
+    return true
+}
+
 /** App-wide state: the credential, the live roster and in-app notifications. */
 class NavideViewModel(app: Application) : AndroidViewModel(app) {
     val transport = createTransport(app)
@@ -118,17 +152,22 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val gate = VersionGate(transport)
     val statusLabels = StatusLabels(app)
     private val store = SecureStore(app)
+
+    /** This phone's E2E key and pins: the main app only, never widget code. */
+    private val e2eStore by lazy { E2eStore.open(app) }
     private val main = Handler(Looper.getMainLooper())
-    private val keyLock = Mutex()
-    private var keys: PhoneKeys? = null
+    /** Computers leaving one at a time, written in order. */
+    private val drops = PairingDrops()
+    private val keyCache = PhoneKeyCache.shared(app).also { PhoneKeyCache.markPairingsLost = { E2eStore.open(app).markAllLost() } }
     private val local = app.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE)
 
     /** History writes and the unpair wipe run in order, one at a time. */
     private val historyIo = Dispatchers.IO.limitedParallelism(1)
+
+    /** The panes a push is named by while the app is not running; written on [historyIo]. */
+    private val pushRoster = pushRosterStore(app)
     private var keepHistory = false
 
-    /** Status requests for messages restored as sending, until the first session is ready. */
-    private var statusPending: List<Pair<String, List<String>>> = emptyList()
     private val statusAsked = mutableMapOf<String, List<String>>()
 
     /** This phone's own look; not shared with the computer. */
@@ -170,6 +209,50 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The computers whose Navide is too old for this app, decided again on every roster. */
     val tooOld: Set<String> get() = tooOldDesktops(roster)
+
+    /** Computers reached in the clear (no verified E2E key), decided again on every roster. */
+    var e2eOld by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Pinned computers whose E2E key changed outside a signed rotation: they need pairing again. */
+    var e2eKeyChanged by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Computers whose pin cannot be read now: nothing is sent to them. */
+    var e2eUnreadable by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** The E2E store was rebuilt from damaged data: a notice on the Settings page until dismissed. */
+    var e2eRebuilt by mutableStateOf(false)
+        private set
+
+    fun dismissE2eRebuilt() {
+        e2eRebuilt = false
+        if (demo != null) {
+            debugE2eRebuilt = false
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { e2eStore.dismissRebuiltNotice() } }
+    }
+
+    private var e2eNotes: Job? = null
+
+    /** The notes on each computer's row, from [event]; the pins are read off the main thread. */
+    private fun refreshE2eNotes(event: TransportEvent.Roster) {
+        e2eNotes?.cancel()
+        e2eNotes = viewModelScope.launch {
+            val pins = withContext(Dispatchers.IO) { event.desktops.associate { it.deviceId to pinState(it.deviceId) } }
+            e2eRebuilt = if (demo != null) debugE2eRebuilt else withContext(Dispatchers.IO) { runCatching { e2eStore.rebuiltNotice() }.getOrDefault(false) }
+            val notes = e2eNotes(event.desktops, event.offline, pins)
+            e2eOld = notes.old
+            e2eUnreadable = notes.unreadable
+            e2eKeyChanged = if (demo != null && debugDesktopKeyChanged) {
+                event.desktops.map { it.deviceId }.toSet()
+            } else {
+                event.keyChanged + pins.filterValues { it == E2eRead.Lost }.keys
+            }
+        }
+    }
     var events by mutableStateOf<List<PaneEvent>>(emptyList())
         private set
     var latest by mutableStateOf<PaneEvent?>(null)
@@ -206,6 +289,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var agentWidgetsNeedAnotherComputer by mutableStateOf(false)
         private set
 
+    /** Computers this phone has not paired with that signed widgets: the Agent widgets page shows a card for each. */
+    var agentWidgetsUnknownComputers by mutableStateOf(0)
+        private set
+
     /** The pairing screen is open over the app to pair another computer. */
     var pairingAnother by mutableStateOf(false)
         private set
@@ -224,7 +311,13 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds, for screenshots: puts the demo computer's widgets in or out of needing another computer. */
     fun debugNeedsAnotherComputer(on: Boolean) {
         if (!BuildConfig.DEBUG || demo == null) return
-        viewModelScope.launch(widgetIo) { widgetControl.debugNeedsAnotherComputer(on) }
+        viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.debugNeedsAnotherComputer(on) } }
+    }
+
+    /** Debug builds, for screenshots: marks widget [id] as from a computer not paired yet; null clears the marks. */
+    fun debugUnknownComputer(id: String?) {
+        if (!BuildConfig.DEBUG || demo == null) return
+        viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.debugUnknownComputer(id) } }
     }
 
     /** The widget sync and the relay it talks to run here, one step at a time. */
@@ -237,7 +330,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         val job = viewModelScope.launch(widgetIo) {
             while (true) {
                 delay(ms)
-                block()
+                WidgetWrites.write(block)
             }
         }
         val stop: () -> Unit = { job.cancel() }
@@ -273,10 +366,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     @Volatile
     private var widgetDesktops: List<PairedDesktop> = emptyList()
+
+    /** The computers a new account signing key may come from (see [runWidgetSync]); read by the sync on [widgetIo]. */
+    @Volatile
+    private var widgetAccountComputers: List<PairedDesktop> = emptyList()
     private val unsubscribeWidgets = widgetRelay.subscribe { e ->
-        viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) }
+        viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.onEvent(e) } }
         // A sign-out the relay did not hear is told now, on the session that carried its token.
-        if (e is WidgetRelayEvent.Connection && e.connected) viewModelScope.launch(Dispatchers.IO) { cloudAccount.logOutPending() }
+        if (e is WidgetRelayEvent.Connection && e.connected) viewModelScope.launch(Dispatchers.IO) { runCatching { cloudAccount.logOutPending() } }
         // 4401 on a session without pairing: the account token no longer works.
         if (e is WidgetRelayEvent.Connection && !e.connected && e.signedIn == false) accountSignedOut()
     }
@@ -284,7 +381,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** The relay holds this phone as signed out: signed out here too, with nothing left to log out. */
     private fun accountSignedOut() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { cloudAccount.tokenRejected() }
+            withContext(Dispatchers.IO) { runCatching { cloudAccount.tokenRejected() } }
             cloudChanged()
         }
     }
@@ -296,7 +393,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** This phone's own Navide Cloud sign-in, apart from the pairing. */
     private val cloudAccount: CloudAccount = CloudAccount(createCloudTransport(transport as? ServerTransport) { cloudAccount.accountToken }, store) {
         stopWidgetSync()
-        forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys)
+        WidgetWrites.write { forgetAccountWidgets(agentWidgetStore, store::clearWidgetKeys) }
     }
     var cloud by mutableStateOf<CloudCredential?>(cloudAccount.credential)
         private set
@@ -311,6 +408,45 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet. */
     var debugNoKey by mutableStateOf(false)
+
+    /** Debug builds, for screenshots: the demo computer is reached without E2E. */
+    var debugDesktopNoE2e by mutableStateOf(false)
+
+    /** Debug builds, for screenshots: the demo computer's E2E key changed and it needs pairing again. */
+    var debugDesktopKeyChanged by mutableStateOf(false)
+
+    /** Debug builds, for screenshots: the demo computer's pin cannot be read. */
+    var debugPinUnreadable by mutableStateOf(false)
+
+    /** Debug builds, for screenshots: the E2E store was rebuilt from damaged data. */
+    var debugE2eRebuilt = false
+        set(value) {
+            field = value
+            e2eRebuilt = value
+        }
+
+    /**
+     * The pairing with [deviceId]'s pin, read from the store (off the main thread);
+     * the demo computer's is pinned unless [debugDesktopNoE2e] or [debugPinUnreadable].
+     */
+    private fun pinState(deviceId: String): E2eRead<Any> {
+        if (demo != null) {
+            return when {
+                debugPinUnreadable -> E2eRead.Unreadable
+                debugDesktopNoE2e -> E2eRead.Absent
+                else -> E2eRead.Value(Unit)
+            }
+        }
+        val phoneId = pairings.firstOrNull { c -> c.desktops.any { it.deviceId == deviceId } }?.phoneId ?: return E2eRead.Absent
+        return runCatching { e2eStore.loadPin(phoneId) }.getOrDefault(E2eRead.Unreadable)
+    }
+
+    /** A pin goes with its pairing: unpairing drops it; pairing again gets a new phoneId and none. */
+    private fun keepE2ePins(left: List<Credential>) {
+        if (demo != null) return
+        val ids = left.map { it.phoneId }.toSet()
+        viewModelScope.launch(Dispatchers.IO) { runCatching { e2eStore.keepPins(ids) } }
+    }
 
     /** Debug builds, for screenshots: Settings without the demo's own rows. */
     var debugHideDemo by mutableStateOf(false)
@@ -354,11 +490,56 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Tells each computer this phone unpaired, now or on a later start or connection. */
     private val unpairer = Unpairer(store) { pending, timeoutMs -> transport.unpair(pending, locale, timeoutMs) }
 
+    /** A token went to the relay; until then every ready connection tries again. */
+    @Volatile
+    private var pushSent = false
+
+    /** Keeps the relay told about this phone's push token, from the first ready connection on. */
+    private val pushRegistration = WidgetPushRegistration(
+        pushTransport(app),
+        { pushLocale(appLanguageFor(appLocale)?.tag) },
+        { frame ->
+            pushSent = true
+            transport.registerPush(frame)
+        },
+        { pushKinds(localPrefs) },
+    )
+
+    private var pushJob: Job? = null
+
+    /** Sends the token now and on every new one; a start still waiting for its token gives way. */
+    private fun registerPush() {
+        pushJob?.cancel()
+        pushJob = viewModelScope.launch { pushRegistration.start() }
+    }
+
+    /** Just paired: the screen asks to allow notifications (Android 13 and later). */
+    var askNotifications by mutableStateOf(false)
+        private set
+
+    fun notificationsAsked() {
+        askNotifications = false
+    }
+
     private var previous: List<DesktopRoster>? = null
     private val unsubscribe = gate.subscribe { event -> main.post { handle(event) } }
 
     init {
+        // A widget push while the app runs: reconnect now, and the widget sync catches up once ready
+        // (at once when still connected). The app's own connection: no second one is opened.
+        PushHub.sync = {
+            main.post { resume() }
+            viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.syncNow() } }
+        }
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
+        (transport as? ServerTransport)?.e2e = PhoneE2e(
+            { keyCache.get() ?: error("phone key unavailable") },
+            { e2eStore.loadOrCreateKey() },
+            { e2eStore.loadPin(it) },
+            { id, pin -> e2eStore.savePin(id, pin) },
+        ) { app.inPickedLanguage().getString(R.string.e2e_unreadable) }
+        // The app is open: a background catch-up still queued or running gives way before the first sync.
+        WorkManager.getInstance(app).cancelUniqueWork(WIDGET_CATCH_UP_WORK)
         reloadAgentWidgets()
         viewModelScope.launch {
             val all = withContext(Dispatchers.IO) { store.loadCredentials() }
@@ -366,9 +547,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 val h = withContext(historyIo) { decodeHistory(store.loadHistory()) }
                 sent = h.sent
                 replies = h.replies
-                statusPending = statusRequests(h.sent)
                 keepHistory = true
                 pairings = all
+                keepE2ePins(all)
                 phase = Phase.Paired
                 transport.connect(all, locale)
                 runWidgetSync()
@@ -382,13 +563,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Frames from an earlier unpair that the relay has not taken yet. */
     private fun sendUnpair() {
-        viewModelScope.launch(Dispatchers.IO) { unpairer.flush() }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { unpairer.flush() } }
     }
 
     private fun handle(event: TransportEvent) {
         when (event) {
             is TransportEvent.State -> {
                 connection = event.state
+                if (event.state == ConnectionState.Online && !pushSent) registerPush()
                 (widgetRelay as? FakeWidgetRelay)?.let { fake ->
                     val online = event.state == ConnectionState.Online
                     viewModelScope.launch(widgetIo) { if (online) fake.connect() else fake.disconnect() }
@@ -416,7 +598,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 // Its computers are pinned now: widgets it signed that were skipped before come back.
                 if (resetAfterPairing != null && resetAfterPairing in event.pinned) {
                     resetAfterPairing = null
-                    viewModelScope.launch(widgetIo) { widgetControl.resetSync() }
+                    viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.resetSync() } }
                 }
                 if (event.otherAccountOnly && cloud != null) needsAnotherComputer()
             }
@@ -425,6 +607,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 // A computer whose connection is down is shown offline, never compared.
                 previous = event.desktops.filterNot { it.deviceId in event.offline }
                 roster = event.desktops
+                val paired = pairings
+                viewModelScope.launch(historyIo) { pushRoster.synced(paired, event.desktops) }
+                refreshE2eNotes(event)
                 if (fresh.isNotEmpty()) {
                     events = (fresh.reversed() + events).take(MAX_EVENTS)
                     alertFor(fresh, localPrefs)?.let {
@@ -467,27 +652,29 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             -> settingsControl.handle(event)
             is TransportEvent.Revoked -> {
                 val gone = pairings.firstOrNull { it.phoneId == event.phoneId } ?: return
-                val left = pairings - gone
+                val pending = drops.pendingIds()
+                val left = pairings.filterNot { it == gone || it.phoneId in pending }
                 if (left.isEmpty()) {
                     // The last one: back to the pairing screen, and the widgets say to pair another computer.
                     revoked = true
                     forget {
                         store.clearCredential()
-                        markNeedsAnotherComputer(agentWidgetStore.directory)
+                        WidgetWrites.write { markNeedsAnotherComputer(agentWidgetStore.directory) }
                         refreshWidgetFaces()
                     }
                 } else {
-                    removedComputers = withRemovedComputer(removedComputers, gone)
-                    dropPairing(gone, left)
+                    dropPairing(gone, byUser = false)
                 }
             }
         }
     }
 
-    /** Once per launch, as each connection comes up: ask its computers about the messages that were still sending when the app stopped. */
+    /**
+     * Each time a connection comes up: ask its computers about the messages
+     * still sending, from before the app stopped or before the connection dropped.
+     */
     private fun askStatuses(deviceIds: Set<String>) {
-        val requests = statusPending.filter { it.first in deviceIds }
-        statusPending = statusPending - requests.toSet()
+        val requests = statusRequests(sent.filter { it.deviceId() in deviceIds })
         for ((deviceId, msgKeys) in requests) {
             val reqId = newNonce()
             statusAsked[reqId] = msgKeys
@@ -499,8 +686,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         if (!keepHistory) return
         val raw = encodeHistory(History(sent, replies))
         viewModelScope.launch {
-            withContext(historyIo) { store.saveHistory(raw) }
-            then()
+            // Not written: nothing that waits on it being kept (a reply's ack) goes.
+            if (withContext(historyIo) { runCatching { store.saveHistory(raw) } }.isSuccess) then()
         }
     }
 
@@ -511,7 +698,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateLocalPrefs(value: LocalPrefs) {
+        val kinds = pushKinds(localPrefs)
         localPrefs = value
+        // The relay is told which kinds to push; nothing waits for its answer.
+        if (pushSent && pushKinds(value) != kinds) registerPush()
         local.edit().apply {
             for ((k, v) in value.toMap()) {
                 when (v) {
@@ -526,9 +716,11 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun previewVoice(text: String) = replyReader.speak(text, localPrefs, appLocale)
 
-    private suspend fun keys(): PhoneKeys = keyLock.withLock {
-        keys ?: withContext(Dispatchers.IO) { store.loadOrCreateKeys() }.also { keys = it }
-    }
+    /** For paths that already treat a throw as a failure (pairing, unpairing). */
+    private suspend fun keys(): PhoneKeys = phoneKeys() ?: error("phone key unavailable")
+
+    /** Null while the key cannot be read or saved; the next call tries again. */
+    private suspend fun phoneKeys(): PhoneKeys? = withContext(Dispatchers.IO) { keyCache.get() }
 
     private fun deviceName(): String =
         Settings.Global.getString(getApplication<Application>().contentResolver, Settings.Global.DEVICE_NAME)
@@ -552,25 +744,43 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * A computer trusted this phone: its credential joins the others. The same
      * computer paired again replaces its old credential, which is unpaired.
+     * When it cannot be written, nothing changes on screen and [notSaved] runs.
      */
-    fun paired(c: Credential) {
-        viewModelScope.launch {
-            val another = pairings.isNotEmpty()
-            val added = addPairing(pairings, c)
-            withContext(historyIo) {
+    fun paired(c: Credential, notSaved: () -> Unit = {}) {
+        viewModelScope.launch { drops.serialized { pairedNow(c, notSaved) } }
+    }
+
+    /** Inside [PairingDrops.serialized]: removals still pending are written first, then the pairing. */
+    private suspend fun pairedNow(c: Credential, notSaved: () -> Unit) {
+        writeDrops()
+        val another = pairings.isNotEmpty()
+        val added = addPairing(pairings, c)
+        // Before it connects: pins lost to damaged data do not cover a pairing made now.
+        if (demo == null) withContext(Dispatchers.IO) { runCatching { e2eStore.repaired(c.phoneId) } }
+        val saved = withContext(historyIo) {
+            runCatching {
                 if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
                 else unpairer.replace(added.replaced, added.credentials, keys(), System.currentTimeMillis(), ::newNonce)
             }
-            keepHistory = true
-            revoked = false
-            pairings = added.credentials
-            phase = Phase.Paired
-            // Another computer that may be on the account: read the widgets again once it is pinned.
-            if (another && cloud != null) resetAfterPairing = c.phoneId
-            transport.connect(added.credentials, locale)
-            if (added.replaced.isNotEmpty()) sendUnpair()
-            runWidgetSync()
+        }.isSuccess
+        if (!saved) return notSaved()
+        // Paired again: its computers leave this phone's own `removed`.
+        val ids = c.desktops.map { it.deviceId }.toSet()
+        withContext(widgetIo) {
+            runCatching { store.saveWidgetRemoved(store.loadWidgetRemoved() - ids) }
+            widgetControl.repaired(ids)
         }
+        keepHistory = true
+        revoked = false
+        askNotifications = true
+        pairings = added.credentials
+        keepE2ePins(added.credentials)
+        phase = Phase.Paired
+        // Another computer that may be on the account: read the widgets again once it is pinned.
+        if (another && cloud != null) resetAfterPairing = c.phoneId
+        transport.connect(added.credentials, locale)
+        if (added.replaced.isNotEmpty()) sendUnpair()
+        runWidgetSync()
     }
 
     /**
@@ -578,35 +788,67 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      * button per computer waits for the user's decision.
      */
     fun unpairComputer(deviceId: String) {
-        val step = unpairOneStep(pairings, deviceId)
+        // Computers already leaving do not count as staying; the one asked for again does.
+        val pending = drops.pendingIds()
+        val step = unpairOneStep(pairings.filter { it.phoneId !in pending || it.desktops.any { d -> d.deviceId == deviceId } }, deviceId)
         if (step == UnpairOneStep.All) return unpair()
-        val (gone, left) = (step as? UnpairOneStep.One) ?: return
-        dropPairing(gone, left) {
-            unpairer.replace(listOf(gone), left, keys(), System.currentTimeMillis(), ::newNonce)
-            sendUnpair()
-        }
+        val (gone, _) = (step as? UnpairOneStep.One) ?: return
+        dropPairing(gone, byUser = true)
     }
 
     /**
-     * A computer removed this phone, or the user unpaired one, and other
-     * computers stay paired: only [gone] goes, with its conversations.
-     * [persist] writes what stays.
+     * A computer removed this phone ([byUser] false), or the user unpaired one,
+     * and other computers stay paired: only [gone] goes, with its conversations.
      */
-    private fun dropPairing(gone: Credential, left: List<Credential>, persist: suspend () -> Unit = { store.saveCredentials(left) }) {
-        val ids = gone.desktops.map { it.deviceId }.toSet()
-        pairings = left
-        settingsControl.forget(gone)
-        statusPending = statusPending.filterNot { it.first in ids }
-        prompts = prompts.filterNot { it.deviceId in ids }
-        previous = previous?.filterNot { it.deviceId in ids }
-        sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
-        replies = replies.filterNot { it.deviceId in ids }
-        viewModelScope.launch {
-            withContext(historyIo) { persist() }
-            saveHistory()
+    private fun dropPairing(gone: Credential, byUser: Boolean) {
+        unpairNotSavedFor = unpairNotSavedFor - gone.desktops.map { it.deviceId }.toSet()
+        drops.add(gone, byUser)
+        viewModelScope.launch { drops.serialized { writeDrops() } }
+    }
+
+    /** A removal not written yet: tried again when the app comes back (a pairing writes it first too). */
+    private fun retryDrops() {
+        if (drops.pendingIds().isEmpty()) return
+        viewModelScope.launch { drops.serialized { writeDrops() } }
+    }
+
+    /**
+     * Inside [PairingDrops.serialized]: every pending removal, against the
+     * pairings now. Only once what stays is on disk does the screen change; a
+     * failed write keeps each one, on screen and with its pin, with a note under it.
+     */
+    private suspend fun writeDrops() {
+        var written: PairingDrops.Written? = null
+        val ok = afterWritten({
+            written = drops.writePending(pairings) { left, told ->
+                withContext(historyIo) {
+                    if (told.isEmpty()) store.saveCredentials(left)
+                    else unpairer.replace(told, left, keys(), System.currentTimeMillis(), ::newNonce)
+                }
+            }
+        }) { written?.let { keepE2ePins(it.left) } }
+        if (!ok) {
+            val pending = drops.pendingIds()
+            unpairNotSavedFor = unpairNotSavedFor + pairings.filter { it.phoneId in pending }.flatMap { c -> c.desktops.map { it.deviceId } }
+            return
         }
-        transport.connect(left, locale)
+        val w = written ?: return
+        for (d in w.drops) {
+            val ids = d.gone.desktops.map { it.deviceId }.toSet()
+            unpairNotSavedFor = unpairNotSavedFor - ids
+            if (!d.byUser) removedComputers = withRemovedComputer(removedComputers, d.gone)
+            settingsControl.forget(d.gone)
+            prompts = prompts.filterNot { it.deviceId in ids }
+            previous = previous?.filterNot { it.deviceId in ids }
+            sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
+            replies = replies.filterNot { it.deviceId in ids }
+        }
+        pairings = w.left
+        viewModelScope.launch(historyIo) { pushRoster.keepOnly(w.left) }
+        saveHistory()
+        transport.connect(w.left, locale)
         runWidgetSync()
+        if (w.drops.any { it.byUser }) sendUnpair()
     }
 
     /**
@@ -615,10 +857,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun runWidgetSync() {
         // Until the connections say which one carries it (and always for the demo), the first credential.
-        val choice = carrier
-        val c = if (choice == null) credential else pairings.firstOrNull { it.phoneId == choice.phoneId }
-        val pinned = if (choice == null) pairings.take(1) else pairings.filter { it.phoneId in choice.pinned }
-        widgetDesktops = pairedDesktops(listOfNotNull(c) + pinned)
+        val (c, desktops) = widgetSyncScope(pairings, carrier)
+        widgetDesktops = desktops
+        // A new account signing key is taken only from these: this credential's computers and those last said to be on the account.
+        widgetAccountComputers = widgetAccountScope(pairings, carrier)
         val signedIn = cloud != null
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
@@ -628,19 +870,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (widgetSyncFor == c.phoneId) return@launch
-            val k = keys()
-            widgetControl.start(
-                AgentWidgetSync(
-                    agentWidgetStore,
-                    c.phoneId,
-                    { widgetDesktops },
-                    k::sign,
-                    store::loadWidgetKey,
-                    store::saveWidgetKey,
-                    store::loadOrCreateWidgetExchangeKey,
-                    dropKey = store::clearWidgetContentKey,
-                ),
-            )
+            // No key yet: the sync starts on the next run.
+            val k = phoneKeys() ?: return@launch
+            WidgetWrites.write { widgetControl.start(widgetSyncOn(store, agentWidgetStore, c.phoneId, { widgetDesktops }, { widgetAccountComputers }, k)) }
             widgetSyncFor = c.phoneId
         }
     }
@@ -649,6 +881,24 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun stopWidgetSync() = withContext(widgetIo) {
         widgetControl.stop()
         widgetSyncFor = null
+    }
+
+    /** An unpairing that could not be written: a note under the unpair row in Settings. */
+    var unpairNotSaved by mutableStateOf(false)
+        private set
+
+    /** Computers, by deviceId, whose own unpairing could not be written: a note under each one's row. */
+    var unpairNotSavedFor by mutableStateOf(emptySet<String>())
+        private set
+
+    /** Debug builds, for screenshots: the note an unpairing that was not written leaves. */
+    fun debugUnpairNotSaved() {
+        if (demo != null) unpairNotSaved = true
+    }
+
+    /** Debug builds, for screenshots: the note under the demo's second computer when unpairing it was not written. */
+    fun debugUnpairOneNotSaved() {
+        if (demo != null) unpairNotSavedFor = unpairNotSavedFor + "demo-second"
     }
 
     /** The user unpaired: every computer is told, and nothing of the pairing stays but those frames until sent. */
@@ -668,10 +918,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private fun needsAnotherComputer() {
         viewModelScope.launch {
             val changed = withContext(widgetIo) {
-                widgetControl.stop()
-                widgetSyncFor = null
-                store.clearWidgetContentKey()
-                markNeedsAnotherComputer(agentWidgetStore.directory)
+                WidgetWrites.write {
+                    widgetControl.stop()
+                    widgetSyncFor = null
+                    runCatching(store::clearWidgetContentKey)
+                    markNeedsAnotherComputer(agentWidgetStore.directory)
+                }
             }
             if (changed) refreshWidgetFaces()
         }
@@ -689,11 +941,25 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private fun forget(wipe: suspend () -> Unit) {
         gate.disconnect()
         keepHistory = false
+        unpairNotSaved = false
         viewModelScope.launch {
             stopWidgetSync()
-            withContext(historyIo) { wipe() }
+            // Not written: the pairings stay, on disk and on screen, with their pins, and Settings says so.
+            val wiped = drops.serialized {
+                afterWritten({ withContext(historyIo) { wipe() } }) {
+                    drops.clear()
+                    keepE2ePins(emptyList())
+                    viewModelScope.launch(historyIo) { pushRoster.clear() }
+                }
+            }
+            if (!wiped) {
+                keepHistory = true
+                unpairNotSaved = true
+                transport.connect(pairings, locale)
+                runWidgetSync()
+                return@launch
+            }
             previous = null
-            statusPending = emptyList()
             statusAsked.clear()
             pairings = emptyList()
             removedComputers = emptyList()
@@ -701,6 +967,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             resetAfterPairing = null
             pairingAnother = false
             roster = emptyList()
+            e2eNotes?.cancel()
+            e2eOld = emptySet()
+            e2eKeyChanged = emptySet()
+            e2eUnreadable = emptySet()
             events = emptyList()
             latest = null
             sent = emptyList()
@@ -715,6 +985,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         transport.resume()
+        retryDrops()
         sendUnpair()
     }
 
@@ -724,26 +995,37 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(deviceId: String, pane: PaneSummary, text: String, mode: DispatchMode) {
         viewModelScope.launch {
-            val k = keys()
+            val k = phoneKeys()
             val msgKey = newNonce()
+            // No key to sign with (it could not be saved): refused as when the E2E key cannot be read; the next send tries again.
+            val state = if (k == null) DispatchState.Failed else DispatchState.Pending
+            val reason = if (k == null) E2E_UNAVAILABLE else null
             sent = capPerPane(
-                listOf(SentMessage(msgKey, paneKey(deviceId, pane), text, mode, DispatchState.Pending, at = System.currentTimeMillis())) + sent,
+                listOf(SentMessage(msgKey, paneKey(deviceId, pane), text, mode, state, reason, at = System.currentTimeMillis())) + sent,
                 MAX_SENT,
             ) { it.paneKey }
             saveHistory()
-            gate.dispatch(DispatchRequest(msgKey, deviceId, pane.workspace, pane.name, text, mode), k)
+            if (k != null) gate.dispatch(DispatchRequest(msgKey, deviceId, pane.workspace, pane.name, text, mode), k)
         }
     }
 
     fun answer(prompt: Prompt, choice: AnswerChoice) {
         viewModelScope.launch {
-            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest), keys())
+            val k = phoneKeys()
+            if (k == null) {
+                answers = answers + (prompt.promptId to AnswerStatus(AnswerState.Failed, E2E_UNAVAILABLE))
+                return@launch
+            }
+            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest, prompt.workspace, prompt.paneName), k)
         }
     }
 
     /** The app language changed: a new `mobile.hello` so the computer words its settings in it. */
     fun localeChanged(value: Locale) {
+        val push = pushLocale(appLanguageFor(appLocale)?.tag)
         appLocale = value
+        // The push text follows the app language: the token goes again with the new one.
+        if (pushSent && pushLocale(appLanguageFor(value)?.tag) != push) registerPush()
         val tag = helloLocale(value)
         if (tag == locale) return
         locale = tag
@@ -751,19 +1033,31 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSetting(deviceId: String, id: String, rowId: String, valueJson: String, noteKey: String) {
-        viewModelScope.launch { settingsControl.set(deviceId, id, rowId, valueJson, noteKey, keys()) }
+        viewModelScope.launch {
+            val k = phoneKeys() ?: return@launch settingsControl.keyUnavailable(deviceId, noteKey)
+            settingsControl.set(deviceId, id, rowId, valueJson, noteKey, k)
+        }
     }
 
     fun runAction(deviceId: String, actionId: String, rowId: String, noteKey: String) {
-        viewModelScope.launch { settingsControl.action(deviceId, actionId, rowId, noteKey, keys()) }
+        viewModelScope.launch {
+            val k = phoneKeys() ?: return@launch settingsControl.keyUnavailable(deviceId, noteKey)
+            settingsControl.action(deviceId, actionId, rowId, noteKey, k)
+        }
     }
 
     fun createShare(deviceId: String, actionId: String, target: String, noteKey: String) {
-        viewModelScope.launch { settingsControl.createShare(deviceId, actionId, target, noteKey, keys()) }
+        viewModelScope.launch {
+            val k = phoneKeys() ?: return@launch settingsControl.keyUnavailable(deviceId, noteKey)
+            settingsControl.createShare(deviceId, actionId, target, noteKey, k)
+        }
     }
 
     fun answerCard(card: ConfirmCard, decision: ConfirmDecision, selected: List<String>? = null) {
-        viewModelScope.launch { settingsControl.answer(card, decision, keys(), selected) }
+        viewModelScope.launch {
+            val k = phoneKeys() ?: return@launch settingsControl.keyUnavailable(card)
+            settingsControl.answer(card, decision, k, selected)
+        }
     }
 
     fun expireCards() = settingsControl.expire(System.currentTimeMillis())
@@ -774,6 +1068,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             if (BuildConfig.DEBUG && demo != null) demoHeldBytes = withContext(Dispatchers.IO) { agentWidgetStore.heldBytes() }
             agentWidgetsNeedResync = withContext(Dispatchers.IO) { agentWidgetResync.needsResync }
             agentWidgetsNeedAnotherComputer = withContext(Dispatchers.IO) { agentWidgetResync.needsAnotherComputer }
+            agentWidgetsUnknownComputers = withContext(Dispatchers.IO) { unknownComputerCards(agentWidgetResync.unknownWidgets) }
         }
     }
 
@@ -781,7 +1076,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     fun removeAgentWidget(id: String) {
         viewModelScope.launch {
             agentWidgets = withContext(widgetIo) {
-                if (widgetControl.sync != null) widgetControl.remove(id) else agentWidgetStore.remove(id)
+                WidgetWrites.write { if (widgetControl.sync != null) widgetControl.remove(id) else agentWidgetStore.remove(id) }
                 agentWidgetStore.held()
             }
             refreshAgentWidgets(getApplication())
@@ -797,6 +1092,11 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 null
             } catch (e: CloudException) {
                 e.error
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // This phone could not write the result down: shown as the call not going through.
+                CloudError.Unreachable
             }
             cloudBusy = false
             cloudChanged()
@@ -817,7 +1117,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Not paired: a sign-out the relay did not hear goes on a session of the account's own. */
     private fun logOutPending() {
-        viewModelScope.launch(Dispatchers.IO) { cloudAccount.logOutPending() }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { cloudAccount.logOutPending() } }
     }
 
     fun cloudSignIn(email: String, password: String, done: (CloudError?) -> Unit) = cloudCall({ cloudAccount.signIn(email, password) }, done)
@@ -836,6 +1136,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        PushHub.sync = null
+        pushRegistration.stop()
         unsubscribe()
         unsubscribeWidgets()
         transport.disconnect()

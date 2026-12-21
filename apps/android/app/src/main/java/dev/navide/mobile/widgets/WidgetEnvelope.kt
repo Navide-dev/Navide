@@ -174,11 +174,18 @@ data class CertifiedComputer(val deviceId: String, val signingKey: String)
 
 /**
  * What this phone keeps in Android Keystore for widgets: K of epoch [ke], the
- * account signing public key taken from a pinned computer's grant, and the key
- * a rotation certified for this epoch. Never logged.
+ * account signing public key taken from a pinned computer's grant, the key
+ * a rotation certified for this epoch, and the computers the account signing
+ * key certified for this epoch in the last `computers` list. Never logged.
  */
 @Serializable
-data class WidgetKeyRecord(val k: String, val ke: Long, val accountSignPub: String, val certified: CertifiedComputer? = null) {
+data class WidgetKeyRecord(
+    val k: String,
+    val ke: Long,
+    val accountSignPub: String,
+    val certified: CertifiedComputer? = null,
+    val computers: List<CertifiedComputer> = emptyList(),
+) {
     override fun toString(): String = "WidgetKeyRecord(ke=$ke)"
 }
 
@@ -191,8 +198,8 @@ data class OpenedWidgetEnvelope(val id: String, val kind: String, val body: Stri
 
 sealed interface WidgetEnvelopeCheck {
     data class Opened(val envelope: OpenedWidgetEnvelope) : WidgetEnvelopeCheck
-    /** Signed by a computer this phone has not paired with. */
-    data class UnknownComputer(val deviceId: String) : WidgetEnvelopeCheck
+    /** Signed by a computer this phone has not paired with; [id] is the widget's id, read under K. */
+    data class UnknownComputer(val deviceId: String, val id: String) : WidgetEnvelopeCheck
     data object Rejected : WidgetEnvelopeCheck
 }
 
@@ -222,7 +229,8 @@ fun widgetDataKeyAad(ke: Long, pub: String): String = "navide/widget-datakey/v1\
 /**
  * Opens [e] under [key], the K of epoch [ke]; an envelope of any other epoch is
  * rejected. A computer's signature is checked with the key pinned at pairing,
- * or with [certified] when a rotation certified that computer's key for [ke].
+ * with [certified] when a rotation certified that computer's key for [ke], or
+ * with its cert in [computers]. A computer in [removed] is refused.
  */
 fun openWidgetEnvelope(
     e: WidgetEnvelope,
@@ -230,6 +238,8 @@ fun openWidgetEnvelope(
     ke: Long,
     desktops: List<PairedDesktop>,
     certified: CertifiedComputer? = null,
+    computers: List<CertifiedComputer> = emptyList(),
+    removed: Set<String> = emptySet(),
 ): WidgetEnvelopeCheck {
     if (e.ke != ke) return WidgetEnvelopeCheck.Rejected
     val nonce = e.nonce ?: return WidgetEnvelopeCheck.Rejected
@@ -247,8 +257,10 @@ fun openWidgetEnvelope(
     if (by.startsWith(PHONE_PUBLISHER)) {
         return if (e.kind == "removed") WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent)) else WidgetEnvelopeCheck.Rejected
     }
-    val keys = listOfNotNull(desktops.firstOrNull { it.deviceId == by }?.signingKey, certified?.takeIf { it.deviceId == by }?.signingKey)
-    if (keys.isEmpty()) return WidgetEnvelopeCheck.UnknownComputer(by)
+    if (by in removed) return WidgetEnvelopeCheck.Rejected
+    val keys = listOfNotNull(desktops.firstOrNull { it.deviceId == by }?.signingKey, certified?.takeIf { it.deviceId == by }?.signingKey) +
+        computers.filter { it.deviceId == by }.map { it.signingKey }
+    if (keys.isEmpty()) return WidgetEnvelopeCheck.UnknownComputer(by, id)
     val message = widgetSignedMessage(by, e.wid, e.ke, e.kind, e.rev, body, agent)
     if (keys.none { verify(it, message, sig) }) return WidgetEnvelopeCheck.Rejected
     return WidgetEnvelopeCheck.Opened(OpenedWidgetEnvelope(id, e.kind, body, by, agent))
@@ -256,6 +268,15 @@ fun openWidgetEnvelope(
 
 fun widgetKeyRequestMessage(reqId: String, phoneId: String, deviceId: String, xpub: String, sentAt: Long): ByteArray =
     utf8(listOf("navide/mobile-widget-key/v1", reqId, phoneId, deviceId, xpub, sentAt.toString()).joinToString("\n"))
+
+/** A phoneId, reqId or deviceId as a K grant may carry it: 1–64 of `A–Z a–z 0–9 _ -`. */
+internal fun isWireId(s: String): Boolean = s.length in 1..64 && s.all(::isBase64UrlChar)
+
+/** A 32-byte key in strict base64url: exactly 43 characters, no padding, canonical trailing bits. */
+internal fun isKey32(s: String): Boolean =
+    s.length == 43 && s.all(::isBase64UrlChar) && runCatching { toBase64Url(fromBase64Url(s)) }.getOrNull() == s
+
+private fun isBase64UrlChar(c: Char): Boolean = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '_'
 
 fun widgetKeyGrantMessage(
     deviceId: String,
@@ -267,14 +288,45 @@ fun widgetKeyGrantMessage(
     nonce: String,
     ct: String,
     accountSignPub: String,
+    removed: List<String>,
 ): ByteArray {
     val digest = hex(sha256(concatBytes(runCatching { fromBase64Url(nonce) }.getOrDefault(ByteArray(0)), runCatching { fromBase64Url(ct) }.getOrDefault(ByteArray(0)))))
-    return utf8(listOf("navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub).joinToString("\n"))
+    return widgetKeyGrantText(deviceId, phoneId, reqId, xpub, epk, ke, digest, accountSignPub, removed)
 }
 
-/** What the account signing key signs in `grantBy`: the rotating computer's pairing key, for epoch [ke]. */
-fun widgetGrantByMessage(ke: Long, deviceId: String, signingKey: String): ByteArray =
-    utf8(listOf("navide/widget-grant-by/v1", ke.toString(), deviceId, signingKey).joinToString("\n"))
+/**
+ * The grant's signed text with `digest` (lowercase hex of sha256(nonce ‖ ct)) already computed;
+ * [removed] is signed sorted by the bytes of each deviceId and joined with `,`.
+ */
+internal fun widgetKeyGrantText(
+    deviceId: String,
+    phoneId: String,
+    reqId: String,
+    xpub: String,
+    epk: String,
+    ke: Long,
+    digest: String,
+    accountSignPub: String,
+    removed: List<String>,
+): ByteArray {
+    val sorted = removed.sortedWith { a, b -> compareBytes(utf8(a), utf8(b)) }.joinToString(",")
+    return utf8(listOf("navide/mobile-widget-key-grant/v2", deviceId, phoneId, reqId, xpub, epk, ke.toString(), digest, accountSignPub, sorted).joinToString("\n"))
+}
+
+private fun compareBytes(a: ByteArray, b: ByteArray): Int {
+    for (i in 0 until minOf(a.size, b.size)) {
+        val c = (a[i].toInt() and 0xff) - (b[i].toInt() and 0xff)
+        if (c != 0) return c
+    }
+    return a.size - b.size
+}
+
+/** A wire `deviceId` as a grant's `removed` or a computer's cert carries it: 8–128 of `A–Z a–z 0–9 . _ : -`. */
+internal fun isWireDeviceId(s: String): Boolean = s.length in 8..128 && s.all { isBase64UrlChar(it) || it == '.' || it == ':' }
+
+/** What the account signing key signs in `grantBy`: the rotating computer's pairing key and widget key-exchange key, for epoch [ke]. */
+fun widgetGrantByMessage(ke: Long, deviceId: String, signingKey: String, xpub: String): ByteArray =
+    utf8(listOf("navide/widget-grant-by/v2", ke.toString(), deviceId, signingKey, xpub).joinToString("\n"))
 
 fun widgetKeyInfo(phoneId: String, reqId: String, ke: Long): String = "navide/widget-key/v1\n$phoneId\n$reqId\n$ke"
 
@@ -294,6 +346,18 @@ const val WIDGET_RESYNC_AFTER_MS = 24L * 60 * 60 * 1000
 
 /** How long a removal refused with `rotating` waits before it is sent again while connected. */
 const val WIDGET_ROTATING_RETRY_MS = 60_000L
+
+/** How far above the held `ke` a grant may be; one further ahead is ignored and K is asked for instead. */
+const val WIDGET_KE_AHEAD_MAX = 64L
+
+/** At most this many computers in this phone's own `removed`, the oldest dropped first. */
+const val WIDGET_REMOVED_MAX = 64
+
+/** The errors to a key request that count as that computer's answer while asking the pinned computers. */
+private val ANSWERED_CODES = setOf("not_found", "bad_request")
+
+/** How long, connected, the pinned computers have to give a grant before this phone needs to pair another computer. */
+const val WIDGET_ASK_PINNED_MS = 60_000L
 
 /** A removal made on this phone that the relay does not hold yet. */
 @Serializable
@@ -328,6 +392,12 @@ data class WidgetSyncState(
     val newerKeSeenAt: Long? = null,
     /** [AgentWidgetSync.needsAnotherComputer]. */
     val needsAnotherComputer: Boolean = false,
+    /**
+     * Widgets signed by a computer this phone has not paired with: the
+     * computer's deviceId, by widget id. Each shows "pair with this computer"
+     * until that computer is paired or a removal of the widget arrives.
+     */
+    val unknownWidgets: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -349,6 +419,15 @@ class AgentWidgetSync(
     /** Erases K kept in Keystore: this phone needs to pair another computer. */
     private val dropKey: () -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
+    /**
+     * The pinned computers (deviceId and signing key) that K and a new account
+     * signing key may come from: those of this sync's own credential and of
+     * pairings whose last `sameAccount` is true.
+     */
+    private val accountComputers: () -> List<PairedDesktop> = { emptyList() },
+    /** This phone's own `removed`, kept with its pairings. */
+    loadRemoved: () -> List<String> = { emptyList() },
+    private val saveRemoved: (List<String>) -> Unit = {},
 ) {
     private val stateFile = File(store.directory, WIDGET_SYNC_STATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -362,9 +441,21 @@ class AgentWidgetSync(
     /** The epoch of the K this phone holds; 0 before it has one. */
     val epoch: Long get() = if (key == null) 0 else record?.ke ?: 0
 
-    /** The one open key request. */
-    private class KeyRequest(val reqId: String, val deviceId: String)
-    private var keyRequest: KeyRequest? = null
+    /** The open key requests: the computer each went to, by reqId. A reqId is spent once its grant is taken. */
+    private val keyRequests = LinkedHashMap<String, String>()
+
+    /** Computers removed from the account, oldest first: refused from then on. */
+    private var removed: List<String> = loadRemoved()
+
+    /**
+     * A grant under a new account signing key came from a computer this phone
+     * did not pin, since the last change-over: the pinned computers asked for K
+     * on this connection that have not answered yet, the connected time already
+     * waited, and when the current stretch of it started (null while not
+     * connected).
+     */
+    private class AskPinned(val waiting: Set<String>, val waited: Long, val since: Long?)
+    private var askPinned: AskPinned? = null
 
     /** The one open grant fetch from the relay. */
     private var fetchReqId: String? = null
@@ -402,10 +493,17 @@ class AgentWidgetSync(
     private var waitingAskedAt = 0L
 
     /** Widgets signed by a computer this phone has not paired with, by computer. */
-    val unknownComputers = mutableSetOf<String>()
+    val unknownComputers: Set<String> get() = state.unknownWidgets.values.toSet()
 
     /** Called after anything the widgets show changed. */
     var changed: () -> Unit = {}
+
+    /**
+     * The catch-up asked for on this connection has had its last page (no
+     * `more`). False again from the next [start].
+     */
+    var caughtUp: Boolean = false
+        private set
 
     /**
      * The widgets need to sync again: this phone recorded a newer epoch from a
@@ -418,7 +516,7 @@ class AgentWidgetSync(
     /**
      * Needs to pair another computer (protocol.md, the rotation that removes
      * computers): no computer this phone pinned can give it the account's key.
-     * Set here by a grant this phone refuses ([refusesForAnotherComputer]), and
+     * Set here once the pinned computers give no grant ([beginAskPinned]), and
      * by the app when its last credential ends or no credential is on the
      * signed-in account ([markNeedsAnotherComputer]). The UI shows a notice in
      * place of each agent widget's content. Ends when a new K is taken.
@@ -432,6 +530,16 @@ class AgentWidgetSync(
         changed()
     }
 
+    /**
+     * Debug builds only, for screenshots: marks widget [id] as signed by a
+     * computer this phone has not paired with, or with null, clears every mark.
+     */
+    fun debugUnknownComputer(id: String?) {
+        state = state.copy(unknownWidgets = if (id == null) emptyMap() else state.unknownWidgets + (id to "demo-unknown"))
+        save()
+        changed()
+    }
+
     /** When [needsResync] turns on if no grant arrives first; null when nothing is pending. */
     fun resyncDueAt(): Long? = widgetResyncDueAt(state, if (key != null) epoch else null)
 
@@ -439,15 +547,25 @@ class AgentWidgetSync(
      * After `mobile.ready`: ask a paired computer for K, or send removals again,
      * catch up, and fetch the grant for a newer epoch recorded.
      */
-    fun start(): List<JsonObject> {
+    fun start(): List<JsonObject> = starting() + drain()
+
+    private fun starting(): List<JsonObject> {
+        caughtUp = false
+        // A new connection: nothing asked on the last one will be answered.
+        keyRequests.clear()
         if (waitingForComputer) return askAgain()
         if (key == null) return listOfNotNull(keyRequestFrame())
-        // A new connection: nothing asked on the last one will be answered.
+        // Still waiting on the pinned computers: a new connection asks them again; only connected time counts.
+        val ask = askPinned?.let { a ->
+            askPinned = AskPinned(emptySet(), a.waited + (a.since?.let { now() - it } ?: 0), now())
+            askEveryPinned()
+        }.orEmpty()
+        if (key == null) return ask
         refusedRotating.clear()
         fetchReqId = null
         paging = null
         val removes = state.pendingRemovals.keys.sorted().mapNotNull(::removalFrame)
-        return removes + (if (state.resetPending) resetSyncFrame() else syncFrame()) + listOfNotNull(fetchFrame())
+        return ask + removes + (if (state.resetPending) resetSyncFrame() else syncFrame()) + listOfNotNull(fetchFrame())
     }
 
     /**
@@ -457,6 +575,10 @@ class AgentWidgetSync(
      * change-over that takes K resets anyway).
      */
     fun requestReset(): List<JsonObject> {
+        if (forgetPinned()) {
+            save()
+            changed()
+        }
         if (key == null || waitingForComputer) return emptyList()
         paging = null
         state = state.copy(resetPending = true)
@@ -469,11 +591,34 @@ class AgentWidgetSync(
      * `rotating` goes again 60 seconds later, under the K held then (a rotation
      * can end without a commit).
      */
-    fun tick(): List<JsonObject> {
+    fun tick(): List<JsonObject> = ticking() + drain()
+
+    private fun ticking(): List<JsonObject> {
+        if (askPinnedExpired()) return emptyList()
         if (waitingForComputer) return if (now() - waitingAskedAt >= WIDGET_ROTATING_RETRY_MS) askAgain() else emptyList()
         val due = refusedRotating.filterValues { now() - it >= WIDGET_ROTATING_RETRY_MS }.keys.sorted()
         due.forEach(refusedRotating::remove)
         return due.mapNotNull(::removalFrame)
+    }
+
+    /** While connected and asking the pinned computers: how long until the wait is over; null otherwise. */
+    fun askPinnedDueIn(): Long? {
+        val a = askPinned ?: return null
+        val since = a.since ?: return null
+        return maxOf(0, WIDGET_ASK_PINNED_MS - a.waited - (now() - since))
+    }
+
+    /** The wait on the pinned computers is over with no grant taken: this phone needs to pair another computer. */
+    fun askPinnedExpired(): Boolean {
+        if (askPinnedDueIn() != 0L) return false
+        enterNeedsAnotherComputer()
+        return true
+    }
+
+    /** The connection dropped: the time waiting on the pinned computers stops counting until the next one. */
+    fun disconnected() {
+        val a = askPinned ?: return
+        askPinned = AskPinned(emptySet(), a.waited + (a.since?.let { now() - it } ?: 0), null)
     }
 
     /**
@@ -486,7 +631,7 @@ class AgentWidgetSync(
         waitingForComputer = true
         // The refused frame just went: the next ask is a full interval away.
         waitingAskedAt = now()
-        keyRequest = null
+        keyRequests.clear()
         fetchReqId = null
         paging = null
     }
@@ -497,20 +642,26 @@ class AgentWidgetSync(
         refusedRotating.clear()
         fetchReqId = null
         paging = null
+        keyRequests.clear()
         return listOfNotNull(keyRequestFrame())
     }
 
     private fun removalFrame(reqId: String): JsonObject? =
         state.pendingRemovals[reqId]?.let { runCatching { Json.parseToJsonElement(it.frame) as? JsonObject }.getOrNull() }
 
-    fun handle(f: JsonObject): List<JsonObject> {
+    fun handle(f: JsonObject): List<JsonObject> = handling(f) + drain()
+
+    /** Frames made outside an answer (the key request sent on needing to pair another computer); taken once. */
+    private val outbox = mutableListOf<JsonObject>()
+
+    /** What [outbox] holds, emptied. */
+    fun drain(): List<JsonObject> = outbox.toList().also { outbox.clear() }
+
+    private fun handling(f: JsonObject): List<JsonObject> {
         when (f["type"].s()) {
             "mobile.widgetKey" -> {
-                if (refusesForAnotherComputer(f)) {
-                    enterNeedsAnotherComputer()
-                    return emptyList()
-                }
-                return if (f["reqId"].s()?.startsWith(ROTATION_GRANT_PREFIX) == true) takeRotationGrant(f) else takeKey(f)
+                if (!grantFieldsValid(f)) return emptyList()
+                return takeGrant(f)
             }
             "error" -> return handleError(f)
             "mobile.widgets" -> {
@@ -522,6 +673,8 @@ class AgentWidgetSync(
                 val answersReset = state.resetPending && reqId == resetReqId
                 if (state.resetPending && !answersReset && !nextPage) return emptyList()
                 if (page != null && !nextPage) return emptyList()
+                // A first page without `computers` is an empty list.
+                if (f["computers"] != null || !nextPage) takeComputers(f["computers"])
                 apply(f)
                 val reset = page?.reset ?: (answersReset || (f["reset"] as? JsonPrimitive)?.booleanOrNull == true)
                 val kept = (page?.kept ?: emptySet()) + keptWids(f)
@@ -545,6 +698,7 @@ class AgentWidgetSync(
                     changed()
                 }
                 save()
+                caughtUp = true
                 return listOfNotNull(fetchFrame().takeIf { newer })
             }
             "mobile.widgets.changed" -> {
@@ -623,16 +777,18 @@ class AgentWidgetSync(
     private fun handleError(f: JsonObject): List<JsonObject> {
         val reqId = f["reqId"].s()
         val code = f["code"].s()
-        if (reqId != null && keyRequest?.reqId == reqId) {
-            keyRequest = null
+        val asked = reqId?.let(keyRequests::remove)
+        if (asked != null) {
             if (code == "not_found") noKeyFromAccount = true
             // The relay passed the request on: this phone is no longer leaving.
             if (code != "signed_out") waitingForComputer = false
+            // That pinned computer answered with no K to give; any other error leaves the wait running.
+            if (code in ANSWERED_CODES) pinnedAnswered(asked)
         }
         // The relay holds no grant for this phone: ask a paired computer.
         if (reqId != null && reqId == fetchReqId) {
             fetchReqId = null
-            return if (code == "not_found") listOfNotNull(keyRequestFrame()) else emptyList()
+            return if (code == "not_found" && keyRequests.isEmpty()) listOfNotNull(keyRequestFrame()) else emptyList()
         }
         if (code == "rotating" && reqId != null && reqId in state.pendingRemovals) refusedRotating[reqId] = now()
         // Written for an older epoch: fetch the new K once the notice checks out. A refused
@@ -657,7 +813,7 @@ class AgentWidgetSync(
     /** Asks the relay for the grant a rotation left for this phone, for the newer epoch recorded. */
     private fun fetchFrame(): JsonObject? {
         val ke = state.newerKe ?: return null
-        if (fetchReqId != null || keyRequest != null) return null
+        if (fetchReqId != null || keyRequests.isNotEmpty()) return null
         val reqId = newNonce()
         fetchReqId = reqId
         return buildJsonObject {
@@ -688,12 +844,21 @@ class AgentWidgetSync(
 
     private fun xpub(): String = toBase64Url(x25519Public(exchangeKey()))
 
-    private fun keyRequestFrame(): JsonObject? {
-        val desktop = desktops().firstOrNull() ?: return null
+    /** The pinned computers this phone still trusts: none in its own `removed`. */
+    private fun pinned(): List<PairedDesktop> = desktops().filter { it.deviceId !in removed }
+
+    /** [d] is a computer of this credential or of a pairing last said to be on the account, with the key pinned for it. */
+    private fun onAccount(d: PairedDesktop): Boolean = accountComputers().any { it.deviceId == d.deviceId && it.signingKey == d.signingKey }
+
+    /** The pinned computers K may be asked of. */
+    private fun askable(): List<PairedDesktop> = pinned().filter(::onAccount)
+
+    private fun keyRequestFrame(deviceId: String? = null): JsonObject? {
+        val desktop = askable().firstOrNull { deviceId == null || it.deviceId == deviceId } ?: return null
         val xpub = xpub()
         val reqId = newNonce()
         val sentAt = now()
-        keyRequest = KeyRequest(reqId, desktop.deviceId)
+        keyRequests[reqId] = desktop.deviceId
         return buildJsonObject {
             put("type", "mobile.widgetKey.request")
             put("reqId", reqId)
@@ -704,49 +869,197 @@ class AgentWidgetSync(
         }
     }
 
+    /**
+     * The fields a grant signs are joined by newlines: a value outside its
+     * charset could shift them, so such a grant is dropped before any
+     * signature or account signing key is looked at.
+     */
+    private fun grantFieldsValid(f: JsonObject): Boolean {
+        val ke = f["ke"].ms() ?: return false
+        val reqId = f["reqId"].s() ?: return false
+        val deviceId = f["deviceId"].s() ?: return false
+        val removed = removedOf(f) ?: return false
+        return ke >= 1 && isWireId(phoneId) && isWireId(deviceId) && deviceId !in removed &&
+            (isWireId(reqId) || reqId == "$ROTATION_GRANT_PREFIX$ke") &&
+            isKey32(xpub()) && isKey32(f["epk"].s() ?: return false) && isKey32(f["accountSignPub"].s() ?: return false) &&
+            grantByFieldsValid(f["grantBy"] ?: return true)
+    }
+
+    /** A grant's `removed`: required, each a wire deviceId, none twice; null when malformed. */
+    private fun removedOf(f: JsonObject): List<String>? {
+        val ids = (f["removed"] as? JsonArray)?.map { it.s()?.takeIf(::isWireDeviceId) ?: return null } ?: return null
+        return ids.takeIf { it.toSet().size == it.size }
+    }
+
+    /** `grantBy`, when a grant carries one, is the v2 cert: all four fields, `xpub` included. */
+    private fun grantByFieldsValid(g: JsonElement): Boolean {
+        val o = g as? JsonObject ?: return false
+        return isWireId(o["deviceId"].s() ?: return false) && isKey32(o["signingKey"].s() ?: return false) &&
+            isKey32(o["xpub"].s() ?: return false) && o["sig"].s() != null
+    }
+
     /** The fields every grant carries, checked against [signingKey]; the opened K, or null. */
     private fun openGrant(f: JsonObject, reqId: String, deviceId: String, ke: Long, accountSignPub: String, signingKey: String): ByteArray? {
         val epk = f["epk"].s() ?: return null
         val nonce = f["nonce"].s() ?: return null
         val ct = f["ct"].s() ?: return null
         val sig = f["sig"].s() ?: return null
+        val removed = removedOf(f) ?: return null
         val xpub = xpub()
-        if (!verify(signingKey, widgetKeyGrantMessage(deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub), sig)) return null
+        if (!verify(signingKey, widgetKeyGrantMessage(deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub, removed), sig)) return null
         return widgetUnseal(exchangeKey(), epk, nonce, ct, widgetKeyInfo(phoneId, reqId, ke))?.takeIf { it.size == 32 }
     }
 
     /**
-     * Needs to pair another computer, condition 1: a grant for an epoch above
-     * the one held, under an account signing key other than the one held, that
-     * no computer this phone pinned signed. Who signed is decided by checking
-     * `sig` (and `grantBy.sig`) against each pinned computer's key, never by the
-     * `deviceId`s, which the relay fills in or passes on unchecked.
+     * A grant whose fields check out. One more than [WIDGET_KE_AHEAD_MAX] above
+     * the epoch held is ignored, unless it answers this phone's own request,
+     * and K is asked for instead. One under a new account signing key goes to
+     * [takeNewAccountKey]; the others are taken as before.
      */
-    private fun refusesForAnotherComputer(f: JsonObject): Boolean {
-        val held = record ?: return false
-        if (key == null) return false
-        val ke = f["ke"].ms() ?: return false
-        val accountSignPub = f["accountSignPub"].s() ?: return false
-        if (ke <= epoch || accountSignPub == held.accountSignPub) return false
-        return !signedByPinned(f, ke, accountSignPub)
+    private fun takeGrant(f: JsonObject): List<JsonObject> {
+        val ke = f["ke"].ms() ?: return emptyList()
+        val accountSignPub = f["accountSignPub"].s() ?: return emptyList()
+        val held = record?.takeIf { key != null }
+        val asked = f["reqId"].s()?.let(keyRequests::get)
+        val own = asked != null && f["deviceId"].s() == asked
+        if (held != null && ke - held.ke > WIDGET_KE_AHEAD_MAX && !own) {
+            return if (keyRequests.isEmpty()) listOfNotNull(keyRequestFrame()) else emptyList()
+        }
+        val before = record
+        val out = when {
+            held != null && accountSignPub != held.accountSignPub -> if (ke > held.ke) takeNewAccountKey(f, own) else emptyList()
+            f["reqId"].s()?.startsWith(ROTATION_GRANT_PREFIX) == true -> takeRotationGrant(f)
+            else -> takeKey(f)
+        }
+        // A pinned computer answered with nothing this phone can take.
+        if (own && record === before) pinnedAnswered(asked!!)
+        return out
     }
 
-    private fun signedByPinned(f: JsonObject, ke: Long, accountSignPub: String): Boolean {
+    /**
+     * A grant under an account signing key other than the one held
+     * (`accountSignPub'`, a removal rotation's): taken only when signed with the
+     * key pinned for its own `deviceId`, from a computer of this credential or of
+     * a pairing last said to be on the signed-in account, and either a rotation's
+     * grant or the answer to this phone's request. Taking it applies its
+     * `removed`. One that no pinned computer signed sends this phone to ask its
+     * pinned computers ([beginAskPinned]).
+     */
+    private fun takeNewAccountKey(f: JsonObject, own: Boolean): List<JsonObject> {
+        val ke = f["ke"].ms() ?: return emptyList()
+        val reqId = f["reqId"].s() ?: return emptyList()
+        val deviceId = f["deviceId"].s() ?: return emptyList()
+        val accountSignPub = f["accountSignPub"].s() ?: return emptyList()
+        // Signed by a computer this phone removed: dropped, nothing to ask.
+        if (signedBy(f, ke, accountSignPub, desktops().filter { it.deviceId in removed })) return emptyList()
+        if (!signedBy(f, ke, accountSignPub, pinned())) return beginAskPinned(ke)
+        val signer = pinned().firstOrNull { it.deviceId == deviceId } ?: return emptyList()
+        if (!onAccount(signer)) return emptyList()
+        if (!own && reqId != "$ROTATION_GRANT_PREFIX$ke") return emptyList()
+        val raw = openGrant(f, reqId, deviceId, ke, accountSignPub, signer.signingKey) ?: return emptyList()
+        addRemoved(removedOf(f).orEmpty())
+        return changeOver(raw, ke, accountSignPub, certified = null)
+    }
+
+    /**
+     * Needs to pair another computer, condition 1, is decided only after asking:
+     * each pinned computer not in this phone's `removed` is asked for K in turn.
+     * The wait is counted once per epoch; the grant also counts as a newer epoch
+     * seen, for the notice after 24 hours. K and the widgets stay meanwhile.
+     */
+    private fun beginAskPinned(ke: Long): List<JsonObject> {
+        if (ke > (state.newerKe ?: 0)) {
+            state = state.copy(newerKe = ke, newerKeSeenAt = state.newerKeSeenAt ?: now())
+            save()
+        }
+        // Started once per change-over: no later grant starts it over.
+        if (askPinned != null) return emptyList()
+        askPinned = AskPinned(emptySet(), 0, now())
+        return askEveryPinned()
+    }
+
+    /** Asks every pinned computer for K; with none to ask, this phone needs to pair another computer. */
+    private fun askEveryPinned(): List<JsonObject> {
+        val a = askPinned ?: return emptyList()
+        val frames = askable().mapNotNull { keyRequestFrame(it.deviceId) }
+        if (frames.isEmpty()) {
+            enterNeedsAnotherComputer()
+            return emptyList()
+        }
+        askPinned = AskPinned(keyRequests.values.toSet(), a.waited, a.since)
+        return frames
+    }
+
+    /** [deviceId] answered this phone's request with no grant it can take; once every one has, it needs to pair another computer. */
+    private fun pinnedAnswered(deviceId: String) {
+        val a = askPinned ?: return
+        val waiting = a.waiting - deviceId
+        askPinned = AskPinned(waiting, a.waited, a.since)
+        if (waiting.isEmpty()) enterNeedsAnotherComputer()
+    }
+
+    /** Adds to this phone's own `removed`, a set of at most [WIDGET_REMOVED_MAX], the oldest dropped first. */
+    private fun addRemoved(ids: List<String>) {
+        val next = (removed + ids.filter { it !in removed }).takeLast(WIDGET_REMOVED_MAX)
+        if (next == removed) return
+        removed = next
+        saveRemoved(next)
+    }
+
+    /** Takes [ids] out of this phone's own `removed`: paired again, or certified again for the current epoch. */
+    fun readmit(ids: Set<String>) {
+        if (removed.none { it in ids }) return
+        removed = removed - ids
+        saveRemoved(removed)
+    }
+
+    /**
+     * The `computers:[cert]` of `mobile.widgets`, replacing the list held: each
+     * a v2 cert for the epoch held that verifies under the account signing key
+     * held; any other is skipped. A computer certified so leaves `removed`.
+     */
+    private fun takeComputers(json: JsonElement?) {
+        val held = record ?: return
+        val list = (json as? JsonArray).orEmpty().mapNotNull { cert(it, held.ke, held.accountSignPub) }.distinctBy { it.deviceId }
+        readmit(list.map { it.deviceId }.toSet())
+        if (list == held.computers) return
+        val next = held.copy(computers = list)
+        saveKey(next)
+        record = next
+    }
+
+    private fun cert(json: JsonElement, ke: Long, accountSignPub: String): CertifiedComputer? {
+        val o = json as? JsonObject ?: return null
+        val deviceId = o["deviceId"].s()?.takeIf(::isWireDeviceId) ?: return null
+        val signingKey = o["signingKey"].s()?.takeIf(::isKey32) ?: return null
+        val xpub = o["xpub"].s()?.takeIf(::isKey32) ?: return null
+        val sig = o["sig"].s() ?: return null
+        return CertifiedComputer(deviceId, signingKey).takeIf { verify(accountSignPub, widgetGrantByMessage(ke, deviceId, signingKey, xpub), sig) }
+    }
+
+    /**
+     * Whether one of [computers] signed the grant. Decided by checking `sig`
+     * (and `grantBy.sig`) against each computer's key, never by the
+     * `deviceId`s, which the relay fills in or passes on unchecked.
+     */
+    private fun signedBy(f: JsonObject, ke: Long, accountSignPub: String, computers: List<PairedDesktop>): Boolean {
         val reqId = f["reqId"].s() ?: ""
         val epk = f["epk"].s() ?: ""
         val nonce = f["nonce"].s() ?: ""
         val ct = f["ct"].s() ?: ""
         val sig = f["sig"].s()
+        val removed = removedOf(f).orEmpty()
         val grantBy = f["grantBy"] as? JsonObject
         val xpub = xpub()
-        return desktops().any { d ->
+        return computers.any { d ->
             val grantSigned = sig != null &&
-                verify(d.signingKey, widgetKeyGrantMessage(d.deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub), sig)
+                verify(d.signingKey, widgetKeyGrantMessage(d.deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub, removed), sig)
             val byDevice = grantBy?.get("deviceId").s()
             val byKey = grantBy?.get("signingKey").s()
+            val byXpub = grantBy?.get("xpub").s()
             val bySig = grantBy?.get("sig").s()
-            val grantBySigned = byDevice != null && byKey != null && bySig != null &&
-                verify(d.signingKey, widgetGrantByMessage(ke, byDevice, byKey), bySig)
+            val grantBySigned = byDevice != null && byKey != null && byXpub != null && bySig != null &&
+                verify(d.signingKey, widgetGrantByMessage(ke, byDevice, byKey, byXpub), bySig)
             grantSigned || grantBySigned
         }
     }
@@ -757,36 +1070,43 @@ class AgentWidgetSync(
         key = null
         record = null
         dropKey()
-        keyRequest = null
+        keyRequests.clear()
         fetchReqId = null
         paging = null
+        askPinned = null
         // Every envelope and value goes with K; the notice and the highest revs stay.
         store.clear()
         state = WidgetSyncState(revs = state.revs, needsAnotherComputer = true)
         save()
+        // Ask a computer known to be on the account for K right away; nothing when there is none.
+        keyRequestFrame()?.let(outbox::add)
         changed()
     }
 
     /** The answer to this phone's own request, from the computer it asked, which it pinned at pairing. */
     private fun takeKey(f: JsonObject): List<JsonObject> {
-        val r = keyRequest ?: return emptyList()
-        if (f["reqId"].s() != r.reqId || f["deviceId"].s() != r.deviceId) return emptyList()
+        val reqId = f["reqId"].s() ?: return emptyList()
+        val deviceId = keyRequests[reqId] ?: return emptyList()
+        if (f["deviceId"].s() != deviceId) return emptyList()
         // The relay passed the request on: this phone is no longer leaving.
         waitingForComputer = false
-        val desktop = desktops().firstOrNull { it.deviceId == r.deviceId } ?: return emptyList()
+        val desktop = pinned().firstOrNull { it.deviceId == deviceId } ?: return emptyList()
+        // The first K comes only from a computer known to be on the account.
+        if (record == null && !onAccount(desktop)) return emptyList()
         val ke = f["ke"].ms() ?: return emptyList()
         val accountSignPub = f["accountSignPub"].s() ?: return emptyList()
         if (ke <= epoch) return emptyList()
         if (record != null && record?.accountSignPub != accountSignPub) return emptyList()
-        val raw = openGrant(f, r.reqId, r.deviceId, ke, accountSignPub, desktop.signingKey) ?: return emptyList()
-        keyRequest = null
+        val raw = openGrant(f, reqId, deviceId, ke, accountSignPub, desktop.signingKey) ?: return emptyList()
+        keyRequests.remove(reqId)
         return changeOver(raw, ke, accountSignPub, certified = null)
     }
 
     /**
      * A grant a rotation made ahead of time (`rotate:<ke>`): taken only above
      * the epoch held, with `grantBy` signed by the account signing key this
-     * phone already holds, and the grant signed by the key it certifies.
+     * phone already holds, and the grant signed by the key it certifies. That
+     * cert takes its computer out of this phone's `removed`.
      */
     private fun takeRotationGrant(f: JsonObject): List<JsonObject> {
         val held = record ?: return emptyList()
@@ -798,10 +1118,12 @@ class AgentWidgetSync(
         if (f["accountSignPub"].s() != held.accountSignPub) return emptyList()
         val grantBy = f["grantBy"] as? JsonObject ?: return emptyList()
         val certified = CertifiedComputer(grantBy["deviceId"].s() ?: return emptyList(), grantBy["signingKey"].s() ?: return emptyList())
+        val certXpub = grantBy["xpub"].s() ?: return emptyList()
         val certSig = grantBy["sig"].s() ?: return emptyList()
         if (certified.deviceId != deviceId) return emptyList()
-        if (!verify(held.accountSignPub, widgetGrantByMessage(ke, certified.deviceId, certified.signingKey), certSig)) return emptyList()
+        if (!verify(held.accountSignPub, widgetGrantByMessage(ke, certified.deviceId, certified.signingKey, certXpub), certSig)) return emptyList()
         val raw = openGrant(f, reqId, deviceId, ke, held.accountSignPub, certified.signingKey) ?: return emptyList()
+        readmit(setOf(certified.deviceId))
         return changeOver(raw, ke, held.accountSignPub, certified)
     }
 
@@ -818,9 +1140,10 @@ class AgentWidgetSync(
         key?.erase()
         key = k
         record = next
-        keyRequest = null
+        keyRequests.clear()
         fetchReqId = null
         paging = null
+        askPinned = null
         refusedRotating.clear()
         noKeyFromAccount = false
         waitingForComputer = false
@@ -859,18 +1182,33 @@ class AgentWidgetSync(
         key?.erase()
         key = null
         record = null
-        keyRequest = null
+        keyRequests.clear()
         fetchReqId = null
         resetReqId = null
         paging = null
+        askPinned = null
         refusedRotating.clear()
         noKeyFromAccount = false
         waitingForComputer = false
+        caughtUp = false
         changed = {}
+    }
+
+    /**
+     * Drops the unknown-computer widgets of every computer now pinned: the sync
+     * with `reset:true` after pairing brings them back. Returns whether any went.
+     */
+    private fun forgetPinned(): Boolean {
+        val pinned = desktops().map { it.deviceId }.toSet()
+        val kept = state.unknownWidgets.filterValues { it !in pinned }
+        if (kept.size == state.unknownWidgets.size) return false
+        state = state.copy(unknownWidgets = kept)
+        return true
     }
 
     private fun apply(f: JsonObject) {
         val k = key ?: return
+        forgetPinned()
         WidgetDataKeyBlob.from(f["dataKey"])?.takeIf { it.ke == epoch }?.let { state = state.copy(dataKey = it) }
         val envelopes = (f["envelopes"] as? JsonArray).orEmpty().mapNotNull(WidgetEnvelope::from).sortedBy { it.rev }
         for (e in envelopes) {
@@ -884,6 +1222,8 @@ class AgentWidgetSync(
         }
         state = state.copy(values = values)
         writeValues(k)
+        // Saved before telling: the home-screen widgets and the page read the unknown-computer widgets from the file.
+        save()
         changed()
     }
 
@@ -897,14 +1237,28 @@ class AgentWidgetSync(
         }
         // Too far ahead could put the widget out of reach of every later update.
         if (e.rev <= newest || e.rev > now() + WIDGET_REV_AHEAD_MS) return
-        when (val check = openWidgetEnvelope(e, k, epoch, desktops(), record?.certified?.takeIf { record?.ke == epoch })) {
+        val held = record?.takeIf { it.ke == epoch }
+        when (val check = openWidgetEnvelope(e, k, epoch, pinned(), held?.certified, held?.computers.orEmpty(), removed.toSet())) {
             WidgetEnvelopeCheck.Rejected -> return
             is WidgetEnvelopeCheck.UnknownComputer -> {
-                unknownComputers += check.deviceId
+                // Its rev is not kept: the sync with `reset:true` after pairing opens it again.
+                // Nothing a paired computer signed is checked here, so it may only add a notice for a widget this
+                // phone holds no verified rev of, and only up to the account's widget count; a removal only drops one.
+                val known = check.id in state.unknownWidgets
+                val unknown = when {
+                    e.kind == "removed" -> state.unknownWidgets - check.id
+                    known -> state.unknownWidgets + (check.id to check.deviceId)
+                    newest >= 0 || store.load(check.id) != null -> state.unknownWidgets
+                    state.unknownWidgets.size >= AgentWidgetLimits.WIDGETS_PER_ACCOUNT -> state.unknownWidgets
+                    else -> state.unknownWidgets + (check.id to check.deviceId)
+                }
+                state = state.copy(unknownWidgets = unknown)
                 return
             }
             is WidgetEnvelopeCheck.Opened -> {
                 val w = check.envelope
+                // Arrived or removed: no longer waiting for its computer to be paired.
+                state = state.copy(unknownWidgets = state.unknownWidgets - w.id)
                 when (w.kind) {
                     "def" -> {
                         val meta = AgentWidgetMeta(by = w.by, agent = w.agent.ifEmpty { null }, updatedAt = e.rev)

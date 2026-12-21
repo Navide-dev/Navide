@@ -16,6 +16,7 @@ import dev.navide.mobile.settings.SettingsViewVerb
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairOutcome
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.Deferred
 
@@ -41,13 +42,16 @@ sealed interface TransportEvent {
     /**
      * Every paired computer, each once. [offline]: computers whose connection
      * is down, their panes shown as offline; never compared for notifications.
+     * [keyChanged]: pinned computers now publishing an E2E key that does not
+     * follow from the pin (not a signed rotation); shown until a roster again
+     * carries an accepted key, or the computer is paired again.
      */
-    data class Roster(val desktops: List<DesktopRoster>, val offline: Set<String> = emptySet()) : TransportEvent
+    data class Roster(val desktops: List<DesktopRoster>, val offline: Set<String> = emptySet(), val keyChanged: Set<String> = emptySet()) : TransportEvent
 
     /**
-     * A desktop removed this phone: the credential [phoneId] has ended (the
-     * one of the connection it came on, or the one [deviceId] belongs to).
-     * The app forgets that credential only.
+     * A desktop removed this phone: the credential [phoneId] of the connection
+     * it came on has ended ([deviceId] is never set from a frame). The app
+     * forgets that credential only.
      */
     data class Revoked(val deviceId: String? = null, val phoneId: String? = null) : TransportEvent
 
@@ -56,9 +60,15 @@ sealed interface TransportEvent {
      * sync ([phoneId], null for none), the credentials whose computer may be on
      * the signed-in account ([pinned]: last `sameAccount` true or not yet
      * known), and whether every credential's last `sameAccount` is false while
-     * signed in ([otherAccountOnly]).
+     * signed in ([otherAccountOnly]). [sameAccount]: the credentials whose
+     * last `sameAccount` is true.
      */
-    data class WidgetCarrier(val phoneId: String?, val pinned: List<String>, val otherAccountOnly: Boolean) : TransportEvent
+    data class WidgetCarrier(
+        val phoneId: String?,
+        val pinned: List<String>,
+        val otherAccountOnly: Boolean,
+        val sameAccount: List<String> = emptyList(),
+    ) : TransportEvent
     data class Dispatch(val msgKey: String, val state: DispatchState, val reason: String? = null) : TransportEvent
     data class PromptOpened(val prompt: Prompt) : TransportEvent
     data class PromptCleared(val deviceId: String, val promptId: String) : TransportEvent
@@ -125,6 +135,9 @@ data class AnswerRequest(
     val answer: AnswerChoice,
     /** promptDigest() of the prompt being answered. */
     val digest: String,
+    /** The prompt's workspace and pane name as received: in a sealed answer's AAD. */
+    val workspace: String = "",
+    val paneName: String = "",
 )
 
 data class DispatchRequest(
@@ -193,6 +206,12 @@ interface Transport : SettingsLink {
 
     /** Tell the relay this reply is kept, so it stops resending it. */
     fun ackReply(replyId: String)
+
+    /**
+     * `mobile.push.register` for this phone's push token: sent on every paired
+     * connection that is ready, and again on each one as it becomes ready.
+     */
+    fun registerPush(frame: JsonObject) = Unit
 
     /**
      * Opens a session of its own with [pending]'s credential, sends its

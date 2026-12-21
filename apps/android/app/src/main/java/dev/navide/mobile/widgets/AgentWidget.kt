@@ -173,10 +173,53 @@ private val ID = Regex("^[a-z0-9][a-z0-9-]{0,39}$")
 /** A widget id as the format allows it; nothing else is ever used as a file name. */
 fun isAgentWidgetId(id: String): Boolean = ID.matches(id)
 private val DATA_REF = Regex("^kv:[a-z0-9][a-z0-9._/-]{0,63}$")
-private val ROUTE = Regex("^navide://(panes|notifications|pane/[^\\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$")
+private val ROUTE = Regex("^navide://(panes|notifications|pane/(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1024}|widget/[a-z0-9][a-z0-9-]{0,39})$")
+private const val PANE_ROUTE = "navide://pane/"
 
 /** The routes a widget may lead to (protocol.md, "Tap"), or null. Nothing else is ever opened. */
-fun agentWidgetRoute(text: String): String? = text.takeIf { ROUTE.matches(it) }
+fun agentWidgetRoute(text: String): String? =
+    text.takeIf { ROUTE.matches(it) && (!it.startsWith(PANE_ROUTE) || paneKeyOfRoute(it) != null) }
+
+/** `navide://pane/<paneKey>`: every byte but ASCII `A–Z a–z 0–9 - . _ ~` percent-encoded. */
+fun paneRoute(paneKey: String): String = PANE_ROUTE + paneKey.toByteArray(Charsets.UTF_8).joinToString("") { b ->
+    val c = (b.toInt() and 0xff).toChar()
+    if (c.isUnreservedAscii()) c.toString() else "%%%02X".format(b.toInt() and 0xff)
+}
+
+private fun Char.isUnreservedAscii(): Boolean = this in 'A'..'Z' || this in 'a'..'z' || this in '0'..'9' || this in "-._~"
+
+/**
+ * The paneKey a pane route carries: its percent-decoding as strict UTF-8,
+ * exactly three non-empty parts (deviceId, workspace, paneName) split by NUL,
+ * and no other control character. Null for anything else.
+ */
+fun paneKeyOfRoute(route: String): String? {
+    if (!route.startsWith(PANE_ROUTE)) return null
+    val text = route.removePrefix(PANE_ROUTE)
+    val bytes = java.io.ByteArrayOutputStream()
+    var i = 0
+    while (i < text.length) {
+        if (text[i] == '%') {
+            val hi = text.getOrNull(i + 1)?.digitToIntOrNull(16) ?: return null
+            val lo = text.getOrNull(i + 2)?.digitToIntOrNull(16) ?: return null
+            bytes.write(hi * 16 + lo)
+            i += 3
+        } else {
+            if (!text[i].isUnreservedAscii()) return null
+            bytes.write(text[i].code)
+            i++
+        }
+    }
+    val key = runCatching {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString()
+    }.getOrNull() ?: return null
+    val parts = key.split('\u0000')
+    if (parts.size != 3 || parts.any { it.isEmpty() || it.any(Char::isISOControl) }) return null
+    return key
+}
 
 fun parseAgentWidget(bytes: ByteArray): AgentWidgetParse = parse(bytes).first
 

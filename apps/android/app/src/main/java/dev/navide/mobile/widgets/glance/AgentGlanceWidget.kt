@@ -25,8 +25,10 @@ import dev.navide.mobile.widgets.AGENT_WIDGETS_ROUTE
 import dev.navide.mobile.widgets.AgentWidgetParse
 import dev.navide.mobile.widgets.AgentWidgetStore
 import dev.navide.mobile.widgets.HomeWidgetFace
+import dev.navide.mobile.widgets.PAIR_ANOTHER_ROUTE
 import dev.navide.mobile.widgets.WidgetRefresher
 import dev.navide.mobile.widgets.WidgetResyncStatus
+import dev.navide.mobile.widgets.WidgetWrites
 import dev.navide.mobile.widgets.agentWidgetRoute
 import dev.navide.mobile.widgets.homeWidgetFace
 import dev.navide.mobile.widgets.nextTimelineAt
@@ -65,6 +67,7 @@ class AgentGlanceWidget : GlanceAppWidget() {
             when (val face = homeWidgetFace(store, appWidgetId, widgetResyncStatus(context))) {
                 HomeWidgetFace.Resync -> GlanceTheme { ResyncFace(routeTo(context, AGENT_WIDGETS_ROUTE)) }
                 HomeWidgetFace.NeedsAnotherComputer -> GlanceTheme { NeedsAnotherComputerFace(routeTo(context, AGENT_WIDGETS_ROUTE)) }
+                HomeWidgetFace.UnknownComputer -> GlanceTheme { UnknownComputerFace(routeTo(context, PAIR_ANOTHER_ROUTE)) }
                 is HomeWidgetFace.Placed -> {
                     val parse = face.parse
                     val data = (parse as? AgentWidgetParse.Widget)?.definition?.let { it.dataInForce(System.currentTimeMillis(), store.kvValue(it.dataRef)) }
@@ -107,7 +110,7 @@ class AgentWidgetReceiver : GlanceAppWidgetReceiver() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         val store = agentWidgetStore(context)
-        for (id in appWidgetIds) store.place(id, null)
+        WidgetWrites.writeBlocking { for (id in appWidgetIds) store.place(id, null) }
     }
 }
 
