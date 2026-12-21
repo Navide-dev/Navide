@@ -22,6 +22,7 @@ import dev.navide.mobile.connection.AnswerRequest
 import dev.navide.mobile.connection.ConnectionState
 import dev.navide.mobile.connection.DispatchRequest
 import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.connection.E2E_UNAVAILABLE
 import dev.navide.mobile.connection.MockTransport
 import dev.navide.mobile.connection.PairSession
 import dev.navide.mobile.connection.ServerTransport
@@ -128,6 +129,25 @@ data class AnswerStatus(val state: AnswerState, val reason: String? = null)
 
 enum class Phase { Loading, Unpaired, Paired }
 
+/**
+ * This phone's signing key, read or made once and then kept. While it cannot
+ * be read or saved, [get] is null and the next call tries again.
+ */
+internal class PhoneKeyCache(private val load: () -> PhoneKeys) {
+    private val lock = Mutex()
+    private var keys: PhoneKeys? = null
+
+    suspend fun get(): PhoneKeys? = lock.withLock {
+        keys ?: try {
+            withContext(Dispatchers.IO) { load() }.also { keys = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
 /** Runs [write], then [then] only once it is on disk: a write that throws (a failed commit) skips it. */
 internal suspend fun afterWritten(write: suspend () -> Unit, then: () -> Unit): Boolean =
     runCatching { write() }.isSuccess.also { if (it) then() }
@@ -145,8 +165,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** This phone's E2E key and pins: the main app only, never widget code. */
     private val e2eStore by lazy { E2eStore.open(app) }
     private val main = Handler(Looper.getMainLooper())
-    private val keyLock = Mutex()
-    private var keys: PhoneKeys? = null
+    private val keyCache = PhoneKeyCache { store.loadOrCreateKeys() }
     private val local = app.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE)
 
     /** History writes and the unpair wipe run in order, one at a time. */
@@ -699,9 +718,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun previewVoice(text: String) = replyReader.speak(text, localPrefs, appLocale)
 
-    private suspend fun keys(): PhoneKeys = keyLock.withLock {
-        keys ?: withContext(Dispatchers.IO) { store.loadOrCreateKeys() }.also { keys = it }
-    }
+    /** For paths that already treat a throw as a failure (pairing, unpairing). */
+    private suspend fun keys(): PhoneKeys = keyCache.get() ?: error("phone key unavailable")
 
     private fun deviceName(): String =
         Settings.Global.getString(getApplication<Application>().contentResolver, Settings.Global.DEVICE_NAME)
@@ -814,7 +832,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (widgetSyncFor == c.phoneId) return@launch
-            val k = keys()
+            // No key yet: the sync starts on the next run.
+            val k = keyCache.get() ?: return@launch
             WidgetWrites.write { widgetControl.start(widgetSyncOn(store, agentWidgetStore, c.phoneId, { widgetDesktops }, { widgetAccountComputers }, k)) }
             widgetSyncFor = c.phoneId
         }
@@ -905,20 +924,28 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(deviceId: String, pane: PaneSummary, text: String, mode: DispatchMode) {
         viewModelScope.launch {
-            val k = keys()
+            val k = keyCache.get()
             val msgKey = newNonce()
+            // No key to sign with (it could not be saved): refused as when the E2E key cannot be read; the next send tries again.
+            val state = if (k == null) DispatchState.Failed else DispatchState.Pending
+            val reason = if (k == null) E2E_UNAVAILABLE else null
             sent = capPerPane(
-                listOf(SentMessage(msgKey, paneKey(deviceId, pane), text, mode, DispatchState.Pending, at = System.currentTimeMillis())) + sent,
+                listOf(SentMessage(msgKey, paneKey(deviceId, pane), text, mode, state, reason, at = System.currentTimeMillis())) + sent,
                 MAX_SENT,
             ) { it.paneKey }
             saveHistory()
-            gate.dispatch(DispatchRequest(msgKey, deviceId, pane.workspace, pane.name, text, mode), k)
+            if (k != null) gate.dispatch(DispatchRequest(msgKey, deviceId, pane.workspace, pane.name, text, mode), k)
         }
     }
 
     fun answer(prompt: Prompt, choice: AnswerChoice) {
         viewModelScope.launch {
-            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest, prompt.workspace, prompt.paneName), keys())
+            val k = keyCache.get()
+            if (k == null) {
+                answers = answers + (prompt.promptId to AnswerStatus(AnswerState.Failed, E2E_UNAVAILABLE))
+                return@launch
+            }
+            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest, prompt.workspace, prompt.paneName), k)
         }
     }
 
@@ -935,19 +962,19 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSetting(deviceId: String, id: String, rowId: String, valueJson: String, noteKey: String) {
-        viewModelScope.launch { settingsControl.set(deviceId, id, rowId, valueJson, noteKey, keys()) }
+        viewModelScope.launch { keyCache.get()?.let { settingsControl.set(deviceId, id, rowId, valueJson, noteKey, it) } }
     }
 
     fun runAction(deviceId: String, actionId: String, rowId: String, noteKey: String) {
-        viewModelScope.launch { settingsControl.action(deviceId, actionId, rowId, noteKey, keys()) }
+        viewModelScope.launch { keyCache.get()?.let { settingsControl.action(deviceId, actionId, rowId, noteKey, it) } }
     }
 
     fun createShare(deviceId: String, actionId: String, target: String, noteKey: String) {
-        viewModelScope.launch { settingsControl.createShare(deviceId, actionId, target, noteKey, keys()) }
+        viewModelScope.launch { keyCache.get()?.let { settingsControl.createShare(deviceId, actionId, target, noteKey, it) } }
     }
 
     fun answerCard(card: ConfirmCard, decision: ConfirmDecision, selected: List<String>? = null) {
-        viewModelScope.launch { settingsControl.answer(card, decision, keys(), selected) }
+        viewModelScope.launch { keyCache.get()?.let { settingsControl.answer(card, decision, it, selected) } }
     }
 
     fun expireCards() = settingsControl.expire(System.currentTimeMillis())

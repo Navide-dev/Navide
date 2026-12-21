@@ -526,6 +526,35 @@ class E2eTransportTest {
     }
 
     @Test
+    fun aPhoneKeyThatCannotBeSavedRefusesSendsAndIsTriedAgain() {
+        var saves = 0
+        var failing = true
+        val cache = dev.navide.mobile.PhoneKeyCache {
+            saves++
+            check(!failing) { "not written" }
+            phoneSign
+        }
+        // The first-launch write fails: nothing escapes, there is no key, and the next call tries again.
+        assertNull(kotlinx.coroutines.runBlocking { cache.get() })
+        failing = false
+        assertSame(phoneSign, kotlinx.coroutines.runBlocking { cache.get() })
+        assertSame(phoneSign, kotlinx.coroutines.runBlocking { cache.get() })
+        assertEquals(2, saves)
+        // Without one, a send is refused with e2e_unavailable and an answer too; nothing reaches the computer.
+        val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
+        val send = vm.substring(vm.indexOf("fun send(deviceId: String"), vm.indexOf("fun answer(prompt: Prompt"))
+        assertTrue(send.contains("val k = keyCache.get()") && send.contains("if (k == null) E2E_UNAVAILABLE else null"))
+        assertTrue(send.contains("if (k != null) gate.dispatch("))
+        val answer = vm.substring(vm.indexOf("fun answer(prompt: Prompt"), vm.indexOf("fun localeChanged("))
+        assertTrue(answer.contains("AnswerStatus(AnswerState.Failed, E2E_UNAVAILABLE)") && answer.indexOf("return@launch") < answer.indexOf("gate.answer("))
+        // Every path the user starts reaches the key through the cache, never by a throw.
+        for (call in listOf("settingsControl.set(", "settingsControl.action(", "settingsControl.createShare(", "settingsControl.answer(", "gate.answer(", "gate.dispatch(", "widgetControl.start(")) {
+            val at = vm.indexOf(call)
+            assertTrue(call, at > 0 && !vm.substring(vm.lastIndexOf("viewModelScope.launch", at), at).contains("keys()"))
+        }
+    }
+
+    @Test
     fun aTimedOutSealedMessageDropsItsResendAndIsAskedAboutAgain() {
         transport.resultTimeoutMs = 100
         val s = online(published(deskEnc))
