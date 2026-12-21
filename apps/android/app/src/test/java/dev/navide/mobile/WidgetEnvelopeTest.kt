@@ -59,6 +59,7 @@ class WidgetEnvelopeTest {
         saveKey = { savedKey = it },
         exchangeKey = { exchange },
         now = { 1_797_000_000_000 },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     private fun held(s: AgentWidgetSync) = s.store.held().map { it.id }.sorted()

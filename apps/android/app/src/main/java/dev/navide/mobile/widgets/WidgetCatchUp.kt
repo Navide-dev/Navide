@@ -108,6 +108,12 @@ fun widgetSyncScope(pairings: List<Credential>, carrier: TransportEvent.WidgetCa
     return c to pairedDesktops(listOfNotNull(c) + pinned)
 }
 
+/** The computers a new account signing key may come from: the carrying credential's and those whose last `sameAccount` is true. */
+fun widgetAccountScope(pairings: List<Credential>, carrier: TransportEvent.WidgetCarrier?): List<PairedDesktop> {
+    val c = if (carrier == null) pairings.firstOrNull() else pairings.firstOrNull { it.phoneId == carrier.phoneId }
+    return pairedDesktops(listOfNotNull(c) + pairings.filter { it.phoneId in carrier?.sameAccount.orEmpty() })
+}
+
 /** A connection a background catch-up opens for itself and closes when done. */
 interface WidgetCatchUpLink {
     /** The widget and account frames on it. */
@@ -129,7 +135,7 @@ interface WidgetCatchUpLink {
 class WidgetCatchUp(
     private val link: WidgetCatchUpLink,
     private val pairings: List<Credential>,
-    private val newSync: (Credential, () -> List<PairedDesktop>) -> AgentWidgetSync,
+    private val newSync: (Credential, () -> List<PairedDesktop>, () -> List<PairedDesktop>) -> AgentWidgetSync,
     private val timeoutMs: Long = WIDGET_CATCH_UP_TIMEOUT_MS,
 ) {
     /** [done]: caught up, or nothing more can come on this connection. [changed]: what the widgets show changed. */
@@ -149,15 +155,17 @@ class WidgetCatchUp(
             onSignedOut = { signedOut = true },
         )
         var desktops = emptyList<PairedDesktop>()
+        var account = emptyList<PairedDesktop>()
         var runningFor: String? = null
         fun scope(carrier: TransportEvent.WidgetCarrier?) {
             val (c, d) = widgetSyncScope(pairings, carrier)
             desktops = d
+            account = widgetAccountScope(pairings, carrier)
             if (c == null) {
                 control.stop()
                 runningFor = null
             } else if (c.phoneId != runningFor) {
-                control.start(newSync(c) { desktops })
+                control.start(newSync(c, { desktops }, { account }))
                 runningFor = c.phoneId
             }
         }

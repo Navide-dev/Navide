@@ -80,6 +80,7 @@ class WidgetCarrierTest {
         loadKey = { first.record },
         saveKey = {},
         exchangeKey = { exchange },
+        accountComputers = desktops,
     )
 
     private fun JsonObject.isReset() = (this["reset"] as? JsonPrimitive)?.booleanOrNull == true
@@ -114,7 +115,7 @@ class WidgetCarrierTest {
 
     @Test
     fun noResetWithoutK() {
-        val s = AgentWidgetSync(AgentWidgetStore(dir), "phone-a", { listOf(first.desktop) }, phone::sign, { null }, {}, { exchange })
+        val s = AgentWidgetSync(AgentWidgetStore(dir), "phone-a", { listOf(first.desktop) }, phone::sign, { null }, {}, { exchange }, accountComputers = { listOf(first.desktop) })
         assertTrue(s.requestReset().isEmpty())
         assertTrue(!s.state.resetPending)
     }

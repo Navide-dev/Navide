@@ -150,6 +150,8 @@ class ModelTest {
         fun ev(json: String) = sessionEvent(parseFrame(json)!!, now = 42)
         assertEquals(TransportEvent.State(ConnectionState.Online), ev("""{"type":"mobile.ready"}"""))
         assertEquals(TransportEvent.Revoked(), ev("""{"type":"mobile.revoked"}"""))
+        // A deviceId, if present, is ignored: the connection's own credential ends.
+        assertEquals(TransportEvent.Revoked(), ev("""{"type":"mobile.revoked","deviceId":"dev-b"}"""))
         val r = ev("""{"type":"mobile.roster","desktops":[{"deviceId":"d","panes":[{"name":"a","status":"idle"}]},{"deviceName":"x"}]}""")
         assertEquals(TransportEvent.Roster(listOf(DesktopRoster("d", "d", listOf(PaneSummary("a", "", "idle", null, ""))))), r)
         assertEquals(TransportEvent.Dispatch("k", DispatchState.Queued, null), ev("""{"type":"mobile.dispatch.result","msgKey":"k","state":"queued"}"""))

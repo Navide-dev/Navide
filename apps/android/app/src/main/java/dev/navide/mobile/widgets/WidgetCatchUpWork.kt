@@ -35,7 +35,14 @@ const val WIDGET_CATCH_UP_WORK = "widget-catch-up"
 private const val RETRY_AFTER_MS = 30_000L
 
 /** The widget sync on the keys [store] keeps, as [phoneId]: the app and the background catch-up make it alike. */
-fun widgetSyncOn(store: SecureStore, widgets: AgentWidgetStore, phoneId: String, desktops: () -> List<PairedDesktop>, keys: PhoneKeys) =
+fun widgetSyncOn(
+    store: SecureStore,
+    widgets: AgentWidgetStore,
+    phoneId: String,
+    desktops: () -> List<PairedDesktop>,
+    accountComputers: () -> List<PairedDesktop>,
+    keys: PhoneKeys,
+) =
     AgentWidgetSync(
         widgets,
         phoneId,
@@ -45,6 +52,9 @@ fun widgetSyncOn(store: SecureStore, widgets: AgentWidgetStore, phoneId: String,
         store::saveWidgetKey,
         store::loadOrCreateWidgetExchangeKey,
         dropKey = store::clearWidgetContentKey,
+        accountComputers = accountComputers,
+        loadRemoved = store::loadWidgetRemoved,
+        saveRemoved = store::saveWidgetRemoved,
     )
 
 /** A widget push: the running app catches up on its own connection; otherwise a short background job does. */
@@ -123,7 +133,7 @@ private suspend fun catchUpOnce(app: Context, url: String): WidgetCatchUp.Outcom
         WidgetCatchUp(
             ServerCatchUpLink(transport, pairings, helloLocale(Locale.getDefault())),
             pairings,
-            newSync = { c, desktops -> widgetSyncOn(store, widgets, c.phoneId, desktops, keys) },
+            newSync = { c, desktops, account -> widgetSyncOn(store, widgets, c.phoneId, desktops, account, keys) },
         ).run()
     }
 } catch (e: CancellationException) {

@@ -69,11 +69,12 @@ class WidgetCatchUpTest {
 
     private val made = mutableListOf<AgentWidgetSync>()
 
-    private fun catchUp(link: WidgetCatchUpLink, timeoutMs: Long = 5_000) = WidgetCatchUp(link, listOf(pairing), { c, desktops ->
+    private fun catchUp(link: WidgetCatchUpLink, timeoutMs: Long = 5_000) = WidgetCatchUp(link, listOf(pairing), { c, desktops, account ->
         AgentWidgetSync(
             AgentWidgetStore(dir),
             phoneId = c.phoneId,
             desktops = desktops,
+            accountComputers = account,
             sign = phone::sign,
             loadKey = { computer.record },
             saveKey = {},

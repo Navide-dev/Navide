@@ -87,6 +87,7 @@ import dev.navide.mobile.widgets.appRoute
 import dev.navide.mobile.widgets.markNeedsAnotherComputer
 import dev.navide.mobile.widgets.unknownComputerCards
 import dev.navide.mobile.widgets.widgetSyncOn
+import dev.navide.mobile.widgets.widgetAccountScope
 import dev.navide.mobile.widgets.widgetSyncScope
 import dev.navide.mobile.widgets.glance.agentWidgetStore
 import dev.navide.mobile.widgets.glance.refreshAgentWidgets
@@ -295,6 +296,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      */
     @Volatile
     private var widgetDesktops: List<PairedDesktop> = emptyList()
+
+    /** The computers a new account signing key may come from (see [runWidgetSync]); read by the sync on [widgetIo]. */
+    @Volatile
+    private var widgetAccountComputers: List<PairedDesktop> = emptyList()
     private val unsubscribeWidgets = widgetRelay.subscribe { e ->
         viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.onEvent(e) } }
         // A sign-out the relay did not hear is told now, on the session that carried its token.
@@ -626,6 +631,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
                 else unpairer.replace(added.replaced, added.credentials, keys(), System.currentTimeMillis(), ::newNonce)
             }
+            // Paired again: its computers leave this phone's own `removed`.
+            val ids = c.desktops.map { it.deviceId }.toSet()
+            withContext(widgetIo) {
+                store.saveWidgetRemoved(store.loadWidgetRemoved() - ids)
+                widgetControl.repaired(ids)
+            }
             keepHistory = true
             revoked = false
             askNotifications = true
@@ -683,6 +694,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         // Until the connections say which one carries it (and always for the demo), the first credential.
         val (c, desktops) = widgetSyncScope(pairings, carrier)
         widgetDesktops = desktops
+        // A new account signing key is taken only from these: this credential's computers and those last said to be on the account.
+        widgetAccountComputers = widgetAccountScope(pairings, carrier)
         val signedIn = cloud != null
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn
@@ -693,7 +706,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (widgetSyncFor == c.phoneId) return@launch
             val k = keys()
-            WidgetWrites.write { widgetControl.start(widgetSyncOn(store, agentWidgetStore, c.phoneId, { widgetDesktops }, k)) }
+            WidgetWrites.write { widgetControl.start(widgetSyncOn(store, agentWidgetStore, c.phoneId, { widgetDesktops }, { widgetAccountComputers }, k)) }
             widgetSyncFor = c.phoneId
         }
     }

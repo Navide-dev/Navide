@@ -79,6 +79,7 @@ class WidgetKeyRotationTest {
         saveKey = { savedKey = it },
         exchangeKey = { exchange },
         now = { clock },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     private fun held(s: AgentWidgetSync) = s.store.held().map { it.id }.sorted()
@@ -225,15 +226,20 @@ class WidgetKeyRotationTest {
 
         val s = phoneAtEpoch1()
         // A rotation certified by another account signing key. Higher, under another key and signed by no
-        // pinned computer, it also means the phone needs to pair another computer (condition 1): K goes.
-        assertTrue(s.handle(attacker.rotationGrant(xpub, "phone-1", ke = 2)).isEmpty())
+        // pinned computer: the pinned computer is asked, and when it has no grant the phone needs to pair
+        // another computer (condition 1): K goes.
+        val asked = s.handle(attacker.rotationGrant(xpub, "phone-1", ke = 2)).single()
+        assertEquals("mobile.widgetKey.request", asked.s("type"))
+        assertEquals(1L, s.epoch)
+        s.handle(error("not_found", asked.s("reqId")))
         assertNull(savedKey)
         assertTrue(s.needsAnotherComputer)
         assertEquals(0L, s.epoch)
         // A grant whose accountSignPub differs from the one held, even with grantBy signed by the real account key.
         val t = sync(at = File(dir, "other"))
         assertEquals(1L, t.epoch)
-        assertTrue(t.handle(rotator.rotationGrant(xpub, "phone-1", accountSignPub = attacker.accountSignPub)).isEmpty())
+        val askedT = t.handle(rotator.rotationGrant(xpub, "phone-1", accountSignPub = attacker.accountSignPub)).single()
+        t.handle(error("not_found", askedT.s("reqId")))
         assertNull(savedKey)
         assertTrue(t.needsAnotherComputer)
     }

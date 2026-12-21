@@ -194,10 +194,11 @@ class MultiConnectionTest {
     }
 
     @Test
-    fun aRevokedNamingAComputerEndsOnlyItsCredential() {
+    fun aRevokedNamingAComputerIgnoresItAndEndsTheConnectionsOwnCredential() {
         val (sa, sb) = twoOnline()
-        sb.frame("""{"type":"mobile.revoked","deviceId":"dev-b"}""")
-        assertOnlyBEnded(sa, sb, "dev-b")
+        // The deviceId names the other connection's computer: only the connection it came on ends.
+        sb.frame("""{"type":"mobile.revoked","deviceId":"dev-a"}""")
+        assertOnlyBEnded(sa, sb, null)
     }
 
     @Test
@@ -256,7 +257,7 @@ class MultiConnectionTest {
         val sa = online(0, "dev-a")
         sa.frame("""{"type":"mobile.revoked","deviceId":"dev-a"}""")
         await("revoked") { events.any { it is TransportEvent.Revoked } }
-        assertEquals(TransportEvent.Revoked("dev-a", "phone-a"), events.filterIsInstance<TransportEvent.Revoked>().single())
+        assertEquals(TransportEvent.Revoked(null, "phone-a"), events.filterIsInstance<TransportEvent.Revoked>().single())
         assertTrue(sa.closed)
         assertFalse(transport.paired)
         // Nothing is reconnected, and work for the computer goes nowhere.
@@ -323,6 +324,7 @@ class MultiConnectionTest {
         loadKey = { key },
         saveKey = {},
         exchangeKey = { exchange },
+        accountComputers = desktops,
     )
 
     private fun body(name: String) = fixture("valid", "$name.json").toString(Charsets.UTF_8)
@@ -362,7 +364,9 @@ class MultiConnectionTest {
         sockets[0].frame(readySame(true))
         sockets[1].frame(readyNoToken)
         await("widgets ready") { transport.widgets.connected }
-        assertEquals(TransportEvent.WidgetCarrier("phone-a", listOf("phone-a", "phone-b"), otherAccountOnly = false), lastCarrier())
+        // The carrier event that carries a's sameAccount comes right after the widgets turn ready.
+        await("a on the account") { lastCarrier().sameAccount == listOf("phone-a") }
+        assertEquals(TransportEvent.WidgetCarrier("phone-a", listOf("phone-a", "phone-b"), otherAccountOnly = false, sameAccount = listOf("phone-a")), lastCarrier())
         transport.widgets.send(widgetSyncFrame("r-1"))
         transport.widgets.send(buildJsonObject { put("type", "mobile.account.status"); put("reqId", "r-2") })
         await("sent on a") { widgetFrames(sockets[0]).size == 2 }
@@ -509,6 +513,7 @@ class MultiConnectionTest {
             loadKey = { saved },
             saveKey = { saved = it },
             exchangeKey = { exchange },
+            accountComputers = { desktops },
         )
         onIo { control.start(sync("phone-a", listOf(ca.desktop, cb.desktop))) }
         val token = signedInWith(a, b)

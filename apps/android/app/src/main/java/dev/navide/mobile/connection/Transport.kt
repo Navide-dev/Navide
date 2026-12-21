@@ -46,9 +46,9 @@ sealed interface TransportEvent {
     data class Roster(val desktops: List<DesktopRoster>, val offline: Set<String> = emptySet()) : TransportEvent
 
     /**
-     * A desktop removed this phone: the credential [phoneId] has ended (the
-     * one of the connection it came on, or the one [deviceId] belongs to).
-     * The app forgets that credential only.
+     * A desktop removed this phone: the credential [phoneId] of the connection
+     * it came on has ended ([deviceId] is never set from a frame). The app
+     * forgets that credential only.
      */
     data class Revoked(val deviceId: String? = null, val phoneId: String? = null) : TransportEvent
 
@@ -57,9 +57,15 @@ sealed interface TransportEvent {
      * sync ([phoneId], null for none), the credentials whose computer may be on
      * the signed-in account ([pinned]: last `sameAccount` true or not yet
      * known), and whether every credential's last `sameAccount` is false while
-     * signed in ([otherAccountOnly]).
+     * signed in ([otherAccountOnly]). [sameAccount]: the credentials whose
+     * last `sameAccount` is true.
      */
-    data class WidgetCarrier(val phoneId: String?, val pinned: List<String>, val otherAccountOnly: Boolean) : TransportEvent
+    data class WidgetCarrier(
+        val phoneId: String?,
+        val pinned: List<String>,
+        val otherAccountOnly: Boolean,
+        val sameAccount: List<String> = emptyList(),
+    ) : TransportEvent
     data class Dispatch(val msgKey: String, val state: DispatchState, val reason: String? = null) : TransportEvent
     data class PromptOpened(val prompt: Prompt) : TransportEvent
     data class PromptCleared(val deviceId: String, val promptId: String) : TransportEvent
