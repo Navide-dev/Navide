@@ -11082,7 +11082,10 @@
       "dialog-wrong": "復原碼不正確。復原碼可能剛換過，請改用最新的那一組。",
       "dialog-bad-code": "這不是復原碼，請再檢查一次。",
       "dialog-no-recovery": "這個帳號還沒有復原碼。",
-      "dialog-failed": "現在無法找回，請稍後再試。"
+      "dialog-failed": "現在無法找回，請稍後再試。",
+      "raced-title": "已經有新的復原碼",
+      "raced-body": "{device} 剛剛換過了，這台電腦不用再換。",
+      "raced-ok": "知道了"
     },
     "remove": {
       "row": "移除",

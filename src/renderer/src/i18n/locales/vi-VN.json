@@ -11082,7 +11082,10 @@
       "dialog-wrong": "Mã khôi phục không đúng. Có thể mã vừa được thay; hãy dùng mã mới nhất.",
       "dialog-bad-code": "Đây không phải là mã khôi phục. Hãy kiểm tra lại.",
       "dialog-no-recovery": "Tài khoản này chưa có mã khôi phục.",
-      "dialog-failed": "Hiện không lấy lại được. Vui lòng thử lại sau."
+      "dialog-failed": "Hiện không lấy lại được. Vui lòng thử lại sau.",
+      "raced-title": "Đã có mã khôi phục mới",
+      "raced-body": "{device} vừa thay mã, máy tính này không cần thay nữa.",
+      "raced-ok": "Đã hiểu"
     },
     "remove": {
       "row": "Gỡ",

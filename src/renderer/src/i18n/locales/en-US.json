@@ -11082,7 +11082,10 @@
       "dialog-wrong": "That recovery code is not right. It may have just been replaced; use the newest one.",
       "dialog-bad-code": "That is not a recovery code. Please check it again.",
       "dialog-no-recovery": "This account has no recovery code yet.",
-      "dialog-failed": "Could not get them back right now. Please try again later."
+      "dialog-failed": "Could not get them back right now. Please try again later.",
+      "raced-title": "There is already a new recovery code",
+      "raced-body": "{device} just replaced it, so this computer does not need to.",
+      "raced-ok": "Got it"
     },
     "remove": {
       "row": "Remove",

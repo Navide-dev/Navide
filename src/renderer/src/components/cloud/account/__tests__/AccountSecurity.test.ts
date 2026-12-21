@@ -104,3 +104,22 @@ describe('a new recovery code waiting on another computer', () => {
     expect(wrapper!.find('[data-recovery-elsewhere]').exists()).toBe(false)
   })
 })
+
+describe('after another computer replaced the code first', () => {
+  const OTHER = { deviceId: 'imac', name: 'Office-iMac', at: new Date().toISOString(), online: true }
+
+  it('says this computer need not replace it, lights the card, and can be dismissed', async () => {
+    mountPage({ recoveryElsewhere: OTHER, recoveryRaced: true })
+    const bar = wrapper!.find('[data-recovery-raced]')
+    expect(bar.text()).toContain(t('account.recovery.raced-body', { device: 'Office-iMac' }))
+    expect(wrapper!.find('[data-recovery-elsewhere]').classes()).toContain('lit')
+    await bar.find('[data-act="dismiss-raced"]').trigger('click')
+    expect(wrapper!.emitted('dismiss-raced')).toHaveLength(1)
+  })
+
+  it('is not shown otherwise', () => {
+    mountPage({ recoveryElsewhere: OTHER })
+    expect(wrapper!.find('[data-recovery-raced]').exists()).toBe(false)
+    expect(wrapper!.find('[data-recovery-elsewhere]').classes()).not.toContain('lit')
+  })
+})

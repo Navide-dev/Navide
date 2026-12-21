@@ -25,11 +25,15 @@ const props = withDefaults(defineProps<{
   recovery: RecoveryCode | null
   /** A new code waiting on another computer instead; null when there is none. */
   recoveryElsewhere?: RecoveryElsewhere | null
-}>(), { recoveryElsewhere: null })
+  /** This computer tried to replace the code and another one had just done
+   *  it: the new code is that one's, and nothing here needs redoing. */
+  recoveryRaced?: boolean
+}>(), { recoveryElsewhere: null, recoveryRaced: false })
 
 const emit = defineEmits<{
   (e: 'copy-fingerprint'): void
   (e: 'confirm-recovery', last4: string): void
+  (e: 'dismiss-raced'): void
 }>()
 
 const { t } = useI18n()
@@ -50,12 +54,25 @@ const elsewhereWhen = computed(() => {
 <template>
   <div class="acct-page">
     <h1 class="page-title">{{ t('account.nav.security') }}</h1>
+    <p v-if="recoveryRaced && recoveryElsewhere" class="rc-raced" role="status" data-recovery-raced>
+      <span class="rc-raced-dot" aria-hidden="true">●</span>
+      <b>{{ t('account.recovery.raced-title') }}</b>
+      <span class="rc-raced-body">{{ t('account.recovery.raced-body', { device: recoveryElsewhere.name }) }}</span>
+      <button type="button" class="btn ghost small" data-act="dismiss-raced" @click="emit('dismiss-raced')">
+        {{ t('account.recovery.raced-ok') }}
+      </button>
+    </p>
     <!-- First, and until it is confirmed: a code that is lost before it is
          saved cannot be shown again. -->
     <RecoveryCodeCard v-if="recovery" :code="recovery.code" @confirm="(last4) => emit('confirm-recovery', last4)" />
     <!-- The code is waiting on another computer: it can only be saved there,
          so this says which one and when, and nothing here can act on it. -->
-    <section v-else-if="recoveryElsewhere" class="rc-else" data-recovery-elsewhere>
+    <section
+      v-else-if="recoveryElsewhere"
+      class="rc-else"
+      :class="{ lit: recoveryRaced }"
+      data-recovery-elsewhere
+    >
       <h2 class="rc-else-title">{{ t('account.recovery.elsewhere-title') }}</h2>
       <p class="rc-else-body">{{ t('account.recovery.elsewhere-body') }}</p>
       <div class="rc-else-row">
@@ -156,6 +173,18 @@ const elsewhereWhen = computed(() => {
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--attention-fg) 9%, var(--bg-base));
 }
+/* After a lost race: the card the bar above points at. */
+.rc-else.lit { border-width: 2px; border-color: var(--attention-fg); background: var(--bg-base); }
+.rc-raced {
+  display: flex; align-items: center; gap: 8px; margin: 12px 0; padding: 10px 12px 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--attention-fg) 55%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--attention-fg) 9%, var(--bg-base));
+  font-size: 12.5px; color: var(--text-primary);
+}
+.rc-raced-dot { color: var(--attention-fg); font-size: 10px; }
+.rc-raced b { color: var(--text-bright); white-space: nowrap; }
+.rc-raced-body { flex: 1; min-width: 0; }
 .rc-else-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-bright); }
 .rc-else-body { margin: 4px 0 10px; font-size: 12px; line-height: 1.5; color: var(--text-primary); }
 .rc-else-row {

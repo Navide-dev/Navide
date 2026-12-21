@@ -11082,7 +11082,10 @@
       "dialog-wrong": "O código de recuperação não está certo. Ele pode ter sido trocado agora há pouco; use o mais recente.",
       "dialog-bad-code": "Isso não é um código de recuperação. Confira de novo.",
       "dialog-no-recovery": "Esta conta ainda não tem código de recuperação.",
-      "dialog-failed": "Não foi possível recuperar agora. Tente de novo mais tarde."
+      "dialog-failed": "Não foi possível recuperar agora. Tente de novo mais tarde.",
+      "raced-title": "Já existe um novo código de recuperação",
+      "raced-body": "{device} acabou de trocá-lo, então este computador não precisa trocar.",
+      "raced-ok": "Entendi"
     },
     "remove": {
       "row": "Remover",

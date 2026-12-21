@@ -11082,7 +11082,10 @@
       "dialog-wrong": "Der Wiederherstellungscode stimmt nicht. Vielleicht wurde er gerade ersetzt; nimm den neuesten.",
       "dialog-bad-code": "Das ist kein Wiederherstellungscode. Bitte prüfe ihn noch einmal.",
       "dialog-no-recovery": "Dieses Konto hat noch keinen Wiederherstellungscode.",
-      "dialog-failed": "Das Zurückholen klappt gerade nicht. Bitte versuche es später noch einmal."
+      "dialog-failed": "Das Zurückholen klappt gerade nicht. Bitte versuche es später noch einmal.",
+      "raced-title": "Es gibt schon einen neuen Wiederherstellungscode",
+      "raced-body": "{device} hat ihn gerade ersetzt, dieser Computer muss das nicht noch einmal tun.",
+      "raced-ok": "Verstanden"
     },
     "remove": {
       "row": "Entfernen",

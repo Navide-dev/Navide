@@ -270,6 +270,10 @@ async function confirmRecovery(last4: string): Promise<void> {
   await loadRecovery()
 }
 
+/** Set when replacing the code answers `recovery_changed`: another computer
+ *  had just replaced it. The removal's last step sets it once it is wired. */
+const recoveryRaced = ref(false)
+
 /** Entering the saved code (the phones page's entry). The error is an i18n key. */
 const recoveryDialog = ref<{ open: boolean; error: string; busy: boolean }>({ open: false, error: '', busy: false })
 const RECOVERY_ERRORS: Record<string, string> = {
@@ -1269,7 +1273,9 @@ onUnmounted(() => {
               :log-by-device="logByDevice"
               :recovery="recovery"
               :recovery-elsewhere="recoveryElsewhere"
+              :recovery-raced="recoveryRaced"
               @copy-fingerprint="copyFingerprint"
+              @dismiss-raced="recoveryRaced = false"
               @confirm-recovery="confirmRecovery"
             />
 

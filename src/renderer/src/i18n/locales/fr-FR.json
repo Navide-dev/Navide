@@ -11082,7 +11082,10 @@
       "dialog-wrong": "Ce code de récupération est incorrect. Il vient peut-être d’être remplacé ; utilisez le plus récent.",
       "dialog-bad-code": "Ce n’est pas un code de récupération. Vérifiez-le à nouveau.",
       "dialog-no-recovery": "Ce compte n’a pas encore de code de récupération.",
-      "dialog-failed": "Impossible de les récupérer pour l’instant. Réessayez plus tard."
+      "dialog-failed": "Impossible de les récupérer pour l’instant. Réessayez plus tard.",
+      "raced-title": "Il y a déjà un nouveau code de récupération",
+      "raced-body": "{device} vient de le remplacer, cet ordinateur n’a donc pas besoin de le faire.",
+      "raced-ok": "Compris"
     },
     "remove": {
       "row": "Retirer",
