@@ -190,6 +190,14 @@ class PermissionCardTest {
     }
 
     @Test
+    fun theCommandShownIsTheBodysOwnLinesNotTheCardsText() {
+        // The subject matches with whitespace folded; what shows is still the body's lines as they will run.
+        val p = commandPreview("rm -rf ~\n; echo safe\nClean up temp files", "rm -rf ~ ; echo safe")
+        assertEquals("rm -rf ~\n; echo safe", p.first)
+        assertEquals("Clean up temp files", p.rest)
+    }
+
+    @Test
     fun bodyThatIsOnlyTheSubjectHasNoExpandRow() {
         val p = commandPreview("npm run build\n", "npm run build")
         assertEquals("npm run build", p.first)

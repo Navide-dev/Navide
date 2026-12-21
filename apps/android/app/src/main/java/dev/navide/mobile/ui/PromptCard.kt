@@ -235,12 +235,13 @@ private fun PermissionBody(
         Box(Modifier.fillMaxWidth().clip(BoxShape).background(c.bg).padding(10.dp)) {
             Text(preview.first, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         }
+        // Opened, the whole body as the computer sent it, in order.
         if (command && preview.expandable) {
             Box(
                 Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
                     .verticalScroll(rememberScrollState()).padding(10.dp),
             ) {
-                Text(preview.rest, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                Text(prompt.body, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
             }
         }
         if (preview.expandable) {

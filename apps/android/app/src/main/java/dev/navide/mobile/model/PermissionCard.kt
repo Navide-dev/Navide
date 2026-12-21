@@ -70,18 +70,23 @@ enum class CommandToggle { Show, Hide }
 fun commandToggle(expanded: Boolean): CommandToggle = if (expanded) CommandToggle.Hide else CommandToggle.Show
 
 /**
- * What the card shows of the command: [CommandPreview.first] is the card's
- * subject, the CLI's whole command block, always shown in full; [CommandPreview.rest]
- * is every body line that is not part of it (box-drawing and blank lines
- * left out), which is all the expand row folds.
+ * What the card shows of the command, always from the body's own lines in
+ * their order, never from the card's text: [CommandPreview.first] is every
+ * body line that is part of the subject (the CLI's whole command block),
+ * framing stripped, always shown; [CommandPreview.rest] is every other body
+ * line (box-drawing and blank lines left out), which is all the expand row
+ * folds.
  */
 fun commandPreview(body: String, subject: String): CommandPreview {
     val inSubject = normalizeForSubject(subject)
-    val rest = body.lines().filter { line ->
+    val first = mutableListOf<String>()
+    val rest = mutableListOf<String>()
+    for (line in body.lines()) {
         val n = normalizeForSubject(line)
-        n.isNotEmpty() && n !in inSubject
+        if (n.isEmpty()) continue
+        if (n in inSubject) first += line.trim { it.isWhitespace() || it.isBoxDrawing() } else rest += line
     }
-    return CommandPreview(subject.trim('\n'), rest.joinToString("\n"))
+    return CommandPreview(first.joinToString("\n"), rest.joinToString("\n"))
 }
 
 private fun JsonObject.flag(name: String): Boolean = (this[name] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
