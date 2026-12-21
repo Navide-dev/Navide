@@ -24,6 +24,38 @@ final class MobileE2EKeyTests: XCTestCase {
         XCTAssertNotEqual((attrs[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue, true)
     }
 
+    func testThePrivateKeyIsInNoFileOnlyInTheKeychain() throws {
+        // Stored the way the app stores it (same Keychain group; a service of this test's own).
+        let key = try store.loadOrCreateE2EKey()
+        let attrs = try XCTUnwrap(store.e2eKeyAttributes())
+        XCTAssertEqual(attrs[kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        XCTAssertFalse((attrs[kSecAttrAccessGroup as String] as? String ?? "").contains(WidgetSnapshot.appGroup))
+
+        let priv = Array(key.stored.prefix(32))
+        let b64 = Data(priv).base64EncodedString()
+        let needles: [[UInt8]] = [priv, utf8(b64), utf8(toBase64Url(priv)), utf8(String(b64.dropLast())), utf8(hex(priv)), utf8(hex(priv).uppercased())]
+        // Whatever the widget's defaults write lands in the App Group container; touch it so it exists.
+        UserDefaults(suiteName: WidgetSnapshot.appGroup)?.synchronize()
+        var roots = [FileManager.SearchPathDirectory.documentDirectory, .applicationSupportDirectory, .cachesDirectory, .libraryDirectory]
+            .compactMap { FileManager.default.urls(for: $0, in: .userDomainMask).first }
+        roots.append(FileManager.default.temporaryDirectory)
+        let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroup)
+        if let group { roots.append(group) }
+        var scanned = 0
+        for root in roots {
+            guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else { continue }
+            for case let url as URL in walk {
+                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                      let data = try? Data(contentsOf: url) else { continue }
+                scanned += 1
+                for needle in needles {
+                    XCTAssertNil(data.range(of: Data(needle)), "the E2E private key is in \(url.lastPathComponent)")
+                }
+            }
+        }
+        XCTAssertGreaterThan(scanned, 0, "nothing was scanned")
+    }
+
     func testTheKeyIsNotTheWidgetExchangeKey() throws {
         let e2e = try store.loadOrCreateE2EKey()
         let exchange = store.loadOrCreateWidgetExchangeKey()
