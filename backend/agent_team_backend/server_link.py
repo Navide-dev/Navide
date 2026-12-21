@@ -4927,6 +4927,8 @@ class ServerLink:
                 except Exception as err:  # noqa: BLE001
                     # The refusal stands either way; only the telling failed.
                     log.warning("could not record the refused downgrade: %s", err)
+                else:
+                    await self._announce_trust_notices()
                 await self._ack(msg_key, "rejected", reason="plaintext-downgrade")
                 return
             text = str(data.get("text") or "")
