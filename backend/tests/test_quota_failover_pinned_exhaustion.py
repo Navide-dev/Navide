@@ -104,15 +104,17 @@ async def test_a_fixed_codex_pane_still_opens_a_run(h: Harness) -> None:
     """The window moves only claude panes back; a codex pane fixed in its own
     account dir is reported as before even if a report claims a release."""
     await h.service.set_policy("auto")
-    term = h.pane(h.session(), "t-cx", "codex", "pane-cx", pin="__default__", credential_source="account-dir")
-    term.metadata["profile_id"] = "cx-other"
-    try:
-        incident, created = await h.service.report(
-            h.report_payload("codex", "pane-cx", window_kind="weekly", pin_release=True))
-    except qf.FailoverRefused as refused:
-        assert refused.code != "PANE_FIXED"
-    else:
-        assert created and incident.reason != "PANE_FIXED"
+    other = h.profile("codex", "Codex other")
+    h.headroom_reading("codex", "__default__", used=20)
+    h.exhausted_reading("codex", other)
+    term = h.pane(h.session(), "t-cx", "codex", "pane-cx", pin=other, credential_source="account-dir")
+    term.metadata["profile_id"] = other
+    incident, created = await h.service.report(
+        h.report_payload("codex", "pane-cx", pin_release=True))
+    assert created and incident.outgoing_slot_id == other
+    assert "pane-cx" in incident.panes
+    state = h.service.state()
+    assert any(i["id"] == incident.id for i in state["incidents"] + state.get("recentIncidents", []))
 
 
 @pytest.mark.asyncio
