@@ -249,10 +249,12 @@ struct ConfirmCard: Equatable {
     let expiresAt: Int64
     /// A change card with more than one item: the user may untick some before approving.
     var selectable = false
-    /// Approving runs something that cannot be undone: Approve is red. Shown only; not signed.
+    /// Approving runs something that cannot be undone: Approve is red. Signed only along with `wording`.
     var destructive = false
     /// Decided on the computer only: shown, never answered from the phone. Not signed.
     var noticeOnly = false
+    /// The computer's wording: warning, button text, who asked, destination. In `digest` when it has any.
+    var wording = ConfirmWording()
 
     /// Whether `selected` may go with an approval of this card: at least one,
     /// no repeats, each one of the card's items.
@@ -275,7 +277,8 @@ struct ConfirmCard: Equatable {
 
     /// What an answer signs; the computer rebuilds it from the card it sent.
     var digest: String {
-        sha256hex(title + "\n" + body + "\n" + items.map { $0.value + "\t" + $0.label }.joined(separator: "\n") + "\n" + String(expiresAt))
+        sha256hex(title + "\n" + body + "\n" + items.map { $0.value + "\t" + $0.label }.joined(separator: "\n") + "\n" + String(expiresAt)
+                  + (confirmWordingDigestText(wording, destructive: destructive).map { "\n" + $0 } ?? ""))
     }
 }
 
@@ -292,7 +295,8 @@ func parseConfirm(_ f: JSONObject) -> ConfirmCard? {
                        selectable: !noticeOnly && flag(f["selectable"]) && items.count > 1,
                        // Only a JSON true counts.
                        destructive: (f["destructive"] as? NSNumber).map { isBool($0) && $0.boolValue } ?? false,
-                       noticeOnly: noticeOnly)
+                       noticeOnly: noticeOnly,
+                       wording: parseConfirmWording(f))
 }
 
 // MARK: - Signed messages

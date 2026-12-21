@@ -88,11 +88,14 @@ struct PromptOption: Equatable, Hashable {
 }
 
 /// Binds an answer to the prompt the phone displayed: the desktop rebuilds it
-/// from what it published and refuses an answer to anything else.
-func promptDigest(title: String, body: String, options: [PromptOption], multiSelect: Bool, allowText: Bool, allowKeys: Bool) -> String {
+/// from what it published and refuses an answer to anything else. `card` is
+/// the encoded card and moreOptions (`cardDigestText`), appended after a "\n"
+/// only when the prompt carries either; without them the input is unchanged.
+func promptDigest(title: String, body: String, options: [PromptOption], multiSelect: Bool, allowText: Bool, allowKeys: Bool,
+                  card: String? = nil) -> String {
     let flags = [multiSelect, allowText, allowKeys].map { $0 ? "1" : "0" }.joined()
     let opts = options.map { "\($0.id)\t\($0.label)" }.joined(separator: "\n")
-    return sha256hex("\(title)\n\(body)\n\(opts)\n\(flags)")
+    return sha256hex("\(title)\n\(body)\n\(opts)\n\(flags)" + (card.map { "\n" + $0 } ?? ""))
 }
 
 struct AnswerFields {

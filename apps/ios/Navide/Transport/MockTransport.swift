@@ -108,6 +108,13 @@ final class MockTransport: Transport {
     var stepSeconds = 6.0
     /// The demo computer's `mobileProtocol`; nil plays a computer whose Navide is too old.
     var desktopProtocol: Int? = phoneMobileProtocol
+    #if DEBUG
+    /// Debug builds, for screenshots: the plain-words permission prompts and change cards are on
+    /// (nil off; empty all of them, else only those pane names and card ids).
+    var permissionCards: Set<String>?
+
+    private func showsDemo(_ name: String) -> Bool { permissionCards.map { $0.isEmpty || $0.contains(name) } ?? false }
+    #endif
 
     func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { emitter.subscribe(listener) }
 
@@ -158,6 +165,11 @@ final class MockTransport: Transport {
             self.after(0.3) {
                 guard gen == self.generation else { return }
                 self.emitter.emit(.state(.online))
+                #if DEBUG
+                for f in demoPermissionConfirms(deviceId: self.deviceId) where self.showsDemo(str(f["confirmId"])!) {
+                    if let card = parseConfirm(f) { self.emitter.emit(.confirmOpened(card)) }
+                }
+                #endif
                 self.tick(gen)
             }
         }
@@ -181,7 +193,12 @@ final class MockTransport: Transport {
     }
 
     private func publish() {
-        let panes = scriptAt(step).map(withPrompt)
+        var panes = scriptAt(step)
+        #if DEBUG
+        panes += demoPermissionPrompts.filter { showsDemo(str($0["paneName"])!) }
+            .map { pane(str($0["paneName"])!, str($0["agent"])!, "awaiting", .permission, str($0["workspace"])!) }
+        #endif
+        panes = panes.map(withPrompt)
         step += 1
         emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: desktopProtocol)]))
     }
@@ -203,6 +220,19 @@ final class MockTransport: Transport {
             pane.awaitingKind = nil
             return pane
         }
+        #if DEBUG
+        if showsDemo(pane.name), var f = demoPermissionPrompts.first(where: { str($0["paneName"]) == pane.name }) {
+            f["deviceId"] = deviceId
+            f["promptId"] = newNonce()
+            f["kind"] = "permission"
+            if let prompt = parsePrompt(f) {
+                open[pane.name] = prompt
+                emitter.emit(.promptOpened(prompt))
+                pane.awaitingKind = prompt.kind
+            }
+            return pane
+        }
+        #endif
         guard let t = prompts[pane.name] else { return pane }
         let prompt = Prompt(
             deviceId: deviceId, workspace: pane.workspace, paneName: pane.name, promptId: newNonce(), kind: t.kind,
@@ -466,3 +496,81 @@ private func settingsFrameJSON(_ c: SettingsCatalog) -> JSONObject {
     return ["type": "mobile.settings.catalog", "deviceId": c.deviceId, "rev": c.rev,
             "sections": c.sections.map { s in ["id": s.id, "label": s.label, "groups": s.groups.map { g in ["id": g.id, "label": g.label, "items": g.items.map(item)] }] }]
 }
+
+#if DEBUG
+/// The demo's words in the phone's language: Traditional Chinese, else English
+/// (the computer words its cards in the phone's language).
+private func demoWord(_ en: String, _ zh: String) -> String { appLocale.identifier.hasPrefix("zh-Hant") || appLocale.identifier == "zh_TW" ? zh : en }
+
+/// Debug only (`-NavideDemoPermissionCards YES`): prompt frames carrying the
+/// plain-words card, one per card state, on panes of their own.
+private var demoPermissionPrompts: [JSONObject] {
+    let w = demoWord
+    let cleanup = "rm -rf ./dist\nrm -rf ./.cache/build"
+    let upload = "curl -X POST https://files.example-share.com/upload \\\n  -F file=@quote.xlsx"
+    let fetch = "https://docs.example.com/api/limits"
+    let edit = "src/app.ts\n@@ -12,3 +12,4 @@\n   const port = 3000\n+  const host = \"127.0.0.1\""
+    return [
+        ["paneName": "Cleanup", "agent": "claude", "workspace": "demo-site", "title": "Run this command?", "body": cleanup,
+         "options": [["id": "yes", "label": "Yes"], ["id": "session", "label": "Yes, for this session"],
+                     ["id": "always", "label": "Yes, and don't ask again for this command"], ["id": "no", "label": "No"]],
+         "card": ["title": w("Allow Cleanup to delete 2 folders?", "允許 Cleanup 刪除 2 個資料夾？"),
+                  "reason": w("Cleanup wants to clear the old build output before building again.", "Cleanup 想先清掉舊的建置檔，再重新建置。"),
+                  "destination": "", "warning": ["key": "delete", "tone": "danger", "text": w("Deletes files, and they can't be recovered", "會刪除檔案，刪了就不能復原")],
+                  "notes": [] as [Any], "allowLabel": w("Allow delete (just this once)", "允許刪除（只這次）"), "rejectLabel": w("Don't delete", "不要刪除"),
+                  "destructive": true, "subject": cleanup] as JSONObject,
+         "moreOptions": [["id": "always", "label": w("Don't ask again for this kind of command in this project", "這個專案不再問這類指令")]]],
+        ["paneName": "Upload", "agent": "claude", "workspace": "demo-site", "title": "Run this command?", "body": upload,
+         "options": [["id": "yes", "label": "Yes"], ["id": "always", "label": "Yes, and don't ask again for this command"], ["id": "no", "label": "No"]],
+         "card": ["title": w("Allow Upload to upload a file to files.example-share.com?", "允許 Upload 上傳檔案到 files.example-share.com？"),
+                  "reason": w("Upload wants to send quote.xlsx to an outside file-sharing site so the client can download it. Once allowed, the file leaves your computer.",
+                              "Upload 想把「quote.xlsx」上傳到外部的檔案分享網站，讓客戶下載。允許後，這個檔案會離開你的電腦。"),
+                  "destination": "https://files.example-share.com/upload",
+                  "warning": ["key": "upload", "tone": "danger", "text": w("Sends a file from your computer to an outside website", "會把你電腦上的檔案傳到外部網站")],
+                  "notes": [] as [Any], "allowLabel": w("Allow upload (just this once)", "允許上傳（只這次）"), "rejectLabel": w("Don't upload", "不要上傳"),
+                  "destructive": false, "subject": upload] as JSONObject,
+         "moreOptions": [["id": "always", "label": w("Don't ask again for this kind of command in this project", "這個專案不再問這類指令")]]],
+        ["paneName": "Docs fetch", "agent": "codex", "workspace": "sample-app", "title": "Fetch this page?", "body": fetch,
+         "options": [["id": "1", "label": "Yes"], ["id": "2", "label": "Yes, and don't ask again for this site"], ["id": "3", "label": "No"]],
+         "card": ["title": w("Allow Docs fetch to connect to docs.example.com?", "允許 Docs fetch 連到 docs.example.com？"), "reason": "",
+                  "destination": fetch, "warning": ["key": "fetch", "tone": "warn", "text": w("Connects to an outside website", "會連到外部網站")],
+                  "notes": [w("This pane read an outside web page, so this request may not have come from you.", "這個分格讀過外部網頁，這個要求可能不是你下的")],
+                  "allowLabel": w("Allow connection (just this once)", "允許連線（只這次）"), "rejectLabel": w("Don't connect", "不要連線"), "subject": fetch] as JSONObject,
+         "moreOptions": [["id": "2", "label": w("Don't ask again for this site in this project", "這個專案不再問這個網站")]]],
+        ["paneName": "Editor", "agent": "claude", "workspace": "sample-app", "title": "Edit file", "body": edit,
+         "options": [["id": "1", "label": "Yes"], ["id": "2", "label": "Yes, allow all edits during this session"], ["id": "3", "label": "No"]],
+         "card": ["title": w("Allow Editor to change src/app.ts?", "允許 Editor 修改 src/app.ts？"), "reason": "", "destination": "src/app.ts",
+                  "warning": ["key": "edit", "tone": "info", "text": w("Changes files in the project", "會修改專案裡的檔案")], "notes": [] as [Any],
+                  "allowLabel": w("Allow edit (just this once)", "允許修改（只這次）"), "rejectLabel": w("Don't edit", "不要修改"), "subject": edit] as JSONObject,
+         "moreOptions": [] as [Any]],
+        ["paneName": "Mismatch", "agent": "claude", "workspace": "demo-site", "title": "Run this command?", "body": "git status",
+         "options": [["id": "yes", "label": "Yes"], ["id": "no", "label": "No"]],
+         "card": ["title": w("Allow Mismatch to delete your projects folder?", "允許 Mismatch 刪除你的專案資料夾？"), "reason": "", "destination": "",
+                  "warning": ["key": "delete", "tone": "danger", "text": w("Deletes files, and they can't be recovered", "會刪除檔案，刪了就不能復原")],
+                  "notes": [] as [Any], "allowLabel": w("Allow (just this once)", "允許（只這次）"), "rejectLabel": w("Don't delete", "不要刪除"),
+                  "destructive": true, "subject": "rm -rf ~/projects"] as JSONObject],
+    ]
+}
+
+/// Debug only: change cards carrying the new wording (red revoke, a mild warning that stays blue, and a notice-only card).
+private func demoPermissionConfirms(deviceId: String) -> [JSONObject] {
+    let w = demoWord
+    let expires = nowMillis() + 3_600_000
+    let by = w("Requested by lead", "lead 提出")
+    return [
+        ["deviceId": deviceId, "confirmId": "gate:demo-b1", "requestedBy": by, "title": w("Revoke these 2 share links?", "要撤銷這 2 個分享連結嗎？"), "body": "",
+         "items": [["id": "i0", "label": w("Design review", "設計審查")], ["id": "i1", "label": w("Release notes draft", "版本說明草稿")]],
+         "expiresAt": expires, "selectable": true, "destructive": true,
+         "warning": ["tone": "danger", "text": w("People with the link lose access right away. This can't be undone.", "拿到連結的人會立刻打不開，撤銷後無法復原")],
+         "approveLabel": w("Revoke 2 links", "撤銷 2 個連結"), "approveLabelTemplate": w("Revoke {n} links", "撤銷 {n} 個連結"),
+         "rejectLabel": w("Don't revoke", "不要撤銷")],
+        ["deviceId": deviceId, "confirmId": "gate:demo-b3", "requestedBy": by,
+         "title": w("Let the Notes plugin send this page to a webhook?", "允許 Notes 外掛把這一頁傳到 webhook？"), "body": "",
+         "items": [["id": "i0", "label": w("Send the page “Weekly notes”", "傳送「每週筆記」這一頁")]], "expiresAt": expires, "destructive": true,
+         "warning": ["tone": "warn", "text": w("Check what this plugin is about to do", "請確認這個外掛要做的事")], "destination": "https://example.test/hook",
+         "approveLabel": w("Allow", "允許"), "rejectLabel": w("Don't allow", "不要")],
+        ["deviceId": deviceId, "confirmId": "gate:demo-b2", "requestedBy": by, "noticeOnly": true,
+         "title": w("Allow the Notes plugin to connect to any website?", "允許 Notes 外掛連到任何網站？"), "body": "", "items": [] as [Any], "expiresAt": expires],
+    ]
+}
+#endif

@@ -20,6 +20,7 @@ struct NavideApp: App {
         if let widgets = LaunchOptions.unknownComputerWidgets { AgentWidgetStore().saveUnknownComputerWidgets(widgets) }
         if LaunchOptions.demoStep > 0, let mock = transport as? MockTransport { mock.stepSeconds = LaunchOptions.demoStep }
         if let p = LaunchOptions.demoDesktopProtocol, let mock = transport as? MockTransport { mock.desktopProtocol = Int(p) }
+        if let only = LaunchOptions.demoPermissionCards, let mock = transport as? MockTransport { mock.permissionCards = only }
         if LaunchOptions.demoPaired, transport is MockTransport {
             var demo = [Credential(
                 phoneId: "mock-phone",

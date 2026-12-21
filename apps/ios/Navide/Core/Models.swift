@@ -81,10 +81,15 @@ struct Prompt: Equatable {
     let multiSelect: Bool
     /// The phone may send raw keys when no option fits.
     let allowKeys: Bool
+    /// The computer's plain-words card; nil from older computers. In `digest` when present.
+    var card: PermissionCard? = nil
+    /// The choices kept behind "More options", by ids in `options`; nil when not sent. In `digest` when present.
+    var moreOptions: [PromptOption]? = nil
 
     /// What an answer to this prompt signs, so the desktop can refuse an answer to anything else.
     var digest: String {
-        promptDigest(title: title, body: body, options: options, multiSelect: multiSelect, allowText: allowText, allowKeys: allowKeys)
+        promptDigest(title: title, body: body, options: options, multiSelect: multiSelect, allowText: allowText, allowKeys: allowKeys,
+                     card: cardDigestText(card, moreOptions))
     }
 }
 
@@ -112,7 +117,9 @@ func parsePrompt(_ raw: JSONObject) -> Prompt? {
         options: options,
         allowText: flag(raw["allowText"]),
         multiSelect: flag(raw["multiSelect"]),
-        allowKeys: flag(raw["allowKeys"])
+        allowKeys: flag(raw["allowKeys"]),
+        card: parsePermissionCard(raw),
+        moreOptions: parseMoreOptions(raw)
     )
 }
 
