@@ -23,6 +23,7 @@ import dev.navide.mobile.model.subjectMatches
 import dev.navide.mobile.model.warningTone
 import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.approveText
+import dev.navide.mobile.settings.neutralFrame
 import dev.navide.mobile.settings.redApprove
 import dev.navide.mobile.settings.rejectText
 import kotlinx.serialization.json.Json
@@ -293,6 +294,16 @@ class PermissionCardTest {
         parseFrame("""{"type":"mobile.confirm","deviceId":"d1","confirmId":"c1","title":"Revoke these 2 share links?","body":"",
             "items":[{"id":"i0","label":"A"},{"id":"i1","label":"B"}],"expiresAt":4102444800000$extra}""")!!,
     ) as TransportEvent.Confirm
+
+    @Test
+    fun onlySchemeBConfirmCardsHaveANeutralFrame() {
+        // §14: a card the computer worded (scheme B) is neutral; an older card keeps its attention frame.
+        assertFalse(confirm().card.neutralFrame)
+        assertFalse(confirm(""","destructive":true""").card.neutralFrame)
+        assertTrue(confirm(""","requestedBy":"lead"""").card.neutralFrame)
+        assertTrue(confirm(""","destructive":true,"warning":{"tone":"danger","text":"x"}""").card.neutralFrame)
+        assertTrue(confirm(""","noticeOnly":true,"requestedBy":"lead"""").card.neutralFrame)
+    }
 
     @Test
     fun confirmCardWording() {
