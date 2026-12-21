@@ -9,6 +9,8 @@ final class AgentWidgetLink {
     private var connected = false
     /// What the relay said in `mobile.ready`: whether this session carries the account.
     private var relaySignedIn = true
+    /// Ends the wait for the pinned computers on time rather than at the next minute's tick.
+    private var leftOutWake: DispatchWorkItem?
 
     init(sync: AgentWidgetSync, signedIn: @escaping () -> Bool, send: @escaping (JSONObject) -> Void) {
         self.sync = sync
@@ -26,7 +28,12 @@ final class AgentWidgetLink {
         resume()
     }
 
-    func disconnected() { connected = false }
+    func disconnected() {
+        connected = false
+        leftOutWake?.cancel()
+        leftOutWake = nil
+        sync.disconnected()
+    }
 
     /// After signing in to or out of Navide Cloud on the phone.
     func signInChanged() { resume() }
@@ -38,12 +45,14 @@ final class AgentWidgetLink {
         }
         guard connected else { return }
         sync.handle(frame).forEach(send)
+        armLeftOutWake()
     }
 
     /// About once a minute while connected.
     func tick() {
         guard open else { return }
         sync.tick().forEach(send)
+        armLeftOutWake()
     }
 
     /// A computer of the account was newly paired: catch up from scratch.
@@ -60,5 +69,15 @@ final class AgentWidgetLink {
     private func resume() {
         guard connected, signedIn(), relaySignedIn else { return }
         sync.start().forEach(send)
+        armLeftOutWake()
+    }
+
+    private func armLeftOutWake() {
+        leftOutWake?.cancel()
+        leftOutWake = nil
+        guard let ms = sync.leftOutRemaining else { return }
+        let item = DispatchWorkItem { [weak self] in self?.tick() }
+        leftOutWake = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(ms)), execute: item)
     }
 }

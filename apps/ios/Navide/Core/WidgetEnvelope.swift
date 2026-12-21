@@ -206,15 +206,30 @@ private func isBase64UrlByte(_ c: UInt8) -> Bool {
 }
 
 func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Int64,
-                           nonce: String, ct: String, accountSignPub: String) -> [UInt8] {
+                           nonce: String, ct: String, accountSignPub: String, removed: [String]) -> [UInt8] {
     widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
-                          digest: hex(sha256((fromBase64Url(nonce) ?? []) + (fromBase64Url(ct) ?? []))), accountSignPub: accountSignPub)
+                          digest: hex(sha256((fromBase64Url(nonce) ?? []) + (fromBase64Url(ct) ?? []))), accountSignPub: accountSignPub,
+                          removed: removed)
 }
 
 /// The grant message with its sealed-key digest (lowercase hex of sha256(nonce ‖ ct)) already taken.
 func widgetKeyGrantMessage(deviceId: String, phoneId: String, reqId: String, xpub: String, epk: String, ke: Int64,
-                           digest: String, accountSignPub: String) -> [UInt8] {
-    utf8(["navide/mobile-widget-key-grant/v1", deviceId, phoneId, reqId, xpub, epk, String(ke), digest, accountSignPub].joined(separator: "\n"))
+                           digest: String, accountSignPub: String, removed: [String]) -> [UInt8] {
+    // `removed` sorted by deviceId and joined with commas (wire ids hold none); "" when empty.
+    utf8(["navide/mobile-widget-key-grant/v2", deviceId, phoneId, reqId, xpub, epk, String(ke), digest, accountSignPub,
+          byteSorted(removed).joined(separator: ",")].joined(separator: "\n"))
+}
+
+/// Sorted by the bytes of each string (ASCII order: `A`…`Z` before `a`…`z`).
+func byteSorted(_ ids: [String]) -> [String] {
+    ids.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }
+}
+
+/// A `removed` entry: a wire deviceId, `[A-Za-z0-9._:-]`, 8 to 128 characters.
+func isRemovedEntry(_ s: String) -> Bool {
+    (8...128).contains(s.utf8.count) && s.utf8.allSatisfy { c in
+        (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || (c >= 0x30 && c <= 0x39) || c == 0x2E || c == 0x5F || c == 0x3A || c == 0x2D
+    }
 }
 
 func widgetKeyInfo(phoneId: String, reqId: String, ke: Int64) -> String { "navide/widget-key/v1\n\(phoneId)\n\(reqId)\n\(ke)" }
@@ -257,6 +272,27 @@ struct WidgetSyncState: Codable, Equatable {
     var newerKeSince: Int64?
     /// The next `mobile.widgets` replaces everything (after changing over to a new K).
     var resetNext: Bool?
+    /// The computers on the keyring (`mobile.widgets`' `computers`) whose cert the account
+    /// signing key signed for epoch `computersKe`: pairing key by deviceId.
+    var computers: [String: String]?
+    var computersKe: Int64?
+    /// Computers a grant from a pinned computer named as removed: their keys no longer count.
+    var removedComputers: [String]?
+}
+
+/// The pairing keys of the `computers` certs that the account signing key signed for epoch `ke`
+/// (`navide/widget-grant-by/v2`, `xpub` required); any other entry is left out.
+func verifiedComputerCerts(_ list: [Any], ke: Int64, accountSignPub: String) -> [String: String] {
+    var out: [String: String] = [:]
+    for case let c as JSONObject in list {
+        guard let deviceId = str(c["deviceId"]), let signingKey = str(c["signingKey"]), let xpub = str(c["xpub"]), let sig = str(c["sig"]),
+              isWireId(deviceId), isKey32(signingKey), isKey32(xpub),
+              verifySignature(publicKey: accountSignPub,
+                              message: widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey, xpub: xpub), signature: sig)
+        else { continue }
+        out[deviceId] = signingKey
+    }
+    return out
 }
 
 /// How long a phone shows its widgets' last content after seeing a newer key epoch it holds no grant for.
@@ -328,6 +364,11 @@ final class AgentWidgetSync {
     private let phoneId: String
     /// The computers whose signatures count: the pinned ones of the account.
     let desktops: () -> [PairedDesktop]
+    /// The pinned computers that may hand over a new account signing key: those of this
+    /// connection's own pairing and those known (not assumed) to be on the signed-in account.
+    private let accountKeyDesktops: () -> [PairedDesktop]
+    /// Set by a `more` page: the next page continues the same answer.
+    private var continuing = false
     private let sign: ([UInt8]) -> String
     /// The widget key-exchange key: the same every time, so a rotation can seal the next K to it.
     private let exchange: Curve25519.KeyAgreement.PrivateKey
@@ -335,7 +376,10 @@ final class AgentWidgetSync {
     private let clearKey: () -> Void
     private let now: () -> Int64
     /// The one open key request to a computer, and the one open grant fetch from the relay.
-    private var keyRequest: (reqId: String, deviceId: String)?
+    private var keyRequests: [String: String] = [:]
+    /// Asking the pinned computers after a new account key it could not take: for which epoch,
+    /// the connected time counted so far, and since when it counts (nil while disconnected).
+    private var leftOut: (ke: Int64, waited: Int64, since: Int64?)?
     private var fetch: (reqId: String, ke: Int64)?
     /// Removals refused with `rotating`, by reqId, and when.
     private var refusedRotating: [String: Int64] = [:]
@@ -359,7 +403,7 @@ final class AgentWidgetSync {
     var changed: () -> Void = {}
 
     init(store: AgentWidgetStore = AgentWidgetStore(), phoneId: String, desktops: @escaping () -> [PairedDesktop],
-         sign: @escaping ([UInt8]) -> String, exchangeKey: Curve25519.KeyAgreement.PrivateKey,
+         accountKeyDesktops: (() -> [PairedDesktop])? = nil, sign: @escaping ([UInt8]) -> String, exchangeKey: Curve25519.KeyAgreement.PrivateKey,
          loadKey: () -> HeldWidgetKey?, saveKey: @escaping (HeldWidgetKey) -> Void, clearKey: @escaping () -> Void,
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.store = store
@@ -368,6 +412,7 @@ final class AgentWidgetSync {
         held = loadKey()
         self.phoneId = phoneId
         self.desktops = desktops
+        self.accountKeyDesktops = accountKeyDesktops ?? desktops
         self.sign = sign
         exchange = exchangeKey
         self.saveKey = saveKey
@@ -377,6 +422,34 @@ final class AgentWidgetSync {
 
     /// The epoch of the K this phone holds; nil before it has one.
     var ke: Int64? { held?.ke }
+
+    /// The pinned computers, less those a grant named as removed.
+    private var pinned: [PairedDesktop] {
+        let removed = Set(state.removedComputers ?? [])
+        return desktops().filter { !removed.contains($0.deviceId) }
+    }
+
+    /// The computers it may ask for K (and take an account signing key from): pinned under this
+    /// connection's pairing or one known to be on the account, less the removed ones.
+    private var askable: [PairedDesktop] {
+        let removed = Set(state.removedComputers ?? [])
+        return accountKeyDesktops().filter { !removed.contains($0.deviceId) }
+    }
+
+    /// How long until the wait for the pinned computers ends, while it counts; nil otherwise.
+    var leftOutRemaining: Int64? {
+        guard let l = leftOut, let since = l.since else { return nil }
+        return max(0, 60_000 - l.waited - (now() - since))
+    }
+
+    /// Pairing keys certified for the held epoch: by the rotation that granted K, and by the
+    /// keyring's `computers` list.
+    private var certifiedKeys: [String: String] {
+        guard let h = held else { return [:] }
+        let listed = state.computersKe == h.ke ? state.computers ?? [:] : [:]
+        let removed = Set(state.removedComputers ?? [])
+        return listed.merging(h.certified) { $1 }.filter { !removed.contains($0.key) }
+    }
 
     /// A newer key epoch has been seen and no grant for it came within a day: the
     /// widgets' content may be out of date, and the phone says it needs to sync again.
@@ -396,7 +469,8 @@ final class AgentWidgetSync {
     func enterNeedsAnotherComputer() {
         held = nil
         clearKey()
-        keyRequest = nil
+        keyRequests = [:]
+        leftOut = nil
         fetch = nil
         resetting = nil
         refusedRotating = [:]
@@ -408,12 +482,25 @@ final class AgentWidgetSync {
         state.removeIds = nil
         state.newerKe = nil
         state.newerKeSince = nil
+        state.computers = nil
+        state.computersKe = nil
         for w in HeldAgentWidget.all(store) { store.remove(w.id) }
         store.saveKVValues([:])
         store.saveNeedsAnotherComputer(true)
         store.saveUnknownComputerWidgets([:])
         save()
         changed()
+    }
+
+    /// Paired again with these computers (the user scanned their code): they leave this phone's `removed`.
+    func paired(_ deviceIds: [String]) {
+        dropFromRemoved(deviceIds)
+        save()
+    }
+
+    private func dropFromRemoved(_ deviceIds: [String]) {
+        guard let known = state.removedComputers, known.contains(where: deviceIds.contains) else { return }
+        state.removedComputers = known.filter { !deviceIds.contains($0) }
     }
 
     /// A computer of the account was newly paired: what it signed was refused before, so the
@@ -432,19 +519,45 @@ final class AgentWidgetSync {
     func start() -> [JSONObject] {
         forgetPairedComputers()
         // A request or fetch the last connection never answered blocks nothing on this one.
-        keyRequest = nil
+        keyRequests = [:]
         fetch = nil
         signedOut = false
+        continuing = false
+        // Still asking the pinned computers after a key it could not take: ask again, the wait
+        // going on counting; it keeps K meanwhile, so it catches up as usual too.
+        var asks: [JSONObject] = []
+        if var l = leftOut {
+            l.since = now()
+            leftOut = l
+            asks = requestFrames()
+            if asks.isEmpty {
+                enterNeedsAnotherComputer()
+                return keyRequestFrame().map { [$0] } ?? []
+            }
+        }
         // A catch-up from scratch cut off by the connection starts again (resetNext is still set).
         resetting = nil
         let removes = state.pendingRemoves.keys.sorted().compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
         guard key != nil else { return keyRequestFrame().map { [$0] } ?? [] }
-        return removes + [syncFrame()] + (fetchFrame().map { [$0] } ?? [])
+        return removes + [syncFrame()] + asks + (fetchFrame().map { [$0] } ?? [])
+    }
+
+    /// The connection went: the wait for the pinned computers stops counting until the next one.
+    func disconnected() {
+        guard var l = leftOut, let since = l.since else { return }
+        l.waited += now() - since
+        l.since = nil
+        leftOut = l
     }
 
     /// Called about once a minute while connected: removals refused with `rotating` go again
     /// after 60 seconds, under the K held then (a rotation may also end without a commit).
     func tick() -> [JSONObject] {
+        // No pinned computer gave a grant it could take within 60 seconds of time connected.
+        if let l = leftOut, let since = l.since, l.waited + now() - since >= 60_000 {
+            enterNeedsAnotherComputer()
+            return keyRequestFrame().map { [$0] } ?? []
+        }
         let due = refusedRotating.filter { now() - $0.value >= 60_000 }.keys.sorted()
         for reqId in due { refusedRotating.removeValue(forKey: reqId) }
         return due.compactMap { state.pendingRemoves[$0].flatMap(parseFrame) }
@@ -458,12 +571,24 @@ final class AgentWidgetSync {
             // No widget store for this session: nothing more goes until the next start().
             if code == "signed_out" {
                 signedOut = true
-                keyRequest = nil
+                keyRequests = [:]
                 fetch = nil
                 return []
             }
-            if let r = keyRequest, reqId == r.reqId {
-                keyRequest = nil
+            if let reqId, keyRequests[reqId] != nil {
+                if leftOut != nil {
+                    // Only "none" or a request it cannot answer is that computer's answer; offline or
+                    // rate limited waits out the 60 seconds.
+                    guard code == "not_found" || code == "bad_request" else { return [] }
+                    keyRequests.removeValue(forKey: reqId)
+                    // Every pinned computer asked answered without a grant it could take.
+                    if keyRequests.isEmpty {
+                        enterNeedsAnotherComputer()
+                        return keyRequestFrame().map { [$0] } ?? []
+                    }
+                    return []
+                }
+                keyRequests.removeValue(forKey: reqId)
                 if code == "not_found", !noKeyFromAccount {
                     noKeyFromAccount = true
                     changed()
@@ -484,6 +609,18 @@ final class AgentWidgetSync {
             return []
         case "mobile.widgets":
             guard key != nil, let cursor = millis(f["cursor"]) else { return [] }
+            // The current list replaces the last one before this page's envelopes are checked;
+            // a computer the relay leaves out (or whose cert does not check out) no longer counts.
+            // The first page of an answer carries the current list; one without it means none.
+            if let h = held, f["computers"] != nil || !continuing {
+                state.computers = verifiedComputerCerts((f["computers"] as? [Any]) ?? [], ke: h.ke, accountSignPub: h.accountSignPub)
+                state.computersKe = h.ke
+                // A cert under the held account key names a computer that joined again (only a holder
+                // of the current R can sign one).
+                dropFromRemoved(Array((state.computers ?? [:]).keys))
+                forgetPairedComputers()
+            }
+            continuing = flag(f["more"])
             apply(f)
             if resetting == nil, flag(f["reset"]) || state.resetNext == true { resetting = ([], []) }
             if let r = resetting, let ke = held?.ke {
@@ -593,7 +730,7 @@ final class AgentWidgetSync {
 
     /// Asks the relay for the grant a rotation left for this phone, for the newer epoch recorded.
     private func fetchFrame() -> JSONObject? {
-        guard let ke = state.newerKe, fetch == nil, keyRequest == nil else { return nil }
+        guard let ke = state.newerKe, fetch == nil, keyRequests.isEmpty else { return nil }
         let reqId = newNonce()
         fetch = (reqId, ke)
         return ["type": "mobile.widgetKey.fetch", "reqId": reqId, "ke": ke]
@@ -601,10 +738,20 @@ final class AgentWidgetSync {
 
     /// Asks a paired computer for the current K; at most one request is open.
     private func keyRequestFrame() -> JSONObject? {
-        guard keyRequest == nil, let desktop = desktops().first else { return nil }
+        guard keyRequests.isEmpty, let desktop = askable.first else { return nil }
+        return requestFrame(desktop)
+    }
+
+    /// Asks each computer it may ask, not asked yet.
+    private func requestFrames() -> [JSONObject] {
+        let asked = Set(keyRequests.values)
+        return askable.filter { !asked.contains($0.deviceId) }.map(requestFrame)
+    }
+
+    private func requestFrame(_ desktop: PairedDesktop) -> JSONObject {
         let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
         let reqId = newNonce(), sentAt = now()
-        keyRequest = (reqId, desktop.deviceId)
+        keyRequests[reqId] = desktop.deviceId
         return ["type": "mobile.widgetKey.request", "reqId": reqId, "deviceId": desktop.deviceId, "xpub": xpub, "sentAt": sentAt,
                 "sig": sign(widgetKeyRequestMessage(reqId: reqId, phoneId: phoneId, deviceId: desktop.deviceId, xpub: xpub, sentAt: sentAt))]
     }
@@ -630,23 +777,71 @@ final class AgentWidgetSync {
         let xpub = toBase64Url(Array(exchange.publicKey.rawRepresentation))
         guard ke >= 1, isWireId(phoneId), isWireId(deviceId), isWireId(reqId) || reqId == "rotate:\(ke)",
               isKey32(xpub), isKey32(epk), isKey32(accountSignPub) else { return [] }
-        if let h = held, accountSignPub != h.accountSignPub {
-            // Taking a new account signing key is not implemented: such a grant is refused, and one
-            // no pinned computer signed means this phone was left out of a removal rotation.
-            let message = widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
-                                                nonce: nonce, ct: ct, accountSignPub: accountSignPub)
-            // The deviceIds are the relay's to fill in: only `sig` under a pinned key counts
-            // (`grantBy.sig` is the account signing key's, so it says nothing about the sender).
-            let pinnedSigned = desktops().contains { verifySignature(publicKey: $0.signingKey, message: message, signature: sig) }
-            if !pinnedSigned { enterNeedsAnotherComputer() }
-            return []
-        }
+        // `removed` is required (`[]` when none): the keyring's cumulative list of removed
+        // computers, at most 64 distinct wire deviceIds, never naming the grant's own computer.
+        guard let list = f["removed"] as? [Any], list.count <= 64 else { return [] }
+        let removed = list.compactMap { str($0) }
+        guard removed.count == list.count, removed.allSatisfy(isRemovedEntry), Set(removed).count == removed.count,
+              !removed.contains(deviceId), !(state.removedComputers ?? []).contains(deviceId) else { return [] }
+        let message = widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
+                                            nonce: nonce, ct: ct, accountSignPub: accountSignPub, removed: removed)
+        // The deviceIds are the relay's to fill in: only `sig` under the key pinned for this
+        // deviceId counts (`grantBy.sig` is the account signing key's, so it says nothing about the sender).
+        let pinnedKey = pinned.first(where: { $0.deviceId == deviceId })?.signingKey
+        let pinnedSigned = pinnedKey.map { verifySignature(publicKey: $0, message: message, signature: sig) } ?? false
+        let answersRequest = keyRequests[reqId] == deviceId
+        // An epoch more than 64 ahead is taken only as the answer to this phone's own request,
+        // signed by the pinned computer asked; otherwise the pinned computers are asked instead.
+        if let h = held, ke > h.ke + 64, !(answersRequest && pinnedSigned) { return requestFrames() }
         let signer: String
         var certified: [String: String] = [:]
-        if let r = keyRequest, r.reqId == reqId, r.deviceId == deviceId {
-            // Only a computer pinned at pairing may hand over accountSignPub.
-            guard let pinned = desktops().first(where: { $0.deviceId == deviceId })?.signingKey else { return [] }
-            signer = pinned
+        var takesAccountKey = false
+        if let h = held, accountSignPub != h.accountSignPub {
+            // A new account signing key (a removal replaced R).
+            guard let pinnedKey, pinnedSigned else {
+                // Signed by a paired computer that may not hand it over: refused, nothing else changes.
+                if desktops().contains(where: { verifySignature(publicKey: $0.signingKey, message: message, signature: sig) }) { return [] }
+                // No pinned computer signed (a computer this phone never paired with committed, or it
+                // was left out): ask each pinned computer first; only if none gives a grant it can
+                // take within 60 seconds does it need another computer.
+                // A newer epoch seen: after a day without its K the widgets say they need to sync again.
+                if ke > (state.newerKe ?? 0) {
+                    state.newerKe = ke
+                    if state.newerKeSince == nil { state.newerKeSince = now() }
+                    save()
+                }
+                // The wait starts with the first such grant since K last changed and is not started
+                // over by any other, whatever its epoch.
+                if leftOut != nil { return [] }
+                let asks = requestFrames()
+                if asks.isEmpty {
+                    enterNeedsAnotherComputer()
+                    return []
+                }
+                leftOut = (ke, 0, now())
+                return asks
+            }
+            takesAccountKey = true
+            // Pinned under this connection's own pairing, or one known (not assumed) to be on the account.
+            guard accountKeyDesktops().contains(where: { $0.deviceId == deviceId && $0.signingKey == pinnedKey }),
+                  answersRequest || reqId == "rotate:\(ke)" else { return [] }
+            // A rotation's grantBy is signed by the new account signing key; it certifies the committer for `ke`.
+            if let grantBy = f["grantBy"] as? JSONObject {
+                guard let byId = str(grantBy["deviceId"]), byId == deviceId, let signingKey = str(grantBy["signingKey"]),
+                      let byXpub = str(grantBy["xpub"]), let bySig = str(grantBy["sig"]), isKey32(signingKey), isKey32(byXpub),
+                      verifySignature(publicKey: accountSignPub,
+                                      message: widgetGrantByMessage(ke: ke, deviceId: byId, signingKey: signingKey, xpub: byXpub), signature: bySig)
+                else { return [] }
+                certified[byId] = signingKey
+            } else if !answersRequest {
+                return []
+            }
+            signer = pinnedKey
+        } else if answersRequest {
+            // Only a computer pinned at pairing, under this connection's pairing or one known to be
+            // on the account, may hand over accountSignPub (with no K held, any it sends is taken).
+            guard let pinnedKey, askable.contains(where: { $0.deviceId == deviceId && $0.signingKey == pinnedKey }) else { return [] }
+            signer = pinnedKey
         } else if reqId == "rotate:\(ke)", let h = held, let by = f["grantBy"] as? JSONObject, str(by["deviceId"]) == deviceId,
                   let signingKey = str(by["signingKey"]), let byXpub = str(by["xpub"]), let bySig = str(by["sig"]),
                   isKey32(signingKey), isKey32(byXpub),
@@ -657,15 +852,15 @@ final class AgentWidgetSync {
         } else {
             return []
         }
-        guard verifySignature(publicKey: signer,
-                              message: widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub, epk: epk, ke: ke,
-                                                             nonce: nonce, ct: ct, accountSignPub: accountSignPub),
-                              signature: sig),
+        guard verifySignature(publicKey: signer, message: message, signature: sig),
               let raw = widgetUnseal(exchange, epk: epk, nonce: nonce, ct: ct, info: widgetKeyInfo(phoneId: phoneId, reqId: reqId, ke: ke)),
               WidgetContentKey(Array(raw)) != nil else { return [] }
         let changingOver = held != nil
         let pending = state.removeIds ?? [:]
-        keyRequest = nil
+        // That request is answered: its reqId is used up. Others still waiting stay, each bound to
+        // the computer it was sent to.
+        keyRequests.removeValue(forKey: reqId)
+        leftOut = nil
         fetch = nil
         // The old K is gone from here on: nothing sealed under it is opened again.
         held = HeldWidgetKey(k: Array(raw), ke: ke, accountSignPub: accountSignPub, certified: certified)
@@ -673,7 +868,20 @@ final class AgentWidgetSync {
         noKeyFromAccount = false
         state.newerKe = nil
         state.newerKeSince = nil
+        // Only a grant that replaced the account signing key applies its `removed`: those computers'
+        // pinned keys and certs no longer count, and grants and envelopes they sign are refused from
+        // now on. Ids it does not know are kept too; at most 64, the oldest dropped first.
+        if takesAccountKey, !removed.isEmpty {
+            // A set: an id already in it keeps its place.
+            let known = state.removedComputers ?? []
+            state.removedComputers = Array((known + byteSorted(removed).filter { !known.contains($0) }).suffix(64))
+        }
+        // A cert for this epoch under the account key now held names a computer that joined again.
+        dropFromRemoved(Array(certified.keys))
         if changingOver {
+            // The keyring's list was for the old epoch; the next one comes with the catch-up.
+            state.computers = nil
+            state.computersKe = nil
             state.values = [:]
             state.dataKey = nil
             state.cursor = 0
@@ -706,7 +914,7 @@ final class AgentWidgetSync {
         let rev = { (kind: String) in self.state.revs["\(e.wid)/\(kind)"] ?? -1 }
         let newest = e.kind == "removed" ? max(rev("def"), rev("data"), rev("removed")) : max(rev(e.kind), rev("removed"))
         guard e.rev > newest, e.rev <= now() + widgetRevAhead else { return }
-        switch openWidgetEnvelope(e, key: key, ke: ke, desktops: desktops(), certified: held?.certified ?? [:]) {
+        switch openWidgetEnvelope(e, key: key, ke: ke, desktops: pinned, certified: certifiedKeys) {
         case .rejected: return
         case .unknownComputer(let by, let id):
             // Nothing checked this envelope: it never puts the prompt over a widget the phone has
@@ -748,7 +956,7 @@ final class AgentWidgetSync {
     /// A computer paired (or certified) since: what it signed is fetched again by the catch-up from
     /// scratch, so its widgets no longer ask to be paired.
     private func forgetPairedComputers() {
-        let trusted = Set(desktops().map(\.deviceId)).union((held?.certified ?? [:]).keys)
+        let trusted = Set(pinned.map(\.deviceId)).union(certifiedKeys.keys)
         let unknown = store.unknownComputerWidgets()
         let kept = unknown.filter { !trusted.contains($0.value) }
         guard kept.count != unknown.count else { return }

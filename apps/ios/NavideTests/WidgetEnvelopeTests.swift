@@ -68,7 +68,8 @@ struct FakeComputer {
     /// The computer's answer to mobile.widgetKey.request, or (`reqId` `rotate:<ke>`, `certify`)
     /// a grant a rotation made ahead of time for the phone's `xpub`.
     func grant(reqId: String, xpub: String, phoneId: String, signWith: [UInt8]? = nil, accountSignPub: String? = nil,
-               certify: Bool = false, certifyWith: [UInt8]? = nil, certifyV1: Bool = false, certifyXpub: String?? = .none) -> JSONObject {
+               certify: Bool = false, certifyWith: [UInt8]? = nil, certifyV1: Bool = false, certifyXpub: String?? = .none,
+               removed: [String] = []) -> JSONObject {
         let eph = Curve25519.KeyAgreement.PrivateKey()
         let peer = try! Curve25519.KeyAgreement.PublicKey(rawRepresentation: fromBase64Url(xpub)!)
         let info = widgetKeyInfo(phoneId: phoneId, reqId: reqId, ke: ke)
@@ -77,9 +78,11 @@ struct FakeComputer {
         let s = seal(aes, Data(k), aad: info)
         let epk = toBase64Url(Array(eph.publicKey.rawRepresentation)), pub = accountSignPub ?? self.accountSignPub
         let sig = Ed25519.sign(seed: signWith ?? seed, message: widgetKeyGrantMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, xpub: xpub,
-                                                                                      epk: epk, ke: ke, nonce: s.nonce, ct: s.ct, accountSignPub: pub))
+                                                                                      epk: epk, ke: ke, nonce: s.nonce, ct: s.ct, accountSignPub: pub,
+                                                                                      removed: removed))
         var f: JSONObject = ["type": "mobile.widgetKey", "reqId": reqId, "deviceId": deviceId, "ke": ke, "epk": epk,
                              "nonce": s.nonce, "ct": s.ct, "sig": toBase64Url(sig), "accountSignPub": pub]
+        f["removed"] = removed
         if certify {
             // `certifyXpub`: .none sends this computer's key, .some(nil) leaves the field out.
             let byXpub = certifyXpub ?? exchangeXpub
@@ -91,6 +94,15 @@ struct FakeComputer {
             f["grantBy"] = by
         }
         return f
+    }
+
+    /// This computer's entry on the keyring's `computers` list for epoch `ke`.
+    func cert(signWith: [UInt8]? = nil, ke: Int64? = nil, v1: Bool = false) -> JSONObject {
+        let ke = ke ?? self.ke
+        let text = v1 ? utf8(["navide/widget-grant-by/v1", String(ke), deviceId, signingKey].joined(separator: "\n"))
+                      : widgetGrantByMessage(ke: ke, deviceId: deviceId, signingKey: signingKey, xpub: exchangeXpub)
+        return ["deviceId": deviceId, "signingKey": signingKey, "xpub": exchangeXpub,
+                "sig": toBase64Url(Ed25519.sign(seed: signWith ?? accountSeed, message: text))]
     }
 
     func grant(_ request: JSONObject, phoneId: String, signWith: [UInt8]? = nil, accountSignPub: String? = nil) -> JSONObject {
@@ -174,17 +186,28 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(verifySignature(publicKey: accountSignPub, message: message, signature: sig))
     }
 
-    func testTheGrantMessageMatchesTheComputersLiteral() {
-        // The test vector shared with the computer and Android; every value is a public placeholder.
-        func message(reqId: String) -> String {
-            sha256hex(String(decoding: widgetKeyGrantMessage(
-                deviceId: "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35", phoneId: "ph_q8Xk2LmN0pRs4TuV", reqId: reqId,
-                xpub: String(repeating: "B", count: 42) + "A", epk: String(repeating: "C", count: 42) + "A", ke: 3,
-                digest: "eea717bb32b2aa966c1ce8efc59a6bbb6b96a06b9be70850753e8906ec6bc235",
-                accountSignPub: String(repeating: "D", count: 42) + "A"), as: UTF8.self))
+    func testTheGrantMatchesTheSharedV2Vectors() {
+        // protocol.md "Computers on the keyring": the pairing key of the widget vectors (seed bytes 32..63).
+        let signingKey = toBase64Url(Ed25519.publicKey(seed: Array(UInt8(32)...UInt8(63))))
+        let nonce = toBase64Url(Array(UInt8(0)...UInt8(11))), ct = toBase64Url(Array(UInt8(128)...UInt8(175)))
+        XCTAssertEqual(hex(sha256((fromBase64Url(nonce) ?? []) + (fromBase64Url(ct) ?? []))),
+                       "a27bf81813ff062b039a15e0cfafe5233914b1a3964c32b73382a8905001a7b5")
+        func message(_ removed: [String]) -> [UInt8] {
+            widgetKeyGrantMessage(deviceId: "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35", phoneId: "9b1d2c3e-4f5a-4b6c-8d7e-1f2a3b4c5d6e",
+                                  reqId: "rotate:2", xpub: "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
+                                  epk: toBase64Url(Array(UInt8(96)...UInt8(127))), ke: 2, nonce: nonce, ct: ct,
+                                  accountSignPub: "Pg14omFfwrzic21j3bsZ9sgzSEf8epu3kGk03PhRn9k", removed: removed)
         }
-        XCTAssertEqual(message(reqId: "Zm9vYmFyYmF6cXV4MTIzNA"), "27d1f2f6367ef39318e7bc9b26c1c4cc77a186c1740c23eec0b38a7a722a9b25")
-        XCTAssertEqual(message(reqId: "rotate:3"), "f97220e396e3e674e2d6554524ce9376a10ba92b85d9eddcb8db806000a0a62d")
+        XCTAssertTrue(verifySignature(publicKey: signingKey, message: message([]),
+                                      signature: "u6MWl0OU4I9AlEZd5-9hxlrkScrT0tTJ2erVgEIv1IXkt4osd22FYGkWlqoqUGKQOcl-ihueMs5Z7hN-in5YCg"))
+        // Sent out of order, signed sorted.
+        let two = ["a1b2c3d4-0000-4000-8000-000000000002", "a1b2c3d4-0000-4000-8000-000000000001"]
+        let sig2 = "e1gQI3AEYl-dCVqvg12ptV5RH38KqhgLEPKYG1Ht43NgO5SswK5q-tSy0z4BG7O7zo1no_xDcTgm9bT6YPO3DA"
+        XCTAssertTrue(verifySignature(publicKey: signingKey, message: message(two), signature: sig2))
+        XCTAssertFalse(verifySignature(publicKey: signingKey, message: message([two[0]]), signature: sig2))
+        // Byte order: upper case before lower case.
+        XCTAssertTrue(verifySignature(publicKey: signingKey, message: message(["a1b2c3d4-lower-0001", "Z9-desk.mini:01", "A1B2C3D4-UPPER-0001"]),
+                                      signature: "oLu-XZhBBnaA97mws6pH72EeX4Jd2AWXZtGpiwcZaDtZz9Z0BHr7PRIGGZPADd9WE8uLzrppx0hUqY_s4_XaDg"))
     }
 
     func testThePhoneGetsTheKeyFromAPairedComputerAndThenCatchesUp() throws {
@@ -484,7 +507,16 @@ final class WidgetEnvelopeTests: XCTestCase {
         other.deviceId = "dev-9"
         other.seed = randomBytes(32)
         other.accountSeed = randomBytes(32)
+        // First the pinned computer is asked; the widgets stay as they are meanwhile.
+        let asks = s.handle(other.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(asks.map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        XCTAssertEqual(str(asks[0]["deviceId"]), "dev-1")
+        XCTAssertEqual(held(s), ["build-status"])
+        XCTAssertFalse(keyCleared)
+        // Another grant it cannot take while asking changes nothing.
         XCTAssertTrue(s.handle(other.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        // It has none to give either.
+        _ = s.handle(["type": "error", "code": "not_found", "reqId": str(asks[0]["reqId"])!])
         XCTAssertEqual(s.status, .needsAnotherComputer)
         XCTAssertTrue(s.store.needsAnotherComputer())
         XCTAssertNil(s.ke)
@@ -498,26 +530,141 @@ final class WidgetEnvelopeTests: XCTestCase {
     }
 
     func testAPinnedComputersDeviceIdOnAGrantItDidNotSignProvesNothing() throws {
-        let s = try leftOut()
+        var clock: Int64 = 1_797_000_000_000
+        let s = sync(key: heldKey, now: { clock })
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [
+            computer.envelope(id: "build-status", kind: "def", rev: 1, body: try fixture("build-status")),
+        ]])
         // The relay names the pinned computer, but neither signature is that computer's.
         var spoofed = computer.rotated()
         spoofed.seed = randomBytes(32)
         spoofed.accountSeed = randomBytes(32)
         XCTAssertEqual(spoofed.deviceId, computer.deviceId)
+        let asks = s.handle(spoofed.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(asks.map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        // It counts as a newer epoch seen (the day-long notice), and K stays.
+        XCTAssertEqual(s.state.newerKe, 2)
+        XCTAssertEqual(s.ke, 1)
+        // The same grant again 30 seconds later, or one for another epoch, does not start the wait over.
+        clock += 30_000
         XCTAssertTrue(s.handle(spoofed.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        let further = spoofed.rotated()
+        XCTAssertTrue(s.handle(further.grant(reqId: "rotate:3", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertEqual(s.state.newerKe, 3)
+        // Time disconnected does not count; connected again, the computers are asked again.
+        s.disconnected()
+        clock += 3_600_000
+        XCTAssertEqual(s.start().map { str($0["type"]) }, ["mobile.widgets.sync", "mobile.widgetKey.request"])
+        clock += 29_000
+        XCTAssertTrue(s.tick().isEmpty)
+        XCTAssertEqual(held(s), ["build-status"])
+        // No grant it can take within 60 seconds: it needs another computer.
+        clock += 1_000
+        _ = s.tick()
         XCTAssertTrue(s.store.needsAnotherComputer())
         XCTAssertEqual(held(s), [])
     }
 
-    func testANewAccountKeyFromAPinnedComputerIsRefusedButIsNotLeftOut() throws {
+    func testAPinnedComputersAnswerEndsTheWaitForAComputerThePhoneNeverPairedWith() throws {
         let s = try leftOut()
+        // A computer this phone never paired with committed the removal rotation.
+        var committer = computer.rotated()
+        committer.deviceId = "dev-9"
+        committer.seed = randomBytes(32)
+        committer.accountSeed = randomBytes(32)
+        let asks = s.handle(committer.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(asks.count, 1)
+        // The pinned computer answers with the new account key and K.
+        var r = computer.rotated()
+        r.accountSeed = committer.accountSeed
+        r.k = committer.k
+        XCTAssertFalse(s.handle(r.grant(asks[0], phoneId: "phone-1")).isEmpty)
+        XCTAssertEqual(s.ke, 2)
+        XCTAssertEqual(savedKey?.accountSignPub, committer.accountSignPub)
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        XCTAssertTrue(s.tick().isEmpty)
+    }
+
+    func testAReqIdIsSpentOnceAndBoundToTheComputerAsked() throws {
+        var second = computer
+        second.deviceId = "dev-2"
+        second.seed = randomBytes(32)
+        let s = sync(key: heldKey, desktops: [computer.desktop, second.desktop])
+        // A computer this phone never paired with committed: both pinned computers are asked.
+        var committer = computer.rotated()
+        committer.deviceId = "dev-9"
+        committer.seed = randomBytes(32)
+        committer.accountSeed = randomBytes(32)
+        let asks = s.handle(committer.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(asks.compactMap { str($0["deviceId"]) }.sorted(), ["dev-1", "dev-2"])
+        let toFirst = try XCTUnwrap(asks.first { str($0["deviceId"]) == "dev-1" })
+        let toSecond = try XCTUnwrap(asks.first { str($0["deviceId"]) == "dev-2" })
+        var r2 = second.rotated()
+        r2.accountSeed = committer.accountSeed
+        // dev-2 answering the request sent to dev-1 is not taken.
+        XCTAssertTrue(s.handle(r2.grant(reqId: str(toFirst["reqId"])!, xpub: xpub, phoneId: "phone-1")).isEmpty)
+        XCTAssertEqual(s.ke, 1)
+        // Its answer to its own request is.
+        XCTAssertFalse(s.handle(r2.grant(toSecond, phoneId: "phone-1")).isEmpty)
+        XCTAssertEqual(s.ke, 2)
+        // That reqId is spent: a later grant carrying it is ignored.
+        let r3 = r2.rotated()
+        XCTAssertTrue(s.handle(r3.grant(toSecond, phoneId: "phone-1")).isEmpty)
+        XCTAssertEqual(s.ke, 2)
+    }
+
+    func testAGrantMoreThan64EpochsAheadIsNotTaken() throws {
+        let s = sync(key: heldKey)
+        var far = computer
+        far.ke = 66
+        let out = s.handle(far.grant(reqId: "rotate:66", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(out.map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        XCTAssertEqual(s.ke, 1)
+        // The answer to the phone's own request, from the computer asked, is taken however far ahead.
+        XCTAssertFalse(s.handle(far.grant(out[0], phoneId: "phone-1")).isEmpty)
+        XCTAssertEqual(s.ke, 66)
+        // Within 64, an unsolicited rotation grant is taken as before.
+        var near = far
+        near.ke = 130
+        XCTAssertFalse(s.handle(near.grant(reqId: "rotate:130", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertEqual(s.ke, 130)
+    }
+
+    func testANewAccountKeyIsTakenFromAPinnedComputerThatWasNotRemoved() throws {
+        // Two computers were pinned; dev-2 was removed, so the relay revoked its pairing here.
+        var removed = computer
+        removed.deviceId = "dev-2"
+        removed.seed = randomBytes(32)
+        let s = sync(key: heldKey, desktops: [computer.desktop])
         var r = computer.rotated()
         r.accountSeed = randomBytes(32)
-        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
-        XCTAssertFalse(s.store.needsAnotherComputer())
-        XCTAssertFalse(keyCleared)
+        // Signed by the pinned computer, but naming another one: refused, and nothing changes.
+        var renamed = r
+        renamed.deviceId = "dev-3"
+        XCTAssertTrue(s.handle(renamed.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
         XCTAssertEqual(s.ke, 1)
-        XCTAssertEqual(held(s), ["build-status"])
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        // grantBy must be the new account key's: one under the old key is refused, nothing changes.
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, certifyWith: computer.accountSeed)).isEmpty)
+        XCTAssertEqual(s.ke, 1)
+        XCTAssertNil(savedKey)
+        // The remaining pinned computer's grant hands over accountSignPub'.
+        XCTAssertFalse(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertEqual(s.ke, 2)
+        XCTAssertEqual(savedKey, HeldWidgetKey(k: r.k, ke: 2, accountSignPub: r.accountSignPub, certified: ["dev-1": r.signingKey]))
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        // From then on the new key is what checks notices and certs.
+        XCTAssertNil(verifiedNoticeKe(r.rotated().notice(signWith: computer.accountSeed), accountSignPub: r.accountSignPub))
+        XCTAssertEqual(verifiedNoticeKe(r.rotated().notice(), accountSignPub: r.accountSignPub), 3)
+
+        // A phone that heard from the removed computer first: no pinned computer signed, so it was left out.
+        var stale = removed.rotated()
+        stale.accountSeed = r.accountSeed
+        let fromRemoved = sync(key: heldKey, desktops: [computer.desktop])
+        let asks = fromRemoved.handle(stale.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(asks.map { str($0["deviceId"]) }, ["dev-1"])
+        _ = fromRemoved.handle(["type": "error", "code": "not_found", "reqId": str(asks[0]["reqId"])!])
+        XCTAssertEqual(fromRemoved.status, .needsAnotherComputer)
     }
 
     func testPairingAnotherComputerAndCatchingUpEndsNeedingAnotherComputer() throws {
@@ -566,12 +713,22 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, certifyXpub: .some(nil))).isEmpty)
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true,
                                        certifyXpub: toBase64Url(randomBytes(31)))).isEmpty)
+        // Without `removed`, or with a duplicate in it.
+        var noRemoved = r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)
+        noRemoved["removed"] = nil
+        XCTAssertTrue(s.handle(noRemoved).isEmpty)
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, removed: ["desk-0007", "desk-0007"])).isEmpty)
+        // An entry that is not a deviceId (a comma would merge two in the signed text).
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, removed: ["desk-0007,desk-0008"])).isEmpty)
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, removed: ["short"])).isEmpty)
+
         // reqId for another epoch.
         XCTAssertTrue(s.handle(r.grant(reqId: "rotate:3", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
-        // A relay that swapped in an account key of its own, and certified with it.
+        // A new account key whose grantBy the new key did not sign.
         var forged = r
         forged.accountSeed = randomBytes(32)
-        XCTAssertTrue(s.handle(forged.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", accountSignPub: forged.accountSignPub, certify: true)).isEmpty)
+        XCTAssertTrue(s.handle(forged.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", accountSignPub: forged.accountSignPub, certify: true,
+                                            certifyWith: computer.accountSeed)).isEmpty)
         XCTAssertNil(savedKey)
         XCTAssertEqual(s.ke, 1)
 
@@ -584,6 +741,166 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertTrue(s.handle(computer.grant(reqId: "rotate:1", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
         XCTAssertNil(savedKey)
         XCTAssertEqual(s.ke, 2)
+        // Under the account key it holds, `removed` is signed but not applied.
+        let r3 = r.rotated()
+        XCTAssertFalse(s.handle(r3.grant(reqId: "rotate:3", xpub: xpub, phoneId: "phone-1", certify: true, removed: ["desk-0007"])).isEmpty)
+        XCTAssertEqual(s.ke, 3)
+        XCTAssertNil(s.state.removedComputers)
+    }
+
+    func testANewAccountKeyComesOnlyFromAComputerKnownToBeOnTheAccount() throws {
+        // dev-2 is paired under another credential whose account the relay has not confirmed.
+        var unconfirmed = computer.rotated()
+        unconfirmed.deviceId = "dev-2"
+        unconfirmed.seed = randomBytes(32)
+        unconfirmed.accountSeed = randomBytes(32)
+        let paired = [computer.desktop, unconfirmed.desktop]
+        let s = AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: "phone-1", desktops: { paired },
+                                accountKeyDesktops: { [paired[0]] }, sign: { _ in "" }, exchangeKey: exchange,
+                                loadKey: { [heldKey] in heldKey }, saveKey: { [weak self] in self?.savedKey = $0 },
+                                clearKey: { [weak self] in self?.keyCleared = true })
+        XCTAssertTrue(s.handle(unconfirmed.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertEqual(s.ke, 1)
+        XCTAssertNil(savedKey)
+        // Its signature is a pinned one, so the phone is not left out either.
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        XCTAssertFalse(keyCleared)
+    }
+
+    func testWithNoKeyAComputerNotKnownToBeOnTheAccountIsNotAskedOrTaken() throws {
+        var unconfirmed = computer
+        unconfirmed.deviceId = "dev-2"
+        unconfirmed.seed = randomBytes(32)
+        unconfirmed.accountSeed = randomBytes(32)
+        // The unconfirmed computer is listed first, as after the wait ran out.
+        let paired = [unconfirmed.desktop, computer.desktop]
+        let s = AgentWidgetSync(store: AgentWidgetStore(directory: dir), phoneId: "phone-1", desktops: { paired },
+                                accountKeyDesktops: { [paired[1]] }, sign: { _ in "" }, exchangeKey: exchange,
+                                loadKey: { nil }, saveKey: { [weak self] in self?.savedKey = $0 },
+                                clearKey: { [weak self] in self?.keyCleared = true })
+        let asks = s.start()
+        XCTAssertEqual(asks.map { str($0["deviceId"]) }, ["dev-1"])
+        // dev-2 answering that request with any account key is not taken.
+        XCTAssertTrue(s.handle(unconfirmed.grant(asks[0], phoneId: "phone-1")).isEmpty)
+        XCTAssertNil(savedKey)
+        // dev-1's answer is.
+        XCTAssertFalse(s.handle(computer.grant(asks[0], phoneId: "phone-1")).isEmpty)
+        XCTAssertEqual(s.ke, 1)
+    }
+
+    func testWhileWaitingABadRequestCountsAsAnAnswer() throws {
+        let s = sync(key: heldKey)
+        var committer = computer.rotated()
+        committer.deviceId = "dev-9"
+        committer.seed = randomBytes(32)
+        committer.accountSeed = randomBytes(32)
+        let asks = s.handle(committer.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertTrue(s.handle(["type": "error", "code": "rate_limited", "reqId": str(asks[0]["reqId"])!]).isEmpty)
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        _ = s.handle(["type": "error", "code": "bad_request", "reqId": str(asks[0]["reqId"])!])
+        XCTAssertTrue(s.store.needsAnotherComputer())
+    }
+
+    func testWhileWaitingOnlyNoneOrABadRequestCountsAsAnAnswerAndCatchUpGoesOn() throws {
+        var clock: Int64 = 1_797_000_000_000
+        let s = sync(key: heldKey, now: { clock })
+        var committer = computer.rotated()
+        committer.deviceId = "dev-9"
+        committer.seed = randomBytes(32)
+        committer.accountSeed = randomBytes(32)
+        let asks = s.handle(committer.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertEqual(asks.count, 1)
+        XCTAssertEqual(s.leftOutRemaining, 60_000)
+        // Offline is not an answer: it keeps waiting.
+        XCTAssertTrue(s.handle(["type": "error", "code": "desktop_offline", "reqId": str(asks[0]["reqId"])!]).isEmpty)
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        // Connected again, it asks again and catches up as usual (it still holds K).
+        clock += 10_000
+        s.disconnected()
+        XCTAssertEqual(s.start().map { str($0["type"]) }, ["mobile.widgets.sync", "mobile.widgetKey.request"])
+        XCTAssertEqual(s.leftOutRemaining, 50_000)
+        clock += 50_000
+        XCTAssertEqual(s.leftOutRemaining, 0)
+        XCTAssertEqual(s.tick().map { str($0["type"]) }, ["mobile.widgetKey.request"])
+        XCTAssertTrue(s.store.needsAnotherComputer())
+        XCTAssertNil(s.leftOutRemaining)
+    }
+
+    func testAGrantsRemovedListDropsThoseComputersKeys() throws {
+        var gone = computer
+        gone.deviceId = "desk-0002"
+        gone.seed = randomBytes(32)
+        let s = sync(key: heldKey, desktops: [computer.desktop, gone.desktop])
+        let body = try fixture("build-status")
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [gone.envelope(id: "build-status", kind: "def", rev: 1, body: body)]])
+        XCTAssertEqual(held(s), ["build-status"])
+        var r = computer.rotated()
+        r.accountSeed = randomBytes(32)
+        // The committer cannot name itself.
+        XCTAssertTrue(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, removed: ["dev-1"])).isEmpty)
+        XCTAssertEqual(s.ke, 1)
+        XCTAssertFalse(s.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true, removed: ["desk-0002", "Zz-unknown-01"])).isEmpty)
+        XCTAssertEqual(s.ke, 2)
+        // Ids it does not know are kept too, in byte order.
+        XCTAssertEqual(s.state.removedComputers, ["Zz-unknown-01", "desk-0002"])
+        // What it signs no longer opens, even listed on the keyring, and its grants are refused.
+        var gone2 = gone
+        gone2.ke = 2
+        gone2.k = r.k
+        gone2.accountSeed = r.accountSeed
+        // (The widget it signed before stays as it was: its newer revision is not applied.)
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [gone2.envelope(id: "build-status", kind: "def", rev: 2, body: body)]])
+        XCTAssertEqual(s.store.meta("build-status")?.updatedAt, 1)
+        var later = gone2.rotated()
+        later.accountSeed = randomBytes(32)
+        XCTAssertTrue(s.handle(later.grant(reqId: "rotate:3", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        XCTAssertEqual(s.ke, 2)
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        // Joined again with the new recovery code: a cert for this epoch under the held account key
+        // names it, so it leaves `removed` and what it signs opens again.
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "computers": [computer.cert(), gone2.cert()],
+                      "envelopes": [gone2.envelope(id: "build-status", kind: "def", rev: 3, body: body)]])
+        XCTAssertEqual(s.state.removedComputers, ["Zz-unknown-01"])
+        XCTAssertEqual(s.store.meta("build-status")?.updatedAt, 3)
+        // Paired again with a computer (the user scanned its code): it leaves `removed` too.
+        s.paired(["Zz-unknown-01"])
+        XCTAssertEqual(s.state.removedComputers, [])
+    }
+
+    func testThePhonesRemovedIsASetOfAtMost64() throws {
+        let s = sync(key: heldKey)
+        func takeover(_ c: inout FakeComputer, removed: [String]) -> [JSONObject] {
+            c = c.rotated()
+            c.accountSeed = randomBytes(32)
+            return s.handle(c.grant(reqId: "rotate:\(c.ke)", xpub: xpub, phoneId: "phone-1", certify: true, removed: removed))
+        }
+        var c = computer
+        XCTAssertFalse(takeover(&c, removed: ["desk-0003", "desk-0002"]).isEmpty)
+        XCTAssertEqual(s.state.removedComputers, ["desk-0002", "desk-0003"])
+        // An id already in it stays where it is and takes no second entry.
+        XCTAssertFalse(takeover(&c, removed: ["desk-0001", "desk-0003"]).isEmpty)
+        XCTAssertEqual(s.state.removedComputers, ["desk-0002", "desk-0003", "desk-0001"])
+        // 64 distinct ids at most, the oldest dropped first.
+        let many = (100..<163).map { String(format: "desk-%04d", $0) }
+        XCTAssertFalse(takeover(&c, removed: many + ["desk-0001"]).isEmpty)
+        XCTAssertEqual(s.state.removedComputers?.count, 64)
+        XCTAssertEqual(s.state.removedComputers?.first, "desk-0001")
+        XCTAssertEqual(s.state.removedComputers?.last, "desk-0162")
+    }
+
+    func testARemovedListTheComputerDidNotSignIsNotTaken() throws {
+        var gone = computer
+        gone.deviceId = "desk-0002"
+        gone.seed = randomBytes(32)
+        let s = sync(key: heldKey, desktops: [computer.desktop, gone.desktop])
+        var r = computer.rotated()
+        r.accountSeed = randomBytes(32)
+        var g = r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)
+        g["removed"] = ["desk-0002"]
+        // No pinned computer's signature checks out: the pinned computers are asked, nothing is taken.
+        XCTAssertEqual(s.handle(g).map { str($0["type"]) }, ["mobile.widgetKey.request", "mobile.widgetKey.request"])
+        XCTAssertNil(s.state.removedComputers)
+        XCTAssertNil(savedKey)
     }
 
     func testAComputerThePhoneNeverPairedWithIsTrustedOnlyAsCertifiedForThatEpoch() throws {
@@ -602,6 +919,53 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertEqual(s.store.meta("build-status")?.by, "dev-2")
         // Opened under a signer the phone trusts, it no longer asks to be paired.
         XCTAssertTrue(s.store.unknownComputerWidgets().isEmpty)
+    }
+
+    func testTheKeyringsComputersCountForTheHeldEpochOnly() throws {
+        var other = computer
+        other.deviceId = "dev-2"
+        other.seed = randomBytes(32)
+        let body = try fixture("build-status")
+        let s = sync(key: heldKey)
+        // Certs that do not check out: another key, the v1 text, another epoch, no xpub.
+        var noXpub = other.cert()
+        noXpub["xpub"] = nil
+        _ = s.handle(["type": "mobile.widgets", "cursor": 1,
+                      "computers": [other.cert(signWith: randomBytes(32)), other.cert(v1: true), other.cert(ke: 2), noXpub],
+                      "envelopes": [other.envelope(id: "build-status", kind: "def", rev: 1, body: body)]])
+        XCTAssertEqual(held(s), [])
+        XCTAssertEqual(s.unknownComputers, ["dev-2"])
+        // On the list, its widgets open, and the one waiting for it no longer asks to be paired.
+        _ = s.handle(["type": "mobile.widgets", "cursor": 2, "computers": [computer.cert(), other.cert()],
+                      "envelopes": [other.envelope(id: "build-status", kind: "def", rev: 2, body: body)]])
+        XCTAssertEqual(held(s), ["build-status"])
+        XCTAssertTrue(s.store.unknownComputerWidgets().isEmpty)
+        // A new launch takes the list again from the first page.
+        let again = sync(key: heldKey)
+        _ = again.handle(["type": "mobile.widgets", "cursor": 3, "computers": [computer.cert(), other.cert()], "envelopes": [other.envelope(id: "waiting-panes", kind: "def", rev: 3, body: try fixture("task-list"))]])
+        XCTAssertEqual(held(again), ["build-status", "waiting-panes"])
+        // Left off the next list (removed, or signed out): what it signs no longer opens.
+        _ = again.handle(["type": "mobile.widgets", "cursor": 4, "computers": [computer.cert()],
+                          "envelopes": [other.envelope(id: "ci-status", kind: "def", rev: 4, body: try fixture("kv-ref"))]])
+        XCTAssertEqual(held(again), ["build-status", "waiting-panes"])
+        XCTAssertEqual(again.unknownComputers, ["dev-2"])
+        // A first page without a list: no computer is on it any more.
+        _ = again.handle(["type": "mobile.widgets", "cursor": 5, "envelopes": [other.envelope(id: "ci-status", kind: "def", rev: 6, body: try fixture("kv-ref"))]])
+        XCTAssertEqual(held(again), ["build-status", "waiting-panes"])
+        // The list holds across the pages of one answer.
+        _ = again.handle(["type": "mobile.widgets", "cursor": 6, "more": true, "computers": [other.cert()]])
+        _ = again.handle(["type": "mobile.widgets", "cursor": 7, "envelopes": [other.envelope(id: "ci-status", kind: "def", rev: 7, body: try fixture("kv-ref"))]])
+        XCTAssertEqual(held(again), ["build-status", "ci-status", "waiting-panes"])
+        // A list for the held epoch says nothing about the next one.
+        let r = computer.rotated()
+        _ = again.handle(["type": "mobile.widgets", "cursor": 5, "computers": [computer.cert(), other.cert()]])
+        XCTAssertFalse(again.handle(r.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true)).isEmpty)
+        var other2 = other
+        other2.ke = 2
+        other2.k = r.k
+        _ = again.handle(["type": "mobile.widgets", "cursor": 1, "envelopes": [other2.envelope(id: "weekly-tokens", kind: "def", rev: 5, body: try fixture("weekly-chart"))]])
+        XCTAssertFalse(held(again).contains("weekly-tokens"))
+        XCTAssertEqual(again.unknownComputers, ["dev-2"])
     }
 
     func testAWidgetFromAComputerNotPairedIsKeptByIdAcrossLaunches() throws {
@@ -683,10 +1047,11 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertEqual(fetch.map { str($0["type"]) }, ["mobile.widgetKey.fetch"])
         let ask = s.handle(["type": "error", "code": "not_found", "reqId": str(fetch[0]["reqId"])!])
         XCTAssertEqual(ask.map { str($0["type"]) }, ["mobile.widgetKey.request"])
-        // Even the pinned computer cannot change the account signing key this phone holds.
-        XCTAssertTrue(s.handle(r.grant(ask[0], phoneId: "phone-1", accountSignPub: toBase64Url(Ed25519.publicKey(seed: randomBytes(32))))).isEmpty)
-        XCTAssertFalse(s.handle(r.grant(ask[0], phoneId: "phone-1")).isEmpty)
+        // The pinned computer it asked may hand over a new account signing key (a removal replaced R).
+        let newAccount = toBase64Url(Ed25519.publicKey(seed: randomBytes(32)))
+        XCTAssertFalse(s.handle(r.grant(ask[0], phoneId: "phone-1", accountSignPub: newAccount)).isEmpty)
         XCTAssertEqual(s.ke, 2)
+        XCTAssertEqual(savedKey?.accountSignPub, newAccount)
 
         // A phone with no key yet takes it from the computer it pinned, never from a rotation grant.
         let fresh = sync()

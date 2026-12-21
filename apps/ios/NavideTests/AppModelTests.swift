@@ -672,16 +672,11 @@ final class AppModelTests: XCTestCase {
     func testAComputerThatRemovesThePhoneTakesOnlyItsPairing() throws {
         let (model, main, made) = multi([pairing("1"), pairing("2"), pairing("3")])
         let links = made()
-        // Named by the relay on any connection: that computer's pairing.
+        // Always the connection's own credential (4401): a computer the relay names is ignored.
         links[0].listener?(.revoked(deviceId: "d3"))
-        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1", "phone-2"])
-        XCTAssertTrue(links[1].disconnected)
-        XCTAssertEqual(model.revokedComputers, ["Desk 3"])
-        // A connection's own credential refused (4401): that one.
-        links[0].listener?(.revoked(deviceId: nil))
-        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1"])
-        XCTAssertEqual(store.loadPairings(), .found([pairing("1")]))
-        XCTAssertEqual(model.revokedComputers, ["Desk 3", "Desk 2"])
+        XCTAssertEqual(model.pairings.map(\.phoneId), ["phone-1", "phone-3"])
+        XCTAssertEqual(store.loadPairings(), .found([pairing("1"), pairing("3")]))
+        XCTAssertEqual(model.revokedComputers, ["Desk 2"])
         XCTAssertEqual(model.phase, .paired)
         XCTAssertFalse(model.revoked)
         XCTAssertFalse(main.disconnected)
