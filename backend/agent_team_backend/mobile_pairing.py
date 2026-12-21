@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -37,9 +38,9 @@ from urllib.parse import urlencode
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from agent_team_backend import device_signing
+from agent_team_backend import device_signing, mobile_e2e
 from agent_team_backend.applog import app_data_dir
-from agent_team_backend.osplat import secret_files
+from agent_team_backend.osplat import is_content_error, secret_files
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,9 @@ REQUEST_TTL_S = 300.0
 
 _SAS_DOMAIN = b"navide/mobile-pair/v1"
 _PROOF_DOMAIN = b"navide/mobile-proof/v1"
+_PROOF_V2_DOMAIN = b"navide/mobile-proof/v2"
+_SAS_V2_DOMAIN = b"navide/mobile-pair/v2"
+_APPROVAL_V3_DOMAIN = "navide/mobile-approval/v3"
 _APPROVAL_DOMAIN = "navide/mobile-approval/v1"
 _APPROVAL_V2_DOMAIN = "navide/mobile-approval/v2"
 _DISPATCH_DOMAIN = "navide/mobile-dispatch/v1"
@@ -137,6 +141,12 @@ _offer: Offer | None = None
 _requests: dict[str, PairRequest] = {}
 #: Replay keys of accepted phone frames -> when they were accepted (ms).
 _seen: OrderedDict[str, int] = OrderedDict()
+#: The end-to-end path's replay list (plan 0-2-59_56ea32, 2.6): an entry is
+#: kept 10 minutes (the +-5 minute window plus clock error) and never pushed
+#: out sooner; 30 a minute x 10 minutes x 10 phones fits in the cap.
+E2E_SEEN_KEEP_MS = 10 * 60 * 1000
+E2E_SEEN_MAX = 4096
+_seen_e2e: OrderedDict[str, int] = OrderedDict()
 
 
 # ---- encoding and crypto -------------------------------------------------------
@@ -188,6 +198,46 @@ def pairing_code(
         + phone_nonce.encode("utf-8")
     ).digest()
     return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+
+
+def code_proof_v2(code: str, phone_key: str, phone_nonce: str, enc_key: str) -> str:
+    """The proof for a redeem carrying e2e fields (plan 0-2-59_56ea32, 1.3):
+    v1's, plus the phone's E2E key (raw 32 bytes) and the literal "e2e=1", so
+    a relay that strips the fields or swaps the key fails it."""
+    digest = hmac.new(
+        code.encode("utf-8"),
+        _PROOF_V2_DOMAIN + from_b64url(phone_key) + phone_nonce.encode("utf-8") + from_b64url(enc_key) + b"e2e=1",
+        hashlib.sha256,
+    ).digest()
+    return b64url(digest)
+
+
+def pairing_code_v2(
+    desktop_key: bytes, phone_key: bytes, enc_key: bytes, desktop_nonce: str, phone_nonce: str
+) -> str:
+    """The six digits when both sides do E2E: v1's, with the phone's E2E key
+    (raw 32 bytes) after the phone's key, so swapping it changes the digits."""
+    digest = hashlib.sha256(
+        _SAS_V2_DOMAIN
+        + desktop_key
+        + phone_key
+        + enc_key
+        + desktop_nonce.encode("utf-8")
+        + phone_nonce.encode("utf-8")
+    ).digest()
+    return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+
+
+def approval_message_v3(
+    device_id: str, phone_key: str, phone_nonce: str, phone_id: str, expires_at: int,
+    enc_key: str, enc_key_at: int, desktop_enc_key: str, desktop_enc_key_at: int,
+) -> bytes:
+    """The v3 approval (1.3): the keys as base64url text, the times in decimal,
+    one per line in the spec's order."""
+    return "\n".join([
+        _APPROVAL_V3_DOMAIN, device_id, phone_key, phone_nonce, phone_id, str(expires_at),
+        enc_key, str(enc_key_at), desktop_enc_key, str(desktop_enc_key_at),
+    ]).encode("utf-8")
 
 
 def approval_message(device_id: str, phone_key: str, phone_nonce: str) -> bytes:
@@ -404,7 +454,21 @@ def trusted_path() -> Path:
     return app_data_dir() / TRUSTED_FILENAME
 
 
-def load_trusted() -> list[dict[str, Any]]:
+class TrustStoreUnreadable(Exception):
+    """The trusted-phone list is there but could not be read. ``corrupt`` when
+    its content is broken; otherwise the read failed (EMFILE, EACCES, DPAPI)
+    and the next read may well succeed."""
+
+    def __init__(self, path: str, corrupt: bool) -> None:
+        super().__init__(path)
+        self.corrupt = corrupt
+
+
+def load_trusted(strict: bool = False) -> list[dict[str, Any]]:
+    """The trusted phones. A list that is there but unreadable reads as none,
+    or with ``strict`` raises TrustStoreUnreadable: the phones' end-to-end
+    paths never take it as "no phone, no pin" (plan 0-2-59_56ea32, note g).
+    Never cached: the next call reads the file again."""
     path = trusted_path()
     try:
         raw = json.loads(secret_files.read_private(path).decode("utf-8"))
@@ -412,8 +476,12 @@ def load_trusted() -> list[dict[str, Any]]:
         return []
     except (OSError, ValueError) as exc:
         log.warning("trusted phone list %s is unreadable (%s)", path, exc)
+        if strict:
+            raise TrustStoreUnreadable(str(path), corrupt=is_content_error(exc)) from exc
         return []
     phones = raw.get("phones") if isinstance(raw, dict) else None
+    if strict and not isinstance(phones, list):
+        raise TrustStoreUnreadable(str(path), corrupt=True)
     return [p for p in phones if isinstance(p, dict) and p.get("phoneId")] if isinstance(phones, list) else []
 
 
@@ -422,13 +490,59 @@ def _save_trusted(phones: list[dict[str, Any]]) -> None:
     secret_files.write_private(trusted_path(), payload.encode("utf-8"))
 
 
+def trusted_lock() -> threading.Lock:
+    """The lock add_trusted and remove_trusted hold, for a read-modify-write
+    of one phone's entry elsewhere (mobile_e2e_state)."""
+    return _lock
+
+
+def save_trusted(phones: list[dict[str, Any]]) -> None:
+    """Write the trusted list; the caller holds trusted_lock()."""
+    _save_trusted(phones)
+
+
 def new_pairing_id() -> str:
     return b64url(secrets.token_bytes(16))
 
 
+def _load_trusted_for_write() -> list[dict[str, Any]]:
+    """The list as load_trusted reads it, for a write that replaces it. A file
+    whose content is broken is first kept aside as <name>.unreadable-<ms>,
+    never overwritten, and the write goes on as before. A read that merely
+    failed raises: nothing is replaced, and the next try reads it again."""
+    try:
+        return load_trusted(strict=True)
+    except TrustStoreUnreadable as exc:
+        if not exc.corrupt:
+            raise
+        path = trusted_path()
+        aside = path.with_name(f"{path.name}.unreadable-{int(time.time() * 1000)}")
+        try:
+            os.replace(path, aside)
+        except OSError as exc:
+            log.warning("could not keep the unreadable trusted phone list aside (%s)", type(exc).__name__)
+            raise
+        log.warning("kept the unreadable trusted phone list aside as %s", aside.name)
+        secret_files.write_private(rebuilt_path(), b"{}")
+        return []
+
+
+def rebuilt_path() -> Path:
+    """Present while the user has not yet been told the list was rebuilt."""
+    return trusted_path().with_name(f"{trusted_path().name}.rebuilt")
+
+
+def trust_rebuilt() -> bool:
+    return rebuilt_path().exists()
+
+
+def dismiss_trust_rebuilt() -> None:
+    rebuilt_path().unlink(missing_ok=True)
+
+
 def add_trusted(phone_id: str, device_name: str, public_key: str, pairing_id: str = "") -> dict[str, Any]:
     with _lock:
-        phones = [p for p in load_trusted() if p.get("phoneId") != phone_id]
+        phones = [p for p in _load_trusted_for_write() if p.get("phoneId") != phone_id]
         entry = {
             "phoneId": phone_id,
             "deviceName": device_name,
@@ -443,7 +557,7 @@ def add_trusted(phone_id: str, device_name: str, public_key: str, pairing_id: st
 
 def remove_trusted(phone_id: str) -> bool:
     with _lock:
-        phones = load_trusted()
+        phones = _load_trusted_for_write()
         kept = [p for p in phones if p.get("phoneId") != phone_id]
         senders = load_senders()
         remaining = {s: e for s, e in senders.items() if e["phoneId"] != phone_id}
@@ -790,10 +904,10 @@ def _strict_signature(sig: Any) -> bytes | None:
     return raw
 
 
-def trusted_phone(phone_id: str) -> dict[str, Any] | None:
+def trusted_phone(phone_id: str, strict: bool = False) -> dict[str, Any] | None:
     if not phone_id:
         return None
-    return next((p for p in load_trusted() if p.get("phoneId") == phone_id), None)
+    return next((p for p in load_trusted(strict) if p.get("phoneId") == phone_id), None)
 
 
 def check_signed(
@@ -827,6 +941,30 @@ def check_signed(
         _seen[replay_key] = now_ms
         while len(_seen) > _SEEN_MAX:
             _seen.popitem(last=False)
+    return ""
+
+
+def check_fresh(sent_at: Any, replay_key: str) -> str:
+    """The clock and replay steps for a frame whose signature mobile_e2e
+    already checked: "bad_signature" (stamped more than 10 minutes ahead),
+    "stale", "replay" or "". An entry is kept from max(now, sent_at)."""
+    now_ms = int(time.time() * 1000)
+    if not _is_int(sent_at):
+        return "stale"
+    if mobile_e2e.too_far_ahead(sent_at, now_ms):
+        return "bad_signature"
+    if abs(now_ms - sent_at) > MAX_SKEW_MS:
+        return "stale"
+    with _lock:
+        for key in [k for k, at in _seen_e2e.items() if now_ms - at > E2E_SEEN_KEEP_MS]:
+            del _seen_e2e[key]
+        if replay_key in _seen_e2e:
+            return "replay"
+        if len(_seen_e2e) >= E2E_SEEN_MAX:
+            # Everything left is inside the window (older ones went above):
+            # never pushed out early, so the new one is refused instead.
+            return "replay"
+        _seen_e2e[replay_key] = max(now_ms, sent_at)
     return ""
 
 
@@ -872,3 +1010,4 @@ def _reset_for_test() -> None:
         _offer = None
         _requests.clear()
         _seen.clear()
+        _seen_e2e.clear()
