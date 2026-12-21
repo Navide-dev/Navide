@@ -61,6 +61,7 @@ import dev.navide.mobile.notifications.diffRosters
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.parseOffer
 import dev.navide.mobile.push.PushHub
+import dev.navide.mobile.push.pushRosterStore
 import dev.navide.mobile.push.pushKinds
 import dev.navide.mobile.push.pushLocale
 import dev.navide.mobile.push.pushTransport
@@ -138,6 +139,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** History writes and the unpair wipe run in order, one at a time. */
     private val historyIo = Dispatchers.IO.limitedParallelism(1)
+
+    /** The panes a push is named by while the app is not running; written on [historyIo]. */
+    private val pushRoster = pushRosterStore(app)
     private var keepHistory = false
 
     /** Status requests for messages restored as sending, until the first session is ready. */
@@ -492,6 +496,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 // A computer whose connection is down is shown offline, never compared.
                 previous = event.desktops.filterNot { it.deviceId in event.offline }
                 roster = event.desktops
+                val paired = pairings
+                viewModelScope.launch(historyIo) { pushRoster.synced(paired, event.desktops) }
                 if (fresh.isNotEmpty()) {
                     events = (fresh.reversed() + events).take(MAX_EVENTS)
                     alertFor(fresh, localPrefs)?.let {
@@ -679,7 +685,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
         replies = replies.filterNot { it.deviceId in ids }
         viewModelScope.launch {
-            withContext(historyIo) { persist() }
+            withContext(historyIo) {
+                persist()
+                pushRoster.keepOnly(left)
+            }
             saveHistory()
         }
         transport.connect(left, locale)
@@ -759,7 +768,10 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         keepHistory = false
         viewModelScope.launch {
             stopWidgetSync()
-            withContext(historyIo) { wipe() }
+            withContext(historyIo) {
+                wipe()
+                pushRoster.clear()
+            }
             previous = null
             statusPending = emptyList()
             statusAsked.clear()
