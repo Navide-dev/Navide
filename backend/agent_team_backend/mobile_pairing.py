@@ -455,7 +455,13 @@ def trusted_path() -> Path:
 
 
 class TrustStoreUnreadable(Exception):
-    """The trusted-phone list is there but could not be read."""
+    """The trusted-phone list is there but could not be read. ``corrupt`` when
+    its content is broken; otherwise the read failed (EMFILE, EACCES, DPAPI)
+    and the next read may well succeed."""
+
+    def __init__(self, path: str, corrupt: bool) -> None:
+        super().__init__(path)
+        self.corrupt = corrupt
 
 
 def load_trusted(strict: bool = False) -> list[dict[str, Any]]:
@@ -471,9 +477,11 @@ def load_trusted(strict: bool = False) -> list[dict[str, Any]]:
     except (OSError, ValueError) as exc:
         log.warning("trusted phone list %s is unreadable (%s)", path, exc)
         if strict:
-            raise TrustStoreUnreadable(str(path)) from exc
+            raise TrustStoreUnreadable(str(path), corrupt=isinstance(exc, ValueError)) from exc
         return []
     phones = raw.get("phones") if isinstance(raw, dict) else None
+    if strict and not isinstance(phones, list):
+        raise TrustStoreUnreadable(str(path), corrupt=True)
     return [p for p in phones if isinstance(p, dict) and p.get("phoneId")] if isinstance(phones, list) else []
 
 
@@ -498,12 +506,15 @@ def new_pairing_id() -> str:
 
 
 def _load_trusted_for_write() -> list[dict[str, Any]]:
-    """The list as load_trusted reads it, for a write that replaces it. An
-    unreadable file is first kept aside as <name>.unreadable-<ms>, never
-    overwritten, and the write goes on as before."""
+    """The list as load_trusted reads it, for a write that replaces it. A file
+    whose content is broken is first kept aside as <name>.unreadable-<ms>,
+    never overwritten, and the write goes on as before. A read that merely
+    failed raises: nothing is replaced, and the next try reads it again."""
     try:
         return load_trusted(strict=True)
-    except TrustStoreUnreadable:
+    except TrustStoreUnreadable as exc:
+        if not exc.corrupt:
+            raise
         path = trusted_path()
         aside = path.with_name(f"{path.name}.unreadable-{int(time.time() * 1000)}")
         try:

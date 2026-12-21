@@ -527,3 +527,91 @@ async def test_a_rebuilt_key_is_published_again_and_nothing_goes_plain(link, pho
     assert again["encKey"] != first["encKey"] and again["encKeyAt"] > first["encKeyAt"]
     assert set(published) == {"promptId", "workspace", "paneName", "kind", "at", "e2e"}
     assert phone.open("prompt", published, published["e2e"][PHONE]).reason == "ok"
+
+
+# ---- review of 030b50459 --------------------------------------------------------
+
+
+async def _sync_withheld(link) -> None:
+    _awaiting()
+    link._mobile_seams.info["p1"] = QUESTION
+    await link._sync_mobile_prompts()
+    assert _published(link) == []
+
+
+def _break_stored_key(phone_id: str = PHONE) -> None:
+    with mobile_pairing.trusted_lock():
+        phones = mobile_pairing.load_trusted()
+        next(p for p in phones if p["phoneId"] == phone_id)["encKey"] = "not-a-key"
+        mobile_pairing.save_trusted(phones)
+
+
+async def test_a_pinned_phone_with_an_unusable_stored_key_never_gets_plaintext(link, phone) -> None:
+    await _register(link, phone)
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_sealed_dispatch(phone))
+    _break_stored_key()
+    await _sync_withheld(link)
+    reply = await link.publish_mobile_reply("p1", "mobile:Pixel", "All tests pass.")
+    assert reply["ok"] is False and reply["error"]["code"] == "MOBILE_E2E_UNAVAILABLE"
+    assert _replies(link) == []
+
+
+async def test_beside_an_old_phone_the_unusable_pinned_one_is_left_out(link, phone) -> None:
+    second = Phone(Ed25519PrivateKey.generate(), "ph-2")
+    mobile_pairing.add_trusted("ph-2", "Second", mobile_pairing.b64url(second.sign_key.public_key().public_bytes_raw()))
+    await _register(link, phone)
+    await _register(link, second)
+    old = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+    mobile_pairing.add_trusted("ph-old", "Old", mobile_pairing.b64url(old))
+    _break_stored_key()
+    published = await _open_prompt(link)
+    assert set(published["e2e"]) == {"ph-2"} and published["plainFor"] == ["ph-old"]
+
+
+async def test_with_no_copy_sealed_the_plaintext_format_is_not_sent(link, phone) -> None:
+    # The plaintext format reaches every phone, the pinned one included.
+    await _register(link, phone)
+    old = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+    mobile_pairing.add_trusted("ph-old", "Old", mobile_pairing.b64url(old))
+    _break_stored_key()
+    await _sync_withheld(link)
+
+
+async def test_without_the_flag_a_phone_key_is_not_taken(link, phone) -> None:
+    link._server_mobile_e2e = False
+    await _register(link, phone)
+    assert not mobile_e2e_state.is_pinned(mobile_pairing.trusted_phone(PHONE))
+    await link._record_listed_phone_keys({"ok": True, "payload": {"devices": [phone.registration()]}})
+    assert not mobile_e2e_state.is_pinned(mobile_pairing.trusted_phone(PHONE))
+
+
+async def test_a_sealed_answer_to_a_gone_prompt_is_checked_first(link, phone) -> None:
+    await _register(link, phone)
+    # Never published: dropped without a word.
+    unknown = {"promptId": "pr-unknown", "workspace": "alpha", "paneName": "worker"}
+    await link._on_mobile_prompt_answer(_sealed_answer(phone, unknown, {"choice": "option", "optionIds": ["1"]}))
+    assert _answer_results(link) == []
+    # Published, then gone: a forged answer is dropped, a genuine one told "gone".
+    published = await _open_prompt(link)
+    await link._clear_mobile_prompt("p1")
+    forged = _sealed_answer(phone, published, {"choice": "option", "optionIds": ["1"]})
+    forged["sig"] = mobile_e2e.b64url(bytes(64))
+    await link._on_mobile_prompt_answer(forged)
+    assert _answer_results(link) == []
+    await link._on_mobile_prompt_answer(_sealed_answer(phone, published, {"choice": "option", "optionIds": ["1"]}))
+    assert _answer_results(link) == [{"promptId": published["promptId"], "state": "gone"}]
+
+
+async def test_a_failed_key_publish_is_tried_again_on_the_next_pass(link) -> None:
+    link._mobile_e2e_server = None
+    link.replies["mobile.desktop.encKey.publish"] = {"ok": False, "error": {"code": "BUSY"}}
+    await link._publish_desktop_enc_key()
+    del link.replies["mobile.desktop.encKey.publish"]
+    _awaiting()
+    link._mobile_seams.info["p1"] = QUESTION
+    await link._sync_mobile_prompts()
+    sends = [p for t, p in link.sent if t == "mobile.desktop.encKey.publish"]
+    assert len(sends) == 2 and link._published_enc_key == sends[-1]["encKey"]
+    await link._sync_mobile_prompts()
+    assert len([1 for t, _ in link.sent if t == "mobile.desktop.encKey.publish"]) == 2

@@ -47,3 +47,59 @@ def test_an_unusable_device_key_file_is_kept_aside_before_a_new_key() -> None:
     assert device_crypto.public_key() != first
     [aside] = _aside(path)
     assert aside.read_bytes() == broken
+
+
+def test_a_list_that_merely_failed_to_read_is_left_alone(monkeypatch) -> None:
+    import pytest
+
+    path = mobile_pairing.trusted_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    good = b'{"version": 1, "phones": [{"phoneId": "ph-1", "e2ePinned": true}]}'
+    path.write_bytes(good)
+    real = mobile_pairing.secret_files.read_private
+
+    def busy(p, *a, **k):
+        if p == path:
+            raise OSError(24, "Too many open files")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(mobile_pairing.secret_files, "read_private", busy)
+    with pytest.raises(mobile_pairing.TrustStoreUnreadable):
+        mobile_pairing.add_trusted("ph-2", "Pixel", "A" * 43)
+    with pytest.raises(mobile_pairing.TrustStoreUnreadable):
+        mobile_pairing.remove_trusted("ph-1")
+    assert path.read_bytes() == good and _aside(path) == []
+    assert mobile_pairing.trust_rebuilt() is False
+    monkeypatch.setattr(mobile_pairing.secret_files, "read_private", real)
+    assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == ["ph-1"]
+
+
+def test_a_device_key_file_that_merely_failed_to_read_is_left_alone(monkeypatch) -> None:
+    import pytest
+
+    first = device_crypto.public_key()
+    path = device_crypto.keys_path()
+    on_disk = path.read_bytes()
+    from agent_team_backend import stat_cache
+
+    stat_cache.clear()
+    real = device_crypto.secret_files.read_private
+
+    def denied(p, *a, **k):
+        if p == path:
+            raise PermissionError(13, "Permission denied")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(device_crypto.secret_files, "read_private", denied)
+    with pytest.raises(OSError):
+        device_crypto.public_key()
+    assert path.read_bytes() == on_disk and _aside(path) == []
+    monkeypatch.setattr(device_crypto.secret_files, "read_private", real)
+    assert device_crypto.public_key() == first
+
+
+def test_a_missing_device_key_file_is_not_said_to_be_kept_aside(caplog) -> None:
+    device_crypto.keys_path().unlink(missing_ok=True)
+    device_crypto._reset_for_test()
+    device_crypto.public_key()
+    assert "aside" not in caplog.text and _aside(device_crypto.keys_path()) == []
