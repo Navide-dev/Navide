@@ -4448,7 +4448,7 @@
             "title": "API 密钥账号",
             "p1": "<strong>Claude Code 和 Codex</strong> 也能使用 API 密钥运行，按用量计费，不占用订阅额度。点击<strong>“+ 添加账号”</strong>，再选<strong>“粘贴 API 密钥”</strong>。保存后只显示最后四位。Claude API 密钥账号第一版不支持 Windows。Codex API 密钥账号尚未使用真实密钥实测，欢迎反馈问题。",
             "p2": "Claude Code 通过<strong>“用于新分格”</strong>让新分格使用这个密钥，已打开的分格在重启前保持原账号。Codex 只有一份使用中的凭据，切换到密钥会重启所有 Codex 分格。Agent 不能自行选择 API 密钥账号，但 Agent 打开的分格会跟随你的 API 密钥默认设置，子分格也会继承。",
-            "p3": "<strong>费用的真正上限是厂商后台的设置。</strong>每月预算备注不是硬性上限，这一版也只会记下金额，Navide 不会统计费用或发出通知。自动切换需逐个账号开启；订阅额度恢复时只会提示。额度用完时，只在自己文件夹登录的订阅账号不算候选，因此仍可能切换到 API 密钥。",
+            "p3": "<strong>费用的真正上限是厂商后台的设置。</strong>每月提醒金额不是硬性上限：Navide 会按用量估算本月费用，超过提醒金额时提醒你一次，不会停用密钥。自动切换需逐个账号开启；订阅额度恢复时只会提示。额度用完时，只在自己文件夹登录的订阅账号不算候选，因此仍可能切换到 API 密钥。",
             "p4": "密钥只保存在这台电脑上，不经过 Navide Cloud，只会发送给签发它的厂商。分格中运行的程序可以取得密钥，请把分格视为能够使用这个密钥。降回旧版后，点击 API 密钥账号会清除当前登录，切回原账号即可恢复；建议降级前先删除 API 密钥账号。"
           },
           "h2": "在终端外部登录，Navide 会知道",
@@ -8174,6 +8174,8 @@
           "search": "搜索账号",
           "add": "+ 添加账号",
           "login": "登录",
+          "login-expired": "已过期，需重新登录",
+          "login-unknown": "状态未确认",
           "empty": "没有匹配的账号。"
         },
         "add": {
@@ -8197,8 +8199,8 @@
           "key": "API 密钥",
           "key-new": "新的 API 密钥",
           "key-hint": "保存后不会再显示。",
-          "reminder": "每月预算备注（USD）",
-          "reminder-hint": "只会记下这个金额，Navide 不会统计费用，也不会发出通知。真正的上限请到厂商的控制台设置。",
+          "reminder": "每月提醒金额（USD）",
+          "reminder-hint": "估算费用超过这个金额时，会在窗口和 Telegram 提醒你一次（每月一次），不会停用这把密钥。真正的上限请到厂商的控制台设置。",
           "test": "测试密钥",
           "testing": "测试中…",
           "test-ok": "密钥可以使用。",
@@ -8216,6 +8218,10 @@
         },
         "detail": {
           "ends-with": "结尾为 {last4}",
+          "spend-title": "本月估算费用",
+          "spend-hint": "{date}起按用量估算，实际金额以厂商账单为准。",
+          "spend-unpriced": "另有 {count} 次调用无法估价，未计入。",
+          "spend-approx": "约",
           "replace": "更换密钥",
           "replace-save": "保存新密钥",
           "delete-title": "要删除这个 API 密钥吗？",
@@ -8242,7 +8248,7 @@
           "invalid-scope": "请选择这把密钥要用的供应商。",
           "invalid-secret": "这看起来不是 API 密钥。",
           "invalid-name": "请输入不超过 60 个字符的名称。",
-          "invalid-reminder": "请输入大于零的每月预算备注金额。",
+          "invalid-reminder": "请输入大于零的每月提醒金额。",
           "unsupported-agent": "这个 CLI 目前还不能使用 API 密钥。",
           "store-failed": "无法保存到这台电脑。",
           "secret-missing": "这台电脑上已没有这个密钥，请重新粘贴。",

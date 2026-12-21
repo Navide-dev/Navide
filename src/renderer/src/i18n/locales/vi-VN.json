@@ -4448,7 +4448,7 @@
             "title": "Tài khoản khóa API",
             "p1": "<strong>Claude Code và Codex</strong> cũng có thể chạy bằng khóa API, tính phí theo mức dùng thay vì hạn mức gói đăng ký. Chọn <strong>+ Thêm tài khoản</strong>, rồi <strong>Dán khóa API</strong>. Sau khi lưu, chỉ hiện bốn ký tự cuối. Tài khoản khóa API của Claude chưa hỗ trợ Windows ở phiên bản đầu tiên. Tài khoản khóa API của Codex chưa được kiểm thử bằng khóa thật, hãy báo lại nếu gặp sự cố.",
             "p2": "Với Claude Code, <strong>Dùng cho khung mới</strong> khiến các khung mới chạy bằng khóa này; các khung đang mở giữ tài khoản cũ cho tới khi khởi động lại. Codex chỉ có một thông tin xác thực đang dùng, nên chuyển sang khóa sẽ khởi động lại mọi khung Codex. Agent không thể tự chọn tài khoản khóa API, nhưng các khung do agent mở sẽ theo mặc định khóa API của bạn, và khung con cũng kế thừa.",
-            "p3": "<strong>Giới hạn chi tiêu thực sự nằm trong bảng điều khiển của nhà cung cấp.</strong> Ghi chú ngân sách hằng tháng không phải giới hạn cứng, và ở phiên bản này chỉ lưu số tiền: Navide không theo dõi chi tiêu cũng không cảnh báo. Tự động chuyển vẫn tắt cho tới khi bạn bật cho tài khoản đó, và khi hạn mức gói đăng ký trở lại Navide chỉ thông báo. Tài khoản gói đăng ký chỉ đăng nhập trong thư mục riêng không phải ứng viên khi hết hạn mức, nên Navide vẫn có thể chuyển sang khóa API.",
+            "p3": "<strong>Giới hạn chi tiêu thực sự nằm trong bảng điều khiển của nhà cung cấp.</strong> Số tiền nhắc hằng tháng không phải giới hạn cứng: Navide ước tính chi tiêu tháng này theo mức sử dụng và nhắc bạn một lần khi vượt số tiền đó, không tắt khóa. Tự động chuyển vẫn tắt cho tới khi bạn bật cho tài khoản đó, và khi hạn mức gói đăng ký trở lại Navide chỉ thông báo. Tài khoản gói đăng ký chỉ đăng nhập trong thư mục riêng không phải ứng viên khi hết hạn mức, nên Navide vẫn có thể chuyển sang khóa API.",
             "p4": "Khóa ở lại trên máy tính này, không đi qua Navide Cloud và chỉ được gửi tới nhà cung cấp đã cấp nó. Chương trình chạy trong khung có thể lấy được khóa, vì vậy hãy coi khung đó có thể dùng khóa. Sau khi quay lại phiên bản Navide cũ, nhấp vào tài khoản khóa API sẽ xóa đăng nhập hiện tại; chuyển lại tài khoản ban đầu sẽ khôi phục. Hãy xóa tài khoản khóa API trước khi hạ phiên bản."
           },
           "h2": "Đăng nhập bên ngoài Navide, Navide vẫn nhận ra",
@@ -8174,6 +8174,8 @@
           "search": "Tìm tài khoản",
           "add": "+ Thêm tài khoản",
           "login": "Đăng nhập",
+          "login-expired": "đã hết hạn, cần đăng nhập lại",
+          "login-unknown": "chưa xác nhận trạng thái",
           "empty": "Không có tài khoản phù hợp."
         },
         "add": {
@@ -8197,8 +8199,8 @@
           "key": "Khóa API",
           "key-new": "Khóa API mới",
           "key-hint": "Không hiển thị lại sau khi lưu.",
-          "reminder": "Ghi chú ngân sách hằng tháng (USD)",
-          "reminder-hint": "Chỉ lưu số tiền này. Navide không theo dõi chi tiêu và không gửi cảnh báo. Hãy đặt giới hạn thực sự trong bảng điều khiển của nhà cung cấp.",
+          "reminder": "Số tiền nhắc hằng tháng (USD)",
+          "reminder-hint": "Khi chi tiêu ước tính vượt số tiền này, Navide sẽ nhắc bạn mỗi tháng một lần trong cửa sổ và trên Telegram. Khóa vẫn dùng được. Hãy đặt giới hạn thực sự trong bảng điều khiển của nhà cung cấp.",
           "test": "Kiểm tra khóa",
           "testing": "Đang kiểm tra…",
           "test-ok": "Khóa hoạt động.",
@@ -8216,6 +8218,10 @@
         },
         "detail": {
           "ends-with": "Kết thúc bằng {last4}",
+          "spend-title": "Chi tiêu ước tính tháng này",
+          "spend-hint": "Ước tính theo mức sử dụng từ {date}. Số tiền thực tế theo hóa đơn của nhà cung cấp.",
+          "spend-unpriced": "Chưa tính các lệnh gọi không rõ giá ({count}).",
+          "spend-approx": "khoảng",
           "replace": "Thay khóa",
           "replace-save": "Lưu khóa mới",
           "delete-title": "Xóa khóa API này?",
@@ -8242,7 +8248,7 @@
           "invalid-scope": "Hãy chọn nhà cung cấp cho khóa này.",
           "invalid-secret": "Đây có vẻ không phải là khóa API.",
           "invalid-name": "Nhập tên tối đa 60 ký tự.",
-          "invalid-reminder": "Nhập số tiền ghi chú ngân sách hằng tháng lớn hơn 0.",
+          "invalid-reminder": "Nhập số tiền nhắc hằng tháng lớn hơn 0.",
           "unsupported-agent": "CLI này chưa dùng được khóa API.",
           "store-failed": "Không thể lưu vào máy tính này.",
           "secret-missing": "Khóa này không còn trên máy tính này. Hãy dán lại.",

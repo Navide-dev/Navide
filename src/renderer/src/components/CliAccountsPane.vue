@@ -33,6 +33,7 @@ import AddAccountPanel from './accounts/AddAccountPanel.vue'
 import ApiKeyDetail from './accounts/ApiKeyDetail.vue'
 import AutoContinueBlock from './accounts/AutoContinueBlock.vue'
 import { apiKeyAccountCalls, isApiKeyProfile, type ApiKeyProfile } from './accounts/apiKeyAccount'
+import { fetchAccountStatus, type AccountStatus, type ApiKeySpendRow } from './accounts/accountStatus'
 import type { useBackend } from '../composables/useBackend'
 
 const props = defineProps<{
@@ -133,6 +134,32 @@ function rowKind(agentKey: string, profile: CliProfile | null): string {
   if (isApiKeyProfile(profile)) return `${t('settings.accounts.api-keys.kind')} · ${profile.last4}`
   return cardSaysSignedOut(agentKey, profile) ? t('settings.accounts.cli.not-signed-in') : t('settings.accounts.api-keys.list.login')
 }
+
+// The second line of a row: a login that no longer works replaces "Signed in"
+// (and the in-use dot); one Navide has not been able to check follows it.
+const accountStatus = ref<AccountStatus | null>(null)
+
+async function loadAccountStatus(): Promise<void> {
+  if (!props.backend) return
+  const status = await fetchAccountStatus(props.backend)
+  if (status) accountStatus.value = status
+}
+
+function rowLoginNote(agentKey: string, profile: CliProfile | null): { text: string; tone: string } | null {
+  if (isApiKeyProfile(profile) || cardSaysSignedOut(agentKey, profile)) return null
+  const state = accountStatus.value?.loginStates?.[agentKey]?.[profile?.id ?? DEFAULT_SLOT_ID]
+  if (state === 'expired') return { text: t('settings.accounts.api-keys.list.login-expired'), tone: 'expired' }
+  if (state === 'unknown') return { text: t('settings.accounts.api-keys.list.login-unknown'), tone: 'unknown' }
+  return null
+}
+
+const selectedApiKeySpend = computed<{ row: ApiKeySpendRow; since: string } | null>(() => {
+  const spend = accountStatus.value?.apiKeySpend
+  const id = selectedApiKey.value?.id
+  if (!spend?.available || !id) return null
+  const row = spend.accounts.find((a) => a.profileId === id)
+  return row ? { row, since: spend.since } : null
+})
 
 function listProfiles(agentKey: string): (CliProfile | null)[] {
   const query = listQuery.value.trim().toLowerCase()
@@ -916,6 +943,9 @@ onUnmounted(() => {
 
 // Fresh numbers when the pane opens (same nudge UsageBadge sends on switch).
 onMounted(() => refreshUsage())
+// Login states follow the usage reads; spend follows the accounts.
+onMounted(() => void loadAccountStatus())
+watch([usageVersion, () => props.api.profiles?.value], () => void loadAccountStatus())
 </script>
 
 <template>
@@ -996,7 +1026,11 @@ onMounted(() => refreshUsage())
                 <span class="acct-row-text">
                   <b v-truncate>{{ rowTitle(spec.agentKey, p) }}</b>
                   <span v-if="!agentIsBare(spec.agentKey)" class="acct-row-kind">
-                    <i v-if="rowInUse(spec.agentKey, p)" class="acct-row-dot" :title="$t('settings.accounts.cli.is-default')"></i>{{ rowKind(spec.agentKey, p) }}
+                    <span v-if="rowLoginNote(spec.agentKey, p)?.tone === 'expired'" v-truncate class="acct-row-login" data-login="expired"><span class="expired">{{ rowLoginNote(spec.agentKey, p)!.text }}</span></span>
+                    <template v-else>
+                      <i v-if="rowInUse(spec.agentKey, p)" class="acct-row-dot" :title="$t('settings.accounts.cli.is-default')"></i>{{ rowKind(spec.agentKey, p) }}
+                      <span v-if="rowLoginNote(spec.agentKey, p)" v-truncate class="acct-row-login" :data-login="rowLoginNote(spec.agentKey, p)!.tone">· <span :class="rowLoginNote(spec.agentKey, p)!.tone">{{ rowLoginNote(spec.agentKey, p)!.text }}</span></span>
+                    </template>
                   </span>
                 </span>
                 <span class="acct-row-value" :class="rowValue(spec.agentKey, p).tier">{{ rowValue(spec.agentKey, p).text }}</span>
@@ -1045,6 +1079,7 @@ onMounted(() => refreshUsage())
           :per-pane="apiKeyPerPane(selectedApiKey.agentKey)"
           :switching="switching !== null"
           :offer-use="offerKeyId === selectedApiKey.id"
+          :spend="selectedApiKeySpend"
           @dismiss-offer="offerKeyId = ''"
           @switch="switchToApiKey(selectedApiKey!)"
           @stop-using="setApiKeyPaneDefault(selectedApiKey!, null)"
@@ -1464,6 +1499,8 @@ onMounted(() => refreshUsage())
 .acct-row-text b { display: block; font-size: var(--font-xs); font-weight: 600; line-height: 1.35; }
 .acct-row-kind { display: flex; align-items: center; gap: 5px; font-size: var(--font-2xs); line-height: 1.3; color: var(--text-secondary); }
 .acct-row-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--success-fg); }
+.acct-row-login { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-row-login .expired { color: var(--danger-fg); }
 .acct-row-value { font-size: var(--font-xs); font-weight: 700; white-space: nowrap; }
 .acct-row-value.ok { color: var(--success-fg); }
 .acct-row-value.warn { color: var(--attention-fg); }

@@ -4448,7 +4448,7 @@
             "title": "Cuentas con clave de API",
             "p1": "<strong>Claude Code y Codex</strong> también pueden funcionar con una clave de API, con facturación por uso en lugar de la cuota de la suscripción. Elige <strong>+ Añadir cuenta</strong> y luego <strong>Pegar una clave de API</strong>. Después de guardar solo se muestran los cuatro últimos caracteres. Las cuentas con clave de API de Claude no admiten Windows en esta primera versión. Las de Codex aún no se han probado con una clave real, así que avísanos de cualquier problema.",
             "p2": "En Claude Code, <strong>Usar en paneles nuevos</strong> hace que los paneles nuevos usen la clave; los que ya están abiertos conservan su cuenta hasta reiniciarse. Codex tiene una sola credencial activa, así que cambiar a su clave reinicia todos los paneles de Codex. Los agentes no pueden elegir por sí mismos una cuenta con clave de API, pero los paneles que abren siguen tu valor predeterminado con clave de API, y también sus paneles hijos.",
-            "p3": "<strong>El límite real de gasto es el de la consola del proveedor.</strong> La nota de presupuesto mensual no es un límite estricto y, en esta versión, solo guarda el importe: Navide no mide el gasto ni avisa. El cambio automático está desactivado hasta que lo actives para esa cuenta, y cuando vuelve la cuota de la suscripción Navide solo te avisa. Una cuenta de suscripción iniciada solo en su propia carpeta no es candidata al agotarse la cuota, así que Navide aún puede cambiar a una clave de API.",
+            "p3": "<strong>El límite real de gasto es el de la consola del proveedor.</strong> El importe de aviso mensual no es un límite estricto: Navide estima el gasto del mes según el uso y te avisa una vez cuando lo supera, sin desactivar la clave. El cambio automático está desactivado hasta que lo actives para esa cuenta, y cuando vuelve la cuota de la suscripción Navide solo te avisa. Una cuenta de suscripción iniciada solo en su propia carpeta no es candidata al agotarse la cuota, así que Navide aún puede cambiar a una clave de API.",
             "p4": "La clave se queda en este ordenador, no pasa por Navide Cloud y solo se envía al proveedor que la emitió. Un programa que se ejecute en un panel puede obtener la clave, así que considera que el panel puede usarla. Tras volver a una versión anterior de Navide, hacer clic en una cuenta con clave de API borra el inicio de sesión actual; al volver a tu cuenta original se recupera. Elimina las cuentas con clave de API antes de volver atrás."
           },
           "h2": "Si inicias sesión fuera de Navide, se da cuenta",
@@ -8174,6 +8174,8 @@
           "search": "Buscar cuentas",
           "add": "+ Añadir cuenta",
           "login": "Inicio de sesión",
+          "login-expired": "caducado, vuelve a iniciar sesión",
+          "login-unknown": "estado sin confirmar",
           "empty": "Ninguna cuenta coincide."
         },
         "add": {
@@ -8197,8 +8199,8 @@
           "key": "Clave de API",
           "key-new": "Nueva clave de API",
           "key-hint": "No se vuelve a mostrar después de guardarla.",
-          "reminder": "Nota de presupuesto mensual (USD)",
-          "reminder-hint": "Solo guarda este importe. Navide no mide el gasto ni envía avisos. Define el límite real en la consola del proveedor.",
+          "reminder": "Importe de aviso mensual (USD)",
+          "reminder-hint": "Cuando el gasto estimado supere este importe, Navide te avisará una vez al mes en la ventana y en Telegram. La clave sigue funcionando. Define el límite real en la consola del proveedor.",
           "test": "Probar clave",
           "testing": "Probando…",
           "test-ok": "La clave funciona.",
@@ -8216,6 +8218,10 @@
         },
         "detail": {
           "ends-with": "Termina en {last4}",
+          "spend-title": "Gasto estimado este mes",
+          "spend-hint": "Estimado según el uso desde el {date}. El importe real es el de la factura del proveedor.",
+          "spend-unpriced": "No se incluyen las llamadas sin precio conocido ({count}).",
+          "spend-approx": "aprox.",
           "replace": "Reemplazar clave",
           "replace-save": "Guardar nueva clave",
           "delete-title": "¿Eliminar esta clave de API?",
@@ -8242,7 +8248,7 @@
           "invalid-scope": "Elige el proveedor de esta clave.",
           "invalid-secret": "Esto no parece una clave de API.",
           "invalid-name": "Introduce un nombre de hasta 60 caracteres.",
-          "invalid-reminder": "Introduce un importe mensual superior a cero para la nota de presupuesto.",
+          "invalid-reminder": "Introduce un importe de aviso mensual superior a cero.",
           "unsupported-agent": "Las claves de API aún no están disponibles para esta CLI.",
           "store-failed": "No se pudo guardar en este ordenador.",
           "secret-missing": "Esta clave ya no está en este ordenador. Pégala de nuevo.",

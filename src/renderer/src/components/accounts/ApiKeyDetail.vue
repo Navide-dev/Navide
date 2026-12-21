@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /** The right column for an API key account. Navide cannot read a key's balance,
- *  so there is no quota or spend here, only what the user set. */
+ *  so there is no quota here: only its own spend estimate and what the user set. */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import ToggleSwitch from '../settings/ToggleSwitch.vue'
 import type { ApiKeyAnswer, ApiKeyProfile, ApiKeyTestResult, apiKeyAccountCalls } from './apiKeyAccount'
 import ApiKeyField, { reminderAmount } from './ApiKeyField.vue'
+import type { ApiKeySpendRow } from './accountStatus'
+import { usdText } from '../../composables/useSpendReminder'
 
 const props = defineProps<{
   calls: ReturnType<typeof apiKeyAccountCalls>
@@ -18,6 +20,8 @@ const props = defineProps<{
   switching: boolean
   /** Just saved: ask whether new panes should use it. */
   offerUse?: boolean
+  /** Navide's estimate of this month's spend, counted from `since`. */
+  spend?: { row: ApiKeySpendRow; since: string } | null
 }>()
 const emit = defineEmits<{
   (e: 'switch'): void
@@ -27,6 +31,13 @@ const emit = defineEmits<{
 }>()
 const { t } = i18n.global
 const { confirm } = useNotify()
+
+const spendSince = computed(() => {
+  const since = props.spend ? new Date(props.spend.since) : null
+  return since && !Number.isNaN(since.getTime())
+    ? since.toLocaleDateString(String(i18n.global.locale.value), { month: 'long', day: 'numeric' })
+    : ''
+})
 
 const name = ref(props.row.name)
 const reminder = ref<string | number>(props.row.monthlyReminderUsd ?? '')
@@ -176,6 +187,16 @@ async function remove(): Promise<void> {
     </div>
 
     <div class="key-section">
+      <div v-if="spend" class="key-row" data-testid="api-key-spend">
+        <div class="key-row-text">
+          <span class="key-row-title">{{ t('settings.accounts.api-keys.detail.spend-title') }}</span>
+          <p class="ak-hint">
+            {{ t('settings.accounts.api-keys.detail.spend-hint', { date: spendSince }) }}<template v-if="(spend.row.unpricedCalls ?? 0) > 0">
+              {{ t('settings.accounts.api-keys.detail.spend-unpriced', { count: spend.row.unpricedCalls }) }}</template>
+          </p>
+        </div>
+        <div class="key-spend"><small>{{ t('settings.accounts.api-keys.detail.spend-approx') }}</small>{{ usdText(spend.row.estimatedUsd ?? 0) }}</div>
+      </div>
       <div class="key-row">
         <div class="key-row-text">
           <label class="key-row-title" for="api-key-detail-reminder">{{ t('settings.accounts.api-keys.form.reminder') }}</label>
@@ -292,6 +313,8 @@ async function remove(): Promise<void> {
 .key-row-title { display: block; font-size: var(--font-xs); font-weight: 600; color: var(--text-primary); }
 .key-row .ak-hint { max-width: 52ch; line-height: 1.45; }
 .key-row > .ak-amount, .key-row > :deep(.toggle-switch) { flex: none; }
+.key-spend { flex: none; font-size: var(--font-md); font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key-spend small { margin-right: 4px; font-size: var(--font-2xs); font-weight: 400; color: var(--text-secondary); }
 .key-switch-hint { margin-top: 14px; line-height: 1.45; }
 .key-switch-hint + .ak-actions { margin-top: 8px; }
 /* Delete sits apart from the actions that keep the account. */

@@ -4448,7 +4448,7 @@
             "title": "API key 帳號",
             "p1": "<strong>Claude Code 和 Codex</strong> 也能用 API key 執行，按用量計費，不用訂閱額度。按<strong>「+ 新增帳號」</strong>，再選<strong>「貼上 API key」</strong>。儲存後只會顯示最後四碼。Claude API key 帳號第一版不支援 Windows。Codex API key 帳號尚未經真 key 實測，歡迎回報問題。",
             "p2": "Claude Code 用<strong>「用於新分格」</strong>讓新分格改用這把金鑰，已開啟的分格會維持原帳號，直到重新啟動。Codex 只有一份使用中的憑證，切到金鑰會重新啟動所有 Codex 分格。Agent 不能自己選 API key 帳號，但 Agent 開的分格會跟隨你的 API key 預設，子分格也會繼承。",
-            "p3": "<strong>花費的真正上限是官方後台的設定。</strong>每月預算備註不是硬上限，這一版也只會記下金額，Navide 不會統計花費或發出通知。自動切換要逐帳號開啟；訂閱額度恢復時只會提示。額度用完時，只在自己資料夾登入的訂閱帳號不算候選，所以仍可能切到 API key。",
+            "p3": "<strong>花費的真正上限是官方後台的設定。</strong>每月提醒金額不是硬上限：Navide 會依用量估算本月花費，超過提醒金額時提醒你一次，不會停用金鑰。自動切換要逐帳號開啟；訂閱額度恢復時只會提示。額度用完時，只在自己資料夾登入的訂閱帳號不算候選，所以仍可能切到 API key。",
             "p4": "金鑰只存在這台電腦，不經 Navide Cloud，只會送到發行它的廠商。分格裡執行的程式取得得到金鑰，請把分格視為能使用這把金鑰。降回舊版後，點 API key 帳號會清掉目前的登入，切回原帳號可以恢復；建議降版前先刪除 API key 帳號。"
           },
           "h2": "在終端機外部登入，Navide 會知道",
@@ -8174,6 +8174,8 @@
           "search": "搜尋帳號",
           "add": "+ 新增帳號",
           "login": "登入",
+          "login-expired": "已過期，需重新登入",
+          "login-unknown": "狀態未確認",
           "empty": "沒有符合的帳號。"
         },
         "add": {
@@ -8197,8 +8199,8 @@
           "key": "API 金鑰",
           "key-new": "新的 API key",
           "key-hint": "儲存後不會再顯示。",
-          "reminder": "每月預算備註（USD）",
-          "reminder-hint": "只會記下這個金額，Navide 不會統計花費，也不會發出通知。真正的上限請到廠商的主控台設定。",
+          "reminder": "每月提醒金額（USD）",
+          "reminder-hint": "估算花費超過這個金額時，會在視窗和 Telegram 提醒你一次（每月一次），不會停用這把金鑰。真正的上限請到廠商的主控台設定。",
           "test": "測試金鑰",
           "testing": "測試中…",
           "test-ok": "金鑰可以使用。",
@@ -8216,6 +8218,10 @@
         },
         "detail": {
           "ends-with": "結尾為 {last4}",
+          "spend-title": "本月估算花費",
+          "spend-hint": "{date}起依用量估算，實際金額以廠商帳單為準。",
+          "spend-unpriced": "另有 {count} 次呼叫無法估價，未計入。",
+          "spend-approx": "約",
           "replace": "更換金鑰",
           "replace-save": "儲存新金鑰",
           "delete-title": "要刪除這組 API key 嗎？",
@@ -8242,7 +8248,7 @@
           "invalid-scope": "請選擇這把金鑰要用的供應商。",
           "invalid-secret": "這看起來不是 API key。",
           "invalid-name": "請輸入 60 個字元以內的名稱。",
-          "invalid-reminder": "請輸入大於零的每月預算備註金額。",
+          "invalid-reminder": "請輸入大於零的每月提醒金額。",
           "unsupported-agent": "這個 CLI 目前還不能使用 API key。",
           "store-failed": "無法儲存到這台電腦。",
           "secret-missing": "這台電腦上已沒有這組金鑰，請重新貼上。",

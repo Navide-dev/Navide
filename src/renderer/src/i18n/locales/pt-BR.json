@@ -4448,7 +4448,7 @@
             "title": "Contas com chave de API",
             "p1": "O <strong>Claude Code e o Codex</strong> também podem usar uma chave de API, com cobrança por uso em vez da cota da assinatura. Escolha <strong>+ Adicionar conta</strong> e depois <strong>Colar uma chave de API</strong>. Depois de salvar, só os quatro últimos caracteres aparecem. As contas com chave de API do Claude não têm suporte a Windows nesta primeira versão. As do Codex ainda não foram testadas com uma chave real, então avise se encontrar problemas.",
             "p2": "No Claude Code, <strong>Usar em novos painéis</strong> faz os novos painéis usarem a chave; os que já estão abertos mantêm a conta até reiniciar. O Codex tem uma única credencial ativa, então trocar para a chave reinicia todos os painéis do Codex. Os agentes não podem escolher sozinhos uma conta com chave de API, mas os painéis que eles abrem seguem o seu padrão com chave de API, assim como os painéis filhos.",
-            "p3": "<strong>O limite real de gastos é o do console do fornecedor.</strong> A nota de orçamento mensal não é um limite rígido e, nesta versão, apenas guarda o valor: o Navide não acompanha gastos nem avisa. A troca automática fica desligada até você ativá-la para essa conta, e quando a cota da assinatura volta o Navide apenas avisa. Uma conta de assinatura conectada apenas na própria pasta não é candidata quando a cota acaba, então o Navide ainda pode trocar para uma chave de API.",
+            "p3": "<strong>O limite real de gastos é o do console do fornecedor.</strong> O valor de lembrete mensal não é um limite rígido: o Navide estima o gasto do mês pelo uso e avisa você uma vez quando ele passa desse valor, sem desligar a chave. A troca automática fica desligada até você ativá-la para essa conta, e quando a cota da assinatura volta o Navide apenas avisa. Uma conta de assinatura conectada apenas na própria pasta não é candidata quando a cota acaba, então o Navide ainda pode trocar para uma chave de API.",
             "p4": "A chave fica neste computador, não passa pelo Navide Cloud e vai apenas para o fornecedor que a emitiu. Um programa em execução em um painel pode obter a chave, então considere que o painel pode usá-la. Depois de voltar a uma versão anterior do Navide, clicar em uma conta com chave de API apaga o login atual; voltar à conta original o restaura. Exclua as contas com chave de API antes de voltar de versão."
           },
           "h2": "Se você entrar fora do Navide, ele percebe",
@@ -8174,6 +8174,8 @@
           "search": "Pesquisar contas",
           "add": "+ Adicionar conta",
           "login": "Login",
+          "login-expired": "expirado, entre novamente",
+          "login-unknown": "status não confirmado",
           "empty": "Nenhuma conta encontrada."
         },
         "add": {
@@ -8197,8 +8199,8 @@
           "key": "Chave de API",
           "key-new": "Nova chave de API",
           "key-hint": "Não será mostrada novamente depois de salvar.",
-          "reminder": "Nota de orçamento mensal (USD)",
-          "reminder-hint": "Apenas guarda este valor. O Navide não acompanha gastos nem envia avisos. Defina o limite real no console do fornecedor.",
+          "reminder": "Valor de lembrete mensal (USD)",
+          "reminder-hint": "Quando o gasto estimado passar deste valor, o Navide avisa você uma vez por mês na janela e no Telegram. A chave continua funcionando. Defina o limite real no console do fornecedor.",
           "test": "Testar chave",
           "testing": "Testando…",
           "test-ok": "A chave funciona.",
@@ -8216,6 +8218,10 @@
         },
         "detail": {
           "ends-with": "Termina em {last4}",
+          "spend-title": "Gasto estimado este mês",
+          "spend-hint": "Estimado pelo uso desde {date}. O valor real é o da fatura do fornecedor.",
+          "spend-unpriced": "Chamadas sem preço conhecido não estão incluídas ({count}).",
+          "spend-approx": "aprox.",
           "replace": "Substituir chave",
           "replace-save": "Salvar nova chave",
           "delete-title": "Excluir esta chave de API?",
@@ -8242,7 +8248,7 @@
           "invalid-scope": "Escolha o provedor desta chave.",
           "invalid-secret": "Isto não parece uma chave de API.",
           "invalid-name": "Digite um nome com até 60 caracteres.",
-          "invalid-reminder": "Digite um valor mensal maior que zero para a nota de orçamento.",
+          "invalid-reminder": "Digite um valor de lembrete mensal maior que zero.",
           "unsupported-agent": "As chaves de API ainda não estão disponíveis para esta CLI.",
           "store-failed": "Não foi possível salvar neste computador.",
           "secret-missing": "Esta chave não está mais neste computador. Cole-a novamente.",
