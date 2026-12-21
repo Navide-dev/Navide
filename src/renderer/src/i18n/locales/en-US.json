@@ -14412,6 +14412,7 @@
     "thread": {
       "you": "You",
       "system": "System",
+      "plugin": "Navide plugin {name}",
       "summary": "Summary",
       "empty": "No messages yet. Say something, or {'@'}-mention a member.",
       "pass": "{name} has nothing to add",

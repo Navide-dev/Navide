@@ -14412,6 +14412,7 @@
     "thread": {
       "you": "Vous",
       "system": "Système",
+      "plugin": "Plugin Navide {name}",
       "summary": "Résumé",
       "empty": "Aucun message pour l'instant. Écrivez quelque chose ou mentionnez un membre avec {'@'}.",
       "pass": "{name} n'a rien à ajouter",

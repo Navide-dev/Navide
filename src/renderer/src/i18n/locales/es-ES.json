@@ -14412,6 +14412,7 @@
     "thread": {
       "you": "Tú",
       "system": "Sistema",
+      "plugin": "Complemento de Navide {name}",
       "summary": "Resumen",
       "empty": "Aún no hay mensajes. Escribe algo o menciona a un miembro con {'@'}.",
       "pass": "{name} no tiene nada que añadir",

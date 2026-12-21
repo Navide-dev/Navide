@@ -14412,6 +14412,7 @@
     "thread": {
       "you": "Du",
       "system": "Systemhinweis",
+      "plugin": "Navide-Plug-in {name}",
       "summary": "Zusammenfassung",
       "empty": "Noch keine Nachrichten. Schreib etwas oder erwähne ein Mitglied mit {'@'}.",
       "pass": "{name} hat nichts hinzuzufügen",

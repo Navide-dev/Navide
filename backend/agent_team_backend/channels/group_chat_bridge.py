@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 USER_SENDER = "user"  # group_chat_store.USER_SENDER, without importing the store here
+PLUGIN_SENDER_PREFIX = "plugin:"  # group_chat_engine.PLUGIN_PREFIX, likewise
 
 #: Message kinds each level receives; "replies" adds each member's first reply after the user.
 _KINDS: dict[str, frozenset[str]] = {
@@ -71,6 +72,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "【{who}・{tag}】{text}",
         "you": "你",
         "system": "系統",
+        "plugin": "Navide 外掛 {name}",
         "conclusion": "結論",
         "summary": "摘要",
     },
@@ -87,6 +89,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "【{who}・{tag}】{text}",
         "you": "你",
         "system": "系统",
+        "plugin": "Navide 插件 {name}",
         "conclusion": "结论",
         "summary": "摘要",
     },
@@ -103,6 +106,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "You",
         "system": "System",
+        "plugin": "Navide plugin {name}",
         "conclusion": "Conclusion",
         "summary": "Summary",
     },
@@ -119,6 +123,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "【{who}・{tag}】{text}",
         "you": "あなた",
         "system": "システム",
+        "plugin": "Navide プラグイン {name}",
         "conclusion": "結論",
         "summary": "要約",
     },
@@ -135,6 +140,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "나",
         "system": "시스템",
+        "plugin": "Navide 플러그인 {name}",
         "conclusion": "결론",
         "summary": "요약",
     },
@@ -151,6 +157,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Tú",
         "system": "Sistema",
+        "plugin": "Complemento de Navide {name}",
         "conclusion": "Conclusión",
         "summary": "Resumen",
     },
@@ -167,6 +174,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Vous",
         "system": "Système",
+        "plugin": "Plugin Navide {name}",
         "conclusion": "Conclusion",
         "summary": "Résumé",
     },
@@ -183,6 +191,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Du",
         "system": "System",
+        "plugin": "Navide-Plug-in {name}",
         "conclusion": "Fazit",
         "summary": "Zusammenfassung",
     },
@@ -199,6 +208,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Você",
         "system": "Sistema",
+        "plugin": "Plugin do Navide {name}",
         "conclusion": "Conclusão",
         "summary": "Resumo",
     },
@@ -215,6 +225,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Вы",
         "system": "Система",
+        "plugin": "Плагин Navide {name}",
         "conclusion": "Итог",
         "summary": "Сводка",
     },
@@ -231,6 +242,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "line_tag": "[{who} · {tag}] {text}",
         "you": "Bạn",
         "system": "Hệ thống",
+        "plugin": "Plugin Navide {name}",
         "conclusion": "Kết luận",
         "summary": "Tóm tắt",
     },
@@ -250,6 +262,9 @@ def format_message(lang: str, message: dict[str, Any]) -> str:
         who = str(message.get("sender_name") or "") or text(lang, "you")
     elif not sender:
         who = text(lang, "system")
+    elif sender.startswith(PLUGIN_SENDER_PREFIX):
+        # Under the plugin's own label, whatever it calls itself.
+        who = text(lang, "plugin", name=str(message.get("sender_name") or "") or sender[len(PLUGIN_SENDER_PREFIX):])
     else:
         who = str(message.get("sender_name") or "") or sender
     body = str(message.get("text") or "")

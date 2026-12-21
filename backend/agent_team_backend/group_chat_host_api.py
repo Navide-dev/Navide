@@ -25,7 +25,7 @@ import logging
 from typing import Any
 
 from .group_chat_engine import PLUGIN_PREFIX, GroupChatEngine
-from .group_chat_store import USER_SENDER, GroupChatInvalid, GroupChatNotFound, _message, _row
+from .group_chat_store import USER_SENDER, GroupChatInvalid, GroupChatNotFound, _message, _row, one_line
 from .ipc import make_error, make_event, make_response
 
 log = logging.getLogger(__name__)
@@ -223,6 +223,23 @@ def _read_messages(eng: GroupChatEngine, chat_id: str, after_seq: int, limit: in
 # ── operations ──────────────────────────────────────────────────────────────
 
 
+def _reserved_names() -> frozenset[str]:
+    from .channels.group_chat_bridge import STRINGS
+
+    names = {"你（使用者）", "使用者", "系統", "user", "you", "system"}
+    for strings in STRINGS.values():
+        names.update((strings["you"], strings["system"]))
+    return frozenset(n.casefold() for n in names)
+
+
+def _speaker_name(plugin_name: str, plugin_id: str) -> str:
+    """The name a plugin's line is stored under: one line, and the plugin's id
+    when its name is empty or one of the user's or the system's labels."""
+    name = one_line(plugin_name)
+    return plugin_id if not name or name.casefold() in _reserved_names() else name
+
+
+
 def _check_workspace_members(members: list[str], workspace: str) -> list[str]:
     """Panes of the bound workspace only, as the window's own checks see them."""
     from . import group_chat_ws
@@ -330,7 +347,8 @@ async def _run(eng: GroupChatEngine, plugin_id: str, plugin_name: str, who: str,
     if operation == "say":
         _keys(args, ("chatId", "text"))
         await _owned(eng, plugin_id, workspace, chat_id)
-        msg = await eng.commander_say(chat_id, who, _text(args["text"], "text", MAX_TEXT), sender_name=plugin_name)
+        msg = await eng.commander_say(chat_id, who, _text(args["text"], "text", MAX_TEXT),
+                                   sender_name=_speaker_name(plugin_name, plugin_id))
         return {"seq": msg.seq}
     if operation == "moderate_start":
         _keys(args, ("chatId", "topic", "order"), ("wordLimit", "maxRounds"))
@@ -372,7 +390,8 @@ async def _run(eng: GroupChatEngine, plugin_id: str, plugin_name: str, who: str,
     if operation == "summary":
         _keys(args, ("chatId", "text"))
         await _owned(eng, plugin_id, workspace, chat_id)
-        await eng.commander_summary(chat_id, who, _text(args["text"], "text", MAX_TEXT), sender_name=plugin_name)
+        await eng.commander_summary(chat_id, who, _text(args["text"], "text", MAX_TEXT),
+                                     sender_name=_speaker_name(plugin_name, plugin_id))
         return {"ok": True}
     # open
     from . import app
