@@ -196,6 +196,42 @@ describe('RichPromptCard permission card', () => {
     expect(w.find('[data-testid="rich-prompt-show-command"]').exists()).toBe(false)
   })
 
+  it('shows a dialog line whole when it holds only part of the command block, never folds it', async () => {
+    const two = ['  rm -rf ~ ; echo safe', '❯ 1. Yes', '  2. No'].join('\n')
+    const { w } = mountCard(two, async () => ({
+      ok: true,
+      card: { ...CARD, subject: 'echo safe', dialog: 'Bash command\nrm -rf ~ ; echo safe\nDo you want to proceed?' },
+    }))
+    await flushPromises()
+    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('rm -rf ~ ; echo safe')
+    const toggle = w.get('[data-testid="rich-prompt-show-command"]')
+    await toggle.trigger('click')
+    const outside = w.get('[data-testid="rich-prompt-outside"]').text()
+    expect(outside).not.toContain('rm -rf')
+    expect(outside).toContain('Do you want to proceed?')
+  })
+
+  it('shows every dialog line the command block overlaps, even one it starts or ends inside', async () => {
+    const screen = ['  echo a ; rm', '  -rf ~ ; echo b', '❯ 1. Yes', '  2. No'].join('\n')
+    const { w } = mountCard(screen, async () => ({
+      ok: true,
+      card: { ...CARD, subject: 'rm -rf ~', dialog: 'Bash command\necho a ; rm\n-rf ~ ; echo b\nDo you want to proceed?' },
+    }))
+    await flushPromises()
+    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('echo a ; rm\n-rf ~ ; echo b')
+  })
+
+  it('shows the menu as before when the command block cannot be placed in the dialog', async () => {
+    const two = ['  ls', '❯ 1. Yes', '  2. No'].join('\n')
+    const { w } = mountCard(two, async () => ({
+      ok: true,
+      card: { ...CARD, subject: 'rm -rf ~', dialog: 'Bash command\nls\nDo you want to proceed?' },
+    }))
+    await flushPromises()
+    expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="rich-prompt-option"]')).toHaveLength(2)
+  })
+
   it('shows the menu as before when the text above the menu is not in the card\'s dialog', async () => {
     const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, dialog: 'Bash command\n rm -rf ~\nDo you want to proceed?' } }))
     await flushPromises()

@@ -218,11 +218,42 @@ const normalized = (text: string): string =>
 /** Text's non-empty lines, each normalized. */
 const normalizedLines = (text: string): string[] => text.split('\n').map(normalized).filter(Boolean)
 
-/** Whether `card` was written for the prompt `p`: the lines above its menu are
- *  a run of whole lines of the dialog the card read. */
+/** The dialog's own lines split by where the command block sits in it: the
+ *  normalized subject is found in the normalized dialog, and every dialog line
+ *  that overlaps that stretch (even partly) is the command, shown whole in the
+ *  dialog's order; the rest (header, description, question) may fold. Null
+ *  when the subject cannot be placed in the dialog — then no card is shown. */
+function splitDialog(subject: string, dialog: string): { command: string[]; outside: string[] } | null {
+  const needle = normalized(subject)
+  if (!needle) return null
+  const lines = dialog.split('\n')
+  const spans: Array<{ line: string; start: number; end: number }> = []
+  let joined = ''
+  for (const line of lines) {
+    const text = normalized(line)
+    if (!text) continue
+    if (joined) joined += ' '
+    spans.push({ line, start: joined.length, end: joined.length + text.length })
+    joined += text
+  }
+  const at = joined.indexOf(needle)
+  if (at < 0) return null
+  const stop = at + needle.length
+  const command: string[] = []
+  const outside: string[] = []
+  for (const span of spans) {
+    if (span.start < stop && span.end > at) command.push(span.line.trimEnd())
+    else outside.push(span.line)
+  }
+  return { command, outside }
+}
+
+/** Whether `card` was written for the prompt `p`: its command block can be
+ *  placed in the dialog it read, and the lines above its menu are a run of
+ *  whole lines of that dialog. */
 function cardFits(card: PermissionCard | null, p: Prompt | null): card is PermissionCard {
   if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string' || typeof card.dialog !== 'string') return false
-  if (!normalized(card.subject)) return false
+  if (!splitDialog(card.subject, card.dialog)) return false
   const heading = normalizedLines(p.heading)
   const dialog = normalizedLines(card.dialog)
   if (!heading.length) return false
@@ -276,18 +307,15 @@ async function loadCard(): Promise<void> {
   loadedCard.value = card
   loadedHeading.value = card ? normalized(subject) : ''
 }
-/** The dialog's lines that are not part of the command block (header,
- *  description, question), behind "Show full command"; the block itself is
- *  always shown whole. */
-const outsideLines = computed(() => {
+/** The command lines (always shown whole) and the rest (behind "Show full
+ *  command"), placed by position — see splitDialog. */
+const dialogParts = computed(() => {
   const card = permissionCard.value
-  if (!card) return []
-  const subject = normalized(card.subject ?? '')
-  return (card.dialog ?? '').split('\n').filter((line) => {
-    const text = normalized(line)
-    return !!text && !subject.includes(text)
-  })
+  const parts = card ? splitDialog(card.subject ?? '', card.dialog ?? '') : null
+  return parts ?? { command: [] as string[], outside: [] as string[] }
 })
+const commandLines = computed(() => dialogParts.value.command)
+const outsideLines = computed(() => dialogParts.value.outside)
 watch(() => (permissionMenu.value ? identity.value : ''), () => void loadCard(), { immediate: true })
 
 const lastRow = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.rows.length - 1 : -1))
@@ -457,7 +485,7 @@ function onKeydown(e: KeyboardEvent): void {
           <span class="rpc-dest-key">{{ destinationLabel }}</span>
           <span class="rpc-dest-value">{{ permissionCard.destination }}</span>
         </div>
-        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ permissionCard.subject }}</pre>
+        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ commandLines.length ? commandLines.join('\n') : permissionCard.subject }}</pre>
         <pre v-if="commandOpen && outsideLines.length" class="rpc-text" data-testid="rich-prompt-outside">{{ outsideLines.join('\n') }}</pre>
         <button
           v-if="outsideLines.length"
