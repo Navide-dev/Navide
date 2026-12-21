@@ -10940,7 +10940,14 @@
       "step-update": "다른 컴퓨터와 휴대폰 업데이트",
       "step-new-code": "새 복구 코드 만들기",
       "keep-open": "Navide를 열어 두세요. 1분 정도 걸립니다.",
-      "removing": "제거 중…"
+      "removing": "제거 중…",
+      "password": "계정 비밀번호",
+      "password-placeholder": "확인을 위해 비밀번호 입력",
+      "err-password": "비밀번호가 올바르지 않아요",
+      "err-rate-limited": "시도 횟수가 너무 많아요. 잠시 후 다시 시도하세요",
+      "no-password": "이 계정에는 아직 비밀번호가 없어요. 컴퓨터를 제거하려면 먼저 비밀번호를 설정하세요.",
+      "no-password-effect": "설정하면 모든 컴퓨터와 휴대폰에서 다시 로그인해야 해요.",
+      "set-password": "비밀번호 설정"
     },
     "widgets": {
       "title": "Agent 위젯",

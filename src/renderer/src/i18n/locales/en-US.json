@@ -10940,7 +10940,14 @@
       "step-update": "Update your other computers and phones",
       "step-new-code": "Create a new recovery code",
       "keep-open": "Keep Navide open. This takes about a minute.",
-      "removing": "Removing…"
+      "removing": "Removing…",
+      "password": "Account password",
+      "password-placeholder": "Enter your password to confirm",
+      "err-password": "Incorrect password",
+      "err-rate-limited": "Too many attempts. Try again later.",
+      "no-password": "This account doesn't have a password yet. Set one before removing a computer.",
+      "no-password-effect": "Once it's set, every computer and phone will need to sign in again.",
+      "set-password": "Set password"
     },
     "widgets": {
       "title": "Agent widgets",

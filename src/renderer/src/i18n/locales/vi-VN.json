@@ -10940,7 +10940,14 @@
       "step-update": "Cập nhật các máy tính và điện thoại khác",
       "step-new-code": "Tạo mã khôi phục mới",
       "keep-open": "Hãy để Navide mở. Mất khoảng một phút.",
-      "removing": "Đang gỡ…"
+      "removing": "Đang gỡ…",
+      "password": "Mật khẩu tài khoản",
+      "password-placeholder": "Nhập mật khẩu để xác nhận",
+      "err-password": "Mật khẩu không đúng",
+      "err-rate-limited": "Thử quá nhiều lần. Vui lòng thử lại sau.",
+      "no-password": "Tài khoản này chưa có mật khẩu. Hãy đặt mật khẩu trước khi gỡ máy tính.",
+      "no-password-effect": "Sau khi đặt, mọi máy tính và điện thoại đều phải đăng nhập lại.",
+      "set-password": "Đặt mật khẩu"
     },
     "widgets": {
       "title": "Tiện ích Agent",

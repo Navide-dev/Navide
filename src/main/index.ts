@@ -6300,6 +6300,8 @@ ipcMain.handle('shell:revealPath', async (event, target: string) => {
 const TRUST_CONFIRM_ACTIONS = new Set([
   'p2p.policy.set',
   'p2p.trust.device.unpair',
+  // Removes another computer from the account (with the account password).
+  'p2p.account.device.remove',
   'p2p.trust.device.defer',
   'p2p.trust.block',
   'p2p.trust.unblock',

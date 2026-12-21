@@ -10940,7 +10940,14 @@
       "step-update": "更新其他电脑和手机",
       "step-new-code": "生成新的恢复码",
       "keep-open": "请让 Navide 保持打开，约需一分钟。",
-      "removing": "移除中…"
+      "removing": "移除中…",
+      "password": "账号密码",
+      "password-placeholder": "输入密码以确认",
+      "err-password": "密码不正确",
+      "err-rate-limited": "尝试次数过多，请稍后再试",
+      "no-password": "这个账号还没有设置密码，请先设置密码再移除电脑。",
+      "no-password-effect": "设置完成后，所有电脑和手机都需要重新登录。",
+      "set-password": "设置密码"
     },
     "widgets": {
       "title": "Agent 小组件",

@@ -6984,6 +6984,61 @@ async def unpair_device(session: "Session", msg_id: str, msg_type: str, device_i
     await session.send_json(make_response(msg_id, msg_type, {"removed": removed}))
 
 
+@handler("p2p.account.device.remove")
+@outlives_requester
+async def p2p_account_device_remove(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """Remove another computer from the account, with the account password.
+
+    The server checks the password and that the caller is a computer. The
+    password is used for this one request and never stored or logged.
+    """
+    device_id = str(payload.get("deviceId") or "").strip()
+    password = payload.get("password")
+    if not device_id or not isinstance(password, str):
+        await session.send_json(
+            make_error(msg_id, msg_type, "BAD_REQUEST", "deviceId and password are required")
+        )
+        return
+    # Another computer only: this one signs out instead.
+    local = server_link.local_device_id()
+    if local and device_id == local:
+        await session.send_json(
+            make_error(msg_id, msg_type, "FORBIDDEN", "this machine cannot remove itself here")
+        )
+        return
+    # A window's act, like unpairing: MCP and plugins share this socket.
+    if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
+        return
+    try:
+        reply = await server_link.remove_device(device_id, password)
+    except Exception as err:  # noqa: BLE001 - offline, or the answer never came
+        await session.send_json(
+            make_error(msg_id, msg_type, "LINK_OFFLINE", str(err) or "server unreachable")
+        )
+        return
+    if not reply.get("ok"):
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        details = error.get("details") if isinstance(error.get("details"), dict) else {}
+        # The server's own code (AUTH_REJECTED, RATE_LIMITED, FORBIDDEN,
+        # NOT_FOUND) and its reason (no_password): the dialog tells them apart.
+        extra = {k: details[k] for k in ("reason", "retryAfterMs") if k in details}
+        await session.send_json(
+            make_error(
+                msg_id,
+                msg_type,
+                str(error.get("code") or "SERVER_ERROR"),
+                str(error.get("message") or ""),
+                extra,
+            )
+        )
+        return
+    # The pin of a paired computer goes through p2p.trust.device.unpair, which
+    # the window sends next: changing trust here would skip its confirmation.
+    await session.send_json(make_response(msg_id, msg_type, {"deviceId": device_id, "removed": True}))
+
+
 @handler("p2p.trust.rebuild")
 @outlives_requester
 async def p2p_trust_rebuild(

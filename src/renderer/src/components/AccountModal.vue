@@ -29,6 +29,7 @@ import AccountOverview from './cloud/account/AccountOverview.vue'
 import AccountComputers from './cloud/account/AccountComputers.vue'
 import AccountPhones from './cloud/account/AccountPhones.vue'
 import AccountSecurity from './cloud/account/AccountSecurity.vue'
+import RemoveComputerDialog from './cloud/account/RemoveComputerDialog.vue'
 import { deviceLabel, type PaneGroupKey } from './cloud/account/paneGroups'
 import {
   isAccountSection,
@@ -40,8 +41,12 @@ import {
   type NetworkSnapshot,
   type Pairing,
   type PendingDevice,
+  type RemoveError,
   type TrustNotice,
 } from './cloud/account/types'
+
+/** Where an account without a password sets one (the server's reset page). */
+const PASSWORD_RESET_URL = 'https://cloud.navide.dev/account/reset'
 
 const props = defineProps<{
   open: boolean
@@ -345,6 +350,58 @@ async function deferDevice(row: PendingDevice): Promise<void> {
  * not ask for a fingerprint to be compared; what it costs is that the machine
  * shows up as a first sighting again the next time it says anything.
  */
+/** The computer the remove dialog is asking about; null when it is closed. */
+const removeTarget = ref<NetworkDevice | null>(null)
+const removeError = ref<RemoveError>('')
+
+function openRemove(device: NetworkDevice): void {
+  removeError.value = ''
+  removeTarget.value = device
+}
+
+/**
+ * Remove another computer from the account (devices.remove, password checked
+ * by the server). A paired one is then unpaired here through the confirmed
+ * path, so its pin does not outlive it.
+ */
+async function removeComputer(password: string): Promise<void> {
+  const device = removeTarget.value
+  if (!device || pending.value) return
+  pending.value = device.deviceId
+  removeError.value = ''
+  try {
+    const resp = await props.backend.send(
+      'p2p.account.device.remove',
+      await withConfirmation('p2p.account.device.remove', device.deviceId, { deviceId: device.deviceId, password }),
+    )
+    if (!resp.ok) {
+      const code = resp.error?.code
+      const reason = (resp.error?.details as { reason?: string } | undefined)?.reason
+      if (code === 'AUTH_REJECTED' && reason === 'no_password') removeError.value = 'no-password'
+      else if (code === 'AUTH_REJECTED') removeError.value = 'wrong-password'
+      else if (code === 'RATE_LIMITED') removeError.value = 'rate-limited'
+      else {
+        removeTarget.value = null
+        error.value = resp.error?.message ?? t('account.err-generic')
+      }
+      return
+    }
+    removeTarget.value = null
+    pending.value = ''
+    if (device.trustState === 'trusted') await unpairDevice(device.deviceId)
+    else await loadNetwork()
+  } catch (err) {
+    removeTarget.value = null
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    if (pending.value === device.deviceId) pending.value = ''
+  }
+}
+
+function openPasswordReset(): void {
+  void window.agentTeam?.openExternal?.(PASSWORD_RESET_URL)
+}
+
 async function unpairDevice(deviceId: string): Promise<void> {
   if (pending.value || !deviceId) return
   pending.value = deviceId
@@ -1079,6 +1136,7 @@ onUnmounted(() => {
               @unpair-device="unpairDevice"
               @unblock="unblock"
               @open-rules="emit('open-rules')"
+              @remove-computer="openRemove"
             />
             <!-- The phone app's own section is passed in here once it is part
                  of this window; the widget switch below it is the page's own. -->
@@ -1120,6 +1178,15 @@ onUnmounted(() => {
           <!-- Under the page rather than inside it: it is about the act
                somebody just performed, and it stays put when they switch pages. -->
           <p v-if="error" class="err acct-err">{{ error }}</p>
+          <RemoveComputerDialog
+            v-if="removeTarget"
+            :device-name="deviceLabel(removeTarget)"
+            phase="confirm"
+            :error="removeError"
+            @cancel="removeTarget = null"
+            @confirm="removeComputer"
+            @set-password="openPasswordReset"
+          />
         </div>
       </div>
 

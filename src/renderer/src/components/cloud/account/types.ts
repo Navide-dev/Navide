@@ -30,6 +30,9 @@ export interface AgentWidgetsSummary {
 /** One step of removing a computer, as the progress dialog draws it. */
 export type RemoveStepState = 'done' | 'now' | 'todo'
 
+/** Why the server refused a removal, as the dialog shows it; '' before any. */
+export type RemoveError = '' | 'wrong-password' | 'rate-limited' | 'no-password'
+
 export interface LinkStatus {
   state:
     | 'unconfigured'

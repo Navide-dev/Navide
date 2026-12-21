@@ -10940,7 +10940,14 @@
       "step-update": "Actualizar tus otros equipos y teléfonos",
       "step-new-code": "Crear un nuevo código de recuperación",
       "keep-open": "Mantén Navide abierto. Tarda alrededor de un minuto.",
-      "removing": "Quitando…"
+      "removing": "Quitando…",
+      "password": "Contraseña de la cuenta",
+      "password-placeholder": "Escribe tu contraseña para confirmar",
+      "err-password": "Contraseña incorrecta",
+      "err-rate-limited": "Demasiados intentos. Inténtalo más tarde.",
+      "no-password": "Esta cuenta aún no tiene contraseña. Establece una antes de quitar equipos.",
+      "no-password-effect": "Después, todos los equipos y teléfonos tendrán que volver a iniciar sesión.",
+      "set-password": "Establecer contraseña"
     },
     "widgets": {
       "title": "Widgets de agent",

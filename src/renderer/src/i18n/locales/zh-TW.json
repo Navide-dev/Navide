@@ -10940,7 +10940,14 @@
       "step-update": "更新其他電腦和手機",
       "step-new-code": "產生新的復原碼",
       "keep-open": "請讓 Navide 保持開啟，約需一分鐘。",
-      "removing": "移除中…"
+      "removing": "移除中…",
+      "password": "帳號密碼",
+      "password-placeholder": "輸入密碼以確認",
+      "err-password": "密碼不正確",
+      "err-rate-limited": "嘗試次數過多，請稍後再試",
+      "no-password": "這個帳號還沒有設定密碼，請先設定密碼再移除電腦。",
+      "no-password-effect": "設定完成後，所有電腦和手機都需要重新登入。",
+      "set-password": "設定密碼"
     },
     "widgets": {
       "title": "Agent 小工具",

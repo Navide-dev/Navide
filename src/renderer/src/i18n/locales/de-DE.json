@@ -10940,7 +10940,14 @@
       "step-update": "Andere Computer und Smartphones aktualisieren",
       "step-new-code": "Neuen Wiederherstellungscode erstellen",
       "keep-open": "Lass Navide geöffnet. Das dauert etwa eine Minute.",
-      "removing": "Wird entfernt…"
+      "removing": "Wird entfernt…",
+      "password": "Kontopasswort",
+      "password-placeholder": "Passwort zur Bestätigung eingeben",
+      "err-password": "Falsches Passwort",
+      "err-rate-limited": "Zu viele Versuche. Versuche es später erneut.",
+      "no-password": "Für dieses Konto ist noch kein Passwort festgelegt. Lege zuerst eines fest, um Computer zu entfernen.",
+      "no-password-effect": "Danach müssen sich alle Computer und Smartphones neu anmelden.",
+      "set-password": "Passwort festlegen"
     },
     "widgets": {
       "title": "Agent-Widgets",

@@ -10940,7 +10940,14 @@
       "step-update": "Atualizar seus outros computadores e celulares",
       "step-new-code": "Criar um novo código de recuperação",
       "keep-open": "Mantenha o Navide aberto. Leva cerca de um minuto.",
-      "removing": "Removendo…"
+      "removing": "Removendo…",
+      "password": "Senha da conta",
+      "password-placeholder": "Digite sua senha para confirmar",
+      "err-password": "Senha incorreta",
+      "err-rate-limited": "Muitas tentativas. Tente novamente mais tarde.",
+      "no-password": "Esta conta ainda não tem senha. Defina uma antes de remover computadores.",
+      "no-password-effect": "Depois disso, todos os computadores e celulares precisarão entrar de novo.",
+      "set-password": "Definir senha"
     },
     "widgets": {
       "title": "Widgets de agent",

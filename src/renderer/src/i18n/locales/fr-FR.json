@@ -10940,7 +10940,14 @@
       "step-update": "Mettre à jour vos autres ordinateurs et téléphones",
       "step-new-code": "Créer un nouveau code de récupération",
       "keep-open": "Laissez Navide ouvert. Cela prend environ une minute.",
-      "removing": "Retrait…"
+      "removing": "Retrait…",
+      "password": "Mot de passe du compte",
+      "password-placeholder": "Saisissez votre mot de passe pour confirmer",
+      "err-password": "Mot de passe incorrect",
+      "err-rate-limited": "Trop de tentatives. Réessayez plus tard.",
+      "no-password": "Ce compte n’a pas encore de mot de passe. Définissez-en un avant de retirer un ordinateur.",
+      "no-password-effect": "Ensuite, tous les ordinateurs et téléphones devront se reconnecter.",
+      "set-password": "Définir un mot de passe"
     },
     "widgets": {
       "title": "Widgets d’agent",

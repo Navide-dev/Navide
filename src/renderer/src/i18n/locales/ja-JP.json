@@ -10940,7 +10940,14 @@
       "step-update": "ほかのコンピューターとスマートフォンを更新",
       "step-new-code": "新しい復元コードを作成",
       "keep-open": "Navide を開いたままにしてください。1 分ほどかかります。",
-      "removing": "削除中…"
+      "removing": "削除中…",
+      "password": "アカウントのパスワード",
+      "password-placeholder": "確認のためパスワードを入力",
+      "err-password": "パスワードが正しくありません",
+      "err-rate-limited": "試行回数が多すぎます。しばらくしてからお試しください",
+      "no-password": "このアカウントにはまだパスワードがありません。コンピューターを削除する前にパスワードを設定してください。",
+      "no-password-effect": "設定後は、すべてのコンピューターとスマートフォンで再ログインが必要です。",
+      "set-password": "パスワードを設定"
     },
     "widgets": {
       "title": "Agent ウィジェット",
