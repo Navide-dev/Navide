@@ -225,8 +225,8 @@ def default_seams() -> Seams:
         }
 
     async def limit_info(pane_id: str) -> dict[str, Any]:
-        # The renderer's own reading (usageLimitUntil) and screen tail, as cli_get_status
-        # reports them; nothing here asks a vendor for quota.
+        # The renderer's own reading (usageLimitUntil) and whether the pane is parked on
+        # Claude's limit menu now, with that screen; nothing here asks a vendor for quota.
         pane = agent_messaging.current(pane_id)
         if pane is None:
             return {}
@@ -235,7 +235,8 @@ def default_seams() -> Seams:
             action="ui.pane.getStatus", args={"paneId": pane.pane_id},
         )
         result = reply.get("result") or {}
-        return {"until": result.get("usageLimitUntil"), "buffer": str(result.get("buffer") or "")}
+        return {"until": result.get("usageLimitUntil"), "menu": result.get("limitMenu") is True,
+                "screen": str(result.get("limitScreen") or "")}
 
     async def limit_hold(agent_key: str) -> bool:
         # Whether an automatic quota switch is under way or can still move the CLI's panes.

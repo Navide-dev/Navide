@@ -1334,7 +1334,7 @@ async def test_usage_limit_menu_tells_the_chat_once_and_keeps_the_run(env: Env) 
     await env.inbound("long job")
     env.fake.verdicts["k1"] = {"status": "delivered"}
     await _until(lambda: MSG_WORKING in env.tg.texts())
-    env.fake.limit = {"buffer": _LIMIT_SCREEN}
+    env.fake.limit = {"menu": True, "screen": _LIMIT_SCREEN}  # the window: parked on the menu now
     await _until(lambda: _said(env, "額度已用完"))
     notice = next(t for t in env.tg.texts() if "額度已用完" in t)
     assert "Oct 16 at 12pm (Asia/Taipei) 重置" in notice
