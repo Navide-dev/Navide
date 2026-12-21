@@ -54,7 +54,9 @@ import dev.navide.mobile.model.PermissionCard
 import dev.navide.mobile.model.Prompt
 import dev.navide.mobile.model.WarningTone
 import dev.navide.mobile.model.cardChoices
+import dev.navide.mobile.model.PANE_NAME_MAX
 import dev.navide.mobile.model.commandPreview
+import dev.navide.mobile.model.shownName
 import dev.navide.mobile.model.commandToggle
 import dev.navide.mobile.prompts.addKey
 import dev.navide.mobile.prompts.addTyped
@@ -222,7 +224,7 @@ private fun PermissionBody(
     val c = colors
     var more by rememberSaveable(prompt.promptId) { mutableStateOf(false) }
     var command by rememberSaveable(prompt.promptId) { mutableStateOf(card.commandStartsExpanded) }
-    Text(stringResource(R.string.requested_by, prompt.paneName), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    Text(stringResource(R.string.requested_by, shownName(prompt.paneName, PANE_NAME_MAX)), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     val title = card.title?.takeIf { it.isNotBlank() } ?: prompt.title
     if (title.isNotEmpty()) Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     if (!card.reason.isNullOrEmpty()) Text(card.reason, color = c.text, fontSize = 15.sp)

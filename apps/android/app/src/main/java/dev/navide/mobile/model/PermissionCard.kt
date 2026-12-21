@@ -187,7 +187,7 @@ data class ConfirmWording(
     val warning: CardWarning? get() = shownWarning(warningTone, warningText)
 
     /** The "requested by" line to show, or null to hide it (not sent or empty). */
-    val requestedByLine: String? get() = requestedBy?.takeIf { it.isNotBlank() }
+    val requestedByLine: String? get() = requestedBy?.let { shownName(it, REQUESTED_BY_MAX) }?.takeIf { it.isNotEmpty() }
 
     /** The destination to show, or null to hide it. */
     val destinationLine: String? get() = destination?.takeIf { it.isNotBlank() }
@@ -296,4 +296,35 @@ fun cardChoices(prompt: Prompt): CardChoices? {
         reject?.let { CardOption(it, card.rejectLabel?.takeIf { l -> l.isNotBlank() } ?: it.label) },
         more,
     )
+}
+
+/** The longest pane name a card shows. */
+const val PANE_NAME_MAX = 40
+
+/** The longest "requested by" line a card shows. */
+const val REQUESTED_BY_MAX = 80
+
+/**
+ * A name as a card may show it: control, format (bidi included) and line or
+ * paragraph separator characters become spaces, spacing collapses, and past
+ * [max] characters it is cut with "…". Display only: digests, matching and
+ * parsing use the text as sent.
+ */
+fun shownName(name: String, max: Int): String {
+    val spaced = buildString {
+        var i = 0
+        while (i < name.length) {
+            val cp = name.codePointAt(i)
+            val hidden = when (Character.getType(cp)) {
+                Character.CONTROL.toInt(), Character.FORMAT.toInt(),
+                Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt() -> true
+                else -> false
+            }
+            if (hidden) append(' ') else appendCodePoint(cp)
+            i += Character.charCount(cp)
+        }
+    }
+    val clean = spaced.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+    val count = clean.codePointCount(0, clean.length)
+    return if (count > max) clean.substring(0, clean.offsetByCodePoints(0, max)) + "…" else clean
 }
