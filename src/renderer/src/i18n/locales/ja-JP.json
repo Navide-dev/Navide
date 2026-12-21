@@ -860,7 +860,14 @@
         "yes": "はい",
         "no": "いいえ",
         "picked": "選択済み：{label}",
-        "hint-menu": "選択肢をクリックするか、↑ ↓ で選んで Enter で確定、Esc でキャンセルします。"
+        "hint-menu": "選択肢をクリックするか、↑ ↓ で選んで Enter で確定、Esc でキャンセルします。",
+        "security-warning": "セキュリティ警告",
+        "more-options": "その他のオプション",
+        "show-full-command": "コマンド全文を見る",
+        "hide-full-command": "コマンドを折りたたむ",
+        "destination-url": "アドレス",
+        "destination-file": "ファイル",
+        "destination-service": "サービス"
       },
       "live": {
         "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます"
@@ -14539,7 +14546,9 @@
     "error-send": "送信できませんでした。もう一度お試しください。",
     "reason-plugin-update-required": "適用されませんでした：Navide プラグイン「Plans」の更新が必要です。「Navide プラグイン」ページで更新してから、もう一度お試しください。",
     "reason-plugin-tool-unavailable": "適用されませんでした：Navide プラグイン「Plans」が無効になっています。「Navide プラグイン」ページで有効にしてから、もう一度お試しください。",
-    "open-document": "ドキュメントを開く"
+    "open-document": "ドキュメントを開く",
+    "security-warning": "セキュリティ警告",
+    "requested-by": "{pane} からのリクエスト"
   },
   "pipelineFlow": {
     "parallel": "{count} ステップを並行実行",

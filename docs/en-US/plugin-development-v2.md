@@ -2922,13 +2922,18 @@ that uses it should set `apiVersion` to `^1.6.0`.
 
 | Operation | Arguments → result | Errors |
 |---|---|---|
-| `request` | `{summary, lines?}` → `{confirmation_id, expires_at}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `RESOURCE_LIMIT`, `BACKEND_UNAVAILABLE`, `INTERNAL_ERROR` |
+| `request` | `{summary, lines?, risk?, destination?}` → `{confirmation_id, expires_at}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `RESOURCE_LIMIT`, `BACKEND_UNAVAILABLE`, `INTERNAL_ERROR` |
 | `status` | `{confirmation_id}` → `{state, expires_at, decided_at}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `BACKEND_UNAVAILABLE`, `INTERNAL_ERROR` |
 
 - `summary` is one line of plain text (at most 300 characters) saying what the
   batch does; it is the item on the card. `lines` is an optional list of at
-  most 20 detail lines of at most 300 characters each. Neither may contain a
-  line break, and no other field is accepted.
+  most 20 detail lines of at most 300 characters each. `risk` is optional:
+  `low`, `medium` or `high`, the plugin's own reading of the batch; any other
+  value is `INVALID_ARGUMENT`. `destination` is optional: one line of at most
+  300 characters naming where the batch acts or sends data (a URL, a path or
+  a service name); surrounding spaces are trimmed. None of these may contain a
+  line break, and no other field is accepted. A plugin that sets neither
+  `risk` nor `destination` gets the same card as before.
 - `request` answers at once: `confirmation_id` is an opaque string,
   `expires_at` the time the card closes, in milliseconds since the epoch.
 - `status` answers `state`: `pending`, `approved`, `rejected`, or `expired`
@@ -2940,9 +2945,16 @@ that uses it should set `apiVersion` to `^1.6.0`.
 How the question is asked:
 
 - **Navide's window only.** The question is a confirmation card in Navide's
-  main window, with the plugin's name, the summary and the lines. It never
+  main window, with the plugin's name, the summary, the lines and the
+  destination on its own line. It never
   goes to a chat (Telegram, Discord, Slack), and the chat command that lists
   waiting cards leaves it out.
+- **Declared risk is disclosed, not trusted.** `high` adds a danger warning
+  to the card that the action may change the user's computer or data;
+  `medium` adds a warning asking the user to check what the plugin is about
+  to do; `low`, or no `risk`, adds none. The declaration only adds a warning:
+  the card, its buttons and the answer are the same at every level, so a
+  plugin cannot use a low declaration to skip or shorten the question.
 - **60 seconds.** The card is open for 60 seconds. With no answer by then the
   request is `expired` and the card is withdrawn, so a later press does
   nothing. An approval that arrives after the time is up is `expired` too.

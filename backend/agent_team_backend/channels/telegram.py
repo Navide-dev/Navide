@@ -53,7 +53,7 @@ from .base import (
     MediaTooLarge,
     backoff_delay,
 )
-from . import proxy, redact
+from . import proxy, redact, relay
 from .inbound import chat_hash
 from .adapter_runtime import READY_STABLE_S, cancel_and_wait, download_to, media_client
 from .report import Caption
@@ -870,6 +870,9 @@ class TelegramAdapter:
 
     @staticmethod
     def _button_rows(buttons: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
+        if relay.one_per_row(buttons):
+            # A permission card's buttons (更多選項 swaps them): one to a row, as the card reads.
+            return [[button] for button in buttons]
         rows: list[list[tuple[str, str]]] = []
         for label, data in buttons:
             row = rows[-1] if rows else None

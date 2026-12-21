@@ -159,6 +159,30 @@ async def test_other_host_kinds_keep_the_ask_wait(env) -> None:
     assert KIND not in host_consent.KIND_TTL_S
 
 
+async def test_a_declared_risk_and_destination_ride_in_the_item_detail(env) -> None:
+    session = _Session(host=True)
+    item = {"id": "b1", "label": "Upload 3 files", "lines": ["a.txt"], "risk": "high",
+            "destination": "  https://example.com/upload  "}
+    rid = (await _ask(session, _payload(items=[item])))["payload"]["request_id"]
+    detail = change_gate.requests.get(rid).items[0]["detail"]
+    assert detail == {"text_lines": ["a.txt"], "risk": "high", "destination": "https://example.com/upload"}
+
+
+async def test_an_item_without_risk_or_destination_has_neither(env) -> None:
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload(items=[{"id": "b1", "label": "Click Save", "destination": "  "}])))["payload"]["request_id"]
+    detail = change_gate.requests.get(rid).items[0].get("detail") or {}
+    assert "risk" not in detail and "destination" not in detail
+
+
+@pytest.mark.parametrize("bad", [{"risk": "critical"}, {"risk": 3}, {"risk": ""}, {"destination": 5}, {"destination": ["x"]}])
+async def test_a_bad_risk_or_destination_is_refused(env, bad) -> None:
+    session = _Session(host=True)
+    frame = await _ask(session, _payload(items=[{"id": "b1", "label": "Click Save", **bad}]))
+    assert frame["payload"]["ok"] is False
+    assert frame["payload"]["error_code"] == "bad-request"
+
+
 async def test_every_line_reaches_the_card(env) -> None:
     session = _Session(host=True)
     lines = [f"line {n}" for n in range(1000)]

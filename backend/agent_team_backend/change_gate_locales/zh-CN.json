@@ -888,7 +888,13 @@
   "elsewhere_rejected": "这项变更已在电脑上被拒绝。",
   "still_working": "电脑还在处理，有结果会再通知你。",
   "no_record": "已应用，但没有留下变更记录。",
-  "resend_word": "重发"
+  "resend_word": "重发",
+  "security_warning": "🔴 安全警告：{text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "请到电脑上确认",
+  "window_notice_body": "这类请求只能在电脑上确认。",
+  "window_notice_wants": "{pane}想在电脑上做一项修改。",
+  "requested_by": "{pane} 提出"
  },
  "_GRAMMAR": {
   "colon": "：",
@@ -907,7 +913,8 @@
  "_ASK_WRAP": {
   "title": "{subject}想{phrases}，要执行吗？",
   "sep": "、",
-  "last": "、"
+  "last": "、",
+  "says": "{subject}想{phrases}。"
  },
  "_SPEAKER_REFUSAL": "不能移除你正在用来下指令的这个账号。",
  "_CLI_FORCE_ON": "已让 {cli} 一律略过权限询问，之后不会再问。",
@@ -1395,5 +1402,70 @@
    "list_sep": "、",
    "none": "（无）"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "这个插件之后可以把数据传到任何网站",
+  "share_revoke": "拿到链接的人会立刻打不开，撤销后无法恢复",
+  "account_delete": "会删除这个账号和里面的数据，无法恢复",
+  "chat_remove": "之后就不能从这个聊天控制电脑",
+  "device": "这台设备之后可以操作你的电脑",
+  "web_credential": "会把你保存的账号密码填进 {site}",
+  "mcp_add": "分格之后可以使用这个服务，并把数据发送给它",
+  "relax": "之后同类操作不会再询问你",
+  "account_settings": "会改变账号设置",
+  "action_high": "这个插件的操作可能会改动你的电脑或数据",
+  "action_medium": "请确认这个插件要做的事"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "取消限制",
+   "保持限制",
+   ""
+  ],
+  "share_revoke": [
+   "撤销 {n} 个链接",
+   "不要撤销",
+   "撤销 {n} 个链接"
+  ],
+  "account_delete": [
+   "删除账号",
+   "不要删除",
+   ""
+  ],
+  "chat_remove": [
+   "移除",
+   "不要移除",
+   ""
+  ],
+  "device": [
+   "允许这台设备",
+   "不要",
+   ""
+  ],
+  "web_credential": [
+   "允许代填",
+   "不要",
+   ""
+  ],
+  "mcp_add": [
+   "添加",
+   "不要",
+   ""
+  ],
+  "relax": [
+   "放宽",
+   "不要",
+   ""
+  ],
+  "account_settings": [
+   "应用",
+   "不要",
+   ""
+  ],
+  "action": [
+   "允许",
+   "不要",
+   ""
+  ]
  }
 }

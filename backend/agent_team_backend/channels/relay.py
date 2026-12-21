@@ -9,7 +9,9 @@ Answers: ``yes <id>`` / ``no <id>`` (also ``y`` / ``n``) for a permission,
 multi-select question, ``<n> <id> <text>`` for a free-text row ("Type
 something", alone or among the boxes), or a button whose callback data is
 ``nv1:<id>:<choice>`` (choice ``y`` / ``n`` / ``1``..``9``, well under
-Telegram's 64-byte limit). A multi-select question's buttons tick and untick its
+Telegram's 64-byte limit). Where the buttons can be redrawn in place, a private
+chat's permission card keeps its permanent-allow rows behind ``more`` (更多選項),
+which swaps the buttons to those rows and ``back``; the rows keep their numbers. A multi-select question's buttons tick and untick its
 boxes (``t1``..``t9``) on a platform that can redraw them, and ``s`` sends the
 boxes ticked; the ticks live on the request, so they go with it. The text is typed into the pane's own text box and
 nowhere else; the keys that do it are fixed (src/renderer/src/lib/paneAnswerKeys.ts).
@@ -40,7 +42,9 @@ CALLBACK_PREFIX = "nv1:"
 _CHOICE = r"yes|y|no|n|[1-9](?:\s*[,，、]\s*[1-9])*"
 _TEXT_ANSWER_RE = re.compile(
     rf"^\s*({_CHOICE})\s+([{ID_ALPHABET}]{{{ID_LENGTH}}})(?:\s+(.+?))?\s*$", re.IGNORECASE | re.DOTALL)
-_CALLBACK_RE = re.compile(rf"^nv1:([{ID_ALPHABET}]{{{ID_LENGTH}}}):(y|n|[1-9]|t[1-9]|s)$")
+_CALLBACK_RE = re.compile(rf"^nv1:([{ID_ALPHABET}]{{{ID_LENGTH}}}):(y|n|[1-9]|t[1-9]|s|more|back)$")
+#: The buttons that swap a card's buttons in place (``more`` / ``back``).
+_SWAP_RE = re.compile(rf"^nv1:[{ID_ALPHABET}]{{{ID_LENGTH}}}:(?:more|back)$")
 _BARE_ANSWER_RE = re.compile(rf"^\s*({_CHOICE})(?:\s+(.+?))?\s*$", re.IGNORECASE | re.DOTALL)
 
 # Vendors whose prompts Navide can answer with keys. Keep in sync with MENU_VENDORS,
@@ -146,6 +150,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "永遠允許",
         "scope_always_row": "永遠允許：{option}",
         "question_step": "第 {n}／{m} 題",
+        "more_options": "更多選項", "back": "‹ 返回",
     },
     "en-US": {
         "allow": "Allow", "deny": "Deny", "option": "Option {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
@@ -181,6 +186,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "Always allow",
         "scope_always_row": "Always allow: {option}",
         "question_step": "Question {n} of {m}",
+        "more_options": "More options", "back": "‹ Back",
     },
     "ja-JP": {
         "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "labeled": "{option}「{label}」", "sep": "、",
@@ -216,6 +222,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "常に許可",
         "scope_always_row": "常に許可：{option}",
         "question_step": "{m} 問中 {n} 問目",
+        "more_options": "その他のオプション", "back": "‹ 戻る",
     },
     "zh-CN": {
         "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "labeled": "{option}“{label}”", "sep": "、",
@@ -251,6 +258,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "始终允许",
         "scope_always_row": "始终允许：{option}",
         "question_step": "第 {n}／{m} 题",
+        "more_options": "更多选项", "back": "‹ 返回",
     },
     "ko-KR": {
         "allow": "허용", "deny": "거부", "option": "옵션 {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
@@ -286,6 +294,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "항상 허용",
         "scope_always_row": "항상 허용: {option}",
         "question_step": "{m}문항 중 {n}번째",
+        "more_options": "추가 옵션", "back": "‹ 뒤로",
     },
     "es-ES": {
         "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "labeled": "{option} «{label}»", "sep": ", ",
@@ -321,6 +330,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "Permitir siempre",
         "scope_always_row": "Permitir siempre: {option}",
         "question_step": "Pregunta {n} de {m}",
+        "more_options": "Más opciones", "back": "‹ Volver",
     },
     "fr-FR": {
         "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "labeled": "{option} « {label} »", "sep": ", ",
@@ -356,6 +366,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "Toujours autoriser",
         "scope_always_row": "Toujours autoriser : {option}",
         "question_step": "Question {n} sur {m}",
+        "more_options": "Plus d’options", "back": "‹ Retour",
     },
     "de-DE": {
         "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "labeled": "{option} „{label}“", "sep": ", ",
@@ -391,6 +402,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "Immer erlauben",
         "scope_always_row": "Immer erlauben: {option}",
         "question_step": "Frage {n} von {m}",
+        "more_options": "Weitere Optionen", "back": "‹ Zurück",
     },
     "pt-BR": {
         "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
@@ -426,6 +438,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "Sempre permitir",
         "scope_always_row": "Sempre permitir: {option}",
         "question_step": "Pergunta {n} de {m}",
+        "more_options": "Mais opções", "back": "‹ Voltar",
     },
     "ru-RU": {
         "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "labeled": "{option} «{label}»", "sep": ", ",
@@ -461,6 +474,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "Всегда разрешать",
         "scope_always_row": "Всегда разрешать: {option}",
         "question_step": "Вопрос {n} из {m}",
+        "more_options": "Другие варианты", "back": "‹ Назад",
     },
     "vi-VN": {
         "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "labeled": "{option} \"{label}\"", "sep": ", ",
@@ -496,6 +510,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_always": "Luôn cho phép",
         "scope_always_row": "Luôn cho phép: {option}",
         "question_step": "Câu {n}/{m}",
+        "more_options": "Thêm tùy chọn", "back": "‹ Quay lại",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -549,6 +564,9 @@ class RelayRequest:
     # How long each option lasts, row for row, where the CLI's own spec says
     # ("permanent" | "once" | None; empty: it says nothing). See option_scopes().
     scopes: list[str | None] = field(default_factory=list)
+    # What the card says it asks for, in the chat's words (prompt_action.describe);
+    # empty: the card words it as before.
+    card: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -977,13 +995,34 @@ def expired_note(request: RelayRequest) -> tuple[str, dict[str, Any]]:
     return ("relay_questionnaire_stopped", {"n": step[0]}) if step else ("relay_expired", {})
 
 
-def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE) -> str:
-    lines = [*risk_lines(request, lang), text(lang, "prompt_head", kind=request.kind)]
+def _card_lines(request: RelayRequest, lang: str, bold: bool) -> list[str]:
+    """A permission card's head as prompt_action words it: the question, what
+    the CLI says it is for, where it goes, and its warning."""
+    from . import prompt_action
+
+    card = request.card
+    title = str(card.get("title") or "")
+    lines = [f"**{title}**" if bold else title, prompt_action.lead_line(card)]
+    lines += [prompt_action.destination_line(card, lang), prompt_action.warning_line(card, lang)]
+    return [line for line in lines if line]
+
+
+def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE, *, bold: bool = False) -> str:
+    """The prompt's chat message. A permission card with ``request.card`` opens on
+    its question (in bold where ``bold``: the chat renders Markdown), then quotes
+    the box and adds its notes; any other prompt keeps the risk lines and head."""
+    worded = request.kind == "permission" and bool(request.card.get("title"))
+    if worded:
+        lines = _card_lines(request, lang, bold)
+    else:
+        lines = [*risk_lines(request, lang), text(lang, "prompt_head", kind=request.kind)]
     step = question_step(request.prompt)
     if step:
         lines.append(text(lang, "question_step", n=step[0], m=step[1]))
     if prompt.strip():
         lines.extend(screen_lines(prompt))
+    if worded:
+        lines.extend(str(note) for note in request.card.get("notes") or [])
     if request.kind == "question":
         for i, opt in _offered(request):
             lines.append(f"{i}. {option_text(opt)}")
@@ -1058,27 +1097,67 @@ def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     return "\n".join(lines)
 
 
-def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
+def _permanent_buttons(request: RelayRequest, lang: str) -> list[tuple[str, str]]:
+    return [(scope_label(opt, lang)[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in permanent_rows(request)]
+
+
+def row_label(request: RelayRequest, n: int, lang: str = DEFAULT_LANGUAGE) -> str:
+    """Row ``n``'s button: named for its scope when it lasts, else the row itself."""
+    option = request.options[n - 1]
+    return scope_label(option, lang)[:40] if permanent_row(request, n) else option_text(option)[:40]
+
+
+def more_rows(request: RelayRequest) -> list[int]:
+    """A private chat's permission rows besides its allow (row 1) and its refusal:
+    what 更多選項 holds, the permanent-allow rows among them. None elsewhere."""
+    if not request.direct or request.kind != "permission":
+        return []
+    return [i for i, opt in enumerate(request.options[:MAX_BUTTON_OPTIONS], 1)
+            if i > 1 and not _DENY_OPTION_RE.match(opt)]
+
+
+def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, *, stacked: bool = False) -> list[tuple[str, str]]:
+    """The request's buttons. ``stacked``: the chat can swap them in place, so a
+    permission card's permanent-allow rows wait behind 更多選項 (more_buttons)."""
     if request.kind == "permission":
-        deny = (text(lang, "deny"), f"{CALLBACK_PREFIX}{request.id}:n")
         if request.confirm_in_dm:
-            return [(text(lang, "confirm_in_dm"), f"{CALLBACK_PREFIX}{request.id}:y"), deny]
+            # A group's card: unchanged, whatever the card says.
+            return [(text(lang, "confirm_in_dm"), f"{CALLBACK_PREFIX}{request.id}:y"),
+                    (text(lang, "deny"), f"{CALLBACK_PREFIX}{request.id}:n")]
+        # The card's own labels in a private chat; a group's buttons stay as they were.
+        card = request.card if request.direct else {}
+        deny = (str(card.get("reject_label") or "") or text(lang, "deny"), f"{CALLBACK_PREFIX}{request.id}:n")
         if not _allow_offered(request):
             return [deny]
-        rows = permanent_rows(request)
+        rows = _permanent_buttons(request, lang)
         if request.direct and request.agent_key in PERMANENT_ALLOW_AGENTS:
             allow = text(lang, "scope_trust_folder")  # its one "yes" trusts the folder for good
         elif request.direct and request.options and permanent_row(request, 1):
             allow = scope_label(request.options[0], lang)[:40]  # its "yes" lasts beyond this prompt
         else:
-            allow = text(lang, "scope_once" if rows else "allow")
-        return [(allow, f"{CALLBACK_PREFIX}{request.id}:y"),
-                *[(scope_label(opt, lang)[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in rows], deny]
+            allow = str(card.get("allow_label") or "") or text(lang, "scope_once" if rows else "allow")
+        allow_button = (allow, f"{CALLBACK_PREFIX}{request.id}:y")
+        if stacked and card.get("title") and more_rows(request):
+            return [allow_button, deny, (f"{text(lang, 'more_options')} ▾", f"{CALLBACK_PREFIX}{request.id}:more")]
+        return [allow_button, *rows, deny]
     if request.multi:
         return []  # without toggle_buttons, several boxes are picked with a typed list
     # A free-text row needs its text, which a button cannot carry.
     return [(f"{i}. {option_text(opt)}"[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in _offered(request)
             if not is_free_text(opt)]
+
+
+def more_buttons(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
+    """What 更多選項 swaps a card's buttons to: every row besides its allow and its
+    refusal (more_rows; the same callbacks as ever) and 返回; [] when it has none."""
+    rows = [(row_label(request, n, lang), f"{CALLBACK_PREFIX}{request.id}:{n}") for n in more_rows(request)] \
+        if _allow_offered(request) else []
+    return [*rows, (text(lang, "back"), f"{CALLBACK_PREFIX}{request.id}:back")] if rows else []
+
+
+def one_per_row(buttons: list[tuple[str, str]]) -> bool:
+    """Buttons laid out one to a row: a card whose buttons swap in place."""
+    return any(_SWAP_RE.match(data) for _, data in buttons)
 
 
 def toggle_buttons(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:

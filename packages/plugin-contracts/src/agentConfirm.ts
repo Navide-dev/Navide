@@ -20,11 +20,20 @@ export const AGENT_CONFIRM_MAX_SUMMARY_LENGTH = 300
 export const AGENT_CONFIRM_MAX_LINES = 20
 /** Longest detail line, in characters. One line, plain text. */
 export const AGENT_CONFIRM_MAX_LINE_LENGTH = 300
+/** Longest destination (a URL, a path or a service name), in characters. One line, plain text. */
+export const AGENT_CONFIRM_MAX_DESTINATION_LENGTH = 300
+/** The risks a request may declare. The card warns on `medium` and `high`;
+ *  `low`, like none declared, shows no warning. */
+export const AGENT_CONFIRM_RISKS = ['low', 'medium', 'high'] as const
+
+export type AgentConfirmRisk = typeof AGENT_CONFIRM_RISKS[number]
 
 export type AgentConfirmState = 'pending' | 'approved' | 'rejected' | 'expired'
 
 export interface AgentConfirmParams {
-  'agentConfirm.request': { summary: string; lines?: string[] }
+  /** `risk`: the plugin's own reading of the batch. `destination`: where the
+   *  batch acts or sends data, listed on its own line of the card. */
+  'agentConfirm.request': { summary: string; lines?: string[]; risk?: AgentConfirmRisk; destination?: string }
   'agentConfirm.status': { confirmation_id: string }
 }
 

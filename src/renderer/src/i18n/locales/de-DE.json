@@ -860,7 +860,14 @@
         "yes": "Ja",
         "no": "Nein",
         "picked": "Gewählt: {label}",
-        "hint-menu": "Option anklicken oder mit ↑ ↓ wählen, Enter bestätigt, Esc bricht ab."
+        "hint-menu": "Option anklicken oder mit ↑ ↓ wählen, Enter bestätigt, Esc bricht ab.",
+        "security-warning": "Sicherheitswarnung",
+        "more-options": "Weitere Optionen",
+        "show-full-command": "Vollständigen Befehl anzeigen",
+        "hide-full-command": "Vollständigen Befehl ausblenden",
+        "destination-url": "Adresse",
+        "destination-file": "Datei",
+        "destination-service": "Dienst"
       },
       "live": {
         "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden"
@@ -14539,7 +14546,9 @@
     "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
     "reason-plugin-update-required": "Nicht angewendet: Das Navide-Plug-in „Plans“ muss aktualisiert werden. Bitte auf der Seite „Navide-Plug-ins“ aktualisieren und erneut versuchen.",
     "reason-plugin-tool-unavailable": "Nicht angewendet: Das Navide-Plug-in „Plans“ ist deaktiviert. Bitte auf der Seite „Navide-Plug-ins“ aktivieren und erneut versuchen.",
-    "open-document": "Dokument öffnen"
+    "open-document": "Dokument öffnen",
+    "security-warning": "Sicherheitswarnung",
+    "requested-by": "Angefragt von {pane}"
   },
   "pipelineFlow": {
     "parallel": "{count} Schritte parallel",

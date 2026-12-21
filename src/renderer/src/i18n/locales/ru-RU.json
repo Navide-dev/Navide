@@ -860,7 +860,14 @@
         "yes": "Да",
         "no": "Нет",
         "picked": "Выбрано: {label}",
-        "hint-menu": "Нажмите вариант или выберите его клавишами ↑ ↓, Enter — подтвердить, Esc — отменить."
+        "hint-menu": "Нажмите вариант или выберите его клавишами ↑ ↓, Enter — подтвердить, Esc — отменить.",
+        "security-warning": "Предупреждение безопасности",
+        "more-options": "Другие варианты",
+        "show-full-command": "Показать команду целиком",
+        "hide-full-command": "Скрыть команду",
+        "destination-url": "Адрес",
+        "destination-file": "Файл",
+        "destination-service": "Сервис"
       },
       "live": {
         "keys-hint": "Щёлкните, чтобы управлять стрелками и Enter, как в терминале"
@@ -14539,7 +14546,9 @@
     "error-send": "Не удалось отправить. Попробуйте ещё раз.",
     "reason-plugin-update-required": "Не применено: плагин Navide «Plans» нужно обновить. Обновите его на странице «Плагины Navide» и повторите попытку.",
     "reason-plugin-tool-unavailable": "Не применено: плагин Navide «Plans» отключён. Включите его на странице «Плагины Navide» и повторите попытку.",
-    "open-document": "Открыть документ"
+    "open-document": "Открыть документ",
+    "security-warning": "Предупреждение безопасности",
+    "requested-by": "Запрос от {pane}"
   },
   "pipelineFlow": {
     "parallel": "Параллельных шагов: {count}",
