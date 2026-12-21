@@ -6,12 +6,12 @@ from __future__ import annotations
 import asyncio
 
 from .test_manager import (  # noqa: F401 — fixtures and helpers shared with the manager suite
-    Env, _awaiting, _relay_id, _until, _until_relay_prompt, clocked, env, fast_timers,
+    Env, _awaiting, _is_prompt, _relay_id, _until, _until_relay_prompt, clocked, env, fast_timers,
 )
 
 
 def _prompts(env: Env) -> list[str]:
-    return [t for t in env.tg.texts() if t.startswith("⏸")]
+    return [t for t in env.tg.texts() if _is_prompt(t)]
 
 
 def _set_status(env: Env, status: str) -> None:
@@ -216,7 +216,7 @@ async def _multi(env: Env, options: list[str] = _CHECKS) -> str:
 async def test_a_multi_select_question_is_relayed_with_how_to_pick_several(env: Env) -> None:
     sent = _capture_buttons(env)
     rid = await _multi(env)
-    text, buttons = next((t, b) for t, b in sent if t.startswith("⏸"))
+    text, buttons = next((t, b) for t, b in sent if _is_prompt(t))
     # Tick buttons for the boxes (not the free-text row, which needs its text), then 送出.
     assert buttons == [("☐ 1. Lint", f"nv1:{rid}:t1"), ("☐ 2. Unit tests", f"nv1:{rid}:t2"),
                        ("送出", f"nv1:{rid}:s")]
@@ -323,7 +323,7 @@ async def test_a_permanent_allow_box_is_never_picked_from_chat(env: Env) -> None
 async def test_a_free_text_row_takes_the_text_after_the_id(env: Env) -> None:
     sent = _capture_buttons(env)
     rid = await _question(env, ["Keep", "Discard", "Type something."])
-    text, buttons = next((t, b) for t, b in sent if t.startswith("⏸"))
+    text, buttons = next((t, b) for t, b in sent if _is_prompt(t))
     assert [label for label, _ in buttons] == ["1. Keep", "2. Discard"]
     assert "3. Type something." in text and f"3 {rid} <你的文字>" in text
     await env.inbound(f"3 {rid}")
@@ -466,7 +466,7 @@ async def test_a_prompt_left_by_a_status_change_is_settled_in_the_chat(env: Env)
 
     await _awaiting(env)
     await _until_relay_prompt(env)
-    i = max(n for n, t in enumerate(env.tg.texts()) if t.startswith("⏸"))
+    i = max(n for n, t in enumerate(env.tg.texts()) if _is_prompt(t))
     mid, text = str(i + 1), env.tg.texts()[i]
     _set_status(env, "running")
     await _until(lambda: any(m == mid for m, _ in env.tg.edits))

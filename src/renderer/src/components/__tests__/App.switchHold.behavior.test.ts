@@ -182,6 +182,7 @@ describe('the delivery gate', () => {
     return appFunctions(['deliveryHoldKey'], {
       messagingHoldKey: () => key,
       switchPendingHolds: holds,
+      hasQueuedModel: () => false,
       panes: ref([{ id: 'p', agentKey: 'claude' }]),
       quotaHoldsMessages: () => false,
       paneScreenAgentKey: () => undefined,

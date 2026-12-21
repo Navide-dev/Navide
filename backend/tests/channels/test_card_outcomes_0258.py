@@ -75,7 +75,7 @@ def reclaimer(monkeypatch):
 
     fake: dict[str, Any] = {"pressed": 0, "answer": {"ok": True, "reclaimed": 2, "names": ["甲", "乙"], "skipped": []}}
 
-    async def count_now() -> dict[str, Any]:
+    async def count_now(_source: str = "") -> dict[str, Any]:
         return {"ok": True, "count": 2, "skipped": []}
 
     async def reclaim(source: str) -> dict[str, Any]:

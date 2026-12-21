@@ -198,21 +198,21 @@ async def reclaim_idle(source: str) -> dict[str, Any]:
         return {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": str(err)}
 
 
-_reclaim_now_count: Callable[[], Awaitable[dict[str, Any]]] | None = None
+_reclaim_now_count: Callable[[str], Awaitable[dict[str, Any]]] | None = None
 
 
-def set_reclaim_now_count(fn: Callable[[], Awaitable[dict[str, Any]]] | None) -> None:
+def set_reclaim_now_count(fn: Callable[[str], Awaitable[dict[str, Any]]] | None) -> None:
     global _reclaim_now_count
     _reclaim_now_count = fn
 
 
-async def reclaim_now_count() -> dict[str, Any]:
-    """How many panes "reclaim now" (reclaim_idle) would take right now:
-    {ok, count, skipped}. The one count every reclaim-now button shows."""
+async def reclaim_now_count(source: str = "") -> dict[str, Any]:
+    """How many panes "reclaim now" (reclaim_idle) would take right now for
+    ``source``, by the same rule: {ok, count, skipped}."""
     if _reclaim_now_count is None:
         return {"ok": False, "count": 0, "skipped": [], "error": "unavailable"}
     try:
-        return await _reclaim_now_count()
+        return await _reclaim_now_count(source)
     except Exception as err:  # noqa: BLE001 — a count must get an answer
         log.warning("resource monitor: reclaim-now count failed: %s", err)
         return {"ok": False, "count": 0, "skipped": [], "error": str(err)}

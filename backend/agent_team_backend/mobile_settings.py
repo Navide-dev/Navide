@@ -1094,17 +1094,22 @@ class Card:
     #: Why the relay did not take it, when it did not.
     error: str = ""
     #: What it runs is a destructive catalog action: the phone shows Approve in
-    #: the warning colour. Display only, never in digest(); sent only when true.
+    #: the warning colour. Display only, never in digest() unless ``wording``
+    #: is sent; sent only when true.
     destructive: bool = False
     #: An agent's change request of a kind the computer alone answers
     #: (change_gate NOTICE_ONLY_KINDS): the phone shows it as a notice with no
     #: buttons, and an answer to it is refused. Display only, never in
     #: digest(); sent only when true.
     notice_only: bool = False
+    #: A change card's wording as sent to its phone(s), wire names
+    #: (mobile_pairing.CONFIRM_WORDING_KEYS); kept as sent, never worded again.
+    wording: dict[str, Any] = field(default_factory=dict)
     timer: asyncio.Task | None = field(default=None, repr=False)
 
     def digest(self) -> str:
-        return mobile_pairing.confirm_digest(self.title, self.body, self.items, self.expires_at)
+        return mobile_pairing.confirm_digest(self.title, self.body, self.items, self.expires_at,
+                                             self.wording, self.destructive)
 
     def payload(self) -> dict[str, Any]:
         out: dict[str, Any] = {"confirmId": self.confirm_id, "title": self.title, "body": self.body,
@@ -1118,6 +1123,7 @@ class Card:
             out["destructive"] = True
         if self.notice_only:
             out["noticeOnly"] = True
+        out.update(self.wording)
         return out
 
 
@@ -1185,10 +1191,13 @@ class MobileSettings:
         self._carry = carry
         self._device_id = device_id
         self._connected = connected
-        # Kept at once: a catalog sent with it counts as shown, even if
-        # nothing changes before the next restart.
+        # A catalog sent with it counts as shown, even if nothing changes
+        # before the next restart: kept on disk at once while a phone is
+        # trusted, else before it first goes out (_keep_rev). No phone, no file.
         self.rev = _next_rev(_stored_rev())
-        _store_rev(self.rev)
+        self._rev_kept = False
+        if mobile_pairing.load_trusted():
+            self._keep_rev_now()
         self.cards: dict[str, Card] = {}
         self._last_values: dict[str, dict[str, Any]] | None = None
         # approval id -> why the relay refused the card of a phone's own request.
@@ -1269,6 +1278,7 @@ class MobileSettings:
             return
         lang = self._lang(data)
         sections = await build_catalog(lang)
+        await self._keep_rev()
         await self._send_view("mobile.settings.catalog", {"phoneId": phone_id, "reqId": req_id},
                               {"rev": self.rev, "sections": sections})
 
@@ -1281,8 +1291,17 @@ class MobileSettings:
             ids = []
         # Unknown ids are left out; the relay holds a phone to GET_IDS_MAX.
         items = await read_values(self._lang(data), ids[:GET_IDS_MAX])
+        await self._keep_rev()
         await self._send_view("mobile.settings.values", {"phoneId": phone_id, "reqId": req_id},
                               {"rev": self.rev, "items": items})
+
+    def _keep_rev_now(self) -> None:
+        _store_rev(self.rev)
+        self._rev_kept = True
+
+    async def _keep_rev(self) -> None:
+        if not self._rev_kept:
+            await asyncio.to_thread(self._keep_rev_now)
 
     async def _trusted(self, phone_id: str) -> bool:
         return bool(phone_id) and await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id) is not None
@@ -1556,9 +1575,13 @@ class MobileSettings:
             return False
         reply = await self._send_retrying("mobile.confirm", card.payload())
         if not reply.get("ok"):
-            # NOT_FOUND (no phone) included: never retried.
+            # NOT_FOUND (no phone; for a card with phoneId, that phone is not
+            # paired with this computer any more) included: never retried, and
+            # never held, so the other phones' cards are left as they are.
             error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
             card.error = str(error.get("code") or "refused").lower()[:32]
+            if card.phone_id and card.error == "not_found":
+                log.info("a phone's own card was not taken: the relay knows no such phone")
             return False
         self.cards[card.confirm_id] = card
         card.timer = asyncio.ensure_future(self._expire_later(card))
@@ -1675,33 +1698,47 @@ class MobileSettings:
         from . import mobile_gate_cards
 
         request_id = str(request.get("request_id") or "")
-        card = next((c for c in self.cards.values() if c.gate_id == request_id), None)
+        cards = [c for c in self.cards.values() if c.gate_id == request_id]
         status = str(request.get("status") or "")
         if status == "pending":
-            if (card is None and f"gate:{request_id}" not in self._carding
+            if (not cards and f"gate:{request_id}" not in self._carding
                     and mobile_gate_cards.phone_may_decide(request)):
                 self._carding.add(f"gate:{request_id}")
                 self._spawn(self._gate_card(request))
             return
-        if card is not None:
+        for card in cards:
             self._spawn(self.clear(card, mobile_gate_cards.outcome(status, card.answering)))
 
     async def _gate_card(self, request: dict[str, Any]) -> "Card | None":
-        from . import mobile_gate_cards
+        """The request's card for every trusted phone, worded once in their
+        shared language; when the phones reported different languages, one
+        card per phone (its own confirmId and phoneId) in that phone's. Each
+        card keeps the words it was sent with: answers and resends use them."""
+        from . import change_gate_text, mobile_gate_cards
 
         request_id = str(request.get("request_id") or "")
         try:
             trusted = [p["phoneId"] for p in await asyncio.to_thread(mobile_pairing.load_trusted)]
             if not trusted:
                 return None
-            title, body, items, ids = mobile_gate_cards.card_words(
-                request, prompt_language(trusted, desktop_language()))
-            card = Card(confirm_id=mobile_gate_cards.new_confirm_id(), title=title, body=body, items=items,
-                        expires_at=int(float(request.get("expires_at") or time.time()) * 1000),
-                        gate_id=request_id, gate_items=ids,
-                        destructive=mobile_gate_cards.destructive(request),
-                        notice_only=mobile_gate_cards.notice_only(request))
-            await self._publish(card)
+            reported = {_phone_langs[p] for p in trusted if _phone_langs.get(p)}
+            if len(reported) > 1:
+                targets = [(p, phone_language(p)) for p in trusted]
+            else:
+                targets = [("", prompt_language(trusted, desktop_language()))]
+            # Never fewer red buttons than either says: the phone action's mark
+            # or the window card's (deletes or cannot be undone).
+            destructive = mobile_gate_cards.destructive(request) or change_gate_text.destructive(
+                str(request.get("kind") or ""))
+            notice_only = mobile_gate_cards.notice_only(request)
+            card = None
+            for phone_id, lang in targets:
+                title, body, items, ids, wording = mobile_gate_cards.card_words(request, lang)
+                card = Card(confirm_id=mobile_gate_cards.new_confirm_id(), title=title, body=body, items=items,
+                            expires_at=int(float(request.get("expires_at") or time.time()) * 1000),
+                            gate_id=request_id, gate_items=ids, phone_id=phone_id,
+                            destructive=destructive, notice_only=notice_only, wording=wording)
+                await self._publish(card)
             return card
         finally:
             self._carding.discard(f"gate:{request_id}")
@@ -1841,8 +1878,16 @@ class MobileSettings:
                 record = settings_changes.requests.get(card.approval_id)
                 if record is None or record.get("status") != "pending":
                     continue
-            await self._send_retrying("mobile.confirm", card.payload(),
-                                      still_current=lambda card=card: self.cards.get(card.confirm_id) is card)
+            reply = await self._send_retrying("mobile.confirm", card.payload(),
+                                              still_current=lambda card=card: self.cards.get(card.confirm_id) is card)
+            error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+            if card.phone_id and error.get("code") == "NOT_FOUND" and self.cards.get(card.confirm_id) is card:
+                # That phone is no longer paired with this computer: its card
+                # goes; the other phones' stay.
+                log.info("dropping a phone's own card: the relay knows no such phone")
+                del self.cards[card.confirm_id]
+                if card.timer is not None:
+                    card.timer.cancel()
         for rec in change_gate.requests.pending():
             if rec.window:
                 await self.on_gate_event(rec.public())
@@ -1865,7 +1910,7 @@ class MobileSettings:
         if not changed:
             return
         self.rev = _next_rev(self.rev)
-        await asyncio.to_thread(_store_rev, self.rev)
+        await asyncio.to_thread(self._keep_rev_now)
         # One per phone: each is signed for the phone that receives it; long
         # lists are split so each frame stays under the relay's limit.
         for chunk in _chunks(changed, CHANGED_BODY_MAX_BYTES):

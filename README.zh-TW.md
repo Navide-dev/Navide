@@ -145,7 +145,7 @@ Navide 已有一套可運作的 Local-first 基礎，但完整的 Agent 時代�
 
 ## 預設私有，誠實說明邊界
 
-Navide 的調度程序、私有專案智慧與 Workspace 狀態都在本機執行。Navide 不營運專案遙測服務，也不要求建立 Navide 帳號。
+Navide 的調度程序、私有專案智慧與 Workspace 狀態都在本機執行。Navide 預設不收集任何資料；匿名使用統計與錯誤代碼只在你同意後才送出（見[隱私與資料流](docs/zh-TW/privacy.md)），也不要求建立 Navide 帳號。
 
 Local-first 不代表所有情況都完全離線。使用外部 Agent CLI、雲端 AI Provider、Context7、搜尋、Git Hosting、MCP Server 或更新檢查時，可能會與第三方服務通訊。Agent 一般會繼承目前使用者的作業系統權限，而 Navide 尚未提供完整的 Workspace Sandbox。
 

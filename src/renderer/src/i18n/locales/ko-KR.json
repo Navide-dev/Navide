@@ -860,7 +860,14 @@
         "yes": "예",
         "no": "아니요",
         "picked": "선택함: {label}",
-        "hint-menu": "옵션을 클릭하거나 ↑ ↓로 고르고 Enter로 확인, Esc로 취소합니다."
+        "hint-menu": "옵션을 클릭하거나 ↑ ↓로 고르고 Enter로 확인, Esc로 취소합니다.",
+        "security-warning": "보안 경고",
+        "more-options": "추가 옵션",
+        "show-full-command": "전체 명령 보기",
+        "hide-full-command": "명령 접기",
+        "destination-url": "주소",
+        "destination-file": "파일",
+        "destination-service": "서비스"
       },
       "live": {
         "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다"
@@ -923,7 +930,7 @@
         "default-is": "기본 ({model})",
         "switching": "전환 중…",
         "title": "모델 전환",
-        "wait": "이번 턴이 끝난 뒤 전환하세요",
+        "wait": "작업 중: 고른 모델은 이번 턴이 끝나면 전환돼요",
         "used": "이 워크스페이스에서 사용한 모델",
         "available": "사용 가능한 모델",
         "none": "아직 사용한 모델이 없습니다",
@@ -934,7 +941,16 @@
         "restart": "모델을 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
         "error": "{model}(으)로 전환하지 못했습니다",
         "error-busy": "패널이 작업 중입니다. 이번 턴이 끝난 뒤 전환하세요",
-        "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다"
+        "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다",
+        "queued-title": "이번 턴이 끝나면 {model}(으)로 전환해요. 열어서 취소할 수 있어요",
+        "queued-row": "이번 턴 후",
+        "cancel-queued": "취소하고 지금 모델 유지",
+        "queue-switched": "{pane}을(를) {model}(으)로 전환했어요",
+        "queue-failed": "{pane}을(를) {model}(으)로 전환하지 못했어요",
+        "queue-cleared-gone": "{pane}이(가) 닫히거나 다시 만들어져 {model}(으)로의 대기 전환을 취소했어요",
+        "queue-cleared-cli-changed": "{pane}의 CLI가 바뀌어 {model}(으)로의 대기 전환을 취소했어요",
+        "queue-cleared-ended": "{pane}이(가) 종료되어 {model}(으)로의 대기 전환을 취소했어요",
+        "queue-cancelled-chat": "{pane}을(를) {model}(으)로 바꾸려던 대기 요청이 채팅에서 취소됐어요"
       },
       "process": {
         "title": "처리 과정",
@@ -1651,6 +1667,8 @@
         "agents": "agent pane",
         "agentMessages": "에이전트 메시지",
         "agentNotify": "에이전트 알림",
+        "agentConfirm": "작업 확인",
+        "groupChat": "그룹 채팅",
         "gitAccounts": "Git 계정",
         "share": "Navide Cloud에 공유",
         "secrets": "Navide 플러그인 시크릿"
@@ -1994,6 +2012,7 @@
           "secrets": "자체 API 키를 기기에 암호화해 보관",
           "agentNotify": "허용하면 에이전트 창에 알림 전송",
           "gitAccounts": "저장된 Git 계정을 Navide를 통해 사용하며 토큰은 볼 수 없음",
+          "groupChat": "자체 그룹 채팅을 만들고 진행",
           "share": "계획 문서를 내 Navide Cloud 계정으로 게시하며, 매번 먼저 묻습니다"
         },
         "intro": {
@@ -2158,12 +2177,13 @@
         "cancel": "취소",
         "capability": {
           "fs": "작업 영역의 파일을 읽고 써요.",
-          "aiCli": "Navide에 설정된 AI CLI agent를 시작하고, 입력을 보내고, 출력하는 모든 내용을 읽어요. 창을 닫은 뒤에도 AI CLI를 백그라운드에서 계속 실행할 수 있어요. 메인 창의 agent 창에 작업을 넘길 수도 있어요. 그때마다 Navide가 먼저 확인해요.",
+          "aiCli": "Navide에 설정된 AI CLI agent를 시작하고, 입력을 보내고, 출력하는 모든 내용을 읽어요. 창을 닫은 뒤에도 AI CLI를 백그라운드에서 계속 실행할 수 있어요. 메인 창의 agent 창에 작업을 넘길 수도 있어요. 그때마다 Navide가 먼저 확인해요. AI 창을 열고 닫으며 작업을 맡길 수도 있어요. 열기 전에 Navide가 먼저 확인하고, 직접 연 창만 닫을 수 있어요.",
           "web": "모든 웹사이트를 열고 탐색할 수 있어요. 사이트 로그인은 이 컴퓨터에 보관돼요. agent는 이 Navide 플러그인에서 사용자의 로그인을 사용하며(사용자 대신 웹사이트에 요청을 보낼 수 있어요), 열린 모든 페이지와 로그인 상태를 읽을 수 있어요. 직접 제어로 넘겨받은 뒤에도 페이지에서 이미 실행 중인 agent 스크립트는 페이지를 다시 불러와야 멈춰요. agent에게 맡긴 페이지에서는 이 Navide 플러그인 자체도 스크립트를 실행하고 내용과 로그인 상태를 읽을 수 있어요. 웹 페이지를 동시에 여러 개 열 수 있으며 각각 메모리를 사용해요.",
           "agents": "agent pane, 어떤 pane이 어떤 pane을 열었는지, 서로 언제 메시지를 보냈는지 볼 수 있습니다. 메시지 내용은 볼 수 없습니다.",
           "agentMessages": "agent 간 메시지의 전체 본문을 읽습니다. 본문에는 코드, 파일 내용 또는 비밀 정보가 들어 있을 수 있습니다.",
           "agentNotify": "허용하면 agent pane에 알림을 보냅니다. 알림은 데이터로 전달되며 지시로 취급되지 않습니다.",
           "gitAccounts": "계정마다 허용한 뒤 저장된 Git 계정을 Navide를 통해 사용합니다. 이름, 호스트, 사용자 이름, 마지막 네 글자만 보이고 토큰은 보이지 않습니다.",
+          "groupChat": "그룹 채팅을 만들고 진행합니다: 그 채팅에서 오간 모든 내용을 읽고, 다음 발언자를 정하고, 채팅 안의 AI에게 안내와 알림을 보냅니다. 자신이 만든 채팅만 다룹니다.",
           "share": "이 프로젝트의 계획 문서를 내 Navide Cloud 계정으로 게시하고 링크를 채팅에 올립니다. 게시할 때마다 Navide가 먼저 묻습니다.",
           "secrets": "자체 API 키와 토큰을 이 컴퓨터에 암호화해 보관합니다. Navide는 이를 업로드하거나 표시하지 않습니다.",
           "shell": "컴퓨터에서 명령을 실행해요.",
@@ -2591,6 +2611,7 @@
       "appLock": "App Lock",
       "keybindings": "단축키",
       "updates": "업데이트",
+      "privacy": "개인정보 및 네트워크",
       "help": "도움말",
       "localAccounts": "로컬 계정",
       "webCredentials": "저장된 로그인 정보"
@@ -2779,6 +2800,10 @@
             "updates": {
               "what": "확인 / 다운로드 / 설치 3단계 스위치",
               "more": "이 페이지의 4절"
+            },
+            "privacy": {
+              "what": "익명 사용 통계, 충돌 보고서, 앱의 각 연결 켜기/끄기",
+              "more": "각 스위치 아래 설명"
             },
             "help": {
               "what": "읽기 전용 참조: 위쪽의 주제 탭으로 설명서 페이지를 전환해요",
@@ -7907,7 +7932,8 @@
         "err-generic": "처리되지 않았습니다.",
         "save-failed": "Navide Cloud는 이 휴대폰을 신뢰했지만 이 컴퓨터에 저장하지 못했습니다. 다시 저장하거나, 거절해서 신뢰를 취소하세요.",
         "retry-save": "다시 저장"
-      }
+      },
+      "token-own-device": "다른 컴퓨터의 토큰을 붙여넣지 마세요."
     },
     "cliAgents": {
       "title": "CLI Agent",
@@ -8541,6 +8567,77 @@
       "no-cap": "제한 없음",
       "unit-minutes": "분",
       "save-failed": "파이프라인 설정을 저장하지 못했어요"
+    },
+    "privacy": {
+      "intro": "Navide는 기본적으로 사용 데이터를 수집하지 않습니다. 아래에 App이 연결하는 곳을 모두 나열했으며, 각각 끌 수 있습니다.",
+      "section": {
+        "share": "Navide와 공유(기본값: 꺼짐)",
+        "connections": "연결",
+        "other": "기타 연결"
+      },
+      "usage-enabled": "익명 사용 통계",
+      "usage": {
+        "desc": "기능별 사용 횟수를 매주 한 번 보냅니다. 내용, 경로, 계정, 기기 정보는 포함하지 않습니다."
+      },
+      "crash-enabled": "충돌 보고",
+      "crash": {
+        "desc": "App이 충돌하면 다음에 열 때 오류 코드와 App 버전을 보냅니다."
+      },
+      "sent": {
+        "title": "보낸 데이터",
+        "last": "마지막 전송: {date}({kind})",
+        "none": "아직 보낸 데이터가 없습니다.",
+        "pending": "삭제 처리 중입니다. 다음에 네트워크에 연결되면 완료됩니다."
+      },
+      "preview-button": "내용 미리 보기",
+      "delete-button": "보낸 데이터 삭제",
+      "updates": {
+        "title": "업데이트 자동 확인",
+        "desc": "정기적으로 Navide 다운로드 사이트에 연결해 새 버전을 확인합니다."
+      },
+      "trust": {
+        "title": "Navide 마켓플레이스 신뢰 상태 새로 고침",
+        "desc": "설치된 Navide 플러그인의 신뢰 상태를 15분마다 확인합니다. 꺼도 Navide 플러그인을 설치하거나 업데이트할 때는 그 자리에서 한 번 확인합니다."
+      },
+      "cloud": {
+        "desc": "로그인하면 기기 연결을 동기화합니다. 로그아웃하면 멈춥니다.",
+        "go": "Navide Cloud로 이동"
+      },
+      "manual": {
+        "title": "직접 작업할 때",
+        "desc": "Navide 마켓플레이스 검색, 공유 링크 만들기, Skills 설치는 직접 누를 때만 연결합니다."
+      },
+      "consent": {
+        "usage-title": "익명 사용 통계 켜기",
+        "crash-title": "충돌 보고 켜기",
+        "usage-text": "켜면 아래 내용을 매주 한 번 Navide에 보냅니다. 언제든 끌 수 있고, 보낸 데이터도 삭제할 수 있습니다.",
+        "crash-text": "켜면 App이 충돌했을 때 다음에 열면서 아래와 같은 내용을 보냅니다. 언제든 끌 수 있고, 보낸 데이터도 삭제할 수 있습니다.",
+        "agree": "동의하고 켜기"
+      },
+      "cancel": "취소",
+      "off": {
+        "usage-title": "익명 사용 통계를 껐습니다",
+        "crash-title": "충돌 보고를 껐습니다",
+        "text": "앞으로는 보내지 않습니다. 이미 보낸 데이터도 함께 삭제할까요?",
+        "keep": "유지",
+        "delete": "함께 삭제"
+      },
+      "preview": {
+        "title": "보낼 내용 미리 보기",
+        "text": "횟수와 App 버전만 있으며, 내용, 경로, repo 이름, 계정, email, 기기 식별자는 포함하지 않습니다.",
+        "tab-usage": "사용 통계",
+        "tab-crash": "충돌 보고",
+        "footer": "실제로 보내는 내용 그대로입니다. 안의 ID는 무작위로 만든 것으로 계정이나 기기와 관계없으며, 언제든 재설정할 수 있습니다.",
+        "next": "다음 전송: {date}",
+        "copy": "복사",
+        "close": "닫기"
+      },
+      "delete": {
+        "title": "보낸 데이터를 삭제할까요?",
+        "text": "이 컴퓨터에서 보낸 모든 사용 통계와 충돌 보고를 Navide가 삭제합니다. 삭제 후에는 새 무작위 ID를 사용합니다. 스위치는 그대로 유지됩니다.",
+        "ok": "삭제"
+      },
+      "unknown": "읽을 수 없음"
     }
   },
   "label": {
@@ -9239,6 +9336,9 @@
     "scheduler-not-sent": "예약 작업 \"{name}\"이(가) 이번에 전송되지 않았어요: 대상 pane을 찾지 못했어요",
     "scheduler-not-sent-note": "대상 pane이 더 이상 없어 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"을 눌러 pane을 고르세요.",
     "scheduler-not-sent-wake-note": "대상 pane이 열려 있지 않아 깨우지 못했어요 ({code}). 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"으로 pane을 고르거나 먼저 그 pane을 여세요.",
+    "scheduler-model-quota": "예약 작업 \"{name}\"이 이번에는 끝나지 않았어요",
+    "scheduler-model-quota-note": "{model} 사용량을 다 썼어요. {time}에 초기화돼요.",
+    "scheduler-model-quota-note-no-reset": "{model} 사용량을 다 썼어요.",
     "scheduler-retarget": "대상 다시 지정",
     "quota": {
       "status": {
@@ -10696,6 +10796,8 @@
     "disk-low-body": "{path}이(가) 있는 디스크의 남은 공간이 {free}(전체 {total})입니다. 필요 없는 파일을 정리하세요.",
     "disk-low-growth": "임시 폴더에서 최근 가장 많이 늘어난 폴더:\n{folders}",
     "disk-low-settings": "설정 열기",
+    "disk-recovered-title": "디스크 공간이 회복되었습니다",
+    "disk-recovered-body": "{path}이(가) 있는 디스크에 이제 {free}의 여유 공간이 있습니다.",
     "statusbar-title": "CLI 리소스",
     "close": "닫기",
     "cpu": "CPU",
@@ -10920,7 +11022,85 @@
     "err-offline": "지금은 서버에 연결할 수 없어요. 연결을 확인하고 다시 시도하세요.",
     "err-generic": "문제가 발생했어요. 다시 시도하세요.",
     "token-stored": "이 기기에 token이 저장되어 있어요",
-    "token-linked": "token으로 연결됨"
+    "token-linked": "token으로 연결됨",
+    "nav": {
+      "overview": "개요",
+      "computers": "컴퓨터",
+      "phones": "휴대폰",
+      "security": "계정 및 보안",
+      "attention": "확인이 필요한 항목이 있습니다"
+    },
+    "overview": {
+      "subtitle": "하나의 계정으로 모든 기기를 연결합니다.",
+      "computers-count": "{count}대",
+      "computers-online": "컴퓨터 · {count}대 온라인",
+      "panes-count": "{count}개",
+      "panes-running": "실행 중인 CLI pane",
+      "phones-count": "{count}대",
+      "phones-label": "휴대폰",
+      "needs-count": "처리할 항목 {count}개",
+      "needs-pair": "{device}이(가) 페어링을 요청했습니다",
+      "needs-access": "{device}이(가) 내 pane에 연결하려고 합니다"
+    },
+    "recovery": {
+      "title": "새 복구 코드 저장",
+      "body": "새 컴퓨터에서 휴대폰 위젯을 계속 보려면 이 코드가 필요합니다. 저장을 확인하면 이 코드는 다시 표시되지 않습니다.",
+      "copy": "복사",
+      "copied": "복사됨",
+      "download": "텍스트 파일 다운로드",
+      "print": "인쇄",
+      "confirm-label": "확인: 복구 코드의 마지막 4자를 입력하세요",
+      "placeholder": "예: AB12",
+      "confirm": "저장했습니다",
+      "mismatch": "복구 코드의 마지막 4자와 다릅니다. 다시 확인해 주세요.",
+      "file-heading": "Navide Cloud 복구 코드"
+    },
+    "remove": {
+      "row": "제거",
+      "title": "{device}을(를) 제거할까요?",
+      "effect-signout": "이 컴퓨터는 Navide Cloud에서 로그아웃되며, 다시 참여하려면 다시 로그인해야 합니다.",
+      "effect-widgets": "더 이상 휴대폰 위젯과 동기화된 내용을 볼 수 없습니다.",
+      "effect-new-code": "완료되면 새 복구 코드가 만들어집니다. 꼭 저장해 두세요.",
+      "lost-note": "컴퓨터를 잃어버렸거나 도난당했을 때도 이 방법으로 제거하세요.",
+      "cancel": "취소",
+      "confirm": "제거",
+      "progress-title": "{device} 제거 중",
+      "step-signout": "{device} 로그아웃",
+      "step-update": "다른 컴퓨터와 휴대폰 업데이트",
+      "step-new-code": "새 복구 코드 만들기",
+      "keep-open": "Navide를 열어 두세요. 1분 정도 걸립니다.",
+      "removing": "제거 중…",
+      "password": "계정 비밀번호",
+      "password-placeholder": "확인을 위해 비밀번호 입력",
+      "err-password": "비밀번호가 올바르지 않아요",
+      "err-rate-limited": "시도 횟수가 너무 많아요. 잠시 후 다시 시도하세요",
+      "no-password": "이 계정에는 아직 비밀번호가 없어요. 컴퓨터를 제거하려면 먼저 비밀번호를 설정하세요.",
+      "no-password-effect": "설정하면 모든 컴퓨터와 휴대폰에서 다시 로그인해야 해요.",
+      "set-password": "비밀번호 설정"
+    },
+    "widgets": {
+      "title": "Agent 위젯",
+      "toggle": "agent가 휴대폰 위젯을 만들도록 허용",
+      "toggle-body": "agent가 휴대폰 홈 화면용 위젯을 만들 수 있습니다. 휴대폰의 \"위젯 추가\"에서 배치하세요.",
+      "count": "현재 위젯 {count}개",
+      "off-note": "꺼짐: agent가 위젯을 추가하거나 업데이트할 수 없습니다. 휴대폰에 둔 위젯은 그대로 남아 마지막 내용을 보여 줍니다.",
+      "off-note-count": "꺼짐: agent가 위젯을 추가하거나 업데이트할 수 없습니다. 휴대폰에 둔 위젯 {count}개는 그대로 남아 마지막 내용을 보여 줍니다."
+    },
+    "stale": {
+      "tag": "오랫동안 연결 안 됨",
+      "last-seen": "마지막 연결 {ago}",
+      "note": "오랫동안 연결되지 않은 컴퓨터도 기기 수에 포함돼요. 더 이상 쓰지 않으면 제거하세요."
+    },
+    "logout-pending": {
+      "title": "이 컴퓨터가 아직 계정에서 제거되지 않았어요",
+      "body": "다른 컴퓨터의 계정 창에서 '컴퓨터' 페이지를 열고 '{device}'을(를) 제거하세요.",
+      "notify": "다른 컴퓨터의 계정 창에서 '{device}'을(를) 제거하세요."
+    },
+    "recovery-hint": {
+      "title": "복구 코드를 입력해 휴대폰 위젯 다시 연결",
+      "body": "이 컴퓨터에 다시 로그인했어요. 저장한 복구 코드를 입력하면 휴대폰 위젯을 계속 업데이트할 수 있어요.",
+      "action": "복구 코드 입력"
+    }
   },
   "channels": {
     "model-switched": "{who}님이 채팅에서 {pane}을(를) {model}(으)로 전환했어요({method})",
@@ -12617,11 +12797,13 @@
       "pluginCalls": "다음 Navide 플러그인을 호출합니다: {plugins}",
       "api": "다른 Navide 플러그인이 메서드 {count}개를 호출할 수 있습니다",
       "pipelineNodes": "Pipeline 단계를 {count}개 추가합니다. agent, 예약 작업, 웹훅이 시작한 Pipeline에서도 실행됩니다",
-      "aiCli": "AI CLI session을 시작하고 출력을 읽음",
+      "aiCli": "AI CLI session을 시작하고 출력을 읽음. AI 창을 열고 닫으며 작업을 맡길 수 있음",
       "web": "모든 웹사이트를 열고 탐색할 수 있어요. 사이트 로그인 정보는 이 컴퓨터에 보관돼요. agent는 이 Navide 플러그인에서 내 로그인 정보를 사용하며(나 대신 웹사이트에 요청을 보낼 수 있어요), 여기서 여는 모든 페이지와 로그인 상태를 읽을 수 있어요. 직접 조작을 넘겨받은 뒤에도 페이지에서 이미 실행 중인 agent 스크립트는 페이지를 새로 고쳐야 멈춰요. agent에게 맡긴 페이지에서는 이 Navide 플러그인 자체도 스크립트를 실행하고 내용과 로그인 상태를 읽을 수 있어요. 여러 웹 페이지를 동시에 열 수 있으며 각 페이지가 메모리를 사용해요.",
       "agents": "이 프로젝트의 agent pane, 어떤 pane이 어떤 pane을 열었는지, 메시지 전달 기록(내용 제외), session 목록(대화 내용 제외)을 볼 수 있습니다",
       "agentMessages": "이 프로젝트의 agent 간 메시지 전체 본문을 읽습니다. 본문에는 코드, 파일 내용 또는 비밀 정보가 들어 있을 수 있습니다",
       "agentNotify": "설정에서 켜면 이 프로젝트의 agent pane에 알림을 보낼 수 있습니다. 알림은 데이터로 전달되며 지시로 취급되지 않습니다",
+      "agentConfirm": "이 컴퓨터에서 실행하려는 작업을 확인해 달라고 요청할 수 있습니다",
+      "groupChat": "그룹 채팅을 만들고 진행할 수 있습니다: 그 채팅에서 오간 모든 내용을 읽고, 다음 발언자를 정하고, 채팅 안의 AI에게 안내와 알림을 보냅니다. 자신이 만든 채팅만 다룹니다.",
       "gitAccounts": "계정마다 허용하면 Navide에 저장한 Git 계정으로 푸시와 풀을 할 수 있습니다. 요청은 Navide가 보내므로 토큰은 볼 수 없습니다",
       "share": "이 프로젝트의 계획 문서를 내 Navide Cloud 계정으로 게시하고 링크를 채팅에 올릴 수 있습니다. 게시할 때마다 Navide가 먼저 묻고 자격 증명 검사 결과를 보여 줍니다",
       "channelAdapters": "사용자를 대신해 {platforms} 메시지를 주고받습니다. 채팅 메시지를 연결한 에이전트 창에 전달하고, 그 창이 답한 내용도 읽습니다. 이 채팅에서 누가 말했는지는 이 Navide 플러그인이 판단하므로 권한 요청은 이 채팅에서 승인할 수 없습니다. bot 토큰을 보내는 곳: {hosts}",
@@ -14188,19 +14370,27 @@
       "conclusion": "결론",
       "save-plan": "plan으로 저장",
       "saved": "plan으로 저장됨: {path} (Plan 보기에서 열 수 있음)",
-      "round-open": "{round}라운드"
+      "round-open": "{round}라운드",
+      "your-turn": "내 차례",
+      "skip": "건너뛰기",
+      "plugin-offline": "진행을 맡은 Navide 플러그인이 열려 있지 않습니다",
+      "plugin-offline-hint": "이 단계는 끝났고, 진행을 맡은 Navide 플러그인이 정리를 쓰기를 기다리고 있습니다.",
+      "open-plugin": "Navide 플러그인 열기",
+      "end": "이 단계 끝내기"
     },
     "panel": {
       "members": "멤버 {count}명",
       "commander": "지휘: {name}",
-      "close": "닫기"
+      "close": "닫기",
+      "moderated-by": "{name} 진행"
     },
     "member": {
       "focus": "이 패널로 이동",
       "mention-only": "{'@'} 멘션만 받음",
       "mode-all": "모든 메시지",
       "mode-mention": "{'@'} 멘션만",
-      "used": "{tokens} tokens 사용"
+      "used": "{tokens} tokens 사용",
+      "brief": "비공개 메모"
     },
     "settings": {
       "title": "채팅 설정",
@@ -14470,7 +14660,9 @@
     "error-send": "보내지 못했습니다. 다시 시도하세요.",
     "reason-plugin-update-required": "적용되지 않았습니다: Navide 플러그인 \"Plans\"를 업데이트해야 합니다. \"Navide 플러그인\" 페이지에서 업데이트한 뒤 다시 시도하세요.",
     "reason-plugin-tool-unavailable": "적용되지 않았습니다: Navide 플러그인 \"Plans\"가 꺼져 있습니다. \"Navide 플러그인\" 페이지에서 켠 뒤 다시 시도하세요.",
-    "open-document": "문서 열기"
+    "open-document": "문서 열기",
+    "security-warning": "보안 경고",
+    "requested-by": "{pane}의 요청"
   },
   "pipelineFlow": {
     "parallel": "{count}개 단계 동시 실행",

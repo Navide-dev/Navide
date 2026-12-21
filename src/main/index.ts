@@ -108,6 +108,7 @@ import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDi
 import { pluginUserConsentCard } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
 import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
+import { AiCliOpenedPanes, aiCliPanesKeptNotice } from './plugins/aiCliOpenAgents'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -225,6 +226,8 @@ import { isRendererCrashWatched, watchRendererCrashes } from './renderer-crash-r
 import { watchConsoleMessages, watchProcessGone } from './renderer-diagnostics'
 import { PDF_PARTITION } from './channel-pdf'
 import { recordMainFault, setMainLedgerDataDir } from './error-ledger'
+import { backendExitEvent, childProcessGoneEvent, CRASH_EVENT_TYPE, createCrashEventReporter, MAIN_UNCAUGHT_EVENT, rendererGoneEvent } from './crash-events'
+import { createTrustRefreshSchedule, readTrustRefreshEnabled, writeTrustRefreshEnabled } from './marketplace-trust-refresh'
 import { createPlansBackendStoppedRelay } from './plansBackendStoppedRelay'
 import { createPluginCrashLoopRelay } from './pluginCrashLoopRelay'
 import { setPluginLimitSettingsReader } from './plugins/pluginLimitSettings'
@@ -1392,6 +1395,13 @@ async function preflightCandidateBackend(
 }
 
 const pluginCapabilityGrants = new PluginCapabilityGrantStore(pluginsRoot())
+// aiCli.openAgents: which panes each package opened, beside its grant. A
+// removed package's panes stay open, and the user is told on the desktop.
+frontendPluginManager.setAiCliOpenedPanes(new AiCliOpenedPanes(pluginsRoot()), ({ pluginName, count }) => {
+  if (!Notification.isSupported()) return
+  const { title, body } = aiCliPanesKeptNotice(pluginName, count, currentUiLocale())
+  new Notification({ title, body }).show()
+})
 const executionPolicySourceStore = new ExecutionPolicySourceStore(app.getPath('userData'))
 const pluginFactoryOptOuts = new PluginFactoryOptOutStore(pluginsRoot())
 // Installed before the first load: a package the user disabled is still
@@ -1526,6 +1536,8 @@ const thirdPartyBackends = new ThirdPartyBackendController({
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
+  agentConfirmPort: () => frontendPluginManager.createThirdPartyAgentConfirmPort(),
+  groupChatPort: () => frontendPluginManager.createThirdPartyGroupChatPort(),
   webPort: () => frontendPluginManager.createPackageWebPort(),
   networkPort: () => frontendPluginManager.createThirdPartyNetworkPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),
@@ -3048,10 +3060,28 @@ const refreshInstalledPluginTrustAndUpdates = (): void => {
     warn: (message) => console.warn(message),
   }))
 }
+// Settings → Privacy & network can turn this background refresh off. Install
+// and update keep their own live trust check either way (pluginIpc.ts).
+const trustRefreshPath = (): string => join(app.getPath('userData'), 'marketplace-settings.json')
+const trustRefreshSchedule = createTrustRefreshSchedule({
+  refresh: refreshInstalledPluginTrustAndUpdates,
+  enabled: true,
+})
 app.whenReady().then(() => {
-  refreshInstalledPluginTrustAndUpdates()
-  const timer = setInterval(refreshInstalledPluginTrustAndUpdates, 15 * 60 * 1000)
-  timer.unref()
+  trustRefreshSchedule.setEnabled(readTrustRefreshEnabled(trustRefreshPath()))
+  trustRefreshSchedule.start()
+})
+ipcMain.handle('marketplace:get-trust-refresh', () => readTrustRefreshEnabled(trustRefreshPath()))
+const setTrustRefresh = (value: boolean): boolean => {
+  const enabled = writeTrustRefreshEnabled(trustRefreshPath(), value)
+  trustRefreshSchedule.setEnabled(enabled)
+  return enabled
+}
+ipcMain.handle('marketplace:set-trust-refresh', (_e, value: unknown) => setTrustRefresh(value === true))
+// The settings registry's marketplace.trustRefresh, over the Host socket.
+frontendPluginManager.setTrustRefreshHost({
+  get: () => readTrustRefreshEnabled(trustRefreshPath()),
+  set: setTrustRefresh,
 })
 const approvedBackendPluginCatalog = () =>
   writeBackendPluginActivationCatalog(
@@ -3219,9 +3249,10 @@ ipcMain.handle('backend:proveWindow', (event, nonce: unknown) =>
 // the existing Retry UI take over, so an unrecoverable backend is still
 // visible rather than respawning forever.
 function watchBackendCrash(b: BackendHandle): void {
-  watchBackendExit(b.proc, () => backend === b, (message) => {
+  watchBackendExit(b.proc, () => backend === b, (message, code, signal) => {
     errorMain(`[main] ${message}`)
     recordMainFault('backend.crash', message, backendDataDir(process.env))
+    crashEvents.report(backendExitEvent(code, signal))
     backend = null
     const attempt = backendAutoRestart.onCrash()
     if (attempt === null) {
@@ -3236,9 +3267,18 @@ function watchBackendCrash(b: BackendHandle): void {
   })
 }
 
+// Crash report events (only kind, reason, exit code and a fixed code); held
+// in memory while no backend can take them, sent once one registers again.
+const crashEvents = createCrashEventReporter((event) =>
+  frontendPluginManager.trySendHostEvent(CRASH_EVENT_TYPE, { ...event }),
+)
+frontendPluginManager.setHostSessionRegisteredHandler(() => crashEvents.flush())
+app.on('child-process-gone', (_event, details) => crashEvents.report(childProcessGoneEvent(details)))
+
 /** A renderer that died, for the on-disk error ledger the backend owns. */
-function recordRendererGone(line: string): void {
+function recordRendererGone(line: string, details: { reason: string; exitCode: number }): void {
   recordMainFault('renderer.gone', line, backendDataDir(process.env))
+  crashEvents.report(rendererGoneEvent(details))
 }
 
 /** A renderer crash loop main stopped reloading: an error diagnostic for the
@@ -3256,6 +3296,7 @@ process.on('uncaughtExceptionMonitor', (err, origin) => {
   const text = err instanceof Error ? (err.stack ?? err.message) : String(err)
   logMain(`[main] uncaught exception (${origin}): ${text}`)
   recordMainFault('main.uncaught', `${origin}: ${text}`, backendDataDir(process.env))
+  crashEvents.report(MAIN_UNCAUGHT_EVENT)
 })
 
 // Serialize lifecycle ops so a double-click can't spawn two backends or race a
@@ -6299,6 +6340,8 @@ ipcMain.handle('shell:revealPath', async (event, target: string) => {
 const TRUST_CONFIRM_ACTIONS = new Set([
   'p2p.policy.set',
   'p2p.trust.device.unpair',
+  // Removes another computer from the account (with the account password).
+  'p2p.account.device.remove',
   'p2p.trust.device.defer',
   'p2p.trust.block',
   'p2p.trust.unblock',

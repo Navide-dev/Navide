@@ -297,6 +297,37 @@ def verify(receipt_id: str, caller_pane_id: str) -> Receipt | Refusal:
     return rec
 
 
+#: What :func:`origin_of` answers.
+ORIGIN_LOCAL = "local"
+ORIGIN_CHAT = "chat"
+ORIGIN_UNKNOWN = "unknown"
+
+
+def origin_of(pane_id: str) -> tuple[str, str | None]:
+    """Where the instruction ``pane_id`` is acting on came from, as its
+    receipts tell: ``(origin, channel)``.
+
+    The newest live receipt the pane holds decides, the same receipts the
+    Guard switch reads (settings_changes._local_instruction): one for a line
+    the user typed here is ``local``; one for a chat message (or relayed from
+    one) is ``chat`` with its channel. With none (nothing the user said, or
+    something else put into the pane since) it is ``unknown``: a plugin must
+    treat that as "not known to be local". Nothing an agent passes changes it.
+    """
+    now = _now()
+    with _lock:
+        live = [rec for rec in _receipts.values() if rec.expires_at > now]
+    held = [rec for rec in live if _same_pane(rec.pane_id, pane_id)]
+    if not held:
+        return ORIGIN_UNKNOWN, None
+    newest = max(held, key=lambda rec: rec.issued_at)
+    if newest.source == LOCAL and not newest.chat_ref:
+        return ORIGIN_LOCAL, None
+    channel = newest.source if newest.source != LOCAL else str((newest.chat_ref or {}).get("channel") or "")
+    # A chat with no name says nothing a plugin can check: not known to be local.
+    return (ORIGIN_CHAT, channel) if channel else (ORIGIN_UNKNOWN, None)
+
+
 def relay(receipt_id: str, sender_pane_id: str, recipient_pane_id: str) -> Receipt | Refusal:
     """Hand an instruction ``sender_pane_id`` holds on to ``recipient_pane_id``."""
     parent = verify(receipt_id, sender_pane_id)

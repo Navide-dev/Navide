@@ -250,10 +250,16 @@ def _action_frame(key: Ed25519PrivateKey, action_id: str, *, req_id: str = "a-1"
     return frame
 
 
+def _wording(card: dict[str, Any]) -> dict[str, Any]:
+    """A confirm card's wording fields as the phone reads them (protocol.md "confirm-wording/v1")."""
+    return {k: card[k] for k in mobile_pairing.CONFIRM_WORDING_KEYS if k in card}
+
+
 def _answer_frame(key: Ed25519PrivateKey, card: dict[str, Any], decision: str, *, phone_id: str = PHONE,
                   req_id: str = "c-1") -> dict[str, Any]:
     sent_at = int(time.time() * 1000)
-    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"])
+    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"],
+                                          _wording(card), card.get("destructive") is True)
     message = mobile_pairing.confirm_message(card["confirmId"], phone_id, DEVICE, decision, sent_at, digest)
     return {"reqId": req_id, "phoneId": phone_id, "deviceId": DEVICE, "confirmId": card["confirmId"],
             "decision": decision, "sentAt": sent_at, "sig": mobile_pairing.b64url(key.sign(message))}
@@ -855,7 +861,7 @@ async def test_each_phone_gets_its_own_signed_change(link, phone_key) -> None:
         _opened("mobile.settings.changed", {**raw[0], "phoneId": raw[1]["phoneId"]})
 
 
-def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
+def test_rev_never_goes_back_across_a_restart(env, phone_key, monkeypatch) -> None:
     first = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
     # The clock is set back a day before the next start.
     real = time.time()
@@ -864,6 +870,21 @@ def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
     assert second.rev > first.rev
     third = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
     assert third.rev > second.rev
+
+
+def test_no_rev_file_is_written_until_a_phone_is_trusted(env) -> None:
+    mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert not mobile_settings._rev_path().exists()
+    _trust(PHONE)
+    mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert mobile_settings._rev_path().exists()
+
+
+async def test_a_rev_is_kept_before_it_first_goes_to_a_phone_paired_later(env, link) -> None:
+    assert not mobile_settings._rev_path().exists()
+    _trust(PHONE)
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": "en-US"})
+    assert mobile_settings._stored_rev() == link._mobile_settings.rev
 
 
 # ── lists ─────────────────────────────────────────────────────────────────

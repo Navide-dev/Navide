@@ -323,6 +323,12 @@ def _align_unless_signing_in(agent_key: str) -> None:
         # per account), not "the active account": other accounts run beside
         # it, so a change there never moves which account is active.
         return
+    claude_single = getattr(app.credential_vault, "claude_single_login", None)
+    if agent_key == "claude" and callable(claude_single) and claude_single():
+        # The same for claude with one login per account: ~/.claude is its
+        # owner's own dir. A sign-in there (the Default's, or a /login run
+        # outside Navide) updates that account's card and switches nothing.
+        return
     if not _navide_sign_in_pending(agent_key):
         align_default_to_live(agent_key)
 

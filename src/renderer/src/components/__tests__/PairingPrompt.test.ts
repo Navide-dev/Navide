@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import { i18n } from '@navide/plugin-ui/foundation'
+import { ACCOUNT_WINDOW_SOURCE } from './accountWindowSource'
 
 import PairingPrompt from '../PairingPrompt.vue'
 import { createMockBackend } from '../../composables/__tests__/mockBackend'
@@ -23,7 +24,8 @@ import { _resetForTest, POLL_MS, usePairingState } from '../../composables/usePa
 const here = dirname(fileURLToPath(import.meta.url))
 const PROMPT = readFileSync(resolve(here, '../PairingPrompt.vue'), 'utf8')
 const APP = readFileSync(resolve(here, '../../App.vue'), 'utf8')
-const MODAL = readFileSync(resolve(here, '../AccountModal.vue'), 'utf8')
+// The whole account window: AccountModal.vue and its pages.
+const MODAL = ACCOUNT_WINDOW_SOURCE
 const LOCALES = ['en-US', 'zh-TW'] as const
 
 describe('PairingPrompt', () => {

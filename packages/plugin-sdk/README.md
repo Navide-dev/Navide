@@ -56,8 +56,9 @@ Host for a plugin's own unit tests. It builds a `PluginContext` whose
 `capabilities.invoke` answers from the handlers you pass and refuses an address
 your test permissions do not declare with `CAPABILITY_DENIED`, judged from the
 same capability catalog (`capabilities-v1.json`) Navide enforces. `emit()`
-delivers Host events to the plugin's subscribers (an `agents.*` event only when
-it is declared), and `calls` and `effects` record what the plugin did. It runs
+delivers Host events to the plugin's subscribers (an `agents.*` or `groupChat.*` event only
+when it is declared under `agentEvents` and its namespace, `agents` or
+`groupChat`, is in `system`), and `calls` and `effects` record what the plugin did. It runs
 no Host code and grants nothing real.
 
 <!-- docs-typecheck: skip (test snippet; `plugin` and `expect` come from the reader's own test file) -->

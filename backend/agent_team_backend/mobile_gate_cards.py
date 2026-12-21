@@ -51,17 +51,26 @@ def phone_may_decide(request: dict[str, Any]) -> bool:
 
 def _shown(text: str, limit: int) -> str:
     """``text`` as the phone may see it: secrets masked, share links cut and
-    their keys dropped (channels' own rules for a chat that is not direct)."""
+    their keys dropped (channels' own rules for a chat that is not direct),
+    then a key known only by its shape (``sk-ant-…``, ``ghp_…``) masked as
+    the phone's prompt card masks it, all before the cut. A stopgap until
+    mobile_mask lands; then this path switches to it."""
+    from . import server_link
     from .channels import redact, share_cmds
 
     text = share_cmds.mask_links(redact.redact_text(str(text or "")))
+    text = server_link._mask_secrets(text)  # noqa: SLF001
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def card_words(request: dict[str, Any], lang: str) -> tuple[str, str, list[dict[str, str]], dict[str, str]]:
-    """The card's (title, body, items, phone item id -> request item id).
-    Items get positional ids (``i0``, ``i1`` …): a request's own item ids can
-    be paths or names, and are never sent."""
+def card_words(request: dict[str, Any], lang: str
+               ) -> tuple[str, str, list[dict[str, str]], dict[str, str], dict[str, Any]]:
+    """The card's (title, body, items, phone item id -> request item id,
+    wording). Items get positional ids (``i0``, ``i1`` …): a request's own
+    item ids can be paths or names, and are never sent. ``wording`` is the
+    window card's warning, button labels, "requested by" line and
+    destination under their wire names (protocol.md "confirm-wording/v1"),
+    masked like the rest; a field the window card has none of is left out."""
     from . import change_gate_text
 
     card = change_gate_text.window_card(request, lang)
@@ -73,7 +82,16 @@ def card_words(request: dict[str, Any], lang: str) -> tuple[str, str, list[dict[
         phone_id = f"i{n}"
         ids[phone_id] = str(item.get("id") or "")
         items.append({"id": phone_id, "label": _shown("\n".join(lines), LABEL_MAX)})
-    return _shown(str(card.get("title") or ""), LABEL_MAX), _shown(body, BODY_MAX), items, ids
+    wording: dict[str, Any] = {}
+    warning = card.get("warning")
+    if isinstance(warning, dict) and warning.get("tone") and warning.get("text"):
+        wording["warning"] = {"tone": str(warning["tone"]), "text": _shown(str(warning["text"]), LABEL_MAX)}
+    for key, wire in (("approve_label", "approveLabel"), ("reject_label", "rejectLabel"),
+                      ("approve_label_template", "approveLabelTemplate"), ("requested_by", "requestedBy"),
+                      ("destination", "destination")):
+        if card.get(key):
+            wording[wire] = _shown(str(card[key]), LABEL_MAX)
+    return _shown(str(card.get("title") or ""), LABEL_MAX), _shown(body, BODY_MAX), items, ids, wording
 
 
 #: Gate kinds that carry out a phone catalog action, by that action's id.

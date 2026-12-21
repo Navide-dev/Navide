@@ -277,6 +277,8 @@ export function resolveConfiguredMarketplace(
 
 interface InstalledSummary {
   id: string
+  /** The manifest's `name`, when the plugin is loaded. */
+  displayName?: string
   requires: string[]
   sensitive: string[]
   packageVersion?: string
@@ -1461,7 +1463,12 @@ export function registerPluginIpc(
 
   ipcMain.handle('plugins:listInstalled', (event): InstalledSummary[] => {
     assertAuthorized(event)
-    return listInstalledSummaries()
+    // The manifest's own name, for surfaces that name a plugin the user did not open.
+    const names = new Map(manager.listDescriptors().map((d) => [d.id, d.displayName]))
+    return listInstalledSummaries().map((summary) => {
+      const displayName = names.get(summary.id)
+      return typeof displayName === 'string' ? { ...summary, displayName } : summary
+    })
   })
 
   ipcMain.handle('plugins:listCommands', (event) => {
@@ -5491,6 +5498,8 @@ export function registerPluginIpc(
       }
       // Its activity "first write in a workspace" rows go with it (D-e).
       manager.forgetPluginActivity(id)
+      // The panes it opened (aiCli.openAgents) stay open; the user is told.
+      manager.releaseAiCliOpenedPanes(id)
       if (options.factoryPackageIds?.includes(id)) {
         if (!options.onFactoryPackageRemoved) {
           throw new Error('factory package removal is unavailable')

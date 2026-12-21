@@ -53,7 +53,7 @@ from .base import (
     MediaTooLarge,
     backoff_delay,
 )
-from . import proxy, redact
+from . import proxy, redact, relay
 from .inbound import chat_hash
 from .adapter_runtime import READY_STABLE_S, cancel_and_wait, download_to, media_client
 from .report import Caption
@@ -406,6 +406,10 @@ class OffsetStore(Protocol):
 
     def set_offset(self, platform: str, account: str, bot_id: str, offset: int) -> None: ...
 
+    def update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> bool: ...
+
+    def mark_update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> None: ...
+
 
 @dataclass
 class TelegramStatus(AdapterStatus):
@@ -696,10 +700,17 @@ class TelegramAdapter:
                 if self._offset is not None and uid > self._offset:
                     await self._missed(uid - self._offset, self._offset, uid)
                 self._last_update_at = time.time()
-                try:
-                    await self._handle_update(update)
-                except Exception:  # noqa: BLE001 — one bad update must not stop polling
-                    log.exception("telegram: update %s failed", uid)
+                # Handled before a crash that came ahead of the offset write: only move past it.
+                if self._offsets is not None and self._offsets.update_seen(
+                        self.platform, self.account, self.bot_id, uid):
+                    log.info("telegram[%s]: update %d already handled; skipped", self.account, uid)
+                else:
+                    try:
+                        await self._handle_update(update)
+                    except Exception:  # noqa: BLE001 — one bad update must not stop polling
+                        log.exception("telegram: update %s failed", uid)
+                    if self._offsets is not None:
+                        self._offsets.mark_update_seen(self.platform, self.account, self.bot_id, uid)
                 self._offset = uid + 1
                 if self._offsets is not None:
                     self._offsets.set_offset(self.platform, self.account, self.bot_id, self._offset)
@@ -870,6 +881,9 @@ class TelegramAdapter:
 
     @staticmethod
     def _button_rows(buttons: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
+        if relay.one_per_row(buttons):
+            # A permission card's buttons (更多選項 swaps them): one to a row, as the card reads.
+            return [[button] for button in buttons]
         rows: list[list[tuple[str, str]]] = []
         for label, data in buttons:
             row = rows[-1] if rows else None

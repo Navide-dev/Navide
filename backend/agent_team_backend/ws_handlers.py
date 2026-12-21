@@ -2930,6 +2930,7 @@ async def _broadcast_profiles_changed(
     forced: bool | None = None,
     hot_switched_panes: list[dict[str, Any]] | None = None,
     unattended: bool = False,
+    harvested_default_agents: list[str] | None = None,
 ) -> None:
     """Every window's account cache depends on this event, so it must not die
     with the requester: a client that hangs up right after its response gets
@@ -2937,6 +2938,7 @@ async def _broadcast_profiles_changed(
     work runs in its own task; the caller still sees the cancellation."""
     task = asyncio.create_task(_send_profiles_changed(
         reason, harvested_profile_ids, agent_key, forced, hot_switched_panes, unattended,
+        harvested_default_agents,
     ))
     _PROFILE_BROADCASTS.add(task)
     task.add_done_callback(_PROFILE_BROADCASTS.discard)
@@ -2955,6 +2957,7 @@ async def _send_profiles_changed(
     forced: bool | None,
     hot_switched_panes: list[dict[str, Any]] | None,
     unattended: bool,
+    harvested_default_agents: list[str] | None = None,
 ) -> None:
     from . import app
 
@@ -2980,6 +2983,10 @@ async def _send_profiles_changed(
         # login — the initiating window uses this to close the login pane
         # and toast the signed-in identity.
         payload["harvestedProfileIds"] = harvested_profile_ids
+    if harvested_default_agents:
+        # Every CLI's built-in Default has the same id: which CLIs' Default
+        # it was, so a window tells two of them apart.
+        payload["harvestedDefaultAgents"] = harvested_default_agents
     if agent_key is not None:
         # set_default: which agent switched accounts and whether the request
         # forced past the quiescence gate — every window uses this to restart
@@ -3040,6 +3047,11 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                     key: {**cap, "loginCommand": bool(cli_vendor(key) and cli_vendor(key).login_command_args)}
                     for key, cap in quota_failover.capabilities().items()
                 },
+                # Per CLI: the built-in Default signs in in its own slot
+                # (true) or on the live login after a switch (false).
+                "default_sign_in_isolated": await asyncio.to_thread(
+                    lambda: {key: _default_sign_in_isolated(key) for key in PROFILE_AGENT_KEYS}
+                ),
             },
         )
     )
@@ -3438,6 +3450,29 @@ def _running_account_dir_terminals(profile_id: str) -> list[str]:
         ):
             running.append(tid)
     return running
+
+
+def _default_sign_in_isolated(agent_key: str) -> bool:
+    """Whether a sign-in on the built-in Default can run in its own slot
+    without touching the login the active account runs on. Not for a CLI
+    whose sign-in replaces the live credential, nor one with provider scopes
+    (the Default has none). Claude with one login per account: the
+    Default's own dir, the real ``~/.claude`` when it owns that (the
+    credential watcher then follows no change there). Before that layout,
+    not while the Default owns ``~/.claude``: the watcher would follow its
+    sign-in and make the Default active. Blocking (reads the profiles store
+    and a marker file) — thread it."""
+    from . import app
+
+    vault = app.credential_vault
+    isolated = getattr(vault, "_login_isolated", None)
+    if not callable(isolated) or not isolated(agent_key):
+        return False
+    if len(quota_failover.capability(agent_key).get("scopes") or ()) > 0:
+        return False
+    if agent_key == "claude":
+        return vault.claude_single_login() or not vault.claude_owns_home(DEFAULT_SLOT_ID)
+    return True
 
 
 def _live_login_pending(agent_key: str) -> bool:
@@ -6143,6 +6178,14 @@ async def p2p_link_set_paused(
     await session.send_json(make_response(msg_id, msg_type, {"status": status}))
 
 
+def _logout_pending_value(device_name: str, revoked: bool) -> dict[str, str] | None:
+    """What LOGOUT_PENDING_SETTING becomes after a sign-out: set only when this
+    machine was linked and the server did not confirm the sign-out."""
+    if revoked or not device_name:
+        return None
+    return {"deviceName": device_name, "at": datetime.now(timezone.utc).isoformat()}
+
+
 @handler("p2p.link.configure")
 @outlives_requester
 async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
@@ -6170,7 +6213,19 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
     # An install upgrading from the configurable era still carries the address
     # its user typed. Nothing reads it any more, so drop it rather than leave a
     # value that looks like it is in effect.
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.SERVER_URL_SETTING: None})
+    settings: dict[str, Any] = {server_link.SERVER_URL_SETTING: None}
+    revoked: bool | None = None
+    if token == "":
+        # Clearing is a sign-out: revoke on the server first, as
+        # p2p.account.logout does, or the token stays valid there.
+        device_name = server_link.link_device_name()
+        revoked = await server_link.logout_on_server()
+        if not revoked:
+            log.info("cleared the navide-server token locally only: the server did not confirm the sign-out")
+        settings[server_link.LOGOUT_PENDING_SETTING] = _logout_pending_value(device_name, revoked)
+    elif token:
+        settings[server_link.LOGOUT_PENDING_SETTING] = None  # signed in again
+    delta = await run_in_db_thread(app.ui_settings_store.set, settings)
     if token is not None:
         try:
             await vault_to_thread(server_link.replace_access_token, token)
@@ -6180,10 +6235,14 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
             )
             return
 
-    await server_link.reconfigure()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
+    # A pasted account-wide token is swapped for this device's own on connect.
+    await server_link.reconfigure(
+        rotate_pasted_token=bool(token) and not token.startswith(server_link.DEVICE_TOKEN_PREFIX)
     )
+    reply: dict[str, Any] = {"status": await server_link.status()}
+    if revoked is not None:
+        reply["revoked"] = revoked
+    await session.send_json(make_response(msg_id, msg_type, reply))
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
 
@@ -6253,6 +6312,7 @@ async def _account_call(
             # any stale user-entered one is cleared on the way past.
             server_link.SERVER_URL_SETTING: None,
             server_link.ACCOUNT_EMAIL_SETTING: str(result.get("email") or email).strip(),
+            server_link.LOGOUT_PENDING_SETTING: None,
         }
     )
     try:
@@ -6411,6 +6471,7 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
 
     # Revoke the token on the server first, while the link can still carry the
     # request; offline that is skipped and the local token is erased anyway.
+    device_name = server_link.link_device_name()
     revoked = await server_link.logout_on_server()
     # N1b: this token is never used again here, so its member pin goes too;
     # otherwise every sign-out and sign-in adds an entry to the trust record.
@@ -6429,10 +6490,19 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
             "(offline, or a server without auth.logout), so this device's token may "
             "stay valid there until it is revoked from another device"
         )
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.ACCOUNT_EMAIL_SETTING: None})
+    delta = await run_in_db_thread(
+        app.ui_settings_store.set,
+        {
+            server_link.ACCOUNT_EMAIL_SETTING: None,
+            # The sign-in form says which computer still has to be removed.
+            server_link.LOGOUT_PENDING_SETTING: _logout_pending_value(device_name, revoked),
+        },
+    )
     await server_link.reconfigure()
     await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
+        make_response(
+            msg_id, msg_type, {"status": await server_link.status(), "revoked": revoked}
+        )
     )
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
@@ -6856,7 +6926,14 @@ async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, paylo
     offer = mobile_pairing.active_offer()
     requests = [r.to_dict() for r in mobile_pairing.pending_requests()]
     phones = await asyncio.to_thread(mobile_pairing.load_trusted)
-    reply = await server_link.list_mobile_devices()
+    # No phone, no live code and nobody waiting: nothing to look up, so the
+    # server is not asked and no link trouble is shown to someone who never
+    # started pairing.
+    idle = not phones and offer is None and not requests
+    if idle:
+        reply = {"ok": True, "payload": {}} if server_link.configured() else None
+    else:
+        reply = await server_link.list_mobile_devices()
     seen: dict[str, Any] = {}
     reachable = bool(reply and reply.get("ok"))
     link_error = ""
@@ -7053,6 +7130,61 @@ async def unpair_device(session: "Session", msg_id: str, msg_type: str, device_i
         # showing the device empties in the same tick it is forgotten.
         await _announce_trust_notices()
     await session.send_json(make_response(msg_id, msg_type, {"removed": removed}))
+
+
+@handler("p2p.account.device.remove")
+@outlives_requester
+async def p2p_account_device_remove(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """Remove another computer from the account, with the account password.
+
+    The server checks the password and that the caller is a computer. The
+    password is used for this one request and never stored or logged.
+    """
+    device_id = str(payload.get("deviceId") or "").strip()
+    password = payload.get("password")
+    if not device_id or not isinstance(password, str):
+        await session.send_json(
+            make_error(msg_id, msg_type, "BAD_REQUEST", "deviceId and password are required")
+        )
+        return
+    # Another computer only: this one signs out instead.
+    local = server_link.local_device_id()
+    if local and device_id == local:
+        await session.send_json(
+            make_error(msg_id, msg_type, "FORBIDDEN", "this machine cannot remove itself here")
+        )
+        return
+    # A window's act, like unpairing: MCP and plugins share this socket.
+    if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
+        return
+    try:
+        reply = await server_link.remove_device(device_id, password)
+    except Exception as err:  # noqa: BLE001 - offline, or the answer never came
+        await session.send_json(
+            make_error(msg_id, msg_type, "LINK_OFFLINE", str(err) or "server unreachable")
+        )
+        return
+    if not reply.get("ok"):
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        details = error.get("details") if isinstance(error.get("details"), dict) else {}
+        # The server's own code (AUTH_REJECTED, RATE_LIMITED, FORBIDDEN,
+        # NOT_FOUND) and its reason (no_password): the dialog tells them apart.
+        extra = {k: details[k] for k in ("reason", "retryAfterMs") if k in details}
+        await session.send_json(
+            make_error(
+                msg_id,
+                msg_type,
+                str(error.get("code") or "SERVER_ERROR"),
+                str(error.get("message") or ""),
+                extra,
+            )
+        )
+        return
+    # The pin of a paired computer goes through p2p.trust.device.unpair, which
+    # the window sends next: changing trust here would skip its confirmation.
+    await session.send_json(make_response(msg_id, msg_type, {"deviceId": device_id, "removed": True}))
 
 
 @handler("p2p.trust.rebuild")
@@ -9161,18 +9293,37 @@ async def tokens_quota_exhausted(session: "Session", msg_id: str, msg_type: str,
         return
     profile_id = app.pane_account_history.profile_at(pane_id, at)
     updated: list[str] = []
+    window_kind = str(payload.get("window_kind") or "")
+    model_scope = str(payload.get("model_scope") or "")
     # A pane resumed onto a new account repaints the previous account's limit
     # message; the failover already declines to believe it, and the stamp must
     # not land on the new account either (12-14: two accounts sharing a reset).
-    if (at is not None and profile_id != UNKNOWN_PROFILE_ID
-            and not app.quota_failover.cli_text_repaint(agent_key, profile_id)):
+    # Nor on an account the pane's running process is not on, nor right after
+    # a switch or the pane's own restart, when a resume repaints old text
+    # (12-14 11:29:50 / 18:25:50).
+    fresh = (at is not None and profile_id != UNKNOWN_PROFILE_ID
+             and not app.quota_failover.cli_text_repaint(agent_key, profile_id, pane_id=pane_id, at=at))
+    if fresh:
         updated = await asyncio.to_thread(
             app.quota_ledger.mark_exhausted, agent_key, profile_id, at, resets_at,
-            window_kind=str(payload.get("window_kind") or "") or None,
-            model_scope=str(payload.get("model_scope") or "") or None,
+            window_kind=window_kind or None,
+            model_scope=model_scope or None,
             reset_precision=str(payload.get("reset_precision") or "unknown"),
         )
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "updated": updated}))
+    # One model's quota ran out (a "-model" window naming that model): a scheduled
+    # run that went to this pane just before is told as failed, naming the model.
+    model = re.sub(r"\s+only$", "", model_scope.strip(), flags=re.IGNORECASE)
+    if fresh and at is not None and window_kind.split(":", 1)[0].endswith("-model") and model \
+            and model.casefold() != "all":
+        from .scheduler import get_service as scheduler_service
+
+        reset_iso = (datetime.fromtimestamp(resets_at, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+                     if resets_at is not None else "")
+        try:
+            await scheduler_service().note_model_quota(pane_id, model, reset_iso, int(at * 1000))
+        except Exception as err:  # noqa: BLE001 — the stamp above stands either way
+            log.warning("scheduler: model quota note for %s failed: %s", pane_id, err)
     for window_kind in updated:
         await app.broadcast(make_event("tokens.quota_cycles_changed", {
             "agent_key": agent_key, "profile_id": profile_id, "window_kind": window_kind,
@@ -10551,11 +10702,14 @@ async def _terminal_create_impl(
     stores = getattr(app.credential_vault, "stores", None)
     managed_path = stores is not None and stores.enabled(agent_key)
     if login_profile_id:
-        profile = app.cli_profiles_store.get(login_profile_id)
+        # The built-in Default has no store record; its sign-in runs in its
+        # own slot like any other account's, leaving the active one alone.
+        is_default_slot = login_profile_id == DEFAULT_SLOT_ID
+        profile = None if is_default_slot else app.cli_profiles_store.get(login_profile_id)
         if (
             agent_key not in PROFILE_AGENT_KEYS
-            or profile is None
-            or profile.get("agentKey") != agent_key
+            or (not is_default_slot and (profile is None or profile.get("agentKey") != agent_key))
+            or (is_default_slot and not await vault_to_thread(_default_sign_in_isolated, agent_key))
         ):
             await session.send_json(
                 make_error(
@@ -10652,6 +10806,9 @@ async def _terminal_create_impl(
     # _claude_spawn_slot puts a pane whose pin has no signed-in dir on the
     # active account, and the window must learn that (pane.account_resolved).
     requested_account = str(metadata.get("profile_id") or "")
+    # Kept for the failover: a pane that asked for no account follows the
+    # active one when reopened (quota_failover._spawn_request).
+    metadata["requested_profile_id"] = requested_account
     resolved_account = ""
     account_dir_unshared: list[str] = []
     if agent_key == "claude" and not login_profile_id and not payload.get("account_dir_login"):
@@ -16442,6 +16599,13 @@ for _name, _gate_handler in change_gate_ws.HANDLERS.items():
     handler(_name)(_gate_handler)
 
 
+# ── Agent widgets (agent_widgets.*) ────────────────────────────────────────
+from . import agent_widgets_ws  # noqa: E402
+
+for _name, _widgets_handler in agent_widgets_ws.HANDLERS.items():
+    handler(_name)(_widgets_handler)
+
+
 # ── Commanders (commander.*) ───────────────────────────────────────────────
 from . import commander_ws  # noqa: E402
 
@@ -16459,6 +16623,17 @@ from . import pane_model_ws  # noqa: E402
 
 for _name, _model_handler in pane_model_ws.HANDLERS.items():
     handler(_name)(_model_handler)
+
+# Anonymous usage statistics and crash reports, with consent (telemetry.*).
+from . import telemetry  # noqa: E402
+
+for _name, _telemetry_handler in telemetry.HANDLERS.items():
+    handler(_name)(_telemetry_handler)
+
+# main's answer to the Marketplace trust refresh switch (settings registry).
+from . import marketplace_trust_refresh  # noqa: E402
+
+handler(marketplace_trust_refresh.RESULT_TYPE)(marketplace_trust_refresh.handle_result)
 
 
 # ── Task routing (task_routing.*) ──────────────────────────────────────────
@@ -16581,3 +16756,19 @@ from . import arena  # noqa: E402
 
 for _arena_type, _arena_fn in arena.MESSAGE_HANDLERS.items():
     handler(_arena_type)(_arena_fn)
+
+# ── Plugin AI CLI panes (plugins.ai_cli.*) ──
+# Host-only: aiCli.openAgents / aiCli.closeAgent after the Host's own checks
+# and the user's confirmation; logic in plugin_ai_cli_panes.
+from . import plugin_ai_cli_panes  # noqa: E402
+
+for _ai_cli_pane_type, _ai_cli_pane_fn in plugin_ai_cli_panes.HANDLERS.items():
+    handler(_ai_cli_pane_type)(_ai_cli_pane_fn)
+
+# ── Plugin group chats (groupChat.public, plugins.group_chat.presence) ──
+# Host-only: the plugin id and workspace come from the Host binding; logic in
+# group_chat_host_api.
+from . import group_chat_host_api  # noqa: E402
+
+for _group_chat_api_type, _group_chat_api_fn in group_chat_host_api.HANDLERS.items():
+    handler(_group_chat_api_type)(_group_chat_api_fn)

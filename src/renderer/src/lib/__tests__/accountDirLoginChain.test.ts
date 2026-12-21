@@ -5,7 +5,9 @@ import {
   chainsDirLogin,
   dirLoginLanded,
   dirLoginReminderTargets,
+  harvestedLogins,
   loadDirLoginReminded,
+  pendingLoginKey,
   saveDirLoginReminded,
   skippedDirLogins,
   type PendingLogin,
@@ -107,5 +109,35 @@ describe('dirLoginReminderTargets: an existing account is reminded once', () => 
     expect(loadDirLoginReminded().size).toBe(0)
     localStorage.setItem(ACCOUNT_DIR_REMINDED_KEY, '{nope')
     expect(loadDirLoginReminded().size).toBe(0)
+  })
+})
+
+describe('pendingLoginKey / harvestedLogins: two CLIs\' Default sign-ins stay apart', () => {
+  it('keys a built-in Default by its CLI and an account by its id', () => {
+    expect(pendingLoginKey('claude', '__default__')).toBe('claude:__default__')
+    expect(pendingLoginKey('codex', '__default__')).toBe('codex:__default__')
+    expect(pendingLoginKey('claude', 'p1')).toBe('p1')
+  })
+
+  it('a harvest of one CLI\'s Default names only that CLI\'s pending sign-in', () => {
+    const pending = new Map<string, PendingLogin>([
+      [pendingLoginKey('claude', '__default__'), { paneId: 'claude-pane', agentKey: 'claude', step: 'slot' }],
+      [pendingLoginKey('codex', '__default__'), { paneId: 'codex-pane', agentKey: 'codex', step: 'slot' }],
+    ])
+
+    const named = harvestedLogins(['__default__'], ['codex'])
+
+    expect(named).toEqual([{ key: 'codex:__default__', profileId: '__default__' }])
+    expect(named.map(({ key }) => pending.get(key)?.paneId)).toEqual(['codex-pane'])
+  })
+
+  it('names accounts by id and every CLI whose Default was harvested', () => {
+    expect(harvestedLogins(['p1', '__default__'], ['claude', 'kimi'])).toEqual([
+      { key: 'p1', profileId: 'p1' },
+      { key: 'claude:__default__', profileId: '__default__' },
+      { key: 'kimi:__default__', profileId: '__default__' },
+    ])
+    // A Default harvest that names no CLI matches nothing.
+    expect(harvestedLogins(['__default__'], [])).toEqual([])
   })
 })

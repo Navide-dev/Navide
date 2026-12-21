@@ -81,7 +81,10 @@ BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel
 #: only, never a chat's. An instruction typed on this computer carries them
 #: out; a source that is no chat app (the paired Navide app, once it has
 #: one) is not refused here.
-WINDOW_ONLY_KINDS = frozenset({"plugin.network_off", "webhook.unattended_on"})
+WINDOW_ONLY_KINDS = frozenset({"plugin.network_off", "webhook.unattended_on",
+                               # 0.2.59: a plugin's confirmation for actions on
+                               # this computer is answered at the computer.
+                               "plugin.action_confirm"})
 # NOTICE_ONLY_KINDS (change_gate_text): a high-risk saved sign-in is
 # answered on the main window's card alone, where the Host then asks for
 # Touch ID or the system password. Its chat card is a notice: no buttons are
@@ -188,20 +191,50 @@ class ChangeAudit:
             )
         return row
 
+    def by_request(self, request_id: str) -> list[dict[str, Any]]:
+        """The rows one request left, oldest first."""
+        with self._db.transaction() as cur:
+            rows = cur.execute("SELECT * FROM change_audit WHERE request_id = ? ORDER BY ts",
+                               (request_id,)).fetchall()
+        return [_row(r) for r in rows]
+
     def recent(self, limit: int = 50, kind: str = "") -> list[dict[str, Any]]:
         sql, args = "SELECT * FROM change_audit", ()
         if kind:
             sql, args = sql + " WHERE kind = ?", (kind,)
         with self._db.transaction() as cur:
             rows = cur.execute(sql + " ORDER BY ts DESC LIMIT ?", (*args, max(1, min(int(limit), 500)))).fetchall()
-        return [
-            {"id": r["id"], "ts": r["ts"], "kind": r["kind"], "target_id": r["target_id"],
-             "label": r["label"], "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]),
-             "actor": json.loads(r["actor_json"]), "instruction": json.loads(r["instruction_json"]),
-             "status": r["status"], "request_id": r["request_id"],
-             **({"decided_by": r["decided_by"]} if r["decided_by"] else {})}
-            for r in rows
-        ]
+        return [_row(r) for r in rows]
+
+
+def _row(r: Any) -> dict[str, Any]:
+    return {"id": r["id"], "ts": r["ts"], "kind": r["kind"], "target_id": r["target_id"],
+            "label": r["label"], "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]),
+            "actor": json.loads(r["actor_json"]), "instruction": json.loads(r["instruction_json"]),
+            "status": r["status"], "request_id": r["request_id"],
+            **({"decided_by": r["decided_by"]} if r["decided_by"] else {})}
+
+
+def settled(request_id: str, pane_id: str) -> dict[str, Any] | None:
+    """How a request of ``pane_id`` that is no longer held went, rebuilt from
+    the audit (the live record is dropped REQUEST_TTL_S after it lapses).
+    None when the audit has nothing of that pane's under that id."""
+    rows = [r for r in audit().by_request(request_id) if (r["actor"].get("pane_id") or "") == pane_id]
+    if not request_id or not pane_id or not rows:
+        return None
+    statuses = {r["status"] for r in rows}
+    status = ("completed" if "confirmed" in statuses else "failed" if "failed" in statuses
+              else rows[-1]["status"])
+    return {
+        "request_id": request_id, "kind": rows[0]["kind"], "summary": rows[0]["label"],
+        "items": [{"id": r["target_id"], "label": r["label"], "checked": r["status"] in ("confirmed", "failed")}
+                  for r in rows],
+        "status": status,
+        "result": [{"id": r["target_id"], "ok": r["status"] == "confirmed",
+                    **({"error": r["after"].get("error")} if r["status"] == "failed" and isinstance(r["after"], dict)
+                       else {})} for r in rows] if status in ("completed", "failed") else None,
+        "error": None, "settled_at": rows[-1]["ts"],
+    }
 
 
 def _dump(value: Any) -> str:
@@ -361,6 +394,9 @@ post_request_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[bool 
 post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awaitable[None]] | None = None
 #: async (payload) -> None: tell the window an instruction was carried out.
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+#: async (pane_id, text) -> None: tells the pane that filed a request that it
+#: expired unanswered (it would otherwise only learn by asking).
+notify_requester: Callable[[str, str], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
 #: chat asked for (the pane's own or one above's; none: the window only).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
@@ -368,6 +404,10 @@ find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict
 #: filed or settled, beside announce_request: the paired phones' cards
 #: (server_link). A listener must not wait on anything slow: decide awaits it.
 request_listeners: list[Callable[[dict[str, Any]], Awaitable[None]]] = []
+#: async (chat_ref, request) -> None: tell the user's direct chat that a
+#: WINDOW_ONLY_KINDS request waits on the computer. A notice only: no buttons,
+#: nothing in the chat answers it, and nothing follows it (decided, expired).
+post_notice_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[None]] | None = None
 
 
 # ── deciding ────────────────────────────────────────────────────────────────
@@ -471,6 +511,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
     if kind in WINDOW_ONLY_KINDS:
         ref = None
+        _send_window_notice(rec)
     elif kind in DM_ONLY_KINDS or (not ref and rec.unasked):
         # A direct-only card goes back to the chat it came from only when that
         # chat is direct; a group never sees it, the window always does.
@@ -484,6 +525,26 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         rec.chat_ref = dict(ref)
         _send_card(rec)
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
+
+
+def _send_window_notice(rec: _Request) -> None:
+    """In the background, the user's direct chat (as find_user_chat finds it for
+    a direct-only card, never a group) hears that ``rec`` waits on the computer.
+    ``rec.chat_ref`` stays unset: no resend, /pending or press reaches it."""
+    if find_user_chat is None or post_notice_to_chat is None:
+        return
+
+    async def run() -> None:
+        try:
+            ref = await find_user_chat(dict(rec.actor), None)
+            if ref and ref.get("channel") and rec.status == "pending":
+                await post_notice_to_chat(dict(ref), rec.public())
+        except Exception as err:  # noqa: BLE001 — the window still has it
+            log.warning("change_gate: the computer-only notice for %s failed: %s", rec.request_id, err)
+
+    task = asyncio.get_running_loop().create_task(run())
+    _notice_sends.add(task)
+    task.add_done_callback(_notice_sends.discard)
 
 
 _SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot",
@@ -975,9 +1036,9 @@ def _send_card(rec: _Request) -> None:
 
 
 async def cards_sent() -> None:
-    """Wait for every card on its way to a chat (tests)."""
-    while _card_sends:
-        await asyncio.gather(*list(_card_sends.values()), return_exceptions=True)
+    """Wait for every card (and computer-only notice) on its way to a chat (tests)."""
+    while _card_sends or _notice_sends:
+        await asyncio.gather(*list(_card_sends.values()), *list(_notice_sends), return_exceptions=True)
 
 
 async def decide_by_button(token: str, presser_is_allowed: bool, *,
@@ -1063,6 +1124,8 @@ async def _announce(rec: _Request) -> None:
 _expiry_timers: dict[str, asyncio.Task[None]] = {}
 #: Cards on their way to a chat, by request id (_send_card).
 _card_sends: dict[str, asyncio.Task[None]] = {}
+#: Computer-only notices on their way to a chat (_send_window_notice).
+_notice_sends: set[asyncio.Task[None]] = set()
 
 
 async def _expire_at(rec: _Request) -> None:
@@ -1071,16 +1134,34 @@ async def _expire_at(rec: _Request) -> None:
     try:
         await asyncio.sleep(max(0.0, rec.expires_at - time.time()) + 0.01)
         requests.get(rec.request_id)
+        if rec.status == "expired":
+            await _tell_expired(rec)
     finally:
         _expiry_timers.pop(rec.request_id, None)
 
 
+async def _tell_expired(rec: _Request) -> None:
+    pane_id = str(rec.actor.get("pane_id") or "") if rec.actor.get("kind") == "pane" else ""
+    if not pane_id or not rec.window or notify_requester is None:
+        return
+    minutes = max(1, round((rec.expires_at - rec.created_at) / 60))
+    text = (f"Your change request {rec.request_id} ({rec.kind}: {rec.summary[:120]}) expired: nobody "
+            f"answered it within {minutes} min, so nothing was changed. change_request_status reports it "
+            "as expired; ask again if it is still needed.")
+    try:
+        await notify_requester(pane_id, text)
+    except Exception as err:  # noqa: BLE001 — the request stays expired either way
+        log.warning("change_gate: could not tell %s that request %s expired: %s", pane_id, rec.request_id, err)
+
+
 def _reset_for_test() -> None:
     global announce_request, post_request_to_chat, post_summary_to_chat, notify_window, find_user_chat
-    for task in [*_expiry_timers.values(), *_card_sends.values()]:
+    global notify_requester, post_notice_to_chat
+    for task in [*_expiry_timers.values(), *_card_sends.values(), *_notice_sends]:
         task.cancel()
     _expiry_timers.clear()
     _card_sends.clear()
+    _notice_sends.clear()
     requests._reset_for_test()
     _deferred.clear()
     _recovered.clear()
@@ -1089,3 +1170,5 @@ def _reset_for_test() -> None:
             entry["task"].cancel()
     _pending_summaries.clear()
     announce_request = post_request_to_chat = post_summary_to_chat = notify_window = find_user_chat = None
+    post_notice_to_chat = None
+    notify_requester = None

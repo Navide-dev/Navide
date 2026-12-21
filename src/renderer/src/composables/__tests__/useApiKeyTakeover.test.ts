@@ -43,6 +43,13 @@ describe('useApiKeyTakeover', () => {
     expect(deps.announce).not.toHaveBeenCalled()
   })
 
+  it('reopens following the active account when the panes join it', async () => {
+    const { fire, deps } = harness()
+    fire({ profileId: 'c1', name: 'Active', paneIds: ['p1'], paid: false, follow: true })
+    await vi.waitFor(() => expect(deps.announceFolderLogin).toHaveBeenCalledWith('Active', 0))
+    expect(deps.reopen.mock.calls).toEqual([['p1', '']])
+  })
+
   it('counts a busy pane that stayed', async () => {
     const { fire, deps } = harness()
     deps.reopen.mockImplementation(async (paneId: string) => (paneId === 'p2' ? 'busy' : undefined))

@@ -5,6 +5,7 @@ import { parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
+import { pendingLoginKey } from '../../lib/accountDirLoginChain'
 import { loginPaneExitAction, loginPaneRestartable } from '../../lib/loginPaneLifecycle'
 import { shellMissedCli } from '../../platform/terminal/lib/terminalLifecycle'
 
@@ -59,6 +60,7 @@ function harness(opts: { loginCommand: boolean }) {
     i18n: { global: { t: (key: string) => key } },
     loginPaneExitAction,
     loginPaneRestartable,
+    pendingLoginKey,
     stopLoopLimitWatcher: vi.fn(),
     setPrepStatus: vi.fn(),
     syncViews: vi.fn(),
@@ -116,6 +118,14 @@ describe('a sign-in pane once its CLI ends', () => {
     await h.onCliLoginSpawn('qwen')
     h.onExit({ pane_id: 'p1', exit_code: 0 })
     expect(h.scope.onKill).not.toHaveBeenCalled()
+  })
+
+  it('keeps two CLIs\' built-in Default sign-ins apart', async () => {
+    const h = harness({ loginCommand: true })
+    await h.onCliLoginSpawn('claude', '__default__')
+    await h.onCliLoginSpawn('codex', '__default__')
+    expect(h.scope.pendingLoginPanes.get('claude:__default__')?.paneId).toBe('p1')
+    expect(h.scope.pendingLoginPanes.get('codex:__default__')?.paneId).toBe('p2')
   })
 
   it('restarts an ended sign-in pane as the ordinary CLI, not as another sign-in', async () => {

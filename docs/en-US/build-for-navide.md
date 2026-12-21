@@ -63,8 +63,38 @@ npm run build        # writes dist/package, then npm run check validates it
 The first `npm install` writes the two tarball addresses into `package.json`
 (a template from SDK 1.0.1 or earlier names the 1.0.0 files; from 1.0.2 on,
 the template names the release it came from). After that
-`npx navide-plugin` and the `package.json` scripts use the local copy. The
-release's SHA-256 sums, to compare with `shasum -a 256` on a downloaded file:
+`npx navide-plugin` and the `package.json` scripts use the local copy.
+
+Nobody publishes these names on npm, so a dependency written as a version
+range (`"@navide/plugin-sdk": "^1.0.0"`) or a bare `npm install @navide/plugin-sdk`
+asks the npm registry for a name Navide does not own, and would install
+whatever someone else registered under it. Name every `@navide/plugin-*`
+package you use as a direct dependency whose value is its release tarball
+address, as the templates do; that includes `@navide/plugin-contracts` next to
+`@navide/plugin-sdk`, and both next to `@navide/plugin-ui`, because each is a
+peer of the next and npm installs a missing peer from the registry:
+
+```json
+"dependencies": {
+  "@navide/plugin-contracts": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-contracts-1.0.4.tgz",
+  "@navide/plugin-sdk": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-sdk-1.0.4.tgz",
+  "@navide/plugin-ui": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-ui-1.0.4.tgz"
+}
+```
+
+Before the first install, download the tarballs and compare their SHA-256
+with the sums below:
+
+```bash
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+curl -fL -O $R/navide-plugin-contracts-1.0.4.tgz -O $R/navide-plugin-sdk-1.0.4.tgz -O $R/navide-plugin-ui-1.0.4.tgz
+shasum -a 256 navide-plugin-*-1.0.4.tgz
+```
+
+On Windows: `certutil -hashfile navide-plugin-sdk-1.0.4.tgz SHA256`, once per
+file. Stop if any sum differs. The lockfile (`package-lock.json`,
+`pnpm-lock.yaml`) then records each tarball's integrity, and later installs
+refuse different bytes; commit it. The release's SHA-256 sums:
 
 ```text
 9de827779f2f1723355108394abd2c7d6871d0f87e74c6871df7812b3b6547cf  navide-plugin-contracts-1.0.4.tgz
@@ -129,6 +159,7 @@ reference is [Plugin development v2](plugin-development-v2.md).
 | See the user's agent panes, lineage and message records; read message text | `permissions.system: ["agents"]`; `["agents", "agentMessages"]` for the text | medium / high | [agents](plugin-development-v2.md#capabilities-and-permissions) |
 | Keep your own API keys and tokens (encrypted on the user's device, never synced or shown) | `permissions.system: ["secrets"]` (0.2.39); `createPluginSecretStore(context)` from the SDK | high | [Plugin secrets](plugin-development-v2.md#plugin-secrets-secrets) |
 | Tell one of the user's agent panes that something happened (it reads as data, never an instruction) | `permissions.system: ["agentNotify"]` (0.2.40); the user also turns on Notify agent panes for the plugin | high | [agentNotify](plugin-development-v2.md#notifying-agent-panes-agentnotify) |
+| Ask the user to confirm a batch of actions an agent wants your plugin to take, in Navide's window (never a chat) | `permissions.system: ["agentConfirm"]` (0.2.59); only from one of your agent tool calls | low | [agentConfirm](plugin-development-v2.md#confirming-an-agents-actions-agentconfirm) |
 | Publish a plan document as a share link through the user's Navide Cloud account, or post it to their chat | `permissions.system: ["ui", "share"]` (0.2.53); the user confirms every publish | high | [share](plugin-development-v2.md#publishing-plan-documents-share) |
 | Be told when panes, turns, plans, pipelines or schedules change | `permissions.agents.events: [...]` (0.2.39) | medium | [Events](plugin-development-v2.md#capabilities-and-permissions) |
 | Run `git`, `gh`, `glab` in the workspace | `permissions.shell: "allowlist"` | high | [Shell](plugin-development-v2.md#declared-executables-permissionsshellexecutables) |

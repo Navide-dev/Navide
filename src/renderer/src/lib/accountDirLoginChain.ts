@@ -19,6 +19,25 @@ export interface PendingLogin {
   step: LoginStep
 }
 
+/** The pendingLoginPanes key of a sign-in. Every CLI has a built-in Default
+ *  with the same slot id, so its key names the CLI too. */
+export function pendingLoginKey(agentKey: string, profileId: string): string {
+  return profileId === DEFAULT_SLOT_ID ? `${agentKey}:${profileId}` : profileId
+}
+
+/** The pending sign-ins a login-harvest broadcast names: its profile ids, a
+ *  built-in Default once per CLI in `defaultAgents`. */
+export function harvestedLogins(
+  profileIds: readonly string[],
+  defaultAgents: readonly string[],
+): { key: string; profileId: string }[] {
+  return profileIds.flatMap((profileId) =>
+    profileId === DEFAULT_SLOT_ID
+      ? defaultAgents.map((agentKey) => ({ key: pendingLoginKey(agentKey, profileId), profileId }))
+      : [{ key: profileId, profileId }],
+  )
+}
+
 /** Whether a harvested slot sign-in goes on to the own-folder sign-in. Not
  *  for the account that is active by then (switched to while step one was
  *  open): it runs on the live login, and #433 refuses it a folder sign-in. */

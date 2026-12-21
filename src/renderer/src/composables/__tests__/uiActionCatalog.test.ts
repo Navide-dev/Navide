@@ -168,9 +168,10 @@ describe('a Navide plugin command on the bus', () => {
 describe('DESTRUCTIVE_ACTIONS', () => {
   /** Reviewed and left out: closing a dialog or an editor tab loses nothing the
    *  editor would not ask about itself, and reopening a closed window ends
-   *  nothing. The auto-reclaim candidate list only reads. */
+   *  nothing. The auto-reclaim and reclaim-now candidate lists only read. */
   const HARMLESS = new Set([
     'ui.pane.autoReclaimCandidates',
+    'ui.pane.reclaimNowCandidates',
     'ui.settings.close',
     'workbench.action.closeModal',
     'workbench.action.reopenClosedWindow',

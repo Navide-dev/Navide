@@ -228,6 +228,18 @@
    "gửi văn bản vào một pane",
    "gửi văn bản vào {n} pane"
   ],
+  "plugin.open_panes": [
+   "mở một pane",
+   "mở {n} pane"
+  ],
+  "plugin.group_members": [
+   "thêm một pane vào nhóm trò chuyện",
+   "thêm {n} pane vào nhóm trò chuyện"
+  ],
+  "plugin.action_confirm": [
+   "chạy một loạt thao tác",
+   "chạy {n} loạt thao tác"
+  ],
   "plugin.share_publish": [
    "đăng một tài liệu lên Navide Cloud",
    "đăng {n} tài liệu lên Navide Cloud"
@@ -665,6 +677,9 @@
   "plugin.share_chat": "Đã cho phép plugin gửi liên kết vào cuộc trò chuyện",
   "plugin.keybindings": "Đã cho phép plugin thêm phím tắt",
   "plugin.send_to_pane": "Đã cho phép plugin gửi văn bản vào pane",
+  "plugin.open_panes": "Đã cho phép plugin mở pane",
+  "plugin.group_members": "Đã cho phép plugin thêm pane vào nhóm trò chuyện",
+  "plugin.action_confirm": "Đã xác nhận các thao tác của plugin",
   "setting.set": "Đã thay đổi cài đặt",
   "pairing.remove": "Đang gỡ khỏi danh sách cho phép",
   "pairing.approve": "Đã thêm vào danh sách cho phép",
@@ -717,7 +732,9 @@
   "plugin.update": "Thực hiện nghĩa là đồng ý với các quyền ở trên; plugin được cập nhật khi chữ ký được xác minh.",
   "plugin.purge": "Thực hiện sẽ gỡ plugin và xóa dữ liệu của nó. Khóa bí mật của plugin được giữ lại.",
   "plugin.rollback": "Thực hiện nghĩa là đồng ý với các quyền ở trên và đưa plugin về phiên bản cũ.",
-  "plugin.install_file": "Tệp trên máy, chưa được Navide Marketplace xét duyệt. Thực hiện nghĩa là đồng ý với các quyền ở trên và cài plugin."
+  "plugin.install_file": "Tệp trên máy, chưa được Navide Marketplace xét duyệt. Thực hiện nghĩa là đồng ý với các quyền ở trên và cài plugin.",
+  "plugin.action_confirm": "Nếu bạn không trả lời trong một phút thì sẽ không có gì xảy ra.",
+  "plugin.group_members": "Khi đã tham gia, plugin sẽ nói chuyện với các pane này trong nhóm trò chuyện và có thể gửi riêng chỉ dẫn cho chúng."
  },
  "_AREA_FAILED": {
   "plugin.install": "Không cài được plugin",
@@ -882,7 +899,13 @@
   "elsewhere_rejected": "Thay đổi này đã bị từ chối trên máy tính.",
   "still_working": "Máy tính vẫn đang xử lý; bạn sẽ nhận kết quả khi xong.",
   "no_record": "Đã áp dụng nhưng không lưu bản ghi thay đổi.",
-  "resend_word": "gửi lại"
+  "resend_word": "gửi lại",
+  "security_warning": "🔴 Cảnh báo bảo mật: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Hãy xác nhận trên máy tính",
+  "window_notice_body": "Loại yêu cầu này chỉ có thể xác nhận trên máy tính.",
+  "window_notice_wants": "{pane} muốn thực hiện một thay đổi trên máy tính.",
+  "requested_by": "{pane} yêu cầu"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -901,7 +924,8 @@
  "_ASK_WRAP": {
   "title": "{subject} muốn {phrases}. Thực hiện?",
   "sep": ", ",
-  "last": " và "
+  "last": " và ",
+  "says": "{subject} muốn {phrases}."
  },
  "_SPEAKER_REFUSAL": "Bạn không thể gỡ tài khoản đang dùng để ra lệnh.",
  "_CLI_FORCE_ON": "{cli} giờ sẽ bỏ qua các lời hỏi quyền.",
@@ -1181,11 +1205,13 @@
   "pluginCalls": "Gọi các plugin Navide này: {plugins}",
   "api": "Cho các plugin Navide khác gọi {count} phương thức của nó",
   "pipelineNodes": "Thêm {count} bước pipeline; pipeline do agent, lịch chạy hoặc webhook khởi chạy cũng chạy các bước này",
-  "aiCli": "Khởi chạy phiên AI CLI và đọc đầu ra của chúng",
+  "aiCli": "Khởi chạy phiên AI CLI và đọc đầu ra của chúng; có thể mở, đóng pane AI và giao việc cho chúng",
   "web": "Có thể mở và duyệt bất kỳ trang web nào; thông tin đăng nhập trang web được giữ trên máy tính này; agent dùng thông tin đăng nhập của bạn trong plugin Navide này (có thể thay bạn gửi yêu cầu trên trang web) và đọc được mọi trang nó mở cùng trạng thái đăng nhập; sau khi bạn tiếp quản, script agent đang chạy trong trang chỉ dừng khi bạn tải lại trang; khi bạn để agent điều khiển một trang, chính plugin Navide này cũng có thể chạy script trong trang đó và đọc nội dung cùng trạng thái đăng nhập; nó có thể mở nhiều trang web cùng lúc, mỗi trang đều tốn bộ nhớ.",
   "agents": "Thấy các pane agent của bạn trong dự án này, pane nào mở pane nào, bản ghi gửi tin nhắn (không gồm nội dung) và danh sách phiên (không gồm nội dung trò chuyện)",
   "agentMessages": "Đọc toàn văn tin nhắn giữa các agent của bạn trong dự án này, có thể chứa mã, nội dung tệp hoặc thông tin bí mật",
   "agentNotify": "Có thể gửi thông báo đến các pane agent của dự án này sau khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không bao giờ là chỉ thị",
+  "agentConfirm": "Có thể nhờ bạn xác nhận các thao tác của nó trên máy tính này",
+  "groupChat": "Có thể tạo cuộc trò chuyện nhóm và điều phối chúng: đọc mọi điều được nói trong các cuộc trò chuyện đó, chọn ai nói tiếp theo, và gửi ghi chú, lời nhắc cho các AI trong đó. Chỉ những cuộc trò chuyện do nó tạo.",
   "gitAccounts": "Có thể push và pull bằng các tài khoản Git bạn đã lưu trong Navide, sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên plugin không bao giờ thấy token",
   "share": "Có thể đăng tài liệu Plan của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
   "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện đến các pane agent bạn liên kết và đọc những gì các pane đó trả lời. Nó quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể duyệt yêu cầu quyền từ đó. Token bot của nó được gửi đến: {hosts}",
@@ -1335,7 +1361,10 @@
    "agentTeam.loopFailoverResume": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
    "agentTeam.accounts.followSwitch": "Kéo theo các pane đã ghim khi chuyển tài khoản Claude",
    "agentTeam.autoResumeOnReconnect": "Tiếp tục session sau khi dịch vụ nền của Navide khởi động lại",
-   "agentTeam.resources.liveCliCap": "Số CLI chạy cùng lúc tối đa"
+   "agentTeam.resources.liveCliCap": "Số CLI chạy cùng lúc tối đa",
+   "telemetry.usage_enabled": "Thống kê sử dụng ẩn danh",
+   "telemetry.crash_enabled": "Báo cáo sự cố",
+   "marketplace.trustRefresh": "Làm mới trạng thái tin cậy của Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1388,5 +1417,70 @@
    "list_sep": ", ",
    "none": "(không có)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Tiện ích này sau đó có thể gửi dữ liệu tới bất kỳ trang web nào",
+  "share_revoke": "Người có liên kết sẽ không mở được ngay, và không thể hoàn tác",
+  "account_delete": "Sẽ xóa tài khoản này cùng dữ liệu trong đó, không thể hoàn tác",
+  "chat_remove": "Sau đó sẽ không điều khiển máy tính từ cuộc trò chuyện này được nữa",
+  "device": "Thiết bị này sau đó có thể điều khiển máy tính của bạn",
+  "web_credential": "Sẽ điền tài khoản và mật khẩu đã lưu vào {site}",
+  "mcp_add": "Các ô sau đó có thể dùng dịch vụ này và gửi dữ liệu cho nó",
+  "relax": "Sau này sẽ không hỏi lại các thao tác tương tự",
+  "account_settings": "Sẽ thay đổi cài đặt tài khoản",
+  "action_high": "Thao tác của tiện ích này có thể thay đổi máy tính hoặc dữ liệu của bạn",
+  "action_medium": "Hãy kiểm tra việc tiện ích này sắp làm"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Bỏ giới hạn",
+   "Giữ giới hạn",
+   ""
+  ],
+  "share_revoke": [
+   "Thu hồi {n} liên kết",
+   "Không thu hồi",
+   "Thu hồi {n} liên kết"
+  ],
+  "account_delete": [
+   "Xóa tài khoản",
+   "Không xóa",
+   ""
+  ],
+  "chat_remove": [
+   "Gỡ bỏ",
+   "Không gỡ",
+   ""
+  ],
+  "device": [
+   "Cho phép thiết bị này",
+   "Không cho phép",
+   ""
+  ],
+  "web_credential": [
+   "Cho phép điền",
+   "Không cho phép",
+   ""
+  ],
+  "mcp_add": [
+   "Thêm",
+   "Không thêm",
+   ""
+  ],
+  "relax": [
+   "Nới lỏng",
+   "Không nới lỏng",
+   ""
+  ],
+  "account_settings": [
+   "Áp dụng",
+   "Không áp dụng",
+   ""
+  ],
+  "action": [
+   "Cho phép",
+   "Không cho phép",
+   ""
+  ]
  }
 }

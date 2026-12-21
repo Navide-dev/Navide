@@ -926,6 +926,35 @@ async def test_a_peer_that_has_been_encrypting_cannot_revert_to_plaintext(broadc
         await link.stop()
 
 
+async def test_a_refused_downgrade_is_announced_to_the_windows(monkeypatch):
+    """Recording the refusal is not enough: the account view only learns of it
+    from a broadcast, and the one sent earlier for the remote command went out
+    before the refusal was recorded — so the notice waited for the next
+    unrelated refresh."""
+    seen: list[dict] = []
+
+    async def capture(event: dict, **_kwargs) -> None:
+        seen.append(event)
+
+    monkeypatch.setattr(app, "broadcast", capture)
+    agent_messaging.register("p1", "reviewer", "/tmp/proj-a", agent_key="claude")
+    _already_paired()
+    server = FakeServer(policy=ALLOW_ALL_POLICY)
+    link = await _connected(server)
+    try:
+        conn = server.opened[0]
+        trust_store.note_encrypted_peer(PEER.device_id)
+
+        await conn.push({"type": "messages.pending", "payload": _pending("k-plain")})
+        await _until(lambda: bool(conn.acks))
+        announced = [e for e in seen if e["type"] == "p2p.trust_notices.changed"]
+        assert announced
+        kinds = [n["kind"] for n in announced[-1]["payload"]["notices"]]
+        assert trust_store.NOTICE_PLAINTEXT_REFUSED in kinds
+    finally:
+        await link.stop()
+
+
 async def test_plaintext_from_a_peer_that_never_encrypted_still_lands(broadcasts):
     """The other direction, and the reason this is not simply "refuse plaintext".
 
@@ -1068,10 +1097,17 @@ def test_every_notice_kind_has_a_branch_in_the_account_modal():
     seen this device", which is not merely unhelpful but false, and false in the
     reassuring direction.
     """
-    modal = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "src" / "renderer" / "src" / "components" / "AccountModal.vue"
-    ).read_text(encoding="utf-8")
+    # The union is in types.ts and the branches on the overview page, both
+    # split out of AccountModal.vue; read the three together.
+    root = pathlib.Path(__file__).resolve().parents[2]
+    modal = "\n".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in (
+            "src/renderer/src/components/AccountModal.vue",
+            "src/renderer/src/components/cloud/account/types.ts",
+            "src/renderer/src/components/cloud/account/AccountOverview.vue",
+        )
+    )
     missing = [k for k in sorted(trust_store.ALL_NOTICE_KINDS) if f"'{k}'" not in modal]
     assert not missing, f"AccountModal has no branch for: {missing}"
     # And the fallthrough must not be one of the real branches wearing a

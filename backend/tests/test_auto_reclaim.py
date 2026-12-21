@@ -400,3 +400,95 @@ def test_the_reclaim_now_count_matches_what_the_button_would_take_and_reclaims_n
 
 def test_the_reclaim_now_count_is_unavailable_until_registered() -> None:
     assert asyncio.run(rm.reclaim_now_count())["error"] == "unavailable"
+
+
+# ── a chat's "reclaim idle panes" keeps its 0.2.58 rule ─────────────────────
+
+def test_a_chats_reclaim_keeps_the_idle_minutes_rule_and_its_round() -> None:
+    r, windows, _clock = make([row("a", 2), row("b", 1), row("s", 3)], scheduled={"s"}, busy={"a"},
+                              settings={ar.IDLE_MINUTES_KEY: 45, ar.AUTO_RECLAIM_KEY: False})
+    # The "now" rule would list another pane; a chat must not take it.
+    windows.now_rows = [row("fresh", 999)]
+    rm.set_reclaim_idle(r.reclaim_now)
+    rm.set_reclaim_now_count(r.count_now)
+    count = asyncio.run(rm.reclaim_now_count("chat:telegram"))
+    out = asyncio.run(rm.reclaim_idle("chat:telegram"))
+    assert windows.asked == [45, 45]  # both asked by the configured idle minutes
+    assert count == {"ok": True, "count": 1, "skipped": []}
+    assert out == {"ok": True, "reclaimed": 1, "names": ["name-b"], "skipped": []}
+    # Through the auto-reclaim round, with the chat as its reason, never "now".
+    assert windows.reclaims == [("w1", ["b"], "chat:telegram")]
+
+
+def test_a_chats_reclaim_is_refused_while_a_round_runs() -> None:
+    r, _windows, _clock = make([row("a", 1)])
+
+    async def go() -> dict[str, Any]:
+        async with r._busy:
+            return await r.reclaim_now("chat:telegram")
+
+    assert asyncio.run(go()) == {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "busy"}
+
+
+# ── what a round reclaimed on its own (cli_rescue_scan's "reclaimed") ──────────
+
+def test_a_limit_round_remembers_the_panes_it_reclaimed_until_they_are_opened(tmp_path, monkeypatch) -> None:
+    # 2026-12-20 17:57: two panes waiting for their commander were reclaimed by
+    # the live-CLI limit and nothing listed them for 80 minutes.
+    from agent_team_backend import agent_messaging
+
+    monkeypatch.setattr(ar, "_AUTO_RECLAIMED", {})
+    agent_messaging._reset_for_test()
+    try:
+        ws = str(tmp_path)
+        r, _windows, _clock = make([row("a", 1), row("b", 2), row("c", 3)], settings={ar.MAX_LIVE_CLIS_KEY: 5}, live=7)
+        asyncio.run(r.tick())
+        # The window turns what it reclaimed into placeholders.
+        agent_messaging.register("a", "name-a", ws, agent_key="claude", realized=False)
+        agent_messaging.register("b", "name-b", ws, agent_key="claude", realized=False)
+        agent_messaging.register("c", "name-c", ws, agent_key="claude")
+        rows = ar.auto_reclaimed_placeholders()
+        assert [(p["pane_id"], p["name"], p["reason"], p["workspace_path"]) for p in rows] == [
+            ("a", "name-a", ar.REASON_LIMIT, ws), ("b", "name-b", ar.REASON_LIMIT, ws),
+        ]
+        # Opened again (realized) or gone from the registry: forgotten.
+        agent_messaging.register("a", "name-a", ws, agent_key="claude")
+        agent_messaging.unregister("b")
+        assert ar.auto_reclaimed_placeholders() == []
+        assert ar._AUTO_RECLAIMED == {}
+    finally:
+        agent_messaging._reset_for_test()
+
+
+def test_a_pressure_round_is_remembered_and_a_reclaim_the_user_asked_for_is_not(tmp_path, monkeypatch) -> None:
+    from agent_team_backend import agent_messaging
+
+    monkeypatch.setattr(ar, "_AUTO_RECLAIMED", {})
+    agent_messaging._reset_for_test()
+    try:
+        ws = str(tmp_path)
+        r, _windows, clock = make([row("p", 1), row("q", 2), row("u", 3)])
+        rm._level = rm.WARNING
+        r.on_level(rm.WARNING, rm.NORMAL, None)
+        clock.now += ar.PRESSURE_HOLD_S
+        asyncio.run(r.tick())
+        asyncio.run(r.reclaim_now("telegram"))
+        for pane_id in ("p", "q", "u"):
+            agent_messaging.register(pane_id, f"name-{pane_id}", ws, agent_key="claude", realized=False)
+        assert [(p["pane_id"], p["reason"]) for p in ar.auto_reclaimed_placeholders()] == [
+            ("p", ar.REASON_PRESSURE), ("q", ar.REASON_PRESSURE),
+        ]
+    finally:
+        agent_messaging._reset_for_test()
+
+
+def test_a_pane_the_window_refused_to_reclaim_is_not_remembered(monkeypatch) -> None:
+    monkeypatch.setattr(ar, "_AUTO_RECLAIMED", {})
+    r, windows, _clock = make([row("a", 1), row("b", 2)], settings={ar.MAX_LIVE_CLIS_KEY: 5}, live=7)
+
+    async def only_b(window: Any, pane_ids: list[str], idle_minutes: int, reason: str) -> list[str]:
+        return ["name-b"]
+
+    monkeypatch.setattr(windows, "reclaim", only_b)
+    asyncio.run(r.tick())
+    assert set(ar._AUTO_RECLAIMED) == {"b"}

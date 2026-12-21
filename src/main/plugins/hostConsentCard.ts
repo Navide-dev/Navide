@@ -31,6 +31,11 @@ export interface HostConsentItem {
   lines?: string[]
   /** The plan document it is about: the desktop card offers to open it. */
   document?: { workspacePath: string; relPath: string }
+  /** The plugin's own reading of an `agentConfirm` batch: the card warns on
+   *  medium and high. */
+  risk?: 'low' | 'medium' | 'high'
+  /** Where an `agentConfirm` batch acts or sends data, on its own line. */
+  destination?: string
 }
 
 export interface HostConsentRequest {
@@ -78,6 +83,8 @@ export class HostConsentCards {
           ...(item.document
             ? { document: { workspace_path: item.document.workspacePath, rel_path: item.document.relPath } }
             : {}),
+          ...(item.risk ? { risk: item.risk } : {}),
+          ...(item.destination ? { destination: revealUnsafeLineText(item.destination) } : {}),
         })),
         client_ref: clientRef,
       }, 15_000)

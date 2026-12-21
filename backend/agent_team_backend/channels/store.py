@@ -204,6 +204,18 @@ def _v13(cur: sqlite3.Cursor) -> None:
     cur.execute("ALTER TABLE channel_bindings ADD COLUMN group_chat_id TEXT NOT NULL DEFAULT ''")
 
 
+def _v14(cur: sqlite3.Cursor) -> None:
+    # Telegram updates already handled, so one handled but not yet past the stored offset
+    # (a crash in between) is not handed to its pane again after a restart. Kept for
+    # SEEN_UPDATE_TTL_S, as long as Telegram itself keeps an unconfirmed update.
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS channel_seen_updates ("
+        " platform TEXT NOT NULL, account TEXT NOT NULL, bot_id TEXT NOT NULL, update_id INTEGER NOT NULL,"
+        " seen_at REAL NOT NULL, PRIMARY KEY (platform, account, bot_id, update_id))"
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS channel_seen_updates_seen_at ON channel_seen_updates (seen_at)")
+
+
 def _drop_outbound_at(cur: sqlite3.Cursor, loc: Location) -> None:
     """Forget the messages kept for ``loc`` (channels.outbound): it was unbound or paused."""
     cur.execute("DELETE FROM channel_outbound WHERE platform = ? AND account = ? AND chat_id = ? AND thread_id = ?",
@@ -211,6 +223,7 @@ def _drop_outbound_at(cur: sqlite3.Cursor, loc: Location) -> None:
 
 
 DEFAULT_ACCOUNT = "default"
+SEEN_UPDATE_TTL_S = 24 * 3600
 
 # "replies": only answers to turns the chat started (the pre-mirror behaviour).
 VERBOSITIES = ("replies", "minimal", "standard", "full")
@@ -302,6 +315,7 @@ class ChannelStore:
         db.migrate(COMPONENT, 11, _v11)
         db.migrate(COMPONENT, 12, _v12)
         db.migrate(COMPONENT, 13, _v13)
+        db.migrate(COMPONENT, 14, _v14)
 
     # --- channel_outbound (channels.outbound) ------------------------------------------
 
@@ -772,6 +786,18 @@ class ChannelStore:
         self._exec("INSERT INTO channel_offsets VALUES (?, ?, ?, ?) ON CONFLICT(platform, account)"
                    " DO UPDATE SET bot_id = excluded.bot_id, offset = excluded.offset",
                    (platform, account, bot_id, int(offset)))
+
+    def update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> bool:
+        return bool(self._rows("SELECT 1 FROM channel_seen_updates WHERE platform = ? AND account = ?"
+                               " AND bot_id = ? AND update_id = ?", (platform, account, bot_id, int(update_id))))
+
+    def mark_update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> None:
+        """Record a handled update; rows older than SEEN_UPDATE_TTL_S go in the same write."""
+        now = time.time()
+        with self._db.transaction() as cur:
+            cur.execute("DELETE FROM channel_seen_updates WHERE seen_at < ?", (now - SEEN_UPDATE_TTL_S,))
+            cur.execute("INSERT OR IGNORE INTO channel_seen_updates VALUES (?, ?, ?, ?, ?)",
+                        (platform, account, bot_id, int(update_id), now))
 
     # --- inbound messages not yet settled (survive a restart) -------------------------
 

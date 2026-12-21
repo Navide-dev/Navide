@@ -182,3 +182,75 @@ async def test_the_open_seam_is_a_throttled_message_open(monkeypatch: pytest.Mon
     monkeypatch.setattr(mcp, "_open_placeholder", fake_open)
     assert await group_chat_ws._open("pc") is True
     assert calls == [("pc", {"throttle": True})]
+
+
+# ── 0.2.59: private briefs and addressed notes ────────────────────────────
+
+
+async def test_only_the_commander_sets_a_brief_and_no_one_reads_it(eng: Any, captured: list[dict[str, Any]]) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"], commander_kind="pane", commander_ref="p1").id
+    refused = await group_chat_tools.group_brief(cid, "beta", "role", _ctx("p2"))
+    assert refused["ok"] is False and refused["error_code"] == "group-chat-refused"
+    assert (await group_chat_tools.group_brief(cid, "nobody", "role", _ctx("p1")))["ok"] is False
+    got = await group_chat_tools.group_brief(cid, "beta", "你是 PRIVATE-PERSONA", _ctx("p1"))
+    assert got == {"ok": True, "member": "p2"}
+    await group_chat_tools.group_say(cid, "開始", _ctx("p1"))
+    deliveries = [e["payload"] for e in captured if e.get("type") == "agent_msg.deliver"]
+    assert "PRIVATE-PERSONA" in deliveries[-1]["content"] and deliveries[-1]["target_pane_id"] == "p2"
+    for pane in ("p1", "p2"):
+        read = await group_chat_tools.group_read(cid, _ctx(pane))
+        assert "PRIVATE-PERSONA" not in repr(read)
+    assert "PRIVATE-PERSONA" not in repr([e for e in captured if e.get("type") != "agent_msg.deliver"])
+    assert "PRIVATE-PERSONA" not in repr(await group_chat_tools.group_list(_ctx("p2")))
+
+
+async def test_get_answers_without_the_brief_and_get_brief_gives_it_to_the_window(
+        eng: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def allowed(*_args: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(group_chat_ws, "_refuse_unless_main", allowed)
+    cid = eng.store.create(name="team", members=["p1", "p2"], commander_kind="pane", commander_ref="p1").id
+    await eng.set_brief(cid, "p1", "p2", "WINDOW-ONLY")
+    sent: list[dict[str, Any]] = []
+
+    async def send_json(msg: dict[str, Any]) -> None:
+        sent.append(msg)
+
+    session = SimpleNamespace(send_json=send_json)
+    await group_chat_ws.group_chat_get(session, "m1", "group_chat.get", {"id": cid})
+    assert "WINDOW-ONLY" not in repr(sent[-1])
+    assert [m["has_brief"] for m in sent[-1]["payload"]["chat"]["members"]] == [False, True]
+    await group_chat_ws.group_chat_get_brief(session, "m2", "group_chat.get_brief", {"id": cid, "pane_id": "p2"})
+    assert sent[-1]["payload"] == {"text": "WINDOW-ONLY"}
+
+
+async def test_intervene_can_address_one_member(eng: Any, captured: list[dict[str, Any]]) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2", "out"], commander_kind="pane",
+                           commander_ref="p1").id
+    got = await group_chat_tools.group_intervene(cid, "請先暫停", "重複", _ctx("p1"), to="beta")
+    assert got["ok"] is True and got["delivered_to"] == ["p2"]
+    deliveries = [e["payload"] for e in captured if e.get("type") == "agent_msg.deliver"]
+    assert [d["target_pane_id"] for d in deliveries] == ["p2"]
+    bad = await group_chat_tools.group_intervene(cid, "x", "y", _ctx("p1"), to="nobody")
+    assert bad["ok"] is False
+
+
+async def test_moderate_start_takes_the_user_in_the_order(eng: Any, captured: list[dict[str, Any]]) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"], commander_kind="pane", commander_ref="p1").id
+    started = await group_chat_tools.group_moderate_start(cid, "誰接", ["user", "beta"], "r", _ctx("p1"))
+    assert started["ok"] is True
+    assert eng.store.segment(started["segment_id"]).order == ["user", "p2"]
+    assert not [e for e in captured if e.get("type") == "agent_msg.deliver"]
+
+
+async def test_a_plugins_chat_marks_the_pane_as_holding_plugin_content(eng: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.guard import taint
+
+    marked: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(taint, "safe_mark_tainted", lambda pane, source, detail="", key="": marked.append(
+        (pane, source, detail)))
+    assert (await group_chat_ws._deliver("p2", "hello", "群組頻道 drill", plugin="acme.rehearsal"))["ok"]
+    assert (await group_chat_ws._deliver("p1", "hello", "群組頻道 team"))["ok"]
+    assert marked[0][:2] == ("p2", "plugin") and "acme.rehearsal" in marked[0][2]
+    assert marked[1][:2] == ("p1", "agent") and "plugin" not in marked[1][2]

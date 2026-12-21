@@ -1744,10 +1744,72 @@ class QuotaFailoverService:
             return False
         return last_commit is None or fetched_at >= last_commit
 
-    def cli_text_repaint(self, agent_key: str, slot_id: str) -> bool:
-        """Whether a pane's limit message attributed to ``slot_id`` is judged a
-        repaint of another account's (``_cli_text_contradicted``), for the
-        quota ledger's own stamp of the same message (tokens.quota_exhausted)."""
+    def _slot_tier(self, agent_key: str, slot_id: str) -> str:
+        """``classify_candidate``'s tier for the account's own usage reading."""
+        from .usage_service import service
+
+        snap = service.account_snapshots.get(agent_key, {}).get(slot_id)
+        if snap is None and slot_id == self._current_slot(agent_key):
+            snap = service.snapshots.get(agent_key)
+        return classify_candidate(snap, now=self._now())[0]
+
+    def _pane_started_at(self, pane_id: str) -> float | None:
+        """Wall-clock time the pane's live terminal (its running CLI process)
+        started, or None for a pane with no live terminal or no start time."""
+        from . import app
+
+        if not pane_id:
+            return None
+        for tid, owner in list(app._PTY_OWNERS.items()):  # noqa: SLF001
+            lookup = getattr(getattr(owner, "terminals", None), "get", None)
+            term = lookup(tid) if callable(lookup) else None
+            if term is None or getattr(term, "closed", False) or getattr(term, "pane_id", None) != pane_id:
+                continue
+            started = float(getattr(term, "started_monotonic", 0.0) or 0.0)
+            if started <= 0.0:
+                return None
+            return self._now() - max(0.0, time.monotonic() - started)
+        return None
+
+    def _cli_text_repaint_reason(self, agent_key: str, slot_id: str, pane_id: str, at: float | None) -> str | None:
+        """Limit text a pane shows within CLI_TEXT_REPAINT_GRACE_S of the
+        account it runs on taking over is a repaint of what its session showed
+        before: a resumed Claude Code reprints the conversation, the previous
+        account's limit message with it. Two moments count: the pool switching
+        onto ``slot_id`` (any switch, manual or automatic, chained or not —
+        12-14 18:25:50, 2 s after a manual switch), and the pane's own process
+        starting (a rebuild or resume minutes after the switch — 12-14
+        11:29:50). Believed all the same when the account's own reading says
+        it is spent; otherwise the usage poll, which reads the account next,
+        opens the run itself if it really is. None: not a repaint."""
+        from .profiles_store import SUPPORTED_AGENT_KEYS
+
+        if at is None or agent_key not in SUPPORTED_AGENT_KEYS:
+            return None
+        reason = None
+        last_switch = self._last_commit_at(agent_key)
+        if (last_switch is not None and at - last_switch < CLI_TEXT_REPAINT_GRACE_S
+                and slot_id == self._current_slot(agent_key)):
+            reason = "cli-text-switch-grace"
+        else:
+            started = self._pane_started_at(pane_id)
+            if started is not None and at - started < CLI_TEXT_REPAINT_GRACE_S:
+                reason = "cli-text-pane-repaint"
+        if reason is None or self._slot_tier(agent_key, slot_id) == "exhausted":
+            return None
+        return reason
+
+    def cli_text_repaint(self, agent_key: str, slot_id: str, *, pane_id: str = "", at: float | None = None) -> bool:
+        """Whether a pane's limit message attributed to ``slot_id`` must not
+        stamp the quota ledger (tokens.quota_exhausted): the pane's running
+        process is on another account, the text is a repaint right after a
+        switch or the pane's own start (``_cli_text_repaint_reason``), or it
+        is judged a repaint of another account's (``_cli_text_contradicted``)."""
+        running = self._running_account(pane_id)
+        if running is not None and running != slot_id:
+            return True
+        if self._cli_text_repaint_reason(agent_key, slot_id, pane_id, at) is not None:
+            return True
         auth_scope = auth_scope_for(agent_key, self._profile(agent_key, slot_id))
         return self._cli_text_contradicted(agent_key, auth_scope, slot_id)
 
@@ -1855,12 +1917,22 @@ class QuotaFailoverService:
                 agent_key, slot_id, source, str(payload.get("text") or ""), window_kind,
                 pane_id=pane_id, at=at,
             )
-        if trusted and source == "cli-text" and self._cli_text_contradicted(agent_key, auth_scope, slot_id):
-            trusted, why = False, "cli-text-usage-has-headroom"
-        if trusted and at is not None:
+        if trusted and source == "cli-text":
+            repaint = self._cli_text_repaint_reason(agent_key, slot_id, pane_id, at)
+            if repaint is not None:
+                trusted, why = False, repaint
+            elif self._cli_text_contradicted(agent_key, auth_scope, slot_id):
+                trusted, why = False, "cli-text-usage-has-headroom"
+        # Only an exact reset time stamps, and only past the same repaint
+        # checks tokens.quota_exhausted asks: a trusted structured report is
+        # not screened for a repaint above, and a wrong stamp vetoes the
+        # account until a newer reading lands (12-14 / 12-17 no-candidate).
+        if (trusted and at is not None and payload.get("reset_precision") == "exact"
+                and not self.cli_text_repaint(agent_key, slot_id, pane_id=pane_id, at=at)):
             try:
                 updated = await asyncio.to_thread(
-                    app.quota_ledger.mark_exhausted, agent_key, slot_id, at, resets_at
+                    app.quota_ledger.mark_exhausted, agent_key, slot_id, at, resets_at,
+                    window_kind=window_kind, reset_precision="exact",
                 )
             except Exception:  # noqa: BLE001 — the ledger is bookkeeping, not the decision
                 updated = []
@@ -1998,6 +2070,20 @@ class QuotaFailoverService:
         except FailoverRefused as refused:
             self._stop_incident(incident, refused.code.lower())
             return
+        expected_current = incident.outgoing_slot_id
+        current = self._current_slot(incident.agent_key)
+        if incident.outgoing_slot_id != current:
+            # The run is for an account the pool already left: panes a switch
+            # did not restart still run on it. The active account is never a
+            # candidate, so this stopped on "no-candidate" with the active
+            # account at 90 % (12-17 09:58). With the active account usable
+            # those panes join it; with it spent too, the pool moves on to the
+            # next account in the user's order, and the panes with it.
+            if await self._slot_usable(incident.agent_key, current, ranked):
+                if await self._move_to_current(incident, current):
+                    return
+            else:
+                expected_current = current
         eligible = [c for c in ranked if c["excluded"] is None and c["slotId"] not in incident.tried]
         from . import api_key_accounts
 
@@ -2005,6 +2091,15 @@ class QuotaFailoverService:
         if not eligible:
             if await api_key_accounts.take_over(self, incident):
                 return
+            # Why each account was passed over: slot ids, reasons and tiers
+            # only, so a "no-candidate" stop can be explained afterwards.
+            log.info("quota_failover: incident %s (%s:%s) candidates: %s",
+                     incident.id, incident.agent_key, incident.outgoing_slot_id,
+                     ", ".join(
+                         f"{c['slotId']}={c['excluded'] or ('tried' if c['slotId'] in incident.tried else 'eligible')}"
+                         f"/{c['tier']}/{c['loginState']}"
+                         for c in ranked
+                     ) or "none")
             self._stop_incident(incident, "no-candidate")
             self._wait_for_reset(incident, ranked)
             return
@@ -2020,13 +2115,85 @@ class QuotaFailoverService:
                 "agent_key": incident.agent_key,
                 "to_slot_id": target["slotId"],
                 "incident_id": incident.id,
-                "expected_current_slot_id": incident.outgoing_slot_id,
+                "expected_current_slot_id": expected_current,
                 "expected_epoch": incident.epoch,
                 "idempotency_key": f"auto:{incident.id}:{target['slotId']}",
                 "automatic": True,
             }, _internal=True)
         except FailoverRefused as refused:
             self._stop_incident(incident, refused.code.lower())
+
+    async def _slot_usable(self, agent_key: str, slot_id: str, ranked: list[dict[str, Any]]) -> bool:
+        """Signed in, its own reading not spent and no un-reset ledger stamp
+        newer than that reading: the account can take panes."""
+        from .usage_service import service
+
+        row = next((r for r in ranked if r["slotId"] == slot_id), None)
+        if row is None or row["loginState"] != "ok" or self._slot_tier(agent_key, slot_id) == "exhausted":
+            return False
+        snap = service.account_snapshots.get(agent_key, {}).get(slot_id)
+        if snap is None and slot_id == self._current_slot(agent_key):
+            snap = service.snapshots.get(agent_key)
+        vetoed = await asyncio.to_thread(self._ledger_vetoes, agent_key, [slot_id], {slot_id: snap})
+        return slot_id not in vetoed
+
+    async def _move_to_current(self, incident: Incident, target: str) -> bool:
+        """Reopen the panes still running on the incident's spent account —
+        those an account switch moves, not the ones fixed to their own account
+        — on the active account ``target``, resuming their conversations. No
+        credential moves and the default stays: the windows reopen the panes
+        the way an account takeover does (api_key_accounts.take_over), and the
+        panes keep following the active account. Counts against the automatic
+        spacing like any swap. False when no such pane is live."""
+        from . import api_key_accounts, app
+        from .ipc import make_event
+
+        panes = [
+            row["paneId"] for row in self._affected_terminals(incident.auth_scope)
+            if row.get("paneId") and row.get("credentialSource") == "vault"
+            and self._running_account(row["paneId"]) == incident.outgoing_slot_id
+            and self._spawn_request(row["termId"]) in ("", target)
+        ]
+        if not panes:
+            # Nothing that follows the active account: nothing is recorded or
+            # spent, and the run goes on as before (usually no-candidate).
+            return False
+        if self.audit_degraded:
+            self._stop_incident(incident, "auto_budget_unverifiable")
+            return True
+        if self._budget_retry_after(incident.agent_key, incident.auth_scope) > 0:
+            self._stop_incident(incident, "auto_budget_exhausted")
+            return True
+        outcome = "folder-login-takeover"
+        try:
+            api_key_accounts._record_move(self, incident, target)  # noqa: SLF001
+        except Exception as err:  # noqa: BLE001 — a move that cannot be counted is not made
+            log.warning("quota_failover: move to the active account not recorded (%s)", type(err).__name__)
+            self._stop_incident(incident, f"{outcome}-unrecorded")
+            return True
+        profile = self._profile(incident.agent_key, target)
+        name = (profile or {}).get("name") or (
+            app.cli_profiles_store.list().get("defaultNames", {}).get(incident.agent_key) or "")
+        log.info("quota_failover: incident %s (%s:%s): %d pane(s) moved to the active account %s",
+                 incident.id, incident.agent_key, incident.outgoing_slot_id, len(panes), target)
+        self._close_incident(incident, "notify-stopped", outcome, self._now())
+        await app.broadcast_main_windows(make_event(api_key_accounts.TAKEOVER_EVENT, {
+            "agentKey": incident.agent_key, "profileId": target, "name": name, "paneIds": panes,
+            "paid": False, "follow": True,
+        }))
+        return True
+
+    def _spawn_request(self, term_id: str) -> str | None:
+        """The account the window asked for when it spawned this terminal
+        ("" — none: the pane follows the active account), or None when the
+        spawn did not record it. The backend keeps no follow list; a pane the
+        window pinned to an account asks for it again when reopened, so only
+        a pane that asked for none, or for ``target``, lands on ``target``."""
+        owner = self._owner_of(term_id)
+        term = owner.terminals.get(term_id) if owner is not None else None
+        if term is None or "requested_profile_id" not in term.metadata:
+            return None
+        return str(term.metadata.get("requested_profile_id") or "")
 
     def _wait_for_reset(self, incident: Incident, ranked: list[dict[str, Any]]) -> None:
         """Every account is spent: when the first of them resets, the run
@@ -3647,6 +3814,8 @@ class QuotaFailoverService:
             "agent_key": agent_key, "pane_id": "", "workspace_path": "",
             "at": _now_iso(fetched), "resets_at": window.get("resetsAt"),
             "window_kind": window.get("kind"), "signal": TRUSTED_SIGNAL,
+            # The reading's own reset time, not one parsed from text.
+            "reset_precision": "exact",
             "source": "usage-window",
             "idempotency_key": f"poll:{agent_key}:{slot_id}:{window.get('kind')}:{window.get('resetsAt')}",
         }

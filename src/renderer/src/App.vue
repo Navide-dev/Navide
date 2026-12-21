@@ -54,6 +54,8 @@ import { formatCpuPercent, machineCpuShare, machineMemoryShare } from './lib/res
 import { useStatusBarDensity } from './lib/statusBarDensity'
 import { cliRiskKey, useResourceUsage, type ResourceUsageWire } from './composables/useResourceUsage'
 import { channelsKey, useChannels, type ChannelAgentRequest } from './composables/useChannels'
+import { usePaneModelQueue } from './composables/usePaneModelQueue'
+import { hasQueuedModel } from './lib/paneModelQueue'
 import { useCommanders } from './composables/useCommanders'
 import { guardKey, useGuard } from './composables/useGuard'
 import { agentConsoleKey, createAgentConsole } from './composables/useAgentConsole'
@@ -581,7 +583,9 @@ import {
   chainsDirLogin,
   dirLoginLanded,
   dirLoginReminderTargets,
+  harvestedLogins,
   loadDirLoginReminded,
+  pendingLoginKey,
   saveDirLoginReminded,
   skippedDirLogins,
   type PendingLogin,
@@ -598,7 +602,7 @@ import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
-import { DISK_LOW_EVENT, DISK_LOW_SETTINGS_SECTION, diskLowNotice } from './lib/diskLowNotice'
+import { DISK_LOW_EVENT, DISK_LOW_KEY_PREFIX, DISK_LOW_SETTINGS_SECTION, DISK_LOW_WITHDRAWN_EVENT, DISK_RECOVERED_EVENT, diskLowKey, diskLowNotice, diskRecoveredNotice } from './lib/diskLowNotice'
 import { userSpawnProfileId } from './lib/spawnAccountOptions'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
@@ -3577,6 +3581,9 @@ function deliveryHoldKey(paneId: string, opts: { ignoreTyping?: boolean } = {}):
   // An account switch will restart it and has not yet: the old process would
   // answer on the account being left. Held until it is back on the new one.
   if (switchPendingHolds.has(paneId)) return key ?? 'starting'
+  // A model switch waits for this turn to end (lib/paneModelQueue): the next
+  // message goes in after it, so it is answered on the new model.
+  if (hasQueuedModel(paneId)) return key ?? 'model-switch'
   if (key !== null && key !== 'mid-turn' && key !== 'settling') return key
   // Claude's numbered limit menu up: a message waits until it is left
   // (lib/claudeLimitMenu). Here and not in messagingHoldKey, whose other
@@ -10484,7 +10491,7 @@ async function onCliLoginSpawn(
   showSettings.value = false
   const pendingProfileId = dirProfileId ?? loginProfileId
   if (pendingProfileId) {
-    pendingLoginPanes.set(pendingProfileId, { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
+    pendingLoginPanes.set(pendingLoginKey(agentKey, pendingProfileId), { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
   } else if (cliProfilesApi.capabilityFor(agentKey)?.loginCommand === true) {
     // Only a vendor whose sign-in is an auth subcommand: that one exits once
     // the sign-in landed. The others run their ordinary CLI here, where an
@@ -13082,6 +13089,7 @@ function noteAccountPicked(paneId: string): void {
 // it really runs on, so the switch restart and the pane check (#30) judge it
 // by that; the user hears about it when the account was one somebody chose,
 // or when a following pane did not land on the active account.
+usePaneModelQueue(backend)
 backend.on('pane.account_resolved', (raw) => {
   const ev = raw as { pane_id?: string; profile_id?: string; requested_profile_id?: string }
   if (!ev?.pane_id || !ev.profile_id) return
@@ -13983,7 +13991,11 @@ function onChannelMonitorFocusPane(paneId: string): void {
   showChannelMonitor.value = false
   void focusPaneFromNotification(paneId)
 }
-function openAccountModal(): void {
+/** The account window page to open on; unset opens its overview. */
+const accountModalSection = ref<string | undefined>(undefined)
+function openAccountModal(section?: unknown): void {
+  // Template click handlers pass their event here; only a page name is one.
+  accountModalSection.value = typeof section === 'string' ? section : undefined
   accountModalEverOpened.value = true
   showAccount.value = true
 }
@@ -15334,6 +15346,26 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
     void window.agentTeam?.reclaimIdlePluginWebViews?.(Number(a.idleMinutes))?.catch(() => 0)
   }
   return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
+})
+// "Reclaim now" asked by the backend (auto_reclaim.py now_candidates /
+// reclaim_now, for the phone and the window's resource.reclaim_now): the rule
+// of this window's own "Reclaim now" button, reclaimableNowIds and
+// reclaimPanesNow, each pane judged again when it is reached.
+registerCommand('ui.pane.reclaimNowCandidates', async () => ({
+  panes: reclaimableNowIds.value.flatMap((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return p ? [{ paneId: p.id, name: paneNotifyLabel(p) || p.id.slice(0, 8), workspacePath: p.workspacePath }] : []
+  }),
+}))
+registerCommand('ui.pane.reclaimNow', async (args) => {
+  const ids = reclaimRequestPaneIds(args)
+  const names = new Map(ids.map((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return [id, (p && paneNotifyLabel(p)) || id.slice(0, 8)] as const
+  }))
+  const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
+  await reclaimPanesNow(ids, false, outcome)
+  return { reclaimed: outcome.reclaimed.map((id) => names.get(id) ?? id.slice(0, 8)) }
 })
 // Where a pane sits: its tab group and its parent. Both halves are optional
 // and independent — pass only what should change; a key that is absent is
@@ -22829,6 +22861,31 @@ backend.on(DISK_LOW_EVENT, (raw) => {
     },
   })
 })
+// The disk has room again: the notice still on screen turns into a short
+// "back" one that goes by itself. One the user already closed stays closed.
+const diskLowToastId = (key: string | null): number | undefined =>
+  key ? notifyRestore.toasts.value.find((t) => t.key === key)?.id : undefined
+backend.on(DISK_RECOVERED_EVENT, (raw) => {
+  const notice = diskRecoveredNotice(raw)
+  if (!notice || diskLowToastId(notice.key) === undefined) return
+  notifyRestore.toast(notice.message, { type: 'success', duration: 10000, title: notice.title, key: notice.key })
+})
+// No longer watched, or the alert was turned off: the notice just goes.
+backend.on(DISK_LOW_WITHDRAWN_EVENT, (raw) => {
+  const id = diskLowToastId(diskLowKey(raw))
+  if (id !== undefined) notifyRestore.dismissToast(id)
+})
+// A restarted backend forgets which disks it told about, so it could never take
+// these back; its first check, right after it starts, tells again any still low.
+watch(
+  () => backend.status.value,
+  (s) => {
+    if (s !== 'connected') return
+    for (const t of notifyRestore.toasts.value) {
+      if (t.key?.startsWith(DISK_LOW_KEY_PREFIX)) notifyRestore.dismissToast(t.id)
+    }
+  },
+)
 backend.on('channels.agent_request.changed', (raw) => {
   const req = (raw ?? {}) as Partial<ChannelAgentRequest>
   if (req.status !== 'pending' || !req.id || !req.target) return
@@ -23510,6 +23567,7 @@ backend.on('cli_profiles.changed', (raw) => {
     forced?: boolean
     unattended?: boolean
     harvestedProfileIds?: string[]
+    harvestedDefaultAgents?: string[]
     identities?: Record<string, Record<string, { email?: string | null }>>
     accountDirs?: Record<string, Record<string, { signedIn?: boolean }>>
     defaults?: Record<string, string | null>
@@ -23563,12 +23621,12 @@ backend.on('cli_profiles.changed', (raw) => {
   // composable's copy may not have taken it yet.
   const dirSignedIn = (id: string): boolean =>
     (ev.accountDirs?.[FOLLOW_SWITCH_AGENT]?.[id]?.signedIn ?? followDirSignedIn(id)) === true
-  for (const profileId of ev.harvestedProfileIds ?? []) {
-    const pending = pendingLoginPanes.get(profileId)
+  for (const { key, profileId } of harvestedLogins(ev.harvestedProfileIds ?? [], ev.harvestedDefaultAgents ?? [])) {
+    const pending = pendingLoginPanes.get(key)
     if (!pending) continue
     // The own-folder pane stays open until its folder reads signed in.
     if (pending.step === 'dir' && !dirLoginLanded(pending, profileId, dirSignedIn)) continue
-    pendingLoginPanes.delete(profileId)
+    pendingLoginPanes.delete(key)
     if (panes.value.some((p) => p.id === pending.paneId)) void onKill(pending.paneId)
     const email = ev.identities?.[pending.agentKey]?.[profileId]?.email || ''
     if (chainsDirLogin(pending, profileId, dirSignedIn, cliProfilesApi.defaultProfileId(pending.agentKey))) {
@@ -31958,6 +32016,7 @@ function paneIsCommander(p: ActivePane): boolean {
       v-if="accountModalEverOpened"
       :open="showAccount"
       :backend="backend"
+      :initial-section="accountModalSection"
       @close="showAccount = false"
       @changed="() => void loadP2pAccount()"
       @open-rules="openPanePolicySettings"

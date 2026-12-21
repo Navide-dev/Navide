@@ -1,34 +1,50 @@
 {% extends "base.html" %}
-{% block title %}Delete your account — Navide Cloud{% endblock %}
+{% block html_lang %}{{ lang }}{% endblock %}
+{% block title %}{{ text.title }}{% endblock %}
+{% block head %}
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+{% endblock %}
 {% block content %}
 <div class="narrow-page">
-<section class="panel narrow">
-  <h1>Delete your Navide Cloud account</h1>
-  {% if done == "confirm" %}
-    <p class="ok-line" role="status">✓ Your account has been deleted.</p>
-  {% else %}
-    <p class="warn warn-block">Deleting your account cannot be undone.</p>
-    {% if error %}<p class="field-error" role="alert">✕ {{ error }}</p>{% endif %}
-    {% if done == "request" %}
-      <p class="ok-line" role="status">✓ A 6-digit code is on its way to your email. It works for 30 minutes.</p>
-    {% endif %}
-    <h2 class="section-title">1. Get a code</h2>
-    <form method="post" action="{{ base }}/account/delete/request" class="stack">
-      <label for="delete-request-email">Email</label>
-      <input id="delete-request-email" type="email" name="email" value="{{ email }}" required autocomplete="email">
-      <label for="delete-password">Password</label>
+<section class="panel narrow" id="account-delete" data-api="{{ api_origin }}"
+         data-error-invalid-code="{{ text.errors.invalid_code }}"
+         data-error-auth-rejected="{{ text.errors.auth_rejected }}"
+         data-error-too-many="{{ text.errors.too_many }}"
+         data-error-unavailable="{{ text.errors.unavailable }}">
+  <p class="muted">
+    {% for code, name in lang_names.items() %}{% if not loop.first %} · {% endif %}{% if code == lang %}<strong aria-current="true">{{ name }}</strong>{% else %}<a href="{{ base }}/account/delete?lang={{ code }}" hreflang="{{ code }}" lang="{{ code }}">{{ name }}</a>{% endif %}{% endfor %}
+  </p>
+  <h1>{{ text.heading }}</h1>
+  <p class="ok-line" id="delete-done" role="status" hidden>✓ {{ text.deleted }}</p>
+  <div id="delete-steps">
+    <p class="warn warn-block">{{ text.warn }}</p>
+    <p>{{ text.data_intro }}</p>
+    <ul>
+      {% for item in text.data_items %}<li>{{ item }}</li>
+      {% endfor %}
+    </ul>
+    <noscript><p class="field-error">{{ text.noscript }}</p></noscript>
+    <p class="field-error" id="delete-error" role="alert" hidden></p>
+    <p class="ok-line" id="delete-sent" role="status" hidden>✓ {{ text.sent }}</p>
+    <h2 class="section-title">{{ text.step1 }}</h2>
+    <form id="delete-request" method="post" class="stack">
+      <label for="delete-request-email">{{ text.email }}</label>
+      <input id="delete-request-email" type="email" name="email" required autocomplete="email">
+      <label for="delete-password">{{ text.password }}</label>
       <input id="delete-password" type="password" name="password" required autocomplete="current-password">
-      <button type="submit">Send code</button>
+      <button type="submit" disabled>{{ text.send }}</button>
     </form>
-    <h2 class="section-title">2. Confirm</h2>
-    <form method="post" action="{{ base }}/account/delete/confirm" class="stack">
-      <label for="delete-email">Email</label>
-      <input id="delete-email" type="email" name="email" value="{{ email }}" required autocomplete="email">
-      <label for="delete-code">Code from the email</label>
-      <input id="delete-code" name="code" required inputmode="numeric" pattern="[0-9 ]{6,8}" autocomplete="one-time-code">
-      <button type="submit">Delete account</button>
+    <h2 class="section-title">{{ text.step2 }}</h2>
+    <form id="delete-confirm" method="post" class="stack">
+      <label for="delete-email">{{ text.email }}</label>
+      <input id="delete-email" type="email" name="email" required autocomplete="email">
+      <label for="delete-code">{{ text.code }}</label>
+      <input id="delete-code" name="code" required inputmode="numeric" pattern="[0-9 ]{6,8}" maxlength="8" autocomplete="one-time-code">
+      <button type="submit" disabled>{{ text.delete }}</button>
     </form>
-  {% endif %}
+  </div>
 </section>
 </div>
+<script>{{ delete_script }}</script>
 {% endblock %}

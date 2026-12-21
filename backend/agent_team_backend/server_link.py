@@ -104,6 +104,11 @@ SERVER_URL_SETTING = "agentTeam.p2p.serverUrl"
 # the vault.
 ACCOUNT_EMAIL_SETTING = "agentTeam.p2p.accountEmail"
 
+#: Set when a sign-out could not tell the server, so this machine's token may
+#: still work there until another computer removes it: {"deviceName", "at"}.
+#: Cleared by the next sign-in.
+LOGOUT_PENDING_SETTING = "agentTeam.p2p.logoutPending"
+
 #: Vault secret name for the access token: this device's own token (servers
 #: with per-device tokens) or, from an older sign-in, the account-wide one. It
 #: is rewritten only by a rotation, and only after the server handed out the
@@ -127,6 +132,16 @@ ROTATE_AFTER_S = 30 * 24 * 3600
 #: After a server answered that it has no rotation (UNKNOWN_TYPE), how long
 #: before asking again — once per connection would ask on every reconnect.
 ROTATE_RETRY_COOLDOWN_S = 24 * 3600
+
+#: Every token the server issues per device starts with this. A pasted token
+#: without it is the account-wide one, rotated on connect even when the server
+#: did not flag it as legacy (see ``p2p.link.configure``).
+DEVICE_TOKEN_PREFIX = "nvd_"
+
+#: Why a legacy token was not rotated away, as logged. Never carries the token.
+LEGACY_STUCK_NO_MEMBER_PIN = "no member pin"
+LEGACY_STUCK_SERVER_UNSUPPORTED = "server has no rotation (UNKNOWN_TYPE), retry in 24h"
+LEGACY_STUCK_NEXT_WRITE_FAILED = "writing the .next slot failed"
 
 #: Reported in ``auth.hello`` so the server can tell client kinds apart.
 CLIENT_NAME = "navide-desktop"
@@ -284,6 +299,8 @@ MOBILE_TITLE_MAX = 200
 MOBILE_BODY_MAX = 4000
 MOBILE_LABEL_MAX = 200
 MOBILE_OPTIONS_MAX = 10
+MOBILE_CARD_NOTES_MAX = 10  # a card's notes past this are not sent (the relay's cap)
+MOBILE_CARD_TONES = ("danger", "warn", "info")  # a warning of any other tone is not sent
 MOBILE_NAME_MAX = 512  # workspace and paneName: addresses, never cut
 MOBILE_MASK = "••••"
 #: The server relay's secret detector, ported one for one (server e728ae0;
@@ -492,6 +509,16 @@ def account_email() -> str:
 
     value = app.ui_settings_store.get().get(ACCOUNT_EMAIL_SETTING)
     return value.strip() if isinstance(value, str) else ""
+
+
+def logout_pending() -> dict[str, str] | None:
+    """The sign-out the server never confirmed, if any (LOGOUT_PENDING_SETTING)."""
+    from . import app
+
+    value = app.ui_settings_store.get().get(LOGOUT_PENDING_SETTING)
+    if not isinstance(value, dict) or not isinstance(value.get("deviceName"), str):
+        return None
+    return {"deviceName": value["deviceName"], "at": str(value.get("at") or "")}
 
 
 def access_token() -> str:
@@ -837,11 +864,14 @@ def _cut(text: str, limit: int) -> str:
 
 
 def _build_mobile_prompt(
-    entry: agent_messaging.RegisteredPane, info: dict[str, Any], seams: Any, lang: str = ""
+    entry: agent_messaging.RegisteredPane, info: dict[str, Any], seams: Any, lang: str = "",
+    cards: bool = False,
 ) -> _MobilePrompt | None:
     """The phone's view of a pane's prompt, read the way the chat relay reads
     it (channels.manager._relay_awaiting), or None when there is nothing a
-    phone could answer. Blocking (Guard preview, settings read)."""
+    phone could answer. ``cards``: the relay forwards a prompt's card
+    (``promptCard: 1``); without it the frame is as before. Blocking (Guard
+    preview, settings read)."""
     from . import prompt_skills
     from .channels import redact, relay
     from .channels.base import Location
@@ -866,10 +896,10 @@ def _build_mobile_prompt(
     request.cut = bool(info.get("command_cut"))
     request.scopes = relay.option_scopes(info.get("option_scopes"), options)
     request.direct = True
+    decision = None
     if kind == "permission":
-        request.local_only = (
-            relay.screen_request(request, entry.workspace_path, record=False, direct=True).action != "allow"
-        )
+        decision = relay.screen_request(request, entry.workspace_path, record=False, direct=True)
+        request.local_only = decision.action != "allow"
     answerable = bool(info.get("answerable", True))
     free = 0
     if not answerable:
@@ -897,6 +927,10 @@ def _build_mobile_prompt(
     # an answer is checked against what it always was.
     masked = _mask_secrets(redact.redact_text(str(info.get("display") or prompt))).strip()
     title, _, body = masked.partition("\n")
+    card = (
+        _mobile_card(request, entry, decision, lang, shown)
+        if cards and kind == "permission" and answerable and not request.multi else {}
+    )
     return _MobilePrompt(
         prompt_id=prompt_id,
         workspace_path=entry.workspace_path,
@@ -917,8 +951,59 @@ def _build_mobile_prompt(
             "allowText": bool(free),
             "multiSelect": answerable and request.multi,
             "allowKeys": not answerable,
+            **card,
         },
     )
+
+
+def _mobile_card(
+    request: Any, entry: agent_messaging.RegisteredPane, decision: Any, lang: str, shown: list[tuple[str, str]]
+) -> dict[str, Any]:
+    """The prompt's plain-words card for the phone (protocol.md "card/v1"):
+    ``{"card": …, "moreOptions"?: […]}``, or {} when it has none, so the
+    frame stays as before. The words are prompt_action's, as the desktop and
+    the chat show them, masked like the body; the desktop's ``dialog`` is not
+    sent. Only when the phone's buttons are allow ("y") first and the refusal
+    ("n") last, so the card's two labels can only ever name those two."""
+    from .channels import prompt_action, redact
+
+    ids = [oid for oid, _ in shown[:MOBILE_OPTIONS_MAX]]
+    if len(ids) < 2 or ids[0] != "y" or ids[-1] != "n":
+        return {}
+    described = prompt_action.describe(
+        request.prompt, request.command, request.agent_key, decision, "permission", lang, pane=entry.name,
+        cut=request.cut, options=request.options, scopes=request.scopes,
+        blocked=request.local_only and str(getattr(decision, "top_rule", "") or "").startswith("user-deny:"),
+    )
+    if not described.get("title"):
+        return {}
+
+    def masked(text: Any, limit: int) -> str:
+        return _cut(_mask_secrets(redact.redact_text(str(text or ""))).strip(), limit)
+
+    card: dict[str, Any] = {
+        "title": masked(described["title"], MOBILE_TITLE_MAX),
+        "reason": masked(described.get("reason"), MOBILE_LABEL_MAX),
+        "destination": masked(described.get("destination"), MOBILE_LABEL_MAX),
+        "notes": [masked(n, MOBILE_LABEL_MAX) for n in (described.get("notes") or [])[:MOBILE_CARD_NOTES_MAX]],
+        "allowLabel": masked(described.get("allow_label"), MOBILE_LABEL_MAX),
+        "rejectLabel": masked(described.get("reject_label"), MOBILE_LABEL_MAX),
+        "subject": masked(described.get("subject"), MOBILE_BODY_MAX),
+    }
+    warning = described.get("warning") or {}
+    warning_text = masked(warning.get("text"), MOBILE_LABEL_MAX)
+    if warning.get("tone") in MOBILE_CARD_TONES and warning_text:
+        card["warning"] = {"tone": warning["tone"], "text": warning_text}
+    if described.get("destructive") is True:
+        card["destructive"] = True
+    out: dict[str, Any] = {"card": card}
+    more = [
+        {"id": str(row["option"]), "label": masked(row["label"], MOBILE_LABEL_MAX)}
+        for row in described.get("more_options") or [] if str(row["option"]) in ids
+    ][:MOBILE_OPTIONS_MAX]
+    if more:
+        out["moreOptions"] = more
+    return out
 
 
 def _panel_window(
@@ -1070,6 +1155,9 @@ class ServerLink:
         device_name: str | None = None,
     ) -> None:
         self._connect = connect or _dial
+        # Set by start() when the token was just pasted: one without the device
+        # prefix is rotated on connect, whatever the server says about it.
+        self._rotate_pasted_token = False
         self._load_config = config_loader or load_config
         self._clear_token = token_clearer or (lambda: replace_access_token(None))
         # Rotation and the hello fallback store through set_access_token, the
@@ -1183,6 +1271,10 @@ class ServerLink:
         # Prompt ids this connection has published; cleared on connect so a
         # new connection gets every open prompt again.
         self._mobile_prompts_sent: set[str] = set()
+        #: The relay said ``promptCard: 1`` in this connection's auth.hello
+        #: reply: it forwards a prompt's card and moreOptions. An older relay
+        #: drops them, which would break every carded prompt's digest.
+        self._prompt_card = False
         # The channel relay's seams (delivery, interrupt, prompt reading and
         # answering), built on first use; tests put a fake here.
         self._mobile_seams: Any = None
@@ -1446,6 +1538,7 @@ class ServerLink:
                 # covers: without it the loop waits for ever, with no error and
                 # no retry, which from outside looks like the Keychain wait
                 # above and is not — there is nobody to click anything.
+                self._prompt_card = False  # per connection: the hello reply says
                 async with asyncio.timeout(DIAL_TIMEOUT_S):
                     await self._authenticate(config)
                 authenticated = True
@@ -1462,9 +1555,7 @@ class ServerLink:
                 self._sync_cap = SESSIONS_SYNC_MAX
                 self._mobile_prompts_sent.clear()
                 self._mobile_settings.on_connected()
-                if not self._mobile_settings_running:
-                    self._mobile_settings_running = True
-                    self._spawn(self._mobile_settings.run())
+                await self._start_mobile_settings()
                 self._roster_dirty.set()
                 # Any policy.changed pushed while this device was away was
                 # missed, so the cached revision cannot be trusted after a
@@ -1905,6 +1996,7 @@ class ServerLink:
         # N1: the new token is pinned to this member before it is confirmed;
         # with no settled pin there is nothing to carry over, so no rotation.
         if not self._own_member:
+            self._log_legacy_stuck(LEGACY_STUCK_NO_MEMBER_PIN)
             return
         generation = self._config_generation
         try:
@@ -1916,6 +2008,7 @@ class ServerLink:
             code = self._conflict_code(reply)
             if code == "UNKNOWN_TYPE":
                 self._rotate_retry_after = time.time() + ROTATE_RETRY_COOLDOWN_S
+                self._log_legacy_stuck(LEGACY_STUCK_SERVER_UNSUPPORTED)
             log.info("navide-server declined to rotate the token (%s)", code or "no code")
             return
         payload = reply.get("payload") if isinstance(reply.get("payload"), dict) else {}
@@ -1924,6 +2017,7 @@ class ServerLink:
         if not token or not token_id:
             return
         if not await self._token_write(token, ACCESS_TOKEN_NEXT_SECRET, generation):
+            self._log_legacy_stuck(LEGACY_STUCK_NEXT_WRITE_FAILED)
             return
         try:
             stored = await vault_to_thread(self._tokens.read, ACCESS_TOKEN_NEXT_SECRET)
@@ -1972,6 +2066,16 @@ class ServerLink:
         if await self._token_write(token, ACCESS_TOKEN_SECRET, generation):
             await self._token_write(None, ACCESS_TOKEN_NEXT_SECRET, generation)
         log.info("navide-server token rotated")
+
+    def _log_legacy_stuck(self, reason: str) -> None:
+        """Say why this machine stays on its legacy token; status() reports
+        `legacyToken` meanwhile. Only the reason, never the token."""
+        if self._legacy_token:
+            log.warning("navide-server token is still a legacy token, the rotation is stuck: %s", reason)
+
+    @property
+    def legacy_token(self) -> bool:
+        return self._legacy_token
 
     async def logout_on_server(self) -> bool:
         """Tell the server this device signs out, so its token stops working
@@ -2211,9 +2315,9 @@ class ServerLink:
                 # holds. Cheap to re-send, expensive to get wrong.
                 "publicKey": await asyncio.to_thread(device_crypto.public_key),
                 # The signing half, published on the same channel and for the
-                # same reason. What the server does with it is distribute a
-                # *candidate*: peers pin the first one they verify a message
-                # against and stop reading this field afterwards.
+                # same reason. Peers never pin it from here: a pin is written
+                # only when a pairing completes; this copy only lets a peer
+                # notice that a pinned key changed, and show its fingerprint.
                 "signPublicKey": await asyncio.to_thread(device_signing.public_key),
             },
         )
@@ -2265,8 +2369,16 @@ class ServerLink:
         self._token_id = str(payload.get("tokenId") or "")
         age = payload.get("tokenAgeS")
         self._token_age_s = float(age) if isinstance(age, (int, float)) and not isinstance(age, bool) else None
-        self._legacy_token = payload.get("legacyToken") is True
+        # A pasted token without the device prefix is account-wide whatever
+        # the reply says; only a server that describes its tokens (tokenId)
+        # can rotate it.
+        self._legacy_token = payload.get("legacyToken") is True or (
+            self._rotate_pasted_token
+            and bool(self._token_id)
+            and not config.token.startswith(DEVICE_TOKEN_PREFIX)
+        )
         self.email_verified = bool(payload.get("emailVerified"))
+        self._prompt_card = type(payload.get("promptCard")) is int and payload["promptCard"] == 1
         # Per connection, not per process: the server this dialled may be a
         # newer one than the last. A sticky flag meant a machine that met an old
         # server once kept the fallback for ever, and never noticed the upgrade.
@@ -4970,7 +5082,17 @@ class ServerLink:
                                            "message": "the phone could not be saved on this machine"}}
         mobile_pairing.take_request(request.request_id)
         await self._announce_mobile_changed()
+        if self._ws is not None and self._authenticated:
+            await self._start_mobile_settings()
         return {"ok": True, "payload": {"phoneId": phone_id}}
+
+    async def _start_mobile_settings(self) -> None:
+        """The phones' settings pushes (every RESCAN_S and on a hint) run only
+        once a phone is trusted: at connect, or when the first one is saved."""
+        if self._mobile_settings_running or not await asyncio.to_thread(mobile_pairing.load_trusted):
+            return
+        self._mobile_settings_running = True
+        self._spawn(self._mobile_settings.run())
 
     async def reject_mobile_pair(self, request_id: str) -> dict[str, Any]:
         """Decline. Dropped here first: declining is this side's decision, and
@@ -5386,13 +5508,15 @@ class ServerLink:
             current = self._mobile_prompts.get(pane_id)
             # A prompt worded in another language than the phones now read is
             # published again (a new digest), as a changed prompt would be.
-            if current is not None and current.matches(entry, info) and current.lang == lang:
+            # So is one with a card when this connection's relay would drop it.
+            if current is not None and current.matches(entry, info) and current.lang == lang \
+                    and (self._prompt_card or "card" not in current.payload):
                 if current.prompt_id not in self._mobile_prompts_sent and not current.refused:
                     await self._publish_mobile_prompt(current)
                 continue
             if current is not None:
                 await self._clear_mobile_prompt(pane_id)
-            built = await asyncio.to_thread(_build_mobile_prompt, entry, info, seams, lang)
+            built = await asyncio.to_thread(_build_mobile_prompt, entry, info, seams, lang, self._prompt_card)
             if built is not None:
                 self._mobile_prompts[pane_id] = built
                 await self._publish_mobile_prompt(built)
@@ -5957,6 +6081,8 @@ class ServerLink:
                 except Exception as err:  # noqa: BLE001
                     # The refusal stands either way; only the telling failed.
                     log.warning("could not record the refused downgrade: %s", err)
+                else:
+                    await self._announce_trust_notices()
                 await self._ack(msg_key, "rejected", reason="plaintext-downgrade")
                 return
             text = str(data.get("text") or "")
@@ -6397,7 +6523,7 @@ def _on_ui_settings_changed(_keys: set[str]) -> None:
         link._mobile_settings.mark_dirty_threadsafe(loop)  # noqa: SLF001 - same module
 
 
-async def start() -> None:
+async def start(*, rotate_pasted_token: bool = False) -> None:
     """Start the process's one link, unless no server is configured."""
     global _link, _listener_loop
     from . import app
@@ -6416,6 +6542,7 @@ async def start() -> None:
     if _on_ui_settings_changed not in ui_settings.change_listeners:
         ui_settings.change_listeners.append(_on_ui_settings_changed)
     link = ServerLink()
+    link._rotate_pasted_token = rotate_pasted_token
     if await link.start():
         _link = link
     elif await asyncio.to_thread(_signed_out):
@@ -6439,7 +6566,7 @@ async def logout_on_server() -> bool:
     return await link.logout_on_server() if link is not None else False
 
 
-async def reconfigure() -> None:
+async def reconfigure(*, rotate_pasted_token: bool = False) -> None:
     """Apply a configuration change without restarting the backend.
 
     ``start()`` runs once at boot, so before this existed a user who filled in
@@ -6454,7 +6581,7 @@ async def reconfigure() -> None:
     settings lands back in the inert state by the same path.
     """
     await stop()
-    await start()
+    await start(rotate_pasted_token=rotate_pasted_token)
 
 
 async def sync_now(scope: str = "") -> list[dict[str, Any]]:
@@ -6763,6 +6890,10 @@ async def status() -> dict[str, Any]:
             "accountEmail": await asyncio.to_thread(account_email),
             "displayName": getattr(link, "display_name", ""),
             "emailVerified": bool(getattr(link, "email_verified", False)),
+            # Still on the account-wide token: true after connecting means the
+            # rotation is stuck (the log says why).
+            "legacyToken": link.legacy_token,
+            "logoutPending": await asyncio.to_thread(logout_pending),
             "selfFingerprint": await asyncio.to_thread(self_fingerprint),
             # Read by every surface that has to explain a refusal. The error
             # message above already carries whichever of these was most recent,
@@ -6800,6 +6931,10 @@ async def status() -> dict[str, Any]:
         # No link means no account to judge; the UI only shows the verification
         # notice for an account it can actually see.
         "emailVerified": False,
+        "legacyToken": False,
+        # Shown on the sign-in form: this machine still has to be removed
+        # from the account on another computer.
+        "logoutPending": await asyncio.to_thread(logout_pending),
         "lastError": "",
         "lastErrorAt": None,
         "nextRetryInS": None,
@@ -6902,6 +7037,11 @@ async def reject_mobile_pair(request_id: str) -> dict[str, Any] | None:
     return None if _link is None else await _link.reject_mobile_pair(request_id)
 
 
+def configured() -> bool:
+    """Whether a Navide-Server link exists on this machine (it may be down)."""
+    return _link is not None
+
+
 async def list_mobile_devices() -> dict[str, Any] | None:
     return None if _link is None else await _link.list_mobile_devices()
 
@@ -6939,9 +7079,33 @@ def connection_token() -> object | None:
     return getattr(_link, "_ws", None) if _link is not None else None
 
 
+def link_device_name() -> str:
+    """The name this machine gives the server, or "" when no link is running."""
+    return _link._device_name if _link is not None else ""
+
+
+async def remove_device(device_id: str, password: str) -> dict[str, Any]:
+    """Remove one of the account's devices on the server (devices.remove).
+
+    Returns the server's reply as is. The password goes in this one request
+    only: it is not stored, and nothing here logs the payload.
+    """
+    link = _link
+    if link is None or not link._authenticated:  # noqa: SLF001 - same module
+        raise ConnectionError("the navide-server link is not connected")
+    return await link._request("devices.remove", {"deviceId": device_id, "password": password})  # noqa: SLF001
+
+
 def local_device_id() -> str:
     """This machine's device id, or "" before a link has one."""
     return _link._device_id if _link is not None else ""
+
+
+def authenticated_device_id() -> str:
+    """This machine's device id while a connection is authenticated, else "".
+    Mid-handshake the id may still be a candidate the server goes on to refuse."""
+    link = _link
+    return link._device_id if link is not None and link._authenticated else ""
 
 
 def device_name(device_id: str) -> str:

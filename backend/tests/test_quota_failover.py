@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -83,6 +84,9 @@ class FakeVault:
     # owns ~/.claude and every account's login is usable unless a test says so.
     def claude_owns_home(self, slot_id: str | None) -> bool:
         return (slot_id or "__default__") == "__default__"
+
+    def claude_single_login(self) -> bool:
+        return True
 
     def claude_config_dir(self, slot_id: str | None) -> Path:
         if self.claude_owns_home(slot_id):
@@ -754,6 +758,47 @@ async def test_report_stamps_the_quota_ledger_like_tokens_quota_exhausted(h: Har
     assert cycles and cycles[0]["exhausted_at"] is not None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("precision", "stamped"), [("exact", True), ("minute", False), (None, False)])
+async def test_report_passes_its_reset_precision_to_the_ledger(
+    h: Harness, precision: str | None, stamped: bool,
+) -> None:
+    # 0.2.58: report() called mark_exhausted without reset_precision, and the
+    # ledger declines every "unknown" precision, so a report never stamped.
+    # Only an exact reset time stamps from a report. The ledger saw the window
+    # below 100 %; only the report can stamp it.
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__")
+    h.headroom_reading("codex", "__default__", used=90)
+    h.ledger.observe("codex", "__default__", h.usage.account_snapshots["codex"]["__default__"])
+    h.exhausted_reading("codex", "__default__")
+    h.clock.advance(60)
+    over = {} if precision is None else {"reset_precision": precision}
+    incident, _ = await h.service.report(h.report_payload(
+        "codex", "pane-1", resets_at=iso(h.clock.now() + 3600 - 60), **over))
+    assert incident.trusted
+    session = next(c for c in h.ledger.cycles("codex", "__default__", now=h.clock.now())
+                   if c["window_kind"] == "session")
+    assert (session["exhausted_source"] == "cli") is stamped, session
+
+
+@pytest.mark.asyncio
+async def test_usage_poll_report_says_its_reset_time_is_exact(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def capture(payload: dict[str, Any], *, _slot_id: str | None = None) -> None:
+        sent.append(payload)
+
+    monkeypatch.setattr(h.service, "report", capture)
+    h.exhausted_reading("codex", "__default__")
+    reading = h.usage.account_snapshots["codex"]["__default__"]
+    h.service._open_from_reading("codex", "__default__", reading, h.clock.now(), h.clock.now())
+    await asyncio.sleep(0)
+    assert [p["reset_precision"] for p in sent] == ["exact"]
+
+
 # ── automatic hot switch (claude) ───────────────────────────────────────────
 
 async def _claude_two_accounts(h: Harness) -> str:
@@ -828,6 +873,23 @@ async def test_auto_stops_with_no_candidate_and_never_tries_a_second_one(h: Harn
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
     assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
     assert h.vault.switch_calls == []
+
+
+@pytest.mark.asyncio
+async def test_no_candidate_logs_why_each_account_was_passed_over(
+    h: Harness, caplog: pytest.LogCaptureFixture,
+) -> None:
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__")
+    h.exhausted_reading("claude", "__default__")
+    h.exhausted_reading("claude", b)
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.quota_failover"):
+        incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.reason == "no-candidate"
+    line = next(r.getMessage() for r in caplog.records if "candidates:" in r.getMessage())
+    assert "__default__=current/" in line and f"{b}=exhausted/" in line
 
 
 @pytest.mark.asyncio
@@ -2096,7 +2158,8 @@ async def test_a_repainted_limit_on_an_account_with_quota_does_not_chain(h: Harn
     h.exhausted_reading("claude", "__default__")
     h.headroom_reading("claude", b)
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
-    h.clock.advance(5)
+    # Past the switch's own repaint grace: the reading is what decides here.
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 5)
     h.service.observe_usage("claude", b, snap("claude", [
         window("session", 62, 3600, now=h.clock.now()), window("weekly", 62, 86400, now=h.clock.now()),
     ], fetched_at=h.clock.now()))
@@ -2212,7 +2275,7 @@ async def test_a_repaint_right_after_a_switch_does_not_chain_without_a_reading(h
     h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
     stray, _ = await h.service.report(h.report_payload(
         "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:repaint"))
-    assert stray.trusted is False and stray.reason == "cli-text-usage-has-headroom"
+    assert stray.trusted is False and stray.reason == "cli-text-switch-grace"
     assert not any(i.reason == "chained-exhaustion" for i in h.service.incidents.values())
     h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S)
     chained, _ = await h.service.report(h.report_payload(

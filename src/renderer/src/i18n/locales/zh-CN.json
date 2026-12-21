@@ -860,7 +860,14 @@
         "yes": "是",
         "no": "否",
         "picked": "已选：{label}",
-        "hint-menu": "点选项，或用 ↑ ↓ 选择、Enter 确认、Esc 取消。"
+        "hint-menu": "点选项，或用 ↑ ↓ 选择、Enter 确认、Esc 取消。",
+        "security-warning": "安全警告",
+        "more-options": "更多选项",
+        "show-full-command": "查看完整指令",
+        "hide-full-command": "收起指令",
+        "destination-url": "网址",
+        "destination-file": "文件",
+        "destination-service": "服务"
       },
       "live": {
         "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作"
@@ -923,7 +930,7 @@
         "default-is": "默认（{model}）",
         "switching": "切换中…",
         "title": "切换模型",
-        "wait": "等这一轮结束再切换",
+        "wait": "正在忙：选好的模型会在这一轮结束后换上",
         "used": "这个工作区用过的模型",
         "available": "可用的模型",
         "none": "还没有用过的模型",
@@ -934,7 +941,16 @@
         "restart": "更换模型会重新启动分格，对话会接着进行。",
         "error": "没有切换到 {model}",
         "error-busy": "分格正在忙，等这一轮结束再切换",
-        "error-unsupported": "这个 CLI 不能用 {model}"
+        "error-unsupported": "这个 CLI 不能用 {model}",
+        "queued-title": "这一轮结束后换成 {model}，点开可以取消",
+        "queued-row": "这一轮结束后换",
+        "cancel-queued": "取消，不换了",
+        "queue-switched": "{pane} 已换成 {model}",
+        "queue-failed": "{pane} 没有换成 {model}",
+        "queue-cleared-gone": "{pane} 已关闭或重建，排队要换的 {model} 已取消",
+        "queue-cleared-cli-changed": "{pane} 换了 CLI，排队要换的 {model} 已取消",
+        "queue-cleared-ended": "{pane} 已结束，排队要换的 {model} 已取消",
+        "queue-cancelled-chat": "排队要把 {pane} 换成 {model} 的请求，已从聊天室取消"
       },
       "process": {
         "title": "处理过程",
@@ -1651,6 +1667,8 @@
         "agents": "agent 分格",
         "agentMessages": "agent 消息",
         "agentNotify": "Agent 通知",
+        "agentConfirm": "操作确认",
+        "groupChat": "群组对话",
         "gitAccounts": "Git 账号",
         "share": "分享到 Navide Cloud",
         "secrets": "Navide 插件密钥"
@@ -1994,6 +2012,7 @@
           "secrets": "在你的设备上加密保存自己的 API 密钥",
           "agentNotify": "经你同意后通知你的代理分格",
           "gitAccounts": "通过 Navide 使用你保存的 Git 账号，看不到 token",
+          "groupChat": "创建并主持它自己的群组对话",
           "share": "会把计划文档发布到你的 Navide Cloud 账号，每次都会先问你"
         },
         "intro": {
@@ -2158,12 +2177,13 @@
         "cancel": "取消",
         "capability": {
           "fs": "读写工作区中的文件。",
-          "aiCli": "启动 Navide 中已设置的 AI CLI 代理、发送输入，并读取它们输出的所有内容；也可以让 AI CLI 在窗口关闭后继续在后台运行。还可以把工作交给主窗口中的代理窗格；每次都会先由 Navide 询问你。",
+          "aiCli": "启动 Navide 中已设置的 AI CLI 代理、发送输入，并读取它们输出的所有内容；也可以让 AI CLI 在窗口关闭后继续在后台运行。还可以把工作交给主窗口中的代理窗格；每次都会先由 Navide 询问你。也可以打开和关闭 AI 窗格，并交给它们任务；打开前 Navide 会先问你，而且只能关闭它自己打开的窗格。",
           "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身分（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面内已经在跑的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
           "agents": "查看你的 agent 分格、哪个分格打开了哪个，以及它们何时互发消息——但看不到消息内容。",
           "agentMessages": "读取 agent 之间消息的完整正文；正文可能包含代码、文件内容或机密信息。",
           "agentNotify": "在你允许后通知你的 agent 分格；通知是数据，不会当成指令。",
           "gitAccounts": "在你逐个允许后，通过 Navide 使用你保存的 Git 账号；只能看到名称、主机、用户名和末四位，看不到 token。",
+          "groupChat": "创建群组对话并担任主持人：读取这些群组里的完整对话、替成员安排发言顺序、把说明和提醒发送给群组里的 AI。只能操作它自己创建的群组。",
           "share": "通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你。",
           "secrets": "Navide 插件会在本机加密保存它自己的密钥与 token；Navide 不会上传、不会显示。",
           "shell": "在你的电脑上运行指令。",
@@ -2591,6 +2611,7 @@
       "appLock": "App Lock",
       "keybindings": "快捷键",
       "updates": "更新",
+      "privacy": "隐私与网络",
       "help": "说明",
       "localAccounts": "本机账号",
       "webCredentials": "已存账号密码"
@@ -2779,6 +2800,10 @@
             "updates": {
               "what": "检查／下载／安装三段开关",
               "more": "本页第 4 章"
+            },
+            "privacy": {
+              "what": "匿名使用统计、崩溃报告，以及 App 各项连接的开关",
+              "more": "各开关下方的说明"
             },
             "help": {
               "what": "唯读参考：用上方的主题页签切换本面板的每一篇说明",
@@ -7907,7 +7932,8 @@
         "err-generic": "操作没有完成。",
         "save-failed": "Navide Cloud 已信任这台手机，但这台电脑没能保存。可以再保存一次，或点“拒绝”撤回这次信任。",
         "retry-save": "再保存一次"
-      }
+      },
+      "token-own-device": "不要粘贴其他电脑的令牌。"
     },
     "cliAgents": {
       "title": "CLI Agents",
@@ -8541,6 +8567,77 @@
       "no-cap": "不限制",
       "unit-minutes": "分钟",
       "save-failed": "流程设置没有保存成功"
+    },
+    "privacy": {
+      "intro": "Navide 默认不收集你的使用数据。下面列出 App 会连接到哪些地方，每一项都可以关闭。",
+      "section": {
+        "share": "分享给 Navide（默认关闭）",
+        "connections": "连接",
+        "other": "其他连接"
+      },
+      "usage-enabled": "匿名使用统计",
+      "usage": {
+        "desc": "每周发送一次各功能的使用次数，不含任何内容、路径、账号或设备信息。"
+      },
+      "crash-enabled": "崩溃报告",
+      "crash": {
+        "desc": "App 崩溃后，下次打开时发送错误代码和 App 版本。"
+      },
+      "sent": {
+        "title": "已发送的数据",
+        "last": "上次发送：{date}（{kind}）",
+        "none": "还没有发送过任何数据。",
+        "pending": "正在删除，下次连上网络时完成。"
+      },
+      "preview-button": "预览内容",
+      "delete-button": "删除已发送的数据",
+      "updates": {
+        "title": "自动检查更新",
+        "desc": "定期连接到 Navide 下载站检查新版本。"
+      },
+      "trust": {
+        "title": "Navide 市场信任状态刷新",
+        "desc": "每 15 分钟确认已安装 Navide 插件的信任状态。关闭后，安装或更新 Navide 插件时仍会即时确认一次。"
+      },
+      "cloud": {
+        "desc": "登录后同步设备连接。退出登录即停止。",
+        "go": "前往 Navide Cloud"
+      },
+      "manual": {
+        "title": "你主动操作时",
+        "desc": "搜索 Navide 市场、创建分享链接、安装 Skills，只在你点击时连接。"
+      },
+      "consent": {
+        "usage-title": "开启匿名使用统计",
+        "crash-title": "开启崩溃报告",
+        "usage-text": "开启后，每周发送一次下面这份内容给 Navide。你随时可以关闭，也可以删除已发送的数据。",
+        "crash-text": "开启后，App 崩溃时会在下次打开时发送下面这种内容。你随时可以关闭，也可以删除已发送的数据。",
+        "agree": "同意并开启"
+      },
+      "cancel": "取消",
+      "off": {
+        "usage-title": "已关闭匿名使用统计",
+        "crash-title": "已关闭崩溃报告",
+        "text": "之后不会再发送。要不要一并删除已经发送的数据？",
+        "keep": "保留",
+        "delete": "一并删除"
+      },
+      "preview": {
+        "title": "预览要发送的内容",
+        "text": "只有次数和 App 版本，不含任何内容、路径、repo 名称、账号、email 或设备标识符。",
+        "tab-usage": "使用统计",
+        "tab-crash": "崩溃报告",
+        "footer": "这就是实际会发送的内容，一字不差。里面的编号是随机生成的，与你的账号、设备无关，可以随时重置。",
+        "next": "下次发送：{date}",
+        "copy": "复制",
+        "close": "关闭"
+      },
+      "delete": {
+        "title": "删除已发送的数据？",
+        "text": "Navide 会删除这台电脑发送过的所有使用统计和崩溃报告。删除后会换一组新的随机编号。开关保持不变。",
+        "ok": "删除"
+      },
+      "unknown": "无法读取"
     }
   },
   "label": {
@@ -9239,6 +9336,9 @@
     "scheduler-not-sent": "调度“{name}”这次没有发出：找不到目标分格",
     "scheduler-not-sent-note": "目标分格已不存在，这次的内容没有发出。按“重新指定目标”选择一个分格。",
     "scheduler-not-sent-wake-note": "目标分格没有打开，唤醒失败（{code}），这次的内容没有发出。按“重新指定目标”选择一个分格，或先打开该分格。",
+    "scheduler-model-quota": "排程「{name}」这次没有完成",
+    "scheduler-model-quota-note": "{model} 的额度已用完，{time} 重置。",
+    "scheduler-model-quota-note-no-reset": "{model} 的额度已用完。",
     "scheduler-retarget": "重新指定目标",
     "quota": {
       "status": {
@@ -10696,6 +10796,8 @@
     "disk-low-body": "{path} 所在的磁盘只剩 {free}（共 {total}）。请清理不需要的文件。",
     "disk-low-growth": "临时文件夹里最近增长最多的文件夹：\n{folders}",
     "disk-low-settings": "前往设置",
+    "disk-recovered-title": "磁盘空间已恢复",
+    "disk-recovered-body": "{path} 所在的磁盘现在有 {free} 可用。",
     "statusbar-title": "CLI 资源",
     "close": "关闭",
     "cpu": "CPU",
@@ -10920,7 +11022,85 @@
     "err-offline": "目前连不上服务器，请检查网络后再试一次。",
     "err-generic": "发生错误，请再试一次。",
     "token-stored": "这台设备已保存令牌",
-    "token-linked": "已用令牌链接"
+    "token-linked": "已用令牌链接",
+    "nav": {
+      "overview": "总览",
+      "computers": "电脑",
+      "phones": "手机",
+      "security": "账号与安全",
+      "attention": "有事项需要你确认"
+    },
+    "overview": {
+      "subtitle": "一个账号，连起所有设备。",
+      "computers-count": "{count} 台",
+      "computers-online": "电脑 · {count} 台在线",
+      "panes-count": "{count} 个",
+      "panes-running": "分格运行中",
+      "phones-count": "{count} 部",
+      "phones-label": "手机",
+      "needs-count": "需要你处理 {count} 项",
+      "needs-pair": "{device} 想与你配对",
+      "needs-access": "{device} 想要连到你的窗格"
+    },
+    "recovery": {
+      "title": "保存新的恢复码",
+      "body": "换新电脑时需要它，才能继续看到手机小组件。确认保存后，这组码就不会再显示。",
+      "copy": "复制",
+      "copied": "已复制",
+      "download": "下载文本文件",
+      "print": "打印",
+      "confirm-label": "确认：输入恢复码最后 4 个字符",
+      "placeholder": "例如 AB12",
+      "confirm": "确认已保存",
+      "mismatch": "和恢复码最后 4 个字符不一致，请再核对一次。",
+      "file-heading": "Navide Cloud 恢复码"
+    },
+    "remove": {
+      "row": "移除",
+      "title": "移除 {device}？",
+      "effect-signout": "这台电脑会退出 Navide Cloud，要重新登录才能再加入。",
+      "effect-widgets": "它将不能再看到手机小组件和同步的内容。",
+      "effect-new-code": "完成后会换一组新的恢复码，请记得保存。",
+      "lost-note": "电脑丢失或被盗时，也请用这个方式移除。",
+      "cancel": "取消",
+      "confirm": "移除",
+      "progress-title": "正在移除 {device}",
+      "step-signout": "退出 {device}",
+      "step-update": "更新其他电脑和手机",
+      "step-new-code": "生成新的恢复码",
+      "keep-open": "请让 Navide 保持打开，约需一分钟。",
+      "removing": "移除中…",
+      "password": "账号密码",
+      "password-placeholder": "输入密码以确认",
+      "err-password": "密码不正确",
+      "err-rate-limited": "尝试次数过多，请稍后再试",
+      "no-password": "这个账号还没有设置密码，请先设置密码再移除电脑。",
+      "no-password-effect": "设置完成后，所有电脑和手机都需要重新登录。",
+      "set-password": "设置密码"
+    },
+    "widgets": {
+      "title": "Agent 小组件",
+      "toggle": "让 agent 做手机小组件",
+      "toggle-body": "agent 可以替你做手机主屏幕的小组件。在手机的“添加小组件”里就能放上去。",
+      "count": "目前有 {count} 个小组件",
+      "off-note": "已关闭：agent 不能新增或更新小组件。手机上已放的会保留，显示最后一次的内容。",
+      "off-note-count": "已关闭：agent 不能新增或更新小组件。手机上已放的 {count} 个会保留，显示最后一次的内容。"
+    },
+    "stale": {
+      "tag": "很久没连线",
+      "last-seen": "上次 {ago}",
+      "note": "很久没连线的电脑也会占用名额。确定不用了，就把它移除。"
+    },
+    "logout-pending": {
+      "title": "这台电脑还没从账号移除",
+      "body": "请到另一台电脑的账号窗口「电脑」页，把「{device}」移除。",
+      "notify": "请到另一台电脑的账号窗口，把「{device}」移除。"
+    },
+    "recovery-hint": {
+      "title": "输入恢复码，接回手机小组件",
+      "body": "你重新登录了这台电脑，输入保存的恢复码后，就能继续更新手机小组件。",
+      "action": "输入恢复码"
+    }
   },
   "channels": {
     "model-switched": "{who} 从聊天室把 {pane} 切到 {model}（{method}）",
@@ -12617,11 +12797,13 @@
       "pluginCalls": "调用这些 Navide 插件：{plugins}",
       "api": "让其他 Navide 插件调用它的 {count} 个方法",
       "pipelineNodes": "新增 {count} 个 pipeline 步骤；由 agent、定时任务或 webhook 启动的 pipeline 也会执行这些步骤",
-      "aiCli": "启动 AI CLI 工作阶段并读取其输出",
+      "aiCli": "启动 AI CLI 工作阶段并读取其输出；可以打开和关闭 AI 窗格，并交给它们任务",
       "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身分（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面内已经在跑的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
       "agents": "可查看此项目中的 agent 分格、哪个分格打开了哪个、消息的送达记录（不含内容）和 session 列表（不含对话内容）",
       "agentMessages": "可读取此项目中 agent 之间消息的完整正文，正文可能包含代码、文件内容或机密信息",
       "agentNotify": "在你于设置打开后，可以通知这个项目的 agent 分格；通知是数据，不会当成指令",
+      "agentConfirm": "可以在电脑上请你确认它要执行的操作",
+      "groupChat": "可以创建群组对话并担任主持人：读取这些群组里的完整对话、替成员安排发言顺序、把说明和提醒发送给群组里的 AI。只能操作它自己创建的群组。",
       "gitAccounts": "在你逐个允许每个账号后，可以用你在 Navide 保存的 Git 账号推送和拉取；请求由 Navide 代发，看不到 token",
       "share": "可以通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你，并显示凭据扫描的结果",
       "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息送进你绑定的 agent 窗格，也会读到这些窗格回复的内容。这些聊天里由它判断是谁在说话，所以权限请求不能在这些聊天里批准。bot 的 token 会发送到：{hosts}",
@@ -14188,19 +14370,27 @@
       "conclusion": "结论",
       "save-plan": "存成 plan",
       "saved": "已存成 plan：{path}（可在 Plan 视图打开）",
-      "round-open": "第 {round} 轮"
+      "round-open": "第 {round} 轮",
+      "your-turn": "轮到你发言",
+      "skip": "跳过",
+      "plugin-offline": "主持的 Navide 插件未打开",
+      "plugin-offline-hint": "这一段已经讲完，等主持的 Navide 插件写结论。",
+      "open-plugin": "打开 Navide 插件",
+      "end": "结束这段"
     },
     "panel": {
       "members": "{count} 位成员",
       "commander": "指挥：{name}",
-      "close": "关闭"
+      "close": "关闭",
+      "moderated-by": "由 {name} 主持"
     },
     "member": {
       "focus": "切到这个分格",
       "mention-only": "只收 {'@'} 点名的消息",
       "mode-all": "收所有消息",
       "mode-mention": "只收 {'@'} 点名",
-      "used": "已用 {tokens} tokens"
+      "used": "已用 {tokens} tokens",
+      "brief": "私有说明"
     },
     "settings": {
       "title": "频道设置",
@@ -14470,7 +14660,9 @@
     "error-send": "没有发送出去，请再试一次。",
     "reason-plugin-update-required": "未应用：需要先更新 Navide 插件“Plans”，请到“Navide 插件”页面更新后再试一次。",
     "reason-plugin-tool-unavailable": "未应用：Navide 插件“Plans”已停用，请到“Navide 插件”页面启用后再试一次。",
-    "open-document": "打开文档"
+    "open-document": "打开文档",
+    "security-warning": "安全警告",
+    "requested-by": "{pane} 提出"
   },
   "pipelineFlow": {
     "parallel": "{count} 步同时进行",

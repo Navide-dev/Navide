@@ -81,7 +81,8 @@ async def test_a_call_reaches_the_host_and_is_recorded(monkeypatch: pytest.Monke
     request = host.requests[0]
     assert request["operation"] == "developerBackend"
     assert request["target"] == {"plugin_id": "acme.todo", "workspace_path": "/ws/alpha"}
-    assert request["caller"] == {"kind": "pane", "paneId": "pa", "workspace": "/ws/alpha", "verifiedTo": "pane"}
+    assert request["caller"] == {"kind": "pane", "paneId": "pa", "workspace": "/ws/alpha", "verifiedTo": "pane",
+                                 "origin": "unknown", "channel": None}
     assert request["payload"] == {"reqId": request["request_id"], "name": "todo.count", "args": {"open": True},
                                   "timeoutMs": 30_000}
     [row] = audit.rows
@@ -142,7 +143,10 @@ async def test_an_explicit_workspace_is_the_target(monkeypatch: pytest.MonkeyPat
 def test_the_tool_is_registered_last() -> None:
     names = [tool.name for tool in core.server._tool_manager.list_tools()]  # noqa: SLF001
     core_names = [name for name in names if not name.startswith(("plan_", "skills_", "ship_log_"))]
-    # 0.2.57's Guard rules tool (guard_tools.py) is registered last of all,
+    # 0.2.59's agent widget tools (widget_tools.py) are registered last of all,
+    assert core_names[-4:] == ["widget_publish", "widget_update_data", "widget_remove", "widget_list"]
+    core_names = core_names[:-4]
+    # after 0.2.57's Guard rules tool (guard_tools.py),
     assert core_names[-1] == "guard_rules_change"
     core_names = core_names[:-1]
     # after 0.2.57's trust actions on other machines (device_tools.py),
@@ -184,12 +188,12 @@ def test_the_tool_is_registered_last() -> None:
     assert core_names[-8] == "change_request_status"
     core_names = core_names[:-8]
     # 0.2.51's commander tools (commander_tools.py) are registered after these.
-    assert core_names[-27:-24] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
-    assert core_names[-24:-20] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
-    # 0.2.52's group chat tools (group_chat_tools.py) come after those.
-    assert core_names[-20:-10] == ["group_list", "group_read", "group_say", "group_pass", "group_summary",
+    assert core_names[-28:-25] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
+    assert core_names[-25:-21] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
+    # 0.2.52's group chat tools (group_chat_tools.py; 0.2.59's group_brief last) come after those.
+    assert core_names[-21:-10] == ["group_list", "group_read", "group_say", "group_pass", "group_summary",
                                   "group_moderate_start", "group_moderate_next", "group_moderate_converge",
-                                  "group_moderate_end", "group_intervene"]
+                                  "group_moderate_end", "group_intervene", "group_brief"]
     # 0.2.52's Ask several (arena_tools.py) after them.
     assert core_names[-10:-9] == ["cli_multi_ask"]
     # 0.2.54's settings tools (settings_tools.py) after it.

@@ -28,7 +28,7 @@ V2_RESERVED_COMMAND_HEADS: frozenset[str] = frozenset({"workbench", "ui", "edito
 # src/main/plugins/pluginBackendSupervisor.ts); an agent tool forwarded to any
 # other name could never be served, so publish refuses it.
 _AGENT_TOOL_METHOD_RE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
-V2_SYSTEM_NAMESPACES: frozenset[str] = frozenset({"fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share"})
+V2_SYSTEM_NAMESPACES: frozenset[str] = frozenset({"fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share", "agentConfirm", "groupChat"})
 V2_SHELL_MODES: frozenset[str] = frozenset({"allowlist", "full"})
 MAX_EXTENSION_PACK_MEMBERS = 20
 # Manifest-level guard for recognizable source/script filenames. Proving that
@@ -566,6 +566,7 @@ class ManifestV2Network(ManifestV2Model):
 AGENT_EVENTS = (
     "agents.paneCreated", "agents.paneClosed", "agents.turnEnded", "agents.paneIdle",
     "agents.messageReceived", "agents.planStageChanged", "agents.pipelineNodeChanged", "agents.scheduleFired",
+    "groupChat.message", "groupChat.turn", "groupChat.conclusionRequested", "groupChat.segmentEnded",
 )
 
 
@@ -576,8 +577,9 @@ class ManifestV2AgentEvents(ManifestV2Model):
         Literal[
             "agents.paneCreated", "agents.paneClosed", "agents.turnEnded", "agents.paneIdle",
             "agents.messageReceived", "agents.planStageChanged", "agents.pipelineNodeChanged", "agents.scheduleFired",
+            "groupChat.message", "groupChat.turn", "groupChat.conclusionRequested", "groupChat.segmentEnded",
         ]
-    ] = Field(min_length=1, max_length=8)
+    ] = Field(min_length=1, max_length=12)
 
     @field_validator("events")
     @classmethod
@@ -600,8 +602,8 @@ class ManifestV2Permissions(ManifestV2Model):
     ``permissions.shell`` keeps comparing a mode string.
     """
 
-    system: list[Literal["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share"]] | None = Field(
-        default=None, min_length=1, max_length=10
+    system: list[Literal["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share", "agentConfirm", "groupChat"]] | None = Field(
+        default=None, min_length=1, max_length=12
     )
     shell: Literal["allowlist", "full"] | None = None
     shellExecutables: list[str] | None = Field(default=None, min_length=1, max_length=32)
@@ -623,8 +625,14 @@ class ManifestV2Permissions(ManifestV2Model):
 
     @model_validator(mode="after")
     def _check_agent_events_need_agents(self) -> ManifestV2Permissions:
-        if self.agents is not None and (self.system is None or "agents" not in self.system):
+        # Each event needs its own namespace: agent metadata `agents`, the
+        # package's own group chats `groupChat`.
+        events = self.agents.events if self.agents is not None else []
+        system = self.system or []
+        if any(e.startswith("agents.") for e in events) and "agents" not in system:
             raise ValueError("permissions.agents declares events without agents in permissions.system")
+        if any(e.startswith("groupChat.") for e in events) and "groupChat" not in system:
+            raise ValueError("permissions.agents declares groupChat events without groupChat in permissions.system")
         return self
 
     @model_validator(mode="before")

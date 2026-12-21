@@ -55,6 +55,7 @@ _BEHAVIOR = "Settings → General → General behavior"
 _NOTIFICATIONS = "Settings → Notifications"
 _VOICE = "Settings → Voice Input"
 _PANE_TEXT = "Settings → Appearance → Pane text"
+_PRIVACY = "Settings → System → Privacy & network"
 
 
 @dataclass(frozen=True)
@@ -265,6 +266,40 @@ def _retention() -> Store:
         )
         # A shorter retention applies at once, as when the user saves it.
         asyncio.create_task(app.purge_expired_messages())
+
+    return Store(read=read, write=write)
+
+
+def _telemetry(name: str) -> Store:
+    """One of the two consent switches in telemetry.settings."""
+
+    async def read() -> Any:
+        from . import telemetry
+        from .db_executor import run_in_db_thread
+
+        return (await run_in_db_thread(telemetry.get().settings))[name]
+
+    async def write(value: Any) -> None:
+        from . import telemetry
+
+        await telemetry.get().set(**{name: value})
+
+    return Store(read=read, write=write)
+
+
+def _trust_refresh() -> Store:
+    """Main's "Marketplace trust refresh" switch, over the Host socket; a read
+    without a Host raises, so the value shows as unavailable."""
+
+    async def read() -> Any:
+        from . import marketplace_trust_refresh
+
+        return await marketplace_trust_refresh.request("get")
+
+    async def write(value: Any) -> None:
+        from . import marketplace_trust_refresh
+
+        await marketplace_trust_refresh.request("set", value)
 
     return Store(read=read, write=write)
 
@@ -700,6 +735,21 @@ def _build() -> list[Spec]:
              "the system language (the Settings button of that name).",
              _LANGUAGE, _ui(prompt_skills.LANGUAGE_KEY), nullable=True, enum=prompt_skills.LANGUAGES),
         *_pane_text_specs(),
+        Spec("telemetry.usage_enabled", "Anonymous usage statistics", "privacy", "b", "bool", False,
+             "Whether Navide sends one anonymous weekly summary of bucketed counts (features used, CLI "
+             "calls, panes, error groups). Turning it on waits for the user's confirmation; turning it "
+             "off is written at once.",
+             _PRIVACY, _telemetry("usage_enabled"), safer=False),
+        Spec("telemetry.crash_enabled", "Crash reports", "privacy", "b", "bool", False,
+             "Whether Navide sends anonymous crash reports (crash kind, reason, exit code, error code, "
+             "app version). Turning it on waits for the user's confirmation; turning it off is written "
+             "at once.",
+             _PRIVACY, _telemetry("crash_enabled"), safer=False),
+        Spec("marketplace.trustRefresh", "Marketplace trust refresh", "privacy", "b", "bool", True,
+             "Whether Navide re-checks installed Navide plugins' trust state against the Marketplace "
+             "every 15 minutes. Installing or updating a plugin always checks it, whatever this says. "
+             "Turning it on is written at once; turning it off waits for the user's confirmation.",
+             _PRIVACY, _trust_refresh(), safer=True),
         Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "b", "bool", True,
              "Whether the CLIs Navide starts skip their permission prompts. Turning it on waits for the "
              "user's confirmation; turning it off is written at once. A pane takes it when it starts.",
@@ -790,6 +840,9 @@ _LABELS = {
     "agentTeam.paneRescue.auto": "rescue.setting.auto",
     "channels.share_open_notify": "channels.shareOpenNotify.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
+    "telemetry.usage_enabled": "settings.privacy.usage-enabled",
+    "telemetry.crash_enabled": "settings.privacy.crash-enabled",
+    "marketplace.trustRefresh": "settings.privacy.trust.title",
     "agentTeam.cliPermission": "settings.cliPermission.title",
     "guard.allow_prefixes": "guard.terminal.allow.title",
     "agent-team:language": "settings.appearance.language-display",
@@ -1066,6 +1119,9 @@ NAMES: dict[str, tuple[str, str]] = {
     "agentTeam.accounts.followSwitch": ("切換 Claude 帳號時，固定帳號的分格一起換", "Move pinned panes along when switching Claude accounts"),
     "agentTeam.autoResumeOnReconnect": ("Navide 背景服務重啟後自動接回工作階段", "Resume sessions after Navide's background service restarts"),
     "agentTeam.resources.liveCliCap": ("同時執行的 CLI 上限", "Most CLIs running at once"),
+    "telemetry.usage_enabled": ("匿名使用統計", "Anonymous usage statistics"),
+    "telemetry.crash_enabled": ("當機回報", "Crash reports"),
+    "marketplace.trustRefresh": ("Navide 市集信任狀態刷新", "Navide Marketplace trust refresh"),
 }
 #: An enum setting's values in the window's words (zh-TW, en).
 _ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {

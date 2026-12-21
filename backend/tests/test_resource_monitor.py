@@ -346,12 +346,16 @@ def test_the_button_reclaims_only_when_pressed_and_says_what_happened() -> None:
 
     rm.set_reclaim_idle(reclaim)
     text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, msg))
-    assert pressed == ["chat:telegram"] and "2" in text and "甲, 乙" in text and done
-    # Reclaim now's result: what was left, and why.
-    assert "略過 3 個：1 個被排程使用、2 個背景還有程式在跑" in text
+    assert pressed == ["chat:telegram"] and done
+    # Word for word the 0.2.58 reply: what was left stays in the log until
+    # its wording is settled.
+    from agent_team_backend.channels import quick_menu
+
+    assert text == quick_menu.text("zh-TW", "resource_reclaimed", count=2, names="甲, 乙")
+    assert "略過" not in text
 
 
-def test_the_chat_button_says_why_nothing_was_reclaimed() -> None:
+def test_the_chat_button_says_nothing_was_reclaimed_as_in_0258() -> None:
     from types import SimpleNamespace
 
     from agent_team_backend.channels import manager as manager_mod
@@ -364,7 +368,9 @@ def test_the_chat_button_says_why_nothing_was_reclaimed() -> None:
 
     rm.set_reclaim_idle(reclaim)
     text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, SimpleNamespace(platform="telegram")))
-    assert text == "略過 1 個：1 個剛開始工作" and not done
+    from agent_team_backend.channels import quick_menu
+
+    assert text == quick_menu.text("zh-TW", "resource_reclaim_none") and not done
 
 
 class _MenuAdapter:
@@ -405,7 +411,7 @@ def _counting(count: int) -> list[str]:
         pressed.append(source)
         return {"ok": True, "reclaimed": count, "names": ["甲"] * count, "skipped": []}
 
-    async def count_now() -> dict[str, Any]:
+    async def count_now(_source: str = "") -> dict[str, Any]:
         return {"ok": True, "count": count, "skipped": []}
 
     rm.set_reclaim_idle(reclaim)

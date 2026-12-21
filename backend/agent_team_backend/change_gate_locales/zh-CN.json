@@ -228,6 +228,18 @@
    "把文字发送到分格",
    "把文字发送到{n}个分格"
   ],
+  "plugin.open_panes": [
+   "开分格",
+   "开{n}个分格"
+  ],
+  "plugin.group_members": [
+   "把分格加进群组对话",
+   "把{n}个分格加进群组对话"
+  ],
+  "plugin.action_confirm": [
+   "执行一批操作",
+   "执行{n}批操作"
+  ],
   "plugin.share_publish": [
    "发布文件到 Navide Cloud",
    "发布{n}份文件到 Navide Cloud"
@@ -665,6 +677,9 @@
   "plugin.share_chat": "已允许插件把链接发到聊天",
   "plugin.keybindings": "已允许插件新增快捷键",
   "plugin.send_to_pane": "已允许插件把文字发送到分格",
+  "plugin.open_panes": "已允许插件开分格",
+  "plugin.group_members": "已允许插件把分格加进群组对话",
+  "plugin.action_confirm": "已确认插件要执行的操作",
   "setting.set": "已修改设置",
   "pairing.remove": "即将从允许名单移除",
   "pairing.approve": "已加入允许名单",
@@ -717,7 +732,9 @@
   "plugin.update": "点“执行”即表示同意上面列出的权限，签名验证通过后就会更新。",
   "plugin.purge": "点“执行”就会移除插件并删除它的数据。插件的密钥会保留。",
   "plugin.rollback": "点“执行”即表示同意上面列出的权限，随后就会退回旧版。",
-  "plugin.install_file": "本机文件，未经 Navide 市场审核。点“执行”即表示同意上面列出的权限，随后就会安装。"
+  "plugin.install_file": "本机文件，未经 Navide 市场审核。点“执行”即表示同意上面列出的权限，随后就会安装。",
+  "plugin.action_confirm": "一分钟内没有回答就不会执行。",
+  "plugin.group_members": "加入后，插件会在群组对话里对这些分格发言，也能私下交代事情给它们。"
  },
  "_AREA_FAILED": {
   "plugin.install": "未能安装插件",
@@ -882,7 +899,13 @@
   "elsewhere_rejected": "这项变更已在电脑上被拒绝。",
   "still_working": "电脑还在处理，有结果会再通知你。",
   "no_record": "已应用，但没有留下变更记录。",
-  "resend_word": "重发"
+  "resend_word": "重发",
+  "security_warning": "🔴 安全警告：{text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "请到电脑上确认",
+  "window_notice_body": "这类请求只能在电脑上确认。",
+  "window_notice_wants": "{pane}想在电脑上做一项修改。",
+  "requested_by": "{pane} 提出"
  },
  "_GRAMMAR": {
   "colon": "：",
@@ -901,7 +924,8 @@
  "_ASK_WRAP": {
   "title": "{subject}想{phrases}，要执行吗？",
   "sep": "、",
-  "last": "、"
+  "last": "、",
+  "says": "{subject}想{phrases}。"
  },
  "_SPEAKER_REFUSAL": "不能移除你正在用来下指令的这个账号。",
  "_CLI_FORCE_ON": "已让 {cli} 一律略过权限询问，之后不会再问。",
@@ -1181,11 +1205,13 @@
   "pluginCalls": "调用这些 Navide 插件：{plugins}",
   "api": "让其他 Navide 插件调用它的 {count} 个方法",
   "pipelineNodes": "新增 {count} 个 pipeline 步骤；由 agent、计划任务或 webhook 启动的 pipeline 也会执行这些步骤",
-  "aiCli": "启动 AI CLI 会话并读取其输出",
+  "aiCli": "启动 AI CLI 会话并读取其输出；可以打开和关闭 AI 分格，并交给它们任务",
   "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身份（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面里正在运行的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
   "agents": "可看到这个项目里的 agent 分格、哪个分格开了哪个、消息的送达记录（不含内容）与 session 列表（不含对话内容）",
   "agentMessages": "可读取这个项目里 agent 之间消息的完整正文，正文可能包含代码、文件内容或机密信息",
   "agentNotify": "在你于设置中开启后，可以通知这个项目的 agent 分格；通知只是数据，不会被当作指令",
+  "agentConfirm": "可以在电脑上请你确认它要执行的操作",
+  "groupChat": "可以创建群组对话并担任主持人：读取这些群组里的完整对话、替成员安排发言顺序、把说明和提醒发送给群组里的 AI。只能操作它自己创建的群组。",
   "gitAccounts": "在你逐一允许每个账号后，可以用你在 Navide 保存的 Git 账号推送与拉取；请求由 Navide 代发，看不到 token",
   "share": "可以通过你的 Navide Cloud 账号发布这个项目的计划文件，并把链接发到你的聊天；每次发布前 Navide 都会先问你，并显示凭据扫描的结果",
   "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息发送到你绑定的 agent 分格，也会读到这些分格回复的内容。这些聊天里由它判断是谁在发言，所以权限请求不能在这些聊天里批准。bot 的 token 会发送到：{hosts}",
@@ -1335,7 +1361,10 @@
    "agentTeam.loopFailoverResume": "循环遇到额度耗尽时，切换后立即继续",
    "agentTeam.accounts.followSwitch": "切换 Claude 账号时，固定账号的分格一起换",
    "agentTeam.autoResumeOnReconnect": "Navide 后台服务重启后自动接回工作阶段",
-   "agentTeam.resources.liveCliCap": "同时运行的 CLI 上限"
+   "agentTeam.resources.liveCliCap": "同时运行的 CLI 上限",
+   "telemetry.usage_enabled": "匿名使用统计",
+   "telemetry.crash_enabled": "崩溃报告",
+   "marketplace.trustRefresh": "Navide 市场信任状态刷新"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1388,5 +1417,70 @@
    "list_sep": "、",
    "none": "（无）"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "这个插件之后可以把数据传到任何网站",
+  "share_revoke": "拿到链接的人会立刻打不开，撤销后无法恢复",
+  "account_delete": "会删除这个账号和里面的数据，无法恢复",
+  "chat_remove": "之后就不能从这个聊天控制电脑",
+  "device": "这台设备之后可以操作你的电脑",
+  "web_credential": "会把你保存的账号密码填进 {site}",
+  "mcp_add": "分格之后可以使用这个服务，并把数据发送给它",
+  "relax": "之后同类操作不会再询问你",
+  "account_settings": "会改变账号设置",
+  "action_high": "这个插件的操作可能会改动你的电脑或数据",
+  "action_medium": "请确认这个插件要做的事"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "取消限制",
+   "保持限制",
+   ""
+  ],
+  "share_revoke": [
+   "撤销 {n} 个链接",
+   "不要撤销",
+   "撤销 {n} 个链接"
+  ],
+  "account_delete": [
+   "删除账号",
+   "不要删除",
+   ""
+  ],
+  "chat_remove": [
+   "移除",
+   "不要移除",
+   ""
+  ],
+  "device": [
+   "允许这台设备",
+   "不要",
+   ""
+  ],
+  "web_credential": [
+   "允许代填",
+   "不要",
+   ""
+  ],
+  "mcp_add": [
+   "添加",
+   "不要",
+   ""
+  ],
+  "relax": [
+   "放宽",
+   "不要",
+   ""
+  ],
+  "account_settings": [
+   "应用",
+   "不要",
+   ""
+  ],
+  "action": [
+   "允许",
+   "不要",
+   ""
+  ]
  }
 }

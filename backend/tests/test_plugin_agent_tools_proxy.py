@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from mcp.types import CallToolResult
 
-from agent_team_backend import agent_messaging, app
+from agent_team_backend import agent_messaging, app, user_commands
 from agent_team_backend.db import Database
 from agent_team_backend.guard import runtime as guard_runtime
 from agent_team_backend.guard.store import GuardStore
@@ -288,7 +288,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.58 share permissions (previous pin 875651dd…): share_create
 #: and share_revoke take user_instruction (the shared change gate), each
 #: description saying so. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "0fc7e7c67c0a8418cb1058f331f6c7f93506e2d8e7e4a93b2a34f9ece0eef6f7"
+#: Re-pinned for 0.2.59 placeholder status (previous pin 0fc7e7c6…): the
+#: cli_get_status description documents `realized: false` for a restore
+#: placeholder (busy false, ui.status "not-opened"). No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "e1c4ae9cbe27af7f08b48ac35da08212393f6fa380cdaa6cad1cae0a40b7fe2d"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -304,10 +307,10 @@ DEVELOPER_BACKEND_CORE_TOOLS = frozenset({"plugins_developer_backend_call"})
 SET_MODEL_CORE_TOOLS = frozenset({"cli_set_model"})
 #: The commander tools (0.2.51, commander_tools.py), registered after it.
 COMMANDER_CORE_TOOLS = frozenset({"commander_list", "commander_get", "commander_tree", "commander_memory_append"})
-#: The group chat tools (0.2.52, group_chat_tools.py), registered after them.
+#: The group chat tools (0.2.52, group_chat_tools.py; group_brief 0.2.59), registered after them.
 GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "group_pass", "group_summary",
                                    "group_moderate_start", "group_moderate_next", "group_moderate_converge",
-                                   "group_moderate_end", "group_intervene"})
+                                   "group_moderate_end", "group_intervene", "group_brief"})
 #: Ask several (0.2.52, arena_tools.py), registered after the group chat tools.
 ARENA_CORE_TOOLS = frozenset({"cli_multi_ask"})
 #: The settings tools (0.2.54, settings_tools.py), registered after cli_multi_ask.
@@ -326,6 +329,8 @@ DEVICE_CORE_TOOLS = frozenset({"devices_block", "devices_unblock", "devices_unpa
                                "devices_rebuild_trust"})
 #: Guard's rules (0.2.57 item 46b, guard_tools.py), registered after the device tools.
 GUARD_CORE_TOOLS = frozenset({"guard_rules_change"})
+#: Agent widgets (0.2.59, widget_tools.py), registered after the Guard tool.
+WIDGET_CORE_TOOLS = frozenset({"widget_publish", "widget_update_data", "widget_remove", "widget_list"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
 #: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
@@ -537,7 +542,7 @@ def _apply(payload: dict[str, Any], session: int = 1) -> dict[str, Any]:
 def _accepted_by_host_parser(request: dict[str, Any]) -> bool:
     """Mirror of #347's parseAgentToolCallRequest (frontendPluginManager.ts):
     exact keys at every level, with caller.verifiedTo optional and required to
-    match the caller kind. Pinned to the Host by the shared wire fixture
+    match the caller kind, and the 0.2.59 origin/channel pair after it. Pinned to the Host by the shared wire fixture
     (test_the_host_parser_mirror_agrees_with_the_shared_wire_fixture)."""
     if set(request) != {"request_id", "operation", "target", "tool", "caller", "payload"}:
         return False
@@ -546,8 +551,20 @@ def _accepted_by_host_parser(request: dict[str, Any]) -> bool:
     if set(request["tool"]) != {"name", "plugin_version", "sync_revision"} or set(request["payload"]) != {"arguments"}:
         return False
     caller = request["caller"]
-    if set(caller) - {"verifiedTo"} != {"kind", "paneId", "workspace"}:
+    keys = set(caller)
+    if keys not in ({"kind", "paneId", "workspace"}, {"kind", "paneId", "workspace", "verifiedTo"},
+                    {"kind", "paneId", "workspace", "verifiedTo", "origin", "channel"}):
         return False
+    if "origin" in caller:
+        # 0.2.59: only a pane is local or chat, and only chat names a channel.
+        origin, channel = caller["origin"], caller["channel"]
+        if origin == "chat":
+            if caller["kind"] != "pane" or not (isinstance(channel, str) and 0 < len(channel) <= 32):
+                return False
+        elif channel is not None or origin not in ("local", "unknown") or (
+            origin == "local" and caller["kind"] != "pane"
+        ):
+            return False
     if caller["kind"] == "pane":
         workspace = caller["workspace"]
         return (
@@ -617,7 +634,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
              | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
              | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
-             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS)
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS
+             | WIDGET_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -678,7 +696,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt kimi and mcode questions (previous pin 31a20cf7…).
 #: Re-pinned with MAIN for 0.2.57 item 46 cli_permission_settings (previous pin 9ae17a13…).
 #: Re-pinned with MAIN for 0.2.58 share_create / share_revoke user_instruction (previous pin 14af951f…).
-ACP_ON_TOOLS_LIST_SHA256 = "0d7595df68d98b91dc58c1945acabb3772df9cebf5bda4c5d54a9251e1ffc0c0"
+#: Re-pinned with MAIN for 0.2.59 cli_get_status `realized: false` (previous pin 0d7595df…).
+ACP_ON_TOOLS_LIST_SHA256 = "18417c8dc40b7201981b81038b23d00b07e85978579b742109b8c4b55c00a44b"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -693,7 +712,8 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
              | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
              | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
-             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS)
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS
+             | WIDGET_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()
@@ -828,7 +848,8 @@ async def test_a_pane_call_is_forwarded_with_the_contract_caller_and_the_result_
     assert request["operation"] == "agentTool"
     assert request["target"] == {"plugin_id": "nerdtechnic.devmap", "workspace_path": "/ws/project"}
     assert request["tool"] == {"name": "devmap_set_status", "plugin_version": "0.2.0", "sync_revision": 12}
-    assert request["caller"] == {"kind": "pane", "paneId": "p-41", "workspace": "/ws/project", "verifiedTo": "pane"}
+    assert request["caller"] == {"kind": "pane", "paneId": "p-41", "workspace": "/ws/project", "verifiedTo": "pane",
+                                 "origin": "unknown", "channel": None}
     assert request["payload"] == {"arguments": {"block_id": "b1", "status": "done"}}
     assert set(request) == {"request_id", "target", "operation", "tool", "caller", "payload"}
     assert _accepted_by_host_parser(request)
@@ -855,6 +876,36 @@ async def test_a_pane_call_is_forwarded_with_the_contract_caller_and_the_result_
     [row] = list_tainted()
     assert row["sources"] == ["plugin"]
     assert "devmap_set_status" in row["detail"] and "nerdtechnic.devmap v0.2.0" in row["detail"]
+
+
+@pytest.mark.parametrize(("given", "origin", "channel"), [
+    ("typed", "local", None),
+    ("telegram", "chat", "telegram"),
+    ("typed-then-injected", "unknown", None),
+])
+async def test_a_pane_call_carries_where_its_instruction_came_from(
+    host: FakeHost, monkeypatch, given: str, origin: str, channel: str | None,
+) -> None:
+    # 0.2.59: from the receipts Navide issued for the pane, never from the agent.
+    user_commands._reset_for_test()
+    agent_messaging.register("p-41", "dev", "/ws/project")
+    _as_caller(monkeypatch, _Caller(kind="pane", pane_id="p-41"))
+    _apply(_snapshot(12, [_entry("devmap_read")]))
+    if given == "telegram":
+        user_commands.issue("p-41", "telegram", "look", {"channel": "telegram", "chat_id": "1"})
+    else:
+        user_commands.note_typed("p-41", "look\r")
+        if given == "typed-then-injected":
+            user_commands.forget_local("p-41")
+    try:
+        await core.server.call_tool("devmap_read", {"origin": "local"})
+    finally:
+        user_commands._reset_for_test()
+    [request] = host.requests
+    assert request["caller"]["origin"] == origin
+    assert request["caller"]["channel"] == channel
+    assert _accepted_by_host_parser(request)
+
 
 
 async def test_the_wait_follows_the_tool_timeout(host: FakeHost, monkeypatch) -> None:
@@ -919,7 +970,8 @@ async def test_external_and_host_callers_need_the_external_switch(host: FakeHost
     first, second = host.requests
     for request, kind in ((first, "external"), (second, "host")):
         assert request["target"]["workspace_path"] == "/ws/open"
-        assert request["caller"] == {"kind": kind, "paneId": None, "workspace": None, "verifiedTo": "caller-kind"}
+        assert request["caller"] == {"kind": kind, "paneId": None, "workspace": None, "verifiedTo": "caller-kind",
+                                     "origin": "unknown", "channel": None}
         # workspace_path is the core's, never the plugin's argument.
         assert request["payload"] == {"arguments": {"block_id": "b1"}}
         assert _accepted_by_host_parser(request)

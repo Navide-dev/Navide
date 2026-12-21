@@ -12,7 +12,7 @@ export interface SettingsRowEntry {
   description?: string
 }
 
-export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'webCredentials' | 'cross-device' | 'extensions'
+export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'privacy' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'webCredentials' | 'cross-device' | 'extensions'
 
 export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'confirm-close.setting-title', description: 'confirm-close.setting-hint' },
@@ -126,6 +126,13 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'updates', section: 'updater.group.download', title: 'updater.download-retry-count', description: 'updater.download-retry-count-hint' },
   { tab: 'updates', section: 'updater.group.install', title: 'updater.auto-install', description: 'updater.auto-install-hint' },
   { tab: 'updates', section: 'updater.group.install', title: 'updater.install-timeout', description: 'updater.install-timeout-hint' },
+  { tab: 'privacy', section: 'settings.privacy.section.share', title: 'settings.privacy.usage-enabled', description: 'settings.privacy.usage.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.share', title: 'settings.privacy.crash-enabled', description: 'settings.privacy.crash.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.share', title: 'settings.privacy.sent.title', description: 'settings.privacy.sent.none' },
+  { tab: 'privacy', section: 'settings.privacy.section.connections', title: 'settings.privacy.updates.title', description: 'settings.privacy.updates.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.connections', title: 'settings.privacy.trust.title', description: 'settings.privacy.trust.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.other', title: 'settings.nav.crossDevice', description: 'settings.privacy.cloud.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.other', title: 'settings.privacy.manual.title', description: 'settings.privacy.manual.desc' },
   { tab: 'mcp', section: 'settings.mcp.external-access-title', title: 'settings.mcp.allow-external', description: 'settings.mcp.external-access-hint' },
   { tab: 'mcp', section: 'settings.mcp.external-access-title', title: 'settings.mcp.cdp-title', description: 'settings.mcp.cdp-hint' },
   { tab: 'channels', title: 'channels.global.title', description: 'channels.global.desc' },

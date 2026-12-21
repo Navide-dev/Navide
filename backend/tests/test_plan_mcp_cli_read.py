@@ -378,6 +378,97 @@ async def test_get_status_busy_is_backend_only_when_the_window_does_not_answer(
     assert result["busy"] is False
 
 
+# 2026-12-20: two panes reclaimed by the live-CLI limit at 17:57 read busy:true
+# with ui.status "waiting" and no realized flag until someone opened them at 19:15.
+
+
+@pytest.mark.asyncio
+async def test_get_status_says_a_placeholder_is_not_realized_and_not_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent_messaging.register("pw", "worker", "/ws/alpha", agent_key="claude", realized=False)
+    agent_messaging.register("other", "caller", "/ws/somewhere-else")
+    # The window reports a placeholder busy: it cannot take a message.
+    agent_messaging.set_busy("pw", True)
+    monkeypatch.setattr(plan_mcp, "_ui_request", _ui_reply("waiting"))
+
+    result = await plan_mcp.cli_get_status("alpha/worker", _ctx(pane_id="other"))
+
+    assert result["realized"] is False
+    assert result["busy"] is False
+    assert result["ui"]["status"] == "not-opened"
+
+
+@pytest.mark.asyncio
+async def test_get_status_says_a_placeholder_is_not_realized_without_a_window_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent_messaging.register("pw", "worker", "/ws/alpha", agent_key="claude", realized=False)
+    agent_messaging.register("other", "caller", "/ws/somewhere-else")
+    agent_messaging.set_busy("pw", True)
+
+    async def _no_reply(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"ok": False, "result": None, "error": "timed out"}
+
+    monkeypatch.setattr(plan_mcp, "_ui_request", _no_reply)
+
+    result = await plan_mcp.cli_get_status("alpha/worker", _ctx(pane_id="other"))
+
+    assert "ui" not in result
+    assert result["realized"] is False
+    assert result["busy"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_status_takes_the_windows_placeholder_word_over_a_lagging_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The window already shows the pane as a placeholder ("waiting" is its word
+    # for one and only one); the registry mirror has not caught up.
+    agent_messaging.register("pw", "worker", "/ws/alpha", agent_key="claude")
+    agent_messaging.register("other", "caller", "/ws/somewhere-else")
+    agent_messaging.set_busy("pw", True)
+    monkeypatch.setattr(plan_mcp, "_ui_request", _ui_reply("waiting"))
+
+    result = await plan_mcp.cli_get_status("alpha/worker", _ctx(pane_id="other"))
+
+    assert result["realized"] is False
+    assert result["busy"] is False
+    assert result["ui"]["status"] == "not-opened"
+
+
+@pytest.mark.asyncio
+async def test_get_status_takes_the_windows_open_pane_over_a_lagging_placeholder_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Opened in the window a moment ago; the registry still holds the placeholder.
+    agent_messaging.register("pw", "worker", "/ws/alpha", agent_key="claude", realized=False)
+    agent_messaging.register("other", "caller", "/ws/somewhere-else")
+    monkeypatch.setattr(plan_mcp, "_ui_request", _ui_reply("starting"))
+
+    result = await plan_mcp.cli_get_status("alpha/worker", _ctx(pane_id="other"))
+
+    assert "realized" not in result
+    assert result["busy"] is True
+    assert result["ui"]["status"] == "starting"
+
+
+@pytest.mark.asyncio
+async def test_get_status_of_an_open_pane_carries_no_realized_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent_messaging.register("pw", "worker", "/ws/alpha", agent_key="claude")
+    agent_messaging.register("other", "caller", "/ws/somewhere-else")
+    agent_messaging.set_busy("pw", True)
+    monkeypatch.setattr(plan_mcp, "_ui_request", _ui_reply("running"))
+
+    result = await plan_mcp.cli_get_status("alpha/worker", _ctx(pane_id="other"))
+
+    assert "realized" not in result
+    assert result["busy"] is True
+    assert result["ui"]["status"] == "running"
+
+
 _USAGE_SNAPSHOT = {
     "provider": "codex",
     "status": "ok",

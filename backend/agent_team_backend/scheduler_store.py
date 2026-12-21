@@ -366,6 +366,23 @@ class SchedulerStore:
             )
             return True
 
+    def _fail_run(self, job_id: str, started_at: int, reason: str, detail: str) -> bool:
+        """Turn the dispatched run that started at ``started_at`` into an error
+        with ``reason``, its detail extended with ``detail``."""
+        with self.db.transaction() as cur:
+            row = cur.execute(
+                "SELECT id, detail FROM scheduler_runs WHERE job_id = ? AND started_at = ? AND status = 'ok'"
+                " ORDER BY id DESC LIMIT 1",
+                (job_id, started_at),
+            ).fetchone()
+            if row is None:
+                return False
+            cur.execute(
+                "UPDATE scheduler_runs SET status = 'error', reason = ?, detail = ? WHERE id = ?",
+                (reason, f"{row['detail']}, then {detail}" if row["detail"] else detail, row["id"]),
+            )
+            return True
+
     def _list_runs(self, job_id: str, limit: int) -> list[dict[str, Any]]:
         with self.db.transaction() as cur:
             rows = cur.execute(
@@ -425,6 +442,9 @@ class SchedulerStore:
 
     async def resolve_queued_run(self, job_id: str, status: str, reason: str | None, suffix: str) -> bool:
         return await asyncio.to_thread(self._resolve_queued_run, job_id, status, reason, suffix)
+
+    async def fail_run(self, job_id: str, started_at: int, reason: str, detail: str) -> bool:
+        return await asyncio.to_thread(self._fail_run, job_id, started_at, reason, detail)
 
     async def list_runs(self, job_id: str, limit: int) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._list_runs, job_id, limit)

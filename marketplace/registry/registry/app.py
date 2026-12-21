@@ -271,6 +271,9 @@ def create_app(
     from .account_web import create_account_router
 
     app.include_router(create_account_router())
+    from .account_delete_web import create_account_delete_router
+
+    app.include_router(create_account_delete_router())
     app.add_middleware(_HtmlSecurityHeadersMiddleware, csp=html_content_security_policy(settings))
     # Outermost: the duration covers every middleware.
     app.add_middleware(AccessLogMiddleware)

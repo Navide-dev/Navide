@@ -24,10 +24,10 @@ export interface ExitWatchable {
 export function watchBackendExit(
   proc: ExitWatchable,
   isCurrent: () => boolean,
-  onCrash: (message: string) => void
+  onCrash: (message: string, code: number | null, signal: string | null) => void
 ): void {
   proc.once('exit', (code, signal) => {
     if (!isCurrent()) return
-    onCrash(formatBackendExitError(code, signal))
+    onCrash(formatBackendExitError(code, signal), code, signal)
   })
 }

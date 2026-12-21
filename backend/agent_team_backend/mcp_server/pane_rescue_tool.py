@@ -103,8 +103,14 @@ async def cli_rescue_scan(ctx: Context, workspace_path: str = "") -> dict[str, A
     itself. `suggest_close` marks a pane whose CLI ended after it reported its
     work done: closing it is likely better than reviving it — ask whoever owns
     it, never close it on this alone. `missed_messages` counts the failed
-    messages a rescue would hand the pane. Restore placeholders are never
-    listed: they are not stuck.
+    messages a rescue would hand the pane. Restore placeholders are not
+    listed, with one exception: "reclaimed" is a pane Navide ended on its own
+    to stay under the live-CLI limit or for memory pressure, and that has not
+    been opened since. Its row adds `reclaimed` {reason: "limit"|"pressure",
+    at (epoch seconds)}; it passed the "idle and done" checks, which cannot
+    tell that a pane was waiting on another one. cli_rescue_pane does not open
+    it: cli_send does (it opens a placeholder first by default), or
+    cli_open_agent(pane_id=...). Ask whoever owns it whether it still has work.
 
     Rows come commanders first, then panes bound to a chat. `recent_rescues`
     is what was done lately, newest first. `windows_unanswered` counts windows
@@ -138,6 +144,18 @@ async def cli_rescue_scan(ctx: Context, workspace_path: str = "") -> dict[str, A
             if isinstance(raw, dict) and str(raw.get("paneId") or "") not in seen:
                 seen.add(str(raw.get("paneId") or ""))
                 rows.append(_scan_row(raw))
+    from agent_team_backend import agent_messaging, auto_reclaim
+
+    for gone in auto_reclaim.auto_reclaimed_placeholders():
+        if gone["pane_id"] in seen or (
+            ws and agent_messaging._normalize_workspace(gone["workspace_path"]) != agent_messaging._normalize_workspace(ws)
+        ):
+            continue
+        seen.add(gone["pane_id"])
+        row = _scan_row({"paneId": gone["pane_id"], "name": gone["name"], "workspacePath": gone["workspace_path"],
+                         "agentKey": gone["agent_key"], "problems": ["reclaimed"]})
+        row["reclaimed"] = {"reason": gone["reason"], "at": gone["at"]}
+        rows.append(row)
     recent = await core.run_in_db_thread(pane_rescue.recent, 20, ws)
     return {"ok": True, "panes": rescue_order(rows), "recent_rescues": recent, "windows_unanswered": unanswered}
 
