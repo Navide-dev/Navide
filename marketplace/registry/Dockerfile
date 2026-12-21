@@ -20,7 +20,11 @@ COPY deploy/entrypoint.sh /usr/local/bin/registry-entrypoint
 RUN useradd --system --uid 10001 --user-group --home-dir /nonexistent --shell /usr/sbin/nologin registry \
  && mkdir -p /data /run/navide-keys \
  && chown registry:registry /data /run/navide-keys \
- && chmod 700 /data /run/navide-keys
+ && chmod 700 /data /run/navide-keys \
+ && dpkg --purge --force-remove-essential perl-base \
+ && ! command -v perl
+# perl is removed above: the runtime never uses it, and the base image's perl carries
+# unpatched CVEs. Any later apt-get must go before this line.
 
 ENV PATH=/app/.venv/bin:$PATH \
     REGISTRY_DATA_DIR=/data \
