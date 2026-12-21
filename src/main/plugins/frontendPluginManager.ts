@@ -22,7 +22,10 @@ import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, P
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
+import { APP_LOCK_REQUEST, handleAppLockRequest, type AppLockHost } from '../app-lock-host'
+import { SETTINGS_STATE_REQUEST, handleSettingsStateRequest, type SettingsStateHost } from '../settings-state-host'
 import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, handleAppUpdateRequest, type AppUpdateActions, type AppUpdateHost } from '../app-update-host'
+import { TRUST_REFRESH_REQUEST, handleTrustRefreshRequest, type TrustRefreshHost } from '../marketplace-trust-refresh'
 import { WINDOW_OPEN_REQUEST, handleWindowOpenRequest } from '../window-open-host'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
@@ -31,6 +34,7 @@ import { systemFrameUnlessMac } from '../window-controls'
 import { createHash, randomUUID } from 'node:crypto'
 import { CHANNEL_BRIDGE_INITIATOR, CHANNEL_BRIDGE_REQUEST, ChannelBridge } from './channelBridge'
 import { HOST_CONSENT_DECIDED, HostConsentCards, type HostConsentAnswer, type HostConsentRequest } from './hostConsentCard'
+import { AgentConfirmations, AgentConfirmError, validateAgentConfirmOperation, type AgentConfirmCaller } from './agentConfirm'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -101,7 +105,18 @@ import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitS
 import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
 import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
+import {
+  confirmGroupChatMembers,
+  GroupChatCapabilityError,
+  groupChatOperation,
+  groupChatPresence,
+  groupChatPublicPayload,
+  groupChatResult,
+  validateGroupChatOperation,
+} from './groupChatCapability'
+import { GROUP_CHAT_EVENTS } from '../../../packages/plugin-contracts/src/groupChat'
 import { AiCliDispatchDialogGate, AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
+import { aiCliOpenAgentPayload, type AiCliOpenedPanes, closeAiCliAgent, openAiCliAgents, releaseAiCliOpenedPanes, type AiCliOpenAgentSpec } from './aiCliOpenAgents'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
 import { MINI_IDE_PLUGIN_REQUIRES } from '../../shared/pluginCapabilities'
 import {
@@ -265,6 +280,7 @@ import {
   utf8ByteLength,
   agentToolResultBytes,
   agentToolViewId,
+  type AgentCallerOrigin,
   type AgentToolCaller,
   type AgentToolCallResponse,
   type AgentToolChunksInvalidReason,
@@ -930,6 +946,9 @@ const DETAIL_OPEN_TIMEOUT_MS = 10_000
  *  itself never ends first. A command the broker already started is not
  *  cancelled: it runs to completion (disclosed in the consent text). */
 const THIRD_PARTY_SHELL_RUN_TIMEOUT_MS = 35_000
+/** One pane of aiCli.openAgents: the window's ready wait, the spawn verdict
+ *  and the task's kickoff verdict on the backend (cli_open_agent), with room. */
+const AI_CLI_OPEN_AGENT_TIMEOUT_MS = 330_000
 
 /** The broker cuts each shell.run text field at 8000 characters; passed on as
  *  sent: `truncated`, and the full UTF-8 sizes (`stderrBytes` only when stderr
@@ -1512,6 +1531,40 @@ export class FrontendPluginManager {
     this.aiCliDispatchHandler = handler
   }
 
+  /** `aiCli.openAgents` / `aiCli.closeAgent`: which panes each package
+   *  opened, and the notice shown when a removed package leaves some open. */
+  private aiCliOpenedPanes: AiCliOpenedPanes | null = null
+  private aiCliPanesKeptNotice: ((notice: { pluginName: string; count: number }) => void) | null = null
+
+  setAiCliOpenedPanes(store: AiCliOpenedPanes, notice: (notice: { pluginName: string; count: number }) => void): void {
+    this.aiCliOpenedPanes = store
+    this.aiCliPanesKeptNotice = notice
+  }
+
+  /** A removed package's panes stay open: forget which they were and tell the
+   *  user how many are still there. Never throws; removal never waits for it. */
+  releaseAiCliOpenedPanes(pluginId: string): void {
+    const store = this.aiCliOpenedPanes
+    const notice = this.aiCliPanesKeptNotice
+    if (!store || !notice) return
+    const pluginName = this.descriptors.get(pluginId)?.displayName ?? pluginId
+    void releaseAiCliOpenedPanes({
+      pluginId,
+      store,
+      listPaneIds: async (workspacePath) => {
+        const listed = await this.sendPublicBackend(
+          'agents.public',
+          { workspace_path: workspacePath, operation: 'list_panes', arguments: {} },
+        ) as { panes?: Array<{ paneId?: unknown }> } | null
+        if (!Array.isArray(listed?.panes)) return null
+        return new Set(listed.panes.map((pane) => pane.paneId).filter((id): id is string => typeof id === 'string'))
+      },
+      notify: (count) => notice({ pluginName, count }),
+    }).catch((error: unknown) => {
+      console.debug(`[plugins] opened panes of ${pluginId} not released:`, error)
+    })
+  }
+
   forwardPlansExecutionResult(payload: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }): void {
     for (const plugin of this.running.values()) {
       if (plugin.id === PLANS_PLUGIN_ID && plugin.hasV2DescriptorIdentity &&
@@ -1844,6 +1897,10 @@ export class FrontendPluginManager {
   private hostSessionRegistered = false
   private readonly consentCards = new HostConsentCards(
     () => (this.wsClient && this.hostSessionRegistered ? this.wsClient : null),
+  )
+  /** 0.2.59: plugins' confirmation requests, asked on the same card. */
+  private readonly agentConfirmations = new AgentConfirmations(
+    (request, signal) => this.consentCards.ask(request, signal),
   )
   /** The `plans_backend_v2` feature the current registration advertised. */
   private hostSessionPlansBackendV2: boolean | null = null
@@ -3456,6 +3513,38 @@ export class FrontendPluginManager {
     }
   }
 
+  /** 0.2.59: a third-party backend that declares `agentConfirm` asks the user
+   *  to confirm one batch of actions on the desktop card (`request`) and reads
+   *  the answer (`status`), under the agents ports' checks: the registered
+   *  version declares it, its Grant holds it, and the call comes from a live
+   *  view or an admitted agent-tool call of the package. */
+  createThirdPartyAgentConfirmPort(): {
+    run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext, caller: AgentConfirmCaller): Promise<JsonValue>
+  } {
+    return {
+      run: async (operation, args, context, caller) => {
+        if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
+        if (
+          caller.pluginId !== context.runtime.pluginId ||
+          !validateAgentConfirmOperation(operation, args) ||
+          !this.thirdPartyAgentsGrantAllows('agentConfirm', context)
+        ) throw new PlansBridgeError('CAPABILITY_DENIED', 'Confirmations are denied.')
+        try {
+          if (operation === 'status') {
+            return this.agentConfirmations.status(caller.pluginId, args.confirmation_id as string)
+          }
+          if (!this.wsClient || !this.hostSessionRegistered) {
+            throw new AgentConfirmError('BACKEND_UNAVAILABLE', 'The confirmation card cannot be shown now.')
+          }
+          return this.agentConfirmations.request(caller, args)
+        } catch (error) {
+          if (error instanceof AgentConfirmError) throw new PlansBridgeError(error.code, error.message)
+          throw new PlansBridgeError('INTERNAL_ERROR', 'The confirmation failed.')
+        }
+      },
+    }
+  }
+
   /** The package's own secrets for a third-party backend that declares
    *  `secrets`, under the same checks as the agents ports: the registered
    *  version declares it, its Grant holds it, and the call comes from a live
@@ -3488,11 +3577,43 @@ export class FrontendPluginManager {
     }
   }
 
+  /** 0.2.59: a third-party backend that declares `groupChat` reaches the
+   *  package's own group chats (every groupChat method but `open`), under the
+   *  agents ports' checks, with the plugin id and workspace of the binding. */
+  createThirdPartyGroupChatPort(): {
+    run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext): Promise<JsonValue>
+  } {
+    return {
+      run: async (operation, args, context) => {
+        if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
+        const allows = (): boolean => this.thirdPartyAgentsGrantAllows('groupChat', context)
+        const root = context.authorizedPlanRoot
+        if (operation === 'open' || !root || !allows()) {
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Group chats are denied.')
+        }
+        if (!validateGroupChatOperation(operation, args)) throw new PlansBridgeError('INVALID_ARGUMENT')
+        const pluginId = context.runtime.pluginId
+        const pluginName = this.descriptors.get(pluginId)?.displayName ?? pluginId
+        try {
+          return await this.sendGroupChat(pluginId, pluginName, root, operation, args, allows) as JsonValue
+        } catch (error) {
+          if (error instanceof GroupChatCapabilityError) {
+            throw new PlansBridgeError(error.code === 'NOT_FOUND' ? 'INVALID_ARGUMENT' : error.code, error.message)
+          }
+          throw new PlansBridgeError('INTERNAL_ERROR', 'Group chat request failed.')
+        }
+      },
+    }
+  }
+
   /** Revalidated at every dispatch: the registered package version declares
    *  the namespace and its user Grant holds it, at the canonical bound root;
    *  and the call comes from a live view of the package there, or from an
    *  agent-tool call the Host bound headless at that root and still serves. */
-  private thirdPartyAgentsGrantAllows(namespace: 'agents' | 'agentMessages' | 'secrets' | 'agentNotify', context: PlansBridgeContext): boolean {
+  private thirdPartyAgentsGrantAllows(
+    namespace: 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'agentConfirm' | 'groupChat',
+    context: PlansBridgeContext,
+  ): boolean {
     const runtime = context.runtime
     if (
       context.signal.aborted ||
@@ -3633,12 +3754,48 @@ export class FrontendPluginManager {
     this.appUpdateHost = host
   }
 
+  private appLockHost: AppLockHost | null = null
+
+  /** App Lock, for "Lock now" from a paired phone (app-lock-host.ts). */
+  setAppLockHost(host: AppLockHost | null): void {
+    this.appLockHost = host
+  }
+
+  private settingsStateHost: SettingsStateHost | null = null
+
+  /** Read-only switches and counts for a paired phone's settings (settings-state-host.ts). */
+  setSettingsStateHost(host: SettingsStateHost | null): void {
+    this.settingsStateHost = host
+  }
+
+  private trustRefreshHost: TrustRefreshHost | null = null
+
+  /** The Marketplace trust refresh switch, for the settings registry (marketplace-trust-refresh.ts). */
+  setTrustRefreshHost(host: TrustRefreshHost | null): void {
+    this.trustRefreshHost = host
+  }
+
   /** One updater event for the backend, best effort: dropped while no Host
    *  session is registered (the next registration pushes the state again). */
   sendAppUpdateEvent(type: string, payload: Record<string, unknown>): void {
     const client = this.wsClient
     if (!client || !this.hostSessionRegistered) return
     void client.send(type, payload, 5_000).catch(() => undefined)
+  }
+
+  /** One event for the backend; null while no Host session is registered, so
+   *  the caller can hold it for the next registration. */
+  trySendHostEvent(type: string, payload: Record<string, unknown>): Promise<unknown> | null {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return null
+    return client.send(type, payload, 5_000)
+  }
+
+  private hostSessionRegisteredHandler: (() => void) | null = null
+
+  /** Observe each successful Host session registration. */
+  setHostSessionRegisteredHandler(handler: (() => void) | null): void {
+    this.hostSessionRegisteredHandler = handler
   }
 
   /** Observe a headless Plans child that stopped for good (its restart budget
@@ -3913,6 +4070,7 @@ export class FrontendPluginManager {
       ) && this.hasValidTerminalBinding({ ...plugin, capabilityContext: nextContext }))
     if (!preserveTerminalOwnership) this.releaseTerminalOwnership(plugin)
     plugin.capabilityContext = nextContext
+    this.reportGroupChatPresence()
   }
 
   /** Attach a Host-authenticated origin at the final broker boundary. The
@@ -6303,6 +6461,7 @@ export class FrontendPluginManager {
           if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
           if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
           if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+          if (error instanceof GroupChatCapabilityError) return buildError(call.reqId, error.code, error.message)
           if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
           // The Plugin keeps the fixed opaque message (it must not learn Host
           // paths or internals); the Host console keeps the cause.
@@ -7521,6 +7680,18 @@ export class FrontendPluginManager {
       )
     }
 
+    if (plan.address === 'agentConfirm.status' || plan.address === 'agentConfirm.request') {
+      // A view is the user at the window: it reads its plugin's answers, but
+      // has nothing to confirm with them. Requests come from agent tool calls
+      // through the `agent-confirm` Bridge port.
+      if (plan.address === 'agentConfirm.request') throw new Error('agentConfirm.request is for agent tool calls only')
+      if (!this.publicPlanCanDispatch(plan, plugin)) {
+        throw new Error('agent execution policy denied the operation')
+      }
+      if (!validateAgentConfirmOperation('status', plan.args)) throw new Error('agentConfirm.status takes {confirmation_id}')
+      return this.agentConfirmations.status(plan.runtime.pluginId, (plan.args as Record<string, unknown>).confirmation_id as string)
+    }
+
     const agentsOp = agentsOperation(plan.address)
     if (agentsOp) {
       if (!workspacePath) throw new Error('Agents capability workspace binding is missing')
@@ -7531,6 +7702,20 @@ export class FrontendPluginManager {
         'agents.public',
         { workspace_path: resolve(workspacePath), operation: agentsOp, arguments: plan.args },
         () => this.publicPlanCanDispatch(plan, plugin),
+      )
+    }
+
+    const groupChatOp = groupChatOperation(plan.address)
+    if (groupChatOp) {
+      const canDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
+      if (!workspacePath || !canDispatch()) {
+        throw new GroupChatCapabilityError('CAPABILITY_DENIED', 'group chats are unavailable')
+      }
+      // A view calling groupChat is the moment its grant is surely current.
+      this.reportGroupChatPresence()
+      return await this.sendGroupChat(
+        plan.runtime.pluginId, this.thirdPartyLabel(plugin).pluginName, resolve(workspacePath),
+        groupChatOp, plan.args, canDispatch,
       )
     }
 
@@ -8200,6 +8385,7 @@ export class FrontendPluginManager {
         if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
         if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
         if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+        if (error instanceof GroupChatCapabilityError) return buildError(call.reqId, error.code, error.message)
         if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
         return buildError(call.reqId, 'INTERNAL_ERROR', 'public capability failed')
       }
@@ -8789,6 +8975,8 @@ export class FrontendPluginManager {
         paneId: parsed.caller.paneId,
         workspace: parsed.caller.workspace,
         verifiedTo: parsed.caller.kind === 'pane' ? 'pane' : 'caller-kind',
+        origin: parsed.caller.origin ?? 'unknown',
+        channel: parsed.caller.channel ?? null,
       }),
     })
     if (!this.agentToolPolicyAllows(root, initiator, spec)) {
@@ -8943,6 +9131,8 @@ export class FrontendPluginManager {
         paneId: parsed.caller.paneId,
         workspace: parsed.caller.workspace,
         verifiedTo: parsed.caller.kind === 'pane' ? 'pane' : 'caller-kind',
+        origin: parsed.caller.origin ?? 'unknown',
+        channel: parsed.caller.channel ?? null,
       }),
     })
     if (!this.agentToolPolicyAllows(root!, initiator, spec)) {
@@ -9532,6 +9722,7 @@ export class FrontendPluginManager {
     if (
       namespace !== 'fs' && namespace !== 'ui' && namespace !== 'aiCli' && namespace !== 'web' &&
       namespace !== 'agents' && namespace !== 'agentMessages' && namespace !== 'secrets' && namespace !== 'agentNotify' &&
+      namespace !== 'agentConfirm' && namespace !== 'groupChat' &&
       namespace !== 'gitAccounts' && namespace !== 'shell'
     ) {
       return true
@@ -10184,6 +10375,40 @@ export class FrontendPluginManager {
       if (!outcome) throw new AiCliDispatchError('USER_CANCELLED', 'the user declined the dispatch')
       return outcome.reason ? { ok: outcome.ok, reason: outcome.reason } : { ok: outcome.ok }
     }
+    if (plan.address === 'aiCli.openAgents' || plan.address === 'aiCli.closeAgent') {
+      const store = this.aiCliOpenedPanes
+      const canDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
+      if (!store || !workspacePath || !canDispatch()) {
+        throw new AiCliDispatchError('CAPABILITY_DENIED', 'AI CLI panes are unavailable')
+      }
+      const workspace = resolve(workspacePath)
+      if (plan.address === 'aiCli.closeAgent') {
+        return closeAiCliAgent({
+          pluginId: plugin.id,
+          workspacePath: workspace,
+          paneId: String(plan.args.paneId),
+          store,
+          closePane: (paneId) => this.sendPublicBackend(
+            'plugins.ai_cli.close_agent', { workspace_path: workspace, pane_id: paneId }, canDispatch, 30_000,
+          ),
+        })
+      }
+      return openAiCliAgents({
+        pluginId: plugin.id,
+        pluginName: this.thirdPartyLabel(plugin).pluginName,
+        workspacePath: workspace,
+        agents: plan.args.agents as AiCliOpenAgentSpec[],
+        gate: this.pluginDialogGate,
+        ask: (request) => this.askConsentCard(request),
+        canDispatch,
+        store,
+        // Opening waits for the task to go in.
+        openPane: (agent) => this.sendPublicBackend(
+          'plugins.ai_cli.open_agent', aiCliOpenAgentPayload(plugin.id, workspace, agent), canDispatch,
+          AI_CLI_OPEN_AGENT_TIMEOUT_MS,
+        ),
+      })
+    }
     const args = plan.args
     const beforeDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
     if (
@@ -10728,6 +10953,90 @@ export class FrontendPluginManager {
     }
   }
 
+  /** One `groupChat.*` call on the backend (group_chat_host_api.py), with the
+   *  plugin id, its name and the workspace from the Host binding. A `create`
+   *  or `set_members` that adds panes the plugin did not open itself asks the
+   *  user first, for the view and the package backend alike. */
+  private async sendGroupChat(
+    pluginId: string,
+    pluginName: string,
+    workspacePath: string,
+    operation: string,
+    args: Record<string, unknown>,
+    beforeDispatch: () => boolean,
+  ): Promise<unknown> {
+    const client = this.ensureBackend() ?? await this.waitForFirstBackend()
+    if (!client) throw new GroupChatCapabilityError('BACKEND_UNAVAILABLE', 'backend not connected')
+    await confirmGroupChatMembers({
+      pluginId,
+      pluginName,
+      workspacePath,
+      operation,
+      args,
+      opened: (paneId) => this.aiCliOpenedPanes?.has(pluginId, workspacePath, paneId) === true,
+      chat: async (chatId) => {
+        const got = await client.send(
+          'groupChat.public', groupChatPublicPayload(pluginId, pluginName, workspacePath, 'get', { chatId }), 10_000,
+        )
+        const chat = got.ok ? (got.payload as { chat?: { name?: unknown; members?: Array<{ paneId?: unknown }> } } | null)?.chat : null
+        if (!chat || !Array.isArray(chat.members)) return null
+        return {
+          name: typeof chat.name === 'string' ? chat.name : '',
+          members: chat.members.map((member) => member.paneId).filter((id): id is string => typeof id === 'string'),
+        }
+      },
+      panes: async () => {
+        const listed = await this.sendPublicBackend(
+          'agents.public', { workspace_path: workspacePath, operation: 'list_panes', arguments: {} },
+        ) as { panes?: Array<{ paneId?: unknown; name?: unknown; agentKey?: unknown }> } | null
+        return (Array.isArray(listed?.panes) ? listed.panes : []).map((pane) => ({
+          paneId: String(pane.paneId ?? ''), name: String(pane.name ?? ''), agentKey: String(pane.agentKey ?? ''),
+        }))
+      },
+      gate: this.pluginDialogGate,
+      ask: (request) => this.askConsentCard(request),
+      canDispatch: beforeDispatch,
+      locale: this.uiLocaleResolver?.() ?? 'en-US',
+    })
+    const response = await client.send(
+      'groupChat.public',
+      groupChatPublicPayload(pluginId, pluginName, workspacePath, operation, args),
+      10_000,
+      { beforeDispatch },
+    )
+    return groupChatResult(response)
+  }
+
+  /** Last `plugins.group_chat.presence` sent, as a key; null forces a send. */
+  private groupChatPresenceSent: string | null = null
+
+  /** Tell the backend which plugins have a live view that would get groupChat
+   *  events, and in which workspaces: a plugin moderates a chat only while one
+   *  is open in that chat's workspace (the backend asks it for a conclusion then). Best effort; resent on every registration. */
+  private reportGroupChatPresence(force = false): void {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return
+    const views: Array<{ pluginId: string; workspacePath: string; receivesGroupChatEvents: boolean }> = []
+    for (const plugin of this.running.values()) {
+      const binding = plugin.capabilityContext?.runtimeBinding
+      views.push({
+        pluginId: plugin.id,
+        workspacePath: plugin.workspacePath ? resolve(plugin.workspacePath) : '',
+        receivesGroupChatEvents: Boolean(binding) && !this.isPluginStopping(plugin) &&
+          GROUP_CHAT_EVENTS.some((event) => this.isPublicEventAllowedForInstance(plugin, event, {}, binding!)),
+      })
+    }
+    const plugins = groupChatPresence(views)
+    const key = JSON.stringify(plugins)
+    if (!force && key === this.groupChatPresenceSent) return
+    this.groupChatPresenceSent = key
+    void client.send('plugins.group_chat.presence', { plugins }, 5_000).then((response) => {
+      if (!response.ok && this.groupChatPresenceSent === key) this.groupChatPresenceSent = null
+    }, () => {
+      if (this.groupChatPresenceSent === key) this.groupChatPresenceSent = null
+    })
+  }
+
   /** An `agents.*` Host event (backend plugin_host_events.py) to every live
    *  instance bound to that event's workspace whose Manifest declares the event
    *  and whose Grant holds `agents`. Each receiver's own binding is the source:
@@ -10740,6 +11049,8 @@ export class FrontendPluginManager {
     for (const receiver of this.running.values()) {
       const binding = receiver.capabilityContext?.runtimeBinding
       if (!binding || binding.workspaceId !== workspaceId || this.isPluginStopping(receiver)) continue
+      // A groupChat.* event is for the chat's owner only.
+      if (parsed.pluginId !== undefined && receiver.id !== parsed.pluginId) continue
       if (this.isPublicEventAllowedForInstance(receiver, parsed.event, parsed.payload, binding)) {
         this.emitToInstance(receiver.instanceId, parsed.event, parsed.payload)
       }
@@ -11078,6 +11389,24 @@ export class FrontendPluginManager {
         if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
         void handleAppUpdateRequest(client, payload, host)
       })
+      client.on(APP_LOCK_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may lock the app.
+        const host = this.appLockHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppLockRequest(client, payload, host)
+      })
+      client.on(SETTINGS_STATE_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may read it.
+        const host = this.settingsStateHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleSettingsStateRequest(client, payload, host)
+      })
+      client.on(TRUST_REFRESH_REQUEST, (payload) => {
+        // Same rule: only the backend this Host authenticated to.
+        const host = this.trustRefreshHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleTrustRefreshRequest(client, payload, host)
+      })
       client.on(WINDOW_OPEN_REQUEST, (payload) => {
         // Only the backend this Host authenticated to may open a window.
         const shell = this.hostShellHandlers
@@ -11233,8 +11562,10 @@ export class FrontendPluginManager {
             // A (re)connected backend starts with no third-party tools.
             void this.agentToolsHost?.onBackendConnected().catch(() => undefined)
             void this.channelBridge.announce().catch(() => undefined)
+            this.reportGroupChatPresence(true)
             const updateState = this.appUpdateHost?.getState()
             if (updateState) this.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(updateState))
+            this.hostSessionRegisteredHandler?.()
           }
         }
       } catch (error) {
@@ -12590,6 +12921,7 @@ export class FrontendPluginManager {
     const terminalIdentity = this.terminalStorageIdentity(plugin)
     if (terminalIdentity) this.releaseAiTerminalOwner(plugin, terminalIdentity)
     this.running.delete(instanceId)
+    this.reportGroupChatPresence()
     if (plugin.carrier === 'surface') this.bySender.delete(plugin.senderId)
     for (const [key, handle] of this.contributionInstances) {
       if (handle.instanceId === instanceId) this.contributionInstances.delete(key)
@@ -13286,6 +13618,7 @@ export class FrontendPluginManager {
   ): void {
     const contents = record.view.webContents
     this.running.set(instanceId, record)
+    this.reportGroupChatPresence()
     const onReceiverNavigation = (): void => {
       // did-navigate fires only after a new main-frame document commits. A
       // cancelled navigation must leave the still-live receiver authoritative.
@@ -17119,6 +17452,27 @@ export interface ParsedAgentToolCall {
   arguments: JsonValue
 }
 
+/** The wire caller with the 0.2.59 origin fields (contract 4.2). */
+const CALLER_KEYS_WITH_ORIGIN = ['kind', 'paneId', 'workspace', 'verifiedTo', 'origin', 'channel'] as const
+/** Longest chat app name `channel` may carry. */
+const CALLER_CHANNEL_MAX_LENGTH = 32
+
+/** `origin`/`channel` of a wire caller, `unknown` when the core sent none
+ *  (older than 0.2.59); null when they are malformed. Only a pane caller can
+ *  be `local` or `chat`, and only `chat` names a channel. */
+function parseCallerOrigin(caller: Record<string, unknown>): { origin: AgentCallerOrigin; channel: string | null } | null {
+  if (!('origin' in caller)) return { origin: 'unknown', channel: null }
+  const { origin, channel } = caller
+  if (origin === 'chat') {
+    return caller.kind === 'pane' && nonEmptyString(channel) && channel.length <= CALLER_CHANNEL_MAX_LENGTH
+      ? { origin, channel }
+      : null
+  }
+  if (channel !== null) return null
+  if (origin === 'unknown') return { origin, channel: null }
+  return origin === 'local' && caller.kind === 'pane' ? { origin, channel: null } : null
+}
+
 function exactRecord(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
@@ -17169,6 +17523,7 @@ export function parseDeveloperBackendRequest(value: Record<string, unknown>): Pa
   const record = exactRecord(value, ['request_id', 'operation', 'target', 'caller', 'payload'])
   const target = exactRecord(record?.target, ['plugin_id', 'workspace_path'])
   const caller = exactRecord(record?.caller, ['kind', 'paneId', 'workspace', 'verifiedTo'])
+    ?? exactRecord(record?.caller, [...CALLER_KEYS_WITH_ORIGIN])
   const payload = exactRecord(record?.payload, ['reqId', 'name', 'args', 'timeoutMs'])
   if (!record || !target || !caller || !payload || record.operation !== DEVELOPER_BACKEND_OPERATION) return null
   if (
@@ -17182,7 +17537,8 @@ export function parseDeveloperBackendRequest(value: Record<string, unknown>): Pa
       (caller.workspace === null || (nonEmptyString(caller.workspace) && isAbsolute(caller.workspace)))
     : (caller.kind === 'external' || caller.kind === 'host') && caller.paneId === null && caller.workspace === null)
   const args = payload.args
-  if (!callerOk || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
+  const origin = parseCallerOrigin(caller)
+  if (!callerOk || !origin || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
   return {
     pluginId: target.plugin_id,
     workspacePath: target.workspace_path,
@@ -17190,6 +17546,7 @@ export function parseDeveloperBackendRequest(value: Record<string, unknown>): Pa
       kind: caller.kind as AgentToolCaller['kind'],
       paneId: caller.kind === 'pane' ? caller.paneId as string : null,
       workspace: caller.kind === 'pane' ? caller.workspace as string | null : null,
+      ...origin,
     },
     method: payload.name,
     args,
@@ -17207,6 +17564,7 @@ export function parseAgentToolCallRequest(value: Record<string, unknown>): Parse
   // it must agree with the caller kind, and the Host derives its own anyway.
   const caller = exactRecord(record?.caller, ['kind', 'paneId', 'workspace'])
     ?? exactRecord(record?.caller, ['kind', 'paneId', 'workspace', 'verifiedTo'])
+    ?? exactRecord(record?.caller, [...CALLER_KEYS_WITH_ORIGIN])
   const payload = exactRecord(record?.payload, ['arguments'])
   if (!record || !target || !tool || !caller || !payload || record.operation !== 'agentTool') return null
   if (
@@ -17221,7 +17579,8 @@ export function parseAgentToolCallRequest(value: Record<string, unknown>): Parse
       (caller.workspace === null || (nonEmptyString(caller.workspace) && isAbsolute(caller.workspace)))
     : (caller.kind === 'external' || caller.kind === 'host') && caller.paneId === null && caller.workspace === null)
   const args = payload.arguments
-  if (!callerOk || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
+  const origin = parseCallerOrigin(caller)
+  if (!callerOk || !origin || typeof args !== 'object' || args === null || Array.isArray(args) || !isJsonValue(args)) return null
   return {
     pluginId: target.plugin_id,
     workspacePath: target.workspace_path,
@@ -17231,6 +17590,7 @@ export function parseAgentToolCallRequest(value: Record<string, unknown>): Parse
       kind: caller.kind as AgentToolCaller['kind'],
       paneId: caller.kind === 'pane' ? caller.paneId as string : null,
       workspace: caller.kind === 'pane' ? caller.workspace as string | null : null,
+      ...origin,
     },
     arguments: args,
   }

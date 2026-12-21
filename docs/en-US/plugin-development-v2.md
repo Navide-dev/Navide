@@ -67,6 +67,11 @@ of the Navide Marketplace.
   labelling third-party output as external stay in force. They stop one party
   from pretending to be another; they do not limit what an honest plugin can
   do. Each such rule must state why it is protection rather than restriction.
+  Reserving the `group_` agent-tool names is one of them: a plugin's tool must
+  not pass for a core group-chat tool, so an agent always knows which group
+  calls are Navide's own. A plugin still creates and moderates its own group
+  chats through the disclosed `groupChat` namespace
+  (see [Group chats](#group-chats-groupchat)).
 
 When a new design would add a restriction, turn it into a declaration plus
 disclosure instead, or bring it to the product owner or maintainers as an
@@ -231,12 +236,19 @@ acme-files/
     "package": "navide-plugin package dist/package --out dist/acme-files.vsix"
   },
   "dependencies": {
-    "@navide/plugin-contracts": "^1.0.0",
-    "@navide/plugin-sdk": "^1.0.0",
-    "@navide/plugin-ui": "^1.0.0"
+    "@navide/plugin-contracts": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-contracts-1.0.4.tgz",
+    "@navide/plugin-sdk": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-sdk-1.0.4.tgz",
+    "@navide/plugin-ui": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-ui-1.0.4.tgz"
   }
 }
 ```
+
+The packages are not on npm: each `@navide/plugin-*` dependency names its
+`plugin-packages` release tarball, never a version range, so the install never
+asks the npm registry for these names. Check the tarballs' SHA-256 before the
+first install as
+[Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin)
+describes.
 
 The SDK distribution includes a `navide-plugin` executable with these
 commands:
@@ -1463,7 +1475,32 @@ or the person behind it); `caller-kind` means only that the caller was an
 external MCP client or the Host, which share one credential each. Use it for
 display and your own records, not as an authorization decision; the Host has
 already made that one. `caller` is additive and optional, and only packages
-that declare agent tools ever receive it. An agent initiator may also carry
+that declare agent tools ever receive it.
+
+Since Navide 0.2.59 `caller` also carries `origin` and `channel`, always
+together: where the instruction the calling pane is acting on came from.
+
+| `origin` | `channel` | Meaning |
+|---|---|---|
+| `local` | `null` | The newest instruction the pane holds is a line the user typed in that pane on this computer. Only a `pane` caller can be `local`. |
+| `chat` | the chat app, such as `telegram`, `discord` or `slack` | The newest instruction came from a chat message, sent to the pane directly or passed on from another pane. Only a `pane` caller can be `chat`. |
+| `unknown` | `null` | Neither is known: the pane holds no instruction from the user, or something else (another pane, a plugin, a schedule) was put into it since. `external` and `host` callers are always `unknown`. |
+
+The core computes it from the receipts Navide itself issues for the pane's
+instructions, the same receipts that keep the Guard switch from being turned
+off from a chat; the newest receipt still valid for the pane decides (a
+receipt is valid for 30 minutes). It is never taken from tool arguments, so
+an agent cannot claim a different origin. A `caller` without `origin` (a core
+older than 0.2.59) means `unknown`.
+
+Use it **fail-closed**: treat everything but `local` as "not known to be
+local". `unknown` must never be treated as `local`. A plugin that acts on
+this computer (moving the pointer, typing, clicking) can, for example, run a
+batch at once for `local` and ask the user first, through
+[`agentConfirm`](#confirming-an-agents-actions-agentconfirm), for `chat` and
+`unknown`. `origin` says where the instruction came from, not who is at the
+computer, and it is not an authorization: the Host has already admitted the
+call. An agent initiator may also carry
 `initiator.pane`: the calling pane's name, or its id when it has none or its
 name would not pass, resolved the same way from the pane's own MCP token. The
 Host accepts a string of at most 200 UTF-16 code units (JavaScript `length`)
@@ -1698,11 +1735,11 @@ matches.
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |
-| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share` | 1–10 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share) |
+| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`, `agentConfirm`, `groupChat` | 1–12 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share); `agentConfirm` is API 1.6.0 / Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm); `groupChat` is API 1.6.0 / Navide 0.2.59+, see [Group chats](#group-chats-groupchat) |
 | `permissions.shell` | no | allowlist, full, or an object with mode allowlist and an executables list | Omission denies `shell.run`; the object form declares executables beyond git, gh and glab, see [Declared executables](#declared-executables-permissionsshellexecutables) |
 | `permissions.scopes` | no | Object with a required fs entry | Disclosure only, see below |
 | `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork). Its optional `backend: true` (API 1.5.0 / Navide 0.2.53+, only with `backend`) lets the backend reach the same hosts through the Host, see [Backend network](#backend-network-permissionsnetworkbackend) |
-| `permissions.agents` | no | Object with a required events array | Host events the package receives; requires `agents` in `system`, see [Host events](#host-events-permissionsagentsevents) |
+| `permissions.agents` | no | Object with a required events array | Host events the package receives; `agents.*` events require `agents` and `groupChat.*` events require `groupChat` in `system`, see [Host events](#host-events-permissionsagentsevents) |
 | `permissions.plugins` | no | 1–16 unique plugin ids | Plugins whose `contributes.api` this package calls, see [Calling another plugin](#calling-another-plugin-pluginscall) |
 | `contributes.views[].id` | yes | Lowercase view id | |
 | `contributes.views[].kind` | yes | `custom` | |
@@ -2104,7 +2141,7 @@ Manifest permissions, the capability catalog, the explicit package-version
 Grant, publisher eligibility, request schemas, workspace binding, and runtime
 state remain mandatory for both initiators. `full` mode bypasses only the
 agent-specific namespace and executable filters. `allowlist` and `denylist`
-operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` namespaces and on every resolved
+operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `agentConfirm`, `groupChat` and `share` namespaces and on every resolved
 top-level executable in a shell pipeline or command chain. Policy v1 does not
 express subcommands, arguments, path patterns, or wrappers. The v1 shell parser
 fails closed on unquoted grouping or negation syntax (`(`, `)`, `{`, `}`, `!`)
@@ -2114,7 +2151,7 @@ arguments when they are intended as command data. For the private Backend
 Bridge, the `filesystem` port maps to the `fs` Execution Policy namespace, the
 `shell` port is judged on its command, the `web` port maps to `web`, the
 `agents` port to `agents`, the `agent-message-bodies` port to
-`agentMessages`, the `secrets` port to `secrets` and the `agent-notify` port to `agentNotify`. `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` are never admitted by omission: a
+`agentMessages`, the `secrets` port to `secrets`, the `agent-notify` port to `agentNotify`, the `agent-confirm` port to `agentConfirm` and the `group-chat` port to `groupChat`. `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `groupChat` and `share` are never admitted by omission: a
 `denylist` does not admit them, only `full` or an `allowlist` that names them. All other current Bridge ports fail closed for agent Initiators until
 an explicit namespace mapping is assigned; user Initiators continue through
 their existing checks.
@@ -2323,7 +2360,7 @@ Manifest v2 uses one coarse system namespace array and one shell mode:
 }
 ```
 
-`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, and `share`. It is not a map of methods or
+`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`, `agentConfirm`, and `groupChat`. It is not a map of methods or
 read/write accesses: declaring `fs` allows catalog validation to consider the
 filesystem methods, but does not bypass method schemas, scope checks, or Host
 policy. `shell` accepts only `allowlist` or `full`; omission denies
@@ -2336,13 +2373,15 @@ are not Manifest v2 permissions.
 | `system:ui` | `ui.openInEditor` | `workspace` |
 | `system:ui` | `ui.getLocale`, `ui.localeChanged` | `plugin` (the interface language, see [Host language](#host-language-uigetlocale)) |
 | `system:ui` | `ui.openExternal` | `plugin` (HTTP/HTTPS web links; Host user-gesture gate) |
-| `system:aiCli` | `aiCli.listProfiles`, `dispatch`, `startSession`, `resumeSession`, `cancelStart`, `reattachSession`, `sendInput`, `resizeSession`, `redrawSession`, `interruptSession`, `stopSession`, `output`, `exited` | `workspace` |
+| `system:aiCli` | `aiCli.listProfiles`, `dispatch`, `openAgents`, `closeAgent`, `startSession`, `resumeSession`, `cancelStart`, `reattachSession`, `sendInput`, `resizeSession`, `redrawSession`, `interruptSession`, `stopSession`, `output`, `exited` | `workspace` |
 | `system:web` | `web.list`, `create`, `attach`, `detach`, `navigate`, `setOwner`, `takeControl`, `returnControl`, `close`, `capture`, `clearData`, `changed` | `plugin` (see [Plugin browser views](#plugin-browser-views-web)) |
 | `system:agents` | `agents.listPanes`, `lineage`, `listMessages`, `listSessions` | `workspace` (see [Agent data and privacy](#agent-data-and-privacy-agents-agentmessages)) |
 | `system:agentMessages` | `agentMessages.read` | `workspace` |
 | `system:secrets` | `secrets.set`, `get`, `delete`, `list` | `plugin` (see [Plugin secrets](#plugin-secrets-secrets)) |
 | `system:agentNotify` | `agentNotify.send` | `workspace` (see [Notifying agent panes](#notifying-agent-panes-agentnotify)) |
+| `system:agentConfirm` | `agentConfirm.request`, `status` | `workspace` (API 1.6.0 / Navide 0.2.59+, see [Confirming an agent's actions](#confirming-an-agents-actions-agentconfirm)) |
 | `system:gitAccounts` | `gitAccounts.list`, `getBinding`, `add`, `bind`, `unbind` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
+| `system:groupChat` | `groupChat.create`, `get`, `setMembers`, `delete`, `setPrivateBrief`, `read`, `say`, `moderateStart`, `moderateNext`, `moderateConverge`, `moderateEnd`, `intervene`, `summary`, `open`, `message`, `turn`, `conclusionRequested`, `segmentEnded` | `workspace`, only chats the plugin created (API 1.6.0 / Navide 0.2.59+, high risk, see [Group chats](#group-chats-groupchat)) |
 | `system:ui` | `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | `workspace` (API 1.5.0 / Navide 0.2.53+; a package other than Navide's own also needs `system:share`, see [Publishing plan documents](#publishing-plan-documents-share)) |
 | `system:share` (with `system:ui`) | No addresses of its own: it admits the three publishing addresses of the system:ui row above for a package other than Navide's own | `workspace` (API 1.5.0 / Navide 0.2.53+) |
 | `shell` | `shell.run` | `workspace` |
@@ -2877,6 +2916,163 @@ A notification is information, never an instruction:
 A plugin cannot run its own MCP server for the panes: its tools reach agents
 only through `contributes.agentTools` on Navide's own server.
 
+### Confirming an agent's actions (`agentConfirm`)
+
+Since API 1.6.0 / Navide 0.2.59 a plugin whose agent tools act on the user's
+computer can ask the user to confirm a batch of those actions before it runs
+them. Declare `agentConfirm` in `permissions.system`; the backend reaches it
+through the Bridge port `agent-confirm` (catalog addresses
+`agentConfirm.request` and `agentConfirm.status`). A Navide older than 0.2.59
+(plugin API below 1.6.0) refuses a manifest that declares it, so a package
+that uses it should set `apiVersion` to `^1.6.0`.
+
+| Operation | Arguments → result | Errors |
+|---|---|---|
+| `request` | `{summary, lines?, risk?, destination?}` → `{confirmation_id, expires_at}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `RESOURCE_LIMIT`, `BACKEND_UNAVAILABLE`, `INTERNAL_ERROR` |
+| `status` | `{confirmation_id}` → `{state, expires_at, decided_at}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `BACKEND_UNAVAILABLE`, `INTERNAL_ERROR` |
+
+- `summary` is one line of plain text (at most 300 characters) saying what the
+  batch does; it is the item on the card. `lines` is an optional list of at
+  most 20 detail lines of at most 300 characters each. `risk` is optional:
+  `low`, `medium` or `high`, the plugin's own reading of the batch; any other
+  value is `INVALID_ARGUMENT`. `destination` is optional: one line of at most
+  300 characters naming where the batch acts or sends data (a URL, a path or
+  a service name); surrounding spaces are trimmed. None of these may contain a
+  line break, and no other field is accepted. A plugin that sets neither
+  `risk` nor `destination` gets the same card as before.
+- `request` answers at once: `confirmation_id` is an opaque string,
+  `expires_at` the time the card closes, in milliseconds since the epoch.
+- `status` answers `state`: `pending`, `approved`, `rejected`, or `expired`
+  when the time ran out without an answer. `expires_at` and `decided_at` are
+  milliseconds since the epoch (`decided_at` is `null` until an answer). An id
+  that is not this plugin's, or one older than 10 minutes, reads as
+  `expired` with both times `null`.
+
+How the question is asked:
+
+- **Navide's window only.** The question is a confirmation card in Navide's
+  main window, with the plugin's name, the summary, the lines and the
+  destination on its own line. It never
+  goes to a chat (Telegram, Discord, Slack), and the chat command that lists
+  waiting cards leaves it out.
+- **Declared risk is disclosed, not trusted.** `high` adds a danger warning
+  to the card that the action may change the user's computer or data;
+  `medium` adds a warning asking the user to check what the plugin is about
+  to do; `low`, or no `risk`, adds none. The declaration only adds a warning:
+  the card, its buttons and the answer are the same at every level, so a
+  plugin cannot use a low declaration to skip or shorten the question.
+- **60 seconds.** The card is open for 60 seconds. With no answer by then the
+  request is `expired` and the card is withdrawn, so a later press does
+  nothing. An approval that arrives after the time is up is `expired` too.
+- **Only from an agent tool call.** `request` succeeds only inside an admitted
+  call of one of the plugin's own agent tools (`backend.agentTools`); the card
+  names the calling pane. From the plugin's own view, or any other call, it is
+  `CAPABILITY_DENIED`. `status` may be read by any call of the same plugin.
+- **3 waiting.** A plugin may have 3 requests waiting at once; the fourth is
+  `RESOURCE_LIMIT`.
+- **One request, one batch.** Each request is its own. Navide does not know
+  what the batch is: binding an answer to the batch it was asked for (the
+  same actions, the same target, not changed since) is the plugin's job, and
+  an approval is good for that batch once.
+- **Agents.** The agent Execution Policy maps the port to the `agentConfirm`
+  namespace.
+
+A recommended flow, with [`caller.origin`](#navide-backend-wire-v1):
+
+1. The agent calls a tool with a batch. If the batch needs confirmation (for
+   example `caller.origin` is not `local`), the tool does not run it: it calls
+   `request`, keeps the batch with its `confirmation_id`, and returns a result
+   telling the agent that the user is being asked in Navide's window and to
+   call again with that id once they have answered.
+2. The agent calls again with the id. The tool reads `status`: `approved` runs
+   the stored batch (once); `pending` asks the agent to wait and try again;
+   `rejected` or `expired` drops the batch and says so.
+3. A changed batch needs a new request.
+
+### Group chats (`groupChat`)
+
+Since 0.2.59 (plugin API 1.6.0) a plugin can create group chats among the
+agent panes of its workspace and moderate them, as a commander pane does with
+the `group_*` MCP tools. Declare `groupChat` in `permissions.system`. The
+types are in `@navide/plugin-contracts` (`groupChat.ts`), the request contract
+in `src/main/plugins/groupChatCapability.ts` and the backend projection in
+`backend/agent_team_backend/group_chat_host_api.py`.
+
+**Disclosure.** `groupChat` is **high** risk and its own summary clause: "Can
+create group chats and moderate them: read everything said in those chats, set
+who speaks next, and send notes and reminders to the AIs in them. Only chats it
+created." A version that adds it asks again.
+
+**Scope.** A plugin reaches only the chats it created, in its bound workspace.
+Any other chat id, one the user or an agent made or another plugin's, is
+`NOT_FOUND`, whether or not it exists. The plugin is the chat's commander; the
+plugin id is the Host binding's, never a request field. A member's private
+brief (`setPrivateBrief`) goes only into that member's own turns: `read`,
+`get`, the events and the other members never see it, and the user sees it in
+the window. Members are pane ids of the bound workspace (`agents.listPanes`
+needs `agents`; a pane the plugin opened with `aiCli.openAgents` is named in
+its answer).
+
+#### Capabilities
+
+All addresses are `workspace`-scoped. Unknown fields are `INVALID_ARGUMENT`.
+Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND` (a chat the plugin
+did not create in the bound workspace; existence is not revealed),
+`USER_CANCELLED`, `INTERNAL_ERROR`.
+
+| Address | Request → result | Rule |
+|---|---|---|
+| `groupChat.create` | `{name, members, maxRounds?, budgetPerHour?, quiet?}` → `{chatId}` | `name` at most 64 characters, `members` 1 to 32 pane ids. The plugin moderates it. `quiet: true` makes each member join in mention mode: outside a moderated segment it hears only messages that @-mention it |
+| `groupChat.get` | `{chatId}` → `{chat}` | `chatId`, `name`, `members` (`paneId`, `name`, `online`, `hasBrief`), `segment` (`segmentId`, `topic`, `order`, `turn`, `round`, `state`, `maxRounds`, `wordLimit`) or `null`, `boundToChannel`, `maxRounds`, `budgetPerHour`, `createdAt` |
+| `groupChat.setMembers` | `{chatId, members}` → `{ok}` | Replaces the member list; a member that leaves loses its brief |
+| `groupChat.delete` | `{chatId}` → `{ok}` | Deletes the chat and its messages |
+| `groupChat.setPrivateBrief` | `{chatId, paneId, text}` → `{ok}` | At most 20000 characters; empty text clears it |
+| `groupChat.read` | `{chatId, afterSeq?, limit?}` → `{messages}` | Oldest first after `afterSeq` (default 0); `limit` 1 to 100 (default 50). Each message: `seq`, `kind`, `senderType` (`pane`, `user`, `plugin`, `system`), `sender`, `senderName`, `text`, `segmentId`, `createdAt`. No private brief |
+| `groupChat.say` | `{chatId, text}` → `{seq}` | Posts as the commander |
+| `groupChat.moderateStart` | `{chatId, topic, order, wordLimit?, maxRounds?}` → `{segmentId}` | `order` names members by pane id, and `'user'` for the user: on the user's turn the segment waits for them to speak or pass in the window |
+| `groupChat.moderateNext` | `{chatId, reason?}` → `{ok}` | Skips the speaker whose turn it is |
+| `groupChat.moderateConverge` | `{chatId, reason?}` → `{ok}` | Closes the floor; the conclusion is then the plugin's to write |
+| `groupChat.moderateEnd` | `{chatId, conclusion}` → `{ok}` | Ends the segment with its conclusion |
+| `groupChat.intervene` | `{chatId, text, to?}` → `{deliveredTo}` | A note: during a segment to `to`, or else the speaker whose turn it is, at once, and repeated in that member's later turns; without a segment to everyone, or only `to` |
+| `groupChat.summary` | `{chatId, text}` → `{ok}` | Replaces the chat's summary |
+| `groupChat.open` | `{chatId}` → `{ok}` | Opens the chat in the main window. Views only |
+
+**Events.** Four events about the plugin's own chats, each declared under
+`permissions.agents.events` and all needing `groupChat` in
+`permissions.system` (see [Host events](#host-events-permissionsagentsevents)):
+`groupChat.message` (`chatId`, `seq`, `kind`, `senderType`, `sender`, never
+the text: read it with `read({afterSeq})`), `groupChat.turn` (`chatId`,
+`segmentId`, `speaker` a pane id or `'user'`, `round`, `turn`),
+`groupChat.conclusionRequested` (`chatId`, `segmentId`, `reason`: `maxRounds`,
+`budget` or `converged`; answer with `moderateEnd`) and
+`groupChat.segmentEnded` (`chatId`, `segmentId`, `reason`: `maxRounds`,
+`converged`, `budget`, `user` or `plugin`). They go only to the views of the
+plugin that created the chat.
+
+**Moderating with no view open.** Events reach views only, never a package
+backend. Moderation does not stop while the plugin's view is closed: turns go
+on to the panes and to the user, which need no moderator. Only a conclusion
+waits (the plugin counts as there while one of its views that declares and is
+granted a `groupChat.*` event is running in a workspace): the window shows that the moderating plugin is not open and offers to
+open it or to end the segment without a conclusion (reason `user`). A view
+that opens again reads `get` (a `closing` segment is waiting for its
+conclusion) and `read({afterSeq})` for what it missed; missed events are not
+sent again.
+
+#### Backend Bridge port `group-chat`
+
+A third-party native backend reaches every method except `open` through the
+Bridge port `group-chat`, projected only when the manifest declares
+`groupChat`: operations `create`, `get`, `set_members`, `delete`,
+`set_private_brief`, `read`, `say`, `moderate_start`, `moderate_next`,
+`moderate_converge`, `moderate_end`, `intervene`, `summary`, with the same
+camelCase arguments and results as the capabilities above. It maps to the
+`groupChat` Execution Policy namespace (never allowed by omission; the Host
+default allowlist names it) and runs at the bound workspace root only. A chat
+the package did not create answers `INVALID_ARGUMENT` here, the Bridge having
+no `NOT_FOUND` code. A backend gets no events: it polls with `get` and
+`read({afterSeq})`.
+
 ### Git accounts (`gitAccounts`)
 
 A Git client plugin can push and pull with the Git accounts the user saved in
@@ -3172,10 +3368,12 @@ creation); no webhook platforms.
 
 A view can subscribe to Host events about the bound workspace with
 `context.events.subscribe(event, listener)`. Each event is declared on its own
-in `permissions.agents.events` and needs `agents` in `permissions.system`; the
+in `permissions.agents.events` and needs `agents` in `permissions.system`
+(`groupChat.*` events need `groupChat` instead); the
 disclosure card lists every declared event, and an update that adds one asks
 for consent again. Payloads are metadata only, the same fixed projections the
-`agents.*` methods return: message text stays behind `agentMessages.read`.
+`agents.*` methods return: message text stays behind `agentMessages.read`
+(group chat text behind `groupChat.read`).
 
 | Event | Payload | When |
 |---|---|---|
@@ -3187,11 +3385,17 @@ for consent again. Payloads are metadata only, the same fixed projections the
 | `agents.planStageChanged` | `relPath`, `stage`, `previousStage` | A plan document's stage changes on disk |
 | `agents.pipelineNodeChanged` | `pipelineId`, `nodeId`, `status`, `previousStatus` | A pipeline node's run status changes |
 | `agents.scheduleFired` | `jobId`, `name`, `actionKind`, `manual` | A scheduled job starts a run |
+| `groupChat.message` | `chatId`, `seq`, `kind`, `senderType`, `sender` (never the text) | A message is posted in a chat the plugin created |
+| `groupChat.turn` | `chatId`, `segmentId`, `speaker`, `round`, `turn` | The floor goes to a member or to the user (`'user'`) |
+| `groupChat.conclusionRequested` | `chatId`, `segmentId`, `reason` | A segment closes and waits for `groupChat.moderateEnd` |
+| `groupChat.segmentEnded` | `chatId`, `segmentId`, `reason` | A segment ends |
 
 The backend observes its own registry, message log, plan files, pipeline
 states and scheduler (`backend/agent_team_backend/plugin_host_events.py`) and
 the Host delivers each event only to live instances bound to that workspace
-whose manifest declares it and whose grant holds `agents`. Nothing is
+whose manifest declares it and whose grant holds `agents` (`groupChat` for a
+`groupChat.*` event, which goes only to the views of the plugin that created
+the chat, see [Group chats](#group-chats-groupchat)). Nothing is
 rate-limited or filtered beyond that: what is declared is disclosed, and what is
 disclosed is delivered.
 
@@ -3951,6 +4155,7 @@ catalog exposes only the Host-mediated AI CLI addresses below:
 | `aiCli.showTerminalContextMenu` / `aiCli.reportTerminalSelection` | Use the instance's native clipboard menu and selection owner |
 | `aiCli.output` / `aiCli.exited` | Directed output and exit events |
 | `aiCli.dispatch` | Hand a task to an AI CLI pane in the main window, after the user confirms it (API 1.5.0) |
+| `aiCli.openAgents` / `aiCli.closeAgent` | Open several AI CLI panes, each with its own task, after one confirmation; close a pane the package opened (API 1.6.0) |
 
 `aiCli.dispatch` takes `{agentKey, prompt}`: an agent Navide knows
 (`aiCli.listProfiles`) and up to 4000 characters of text in at most 40
@@ -3990,6 +4195,38 @@ workspace answers `{ok: false, reason: "pane-busy"}` or
 `pane-not-found` before any dialog. Navide 0.2.53 refuses the field with
 `INVALID_ARGUMENT`, so a package that supports both falls back to the call
 without `paneId`.
+
+`aiCli.openAgents` (API 1.6.0, Navide 0.2.59) opens 1 to 8 AI CLI panes in the
+workspace's main window at once: `{agents: [{agentKey, name, task, model?,
+effort?}]}`. `agentKey` is an agent Navide knows (`aiCli.listProfiles`);
+`name` is the pane's name (at most 64 characters, no `/` or control
+characters); `task` follows the `aiCli.dispatch` prompt rules above (up to
+4000 characters, never a command). `model` and `effort` are one word each
+(at most 128 characters, no leading `-`) and are passed to the CLI exactly as
+given: without `model` the pane runs on that CLI's default model, and the Host
+never adds an effort of its own. Before anything opens, the Host asks once for
+the whole batch on Navide's confirmation card (the desktop card and the
+user's chats), titled with the package name and the number of panes, with a
+row per pane naming it and its CLI (and the model or effort, when given).
+Declined, or no answer, is `USER_CANCELLED`, as is a call while another of the
+package's confirmations is open or just after the user declined one (the
+`aiCli.dispatch` rule). When the user allows it, every pane opens with its
+task and the call resolves once each task went in, with
+`{panes: [{paneId, name, agentKey}]}` in the order asked; `name` is the pane's
+actual name (a name already taken gets a suffix). A pane that did not open is
+listed in `failed: [{index, name, agentKey, reason}]` instead, `index` being
+its place in `agents`. The task text is the package's, so each pane starts
+marked as holding third-party content, as text from an agent tool does.
+
+`aiCli.closeAgent` takes `{paneId}`, an id `aiCli.openAgents` returned, and
+closes that pane in the bound workspace without asking; the Host keeps which
+panes each package opened per workspace across restarts. Any other pane, one
+another package opened, or one that is no longer open is `NOT_FOUND`. The
+call answers `{ok: true}`, or `{ok: false}` when the window did not close it.
+Removing the package does not close its panes: they stay the user's, and
+Navide tells the user how many are still open. Navide 0.2.58 and older answer
+`METHOD_NOT_FOUND`; a package that uses either method asks for `apiVersion`
+`^1.6.0`.
 
 `aiCli.startSession` accepts an allowlisted `profileId`, terminal display
 dimensions, the existing optional YOLO choice and an opaque start request ID.
@@ -4039,8 +4276,9 @@ that ends it as disabling the package would. A session that exits by itself
 leaves the list. Nothing is ended unless the user asks.
 
 Declaring `aiCli` lets a package start the AI CLI agents set up in Navide, send
-them input and read everything they print, and keep an AI CLI running in the
-background after its window closes; the install and update dialogs say so, and
+them input and read everything they print, keep an AI CLI running in the
+background after its window closes, and open and close AI panes with tasks of
+its own; the install and update dialogs say so, and
 an update that adds it is shown as added.
 `shell.run`, raw command/executable/arguments/environment/working-directory
 parameters, and PID control have no `aiCli` mapping and must fail closed.
@@ -4297,6 +4535,7 @@ message, and optional structured details:
 | `PLUGIN_STOPPING` | Runtime is draining or restarting | Do not start new work |
 | `STORAGE_QUOTA_EXCEEDED` | A storage key, value, or package-version snapshot exceeds its Host limit | Reduce the stored data or remove old keys |
 | `RESOURCE_LIMIT` | A Host-owned concurrency or result-size limit was reached | Reduce in-flight calls or request less data, then retry |
+| `NOT_FOUND` | `aiCli.closeAgent` named a pane this package did not open, or one that is no longer open | Close only ids `aiCli.openAgents` returned; forget an id once it answers this |
 | `CREDENTIAL_REQUIRED` | A remote `shell.git*` operation (clone, fetch, pull, push, sync) needs a credential for an HTTPS remote and none was supplied: no Git account bound to the workspace was usable (or `gitAccounts` is not declared or not allowed), and Git's own credential prompt was not answered | Ask the user to bind a Git account to the workspace (`gitAccounts`) or answer `shell.gitCredentialRequested`, then retry |
 | `INTERNAL_ERROR` | Non-actionable Host failure | Log the correlation ID; do not inspect internals |
 

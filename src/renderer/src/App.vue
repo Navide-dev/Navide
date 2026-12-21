@@ -54,6 +54,8 @@ import { formatCpuPercent, machineCpuShare, machineMemoryShare } from './lib/res
 import { useStatusBarDensity } from './lib/statusBarDensity'
 import { cliRiskKey, useResourceUsage, type ResourceUsageWire } from './composables/useResourceUsage'
 import { channelsKey, useChannels, type ChannelAgentRequest } from './composables/useChannels'
+import { usePaneModelQueue } from './composables/usePaneModelQueue'
+import { hasQueuedModel } from './lib/paneModelQueue'
 import { useCommanders } from './composables/useCommanders'
 import { guardKey, useGuard } from './composables/useGuard'
 import { agentConsoleKey, createAgentConsole } from './composables/useAgentConsole'
@@ -108,10 +110,10 @@ import { collapseHomePath, migrateTerminalPtyKey, saveAllScrollSnapshots, type D
 import { useAgentMessaging, encodeReason, isBroadcastTarget, NOTICE_SENDER, rawReason, TERMINAL_AGENT_KEY } from './composables/useAgentMessaging'
 import type { MessageReason, PushOutcome, RouteResult } from './composables/useAgentMessaging'
 import { createMessageLogPersistence } from './composables/useMessageLogPersistence'
-import type { ParsedAgentMessage } from './lib/agentMessaging'
+import type { ConsumedDelivery, ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isRecordOfEndedTurn, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, consumedDeliveryInFlight, consumedRecordAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isRecordOfEndedTurn, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason, RegisteredPaneActivity } from './lib/agentMessaging'
 import { backgroundTaskSeeds, createBackgroundTaskSeeder, type BackgroundTaskSeed, type RegisteredBackgroundTask } from './lib/backgroundTaskSeeds'
 import {
@@ -153,6 +155,7 @@ import { reclaimNowConfirmDialog } from './lib/reclaimNowConfirm'
 import { pipelineAbortLogLine, pipelineAbortReason, type PipelineAbortReason } from './lib/pipelineAbortReason'
 import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
+import { WINDOW_NAME_MAX, useWindowNames, windowNameKey } from './composables/useWindowNames'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
 import { FAVORITES_TAB, isPaneFavorite, setPaneFavorite } from './composables/usePaneFavorites'
@@ -433,7 +436,8 @@ import {
   type WelcomeTourDecision,
 } from './lib/welcomeTour'
 import { accountUsageFor, formatRemaining, hasHeadlineHeadroom, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
-import { judgeReading, quotaSemanticsFor } from './lib/quotaFailover'
+import { judgeReading, quotaSemanticsFor, stuckHeldNotice, stuckPromptPaneName } from './lib/quotaFailover'
+import type { StuckBlockedPane, StuckHeldPane } from './lib/quotaFailover'
 import { leaveLimitMenuAndResume, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu, typeContinueWhenReady, type LimitMenuOutcome } from './lib/claudeLimitMenu'
 import { QUOTA_RESET_RESUME_SETTING_KEY, quotaResetAlreadyResumed, shouldResumeAfterQuotaReset, type QuotaResetResumed } from './lib/quotaResetResume'
 import { deadBeforeSwitch, markSwitchChecked, noteSwitchStart, PANE_CHECK_DELAY_MS, PANE_RECHECK_MS, paneProblems, remediesFor, unrecoveredLines, type PaneCheckInput, type PaneProblem, type PaneRemedy, type SwitchSnapshot } from './lib/paneRecoveryCheck'
@@ -572,6 +576,7 @@ import {
   followingPaneRows,
   isAccountFixed,
   releasesPinOnLimit,
+  restoreReleasesSpentPin,
   restoreSpawnPin,
   type AccountDirsGate,
 } from './lib/accountFollowPanes'
@@ -581,7 +586,9 @@ import {
   chainsDirLogin,
   dirLoginLanded,
   dirLoginReminderTargets,
+  harvestedLogins,
   loadDirLoginReminded,
+  pendingLoginKey,
   saveDirLoginReminded,
   skippedDirLogins,
   type PendingLogin,
@@ -598,7 +605,7 @@ import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
-import { DISK_LOW_EVENT, DISK_LOW_SETTINGS_SECTION, diskLowNotice } from './lib/diskLowNotice'
+import { DISK_LOW_EVENT, DISK_LOW_KEY_PREFIX, DISK_LOW_SETTINGS_SECTION, DISK_LOW_WITHDRAWN_EVENT, DISK_RECOVERED_EVENT, diskLowKey, diskLowNotice, diskRecoveredNotice } from './lib/diskLowNotice'
 import { userSpawnProfileId } from './lib/spawnAccountOptions'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
@@ -2915,16 +2922,30 @@ const paneLastActiveAt = new Map<string, number>()
  *  read the pane as mid-turn until its next turn end. Read only by
  *  paneQuietTurnInFlight, so nothing that waits on a real turn end fires. */
 const paneTurnInterruptedAt = new Map<string, number>()
+/** The last delivery each pane's CLI took in, as its envelope's user record
+ *  dated it (consumedDeliveryInFlight), and the transcript time of the latest
+ *  turn end its log reported. Read only by paneQuietTurnInFlight, so delivery
+ *  gating keeps its own clocks. */
+const paneConsumedDelivery = new Map<string, ConsumedDelivery>()
+const paneLoggedTurnEndAt = new Map<string, number>()
 
 /** A turn its screen no longer shows (see quietTurnInFlight): what the
  *  relaunch's interrupted list and the reclaim guard read instead of a badge
  *  that went idle after seconds without output. */
 function paneQuietTurnInFlight(pane: ActivePane): boolean {
+  const trustsTurnEnd = !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)
+  const now = Date.now()
   return quietTurnInFlight({
-    trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+    trustsTurnEnd,
     lastActiveAt: paneLastActiveAt.get(pane.id) ?? 0,
     lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
-    now: Date.now(),
+    now,
+  }) || consumedDeliveryInFlight({
+    trustsTurnEnd,
+    consumed: paneConsumedDelivery.get(pane.id),
+    lastLoggedTurnEndAt: paneLoggedTurnEndAt.get(pane.id) ?? 0,
+    lastInterruptedAt: paneTurnInterruptedAt.get(pane.id) ?? 0,
+    now,
   })
 }
 /** When the pane's current (or last) turn started — the first agent_active
@@ -3045,16 +3066,16 @@ function paneDisplayStatus(pane: ActivePane): DisplayStatus | '' {
  *
  *  Deduped on the pair: only changes cross the wire. */
 const paneBusyReported = new Map<string, string>()
-function reportPaneBusy(paneId: string, busy: boolean, status: string): void {
+function reportPaneBusy(paneId: string, busy: boolean, status: string, awaitingKind = ''): void {
   // Ahead of the dedupe: the turn clocks it also reads move without the pair
   // moving, and it dedupes its own writes.
   persistPaneTurnState(paneId, status)
   richScreenRecord.turnState(paneId, turnStateToPersist(status, false))
-  const mark = `${busy}\u0000${status}`
+  const mark = `${busy}\u0000${status}\u0000${awaitingKind}`
   if (paneBusyReported.get(paneId) === mark) return
   paneBusyReported.set(paneId, mark)
   backend
-    .send('agent_msg.set_busy', { pane_id: paneId, busy, status })
+    .send('agent_msg.set_busy', { pane_id: paneId, busy, status, awaiting_kind: awaitingKind })
     .catch(() => { /* advisory only */ })
 }
 
@@ -3064,8 +3085,10 @@ function reportPaneBusy(paneId: string, busy: boolean, status: string): void {
 function syncPaneBusy(): void {
   for (const pane of panes.value) {
     if (!pane.messagingName) continue
+    // What an awaiting pane waits on (permission or question), for a paired phone.
+    const awaitingKind = (paneRefs[pane.id]?.awaitingKind as string | null | undefined) ?? ''
     const status = paneDisplayStatus(pane)
-    reportPaneBusy(pane.id, registryBusy(isPaneIdleForMessaging(pane.id), status), status)
+    reportPaneBusy(pane.id, registryBusy(isPaneIdleForMessaging(pane.id), status), status, awaitingKind)
   }
 }
 
@@ -3575,6 +3598,9 @@ function deliveryHoldKey(paneId: string, opts: { ignoreTyping?: boolean } = {}):
   // An account switch will restart it and has not yet: the old process would
   // answer on the account being left. Held until it is back on the new one.
   if (switchPendingHolds.has(paneId)) return key ?? 'starting'
+  // A model switch waits for this turn to end (lib/paneModelQueue): the next
+  // message goes in after it, so it is answered on the new model.
+  if (hasQueuedModel(paneId)) return key ?? 'model-switch'
   if (key !== null && key !== 'mid-turn' && key !== 'settling') return key
   // Claude's numbered limit menu up: a message waits until it is left
   // (lib/claudeLimitMenu). Here and not in messagingHoldKey, whose other
@@ -7379,15 +7405,18 @@ const API_ERROR_TURN_ENDS = new Set(['api_error', 'hook:stop_failure'])
  *  than at the next health poll: until the flag is lit the pane reads as free,
  *  and a loop continue or a queued message would be typed into the menu. */
 function checkUsageLimitNow(paneId: string): void {
-  const check = (): void => {
-    const watcher = paneHealthWatchers.get(paneId)
-    const pane = panes.value.find((p) => p.id === paneId)
-    const ref = paneRefs[paneId]
-    if (!watcher?.warmedUp || !pane || !ref || pane.usageLimitAt != null) return
-    checkPaneUsageLimit(pane, ((ref.cleanBuffer as unknown as string) ?? ''), paneCleanBytes(paneId), watcher)
-  }
+  const check = (): void => checkUsageLimitOnce(paneId)
   check()
   window.setTimeout(check, USAGE_LIMIT_RECHECK_MS)
+}
+
+/** One limit check of the pane's unread output, off the health poll's clock. */
+function checkUsageLimitOnce(paneId: string): void {
+  const watcher = paneHealthWatchers.get(paneId)
+  const pane = panes.value.find((p) => p.id === paneId)
+  const ref = paneRefs[paneId]
+  if (!watcher?.warmedUp || !pane || !ref || pane.usageLimitAt != null) return
+  checkPaneUsageLimit(pane, ((ref.cleanBuffer as unknown as string) ?? ''), paneCleanBytes(paneId), watcher)
 }
 const USAGE_LIMIT_RECHECK_MS = 500
 
@@ -7474,6 +7503,16 @@ function checkPaneUsageLimit(
       const limit = pane.usageLimitUntil
       clearPaneUsageLimit(pane, 'quota-back', false)
       void resumeAfterQuotaReset(pane.id, limit)
+      return
+    }
+    // The pin release is asked on the tick that raised the flag, and that
+    // tick can come before the failover policy, the account dirs or the
+    // pane's session are read after a restart. Ask again while the flag
+    // stands and the reading still says spent (12-21: fixed panes stayed on a
+    // spent account 13 minutes on). Once released the pane follows, so this
+    // stops asking.
+    if (paneAccountFixed(pane) && accountReadingSpent(pane.agentKey, pane.profileId, now)) {
+      void releaseExhaustedPin(pane)
     }
     return
   }
@@ -7632,8 +7671,49 @@ function raiseFromQuotaReading(pane: ActivePane, watcher: PaneHealthWatcher, now
     windowKind: spent?.kind ?? null,
     source: 'usage-window',
     idempotencyKey: `${pane.id}:usage-window:${snap!.fetchedAt}`,
+    pinRelease: pinReleasable(pane),
   })
   void releaseExhaustedPin(pane)
+}
+
+/** The account's own current reading says its quota is spent. */
+function accountReadingSpent(agentKey: string, profileId: string | undefined, now: number): boolean {
+  if (!profileId) return false
+  const snap = accountUsageFor(agentKey, profileId)
+  return readingIsCurrent(snap) && !!judgeReading(snap, quotaSemanticsFor(agentKey), now).spent[0]
+}
+
+/** Restoring a pane fixed to a spent account: open it on the live login and
+ *  let it follow from then on, as releaseExhaustedPin does for a running pane.
+ *  The terminal's account report then rewrites the pane's pin. */
+function releaseSpentPinOnRestore(
+  saved: { pane_id: string; agent: string; profile_id?: string; remote?: unknown },
+  isLogin = false,
+): boolean {
+  if (saved.agent !== FOLLOW_SWITCH_AGENT) return false
+  const pin = saved.profile_id || undefined
+  const release = restoreReleasesSpentPin({
+    fixed: isAccountFixed(pin, accountFollow.has(saved.pane_id), followDirSignedIn),
+    spent: accountReadingSpent(saved.agent, pin, Date.now()),
+    policyMode: quotaFailover.state.value?.policy.mode,
+    remote: !!saved.remote,
+    isLogin,
+  })
+  if (!release) return false
+  accountFollow.add(saved.pane_id)
+  pipelineLog(`⟳ account-follow: ${saved.pane_id.slice(0, 8)} restored off its spent account onto the live login`)
+  return true
+}
+
+/** Whether releaseExhaustedPin would move this pane back to the live login. */
+function pinReleasable(pane: ActivePane): boolean {
+  return releasesPinOnLimit({
+    fixed: paneAccountFixed(pane),
+    policyMode: quotaFailover.state.value?.policy.mode,
+    remote: !!(pane.remote || pane.sshRemote),
+    isLogin: !!pane.isLogin,
+    canRebuild: pane.realized && paneCanRebuild(pane),
+  })
 }
 
 /** A fixed pane's own account ran out. No account switch reaches a fixed
@@ -7642,14 +7722,7 @@ function raiseFromQuotaReading(pane: ActivePane, watcher: PaneHealthWatcher, now
  *  told which pane moved off which account. A busy pane is waited for, never
  *  interrupted, like the badge's "Make all follow". */
 async function releaseExhaustedPin(pane: ActivePane): Promise<void> {
-  const release = releasesPinOnLimit({
-    fixed: paneAccountFixed(pane),
-    policyMode: quotaFailover.state.value?.policy.mode,
-    remote: !!(pane.remote || pane.sshRemote),
-    isLogin: !!pane.isLogin,
-    canRebuild: pane.realized && paneCanRebuild(pane),
-  })
-  if (!release) return
+  if (!pinReleasable(pane)) return
   const name = followPaneInput(pane).name
   const account = followAccountLabel(pane.profileId ?? DEFAULT_SLOT_ID)
   const sessions = followSessions([pane.id])
@@ -10482,7 +10555,7 @@ async function onCliLoginSpawn(
   showSettings.value = false
   const pendingProfileId = dirProfileId ?? loginProfileId
   if (pendingProfileId) {
-    pendingLoginPanes.set(pendingProfileId, { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
+    pendingLoginPanes.set(pendingLoginKey(agentKey, pendingProfileId), { paneId, agentKey, step: dirProfileId ? 'dir' : 'slot' })
   } else if (cliProfilesApi.capabilityFor(agentKey)?.loginCommand === true) {
     // Only a vendor whose sign-in is an auth subcommand: that one exits once
     // the sign-in landed. The others run their ordinary CLI here, where an
@@ -13080,6 +13153,7 @@ function noteAccountPicked(paneId: string): void {
 // it really runs on, so the switch restart and the pane check (#30) judge it
 // by that; the user hears about it when the account was one somebody chose,
 // or when a following pane did not land on the active account.
+usePaneModelQueue(backend)
 backend.on('pane.account_resolved', (raw) => {
   const ev = raw as { pane_id?: string; profile_id?: string; requested_profile_id?: string }
   if (!ev?.pane_id || !ev.profile_id) return
@@ -13981,7 +14055,11 @@ function onChannelMonitorFocusPane(paneId: string): void {
   showChannelMonitor.value = false
   void focusPaneFromNotification(paneId)
 }
-function openAccountModal(): void {
+/** The account window page to open on; unset opens its overview. */
+const accountModalSection = ref<string | undefined>(undefined)
+function openAccountModal(section?: unknown): void {
+  // Template click handlers pass their event here; only a page name is one.
+  accountModalSection.value = typeof section === 'string' ? section : undefined
   accountModalEverOpened.value = true
   showAccount.value = true
 }
@@ -14253,6 +14331,13 @@ announcements.setUpdateSource(updateState)
 const failoverInterruptedPanes = new Map<string, string>()
 
 async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean; transactionId?: string }): Promise<PaneReadiness> {
+  // The limit flag is lit by the 5s health poll, and a switch can be asked
+  // for well inside one interval (12-20 drill: four panes ran out together,
+  // the backend asked 0.4s later, and the three the poll had not read yet
+  // were resumed without being told to carry on). Read the pane's unread
+  // output now, so the readiness below and the interrupted mark see the
+  // limit the pane is sitting at.
+  if (opts.needsResume) checkUsageLimitOnce(paneId)
   const readiness = await judgeQuotaPaneReadiness(paneId, opts)
   failoverInterruptedPanes.delete(paneId)
   const pane = panes.value.find((p) => p.id === paneId)
@@ -14324,7 +14409,10 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
   const carryLoop = old && loopResumesAfterFailover(old, ev)
     ? { skillId: old.loopSkillId ?? null, turnCount: old.loopTurnCount ?? 0, maxTurns: old.loopMaxTurns ?? 0 }
     : null
-  const interrupted = failoverInterruptedPanes.get(pane.paneId) === ev.transactionId
+  // A pane the switch left on a prompt is noted under that switch and moved
+  // later by a follow-up (12-20 five-hour stall; design B decided by the CEO
+  // (Navide指揮) under the user's authority (12-20 12:24)): either one may be the transaction here.
+  const interrupted = failoverInterruptedPanes.get(pane.paneId) === (ev.followsTransactionId ?? ev.transactionId)
   failoverInterruptedPanes.delete(pane.paneId)
   // The commit's cli_profiles.changed may have cleared the flag already; that
   // clear left the reset on the old pane's watcher.
@@ -14709,6 +14797,42 @@ const workspaceBaseName = computed(() => {
   if (!currentWorkspace.value) return 'Navide'
   return wsDisplayName(currentWorkspace.value) || 'Navide'
 })
+
+// The window's own name, set by double-clicking the titlebar identity block
+// (the same gesture as a pane's header title). Shown above the path; a window
+// with no name keeps the bar exactly as it was.
+const windowNames = useWindowNames()
+const currentWindowNameKey = computed(() => windowNameKey(currentWorkspace.value, detachedGroupId))
+const windowName = computed(() => windowNames.nameOf(currentWindowNameKey.value))
+const editingWindowName = ref(false)
+const windowNameDraft = ref('')
+const windowNameInput = ref<HTMLInputElement | null>(null)
+let windowNameCancelled = false
+
+async function startWindowNameEdit(e: MouseEvent): Promise<void> {
+  // The back and reveal buttons sit inside the block; a double click on them
+  // is two clicks on the button, not a rename.
+  if ((e.target as HTMLElement | null)?.closest('button')) return
+  if (!currentWindowNameKey.value) return
+  windowNameCancelled = false
+  windowNameDraft.value = windowName.value
+  editingWindowName.value = true
+  await nextTick()
+  windowNameInput.value?.focus()
+  windowNameInput.value?.select()
+}
+
+function commitWindowNameEdit(): void {
+  if (windowNameCancelled || !editingWindowName.value) return
+  editingWindowName.value = false
+  windowNames.setName(currentWindowNameKey.value, windowNameDraft.value)
+}
+
+function onWindowNameKeydown(e: KeyboardEvent): void {
+  if (e.isComposing) return
+  if (e.key === 'Enter') { e.preventDefault(); commitWindowNameEdit() }
+  if (e.key === 'Escape') { e.preventDefault(); windowNameCancelled = true; editingWindowName.value = false }
+}
 
 /** The workspace's path for the titlebar, home collapsed to ~. Empty until
  *  the home directory arrives, which only means it renders in full a moment
@@ -15333,6 +15457,26 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
   }
   return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
 })
+// "Reclaim now" asked by the backend (auto_reclaim.py now_candidates /
+// reclaim_now, for the phone and the window's resource.reclaim_now): the rule
+// of this window's own "Reclaim now" button, reclaimableNowIds and
+// reclaimPanesNow, each pane judged again when it is reached.
+registerCommand('ui.pane.reclaimNowCandidates', async () => ({
+  panes: reclaimableNowIds.value.flatMap((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return p ? [{ paneId: p.id, name: paneNotifyLabel(p) || p.id.slice(0, 8), workspacePath: p.workspacePath }] : []
+  }),
+}))
+registerCommand('ui.pane.reclaimNow', async (args) => {
+  const ids = reclaimRequestPaneIds(args)
+  const names = new Map(ids.map((id) => {
+    const p = panes.value.find((x) => x.id === id)
+    return [id, (p && paneNotifyLabel(p)) || id.slice(0, 8)] as const
+  }))
+  const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
+  await reclaimPanesNow(ids, false, outcome)
+  return { reclaimed: outcome.reclaimed.map((id) => names.get(id) ?? id.slice(0, 8)) }
+})
 // Where a pane sits: its tab group and its parent. Both halves are optional
 // and independent — pass only what should change; a key that is absent is
 // left alone, and '' is a real value for each (the ungrouped 手動 tab, and
@@ -15831,7 +15975,18 @@ registerCommand('ui.pane.getStatus', (args) => {
       : null,
   )
   // Messages still waiting to be typed into this pane (cli_get_status `ui`).
-  const reply = { ...status, queuedMessages: messaging.queuedCountFor(paneId) }
+  const reply: typeof status & {
+    queuedMessages: number; limitMenu?: true; limitMenuOnScreen?: true; limitScreen?: string
+  } = { ...status, queuedMessages: messaging.queuedCountFor(paneId) }
+  // Claude's limit menu on the visible screen now (lib/claudeLimitMenu), for
+  // the chat's "out of quota" notice: not the same words in scrollback.
+  // limitMenu: parked on it (the quota flag is up too, paneParkedOnLimitMenu).
+  const visible = !pane.isLogin && (paneScreenAgentKey(pane) ?? pane.agentKey) === 'claude' ? paneVisibleScreen(paneId) : ''
+  if (visible && screenShowsLimitMenu(visible)) {
+    reply.limitMenuOnScreen = true
+    reply.limitScreen = visible
+    if (paneParkedOnLimitMenu(pane.usageLimitAt, visible)) reply.limitMenu = true
+  }
   // What the pane is waiting on, for the chat-channel permission relay.
   const screen = !pane.isLogin && (ref?.displayStatus === 'awaiting' || pane.accountMismatch) ? (ref?.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '' : ''
   if (!screen.trim()) return reply
@@ -16428,6 +16583,7 @@ registerCommand('ui.window.describe', async () => {
     on_screen: currentWorkspace.value,
     workspaces: held,
     ...(isDetachedWindow ? { detached_group: detachedGroupId } : {}),
+    window_name: windowName.value,
     focused: document.hasFocus(),
     panes: panes.value.map((p) => ({ pane_id: p.id, name: p.messagingName ?? '', workspace_path: p.workspacePath })),
     app_lock: await appLockState(),
@@ -16924,6 +17080,7 @@ const channelAccountDeps: ChannelAccountDeps = {
     orderedSlotIds: (agentKey) => cliProfilesApi.orderedSlotIds(agentKey),
     signedOut: (agentKey, profileId) => cliProfilesApi.identityFor(agentKey, profileId)?.signedIn === false,
     email: (agentKey, profileId) => cliProfilesApi.identityFor(agentKey, profileId)?.email ?? null,
+    loaded: () => cliProfilesApi.loaded.value,
   },
   usage: (agentKey, profileId) => {
     const snap = accountUsageFor(agentKey, profileId)
@@ -19493,6 +19650,7 @@ async function performRealizeRestoredPane(
       : ''
     const fallbackCommand = isResume ? savedFallbackCommand : stripPinnedSessionId(savedFallbackCommand)
     const commandOverride = resumeCmd || fallbackCommand || ''
+    const pinReleased = releaseSpentPinOnRestore(saved, !!placeholder.isLogin)
     const restorePin = await restoreSpawnPin(saved.profile_id, accountFollow.has(saved.pane_id), followDirSignedIn, restorePinGate(saved.pane_id))
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const wasMinimized = minimizedPanes.value.has(paneId)
@@ -19539,6 +19697,11 @@ async function performRealizeRestoredPane(
     if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     const launched = panes.value.find((p) => p.id === newId)
     if (launched) launched.launchedSessionId = isResume ? effectiveResumeId : ''
+    if (launched && pinReleased) {
+      // The spent account's limit does not come along to the live login.
+      launched.usageLimitAt = null
+      launched.usageLimitUntil = null
+    }
     // A resumed CLI has its transcript back but is parked at the prompt, and the
     // restore path deliberately injects nothing. Offer the one-click continue.
     if (isResume) {
@@ -22196,6 +22359,12 @@ backend.on('agent.activity', (raw) => {
         paneTurnCompleteAt, ev.pane_id, ev.timestamp ?? '', Date.now(),
         TURN_TEXT_REPLAY_TOLERANCE_MS, paneTurnCompleteSourceAt, paneTurnCompleteTimes
       )
+      // Only the log's own turn ends carry a time (a Stop hook's is empty):
+      // the clock a consumed delivery is placed against.
+      const loggedAt = ev.timestamp ? Date.parse(ev.timestamp) : NaN
+      if (!Number.isNaN(loggedAt) && loggedAt > (paneLoggedTurnEndAt.get(ev.pane_id) ?? 0)) {
+        paneLoggedTurnEndAt.set(ev.pane_id, loggedAt)
+      }
     }
     // Badge: authoritative turn end → drop the RUNNING hysteresis latch now.
     // The turn's own output the backend had not sent yet is its tail, not
@@ -22303,7 +22472,8 @@ backend.on('agent.activity', (raw) => {
     // hook already ended it: written before that end, they are the ended
     // turn's history too, not new work.
     const activityPane = panes.value.find((p) => p.id === ev.pane_id)
-    const replayed = isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(activityPane))
+    const replayedBeforeResume = isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(activityPane))
+    const replayed = replayedBeforeResume
       || isRecordOfEndedTurn(ev.timestamp, paneTurnCompleteAt.get(ev.pane_id) ?? 0, activityPane)
     // idle_prompt fires about a minute after EVERY finished turn: the pane is
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
@@ -22361,6 +22531,8 @@ backend.on('agent.activity', (raw) => {
       // The envelope showing up as a user record is the consume signal for
       // delivered-pending — one record releases one delivery.
       if (isInjectedMessageText(ev.text)) {
+        const recordAt = consumedRecordAt(ev.timestamp, replayedBeforeResume)
+        if (recordAt !== null) paneConsumedDelivery.set(ev.pane_id, { recordAt, receivedAt: Date.now() })
         paneRefs[ev.pane_id]?.clearDeliveredPending?.()
         // ...and the late confirmation of one reported unconfirmed.
         messaging.confirmDelivery(ev.pane_id, ev.text)
@@ -22827,6 +22999,31 @@ backend.on(DISK_LOW_EVENT, (raw) => {
     },
   })
 })
+// The disk has room again: the notice still on screen turns into a short
+// "back" one that goes by itself. One the user already closed stays closed.
+const diskLowToastId = (key: string | null): number | undefined =>
+  key ? notifyRestore.toasts.value.find((t) => t.key === key)?.id : undefined
+backend.on(DISK_RECOVERED_EVENT, (raw) => {
+  const notice = diskRecoveredNotice(raw)
+  if (!notice || diskLowToastId(notice.key) === undefined) return
+  notifyRestore.toast(notice.message, { type: 'success', duration: 10000, title: notice.title, key: notice.key })
+})
+// No longer watched, or the alert was turned off: the notice just goes.
+backend.on(DISK_LOW_WITHDRAWN_EVENT, (raw) => {
+  const id = diskLowToastId(diskLowKey(raw))
+  if (id !== undefined) notifyRestore.dismissToast(id)
+})
+// A restarted backend forgets which disks it told about, so it could never take
+// these back; its first check, right after it starts, tells again any still low.
+watch(
+  () => backend.status.value,
+  (s) => {
+    if (s !== 'connected') return
+    for (const t of notifyRestore.toasts.value) {
+      if (t.key?.startsWith(DISK_LOW_KEY_PREFIX)) notifyRestore.dismissToast(t.id)
+    }
+  },
+)
 backend.on('channels.agent_request.changed', (raw) => {
   const req = (raw ?? {}) as Partial<ChannelAgentRequest>
   if (req.status !== 'pending' || !req.id || !req.target) return
@@ -23485,14 +23682,31 @@ backend.on('claude.account_dir_notice', (raw) => {
 // A stopped quota continuation nobody acted on: the backend reminds while it
 // stays open and once more when it expires, so it cannot sit unseen for hours.
 backend.on('quota_failover.stuck', (raw) => {
-  const ev = raw as { agentKey?: string; reason?: string | null; stoppedForSec?: number; final?: boolean; paneIds?: string[] }
+  const ev = raw as {
+    agentKey?: string; reason?: string | null; stoppedForSec?: number; final?: boolean; paneIds?: string[]
+    blockedPane?: StuckBlockedPane | null
+    heldPane?: StuckHeldPane | null
+  }
   if (!(ev.paneIds ?? []).some((id) => panes.value.some((p) => p.id === id && p.realized))) return
   const agent = agentSpecs.find((s) => s.agentKey === ev.agentKey)?.label ?? ev.agentKey ?? ''
   const reason = ev.reason ?? 'unknown'
+  const minutes = Math.floor((ev.stoppedForSec ?? 0) / 60)
+  // Stopped by one pane waiting on a prompt: name that pane, so the user knows
+  // which one to answer.
+  const named = panes.value.map((p) => ({
+    id: p.id, name: p.messagingName || p.customName || p.autoName || p.agentLabel || '',
+  }))
+  const blockedName = stuckPromptPaneName(ev, named)
+  // A pane the switch left behind that did not follow: say how it ended.
+  const held = stuckHeldNotice(ev, named)
   notifyRestore.toast(
-    ev.final
-      ? i18n.global.t('announce.quota.stuck-expired', { agent, reason })
-      : i18n.global.t('announce.quota.stuck', { agent, reason, minutes: Math.floor((ev.stoppedForSec ?? 0) / 60) }),
+    held
+      ? i18n.global.t(held.key, { pane: held.pane })
+      : ev.final
+        ? i18n.global.t('announce.quota.stuck-expired', { agent, reason })
+        : blockedName
+          ? i18n.global.t('announce.quota.stuck-awaiting', { agent, pane: blockedName, minutes })
+          : i18n.global.t('announce.quota.stuck', { agent, reason, minutes }),
     { type: ev.final ? 'info' : 'error' },
   )
 })
@@ -23508,6 +23722,7 @@ backend.on('cli_profiles.changed', (raw) => {
     forced?: boolean
     unattended?: boolean
     harvestedProfileIds?: string[]
+    harvestedDefaultAgents?: string[]
     identities?: Record<string, Record<string, { email?: string | null }>>
     accountDirs?: Record<string, Record<string, { signedIn?: boolean }>>
     defaults?: Record<string, string | null>
@@ -23561,12 +23776,12 @@ backend.on('cli_profiles.changed', (raw) => {
   // composable's copy may not have taken it yet.
   const dirSignedIn = (id: string): boolean =>
     (ev.accountDirs?.[FOLLOW_SWITCH_AGENT]?.[id]?.signedIn ?? followDirSignedIn(id)) === true
-  for (const profileId of ev.harvestedProfileIds ?? []) {
-    const pending = pendingLoginPanes.get(profileId)
+  for (const { key, profileId } of harvestedLogins(ev.harvestedProfileIds ?? [], ev.harvestedDefaultAgents ?? [])) {
+    const pending = pendingLoginPanes.get(key)
     if (!pending) continue
     // The own-folder pane stays open until its folder reads signed in.
     if (pending.step === 'dir' && !dirLoginLanded(pending, profileId, dirSignedIn)) continue
-    pendingLoginPanes.delete(profileId)
+    pendingLoginPanes.delete(key)
     if (panes.value.some((p) => p.id === pending.paneId)) void onKill(pending.paneId)
     const email = ev.identities?.[pending.agentKey]?.[profileId]?.email || ''
     if (chainsDirLogin(pending, profileId, dirSignedIn, cliProfilesApi.defaultProfileId(pending.agentKey))) {
@@ -31573,7 +31788,31 @@ function paneIsCommander(p: ActivePane): boolean {
              asked for, so hovering swaps one for the other rather than showing
              both at once. Home is collapsed to ~, the same shortening the
              sidebar's paths use. -->
-        <span class="titlebar-id">
+        <span
+          class="titlebar-id"
+          :class="{ 'titlebar-id--named': windowName || editingWindowName }"
+          @dblclick="startWindowNameEdit"
+        >
+          <!-- A named window shows its name on a line of its own above the
+               path; the input takes that line while renaming. -->
+          <input
+            v-if="editingWindowName"
+            ref="windowNameInput"
+            v-model="windowNameDraft"
+            class="titlebar-window-input"
+            :maxlength="WINDOW_NAME_MAX"
+            :placeholder="$t('windowName.placeholder')"
+            @keydown="onWindowNameKeydown"
+            @blur="commitWindowNameEdit"
+            @mousedown.stop
+            @dblclick.stop
+          />
+          <span
+            v-else-if="windowName"
+            class="titlebar-window-name"
+            v-truncate
+            :title="$t('windowName.tooltip')"
+          >{{ windowName }}</span>
           <!-- Back to the Welcome picker, which doubles as the workspace
                switcher. Reads as "back" from here: leading the workspace
                identity it takes you out of, rather than sitting in the
@@ -31596,7 +31835,7 @@ function paneIsCommander(p: ActivePane): boolean {
             v-icon-tip="$t('action.switch-workspace')"
           >↺</button>
           <span class="titlebar-name titlebar-name--ws" v-truncate>{{ workspaceBaseName }}</span>
-          <span v-if="workspaceDisplayPath" class="titlebar-path" v-truncate>{{ workspaceDisplayPath }}</span>
+          <span v-if="workspaceDisplayPath" class="titlebar-path" v-truncate :title="$t('windowName.tooltip')">{{ workspaceDisplayPath }}</span>
           <!-- Rides with the path rather than the name: it acts on the folder,
                and the folder is what is on screen while hovering. -->
           <button
@@ -31956,6 +32195,7 @@ function paneIsCommander(p: ActivePane): boolean {
       v-if="accountModalEverOpened"
       :open="showAccount"
       :backend="backend"
+      :initial-section="accountModalSection"
       @close="showAccount = false"
       @changed="() => void loadP2pAccount()"
       @open-rules="openPanePolicySettings"
@@ -33731,6 +33971,51 @@ function paneIsCommander(p: ActivePane): boolean {
    so moving this above it silently makes the button permanent. */
 .titlebar-back { display: none; }
 .titlebar-id:hover .titlebar-back { display: flex; }
+/* A named window: name on top, path below, both always on screen. The back and
+   reveal buttons keep their slots either side of the path and only turn
+   visible on hover, so showing them never shifts the path sideways. */
+.titlebar-id--named {
+  display: grid;
+  grid-template-columns: minmax(18px, 1fr) minmax(0, auto) minmax(18px, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  line-height: 1.25;
+}
+.titlebar-window-name,
+.titlebar-window-input {
+  grid-row: 1;
+  grid-column: 1 / 4;
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--font-xs);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.titlebar-window-name {
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.titlebar-window-input {
+  width: 240px;
+  height: 18px;
+  padding: 0 6px;
+  text-align: center;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-muted);
+  border-radius: 4px;
+  outline: none;
+}
+.titlebar-id--named .titlebar-name--ws { display: none; }
+.titlebar-id--named .titlebar-path { display: block; grid-row: 2; grid-column: 2; }
+.titlebar-id--named .titlebar-back,
+.titlebar-id--named .titlebar-reveal { display: flex; visibility: hidden; grid-row: 2; }
+.titlebar-id--named .titlebar-back { grid-column: 1; justify-self: end; width: 18px; height: 14px; font-size: var(--font-2xs); }
+.titlebar-id--named .titlebar-reveal { grid-column: 3; justify-self: start; }
+.titlebar-id--named:hover .titlebar-back,
+.titlebar-id--named:hover .titlebar-reveal { visibility: visible; }
 .titlebar-gear {
   -webkit-app-region: no-drag;
   flex-shrink: 0;

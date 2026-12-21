@@ -396,6 +396,27 @@
     "enviar texto a {n} paneles"
    ]
   ],
+  "plugin.open_panes": [
+   "abrir un panel",
+   [
+    "abrir {n} panel",
+    "abrir {n} paneles"
+   ]
+  ],
+  "plugin.group_members": [
+   "añadir un panel a un chat de grupo",
+   [
+    "añadir {n} panel a un chat de grupo",
+    "añadir {n} paneles a un chat de grupo"
+   ]
+  ],
+  "plugin.action_confirm": [
+   "ejecutar un lote de acciones",
+   [
+    "ejecutar {n} lote de acciones",
+    "ejecutar {n} lotes de acciones"
+   ]
+  ],
   "plugin.share_publish": [
    "publicar un documento en Navide Cloud",
    [
@@ -1124,6 +1145,9 @@
   "plugin.share_chat": "Se permitió al complemento publicar un enlace en un chat",
   "plugin.keybindings": "Se permitió al complemento añadir atajos",
   "plugin.send_to_pane": "Se permitió al complemento enviar texto a un panel",
+  "plugin.open_panes": "Se permitió al complemento abrir paneles",
+  "plugin.group_members": "Se permitió al plugin añadir paneles a un chat de grupo",
+  "plugin.action_confirm": "Se confirmaron las acciones del complemento",
   "setting.set": "Ajuste cambiado",
   "pairing.remove": "Quitando de la lista de permitidos",
   "pairing.approve": "Añadido a la lista de permitidos",
@@ -1176,7 +1200,9 @@
   "plugin.update": "Al continuar, aceptas los permisos de arriba; se actualiza cuando se verifica su firma.",
   "plugin.purge": "Al continuar, se quita el complemento y se eliminan sus datos. Los secretos del complemento se conservan.",
   "plugin.rollback": "Al continuar, aceptas los permisos de arriba y se vuelve a la versión anterior.",
-  "plugin.install_file": "Un archivo local, no revisado por el Navide Marketplace. Al continuar, aceptas los permisos de arriba y se instala."
+  "plugin.install_file": "Un archivo local, no revisado por el Navide Marketplace. Al continuar, aceptas los permisos de arriba y se instala.",
+  "plugin.action_confirm": "Si no respondes en un minuto, no pasa nada.",
+  "plugin.group_members": "Una vez dentro, el plugin habla con estos paneles en el chat de grupo y puede darles instrucciones privadas."
  },
  "_AREA_FAILED": {
   "plugin.install": "No se pudo instalar el complemento",
@@ -1341,7 +1367,13 @@
   "elsewhere_rejected": "Este cambio se rechazó en el ordenador.",
   "still_working": "El ordenador sigue con esto; recibirás el resultado cuando termine.",
   "no_record": "Aplicado, pero no se guardó ningún registro del cambio.",
-  "resend_word": "reenviar"
+  "resend_word": "reenviar",
+  "security_warning": "🔴 Aviso de seguridad: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Confírmalo en tu ordenador",
+  "window_notice_body": "Este tipo de solicitud solo se puede confirmar en tu ordenador.",
+  "window_notice_wants": "{pane} quiere hacer un cambio en el ordenador.",
+  "requested_by": "Solicitado por {pane}"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -1360,7 +1392,8 @@
  "_ASK_WRAP": {
   "title": "{subject} quiere {phrases}. ¿Continuar?",
   "sep": ", ",
-  "last": " y "
+  "last": " y ",
+  "says": "{subject} quiere {phrases}."
  },
  "_SPEAKER_REFUSAL": "No puedes quitar la cuenta desde la que estás dando órdenes.",
  "_CLI_FORCE_ON": "{cli} ya no muestra solicitudes de permiso.",
@@ -1640,11 +1673,13 @@
   "pluginCalls": "Llama a estos complementos de Navide: {plugins}",
   "api": "Permite que otros complementos de Navide llamen a {count} de sus métodos",
   "pipelineNodes": "Añade {count} paso(s) de pipeline; las pipelines que inicia un agente, una tarea programada o un webhook también los ejecutan",
-  "aiCli": "Inicia sesiones de CLI de IA y lee su salida",
+  "aiCli": "Inicia sesiones de CLI de IA y lee su salida; puede abrir y cerrar paneles de IA y darles tareas",
   "web": "Puede abrir y navegar por cualquier sitio web; los inicios de sesión en sitios se guardan en este ordenador; los agentes usan tus inicios de sesión en este complemento de Navide (pueden enviar solicitudes en sitios web por ti) y pueden leer todas las páginas que abre y su estado de sesión; después de que tomes el control, los scripts de agente que ya se ejecutan en una página solo se detienen al recargarla; mientras dejes que los agentes manejen una página, este complemento de Navide también puede ejecutar scripts en ella y leerla junto con su estado de sesión; puede abrir muchas páginas web a la vez, y cada una usa memoria.",
   "agents": "Ve tus paneles de agente de este proyecto, qué panel abrió cada uno, los registros de entrega de mensajes (no lo que se dijo) y la lista de sesiones (sin el contenido de las conversaciones)",
   "agentMessages": "Lee el texto completo de los mensajes entre tus agentes de este proyecto, que puede contener código, contenido de archivos o secretos",
   "agentNotify": "Puede enviar notificaciones a los paneles de agente de este proyecto cuando lo actives en Ajustes; llegan como datos, nunca como instrucciones",
+  "agentConfirm": "Puede pedirte en este equipo que confirmes sus acciones",
+  "groupChat": "Puede crear chats de grupo y moderarlos: lee todo lo que se dice en ellos, decide quién habla a continuación y envía notas y recordatorios a las IA que participan. Solo los chats que creó.",
   "gitAccounts": "Puede hacer push y pull con las cuentas de Git que guardaste en Navide, después de que permitas cada cuenta; Navide envía las solicitudes, así que nunca ve el token",
   "share": "Puede publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y publicar sus enlaces en tus chats; Navide te pregunta antes de cada publicación y muestra lo que encontró el análisis de credenciales",
   "channelAdapters": "Puede enviar y recibir mensajes de {platforms} en tu nombre: entrega los mensajes de chat a los paneles de agente que vincules y lee lo que esos paneles responden. Decide quién habla en esos chats, y desde ellos no se pueden aprobar solicitudes de permiso. Sus tokens de bot se envían a: {hosts}",
@@ -1789,7 +1824,15 @@
    "agentTeam.resumeConcurrency": "Límite de reanudaciones simultáneas",
    "agentTeam.quotaResetResume": "Continuar cuando se restablezca la cuota",
    "agentTeam.paneRescue.auto": "Recuperar automáticamente los paneles detenidos",
-   "channels.share_open_notify": "Avisos de apertura de enlaces compartidos"
+   "channels.share_open_notify": "Avisos de apertura de enlaces compartidos",
+   "quota_failover.policy": "Cambio de cuenta cuando se agota la cuota",
+   "agentTeam.loopFailoverResume": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
+   "agentTeam.accounts.followSwitch": "Mover los panes fijados al cambiar de cuenta de Claude",
+   "agentTeam.autoResumeOnReconnect": "Reanudar las sessions tras reiniciarse el servicio en segundo plano de Navide",
+   "agentTeam.resources.liveCliCap": "Máximo de CLI en marcha a la vez",
+   "telemetry.usage_enabled": "Estadísticas de uso anónimas",
+   "telemetry.crash_enabled": "Informes de fallos",
+   "marketplace.trustRefresh": "Actualización de confianza de Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1811,6 +1854,11 @@
     "tab": "Pestaña activa",
     "all": "Todas las CLI",
     "auto": "Automático"
+   },
+   "quota_failover.policy": {
+    "off": "Desactivado",
+    "notify": "Avisarme",
+    "auto": "Cambiar automáticamente"
    }
   },
   "WORDS": {
@@ -1837,5 +1885,70 @@
    "list_sep": ", ",
    "none": "(ninguno)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Este plugin podrá enviar datos a cualquier sitio web",
+  "share_revoke": "Quien tenga el enlace dejará de poder abrirlo al instante, y no se puede deshacer",
+  "account_delete": "Borra esta cuenta y sus datos; no se puede deshacer",
+  "chat_remove": "Ya no podrás controlar el ordenador desde este chat",
+  "device": "Este dispositivo podrá manejar tu ordenador",
+  "web_credential": "Rellena tus datos de acceso guardados en {site}",
+  "mcp_add": "Los paneles podrán usar este servicio y enviarle datos",
+  "relax": "Ya no se te preguntará por acciones como esta",
+  "account_settings": "Cambia la configuración de la cuenta",
+  "action_high": "Las acciones de este plugin pueden cambiar tu ordenador o tus datos",
+  "action_medium": "Revisa lo que va a hacer este plugin"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Quitar el límite",
+   "Mantener el límite",
+   ""
+  ],
+  "share_revoke": [
+   "Revocar {n} enlaces",
+   "No revocar",
+   "Revocar {n} enlaces"
+  ],
+  "account_delete": [
+   "Borrar cuenta",
+   "No borrar",
+   ""
+  ],
+  "chat_remove": [
+   "Quitar",
+   "No quitar",
+   ""
+  ],
+  "device": [
+   "Permitir este dispositivo",
+   "No permitir",
+   ""
+  ],
+  "web_credential": [
+   "Permitir rellenar",
+   "No permitir",
+   ""
+  ],
+  "mcp_add": [
+   "Añadir",
+   "No añadir",
+   ""
+  ],
+  "relax": [
+   "Relajar",
+   "No relajar",
+   ""
+  ],
+  "account_settings": [
+   "Aplicar",
+   "No aplicar",
+   ""
+  ],
+  "action": [
+   "Permitir",
+   "No permitir",
+   ""
+  ]
  }
 }

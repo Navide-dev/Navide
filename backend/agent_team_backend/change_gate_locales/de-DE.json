@@ -396,6 +396,27 @@
     "Text an {n} Bereiche senden"
    ]
   ],
+  "plugin.open_panes": [
+   "einen Bereich öffnen",
+   [
+    "{n} Bereich öffnen",
+    "{n} Bereiche öffnen"
+   ]
+  ],
+  "plugin.group_members": [
+   "einen Bereich zu einem Gruppenchat hinzufügen",
+   [
+    "{n} Bereich zu einem Gruppenchat hinzufügen",
+    "{n} Bereiche zu einem Gruppenchat hinzufügen"
+   ]
+  ],
+  "plugin.action_confirm": [
+   "eine Reihe von Aktionen ausführen",
+   [
+    "{n} Reihe von Aktionen ausführen",
+    "{n} Reihen von Aktionen ausführen"
+   ]
+  ],
   "plugin.share_publish": [
    "ein Dokument in Navide Cloud veröffentlichen",
    [
@@ -1124,6 +1145,9 @@
   "plugin.share_chat": "Plug-in darf einen Link in einem Chat posten",
   "plugin.keybindings": "Plug-in darf Tastenkürzel hinzufügen",
   "plugin.send_to_pane": "Plug-in darf Text an einen Bereich senden",
+  "plugin.open_panes": "Plug-in darf Bereiche öffnen",
+  "plugin.group_members": "Plugin darf Bereiche zu einem Gruppenchat hinzufügen",
+  "plugin.action_confirm": "Aktionen des Plug-ins bestätigt",
   "setting.set": "Einstellung geändert",
   "pairing.remove": "Wird von der Zulassungsliste entfernt",
   "pairing.approve": "Zur Zulassungsliste hinzugefügt",
@@ -1176,7 +1200,9 @@
   "plugin.update": "Mit „Ausführen“ stimmen Sie den Berechtigungen oben zu; aktualisiert wird, sobald die Signatur bestätigt ist.",
   "plugin.purge": "„Ausführen“ entfernt das Plug-in und löscht seine Daten. Die geheimen Schlüssel des Plug-ins bleiben erhalten.",
   "plugin.rollback": "Mit „Ausführen“ stimmen Sie den Berechtigungen oben zu, und das Plug-in wird zurückgesetzt.",
-  "plugin.install_file": "Eine lokale Datei, nicht vom Navide Marketplace geprüft. Mit „Ausführen“ stimmen Sie den Berechtigungen oben zu, und es wird installiert."
+  "plugin.install_file": "Eine lokale Datei, nicht vom Navide Marketplace geprüft. Mit „Ausführen“ stimmen Sie den Berechtigungen oben zu, und es wird installiert.",
+  "plugin.action_confirm": "Ohne Antwort innerhalb einer Minute passiert nichts.",
+  "plugin.group_members": "Danach spricht das Plugin im Gruppenchat mit diesen Bereichen und kann ihnen eigene Anweisungen geben."
  },
  "_AREA_FAILED": {
   "plugin.install": "Plug-in konnte nicht installiert werden",
@@ -1341,7 +1367,13 @@
   "elsewhere_rejected": "Diese Änderung wurde am Computer abgelehnt.",
   "still_working": "Der Computer arbeitet noch daran; Sie erhalten das Ergebnis, sobald es fertig ist.",
   "no_record": "Übernommen, aber es wurde kein Änderungsprotokoll gespeichert.",
-  "resend_word": "erneut"
+  "resend_word": "erneut",
+  "security_warning": "🔴 Sicherheitswarnung: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Bitte am Computer bestätigen",
+  "window_notice_body": "Diese Art von Anfrage kann nur am Computer bestätigt werden.",
+  "window_notice_wants": "{pane} möchte eine Änderung am Computer vornehmen.",
+  "requested_by": "Angefragt von {pane}"
  },
  "_GRAMMAR": {
   "colon": ": ",
@@ -1360,7 +1392,8 @@
  "_ASK_WRAP": {
   "title": "{subject} möchte {phrases}. Ausführen?",
   "sep": ", ",
-  "last": " und "
+  "last": " und ",
+  "says": "{subject} möchte {phrases}."
  },
  "_SPEAKER_REFUSAL": "Sie können das Konto, von dem aus Sie Befehle geben, nicht entfernen.",
  "_CLI_FORCE_ON": "{cli} überspringt jetzt Berechtigungsabfragen.",
@@ -1640,11 +1673,13 @@
   "pluginCalls": "Ruft diese Navide-Plug-ins auf: {plugins}",
   "api": "Andere Navide-Plug-ins können {count} seiner Methoden aufrufen",
   "pipelineNodes": "Fügt {count} Pipeline-Schritt(e) hinzu; auch Pipelines, die ein Agent, ein Zeitplan oder ein Webhook startet, führen sie aus",
-  "aiCli": "Startet KI-CLI-Sessions und liest ihre Ausgabe",
+  "aiCli": "Startet KI-CLI-Sessions und liest ihre Ausgabe; kann KI-Bereiche öffnen und schließen und ihnen Aufgaben geben",
   "web": "Kann jede Website öffnen und darin navigieren; Website-Anmeldungen werden auf diesem Computer gespeichert; Agents verwenden Ihre Anmeldungen in diesem Navide-Plug-in (sie können Anfragen auf Websites in Ihrem Namen senden) und können jede von ihm geöffnete Seite und deren Anmeldestatus lesen; nachdem Sie übernommen haben, enden bereits in einer Seite laufende Agent-Skripte erst, wenn Sie die Seite neu laden; solange Sie eine Seite Agents überlassen, kann auch dieses Navide-Plug-in selbst darin Skripte ausführen und sie samt Anmeldestatus lesen; es kann viele Webseiten gleichzeitig öffnen, und jede belegt Arbeitsspeicher.",
   "agents": "Sieht die Agent-Bereiche in diesem Projekt, welcher Bereich welchen geöffnet hat, Zustellprotokolle von Nachrichten (ohne Inhalt) und die Session-Liste (ohne Gesprächsinhalt)",
   "agentMessages": "Liest den vollständigen Text der Nachrichten zwischen Ihren Agents in diesem Projekt; er kann Code, Dateiinhalte oder Geheimnisse enthalten",
   "agentNotify": "Kann nach dem Einschalten in den Einstellungen die Agent-Bereiche dieses Projekts benachrichtigen; die Nachrichten kommen als Daten an, nie als Anweisungen",
+  "agentConfirm": "Kann Sie auf diesem Computer bitten, seine Aktionen zu bestätigen",
+  "groupChat": "Kann Gruppenchats erstellen und moderieren: liest alles, was in diesen Chats gesagt wird, legt fest, wer als Nächstes spricht, und sendet den KIs darin Hinweise und Erinnerungen. Nur Chats, die es selbst erstellt hat.",
   "gitAccounts": "Kann mit den in Navide gespeicherten Git-Konten pushen und pullen, nachdem Sie jedes Konto erlaubt haben; Navide sendet die Anfragen, das Token sieht es nie",
   "share": "Kann Plandokumente dieses Projekts über Ihr Navide-Cloud-Konto veröffentlichen und ihre Links in Ihren Chats posten; Navide fragt vor jeder Veröffentlichung nach und zeigt, was die Zugangsdatenprüfung gefunden hat",
   "channelAdapters": "Kann in Ihrem Namen {platforms}-Nachrichten senden und empfangen: Es leitet Chatnachrichten an die verknüpften Agent-Bereiche weiter und liest, was diese Bereiche antworten. Es entscheidet, wer in diesen Chats spricht, daher können Berechtigungsanfragen dort nicht genehmigt werden. Die Bot-Tokens werden gesendet an: {hosts}",
@@ -1789,7 +1824,15 @@
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
    "agentTeam.quotaResetResume": "Weitermachen, wenn das Kontingent zurück ist",
    "agentTeam.paneRescue.auto": "Angehaltene Bereiche automatisch zurückholen",
-   "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks"
+   "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks",
+   "quota_failover.policy": "Kontowechsel, wenn das Kontingent aufgebraucht ist",
+   "agentTeam.loopFailoverResume": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",
+   "agentTeam.accounts.followSwitch": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
+   "agentTeam.autoResumeOnReconnect": "Sessions nach einem Neustart des Navide-Hintergrunddienstes fortsetzen",
+   "agentTeam.resources.liveCliCap": "Höchstens gleichzeitig laufende CLIs",
+   "telemetry.usage_enabled": "Anonyme Nutzungsstatistik",
+   "telemetry.crash_enabled": "Absturzberichte",
+   "marketplace.trustRefresh": "Navide Marketplace: Vertrauensstatus aktualisieren"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1811,6 +1854,11 @@
     "tab": "Aktiver Tab",
     "all": "Alle CLIs",
     "auto": "Automatisch"
+   },
+   "quota_failover.policy": {
+    "off": "Aus",
+    "notify": "Benachrichtigen",
+    "auto": "Automatisch wechseln"
    }
   },
   "WORDS": {
@@ -1837,5 +1885,70 @@
    "list_sep": ", ",
    "none": "(keine)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Dieses Plugin kann danach Daten an jede Website senden",
+  "share_revoke": "Wer den Link hat, kann ihn sofort nicht mehr öffnen; das lässt sich nicht rückgängig machen",
+  "account_delete": "Löscht dieses Konto und seine Daten; das lässt sich nicht rückgängig machen",
+  "chat_remove": "Du kannst den Computer danach nicht mehr aus diesem Chat steuern",
+  "device": "Dieses Gerät kann danach deinen Computer bedienen",
+  "web_credential": "Trägt deine gespeicherten Anmeldedaten auf {site} ein",
+  "mcp_add": "Bereiche können diesen Dienst danach nutzen und ihm Daten senden",
+  "relax": "Bei solchen Aktionen wirst du nicht mehr gefragt",
+  "account_settings": "Ändert die Kontoeinstellungen",
+  "action_high": "Die Aktionen dieses Plugins können deinen Computer oder deine Daten ändern",
+  "action_medium": "Prüfe, was dieses Plugin tun wird"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Beschränkung aufheben",
+   "Beschränkung behalten",
+   ""
+  ],
+  "share_revoke": [
+   "{n} Links widerrufen",
+   "Nicht widerrufen",
+   "{n} Links widerrufen"
+  ],
+  "account_delete": [
+   "Konto löschen",
+   "Nicht löschen",
+   ""
+  ],
+  "chat_remove": [
+   "Entfernen",
+   "Nicht entfernen",
+   ""
+  ],
+  "device": [
+   "Dieses Gerät erlauben",
+   "Nicht erlauben",
+   ""
+  ],
+  "web_credential": [
+   "Eintragen erlauben",
+   "Nicht erlauben",
+   ""
+  ],
+  "mcp_add": [
+   "Hinzufügen",
+   "Nicht hinzufügen",
+   ""
+  ],
+  "relax": [
+   "Lockern",
+   "Nicht lockern",
+   ""
+  ],
+  "account_settings": [
+   "Übernehmen",
+   "Nicht übernehmen",
+   ""
+  ],
+  "action": [
+   "Erlauben",
+   "Nicht erlauben",
+   ""
+  ]
  }
 }

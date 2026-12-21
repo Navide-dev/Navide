@@ -238,12 +238,92 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: restart no longer drops it; it is dropped once taken or when the pool moved.
 #: Detection, the budget, manual switches and the restart/resume transaction
 #: are unchanged by both.
+#: quota_failover was updated deliberately in 0.2.59 (12-14 .. 12-17 no-candidate
+#: stops, Navide指揮 dispatch fix/failover-exclusion-reason-0259): a no-candidate
+#: stop logs why each account was passed over (c2db9d925), and a cli-text
+#: report is a repaint (untrusted, nothing stamped) when it arrives within
+#: CLI_TEXT_REPAINT_GRACE_S of the pool switching onto the account it is
+#: attributed to (any switch, not only one it would chain onto) or of the
+#: pane's own process starting, unless the account's own reading is spent
+#: (_cli_text_repaint_reason). Ranking, the budget and the swap are unchanged.
+#: cli_text_repaint, asked by tokens.quota_exhausted before a ledger stamp,
+#: also declines a pane whose running process is on another account and the
+#: same repaint window. A newer successful reading still lifts a wrong stamp.
+#: _try_automatic: a run for an account that is no longer the active one
+#: reopens the panes still running on it (those a switch moves) on the active
+#: account when that one is usable (_slot_usable, _move_to_current: no
+#: credential moves, one automatic-swap row, the same spacing), and otherwise
+#: switches the pool from the active account to the first eligible one in the
+#: user's order instead of stopping on stale_state / no-candidate.
+#: _move_to_current moves only panes whose spawn asked for no account or for
+#: the active one (_spawn_request, ws_handlers records requested_profile_id);
+#: with none left nothing is recorded or spent and the run goes on as before.
+#: usage_service was updated deliberately in 0.2.59 (Navide指揮 dispatch
+#: fix/default-login-isolated-0259): the pending login-home harvest also covers
+#: each CLI's built-in Default slot and returns (agent, slot) pairs, and the
+#: "login-harvest" broadcast names the CLIs whose Default was harvested
+#: (_harvested). Quota reads, snapshots and the failover hand-off are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (Navide指揮 dispatch
+#: fix/release-restore-and-reset-precision-0259): report() called
+#: quota_ledger.mark_exhausted without reset_precision, which the ledger reads
+#: as "unknown" and declines, so a report never stamped. It now stamps only a
+#: report whose reset_precision is "exact", with its window kind, and only when
+#: cli_text_repaint (the check tokens.quota_exhausted asks: the pane's running
+#: account, the repaint grace after a switch or the pane's start, a reading
+#: with headroom) lets it; the usage poll's own report says "exact" (the reset
+#: time is the reading's). Detection, trust, ranking, the budget and the swap
+#: are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (Navide指揮 decision on
+#: the 12-20 five-hour stall, fix/failover-stall-0259): when ack() cancels a
+#: run because one pane is not ready (a pane on a permission prompt, say), it
+#: logs the incident, the reason, the pane and its workspace, and keeps that
+#: pane on the incident (blocked_pane, "blockedPane" in to_dict and in the
+#: quota_failover.stuck event while that answer is still the stop reason) so
+#: a reminder can name it. When and why a run stops, ranking, the budget and
+#: the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (12-20 five-hour stall;
+#: design B decided by the CEO (Navide指揮) under the user's authority
+#: (12-20 12:24); fix/failover-stall-0259 →
+#: feat/failover-per-pane-0259): in an automatic restart switch of an agent
+#: whose accounts each run in their own config dir (config_dir_switch), a pane
+#: answering permission-pending no longer cancels the run. ack() moves it to
+#: the transaction's deferred_panes, the commit leaves it on its account, and
+#: the others switch as before. Once it answers ready it alone follows the
+#: account the pool is on then (_follow_deferred: a follow-up transaction of
+#: the same incident, automatic=False so the budget does not count it, proven
+#: and settled through the existing restart path), or stays and is reported
+#: when that account cannot take it. The stop log line and the reminder naming
+#: the pane fire only where the run still stops: other vendors and manual
+#: switches (unchanged), or a held pane still waiting after DEFERRED_WAIT_S,
+#: reminded about on the STUCK_* clock until it expires. Busy and
+#: input-pending handling, ranking, the budget and the swap are unchanged.
+#: quota_failover was updated again in 0.2.59 for the same decision (12-20
+#: five-hour stall; design B decided by the CEO (Navide指揮) under the user's
+#: authority): the final quota_failover.stuck notice of a held pane that did
+#: not follow carries heldPane {paneId, workspacePath, end}, end being
+#: "unanswered", "no-account" or "failed" (_held_end), so the window and the
+#: chats can say how it ended in the user's words instead of a reason code.
+#: When a pane is held, follows or stays is unchanged.
+#: quota_failover was updated deliberately in 0.2.59 (開發指揮 dispatch
+#: fix/failover-pinned-exhaustion-0259, 12-21 restart: six chained-exhaustion
+#: runs from panes fixed to three spent accounts while Default had quota):
+#: report() refuses (PANE_FIXED, no incident) a usage-window report from a pane
+#: whose live terminal is fixed in its own account dir on an account other
+#: than the active one, only when it is a claude pane under the automatic
+#: policy and the window says it will move that pane back itself
+#: (pin_release); every other report opens the run as before; when a run for
+#: an account the pool already left finds the active account usable but no
+#: following pane to move, it closes ("current-usable") instead of proposing a
+#: switch with the stale expected_current; Incident keeps the accounts that ran
+#: out in ``exhausted`` apart from the candidates switched to in ``tried``, so
+#: an account back from its reset is a candidate again. The budget, the swap
+#: and the audit row are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "92acd31e4b866a37d45c7de1f54a3a01706db07acd23cbe3f8a19ce87eb471fd", D7_LOGIN_FUNCTIONS,
+        "955337aecfd192e707f47544d86521b826e129000d0fb67a23b09c32b83384be", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "a87784532823e1175e912ff25ca26fa286d83616b4775c53ed258ff1959b464e", frozenset(),
+        "2669d1234908a07a425ff84ade9247ccb56a967dbce6bab6b059b66fcea2f0ce", frozenset(),
     ),
 }
 

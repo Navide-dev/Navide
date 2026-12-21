@@ -44,6 +44,10 @@ const appDefaults: Record<string, unknown> = {
   resumeAfterQuotaReset: async () => {},
   leaveLimitMenuOnly: async () => true,
   limitMenuShown: () => false,
+  // The flagged poll asks a fixed pane's pin release again (12-21); a scope
+  // that does not say otherwise has a following pane.
+  paneAccountFixed: () => false,
+  pinReleasable: () => false,
   // Real implementations App.vue's continue and limit paths reach (12-12).
   accountUsageFor,
   typeContinueWhenReady,
@@ -522,8 +526,11 @@ describe('App quota readiness on the limit menu', () => {
       agentSpecs: [{ agentKey: 'claude', resumeArgs: ['--resume'] }],
       paneCanRebuild: () => true,
       canResumeSession: async () => opts.onDisk ?? true,
+      paneHealthWatchers: new Map(),
+      checkPaneUsageLimit: vi.fn(),
+      paneCleanBytes: () => 0,
     }
-    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'forgetFailoverInterrupted'], scope)
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'forgetFailoverInterrupted', 'checkUsageLimitOnce'], scope)
     return {
       run: (tx = 'tx-1') => fns.quotaPaneReadiness('p1', { needsResume: true, transactionId: tx }),
       forget: (tx: string) => fns.forgetFailoverInterrupted(tx),
@@ -561,6 +568,12 @@ describe('App quota readiness on the limit menu', () => {
   })
 
   it('a permission prompt under a lit limit badge is never taken for the menu', async () => {
+    // The answer is unchanged, its effect is not: 12-20 five-hour stall;
+    // design B decided by the CEO (Navide指揮) under the user's authority
+    // (12-20 12:24) (fix/failover-stall-0259 →
+    // feat/failover-per-pane-0259). 'permission-pending' holds only this pane
+    // on its account while the others switch; it follows once answered
+    // (useQuotaFailover held panes).
     const r = readiness(PERMISSION_SCREEN, { status: 'awaiting', hold: 'mid-turn', limitAt: Date.now() })
     expect(await r.run()).toEqual({ ready: false, reason: 'permission-pending' })
     expect(r.interrupted.has('p1')).toBe(false)
@@ -569,6 +582,62 @@ describe('App quota readiness on the limit menu', () => {
   it('the menu on screen without the limit flag is not enough', async () => {
     const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: null })
     expect(await r.run()).toEqual({ ready: false, reason: 'busy' })
+  })
+})
+
+// 12-20 drill (fix/failover-continue-race-0259): four panes ran out together
+// and the backend asked for readiness 0.4s later, inside one 5s health poll.
+// Only the pane the poll had already read was told to carry on after the
+// resume; the other three sat waiting.
+describe('App quota readiness reads a limit the health poll has not reached yet', () => {
+  function drill() {
+    const now = Date.now()
+    const ids = ['d1', 'd2', 'd3', 'd4']
+    // d4 was read by the poll; d1-d3 printed the limit after its last tick.
+    const panes = ref(ids.map((id) => ({
+      id, realized: true, agentKey: 'claude', workspacePath: `/ws-${id}`,
+      usageLimitAt: id === 'd4' ? now : null as number | null, usageLimitSeenAt: null,
+    })))
+    const watchers = new Map(ids.map((id) => [id, { warmedUp: true, limitBaseline: 0 }]))
+    const scope = {
+      panes,
+      paneRefs: Object.fromEntries(ids.map((id) => [id, {
+        displayStatus: 'running', readScreenTail: () => LIMIT_MENU_SCREEN, cleanBuffer: LIMIT_MENU_SCREEN,
+      }])),
+      AWAITING_SCREEN_LINES: 25,
+      paneParkedOnLimitMenu,
+      failoverInterruptedPanes: new Map<string, string>(),
+      messagingHoldKey: () => 'mid-turn',
+      paneResumeSessionId: () => 'sess-1',
+      agentSpecs: [{ agentKey: 'claude', resumeArgs: ['--resume'] }],
+      paneCanRebuild: () => true,
+      canResumeSession: async () => true,
+      paneHealthWatchers: watchers,
+      paneCleanBytes: () => LIMIT_MENU_SCREEN.length,
+      // The health poll's own detector: lights the flag on the limit sentence.
+      checkPaneUsageLimit: vi.fn((pane: { usageLimitAt: number | null }, buf: string, bytes: number, w: { limitBaseline: number }) => {
+        if (buf.slice(w.limitBaseline).includes('hit your weekly limit')) pane.usageLimitAt = Date.now()
+        w.limitBaseline = bytes
+      }),
+    }
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'checkUsageLimitOnce'], scope)
+    return { scope, fns, ids }
+  }
+
+  it('all four panes are ready and noted as interrupted, so all four are told to carry on', async () => {
+    const { scope, fns, ids } = drill()
+    for (const id of ids) {
+      expect(await fns.quotaPaneReadiness(id, { needsResume: true, transactionId: 'tx-1' })).toEqual({ ready: true, sessionId: 'sess-1', resumable: true })
+    }
+    expect([...scope.failoverInterruptedPanes]).toEqual(ids.map((id) => [id, 'tx-1']))
+    // d4 was already flagged: the on-demand read leaves it to the poll's own state.
+    expect(scope.checkPaneUsageLimit).toHaveBeenCalledTimes(3)
+  })
+
+  it('a hot switch (no resume) does not read the pane early', async () => {
+    const { scope, fns } = drill()
+    await fns.quotaPaneReadiness('d1', { needsResume: false, transactionId: 'tx-1' })
+    expect(scope.checkPaneUsageLimit).not.toHaveBeenCalled()
   })
 })
 
@@ -630,6 +699,69 @@ describe('App quota spawn hooks', () => {
     await fns.quotaRestartPane({ paneId: 'old-pane' }, ev)
     if (armed) expect(scope.armFailoverContinue).toHaveBeenCalledWith('new-pane', ev, 'old-pane')
     else expect(scope.armFailoverContinue).not.toHaveBeenCalled()
+    expect(scope.failoverInterruptedPanes.size).toBe(0)
+  })
+
+  it('a pane held on a prompt and moved by a follow-up is told to carry on when the quota stopped it', async () => {
+    // 12-20 five-hour stall; design B decided by the CEO (Navide指揮) under
+    // the user's authority (12-20 12:24): the
+    // readiness that found it free was asked under the switch that left it
+    // behind; the follow-up commit names that switch.
+    const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
+    const scope = restartScope([['old-pane', 'tx-1']])
+    const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
+      ...scope,
+      rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane' }, { id: 'new-pane' }]),
+      paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 's',
+      loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+    })
+    const ev = { transactionId: 'tx-f', followsTransactionId: 'tx-1', fromSlotId: 'a12', toSlotId: 'a10', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' }
+    await fns.quotaRestartPane({ paneId: 'old-pane' }, ev)
+    expect(scope.armFailoverContinue).toHaveBeenCalledWith('new-pane', ev, 'old-pane')
+  })
+
+  it('12-20 reproduction: of 33 panes the 32 switch and carry on; the one on a prompt later switches alone and carries on', async () => {
+    // 12-20 five-hour stall; design B decided by the CEO (Navide指揮) under
+    // the user's authority (12-20 12:24).
+    const ids = Array.from({ length: 33 }, (_, i) => `p${i}`)
+    const now = Date.now()
+    const panes = ref<Record<string, any>[]>(ids.map((id) => ({ id, realized: true, agentKey: 'claude', workspacePath: '/ws', usageLimitAt: now, usageLimitSeenAt: null })))
+    const screen: Record<string, string> = Object.fromEntries(ids.map((id) => [id, id === 'p11' ? PERMISSION_SCREEN : LIMIT_MENU_SCREEN]))
+    const status: Record<string, string> = Object.fromEntries(ids.map((id) => [id, id === 'p11' ? 'awaiting' : 'running']))
+    const paneRefs: Record<string, any> = {}
+    for (const id of ids) paneRefs[id] = { get displayStatus() { return status[id] }, readScreenTail: () => screen[id] }
+    const scope = {
+      ...restartScope(),
+      panes, paneRefs, AWAITING_SCREEN_LINES: 25, paneParkedOnLimitMenu,
+      messagingHoldKey: () => 'mid-turn', paneResumeSessionId: () => 's',
+      agentSpecs: [{ agentKey: 'claude', resumeArgs: ['--resume'] }], paneCanRebuild: () => true, canResumeSession: async () => true,
+      rebuildPaneViaResume: vi.fn(async (id: string, opts: any) => {
+        const next = `${id}-new`
+        panes.value.push({ id: next })
+        paneRefs[next] = { sessionId: `${next}-term` }
+        opts.onReplaced(next)
+      }),
+      loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+      // The on-demand limit read before readiness (fix/failover-continue-race-0259):
+      // no warmed-up watcher here, so it reads nothing.
+      checkPaneUsageLimit: vi.fn(), paneCleanBytes: () => 0,
+    }
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'checkUsageLimitOnce', 'quotaRestartPane', 'loopResumesAfterFailover'], scope)
+    const asked = await Promise.all(ids.map((id) => fns.quotaPaneReadiness(id, { needsResume: true, transactionId: 'tx-1' })))
+    expect(asked[11]).toEqual({ ready: false, reason: 'permission-pending' })
+    expect(asked.filter((r) => r.ready)).toHaveLength(32)
+    const switched = { transactionId: 'tx-1', fromSlotId: 'a12', toSlotId: 'a10', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' }
+    for (const id of ids.filter((x) => x !== 'p11')) await fns.quotaRestartPane({ paneId: id }, switched)
+    expect(scope.armFailoverContinue).toHaveBeenCalledTimes(32)
+    expect(scope.armFailoverContinue).not.toHaveBeenCalledWith('p11-new', expect.anything(), 'p11')
+    // Answered: its turn runs into the spent account's limit menu, and it is ready.
+    screen.p11 = LIMIT_MENU_SCREEN
+    status.p11 = 'running'
+    expect(await fns.quotaPaneReadiness('p11', { needsResume: true, transactionId: 'tx-1' })).toMatchObject({ ready: true })
+    const follow = { ...switched, transactionId: 'tx-f', followsTransactionId: 'tx-1' }
+    expect(await fns.quotaRestartPane({ paneId: 'p11' }, follow)).toMatchObject({ outcome: 'resumed', paneId: 'p11-new' })
+    expect(scope.armFailoverContinue).toHaveBeenCalledTimes(33)
+    expect(scope.armFailoverContinue).toHaveBeenLastCalledWith('p11-new', follow, 'p11')
     expect(scope.failoverInterruptedPanes.size).toBe(0)
   })
 

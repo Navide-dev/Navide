@@ -209,6 +209,96 @@ def test_each_disk_has_its_own_state() -> None:
     assert dm.due_alerts([_disk(1 * GB, "dev:1"), _disk(2 * GB, "dev:2")], t, 5) == []
 
 
+def test_a_told_disk_that_recovers_is_named_by_the_path_its_notice_used() -> None:
+    t = 10 * GB
+    assert dm.due_alerts([_disk(5 * GB)], t, 0) != []
+    recovered: list = []
+    other_path = dm.Disk(key="dev:1", path="/elsewhere", total=500 * GB, free=10 * GB + GB // 2)
+    assert dm.due_alerts([other_path], t, 10, recovered) == []
+    assert recovered == []  # above the line, not by the margin
+    assert dm.due_alerts([dm.Disk(key="dev:1", path="/elsewhere", total=500 * GB, free=12 * GB)], t, 20, recovered) == []
+    ((disk,),) = [recovered]
+    assert disk.path == "/w" and disk.free == 12 * GB
+    recovered.clear()
+    assert dm.due_alerts([_disk(50 * GB)], t, 30, recovered) == [] and recovered == []  # told once
+
+
+def test_a_disk_never_told_does_not_recover() -> None:
+    recovered: list = []
+    dm.due_alerts([_disk(50 * GB)], 10 * GB, 0, recovered)
+    assert recovered == []
+
+
+def test_a_told_disk_no_longer_watched_is_gone_not_recovered() -> None:
+    t = 10 * GB
+    dm.due_alerts([_disk(5 * GB, "dev:1"), _disk(5 * GB, "dev:2")], t, 0)
+    recovered: list = []
+    gone: list = []
+    dm.due_alerts([_disk(5 * GB, "dev:2")], t, 10, recovered, gone)
+    assert recovered == [] and gone == ["/w"]
+
+
+def _events(monkeypatch) -> tuple[list, list]:
+    from agent_team_backend import app
+    from agent_team_backend import channels
+
+    events: list = []
+    chats: list = []
+
+    async def broadcast(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    class Manager:
+        async def notify_disk_low(self, info: dict[str, Any], folders: list) -> None:
+            chats.append(("low", info))
+
+        async def notify_disk_recovered(self, info: dict[str, Any]) -> None:
+            chats.append(("recovered", info))
+
+    monkeypatch.setattr(app, "broadcast_main_windows", broadcast)
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    return events, chats
+
+
+def test_the_check_tells_the_windows_and_the_chats_when_a_told_disk_recovers(monkeypatch, tmp_path: Path) -> None:
+    events, chats = _events(monkeypatch)
+    free = [3 * GB]
+    monkeypatch.setattr(dm, "read_disks", lambda ws, temp: [dm.Disk("dev:1", temp, 500 * GB, free[0], True)])
+    monkeypatch.setattr(dm, "scan_temp", lambda root, now: dm.Scan(now, root, {}, set(), True))
+    asyncio.run(dm.tick(settings={}, now=0, workspaces=[], temp_dir=str(tmp_path)))
+    free[0] = 128 * GB
+    asyncio.run(dm.tick(settings={}, now=1, workspaces=[], temp_dir=str(tmp_path)))
+    assert [e["type"] for e in events] == [dm.DISK_LOW_EVENT, dm.DISK_RECOVERED_EVENT]
+    assert events[1]["payload"] == {"path": str(tmp_path), "free_bytes": 128 * GB, "total_bytes": 500 * GB}
+    assert chats == [("low", chats[0][1]), ("recovered", events[1]["payload"])]
+    asyncio.run(dm.tick(settings={}, now=2, workspaces=[], temp_dir=str(tmp_path)))
+    assert len(events) == 2  # told once
+
+
+def test_turning_the_alert_off_takes_the_notices_back_without_a_recovery(monkeypatch, tmp_path: Path) -> None:
+    events, chats = _events(monkeypatch)
+    monkeypatch.setattr(dm, "read_disks", lambda ws, temp: [dm.Disk("dev:1", temp, 500 * GB, 3 * GB, True)])
+    monkeypatch.setattr(dm, "scan_temp", lambda root, now: dm.Scan(now, root, {}, set(), True))
+    asyncio.run(dm.tick(settings={}, now=0, workspaces=[], temp_dir=str(tmp_path)))
+    asyncio.run(dm.tick(settings={dm.DISK_FREE_KEY: "unlimited"}, now=1, workspaces=[], temp_dir=str(tmp_path)))
+    assert [e["type"] for e in events] == [dm.DISK_LOW_EVENT, dm.DISK_LOW_WITHDRAWN_EVENT]
+    assert events[1]["payload"] == {"path": str(tmp_path)}
+    assert [kind for kind, _ in chats] == ["low"]
+
+
+def test_a_disk_no_longer_watched_has_its_notice_taken_back(monkeypatch, tmp_path: Path) -> None:
+    events, chats = _events(monkeypatch)
+    disks = [[dm.Disk("dev:1", "/w", 500 * GB, 3 * GB)]]
+    monkeypatch.setattr(dm, "read_disks", lambda ws, temp: disks[0])
+    monkeypatch.setattr(dm, "scan_temp", lambda root, now: dm.Scan(now, root, {}, set(), True))
+    asyncio.run(dm.tick(settings={}, now=0, workspaces=[], temp_dir=str(tmp_path)))
+    disks[0] = []
+    asyncio.run(dm.tick(settings={}, now=1, workspaces=[], temp_dir=str(tmp_path)))
+    assert [e["type"] for e in events] == [dm.DISK_LOW_EVENT, dm.DISK_LOW_WITHDRAWN_EVENT]
+    assert events[1]["payload"] == {"path": "/w"}
+    assert [kind for kind, _ in chats] == ["low"]
+
+
 def _run_tick(monkeypatch, tmp_path: Path, free: int, settings: dict[str, Any], now: float) -> list:
     told: list = []
 
@@ -290,6 +380,25 @@ def test_the_notice_names_the_disk_and_the_growing_folders() -> None:
     assert "\n•" not in sent[-1]
 
 
+def test_the_recovered_notice_names_the_disk_and_its_free_space() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    sent: list = []
+
+    async def send(loc: Any, text: str, **kw: Any) -> list[str]:
+        sent.append(text)
+        return []
+
+    async def ui_settings() -> dict[str, Any]:
+        return {prompt_skills.LANGUAGE_KEY: "zh-TW"}
+
+    owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _main_bot_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
+    asyncio.run(manager_mod.ChannelManager.notify_disk_recovered(
+        fake, {"path": "/Users/me/work", "free_bytes": 128 * GB, "total_bytes": 500 * GB}))
+    assert sent == ["✅ 磁碟空間已恢復：/Users/me/work 所在的磁碟現在有 128.0 GB 可用。"]
+
+
 @pytest.mark.parametrize("lang", ["zh-TW", "en-US", "ja-JP", "zh-CN", "ko-KR", "es-ES",
                                   "fr-FR", "de-DE", "pt-BR", "ru-RU", "vi-VN"])
 def test_the_disk_strings_exist_in_every_language(lang: str) -> None:
@@ -298,6 +407,8 @@ def test_the_disk_strings_exist_in_every_language(lang: str) -> None:
     text = quick_menu.text(lang, "disk_low", path="P", free="F", total="T", threshold="H")
     assert all(x in text for x in "PFTH")
     assert "L" in quick_menu.text(lang, "disk_low_growth", folders="L")
+    back = quick_menu.text(lang, "disk_recovered", path="P", free="F")
+    assert "P" in back and "F" in back
     if lang == "fr-FR":
         assert " :" not in text and "\u00a0:" in text
 

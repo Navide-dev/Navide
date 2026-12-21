@@ -72,6 +72,8 @@ interface ApiOptions {
   scopes?: Record<string, string[]>
   /** Agents whose capability says loginIsolation === 'global'. */
   globalLogin?: string[]
+  /** Agents whose built-in Default the backend signs in in its own slot. */
+  defaultIsolated?: string[]
   /** Claude accounts signed in inside their own config dir. */
   accountDirs?: CliProfileAccountDirs
   /** agentKey -> the user's account order ("__default__" = Default). */
@@ -109,6 +111,7 @@ function makeApi(opts: ApiOptions = {}) {
     scopesFor: (agentKey: string) => opts.scopes?.[agentKey] ?? [],
     capabilityFor: () => undefined,
     loginIsGlobal: (agentKey: string) => opts.globalLogin?.includes(agentKey) ?? false,
+    defaultSignInIsolated: (agentKey: string) => opts.defaultIsolated?.includes(agentKey) ?? false,
     rename: vi.fn(async () => null),
     remove: vi.fn(async () => true),
     setDefault: vi.fn(async () => ({ ok: true as const })),
@@ -716,7 +719,47 @@ describe('CliAccountsPane', () => {
     expect(w.emitted('login')).toEqual([['claude']])
   })
 
-  it('signIn on a non-active Default row still switches first, then logs in live', async () => {
+  it('signIn on a non-active Default row signs in in its own slot: no confirm, no switch', async () => {
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 2')],
+      defaults: { claude: 'p1' },
+      identities: { claude: { p1: { email: 'me@example.com', signedIn: true } } },
+      defaultIsolated: ['claude'],
+    })
+    const w = mountPane(api)
+
+    const defaultRow = section(w, 0).findAll('.cli-card')[0]
+    await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
+    await flushPromises()
+
+    // The active account (and its live login) is left alone.
+    expect(notify.confirm).not.toHaveBeenCalled()
+    expect(api.setDefault).not.toHaveBeenCalled()
+    expect(w.emitted('login')).toEqual([['claude', '__default__']])
+  })
+
+  it('Sign In on a signed-in (expired) non-active Default re-signs it in its own slot', async () => {
+    const api = makeApi({
+      profiles: [profile('p1', 'claude', 'Account 2')],
+      defaults: { claude: 'p1' },
+      identities: { claude: { __default__: { email: 'a@b.c', signedIn: true } } },
+      defaultIsolated: ['claude'],
+    })
+    usage.accountUsageFor.mockImplementation((_key, profileId) =>
+      profileId === null ? usageSnapshot({ status: 'expired' }) : undefined,
+    )
+    const w = mountPane(api)
+
+    const defaultRow = section(w, 0).findAll('.cli-card')[0]
+    await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
+    await flushPromises()
+
+    expect(notify.confirm).not.toHaveBeenCalled()
+    expect(api.setDefault).not.toHaveBeenCalled()
+    expect(w.emitted('login')).toEqual([['claude', '__default__']])
+  })
+
+  it('a Default the backend cannot isolate still switches first, after asking', async () => {
     const api = makeApi({
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
@@ -727,7 +770,6 @@ describe('CliAccountsPane', () => {
     await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
     await flushPromises()
 
-    // The Default is empty, so the switch clears the live login: asked first.
     expect(notify.confirm).toHaveBeenCalledTimes(1)
     const [body, opts] = notify.confirm.mock.calls[0] as [string, { title?: string; confirmText?: string }]
     expect(opts.title).toBe('Switch to the Original Login?')
@@ -737,7 +779,7 @@ describe('CliAccountsPane', () => {
     expect(w.emitted('login')).toEqual([['claude']])
   })
 
-  it('a declined confirm on the empty Default neither switches nor signs in', async () => {
+  it('a declined confirm on a Default the backend cannot isolate neither switches nor signs in', async () => {
     const api = makeApi({
       profiles: [profile('p1', 'claude', 'Account 2')],
       defaults: { claude: 'p1' },
@@ -753,25 +795,6 @@ describe('CliAccountsPane', () => {
     expect((notify.confirm.mock.calls[0] as [string])[0]).toContain('(me@example.com)')
     expect(api.setDefault).not.toHaveBeenCalled()
     expect(w.emitted('login')).toBeUndefined()
-  })
-
-  it('Sign In on a signed-in (expired) Default switches without the empty-slot confirm', async () => {
-    const api = makeApi({
-      profiles: [profile('p1', 'claude', 'Account 2')],
-      defaults: { claude: 'p1' },
-      identities: { claude: { __default__: { email: 'a@b.c', signedIn: true } } },
-    })
-    usage.accountUsageFor.mockImplementation((_key, profileId) =>
-      profileId === null ? usageSnapshot({ status: 'expired' }) : undefined,
-    )
-    const w = mountPane(api)
-
-    const defaultRow = section(w, 0).findAll('.cli-card')[0]
-    await defaultRow.findAll('button').find((b) => b.text() === 'Sign In')!.trigger('click')
-    await flushPromises()
-
-    expect(notify.confirm).not.toHaveBeenCalled()
-    expect(api.setDefault).toHaveBeenCalledWith('claude', null)
   })
 
   // ── the built-in Default card ──────────────────────────────────────────────

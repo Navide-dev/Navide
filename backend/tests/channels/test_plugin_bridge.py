@@ -13,7 +13,7 @@ from agent_team_backend.channels.base import ChannelSendError, InboundMessage, L
 from agent_team_backend.channels.text import chunk_for
 from agent_team_backend.prompt_skills import language
 
-from .test_manager import Env, _relay_posted, _until, fast_timers  # noqa: F401
+from .test_manager import _MIDS, Env, _relay_posted, _until, fast_timers  # noqa: F401
 
 PLATFORM = "ext.acme.chat.probe"
 ANNOUNCED = {
@@ -160,7 +160,7 @@ async def penv(tmp_path):
 async def _plugin_in(env: Env, text: str) -> None:
     await env.m.handle_inbound(InboundMessage(
         platform=PLATFORM, account="default", chat_id="c1", thread_id="", sender_id="7",
-        sender_name="alice", text=text, message_id=f"m{time.monotonic_ns()}", is_direct=True, ts=time.time()))
+        sender_name="alice", text=text, message_id=f"m{next(_MIDS)}", is_direct=True, ts=time.time()))
     await env.m.wait_idle()
 
 

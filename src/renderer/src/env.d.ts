@@ -399,6 +399,11 @@ declare global {
         /** A reopen skipped these folders because they no longer exist. */
         onReopenMissing?: (cb: (missing: string[]) => void) => () => void
       }
+      /** Settings → Privacy & network: the background Marketplace trust refresh. */
+      trustRefresh?: {
+        get: () => Promise<boolean>
+        set: (enabled: boolean) => Promise<boolean>
+      }
       /** Settings → Updates → Install another version. */
       versions?: VersionsBridge
       updater?: {
@@ -712,6 +717,8 @@ declare global {
 
   interface InstalledPluginSummary {
     id: string
+    /** The manifest's `name`, when the plugin is loaded. */
+    displayName?: string
     requires: string[]
     sensitive: string[]
     packageVersion?: string

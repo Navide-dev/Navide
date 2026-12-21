@@ -50,6 +50,27 @@ describe('public plugin packages', () => {
     }
   })
 
+  it('name the current tarballs in every file the stage script checks', () => {
+    // Nothing rewrites these addresses on a version bump, so the stage script
+    // refuses a release while any of them names another version.
+    const stage = readFileSync('scripts/stage-plugin-packages-release.sh', 'utf8')
+    for (const path of [
+      'docs/en-US/build-for-navide.md',
+      'docs/en-US/marketplace-publishing.md',
+      'docs/en-US/plugin-development-v2.md',
+      'backend/agent_team_backend/bundled_skills/plugin-authoring/SKILL.md',
+      'examples/hello-plugin/package.json',
+      'examples/third-party-files/package.json',
+      'packages/plugin-contracts/README.md',
+      'packages/plugin-ui/README.md',
+    ]) {
+      expect(stage, path).toContain(`  ${path}\n`)
+      const versions = [...readFileSync(path, 'utf8').matchAll(/navide-plugin-(?:contracts|sdk|ui)-(\d+\.\d+\.\d+)\.tgz/g)]
+      expect(versions.length, path).toBeGreaterThan(0)
+      for (const match of versions) expect(match[1], path).toBe(PLUGIN_PACKAGES_VERSION)
+    }
+  })
+
   it('list one SHA-256 per npm tarball in the guide, which the stage script compares with the staged bytes', () => {
     // Only packing proves a sum right, so scripts/stage-plugin-packages-release.sh
     // refuses a guide whose sums differ from the tarballs it staged. This test

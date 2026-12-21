@@ -132,8 +132,11 @@ directory.
 
 A plugin-owned Vite and TypeScript configuration must resolve Navide public
 packages (`@navide/plugin-contracts`, `@navide/plugin-sdk`, and
-`@navide/plugin-ui`) through normal package resolution. Do not alias them to
-repository `packages/*/src` paths, and never alias another plugin's source.
+`@navide/plugin-ui`) through normal package resolution, installed from their
+`plugin-packages` release tarballs (they are not on npm; see
+[Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin)).
+Do not alias them to repository `packages/*/src` paths, and never alias
+another plugin's source.
 A copied plugin directory must build from its own configuration after its public
 framework and third-party dependencies are installed; it must not need the Host
 source tree or sibling plugin package metadata.

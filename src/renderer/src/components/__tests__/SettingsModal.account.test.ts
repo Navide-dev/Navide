@@ -23,11 +23,13 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { i18n } from '@navide/plugin-ui/foundation'
+import { ACCOUNT_WINDOW_SOURCE } from './accountWindowSource'
 
 const LOCALES = ['en-US', 'zh-TW'] as const
 const here = dirname(fileURLToPath(import.meta.url))
 const SETTINGS = readFileSync(resolve(here, '../SettingsModal.vue'), 'utf8')
-const MODAL = readFileSync(resolve(here, '../AccountModal.vue'), 'utf8')
+// The whole account window: AccountModal.vue and its pages.
+const MODAL = ACCOUNT_WINDOW_SOURCE
 const APP = readFileSync(resolve(here, '../../App.vue'), 'utf8')
 const MAIN = readFileSync(resolve(here, '../../main.ts'), 'utf8')
 

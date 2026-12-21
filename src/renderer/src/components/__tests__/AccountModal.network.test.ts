@@ -17,10 +17,12 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { i18n } from '@navide/plugin-ui/foundation'
+import { ACCOUNT_WINDOW_SOURCE, accountFile } from './accountWindowSource'
 
 const LOCALES = ['en-US', 'zh-TW'] as const
 const here = dirname(fileURLToPath(import.meta.url))
-const MODAL = readFileSync(resolve(here, '../AccountModal.vue'), 'utf8')
+// The whole account window: AccountModal.vue and its pages.
+const MODAL = ACCOUNT_WINDOW_SOURCE
 const APP = readFileSync(resolve(here, '../../App.vue'), 'utf8')
 /** The one owner of the cross-device snapshot. Assertions about *where* the
  *  read happens have to be able to look at both files, or "this window does not
@@ -103,7 +105,7 @@ describe('account modal — your network', () => {
   it('names the window an embedded AI panel lives in, and only for a panel', () => {
     // The roster carries `surface` only for a panel (absent for a window pane,
     // and from an older peer), so every other row renders exactly as before.
-    expect(MODAL).toContain("import { dockWindowLabelKey } from '../lib/dockWindow'")
+    expect(MODAL).toContain("import { dockWindowLabelKey } from '../../../lib/dockWindow'")
     expect(MODAL).toMatch(/surface\?: string/)
     for (const pane of ['hit.pane', 'row.pane']) {
       const label = `dockWindowLabelKey(${pane}.surface)`
@@ -135,11 +137,13 @@ describe('account modal — your network', () => {
     expect(MODAL).toMatch(/localStorage\.getItem\(FOLD_STORE\)[\s\S]{0,200}catch/)
   })
 
-  it('gives the roster a ceiling', () => {
-    // There was none: seventy-four rows grew the card until the dialog was as
-    // tall as the screen, and the only scroll was the whole modal body.
-    expect(MODAL).toMatch(/\.pane-roster[^{]*\{[^}]*max-height/)
-    expect(MODAL).toMatch(/\.pane-roster[^{]*\{[^}]*overflow-y: auto/)
+  it('scrolls the roster with the page, not in a box of its own', () => {
+    // The ceiling was for the single-column window, where seventy-four rows
+    // grew the dialog as tall as the screen. The two-column window has a fixed
+    // height and its page column scrolls, so a second scrollbar inside it is
+    // one too many.
+    expect(MODAL).not.toMatch(/\.pane-roster[^{]*\{[^}]*max-height/)
+    expect(MODAL).toMatch(/\.acct-modal \.acct-scroll \{[^}]*overflow-y: auto/)
   })
 
   it('has every state word the wire can carry', () => {
@@ -204,7 +208,7 @@ describe('account modal — your network', () => {
     expect(uses, 'paneDisplayStatus should be declared once and called by every reader').toBe(5)
     // The reported status is paneDisplayStatus(pane), either inline or bound to
     // `status` on the line right before the call and passed through unchanged.
-    expect(APP).toMatch(/reportPaneBusy\(pane\.id, [^,]+, paneDisplayStatus\(pane\)\)|const status = paneDisplayStatus\(pane\)\n\s*reportPaneBusy\(pane\.id, .+, status\)\n/)
+    expect(APP).toMatch(/reportPaneBusy\(pane\.id, [^,]+, paneDisplayStatus\(pane\)(, awaitingKind)?\)|const status = paneDisplayStatus\(pane\)\n\s*reportPaneBusy\(pane\.id, .+, status(, awaitingKind)?\)\n/)
     expect(APP).toMatch(/status: paneDisplayStatus\(p\) \|\| 'waiting'/)
     // ui.pane.close reports what closing a pane interrupted, and "was it busy"
     // has to be the same question the sidebar answers — a second expression
@@ -219,7 +223,7 @@ describe('account modal — your network', () => {
 
     // Both facts in one message: the registry must never hold this tick's flag
     // beside the last tick's word.
-    expect(APP).toMatch(/'agent_msg\.set_busy', \{ pane_id: paneId, busy, status \}/)
+    expect(APP).toMatch(/'agent_msg\.set_busy', \{ pane_id: paneId, busy, status, awaiting_kind: awaitingKind \}/)
   })
 
   it('translates the two wire words that are not badge words', () => {
@@ -561,7 +565,9 @@ describe('account modal — your network', () => {
     // The list said nothing about trust, so an unvouched device looked exactly
     // like a vouched one — same row, same unpair button — while the card above
     // asked for confirmation. Two surfaces, one device, opposite stories.
-    const start = MODAL.indexOf('settings.p2p.network.title')
+    // The list is on the computers page; the overview keeps only the heading
+    // and the connection card under the same title.
+    const start = MODAL.indexOf('v-for="device in devices"')
     const section = MODAL.slice(start, MODAL.indexOf('</section>', start))
     expect(section).toContain("'settings.p2p.trust.state-' + device.trustState")
     // Unpair forgets a pin, so it is only offered where there is one.
@@ -625,13 +631,13 @@ describe('account modal — your network', () => {
     }
   })
 
-  // The card's own markup. Not sliced to `</section>` any more: the card now
-  // lives inside the network section, so that tag is the end of the whole
-  // section with the connection card and the entire device list in between.
+  // The card's own markup. It is the last thing in the overview's network
+  // section (the device list it used to sit above is on the computers page),
+  // so that section's end is the card's end.
   function lockedMarkup(): string {
     const start = MODAL.indexOf('class="card locked-card"')
     expect(start).toBeGreaterThan(-1)
-    const end = MODAL.indexOf('<div class="card net-card"', start)
+    const end = MODAL.indexOf('</section>', start)
     expect(end).toBeGreaterThan(start)
     return MODAL.slice(start, end)
   }
@@ -838,10 +844,12 @@ describe('account modal — your network', () => {
     expect(SHARED).toMatch(/clear\(\): void \{[\s\S]{0,80}snapshot\.value = null/)
   })
 
-  it('sits between the account card and sign out, in the same visual language', () => {
-    const section = MODAL.indexOf('<section v-if="signedIn" class="net">')
-    expect(section).toBeGreaterThan(MODAL.indexOf('<div class="card">'))
-    expect(section).toBeLessThan(MODAL.indexOf('@click="signOut"'))
+  it('sits on its own page, apart from the account card and sign out, in the same visual language', () => {
+    // One page each now: the network on the overview, the account card on the
+    // account page, sign-out in the sidebar every page shares.
+    expect(accountFile('cloud/account/AccountOverview.vue')).toContain('<section v-if="signedIn" class="net">')
+    expect(accountFile('cloud/account/AccountSecurity.vue')).toContain('<div class="card">')
+    expect(accountFile('cloud/account/AccountSidebar.vue')).toContain('@click="signOut"')
     expect(MODAL).toContain('<div class="card net-card">')
     expect(MODAL).toMatch(/class="hint net-note"/)
   })
@@ -1234,7 +1242,9 @@ describe('a device that is not there', () => {
     // the moment either went away. They are now on two lines rather than side
     // by side — the trust pill beside the name, presence under it — so what
     // this holds is that both are still drawn for an offline device.
-    expect(LIST).toMatch(/v-if="!device\.isLocal && device\.trustState"/)
+    // The one exception: a long-gone machine that was never paired shows the
+    // stale mark instead of "not paired" (Q8); a paired one keeps both.
+    expect(LIST).toMatch(/v-if="!device\.isLocal && device\.trustState && !\(isStale\(device\) && device\.trustState === 'pending'\)"/)
     expect(LIST).toContain('deviceMeta(device)')
     // Rendered proof that both survive an offline row, since a slice of source
     // cannot tell a drawn element from a dead branch: see
@@ -1296,14 +1306,15 @@ describe('the UX pass over the connection surface', () => {
     expect(MODAL).toMatch(/\.dev-undo:hover \{[^}]*--danger-fg/)
   })
 
-  it('shows the connection as the first thing in the account card', () => {
+  it('shows the connection before anything else, on every page', () => {
     // "Can this machine reach the others" is what people open this for; which
-    // account it is, is the second question.
-    const card = MODAL.slice(MODAL.indexOf('<template v-if="signedIn">'))
-    const first = card.indexOf('settings.p2p.status-label')
-    const email = card.indexOf('settings.p2p.account.email')
-    expect(first).toBeGreaterThan(-1)
-    expect(first).toBeLessThan(email)
+    // account it is, is the second question. In the two-column window the
+    // answer is in the sidebar, beside every page, and leads the overview's
+    // network card — so the account page no longer repeats it as a row.
+    const sidebar = accountFile('cloud/account/AccountSidebar.vue')
+    expect(sidebar.indexOf('data-link-state')).toBeLessThan(sidebar.indexOf('data-nav'))
+    expect(accountFile('cloud/account/AccountOverview.vue')).toContain("t('settings.p2p.state-' + state)")
+    expect(accountFile('cloud/account/AccountSecurity.vue')).not.toContain('settings.p2p.status-label')
   })
 
   it('says when it will try again, not just that it failed', () => {
@@ -1425,11 +1436,15 @@ describe('the second UX pass', () => {
   it('puts the account card below the things that are waiting', () => {
     // It answers "which account is this", which nobody opens this window to
     // find out while a machine is asking to pair.
-    const pairing = MODAL.indexOf('v-if="signedIn && pairings.length"')
-    const card = MODAL.indexOf('<div class="card">')
-    const net = MODAL.indexOf('settings.p2p.network.title')
-    expect(pairing).toBeLessThan(card)
-    expect(card).toBeLessThan(net)
+    // The waiting things lead the overview; the account card is on a page of
+    // its own and no longer sits between them and the network.
+    const overview = accountFile('cloud/account/AccountOverview.vue')
+    const pairing = overview.indexOf('v-if="signedIn && (pairings.length || pairingFailures.length)"')
+    const net = overview.indexOf('settings.p2p.network.title')
+    expect(pairing).toBeGreaterThan(-1)
+    expect(pairing).toBeLessThan(net)
+    expect(overview).not.toContain('<div class="card">')
+    expect(accountFile('cloud/account/AccountSecurity.vue')).toContain('<div class="card">')
   })
 })
 
@@ -1495,7 +1510,8 @@ describe('the UX re-audit fixes', () => {
     // The later definition won silently, so reading the first told you the
     // opposite of what rendered.
     for (const rule of ['.btn.small', '.dot.warn', '.acct-foot']) {
-      const hits = MODAL.split('\n').filter((l) => l.trimStart().startsWith(`${rule} {`))
+      // Every rule is anchored on the window (`.acct-modal .btn.small {`).
+      const hits = MODAL.split('\n').filter((l) => l.trimStart().replace(/^\.acct-modal /, '').startsWith(`${rule} {`))
       expect(hits.length, rule).toBe(1)
     }
   })

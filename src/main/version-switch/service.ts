@@ -54,6 +54,8 @@ export interface VersionSwitchDeps {
   manualDownloadDir: string
   catalogCachePath: string
   listWorkspaces: () => Promise<string[]>
+  /** True when the file's content is only in the cloud; checked without reading it. */
+  isCloudOnly?: (path: string) => boolean
   fetchText: FetchText
   fetchStream: FetchStream
   freeBytes?: (path: string) => number
@@ -143,7 +145,10 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
 
   const install = async (request: VersionInstallRequest): Promise<VersionInstallResult> => {
     const version = request.version
-    const progress = (p: Omit<VersionInstallProgress, 'version'>): void => deps.emitProgress({ version, ...p })
+    // Projects left out of the backup because their data is only in the cloud.
+    let cloudOnly: string[] = []
+    const progress = (p: Omit<VersionInstallProgress, 'version'>): void =>
+      deps.emitProgress({ version, ...(cloudOnly.length > 0 ? { skippedProjects: cloudOnly } : {}), ...p })
     const failed = (failure: VersionInstallFailure, message?: string, extra: Partial<VersionInstallResult> = {}): VersionInstallResult => {
       progress({ phase: 'failed', failure, message, blockedWorkspace: extra.blockedWorkspace })
       return { ok: false, failure, message, ...extra }
@@ -174,11 +179,14 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       {
         progress({ phase: 'backing-up' })
         const workspaces = await deps.listWorkspaces()
+        // Reading a cloud-only database would download it, and it may not be reachable.
+        cloudOnly = workspaces.filter((w) => deps.isCloudOnly?.(join(w, '.agent-team', 'navide.db')) === true)
+        const skipped = workspaces.filter((w) => cloudOnly.includes(w) || request.skipProjects?.includes(w))
         const backup = await createVersionSwitchBackup({
           sources: {
             dataDir: deps.dataDir,
             userDataDir: deps.userDataDir,
-            workspaceDirs: workspaces,
+            workspaceDirs: workspaces.filter((w) => !skipped.includes(w)),
             loginRoots: [deps.cliProfilesDir, ...deps.extraLoginFiles],
           },
           backupRoot,
@@ -186,6 +194,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           toVersion: version,
           now: deps.now(),
           extraBytes: asset.size,
+          skippedProjects: skipped,
           freeBytes: deps.freeBytes,
         })
         if (!backup.ok) {
@@ -234,7 +243,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
         }
         deps.revealFile(shown)
         progress({ phase: 'revealed' })
-        return { ok: true, revealedPath: shown }
+        return { ok: true, revealedPath: shown, ...(cloudOnly.length > 0 ? { skippedProjects: cloudOnly } : {}) }
       }
 
       // Versions before 0.2.55 have no switch bookkeeping to race, so their
@@ -303,7 +312,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       holdAutoDownload({ settingsFile: deps.updaterSettingsFile, recordPath, targetVersion: version, now })
       progress({ phase: 'restarting' })
       deps.quitApp()
-      return { ok: true }
+      return cloudOnly.length > 0 ? { ok: true, skippedProjects: cloudOnly } : { ok: true }
     } finally {
       busy = false
       controller = null

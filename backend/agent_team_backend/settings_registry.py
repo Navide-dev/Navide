@@ -55,6 +55,7 @@ _BEHAVIOR = "Settings → General → General behavior"
 _NOTIFICATIONS = "Settings → Notifications"
 _VOICE = "Settings → Voice Input"
 _PANE_TEXT = "Settings → Appearance → Pane text"
+_PRIVACY = "Settings → System → Privacy & network"
 
 
 @dataclass(frozen=True)
@@ -269,6 +270,40 @@ def _retention() -> Store:
     return Store(read=read, write=write)
 
 
+def _telemetry(name: str) -> Store:
+    """One of the two consent switches in telemetry.settings."""
+
+    async def read() -> Any:
+        from . import telemetry
+        from .db_executor import run_in_db_thread
+
+        return (await run_in_db_thread(telemetry.get().settings))[name]
+
+    async def write(value: Any) -> None:
+        from . import telemetry
+
+        await telemetry.get().set(**{name: value})
+
+    return Store(read=read, write=write)
+
+
+def _trust_refresh() -> Store:
+    """Main's "Marketplace trust refresh" switch, over the Host socket; a read
+    without a Host raises, so the value shows as unavailable."""
+
+    async def read() -> Any:
+        from . import marketplace_trust_refresh
+
+        return await marketplace_trust_refresh.request("get")
+
+    async def write(value: Any) -> None:
+        from . import marketplace_trust_refresh
+
+        await marketplace_trust_refresh.request("set", value)
+
+    return Store(read=read, write=write)
+
+
 def _yolo() -> Store:
     """The permission bypass switch, stored as "1" / "0" as the Settings page
     writes it; unset it is on."""
@@ -360,6 +395,57 @@ def _guard() -> Store:
         from .guard import runtime
 
         await run_in_db_thread(lambda: runtime.store().set_enabled(bool(value)))
+
+    return Store(read=read, write=write)
+
+
+def _quota_policy() -> Store:
+    async def read() -> Any:
+        from . import app
+
+        return app.quota_failover.policy_mode()
+
+    async def write(value: Any) -> None:
+        from . import app
+
+        await app.quota_failover.set_policy(value)
+
+    return Store(read=read, write=write)
+
+
+def _usage_refresh() -> Store:
+    """Seconds, stored as a number; offered as the window's four choices."""
+    base = _ui("agentTeam.usageBadge.refreshSec")
+
+    async def read() -> Any:
+        raw = await base.read()
+        return str(raw) if isinstance(raw, int) and not isinstance(raw, bool) else raw
+
+    async def write(value: Any) -> None:
+        await base.write(None if value is None else int(value))
+
+    return Store(read=read, write=write, ui_key=base.ui_key)
+
+
+def _live_cli_cap() -> Store:
+    """The live CLI cap as the window's one field shows it: "auto",
+    "unlimited" or a number (manual mode)."""
+    mode = _live_cli_mode()
+    number = _ui("agentTeam.resources.maxLiveClis")
+
+    async def read() -> Any:
+        current = await mode.read()
+        if current != "manual":
+            return current
+        value = await number.read()
+        return 40 if value is MISSING else value
+
+    async def write(value: Any) -> None:
+        if isinstance(value, int) and not isinstance(value, bool):
+            await number.write(value)
+            await mode.write("manual")
+        else:
+            await mode.write(value)
 
     return Store(read=read, write=write)
 
@@ -616,6 +702,30 @@ def _build() -> list[Spec]:
              "is refused; the user's instruction typed into your pane here switches it at once; without "
              "one the user confirms it in Navide's window.",
              _SECURITY, _guard()),
+        Spec("quota_failover.policy", "Account switch when the quota runs out", "resume", "b", "enum", "notify",
+             "What Navide does when a CLI account runs out of quota: off, notify (list accounts to switch "
+             "to) or auto (switch automatically).", _BEHAVIOR, _quota_policy(), enum=("off", "notify", "auto")),
+        Spec("agentTeam.loopFailoverResume", "Continue a loop right after an account switch", "resume", "b",
+             "bool", False, "A looping pane that ran out of quota continues at once after switching account "
+             "automatically.", _BEHAVIOR, _ui("agentTeam.loopFailoverResume")),
+        Spec("agentTeam.accounts.followSwitch", "Pinned panes follow a Claude account switch", "resume", "b",
+             "bool", False, "Claude panes that use an account's own sign-in folder move to the new account "
+             "when the user switches.", _BEHAVIOR, _ui("agentTeam.accounts.followSwitch")),
+        Spec("agentTeam.autoResumeOnReconnect", "Resume sessions after the background service restarts",
+             "resume", "b", "bool", True, "Panes resume their conversations once the background service is "
+             "back.", _BEHAVIOR, _ui("agentTeam.autoResumeOnReconnect")),
+        Spec("agentTeam.usageBadge.enabled", "CLI quota badge", "appearance", "a", "bool", True,
+             "Show the remaining quota in CLI pane headers.", _BEHAVIOR, _ui("agentTeam.usageBadge.enabled")),
+        Spec("agentTeam.usageBadge.refreshSec", "Quota badge refresh interval", "appearance", "a", "enum", "300",
+             "Seconds between quota badge refreshes.", _BEHAVIOR, _usage_refresh(),
+             enum=("60", "300", "900", "1800"), unit="seconds"),
+        replace(
+            _resource("agentTeam.resources.liveCliCap", "Live CLI cap (mode and number)", "b", "limit", "auto",
+                      'Most CLI panes kept running: a number, "auto" (from this machine\'s memory) or '
+                      '"unlimited". Sets the cap mode and number together, as the Settings field does.',
+                      low=1, high=500, words=("auto", "unlimited"), unlimited=("unlimited",)),
+            store=_live_cli_cap(),
+        ),
         Spec("guard.commands_enabled", "Check dangerous commands", "security", "b", "bool", True,
              "Under Guard's master switch: whether Guard checks the commands agents run. It does nothing "
              "while guard.enabled is off. Switched only on this computer, as guard.enabled is.",
@@ -625,6 +735,21 @@ def _build() -> list[Spec]:
              "the system language (the Settings button of that name).",
              _LANGUAGE, _ui(prompt_skills.LANGUAGE_KEY), nullable=True, enum=prompt_skills.LANGUAGES),
         *_pane_text_specs(),
+        Spec("telemetry.usage_enabled", "Anonymous usage statistics", "privacy", "b", "bool", False,
+             "Whether Navide sends one anonymous weekly summary of bucketed counts (features used, CLI "
+             "calls, panes, error groups). Turning it on waits for the user's confirmation; turning it "
+             "off is written at once.",
+             _PRIVACY, _telemetry("usage_enabled"), safer=False),
+        Spec("telemetry.crash_enabled", "Crash reports", "privacy", "b", "bool", False,
+             "Whether Navide sends anonymous crash reports (crash kind, reason, exit code, error code, "
+             "app version). Turning it on waits for the user's confirmation; turning it off is written "
+             "at once.",
+             _PRIVACY, _telemetry("crash_enabled"), safer=False),
+        Spec("marketplace.trustRefresh", "Marketplace trust refresh", "privacy", "b", "bool", True,
+             "Whether Navide re-checks installed Navide plugins' trust state against the Marketplace "
+             "every 15 minutes. Installing or updating a plugin always checks it, whatever this says. "
+             "Turning it on is written at once; turning it off waits for the user's confirmation.",
+             _PRIVACY, _trust_refresh(), safer=True),
         Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "b", "bool", True,
              "Whether the CLIs Navide starts skip their permission prompts. Turning it on waits for the "
              "user's confirmation; turning it off is written at once. A pane takes it when it starts.",
@@ -715,9 +840,19 @@ _LABELS = {
     "agentTeam.paneRescue.auto": "rescue.setting.auto",
     "channels.share_open_notify": "channels.shareOpenNotify.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
+    "telemetry.usage_enabled": "settings.privacy.usage-enabled",
+    "telemetry.crash_enabled": "settings.privacy.crash-enabled",
+    "marketplace.trustRefresh": "settings.privacy.trust.title",
     "agentTeam.cliPermission": "settings.cliPermission.title",
     "guard.allow_prefixes": "guard.terminal.allow.title",
     "agent-team:language": "settings.appearance.language-display",
+    "quota_failover.policy": "usage.failover-title",
+    "agentTeam.loopFailoverResume": "usage.failover-loop-title",
+    "agentTeam.accounts.followSwitch": "usage.follow-switch-title",
+    "agentTeam.autoResumeOnReconnect": "settings.general.auto-resume-reconnect",
+    "agentTeam.usageBadge.enabled": "usage.settings-enabled",
+    "agentTeam.usageBadge.refreshSec": "usage.settings-refresh",
+    "agentTeam.resources.liveCliCap": "settings.limits.memory-reclaim-max",
     **{
         f"paneText.{group}.{field}": f"settings.appearance.pane-text-label.{group}-{label}"
         for group in ("chat", "code")
@@ -979,10 +1114,20 @@ NAMES: dict[str, tuple[str, str]] = {
     "agentTeam.quotaResetResume": ("額度恢復後自動繼續", "Continue when the quota is back"),
     "agentTeam.paneRescue.auto": ("自動接回停住的分格", "Bring stopped panes back automatically"),
     "channels.share_open_notify": ("分享連結開啟通知", "Share link opened notices"),
+    "quota_failover.policy": ("額度耗盡時的帳號切換", "Account switch when quota runs out"),
+    "agentTeam.loopFailoverResume": ("迴圈遇到額度耗盡時，切換後立即繼續", "Resume a loop right after switching when quota runs out"),
+    "agentTeam.accounts.followSwitch": ("切換 Claude 帳號時，固定帳號的分格一起換", "Move pinned panes along when switching Claude accounts"),
+    "agentTeam.autoResumeOnReconnect": ("Navide 背景服務重啟後自動接回工作階段", "Resume sessions after Navide's background service restarts"),
+    "agentTeam.resources.liveCliCap": ("同時執行的 CLI 上限", "Most CLIs running at once"),
+    "telemetry.usage_enabled": ("匿名使用統計", "Anonymous usage statistics"),
+    "telemetry.crash_enabled": ("當機回報", "Crash reports"),
+    "marketplace.trustRefresh": ("Navide 市集信任狀態刷新", "Navide Marketplace trust refresh"),
 }
 #: An enum setting's values in the window's words (zh-TW, en).
 _ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {
     "agentTeam.idleReclaimMinutes": {"never": ("永不回收", "Never")},
+    "quota_failover.policy": {"off": ("關閉", "Off"), "notify": ("通知我", "Notify me"),
+                              "auto": ("自動切換", "Switch automatically")},
     "agentTeam.resumeBehavior": {"always": ("總是恢復", "Always resume"), "never": ("一律開新對話", "Always start fresh"),
                                  "ask": ("每次詢問", "Ask each time")},
     "agentTeam.resumeMenuAuto": {"ask": ("每次都問我", "Ask me each time"), "summary": ("自動從摘要接續", "Resume from the summary"),

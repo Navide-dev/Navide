@@ -76,9 +76,12 @@ def _commander_pane(commander_id: str) -> str:
     return body.pane_id if body is not None else ""
 
 
-async def _deliver(pane_id: str, text: str, from_display: str) -> dict[str, Any]:
+async def _deliver(pane_id: str, text: str, from_display: str, *, plugin: str = "") -> dict[str, Any]:
+    """``plugin``: the chat is that plugin's, so the text marks the pane as
+    holding plugin content, as aiCli.openAgents and aiCli.dispatch do."""
     from . import agent_messaging
     from .mcp_server import server as mcp
+    from .mcp_server.plugin_agent_tools import TAINT_SOURCE as PLUGIN_TAINT_SOURCE
 
     res = agent_messaging.resolve_pane_id("", pane_id)
     if res.pane is None:
@@ -91,7 +94,10 @@ async def _deliver(pane_id: str, text: str, from_display: str) -> dict[str, Any]
         return refused
     msg_key = await mcp._dispatch_delivery(
         target, text, caller=mcp._Caller(kind="host"), me="", cross_workspace=res.cross_workspace,
-        from_display=from_display, taint_detail=f"group chat message ({from_display})",
+        from_display=from_display,
+        taint_detail=(f"group chat message ({from_display}) from Navide plugin {plugin}" if plugin
+                      else f"group chat message ({from_display})"),
+        **({"taint_source": PLUGIN_TAINT_SOURCE} if plugin else {}),
     )
     return {"ok": True, "msg_key": msg_key, "pane_id": target.pane_id}
 
@@ -302,6 +308,16 @@ async def update_chat(eng: GroupChatEngine, chat_id: str, changes: dict) -> dict
         ids = [m.pane_id for m in await asyncio.to_thread(eng.store.members, chat_id)]
         if str(changes.get("commander_ref") or "") not in ids:
             raise GroupChatInvalid("a chat-only commander must be a member")
+    if "commander_kind" in changes or "commander_ref" in changes:
+        chat = await asyncio.to_thread(eng.store.get, chat_id)
+        kind = changes.get("commander_kind", chat.commander_kind)
+        if kind == "plugin":
+            # Only the plugin that created the chat, or the one moderating it
+            # now (the same commander saved again), may moderate it.
+            ref = str(changes.get("commander_ref", chat.commander_ref) or "")
+            current = chat.commander_ref if chat.commander_kind == "plugin" else ""
+            if not ref or ref not in (chat.owner_plugin, current):
+                raise GroupChatInvalid("only the plugin that created this chat can moderate it")
     await asyncio.to_thread(eng.store.update, chat_id, changes)
     return await eng.view(chat_id)
 
@@ -378,6 +394,42 @@ async def group_chat_converge(session: Any, msg_id: str, msg_type: str, payload:
         await eng.emit_changed(chat_id)
 
 
+async def group_chat_pass(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """The user passes their turn in a moderated segment."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    eng = engine()
+    msg = await _guard(session, msg_id, msg_type, eng.user_pass(str(payload.get("id") or "")))
+    if msg is not None:
+        await session.send_json(make_response(msg_id, msg_type, {"message": msg.to_dict()}))
+
+
+async def group_chat_end_segment(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """The user's "end this segment": closed without a conclusion."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    eng = engine()
+    msg = await _guard(session, msg_id, msg_type, eng.end_segment_by_user(str(payload.get("id") or "")))
+    if msg is not None:
+        await session.send_json(make_response(msg_id, msg_type, {"message": msg.to_dict()}))
+
+
+async def group_chat_get_brief(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """A member's private brief, for the user who owns the chat."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    eng = engine()
+
+    async def run() -> dict[str, Any]:
+        chat_id = str(payload.get("id") or "")
+        await asyncio.to_thread(eng.store.get, chat_id)
+        return {"text": await asyncio.to_thread(eng.store.brief, chat_id, str(payload.get("pane_id") or ""))}
+
+    answer = await _guard(session, msg_id, msg_type, run())
+    if answer is not None:
+        await session.send_json(make_response(msg_id, msg_type, answer))
+
+
 async def save_conclusion_plan(chat_id: str, segment_id: str) -> dict[str, Any]:
     """A segment's conclusion as a finished plan document in the chat's
     workspace, written the way plan_create writes one: through the Plans
@@ -437,4 +489,7 @@ HANDLERS = {
     "group_chat.post": group_chat_post,
     "group_chat.converge": group_chat_converge,
     "group_chat.save_conclusion": group_chat_save_conclusion,
+    "group_chat.pass": group_chat_pass,
+    "group_chat.end_segment": group_chat_end_segment,
+    "group_chat.get_brief": group_chat_get_brief,
 }

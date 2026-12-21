@@ -103,7 +103,8 @@ describe('idle reclaim wiring', () => {
   // unreclaimable however short memory got.
   it('ends the quiet turn at an interrupt as well as at a turn end', () => {
     const quiet = block('function paneQuietTurnInFlight(', '\n}\n')
-    expect(quiet).toContain('trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)')
+    expect(quiet).toContain('const trustsTurnEnd = !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)')
+    expect(quiet).toMatch(/quietTurnInFlight\(\{\s*trustsTurnEnd,/)
     expect(quiet).toMatch(/lastTurnEndAt: Math\.max\(paneTurnCompleteAt\.get\(pane\.id\) \?\? 0, paneTurnInterruptedAt\.get\(pane\.id\) \?\? 0\)/)
     const handler = block("} else if (ev.event_type === 'agent_active') {", 'markAgentTurnStart')
     expect(handler).toMatch(/paneLastActiveAt\.set\(ev\.pane_id, Date\.now\(\)\)[\s\S]*if \(ev\.detail === INTERRUPT_ACTIVITY_DETAIL\) \{[\s\S]*?paneTurnInterruptedAt\.set\(ev\.pane_id, paneLastActiveAt\.get\(ev\.pane_id\) \?\? Date\.now\(\)\)/)
@@ -538,5 +539,23 @@ describe('idle reclaim after a window reload', () => {
     const held = fn.indexOf('idleSweepHeldAfterLoad(idleSweepLoadedAt, idleReclaimThresholdMs(idleReclaimMinutes.value), now)')
     expect(held).toBeGreaterThan(-1)
     expect(held).toBeLessThan(fn.indexOf('idleSweepDue(now)'))
+  })
+})
+
+// The backend's "reclaim now" (auto_reclaim.py now_candidates / reclaim_now,
+// for the phone and resource.reclaim_now) asks the window through these two
+// actions; until they existed every such ask came back empty.
+describe('the backend reclaim-now actions', () => {
+  it('lists the panes by the window button\'s rule', () => {
+    const fn = block("registerCommand('ui.pane.reclaimNowCandidates'", "registerCommand('ui.pane.reclaimNow',")
+    expect(fn).toContain('reclaimableNowIds.value')
+    expect(fn).toContain('paneId: p.id')
+  })
+
+  it('reclaims through the button\'s own path and answers with names', () => {
+    const fn = block("registerCommand('ui.pane.reclaimNow',", '\n})\n')
+    expect(fn).toContain('reclaimRequestPaneIds(args)')
+    expect(fn).toContain('await reclaimPanesNow(ids, false, outcome)')
+    expect(fn).toContain('reclaimed: outcome.reclaimed.map(')
   })
 })

@@ -240,6 +240,77 @@ describe('install', () => {
     expect(h.deps.fetchStream).not.toHaveBeenCalled()
   })
 
+  it('switches without the blocked project once the user skips it, and the backup says so', async () => {
+    const h = harness()
+    const workspace = join(root, 'projects', 'alpha')
+    const db = new DatabaseSync(join(workspace, '.agent-team', 'navide.db'))
+    db.exec('CREATE TABLE t (x)')
+    db.close()
+    put(join(workspace, '.agent-team', 'navide.db-journal'), Buffer.alloc(4096, 1))
+    const service = createVersionSwitchService(h.deps)
+    await expect(service.install({ version: '0.2.50' })).resolves.toMatchObject({ failure: 'project-database-busy' })
+    await expect(service.install({ version: '0.2.50', skipProjects: [workspace] })).resolves.toEqual({ ok: true })
+
+    const [backup] = readdirSync(backupRootFor(h.deps.dataDir))
+    const dir = join(backupRootFor(h.deps.dataDir), backup)
+    const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'))
+    expect(manifest.projects).toEqual([])
+    expect(manifest.skippedProjects).toEqual([workspace])
+    expect(existsSync(join(dir, 'data', 'navide.db'))).toBe(true)
+    expect(h.calls).toEqual(['hold', 'launch', 'quit'])
+  })
+
+  it('leaves out a project whose database is only in the cloud, without a prompt, and backs up the rest', async () => {
+    const alpha = join(root, 'projects', 'alpha')
+    const beta = join(root, 'projects', 'beta')
+    put(join(beta, '.agent-team', 'navide.db'), '')
+    // Would stop the backup if it were read.
+    put(join(beta, '.agent-team', 'navide.db-journal'), Buffer.alloc(4096, 1))
+    const checked: string[] = []
+    const h = harness({
+      listWorkspaces: async () => [alpha, beta],
+      isCloudOnly: (path) => {
+        checked.push(path)
+        return path.startsWith(beta)
+      },
+    })
+    const service = createVersionSwitchService(h.deps)
+    await expect(service.install({ version: '0.2.50' })).resolves.toEqual({ ok: true, skippedProjects: [beta] })
+
+    expect(checked).toEqual([join(alpha, '.agent-team', 'navide.db'), join(beta, '.agent-team', 'navide.db')])
+    const [backup] = readdirSync(backupRootFor(h.deps.dataDir))
+    const dir = join(backupRootFor(h.deps.dataDir), backup)
+    const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'))
+    expect(manifest.projects).toEqual([{ index: 0, workspace: alpha }])
+    expect(manifest.skippedProjects).toEqual([beta])
+    expect(existsSync(join(dir, 'projects', '0', 'navide.db'))).toBe(true)
+    expect(h.progress.filter((p) => p.phase === 'installing')[0]).toMatchObject({ skippedProjects: [beta] })
+    expect(h.calls).toEqual(['hold', 'launch', 'quit'])
+  })
+
+  it('still backs up a project whose database is an ordinary file', async () => {
+    const alpha = join(root, 'projects', 'alpha')
+    const h = harness({ isCloudOnly: () => false })
+    await expect(createVersionSwitchService(h.deps).install({ version: '0.2.50' })).resolves.toEqual({ ok: true })
+    const [backup] = readdirSync(backupRootFor(h.deps.dataDir))
+    const manifest = JSON.parse(readFileSync(join(backupRootFor(h.deps.dataDir), backup, 'manifest.json'), 'utf-8'))
+    expect(manifest.projects).toEqual([{ index: 0, workspace: alpha }])
+    expect(manifest.skippedProjects).toBeUndefined()
+  })
+
+  it('skips only projects in the recent list', async () => {
+    const h = harness()
+    const workspace = join(root, 'projects', 'alpha')
+    const db = new DatabaseSync(join(workspace, '.agent-team', 'navide.db'))
+    db.exec('CREATE TABLE t (x)')
+    db.close()
+    put(join(workspace, '.agent-team', 'navide.db-journal'), Buffer.alloc(4096, 1))
+    const service = createVersionSwitchService(h.deps)
+    const result = await service.install({ version: '0.2.50', skipProjects: [join(root, 'projects', 'other')] })
+    expect(result).toMatchObject({ failure: 'project-database-busy', blockedWorkspace: workspace })
+    expect(h.jobs).toEqual([])
+  })
+
   it.each([
     ['an unknown version', '9.9.9', 'unknown-version'],
     ['the running version', '0.2.55', 'unknown-version'],

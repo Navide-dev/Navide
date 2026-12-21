@@ -136,12 +136,94 @@ def test_the_ask_wait_is_its_own_setting() -> None:
     assert host_consent.ASK_TTL_S != change_gate.REQUEST_TTL_S
 
 
+def test_a_plugins_action_confirmation_is_a_host_kind() -> None:
+    assert "plugin.action_confirm" in host_consent.KINDS
+
+
+async def test_a_plugins_action_confirmation_waits_a_minute(env, monkeypatch) -> None:
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({KIND, "plugin.action_confirm"}))
+    session = _Session(host=True)
+    frame = await _ask(session, _payload(kind="plugin.action_confirm",
+                                         items=[{"id": "b1", "label": "Click Save", "lines": ["In: Editor"]}]))
+    rec = change_gate.requests.get(frame["payload"]["request_id"])
+    assert rec.kind == "plugin.action_confirm"
+    assert rec.expires_at - rec.created_at == pytest.approx(60)
+    assert host_consent.KIND_TTL_S["plugin.action_confirm"] == 60
+
+
+async def test_other_host_kinds_keep_the_ask_wait(env) -> None:
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload()))["payload"]["request_id"]
+    rec = change_gate.requests.get(rid)
+    assert rec.expires_at - rec.created_at == pytest.approx(host_consent.ASK_TTL_S)
+    assert KIND not in host_consent.KIND_TTL_S
+
+
+async def test_a_declared_risk_and_destination_ride_in_the_item_detail(env) -> None:
+    session = _Session(host=True)
+    item = {"id": "b1", "label": "Upload 3 files", "lines": ["a.txt"], "risk": "high",
+            "destination": "  https://example.com/upload  "}
+    rid = (await _ask(session, _payload(items=[item])))["payload"]["request_id"]
+    detail = change_gate.requests.get(rid).items[0]["detail"]
+    assert detail == {"text_lines": ["a.txt"], "risk": "high", "destination": "https://example.com/upload"}
+
+
+async def test_an_item_without_risk_or_destination_has_neither(env) -> None:
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload(items=[{"id": "b1", "label": "Click Save", "destination": "  "}])))["payload"]["request_id"]
+    detail = change_gate.requests.get(rid).items[0].get("detail") or {}
+    assert "risk" not in detail and "destination" not in detail
+
+
+@pytest.mark.parametrize("bad", [{"risk": "critical"}, {"risk": 3}, {"risk": ""}, {"destination": 5}, {"destination": ["x"]}])
+async def test_a_bad_risk_or_destination_is_refused(env, bad) -> None:
+    session = _Session(host=True)
+    frame = await _ask(session, _payload(items=[{"id": "b1", "label": "Click Save", **bad}]))
+    assert frame["payload"]["ok"] is False
+    assert frame["payload"]["error_code"] == "bad-request"
+
+
 async def test_every_line_reaches_the_card(env) -> None:
     session = _Session(host=True)
     lines = [f"line {n}" for n in range(1000)]
     rid = (await _ask(session, _payload(items=[{"id": "t", "label": "x", "lines": lines}])))["payload"]["request_id"]
     text = change_gate_text.card_text(change_gate.requests.get(rid).public(), "en")
     assert "line 0" in text and "line 999" in text
+
+
+async def test_an_open_panes_card_shows_every_task_on_desktop_and_in_chats(env, monkeypatch) -> None:
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({"plugin.open_panes"}))
+    session = _Session(host=True)
+    tasks = ["Read the brief.\nThen argue against it.", "\n".join(f"Step {n}" for n in range(40))]
+    items = [{"id": str(n), "label": f"P{n}", "lines": ["Claude Code", *task.split("\n")]} for n, task in enumerate(tasks)]
+    rid = (await _ask(session, _payload(kind="plugin.open_panes", items=items)))["payload"]["request_id"]
+    card = change_gate.requests.get(rid).public()
+    for lang in ("zh-TW", "en"):
+        text = change_gate_text.card_text(card, lang)
+        window = change_gate_text.window_card(card, lang)
+        for n, task in enumerate(tasks):
+            assert all(line in text for line in task.split("\n"))
+            assert window["items"][n]["lines"] == [f"P{n}", "Claude Code", *task.split("\n")]
+
+
+def test_a_plugin_adding_panes_to_its_group_chat_is_a_host_kind() -> None:
+    assert "plugin.group_members" in host_consent.KINDS
+
+
+@pytest.mark.parametrize(("lang", "title", "note"), [
+    ("zh-TW", "Rehearsal 想把 2 個分格加進群組對話，要執行嗎？", "加入後，外掛會在群組對話裡對這些分格發言"),
+    ("en", "Rehearsal wants to add 2 panes to a group chat. Go ahead?", "Once they join, the plugin talks to these panes"),
+])
+def test_the_group_members_card_lists_each_pane(lang, title, note) -> None:
+    request = {"kind": "plugin.group_members", "requester": {"pane_name": "Rehearsal"}, "items": [
+        {"id": "p1", "label": "critic", "detail": {"text_lines": ["Claude Code", "Group chat: drill"]}},
+        {"id": "p2", "label": "judge", "detail": {"text_lines": ["Codex", "Group chat: drill"]}},
+    ]}
+    text = change_gate_text.card_text(request, lang)
+    assert text.split("\n", 1)[0] == title and note in text
+    assert "critic" in text and "judge" in text and "Codex" in text and "Group chat: drill" in text
+    window = change_gate_text.window_card(request, lang)
+    assert window["title"] == title and [item["lines"][0] for item in window["items"]] == ["critic", "judge"]
 
 
 @pytest.mark.parametrize("kind", sorted(host_consent.KINDS))

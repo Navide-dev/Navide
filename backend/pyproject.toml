@@ -106,6 +106,10 @@ packages = ["agent_team_backend", "navide_plugin_sdk"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "--strict-markers"
+# A local run that hangs prints every thread's stack after 10 minutes and keeps
+# waiting (it never aborts a test): the evidence a hang would otherwise take
+# with it when the run is killed. CI sets its own, shorter value with -o.
+faulthandler_timeout = 600
 markers = [
     "cli_regression: deterministic CLI infrastructure and vendor contracts",
     "cli_shared: shared CLI process, transport, lifecycle and session contracts",

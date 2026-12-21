@@ -9,8 +9,11 @@ import httpx
 import pytest
 
 from agent_team_backend.channels import telegram as telegram_mod
+from agent_team_backend.channels import store as store_mod
 from agent_team_backend.channels.base import ChannelSendError, InboundMessage, Location
+from agent_team_backend.channels.store import ChannelStore
 from agent_team_backend.channels.telegram import CONFLICT_MIN_ATTEMPT, TelegramAdapter
+from agent_team_backend.db import Database
 
 from .fake_telegram import FakeBotApi
 
@@ -20,6 +23,7 @@ TOKEN = "12345:SECRET"
 class MemOffsets:
     def __init__(self) -> None:
         self.rows: dict[tuple[str, str], tuple[str, int]] = {}
+        self.seen: set[tuple[str, str, str, int]] = set()
 
     def get_offset(self, platform: str, account: str, bot_id: str) -> int | None:
         row = self.rows.get((platform, account))
@@ -27,6 +31,12 @@ class MemOffsets:
 
     def set_offset(self, platform: str, account: str, bot_id: str, offset: int) -> None:
         self.rows[(platform, account)] = (bot_id, offset)
+
+    def update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> bool:
+        return (platform, account, bot_id, update_id) in self.seen
+
+    def mark_update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> None:
+        self.seen.add((platform, account, bot_id, update_id))
 
 
 async def _until(pred, timeout: float = 5.0) -> None:
@@ -1228,3 +1238,63 @@ async def test_the_system_proxy_is_used(api: FakeBotApi, monkeypatch) -> None:
     finally:
         await ad.stop()
     assert "api.telegram.invalid" in api.hosts
+
+
+class _CrashBeforeOffset(ChannelStore):
+    """The process dies after an update was handled, before its offset is written."""
+
+    def set_offset(self, platform: str, account: str, bot_id: str, offset: int) -> None:
+        raise RuntimeError("crashed before the offset write")
+
+
+async def test_update_handled_before_a_crash_is_not_delivered_again_after_restart(
+        api: FakeBotApi, tmp_path) -> None:
+    got, emit = _collect()
+    uid = api.push_message(chat_id=42, text="once")
+    update = dict(api.updates[0])
+    crashing = _CrashBeforeOffset(Database(tmp_path / "n.db"))
+    ad = _adapter(api, crashing)
+    await ad.start(emit)
+    try:
+        await _until(lambda: got and crashing.update_seen("telegram", "default", "12345", uid))
+    finally:
+        await ad.stop()
+    # The offset never reached the DB: Telegram hands the same update to the next run.
+    with api.lock:
+        api.updates = [update]
+    store = ChannelStore(Database(tmp_path / "n.db"))
+    assert store.get_offset("telegram", "default", "12345") is None
+    ad2 = _adapter(api, store)
+    await ad2.start(emit)
+    try:
+        await _until(lambda: store.get_offset("telegram", "default", "12345") == uid + 1)
+    finally:
+        await ad2.stop()
+    assert [m.text for m in got] == ["once"]
+
+
+async def test_updates_with_other_ids_are_delivered_as_before(api: FakeBotApi, tmp_path) -> None:
+    got, emit = _collect()
+    store = ChannelStore(Database(tmp_path / "n.db"))
+    first = api.push_message(chat_id=42, text="a")
+    store.mark_update_seen("telegram", "default", "12345", first - 1)
+    store.mark_update_seen("telegram", "default", "99999", first)  # another bot's update with the same id
+    api.push_message(chat_id=42, text="b")
+    ad = _adapter(api, store)
+    await ad.start(emit)
+    try:
+        await _until(lambda: len(got) == 2)
+    finally:
+        await ad.stop()
+    assert [m.text for m in got] == ["a", "b"]
+
+
+def test_seen_updates_are_kept_for_a_day_only(tmp_path, monkeypatch) -> None:
+    store = ChannelStore(Database(tmp_path / "n.db"))
+    now = time.time()
+    monkeypatch.setattr(store_mod.time, "time", lambda: now - store_mod.SEEN_UPDATE_TTL_S - 1)
+    store.mark_update_seen("telegram", "default", "12345", 1)
+    monkeypatch.setattr(store_mod.time, "time", lambda: now)
+    store.mark_update_seen("telegram", "default", "12345", 2)
+    assert not store.update_seen("telegram", "default", "12345", 1)
+    assert store.update_seen("telegram", "default", "12345", 2)

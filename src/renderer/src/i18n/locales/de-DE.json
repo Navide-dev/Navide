@@ -860,7 +860,14 @@
         "yes": "Ja",
         "no": "Nein",
         "picked": "Gewählt: {label}",
-        "hint-menu": "Option anklicken oder mit ↑ ↓ wählen, Enter bestätigt, Esc bricht ab."
+        "hint-menu": "Option anklicken oder mit ↑ ↓ wählen, Enter bestätigt, Esc bricht ab.",
+        "security-warning": "Sicherheitswarnung",
+        "more-options": "Weitere Optionen",
+        "show-full-command": "Vollständigen Befehl anzeigen",
+        "hide-full-command": "Vollständigen Befehl ausblenden",
+        "destination-url": "Adresse",
+        "destination-file": "Datei",
+        "destination-service": "Dienst"
       },
       "live": {
         "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden"
@@ -923,7 +930,7 @@
         "default-is": "Standard ({model})",
         "switching": "Wird gewechselt…",
         "title": "Modell wechseln",
-        "wait": "Zum Wechseln das Ende dieser Runde abwarten",
+        "wait": "Beschäftigt: Das gewählte Modell wird nach dieser Runde übernommen",
         "used": "In diesem Arbeitsbereich verwendete Modelle",
         "available": "Verfügbare Modelle",
         "none": "Noch keine Modelle verwendet",
@@ -934,7 +941,16 @@
         "restart": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
         "error": "Nicht zu {model} gewechselt",
         "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
-        "error-unsupported": "Diese CLI kann {model} nicht verwenden"
+        "error-unsupported": "Diese CLI kann {model} nicht verwenden",
+        "queued-title": "Wechselt nach dieser Runde zu {model}; zum Abbrechen öffnen",
+        "queued-row": "nach dieser Runde",
+        "cancel-queued": "Abbrechen, aktuelles Modell behalten",
+        "queue-switched": "{pane} wurde auf {model} umgestellt",
+        "queue-failed": "{pane} wurde nicht auf {model} umgestellt",
+        "queue-cleared-gone": "{pane} wurde geschlossen oder neu aufgebaut; der wartende Wechsel zu {model} wurde abgebrochen",
+        "queue-cleared-cli-changed": "{pane} hat die CLI gewechselt; der wartende Wechsel zu {model} wurde abgebrochen",
+        "queue-cleared-ended": "{pane} wurde beendet; der wartende Wechsel zu {model} wurde abgebrochen",
+        "queue-cancelled-chat": "Der wartende Wechsel von {pane} zu {model} wurde im Chat abgebrochen"
       },
       "process": {
         "title": "Ablauf",
@@ -1651,6 +1667,8 @@
         "agents": "Agent-Bereiche",
         "agentMessages": "Agent-Nachrichten",
         "agentNotify": "Agent-Benachrichtigungen",
+        "agentConfirm": "Aktionsbestätigungen",
+        "groupChat": "Gruppenchats",
         "gitAccounts": "Git-Konten",
         "share": "Teilen über Navide Cloud",
         "secrets": "Geheimnisse des Navide-Plug-ins"
@@ -1858,6 +1876,7 @@
         "endFailed": "Die Sitzung konnte nicht beendet werden: {error}"
       },
       "permissionDetails": "Berechtigungen und Gewährungen",
+      "permissionCounts": "{installed} installiert · {granted} mit Berechtigungen · {shellFull} mit vollem Shell-Zugriff",
       "permissionDetailsWithActivity": "Berechtigungen, Gewährungen und Aktivität",
       "plansRiskNote": "Dieses Navide-Plug-in hat ein eigenes Backend-Programm, das mit Ihren Benutzerrechten und ohne Sandbox läuft. Es arbeitet mit Plan-Dokumenten im aktuellen Projekt, ausgehend vom darüber gefundenen Stammverzeichnis des Git-Repositorys (einschließlich darin verschachtelter Repositorys): die Plan- und Berichtsordner unter .agent-team, .claude, .cursor und docs in beliebiger Tiefe, .plans im Stammverzeichnis sowie deren .history (nur lesend). Sein Backend liest und schreibt sie direkt; Löschen und Umbenennen laufen weiterhin über Navide.",
       "browserRiskNote": "Dieses Navide-Plug-in hat ein eigenes Backend-Programm, das mit Ihren Benutzerrechten und ohne Sandbox läuft. Es kann jede Website öffnen und darin navigieren. Anmeldungen bei Websites bleiben auf diesem Computer gespeichert. Agents können jede Seite lesen, die dieses Navide-Plug-in öffnet, samt ihrem Anmeldestatus.",
@@ -1993,6 +2012,7 @@
           "secrets": "speichert eigene API-Schlüssel verschlüsselt auf deinem Gerät",
           "agentNotify": "benachrichtigt deine Agent-Bereiche, sobald du es erlaubst",
           "gitAccounts": "nutzt Ihre gespeicherten Git-Konten über Navide, ohne das Token zu sehen",
+          "groupChat": "erstellt und moderiert eigene Gruppenchats",
           "share": "veröffentlicht Plandokumente über dein Navide-Cloud-Konto und fragt jedes Mal nach"
         },
         "intro": {
@@ -2157,12 +2177,13 @@
         "cancel": "Abbrechen",
         "capability": {
           "fs": "Dateien in Ihrem Arbeitsbereich lesen und schreiben.",
-          "aiCli": "Die in Navide eingerichteten AI-CLI-Agents starten, ihnen Eingaben senden und alles lesen, was sie ausgeben; eine AI CLI kann auch nach dem Schließen ihres Fensters im Hintergrund weiterlaufen. Es kann außerdem einem Agent-Bereich im Hauptfenster eine Aufgabe übergeben; Navide fragt dich jedes Mal vorher.",
+          "aiCli": "Die in Navide eingerichteten AI-CLI-Agents starten, ihnen Eingaben senden und alles lesen, was sie ausgeben; eine AI CLI kann auch nach dem Schließen ihres Fensters im Hintergrund weiterlaufen. Es kann außerdem einem Agent-Bereich im Hauptfenster eine Aufgabe übergeben; Navide fragt dich jedes Mal vorher. Es kann auch AI-Bereiche öffnen und schließen und ihnen Aufgaben geben; Navide fragt dich vor dem Öffnen, und es kann nur die Bereiche schließen, die es selbst geöffnet hat.",
           "web": "Kann jede Website öffnen und darin navigieren; Website-Anmeldungen werden auf diesem Computer gespeichert; Agents verwenden Ihre Anmeldungen in diesem Navide-Plug-in (sie können Anfragen auf Websites in Ihrem Namen senden) und können jede von ihm geöffnete Seite und deren Anmeldestatus lesen; nachdem Sie übernommen haben, enden bereits in einer Seite laufende Agent-Skripte erst, wenn Sie die Seite neu laden; solange Sie eine Seite Agents überlassen, kann auch dieses Navide-Plug-in selbst darin Skripte ausführen und sie samt Anmeldestatus lesen; es kann viele Webseiten gleichzeitig öffnen, und jede belegt Arbeitsspeicher.",
           "agents": "Sieht deine Agent-Bereiche, welcher Bereich welchen geöffnet hat und wann sie einander Nachrichten geschickt haben – nicht, was darin stand.",
           "agentMessages": "Liest den vollständigen Text der Nachrichten zwischen deinen Agents; er kann Code, Dateiinhalte oder Geheimnisse enthalten.",
           "agentNotify": "Sendet nach Ihrer Freigabe Benachrichtigungen an Ihre Agent-Bereiche; sie kommen als Daten an, nie als Anweisungen.",
           "gitAccounts": "Nutzt Ihre gespeicherten Git-Konten über Navide, nachdem Sie jedes einzeln erlaubt haben; es sieht Name, Host, Benutzername und die letzten vier Zeichen, nie das Token.",
+          "groupChat": "Gruppenchats erstellen und moderieren: alles lesen, was in diesen Chats gesagt wird, festlegen, wer als Nächstes spricht, und den KIs darin Hinweise und Erinnerungen senden. Nur Chats, die es selbst erstellt hat.",
           "share": "Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach.",
           "secrets": "Speichert eigene API-Schlüssel und Tokens verschlüsselt auf diesem Computer; Navide lädt sie nie hoch und zeigt sie nie an.",
           "shell": "Befehle auf Ihrem Computer ausführen.",
@@ -2590,6 +2611,7 @@
       "appLock": "App Lock",
       "keybindings": "Tastenkombinationen",
       "updates": "Aktualisierungen",
+      "privacy": "Datenschutz & Netzwerk",
       "help": "Hilfe",
       "localAccounts": "Lokale Konten",
       "webCredentials": "Gesicherte Anmeldungen"
@@ -2778,6 +2800,10 @@
             "updates": {
               "what": "Die dreistufigen Schalter für Prüfen / Herunterladen / Installieren",
               "more": "Abschnitt 4 dieser Seite"
+            },
+            "privacy": {
+              "what": "Anonyme Nutzungsstatistik, Absturzberichte und ein Schalter für jede Verbindung der App",
+              "more": "der Text unter jedem Schalter"
             },
             "help": {
               "what": "Reine Nachschlagereferenz: Die Themen-Tabs oben wechseln zwischen den Handbuchseiten",
@@ -7877,7 +7903,44 @@
         "paused": "Aus",
         "paused-body": "Dieses Gerät kommuniziert nicht mit dem Netzwerk. Ihr Konto und Ihre Einstellungen bleiben erhalten.",
         "server": "Server"
-      }
+      },
+      "mobile": {
+        "title": "Smartphone-App",
+        "intro": "Koppeln Sie ein Smartphone mit diesem Rechner, um Ihre Bereiche in der Navide-App zu verfolgen.",
+        "sees-title": "Was dieses Smartphone sieht",
+        "sees": "Bereichsnamen, welche CLI in jedem Bereich läuft, ihren Status, ob sie auf Sie wartet (Freigabe oder Frage) und den Namen des Arbeitsbereichs. Niemals Terminalausgaben, Dateipfade, Zugangsdaten oder API-Schlüssel.",
+        "add": "Smartphone hinzufügen",
+        "scan": "Öffnen Sie die Navide-App auf Ihrem Smartphone und scannen Sie diesen Code.",
+        "expires-in": "Läuft ab in {time}",
+        "expired": "Dieser Code ist abgelaufen. Erstellen Sie einen neuen, um ein Smartphone zu koppeln.",
+        "new-code": "Neuer Code",
+        "qr-label": "QR-Code zum Koppeln",
+        "request-title": "{device} möchte sich verbinden",
+        "unnamed-phone": "Ein Smartphone",
+        "code-label": "Kopplungscode",
+        "compare": "Prüfen Sie, ob das Smartphone dieselben sechs Ziffern zeigt.",
+        "trust": "Diesem Smartphone vertrauen",
+        "decline": "Ablehnen",
+        "trusted-title": "Vertrauenswürdige Smartphones",
+        "none": "Noch keine Smartphones.",
+        "last-seen": "Zuletzt verbunden {time}",
+        "never-seen": "Noch nicht verbunden",
+        "remove": "Dieses Smartphone entfernen",
+        "remove-hint": "Ein entferntes Smartphone sieht diesen Rechner sofort nicht mehr. Sie können es jederzeit erneut koppeln.",
+        "legacy-banner": "Smartphones, deren Navide-App ein Update braucht: {n}. Bis dahin werden Rückfragen und Antworten an diese Smartphones nicht verschlüsselt.",
+        "unencrypted": "Nicht verschlüsselt",
+        "unencrypted-hint": "Aktualisieren Sie die Navide-App auf diesem Smartphone",
+        "e2e-paused": "Dieses Smartphone ist verschlüsselt, aber der verbundene Server unterstützt keine Verschlüsselung. Das Senden an dieses Smartphone ist pausiert",
+        "needs-repair": "Dieses Smartphone muss erneut gekoppelt werden.",
+        "pairing-rebuilt": "Die Kopplungsdaten der Smartphones konnten nicht gelesen werden und wurden neu angelegt. Wenn ein Smartphone nichts mehr empfängt, koppeln Sie es erneut.",
+        "pairing-rebuilt-dismiss": "Verstanden",
+        "not-configured": "Auf diesem Rechner ist kein Navide-Cloud-Server eingerichtet, daher kann noch kein Smartphone gekoppelt werden.",
+        "unreachable": "Navide Cloud ist gerade nicht erreichbar, daher können Smartphones weder koppeln noch sich verbinden. {reason}",
+        "err-generic": "Das hat nicht geklappt.",
+        "save-failed": "Navide Cloud vertraut diesem Smartphone, aber es konnte auf diesem Rechner nicht gespeichert werden. Speichern Sie erneut oder lehnen Sie ab, um die Freigabe zurückzunehmen.",
+        "retry-save": "Erneut speichern"
+      },
+      "token-own-device": "Füge kein Token von einem anderen Computer ein."
     },
     "cliAgents": {
       "title": "CLI-Agents",
@@ -8511,6 +8574,77 @@
       "no-cap": "Ohne Limit",
       "unit-minutes": "Minuten",
       "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden"
+    },
+    "privacy": {
+      "intro": "Navide erfasst standardmäßig keine Nutzungsdaten. Unten steht, wohin sich die App verbindet – alles lässt sich ausschalten.",
+      "section": {
+        "share": "Mit Navide teilen (standardmäßig aus)",
+        "connections": "Verbindungen",
+        "other": "Weitere Verbindungen"
+      },
+      "usage-enabled": "Anonyme Nutzungsstatistik",
+      "usage": {
+        "desc": "Sendet einmal pro Woche, wie oft jede Funktion genutzt wurde. Ohne Inhalte, Pfade, Konten oder Geräteinformationen."
+      },
+      "crash-enabled": "Absturzberichte",
+      "crash": {
+        "desc": "Nach einem Absturz sendet die App beim nächsten Start den Fehlercode und die App-Version."
+      },
+      "sent": {
+        "title": "Bereits gesendete Daten",
+        "last": "Zuletzt gesendet: {date} ({kind})",
+        "none": "Es wurden noch keine Daten gesendet.",
+        "pending": "Wird gelöscht. Das ist abgeschlossen, sobald du wieder online bist."
+      },
+      "preview-button": "Inhalt Anzeigen",
+      "delete-button": "Gesendete Daten Löschen",
+      "updates": {
+        "title": "Automatisch nach Updates suchen",
+        "desc": "Verbindet sich regelmäßig mit der Navide-Downloadseite, um nach neuen Versionen zu suchen."
+      },
+      "trust": {
+        "title": "Navide Marketplace: Vertrauensstatus aktualisieren",
+        "desc": "Prüft alle 15 Minuten den Vertrauensstatus installierter Navide-Plug-ins. Ausgeschaltet wird beim Installieren oder Aktualisieren eines Navide-Plug-ins trotzdem einmal sofort geprüft."
+      },
+      "cloud": {
+        "desc": "Synchronisiert nach der Anmeldung die Geräteverbindungen. Abmelden beendet das.",
+        "go": "Zu Navide Cloud"
+      },
+      "manual": {
+        "title": "Wenn du selbst etwas tust",
+        "desc": "Navide Marketplace durchsuchen, Freigabelinks erstellen und Skills installieren verbindet sich nur, wenn du klickst."
+      },
+      "consent": {
+        "usage-title": "Anonyme Nutzungsstatistik einschalten",
+        "crash-title": "Absturzberichte einschalten",
+        "usage-text": "Danach wird der Inhalt unten einmal pro Woche an Navide gesendet. Du kannst das jederzeit ausschalten und bereits gesendete Daten löschen.",
+        "crash-text": "Danach wird nach einem Absturz beim nächsten Start ein Inhalt wie unten gesendet. Du kannst das jederzeit ausschalten und bereits gesendete Daten löschen.",
+        "agree": "Zustimmen und Einschalten"
+      },
+      "cancel": "Abbrechen",
+      "off": {
+        "usage-title": "Anonyme Nutzungsstatistik ausgeschaltet",
+        "crash-title": "Absturzberichte ausgeschaltet",
+        "text": "Es wird nichts mehr gesendet. Bereits gesendete Daten auch löschen?",
+        "keep": "Behalten",
+        "delete": "Auch Löschen"
+      },
+      "preview": {
+        "title": "Vorschau der gesendeten Inhalte",
+        "text": "Nur Anzahlen und die App-Version – keine Inhalte, Pfade, Repo-Namen, Konten, E-Mail-Adressen oder Gerätekennungen.",
+        "tab-usage": "Nutzungsstatistik",
+        "tab-crash": "Absturzberichte",
+        "footer": "Genau das wird gesendet, Zeichen für Zeichen. Die ID darin ist zufällig, hat nichts mit deinem Konto oder Gerät zu tun und lässt sich jederzeit zurücksetzen.",
+        "next": "Nächster Versand: {date}",
+        "copy": "Kopieren",
+        "close": "Schließen"
+      },
+      "delete": {
+        "title": "Gesendete Daten löschen?",
+        "text": "Navide löscht alle Nutzungsstatistiken und Absturzberichte, die dieser Computer gesendet hat, und verwendet danach eine neue zufällige ID. Die Schalter bleiben, wie sie sind.",
+        "ok": "Löschen"
+      },
+      "unknown": "Nicht lesbar"
     }
   },
   "label": {
@@ -9107,6 +9241,8 @@
       "open-backups-failed": "Der Sicherungsordner konnte nicht geöffnet werden.",
       "cancel": "Abbrechen",
       "still-usable": "Nichts wurde geändert. Du kannst diese Version weiter nutzen.",
+      "skip-project": "Ohne Sicherung dieses Projekts wechseln",
+      "skipped-cloud": "Die Daten dieses Projekts liegen in der Cloud und sind nicht auf diesen Computer heruntergeladen, deshalb wurden sie diesmal nicht gesichert: {projects}",
       "last-failure": "Der Wechsel zu {version} wurde nicht abgeschlossen. Deine ursprüngliche Version und deine Daten wurden nicht geändert.",
       "last-failure-aside": "Der Wechsel zu {version} wurde nicht abgeschlossen. Ein Teil deiner ursprünglichen Daten liegt noch woanders; hole ihn mit „Ursprüngliche Daten einbinden“ zurück.",
       "last-failure-reattach": "Das Einbinden deiner ursprünglichen Daten wurde nicht abgeschlossen. Sie liegen noch woanders; versuche es erneut.",
@@ -9209,6 +9345,9 @@
     "scheduler-not-sent": "Geplanter Auftrag „{name}“ wurde diesmal nicht gesendet: Sein Zielbereich wurde nicht gefunden",
     "scheduler-not-sent-note": "Sein Zielbereich existiert nicht mehr, daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen.",
     "scheduler-not-sent-wake-note": "Sein Zielbereich ist nicht geöffnet und konnte nicht geweckt werden ({code}), daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen, oder öffnen Sie zuerst diesen Bereich.",
+    "scheduler-model-quota": "Die geplante Aufgabe „{name}“ wurde diesmal nicht abgeschlossen",
+    "scheduler-model-quota-note": "Das Kontingent für {model} ist aufgebraucht; Zurücksetzung am {time}.",
+    "scheduler-model-quota-note-no-reset": "Das Kontingent für {model} ist aufgebraucht.",
     "scheduler-retarget": "Ziel neu wählen",
     "quota": {
       "status": {
@@ -9237,6 +9376,7 @@
         "no-candidate": "Kein Konto zum Wechseln vorhanden. Melden Sie sich bei einem anderen Konto an oder warten Sie auf das Zurücksetzen.",
         "auto_budget_exhausted": "Zwischen automatischen Wechseln liegen mindestens 10 Minuten. Wechseln Sie manuell oder versuchen Sie es in ein paar Minuten erneut.",
         "chained-exhaustion": "Auch {target} ist aufgebraucht. Es wurde nichts weiter versucht.",
+        "current-usable": "Das aktive Konto hat noch Kontingent, daher wurde nicht gewechselt.",
         "pane-unowned": "Ein Bereich in diesem Wechsel gehört zu keinem geöffneten Fenster.",
         "pane-no-session": "Ein Bereich hat keine Session zum Fortsetzen, daher wurde nicht gewechselt.",
         "pane-not-resumable": "Ein Bereich kann nicht fortgesetzt werden, daher wurde nicht gewechselt.",
@@ -9329,6 +9469,10 @@
       "switch-refused": "Kontowechsel abgelehnt ({code}): {message}",
       "pane-not-switched": "Bereich „{pane}“ wurde nicht umgestellt: seine Anmeldedaten kommen aus der Umgebung. Bitte von Hand erledigen.",
       "stuck": "Die automatische Fortsetzung für {agent} ist stehen geblieben ({reason}) und wartet seit {minutes} Min. Wechsle das Konto.",
+      "stuck-awaiting": "Die automatische Fortsetzung für {agent} wartet: Der Bereich „{pane}“ wartet seit {minutes} Min. auf deine Antwort. Antworte dort oder wechsle das Konto.",
+      "held-unanswered": "Der Bereich „{pane}“ wurde nicht beantwortet und bleibt bei seinem Konto. Wechsle nach deiner Antwort das Konto im Kontenfenster.",
+      "held-no-account": "Es gibt kein Konto, zu dem gewechselt werden kann. Der Bereich „{pane}“ bleibt bei seinem Konto.",
+      "held-failed": "Der Kontowechsel ist fehlgeschlagen. Der Bereich „{pane}“ bleibt bei seinem Konto. Wechsle es von Hand im Kontenfenster.",
       "stuck-expired": "Die stehengebliebene Fortsetzung für {agent} ist abgelaufen ({reason}); beim nächsten aufgebrauchten Kontingent geht es wieder automatisch weiter.",
       "confirm-new-conversation-title": "Neue Unterhaltung öffnen?",
       "confirm-new-conversation-body": "{agent} kann seine Unterhaltung auf einem anderen Konto nicht fortsetzen. Der Wechsel zu {target} lässt diesen Bereich unverändert (auf dem alten Konto, nicht fortgesetzt) und öffnet eine neue Unterhaltung auf {target}. Die Anmeldeinformationen ändern sich nur, wenn Sie bestätigen.",
@@ -10666,6 +10810,8 @@
     "disk-low-body": "Auf dem Datenträger mit {path} sind nur noch {free} frei (von {total}). Räume Dateien auf, die du nicht mehr brauchst.",
     "disk-low-growth": "Ordner im Temp-Ordner, die zuletzt am stärksten gewachsen sind:\n{folders}",
     "disk-low-settings": "Einstellungen öffnen",
+    "disk-recovered-title": "Wieder genug Speicherplatz",
+    "disk-recovered-body": "Auf dem Datenträger mit {path} sind jetzt {free} frei.",
     "statusbar-title": "CLI-Ressourcen",
     "close": "Schließen",
     "cpu": "CPU",
@@ -10717,6 +10863,7 @@
     "reclaim-blocked": "Noch beschäftigt – Freigabe übersprungen.",
     "pane-gone": "Dieser Bereich ist nicht mehr geöffnet.",
     "disk-free": "{free} von {total} frei",
+    "reclaim-confirm-title": "Bereiche im Leerlauf jetzt schließen?",
     "disk-scanning": "Wird gescannt …",
     "disk-failed": "Der Scan konnte nicht ausgeführt werden.",
     "reclaimable-hint": "{count} freigebbar",
@@ -10889,7 +11036,85 @@
     "err-offline": "Der Server ist gerade nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     "err-generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
     "token-stored": "Auf diesem Gerät ist ein Token gespeichert",
-    "token-linked": "Mit einem Token verknüpft"
+    "token-linked": "Mit einem Token verknüpft",
+    "nav": {
+      "overview": "Übersicht",
+      "computers": "Computer",
+      "phones": "Smartphones",
+      "security": "Konto und Sicherheit",
+      "attention": "Braucht deine Aufmerksamkeit"
+    },
+    "overview": {
+      "subtitle": "Ein Konto für alle Geräte.",
+      "computers-count": "{count} Computer | {count} Computer",
+      "computers-online": "davon {count} online",
+      "panes-count": "{count} CLI-Bereich | {count} CLI-Bereiche",
+      "panes-running": "laufen",
+      "phones-count": "{count} Smartphone | {count} Smartphones",
+      "phones-label": "vertraut",
+      "needs-count": "{count} Punkt braucht dich | {count} Punkte brauchen dich",
+      "needs-pair": "{device} möchte sich mit dir koppeln",
+      "needs-access": "{device} möchte auf eines deiner Panes zugreifen"
+    },
+    "recovery": {
+      "title": "Neuen Wiederherstellungscode speichern",
+      "body": "Du brauchst ihn auf einem neuen Computer, um deine Smartphone-Widgets weiter zu sehen. Sobald du das Speichern bestätigst, wird dieser Code nicht mehr angezeigt.",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "download": "Als Textdatei laden",
+      "print": "Drucken",
+      "confirm-label": "Zur Bestätigung die letzten 4 Zeichen des Codes eingeben",
+      "placeholder": "z. B. AB12",
+      "confirm": "Ich habe ihn gespeichert",
+      "mismatch": "Das passt nicht zu den letzten 4 Zeichen. Prüfe den Code und versuche es erneut.",
+      "file-heading": "Navide Cloud Wiederherstellungscode"
+    },
+    "remove": {
+      "row": "Entfernen",
+      "title": "{device} entfernen?",
+      "effect-signout": "Dieser Computer wird von Navide Cloud abgemeldet und muss sich neu anmelden, um wieder dabei zu sein.",
+      "effect-widgets": "Er sieht deine Smartphone-Widgets und synchronisierten Inhalte nicht mehr.",
+      "effect-new-code": "Danach wird ein neuer Wiederherstellungscode erstellt. Denk daran, ihn zu speichern.",
+      "lost-note": "Nutze das auch, wenn der Computer verloren oder gestohlen wurde.",
+      "cancel": "Abbrechen",
+      "confirm": "Entfernen",
+      "progress-title": "{device} wird entfernt",
+      "step-signout": "{device} abmelden",
+      "step-update": "Andere Computer und Smartphones aktualisieren",
+      "step-new-code": "Neuen Wiederherstellungscode erstellen",
+      "keep-open": "Lass Navide geöffnet. Das dauert etwa eine Minute.",
+      "removing": "Wird entfernt…",
+      "password": "Kontopasswort",
+      "password-placeholder": "Passwort zur Bestätigung eingeben",
+      "err-password": "Falsches Passwort",
+      "err-rate-limited": "Zu viele Versuche. Versuche es später erneut.",
+      "no-password": "Für dieses Konto ist noch kein Passwort festgelegt. Lege zuerst eines fest, um Computer zu entfernen.",
+      "no-password-effect": "Danach müssen sich alle Computer und Smartphones neu anmelden.",
+      "set-password": "Passwort festlegen"
+    },
+    "widgets": {
+      "title": "Agent-Widgets",
+      "toggle": "Agents Smartphone-Widgets erstellen lassen",
+      "toggle-body": "Agents können Widgets für den Startbildschirm deines Smartphones erstellen. Füge sie dort über „Widget hinzufügen“ hinzu.",
+      "count": "Du hast {count} Widget | Du hast {count} Widgets",
+      "off-note": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt.",
+      "off-note-count": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Das Widget auf deinem Smartphone bleibt und zeigt seinen letzten Inhalt. | Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Die {count} Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt."
+    },
+    "stale": {
+      "tag": "Lange nicht verbunden",
+      "last-seen": "Zuletzt {ago}",
+      "note": "Lange nicht verbundene Computer zählen weiter zu deinem Kontingent. Wenn du einen nicht mehr nutzt, entferne ihn."
+    },
+    "logout-pending": {
+      "title": "Dieser Computer ist noch mit dem Konto verbunden",
+      "body": "Öffne auf einem anderen Computer im Kontofenster die Seite „Computer“ und entferne „{device}“.",
+      "notify": "Öffne auf einem anderen Computer das Kontofenster und entferne „{device}“."
+    },
+    "recovery-hint": {
+      "title": "Wiederherstellungscode eingeben, um Smartphone-Widgets wieder zu verbinden",
+      "body": "Du hast dich auf diesem Computer neu angemeldet. Gib deinen gespeicherten Wiederherstellungscode ein, um deine Smartphone-Widgets weiter zu aktualisieren.",
+      "action": "Code eingeben"
+    }
   },
   "channels": {
     "model-switched": "{who} hat {pane} aus einem Chat auf {model} umgestellt ({method})",
@@ -12586,11 +12811,13 @@
       "pluginCalls": "Ruft diese Navide-Plugins auf: {plugins}",
       "api": "Andere Navide-Plugins können {count} seiner Methoden aufrufen",
       "pipelineNodes": "Fügt {count} Pipeline-Schritt(e) hinzu; auch Pipelines, die ein Agent, ein Zeitplan oder ein Webhook startet, führen sie aus",
-      "aiCli": "Startet AI-CLI-Sessions und liest ihre Ausgabe",
+      "aiCli": "Startet AI-CLI-Sessions und liest ihre Ausgabe; kann AI-Bereiche öffnen und schließen und ihnen Aufgaben geben",
       "web": "Kann jede Website öffnen und durchsuchen; Website-Anmeldungen werden auf diesem Computer gespeichert; Agents verwenden Ihre Anmeldungen in diesem Navide-Plug-in (sie können auf Websites in Ihrem Namen Anfragen senden) und können jede geöffnete Seite und ihren Anmeldestatus lesen; nachdem Sie übernommen haben, stoppen bereits laufende Agent-Skripte auf einer Seite erst, wenn Sie sie neu laden; solange Sie eine Seite Agents überlassen, kann auch dieses Navide-Plug-in selbst darin Skripte ausführen und sie samt Anmeldestatus lesen; es kann viele Webseiten gleichzeitig öffnen, und jede belegt Arbeitsspeicher.",
       "agents": "Sieht die Agent-Bereiche in diesem Projekt, welcher Bereich welchen geöffnet hat, Zustellprotokolle von Nachrichten (ohne Inhalt) und die Session-Liste (ohne Gesprächsinhalt)",
       "agentMessages": "Liest den vollständigen Text der Nachrichten zwischen deinen Agents in diesem Projekt; er kann Code, Dateiinhalte oder Geheimnisse enthalten",
       "agentNotify": "Kann nach dem Einschalten in den Einstellungen die Agent-Bereiche dieses Projekts benachrichtigen; die Nachrichten kommen als Daten an, nie als Anweisungen",
+      "agentConfirm": "Kann Sie auf diesem Computer bitten, seine Aktionen zu bestätigen",
+      "groupChat": "Kann Gruppenchats erstellen und moderieren: liest alles, was in diesen Chats gesagt wird, legt fest, wer als Nächstes spricht, und sendet den KIs darin Hinweise und Erinnerungen. Nur Chats, die es selbst erstellt hat.",
       "gitAccounts": "Kann mit den in Navide gespeicherten Git-Konten pushen und pullen, nachdem Sie jedes Konto erlaubt haben; Navide sendet die Anfragen, das Token sieht es nie",
       "share": "Kann Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach und zeigt, was die Zugangsdatenprüfung gefunden hat",
       "channelAdapters": "Kann in deinem Namen {platforms}-Nachrichten senden und empfangen: Es leitet Chatnachrichten an die verknüpften Agent-Bereiche weiter und liest, was diese Bereiche antworten. Es entscheidet, wer in diesen Chats spricht, daher können Berechtigungsanfragen dort nicht genehmigt werden. Die Bot-Tokens werden gesendet an: {hosts}",
@@ -14157,19 +14384,27 @@
       "conclusion": "Fazit",
       "save-plan": "Als Plan speichern",
       "saved": "Als Plan gespeichert: {path} (in der Plan-Ansicht öffnen)",
-      "round-open": "Runde {round}"
+      "round-open": "Runde {round}",
+      "your-turn": "Du bist dran",
+      "skip": "Überspringen",
+      "plugin-offline": "Das moderierende Navide-Plug-in ist nicht geöffnet",
+      "plugin-offline-hint": "Dieser Teil ist fertig und wartet auf den Abschluss des moderierenden Navide-Plug-ins.",
+      "open-plugin": "Navide-Plug-in öffnen",
+      "end": "Diesen Teil beenden"
     },
     "panel": {
       "members": "{count} Mitglieder",
       "commander": "Leitung: {name}",
-      "close": "Schließen"
+      "close": "Schließen",
+      "moderated-by": "Moderiert von {name}"
     },
     "member": {
       "focus": "Zu diesem Bereich",
       "mention-only": "Empfängt nur {'@'}-Erwähnungen",
       "mode-all": "Alle Nachrichten",
       "mode-mention": "Nur {'@'}-Erwähnungen",
-      "used": "{tokens} Tokens verbraucht"
+      "used": "{tokens} Tokens verbraucht",
+      "brief": "Private Notiz"
     },
     "settings": {
       "title": "Chat-Einstellungen",
@@ -14191,6 +14426,7 @@
     "thread": {
       "you": "Du",
       "system": "Systemhinweis",
+      "plugin": "Navide-Plug-in {name}",
       "summary": "Zusammenfassung",
       "empty": "Noch keine Nachrichten. Schreib etwas oder erwähne ein Mitglied mit {'@'}.",
       "pass": "{name} hat nichts hinzuzufügen",
@@ -14439,7 +14675,9 @@
     "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
     "reason-plugin-update-required": "Nicht angewendet: Das Navide-Plug-in „Plans“ muss aktualisiert werden. Bitte auf der Seite „Navide-Plug-ins“ aktualisieren und erneut versuchen.",
     "reason-plugin-tool-unavailable": "Nicht angewendet: Das Navide-Plug-in „Plans“ ist deaktiviert. Bitte auf der Seite „Navide-Plug-ins“ aktivieren und erneut versuchen.",
-    "open-document": "Dokument öffnen"
+    "open-document": "Dokument öffnen",
+    "security-warning": "Sicherheitswarnung",
+    "requested-by": "Angefragt von {pane}"
   },
   "pipelineFlow": {
     "parallel": "{count} Schritte parallel",
@@ -14519,5 +14757,9 @@
       "appUpdate": "Update wird heruntergeladen",
       "appUpdateVersion": "v{version} wird heruntergeladen"
     }
+  },
+  "windowName": {
+    "tooltip": "Doppelklicken, um dieses Fenster zu benennen",
+    "placeholder": "Fenstername"
   }
 }

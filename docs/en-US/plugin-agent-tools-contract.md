@@ -159,7 +159,7 @@ A derived prefix in this list is refused (`AGENT_TOOL_PREFIX_RESERVED`):
 `change_` `channels_` `cli_` `commander_` `credentials_` `devices_` `evolve_` `git_` `group_` `guard_`
 `marketplace_` `mcp_` `memory_` `miniide_` `navide_` `pipeline_` `plan_` `plans_` `plugins_`
 `preview_` `prompt_` `role_` `scheduler_` `settings_` `share_` `ship_` `skills_` `stage_` `ui_`
-`window_` `workspace_`
+`widget_` `window_` `workspace_`
 
 `git_`, `plans_` and `miniide_` are the prefixes the built-in packages
 (`navide.git`, `navide.plans`, `navide.mini-ide`) derive, so a third-party
@@ -184,6 +184,10 @@ group chats it belongs to).
 `guard_` holds the core `guard_*` tools (0.2.57: `guard_rules_change`, changing
 Guard's rules as Settings → Security does, through the change gate when a change
 loosens them).
+
+`widget_` holds the core `widget_*` tools (0.2.59: `widget_publish`,
+`widget_update_data`, `widget_remove` and `widget_list`, an agent's home-screen
+widgets for the user's phones).
 
 `ship_` holds the `ship_log_*` tools of the core Shipped Log (0.2.44;
 `ship_log_config_register` and `ship_log_config_list` joined in 0.2.46,
@@ -965,6 +969,27 @@ other extra key, makes the Host refuse the request. The Host never keeps the
 sent label: it derives its own from `kind` for the initiator it passes on.
 Both sides test against the same wire fixture,
 `docs/plugin-contracts/agent-tools-fixtures/agent-tool-call-requests.json`.
+
+Since 0.2.59 `caller` also carries `origin` and `channel`, always together:
+where the instruction the pane acts on came from, computed by the core from
+the receipts it issued for that pane (`user_commands.origin_of`; the newest
+receipt still valid for the pane decides), never from tool arguments.
+`origin` is `local` (a line the user typed in that pane; `channel: null`),
+`chat` (a chat message, sent directly or passed on from another pane;
+`channel` names the chat app, such as `telegram`, at most 32 characters) or
+`unknown` (no such receipt, or something else put into the pane since;
+`channel: null`). Only a `pane` caller can be `local` or `chat`; `external`
+and `host` callers are always `unknown`. The Host refuses a request where one
+is present without the other, `chat` comes without a channel, any other
+origin comes with one, or a non-pane caller is not `unknown`. A caller
+without them (an older core) is passed on as `unknown`. The Host copies both
+into the backend's `initiator.caller`; a plugin treats anything but `local`
+as not local.
+
+```json
+"caller": { "kind": "pane", "paneId": "p-41", "workspace": "/Users/me/project",
+            "verifiedTo": "pane", "origin": "chat", "channel": "telegram" }
+```
 
 The Host answers through the existing `resolve_agent_capability(request_id,
 result)` path:

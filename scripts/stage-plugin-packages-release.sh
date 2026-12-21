@@ -34,6 +34,27 @@ PY_VERSION="$(sed -n 's/^API_VERSION = "\(.*\)"$/\1/p' backend/navide_plugin_sdk
 TAG="plugin-packages-$VERSION"
 OUT="$ROOT/dist/$TAG"
 
+# Every file that names the npm tarballs must name this version: an old
+# address would send authors to an older release, and nothing rewrites these
+# files on a version bump. Change them all with the version, then stage.
+VERSIONED_FILES=(
+  docs/en-US/build-for-navide.md
+  docs/en-US/marketplace-publishing.md
+  docs/en-US/plugin-development-v2.md
+  backend/agent_team_backend/bundled_skills/plugin-authoring/SKILL.md
+  examples/hello-plugin/package.json
+  examples/third-party-files/package.json
+  packages/plugin-contracts/README.md
+  packages/plugin-ui/README.md
+)
+STALE="$(grep -HnoE 'navide-plugin-(contracts|sdk|ui)-[0-9]+\.[0-9]+\.[0-9]+\.tgz' "${VERSIONED_FILES[@]}" \
+  | grep -vE -- "-${VERSION//./\\.}\.tgz\$" || true)"
+if [[ -n "$STALE" ]]; then
+  echo "These tarball names are not $VERSION; update them with the version:" >&2
+  echo "$STALE" >&2
+  exit 1
+fi
+
 scripts/publish-public-packages.sh "${NPM_ARGS[@]+"${NPM_ARGS[@]}"}"
 scripts/publish-python-plugin-sdk.sh
 

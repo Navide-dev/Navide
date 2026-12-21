@@ -9,11 +9,28 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend import pane_model_queue as pmq
 from agent_team_backend.channels import model_menu as mm
 from agent_team_backend.channels.base import Capabilities
 
 from .test_manager import Env, FakeClock, _make_env, _until, env, fast_timers  # noqa: F401 — fixtures
+
+
+@pytest.fixture(autouse=True)
+def model_queue(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The shared busy-pane queue, polled fast; what it tells the windows is recorded."""
+    monkeypatch.setattr(pmq, "POLL_S", 0.01)
+    events: list[dict[str, Any]] = []
+
+    async def record(payload: dict[str, Any]) -> None:
+        events.append(payload)
+
+    monkeypatch.setattr(pmq, "broadcast", record)
+    yield events
+    for entry in list(pmq._pending.values()):
+        if entry.task is not None:
+            entry.task.cancel()
+    pmq._pending.clear()
 
 
 class Switches:
@@ -179,7 +196,6 @@ async def test_an_effort_restarts_and_the_new_id_is_reported(env: Env) -> None:
 
 
 async def test_a_busy_pane_is_switched_once_idle(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
     switches = _setup(env)
     switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy", "hold": "mid-turn"})
     await env.inbound("/model")
@@ -187,35 +203,83 @@ async def test_a_busy_pane_is_switched_once_idle(env: Env, monkeypatch: pytest.M
     assert env.tg.menu_edits[-1][1].startswith("⏳")
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
     await _press(env, _data(_edited_buttons(env), "閒置後切換"))
-    assert any("最多等 15 分鐘" in t for t in [b for _, b, _ in env.tg.menu_edits])
+    assert "這一輪結束後" in env.tg.menu_edits[-1][1]
+    assert [label for label, _ in _edited_buttons(env)] == [mm.text("zh-TW", "unqueue_button")]
     await asyncio.sleep(0.05)
     assert len(switches.calls) == 1  # not asked while busy
     env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
     await _until(lambda: len(switches.calls) == 2 and any("✅" in t for t in env.tg.texts()))
     assert switches.calls[-1] == ("pane-1", "sonnet", "", "telegram:alice")
-    # The wait task reports before its `finally` drops the entry.
-    await _until(lambda: env.m._model_waits == {})
+    assert pmq._pending == {}
+    assert env.tg.menu_edits[-1][2] == []  # the cancel button is gone once it is made
 
 
-async def test_a_wait_times_out_and_says_so(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_TIMEOUT_S", 0.1)
+async def test_a_wait_has_no_time_limit_and_a_typed_cancel_drops_it(env: Env, model_queue: list[Any]) -> None:
     switches = _setup(env)
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
     switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy"})
     await env.inbound("/model sonnet")
-    await _until(lambda: any("⌛" in t for t in env.tg.texts()))
+    assert "/model cancel" in env.tg.texts()[-1]
+    await asyncio.sleep(0.1)
+    assert "pane-1" in pmq._pending and len(switches.calls) == 1
+    assert [e["state"] for e in model_queue] == ["queued"]
+    await env.inbound("/model cancel")
+    await _until(lambda: any(t.startswith("已取消，") for t in env.tg.texts()))
+    assert pmq._pending == {} and model_queue[-1]["state"] == "cancelled"
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await asyncio.sleep(0.05)
     assert len(switches.calls) == 1
+    await env.inbound("/model cancel")
+    assert env.tg.texts()[-1] == mm.text("zh-TW", "nothing_queued")
+
+
+async def test_the_queued_steps_button_cancels(env: Env) -> None:
+    switches = _setup(env)
+    switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy", "hold": "mid-turn"})
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    await env.inbound("/model")
+    await _press(env, _data(_buttons(env), "Sonnet"))
+    await _press(env, _data(_edited_buttons(env), "閒置後切換"))
+    await _press(env, _data(_edited_buttons(env), mm.text("zh-TW", "unqueue_button")))
+    await _until(lambda: env.tg.menu_edits[-1][1].startswith("已取消，"))
+    assert env.tg.menu_edits[-1][2] == [] and pmq._pending == {}
+
+
+async def test_a_cancel_on_the_computer_is_said_in_the_chat(env: Env) -> None:
+    switches = _setup(env)
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy"})
+    await env.inbound("/model sonnet")
+    await pmq.cancel("pane-1", by="window")
+    await _until(lambda: any("已在電腦上取消" in t for t in env.tg.texts()))
+
+
+@pytest.mark.parametrize(("state", "reason"), [
+    ({"exists": False, "busy": False, "display_status": ""}, "gone"),
+    ({"exists": True, "busy": False, "display_status": "exited"}, "ended"),
+    ({"exists": True, "busy": False, "display_status": "idle", "agent_key": "codex"}, "cli-changed"),
+])
+async def test_a_wait_is_dropped_and_said_when_its_pane_changes(
+    env: Env, model_queue: list[Any], state: dict[str, Any], reason: str,
+) -> None:
+    switches = _setup(env)
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy"})
+    await env.inbound("/model sonnet")
+    env.fake.states["pane-1"] = state
+    await _until(lambda: pmq._pending == {})
+    assert len(switches.calls) == 1
+    assert model_queue[-1]["state"] == "cleared" and model_queue[-1]["reason"] == reason
+    await _until(lambda: any("的請求已取消" in t for t in env.tg.texts()))
 
 
 async def test_a_newer_wait_replaces_the_older(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
     switches = _setup(env)
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
     switches.results += [{"ok": False, "error_code": "pane-busy", "error": "busy"}] * 2
     await env.inbound("/model sonnet")
     await env.inbound("/model haiku")
-    await _until(lambda: any("已由新的取代" in t and "sonnet" in t for t in env.tg.texts()))
+    await _until(lambda: any("已由新的取代" in t and "Sonnet" in t for t in env.tg.texts()))
     env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
     await _until(lambda: len(switches.calls) == 3)
     assert switches.calls[-1][1] == "haiku"
@@ -273,7 +337,6 @@ async def test_cancel_closes_the_menu(env: Env) -> None:
 async def test_a_wait_rechecks_the_sender_and_the_binding_before_switching(
     env: Env, monkeypatch: pytest.MonkeyPatch, revoke: str,
 ) -> None:
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
     switches = _setup(env)
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
     switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy"})
@@ -283,7 +346,7 @@ async def test_a_wait_rechecks_the_sender_and_the_binding_before_switching(
     else:
         env.store.unbind("pane-1")
     env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
-    await _until(lambda: env.m._model_waits == {})
+    await _until(lambda: pmq._pending == {})
     assert len(switches.calls) == 1  # only the first, busy attempt
     assert not any("✅" in t for t in env.tg.texts())
 
@@ -380,7 +443,6 @@ async def test_a_typed_switch_that_needs_a_restart_asks_too(env: Env) -> None:
 
 
 async def test_a_restart_agreed_to_survives_the_busy_wait(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
     switches = _setup(env)
     switches.results += [{"ok": False, "error_code": "needs-restart", "error": "x"},
                          {"ok": False, "error_code": "pane-busy", "error": "busy", "hold": "mid-turn"},
@@ -398,7 +460,6 @@ async def test_a_restart_agreed_to_survives_the_busy_wait(env: Env, monkeypatch:
 
 
 async def test_without_buttons_a_queued_switch_keeps_its_restart(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
     switches = _setup(env)
     env.tg.capabilities = Capabilities(threads=True, create_location=True, edit=True, typing=True,
                                        buttons=False, text_limit=4000)
@@ -411,7 +472,6 @@ async def test_without_buttons_a_queued_switch_keeps_its_restart(env: Env, monke
 
 
 async def test_a_queued_switch_never_agreed_to_restart_says_how(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
     switches = _setup(env)
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
     switches.results += [{"ok": False, "error_code": "pane-busy", "error": "busy"},

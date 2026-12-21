@@ -69,7 +69,7 @@ export function agentToolViewId(method: unknown): string | null {
 export const RESERVED_TOOL_PREFIXES = [
   'change_', 'channels_', 'cli_', 'commander_', 'credentials_', 'devices_', 'evolve_', 'git_', 'group_', 'guard_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
   'plan_', 'plans_', 'plugins_', 'preview_', 'prompt_', 'role_', 'scheduler_', 'settings_', 'share_', 'ship_', 'skills_', 'stage_', 'ui_',
-  'window_', 'workspace_',
+  'widget_', 'window_', 'workspace_',
 ] as const
 
 /** tools/list of the core navide MCP server on origin/main 72c4c2e33, pinned. */
@@ -93,7 +93,7 @@ export const CORE_TOOL_NAMES = [
   'commander_create', 'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
   'credentials_findings', 'credentials_list', 'devices_block', 'devices_defer', 'devices_rebuild_trust', 'devices_unblock', 'devices_unpair',
   'evolve_report', 'evolve_retro',
-  'group_chat_create', 'group_chat_delete', 'group_chat_members', 'group_chat_update', 'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
+  'group_brief', 'group_chat_create', 'group_chat_delete', 'group_chat_members', 'group_chat_update', 'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
   'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary', 'guard_rules_change',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',
@@ -122,7 +122,7 @@ export const CORE_TOOL_NAMES = [
   'scheduler_run_now', 'scheduler_runs', 'scheduler_set_enabled', 'scheduler_system_list', 'scheduler_system_remove', 'scheduler_system_set_enabled', 'scheduler_upsert', 'settings_app_update_check', 'settings_app_update_download', 'settings_app_update_install', 'settings_app_update_set', 'settings_app_update_status', 'settings_get', 'settings_list', 'settings_request_status', 'settings_reset', 'settings_set', 'share_create', 'share_export', 'share_extend',
   'share_import_apply', 'share_import_preview', 'share_list', 'share_rekey', 'share_revoke', 'share_revoke_all', 'ship_log_config_list', 'ship_log_config_register', 'ship_log_detection', 'ship_log_record', 'ship_log_report', 'skills_create', 'skills_delete', 'skills_inspect', 'skills_install', 'skills_install_status', 'skills_list',
   'skills_migrate_native', 'skills_prepare_install', 'skills_restore_native', 'skills_save', 'skills_set_delivery', 'stage_define', 'ui_diagnostics', 'ui_invoke', 'ui_invoke_result',
-  'ui_list_actions', 'ui_snapshot', 'window_close', 'window_detach_group', 'window_focus', 'window_list', 'window_move_pane',
+  'ui_list_actions', 'ui_snapshot', 'widget_list', 'widget_publish', 'widget_remove', 'widget_update_data', 'window_close', 'window_detach_group', 'window_focus', 'window_list', 'window_move_pane',
   'workspace_close',
   'workspace_list', 'workspace_open', 'workspace_recent_pin', 'workspace_recent_remove', 'workspace_reorder_tabs', 'workspace_set_display_name', 'workspace_switch',
 ] as const
@@ -479,7 +479,16 @@ export interface AgentToolCaller {
   paneId: string | null
   /** The caller pane's workspace; null for external and host callers. */
   workspace: string | null
+  /** Where the instruction the pane acts on came from, from the receipts the
+   *  core issued for it: `local` (typed on this computer), `chat` (a chat app,
+   *  named by `channel`) or `unknown`. Always `unknown` for external and host
+   *  callers. Absent from a core older than 0.2.59, which means `unknown`. */
+  origin?: AgentCallerOrigin
+  /** The chat app (telegram, discord, slack) when `origin` is `chat`; else null. */
+  channel?: string | null
 }
+
+export type AgentCallerOrigin = 'local' | 'chat' | 'unknown'
 
 /** Payload of the existing `agent.capability.request` event with operation "agentTool". */
 export interface AgentToolCallRequest {

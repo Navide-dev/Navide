@@ -1413,6 +1413,82 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
     expect(query).toHaveBeenCalledOnce()
   })
 
+  it('serves the package its own group chats through group-chat only when it declares groupChat', async () => {
+    const run = vi.fn(async () => ({ chatId: 'c-1' }))
+    const { instance } = controller({ promptConsent: allow, groupChatPort: () => ({ run }) })
+    const create = agentsRequest('group-chat', 'create', { name: 'drill', members: ['p-1'] })
+
+    const undeclared = await instance.admit(writePackage({ system: ['agents'] }), root)
+    await expect(undeclared.bridgeDispatcher.dispatch(create, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+
+    const admission = await instance.admit(writePackage({ system: ['groupChat'] }), root)
+    // open is the window's; malformed arguments never reach the port.
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('group-chat', 'open', { chatId: 'c-1' }), context(root)))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_FOUND' })
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('group-chat', 'create', { name: 'drill', members: [], pluginId: 'acme.other' }), context(root)))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+    expect(run).not.toHaveBeenCalled()
+
+    await expect(admission.bridgeDispatcher.dispatch(create, context(root))).resolves.toEqual({ chatId: 'c-1' })
+    expect(run).toHaveBeenCalledWith('create', { name: 'drill', members: ['p-1'] }, expect.objectContaining({ authorizedPlanRoot: root }))
+  })
+
+  it('opens a confirmation only for a declared package inside its own admitted agent-tool call', async () => {
+    const run = vi.fn(async () => ({ confirmation_id: 'c-1', expires_at: 1 }))
+    let call: { pluginId: string; risk: 'read' | 'write'; workspaceRoot: string } | undefined
+    const { instance } = controller({ promptConsent: allow, agentConfirmPort: () => ({ run }), agentToolCall: () => call })
+    const ask = agentsRequest('agent-confirm', 'request', { summary: 'Delete 3 branches', lines: ['old-1', 'old-2', 'old-3'] })
+    const agentContext = {
+      ...context(root),
+      runtime: {
+        ...context(root).runtime,
+        initiator: {
+          kind: 'agent', source: 'mcp', id: 'a-1',
+          caller: { kind: 'pane', paneId: 'p-1', workspace: root, verifiedTo: 'pane' },
+        } as never,
+      },
+    }
+
+    // Undeclared: refused, whoever asks.
+    const undeclared = await instance.admit(writePackage({ system: ['agents'] }), root)
+    call = { pluginId: 'acme.indexer', risk: 'write', workspaceRoot: root }
+    await expect(undeclared.bridgeDispatcher.dispatch(ask, agentContext)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+
+    const admission = await instance.admit(writePackage({ system: ['agentConfirm'] }), root)
+    // The user in the plugin's own view has nothing to confirm with themselves.
+    await expect(admission.bridgeDispatcher.dispatch(ask, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    // An agent outside an admitted call, or in another plugin's call.
+    call = undefined
+    await expect(admission.bridgeDispatcher.dispatch(ask, agentContext)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    call = { pluginId: 'acme.other', risk: 'write', workspaceRoot: root }
+    await expect(admission.bridgeDispatcher.dispatch(ask, agentContext)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    // Malformed arguments.
+    call = { pluginId: 'acme.indexer', risk: 'write', workspaceRoot: root }
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('agent-confirm', 'request', { summary: 'a\nb' }), agentContext))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+    expect(run).not.toHaveBeenCalled()
+
+    await expect(admission.bridgeDispatcher.dispatch(ask, agentContext)).resolves.toEqual({ confirmation_id: 'c-1', expires_at: 1 })
+    expect(run).toHaveBeenCalledWith(
+      'request',
+      { summary: 'Delete 3 branches', lines: ['old-1', 'old-2', 'old-3'] },
+      expect.objectContaining({ authorizedPlanRoot: root }),
+      { pluginId: 'acme.indexer', name: 'Indexer', paneId: 'p-1', workspace: root },
+    )
+  })
+
+  it('lets any call of the declared package read its confirmations', async () => {
+    const run = vi.fn(async () => ({ state: 'pending', expires_at: 1, decided_at: null }))
+    const { instance } = controller({ promptConsent: allow, agentConfirmPort: () => ({ run }) })
+    const admission = await instance.admit(writePackage({ system: ['agentConfirm'] }), root)
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('agent-confirm', 'status', { confirmation_id: 'c-1' }), context(root)))
+      .resolves.toEqual({ state: 'pending', expires_at: 1, decided_at: null })
+    expect(run).toHaveBeenCalledWith(
+      'status', { confirmation_id: 'c-1' }, expect.objectContaining({ authorizedPlanRoot: root }),
+      { pluginId: 'acme.indexer', name: 'Indexer', paneId: null, workspace: root },
+    )
+  })
+
   it('reports an unavailable shell broker and keeps the filesystem closed to a shell-only package', async () => {
     const { instance } = controller({ promptConsent: allow, filesystemPort: fsPort })
     const admission = await instance.admit(writePackage({ shell: 'allowlist' }), root)

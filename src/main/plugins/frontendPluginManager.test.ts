@@ -18513,8 +18513,11 @@ describe('agent tool call request shape (shared fixture with the core proxy)', (
     const parsed = parseAgentToolCallRequest(entry.request)
     expect(parsed).not.toBeNull()
     const caller = entry.request.caller as { kind: string; paneId: string | null }
+    const sent = entry.request.caller as { workspace: string | null; origin?: string; channel?: string | null }
     expect(parsed!.caller).toEqual({
-      kind: caller.kind, paneId: caller.paneId, workspace: (entry.request.caller as { workspace: string | null }).workspace,
+      kind: caller.kind, paneId: caller.paneId, workspace: sent.workspace,
+      // 0.2.59: a caller without origin is unknown.
+      origin: sent.origin ?? 'unknown', channel: sent.channel ?? null,
     })
     // The Host never keeps the sent label; it derives its own from the kind.
     expect(parsed!.caller).not.toHaveProperty('verifiedTo')
@@ -18848,7 +18851,7 @@ describe('third-party agent tool calls (contract 4.2)', () => {
       expect(callOptions.timeoutMs).toBeGreaterThan(25_000)
       expect(callOptions.initiator).toEqual({
         kind: 'agent', source: 'mcp', id: expect.any(String),
-        caller: { kind: 'pane', paneId: 'p-41', workspace: f.workspace, verifiedTo: 'pane' },
+        caller: { kind: 'pane', paneId: 'p-41', workspace: f.workspace, verifiedTo: 'pane', origin: 'unknown', channel: null },
       })
       // One headless binding per package version and workspace.
       await ask(f, toolRequest(f, { request_id: 'mcp:2', tool: { name: 'devmap_read', plugin_version: '0.2.0', sync_revision: 1 }, payload: { arguments: {} } }))
@@ -18923,7 +18926,9 @@ describe('third-party agent tool calls (contract 4.2)', () => {
       await f.gate.setSwitches({ externalCallers: true })
       await expect(ask(f, toolRequest(f, { request_id: 'mcp:ext2', caller: external }))).resolves.toMatchObject({ ok: true })
       const last = f.call.mock.calls.at(-1) as unknown as [string, string, unknown, { initiator: { caller: unknown } }]
-      expect(last[3].initiator.caller).toEqual({ kind: 'external', paneId: null, workspace: null, verifiedTo: 'caller-kind' })
+      expect(last[3].initiator.caller).toEqual({
+        kind: 'external', paneId: null, workspace: null, verifiedTo: 'caller-kind', origin: 'unknown', channel: null,
+      })
     } finally {
       await f.cleanup()
     }

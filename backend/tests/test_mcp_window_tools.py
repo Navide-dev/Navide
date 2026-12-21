@@ -161,6 +161,27 @@ async def test_window_list_describes_every_main_window_and_marks_the_callers(mon
 
 
 @pytest.mark.asyncio
+async def test_window_list_carries_the_window_name_and_empty_when_unnamed() -> None:
+    w1 = await _main_window("win-aaaa-1111")
+    w2 = await _main_window("win-bbbb-2222")
+    agent_messaging.register("pa", "asker", "/ws/alpha", agent_key="claude", owner=w1)
+    t1 = _answer(w1, "ui.window.describe", _describe("win-aaaa-1111", ["/ws/alpha"], [], window_name="前端主視窗"))
+    # A window from before window names existed sends no such key.
+    t2 = _answer(w2, "ui.window.describe", _describe("win-bbbb-2222", ["/ws/beta"], []))
+
+    result = await window_tools.window_list(_pane_ctx("pa"))
+    await t1
+    await t2
+
+    by_id = {w["window_id"]: w for w in result["windows"]}
+    assert by_id["win-aaaa-1111"]["window_name"] == "前端主視窗"
+    assert by_id["win-bbbb-2222"]["window_name"] == ""
+    # The existing fields are untouched.
+    assert by_id["win-aaaa-1111"]["on_screen"] == "/ws/alpha"
+    assert by_id["win-aaaa-1111"]["kind"] == "main"
+
+
+@pytest.mark.asyncio
 async def test_window_list_marks_a_main_window_holding_the_callers_workspace_as_yours() -> None:
     # The caller sits in a detached group window; its workspace is held by
     # the main window, which is "yours" too (for display only here).

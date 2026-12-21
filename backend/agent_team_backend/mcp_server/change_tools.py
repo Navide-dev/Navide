@@ -36,9 +36,16 @@ async def change_request_status(request_id: str, ctx: Context, wait_s: float = 0
         return {"ok": False, "error": str(err), "error_code": "caller-unknown"}
     record = await change_gate.wait(str(request_id or ""), wait_s)
     mine = caller.pane_id if caller.kind == "pane" else ""
+    if record is None:
+        from agent_team_backend.db_executor import run_in_db_thread
+
+        past = await run_in_db_thread(change_gate.settled, str(request_id or ""), mine)
+        if past is not None:
+            return {"ok": True, **past}
     if record is None or (record["requester"].get("pane_id") or "") != mine:
-        return {"ok": False, "error": "no request with that id is yours (a restart forgets them)",
-                "error_code": "unknown-request"}
+        return {"ok": False, "error_code": "unknown-request",
+                "error": "no request with that id is yours: it may be too old to be remembered, "
+                         "or it was not one you made"}
     view = {k: v for k, v in record.items() if k not in ("requester", "instruction")}
     if view["status"] == "deciding":
         view["status"] = "pending"

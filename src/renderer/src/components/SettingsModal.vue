@@ -125,6 +125,7 @@ import { platformId } from '../../../shared/osplat'
 import { useUpdater } from '../composables/useUpdater'
 import { updateStages } from '../lib/updaterStages'
 import InstallVersionSection from './settings/InstallVersionSection.vue'
+import PrivacyNetworkPane from './settings/PrivacyNetworkPane.vue'
 import type { UpdateChannel } from '../../../shared/updater'
 import {
   CHECK_FAILURE_THRESHOLD_RANGE,
@@ -300,7 +301,7 @@ const reclaimNowSize = computed(() => formatBytes(props.reclaimableNowBytes ?? 0
 /** Active high-risk credential findings, shown as the nav badge. */
 const credentialsHighCount = ref(0)
 
-type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
+type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'privacy' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
 
 /** Topics inside the Help tab — read-only reference material, no settings. */
 type HelpTopic =
@@ -1643,6 +1644,7 @@ const SETTINGS_TAB_NAV: Partial<Record<Tab, { group: string; label: string }>> =
   marketplace: { group: 'settings.nav.group.navidePlugins', label: 'settings.nav.marketplace' },
   keybindings: { group: 'settings.nav.group.system', label: 'settings.nav.keybindings' },
   updates: { group: 'settings.nav.group.system', label: 'settings.nav.updates' },
+  privacy: { group: 'settings.nav.group.system', label: 'settings.nav.privacy' },
   help: { group: 'settings.nav.group.system', label: 'settings.nav.help' },
 }
 function settingsTabLabel(tab: Tab): string {
@@ -2144,6 +2146,7 @@ function onCustomEditorPresetChange(select: HTMLSelectElement): void {
 const {
   state: updateState,
   settings: updSettings,
+  settingsRead: updSettingsRead,
   isBusy: updIsBusy,
   checkForUpdates,
   startDownload,
@@ -2213,6 +2216,8 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   // which is why the cards say so themselves rather than showing a path.
   'cross-device': { scope: 'accountServer', storage: 'safeStorage' },
   updates: { scope: 'user', storage: 'mainProcess' },
+  // The two opt-in switches are the backend's; the trust refresh switch is main's.
+  privacy: { scope: 'user', storage: 'mainProcess' },
   appearance: { scope: 'user', storage: 'localStorage' },
   language: { scope: 'user', storage: 'localStorage' },
   // The user's own names and colours for the pane status badges.
@@ -3496,6 +3501,11 @@ watch(activeTab, (tab) => {
               <SettingsNavItem :label="$t('settings.nav.updates')" :active="activeTab === 'updates'" @select="activeTab = 'updates'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.3V2.8M8 2.8 5.3 5.5M8 2.8l2.7 2.7"/><path d="M3.3 10.5v1.6a1.2 1.2 0 0 0 1.2 1.2h7a1.2 1.2 0 0 0 1.2-1.2v-1.6"/></svg>
+                </template>
+              </SettingsNavItem>
+              <SettingsNavItem :label="$t('settings.nav.privacy')" :active="activeTab === 'privacy'" @select="activeTab = 'privacy'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 2.9 3.6v4.1c0 3.1 2.2 5.4 5.1 6.5 2.9-1.1 5.1-3.4 5.1-6.5V3.6L8 1.8Z"/></svg>
                 </template>
               </SettingsNavItem>
               <SettingsNavItem :label="$t('settings.nav.help')" :active="activeTab === 'help'" @select="activeTab = 'help'">
@@ -5322,6 +5332,19 @@ watch(activeTab, (tab) => {
           <InstallVersionSection v-if="activeTab === 'updates'" />
         </div>
 
+        <!-- ══ PRIVACY & NETWORK TAB ══ -->
+        <div v-if="activeTab === 'privacy'" class="s-body privacy-body" data-settings-section="privacy">
+          <h1 class="s-page-title">{{ $t('settings.nav.privacy') }}</h1>
+          <p class="s-page-intro">{{ $t('settings.privacy.intro') }}</p>
+          <PrivacyNetworkPane
+            :backend="props.backend"
+            :auto-check="updSettings.autoCheck"
+            :auto-check-read="updSettingsRead"
+            @update:auto-check="(v) => updUpdateSettings({ autoCheck: v })"
+            @open-cloud="activeTab = 'cross-device'"
+          />
+        </div>
+
         <!-- ══ APPEARANCE TAB ══ -->
         <div v-show="activeTab === 'appearance'" class="s-body appearance-body">
           <h1 class="s-page-title">{{ $t('settings.nav.appearance') }}</h1>
@@ -6451,6 +6474,7 @@ watch(activeTab, (tab) => {
 }
 .cli-agents-body { position: relative; }
 .updates-body { overflow-y: auto; padding: 18px 22px; }
+.privacy-body { overflow-y: auto; padding: 18px 22px; }
 /* Accounts tab stacks two tall blocks (git + CLI accounts); scroll the tab so
    neither squeezes the other to zero height inside the overflow-hidden s-body. */
 .accounts-body { display: block; overflow-y: auto; }

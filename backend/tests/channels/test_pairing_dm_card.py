@@ -19,14 +19,14 @@ from agent_team_backend.mcp_server import channel_tools
 
 from tests.gate_hooks_support import button, gate_hooks, receipt  # noqa: F401 — gate_hooks is a fixture
 
-from .test_manager import Env, env, fast_timers  # noqa: F401 — fixtures shared with the manager suite
+from .test_manager import _MIDS, Env, env, fast_timers  # noqa: F401 — fixtures shared with the manager suite
 from .test_mcp_channel_tools import acting, live  # noqa: F401 — fixtures
 
 
 def _stranger(text: str = "hi") -> InboundMessage:
     return InboundMessage(
         platform="telegram", account="default", chat_id="70417", thread_id="", sender_id="70417",
-        sender_name="ann_l", text=text, message_id=f"m{time.monotonic_ns()}", is_direct=True, ts=time.time(),
+        sender_name="ann_l", text=text, message_id=f"m{next(_MIDS)}", is_direct=True, ts=time.time(),
         sender_username="ann_l", sender_display="Ann Lee",
     )
 

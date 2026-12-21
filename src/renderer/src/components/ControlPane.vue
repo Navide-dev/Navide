@@ -1914,6 +1914,24 @@ function focusGroupChatPane(paneId: string): void {
   emit('focus-pane', paneId)
   groupChats.close()
 }
+/** The group chat's "open plugin": the moderating plugin's view in this
+ *  workspace — its sidebar tab or its window — else its Marketplace page. */
+async function openGroupChatPlugin(pluginId: string): Promise<void> {
+  const workspacePath = groupChats.current.value?.workspace ?? ''
+  const views = (props.pluginContributions ?? []).filter((entry) => entry.pluginId === pluginId)
+  groupChats.close()
+  const left = views.find((entry) => entry.location === 'left')
+  if (left) {
+    selectSidebarTab(pluginTabId(left.contributionKey))
+    return
+  }
+  const win = views.find((entry) => entry.location === 'window')
+  if (win && workspacePath) {
+    const result = await window.agentTeam?.plugins?.openContributionWindow?.({ contributionKey: win.contributionKey, workspace_path: workspacePath })
+    if (result?.ok) return
+  }
+  await invokeCommand('ui.plugins.openMarketplace', { id: pluginId })
+}
 
 // ── Pipeline two-layer navigation ─────────────────────────────────────────────
 const sidebarView = ref<'list' | 'pipeline'>('list')
@@ -5432,7 +5450,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
       :load-accounts="loadBotAccounts"
       @spawn="emit('spawn', $event)"
     />
-    <GroupChatPanel @focus-pane="focusGroupChatPane" />
+    <GroupChatPanel :plugin-contributions="props.pluginContributions" @focus-pane="focusGroupChatPane" @open-plugin="openGroupChatPlugin" />
     <GroupChatCreateDialog :panes="groupChatPanes" :default-workspace="workspace || workspacePath" />
   </aside>
 </template>

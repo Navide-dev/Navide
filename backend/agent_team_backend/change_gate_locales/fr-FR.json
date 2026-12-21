@@ -396,6 +396,27 @@
     "envoyer du texte à {n} panes"
    ]
   ],
+  "plugin.open_panes": [
+   "ouvrir un pane",
+   [
+    "ouvrir {n} pane",
+    "ouvrir {n} panes"
+   ]
+  ],
+  "plugin.group_members": [
+   "ajouter un pane à une discussion de groupe",
+   [
+    "ajouter {n} pane à une discussion de groupe",
+    "ajouter {n} panes à une discussion de groupe"
+   ]
+  ],
+  "plugin.action_confirm": [
+   "exécuter une série d’actions",
+   [
+    "exécuter {n} série d’actions",
+    "exécuter {n} séries d’actions"
+   ]
+  ],
   "plugin.share_publish": [
    "publier un document sur Navide Cloud",
    [
@@ -1124,6 +1145,9 @@
   "plugin.share_chat": "Plugin autorisé à publier un lien dans une discussion",
   "plugin.keybindings": "Plugin autorisé à ajouter des raccourcis",
   "plugin.send_to_pane": "Plugin autorisé à envoyer du texte à un pane",
+  "plugin.open_panes": "Plugin autorisé à ouvrir des panes",
+  "plugin.group_members": "Plugin autorisé à ajouter des panes à une discussion de groupe",
+  "plugin.action_confirm": "Actions du plugin confirmées",
   "setting.set": "Paramètre modifié",
   "pairing.remove": "Retrait de la liste d’autorisation",
   "pairing.approve": "Ajouté à la liste d’autorisation",
@@ -1176,7 +1200,9 @@
   "plugin.update": "En continuant, vous acceptez les autorisations ci-dessus ; il est mis à jour une fois sa signature vérifiée.",
   "plugin.purge": "En continuant, le plugin est supprimé et ses données effacées. Les secrets du plugin sont conservés.",
   "plugin.rollback": "En continuant, vous acceptez les autorisations ci-dessus et il revient à la version précédente.",
-  "plugin.install_file": "Un fichier local, non examiné par le Navide Marketplace. En continuant, vous acceptez les autorisations ci-dessus et il est installé."
+  "plugin.install_file": "Un fichier local, non examiné par le Navide Marketplace. En continuant, vous acceptez les autorisations ci-dessus et il est installé.",
+  "plugin.action_confirm": "Sans réponse dans la minute, rien ne se passe.",
+  "plugin.group_members": "Une fois ajoutés, le plugin parle à ces panes dans la discussion de groupe et peut leur donner des consignes en privé."
  },
  "_AREA_FAILED": {
   "plugin.install": "Impossible d’installer le plugin",
@@ -1341,7 +1367,13 @@
   "elsewhere_rejected": "Cette modification a été refusée sur l’ordinateur.",
   "still_working": "L’ordinateur y travaille encore ; vous recevrez le résultat une fois terminé.",
   "no_record": "Appliqué, mais aucun historique de la modification n’a été conservé.",
-  "resend_word": "renvoyer"
+  "resend_word": "renvoyer",
+  "security_warning": "🔴 Avertissement de sécurité : {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Confirmez sur votre ordinateur",
+  "window_notice_body": "Ce type de demande ne peut être confirmé que sur votre ordinateur.",
+  "window_notice_wants": "{pane} veut faire une modification sur l’ordinateur.",
+  "requested_by": "Demandé par {pane}"
  },
  "_GRAMMAR": {
   "colon": " : ",
@@ -1360,7 +1392,8 @@
  "_ASK_WRAP": {
   "title": "{subject} veut {phrases}. Exécuter ?",
   "sep": ", ",
-  "last": " et "
+  "last": " et ",
+  "says": "{subject} veut {phrases}."
  },
  "_SPEAKER_REFUSAL": "Vous ne pouvez pas supprimer le compte depuis lequel vous donnez des commandes.",
  "_CLI_FORCE_ON": "{cli} ignore désormais les demandes d’autorisation.",
@@ -1640,11 +1673,13 @@
   "pluginCalls": "Appelle ces plugins Navide : {plugins}",
   "api": "Permet aux autres plugins Navide d’appeler {count} de ses méthodes",
   "pipelineNodes": "Ajoute {count} étape(s) de pipeline ; les pipelines lancés par un agent, une planification ou un webhook les exécutent aussi",
-  "aiCli": "Lance des sessions de CLI d’IA et lit leur sortie",
+  "aiCli": "Lance des sessions de CLI d’IA et lit leur sortie ; peut ouvrir et fermer des panes d’IA et leur confier des tâches",
   "web": "Peut ouvrir et parcourir n’importe quel site web ; les connexions aux sites sont conservées sur cet ordinateur ; les agents utilisent vos connexions dans ce plugin Navide (ils peuvent envoyer des requêtes sur des sites web à votre place) et peuvent lire chaque page qu’il ouvre ainsi que son état de connexion ; après votre reprise en main, les scripts d’agent déjà en cours dans une page ne s’arrêtent qu’au rechargement de celle-ci ; tant que vous laissez les agents piloter une page, ce plugin Navide peut lui-même y exécuter des scripts et lire la page et son état de connexion ; il peut ouvrir de nombreuses pages web à la fois, et chacune utilise de la mémoire.",
   "agents": "Voit vos panes d’agent dans ce projet, quel pane a ouvert lequel, l’historique de remise des messages (pas leur contenu) et la liste des sessions (sans le contenu des conversations)",
   "agentMessages": "Lit le texte intégral des messages échangés entre vos agents dans ce projet, qui peut contenir du code, du contenu de fichiers ou des secrets",
   "agentNotify": "Peut envoyer des notifications aux panes d’agent de ce projet une fois que vous l’activez dans les Paramètres ; elles arrivent comme des données, jamais comme des instructions",
+  "agentConfirm": "Peut vous demander sur cet ordinateur de confirmer ses actions",
+  "groupChat": "Peut créer des discussions de groupe et les animer : lit tout ce qui s’y dit, choisit qui parle ensuite et envoie des notes et des rappels aux IA qui y participent. Uniquement les discussions qu’il a créées.",
   "gitAccounts": "Peut pousser et tirer avec les comptes Git enregistrés dans Navide, une fois que vous avez autorisé chaque compte ; Navide envoie les requêtes, il ne voit donc jamais le token",
   "share": "Peut publier les documents de plan de ce projet via votre compte Navide Cloud et publier leurs liens dans vos discussions ; Navide vous demande avant chaque publication et affiche ce qu’a trouvé son analyse des identifiants",
   "channelAdapters": "Peut envoyer et recevoir des messages {platforms} en votre nom : il transmet les messages de discussion aux panes d’agent que vous liez et lit ce que ces panes répondent. Il détermine qui parle dans ces discussions, et les demandes d’autorisation ne peuvent pas y être approuvées. Ses tokens de bot sont envoyés à : {hosts}",
@@ -1789,7 +1824,15 @@
    "agentTeam.resumeConcurrency": "Limite de reprises simultanées",
    "agentTeam.quotaResetResume": "Continuer quand le quota revient",
    "agentTeam.paneRescue.auto": "Ramener automatiquement les panes arrêtés",
-   "channels.share_open_notify": "Avis d’ouverture des liens de partage"
+   "channels.share_open_notify": "Avis d’ouverture des liens de partage",
+   "quota_failover.policy": "Changement de compte à l’épuisement du quota",
+   "agentTeam.loopFailoverResume": "Reprendre une boucle juste après le changement à l’épuisement du quota",
+   "agentTeam.accounts.followSwitch": "Déplacer les panes épinglés lors d’un changement de compte Claude",
+   "agentTeam.autoResumeOnReconnect": "Reprendre les sessions après un redémarrage du service d’arrière-plan de Navide",
+   "agentTeam.resources.liveCliCap": "Nombre maximal de CLI en même temps",
+   "telemetry.usage_enabled": "Statistiques d'utilisation anonymes",
+   "telemetry.crash_enabled": "Rapports de plantage",
+   "marketplace.trustRefresh": "Actualisation de la confiance Navide Marketplace"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1811,6 +1854,11 @@
     "tab": "Onglet actif",
     "all": "Toutes les CLI",
     "auto": "Automatique"
+   },
+   "quota_failover.policy": {
+    "off": "Désactivé",
+    "notify": "M’avertir",
+    "auto": "Basculer automatiquement"
    }
   },
   "WORDS": {
@@ -1837,5 +1885,70 @@
    "list_sep": ", ",
    "none": "(aucun)"
   }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Ce plugin pourra ensuite envoyer des données à n’importe quel site",
+  "share_revoke": "Les personnes qui ont le lien ne pourront plus l’ouvrir, et c’est irréversible",
+  "account_delete": "Supprime ce compte et ses données, de façon irréversible",
+  "chat_remove": "Vous ne pourrez plus piloter l’ordinateur depuis ce chat",
+  "device": "Cet appareil pourra ensuite piloter votre ordinateur",
+  "web_credential": "Remplit vos identifiants enregistrés sur {site}",
+  "mcp_add": "Les volets pourront utiliser ce service et lui envoyer des données",
+  "relax": "Ce type d’action ne vous sera plus demandé",
+  "account_settings": "Modifie les réglages du compte",
+  "action_high": "Les actions de ce plugin peuvent modifier votre ordinateur ou vos données",
+  "action_medium": "Vérifiez ce que ce plugin va faire"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Lever la limite",
+   "Garder la limite",
+   ""
+  ],
+  "share_revoke": [
+   "Révoquer {n} liens",
+   "Ne pas révoquer",
+   "Révoquer {n} liens"
+  ],
+  "account_delete": [
+   "Supprimer le compte",
+   "Ne pas supprimer",
+   ""
+  ],
+  "chat_remove": [
+   "Retirer",
+   "Ne pas retirer",
+   ""
+  ],
+  "device": [
+   "Autoriser cet appareil",
+   "Ne pas autoriser",
+   ""
+  ],
+  "web_credential": [
+   "Autoriser le remplissage",
+   "Ne pas autoriser",
+   ""
+  ],
+  "mcp_add": [
+   "Ajouter",
+   "Ne pas ajouter",
+   ""
+  ],
+  "relax": [
+   "Assouplir",
+   "Ne pas assouplir",
+   ""
+  ],
+  "account_settings": [
+   "Appliquer",
+   "Ne pas appliquer",
+   ""
+  ],
+  "action": [
+   "Autoriser",
+   "Ne pas autoriser",
+   ""
+  ]
  }
 }

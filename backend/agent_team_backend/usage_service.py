@@ -691,18 +691,36 @@ def _follow_live_account(
     return moved
 
 
-async def _harvest_pending_login_homes(store, vault) -> list[str]:
+def _harvested(pairs: list[tuple[str, str]]) -> dict[str, list[str] | None]:
+    """The ``login-harvest`` broadcast fields for harvested ``(agent, slot)``
+    pairs: the slot ids, and the CLIs whose built-in Default it was (one id
+    for every CLI, so the id alone cannot say)."""
+    from .credential_vault import DEFAULT_SLOT_ID
+
+    ids = list(dict.fromkeys(slot for _, slot in pairs))
+    defaults = [agent for agent, slot in pairs if slot == DEFAULT_SLOT_ID]
+    fields: dict[str, list[str] | None] = {"harvested_profile_ids": ids or None}
+    if defaults:
+        fields["harvested_default_agents"] = defaults
+    return fields
+
+
+async def _harvest_pending_login_homes(store, vault) -> list[tuple[str, str]]:
     """Harvest every profile's pending isolated login home (skipping profiles
     whose login pane CLI still runs). Best effort — per-profile failures are
-    silent. Returns the profile ids that were harvested."""
+    silent. Returns the ``(agent, slot id)`` pairs that were harvested."""
     try:
         profiles = store.list()["profiles"]
     except Exception:  # noqa: BLE001
         return []
-    harvested_ids: list[str] = []
-    for profile in profiles:
-        agent_key = str(profile.get("agentKey") or "")
-        profile_id = str(profile.get("id") or "")
+    from .credential_vault import DEFAULT_SLOT_ID
+    from .profiles_store import SUPPORTED_AGENT_KEYS
+
+    # The built-in Default has no record but signs in in its own slot too.
+    slots = [(str(p.get("agentKey") or ""), str(p.get("id") or "")) for p in profiles]
+    slots += [(agent_key, DEFAULT_SLOT_ID) for agent_key in SUPPORTED_AGENT_KEYS]
+    harvested: list[tuple[str, str]] = []
+    for agent_key, profile_id in slots:
         if not agent_key or not profile_id:
             continue
         try:
@@ -711,10 +729,10 @@ async def _harvest_pending_login_homes(store, vault) -> list[str]:
             if not _login_pending(vault, agent_key, profile_id):
                 continue
             if await _harvest_login_home_locked(vault, agent_key, profile_id):
-                harvested_ids.append(profile_id)
+                harvested.append((agent_key, profile_id))
         except Exception:  # noqa: BLE001
             pass
-    return harvested_ids
+    return harvested
 
 
 async def sweep_pending_login_homes() -> None:
@@ -727,14 +745,12 @@ async def sweep_pending_login_homes() -> None:
     vault = _get_credential_vault()
     if store is None or vault is None:
         return
-    harvested_ids = await _harvest_pending_login_homes(store, vault)
-    if harvested_ids:
+    harvested = await _harvest_pending_login_homes(store, vault)
+    if harvested:
         try:
             from .ws_handlers import _broadcast_profiles_changed
 
-            await _broadcast_profiles_changed(
-                "login-harvest", harvested_profile_ids=harvested_ids
-            )
+            await _broadcast_profiles_changed("login-harvest", **_harvested(harvested))
         except Exception:  # noqa: BLE001
             pass
 
@@ -831,7 +847,7 @@ async def _account_dir_login_watch(profile_id: str) -> None:
             from .ws_handlers import _broadcast_profiles_changed
 
             await _broadcast_profiles_changed(
-                "login-harvest", harvested_profile_ids=[profile_id]
+                "login-harvest", **_harvested([("claude", profile_id)])
             )
         except Exception:  # noqa: BLE001
             pass
@@ -882,7 +898,7 @@ async def _account_home_login_watch(agent_key: str, profile_id: str, before: obj
             from .ws_handlers import _broadcast_profiles_changed
 
             await _broadcast_profiles_changed(
-                "login-harvest", harvested_profile_ids=[profile_id]
+                "login-harvest", **_harvested([(agent_key, profile_id)])
             )
         except Exception:  # noqa: BLE001
             pass
@@ -921,7 +937,7 @@ async def _login_watch(agent_key: str, profile_id: str) -> None:
                 from .ws_handlers import _broadcast_profiles_changed
 
                 await _broadcast_profiles_changed(
-                    "login-harvest", harvested_profile_ids=[profile_id]
+                    "login-harvest", **_harvested([(agent_key, profile_id)])
                 )
             except Exception:  # noqa: BLE001
                 pass
@@ -1427,16 +1443,16 @@ class UsageService:
                     ) or harvested
             except Exception:  # noqa: BLE001
                 pass
-        login_harvested_ids = await _harvest_pending_login_homes(store, vault)
-        if harvested or login_harvested_ids:
+        login_harvested = await _harvest_pending_login_homes(store, vault)
+        if harvested or login_harvested:
             # A pane login just landed in a slot — let the accounts UI pick up
             # the new identity.
             try:
                 from .ws_handlers import _broadcast_profiles_changed
 
                 await _broadcast_profiles_changed(
-                    "login-harvest" if login_harvested_ids else "harvest",
-                    harvested_profile_ids=login_harvested_ids or None,
+                    "login-harvest" if login_harvested else "harvest",
+                    **_harvested(login_harvested),
                 )
             except Exception:  # noqa: BLE001
                 pass

@@ -9,7 +9,7 @@ import { warnDeprecatedCapability } from './pluginCapabilityDeprecation'
 import { EDITOR_AI_EVENTS, validateEditorAiEvent } from './editorAiCapability'
 import { isPreferenceJsonValue, validateEditorPreferencesEvent } from './editorPreferenceCapability'
 import { validateWebChangedEvent } from './webCapability'
-import { isAgentsEvent } from './agentsEvents'
+import { isAgentsEvent, isGroupChatEvent } from './agentsEvents'
 import {
   HOST_SHELL_EXECUTABLE_ALLOWLIST,
   publicCapabilityEntry,
@@ -64,6 +64,7 @@ export type CapabilityErrorCode =
   | 'BACKEND_UNAVAILABLE'
   | 'PLUGIN_STOPPING'
   | 'CREDENTIAL_REQUIRED'
+  | 'NOT_FOUND'
   | 'STORAGE_QUOTA_EXCEEDED'
   | 'INTERNAL_ERROR'
 
@@ -140,14 +141,31 @@ export type AgentInitiatorCaller = Readonly<{
   paneId: string | null
   workspace: string | null
   verifiedTo: 'pane' | 'caller-kind'
+  /** 0.2.59: where the instruction the pane acts on came from, from the
+   *  receipts the core issued for it (`local`, `chat` with `channel`, or
+   *  `unknown`); never from tool arguments. Present on every agent tool call
+   *  the Host mints; `unknown` for external and host callers. */
+  origin?: 'local' | 'chat' | 'unknown'
+  channel?: string | null
 }>
+
+const CALLER_BASE_KEYS = ['kind', 'paneId', 'workspace', 'verifiedTo']
+const CALLER_ORIGIN_KEYS = [...CALLER_BASE_KEYS, 'origin', 'channel']
 
 export function isAgentInitiatorCaller(value: unknown): value is AgentInitiatorCaller {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
   const keys = Object.keys(record)
-  if (keys.length !== 4 || !keys.every((key) => ['kind', 'paneId', 'workspace', 'verifiedTo'].includes(key))) {
+  const allowed = keys.length === CALLER_ORIGIN_KEYS.length ? CALLER_ORIGIN_KEYS : CALLER_BASE_KEYS
+  if (keys.length !== allowed.length || !keys.every((key) => allowed.includes(key))) {
     return false
+  }
+  if (keys.length === CALLER_ORIGIN_KEYS.length) {
+    const chat = record.origin === 'chat'
+    const originOk = chat
+      ? record.kind === 'pane' && typeof record.channel === 'string' && record.channel.length > 0 && record.channel.length <= 32
+      : record.channel === null && (record.origin === 'unknown' || (record.origin === 'local' && record.kind === 'pane'))
+    if (!originOk) return false
   }
   if (record.kind === 'pane') {
     return (
@@ -825,6 +843,9 @@ export function executionPolicyAllows(
   // A notification into an agent pane: never allowed by omission, and the
   // Host default allowlist leaves it out (plan P4).
   if (namespace === 'agentNotify') return policy.mode === 'allowlist' && policy.system.includes('agentNotify')
+  // The plugin's own group chats (0.2.59): never allowed by omission, like
+  // agent data. The Host default allowlist names it.
+  if (namespace === 'groupChat') return policy.mode === 'allowlist' && policy.system.includes('groupChat')
   // A Git account is the user's own hosting identity: an agent never uses
   // one through a plugin, whatever the policy names (G6).
   if (namespace === 'gitAccounts') return false
@@ -1239,6 +1260,12 @@ export function isPublicCapabilityEventAllowed(
   if (isAgentsEvent(event)) {
     // Each agents.* event is declared on its own (permissions.agents.events);
     // the payload was validated field by field when the Host parsed the frame.
+    return Boolean(policy.agentEvents?.includes(event) && sourceBinding && sameBinding(sourceBinding, binding))
+  }
+  if (isGroupChatEvent(event)) {
+    // The same rule for the plugin's own group chats, which also need the
+    // `groupChat` grant (checked above); the dispatcher sends each one only to
+    // the chat's owner.
     return Boolean(policy.agentEvents?.includes(event) && sourceBinding && sameBinding(sourceBinding, binding))
   }
   if ((EDITOR_AI_EVENTS as readonly string[]).includes(event)) {

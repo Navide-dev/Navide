@@ -1867,6 +1867,19 @@ class CredentialsService:
         return await asyncio.get_running_loop().run_in_executor(
             _KV_EXECUTOR, self._compose, raw, raw["_scanned_at"])
 
+    async def latest(self) -> dict[str, Any]:
+        """The last result however old, scanning only when there is none.
+
+        For readers polled in the background (the phone's settings), which
+        must not start a full scan every time the cache goes stale.
+        """
+        cached = self._cache
+        if cached is None:
+            return await self.scan()
+        raw = cached[1]
+        return await asyncio.get_running_loop().run_in_executor(
+            _KV_EXECUTOR, self._compose, raw, raw["_scanned_at"])
+
 
 _service: CredentialsService | None = None
 

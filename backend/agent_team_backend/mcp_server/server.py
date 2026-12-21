@@ -1311,17 +1311,29 @@ def _inherited_taint(caller: _Caller, verb: str) -> str:
     return f"{verb} by {caller.pane_id or caller.kind}" if inherits else ""
 
 
-def _taint_spawned(caller: _Caller, pane_id: str) -> None:
+def _taint_spawned(caller: _Caller, pane_id: str, given: tuple[str, str] | None = None) -> None:
     """Navide Guard: a spawned pane's task is typed by the window, not sent
     through _dispatch_delivery, so it would start unmarked. A tainted pane (or
-    an MCP client) must not launder its instructions through a fresh pane."""
+    an MCP client) must not launder its instructions through a fresh pane.
+    `given` is a (source, detail) the in-process opener asked for
+    (spawn_taint), marked here too: before the window types the task."""
     if not pane_id:
         return
     from agent_team_backend.guard.taint import safe_mark_tainted
 
+    if given is not None:
+        safe_mark_tainted(pane_id, given[0], given[1])
     detail = _inherited_taint(caller, "opened")
     if detail:
         safe_mark_tainted(pane_id, "agent", detail)
+
+
+#: A (source, detail) taint an in-process opener (a plugin's aiCli.openAgents)
+#: wants on the pane it opens: set around one cli_open_agent call, marked as
+#: soon as the window names the pane, before its task is typed.
+spawn_taint: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar(
+    "cli_open_agent_spawn_taint", default=None,
+)
 
 #: agent key of a plain login-shell pane (see cli_open_agent / cli_send).
 _TERMINAL_AGENT = "terminal"
@@ -1920,7 +1932,7 @@ async def cli_open_agent(
         if cross_workspace:
             _record_cross_spawn(caller, cross_workspace, choice, {**refused_spawn, "prepared": prepared})
         return refused_spawn
-    await run_in_db_thread(_taint_spawned, caller, str(verdict.get("pane_id") or ""))
+    await run_in_db_thread(_taint_spawned, caller, str(verdict.get("pane_id") or ""), spawn_taint.get())
     if caller.kind == "pane":
         # A commander's dispatch record (0.2.51); never fails the spawn.
         from . import commander_tools
@@ -3262,6 +3274,22 @@ async def _send(
                 "error_code": "no-group",
             }
         return await _send_to_group(caller, me, text, reply_to, send_kind)
+    if not target_id and to.strip().startswith("mobile:"):
+        # A paired phone that sent this pane text: the answer goes back to
+        # that phone through the server link, never to a chat.
+        from agent_team_backend import server_link
+
+        if not me:
+            return {"ok": False, "error": "only a pane can answer a phone", "error_code": "no-pane"}
+        sent = await server_link.publish_mobile_reply(me, to.strip(), text)
+        if sent is None:
+            return {"ok": False, "error": "this machine is not linked to Navide-Server",
+                    "error_code": "no-link"}
+        if not sent.get("ok"):
+            error = sent.get("error") if isinstance(sent.get("error"), dict) else {}
+            return {"ok": False, "error": str(error.get("message") or "not sent"),
+                    "error_code": str(error.get("code") or "not-sent")}
+        return {"ok": True, "target": to.strip(), "sent_to_phone": True}
     if not target_id and _is_chat_target(to):
         # Same as the window's isChannelTarget: a chat sender is not a pane, and
         # the reply goes out from the turn itself when it ends
@@ -4826,7 +4854,7 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
 
     `target` uses the same addressing as cli_send, and `pane_id` names one
     exact pane instead. Returns {ok, name,
-    agent_key, busy, last_activity?, usage?, account?, git?, log_reader?, ui?, prompt_fingerprint?}. `last_activity`, when known,
+    agent_key, busy, realized?, last_activity?, usage?, account?, git?, log_reader?, ui?, prompt_fingerprint?}. `last_activity`, when known,
     is {type: "agent_active"|"turn_complete", text? (turn_complete only),
     age_seconds}. Right after a Claude turn end reported by its Stop hook,
     `text` is absent until Navide has read the turn from the conversation log
@@ -4846,6 +4874,13 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
     when `ui.status` is "running" or "starting", since the renderer sees
     things the activity log cannot (a delivered message the CLI has queued
     but not yet consumed). Without a `ui` block it is the backend's alone.
+
+    `realized: false` marks a restore placeholder: the window holds the saved
+    pane but no CLI is running behind it (reclaimed to free memory, or not yet
+    opened after a restart). Such a pane is not working, so `busy` is false
+    and `ui.status` is "not-opened"; a message sent to it parks until it is
+    opened, which cli_send does by default and cli_open_agent(pane_id=...)
+    does on its own. Absent while a CLI runs behind the pane.
 
     The identity keys in `ui` describe what the pane was LAUNCHED with, each
     present only when it has a value: `agentLabel` is the vendor's display
@@ -4969,6 +5004,10 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
         "agent_key": pane.agent_key,
         "busy": pane.busy,
     }
+    # A restore placeholder has no CLI behind it. Its window reports it busy,
+    # which holds a message for delivery and is the wrong answer to "is it
+    # working": a pane reclaimed mid-task read as busy forever.
+    placeholder = not pane.realized
     from agent_team_backend import mcp_connect_watch
 
     mcp_state = mcp_connect_watch.state(pane.pane_id)
@@ -5011,6 +5050,11 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
             }
             ui_result["result"]["buffer"] = ""
         status["ui"] = ui_result["result"]
+        # The window that holds the pane knows best, either way a registry
+        # mirror may lag: "waiting" is its word for a placeholder and only one.
+        placeholder = status["ui"].get("status") == "waiting"
+        if placeholder:
+            status["ui"]["status"] = "not-opened"
         # One answer, not two that disagree: the badge only ever ADDS busy.
         if ui_result["result"].get("status") in ("running", "starting"):
             status["busy"] = True
@@ -5019,6 +5063,9 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
             options = ui_result["result"].get("awaitingOptions")
             status["prompt_fingerprint"] = _prompt_fingerprint(
                 prompt, [str(o) for o in options] if isinstance(options, list) else [])
+    if placeholder:
+        status["busy"] = False
+        status["realized"] = False
     return status
 
 
@@ -12148,8 +12195,8 @@ _MQ_CURSOR = re.compile(r"0|[1-9][0-9]{0,8}")
 _MQ_ENUMS = frozenset({
     "search", "detail", "installed",
     "read", "write", "readWrite", "low", "medium", "high", "highest",
-    "nativeBackend", "files", "shell", "aiCli", "ui", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "agentTools", "network", "networkViaShell", "noPermissions",
-    "system.ui", "system.fs", "system.aiCli", "system.web", "system.agents", "system.agentMessages", "system.secrets", "system.agentNotify", "system.gitAccounts", "shell.allowlist", "shell.full", "agentTools.write",
+    "nativeBackend", "files", "shell", "aiCli", "ui", "web", "agents", "agentMessages", "secrets", "agentNotify", "agentConfirm", "gitAccounts", "agentTools", "network", "networkViaShell", "noPermissions",
+    "system.ui", "system.fs", "system.aiCli", "system.web", "system.agents", "system.agentMessages", "system.secrets", "system.agentNotify", "system.agentConfirm", "system.gitAccounts", "shell.allowlist", "shell.full", "agentTools.write",
     "allowlist", "full", "gh", "git", "glab", "fs", "workspace", "repository", "none", "undeclared", "via-shell",
     "plugin-disclosure.summary.v1",
     "approved", "pending", "rejected", "not-required", "clean", "findings", "not-run",
@@ -13603,7 +13650,7 @@ async def plugins_disable_all(ctx: Context) -> dict[str, Any]:
 #: the evidence an incident lifted from a pane's output never leave here.
 _FAILOVER_INCIDENT_FIELDS = (
     "id", "agentKey", "authScope", "outgoingSlotId", "epoch", "state", "reason",
-    "trusted", "autoAllowed", "tried", "panes", "transactionIds", "detectedAt",
+    "trusted", "autoAllowed", "tried", "exhausted", "panes", "transactionIds", "detectedAt",
     "resetsAt", "windowKind", "closedAt", "updatedAt",
 )
 _FAILOVER_TRANSACTION_FIELDS = (
@@ -14695,3 +14742,6 @@ from . import device_tools as _device_tools  # noqa: E402,F401
 # Registered after them (0.2.57 item 46b): Guard's rules, as Settings → Security
 # changes them.
 from . import guard_tools as _guard_tools  # noqa: E402,F401
+# Registered after them (0.2.59, plan agent_85fa1e): agent widgets for the
+# user's phone home screen.
+from . import widget_tools as _widget_tools  # noqa: E402,F401

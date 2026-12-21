@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "id": "build-status",
+  "title": "Build",
+  "layouts": {
+    "small": {
+      "type": "vstack",
+      "spacing": "s",
+      "align": "start",
+      "children": [
+        {
+          "type": "hstack",
+          "spacing": "s",
+          "children": [
+            {
+              "type": "icon",
+              "name": "terminal",
+              "size": "s",
+              "color": "secondary"
+            },
+            {
+              "type": "text",
+              "bind": "$.project",
+              "style": "caption",
+              "color": "secondary",
+              "lines": 1
+            }
+          ]
+        },
+        {
+          "type": "spacer"
+        },
+        {
+          "type": "progress",
+          "bind": "$.done",
+          "variant": "circular",
+          "color": "accent"
+        },
+        {
+          "type": "number",
+          "bind": "$.done",
+          "format": "percent",
+          "style": "title"
+        }
+      ]
+    },
+    "lockRect": {
+      "type": "vstack",
+      "children": [
+        {
+          "type": "text",
+          "bind": "$.project",
+          "style": "headline"
+        },
+        {
+          "type": "progress",
+          "bind": "$.done",
+          "variant": "linear"
+        }
+      ]
+    }
+  },
+  "data": {
+    "project": "Navide",
+    "done": 0.6
+  },
+  "tap": {
+    "route": "navide://widget/build-status"
+  }
+}

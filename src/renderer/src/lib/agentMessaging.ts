@@ -352,8 +352,9 @@ const INVISIBLE_FILLERS = new Set(['\u115f', '\u1160', '\u3164', '\uffa0', '\u28
 
 /** Chat platforms whose deliveries arrive as `<platform>:<sender name>`; a
  *  platform a Navide plugin provides is `ext.<plugin id>.<adapter id>` (0.2.53,
- *  the backend's channels/mirror.py). */
-const CHANNEL_SENDER_RE = new RegExp(`^(${CHANNEL_PLATFORM_IDS.join('|')}|ext\\.[a-z0-9][a-z0-9.-]{2,155}):`)
+ *  the backend's channels/mirror.py). A paired phone arrives as
+ *  `mobile:<phone name>`; the backend sends the answer back to that phone. */
+const CHANNEL_SENDER_RE = new RegExp(`^(${CHANNEL_PLATFORM_IDS.join('|')}|mobile|ext\\.[a-z0-9][a-z0-9.-]{2,155}):`)
 
 /** Whether an MSG `to:` names a chat sender (`telegram:alice`) rather than a
  *  pane. Such a block is the pane's answer to its chat, and the backend posts it
@@ -818,6 +819,44 @@ export function quietTurnInFlight(t: {
 }): boolean {
   if (!t.trustsTurnEnd || t.lastActiveAt <= t.lastTurnEndAt) return false
   return t.now - t.lastActiveAt < QUIET_TURN_STALE_MS
+}
+
+/** A delivery its CLI took in: when its envelope's user record was written
+ *  (the transcript's clock) and when Navide received that record. */
+export interface ConsumedDelivery {
+  recordAt: number
+  receivedAt: number
+}
+
+/** The transcript time of an envelope record that released a delivery, or
+ *  null when it is no evidence of a turn: a record a relaunch replays is the
+ *  dead turn's history, and a record without a readable time has nothing to
+ *  compare with. */
+export function consumedRecordAt(timestamp: string | undefined, replayedBeforeResume: boolean): number | null {
+  if (replayedBeforeResume || !timestamp) return null
+  const at = Date.parse(timestamp)
+  return Number.isNaN(at) ? null : at
+}
+
+/** Whether the turn a consumed delivery started is still under way, for the
+ *  relaunch's interrupted list and the reclaim guard (with quietTurnInFlight).
+ *  Claude ends its turn before it dequeues a message typed in mid-turn, so the
+ *  receipt clocks cannot place that message: its record can arrive before or
+ *  after the Stop hook, which travels separately. Its log reader sends the
+ *  record and every later turn end in file order on the transcript's clock,
+ *  so the delivery is in flight until a logged turn end at or after it, an
+ *  interrupt received after it, or QUIET_TURN_STALE_MS. */
+export function consumedDeliveryInFlight(t: {
+  trustsTurnEnd: boolean
+  consumed: ConsumedDelivery | undefined
+  lastLoggedTurnEndAt: number
+  lastInterruptedAt: number
+  now: number
+}): boolean {
+  const c = t.consumed
+  if (!t.trustsTurnEnd || !c || c.recordAt <= t.lastLoggedTurnEndAt) return false
+  if (t.lastInterruptedAt >= c.receivedAt) return false
+  return t.now - c.receivedAt < QUIET_TURN_STALE_MS
 }
 
 /** The last activity the backend holds for a pane, as agent_msg.register

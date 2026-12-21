@@ -8,8 +8,8 @@
  *   Enter to confirm · Esc to cancel
  *
  * The window's awaiting detector does not match it (its footer says
- * "confirm", not "select"). The backend channel only reports it
- * (channels/manager.py _LIMIT_MENU_RE); this one writes keys, so it is stricter.
+ * "confirm", not "select"). The backend channel's "out of quota" notice asks
+ * the window through ui.pane.getStatus (limitMenu: paneParkedOnLimitMenu).
  *
  * After the swap the pane's next request already uses the new account, so the
  * menu is only in the way. It is left with Esc, the menu's own cancel: Enter

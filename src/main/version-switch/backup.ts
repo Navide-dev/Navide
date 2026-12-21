@@ -252,6 +252,8 @@ export interface CreateBackupOptions {
   now: Date
   /** Bytes needed beyond the backup itself, e.g. the installer download. */
   extraBytes?: number
+  /** Projects the user chose to switch without; listed in the manifest. */
+  skippedProjects?: string[]
   freeBytes?: (path: string) => number
   snapshotSqlite?: (src: string, dest: string) => void | Promise<void>
 }
@@ -311,6 +313,7 @@ export async function createVersionSwitchBackup(options: CreateBackupOptions): P
       dataDir: sources.dataDir,
       userDataDir: plan.separateUserData ? sources.userDataDir : undefined,
       projects: sources.workspaceDirs.map((workspace, index) => ({ index, workspace })),
+      ...(options.skippedProjects?.length ? { skippedProjects: options.skippedProjects } : {}),
       loginRoots: sources.loginRoots.map((path, index) => ({ index, path })),
       files: plan.entries.length,
       bytes: plan.bytes,
