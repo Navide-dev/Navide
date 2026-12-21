@@ -48,6 +48,13 @@ const progress = ref<VersionInstallProgress | null>(null)
 const failure = ref<VersionInstallFailure | null>(null)
 /** With 'project-database-busy': the project that blocked the backup. */
 const blockedWorkspace = ref<string | undefined>(undefined)
+/** Projects left out of the backup because their data is only in the cloud, by name. */
+const skippedCloud = computed(() => {
+  const phase = progress.value?.phase
+  if (!phase || phase === 'failed' || phase === 'cancelled') return ''
+  const names = (progress.value?.skippedProjects ?? []).map((p) => p.split(/[\\/]/).filter(Boolean).pop() ?? p)
+  return names.join(', ')
+})
 /** The last install started here, with the projects the user chose to switch without. */
 const attempt = ref<{ release: CatalogRelease; skipProjects: string[] } | null>(null)
 const revealed = ref<{ release: CatalogRelease; asset: CatalogAsset; path: string } | null>(null)
@@ -300,6 +307,7 @@ onUnmounted(() => {
       <div class="s-fullrow">
         <!-- Install progress and its outcome. -->
         <div v-if="progress" class="iv-status iv-inset" data-testid="iv-status" aria-live="polite">
+          <p v-if="skippedCloud" class="iv-hint" data-testid="iv-skipped-cloud">{{ t('updater.versions.skipped-cloud', { projects: skippedCloud }) }}</p>
           <template v-if="progress.phase === 'failed'">
             <p class="iv-err" role="alert" data-testid="iv-failure">{{ failureText(failure ?? 'install-failed', blockedWorkspace) }}</p>
             <p class="iv-hint">{{ t('updater.versions.still-usable') }}</p>

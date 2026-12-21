@@ -385,6 +385,21 @@ describe('Install another version', () => {
     expect(w.find('[data-testid="iv-skip-project"]').exists()).toBe(false)
   })
 
+  it('says which projects were left out of the backup because their data is only in the cloud', async () => {
+    const { bridge, emit } = makeBridge()
+    const w = await mountSection(bridge)
+    expect(w.find('[data-testid="iv-skipped-cloud"]').exists()).toBe(false)
+    emit({ version: '0.2.54', phase: 'installing', skippedProjects: ['/Users/u/Drive/ssh-tool', '/Users/u/Drive/notes'] })
+    await flushPromises()
+    expect(w.get('[data-testid="iv-skipped-cloud"]').text()).toBe(
+      "This project's data is in the cloud and not downloaded to this computer, so it wasn't backed up this time: ssh-tool, notes",
+    )
+    // A switch that then failed backed nothing up for the new version: no note.
+    emit({ version: '0.2.54', phase: 'failed', failure: 'download-failed', skippedProjects: ['/Users/u/Drive/ssh-tool'] })
+    await flushPromises()
+    expect(w.find('[data-testid="iv-skipped-cloud"]').exists()).toBe(false)
+  })
+
   it('warns when backups sit in a cloud-synced folder', async () => {
     const { bridge } = makeBridge()
     const base = await bridge.list()

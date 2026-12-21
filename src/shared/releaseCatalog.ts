@@ -392,6 +392,8 @@ export interface VersionInstallProgress {
   failure?: VersionInstallFailure
   /** With 'project-database-busy': the project's path. */
   blockedWorkspace?: string
+  /** Projects left out of the backup because their data is only in the cloud. */
+  skippedProjects?: string[]
   /** Diagnostic text for the failure; not shown verbatim to the user. */
   message?: string
 }
@@ -403,6 +405,8 @@ export interface VersionInstallResult {
   failure?: VersionInstallFailure
   /** With 'project-database-busy': the project's path. */
   blockedWorkspace?: string
+  /** Projects left out of the backup because their data is only in the cloud. */
+  skippedProjects?: string[]
   message?: string
 }
 

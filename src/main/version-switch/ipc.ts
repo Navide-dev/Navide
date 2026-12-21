@@ -27,6 +27,7 @@ import {
   type InstallShape,
   type VersionSwitchService,
 } from './service'
+import { isCloudOnlyFile } from './cloud-only'
 import { isInSyncedFolder } from './synced-folder'
 import { listKnownWorkspaces } from './workspaces'
 import { isLinux, isMac, isWindows, platformId } from '../../shared/osplat'
@@ -109,6 +110,7 @@ export function registerVersionSwitchIpc(options: {
     manualDownloadDir: join(app.getPath('downloads'), 'Navide'),
     catalogCachePath: join(userDataDir, 'release-catalog-cache.json'),
     listWorkspaces: async () => listKnownWorkspaces(dataDir),
+    isCloudOnly: (path) => isCloudOnlyFile(path),
     fetchText,
     fetchStream,
     installShape: shape,

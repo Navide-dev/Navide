@@ -9235,6 +9235,7 @@
       "cancel": "取消",
       "still-usable": "目前的版本沒有變動，可以照常使用。",
       "skip-project": "不備份這個專案，直接換版",
+      "skipped-cloud": "這個專案的資料在雲端、沒下載到本機，這次沒有備份：{projects}",
       "last-failure": "換到 {version} 沒有完成，原本的版本和資料都沒有變動。",
       "last-failure-aside": "換到 {version} 沒有完成，部分原本的資料還放在另一個位置；可以按「接回原本的資料」接回。",
       "last-failure-reattach": "接回原本的資料沒有完成，資料還放在另一個位置，請再試一次。",
