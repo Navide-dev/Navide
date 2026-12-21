@@ -49,6 +49,10 @@ fun SettingsScreen(
     onUnpairOne: (String) -> Unit = {},
     /** Computers that removed this phone since the app opened: a notice each under the heading. */
     removed: List<String> = emptyList(),
+    /** Computers reached without E2E, by deviceId: a note under each one's name. */
+    e2eOld: Set<String> = emptySet(),
+    /** Computers whose E2E key changed: a prompt to pair again under each one's name. */
+    e2eKeyChanged: Set<String> = emptySet(),
     cloudRow: @Composable () -> Unit = {},
     phoneRows: @Composable () -> Unit = {},
     agentWidgets: @Composable () -> Unit = {},
@@ -125,7 +129,11 @@ fun SettingsScreen(
         Column(Modifier.fillMaxWidth().card(c)) {
             for (d in computers) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(d.deviceName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(d.deviceName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                        if (d.deviceId in e2eOld) Text(stringResource(R.string.e2e_desktopOld), fontSize = 13.sp, color = c.muted)
+                        if (d.deviceId in e2eKeyChanged) Text(stringResource(R.string.e2e_keyChanged), fontSize = 13.sp, color = c.muted)
+                    }
                     // With one computer the row at the bottom already unpairs it.
                     if (computers.size > 1) {
                         Text(

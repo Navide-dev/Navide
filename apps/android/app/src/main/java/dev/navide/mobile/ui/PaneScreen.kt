@@ -45,6 +45,7 @@ import dev.navide.mobile.R
 import dev.navide.mobile.SentMessage
 import dev.navide.mobile.connection.ConnectionState
 import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.connection.E2E_UNAVAILABLE
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
 import dev.navide.mobile.dispatch.textTooLong
@@ -66,6 +67,7 @@ private val DISPATCH_REASONS = mapOf(
     "bad_signature" to R.string.pane_reason_bad_signature,
     "rate_limited" to R.string.pane_reason_rate_limited,
     "busy" to R.string.pane_reason_busy,
+    E2E_UNAVAILABLE to R.string.pane_reason_e2e_unavailable,
 )
 
 @Composable

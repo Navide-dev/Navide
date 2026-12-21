@@ -32,6 +32,10 @@ import dev.navide.mobile.connection.createTransport
 import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
+import dev.navide.mobile.e2e.E2eRead
+import dev.navide.mobile.e2e.PhoneE2e
+import dev.navide.mobile.e2e.e2eOldDesktops
+import dev.navide.mobile.e2e.store.E2eStore
 import dev.navide.mobile.i18n.StatusLabels
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
@@ -45,6 +49,7 @@ import dev.navide.mobile.local.LocalPrefs
 import dev.navide.mobile.local.ReplyReader
 import dev.navide.mobile.local.alertFor
 import dev.navide.mobile.local.appLanguageFor
+import dev.navide.mobile.local.inPickedLanguage
 import dev.navide.mobile.local.playAlert
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
@@ -132,6 +137,9 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val gate = VersionGate(transport)
     val statusLabels = StatusLabels(app)
     private val store = SecureStore(app)
+
+    /** This phone's E2E key and pins: the main app only, never widget code. */
+    private val e2eStore by lazy { E2eStore.open(app) }
     private val main = Handler(Looper.getMainLooper())
     private val keyLock = Mutex()
     private var keys: PhoneKeys? = null
@@ -187,6 +195,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The computers whose Navide is too old for this app, decided again on every roster. */
     val tooOld: Set<String> get() = tooOldDesktops(roster)
+
+    /** Computers reached in the clear (no verified E2E key), decided again on every roster. */
+    var e2eOld by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Pinned computers whose E2E key changed outside a signed rotation: they need pairing again. */
+    var e2eKeyChanged by mutableStateOf<Set<String>>(emptySet())
+        private set
     var events by mutableStateOf<List<PaneEvent>>(emptyList())
         private set
     var latest by mutableStateOf<PaneEvent?>(null)
@@ -343,6 +359,27 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** Debug builds, for screenshots: the Agent widgets page says nothing came from this account yet. */
     var debugNoKey by mutableStateOf(false)
 
+    /** Debug builds, for screenshots: the demo computer is reached without E2E. */
+    var debugDesktopNoE2e by mutableStateOf(false)
+
+    /** Debug builds, for screenshots: the demo computer's E2E key changed and it needs pairing again. */
+    var debugDesktopKeyChanged by mutableStateOf(false)
+
+    /** Whether the pairing with [deviceId] has its computer's E2E key pinned; the demo computer always does, unless [debugDesktopNoE2e]. */
+    private fun e2ePinned(deviceId: String): Boolean {
+        if (demo != null) return !debugDesktopNoE2e
+        val phoneId = pairings.firstOrNull { c -> c.desktops.any { it.deviceId == deviceId } }?.phoneId ?: return false
+        // Unreadable counts as pinned: no note, and sends to it are refused.
+        return runCatching { e2eStore.loadPin(phoneId) }.getOrDefault(E2eRead.Unreadable) != E2eRead.Absent
+    }
+
+    /** A pin goes with its pairing: unpairing drops it; pairing again gets a new phoneId and none. */
+    private fun keepE2ePins(left: List<Credential>) {
+        if (demo != null) return
+        val ids = left.map { it.phoneId }.toSet()
+        viewModelScope.launch(Dispatchers.IO) { runCatching { e2eStore.keepPins(ids) } }
+    }
+
     /** Debug builds, for screenshots: Settings without the demo's own rows. */
     var debugHideDemo by mutableStateOf(false)
 
@@ -427,6 +464,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.syncNow() } }
         }
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
+        (transport as? ServerTransport)?.e2e = PhoneE2e(
+            store::loadOrCreateKeys,
+            { e2eStore.loadOrCreateKey() },
+            { e2eStore.loadPin(it) },
+            { id, pin -> e2eStore.savePin(id, pin) },
+        ) { app.inPickedLanguage().getString(R.string.e2e_unreadable) }
         // The app is open: a background catch-up still queued or running gives way before the first sync.
         WorkManager.getInstance(app).cancelUniqueWork(WIDGET_CATCH_UP_WORK)
         reloadAgentWidgets()
@@ -439,6 +482,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 statusPending = statusRequests(h.sent)
                 keepHistory = true
                 pairings = all
+                keepE2ePins(all)
                 phase = Phase.Paired
                 transport.connect(all, locale)
                 runWidgetSync()
@@ -498,6 +542,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 roster = event.desktops
                 val paired = pairings
                 viewModelScope.launch(historyIo) { pushRoster.synced(paired, event.desktops) }
+                e2eOld = e2eOldDesktops(event.desktops, event.offline, ::e2ePinned)
+                e2eKeyChanged = if (demo != null && debugDesktopKeyChanged) event.desktops.map { it.deviceId }.toSet() else event.keyChanged
                 if (fresh.isNotEmpty()) {
                     events = (fresh.reversed() + events).take(MAX_EVENTS)
                     alertFor(fresh, localPrefs)?.let {
@@ -647,6 +693,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             revoked = false
             askNotifications = true
             pairings = added.credentials
+            keepE2ePins(added.credentials)
             phase = Phase.Paired
             // Another computer that may be on the account: read the widgets again once it is pinned.
             if (another && cloud != null) resetAfterPairing = c.phoneId
@@ -678,6 +725,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private fun dropPairing(gone: Credential, left: List<Credential>, persist: suspend () -> Unit = { store.saveCredentials(left) }) {
         val ids = gone.desktops.map { it.deviceId }.toSet()
         pairings = left
+        keepE2ePins(left)
         settingsControl.forget(gone)
         statusPending = statusPending.filterNot { it.first in ids }
         prompts = prompts.filterNot { it.deviceId in ids }
@@ -776,11 +824,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             statusPending = emptyList()
             statusAsked.clear()
             pairings = emptyList()
+            keepE2ePins(emptyList())
             removedComputers = emptyList()
             carrier = null
             resetAfterPairing = null
             pairingAnother = false
             roster = emptyList()
+            e2eOld = emptySet()
+            e2eKeyChanged = emptySet()
             events = emptyList()
             latest = null
             sent = emptyList()
@@ -817,7 +868,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(prompt: Prompt, choice: AnswerChoice) {
         viewModelScope.launch {
-            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest), keys())
+            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest, prompt.workspace, prompt.paneName), keys())
         }
     }
 

@@ -2,6 +2,8 @@ package dev.navide.mobile.connection
 
 import dev.navide.mobile.BuildConfig
 import dev.navide.mobile.dispatch.AnswerChoice
+import dev.navide.mobile.e2e.E2eHello
+import dev.navide.mobile.e2e.parseDesktopE2e
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.PaneReply
@@ -18,6 +20,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -52,6 +55,7 @@ fun parseRoster(raw: JsonElement?): List<DesktopRoster> {
             panes.mapNotNull(::pickPaneSummary),
             r["navideVersion"].str(),
             r["mobileProtocol"].mobileProtocol(),
+            parseDesktopE2e(r["e2e"]),
         )
     }
 }
@@ -221,19 +225,24 @@ fun answerFrame(r: AnswerRequest, sentAt: Long, sig: String): String = buildJson
     put("type", "mobile.prompt.answer")
     put("deviceId", r.deviceId)
     put("promptId", r.promptId)
-    put("choice", r.answer.wire)
-    when (val a = r.answer) {
-        is AnswerChoice.Option -> putJsonArray("optionIds") { a.chosenIds.forEach { add(JsonPrimitive(it)) } }
-        is AnswerChoice.Options -> {
-            putJsonArray("optionIds") { a.optionIds.forEach { add(JsonPrimitive(it)) } }
-            if (!a.text.isNullOrEmpty()) put("text", a.text)
-        }
-        is AnswerChoice.Text -> put("text", a.text)
-        is AnswerChoice.Keys -> putJsonArray("keys") { a.keys.forEach { add(JsonPrimitive(it)) } }
-    }
+    putAnswerChoice(r.answer)
     put("sentAt", sentAt)
     put("sig", sig)
 }.toString()
+
+/** `choice` and its `optionIds` / `text` / `keys`: the frame's fields, or, sealed, the inner's. */
+fun JsonObjectBuilder.putAnswerChoice(answer: AnswerChoice) {
+    put("choice", answer.wire)
+    when (answer) {
+        is AnswerChoice.Option -> putJsonArray("optionIds") { answer.chosenIds.forEach { add(JsonPrimitive(it)) } }
+        is AnswerChoice.Options -> {
+            putJsonArray("optionIds") { answer.optionIds.forEach { add(JsonPrimitive(it)) } }
+            if (!answer.text.isNullOrEmpty()) put("text", answer.text)
+        }
+        is AnswerChoice.Text -> put("text", answer.text)
+        is AnswerChoice.Keys -> putJsonArray("keys") { answer.keys.forEach { add(JsonPrimitive(it)) } }
+    }
+}
 
 
 private fun parseSealed(raw: JsonElement?): SealedShareUrl? {
@@ -252,8 +261,16 @@ fun helloLocale(locale: Locale): String {
 /**
  * [accountToken]: the phone's Navide Cloud sign-in, sent again on every connection.
  * [appVersion] and `mobileProtocol` tell the computers which app this is.
+ * [e2e]: this pairing's E2E key registration (`e2e: 1`, `encKey`, `encKeyAt`, `encKeySig`).
  */
-fun helloFrame(phoneId: String, token: String, locale: String, accountToken: String? = null, appVersion: String = BuildConfig.VERSION_NAME): String = buildJsonObject {
+fun helloFrame(
+    phoneId: String,
+    token: String,
+    locale: String,
+    accountToken: String? = null,
+    appVersion: String = BuildConfig.VERSION_NAME,
+    e2e: E2eHello? = null,
+): String = buildJsonObject {
     put("type", "mobile.hello")
     put("phoneId", phoneId)
     put("token", token)
@@ -261,6 +278,12 @@ fun helloFrame(phoneId: String, token: String, locale: String, accountToken: Str
     if (accountToken != null) put("accountToken", accountToken)
     put("appVersion", appVersion)
     put("mobileProtocol", MIN_MOBILE_PROTOCOL)
+    if (e2e != null) {
+        put("e2e", 1)
+        put("encKey", e2e.encKey)
+        put("encKeyAt", e2e.encKeyAt)
+        put("encKeySig", e2e.encKeySig)
+    }
 }.toString()
 
 /** A phone that is not paired: a session for its account frames only. */

@@ -274,4 +274,8 @@
     <string name="push_reply">%1$s replied</string>
     <string name="push_confirm">Your computer is asking you to confirm a change</string>
     <string name="push_channel">Agents</string>
+    <string name="e2e_unreadable">This can\'t be opened on this phone. View it on your computer.</string>
+    <string name="pane_reason_e2e_unavailable">can’t be sent securely right now; try again later</string>
+    <string name="e2e_desktopOld">Navide on this computer needs an update. Until then, what you exchange with it isn’t encrypted.</string>
+    <string name="e2e_keyChanged">This computer’s security key has changed. Pair it again.</string>
 </resources>

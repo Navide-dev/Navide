@@ -183,6 +183,10 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
     @Volatile
     var desktopProtocol: Int? = MIN_MOBILE_PROTOCOL
 
+    /** Debug builds, for screenshots: work is refused as when the pinned computer's E2E key is missing. */
+    @Volatile
+    var e2eUnavailable = false
+
     override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
 
     override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession {
@@ -336,6 +340,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
      */
     override fun dispatch(request: DispatchRequest, keys: PhoneKeys) {
         scope.launch {
+            if (e2eUnavailable) return@launch emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, E2E_UNAVAILABLE))
             val sentAt = System.currentTimeMillis()
             keys.sign(
                 dispatchMessage(

@@ -272,4 +272,8 @@
     <string name="push_reply">%1$s hat geantwortet</string>
     <string name="push_confirm">Ihr Computer bittet Sie, eine Änderung zu bestätigen</string>
     <string name="push_channel">Agents</string>
+    <string name="e2e_unreadable">Dieser Inhalt kann auf diesem Smartphone nicht geöffnet werden. Sehen Sie ihn auf Ihrem Computer an.</string>
+    <string name="pane_reason_e2e_unavailable">kann gerade nicht verschlüsselt gesendet werden; versuchen Sie es später erneut</string>
+    <string name="e2e_desktopOld">Navide auf diesem Computer muss aktualisiert werden. Bis dahin werden Inhalte zwischen Ihnen und diesem Computer nicht verschlüsselt.</string>
+    <string name="e2e_keyChanged">Der Sicherheitsschlüssel dieses Computers hat sich geändert. Koppeln Sie ihn erneut.</string>
 </resources>

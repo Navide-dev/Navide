@@ -272,4 +272,8 @@
     <string name="push_reply">%1$s から返信がありました</string>
     <string name="push_confirm">コンピューターが変更の確認を求めています</string>
     <string name="push_channel">エージェント</string>
+    <string name="e2e_unreadable">この内容はこのスマートフォンでは開けません。コンピューターで確認してください。</string>
+    <string name="pane_reason_e2e_unavailable">今は暗号化して送信できません。しばらくしてからもう一度お試しください</string>
+    <string name="e2e_desktopOld">このコンピューターの Navide は更新が必要です。更新するまで、このコンピューターとのやり取りは暗号化されません。</string>
+    <string name="e2e_keyChanged">このコンピューターのセキュリティキーが変更されました。もう一度ペアリングしてください。</string>
 </resources>

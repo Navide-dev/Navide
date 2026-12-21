@@ -272,4 +272,8 @@
     <string name="push_reply">%1$s 已回复</string>
     <string name="push_confirm">电脑请你确认一项更改</string>
     <string name="push_channel">Agent</string>
+    <string name="e2e_unreadable">这条内容无法在这台手机上打开，请在电脑上查看。</string>
+    <string name="pane_reason_e2e_unavailable">目前无法加密发送，请稍后再试</string>
+    <string name="e2e_desktopOld">这台电脑的 Navide 需要更新。更新前，和这台电脑之间的内容不会加密。</string>
+    <string name="e2e_keyChanged">这台电脑的安全密钥已变更，请重新配对。</string>
 </resources>

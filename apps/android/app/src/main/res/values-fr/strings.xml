@@ -272,4 +272,8 @@
     <string name="push_reply">%1$s a répondu</string>
     <string name="push_confirm">Votre ordinateur vous demande de confirmer une modification</string>
     <string name="push_channel">Agents</string>
+    <string name="e2e_unreadable">Ce contenu ne peut pas être ouvert sur ce téléphone. Consultez-le sur votre ordinateur.</string>
+    <string name="pane_reason_e2e_unavailable">impossible d’envoyer de façon chiffrée pour le moment ; réessayez plus tard</string>
+    <string name="e2e_desktopOld">Navide doit être mis à jour sur cet ordinateur. D’ici là, les échanges avec cet ordinateur ne sont pas chiffrés.</string>
+    <string name="e2e_keyChanged">La clé de sécurité de cet ordinateur a changé. Appairez-le à nouveau.</string>
 </resources>

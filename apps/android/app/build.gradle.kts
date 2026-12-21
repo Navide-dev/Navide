@@ -78,6 +78,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The shared E2E test vectors (mobile-e2e-v1.json) are read where the desktop side writes them.
+    sourceSets["test"].resources.directories += "../../docs/mobile/vectors"
+
     packaging {
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES")
     }
