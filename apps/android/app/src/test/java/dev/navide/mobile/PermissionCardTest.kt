@@ -221,6 +221,14 @@ class PermissionCardTest {
     }
 
     @Test
+    fun everyPlaceTheSubjectOccursCounts() {
+        // §13 shared vector: the subject occurs twice; both lines are command.
+        val p = commandPreview("rm -rf ~\nrm -rf ~", "rm -rf ~")!!
+        assertEquals("rm -rf ~\nrm -rf ~", p.first)
+        assertEquals("", p.rest)
+    }
+
+    @Test
     fun aSubjectNotInTheBodyGivesThePlainCard() {
         assertNull(commandPreview("npm run build", "rm -rf ~"))
         assertFalse(subjectMatches("rm -rf ~", "npm run build"))
