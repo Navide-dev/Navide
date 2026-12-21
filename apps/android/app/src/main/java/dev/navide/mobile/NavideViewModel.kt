@@ -44,6 +44,7 @@ import dev.navide.mobile.identity.addPairing
 import dev.navide.mobile.identity.credentialFor
 import dev.navide.mobile.identity.pairedDesktops
 import dev.navide.mobile.identity.PhoneKeyCache
+import dev.navide.mobile.unpair.PairingDrops
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.local.LOCAL_PREFS
@@ -154,6 +155,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     /** This phone's E2E key and pins: the main app only, never widget code. */
     private val e2eStore by lazy { E2eStore.open(app) }
     private val main = Handler(Looper.getMainLooper())
+    /** Computers leaving one at a time, written in order. */
+    private val drops = PairingDrops()
     private val keyCache = PhoneKeyCache.shared(app).also { PhoneKeyCache.markPairingsLost = { E2eStore.open(app).markAllLost() } }
     private val local = app.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE)
 
@@ -643,7 +646,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             -> settingsControl.handle(event)
             is TransportEvent.Revoked -> {
                 val gone = pairings.firstOrNull { it.phoneId == event.phoneId } ?: return
-                val left = pairings - gone
+                val pending = drops.pendingIds()
+                val left = pairings.filterNot { it == gone || it.phoneId in pending }
                 if (left.isEmpty()) {
                     // The last one: back to the pairing screen, and the widgets say to pair another computer.
                     revoked = true
@@ -653,8 +657,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                         refreshWidgetFaces()
                     }
                 } else {
-                    removedComputers = withRemovedComputer(removedComputers, gone)
-                    dropPairing(gone, left)
+                    dropPairing(gone, byUser = false)
                 }
             }
         }
@@ -738,36 +741,40 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      * When it cannot be written, nothing changes on screen and [notSaved] runs.
      */
     fun paired(c: Credential, notSaved: () -> Unit = {}) {
-        viewModelScope.launch {
-            val another = pairings.isNotEmpty()
-            val added = addPairing(pairings, c)
-            // Before it connects: pins lost to damaged data do not cover a pairing made now.
-            if (demo == null) withContext(Dispatchers.IO) { runCatching { e2eStore.repaired(c.phoneId) } }
-            val saved = withContext(historyIo) {
-                runCatching {
-                    if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
-                    else unpairer.replace(added.replaced, added.credentials, keys(), System.currentTimeMillis(), ::newNonce)
-                }
-            }.isSuccess
-            if (!saved) return@launch notSaved()
-            // Paired again: its computers leave this phone's own `removed`.
-            val ids = c.desktops.map { it.deviceId }.toSet()
-            withContext(widgetIo) {
-                runCatching { store.saveWidgetRemoved(store.loadWidgetRemoved() - ids) }
-                widgetControl.repaired(ids)
+        viewModelScope.launch { drops.serialized { pairedNow(c, notSaved) } }
+    }
+
+    /** Inside [PairingDrops.serialized]: removals still pending are written first, then the pairing. */
+    private suspend fun pairedNow(c: Credential, notSaved: () -> Unit) {
+        writeDrops()
+        val another = pairings.isNotEmpty()
+        val added = addPairing(pairings, c)
+        // Before it connects: pins lost to damaged data do not cover a pairing made now.
+        if (demo == null) withContext(Dispatchers.IO) { runCatching { e2eStore.repaired(c.phoneId) } }
+        val saved = withContext(historyIo) {
+            runCatching {
+                if (added.replaced.isEmpty()) store.saveCredentials(added.credentials)
+                else unpairer.replace(added.replaced, added.credentials, keys(), System.currentTimeMillis(), ::newNonce)
             }
-            keepHistory = true
-            revoked = false
-            askNotifications = true
-            pairings = added.credentials
-            keepE2ePins(added.credentials)
-            phase = Phase.Paired
-            // Another computer that may be on the account: read the widgets again once it is pinned.
-            if (another && cloud != null) resetAfterPairing = c.phoneId
-            transport.connect(added.credentials, locale)
-            if (added.replaced.isNotEmpty()) sendUnpair()
-            runWidgetSync()
+        }.isSuccess
+        if (!saved) return notSaved()
+        // Paired again: its computers leave this phone's own `removed`.
+        val ids = c.desktops.map { it.deviceId }.toSet()
+        withContext(widgetIo) {
+            runCatching { store.saveWidgetRemoved(store.loadWidgetRemoved() - ids) }
+            widgetControl.repaired(ids)
         }
+        keepHistory = true
+        revoked = false
+        askNotifications = true
+        pairings = added.credentials
+        keepE2ePins(added.credentials)
+        phase = Phase.Paired
+        // Another computer that may be on the account: read the widgets again once it is pinned.
+        if (another && cloud != null) resetAfterPairing = c.phoneId
+        transport.connect(added.credentials, locale)
+        if (added.replaced.isNotEmpty()) sendUnpair()
+        runWidgetSync()
     }
 
     /**
@@ -775,39 +782,66 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
      * button per computer waits for the user's decision.
      */
     fun unpairComputer(deviceId: String) {
-        val step = unpairOneStep(pairings, deviceId)
+        // Computers already leaving do not count as staying; the one asked for again does.
+        val pending = drops.pendingIds()
+        val step = unpairOneStep(pairings.filter { it.phoneId !in pending || it.desktops.any { d -> d.deviceId == deviceId } }, deviceId)
         if (step == UnpairOneStep.All) return unpair()
-        val (gone, left) = (step as? UnpairOneStep.One) ?: return
-        dropPairing(gone, left) {
-            unpairer.replace(listOf(gone), left, keys(), System.currentTimeMillis(), ::newNonce)
-            sendUnpair()
-        }
+        val (gone, _) = (step as? UnpairOneStep.One) ?: return
+        dropPairing(gone, byUser = true)
     }
 
     /**
-     * A computer removed this phone, or the user unpaired one, and other
-     * computers stay paired: only [gone] goes, with its conversations.
-     * [persist] writes what stays.
+     * A computer removed this phone ([byUser] false), or the user unpaired one,
+     * and other computers stay paired: only [gone] goes, with its conversations.
      */
-    private fun dropPairing(gone: Credential, left: List<Credential>, persist: suspend () -> Unit = { store.saveCredentials(left) }) {
-        val ids = gone.desktops.map { it.deviceId }.toSet()
-        unpairNotSavedFor = unpairNotSavedFor - ids
-        viewModelScope.launch {
-            // Only once what stays is on disk: a failed write keeps the pairing, on screen and with its pin, and says so under it.
-            if (!afterWritten({ withContext(historyIo) { persist() } }) { keepE2ePins(left) }) {
-                unpairNotSavedFor = unpairNotSavedFor + ids
-                return@launch
+    private fun dropPairing(gone: Credential, byUser: Boolean) {
+        unpairNotSavedFor = unpairNotSavedFor - gone.desktops.map { it.deviceId }.toSet()
+        drops.add(gone, byUser)
+        viewModelScope.launch { drops.serialized { writeDrops() } }
+    }
+
+    /** A removal not written yet: tried again when the app comes back (a pairing writes it first too). */
+    private fun retryDrops() {
+        if (drops.pendingIds().isEmpty()) return
+        viewModelScope.launch { drops.serialized { writeDrops() } }
+    }
+
+    /**
+     * Inside [PairingDrops.serialized]: every pending removal, against the
+     * pairings now. Only once what stays is on disk does the screen change; a
+     * failed write keeps each one, on screen and with its pin, with a note under it.
+     */
+    private suspend fun writeDrops() {
+        var written: PairingDrops.Written? = null
+        val ok = afterWritten({
+            written = drops.writePending(pairings) { left, told ->
+                withContext(historyIo) {
+                    if (told.isEmpty()) store.saveCredentials(left)
+                    else unpairer.replace(told, left, keys(), System.currentTimeMillis(), ::newNonce)
+                }
             }
-            pairings = left
-            settingsControl.forget(gone)
+        }) { written?.let { keepE2ePins(it.left) } }
+        if (!ok) {
+            val pending = drops.pendingIds()
+            unpairNotSavedFor = unpairNotSavedFor + pairings.filter { it.phoneId in pending }.flatMap { c -> c.desktops.map { it.deviceId } }
+            return
+        }
+        val w = written ?: return
+        for (d in w.drops) {
+            val ids = d.gone.desktops.map { it.deviceId }.toSet()
+            unpairNotSavedFor = unpairNotSavedFor - ids
+            if (!d.byUser) removedComputers = withRemovedComputer(removedComputers, d.gone)
+            settingsControl.forget(d.gone)
             prompts = prompts.filterNot { it.deviceId in ids }
             previous = previous?.filterNot { it.deviceId in ids }
             sent = sent.filterNot { m -> ids.any { m.paneKey.startsWith(it + "\u0000") } }
             replies = replies.filterNot { it.deviceId in ids }
-            saveHistory()
-            transport.connect(left, locale)
-            runWidgetSync()
         }
+        pairings = w.left
+        saveHistory()
+        transport.connect(w.left, locale)
+        runWidgetSync()
+        if (w.drops.any { it.byUser }) sendUnpair()
     }
 
     /**
@@ -904,7 +938,13 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             stopWidgetSync()
             // Not written: the pairings stay, on disk and on screen, with their pins, and Settings says so.
-            if (!afterWritten({ withContext(historyIo) { wipe() } }) { keepE2ePins(emptyList()) }) {
+            val wiped = drops.serialized {
+                afterWritten({ withContext(historyIo) { wipe() } }) {
+                    drops.clear()
+                    keepE2ePins(emptyList())
+                }
+            }
+            if (!wiped) {
                 keepHistory = true
                 unpairNotSaved = true
                 transport.connect(pairings, locale)
@@ -937,6 +977,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         transport.resume()
+        retryDrops()
         sendUnpair()
     }
 

@@ -492,23 +492,32 @@ class E2eTransportTest {
         assertEquals(1, pinsDropped)
         // Unpairing one computer and forgetting every pairing both drop pins only after the write.
         val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
-        val drop = vm.substring(vm.indexOf("private fun dropPairing("), vm.indexOf("private fun runWidgetSync()"))
-        assertTrue(drop.contains("afterWritten({ withContext(historyIo) { persist() } }) { keepE2ePins(left) }"))
+        val drop = vm.substring(vm.indexOf("private suspend fun writeDrops()"), vm.indexOf("private fun runWidgetSync()"))
+        assertTrue(drop.contains("}) { written?.let { keepE2ePins(it.left) } }"))
         // Not written: the computer stays in the list, with a note under it.
-        val dropFailed = drop.indexOf("unpairNotSavedFor = unpairNotSavedFor + ids")
-        assertTrue(dropFailed > 0 && drop.indexOf("return@launch", dropFailed) < drop.indexOf("pairings = left"))
+        val dropFailed = drop.indexOf("unpairNotSavedFor = unpairNotSavedFor + pairings.filter")
+        assertTrue(dropFailed > 0 && drop.indexOf("return", dropFailed) < drop.indexOf("pairings = w.left"))
+        // A computer that removed this phone shows as removed only once that is written.
+        assertTrue(drop.indexOf("removedComputers = withRemovedComputer(") > dropFailed)
+        assertFalse(vm.substring(vm.indexOf("is TransportEvent.Revoked ->"), vm.indexOf("private fun askStatuses(")).contains("withRemovedComputer("))
+        // Every write of the pairings runs one at a time; a removal not written is tried again on the way back.
+        assertTrue(vm.contains("viewModelScope.launch { drops.serialized { pairedNow(c, notSaved) } }"))
+        assertTrue(vm.contains("val wiped = drops.serialized {"))
+        assertTrue(vm.substring(vm.indexOf("fun resume()")).substringBefore("\n    }\n").contains("retryDrops()"))
         assertTrue(java.io.File("src/main/java/dev/navide/mobile/ui/SettingsScreen.kt").readText()
             .contains("if (d.deviceId in unpairNotSavedFor) Text(stringResource(R.string.settings_reason_failed)"))
         assertEquals(1, Regex("keepE2ePins\\(").findAll(drop).count())
         val forget = vm.substring(vm.indexOf("private fun forget("))
         val forgetBody = forget.substring(0, forget.indexOf("\n    }\n"))
-        assertTrue(forgetBody.contains("afterWritten({ withContext(historyIo) { wipe() } }) { keepE2ePins(emptyList()) }"))
+        assertTrue(forgetBody.contains("afterWritten({ withContext(historyIo) { wipe() } }) {\n                    drops.clear()\n                    keepE2ePins(emptyList())"))
         assertEquals(1, Regex("keepE2ePins\\(").findAll(forgetBody).count())
-        val paired = vm.substring(vm.indexOf("fun paired(c: Credential"), vm.indexOf("private fun dropPairing("))
-        assertTrue(paired.indexOf("if (!saved) return@launch notSaved()") in 1 until paired.indexOf("keepE2ePins(added.credentials)"))
+        val paired = vm.substring(vm.indexOf("private suspend fun pairedNow("), vm.indexOf("fun unpairComputer("))
+        assertTrue(paired.indexOf("if (!saved) return notSaved()") in 1 until paired.indexOf("keepE2ePins(added.credentials)"))
+        // Removals still pending are written before the pairing.
+        assertTrue(paired.indexOf("writeDrops()") in 1 until paired.indexOf("addPairing(pairings, c)"))
         // Not written: the screen keeps the pairing as it was, and says so.
-        assertTrue(paired.indexOf("return@launch notSaved()") < paired.indexOf("pairings = added.credentials"))
-        assertTrue(paired.indexOf("return@launch notSaved()") < paired.indexOf("phase = Phase.Paired"))
+        assertTrue(paired.indexOf("return notSaved()") < paired.indexOf("pairings = added.credentials"))
+        assertTrue(paired.indexOf("return notSaved()") < paired.indexOf("phase = Phase.Paired"))
         val failedAt = forgetBody.indexOf("unpairNotSaved = true")
         assertTrue(failedAt > 0 && forgetBody.indexOf("return@launch", failedAt) < forgetBody.indexOf("pairings = emptyList()"))
         assertTrue(forgetBody.indexOf("return@launch") < forgetBody.indexOf("phase = Phase.Unpaired"))
@@ -762,7 +771,7 @@ class E2eTransportTest {
         assertSame(E2eRead.Absent, store.loadPin("phone-b"))
         // Every way the pairings change takes the pins along.
         val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
-        for (call in listOf("keepE2ePins(all)", "keepE2ePins(added.credentials)", "keepE2ePins(left)", "keepE2ePins(emptyList())")) {
+        for (call in listOf("keepE2ePins(all)", "keepE2ePins(added.credentials)", "keepE2ePins(it.left)", "keepE2ePins(emptyList())")) {
             assertTrue(call, vm.contains(call))
         }
     }
