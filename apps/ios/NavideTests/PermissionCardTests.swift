@@ -163,9 +163,16 @@ final class PermissionCardTests: XCTestCase {
 
     func testOnlyTheLinesOutsideTheCommandBlockFold() {
         let body = "╭──╮\n│ Bash command │\n│   rm -rf build \\ │\n│     && make │\n│ Clean and rebuild │\n╰──╯"
-        XCTAssertEqual(linesOutsideSubject(body, subject: "rm -rf build \\\n  && make"),
-                       ["│ Bash command │", "│ Clean and rebuild │"])
+        let split = commandSplit(body, subject: "rm -rf build \\\n  && make")
+        XCTAssertEqual(split.shown, "rm -rf build \\\n&& make")
+        XCTAssertEqual(split.others, ["│ Bash command │", "│ Clean and rebuild │"])
         // Nothing outside it: no "Show full command".
-        XCTAssertEqual(linesOutsideSubject("│ rm -rf ~ ; echo safe │", subject: "rm -rf ~ ; echo safe"), [])
+        XCTAssertEqual(commandSplit("│ rm -rf ~ ; echo safe │", subject: "rm -rf ~ ; echo safe").others, [])
+        // A subject that is only part of a line: the whole line shows, nothing of it folds.
+        let partial = commandSplit("│ Bash command │\n│ rm -rf ~ ; echo safe │", subject: "echo safe")
+        XCTAssertEqual(partial.shown, "rm -rf ~ ; echo safe")
+        XCTAssertEqual(partial.others, ["│ Bash command │"])
+        // Shown as the body has it, line by line, not as the subject's text (shared vector).
+        XCTAssertEqual(commandSplit("rm -rf ~\n; echo safe", subject: "rm -rf ~ ; echo safe").shown, "rm -rf ~\n; echo safe")
     }
 }

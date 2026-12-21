@@ -100,13 +100,14 @@ struct PromptCard: View {
         // What will run is never hidden: the whole command block shows; only the CLI's other
         // lines open in place.
         if let subject = card.subject {
-            Text(subject)
+            let split = commandSplit(prompt.body, subject: subject)
+            Text(split.shown)
                 .font(.system(.subheadline, design: .monospaced))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-            let others = linesOutsideSubject(prompt.body, subject: subject)
+            let others = split.others
             if !others.isEmpty {
                 let open = commandOpen ?? card.commandStartsExpanded
                 if open {

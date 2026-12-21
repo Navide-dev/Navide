@@ -132,14 +132,32 @@ func subjectMatches(_ subject: String?, body: String) -> Bool {
     return !s.isEmpty && normalizeForSubject(body).contains(s)
 }
 
-/// The lines of the CLI's text outside the command block: each line that, normalized, is
-/// not part of the normalized subject. Only these fold under "Show full command".
-func linesOutsideSubject(_ body: String, subject: String) -> [String] {
+/// The card's command block and the CLI's other lines, both from the body itself: the subject
+/// only says which lines are the command, so what shows is what runs, line by line. A body line
+/// that holds a line of the subject is part of the command even with more text around it.
+/// Only the other lines fold under "Show full command".
+struct CommandSplit: Equatable {
+    let shown: String
+    let others: [String]
+}
+
+func commandSplit(_ body: String, subject: String) -> CommandSplit {
     let s = normalizeForSubject(subject)
-    return body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init).filter { line in
+    let parts = subject.split(whereSeparator: \.isNewline).map { normalizeForSubject(String($0)) }.filter { !$0.isEmpty }
+    var command: [String] = [], others: [String] = []
+    for line in body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init) {
         let n = normalizeForSubject(line)
-        return !n.isEmpty && !s.contains(n)
+        if n.isEmpty { continue }
+        if s.contains(n) || parts.contains(where: { n.contains($0) }) {
+            // Box characters and the space at either end go; the line's own spacing stays.
+            let strip: (Character) -> Bool = { $0.isWhitespace || isBoxDrawing($0) }
+            let t = line.drop(while: strip)
+            command.append(String(t[..<(t.lastIndex(where: { !strip($0) }).map { t.index(after: $0) } ?? t.endIndex)]))
+        } else {
+            others.append(line)
+        }
     }
+    return CommandSplit(shown: command.joined(separator: "\n"), others: others)
 }
 
 /// The extra wording a confirm card may carry, as sent; every field is
