@@ -215,7 +215,11 @@ class ServerTransport(
     private fun awaitResult(key: String, unknown: TransportEvent) {
         resultTimers.remove(key)?.cancel(false)
         resultTimers[key] = exec.schedule({
-            if (resultTimers.remove(key) != null) emitter.emit(unknown)
+            if (resultTimers.remove(key) != null) {
+                // The message in the clear, kept for a resend, goes now rather than when pushed out.
+                sealedSent.remove(key)
+                emitter.emit(unknown)
+            }
         }, resultTimeoutMs, TimeUnit.MILLISECONDS)
     }
 

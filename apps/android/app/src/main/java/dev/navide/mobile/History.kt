@@ -28,9 +28,9 @@ fun decodeHistory(raw: String?): History {
 /** The computer a sent message went to (the first part of its pane key). */
 fun SentMessage.deviceId(): String = paneKey.substringBefore('\u0000')
 
-/** Restored messages still sending, as (deviceId, msgKeys) requests of at most [MAX_STATUS_KEYS]. */
+/** Messages still sending or not known to have arrived, as (deviceId, msgKeys) requests of at most [MAX_STATUS_KEYS]. */
 fun statusRequests(sent: List<SentMessage>): List<Pair<String, List<String>>> =
-    sent.filter { it.state == DispatchState.Pending }.groupBy { it.deviceId() }
+    sent.filter { it.state == DispatchState.Pending || it.state == DispatchState.Unknown }.groupBy { it.deviceId() }
         .flatMap { (deviceId, list) -> list.map { it.msgKey }.chunked(MAX_STATUS_KEYS).map { deviceId to it } }
 
 /** Each message takes the state its computer reported. */

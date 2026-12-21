@@ -117,10 +117,10 @@ fun answerText(status: AnswerStatus): String {
     return stringResource(R.string.pane_stateWithReason, base, stringResource(reason))
 }
 
-/** A pane waiting on the user: its question and the pane's own choices. Choosing one here is the same as on the computer. */
 /** An answer on its way or delivered holds the card; any other outcome (unknown included) lets it be answered again. */
 fun answerLocksCard(state: AnswerState?): Boolean = state == AnswerState.Pending || state == AnswerState.Delivered
 
+/** A pane waiting on the user: its question and the pane's own choices. Choosing one here is the same as on the computer. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PromptCard(prompt: Prompt, answer: AnswerStatus?, locked: Boolean = false, onAnswer: (AnswerChoice) -> Unit) {

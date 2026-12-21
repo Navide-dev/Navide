@@ -34,6 +34,9 @@ fun decodePairings(raw: String): List<Credential> = runCatching { pairingsJson.d
 
 fun encodePairings(stored: StoredPairings): String = pairingsJson.encodeToString(stored)
 
+/** Every write is on disk when it returns: a commit() that fails throws, never passes for done. */
+internal fun SharedPreferences.Editor.commitOrThrow() = check(commit()) { "not written" }
+
 class SecureStore(context: Context) : UnpairStore, CloudStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val random = SecureRandom()
@@ -54,7 +57,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     /** An empty list deletes the item. */
     fun saveCredentials(credentials: List<Credential>) {
         val stored = StoredPairings.of(credentials)
-        if (stored == null) prefs.edit().remove(CREDENTIAL).commit() else write(CREDENTIAL, encodePairings(stored).toByteArray(Charsets.UTF_8))
+        if (stored == null) prefs.edit().remove(CREDENTIAL).commitOrThrow() else write(CREDENTIAL, encodePairings(stored).toByteArray(Charsets.UTF_8))
     }
 
     /** The conversations kept on this phone, as JSON; null when none or unreadable. */
@@ -85,7 +88,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     }
 
     fun saveWidgetRemoved(ids: List<String>) {
-        if (ids.isEmpty()) prefs.edit().remove(WIDGET_REMOVED).commit() else write(WIDGET_REMOVED, Json.encodeToString(ids).toByteArray(Charsets.UTF_8))
+        if (ids.isEmpty()) prefs.edit().remove(WIDGET_REMOVED).commitOrThrow() else write(WIDGET_REMOVED, Json.encodeToString(ids).toByteArray(Charsets.UTF_8))
     }
 
     /** The phone's X25519 widget key-exchange private key: made once, kept until this phone leaves. */
@@ -98,17 +101,17 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
 
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
     fun clearCredential() {
-        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
+        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commitOrThrow()
     }
 
     /** Needs to pair another computer: K with its epoch goes; the X25519 widget key stays. */
     fun clearWidgetContentKey() {
-        prefs.edit().remove(WIDGET_KEY).commit()
+        prefs.edit().remove(WIDGET_KEY).commitOrThrow()
     }
 
     /** After signing out of Navide Cloud or deleting the account: K with its epoch and the X25519 widget key go. */
     fun clearWidgetKeys() {
-        prefs.edit().withoutWidgetKeys().commit()
+        prefs.edit().withoutWidgetKeys().commitOrThrow()
     }
 
     private fun SharedPreferences.Editor.withoutWidgetKeys() = remove(WIDGET_KEY).remove(WIDGET_EXCHANGE_KEY)
@@ -128,7 +131,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     }
 
     override fun clearCloudCredential() {
-        prefs.edit().remove(CLOUD).commit()
+        prefs.edit().remove(CLOUD).commitOrThrow()
     }
 
     override fun loadPendingLogout(): String? = read(CLOUD_LOGOUT)?.toString(Charsets.UTF_8)?.takeIf { it.isNotEmpty() }
@@ -138,13 +141,13 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     }
 
     override fun clearPendingLogout() {
-        prefs.edit().remove(CLOUD_LOGOUT).commit()
+        prefs.edit().remove(CLOUD_LOGOUT).commitOrThrow()
     }
 
     /** In one write: the pending unpair record in, the credential, the kept conversations and the widget keys out. */
     override fun replacePairing(pending: List<PendingUnpair>) {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
-            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
+            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commitOrThrow()
     }
 
     /** In one write: the credentials left and the pending unpair records. */
@@ -152,18 +155,18 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         val stored = StoredPairings.of(credentials)
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8))).apply {
             if (stored == null) remove(CREDENTIAL) else putString(CREDENTIAL, seal(encodePairings(stored).toByteArray(Charsets.UTF_8)))
-        }.commit()
+        }.commitOrThrow()
     }
 
     override fun loadPendingUnpairs(): List<PendingUnpair> = decodePendingUnpairs(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
 
     override fun savePendingUnpairs(pending: List<PendingUnpair>) {
-        if (pending.isEmpty()) prefs.edit().remove(PENDING_UNPAIR).commit()
+        if (pending.isEmpty()) prefs.edit().remove(PENDING_UNPAIR).commitOrThrow()
         else write(PENDING_UNPAIR, encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8))
     }
 
     private fun write(name: String, plain: ByteArray) {
-        prefs.edit().putString(name, seal(plain)).commit()
+        prefs.edit().putString(name, seal(plain)).commitOrThrow()
     }
 
     private fun seal(plain: ByteArray): String {

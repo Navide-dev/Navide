@@ -18,6 +18,7 @@ import dev.navide.mobile.e2e.store.E2eStore
 import dev.navide.mobile.e2e.store.SealedBox
 import dev.navide.mobile.e2e.store.dropLegacyE2eEntries
 import dev.navide.mobile.identity.Credential
+import dev.navide.mobile.identity.commitOrThrow
 import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.model.AnswerState
@@ -468,15 +469,40 @@ class E2eTransportTest {
     }
 
     @Test
-    fun unpairingKeepsThePinUntilWhatStaysIsWritten() {
+    fun aCommitThatFailsKeepsThePinsOnUnpairAndForget() {
+        // An editor whose commit() returns false, as SharedPreferences does when nothing reached disk.
+        var committed = true
+        val editor = java.lang.reflect.Proxy.newProxyInstance(
+            android.content.SharedPreferences.Editor::class.java.classLoader,
+            arrayOf(android.content.SharedPreferences.Editor::class.java),
+        ) { proxy, method, _ ->
+            when (method.name) {
+                "commit" -> committed
+                "apply" -> Unit
+                else -> proxy
+            }
+        } as android.content.SharedPreferences.Editor
+        var pinsDropped = 0
+        committed = false
+        assertFalse(kotlinx.coroutines.runBlocking { dev.navide.mobile.afterWritten({ editor.remove("e2e").commitOrThrow() }) { pinsDropped++ } })
+        assertEquals(0, pinsDropped)
+        committed = true
+        assertTrue(kotlinx.coroutines.runBlocking { dev.navide.mobile.afterWritten({ editor.remove("e2e").commitOrThrow() }) { pinsDropped++ } })
+        assertEquals(1, pinsDropped)
+        // Unpairing one computer and forgetting every pairing both drop pins only after the write.
         val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
         val drop = vm.substring(vm.indexOf("private fun dropPairing("), vm.indexOf("private fun runWidgetSync()"))
-        // persist() throwing ends the coroutine before keepE2ePins: a failed write keeps the pin.
-        val persist = drop.indexOf("withContext(historyIo) { persist() }")
-        val keep = drop.indexOf("keepE2ePins(left)")
-        assertTrue(persist in 0 until keep)
+        assertTrue(drop.contains("afterWritten({ withContext(historyIo) { persist() } }) { keepE2ePins(left) }"))
         assertEquals(1, Regex("keepE2ePins\\(").findAll(drop).count())
-        assertTrue(drop.substring(drop.indexOf("viewModelScope.launch {")).contains("keepE2ePins(left)"))
+        val forget = vm.substring(vm.indexOf("private fun forget("))
+        val forgetBody = forget.substring(0, forget.indexOf("\n    }\n"))
+        assertTrue(forgetBody.contains("afterWritten({ withContext(historyIo) { wipe() } }) { keepE2ePins(emptyList()) }"))
+        assertEquals(1, Regex("keepE2ePins\\(").findAll(forgetBody).count())
+        val paired = vm.substring(vm.indexOf("fun paired(c: Credential)"), vm.indexOf("private fun dropPairing("))
+        assertTrue(paired.contains("if (saved) keepE2ePins(added.credentials)"))
+        // Every commit in the shared store is checked.
+        val store = java.io.File("src/main/java/dev/navide/mobile/identity/SecureStore.kt").readText()
+        assertFalse(store.replace("check(commit())", "").contains(".commit()"))
     }
 
     @Test
@@ -497,6 +523,26 @@ class E2eTransportTest {
         await("sealed") { s.frames("mobile.dispatch").isNotEmpty() && s.frames("mobile.prompt.answer").isNotEmpty() }
         assertNull(s.frames("mobile.dispatch").single()["text"])
         await("unknown") { unknownDispatch("m-1") && unknownAnswer("p-1") }
+    }
+
+    @Test
+    fun aTimedOutSealedMessageDropsItsResendAndIsAskedAboutAgain() {
+        transport.resultTimeoutMs = 100
+        val s = online(published(deskEnc))
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("unknown") { unknownDispatch("m-1") }
+        // The message in the clear went with the timeout: a late e2e_stale_key resends nothing.
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
+        s.frame(rosterFrame(published(deskEnc2)))
+        await("result") { events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.state == DispatchState.Rejected } }
+        Thread.sleep(100)
+        assertEquals(1, s.frames("mobile.dispatch").size)
+        // Unknown is asked about again on the next connection, like sending.
+        val pane = "dev-a\u0000w\u0000p"
+        val sent = listOf(DispatchState.Pending, DispatchState.Unknown, DispatchState.Delivered).mapIndexed { i, st ->
+            dev.navide.mobile.SentMessage("k$i", pane, "t", DispatchMode.Queue, st, at = 1L)
+        }
+        assertEquals(listOf("dev-a" to listOf("k0", "k1")), dev.navide.mobile.statusRequests(sent))
     }
 
     @Test

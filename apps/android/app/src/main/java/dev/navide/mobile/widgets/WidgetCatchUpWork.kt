@@ -22,11 +22,13 @@ import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.push.PushHub
 import dev.navide.mobile.widgets.glance.GlanceWidgetRefresher
 import dev.navide.mobile.widgets.glance.agentWidgetStore
+import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 
 /** The unique work name: one background catch-up queued or running at a time. */
 const val WIDGET_CATCH_UP_WORK = "widget-catch-up"
@@ -49,12 +51,13 @@ fun widgetSyncOn(
         desktops,
         keys::sign,
         store::loadWidgetKey,
-        store::saveWidgetKey,
-        store::loadOrCreateWidgetExchangeKey,
-        dropKey = store::clearWidgetContentKey,
+        // A write that does not reach disk is not saved, as before: the widgets ask for it again, and nothing stops.
+        { runCatching { store.saveWidgetKey(it) } },
+        { runCatching(store::loadOrCreateWidgetExchangeKey).getOrElse { X25519PrivateKeyParameters(SecureRandom()).encoded } },
+        dropKey = { runCatching(store::clearWidgetContentKey) },
         accountComputers = accountComputers,
         loadRemoved = store::loadWidgetRemoved,
-        saveRemoved = store::saveWidgetRemoved,
+        saveRemoved = { runCatching { store.saveWidgetRemoved(it) } },
     )
 
 /** A widget push: the running app catches up on its own connection; otherwise a short background job does. */
