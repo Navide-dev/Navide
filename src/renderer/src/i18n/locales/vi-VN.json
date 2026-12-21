@@ -923,7 +923,7 @@
         "default-is": "Mặc định ({model})",
         "switching": "Đang chuyển…",
         "title": "Đổi mô hình",
-        "wait": "Chờ lượt này xong rồi đổi",
+        "wait": "Đang bận: mô hình bạn chọn sẽ được đổi khi lượt này kết thúc",
         "used": "Các mô hình đã dùng trong không gian làm việc này",
         "available": "Các mô hình có thể dùng",
         "none": "Chưa dùng mô hình nào",
@@ -934,7 +934,16 @@
         "restart": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
         "error": "Chưa đổi sang {model}",
         "error-busy": "Pane đang bận; đổi sau lượt này",
-        "error-unsupported": "CLI này không dùng được {model}"
+        "error-unsupported": "CLI này không dùng được {model}",
+        "queued-title": "Đổi sang {model} khi lượt này kết thúc; mở ra để hủy",
+        "queued-row": "sau lượt này",
+        "cancel-queued": "Hủy, giữ mô hình hiện tại",
+        "queue-switched": "{pane} đã đổi sang {model}",
+        "queue-failed": "{pane} chưa đổi sang {model}",
+        "queue-cleared-gone": "{pane} đã đóng hoặc được dựng lại; yêu cầu đổi sang {model} đang chờ đã bị hủy",
+        "queue-cleared-cli-changed": "{pane} đã đổi CLI; yêu cầu đổi sang {model} đang chờ đã bị hủy",
+        "queue-cleared-ended": "{pane} đã dừng; yêu cầu đổi sang {model} đang chờ đã bị hủy",
+        "queue-cancelled-chat": "Yêu cầu đổi {pane} sang {model} đang chờ đã bị hủy từ chat"
       },
       "process": {
         "title": "Quá trình xử lý",

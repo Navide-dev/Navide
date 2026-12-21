@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // The model chip under the input box: shows the pane's model, switches it
-// through pane.set_model (cli_set_model's path) only while the pane is idle,
-// and takes a typed name where the CLI has no model list.
+// through pane.set_model (cli_set_model's path); a pick made while the pane
+// is busy waits for the turn to end and can be cancelled from the menu. It
+// takes a typed name where the CLI has no model list.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
@@ -9,11 +10,13 @@ import { i18n, isTruncated } from '@navide/plugin-ui/foundation'
 import RichModelChip from '../RichModelChip.vue'
 import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
 import { paneSendKey } from '../../composables/usePaneSend'
+import { applyModelQueueEvent, setQueuedModel } from '../../lib/paneModelQueue'
 
 let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  setQueuedModel('p1', null)
 })
 
 const CLAUDE = {
@@ -62,18 +65,52 @@ describe('RichModelChip', () => {
     await w.findAll('[data-testid="rich-model-effort"]')[2].trigger('click')
     await items[1].trigger('click')
     await flushPromises()
-    expect(send).toHaveBeenCalledWith('pane.set_model', { pane_id: 'p1', model: 'opus', effort: 'high' }, 60_000)
+    expect(send).toHaveBeenCalledWith('pane.set_model', { pane_id: 'p1', model: 'opus', effort: 'high', when_idle: true }, 60_000)
     expect(w.find('[data-testid="rich-model-menu"]').exists()).toBe(false)
     expect(w.find('[data-testid="rich-model-input"]').exists()).toBe(false)
   })
 
-  it('is greyed out while the CLI works', async () => {
-    const { w, displayStatus } = mountChip(CLAUDE, 'running')
+  it('stays usable while the CLI works and says the pick waits for this turn to end', async () => {
+    const { w, send, displayStatus } = mountChip(CLAUDE, 'running', { ok: true, queued: true })
     await flushPromises()
-    expect(chip(w).attributes('disabled')).toBeDefined()
+    expect(chip(w).attributes('disabled')).toBeUndefined()
+    await chip(w).trigger('click')
+    expect(w.find('[data-testid="rich-model-busy"]').text()).toBe(i18n.global.t('pane.rich.model.wait'))
+    await w.findAll('[data-testid="rich-model-item"]')[1].trigger('click')
+    await flushPromises()
+    expect(send).toHaveBeenCalledWith('pane.set_model', { pane_id: 'p1', model: 'opus', effort: '', when_idle: true }, 60_000)
+    expect(w.find('[data-testid="rich-model-error"]').exists()).toBe(false)
     displayStatus.value = 'idle'
     await nextTick()
-    expect(chip(w).attributes('disabled')).toBeUndefined()
+    await chip(w).trigger('click')
+    expect(w.find('[data-testid="rich-model-busy"]').exists()).toBe(false)
+  })
+
+  it('shows the switch waiting for this turn on the chip and in the menu, and cancels it', async () => {
+    const { w, send } = mountChip({ ...CLAUDE, queued: { pane_id: 'p1', model: 'opus', label: 'Opus', origin: 'window' } }, 'running')
+    await flushPromises()
+    expect(chip(w).text()).toContain('⏳ Opus')
+    expect(chip(w).attributes('title')).toBe(i18n.global.t('pane.rich.model.queued-title', { model: 'Opus' }))
+    await chip(w).trigger('click')
+    const items = w.findAll('[data-testid="rich-model-item"]')
+    expect(items.map((i) => i.text())).toEqual([
+      'Default model', `⏳Opus${i18n.global.t('pane.rich.model.queued-row')}`, '✓Sonnet',
+    ])
+    await w.find('[data-testid="rich-model-cancel-queued"]').trigger('click')
+    await flushPromises()
+    expect(send).toHaveBeenCalledWith('pane.cancel_model_switch', { pane_id: 'p1' })
+  })
+
+  it('follows the pane.model_queue events: queued from elsewhere, then made', async () => {
+    const { w } = mountChip(CLAUDE, 'running')
+    await flushPromises()
+    applyModelQueueEvent({ pane_id: 'p1', model: 'opus', label: 'Opus', effort: 'high', origin: 'chat', state: 'queued' })
+    await nextTick()
+    expect(chip(w).text()).toContain('⏳ Opus · high')
+    applyModelQueueEvent({ pane_id: 'p1', model: 'opus', state: 'switched' })
+    await nextTick()
+    expect(chip(w).text()).not.toContain('⏳')
+    expect(w.find('[data-testid="rich-model-cancel-queued"]').exists()).toBe(false)
   })
 
   it('offers the models used and a typed name for a CLI with no list', async () => {
@@ -85,7 +122,7 @@ describe('RichModelChip', () => {
     await w.find('[data-testid="rich-model-input"]').setValue('  my-model ')
     await w.find('form').trigger('submit')
     await flushPromises()
-    expect(send).toHaveBeenCalledWith('pane.set_model', { pane_id: 'p1', model: 'my-model', effort: '' }, 60_000)
+    expect(send).toHaveBeenCalledWith('pane.set_model', { pane_id: 'p1', model: 'my-model', effort: '', when_idle: true }, 60_000)
   })
 
   it('heads the rows "Available models" when the CLI lists its own, still taking a typed name', async () => {

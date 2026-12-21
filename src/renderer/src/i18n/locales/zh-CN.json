@@ -923,7 +923,7 @@
         "default-is": "默认（{model}）",
         "switching": "切换中…",
         "title": "切换模型",
-        "wait": "等这一轮结束再切换",
+        "wait": "正在忙：选好的模型会在这一轮结束后换上",
         "used": "这个工作区用过的模型",
         "available": "可用的模型",
         "none": "还没有用过的模型",
@@ -934,7 +934,16 @@
         "restart": "更换模型会重新启动分格，对话会接着进行。",
         "error": "没有切换到 {model}",
         "error-busy": "分格正在忙，等这一轮结束再切换",
-        "error-unsupported": "这个 CLI 不能用 {model}"
+        "error-unsupported": "这个 CLI 不能用 {model}",
+        "queued-title": "这一轮结束后换成 {model}，点开可以取消",
+        "queued-row": "这一轮结束后换",
+        "cancel-queued": "取消，不换了",
+        "queue-switched": "{pane} 已换成 {model}",
+        "queue-failed": "{pane} 没有换成 {model}",
+        "queue-cleared-gone": "{pane} 已关闭或重建，排队要换的 {model} 已取消",
+        "queue-cleared-cli-changed": "{pane} 换了 CLI，排队要换的 {model} 已取消",
+        "queue-cleared-ended": "{pane} 已结束，排队要换的 {model} 已取消",
+        "queue-cancelled-chat": "排队要把 {pane} 换成 {model} 的请求，已从聊天室取消"
       },
       "process": {
         "title": "处理过程",

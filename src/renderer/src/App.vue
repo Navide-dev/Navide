@@ -54,6 +54,8 @@ import { formatCpuPercent, machineCpuShare, machineMemoryShare } from './lib/res
 import { useStatusBarDensity } from './lib/statusBarDensity'
 import { cliRiskKey, useResourceUsage, type ResourceUsageWire } from './composables/useResourceUsage'
 import { channelsKey, useChannels, type ChannelAgentRequest } from './composables/useChannels'
+import { usePaneModelQueue } from './composables/usePaneModelQueue'
+import { hasQueuedModel } from './lib/paneModelQueue'
 import { useCommanders } from './composables/useCommanders'
 import { guardKey, useGuard } from './composables/useGuard'
 import { agentConsoleKey, createAgentConsole } from './composables/useAgentConsole'
@@ -3577,6 +3579,9 @@ function deliveryHoldKey(paneId: string, opts: { ignoreTyping?: boolean } = {}):
   // An account switch will restart it and has not yet: the old process would
   // answer on the account being left. Held until it is back on the new one.
   if (switchPendingHolds.has(paneId)) return key ?? 'starting'
+  // A model switch waits for this turn to end (lib/paneModelQueue): the next
+  // message goes in after it, so it is answered on the new model.
+  if (hasQueuedModel(paneId)) return key ?? 'model-switch'
   if (key !== null && key !== 'mid-turn' && key !== 'settling') return key
   // Claude's numbered limit menu up: a message waits until it is left
   // (lib/claudeLimitMenu). Here and not in messagingHoldKey, whose other
@@ -13082,6 +13087,7 @@ function noteAccountPicked(paneId: string): void {
 // it really runs on, so the switch restart and the pane check (#30) judge it
 // by that; the user hears about it when the account was one somebody chose,
 // or when a following pane did not land on the active account.
+usePaneModelQueue(backend)
 backend.on('pane.account_resolved', (raw) => {
   const ev = raw as { pane_id?: string; profile_id?: string; requested_profile_id?: string }
   if (!ev?.pane_id || !ev.profile_id) return

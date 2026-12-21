@@ -189,7 +189,8 @@ def default_seams() -> Seams:
         if pane is None:
             return {"exists": False, "busy": False, "display_status": ""}
         return {"exists": True, "busy": bool(pane.busy),
-                "display_status": getattr(pane, "display_status", "") or ""}
+                "display_status": getattr(pane, "display_status", "") or "",
+                "agent_key": pane.agent_key or ""}
 
     async def awaiting_info(pane_id: str) -> dict[str, Any]:
         pane = agent_messaging.current(pane_id)

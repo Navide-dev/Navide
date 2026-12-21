@@ -923,7 +923,7 @@
         "default-is": "Standard ({model})",
         "switching": "Wird gewechselt…",
         "title": "Modell wechseln",
-        "wait": "Zum Wechseln das Ende dieser Runde abwarten",
+        "wait": "Beschäftigt: Das gewählte Modell wird nach dieser Runde übernommen",
         "used": "In diesem Arbeitsbereich verwendete Modelle",
         "available": "Verfügbare Modelle",
         "none": "Noch keine Modelle verwendet",
@@ -934,7 +934,16 @@
         "restart": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
         "error": "Nicht zu {model} gewechselt",
         "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
-        "error-unsupported": "Diese CLI kann {model} nicht verwenden"
+        "error-unsupported": "Diese CLI kann {model} nicht verwenden",
+        "queued-title": "Wechselt nach dieser Runde zu {model}; zum Abbrechen öffnen",
+        "queued-row": "nach dieser Runde",
+        "cancel-queued": "Abbrechen, aktuelles Modell behalten",
+        "queue-switched": "{pane} wurde auf {model} umgestellt",
+        "queue-failed": "{pane} wurde nicht auf {model} umgestellt",
+        "queue-cleared-gone": "{pane} wurde geschlossen oder neu aufgebaut; der wartende Wechsel zu {model} wurde abgebrochen",
+        "queue-cleared-cli-changed": "{pane} hat die CLI gewechselt; der wartende Wechsel zu {model} wurde abgebrochen",
+        "queue-cleared-ended": "{pane} wurde beendet; der wartende Wechsel zu {model} wurde abgebrochen",
+        "queue-cancelled-chat": "Der wartende Wechsel von {pane} zu {model} wurde im Chat abgebrochen"
       },
       "process": {
         "title": "Ablauf",

@@ -923,7 +923,7 @@
         "default-is": "デフォルト（{model}）",
         "switching": "切り替え中…",
         "title": "モデルを切り替え",
-        "wait": "このターンが終わってから切り替えてください",
+        "wait": "作業中：選んだモデルはこのターンの終了後に切り替わります",
         "used": "このワークスペースで使ったモデル",
         "available": "使えるモデル",
         "none": "まだ使ったモデルはありません",
@@ -934,7 +934,16 @@
         "restart": "モデルを変えるとペインが再起動します。会話はそのまま続きます。",
         "error": "{model} に切り替えられませんでした",
         "error-busy": "ペインが作業中です。このターンの後に切り替えてください",
-        "error-unsupported": "この CLI では {model} を使えません"
+        "error-unsupported": "この CLI では {model} を使えません",
+        "queued-title": "このターンが終わったら {model} に切り替えます。開くと取り消せます",
+        "queued-row": "このターンの後",
+        "cancel-queued": "取り消して今のモデルのままにする",
+        "queue-switched": "{pane} を {model} に切り替えました",
+        "queue-failed": "{pane} を {model} に切り替えられませんでした",
+        "queue-cleared-gone": "{pane} が閉じられたか作り直されたため、{model} への切り替え予約を取り消しました",
+        "queue-cleared-cli-changed": "{pane} の CLI が変わったため、{model} への切り替え予約を取り消しました",
+        "queue-cleared-ended": "{pane} が終了したため、{model} への切り替え予約を取り消しました",
+        "queue-cancelled-chat": "{pane} を {model} に切り替える予約は、チャットから取り消されました"
       },
       "process": {
         "title": "処理の流れ",
