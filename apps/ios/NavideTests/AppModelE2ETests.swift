@@ -1,3 +1,4 @@
+import Security
 import XCTest
 @testable import Navide
 
@@ -48,6 +49,8 @@ final class AppModelE2ETests: XCTestCase {
         conversationStore.clear()
         replySeen.clear()
         store.clearAll()
+        // Items set aside (".unreadable-<ts>") are not in clearAll: everything of this test's service goes.
+        _ = SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: store.service] as CFDictionary)
     }
 
     private func roster(e2e: DesktopEncKey?) -> TransportEvent {
@@ -374,6 +377,137 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertTrue(model.e2eKeyChanged.isEmpty)
     }
 
+    func testPairingsThatDoNotDecodeAreRebuiltAndTheUserIsAskedToPairAgain() throws {
+        store.debugCorruptPairings()
+        let rebuilt = AppModel(transport: RecordingTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                               conversation: conversationStore, makeTransport: { RecordingTransport() }, replySeen: replySeen)
+        XCTAssertEqual(rebuilt.phase, .unpaired)
+        XCTAssertTrue(rebuilt.pairingRebuilt)
+        rebuilt.paired(Credential(phoneId: "phone-3", token: "fake-" + "token", desktops: [PairedDesktop(deviceId: "desk-1", deviceName: "Desk", signingKey: "k")]))
+        XCTAssertFalse(rebuilt.pairingRebuilt)
+        XCTAssertFalse(store.pairingRebuilt())
+    }
+
+    func testAnE2EKeyThatIsNotAKeyIsRebuiltAndTheUserIsAskedToPairAgain() throws {
+        model.handle(roster(e2e: published()))
+        store.debugCorruptE2EKey()
+        model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        XCTAssertEqual(transport.dispatches.count, 1, "a new key is made; the computer's pin is unchanged")
+        model.handle(roster(e2e: published()))
+        XCTAssertTrue(model.pairingRebuilt)
+        XCTAssertEqual(storedDesktop()?.desktopEncKey, desktopKey.encKey)
+    }
+
+    func testAReadErrorIsNotARebuild() throws {
+        model.handle(roster(e2e: published()))
+        keychain.failing = ["navide.phone.e2eKey", "navide.phone.credential"]
+        model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        model.handle(roster(e2e: published()))
+        XCTAssertFalse(model.pairingRebuilt)
+        XCTAssertTrue(transport.dispatches.isEmpty)
+        XCTAssertFalse(keychain.added.contains { $0.contains(".unreadable-") })
+    }
+
+    private func answeredPrompt(timeout: Double = 0.05) throws -> Prompt {
+        model.resultTimeoutSeconds = timeout
+        model.handle(roster(e2e: published()))
+        model.handle(.sealed(.prompt, try sealedPrompt(to: try store.loadOrCreateE2EKey())))
+        let p = try XCTUnwrap(model.prompts.first)
+        model.answer(p, .option("1"))
+        model.handle(.answer(promptId: "p1", state: .pending, reason: nil))
+        return p
+    }
+
+    private func sentMessage(timeout: Double = 0.05) throws -> String {
+        model.resultTimeoutSeconds = timeout
+        model.handle(roster(e2e: published()))
+        model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        let msgKey = try XCTUnwrap(transport.dispatches.last?.msgKey)
+        model.handle(.dispatch(msgKey: msgKey, state: .pending, reason: nil))
+        return msgKey
+    }
+
+    func testTheResultTimeoutIsAMinuteByDefault() {
+        XCTAssertEqual(model.resultTimeoutSeconds, 60)
+    }
+
+    func testAnAnswerWithNoResultBecomesUncertainAndCanBeAnsweredAgain() async throws {
+        let p = try answeredPrompt()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.answers["p1"], AnswerStatus(state: .uncertain, reason: nil))
+        XCTAssertEqual(answerText(try XCTUnwrap(model.answers["p1"])), L("prompt_state_uncertain"))
+        // Its request is gone: a stale_key with a newer key pinned does not send it.
+        model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
+        model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
+        XCTAssertEqual(transport.answers.count, 1)
+        // Answered again.
+        model.answer(p, .option("1"))
+        XCTAssertEqual(transport.answers.count, 2)
+    }
+
+    func testAnAnswerResultInTimeEndsItsTimeout() async throws {
+        _ = try answeredPrompt()
+        model.handle(.answer(promptId: "p1", state: .delivered, reason: nil))
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.answers["p1"], AnswerStatus(state: .delivered, reason: nil))
+    }
+
+    func testALateAnswerResultStillCounts() async throws {
+        _ = try answeredPrompt()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.answers["p1"]?.state, .uncertain)
+        model.handle(.answer(promptId: "p1", state: .delivered, reason: nil))
+        XCTAssertEqual(model.answers["p1"], AnswerStatus(state: .delivered, reason: nil))
+    }
+
+    func testAStaleKeyResendStartsTheTimeoutAgain() async throws {
+        _ = try answeredPrompt(timeout: 1.0)
+        let msgKey = try sentMessage(timeout: 1.0)
+        try await Task.sleep(for: .milliseconds(600))
+        model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
+        model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
+        model.handle(.dispatch(msgKey: msgKey, state: .rejected, reason: e2eStaleKeyReason))
+        XCTAssertEqual(transport.answers.count, 2)
+        XCTAssertEqual(transport.dispatches.count, 2)
+        // Past the first send's timeout, not yet the resend's.
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(model.answers["p1"]?.state, .pending)
+        XCTAssertEqual(model.sent.first?.state, .pending)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(model.answers["p1"]?.state, .uncertain)
+        XCTAssertEqual(model.sent.first?.state, .unsure)
+    }
+
+    func testAMessageWithNoResultBecomesUnsureAndALateResultStillCounts() async throws {
+        let msgKey = try sentMessage()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.sent.first?.state, .unsure)
+        model.handle(.dispatch(msgKey: msgKey, state: .delivered, reason: nil))
+        XCTAssertEqual(model.sent.first?.state, .delivered)
+    }
+
+    func testAMessageResultInTimeEndsItsTimeout() async throws {
+        let msgKey = try sentMessage()
+        model.handle(.dispatch(msgKey: msgKey, state: .queued, reason: nil))
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.sent.first?.state, .queued)
+    }
+
+    func testAReconnectAsksOnceAboutMessagesStillWaiting() async throws {
+        let msgKey = try sentMessage()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.sent.first?.state, .unsure)
+        model.handle(.state(.offline))
+        model.handle(.state(.online))
+        XCTAssertEqual(transport.statusQueries, [[msgKey]])
+        // The computer's answer settles it; the next reconnect asks nothing.
+        model.handle(.dispatchStatuses(reqId: "ignored", items: [DispatchStatus(msgKey: msgKey, state: .delivered)]))
+        XCTAssertEqual(model.sent.first?.state, .delivered)
+        model.handle(.state(.offline))
+        model.handle(.state(.online))
+        XCTAssertEqual(transport.statusQueries.count, 1)
+    }
+
     func testAnOlderComputerIsReachedInTheClearAndSaysSo() throws {
         model.handle(roster(e2e: nil))
         XCTAssertEqual(model.e2eOld, ["desk-1"])
@@ -419,6 +553,7 @@ final class RecordingTransport: Transport {
     func dispatch(_ request: DispatchRequest, keys: PhoneKeys) { dispatches.append(request) }
     func answer(_ request: AnswerRequest, keys: PhoneKeys) { answers.append(request) }
     func settings(_ request: SettingsRequest, keys: PhoneKeys?) {}
-    func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) {}
+    private(set) var statusQueries: [[String]] = []
+    func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) { statusQueries.append(msgKeys) }
     func sendSigned(_ frames: [String]) {}
 }

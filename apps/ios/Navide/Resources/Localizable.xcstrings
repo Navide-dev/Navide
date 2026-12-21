@@ -4628,6 +4628,77 @@
         }
       }
     },
+    "e2e_rebuilt": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopplungsdaten dieses Smartphones wurden neu erstellt. Wenn keine Inhalte ankommen, koppeln Sie erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone’s pairing data was rebuilt. If nothing arrives, pair again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los datos de emparejamiento de este teléfono se han reconstruido. Si no llega nada, vuelve a emparejar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les données d’appairage de ce téléphone ont été reconstruites. Si rien n’arrive, appairez à nouveau."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスマートフォンのペアリングデータを作り直しました。内容が届かない場合は、もう一度ペアリングしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 휴대폰의 페어링 데이터를 다시 만들었어요. 내용이 오지 않으면 다시 페어링하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados de pareamento deste celular foram refeitos. Se nada chegar, pareie de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные связи этого телефона созданы заново. Если ничего не приходит, свяжите заново."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dữ liệu ghép đôi của điện thoại này đã được tạo lại. Nếu không nhận được nội dung, hãy ghép đôi lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机配对数据已重建。如果收不到内容，请重新配对。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手機配對資料已重建。如果收不到內容，請重新配對。"
+          }
+        }
+      }
+    },
     "e2e_unencrypted": {
       "extractionState": "manual",
       "localizations": {
@@ -12079,6 +12150,77 @@
           "stringUnit": {
             "state": "translated",
             "value": "電腦沒有接受這個回覆，請重新選擇。"
+          }
+        }
+      }
+    },
+    "prompt_state_uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unklar, ob Ihre Antwort angekommen ist. Prüfen Sie es auf Ihrem Computer."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sure your answer arrived. Check on your computer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sabemos si tu respuesta llegó. Compruébalo en tu ordenador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de savoir si votre réponse est arrivée. Vérifiez sur votre ordinateur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答が届いたか確認できません。コンピューターで確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답변이 도착했는지 확실하지 않아요. 컴퓨터에서 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não sabemos se sua resposta chegou. Confira no seu computador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неясно, дошёл ли ответ. Проверьте на компьютере."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không chắc câu trả lời đã đến. Hãy kiểm tra trên máy tính."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不确定答复有没有送到，请到电脑上确认。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不確定答覆有沒有送到，請到電腦上確認。"
           }
         }
       }

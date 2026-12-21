@@ -88,6 +88,11 @@ struct SettingsView: View {
                 }
             }
             Section {
+                if model.pairingRebuilt {
+                    Text(L("e2e_rebuilt"))
+                        .font(.subheadline)
+                        .listRowBackground(NavideColor.accent.opacity(0.12))
+                }
                 ForEach(model.revokedComputers.indices, id: \.self) { i in
                     Text(L("settings_revokedOne", model.revokedComputers[i]))
                         .font(.subheadline)

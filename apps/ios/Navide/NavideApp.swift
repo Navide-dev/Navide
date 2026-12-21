@@ -22,6 +22,7 @@ struct NavideApp: App {
         if let p = LaunchOptions.demoDesktopProtocol, let mock = transport as? MockTransport { mock.desktopProtocol = Int(p) }
         if let only = LaunchOptions.demoPermissionCards, let mock = transport as? MockTransport { mock.permissionCards = only }
         if let e2e = LaunchOptions.demoE2E, let mock = transport as? MockTransport { mock.e2eDemo = e2e }
+        if LaunchOptions.demoNoResult, let mock = transport as? MockTransport { mock.withholdResults = true }
         if LaunchOptions.demoPaired, transport is MockTransport {
             var demo = [Credential(
                 phoneId: "mock-phone",
@@ -40,10 +41,12 @@ struct NavideApp: App {
             }
             store.savePairings(demo)
         }
+        if LaunchOptions.corruptPairings { store.debugCorruptPairings() }
         #endif
         let model = AppModel(transport: transport, store: store)
         #if DEBUG
         if LaunchOptions.widgetNoKey { model.widgetStatus = .noKeyFromAccount }
+        if LaunchOptions.resultTimeout > 0 { model.resultTimeoutSeconds = LaunchOptions.resultTimeout }
         if let name = LaunchOptions.demoRevokedOne { model.debugRevoked(name) }
         if let room = LaunchOptions.widgetRoom?.split(separator: " ").map(String.init), room.count >= 4 {
             let n = room.prefix(4).compactMap { Int64($0) }

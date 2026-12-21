@@ -55,6 +55,10 @@ struct SecureStore {
     private static let cloudKey = "navide.phone.cloud"
     private static let cloudLogoutKey = "navide.phone.cloudLogout"
     private static let e2eKeyName = "navide.phone.e2eKey"
+    /// Set when pairing data that could be read but not used was set aside and made again.
+    private static let rebuiltKey = "navide.phone.rebuilt"
+    /// Unix seconds, for the name of an item set aside.
+    var nowSeconds: () -> Int64 = { Int64(Date().timeIntervalSince1970) }
 
     private enum Read {
         case found([UInt8])
@@ -96,7 +100,10 @@ struct SecureStore {
         case .notFound: return .none
         case .failed: return .failed
         case .found(let raw):
-            guard let s = try? JSONDecoder().decode(StoredPairings.self, from: Data(raw)) else { return .none }
+            guard let s = try? JSONDecoder().decode(StoredPairings.self, from: Data(raw)) else {
+                // Read, but not pairings: kept aside, and the phone starts unpaired. Not movable now: as unreadable.
+                return setAside(Self.credentialKey, raw, accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly) ? .none : .failed
+            }
             return .found([Credential(phoneId: s.phoneId, token: s.token, desktops: s.desktops, sameAccount: s.sameAccount)] + (s.pairings ?? []))
         }
     }
@@ -189,30 +196,40 @@ struct SecureStore {
     /// The phone's E2E key (X25519) for prompts, replies, dispatches and answers: made once, shared by
     /// every pairing, never the widget exchange key. Only in this app's own Keychain group (never the
     /// App Group, so the widget cannot read it), AfterFirstUnlockThisDeviceOnly: not synchronized, not
-    /// in a backup. A new one only when there is none; a Keychain that cannot be read now throws.
+    /// in a backup. A new one only when there is none, or when the item read is not a key (it is set
+    /// aside first); a Keychain that cannot be read now throws and changes nothing.
     func loadOrCreateE2EKey(now: () -> Int64 = nowMillis) throws -> PhoneE2EKey {
         switch read(Self.e2eKeyName) {
         case .found(var raw):
             defer { wipe(&raw) }
-            guard let key = PhoneE2EKey(stored: raw) else { throw KeyUnavailable(status: errSecDecode) }
-            return key
+            if let key = PhoneE2EKey(stored: raw) { return key }
+            // Read, but not a key: kept aside, and a new key is made below.
+            guard setAside(Self.e2eKeyName, raw, accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) else {
+                throw KeyUnavailable(status: errSecDecode)
+            }
+            return try makeE2EKey(now: now)
         case .failed(let status):
             throw KeyUnavailable(status: status)
         case .notFound:
-            let key = PhoneE2EKey(createdAt: now())
-            var raw = key.stored
-            defer { wipe(&raw) }
-            let status = keychain.add(newItem(Self.e2eKeyName, raw, accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly))
-            if status == errSecDuplicateItem {
-                // Made by another call first: that one is the key, never overwritten.
-                guard case .found(var existing) = read(Self.e2eKeyName) else { throw KeyUnavailable(status: status) }
-                defer { wipe(&existing) }
-                guard let other = PhoneE2EKey(stored: existing) else { throw KeyUnavailable(status: errSecDecode) }
-                return other
-            }
-            guard status == errSecSuccess else { throw KeyUnavailable(status: status) }
-            return key
+            return try makeE2EKey(now: now)
         }
+    }
+
+    /// A new E2E key, added only where there is none.
+    private func makeE2EKey(now: () -> Int64) throws -> PhoneE2EKey {
+        let key = PhoneE2EKey(createdAt: now())
+        var raw = key.stored
+        defer { wipe(&raw) }
+        let status = keychain.add(newItem(Self.e2eKeyName, raw, accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly))
+        if status == errSecDuplicateItem {
+            // Made by another call first: that one is the key, never overwritten.
+            guard case .found(var existing) = read(Self.e2eKeyName) else { throw KeyUnavailable(status: status) }
+            defer { wipe(&existing) }
+            guard let other = PhoneE2EKey(stored: existing) else { throw KeyUnavailable(status: errSecDecode) }
+            return other
+        }
+        guard status == errSecSuccess else { throw KeyUnavailable(status: status) }
+        return key
     }
 
     /// The attributes the E2E key was stored with (tests only).
@@ -225,7 +242,60 @@ struct SecureStore {
         return out as? [String: Any]
     }
 
-    private static let allKeys = [secretKey, credentialKey, unpairKey, widgetKeyName, exchangeKeyName, cloudKey, cloudLogoutKey, e2eKeyName]
+    private static let allKeys = [secretKey, credentialKey, unpairKey, widgetKeyName, exchangeKeyName, cloudKey, cloudLogoutKey, e2eKeyName, rebuiltKey]
+
+    /// Moves an item that was read but cannot be used to `<account>.unreadable-<unix seconds>`, with the
+    /// same service and accessibility: it is kept, and never read as the real item again. Marks the
+    /// pairing data rebuilt. False when it could not be moved; then the original stays as it was.
+    private func setAside(_ account: String, _ raw: [UInt8], accessible: CFString) -> Bool {
+        let ts = nowSeconds()
+        for n in 0..<10 {
+            let name = "\(account).unreadable-\(ts)" + (n == 0 ? "" : "-\(n)")
+            let added = keychain.add(newItem(name, raw, accessible: accessible))
+            if added == errSecDuplicateItem { continue }
+            guard added == errSecSuccess else { return false }
+            let deleted = keychain.delete(base(account))
+            guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return false }
+            _ = write(Self.rebuiltKey, Array("1".utf8))
+            return true
+        }
+        return false
+    }
+
+    /// Whether pairing data was rebuilt and the user has not paired again since.
+    func pairingRebuilt() -> Bool {
+        if case .found = read(Self.rebuiltKey) { return true }
+        return false
+    }
+
+    func clearPairingRebuilt() { _ = keychain.delete(base(Self.rebuiltKey)) }
+
+    #if DEBUG
+    /// Debug builds (tests and screenshots): pairings that read but do not decode.
+    func debugCorruptPairings() { _ = write(Self.credentialKey, Array("not pairings".utf8)) }
+
+    /// Debug builds (tests): an E2E key item that is not a key.
+    func debugCorruptE2EKey() {
+        _ = keychain.delete(base(Self.e2eKeyName))
+        _ = keychain.add(newItem(Self.e2eKeyName, Array("short".utf8), accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly))
+    }
+
+    /// Debug builds (tests): the accessibility an item was stored with.
+    func debugAccessible(_ name: String) -> String? {
+        var q = base(name)
+        q[kSecReturnAttributes as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        guard keychain.copyMatching(q, &out) == errSecSuccess else { return nil }
+        return (out as? [String: Any])?[kSecAttrAccessible as String] as? String
+    }
+
+    /// Debug builds (tests): the bytes kept under `name`, if any.
+    func debugRead(_ name: String) -> [UInt8]? {
+        if case .found(let raw) = read(name) { return raw }
+        return nil
+    }
+    #endif
 
     /// Removes everything this store holds (tests only).
     func clearAll() {

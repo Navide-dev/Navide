@@ -44,6 +44,9 @@ final class AppModel {
     /// Pinned computers whose roster offered an E2E key that does not match the pin: their row says so
     /// until they are paired again (or offer the pinned key again). The pin itself is kept.
     private(set) var e2eKeyChanged = Set<String>()
+    /// This phone's pairing data could be read but not used, so it was set aside and made again: the
+    /// user is asked to pair again (until they do).
+    private(set) var pairingRebuilt = false
     /// Every pairing, in the order made.
     private(set) var pairings: [Credential] = []
     /// The first pairing.
@@ -115,6 +118,12 @@ final class AppModel {
     @ObservationIgnored private var staleResent = Set<String>()
     /// The encKey each message this session was sealed to, by msgKey.
     @ObservationIgnored private var dispatchEncKeys: [String: String] = [:]
+    /// How long a sent message or answer waits for its result before it shows as uncertain (the
+    /// computer restarted, or dropped what it no longer knows). A result that comes later still counts.
+    @ObservationIgnored var resultTimeoutSeconds: Double = 60
+    /// The latest send of each answer (by promptId) and message (by msgKey), so only its own timeout can end it.
+    @ObservationIgnored private var answerAttempts: [String: UUID] = [:]
+    @ObservationIgnored private var dispatchAttempts: [String: UUID] = [:]
     /// The answers sent this session, by promptId, to send one again after an e2e_stale_key.
     @ObservationIgnored private var answerRequests: [String: AnswerRequest] = [:]
     /// Whether each computer's latest roster carried its E2E key, by deviceId (absent: no roster yet).
@@ -152,6 +161,7 @@ final class AppModel {
     /// Reads the pairings; a Keychain that cannot be read now (locked) leaves the app loading,
     /// and it is read again when the app comes back to the foreground.
     private func loadPairings() {
+        defer { notePairingRebuilt() }
         switch store.loadPairings() {
         case .found(let all):
             pairings = all
@@ -168,6 +178,9 @@ final class AppModel {
             phase = .loading
         }
     }
+
+    /// Picks up a rebuild of the pairing data (it can happen wherever the E2E key is read).
+    private func notePairingRebuilt() { pairingRebuilt = store.pairingRebuilt() }
 
     /// The pairing that holds this computer.
     private func pairing(of deviceId: String) -> Credential? {
@@ -220,6 +233,7 @@ final class AppModel {
             previous[from] = desktops
             rosters[from] = desktops
             takeEncKeys(desktops, from: from)
+            notePairingRebuilt()
             roster = mergedRoster()
             widgets.update(widgetSnapshot(roster: roster, paired: !pairings.isEmpty))
             if !fresh.isEmpty {
@@ -232,6 +246,8 @@ final class AppModel {
             }
         case .dispatch(let msgKey, let state, let reason):
             if state == .rejected, reason == e2eStaleKeyReason, resendAfterStaleKey(msgKey: msgKey) { return }
+            // A result: its timeout ends.
+            if state != .pending { dispatchAttempts[msgKey] = nil }
             if state != .pending, state != .queued {
                 dispatchEncKeys[msgKey] = nil
                 staleResent.remove("m:" + msgKey)
@@ -255,6 +271,7 @@ final class AppModel {
             answers[promptId] = AnswerStatus(state: state, reason: reason)
             // A final result, not waiting for a new key: the answer's content is not kept.
             if state != .pending {
+                answerAttempts[promptId] = nil
                 answerRequests[promptId] = nil
                 staleResent.remove("a:" + promptId)
             }
@@ -334,9 +351,13 @@ final class AppModel {
         }
     }
 
-    /// Asks each of these computers about the messages still shown as sending since before the restart.
+    /// Asks each of these computers, once per connection, about the messages still waiting for a result:
+    /// sending since before the restart, sent and not answered yet, or unsure after their timeout.
     private func askAboutRestoredSending(_ devices: Set<String>, unpaired: Bool) {
-        let waiting = sent.filter { restoredSending.contains($0.msgKey) && $0.state == .pending }
+        let waiting = sent.filter {
+            ($0.state == .pending && (restoredSending.contains($0.msgKey) || dispatchAttempts[$0.msgKey] != nil))
+                || ($0.state == .unsure && restoredSending.contains($0.msgKey))
+        }
         let byDevice = Dictionary(grouping: waiting) { paneDevice($0.paneKey) }
         for (deviceId, messages) in byDevice where devices.contains(deviceId) || (unpaired && pairing(of: deviceId) == nil) {
             let keys = messages.map(\.msgKey)
@@ -496,6 +517,8 @@ final class AppModel {
         }
         store.savePairings(pairings)
         e2eKeyChanged.subtract(computers)
+        store.clearPairingRebuilt()
+        pairingRebuilt = false
         for old in replaced {
             forgetLink(old.phoneId)
             tellUnpaired(old)
@@ -800,6 +823,8 @@ final class AppModel {
         widgetPhoneId = nil
         revokedComputers = []
         e2eKeyChanged = []
+        store.clearPairingRebuilt()
+        pairingRebuilt = false
         linkStates = [:]
         rosters = [:]
         previous = [:]
@@ -810,6 +835,8 @@ final class AppModel {
         sent = []
         prompts = []
         answers = [:]
+        answerAttempts = [:]
+        dispatchAttempts = [:]
         replies = []
         conversationStore.clear()
         settings = [:]
@@ -944,6 +971,7 @@ final class AppModel {
         dispatchEncKeys[msgKey] = encKey
         link(for: deviceId).dispatch(DispatchRequest(msgKey: msgKey, deviceId: deviceId, workspace: parts[1], paneName: parts[2],
                                                      text: m.text, mode: m.mode, encKey: encKey), keys: keys)
+        startDispatchTimeout(msgKey)
         return true
     }
 
@@ -955,6 +983,7 @@ final class AppModel {
         r.encKey = encKey
         answerRequests[promptId] = r
         link(for: r.deviceId).answer(r, keys: keys)
+        startAnswerTimeout(promptId)
         return true
     }
 
@@ -982,6 +1011,7 @@ final class AppModel {
                             encKey: encKey),
             keys: keys
         )
+        startDispatchTimeout(msgKey)
     }
 
     func answer(_ prompt: Prompt, _ choice: AnswerChoice) {
@@ -1002,6 +1032,37 @@ final class AppModel {
                                     workspace: prompt.workspace, paneName: prompt.paneName, encKey: pinnedEncKey(prompt.deviceId))
         answerRequests[prompt.promptId] = request
         link(for: prompt.deviceId).answer(request, keys: keys)
+        startAnswerTimeout(prompt.promptId)
+    }
+
+    /// No result for this send within `resultTimeoutSeconds`: the answer shows as uncertain and the
+    /// card can be answered again (the computer takes one answer per prompt, so it is not run twice).
+    private func startAnswerTimeout(_ promptId: String) {
+        let attempt = UUID()
+        answerAttempts[promptId] = attempt
+        let seconds = resultTimeoutSeconds
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, self.answerAttempts[promptId] == attempt else { return }
+            self.answerAttempts[promptId] = nil
+            self.answerRequests[promptId] = nil
+            self.staleResent.remove("a:" + promptId)
+            self.answers[promptId] = AnswerStatus(state: .uncertain, reason: nil)
+        }
+    }
+
+    /// The same for a message: it shows as unsure, and the computer is asked about it on the next connection.
+    private func startDispatchTimeout(_ msgKey: String) {
+        let attempt = UUID()
+        dispatchAttempts[msgKey] = attempt
+        let seconds = resultTimeoutSeconds
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, self.dispatchAttempts[msgKey] == attempt,
+                  self.sent.first(where: { $0.msgKey == msgKey })?.state == .pending else { return }
+            self.restoredSending.insert(msgKey)
+            self.handle(.dispatch(msgKey: msgKey, state: .unsure, reason: nil))
+        }
     }
 }
 

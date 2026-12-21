@@ -74,6 +74,60 @@ final class SecureStoreTests: XCTestCase {
         XCTAssertEqual(String(describing: k), "PhoneKeys(\(k.publicKey))")
     }
 
+    func testPairingsThatReadButDoNotDecodeAreSetAsideAndTheStoreStartsEmpty() throws {
+        var store = self.store
+        store.nowSeconds = { 1_766_300_000 }
+        store.debugCorruptPairings()
+        XCTAssertFalse(store.pairingRebuilt())
+        XCTAssertEqual(store.loadPairings(), PairingsRead.none)
+        let aside = "navide.phone.credential.unreadable-1766300000"
+        XCTAssertEqual(store.debugRead(aside), Array("not pairings".utf8), "the original bytes are kept")
+        XCTAssertEqual(store.debugAccessible(aside), kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+        XCTAssertNil(store.debugRead("navide.phone.credential"))
+        XCTAssertTrue(store.pairingRebuilt())
+        // The item set aside is never read back as pairings.
+        XCTAssertEqual(store.loadPairings(), PairingsRead.none)
+        let c = Credential(phoneId: "p", token: "fake-" + "t", desktops: [])
+        store.savePairings([c])
+        XCTAssertEqual(store.loadPairings(), .found([c]))
+        XCTAssertEqual(store.debugRead(aside), Array("not pairings".utf8))
+        store.clearPairingRebuilt()
+        XCTAssertFalse(store.pairingRebuilt())
+        _ = SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: store.service,
+                           kSecAttrAccount as String: aside] as CFDictionary)
+    }
+
+    func testAnE2EKeyItemThatIsNotAKeyIsSetAsideAndANewKeyMade() throws {
+        var store = self.store
+        store.nowSeconds = { 1_766_300_001 }
+        store.debugCorruptE2EKey()
+        let key = try store.loadOrCreateE2EKey()
+        let aside = "navide.phone.e2eKey.unreadable-1766300001"
+        XCTAssertEqual(store.debugRead(aside), Array("short".utf8), "the original bytes are kept")
+        XCTAssertEqual(store.debugAccessible(aside), kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        XCTAssertTrue(store.pairingRebuilt())
+        // The new key is the key from now on; the item set aside is never read as one.
+        XCTAssertEqual(try store.loadOrCreateE2EKey().encKey, key.encKey)
+        XCTAssertEqual(store.debugAccessible("navide.phone.e2eKey"), kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        _ = SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: store.service,
+                           kSecAttrAccount as String: aside] as CFDictionary)
+    }
+
+    func testAReadErrorSetsNothingAsideAndRebuildsNothing() throws {
+        let keychain = FakeKeychain()
+        keychain.items["navide.phone.credential"] = Data("not pairings".utf8)
+        keychain.items["navide.phone.e2eKey"] = Data("short".utf8)
+        keychain.readStatus = errSecInteractionNotAllowed
+        let locked = SecureStore(service: "s", keychain: keychain)
+        XCTAssertEqual(locked.loadPairings(), .failed)
+        XCTAssertThrowsError(try locked.loadOrCreateE2EKey())
+        XCTAssertFalse(locked.pairingRebuilt())
+        XCTAssertEqual(keychain.adds, 0)
+        XCTAssertEqual(keychain.deletes, 0)
+        XCTAssertEqual(keychain.updates, 0)
+        XCTAssertEqual(Set(keychain.items.keys), ["navide.phone.credential", "navide.phone.e2eKey"])
+    }
+
     /// A Keychain that records calls and can be told to fail.
     private final class FakeKeychain: KeychainBackend {
         var items: [String: Data] = [:]

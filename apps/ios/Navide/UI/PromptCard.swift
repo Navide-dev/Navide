@@ -23,6 +23,7 @@ func answerText(_ status: AnswerStatus) -> String {
     case .rejected: base = L("prompt_state_rejected")
     case .offline: base = L("prompt_state_offline")
     case .failed: base = L("prompt_state_failed")
+    case .uncertain: base = L("prompt_state_uncertain")
     }
     guard let reason = status.reason.flatMap({ answerReasons[$0] }) else { return base }
     return L("pane_stateWithReason", base, L(reason))
