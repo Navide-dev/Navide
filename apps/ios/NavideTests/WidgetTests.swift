@@ -31,6 +31,15 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(WidgetSnapshot.load(from: url.appendingPathExtension("missing")), .unpaired)
     }
 
+    func testTheSnapshotIsExcludedFromBackupAfterEachSave() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        for now in [Int64(1), 2] {
+            widgetSnapshot(roster: [DesktopRoster(deviceId: "d", deviceName: "Desk", panes: [pane("a", "idle")])], paired: true, now: now).save(to: url)
+            XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true, "after save \(now)")
+        }
+    }
+
     func testLinksOpenTheRightPane() {
         let key = "d\u{0}my ws\u{0}Docs 中/1"
         let url = WidgetLink.url(paneKey: key)!

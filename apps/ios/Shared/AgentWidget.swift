@@ -378,6 +378,12 @@ struct AgentWidgetStore {
     private var anotherComputerFile: URL? { directory?.appendingPathComponent("needs-another-computer") }
     private var unknownComputersFile: URL? { directory?.appendingPathComponent("unknown-computers.json") }
 
+    /// Creates `folder` and keeps the whole store (widgets, their data, the sync state) out of backups.
+    func createDirectory(_ folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let directory { excludeFromBackup(directory) }
+    }
+
     /// Every widget held, in title order, with how each parsed.
     func all() -> [AgentWidgetParse] {
         guard let directory = widgetsDirectory, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
@@ -404,7 +410,7 @@ struct AgentWidgetStore {
     /// a newer definition replaces it.
     func saveData(_ id: String, _ data: Data) {
         guard let directory = widgetsDirectory, let url = dataFile(id) else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        createDirectory(directory)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -416,7 +422,7 @@ struct AgentWidgetStore {
     func saveResyncSince(_ since: Int64?) {
         guard let directory, let url = resyncFile else { return }
         guard let since else { try? FileManager.default.removeItem(at: url); return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        createDirectory(directory)
         try? Data(String(since).utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -437,7 +443,7 @@ struct AgentWidgetStore {
     func saveNeedsAnotherComputer(_ needs: Bool) {
         guard let directory, let url = anotherComputerFile else { return }
         guard needs else { try? FileManager.default.removeItem(at: url); return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        createDirectory(directory)
         try? Data().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -450,7 +456,7 @@ struct AgentWidgetStore {
     func saveUnknownComputerWidgets(_ widgets: [String: String]) {
         guard let directory, let url = unknownComputersFile else { return }
         guard !widgets.isEmpty, let data = try? JSONEncoder().encode(widgets) else { try? FileManager.default.removeItem(at: url); return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        createDirectory(directory)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -465,7 +471,7 @@ struct AgentWidgetStore {
     /// Replaces every key-value value the widgets read, by key (without `kv:`).
     func saveKVValues(_ values: [String: Any]) {
         guard let directory, let url = kvFile, let data = try? JSONSerialization.data(withJSONObject: values) else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        createDirectory(directory)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -481,7 +487,7 @@ struct AgentWidgetStore {
         guard let directory = widgetsDirectory, let url = file(id) else { return false }
         let exists = FileManager.default.fileExists(atPath: url.path)
         if !exists && all().count >= AgentWidgetLimits.widgetsPerAccount { return false }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        createDirectory(directory)
         guard (try? bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
         if let d = dataFile(id) { try? FileManager.default.removeItem(at: d) }
         saveMeta(id, meta)
