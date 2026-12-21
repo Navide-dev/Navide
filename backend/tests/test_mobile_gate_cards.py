@@ -16,7 +16,7 @@ from agent_team_backend import mobile_settings_lists, server_link, share_links, 
 from agent_team_backend import settings_changes as changes
 
 from .test_mobile_settings import (  # noqa: F401 - env, link and phone_key are fixtures
-    DEVICE, OTHER, PHONE, _action_frame, _answer_frame, _sent, _trust, env, link, phone_key,
+    DEVICE, OTHER, PHONE, _action_frame, _answer_frame, _sent, _trust, _wording, env, link, phone_key,
 )
 
 TG = {"channel": "telegram", "chat_id": "42", "lang": "en"}
@@ -79,7 +79,8 @@ def _gate_cards(link) -> list[dict]:
 def _pick_frame(key: Ed25519PrivateKey, card: dict[str, Any], selected: list[str], *,
                 signed: list[str] | None = None) -> dict[str, Any]:
     sent_at = int(time.time() * 1000)
-    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"])
+    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"],
+                                          _wording(card), card.get("destructive") is True)
     message = mobile_pairing.confirm_message(card["confirmId"], PHONE, DEVICE, "approve", sent_at, digest,
                                              selected if signed is None else signed or None)
     return {"reqId": "c-1", "phoneId": PHONE, "deviceId": DEVICE, "confirmId": card["confirmId"],

@@ -250,10 +250,16 @@ def _action_frame(key: Ed25519PrivateKey, action_id: str, *, req_id: str = "a-1"
     return frame
 
 
+def _wording(card: dict[str, Any]) -> dict[str, Any]:
+    """A confirm card's wording fields as the phone reads them (protocol.md "confirm-wording/v1")."""
+    return {k: card[k] for k in mobile_pairing.CONFIRM_WORDING_KEYS if k in card}
+
+
 def _answer_frame(key: Ed25519PrivateKey, card: dict[str, Any], decision: str, *, phone_id: str = PHONE,
                   req_id: str = "c-1") -> dict[str, Any]:
     sent_at = int(time.time() * 1000)
-    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"])
+    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"],
+                                          _wording(card), card.get("destructive") is True)
     message = mobile_pairing.confirm_message(card["confirmId"], phone_id, DEVICE, decision, sent_at, digest)
     return {"reqId": req_id, "phoneId": phone_id, "deviceId": DEVICE, "confirmId": card["confirmId"],
             "decision": decision, "sentAt": sent_at, "sig": mobile_pairing.b64url(key.sign(message))}

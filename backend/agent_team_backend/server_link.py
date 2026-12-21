@@ -876,10 +876,10 @@ def _build_mobile_prompt(
     request.cut = bool(info.get("command_cut"))
     request.scopes = relay.option_scopes(info.get("option_scopes"), options)
     request.direct = True
+    decision = None
     if kind == "permission":
-        request.local_only = (
-            relay.screen_request(request, entry.workspace_path, record=False, direct=True).action != "allow"
-        )
+        decision = relay.screen_request(request, entry.workspace_path, record=False, direct=True)
+        request.local_only = decision.action != "allow"
     answerable = bool(info.get("answerable", True))
     free = 0
     if not answerable:
@@ -907,6 +907,10 @@ def _build_mobile_prompt(
     # an answer is checked against what it always was.
     masked = _mask_secrets(redact.redact_text(str(info.get("display") or prompt))).strip()
     title, _, body = masked.partition("\n")
+    card = (
+        _mobile_card(request, entry, decision, lang, shown)
+        if kind == "permission" and answerable and not request.multi else {}
+    )
     return _MobilePrompt(
         prompt_id=prompt_id,
         workspace_path=entry.workspace_path,
@@ -927,8 +931,58 @@ def _build_mobile_prompt(
             "allowText": bool(free),
             "multiSelect": answerable and request.multi,
             "allowKeys": not answerable,
+            **card,
         },
     )
+
+
+def _mobile_card(
+    request: Any, entry: agent_messaging.RegisteredPane, decision: Any, lang: str, shown: list[tuple[str, str]]
+) -> dict[str, Any]:
+    """The prompt's plain-words card for the phone (protocol.md "card/v1"):
+    ``{"card": …, "moreOptions"?: […]}``, or {} when it has none, so the
+    frame stays as before. The words are prompt_action's, as the desktop and
+    the chat show them, masked like the body; the desktop's ``dialog`` is not
+    sent. Only when the phone's buttons are allow ("y") first and the refusal
+    ("n") last, so the card's two labels can only ever name those two."""
+    from .channels import prompt_action, redact
+
+    ids = [oid for oid, _ in shown[:MOBILE_OPTIONS_MAX]]
+    if len(ids) < 2 or ids[0] != "y" or ids[-1] != "n":
+        return {}
+    described = prompt_action.describe(
+        request.prompt, request.command, request.agent_key, decision, "permission", lang, pane=entry.name,
+        cut=request.cut, options=request.options, scopes=request.scopes,
+        blocked=request.local_only and str(getattr(decision, "top_rule", "") or "").startswith("user-deny:"),
+    )
+    if not described.get("title"):
+        return {}
+
+    def masked(text: Any, limit: int) -> str:
+        return _cut(_mask_secrets(redact.redact_text(str(text or ""))).strip(), limit)
+
+    card: dict[str, Any] = {
+        "title": masked(described["title"], MOBILE_TITLE_MAX),
+        "reason": masked(described.get("reason"), MOBILE_LABEL_MAX),
+        "destination": masked(described.get("destination"), MOBILE_LABEL_MAX),
+        "notes": [masked(n, MOBILE_LABEL_MAX) for n in described.get("notes") or []],
+        "allowLabel": masked(described.get("allow_label"), MOBILE_LABEL_MAX),
+        "rejectLabel": masked(described.get("reject_label"), MOBILE_LABEL_MAX),
+        "subject": masked(described.get("subject"), MOBILE_BODY_MAX),
+    }
+    warning = described.get("warning") or {}
+    if warning.get("tone") and warning.get("text"):
+        card["warning"] = {"tone": str(warning["tone"]), "text": masked(warning["text"], MOBILE_LABEL_MAX)}
+    if described.get("destructive") is True:
+        card["destructive"] = True
+    out: dict[str, Any] = {"card": card}
+    more = [
+        {"id": str(row["option"]), "label": masked(row["label"], MOBILE_LABEL_MAX)}
+        for row in described.get("more_options") or [] if str(row["option"]) in ids
+    ]
+    if more:
+        out["moreOptions"] = more
+    return out
 
 
 def _panel_window(

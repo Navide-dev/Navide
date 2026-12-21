@@ -1,0 +1,100 @@
+"""Permission card B on a change card: the window card's wording on the
+phone (protocol.md "confirm-wording/v1"), kept per card and phone as sent.
+Keys are generated per test; nothing here is a credential."""
+
+from __future__ import annotations
+
+from agent_team_backend import change_gate, change_gate_text, mobile_pairing, mobile_settings
+
+from .test_mobile_gate_cards import _gate_cards, _request, _result, gate  # noqa: F401 - gate is a fixture
+from .test_mobile_settings import (  # noqa: F401 - env, link and phone_key are fixtures
+    OTHER, PHONE, _answer_frame, _sent, _trust, _wording, env, link, phone_key,
+)
+
+
+async def test_the_card_carries_the_window_cards_wording(gate, link, phone_key) -> None:
+    rid = await _request([])
+    [card] = _gate_cards(link)
+    words = change_gate_text.window_card(change_gate.requests.get(rid).public(), "en-US")
+    assert card["approveLabel"] == words["approve_label"] and card["rejectLabel"] == words["reject_label"]
+    assert card["requestedBy"] == words["requested_by"] and card["requestedBy"]
+    assert "destination" not in card  # only a plugin action confirm has one
+    assert mobile_pairing.confirm_wording_suffix(_wording(card), False).startswith("\nconfirm-wording/v1\n")
+    held = link._mobile_settings.cards[card["confirmId"]]
+    assert held.digest() == mobile_pairing.confirm_digest(
+        card["title"], card["body"], card["items"], card["expiresAt"], _wording(card),
+        card.get("destructive") is True)
+
+
+async def test_the_wording_is_masked(gate, link, phone_key) -> None:
+    # The card's other words' masker (mobile_gate_cards._shown); made up here, not a credential.
+    key = "aB3dE5gH7j" * 2
+    window_card = change_gate_text.window_card
+
+    def worded(request, lang=""):
+        return dict(window_card(request, lang), warning={"tone": "danger", "text": "Uses X-Api-" + f"Key: {key}"},
+                    requested_by="lead https://x.test/?tok" + f"en={key}")
+
+    from unittest import mock
+
+    with mock.patch.object(change_gate_text, "window_card", worded):
+        await _request([])
+    [card] = _gate_cards(link)
+    assert key not in repr(card)
+    assert card["warning"]["tone"] == "danger" and card["warning"]["text"].startswith("Uses ")
+
+
+async def test_a_mismatched_digest_is_refused(gate, link, phone_key) -> None:
+    applied: list = []
+    rid = await _request(applied)
+    [card] = _gate_cards(link)
+    # A phone that signed the card without its wording (or other words) is refused.
+    stripped = {k: v for k, v in card.items() if k not in mobile_pairing.CONFIRM_WORDING_KEYS}
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, stripped, "approve"))
+    assert _result(link)["state"] == "refused" and _result(link)["reason"] == "bad_signature"
+    other_words = dict(card, approveLabel="Approve everything")
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, other_words, "approve", req_id="c-2"))
+    assert _result(link)["reason"] == "bad_signature"
+    assert applied == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_phones_in_different_languages_each_get_their_own_words(gate, link, phone_key) -> None:
+    other = _trust(OTHER, "iPad")
+    mobile_settings.set_phone_locale(PHONE, "zh-Hant-TW")
+    mobile_settings.set_phone_locale(OTHER, "en-US")
+    applied: list = []
+    rid = await _request(applied)
+    cards = {c["phoneId"]: c for c in _gate_cards(link)}
+    assert set(cards) == {PHONE, OTHER}
+    public = change_gate.requests.get(rid).public()
+    assert cards[PHONE]["title"] == change_gate_text.window_card(public, "zh-TW")["title"]
+    assert cards[OTHER]["title"] == change_gate_text.window_card(public, "en-US")["title"]
+    assert cards[PHONE]["approveLabel"] != cards[OTHER]["approveLabel"]
+    assert cards[PHONE]["confirmId"] != cards[OTHER]["confirmId"]
+    # Each phone's answer is checked against what that phone was sent.
+    await link._mobile_settings.on_confirm_answer(_answer_frame(other, cards[PHONE], "approve", phone_id=OTHER))
+    assert _result(link)["reason"] == "bad_signature"
+    await link._mobile_settings.on_confirm_answer(
+        _answer_frame(other, cards[OTHER], "approve", phone_id=OTHER, req_id="c-2"))
+    assert _result(link)["state"] == "approved" and applied == ["job-1"]
+    # The other phone's card is cleared as decided elsewhere.
+    cleared = {c["confirmId"]: c["outcome"] for c in _sent(link, "mobile.confirm.cleared")}
+    assert cleared == {cards[OTHER]["confirmId"]: "approved", cards[PHONE]["confirmId"]: "decided_elsewhere"}
+
+
+async def test_a_resend_keeps_what_the_phone_last_received(gate, link, phone_key) -> None:
+    mobile_settings.set_phone_locale(PHONE, "en-US")
+    applied: list = []
+    await _request(applied)
+    [first] = _gate_cards(link)
+    # The phone's language changes; the open card is not worded again.
+    mobile_settings.set_phone_locale(PHONE, "zh-Hant-TW")
+    await link._mobile_settings.resend_open()
+    first_again, *rest = [c for c in _gate_cards(link) if c["confirmId"] == first["confirmId"]][1:] or [None]
+    assert first_again == first and rest == []
+    held = link._mobile_settings.cards[first["confirmId"]]
+    assert held.digest() == mobile_pairing.confirm_digest(
+        first["title"], first["body"], first["items"], first["expiresAt"], _wording(first),
+        first.get("destructive") is True)
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, first, "approve"))
+    assert _result(link)["state"] == "approved" and applied == ["job-1"]
