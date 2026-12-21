@@ -184,10 +184,23 @@ final class AppModelE2ETests: XCTestCase {
 
     func testAFrameNotVerifiedAsTheComputersShowsNothing() throws {
         model.handle(roster(e2e: published()))
-        // Sealed to another phone's key: not verified here, so not even a notice.
+        // Signed by the computer but for a kid this phone does not hold (kid mismatch): the signature
+        // is never checked, so it is dropped without a notice (spec 1.6, 5.3).
         let other = try PhoneE2EKey(raw: sha256(utf8("another phone")), createdAt: 1)
-        model.handle(.sealed(.prompt, try sealedPrompt(to: other)))
+        let frame = try sealedPrompt(to: other)
+        let desk = try XCTUnwrap(storedDesktop())
+        guard case .failure(.staleKey) = openPromptFrame(try XCTUnwrap(parseFrame(frame)), phoneId: "phone-1", desktop: desk,
+                                                         keys: [try store.loadOrCreateE2EKey()]) else { return XCTFail("not a kid mismatch") }
+        model.handle(.sealed(.prompt, frame))
         XCTAssertTrue(model.prompts.isEmpty)
+        let replyId = "r-\(UUID().uuidString)"
+        var r = try XCTUnwrap(parseFrame(try sealedReply(replyId, text: "x")))
+        var box = try XCTUnwrap(E2EBox(json: r["e2e"]))
+        box.kid = other.kid
+        r["e2e"] = box.json
+        model.handle(.sealed(.reply, encodeFrame(r)))
+        XCTAssertTrue(model.replies.isEmpty)
+        XCTAssertNil(replySeen.load()[replyId])
         model.handle(.sealed(.reply, try sealedReply("r-forged-\(UUID().uuidString)", text: "x", forge: true)))
         XCTAssertTrue(model.replies.isEmpty)
     }
