@@ -631,3 +631,9 @@ async def test_a_failed_key_publish_is_tried_again_on_the_next_pass(link) -> Non
     assert len(sends) == 2 and link._published_enc_key == sends[-1]["encKey"]
     await link._sync_mobile_prompts()
     assert len([1 for t, _ in link.sent if t == "mobile.desktop.encKey.publish"]) == 2
+
+
+async def test_stopping_clears_the_publish_flag(link) -> None:
+    link._enc_key_publishing = True  # a publish cancelled before it could clear it
+    await link.stop()
+    assert link._enc_key_publishing is False

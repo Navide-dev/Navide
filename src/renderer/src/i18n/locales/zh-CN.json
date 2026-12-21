@@ -7907,7 +7907,7 @@
         "unencrypted": "未加密",
         "unencrypted-hint": "请在这台手机上更新 Navide App",
         "e2e-paused": "这台手机已加密，当前连接的服务器不支持加密，已暂停发送到这台手机",
-        "needs-repair": "这支手机需要重新配对。",
+        "needs-repair": "这台手机需要重新配对。",
         "pairing-rebuilt": "手机配对数据无法读取，已重新建立。如果手机收不到内容，请重新配对。",
         "pairing-rebuilt-dismiss": "知道了",
         "not-configured": "这台电脑尚未设置 Navide Cloud 服务器，所以还不能配对手机。",

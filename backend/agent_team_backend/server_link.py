@@ -1303,6 +1303,8 @@ class ServerLink:
         if task is not None:
             task.cancel()
             await _quiet(task)
+        # A publish cancelled before its try block never clears this itself.
+        self._enc_key_publishing = False
 
     def _spawn(self, coro: Any) -> None:
         """Run a coroutine off the read loop.
