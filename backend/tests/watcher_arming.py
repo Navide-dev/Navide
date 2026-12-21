@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend.git_watcher import _RepoHandler
+from tests.fsevents_probe import require_prompt_fsevents
 
 
 async def wait_until(cond: Callable[[], Any], timeout: float = 30.0) -> bool:
@@ -32,7 +33,9 @@ async def wait_until(cond: Callable[[], Any], timeout: float = 30.0) -> bool:
 
 async def arm(probe_dir: Path, seen: list[Any], per_probe_s: float, timeout: float = 30.0) -> None:
     """Write probe files into `probe_dir` until the sink filling `seen` reports
-    one — proof the observer is reading events, not just registered."""
+    one — proof the observer is reading events, not just registered. On macOS
+    a host whose fseventsd cannot deliver in time fails first, by name."""
+    require_prompt_fsevents()
     deadline = time.monotonic() + timeout
     n = 0
     while time.monotonic() < deadline:

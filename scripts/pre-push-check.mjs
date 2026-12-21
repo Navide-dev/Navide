@@ -12,6 +12,7 @@
 // is the fewest commits ahead of (never the branch's own origin/<branch>), so a
 // branch cut from a long-lived one verifies only its own commits; CI and the
 // release gates still run every suite:
+//   - first: release.sh's host check, which fails on a stuck fseventsd;
 //   - always: the repository-scanning guards `vitest --changed` cannot select
 //     (they read the tree instead of importing it), tests/infrastructure;
 //   - by path: Python compile and ruff, lockfile parity, typecheck, the whole
@@ -54,6 +55,12 @@ const LOCKFILES = new Set(['package.json', 'pnpm-lock.yaml', 'bun.lock'])
 const TYPED = /\.(ts|tsx|mts|cts|vue)$|(^|\/)tsconfig[^/]*\.json$/
 const LOCALE = /(^|\/)locales\/|(^|\/)i18n\//
 const CONTRACT_INPUT = /^(docs\/plugin-contracts|marketplace)\/|^backend\/agent_team_backend\/plugins\/agent_tools_contract\.py$/
+// release.sh's host_preflight, run as is: on macOS it fails when fseventsd
+// stays busy, which drops file events and slows every gate until a restart.
+const HOST_CHECK = 'host check (fseventsd)'
+const HOST_PREFLIGHT = `set -Eeuo pipefail
+eval "$(sed -n -e '/^fail() {/,/^}/p' -e '/^FSEVENTSD_BUSY_CPU=/p' -e '/^HIGH_LOAD1=/p' -e '/^host_preflight() {/,/^}/p' release.sh)"
+host_preflight`
 
 let activeChild = null
 let cleanups = []
@@ -117,6 +124,7 @@ function buildPlan(changed, base) {
   const guards = scanGuards(localeChanged)
   const when = (condition, reason, check) => (condition ? check : { name: check.name, skip: reason })
   return [
+    { name: HOST_CHECK, argv: ['bash', '-c', HOST_PREFLIGHT] },
     when(py.length > 0, 'no Python file changed', {
       name: 'compile changed Python',
       // compile() rather than py_compile: nothing lands in __pycache__.
@@ -404,6 +412,9 @@ async function main(argv) {
       ms: performance.now() - started,
       detail: code === 0 ? '' : `exit ${code}`,
     })
+  }
+  if (results.some((result) => result.name === HOST_CHECK && result.status === 'FAIL')) {
+    warnings.push('the host check failed: with fseventsd stuck, watcher tests fail and every check runs slow, so these results cannot be trusted. Restart the Mac, then run again.')
   }
   report(results, warnings)
   return results.some((result) => result.status === 'FAIL') ? 1 : 0

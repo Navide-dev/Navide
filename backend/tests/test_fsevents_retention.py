@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.fsevents_probe import require_prompt_fsevents
+
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="FSEvents is macOS-only")
 
 
@@ -57,6 +59,8 @@ def test_observed_events_do_not_accumulate(tmp_path: Path) -> None:
     from watchdog.observers import Observer
 
     assert Observer.__module__ == "watchdog.observers.fsevents"
+    # A stuck fseventsd drops most of the churn below; name it, not the observer.
+    require_prompt_fsevents()
 
     seen: list[str] = []
 
