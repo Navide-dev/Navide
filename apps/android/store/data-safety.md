@@ -53,7 +53,7 @@ this. **Decided 2026-12-21: declare it** (see "Device or other IDs" and
 |---|---|---|
 | Does your app collect or share any of the required user data types? | **Yes** (collects); shares: **No** | sections below |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** | The relay connection must be `wss://` (TLS): `M/connection/ServerUrl.kt:7`, `M/connection/ServerTransport.kt:77`; release build fails without `wss://`: `app/build.gradle.kts:88-97`. Firebase and ML Kit send over HTTPS (their disclosure pages). |
-| Do you provide a way for users to request that their data be deleted? | **Yes** | In app: Settings → Navide Cloud → Delete Account, password required (`M/ui/CloudScreens.kt:205-264`, `M/cloud/CloudAccount.kt:181-186`). Unpair per computer or all (`protocol.md:113-148`, `M/unpair/Unpair.kt`). Removing a widget deletes its copy in the account. Uninstalling deletes everything on the phone. Desktop: `account.delete {password}`. Web: the server API is live but the page is not (see "Account deletion" and OPEN 4). |
+| Do you provide a way for users to request that their data be deleted? | **Yes** | In app: Settings → Navide Cloud → Delete Account, password required (`M/ui/CloudScreens.kt:205-264`, `M/cloud/CloudAccount.kt:181-186`). Unpair per computer or all (`protocol.md:113-148`, `M/unpair/Unpair.kt`). Removing a widget deletes its copy in the account. Uninstalling deletes everything on the phone. Desktop: `account.delete {password}`. Web: `https://cloud.navide.dev/account/delete` (see "Account deletion"). |
 | Does your app allow users to create an account? | The app **signs in** to an existing Navide Cloud account; there is no sign-up in the app (strings have Sign In, Forgot password, Sign Out, Delete Account only: `app/src/main/res/values/strings.xml:246-264`). Accounts are created on the desktop / `cloud.navide.dev`. | OPEN 4 |
 | Independent security review | No | — |
 | Ads / Advertising ID | No ads; no `AD_ID` permission; no advertising-ID code (no `AdvertisingIdClient` in `M/`) | `app/src/main/AndroidManifest.xml:4-9` |
@@ -156,8 +156,10 @@ Source: Navide-Server (private), per Server pane 2026-12-21 (Navide-Server main 
 - Web self-service: the API is live — `POST /api/account/delete/request
   {email, password}` mails a 6-digit code (30 min, single use, 5 tries),
   `POST /api/account/delete/confirm {email, code}` deletes at once. The page
-  `https://cloud.navide.dev/account/delete` returns **404** today, so the
-  form's web deletion URL is **not filled** until it is live (OPEN 4).
+  `https://cloud.navide.dev/account/delete` is live since 2026-12-21 14:07
+  (three languages; checked from outside, HTTP 200): the user enters email
+  and password, then the code mailed to them. **Form's web deletion URL:
+  `https://cloud.navide.dev/account/delete`.**
 - Removed at once, in one transaction, no grace period: devices, sessions,
   messages, mobile phones and pairings, mobile dispatches, mobile events,
   all widget tables, mobile audit, members, and by cascade sync items,
@@ -292,12 +294,10 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
    protected by Android's device encryption"; the policy edit belongs to
    `navide-web` (see "Privacy policy text to change"); app-key encryption is
    a possible follow-up.
-4. **Account deletion on the web.** The server API is live but
-   `https://cloud.navide.dev/account/delete` is 404 (per Server pane
-   2026-12-21); leave the form's URL empty until the page ships. The form asks for a web link where users
-   can ask for account deletion. The approved plan says deletion works in
-   the app and on the web; which URL is it (for example a page on
-   `cloud.navide.dev`), and is it live?
+4. **Account deletion on the web** — decided 2026-12-21: the form's URL is
+   `https://cloud.navide.dev/account/delete` (live 14:07, HTTP 200). It asks
+   for email, password and the code mailed to the user; the database rows
+   are deleted at once and stored files within about 1 h 15 min.
 5. **Push content through Google** — decided 2026-12-21, pending Server
    confirmation: direct FCM, payload = push token, event kind, one opaque
    id; no names in the clear. The phone already shows no workspace name
