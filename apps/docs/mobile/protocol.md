@@ -365,10 +365,11 @@ without a `replyId` gets `{type:"error", code:"bad_request"}`.
 `{type:"mobile.push.registered"}`.
 `mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
 
-#### Android (FCM): an opaque ref, no names
+#### Push data: an opaque ref, no names
 
-An Android push is data-only (no `notification` block), priority high, and every
-value is a string: `data` is `{kind, ref?, sub?}`, nothing else. It never carries
+Every push, Android (FCM) and iOS (Expo) alike, has the same `data`, and every
+value is a string: `{kind, ref?, sub?}`, nothing else. An Android push is
+data-only (no `notification` block), priority high. It never carries
 a computer's `deviceId`, a workspace, a pane name, the `phoneId` or anything
 derived from the phone's credential other than `ref`.
 
@@ -421,9 +422,23 @@ Shared vectors (fake tokens, built at runtime in tests; `ref` is the expected va
 
 #### iOS (Expo)
 
-An iOS push carries only the pane name and the kind of event, in `data`:
-`{kind:"awaiting"|"completed"|"dispatch"|"reply", awaitingKind?, eventKind?, state?, deviceId, workspace, paneName}`.
-A new confirmation card (Settings) is pushed once with `data` `{kind:"confirm", deviceId}` only.
+An iOS push has the same `data` as above (`sub` absent, not null, for `reply`
+and `confirm`). Its visible text is fixed: `title` is always `"Navide"` and
+`body` is a fixed string for `kind`/`sub` in the phone's push language: the
+`locale` of `mobile.push.register` when it is `"zh-TW"`, otherwise (or when
+absent) `en-US`. No pane, workspace or computer name is in the title or body;
+the phone may replace the text with the pane name it finds by `ref`.
+
+| kind / sub | zh-TW | en-US |
+|---|---|---|
+| `awaiting` / `permission` | 等你確認 | Needs your approval |
+| `awaiting` / `question` | 有問題要你回答 | Has a question for you |
+| `completed` / `completed` | 已完成 | Finished |
+| `completed` / `failed` | 失敗了 | Failed |
+| `dispatch` / `delivered`, `queued` | 已收到你的訊息 | Got your message |
+| `dispatch` / `failed`, `rejected` | 訊息沒有送達 | Message not delivered |
+| `reply` | 回覆了你 | Replied to you |
+| `confirm` | 有設定變更等你確認 | A settings change needs your confirmation |
 
 ## End-to-end encryption (v1)
 
