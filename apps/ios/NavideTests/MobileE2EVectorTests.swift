@@ -24,9 +24,8 @@ final class MobileE2EVectorTests: XCTestCase {
     }
 
     private func load() throws -> JSONObject {
-        guard let data = try? Data(contentsOf: Self.file) else {
-            throw XCTSkip("mobile-e2e-v1.json is not in apps/docs/mobile/vectors (the computer's generator writes it)")
-        }
+        // A missing file fails the run: the vectors are part of the repo.
+        let data = try XCTUnwrap(try? Data(contentsOf: Self.file), "mobile-e2e-v1.json is missing from apps/docs/mobile/vectors")
         XCTAssertEqual(hex(sha256([UInt8](data))), Self.pinnedSha256, "mobile-e2e-v1.json changed: review it, then move the pin")
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? JSONObject)
     }
