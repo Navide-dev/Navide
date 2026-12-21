@@ -9277,6 +9277,7 @@
         "no-candidate": "No hay ninguna cuenta a la que cambiar. Inicia sesión en otra cuenta o espera al restablecimiento.",
         "auto_budget_exhausted": "Entre cambios automáticos pasan al menos 10 minutos. Cambia manualmente o vuelve a intentarlo en unos minutos.",
         "chained-exhaustion": "{target} también se ha agotado. No se ha probado nada más.",
+        "current-usable": "La cuenta activa todavía tiene cuota, así que no se ha cambiado.",
         "pane-unowned": "Un pane de este cambio no pertenece a ninguna ventana abierta.",
         "pane-no-session": "Un pane no tiene ninguna session que reanudar, así que no se ha cambiado nada.",
         "pane-not-resumable": "Un pane no se puede reanudar, así que no se ha cambiado nada.",

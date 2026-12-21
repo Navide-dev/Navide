@@ -9277,6 +9277,7 @@
         "no-candidate": "Kein Konto zum Wechseln vorhanden. Melden Sie sich bei einem anderen Konto an oder warten Sie auf das Zurücksetzen.",
         "auto_budget_exhausted": "Zwischen automatischen Wechseln liegen mindestens 10 Minuten. Wechseln Sie manuell oder versuchen Sie es in ein paar Minuten erneut.",
         "chained-exhaustion": "Auch {target} ist aufgebraucht. Es wurde nichts weiter versucht.",
+        "current-usable": "Das aktive Konto hat noch Kontingent, daher wurde nicht gewechselt.",
         "pane-unowned": "Ein Bereich in diesem Wechsel gehört zu keinem geöffneten Fenster.",
         "pane-no-session": "Ein Bereich hat keine Session zum Fortsetzen, daher wurde nicht gewechselt.",
         "pane-not-resumable": "Ein Bereich kann nicht fortgesetzt werden, daher wurde nicht gewechselt.",

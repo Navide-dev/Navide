@@ -9277,6 +9277,7 @@
         "no-candidate": "没有可切换的账号。可登录其他账号，或等待重置。",
         "auto_budget_exhausted": "自动切换两次至少间隔 10 分钟。可手动切换，或几分钟后再试。",
         "chained-exhaustion": "{target} 也已耗尽。未再尝试其他账号。",
+        "current-usable": "当前使用中的账号还有额度，没有切换账号。",
         "pane-unowned": "此次切换中有分格不属于任何打开中的窗口。",
         "pane-no-session": "有分格没有可接续的 session，未进行切换。",
         "pane-not-resumable": "有分格无法接续，未进行切换。",

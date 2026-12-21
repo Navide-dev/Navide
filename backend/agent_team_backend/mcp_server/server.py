@@ -13638,7 +13638,7 @@ async def plugins_disable_all(ctx: Context) -> dict[str, Any]:
 #: the evidence an incident lifted from a pane's output never leave here.
 _FAILOVER_INCIDENT_FIELDS = (
     "id", "agentKey", "authScope", "outgoingSlotId", "epoch", "state", "reason",
-    "trusted", "autoAllowed", "tried", "panes", "transactionIds", "detectedAt",
+    "trusted", "autoAllowed", "tried", "exhausted", "panes", "transactionIds", "detectedAt",
     "resetsAt", "windowKind", "closedAt", "updatedAt",
 )
 _FAILOVER_TRANSACTION_FIELDS = (

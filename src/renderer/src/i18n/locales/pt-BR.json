@@ -9277,6 +9277,7 @@
         "no-candidate": "Não há conta para a qual trocar. Entre em outra conta ou aguarde a redefinição.",
         "auto_budget_exhausted": "As trocas automáticas têm pelo menos 10 minutos de intervalo. Troque manualmente ou tente de novo em alguns minutos.",
         "chained-exhaustion": "{target} também ficou sem cota. Nada mais foi tentado.",
+        "current-usable": "A conta ativa ainda tem cota, então não foi trocada.",
         "pane-unowned": "Um pane desta troca não pertence a nenhuma janela aberta.",
         "pane-no-session": "Um pane não tem session para retomar; por isso, nada foi trocado.",
         "pane-not-resumable": "Um pane não pode ser retomado; por isso, nada foi trocado.",

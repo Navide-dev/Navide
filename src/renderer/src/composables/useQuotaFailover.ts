@@ -907,6 +907,9 @@ export interface ExhaustionReport {
   source: 'cli-text' | 'usage-window'
   text?: string
   idempotencyKey: string
+  /** The window will put this fixed pane back on the live login itself
+   *  (releasesPinOnLimit): the backend then opens no run for it. */
+  pinRelease?: boolean
 }
 
 /** Tell the backend a pane ran out. Returns the incident it was filed under,
@@ -924,6 +927,7 @@ async function report(r: ExhaustionReport): Promise<{ incident: FailoverIncident
     source: r.source,
     text: r.text ?? '',
     idempotency_key: r.idempotencyKey,
+    ...(r.pinRelease ? { pin_release: true } : {}),
   })
   if (!res.ok) return null
   knownIncidents.set(res.payload.incident.id, res.payload.incident)

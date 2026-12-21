@@ -9277,6 +9277,7 @@
         "no-candidate": "Aucun compte vers lequel basculer. Connectez-vous à un autre compte ou attendez la réinitialisation.",
         "auto_budget_exhausted": "Les changements automatiques sont espacés d’au moins 10 minutes. Changez manuellement ou réessayez dans quelques minutes.",
         "chained-exhaustion": "{target} est aussi épuisé. Rien d’autre n’a été tenté.",
+        "current-usable": "Le compte actif a encore du quota, il n’a donc pas été changé.",
         "pane-unowned": "Un pane concerné par ce changement n’appartient à aucune fenêtre ouverte.",
         "pane-no-session": "Un pane n’a pas de session à reprendre, rien n’a donc été changé.",
         "pane-not-resumable": "Un pane ne peut pas être repris, rien n’a donc été changé.",

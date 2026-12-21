@@ -1118,6 +1118,7 @@ const QUOTA_REASON_FALLBACK: Record<string, string> = {
   'folder-login-takeover-failed': 'The move to the other subscription account failed. Nothing moved. It still counts toward the automatic switch limit.',
   auto_budget_exhausted: 'Automatic switches are at least 10 minutes apart. Switch manually or try again in a few minutes.',
   'chained-exhaustion': '{target} ran out as well. Nothing else was tried.',
+  'current-usable': 'The active account still has quota, so it was not switched.',
   'pane-unowned': 'A pane in this switch belongs to no open window.',
   'pane-no-session': 'A pane has no session to resume, so nothing was switched.',
   'pane-not-resumable': 'A pane cannot be resumed, so nothing was switched.',

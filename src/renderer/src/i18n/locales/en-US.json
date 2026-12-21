@@ -9277,6 +9277,7 @@
         "no-candidate": "No account to switch to. Sign in to another account or wait for the reset.",
         "auto_budget_exhausted": "Automatic switches are at least 10 minutes apart. Switch manually or try again in a few minutes.",
         "chained-exhaustion": "{target} ran out as well. Nothing else was tried.",
+        "current-usable": "The active account still has quota, so it was not switched.",
         "pane-unowned": "A pane in this switch belongs to no open window.",
         "pane-no-session": "A pane has no session to resume, so nothing was switched.",
         "pane-not-resumable": "A pane cannot be resumed, so nothing was switched.",

@@ -575,6 +575,7 @@ import {
   followingPaneRows,
   isAccountFixed,
   releasesPinOnLimit,
+  restoreReleasesSpentPin,
   restoreSpawnPin,
   type AccountDirsGate,
 } from './lib/accountFollowPanes'
@@ -7501,6 +7502,16 @@ function checkPaneUsageLimit(
       const limit = pane.usageLimitUntil
       clearPaneUsageLimit(pane, 'quota-back', false)
       void resumeAfterQuotaReset(pane.id, limit)
+      return
+    }
+    // The pin release is asked on the tick that raised the flag, and that
+    // tick can come before the failover policy, the account dirs or the
+    // pane's session are read after a restart. Ask again while the flag
+    // stands and the reading still says spent (12-21: fixed panes stayed on a
+    // spent account 13 minutes on). Once released the pane follows, so this
+    // stops asking.
+    if (paneAccountFixed(pane) && accountReadingSpent(pane.agentKey, pane.profileId, now)) {
+      void releaseExhaustedPin(pane)
     }
     return
   }
@@ -7659,8 +7670,49 @@ function raiseFromQuotaReading(pane: ActivePane, watcher: PaneHealthWatcher, now
     windowKind: spent?.kind ?? null,
     source: 'usage-window',
     idempotencyKey: `${pane.id}:usage-window:${snap!.fetchedAt}`,
+    pinRelease: pinReleasable(pane),
   })
   void releaseExhaustedPin(pane)
+}
+
+/** The account's own current reading says its quota is spent. */
+function accountReadingSpent(agentKey: string, profileId: string | undefined, now: number): boolean {
+  if (!profileId) return false
+  const snap = accountUsageFor(agentKey, profileId)
+  return readingIsCurrent(snap) && !!judgeReading(snap, quotaSemanticsFor(agentKey), now).spent[0]
+}
+
+/** Restoring a pane fixed to a spent account: open it on the live login and
+ *  let it follow from then on, as releaseExhaustedPin does for a running pane.
+ *  The terminal's account report then rewrites the pane's pin. */
+function releaseSpentPinOnRestore(
+  saved: { pane_id: string; agent: string; profile_id?: string; remote?: unknown },
+  isLogin = false,
+): boolean {
+  if (saved.agent !== FOLLOW_SWITCH_AGENT) return false
+  const pin = saved.profile_id || undefined
+  const release = restoreReleasesSpentPin({
+    fixed: isAccountFixed(pin, accountFollow.has(saved.pane_id), followDirSignedIn),
+    spent: accountReadingSpent(saved.agent, pin, Date.now()),
+    policyMode: quotaFailover.state.value?.policy.mode,
+    remote: !!saved.remote,
+    isLogin,
+  })
+  if (!release) return false
+  accountFollow.add(saved.pane_id)
+  pipelineLog(`⟳ account-follow: ${saved.pane_id.slice(0, 8)} restored off its spent account onto the live login`)
+  return true
+}
+
+/** Whether releaseExhaustedPin would move this pane back to the live login. */
+function pinReleasable(pane: ActivePane): boolean {
+  return releasesPinOnLimit({
+    fixed: paneAccountFixed(pane),
+    policyMode: quotaFailover.state.value?.policy.mode,
+    remote: !!(pane.remote || pane.sshRemote),
+    isLogin: !!pane.isLogin,
+    canRebuild: pane.realized && paneCanRebuild(pane),
+  })
 }
 
 /** A fixed pane's own account ran out. No account switch reaches a fixed
@@ -7669,14 +7721,7 @@ function raiseFromQuotaReading(pane: ActivePane, watcher: PaneHealthWatcher, now
  *  told which pane moved off which account. A busy pane is waited for, never
  *  interrupted, like the badge's "Make all follow". */
 async function releaseExhaustedPin(pane: ActivePane): Promise<void> {
-  const release = releasesPinOnLimit({
-    fixed: paneAccountFixed(pane),
-    policyMode: quotaFailover.state.value?.policy.mode,
-    remote: !!(pane.remote || pane.sshRemote),
-    isLogin: !!pane.isLogin,
-    canRebuild: pane.realized && paneCanRebuild(pane),
-  })
-  if (!release) return
+  if (!pinReleasable(pane)) return
   const name = followPaneInput(pane).name
   const account = followAccountLabel(pane.profileId ?? DEFAULT_SLOT_ID)
   const sessions = followSessions([pane.id])
@@ -16986,6 +17031,7 @@ const channelAccountDeps: ChannelAccountDeps = {
     orderedSlotIds: (agentKey) => cliProfilesApi.orderedSlotIds(agentKey),
     signedOut: (agentKey, profileId) => cliProfilesApi.identityFor(agentKey, profileId)?.signedIn === false,
     email: (agentKey, profileId) => cliProfilesApi.identityFor(agentKey, profileId)?.email ?? null,
+    loaded: () => cliProfilesApi.loaded.value,
   },
   usage: (agentKey, profileId) => {
     const snap = accountUsageFor(agentKey, profileId)
@@ -19555,6 +19601,7 @@ async function performRealizeRestoredPane(
       : ''
     const fallbackCommand = isResume ? savedFallbackCommand : stripPinnedSessionId(savedFallbackCommand)
     const commandOverride = resumeCmd || fallbackCommand || ''
+    const pinReleased = releaseSpentPinOnRestore(saved, !!placeholder.isLogin)
     const restorePin = await restoreSpawnPin(saved.profile_id, accountFollow.has(saved.pane_id), followDirSignedIn, restorePinGate(saved.pane_id))
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const wasMinimized = minimizedPanes.value.has(paneId)
@@ -19601,6 +19648,11 @@ async function performRealizeRestoredPane(
     if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     const launched = panes.value.find((p) => p.id === newId)
     if (launched) launched.launchedSessionId = isResume ? effectiveResumeId : ''
+    if (launched && pinReleased) {
+      // The spent account's limit does not come along to the live login.
+      launched.usageLimitAt = null
+      launched.usageLimitUntil = null
+    }
     // A resumed CLI has its transcript back but is parked at the prompt, and the
     // restore path deliberately injects nothing. Offer the one-click continue.
     if (isResume) {

@@ -994,7 +994,7 @@ async def test_ping_pong_between_two_accounts_stops_and_notifies(h: Harness) -> 
     chained, created = await h.service.report(h.report_payload("claude", "pane-2"))
     assert created and chained is not first
     assert chained.state == "notify-stopped" and chained.reason == "chained-exhaustion"
-    assert chained.auto_allowed is False and chained.tried >= {"__default__", b}
+    assert chained.auto_allowed is False and chained.exhausted >= {"__default__", b} and chained.tried == {b}
     assert len(h.vault.switch_calls) == 1
     # The stopped run is announced to the user.
     h.events.clear()
@@ -2502,7 +2502,7 @@ async def test_target_exhausted_after_the_switch_stops_the_run(h: Harness) -> No
     chained, created = await h.service.report(h.report_payload("claude", "pane-2"))
     assert created and chained is not incident
     assert chained.state == "notify-stopped" and chained.reason == "chained-exhaustion"
-    assert chained.tried >= {"__default__", b} and chained.auto_allowed is False
+    assert chained.exhausted >= {"__default__", b} and chained.tried == {b} and chained.auto_allowed is False
     assert len(h.vault.switch_calls) == 1
 
 

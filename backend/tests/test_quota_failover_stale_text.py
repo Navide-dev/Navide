@@ -321,7 +321,8 @@ async def test_no_follower_left_records_no_swap_and_spends_no_budget(h: Harness)
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1", window_kind="weekly"))
     assert h.events_of("quota_failover.api_key_takeover") == []
     assert h.service.store.recent_automatic_swaps("claude", "claude", since=h.clock.now() - 60) == 0
-    assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+    # The active account has quota: the pool stays (12-21), not "no-candidate".
+    assert not incident.open and incident.reason == "current-usable"
     assert h.vault.switch_calls == []
 
 

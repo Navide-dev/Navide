@@ -9277,6 +9277,7 @@
         "no-candidate": "전환할 계정이 없어요. 다른 계정으로 로그인하거나 초기화를 기다리세요.",
         "auto_budget_exhausted": "자동 전환은 최소 10분 간격으로 이뤄져요. 수동으로 전환하거나 몇 분 뒤에 다시 시도하세요.",
         "chained-exhaustion": "{target}도 소진되었어요. 다른 계정은 시도하지 않았어요.",
+        "current-usable": "사용 중인 계정에 아직 사용량이 남아 있어 전환하지 않았어요.",
         "pane-unowned": "이 전환에 포함된 pane이 열려 있는 어떤 창에도 속하지 않아요.",
         "pane-no-session": "재개할 session이 없는 pane이 있어 아무것도 전환하지 않았어요.",
         "pane-not-resumable": "재개할 수 없는 pane이 있어 아무것도 전환하지 않았어요.",

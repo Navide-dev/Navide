@@ -44,6 +44,10 @@ const appDefaults: Record<string, unknown> = {
   resumeAfterQuotaReset: async () => {},
   leaveLimitMenuOnly: async () => true,
   limitMenuShown: () => false,
+  // The flagged poll asks a fixed pane's pin release again (12-21); a scope
+  // that does not say otherwise has a following pane.
+  paneAccountFixed: () => false,
+  pinReleasable: () => false,
   // Real implementations App.vue's continue and limit paths reach (12-12).
   accountUsageFor,
   typeContinueWhenReady,

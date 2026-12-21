@@ -4244,6 +4244,12 @@ class ChannelManager:
             agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
             return
+        if status == "loading":
+            # The window has not read its account list yet (just after a restart):
+            # an empty list then is not "only one account".
+            await self._reply(msg, account_menu.text(lang, "loading",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
+            return
         if status != "ok":
             await self._reply(msg, account_menu.text(lang, "no_window"))
             return
@@ -4276,6 +4282,12 @@ class ChannelManager:
                        and str(c.get("slotId")) != menu.active_id), "")
         if not target:
             self.accounts.close(menu)
+            excluded = {str(c.get("slotId")): c.get("excluded") for c in ranked}
+            others = [r.id for r in rows if r.id != menu.active_id]
+            if others and all(excluded.get(i) == "exhausted" for i in others):
+                # Every other account is spent: say how many, not just "none".
+                await self._reply(msg, notices.text(lang, "switch_others_exhausted", n=len(others)))
+                return
             await self._reply(msg, notices.text(lang, "switch_no_headroom"))
             return
         await self._account_switch(msg, pane_id, menu, target)
@@ -5476,6 +5488,12 @@ class ChannelManager:
         if status == "unsupported":
             agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
+            return
+        if status == "loading":
+            # The window has not read its account list yet (just after a restart):
+            # an empty list then is not "only one account".
+            await self._reply(msg, account_menu.text(lang, "loading",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
             return
         if status != "ok":
             await self._reply(msg, account_menu.text(lang, "no_window"))

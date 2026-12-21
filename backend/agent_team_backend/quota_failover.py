@@ -1166,7 +1166,7 @@ class Incident:
     def __init__(self, *, agent_key: str, auth_scope: str, outgoing_slot_id: str,
                  epoch: int, now: float, trusted: bool, attribution: str,
                  resets_at: float | None, window_kind: str | None, auto_allowed: bool,
-                 tried: set[str] | None = None) -> None:
+                 tried: set[str] | None = None, exhausted: set[str] | None = None) -> None:
         self.id = uuid.uuid4().hex[:12]
         self.agent_key = agent_key
         self.auth_scope = auth_scope
@@ -1177,7 +1177,11 @@ class Incident:
         self.trusted = trusted
         self.attribution = attribution
         self.auto_allowed = auto_allowed
+        # Candidates this run already attempted a switch to (never twice).
         self.tried: set[str] = set(tried or ())
+        # Accounts that ran out in this run, chained runs included: what
+        # stopped it, not what it tried. Candidates come from the readings.
+        self.exhausted: set[str] = set(exhausted or ()) | {outgoing_slot_id}
         # Accounts whose recovery already re-armed this run (once each).
         self.rearmed: set[str] = set()
         self.panes: dict[str, str] = {}   # pane_id -> workspace_path
@@ -1229,6 +1233,7 @@ class Incident:
             "attribution": self.attribution,
             "autoAllowed": self.auto_allowed,
             "tried": sorted(self.tried),
+            "exhausted": sorted(self.exhausted),
             "panes": [{"paneId": p, "workspacePath": w} for p, w in self.panes.items()],
             "transactionIds": list(self.transaction_ids),
             "detectedAt": _now_iso(self.detected_at),
@@ -1897,6 +1902,16 @@ class QuotaFailoverService:
             return None
         return account or None
 
+    @staticmethod
+    def _pane_fixed(pane_id: str) -> bool:
+        """The pane's live terminal runs fixed in its account's own folder."""
+        try:
+            from .mcp_server.pane_accounts import _account_dir_profile
+
+            return _account_dir_profile(pane_id)[1]
+        except Exception:  # noqa: BLE001 — unknown reads as following
+            return False
+
     async def report(self, payload: dict[str, Any], *, _slot_id: str | None = None) -> tuple[Incident, bool]:
         from . import app
         from .pane_account_history import UNKNOWN_PROFILE_ID
@@ -1946,6 +1961,23 @@ class QuotaFailoverService:
                 # A vendor without accounts has exactly one — the default.
                 slot_id = DEFAULT_SLOT_ID
                 attribution = "single-account"
+        if (source == "usage-window" and payload.get("pin_release") is True
+                and agent_key == "claude" and pane_id and attribution == "terminal"
+                and self.policy_mode() == "auto"
+                and slot_id != self._current_slot(agent_key) and self._pane_fixed(pane_id)):
+            # A pane fixed to its own account, not the active one, whose
+            # account ran out: no switch reaches it and none is needed — under
+            # the automatic policy the window puts that pane back on the active
+            # account. Opening a run here chained one per pane and tried to
+            # move the pool off a usable account (12-21, six chained-exhaustion
+            # runs). Only when the window says it will move this pane
+            # (pin_release: claude, automatic policy, a local pane it can
+            # rebuild): otherwise nothing moves the pane, so the run opens and
+            # the user is told as before.
+            raise FailoverRefused(
+                "PANE_FIXED", "the pane is fixed to a spent account that is not the active one",
+                {"slotId": slot_id, "action": "release-pin"},
+            )
         profile = self._profile(agent_key, slot_id) if attribution != "unknown" else None
         auth_scope = auth_scope_for(agent_key, profile)
         epoch = self.epoch(agent_key)
@@ -2020,15 +2052,19 @@ class QuotaFailoverService:
                 return incident, False
         else:
             tried: set[str] = set()
+            exhausted: set[str] = set()
             auto_allowed = trusted
             chained_from = prior or self._switched_onto(agent_key, auth_scope, slot_id)
             if chained_from is not None:
                 # Exhaustion on a different account while the earlier incident
                 # is unresolved, or on the very account an earlier run switched
                 # onto: the run continues, it does not start over. The tried
-                # set carries over and no automatic attempt is made — a switch
-                # that landed on an exhausted account stops there.
-                tried = set(chained_from.tried) | {chained_from.outgoing_slot_id}
+                # and exhausted sets carry over and no automatic attempt is
+                # made — a switch that landed on an exhausted account stops
+                # there. An account that ran out is not "tried": once its
+                # reading shows quota again it is a candidate like any other.
+                tried = set(chained_from.tried)
+                exhausted = set(chained_from.exhausted)
                 auto_allowed = False
                 if chained_from.open:
                     self._close_incident(chained_from, "notify-stopped", "chained-exhaustion", now)
@@ -2037,7 +2073,7 @@ class QuotaFailoverService:
                 agent_key=agent_key, auth_scope=auth_scope, outgoing_slot_id=slot_id,
                 epoch=epoch, now=now, trusted=trusted, attribution=attribution,
                 resets_at=resets_at, window_kind=window_kind, auto_allowed=auto_allowed,
-                tried=tried,
+                tried=tried, exhausted=exhausted,
             )
             if not trusted:
                 incident.reason = why
@@ -2120,6 +2156,16 @@ class QuotaFailoverService:
             if await self._slot_usable(incident.agent_key, current, ranked):
                 if await self._move_to_current(incident, current):
                     return
+                # Nothing on the spent account follows the active one (the
+                # panes left there are fixed to it; the window moves those
+                # itself). The active account has quota: the pool stays.
+                # Switching it here would carry every following pane off a
+                # usable account, and ``expected_current`` still names the
+                # spent one, so the switch is refused as stale anyway (12-21).
+                log.info("quota_failover: incident %s (%s:%s): active %s has quota, pool stays",
+                         incident.id, incident.agent_key, incident.outgoing_slot_id, current)
+                self._close_incident(incident, "notify-stopped", "current-usable", self._now())
+                return
             else:
                 expected_current = current
         eligible = [c for c in ranked if c["excluded"] is None and c["slotId"] not in incident.tried]
