@@ -105,6 +105,26 @@ func normalizeForSubject(_ text: String) -> String {
     return out
 }
 
+/// A pane name as shown in "{pane} 提出": no control, format (bidi included) or line-break
+/// characters, runs of white space as one space, at most 40 characters, so a name cannot
+/// draw anything else on the card.
+func cardPaneName(_ name: String) -> String {
+    var out = String.UnicodeScalarView()
+    var gap = false
+    // Scalar by scalar: a line break and a format character can sit in one Character.
+    for u in name.unicodeScalars {
+        if u.properties.isWhitespace {
+            gap = true
+            continue
+        }
+        if [.control, .format, .lineSeparator, .paragraphSeparator].contains(u.properties.generalCategory) { continue }
+        if gap && !out.isEmpty { out.append(" ") }
+        gap = false
+        out.append(u)
+    }
+    return String(String(out).prefix(40))
+}
+
 /// The card belongs to this body: its subject, normalized, is part of the normalized body. A missing or blank subject never matches.
 func subjectMatches(_ subject: String?, body: String) -> Bool {
     guard let subject else { return false }
@@ -112,17 +132,14 @@ func subjectMatches(_ subject: String?, body: String) -> Bool {
     return !s.isEmpty && normalizeForSubject(body).contains(s)
 }
 
-/// A command as the card shows it: `first` line always, `rest` behind "Show full command".
-struct CommandPreview: Equatable {
-    let first: String
-    let rest: String
-    /// Only a command with more than its first line gets the expand row.
-    var expandable: Bool { !rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-}
-
-func commandPreview(_ body: String) -> CommandPreview {
-    guard let cut = body.firstIndex(of: "\n") else { return CommandPreview(first: body, rest: "") }
-    return CommandPreview(first: String(body[..<cut]), rest: String(body[body.index(after: cut)...]))
+/// The lines of the CLI's text outside the command block: each line that, normalized, is
+/// not part of the normalized subject. Only these fold under "Show full command".
+func linesOutsideSubject(_ body: String, subject: String) -> [String] {
+    let s = normalizeForSubject(subject)
+    return body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init).filter { line in
+        let n = normalizeForSubject(line)
+        return !n.isEmpty && !s.contains(n)
+    }
 }
 
 /// The extra wording a confirm card may carry, as sent; every field is

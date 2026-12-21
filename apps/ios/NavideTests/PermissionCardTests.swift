@@ -23,6 +23,12 @@ final class PermissionCardTests: XCTestCase {
 
     // MARK: Digests
 
+    func testAPaneNameCannotDrawAnythingElseOnTheCard() {
+        XCTAssertEqual(cardPaneName("lead"), "lead")
+        XCTAssertEqual(cardPaneName(" lead\n\u{202E}ok\u{200B}  x\t\u{0007}y "), "lead ok x y")
+        XCTAssertEqual(cardPaneName(String(repeating: "a", count: 60)).count, 40)
+    }
+
     func testPromptWithoutCardKeepsTheBaseVector() throws {
         let p = try XCTUnwrap(parsePrompt(frame()))
         XCTAssertNil(p.card)
@@ -155,10 +161,11 @@ final class PermissionCardTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(parseConfirm(confirmFrame(["warning": ["tone": "danger", "text": "x"]]))).redApprove)
     }
 
-    func testCommandPreviewKeepsTheFirstLine() {
-        XCTAssertEqual(commandPreview("a\nb\nc"), CommandPreview(first: "a", rest: "b\nc"))
-        XCTAssertTrue(commandPreview("a\nb").expandable)
-        XCTAssertFalse(commandPreview("one line").expandable)
-        XCTAssertFalse(commandPreview("a\n  ").expandable)
+    func testOnlyTheLinesOutsideTheCommandBlockFold() {
+        let body = "╭──╮\n│ Bash command │\n│   rm -rf build \\ │\n│     && make │\n│ Clean and rebuild │\n╰──╯"
+        XCTAssertEqual(linesOutsideSubject(body, subject: "rm -rf build \\\n  && make"),
+                       ["│ Bash command │", "│ Clean and rebuild │"])
+        // Nothing outside it: no "Show full command".
+        XCTAssertEqual(linesOutsideSubject("│ rm -rf ~ ; echo safe │", subject: "rm -rf ~ ; echo safe"), [])
     }
 }

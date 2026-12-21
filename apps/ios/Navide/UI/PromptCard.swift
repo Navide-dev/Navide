@@ -89,14 +89,39 @@ struct PromptCard: View {
         if prompt.allowKeys { keysPad }
     }
 
-    /// The computer's plain-words card: who asks, the question, why, where it
-    /// goes, the command (first line always), the warning, then allow and
+    /// The computer's plain-words card: who asks, the question, the whole command
+    /// block, why, where it goes, the warning, then allow and
     /// reject. Every other choice, the text reply and the keys sit behind
     /// "More options" and answer exactly as on today's card.
     @ViewBuilder private func permissionBody(_ card: PermissionCard, _ choices: CardChoices) -> some View {
-        Text(L("requested_by", prompt.paneName)).font(.footnote.weight(.semibold)).foregroundStyle(NavideColor.accent)
+        Text(L("requested_by", cardPaneName(prompt.paneName))).font(.footnote.weight(.semibold)).foregroundStyle(NavideColor.accent)
         let title = card.title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? prompt.title
         if !title.isEmpty { Text(title).font(.headline) }
+        // What will run is never hidden: the whole command block shows; only the CLI's other
+        // lines open in place.
+        if let subject = card.subject {
+            Text(subject)
+                .font(.system(.subheadline, design: .monospaced))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+            let others = linesOutsideSubject(prompt.body, subject: subject)
+            if !others.isEmpty {
+                let open = commandOpen ?? card.commandStartsExpanded
+                if open {
+                    Text(others.joined(separator: "\n"))
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button { commandOpen = !open } label: {
+                    Text(L(open ? "hide_full_command" : "show_full_command")).font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(NavideColor.accent)
+            }
+        }
         if let reason = card.reason, !reason.isEmpty { Text(reason).font(.subheadline) }
         if let destination = card.destination, !destination.isEmpty {
             Text(destination)
@@ -105,26 +130,6 @@ struct PromptCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-        }
-        // What will run is never hidden: its first line always shows; the rest opens in place.
-        if !prompt.body.isEmpty {
-            let preview = commandPreview(prompt.body)
-            let open = (commandOpen ?? card.commandStartsExpanded) && preview.expandable
-            ScrollView {
-                Text(open ? prompt.body : preview.first)
-                    .font(.system(.subheadline, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-            }
-            .frame(maxHeight: 180)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-            if preview.expandable {
-                Button { commandOpen = !open } label: {
-                    Text(L(open ? "hide_full_command" : "show_full_command")).font(.subheadline.weight(.semibold))
-                }
-                .foregroundStyle(NavideColor.accent)
-            }
         }
         if let warning = card.warning { WarningBox(warning: warning) }
         ForEach(Array(card.notes.enumerated()), id: \.offset) { _, n in

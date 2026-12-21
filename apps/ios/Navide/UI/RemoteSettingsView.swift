@@ -104,12 +104,27 @@ struct ConfirmCardView: View {
                 if let warning = card.wording.warning { WarningBox(warning: warning) }
                 let approve = card.approveText(ticked: picked.count,
                                                fallback: unticked.isEmpty ? L("settings_confirm_approve") : L("settings_confirm_approveSome", String(picked.count)))
-                CardButton(label: approve, primary: true, tint: card.redApprove ? NavideColor.danger : nil) {
-                    model.answerConfirm(card, .approve, selected: unticked.isEmpty ? nil : picked)
-                }
-                .disabled(sending || !card.canApprove(unticked: unticked))
-                CardButton(label: card.rejectText(fallback: L("settings_confirm_reject")), primary: false) { model.answerConfirm(card, .reject) }
+                if card.wording.present {
+                    CardButton(label: approve, primary: true, tint: card.redApprove ? NavideColor.danger : nil) {
+                        model.answerConfirm(card, .approve, selected: unticked.isEmpty ? nil : picked)
+                    }
+                    .disabled(sending || !card.canApprove(unticked: unticked))
+                    CardButton(label: card.rejectText(fallback: L("settings_confirm_reject")), primary: false) { model.answerConfirm(card, .reject) }
+                        .disabled(sending)
+                } else {
+                    // A card from a computer that sends none of the new fields looks as before.
+                    HStack {
+                        Button(L("settings_confirm_reject")) { model.answerConfirm(card, .reject) }
+                            .buttonStyle(.bordered)
+                        Button(approve) {
+                            model.answerConfirm(card, .approve, selected: unticked.isEmpty ? nil : picked)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(card.destructive ? .red : nil)
+                        .disabled(!card.canApprove(unticked: unticked))
+                    }
                     .disabled(sending)
+                }
                 if card.selectable && !unticked.isEmpty {
                     Text(L(picked.isEmpty ? "settings_confirm_pickOne" : "settings_confirm_untickedSkipped")).font(.footnote).foregroundStyle(.secondary)
                 }
