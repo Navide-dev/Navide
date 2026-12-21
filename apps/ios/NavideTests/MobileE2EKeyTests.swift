@@ -80,6 +80,36 @@ final class MobileE2EKeyTests: XCTestCase {
         XCTAssertNil(phoneE2EHello(c, store: locked))
     }
 
+    func testOnlyACredentialOfExactlyOneComputerRegisters() throws {
+        let one = PairedDesktop(deviceId: "d1", deviceName: "D", signingKey: "k")
+        let two = PairedDesktop(deviceId: "d2", deviceName: "E", signingKey: "k")
+        XCTAssertNil(phoneE2EHello(Credential(phoneId: "phone-" + "1", token: "fake-" + "t", desktops: []), store: store))
+        XCTAssertNil(phoneE2EHello(Credential(phoneId: "phone-" + "1", token: "fake-" + "t", desktops: [one, two]), store: store))
+        XCTAssertNotNil(phoneE2EHello(Credential(phoneId: "phone-" + "1", token: "fake-" + "t", desktops: [one]), store: store))
+    }
+
+    @MainActor
+    func testTheUnpairConnectionRegistersNoKey() throws {
+        let c = Credential(phoneId: "phone-" + "1", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "D", signingKey: "k")])
+        let model = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                             conversation: ConversationStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("c-\(UUID().uuidString).json")),
+                             makeTransport: { ServerTransport(url: URL(string: "wss://relay.invalid/ws")!) })
+        let sender = try XCTUnwrap(model.makeUnpairSender() as? ServerTransport)
+        XCTAssertNil(sender.e2eHello(c))
+        // A pairing's own connection does register.
+        let link = ServerTransport(url: URL(string: "wss://relay.invalid/ws")!)
+        link.e2eHello = { phoneE2EHello($0, store: self.store) }
+        XCTAssertNotNil(link.e2eHello(c))
+    }
+
+    func testTheAccountConnectionsHelloCarriesNoKey() throws {
+        // CloudAccount's own connection sends only the accountToken (no phoneId, so nothing to sign for).
+        let src = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Navide/Core/CloudAccount.swift"), encoding: .utf8)
+        XCTAssertTrue(src.contains(#"encodeFrame(["type": "mobile.hello", "accountToken": accountToken])"#))
+        XCTAssertFalse(src.contains("e2eHello"))
+    }
+
     func testEveryHelloRegistersTheKeySignedForThisPairing() throws {
         let c = Credential(phoneId: "phone-" + "1", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "desk-1", deviceName: "D", signingKey: "k")])
         let fields = try XCTUnwrap(phoneE2EHello(c, store: store))

@@ -650,12 +650,19 @@ final class AppModel {
 
     /// Opens a connection of its own with the old credential (a new pairing may use the main one)
     /// and sends the notices each time it is ready, until the relay has accepted them all.
+    /// The short connection that only sends unpair notices: its hello registers no E2E key.
+    func makeUnpairSender() -> Transport {
+        let sender = makeTransport()
+        (sender as? ServerTransport)?.e2eHello = { _ in nil }
+        return sender
+    }
+
     private func sendUnpair(_ pending: PendingUnpair) {
         let phoneId = pending.credential.phoneId
         stopUnpairSender(phoneId)
         var left = pending
         var online = false
-        let sender = makeTransport()
+        let sender = makeUnpairSender()
         // Signed now, with the time it is sent.
         func send(_ notices: [UnpairNotice]) {
             guard !notices.isEmpty, let keys = try? phoneKeys() else { return }

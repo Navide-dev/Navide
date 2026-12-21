@@ -188,6 +188,11 @@ func e2eInfo(_ direction: E2EDirection, _ kind: E2EKind) -> [UInt8] {
     utf8("navide/mobile-e2e/v1/key/" + direction.rawValue + "\n" + kind.rawValue)
 }
 
+/// The raw AAD values hold no newline (they would shift the lines), and the time is a positive safe integer.
+func e2eContextWellFormed(_ c: E2EContext) -> Bool {
+    ![c.deviceId, c.phoneId, c.messageId, c.extra].contains { $0.unicodeScalars.contains("\n") } && c.at > 0 && c.at <= maxSafeInteger
+}
+
 /// The ten AAD lines joined by "\n", no newline at the end.
 func e2eAAD(_ c: E2EContext, direction: E2EDirection? = nil) -> String {
     [
@@ -280,6 +285,7 @@ struct E2ESealed {
 /// `nonce` are only given by the vectors; otherwise both are fresh. The signature is left to the caller.
 func e2eSeal(_ inner: [UInt8], to recipientEncKey: String, context: E2EContext, direction: E2EDirection? = nil, info: [UInt8]? = nil,
              ephemeral: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> E2ESealed {
+    guard e2eContextWellFormed(context) else { throw E2EFailure.badSignature }
     guard inner.count <= e2eInnerLimit(context.kind) else { throw E2EFailure.tooLarge }
     guard let recipient = validEncKey(recipientEncKey), let peer = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: recipient),
           let eph = try? (ephemeral.map { try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: $0) } ?? Curve25519.KeyAgreement.PrivateKey()),
@@ -315,7 +321,7 @@ func e2eBoxWellFormed(_ box: E2EBox, needsSig: Bool) -> Bool {
 func e2eOpen(_ box: E2EBox, context: E2EContext, keys: [PhoneE2EKey], signerKey: String, signature: String?) -> Result<JSONObject, E2EFailure> {
     let dir = context.kind.direction
     guard e2eBoxWellFormed(box, needsSig: false), let signature, signature.count == 86, strictBase64Url(signature, count: 64) != nil,
-          context.at > 0, context.at <= maxSafeInteger else { return .failure(.badSignature) }
+          e2eContextWellFormed(context) else { return .failure(.badSignature) }
     guard let key = keys.first(where: { $0.kid == box.kid }) else { return .failure(.staleKey) }
     var ctx = context
     ctx.kid = key.kid

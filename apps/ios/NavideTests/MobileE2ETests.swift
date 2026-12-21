@@ -237,6 +237,62 @@ final class MobileE2ETests: XCTestCase {
         XCTAssertEqual(failure(openReplyFrame(reply, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .plaintextDowngrade)
     }
 
+    func testATimeThatIsNotAPositiveSafeIntegerIsABadSignature() throws {
+        let box = try desktopSeal(promptInner, to: phoneKey, context: promptContext(phoneKey.kid))
+        for at in [0, -1, 9_007_199_254_740_992, 1.5, "1766300000500", NSNull()] as [Any] {
+            var f = promptFrame(box); f["at"] = at
+            XCTAssertEqual(failure(openPromptFrame(f, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .badSignature, "\(at)")
+        }
+        var f = promptFrame(box); f["at"] = nil
+        XCTAssertEqual(failure(openPromptFrame(f, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .badSignature)
+        var ctx = promptContext(phoneKey.kid); ctx.at = 0
+        XCTAssertThrowsError(try e2eSeal(utf8("{}"), to: phoneKey.encKey, context: ctx))
+    }
+
+    func testAnInnerOfJSONButNotAnObjectDoesNotOpen() throws {
+        for inner in ["1", "\"x\"", "null", "true", "[]"] {
+            let box = try desktopSeal(inner, to: phoneKey, context: promptContext(phoneKey.kid))
+            XCTAssertEqual(failure(openPromptFrame(promptFrame(box), phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .openFailed, inner)
+        }
+    }
+
+    func testTheTopBitIsIgnoredForSmallOrderPoints() {
+        XCTAssertTrue(isSmallOrderX25519([UInt8](repeating: 0, count: 31) + [0x80]))
+        XCTAssertTrue(isSmallOrderX25519([1] + [UInt8](repeating: 0, count: 30) + [0x80]))
+        XCTAssertTrue(isSmallOrderX25519([0xed] + [UInt8](repeating: 0xff, count: 31)))
+        XCTAssertTrue(isSmallOrderX25519([0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae, 0x16, 0x56, 0xe3, 0xfa, 0xf1, 0x9f, 0xc4, 0x6a,
+                                          0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd, 0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x80]))
+        XCTAssertNil(validEncKey(toBase64Url([UInt8](repeating: 0, count: 31) + [0x80])))
+        XCTAssertFalse(isSmallOrderX25519([2] + [UInt8](repeating: 0, count: 31)))
+    }
+
+    func testANewlineInARawAADValueIsABadSignature() throws {
+        // Sealed by a sender that did not check, so the box itself is right for those values.
+        func sealedRaw(_ ctx: E2EContext) throws -> E2EBox {
+            var ok = ctx; ok.deviceId = "x"; ok.phoneId = "x"; ok.messageId = "x"; ok.extra = "x"
+            var box = try e2eSeal(utf8(promptInner), to: phoneKey.encKey, context: ok).box
+            box.sig = toBase64Url(Ed25519.sign(seed: desktopSeed, message: e2eSignedMessage(.d2p, aad: e2eAAD(ctx), epk: box.epk, nonce: box.nonce, ct: box.ct)))
+            return box
+        }
+        var idCtx = promptContext(phoneKey.kid); idCtx.messageId = "p\n1"
+        var f = promptFrame(try sealedRaw(idCtx)); f["promptId"] = "p\n1"
+        XCTAssertEqual(failure(openPromptFrame(f, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .badSignature)
+        var kindCtx = promptContext(phoneKey.kid); kindCtx.extra = "permission\nx"
+        f = promptFrame(try sealedRaw(kindCtx)); f["kind"] = "permission\nx"
+        XCTAssertEqual(failure(openPromptFrame(f, phoneId: "phone-1", desktop: desktop, keys: [phoneKey])), .badSignature)
+        var phoneCtx = promptContext(phoneKey.kid); phoneCtx.phoneId = "phone\n1"
+        XCTAssertEqual(failure(openPromptFrame(promptFrame(try sealedRaw(phoneCtx)), phoneId: "phone\n1", desktop: desktop, keys: [phoneKey])), .badSignature)
+        var deskCtx = promptContext(phoneKey.kid); deskCtx.deviceId = "desk\r\n1"
+        f = promptFrame(try sealedRaw(deskCtx)); f["deviceId"] = "desk\r\n1"
+        let crlfDesk = PairedDesktop(deviceId: "desk\r\n1", deviceName: "", signingKey: desktopSigningKey)
+        XCTAssertEqual(failure(openPromptFrame(f, phoneId: "phone-1", desktop: crlfDesk, keys: [phoneKey])), .badSignature)
+        // Nor sealed by this phone.
+        let r = DispatchRequest(msgKey: "m\n1", deviceId: "desk-1", workspace: "", paneName: "api", text: "x", mode: .queue)
+        XCTAssertThrowsError(try sealedDispatchFrame(r, phoneId: "phone-1", sentAt: 1, desktopEncKey: desktopKey.encKey, sign: { _ in "" }))
+        // Newlines in workspace and pane names are fine: they are hashed.
+        XCTAssertTrue(e2eContextWellFormed(promptContext(phoneKey.kid, paneName: "a\nb", workspace: "c\nd")))
+    }
+
     func testAReplyOpensWithItsInReplyToBound() throws {
         let ctx = E2EContext(kind: .reply, deviceId: "desk-1", phoneId: "phone-1", messageId: "r1", workspace: "navide", paneName: "api",
                              at: 1_766_300_001_000, kid: phoneKey.kid, extra: "m1")

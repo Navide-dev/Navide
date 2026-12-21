@@ -389,8 +389,9 @@ final class ServerTransport: Transport {
 
 /// The E2E key signed with the phone key for the computer of this pairing. Nil when either key
 /// cannot be read now (a locked phone): the hello goes without, and the computer keeps what it pinned.
+/// Only a credential of exactly one computer registers (the signature names that computer).
 func phoneE2EHello(_ c: Credential, store: SecureStore) -> JSONObject? {
-    guard let deviceId = c.desktops.first?.deviceId, let key = try? store.loadOrCreateE2EKey(),
+    guard c.desktops.count == 1, let deviceId = c.desktops.first?.deviceId, let key = try? store.loadOrCreateE2EKey(),
           let keys = try? store.loadOrCreateKeys() else { return nil }
     return e2eHelloFields(key: key, deviceId: deviceId, phoneId: c.phoneId) { keys.sign($0) }
 }
