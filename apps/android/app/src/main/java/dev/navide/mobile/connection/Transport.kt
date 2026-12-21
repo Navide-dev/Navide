@@ -42,8 +42,11 @@ sealed interface TransportEvent {
     /**
      * Every paired computer, each once. [offline]: computers whose connection
      * is down, their panes shown as offline; never compared for notifications.
+     * [keyChanged]: pinned computers now publishing an E2E key that does not
+     * follow from the pin (not a signed rotation); shown until a roster again
+     * carries an accepted key, or the computer is paired again.
      */
-    data class Roster(val desktops: List<DesktopRoster>, val offline: Set<String> = emptySet()) : TransportEvent
+    data class Roster(val desktops: List<DesktopRoster>, val offline: Set<String> = emptySet(), val keyChanged: Set<String> = emptySet()) : TransportEvent
 
     /**
      * A desktop removed this phone: the credential [phoneId] of the connection

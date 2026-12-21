@@ -106,6 +106,9 @@ class MainActivity : ComponentActivity() {
      * `demoUnknownComputer` marks that widget id as from a computer not paired
      * yet; an empty value clears the marks. `demoPermissionCards` true adds the
      * plain-words permission prompts and cards of the debug extras.
+     * `demoDesktopNoE2e` true shows the demo computer as reached without E2E;
+     * `demoE2eUnavailable` true refuses sends as when its E2E key is missing;
+     * `demoDesktopKeyChanged` true shows its E2E key as changed (pair again).
      */
     private fun debugDemoDesktop(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
@@ -115,6 +118,9 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("demoUnknownComputer")?.let { vm.debugUnknownComputer(it.ifEmpty { null }) }
         if (intent.getBooleanExtra("demoPairAnother", false)) vm.pairAnotherComputer()
         if (intent.getBooleanExtra("demoPermissionCards", false)) vm.demo?.showPermissionCards()
+        if (intent.hasExtra("demoDesktopNoE2e")) vm.debugDesktopNoE2e = intent.getBooleanExtra("demoDesktopNoE2e", false)
+        if (intent.hasExtra("demoDesktopKeyChanged")) vm.debugDesktopKeyChanged = intent.getBooleanExtra("demoDesktopKeyChanged", false)
+        if (intent.hasExtra("demoE2eUnavailable")) vm.demo?.e2eUnavailable = intent.getBooleanExtra("demoE2eUnavailable", false)
         if (!intent.hasExtra("demoDesktopOld")) return
         vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL
     }

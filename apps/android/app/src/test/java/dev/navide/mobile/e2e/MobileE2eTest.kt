@@ -269,18 +269,25 @@ class MobileE2eTest {
     }
 
     @Test
-    fun e2eKeyIsItsOwnEntryAndWidgetCodeNeverReadsIt() {
-        val store = File("src/main/java/dev/navide/mobile/identity/SecureStore.kt").readText()
-        assertTrue(store.contains("""const val E2E_KEY = "navide.phone.e2eKey""""))
-        assertTrue(store.contains("""const val WIDGET_EXCHANGE_KEY = "navide.phone.widgetExchangeKey""""))
-        // Leaving the widget keys or a pairing never drops the E2E key.
-        val clears = store.lines().filter { "remove(" in it }
-        assertTrue(clears.isNotEmpty() && clears.none { "E2E_KEY" in it })
-        val widgets = File("src/main/java/dev/navide/mobile/widgets").walk().filter { it.isFile }.toList()
+    fun e2eKeyLivesInItsOwnStoreThatWidgetCodeNeverReaches() {
+        val main = File("src/main/java/dev/navide/mobile")
+        // The store widgets build has no E2E entry at all.
+        val secure = File(main, "identity/SecureStore.kt").readText()
+        assertFalse(secure.contains("e2e", ignoreCase = true))
+        // Its own preferences file under its own Keystore key.
+        val e2eStore = File(main, "e2e/store/E2eStore.kt").readText()
+        assertTrue(e2eStore.contains("getSharedPreferences(\"navide.e2e\""))
+        assertTrue(e2eStore.contains("const val ALIAS = \"navide.e2e\""))
+        assertFalse(secure.contains("\"navide.e2e\""))
+        // Only the main app's ViewModel opens it; no widget source names it or its package.
+        val openers = main.walk().filter { it.isFile && it.extension == "kt" && it.parentFile.name != "store" }
+            .filter { it.readText().contains("E2eStore") }.map { it.name }.toList()
+        assertEquals(listOf("NavideViewModel.kt"), openers)
+        val widgets = File(main, "widgets").walk().filter { it.isFile }.toList()
         assertTrue(widgets.isNotEmpty())
         for (f in widgets) {
             val text = f.readText()
-            for (name in listOf("loadOrCreateE2eKey", "E2eKeyPair", "PhoneE2e", "e2eKey", "dev.navide.mobile.e2e")) {
+            for (name in listOf("E2eStore", "e2e.store", "navide.e2e", "E2eKeyPair", "PhoneE2e", "e2eKey", "dev.navide.mobile.e2e", "NavideViewModel")) {
                 assertFalse("${f.name} references $name", text.contains(name))
             }
         }

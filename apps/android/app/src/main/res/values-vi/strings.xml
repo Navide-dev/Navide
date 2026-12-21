@@ -273,4 +273,7 @@
     <string name="push_confirm">Máy tính đang chờ bạn xác nhận một thay đổi</string>
     <string name="push_channel">Agent</string>
     <string name="e2e_unreadable">Không thể mở nội dung này trên điện thoại này. Hãy xem trên máy tính.</string>
+    <string name="pane_reason_e2e_unavailable">hiện chưa thể gửi có mã hóa; hãy thử lại sau</string>
+    <string name="e2e_desktopOld">Navide trên máy tính này cần được cập nhật. Trước khi cập nhật, nội dung trao đổi với máy tính này sẽ không được mã hóa.</string>
+    <string name="e2e_keyChanged">Khóa bảo mật của máy tính này đã thay đổi. Hãy ghép đôi lại.</string>
 </resources>

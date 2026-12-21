@@ -273,4 +273,7 @@
     <string name="push_confirm">Компьютер просит подтвердить изменение</string>
     <string name="push_channel">Агенты</string>
     <string name="e2e_unreadable">Это содержимое нельзя открыть на этом телефоне. Посмотрите его на компьютере.</string>
+    <string name="pane_reason_e2e_unavailable">сейчас нельзя отправить в зашифрованном виде; попробуйте позже</string>
+    <string name="e2e_desktopOld">Navide на этом компьютере нужно обновить. До обновления обмен с этим компьютером не шифруется.</string>
+    <string name="e2e_keyChanged">Ключ безопасности этого компьютера изменился. Свяжите его заново.</string>
 </resources>

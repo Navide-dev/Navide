@@ -274,4 +274,7 @@
     <string name="push_confirm">電腦請你確認一項變更</string>
     <string name="push_channel">Agent</string>
     <string name="e2e_unreadable">這則內容無法在這支手機上開啟，請在電腦上查看。</string>
+    <string name="pane_reason_e2e_unavailable">目前無法加密傳送，請稍後再試</string>
+    <string name="e2e_desktopOld">這台電腦的 Navide 需要更新。更新前，和這台電腦之間的內容不會加密。</string>
+    <string name="e2e_keyChanged">這台電腦的安全金鑰已變更，請重新配對。</string>
 </resources>

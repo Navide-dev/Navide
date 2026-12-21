@@ -20,24 +20,30 @@ fun e2eHello(keys: PhoneKeys, e2eKey: E2eKeyPair, deviceId: String, phoneId: Str
  */
 class PhoneE2e(
     loadKeys: () -> PhoneKeys,
-    loadE2eKey: () -> E2eKeyPair,
-    private val loadPin: (phoneId: String) -> E2ePin? = { null },
-    private val storePin: (phoneId: String, pin: E2ePin) -> Unit = { _, _ -> },
+    /** Made once when absent; null when one is stored but cannot be read. */
+    private val loadE2eKey: () -> E2eKeyPair?,
+    private val loadPin: (phoneId: String) -> E2eRead<E2ePin> = { E2eRead.Absent },
+    /** False when nothing was written (the stored pins cannot be read). */
+    private val storePin: (phoneId: String, pin: E2ePin) -> Boolean = { _, _ -> true },
     /** The fixed text shown for content that cannot be opened, in the app's language. */
     val unreadableText: () -> String = { "" },
 ) {
     private val keys by lazy(loadKeys)
-    private val e2eKey by lazy(loadE2eKey)
 
-    val ownKey: E2eKeyPair get() = e2eKey
+    @Volatile
+    private var e2eKey: E2eKeyPair? = null
 
-    fun pin(phoneId: String): E2ePin? = loadPin(phoneId)
+    /** Null while this phone's E2E key cannot be read; read again on the next call. */
+    val ownKey: E2eKeyPair?
+        get() = e2eKey ?: runCatching(loadE2eKey).getOrNull()?.also { e2eKey = it }
 
-    fun savePin(phoneId: String, pin: E2ePin) = storePin(phoneId, pin)
+    fun pin(phoneId: String): E2eRead<E2ePin> = runCatching { loadPin(phoneId) }.getOrDefault(E2eRead.Unreadable)
 
-    /** Null for a credential not bound to exactly one computer. */
+    fun savePin(phoneId: String, pin: E2ePin): Boolean = runCatching { storePin(phoneId, pin) }.getOrDefault(false)
+
+    /** Null for a credential not bound to exactly one computer, or while this phone's E2E key cannot be read. */
     fun hello(c: Credential): E2eHello? {
         val deviceId = c.desktops.singleOrNull()?.deviceId ?: return null
-        return e2eHello(keys, e2eKey, deviceId, c.phoneId)
+        return e2eHello(keys, ownKey ?: return null, deviceId, c.phoneId)
     }
 }

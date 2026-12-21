@@ -273,4 +273,7 @@
     <string name="push_confirm">Tu ordenador te pide que confirmes un cambio</string>
     <string name="push_channel">Agentes</string>
     <string name="e2e_unreadable">Este contenido no se puede abrir en este teléfono. Consúltalo en tu ordenador.</string>
+    <string name="pane_reason_e2e_unavailable">ahora no se puede enviar cifrado; inténtalo más tarde</string>
+    <string name="e2e_desktopOld">Navide en este ordenador necesita una actualización. Hasta entonces, lo que intercambies con él no estará cifrado.</string>
+    <string name="e2e_keyChanged">La clave de seguridad de este ordenador ha cambiado. Vuelve a emparejarlo.</string>
 </resources>

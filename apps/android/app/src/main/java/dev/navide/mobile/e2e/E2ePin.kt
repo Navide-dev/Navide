@@ -1,10 +1,23 @@
 package dev.navide.mobile.e2e
 
+import dev.navide.mobile.connection.desktopOffline
+import dev.navide.mobile.connection.desktopTooOld
 import dev.navide.mobile.crypto.utf8
+import dev.navide.mobile.model.DesktopRoster
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+
+/** A stored value read back: absent is not the same as present but unreadable. */
+sealed interface E2eRead<out T> {
+    object Absent : E2eRead<Nothing>
+
+    /** Present but cannot be read now: refuse to send or receive, write nothing over it, read again next time. */
+    object Unreadable : E2eRead<Nothing>
+
+    data class Value<T>(val value: T) : E2eRead<T>
+}
 
 /**
  * What one pairing keeps of its computer's E2E key (1.4). Kept only once a key
@@ -54,3 +67,11 @@ fun acceptDesktopEncKey(pinned: E2ePin?, deviceId: String, desktopSigningKey: St
     if (encKey == pinned.desktopEncKey) return null
     return if (at > pinned.desktopEncKeyAt) E2ePin(encKey, at) else null
 }
+
+/**
+ * Computers reached in the clear, for the note on their row in Settings: in the
+ * roster and online, new enough for this app, and never pinned ([pinned] by deviceId).
+ */
+fun e2eOldDesktops(roster: List<DesktopRoster>, offline: Set<String>, pinned: (String) -> Boolean): Set<String> =
+    roster.filter { it.deviceId !in offline && !desktopOffline(it) && !desktopTooOld(it) && !pinned(it.deviceId) }
+        .map { it.deviceId }.toSet()

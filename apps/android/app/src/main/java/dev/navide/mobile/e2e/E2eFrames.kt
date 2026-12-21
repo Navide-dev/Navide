@@ -70,7 +70,7 @@ fun openIncoming(kind: E2eKind, f: JsonObject, receiver: E2eReceiver?): E2eIncom
     val e = sealed as? JsonObject
     val at = f["at"].wireLong() ?: 0
     if (at > receiver.now + MAX_CLOCK_AHEAD_MS) return E2eIncoming.Dropped(E2eOpenResult.BadSignature.reason)
-    val envelope = e?.let { E2eEnvelope(it["v"].wireLong()?.toInt() ?: 0, it.text("kid"), it.text("epk"), it.text("nonce"), it.text("ct")) }
+    val envelope = e?.let { E2eEnvelope(it["v"].wireLong()?.takeIf { v -> v in 0..Int.MAX_VALUE }?.toInt() ?: 0, it.text("kid"), it.text("epk"), it.text("nonce"), it.text("ct")) }
     val result = if (envelope == null) {
         E2eOpenResult.BadSignature
     } else {

@@ -8,8 +8,6 @@ import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudStore
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
-import dev.navide.mobile.e2e.E2eKeyPair
-import dev.navide.mobile.e2e.E2ePin
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairStore
 import dev.navide.mobile.unpair.decodePendingUnpairs
@@ -21,7 +19,6 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 
@@ -36,12 +33,6 @@ private val pairingsJson = Json { ignoreUnknownKeys = true }
 fun decodePairings(raw: String): List<Credential> = runCatching { pairingsJson.decodeFromString<StoredPairings>(raw).all }.getOrDefault(emptyList())
 
 fun encodePairings(stored: StoredPairings): String = pairingsJson.encodeToString(stored)
-
-/** A pin goes with its pairing: unpairing drops it, pairing again starts with a new phoneId and none. */
-fun pinsOfPairings(pins: Map<String, E2ePin>, credentials: List<Credential>): Map<String, E2ePin> {
-    val ids = credentials.map { it.phoneId }.toSet()
-    return pins.filterKeys { it in ids }
-}
 
 class SecureStore(context: Context) : UnpairStore, CloudStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -64,7 +55,6 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     fun saveCredentials(credentials: List<Credential>) {
         val stored = StoredPairings.of(credentials)
         if (stored == null) prefs.edit().remove(CREDENTIAL).commit() else write(CREDENTIAL, encodePairings(stored).toByteArray(Charsets.UTF_8))
-        keepE2ePins(credentials)
     }
 
     /** The conversations kept on this phone, as JSON; null when none or unreadable. */
@@ -106,50 +96,9 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         return priv
     }
 
-    /**
-     * The phone's X25519 E2E key (plan 0-2-59_56ea32, 1.1): made once, shared by every pairing,
-     * kept until the app data goes. A separate entry from the widget key; only the main app's
-     * E2E module ([dev.navide.mobile.e2e.PhoneE2e]) reads it, never widget code.
-     */
-    fun loadOrCreateE2eKey(now: () -> Long = System::currentTimeMillis): E2eKeyPair {
-        read(E2E_KEY)?.let { raw ->
-            runCatching { Json.decodeFromString<StoredE2eKey>(raw.toString(Charsets.UTF_8)) }.getOrNull()?.let { k ->
-                val priv = runCatching { fromBase64Url(k.priv) }.getOrNull()
-                if (priv != null && priv.size == 32 && k.at > 0) return E2eKeyPair(priv, k.at)
-            }
-        }
-        val pair = E2eKeyPair.generate(now(), random)
-        write(E2E_KEY, Json.encodeToString(StoredE2eKey(toBase64Url(pair.privateKey), pair.createdAt)).toByteArray(Charsets.UTF_8))
-        return pair
-    }
-
-    /** The pairing's E2E pin (1.4), by phoneId; null when never pinned or unreadable. */
-    fun loadE2ePin(phoneId: String): E2ePin? = synchronized(pinLock) { loadE2ePins()[phoneId] }
-
-    fun saveE2ePin(phoneId: String, pin: E2ePin) = synchronized(pinLock) {
-        writeE2ePins(loadE2ePins() + (phoneId to pin))
-    }
-
-    private val pinLock = Any()
-
-    private fun loadE2ePins(): Map<String, E2ePin> {
-        val raw = read(E2E_PINS) ?: return emptyMap()
-        return runCatching { Json.decodeFromString<Map<String, E2ePin>>(raw.toString(Charsets.UTF_8)) }.getOrDefault(emptyMap())
-    }
-
-    private fun writeE2ePins(pins: Map<String, E2ePin>) {
-        if (pins.isEmpty()) prefs.edit().remove(E2E_PINS).commit() else write(E2E_PINS, Json.encodeToString(pins).toByteArray(Charsets.UTF_8))
-    }
-
-    private fun keepE2ePins(credentials: List<Credential>) = synchronized(pinLock) {
-        val pins = loadE2ePins()
-        val kept = pinsOfPairings(pins, credentials)
-        if (kept != pins) writeE2ePins(kept)
-    }
-
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
     fun clearCredential() {
-        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).remove(E2E_PINS).withoutWidgetKeys().commit()
+        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
     }
 
     /** Needs to pair another computer: K with its epoch goes; the X25519 widget key stays. */
@@ -195,7 +144,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     /** In one write: the pending unpair record in, the credential, the kept conversations and the widget keys out. */
     override fun replacePairing(pending: List<PendingUnpair>) {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
-            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).remove(E2E_PINS).withoutWidgetKeys().commit()
+            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
     }
 
     /** In one write: the credentials left and the pending unpair records. */
@@ -204,7 +153,6 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8))).apply {
             if (stored == null) remove(CREDENTIAL) else putString(CREDENTIAL, seal(encodePairings(stored).toByteArray(Charsets.UTF_8)))
         }.commit()
-        keepE2ePins(credentials)
     }
 
     override fun loadPendingUnpairs(): List<PendingUnpair> = decodePendingUnpairs(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
@@ -266,11 +214,5 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         const val WIDGET_REMOVED = "navide.phone.widgetRemoved"
         const val CLOUD = "navide.phone.cloud"
         const val CLOUD_LOGOUT = "navide.phone.cloudLogout"
-        const val E2E_KEY = "navide.phone.e2eKey"
-        const val E2E_PINS = "navide.phone.e2ePins"
     }
 }
-
-/** [at]: when the key was made, epoch ms (`encKeyAt`). */
-@Serializable
-private class StoredE2eKey(val priv: String, val at: Long)

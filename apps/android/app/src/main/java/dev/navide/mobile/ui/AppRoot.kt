@@ -340,6 +340,8 @@ private fun Paired(vm: NavideViewModel) {
                     vm::pairAnotherComputer,
                     vm::unpairComputer,
                     vm.removedComputers,
+                    vm.e2eOld,
+                    vm.e2eKeyChanged,
                     cloudRow = { CloudRow(vm.cloud) { cloudPage = if (signedIn) CloudPage.Account else CloudPage.SignIn } },
                     phoneRows = { LocalSettingsRows(vm) { localPage = it } },
                     agentWidgets = { AgentWidgetsRow(vm.agentWidgets.size, signedIn) { widgetPage = "" } },

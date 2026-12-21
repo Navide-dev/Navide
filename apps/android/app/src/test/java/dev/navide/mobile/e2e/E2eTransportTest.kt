@@ -3,6 +3,7 @@ package dev.navide.mobile.e2e
 import dev.navide.mobile.connection.AnswerRequest
 import dev.navide.mobile.connection.DispatchRequest
 import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.connection.E2E_UNAVAILABLE
 import dev.navide.mobile.connection.ServerTransport
 import dev.navide.mobile.connection.TransportEvent
 import dev.navide.mobile.connection.parseFrame
@@ -11,11 +12,14 @@ import dev.navide.mobile.connection.sessionEvent
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
+import dev.navide.mobile.e2e.store.E2eStore
+import dev.navide.mobile.e2e.store.SealedBox
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
-import dev.navide.mobile.identity.pinsOfPairings
 import dev.navide.mobile.model.AnswerState
+import dev.navide.mobile.model.DesktopRoster
+import dev.navide.mobile.model.PaneSummary
 import dev.navide.mobile.model.parsePrompt
 import dev.navide.mobile.model.receiveReply
 import dev.navide.mobile.model.str
@@ -280,8 +284,20 @@ class E2eTransportTest {
     private val events = CopyOnWriteArrayList<TransportEvent>()
     private val pins = ConcurrentHashMap<String, E2ePin>()
 
+    /** The stored pins or this phone's E2E key cannot be read (a Keystore reset, a corrupt entry). */
+    @Volatile
+    private var pinsUnreadable = false
+
+    @Volatile
+    private var keyUnreadable = false
+
     init {
-        transport.e2e = PhoneE2e({ phoneSign }, { phoneEnc }, { pins[it] }, { id, pin -> pins[id] = pin }) { unreadable }
+        transport.e2e = PhoneE2e(
+            { phoneSign },
+            { if (keyUnreadable) null else phoneEnc },
+            { if (pinsUnreadable) E2eRead.Unreadable else pins[it]?.let { p -> E2eRead.Value(p) } ?: E2eRead.Absent },
+            { id, pin -> if (pinsUnreadable) false else true.also { pins[id] = pin } },
+        ) { unreadable }
         transport.subscribe { events += it }
     }
 
@@ -363,8 +379,8 @@ class E2eTransportTest {
         transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
         transport.answer(AnswerRequest("dev-a", "p-1", AnswerChoice.Text("yes"), "d", "w", "p"), phoneSign)
         await("refused") {
-            events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.state == DispatchState.Failed && it.reason == "plaintext_downgrade" } &&
-                events.any { it is TransportEvent.Answer && it.promptId == "p-1" && it.state == AnswerState.Failed && it.reason == "plaintext_downgrade" }
+            events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.state == DispatchState.Failed && it.reason == E2E_UNAVAILABLE } &&
+                events.any { it is TransportEvent.Answer && it.promptId == "p-1" && it.state == AnswerState.Failed && it.reason == E2E_UNAVAILABLE }
         }
         assertTrue(s.frames("mobile.dispatch").isEmpty())
         assertTrue(s.frames("mobile.prompt.answer").isEmpty())
@@ -377,22 +393,69 @@ class E2eTransportTest {
         assertNull(s.frames("mobile.dispatch").single()["text"])
     }
 
+    /** An in-memory [SealedBox]; [failing] makes every read throw, as an unreadable entry does. */
+    private class FakeBox : SealedBox {
+        val entries = HashMap<String, ByteArray>()
+        var failing = false
+        var puts = 0
+
+        override fun get(name: String): ByteArray? = entries[name]?.also { if (failing) throw javax.crypto.AEADBadTagException() }
+
+        override fun put(name: String, plain: ByteArray) {
+            puts++
+            entries[name] = plain
+        }
+
+        override fun remove(name: String) {
+            entries.remove(name)
+        }
+    }
+
     @Test
     fun unpairingDropsThePinAndPairingAgainStartsWithNone() {
         val pin = E2ePin(deskEnc.encKey, deskEnc.createdAt)
-        val other = Credential("phone-b", "t-" + UUID.randomUUID(), listOf(PairedDesktop("dev-b", "Home", deskSign.publicKey)))
-        val pins = mapOf("phone-a" to pin, "phone-b" to pin)
-        assertEquals(mapOf("phone-b" to pin), pinsOfPairings(pins, listOf(other)))
-        assertTrue(pinsOfPairings(pins, emptyList()).isEmpty())
+        val store = E2eStore(FakeBox())
+        assertTrue(store.savePin("phone-a", pin) && store.savePin("phone-b", pin))
+        store.keepPins(setOf("phone-b"))
+        assertSame(E2eRead.Absent, store.loadPin("phone-a"))
+        assertEquals(E2eRead.Value(pin), store.loadPin("phone-b"))
         // Pairing the same computer again gives a new phoneId, which has no pin.
-        assertTrue(pinsOfPairings(pins, listOf(credential.copy(phoneId = "phone-a2"))).isEmpty())
-        // Every way a pairing leaves the store takes its pin along.
-        val store = java.io.File("src/main/java/dev/navide/mobile/identity/SecureStore.kt").readText()
-        fun body(name: String) = store.substringAfter("fun $name(").substringBefore("\n    }")
-        assertTrue(body("clearCredential").contains("remove(E2E_PINS)"))
-        assertTrue(body("replacePairing").contains("remove(E2E_PINS)"))
-        assertTrue(body("saveCredentials").contains("keepE2ePins(credentials)"))
-        assertTrue(body("keepPairings").contains("keepE2ePins(credentials)"))
+        assertSame(E2eRead.Absent, store.loadPin("phone-a2"))
+        store.keepPins(emptySet())
+        assertSame(E2eRead.Absent, store.loadPin("phone-b"))
+        // Every way the pairings change takes the pins along.
+        val vm = java.io.File("src/main/java/dev/navide/mobile/NavideViewModel.kt").readText()
+        for (call in listOf("keepE2ePins(all)", "keepE2ePins(added.credentials)", "keepE2ePins(left)", "keepE2ePins(emptyList())")) {
+            assertTrue(call, vm.contains(call))
+        }
+    }
+
+    @Test
+    fun anUnreadableStoreIsNeverWrittenOver() {
+        val box = FakeBox()
+        val store = E2eStore(box)
+        val key = store.loadOrCreateKey()!!
+        val pin = E2ePin(deskEnc.encKey, deskEnc.createdAt)
+        assertTrue(store.savePin("phone-a", pin))
+        val before = HashMap(box.entries)
+        val puts = box.puts
+        box.failing = true
+        assertNull("no new key over one that cannot be read", store.loadOrCreateKey())
+        assertSame(E2eRead.Unreadable, store.loadPin("phone-a"))
+        assertFalse(store.savePin("phone-b", pin))
+        store.keepPins(emptySet())
+        assertEquals(puts, box.puts)
+        assertEquals(before.keys, box.entries.keys)
+        // Readable again: the same key and the same pin, nothing lost.
+        box.failing = false
+        assertTrue(key.privateKey.contentEquals(store.loadOrCreateKey()!!.privateKey))
+        assertEquals(E2eRead.Value(pin), store.loadPin("phone-a"))
+        // A corrupt entry is unreadable too, never "absent".
+        box.entries["e2eKey"] = "not json".toByteArray()
+        assertNull(store.loadOrCreateKey())
+        box.entries["e2ePins"] = "not json".toByteArray()
+        assertSame(E2eRead.Unreadable, store.loadPin("phone-a"))
+        assertFalse(store.savePin("phone-a", pin))
     }
 
     @Test
@@ -426,7 +489,7 @@ class E2eTransportTest {
         assertTrue((second["sentAt"] as JsonPrimitive).long >= (first["sentAt"] as JsonPrimitive).long)
         // A second e2e_stale_key stands: no third send.
         s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
-        await("result") { events.filterIsInstance<TransportEvent.Dispatch>().any { it.state == DispatchState.Rejected } }
+        await("result") { events.filterIsInstance<TransportEvent.Dispatch>().any { it.state == DispatchState.Rejected && it.reason == E2E_UNAVAILABLE } }
         s.frame(rosterFrame(published(deskEnc2)))
         Thread.sleep(50)
         assertEquals(2, s.frames("mobile.dispatch").size)
@@ -496,8 +559,151 @@ class E2eTransportTest {
         await("first send") { s.frames("mobile.dispatch").size == 1 }
         s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
         s.frame(rosterFrame(published(deskEnc)))
-        await("result") { events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.reason == "e2e_stale_key" } }
+        await("result") { events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.state == DispatchState.Rejected && it.reason == E2E_UNAVAILABLE } }
         Thread.sleep(50)
         assertEquals(1, s.frames("mobile.dispatch").size)
+    }
+
+    @Test
+    fun theNoteShowsForAComputerOnlineAndCurrentButNeverPinned() {
+        fun desk(id: String, protocol: Int? = 1, status: String = "idle") =
+            DesktopRoster(id, "Studio $id", listOf(PaneSummary("Refactor", "claude", status, null, "demo-site")), null, protocol)
+        val roster = listOf(desk("plain"), desk("pinned"), desk("old", protocol = 0), desk("down"), desk("gone", status = "disconnected"))
+        assertEquals(setOf("plain"), e2eOldDesktops(roster, setOf("down")) { it == "pinned" })
+        // Pinned, a roster without its key still shows no note: sends to it are refused instead.
+        assertEquals(emptySet<String>(), e2eOldDesktops(listOf(desk("pinned")), emptySet()) { true })
+    }
+
+    @Test
+    fun everyLanguageHasTheE2eWords() {
+        val res = listOf(java.io.File("src/main/res"), java.io.File("app/src/main/res")).first { it.isDirectory }
+        fun strings(dir: String) =
+            Regex("<string name=\"([^\"]+)\">(.*?)</string>").findAll(java.io.File(res, "$dir/strings.xml").readText()).associate { it.groupValues[1] to it.groupValues[2] }
+        val keys = listOf("pane_reason_e2e_unavailable", "e2e_desktopOld", "e2e_keyChanged")
+        val en = strings("values")
+        assertEquals("目前無法加密傳送，請稍後再試", strings("values-zh-rTW")["pane_reason_e2e_unavailable"])
+        assertEquals("這台電腦的 Navide 需要更新。更新前，和這台電腦之間的內容不會加密。", strings("values-zh-rTW")["e2e_desktopOld"])
+        assertEquals("這台電腦的安全金鑰已變更，請重新配對。", strings("values-zh-rTW")["e2e_keyChanged"])
+        assertEquals("This computer’s security key has changed. Pair it again.", strings("values")["e2e_keyChanged"])
+        for (dir in res.list()!!.filter { java.io.File(res, "$it/strings.xml").isFile }) {
+            val s = strings(dir)
+            for (k in keys) assertFalse("$dir lacks $k", s[k].isNullOrBlank())
+            if (dir != "values") assertTrue("$dir is not translated", keys.all { s[it] != en[it] })
+        }
+    }
+
+    @Test
+    fun unreadablePinsAtConnectNeitherCacheNorTakePlaintext() {
+        pinsUnreadable = true
+        pins["phone-a"] = E2ePin(deskEnc.encKey, deskEnc.createdAt)
+        val s = online(published(deskEnc))
+        checkNothingGoesOrComesIn(s, "1")
+        assertEquals(E2ePin(deskEnc.encKey, deskEnc.createdAt), pins["phone-a"])
+        pinsUnreadable = false
+        // Read again, not cached as "never pinned": plaintext from it is still refused.
+        s.frame("""{"type":"mobile.prompt","deviceId":"dev-a","paneName":"p","promptId":"p-plain2","title":"t","body":"b","options":[]}""")
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-sealed2", promptInner).toString())
+        await("sealed prompt") { prompts("p-sealed2").isNotEmpty() }
+        assertTrue(prompts("p-plain2").isEmpty())
+    }
+
+    @Test
+    fun anUnreadableE2eKeySendsNothingAndTakesNothing() {
+        keyUnreadable = true
+        val s = online(null)
+        assertTrue(s.frames("mobile.hello").none { "e2e" in it })
+        checkNothingGoesOrComesIn(s, "1")
+    }
+
+    private fun checkNothingGoesOrComesIn(s: FakeSocket, n: String) {
+        transport.dispatch(DispatchRequest("m-$n", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        transport.answer(AnswerRequest("dev-a", "p-$n", AnswerChoice.Text("yes"), "d", "w", "p"), phoneSign)
+        await("refused") {
+            events.any { it is TransportEvent.Dispatch && it.msgKey == "m-$n" && it.state == DispatchState.Failed && it.reason == E2E_UNAVAILABLE } &&
+                events.any { it is TransportEvent.Answer && it.promptId == "p-$n" && it.state == AnswerState.Failed && it.reason == E2E_UNAVAILABLE }
+        }
+        assertTrue(s.frames("mobile.dispatch").isEmpty() && s.frames("mobile.prompt.answer").isEmpty())
+        s.frame("""{"type":"mobile.prompt","deviceId":"dev-a","paneName":"p","promptId":"p-plain$n","title":"t","body":"b","options":[]}""")
+        s.frame("""{"type":"mobile.reply","deviceId":"dev-a","paneName":"p","replyId":"r-plain$n","text":"t","at":1}""")
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-sealed$n", promptInner).toString())
+        // A marker the phone always takes, so the frames before it were handled.
+        val before = rosters()
+        s.frame(rosterFrame(published(deskEnc)))
+        await("roster") { rosters() > before }
+        assertTrue(events.none { it is TransportEvent.PromptOpened || it is TransportEvent.Reply })
+    }
+
+    @Test
+    fun aResendWaitingForANewKeyGivesUpAfterTheWait() {
+        transport.staleKeyWaitMs = 100
+        val s = online(published(deskEnc))
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("first send") { s.frames("mobile.dispatch").size == 1 }
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
+        await("given up") { events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.state == DispatchState.Rejected && it.reason == E2E_UNAVAILABLE } }
+        assertEquals(1, s.frames("mobile.dispatch").size)
+    }
+
+    @Test
+    fun aResendWaitingForANewKeyIsNotLostWhenPushedOut() {
+        val s = online(published(deskEnc))
+        transport.dispatch(DispatchRequest("m-0", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("first send") { s.frames("mobile.dispatch").size == 1 }
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-0","state":"rejected","reason":"e2e_stale_key"}""")
+        s.frame("""{"type":"ping"}""")
+        Thread.sleep(50)
+        assertTrue(events.none { it is TransportEvent.Dispatch && it.msgKey == "m-0" && it.state == DispatchState.Rejected })
+        for (i in 1..256) transport.dispatch(DispatchRequest("m-$i", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("pushed out") { events.any { it is TransportEvent.Dispatch && it.msgKey == "m-0" && it.state == DispatchState.Rejected && it.reason == E2E_UNAVAILABLE } }
+        await("all sent") { s.frames("mobile.dispatch").size == 257 }
+    }
+
+    @Test
+    fun aVersionOutsideIntIsAFormatErrorNotTruncated() {
+        val f = d2pFrame(E2eKind.PROMPT, "p-1", promptInner)
+        val e = f["e2e"]!!.jsonObject
+        val wide = JsonObject(f + ("e2e" to JsonObject(e + ("v" to JsonPrimitive(4_294_967_297L)))))
+        assertEquals("bad_signature", (openIncoming(E2eKind.PROMPT, wide, receiver(true)) as E2eIncoming.Dropped).reason)
+        assertTrue((openIncoming(E2eKind.PROMPT, f, receiver(true)) as E2eIncoming.Frame).result is E2eOpenResult.Ok)
+    }
+
+    private fun lastRoster() = events.filterIsInstance<TransportEvent.Roster>().last()
+
+    private fun roster(e2e: DesktopE2e?, s: FakeSocket) {
+        val before = rosters()
+        s.frame(rosterFrame(e2e))
+        await("roster") { rosters() > before }
+    }
+
+    @Test
+    fun aPinnedKeyReplacedOutsideARotationAsksToPairAgain() {
+        val s = online(published(deskEnc))
+        assertTrue(lastRoster().keyChanged.isEmpty())
+        // Another key, not signed by the paired computer: refused, and the card asks to pair again.
+        roster(published(deskEnc2, signer = phoneSign), s)
+        assertEquals(setOf("dev-a"), lastRoster().keyChanged)
+        assertEquals(E2ePin(deskEnc.encKey, deskEnc.createdAt), pins["phone-a"])
+        // Another key signed, but not newer than the pin: refused too.
+        roster(published(deskEnc2, at = deskEnc.createdAt - 1), s)
+        assertEquals(setOf("dev-a"), lastRoster().keyChanged)
+        // The pinned key again: no prompt.
+        roster(published(deskEnc), s)
+        assertTrue(lastRoster().keyChanged.isEmpty())
+    }
+
+    @Test
+    fun aSignedRotationIsAcceptedWithoutAPrompt() {
+        val s = online(published(deskEnc))
+        roster(published(deskEnc2), s)
+        assertTrue(lastRoster().keyChanged.isEmpty())
+        assertEquals(E2ePin(deskEnc2.encKey, deskEnc2.createdAt), pins["phone-a"])
+    }
+
+    @Test
+    fun aComputerNeverPinnedHasNoPinToDifferFrom() {
+        val s = online(null)
+        roster(published(deskEnc, signer = phoneSign), s)
+        assertTrue(lastRoster().keyChanged.isEmpty())
+        assertTrue(pins.isEmpty())
     }
 }

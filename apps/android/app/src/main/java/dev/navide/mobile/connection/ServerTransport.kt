@@ -9,6 +9,7 @@ import dev.navide.mobile.e2e.E2eIncoming
 import dev.navide.mobile.e2e.E2eKind
 import dev.navide.mobile.e2e.E2eOpenResult
 import dev.navide.mobile.e2e.E2ePin
+import dev.navide.mobile.e2e.E2eRead
 import dev.navide.mobile.e2e.E2eReceiver
 import dev.navide.mobile.e2e.PhoneE2e
 import dev.navide.mobile.e2e.acceptDesktopEncKey
@@ -77,7 +78,9 @@ private const val OPENED_KEEP = 1024
 private const val RESEND_KEEP = 256
 
 private const val STALE_KEY = "e2e_stale_key"
-private const val DOWNGRADE = "plaintext_downgrade"
+
+/** A sealed send that cannot go: the pinned computer's key is missing, or the stale-key resend was given up. */
+const val E2E_UNAVAILABLE = "e2e_unavailable"
 
 /** Back in the foreground, the connections reopen this far apart, so they do not all say hello at once. */
 private const val RESUME_STAGGER_MS = 300L
@@ -130,6 +133,9 @@ class ServerTransport(
 
         /** The last roster listed the computer without an E2E key: a pinned one then gets nothing (never plaintext). */
         var e2eMissing = false
+
+        /** The last roster's E2E key for the pinned computer was neither the pin nor a rotation signed from it. */
+        var keyChanged = false
         val phoneId: String? get() = credential?.phoneId
     }
 
@@ -174,15 +180,27 @@ class ServerTransport(
      * (answer: promptId) after e2e_stale_key (2.6). [waiting] while the resend
      * waits for the computer's next roster.
      */
-    private class Sealed(val phoneId: String, val pinKey: String, val resend: (Session) -> Unit, val staleResult: TransportEvent) {
+    /** [resend] holds the message in the clear: dropped once it has been used. */
+    private class Sealed(val phoneId: String, val pinKey: String, var resend: ((Session) -> Unit)?, val staleResult: TransportEvent) {
         var resent = false
         var waiting: ScheduledFuture<*>? = null
     }
 
-    /** By "d:" + msgKey or "a:" + promptId. */
+    /** By "d:" + msgKey or "a:" + promptId; an entry goes as soon as its outcome is known. */
     private val sealedSent = object : LinkedHashMap<String, Sealed>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Sealed>) = size > RESEND_KEEP
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Sealed>): Boolean {
+            if (size <= RESEND_KEEP) return false
+            // Pushed out while waiting for a new key: its result stands now instead of never.
+            eldest.value.waiting?.let {
+                it.cancel(false)
+                emitter.emit(eldest.value.staleResult)
+            }
+            return true
+        }
     }
+
+    /** How long a resend waits for the computer's new key; tests shorten it. */
+    internal var staleKeyWaitMs = STALE_KEY_WAIT_MS
 
     /** Prompts and replies opened here, so a later unreadable copy never replaces one. */
     private val opened = object : LinkedHashSet<String>() {
@@ -456,12 +474,11 @@ class ServerTransport(
             return
         }
         val sentAt = System.currentTimeMillis()
-        val pin = pinOf(s)
-        if (pin != null && s.e2eMissing) {
-            // Encryption only turns on: a pinned computer that stops publishing its key gets nothing.
-            emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, DOWNGRADE))
+        if (e2eBlocked(s)) {
+            emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, E2E_UNAVAILABLE))
             return
         }
+        val pin = pinned(s)
         if (pin != null) {
             val frame = runCatching { sealedDispatchFrame(request, c.phoneId, sentAt, pin, keys) }.getOrNull()
             if (frame == null) {
@@ -496,12 +513,11 @@ class ServerTransport(
             return
         }
         val sentAt = System.currentTimeMillis()
-        val pin = pinOf(s)
-        if (pin != null && s.e2eMissing) {
-            // Encryption only turns on: a pinned computer that stops publishing its key gets nothing.
-            emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Failed, DOWNGRADE))
+        if (e2eBlocked(s)) {
+            emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Failed, E2E_UNAVAILABLE))
             return
         }
+        val pin = pinned(s)
         if (pin != null) {
             val frame = runCatching { sealedAnswerFrame(request, c.phoneId, sentAt, pin, keys) }.getOrNull()
             if (frame == null) {
@@ -517,21 +533,38 @@ class ServerTransport(
         emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Pending))
     }
 
-    private fun pinOf(s: Session): E2ePin? {
+    /** The pairing's pin. Unreadable is never cached: the next call reads again. */
+    private fun pinOf(s: Session): E2eRead<E2ePin> {
         if (!s.pinLoaded) {
-            s.pin = runCatching { e2e?.pin(s.phoneId!!) }.getOrNull()
-            s.pinLoaded = e2e != null
+            val e2e = e2e ?: return E2eRead.Absent
+            val r = e2e.pin(s.phoneId!!)
+            if (r == E2eRead.Unreadable) return r
+            s.pin = (r as? E2eRead.Value)?.value
+            s.pinLoaded = true
         }
-        return s.pin
+        return s.pin?.let { E2eRead.Value(it) } ?: E2eRead.Absent
+    }
+
+    private fun pinned(s: Session): E2ePin? = (pinOf(s) as? E2eRead.Value)?.value
+
+    /**
+     * Nothing goes to or is taken from [s], sealed or in the clear: its pin or this
+     * phone's E2E key cannot be read now, or the pinned computer stopped publishing
+     * its key (encryption only turns on).
+     */
+    private fun e2eBlocked(s: Session): Boolean {
+        val e2e = e2e ?: return false
+        val pin = pinOf(s)
+        return pin == E2eRead.Unreadable || e2e.ownKey == null || (pin is E2eRead.Value && s.e2eMissing)
     }
 
     /** The first send keeps the entry; a resend leaves it as it is, already marked resent. */
     private fun keepSealed(key: String, s: Session, pin: E2ePin, resend: (Session) -> Unit) {
         if (sealedSent[key]?.resent == true) return
         val stale = if (key.startsWith("d:")) {
-            TransportEvent.Dispatch(key.drop(2), DispatchState.Rejected, STALE_KEY)
+            TransportEvent.Dispatch(key.drop(2), DispatchState.Rejected, E2E_UNAVAILABLE)
         } else {
-            TransportEvent.Answer(key.drop(2), AnswerState.Rejected, STALE_KEY)
+            TransportEvent.Answer(key.drop(2), AnswerState.Rejected, E2E_UNAVAILABLE)
         }
         sealedSent[key] = Sealed(s.phoneId!!, pin.desktopEncKey, resend, stale)
     }
@@ -551,8 +584,8 @@ class ServerTransport(
         }
         sent.resent = true
         val s = sessions[sent.phoneId] ?: return false
-        if (pinOf(s)?.desktopEncKey != sent.pinKey) {
-            sent.resend(s)
+        if (pinned(s)?.desktopEncKey != sent.pinKey) {
+            resendOnce(sent, s)
         } else {
             sent.waiting = exec.schedule({
                 if (sealedSent[key] === sent && sent.waiting != null) {
@@ -560,9 +593,15 @@ class ServerTransport(
                     sealedSent.remove(key)
                     emitter.emit(sent.staleResult)
                 }
-            }, STALE_KEY_WAIT_MS, TimeUnit.MILLISECONDS)
+            }, staleKeyWaitMs, TimeUnit.MILLISECONDS)
         }
         return true
+    }
+
+    private fun resendOnce(sent: Sealed, s: Session) {
+        val resend = sent.resend ?: return
+        sent.resend = null
+        resend(s)
     }
 
     /**
@@ -570,12 +609,12 @@ class ServerTransport(
      * when the pinned key changed; with the same key the e2e_stale_key result stands.
      */
     private fun resendWaiting(s: Session) {
-        val key = pinOf(s)?.desktopEncKey
+        val key = pinned(s)?.desktopEncKey
         for ((k, sent) in sealedSent.entries.filter { it.value.phoneId == s.phoneId && it.value.waiting != null }) {
             sent.waiting?.cancel(false)
             sent.waiting = null
             if (key != null && key != sent.pinKey) {
-                sent.resend(s)
+                resendOnce(sent, s)
             } else {
                 sealedSent.remove(k)
                 emitter.emit(sent.staleResult)
@@ -590,9 +629,12 @@ class ServerTransport(
         val listed = desktops.firstOrNull { it.deviceId == desk.deviceId } ?: return
         s.e2eMissing = listed.e2e?.encKey == null
         val published = listed.e2e ?: return
-        val next = acceptDesktopEncKey(pinOf(s), desk.deviceId, desk.signingKey, published) ?: return
-        s.pin = next
-        runCatching { e2e.savePin(s.phoneId!!, next) }
+        // Pins that cannot be read are never written over.
+        val held = pinOf(s).takeUnless { it == E2eRead.Unreadable } ?: return
+        val pin = (held as? E2eRead.Value)?.value
+        val next = acceptDesktopEncKey(pin, desk.deviceId, desk.signingKey, published)
+        s.keyChanged = pin != null && next == null && published.encKey != null && published.encKey != pin.desktopEncKey
+        if (next != null && e2e.savePin(s.phoneId!!, next)) s.pin = next
     }
 
     /** Null when the frame is refused; otherwise the frame to read as before E2E. */
@@ -600,7 +642,10 @@ class ServerTransport(
         val e2e = e2e
         val desk = s.credential?.desktops?.singleOrNull()
         val receiver = if (e2e != null && desk != null) {
-            runCatching { E2eReceiver(desk.deviceId, s.phoneId!!, desk.signingKey, e2e.ownKey, pinOf(s) != null, e2e.unreadableText()) }.getOrNull()
+            // This phone's key or the pin cannot be read: nothing is taken, sealed or in the clear.
+            val own = e2e.ownKey ?: return null
+            val pin = pinOf(s).takeUnless { it == E2eRead.Unreadable } ?: return null
+            runCatching { E2eReceiver(desk.deviceId, s.phoneId!!, desk.signingKey, own, pin is E2eRead.Value, e2e.unreadableText()) }.getOrNull() ?: return null
         } else {
             null
         }
@@ -826,13 +871,14 @@ class ServerTransport(
                 val key = "d:" + event.msgKey
                 if (event.reason == STALE_KEY && staleKey(key)) return
                 if (event.state != DispatchState.Pending) sealedSent.remove(key)?.waiting?.cancel(false)
-                emitter.emit(event)
+                // Let through, e2e_stale_key means the resend was given up.
+                emitter.emit(if (event.reason == STALE_KEY) event.copy(reason = E2E_UNAVAILABLE) else event)
             }
             is TransportEvent.Answer -> {
                 val key = "a:" + event.promptId
                 if (event.reason == STALE_KEY && staleKey(key)) return
                 if (event.state != AnswerState.Pending) sealedSent.remove(key)?.waiting?.cancel(false)
-                emitter.emit(event)
+                emitter.emit(if (event.reason == STALE_KEY) event.copy(reason = E2E_UNAVAILABLE) else event)
             }
             is TransportEvent.Reply -> {
                 replyOn[event.reply.replyId] = s.phoneId!!
@@ -914,7 +960,9 @@ class ServerTransport(
      */
     private fun emitRoster() {
         if (sessions.isEmpty()) return
-        emitter.emit(mergeRosters(sessions.values.mapNotNull { s -> s.roster?.let { it to (s.state == ConnectionState.Online || sessions.size == 1) } }))
+        val merged = mergeRosters(sessions.values.mapNotNull { s -> s.roster?.let { it to (s.state == ConnectionState.Online || sessions.size == 1) } })
+        val keyChanged = sessions.values.filter { it.keyChanged }.mapNotNull { it.credential?.desktops?.singleOrNull()?.deviceId }.toSet()
+        emitter.emit(merged.copy(keyChanged = keyChanged))
     }
 
     /** [s]'s own credential has ended: each connection carries one credential. */
