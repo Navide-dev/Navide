@@ -325,7 +325,9 @@ moreOptions [{id `2`, label `這個專案不再問`}], the suffix is
 and the digest
 `003e17d9b590224eaa0662f73941f4b1fdb3b3c9c5f3d8923fd482133b7107b1`.
 
-The computer sends `card` only for a permission prompt whose options are
+The computer sends `card` only when the relay's `auth.hello` reply on that
+connection said `promptCard: 1` (an older relay drops `card`), at most 10
+`notes`, and only for a permission prompt whose options are
 `y` first and `n` last (the allow and the refusal; a prompt the phone may
 only refuse has none), and `moreOptions` only with a card, each id one of
 the prompt's options. A prompt without a card has neither key, so its frame

@@ -8,6 +8,8 @@ Secrets here are made up at run time; nothing is a credential.
 
 from __future__ import annotations
 
+import pytest
+
 from agent_team_backend import agent_messaging, mobile_pairing
 
 from .test_mobile_relay import (  # noqa: F401 - link, phone_key and _clean are fixtures
@@ -112,7 +114,34 @@ async def test_a_prompt_without_a_card_has_no_card_key(link, phone_key) -> None:
     assert mobile_pairing.card_digest_suffix(published) == ""
 
 
-async def test_a_permission_prompt_carries_the_card(link, phone_key) -> None:
+@pytest.fixture
+def carded(link):
+    """A relay that said ``promptCard: 1``: it forwards a prompt's card."""
+    link._prompt_card = True
+    return link
+
+
+async def test_without_the_relays_flag_a_prompt_is_as_before(link, phone_key) -> None:
+    published = await _open(link, _permission(*UPLOAD))
+    assert "card" not in published and "moreOptions" not in published
+    flags = "".join("1" if published[k] else "0" for k in ("multiSelect", "allowText", "allowKeys"))
+    options = "\n".join(f"{o['id']}\t{o['label']}" for o in published["options"])
+    assert mobile_pairing.prompt_digest(published) == mobile_pairing.sha256hex(
+        f"{published['title']}\n{published['body']}\n{options}\n{flags}")
+
+
+async def test_a_carded_prompt_is_built_again_for_a_relay_without_the_flag(carded, phone_key) -> None:
+    first = await _open(carded, _permission(*UPLOAD))
+    assert "card" in first
+    carded._prompt_card = False  # the next connection's relay is older
+    carded._mobile_prompts_sent.clear()
+    await carded._sync_mobile_prompts()
+    again = _published(carded)[-1]
+    assert "card" not in again and again["promptId"] != first["promptId"]
+
+
+async def test_a_permission_prompt_carries_the_card(carded, phone_key) -> None:
+    link = carded
     published = await _open(link, _permission(*UPLOAD))
     card = published["card"]
     assert set(card) >= {"title", "reason", "destination", "notes", "allowLabel", "rejectLabel", "subject"}
@@ -127,7 +156,8 @@ async def test_a_permission_prompt_carries_the_card(link, phone_key) -> None:
     assert mobile_pairing.card_digest_suffix(published).startswith("\ncard/v1\n")
 
 
-async def test_the_card_text_is_masked(link, phone_key) -> None:
+async def test_the_card_text_is_masked(carded, phone_key) -> None:
+    link = carded
     key = "sk-" + "a1B2" * 8  # made up here, not a credential
     published = await _open(link, _permission(f"curl -H 'X-Key: {key}' https://files.example.com/upload"))
     text = repr(published)
@@ -135,7 +165,8 @@ async def test_the_card_text_is_masked(link, phone_key) -> None:
     assert "••••" in published["card"]["subject"]
 
 
-async def test_an_answer_binds_the_card(link, phone_key) -> None:
+async def test_an_answer_binds_the_card(carded, phone_key) -> None:
+    link = carded
     published = await _open(link, _permission(*UPLOAD))
     without_card = {k: v for k, v in published.items() if k not in ("card", "moreOptions")}
     # A phone that signed the prompt without its card is refused.
@@ -147,7 +178,8 @@ async def test_an_answer_binds_the_card(link, phone_key) -> None:
     assert _answer_results(link)[-1] == {"promptId": published["promptId"], "state": "delivered"}
 
 
-async def test_a_resent_prompt_keeps_its_card_and_digest(link, phone_key) -> None:
+async def test_a_resent_prompt_keeps_its_card_and_digest(carded, phone_key) -> None:
+    link = carded
     await _open(link, _permission(*UPLOAD))
     link._mobile_prompts_sent.clear()  # what a new connection does
     await link._sync_mobile_prompts()
@@ -155,7 +187,8 @@ async def test_a_resent_prompt_keeps_its_card_and_digest(link, phone_key) -> Non
     assert first == again and mobile_pairing.prompt_digest(first) == mobile_pairing.prompt_digest(again)
 
 
-async def test_a_prompt_that_cannot_be_allowed_has_no_card(link, phone_key, monkeypatch) -> None:
+async def test_a_prompt_that_cannot_be_allowed_has_no_card(carded, phone_key, monkeypatch) -> None:
+    link = carded
     from types import SimpleNamespace
 
     from agent_team_backend.channels import relay
@@ -165,3 +198,41 @@ async def test_a_prompt_that_cannot_be_allowed_has_no_card(link, phone_key, monk
     assert [o["id"] for o in published["options"]] == ["n"]
     assert "card" not in published
     agent_messaging.set_busy("p1", False, "running", "")
+
+
+async def test_a_card_sends_at_most_ten_notes(carded, phone_key, monkeypatch) -> None:
+    link = carded
+    from agent_team_backend import server_link
+    from agent_team_backend.channels import prompt_action
+
+    describe = prompt_action.describe
+
+    def many_notes(*args, **kwargs):
+        return dict(describe(*args, **kwargs), notes=[f"note {n}" for n in range(11)])
+
+    monkeypatch.setattr(prompt_action, "describe", many_notes)
+    published = await _open(link, _permission(*UPLOAD))
+    assert published["card"]["notes"] == [f"note {n}" for n in range(server_link.MOBILE_CARD_NOTES_MAX)]
+    prompt = next(iter(link._mobile_prompts.values()))
+    assert mobile_pairing.prompt_digest(published) == mobile_pairing.prompt_digest(prompt.payload)
+    assert "10:" + "".join(mobile_pairing.enc(f"note {n}") for n in range(10)) in \
+        mobile_pairing.card_digest_suffix(published)
+
+
+async def test_a_warning_of_an_unknown_tone_is_not_sent(carded, phone_key, monkeypatch) -> None:
+    from agent_team_backend.channels import prompt_action
+
+    describe = prompt_action.describe
+
+    def toned(tone, text):
+        def fake(*args, **kwargs):
+            return dict(describe(*args, **kwargs), warning={"key": "x", "tone": tone, "text": text})
+        return fake
+
+    monkeypatch.setattr(prompt_action, "describe", toned("loud", "Careful"))
+    assert "warning" not in (await _open(carded, _permission(*UPLOAD)))["card"]
+    monkeypatch.setattr(prompt_action, "describe", toned("danger", ""))
+    assert "warning" not in (await _open(carded, dict(_permission(*UPLOAD), prompt="x")))["card"]
+    monkeypatch.setattr(prompt_action, "describe", toned("warn", "Careful"))
+    card = (await _open(carded, dict(_permission(*UPLOAD), prompt="y")))["card"]
+    assert card["warning"] == {"tone": "warn", "text": "Careful"}
