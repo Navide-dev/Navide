@@ -362,11 +362,68 @@ without a `replyId` gets `{type:"error", code:"bad_request"}`.
 ### Push
 
 `{type:"mobile.push.register", pushToken, platform:"ios"|"android"}` →
-`{type:"mobile.push.registered"}`. A push carries only the pane name and the
-kind of event, in `data`:
+`{type:"mobile.push.registered"}`.
+`mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
+
+#### Android (FCM): an opaque ref, no names
+
+An Android push is data-only (no `notification` block), priority high, and every
+value is a string: `data` is `{kind, ref?, sub?}`, nothing else. It never carries
+a computer's `deviceId`, a workspace, a pane name, the `phoneId` or anything
+derived from the phone's credential other than `ref`.
+
+- `kind`: `"awaiting"`, `"completed"`, `"dispatch"`, `"reply"`, `"confirm"`, or
+  `"widgets"` (which stays `{kind:"widgets"}`).
+- `sub`, a fixed value only: `awaiting` → `"permission"` | `"question"`;
+  `completed` → `"completed"` | `"failed"`; `dispatch` → `"delivered"` |
+  `"queued"` | `"failed"` | `"rejected"`. `reply` and `confirm` carry none. The
+  phone treats any other value as absent.
+- `ref` names the pane (or, for `confirm`, the computer) without saying it:
+
+```
+key = SHA-256(UTF-8 of the phone's pairing token)        // 32 raw bytes
+msg = "navide/push-ref/v1\n" + deviceId                  // confirm
+msg = "navide/push-ref/v1\n" + deviceId + "\n" + workspace + "\n" + paneName
+ref = base64url-no-pad(HMAC-SHA256(key, UTF-8 of msg)[0..16])   // 22 characters
+```
+
+The pairing token is the `nvm_` credential `mobile.pair.approved` gave this
+phone for that computer's pairing; the relay keeps only its SHA-256 (its
+`tokenHash`), which is exactly `key`. Strings are used as they are, with no
+Unicode normalization. The phone computes `ref` for every pane of every
+computer in its roster, with that pairing's token, and looks the push's `ref`
+up: found, the notification shows the pane name and the fixed text for
+`kind`/`sub`, and opening it goes to that pane; not found (roster not synced
+yet, pane closed or renamed, or an older computer), it shows the fixed text
+alone and opens the app's start screen. Two panes of the same name in one
+workspace share a `ref`; the phone opens the first.
+
+The names in `msg` come from where the relay read them: `awaiting` from
+`sessions.sync` (the roster's own source), `completed` from
+`mobile.events.publish`, `reply` from `mobile.reply`, `dispatch` from the
+phone's own `mobile.dispatch`. A computer sends the same workspace and pane name
+strings in all of them as in `sessions.sync`, or those pushes are not found.
+
+Accepted residual risk: whoever reads the relay's database or a backup has
+`tokenHash` and so can tell which pane a push was about. They cannot sign in
+with it (it is a hash of the token) and a push holds no content.
+
+Shared vectors (fake tokens, built at runtime in tests; `ref` is the expected value):
+
+| phone token | deviceId | workspace | paneName | ref |
+|---|---|---|---|---|
+| `nvm_test-vector_1` | `dev-ascii-01` | `Navide` | `frontend` | `ex3ZAbm8zYttor0FSi1SCg` |
+| `nvm_test-vector_2` | `dev-cjk-02` | `專案` | `前端分格` | `W3EqqmV1tp4mrtEmyG4R_w` |
+| `nvm_test-vector_3` | `dev-ja-03` | `仕事` | `テスト用ペイン` | `k5I40LOxEeb0_OXJsKqKBQ` |
+| `nvm_test-vector_4` | `dev-path-04` | `My Work/sub dir` | `pane 1` | `7lAgKNMy-x8kfsswhZATqw` |
+| `nvm_test-vector_5` | `dev-confirm-05` | (confirm) | (confirm) | `KFlblfJ0OzQduoStNcpgKw` |
+| `nvm_test-vector_6` | `dev-emoji-06` | `🚀 launch` | `agent 🤖` | `m5mK3tMHgX-SdVbPA4iEcw` |
+
+#### iOS (Expo)
+
+An iOS push carries only the pane name and the kind of event, in `data`:
 `{kind:"awaiting"|"completed"|"dispatch"|"reply", awaitingKind?, eventKind?, state?, deviceId, workspace, paneName}`.
 A new confirmation card (Settings) is pushed once with `data` `{kind:"confirm", deviceId}` only.
-`mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
 
 ## End-to-end encryption (v1)
 
