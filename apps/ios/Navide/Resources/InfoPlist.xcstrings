@@ -1,0 +1,22 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Navide braucht die Kamera, um den Kopplungscode zu scannen." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Navide uses the camera to scan the pairing code." } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Navide necesita la cámara para escanear el código de emparejamiento." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Navide a besoin de l’appareil photo pour scanner le code d’appairage." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ペアリングコードをスキャンするには、Navide にカメラへのアクセスが必要です。" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "페어링 코드를 스캔하려면 Navide에 카메라 권한이 필요해요." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "O Navide precisa da câmera para escanear o código de pareamento." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Navide нужна камера, чтобы отсканировать код связывания." } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Navide cần dùng camera để quét mã ghép đôi." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "Navide 需要使用相机来扫描配对码。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "Navide 需要使用相機來掃描配對碼。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
