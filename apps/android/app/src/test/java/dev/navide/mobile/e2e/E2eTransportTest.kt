@@ -17,6 +17,7 @@ import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.pinsOfPairings
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.parsePrompt
+import dev.navide.mobile.model.receiveReply
 import dev.navide.mobile.model.str
 import java.security.SecureRandom
 import java.util.UUID
@@ -168,17 +169,32 @@ class E2eTransportTest {
     }
 
     @Test
-    fun contentThatCannotBeOpenedShowsTheFixedText() {
-        val badSigner = openIncoming(E2eKind.PROMPT, d2pFrame(E2eKind.PROMPT, "p-1", promptInner, signer = phoneSign), receiver(true)) as E2eIncoming.Frame
-        assertSame(E2eOpenResult.BadSignature, badSigner.result)
-        val card = parsePrompt(badSigner.frame)!!
+    fun onlyAVerifiedFrameThatCannotBeDecryptedShowsTheFixedText() {
+        // Not verified: dropped, nothing to show.
+        val badSigner = openIncoming(E2eKind.PROMPT, d2pFrame(E2eKind.PROMPT, "p-1", promptInner, signer = phoneSign), receiver(true))
+        assertEquals("bad_signature", (badSigner as E2eIncoming.Dropped).reason)
+        val otherKey = E2eKeyPair(seed(), 1)
+        val stale = openIncoming(E2eKind.REPLY, d2pFrame(E2eKind.REPLY, "r-1", """{"text":"x"}""", own = otherKey), receiver(true))
+        assertEquals("e2e_stale_key", (stale as E2eIncoming.Dropped).reason)
+        val garbled = JsonObject(d2pFrame(E2eKind.PROMPT, "p-1", promptInner) + ("e2e" to JsonPrimitive("x")))
+        assertEquals("bad_signature", (openIncoming(E2eKind.PROMPT, garbled, receiver(true)) as E2eIncoming.Dropped).reason)
+        // Signed by the computer, but the inner is not an object: the fixed text.
+        val failed = openIncoming(E2eKind.PROMPT, d2pFrame(E2eKind.PROMPT, "p-1", "not json"), receiver(true)) as E2eIncoming.Frame
+        assertSame(E2eOpenResult.OpenFailed, failed.result)
+        val card = parsePrompt(failed.frame)!!
         assertEquals(unreadable, card.title)
         assertTrue(card.options.isEmpty() && !card.allowText && !card.allowKeys)
+    }
 
-        val otherKey = E2eKeyPair(seed(), 1)
-        val stale = openIncoming(E2eKind.REPLY, d2pFrame(E2eKind.REPLY, "r-1", """{"text":"x"}""", own = otherKey), receiver(true)) as E2eIncoming.Frame
-        assertSame(E2eOpenResult.StaleKey, stale.result)
-        assertEquals(unreadable, (sessionEvent(stale.frame) as TransportEvent.Reply).reply.text)
+    @Test
+    fun aFrameFromMoreThanTenMinutesAheadIsRefused() {
+        val f = d2pFrame(E2eKind.PROMPT, "p-1", promptInner)
+        val at = (f["at"] as JsonPrimitive).long
+        fun at(now: Long) = openIncoming(E2eKind.PROMPT, f, E2eReceiver("dev-a", "phone-a", deskSign.publicKey, phoneEnc, true, unreadable, now))
+        assertEquals("bad_signature", (at(at - 11 * 60_000) as E2eIncoming.Dropped).reason)
+        assertEquals("bad_signature", (at(at - MAX_CLOCK_AHEAD_MS - 1) as E2eIncoming.Dropped).reason)
+        assertTrue((at(at - MAX_CLOCK_AHEAD_MS) as E2eIncoming.Frame).result is E2eOpenResult.Ok)
+        assertTrue((at(at - 9 * 60_000) as E2eIncoming.Frame).result is E2eOpenResult.Ok)
     }
 
     @Test
@@ -432,5 +448,56 @@ class E2eTransportTest {
         assertNull(second["choice"])
         assertEquals(deskEnc2.kid, second["e2e"]!!.jsonObject["kid"].str())
         assertTrue(fromBase64Url(second["sig"].str()!!).size == 64)
+    }
+
+    private fun prompts(id: String) = events.filterIsInstance<TransportEvent.PromptOpened>().filter { it.prompt.promptId == id }
+
+    @Test
+    fun aForgedPromptWithAValidPromptsIdLeavesItAlone() {
+        val s = online(published(deskEnc))
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-1", promptInner).toString())
+        await("valid prompt") { prompts("p-1").isNotEmpty() }
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-1", promptInner, signer = phoneSign).toString())
+        s.frame(JsonObject(d2pFrame(E2eKind.PROMPT, "p-1", promptInner) + ("e2e" to JsonPrimitive("x"))).toString())
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-2", promptInner).toString())
+        await("next prompt") { prompts("p-2").isNotEmpty() }
+        assertEquals("Run tests?", prompts("p-1").single().prompt.title)
+    }
+
+    @Test
+    fun aForgedReplyLeavesItsIdFreeForTheRealOne() {
+        val s = online(published(deskEnc))
+        s.frame(d2pFrame(E2eKind.REPLY, "r-1", """{"text":"forged"}""", signer = phoneSign).toString())
+        s.frame(d2pFrame(E2eKind.REPLY, "r-1", """{"text":"real"}""").toString())
+        await("reply") { events.any { it is TransportEvent.Reply } }
+        Thread.sleep(50)
+        val replies = events.filterIsInstance<TransportEvent.Reply>().map { it.reply }
+        assertEquals(listOf("real"), replies.map { it.text })
+        assertEquals(listOf("real"), receiveReply(emptyList(), replies.single()) {}.map { it.text })
+    }
+
+    @Test
+    fun aVerifiedButUnreadableCopyNeverReplacesAnOpenedItem() {
+        val s = online(published(deskEnc))
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-1", promptInner).toString())
+        await("valid prompt") { prompts("p-1").isNotEmpty() }
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-1", "not json").toString())
+        // A new id that cannot be opened still shows the fixed text.
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-3", "not json").toString())
+        await("unreadable prompt") { prompts("p-3").isNotEmpty() }
+        assertEquals("Run tests?", prompts("p-1").single().prompt.title)
+        assertEquals(unreadable, prompts("p-3").single().prompt.title)
+    }
+
+    @Test
+    fun staleKeyWithTheSameKeyInTheNextRosterIsNotResent() {
+        val s = online(published(deskEnc))
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("first send") { s.frames("mobile.dispatch").size == 1 }
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
+        s.frame(rosterFrame(published(deskEnc)))
+        await("result") { events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.reason == "e2e_stale_key" } }
+        Thread.sleep(50)
+        assertEquals(1, s.frames("mobile.dispatch").size)
     }
 }

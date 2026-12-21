@@ -17,6 +17,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -136,7 +137,8 @@ class MobileE2eVectorsTest(private val name: String, private val case: JsonObjec
         val pinned = state?.get("pinned")?.jsonPrimitive?.booleanOrNull == true
         val own = recipientKey(case)
         if (kind.direction == E2eDirection.D2P) {
-            val receiver = E2eReceiver(f.text("deviceId"), f.text("phoneId"), deskSign.publicKey, own, pinned, "unreadable")
+            val now = state?.get("now")?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
+            val receiver = E2eReceiver(f.text("deviceId"), f.text("phoneId"), deskSign.publicKey, own, pinned, "unreadable", now)
             return when (val r = openIncoming(kind, f, receiver)) {
                 E2eIncoming.Plain -> "plain"
                 is E2eIncoming.Dropped -> r.reason
@@ -234,22 +236,23 @@ class MobileE2eVectorsTest(private val name: String, private val case: JsonObjec
         const val VECTOR_FILE = "mobile-e2e-v1.json"
 
         /** apps/docs/mobile/vectors/mobile-e2e-v1.json at fd58c95a0 (feat/mobile-e2e-desktop-0259). */
-        const val PINNED_SHA256 = "0cfd4d62568dd22d093e13a8707d59e590eaae54ccb546551e214de53296012b"
+        const val PINNED_SHA256 = "878075ef561a933dd6aa7dac86469b9dc93dff34fae7db5b32493f6f30ef8d02"
 
         /** Cases for parts the phone does not have or that are not built yet; each one named. */
         val SKIPPED = mapOf(
-            "dispatch-replay" to "desktop receive: msgKey dedupe",
-            "dispatch-stale-future" to "desktop receive: sentAt window",
-            "dispatch-stale-past" to "desktop receive: sentAt window",
-            "dispatch-resend-same-msgkey" to "desktop receive: msgKey dedupe",
-            "answer-second" to "desktop receive: answered list",
-            "answer-changed" to "desktop receive: promptDigest check",
-            "prev-key-inside-24h" to "desktop receive: previous key kept 24 h",
-            "prev-key-past-24h" to "desktop receive: previous key kept 24 h",
-            "reply-stale" to "24 h time-based reply dedupe: deferred",
-            "pair-proof" to "pairing v2: not built",
-            "pair-digits" to "pairing v2: not built",
-            "approval-v3" to "pairing v3: not built",
+            "dispatch-replay" to "desktop-receiver rule: n/a on phone",
+            "dispatch-stale-future" to "desktop-receiver rule: n/a on phone",
+            "dispatch-stale-past" to "desktop-receiver rule: n/a on phone",
+            "dispatch-at-11-min-ahead" to "desktop-receiver rule: n/a on phone",
+            "dispatch-resend-same-msgkey" to "desktop-receiver rule: n/a on phone",
+            "answer-second" to "desktop-receiver rule: n/a on phone",
+            "answer-changed" to "desktop-receiver rule: n/a on phone",
+            "prev-key-inside-24h" to "desktop-receiver rule: n/a on phone",
+            "prev-key-past-24h" to "desktop-receiver rule: n/a on phone",
+            "reply-stale" to "24h reply dedupe: deferred",
+            "pair-proof" to "pairing v2/v3: not built, deferred to 0.2.60",
+            "pair-digits" to "pairing v2/v3: not built, deferred to 0.2.60",
+            "approval-v3" to "pairing v2/v3: not built, deferred to 0.2.60",
         )
 
         private val bytes: ByteArray by lazy {

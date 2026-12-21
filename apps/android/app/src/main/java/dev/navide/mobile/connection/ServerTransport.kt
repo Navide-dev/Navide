@@ -7,6 +7,7 @@ import dev.navide.mobile.dispatch.answerMessage
 import dev.navide.mobile.dispatch.dispatchMessage
 import dev.navide.mobile.e2e.E2eIncoming
 import dev.navide.mobile.e2e.E2eKind
+import dev.navide.mobile.e2e.E2eOpenResult
 import dev.navide.mobile.e2e.E2ePin
 import dev.navide.mobile.e2e.E2eReceiver
 import dev.navide.mobile.e2e.PhoneE2e
@@ -68,6 +69,9 @@ private const val CLOSE_REVOKED = 4401
 
 /** After e2e_stale_key, how long a resend waits for the computer's new key before the result stands. */
 private const val STALE_KEY_WAIT_MS = 60_000L
+
+/** Ids of opened prompts and replies remembered against unreadable copies. */
+private const val OPENED_KEEP = 1024
 
 /** Sealed messages kept for one resend after e2e_stale_key. */
 private const val RESEND_KEEP = 256
@@ -178,6 +182,15 @@ class ServerTransport(
     /** By "d:" + msgKey or "a:" + promptId. */
     private val sealedSent = object : LinkedHashMap<String, Sealed>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Sealed>) = size > RESEND_KEEP
+    }
+
+    /** Prompts and replies opened here, so a later unreadable copy never replaces one. */
+    private val opened = object : LinkedHashSet<String>() {
+        override fun add(element: String): Boolean {
+            val added = super.add(element)
+            if (size > OPENED_KEEP) remove(first())
+            return added
+        }
     }
 
     private val widgetListeners = CopyOnWriteArraySet<(WidgetRelayEvent) -> Unit>()
@@ -526,7 +539,8 @@ class ServerTransport(
     /**
      * e2e_stale_key on a sealed message not yet resent: resend it once, at
      * once when a newer key is already pinned, else on the computer's next
-     * roster (or the result stands after [STALE_KEY_WAIT_MS]). True when the
+     * roster if that changes the key (otherwise, or after [STALE_KEY_WAIT_MS],
+     * the result stands). True when the
      * result is held back.
      */
     private fun staleKey(key: String): Boolean {
@@ -551,12 +565,21 @@ class ServerTransport(
         return true
     }
 
-    /** The computer's roster came: resends waiting on this connection go now. */
+    /**
+     * The computer's roster came: a resend waiting on this connection goes only
+     * when the pinned key changed; with the same key the e2e_stale_key result stands.
+     */
     private fun resendWaiting(s: Session) {
-        for (sent in sealedSent.values.filter { it.phoneId == s.phoneId && it.waiting != null }) {
+        val key = pinOf(s)?.desktopEncKey
+        for ((k, sent) in sealedSent.entries.filter { it.value.phoneId == s.phoneId && it.value.waiting != null }) {
             sent.waiting?.cancel(false)
             sent.waiting = null
-            sent.resend(s)
+            if (key != null && key != sent.pinKey) {
+                sent.resend(s)
+            } else {
+                sealedSent.remove(k)
+                emitter.emit(sent.staleResult)
+            }
         }
     }
 
@@ -584,7 +607,14 @@ class ServerTransport(
         return when (val r = openIncoming(kind, f, receiver)) {
             E2eIncoming.Plain -> f
             is E2eIncoming.Dropped -> null
-            is E2eIncoming.Frame -> r.frame
+            is E2eIncoming.Frame -> {
+                val id = "$kind\u0000${desk?.deviceId}\u0000" + (f[if (kind == E2eKind.PROMPT) "promptId" else "replyId"] as? JsonPrimitive)?.content
+                when {
+                    r.result is E2eOpenResult.Ok -> r.frame.also { opened.add(id) }
+                    id in opened -> null
+                    else -> r.frame
+                }
+            }
         }
     }
 

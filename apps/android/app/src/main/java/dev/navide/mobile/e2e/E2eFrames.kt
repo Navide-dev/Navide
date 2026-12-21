@@ -27,6 +27,8 @@ class E2eReceiver(
     val pinned: Boolean,
     /** Shown in place of content that cannot be opened. */
     val unreadableText: String,
+    /** The phone's clock, ms. */
+    val now: Long = System.currentTimeMillis(),
 )
 
 /** What to do with an incoming `mobile.prompt` or `mobile.reply`. */
@@ -34,14 +36,20 @@ sealed class E2eIncoming {
     /** Plaintext from a computer never pinned: as before E2E. */
     object Plain : E2eIncoming()
 
-    /** Refused without showing anything: plaintext_downgrade, or not for this pairing. */
+    /** Refused without showing anything or touching any item: everything not verified, or not for this pairing. */
     class Dropped(val reason: String) : E2eIncoming()
 
-    /** The frame to parse as before: opened, or with the fixed text when it could not be. */
+    /** The frame to parse as before: opened, or, verified but not decryptable, with the fixed text. */
     class Frame(val frame: JsonObject, val result: E2eOpenResult) : E2eIncoming()
 }
 
 private const val DOWNGRADE = "plaintext_downgrade"
+
+/** Read only from the inner; same-named fields outside are ignored. */
+private val INNER_ONLY = setOf("card", "moreOptions")
+
+/** A d2p `at` later than the phone's clock by more than this is refused as bad_signature. */
+const val MAX_CLOCK_AHEAD_MS = 10 * 60_000L
 
 /** Inner size limits before sealing (5.1). */
 const val MAX_DISPATCH_INNER = 65_792
@@ -50,7 +58,9 @@ const val MAX_ANSWER_INNER = 9_216
 /**
  * Opens a d2p `mobile.prompt` / `mobile.reply` ([kind]) on [receiver]'s
  * pairing. The AAD comes from the parsed frame and the phone's own values
- * (2.3); the inner's fields join the frame's plaintext ones, which win.
+ * (2.3); the inner's fields join the frame's plaintext ones, which win, except
+ * card and moreOptions, read only from the inner. Only a verified frame that
+ * fails to decrypt becomes the fixed text; every other failure is [E2eIncoming.Dropped].
  */
 fun openIncoming(kind: E2eKind, f: JsonObject, receiver: E2eReceiver?): E2eIncoming {
     val sealed = f["e2e"]
@@ -58,6 +68,8 @@ fun openIncoming(kind: E2eKind, f: JsonObject, receiver: E2eReceiver?): E2eIncom
     if (carriesPlaintext(kind, f)) return E2eIncoming.Dropped(DOWNGRADE)
     if (receiver == null || f.text("deviceId") != receiver.deviceId) return E2eIncoming.Dropped("not_for_pairing")
     val e = sealed as? JsonObject
+    val at = f["at"].wireLong() ?: 0
+    if (at > receiver.now + MAX_CLOCK_AHEAD_MS) return E2eIncoming.Dropped(E2eOpenResult.BadSignature.reason)
     val envelope = e?.let { E2eEnvelope(it["v"].wireLong()?.toInt() ?: 0, it.text("kid"), it.text("epk"), it.text("nonce"), it.text("ct")) }
     val result = if (envelope == null) {
         E2eOpenResult.BadSignature
@@ -69,13 +81,14 @@ fun openIncoming(kind: E2eKind, f: JsonObject, receiver: E2eReceiver?): E2eIncom
             f.text(if (kind == E2eKind.PROMPT) "promptId" else "replyId"),
             f.text("workspace"),
             f.text("paneName"),
-            f["at"].wireLong() ?: 0,
+            at,
             receiver.own.kid,
             f.text(if (kind == E2eKind.PROMPT) "kind" else "inReplyTo"),
         )
         openE2e(E2eDirection.D2P, envelope, e.text("sig"), aad, receiver.own, receiver.desktopSigningKey)
     }
-    val plain = f.filterKeys { it != "e2e" }
+    if (result !is E2eOpenResult.Ok && result !is E2eOpenResult.OpenFailed) return E2eIncoming.Dropped(result.reason)
+    val plain = f.filterKeys { it != "e2e" && it !in INNER_ONLY }
     val frame = if (result is E2eOpenResult.Ok) {
         JsonObject(Json.parseToJsonElement(result.inner).jsonObject + plain)
     } else {
