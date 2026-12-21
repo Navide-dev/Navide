@@ -106,10 +106,16 @@ func normalizeForSubject(_ text: String) -> String {
 }
 
 /// A pane name as shown in "{pane} 提出": no control, format (bidi included) or line-break
-/// characters, runs of white space as one space, at most 40 characters, so a name cannot
+/// characters, runs of white space as one space, at most 40 characters then "…", so a name cannot
 /// draw anything else on the card.
 func cardPaneName(_ name: String) -> String {
-    String(cleanCardLine(name).prefix(40))
+    clipped(cleanCardLine(name), 40)
+}
+
+/// At most `max` characters; a longer text keeps its first `max` and ends with "…", so it is
+/// clear something was cut.
+func clipped(_ text: String, _ max: Int) -> String {
+    text.count > max ? String(text.prefix(max)) + "…" : text
 }
 
 /// One line of text from the computer as a card shows it: no control, format (bidi included) or
@@ -208,8 +214,8 @@ struct ConfirmWording: Equatable {
     var warning: CardWarning? { shownWarning(tone: warningTone, text: warningText) }
 
     /// The "requested by" line to show, or nil to hide it (not sent or empty).
-    /// Cleaned like a pane name (the computer cleans it too), at most 80 characters.
-    var requestedByLine: String? { requestedBy.map { String(cleanCardLine($0).prefix(80)) }.flatMap { $0.isEmpty ? nil : $0 } }
+    /// Cleaned like a pane name (the computer cleans it too), at most 80 characters then "…".
+    var requestedByLine: String? { requestedBy.map { clipped(cleanCardLine($0), 80) }.flatMap { $0.isEmpty ? nil : $0 } }
 
     /// The destination to show, or nil to hide it.
     var destinationLine: String? { destination.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
