@@ -123,8 +123,8 @@ final class MockTransport: Transport {
 
     private func showsDemo(_ name: String) -> Bool { permissionCards.map { $0.isEmpty || $0.contains(name) } ?? false }
     /// Debug builds, for screenshots: "plain" plays a computer without E2E (prompts and replies in the
-    /// clear), "unreadable" one whose prompts cannot be opened here, "stripped" one whose key the
-    /// roster drops right after it is pinned.
+    /// clear), "unreadable" one whose prompts cannot be opened here, "stripped" one pinned at launch
+    /// whose roster no longer carries its key.
     var e2eDemo: String?
     #endif
 
@@ -214,11 +214,7 @@ final class MockTransport: Transport {
         step += 1
         var e2e: DesktopEncKey? = demoEncKey(deviceId)
         #if DEBUG
-        if e2eDemo == "plain" { e2e = nil }
-        if e2eDemo == "stripped" {
-            emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: desktopProtocol, e2e: e2e)]))
-            e2e = nil
-        }
+        if e2eDemo == "plain" || e2eDemo == "stripped" { e2e = nil }
         #endif
         emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: desktopProtocol,
                                                e2e: e2e)]))

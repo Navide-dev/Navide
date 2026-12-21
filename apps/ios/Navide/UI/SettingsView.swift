@@ -138,7 +138,7 @@ struct SettingsView: View {
         #if DEBUG
         .task {
             guard LaunchOptions.settingsPaired else { return }
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(LaunchOptions.settingsPairedDelay))
             proxy.scrollTo("paired", anchor: .top)
             if let name = LaunchOptions.unpairOneAsk { unpairing = model.pairings.first { $0.desktops.first?.deviceName == name } }
             if LaunchOptions.unpairAllAsk { unpairingAll = true }

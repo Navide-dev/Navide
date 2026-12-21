@@ -27,7 +27,8 @@ import Foundation
 /// `-NavideLinkConnect YES` chooses Connect on that link's confirm screen (demo computer only),
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
 /// `-NavideDemoE2E plain|unreadable|stripped` plays the demo computer without E2E, with prompts that cannot be
-/// opened here, or with its key dropped from the roster after pinning.
+/// opened here, or pinned at launch with its key missing from the roster.
+/// `-NavideSettingsPairedDelay <seconds>` waits that long (default 1) before `-NavideSettingsPaired` scrolls.
 /// For end-to-end runs against a real relay (any transport):
 /// `-NavidePairOffer <url>` pairs with that navide://pair link as a scan would (digits shown, nothing typed),
 /// `-NavideBadProof YES` signs the code proof with a wrong code, so the computer refuses it,
@@ -44,6 +45,7 @@ enum LaunchOptions {
     /// `-NavideSettingsPaired YES` scrolls Settings to the paired computers; `-NavideUnpairOneAsk <name>` then asks to unpair that one,
     /// `-NavideUnpairAllAsk YES` to unpair from all computers.
     static let settingsPaired = defaults.bool(forKey: "NavideSettingsPaired")
+    static let settingsPairedDelay = defaults.object(forKey: "NavideSettingsPairedDelay") != nil ? defaults.double(forKey: "NavideSettingsPairedDelay") : 1
     static let unpairOneAsk = defaults.string(forKey: "NavideUnpairOneAsk")
     static let unpairAllAsk = defaults.bool(forKey: "NavideUnpairAllAsk")
     /// `-NavideHideDemoRevoke YES` leaves the demo-only "simulate removal" row out, for screenshots.

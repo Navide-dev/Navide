@@ -28,6 +28,12 @@ struct NavideApp: App {
                 token: "mock",
                 desktops: [PairedDesktop(deviceId: mockOffer.desktopId, deviceName: "Studio Mac", signingKey: mockOffer.desktopKey)]
             )]
+            if LaunchOptions.demoE2E == "stripped" {
+                let key = demoEncKey(mockOffer.desktopId)
+                demo[0] = Credential(phoneId: "mock-phone", token: "mock",
+                                     desktops: [PairedDesktop(deviceId: mockOffer.desktopId, deviceName: "Studio Mac", signingKey: mockOffer.desktopKey,
+                                                              e2ePinned: true, desktopEncKey: key.encKey, desktopEncKeyAt: key.encKeyAt)])
+            }
             if let name = LaunchOptions.demoSecondComputer {
                 demo.append(Credential(phoneId: "mock-phone-2", token: "mock",
                                        desktops: [PairedDesktop(deviceId: "mock-desk-2", deviceName: name, signingKey: mockOffer.desktopKey)]))
