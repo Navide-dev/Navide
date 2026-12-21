@@ -22,6 +22,7 @@ import { pluginCommands } from '../lib/pluginCommands'
 import { usePluginInventory } from '../composables/usePluginInventory'
 import {
   USER_SENDER,
+  PLUGIN_SENDER,
   budgetRatio,
   budgetUsageTitle,
   GROUP_BUDGET_AUTO,
@@ -68,6 +69,8 @@ function senderName(m: GroupMessage): string {
   // A chat's sender ("telegram:alice") is named; the window's own messages are "you".
   if (m.sender === USER_SENDER) return m.sender_name || t('groupChat.thread.you')
   if (!m.sender) return t('groupChat.thread.system')
+  // A Navide plugin always reads as one, whatever name it gives itself.
+  if (m.sender.startsWith(PLUGIN_SENDER)) return t('groupChat.thread.plugin', { name: m.sender_name || m.sender.slice(PLUGIN_SENDER.length) })
   return m.sender_name || names.value.get(m.sender) || m.sender
 }
 

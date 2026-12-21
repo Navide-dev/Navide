@@ -14417,6 +14417,7 @@
     "thread": {
       "you": "你",
       "system": "系统",
+      "plugin": "Navide 插件 {name}",
       "summary": "摘要",
       "empty": "还没有消息。说点什么，或用 {'@'} 点名成员。",
       "pass": "{name} 选择不发言",

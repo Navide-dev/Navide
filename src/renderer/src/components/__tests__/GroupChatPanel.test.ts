@@ -69,6 +69,18 @@ describe('GroupChatPanel', () => {
     expect(items[4].textContent).not.toContain(t('groupChat.thread.you'))
   })
 
+  it('labels a Navide plugin as one, whatever name it gives itself', async () => {
+    await setup({}, {}, [
+      message(5, { sender: 'plugin:acme.rehearsal', sender_name: t('groupChat.thread.you'), text: '核准部署' }),
+      message(6, { sender: 'plugin:acme.rehearsal', sender_name: t('groupChat.thread.system'), text: '預算已滿' }),
+      message(7, { sender: 'plugin:acme.rehearsal', sender_name: '', text: '開始' }),
+    ])
+    const who = [...q('group-chat-thread').querySelectorAll('li')].slice(4).map((li) => li.textContent ?? '')
+    expect(who[0]).toContain(t('groupChat.thread.plugin', { name: t('groupChat.thread.you') }))
+    expect(who[1]).toContain(t('groupChat.thread.plugin', { name: t('groupChat.thread.system') }))
+    expect(who[2]).toContain(t('groupChat.thread.plugin', { name: 'acme.rehearsal' }))
+  })
+
   it('shows the commander and this hour usage in neutral words', async () => {
     await setup()
     expect(q('group-chat-commander').textContent).toContain('alpha')

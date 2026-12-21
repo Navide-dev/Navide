@@ -1311,17 +1311,29 @@ def _inherited_taint(caller: _Caller, verb: str) -> str:
     return f"{verb} by {caller.pane_id or caller.kind}" if inherits else ""
 
 
-def _taint_spawned(caller: _Caller, pane_id: str) -> None:
+def _taint_spawned(caller: _Caller, pane_id: str, given: tuple[str, str] | None = None) -> None:
     """Navide Guard: a spawned pane's task is typed by the window, not sent
     through _dispatch_delivery, so it would start unmarked. A tainted pane (or
-    an MCP client) must not launder its instructions through a fresh pane."""
+    an MCP client) must not launder its instructions through a fresh pane.
+    `given` is a (source, detail) the in-process opener asked for
+    (spawn_taint), marked here too: before the window types the task."""
     if not pane_id:
         return
     from agent_team_backend.guard.taint import safe_mark_tainted
 
+    if given is not None:
+        safe_mark_tainted(pane_id, given[0], given[1])
     detail = _inherited_taint(caller, "opened")
     if detail:
         safe_mark_tainted(pane_id, "agent", detail)
+
+
+#: A (source, detail) taint an in-process opener (a plugin's aiCli.openAgents)
+#: wants on the pane it opens: set around one cli_open_agent call, marked as
+#: soon as the window names the pane, before its task is typed.
+spawn_taint: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar(
+    "cli_open_agent_spawn_taint", default=None,
+)
 
 #: agent key of a plain login-shell pane (see cli_open_agent / cli_send).
 _TERMINAL_AGENT = "terminal"
@@ -1920,7 +1932,7 @@ async def cli_open_agent(
         if cross_workspace:
             _record_cross_spawn(caller, cross_workspace, choice, {**refused_spawn, "prepared": prepared})
         return refused_spawn
-    await run_in_db_thread(_taint_spawned, caller, str(verdict.get("pane_id") or ""))
+    await run_in_db_thread(_taint_spawned, caller, str(verdict.get("pane_id") or ""), spawn_taint.get())
     if caller.kind == "pane":
         # A commander's dispatch record (0.2.51); never fails the spawn.
         from . import commander_tools

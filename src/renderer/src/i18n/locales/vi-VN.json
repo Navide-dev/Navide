@@ -14417,6 +14417,7 @@
     "thread": {
       "you": "Bạn",
       "system": "Hệ thống",
+      "plugin": "Plugin Navide {name}",
       "summary": "Tóm tắt",
       "empty": "Chưa có tin nhắn. Hãy nói gì đó hoặc {'@'} một thành viên.",
       "pass": "{name} không có gì thêm",
