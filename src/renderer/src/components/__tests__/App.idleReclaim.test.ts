@@ -356,8 +356,17 @@ describe('automatic reclaims and background work', () => {
 
   it('is what the timed sweep, the memory auto-reclaim and a finished stage use', () => {
     expect(block('async function sweepIdlePanes(', '/** Panes the user could reclaim')).toContain("autoReclaimIdlePane(paneId, 'idle-sweep')")
-    expect(block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')).toContain("autoReclaimIdlePane(paneId, 'memory-auto-reclaim')")
+    expect(block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')).toContain("autoReclaimIdlePane(paneId, 'memory-auto-reclaim', held)")
     expect(block('async function reclaimCompletedStagePanes(', 'let _idleReclaimTimer')).toContain("autoReclaimIdlePane(paneId, 'pipeline-stage')")
+  })
+
+  // 0.2.59 Q37: the backend says when the pane sent a message nothing answered.
+  it('keeps a pane waiting on an answer, except a finished pipeline stage', () => {
+    const fn = autoFn()
+    expect(fn).toContain("if (probe?.awaiting_reply && source !== 'pipeline-stage') {")
+    expect(fn.indexOf('probe?.awaiting_reply')).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
+    expect(fn).toContain("held?.('awaiting-reply')")
+    expect(fn).toContain('held?.(hold)')
   })
 
   it('leaves a reclaim the user asked for alone', () => {
@@ -426,6 +435,19 @@ describe('the memory auto-reclaim records why it kept a pane', () => {
   it('logs the panes it leaves off the candidate list', () => {
     const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
     expect(fn).toContain('noteAutoReclaimSkip(p, blocked, idleMinutes, now)')
+  })
+
+  // 0.2.59 Q10: the chat's reclaim answer names what was kept and why.
+  it('answers with the panes it kept and why, placeholders left out', () => {
+    const list = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
+    expect(list).toContain("if (blocked !== null && blocked !== 'not-realized') {")
+    expect(list).toContain('skipped.push({ paneId: p.id, name: paneNotifyLabel(p) || p.id.slice(0, 8), reason: blocked })')
+    expect(list).toContain('    skipped,\n  }')
+    const run = block("registerCommand('ui.pane.autoReclaim',", '// Where a pane sits')
+    expect(run).toContain('return { reclaimed: names, skipped }')
+    const fn = block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')
+    expect(fn).toContain("if (blocked !== 'not-realized') skipped.push({ paneId, name, reason: blocked })")
+    expect(fn).toContain('return { names, skipped }')
   })
 
   it('logs a pane it judges again and keeps', () => {

@@ -19,6 +19,9 @@ from agent_team_backend import resource_monitor as rm
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     rm._reset_for_tests()
+    monkeypatch.setattr(ar.reply_wait, "_WAITING", {})
+    monkeypatch.setattr(ar, "_PARKED", {})
+    monkeypatch.setattr(ar, "_REOPEN_TRIED", {})
 
     async def quiet(event: dict[str, Any]) -> None:
         return None
@@ -134,7 +137,7 @@ def test_pressure_with_no_pane_due_still_asks_a_window_for_idle_web_views() -> N
     rm._level = rm.WARNING
     r.on_level(rm.WARNING, rm.NORMAL, None)
     clock.now += ar.PRESSURE_HOLD_S
-    assert asyncio.run(r.tick()) == {"ok": True, "reclaimed": []}
+    assert asyncio.run(r.tick()) == {"ok": True, "reclaimed": [], "skipped": []}
     assert windows.reclaims == [("w-any", [], ar.REASON_PRESSURE)]
 
 
@@ -168,7 +171,7 @@ def test_a_warning_lasting_two_minutes_reclaims_the_oldest_first() -> None:
     r.on_level(rm.WARNING, rm.NORMAL, None)
     clock.now += ar.PRESSURE_HOLD_S
     out = asyncio.run(r.tick())
-    assert out == {"ok": True, "reclaimed": ["name-old", "name-mid"]}
+    assert out == {"ok": True, "reclaimed": ["name-old", "name-mid"], "skipped": []}
     assert reclaimed_ids(windows) == ["old", "mid"]
     assert windows.reclaims[0][2] == ar.REASON_PRESSURE
     assert windows.asked == [ar.IDLE_MINUTES_DEFAULT]
@@ -274,7 +277,7 @@ def test_the_custom_idle_minutes_go_to_the_windows() -> None:
 
 def test_no_candidate_means_nothing_reclaimed_and_no_error() -> None:
     r, windows, _clock = make([], settings={ar.MAX_LIVE_CLIS_KEY: 1}, live=5)
-    assert asyncio.run(r.tick()) == {"ok": True, "reclaimed": []}
+    assert asyncio.run(r.tick()) == {"ok": True, "reclaimed": [], "skipped": []}
     assert windows.reclaims == []
 
 
@@ -414,8 +417,10 @@ def test_a_chats_reclaim_keeps_the_idle_minutes_rule_and_its_round() -> None:
     count = asyncio.run(rm.reclaim_now_count("chat:telegram"))
     out = asyncio.run(rm.reclaim_idle("chat:telegram"))
     assert windows.asked == [45, 45]  # both asked by the configured idle minutes
-    assert count == {"ok": True, "count": 1, "skipped": []}
-    assert out == {"ok": True, "reclaimed": 1, "names": ["name-b"], "skipped": []}
+    kept = [{"pane_id": "a", "name": "name-a", "reason": "live-children"},
+            {"pane_id": "s", "name": "name-s", "reason": "scheduled"}]
+    assert count == {"ok": True, "count": 1, "skipped": kept}
+    assert out == {"ok": True, "reclaimed": 1, "names": ["name-b"], "skipped": kept}
     # Through the auto-reclaim round, with the chat as its reason, never "now".
     assert windows.reclaims == [("w1", ["b"], "chat:telegram")]
 
@@ -492,3 +497,132 @@ def test_a_pane_the_window_refused_to_reclaim_is_not_remembered(monkeypatch) -> 
     monkeypatch.setattr(windows, "reclaim", only_b)
     asyncio.run(r.tick())
     assert set(ar._AUTO_RECLAIMED) == {"b"}
+
+
+# ── 0.2.59 Q37: a pane waiting on an answer is kept ─────────────────────────────
+
+def test_a_pane_waiting_on_an_answer_is_kept_and_the_next_oldest_goes() -> None:
+    ar.reply_wait.note_sent("a", "commander")
+    r, windows, _clock = make([row("a", 1), row("b", 2), row("c", 3)], settings={ar.MAX_LIVE_CLIS_KEY: 5}, live=6)
+    out = asyncio.run(r.tick())
+    assert reclaimed_ids(windows) == ["b"]
+    assert out["skipped"] == [{"pane_id": "a", "name": "name-a", "reason": "awaiting-reply"}]
+
+
+def test_an_answer_frees_the_pane_for_the_next_round() -> None:
+    ar.reply_wait.note_sent("a", "commander")
+    ar.reply_wait.note_sent("commander", "a")
+    r, windows, _clock = make([row("a", 1), row("b", 2)], settings={ar.MAX_LIVE_CLIS_KEY: 5}, live=6)
+    asyncio.run(r.tick())
+    assert reclaimed_ids(windows) == ["a"]
+
+
+def test_a_wait_runs_out_after_wait_s() -> None:
+    ar.reply_wait.note_sent("a", "commander", now=1000.0)
+    assert ar.reply_wait.waiting_pane_ids(now=1000.0 + ar.reply_wait.WAIT_S - 1) == {"a"}
+    assert ar.reply_wait.waiting_pane_ids(now=1000.0 + ar.reply_wait.WAIT_S) == set()
+    assert ar.reply_wait._WAITING == {}
+
+
+# ── 0.2.59 Q10: what a reclaim kept, and why ────────────────────────────────────
+
+def test_the_reclaim_now_answer_lists_what_the_windows_and_the_backend_kept() -> None:
+    r, windows, _clock = make([row("a", 1), row("s", 2)], scheduled={"s"})
+    kept = [{"pane_id": "f", "name": "name-f", "reason": "focused"},
+            {"pane_id": "s", "name": "name-s", "reason": "too-recent"}]
+    windows.take_skipped = lambda: list(kept)
+    out = asyncio.run(r.reclaim_now("chat:telegram"))
+    assert out["reclaimed"] == 1 and out["names"] == ["name-a"]
+    # One row a pane: the window's word first.
+    assert out["skipped"] == kept
+
+
+# ── 0.2.59 Q36: reopen a reclaimed pane a message waits on ─────────────────────
+
+def _reopen_setup(tmp_path, monkeypatch, *, live=0, limit=5):
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.mcp_server import server as mcp
+
+    agent_messaging._reset_for_test()
+    ws = str(tmp_path)
+    opens: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_open(entry, **kw):
+        opens.append((entry.pane_id, kw))
+        agent_messaging.register(entry.pane_id, entry.name, ws, agent_key="claude")
+        return {"ok": True, "realized": True, "reason": "opened"}
+
+    monkeypatch.setattr(mcp, "_open_placeholder", fake_open)
+    monkeypatch.setattr(ar, "_AUTO_RECLAIMED", {})
+    r, _windows, _clock = make([], settings={ar.MAX_LIVE_CLIS_KEY: limit}, live=live)
+    return agent_messaging, ws, r, opens
+
+
+def test_a_reclaimed_pane_a_message_waits_on_is_opened_onto_its_conversation(tmp_path, monkeypatch) -> None:
+    am, ws, r, opens = _reopen_setup(tmp_path, monkeypatch)
+    try:
+        for p in ("a", "b"):
+            am.register(p, f"name-{p}", ws, agent_key="claude", realized=False)
+            ar._AUTO_RECLAIMED[p] = {"name": f"name-{p}", "reason": ar.REASON_LIMIT, "at": 1.0}
+        ar.note_parked("b", now=5.0)
+        assert asyncio.run(r.reopen_parked(now=10.0)) == ["name-b"]
+        assert opens == [("b", {"require_resume": True, "throttle": True})]
+        assert ar._PARKED == {} and set(ar._AUTO_RECLAIMED) == {"a"}
+    finally:
+        am._reset_for_test()
+
+
+@pytest.mark.parametrize("why", ["restored", "user-reclaimed"])
+def test_a_placeholder_no_round_reclaimed_is_never_opened(tmp_path, monkeypatch, why) -> None:
+    # A restore placeholder and a pane the user reclaimed are not in _AUTO_RECLAIMED.
+    am, ws, r, opens = _reopen_setup(tmp_path, monkeypatch)
+    try:
+        am.register("a", "name-a", ws, agent_key="claude", realized=False)
+        if why == "user-reclaimed":
+            asyncio.run(make([row("a", 1)])[0].reclaim_now("chat:telegram"))
+        ar.note_parked("a")
+        assert asyncio.run(r.reopen_parked()) == []
+        assert opens == [] and ar._PARKED == {}
+    finally:
+        am._reset_for_test()
+
+
+def test_nothing_opens_under_memory_pressure_or_over_the_limit(tmp_path, monkeypatch) -> None:
+    am, ws, r, opens = _reopen_setup(tmp_path, monkeypatch, live=5, limit=5)
+    try:
+        am.register("a", "name-a", ws, agent_key="claude", realized=False)
+        ar._AUTO_RECLAIMED["a"] = {"name": "name-a", "reason": ar.REASON_LIMIT, "at": 1.0}
+        ar.note_parked("a")
+        assert asyncio.run(r.reopen_parked()) == []  # one more would be over the limit
+        r._live_count = lambda: 4
+        rm._level = rm.WARNING
+        assert asyncio.run(r.reopen_parked()) == []  # memory is short
+        rm._level = rm.NORMAL
+        assert asyncio.run(r.reopen_parked()) == ["name-a"]
+        assert [p for p, _kw in opens] == ["a"]
+    finally:
+        am._reset_for_test()
+
+
+def test_an_open_that_did_not_take_is_tried_again_only_after_the_retry_wait(tmp_path, monkeypatch) -> None:
+    from agent_team_backend.mcp_server import server as mcp
+
+    am, ws, r, _opens = _reopen_setup(tmp_path, monkeypatch)
+    tries: list[float] = []
+
+    async def no_resume(entry, **kw):
+        tries.append(1)
+        return {"ok": False, "realized": False, "reason": "resume-unavailable"}
+
+    monkeypatch.setattr(mcp, "_open_placeholder", no_resume)
+    try:
+        am.register("a", "name-a", ws, agent_key="claude", realized=False)
+        ar._AUTO_RECLAIMED["a"] = {"name": "name-a", "reason": ar.REASON_PRESSURE, "at": 1.0}
+        ar.note_parked("a", now=0.0)
+        asyncio.run(r.reopen_parked(now=100.0))
+        asyncio.run(r.reopen_parked(now=100.0 + ar.REOPEN_RETRY_S - 1))
+        assert len(tries) == 1 and "a" in ar._PARKED
+        asyncio.run(r.reopen_parked(now=100.0 + ar.REOPEN_RETRY_S))
+        assert len(tries) == 2
+    finally:
+        am._reset_for_test()

@@ -236,6 +236,31 @@ async def test_reclaim_probe_handler_passes_the_windows_former_ids(monkeypatch) 
     )
     assert seen["args"] == ("pane-new", ["pane-old"])
     assert sent and sent[0]["payload"]["probe_ok"] is True
+    assert sent[0]["payload"]["awaiting_reply"] is False
+
+
+@pytest.mark.asyncio
+async def test_reclaim_probe_says_when_the_pane_waits_on_an_answer_under_either_id(monkeypatch) -> None:
+    # 0.2.59 Q37: the window's timed sweep keeps it (App.vue autoReclaimIdlePane).
+    from agent_team_backend import reply_wait, ws_handlers
+
+    monkeypatch.setattr(rg, "probe_pane", lambda *a, **kw: {"probe_ok": True, "work": [], "alive": [],
+                                                           "work_count": 0, "alive_count": 0})
+    monkeypatch.setattr(reply_wait, "_WAITING", {})
+    reply_wait.note_sent("pane-old", "commander")
+    sent: list[dict[str, Any]] = []
+
+    class FakeWsSession:
+        terminals = object()
+
+        async def send_json(self, payload: dict[str, Any]) -> None:
+            sent.append(payload)
+
+    await ws_handlers.pane_reclaim_probe(
+        FakeWsSession(), "m1", "pane.reclaim_probe",  # type: ignore[arg-type]
+        {"pane_id": "pane-new", "former_pane_ids": ["pane-old"]},
+    )
+    assert sent[0]["payload"]["awaiting_reply"] is True
 
 
 def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypatch) -> None:

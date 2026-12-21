@@ -15432,10 +15432,16 @@ registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
   const idleMinutes = Number((args as { idleMinutes?: unknown } | undefined)?.idleMinutes)
   const now = Date.now()
   // One candidate per pane: building it reads the pane's screen.
+  // The ones kept, with why, for the chat's reclaim answer; placeholders are
+  // not kept, there is nothing in them to reclaim.
+  const skipped: { paneId: string; name: string; reason: string }[] = []
   const due = panes.value.map((p) => ({ p, candidate: reclaimCandidate(p) })).filter(({ p, candidate }) => {
     const blocked = autoReclaimBlockedBy(candidate, idleMinutes, now)
     if (blocked === null) autoReclaimSkips.forget(p.id)
     else noteAutoReclaimSkip(p, blocked, idleMinutes, now)
+    if (blocked !== null && blocked !== 'not-realized') {
+      skipped.push({ paneId: p.id, name: paneNotifyLabel(p) || p.id.slice(0, 8), reason: blocked })
+    }
     return blocked === null
   })
   autoReclaimSkips.prune(new Set(panes.value.map((p) => p.id)))
@@ -15447,6 +15453,7 @@ registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
         workspacePath: p.workspacePath,
         lastTouchedAt: candidate.lastTouchedAt,
       })),
+    skipped,
   }
 })
 registerCommand('ui.pane.autoReclaim', async (args) => {
@@ -15455,7 +15462,8 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
   if (a.reason === 'pressure') {
     void window.agentTeam?.reclaimIdlePluginWebViews?.(Number(a.idleMinutes))?.catch(() => 0)
   }
-  return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
+  const { names, skipped } = await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes))
+  return { reclaimed: names, skipped }
 })
 // "Reclaim now" asked by the backend (auto_reclaim.py now_candidates /
 // reclaim_now, for the phone and the window's resource.reclaim_now): the rule
@@ -26389,7 +26397,9 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
  *  auto-reclaim, a finished pipeline stage): a pane whose CLI still has work
  *  running below it — a background shell, a test queue, a recording — is kept
  *  for the next round instead. Both outcomes go to ui_diagnostics. */
-async function autoReclaimIdlePane(paneId: string, source: string): Promise<boolean> {
+async function autoReclaimIdlePane(
+  paneId: string, source: string, held?: (reason: string) => void,
+): Promise<boolean> {
   let probe: ReclaimProbe | null = null
   try {
     // The PTY of a pane restored after a reload runs under the id it had before.
@@ -26400,9 +26410,20 @@ async function autoReclaimIdlePane(paneId: string, source: string): Promise<bool
   } catch {
     probe = null
   }
+  // A pane waiting on an answer to a message it sent goes on (reply_wait.py);
+  // a finished pipeline stage has nothing more to wait for.
+  if (probe?.awaiting_reply && source !== 'pipeline-stage') {
+    recordDiagnostic({
+      level: 'info', code: 'reclaim.deferred', paneId,
+      message: `${source}: kept for the next round — waiting on an answer to a message it sent`,
+    })
+    held?.('awaiting-reply')
+    return false
+  }
   const tail = (paneRefs[paneId]?.readScreenTail?.(RECLAIM_SCREEN_LINES) as unknown as string | undefined) ?? ''
   const hold = liveWorkHold(probe, tail)
   if (hold) {
+    held?.(hold)
     recordDiagnostic({
       level: 'warn', code: 'reclaim.deferred', paneId,
       message: `${source}: kept for the next round — ${hold === 'live-children'
@@ -26753,19 +26774,24 @@ const AUTO_RECLAIM_TOAST_MS = 10_000
  *  in a notice that names them and dismisses itself; each stays a card the user
  *  can click to resume. No retrospective turn first — that would make the pane
  *  busy and hold its memory longer, which is the opposite of the point. */
-async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise<string[]> {
+async function autoReclaimPanes(
+  paneIds: string[], idleMinutes: number,
+): Promise<{ names: string[]; skipped: { paneId: string; name: string; reason: string }[] }> {
   const names: string[] = []
+  const skipped: { paneId: string; name: string; reason: string }[] = []
   for (const paneId of paneIds) {
     const pane = panes.value.find((p) => p.id === paneId)
     if (!pane) continue
+    const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
     const blocked = autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now())
     if (blocked !== null) {
       noteAutoReclaimSkip(pane, blocked, idleMinutes, Date.now())
+      if (blocked !== 'not-realized') skipped.push({ paneId, name, reason: blocked })
       continue
     }
-    const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
     try {
-      if (await autoReclaimIdlePane(paneId, 'memory-auto-reclaim')) names.push(name)
+      const held = (reason: string) => skipped.push({ paneId, name, reason })
+      if (await autoReclaimIdlePane(paneId, 'memory-auto-reclaim', held)) names.push(name)
     } catch (err) {
       console.warn('[auto-reclaim] reclaim failed', paneId, err)
     }
@@ -26777,7 +26803,7 @@ async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise
       { type: 'info', duration: AUTO_RECLAIM_TOAST_MS }
     )
   }
-  return names
+  return { names, skipped }
 }
 
 /** The reclaimable count per workspace, for the sidebar's project menus.

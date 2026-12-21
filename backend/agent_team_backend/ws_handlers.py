@@ -12329,14 +12329,19 @@ async def terminal_interrupt(session: "Session", msg_id: str, msg_type: str, pay
 @handler("pane.reclaim_probe")
 async def pane_reclaim_probe(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """What a pane's CLI is still running below it, asked by the window before
-    an automatic reclaim (reclaim_guard)."""
-    from . import reclaim_guard
+    an automatic reclaim (reclaim_guard), and whether it is waiting on an
+    answer to a message it sent (reply_wait: ``awaiting_reply``)."""
+    from . import agent_messaging, reclaim_guard, reply_wait
 
+    pane_id = str(payload.get("pane_id") or "")
     former = payload.get("former_pane_ids")
+    former_ids = [x for x in former if isinstance(x, str)] if isinstance(former, list) else []
     result = await asyncio.to_thread(
-        reclaim_guard.probe_pane, str(payload.get("pane_id") or ""), session.terminals,
-        former_pane_ids=[x for x in former if isinstance(x, str)] if isinstance(former, list) else [],
+        reclaim_guard.probe_pane, pane_id, session.terminals, former_pane_ids=former_ids,
     )
+    waiting = reply_wait.waiting_pane_ids()
+    ids = {pane_id, *former_ids}
+    result = {**result, "awaiting_reply": bool(ids & waiting or {agent_messaging.resolve_alias(i) for i in ids} & waiting)}
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
@@ -15704,9 +15709,15 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         msg_key,
     )
     # Another pane's words are going in: "local" no longer vouches (user_commands).
-    from . import user_commands
+    from . import reply_wait, user_commands
 
     user_commands.forget_local(result.pane.pane_id)
+    reply_wait.note_sent(from_pane_id, result.pane.pane_id)
+    if payload.get("open_target") is not True and not result.pane.realized:
+        # Left on a placeholder: auto_reclaim opens it if a round reclaimed it.
+        from . import auto_reclaim
+
+        auto_reclaim.note_parked(result.pane.pane_id)
     if payload.get("open_target") is True and not result.pane.realized:
         # An MSG block naming one reclaimed pane: open it the way cli_send does,
         # once the window holds the message (it moves to the opened pane).
@@ -15743,6 +15754,9 @@ async def _deliver_then_open(deliver_payload: dict[str, Any], pane: Any) -> None
             "agent_msg.route: open of %s did not take (%s); message parked",
             pane.qualified_name, opened["reason"],
         )
+        from . import auto_reclaim
+
+        auto_reclaim.note_parked(pane.pane_id)
 
 
 @handler("agent_msg.hook_drain_result")
