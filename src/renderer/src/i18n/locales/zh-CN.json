@@ -9333,6 +9333,9 @@
     "scheduler-not-sent": "调度“{name}”这次没有发出：找不到目标分格",
     "scheduler-not-sent-note": "目标分格已不存在，这次的内容没有发出。按“重新指定目标”选择一个分格。",
     "scheduler-not-sent-wake-note": "目标分格没有打开，唤醒失败（{code}），这次的内容没有发出。按“重新指定目标”选择一个分格，或先打开该分格。",
+    "scheduler-model-quota": "排程「{name}」这次没有完成",
+    "scheduler-model-quota-note": "{model} 的额度已用完，{time} 重置。",
+    "scheduler-model-quota-note-no-reset": "{model} 的额度已用完。",
     "scheduler-retarget": "重新指定目标",
     "quota": {
       "status": {

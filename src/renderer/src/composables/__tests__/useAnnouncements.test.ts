@@ -257,6 +257,26 @@ describe('useAnnouncements', () => {
     expect(rows[0].actions).toEqual([{ kind: 'scheduler-retarget', jobId: 'j-ns' }])
   })
 
+  it('a scheduled run that stopped at a spent model quota names the model and its reset', async () => {
+    store.set(READ_IDS_KEY, [])
+    const { useAnnouncements, i18n } = await load()
+    const { formatResetAbsolute } = await import('../useUsage')
+    const a = useAnnouncements()
+    const resets = '2027-01-22T08:00:00Z'
+    a.noteSchedulerNotSent({ id: 'j-mq', name: 'nightly', reason: 'model_quota', model: 'Fable', resets_at: resets },
+      1_800_000_000_000)
+    a.noteSchedulerNotSent({ id: 'j-mq2', name: 'daily', reason: 'model_quota', model: 'Opus', resets_at: '' },
+      1_800_000_000_001)
+    const row = a.items.value.find((i) => i.id.startsWith('scheduler-not-sent:j-mq:'))!
+    expect(row.title).toBe(i18n.global.t('announce.scheduler-model-quota', { name: 'nightly' }))
+    expect(row.note).toBe(i18n.global.t('announce.scheduler-model-quota-note',
+      { model: 'Fable', time: formatResetAbsolute(resets) }))
+    expect(row.note).toContain('Fable')
+    expect(row.actions).toEqual([])
+    const bare = a.items.value.find((i) => i.id.startsWith('scheduler-not-sent:j-mq2:'))!
+    expect(bare.note).toBe(i18n.global.t('announce.scheduler-model-quota-note-no-reset', { model: 'Opus' }))
+  })
+
   describe('quota incidents', () => {
     const T0 = Date.parse('2026-09-21T10:00:00.000Z')
 

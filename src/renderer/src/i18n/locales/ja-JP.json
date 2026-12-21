@@ -9333,6 +9333,9 @@
     "scheduler-not-sent": "スケジュール「{name}」は今回送信されませんでした：対象ペインが見つかりません",
     "scheduler-not-sent-note": "対象ペインが存在しないため、今回の内容は送信されませんでした。「対象を再指定」でペインを選んでください。",
     "scheduler-not-sent-wake-note": "対象ペインが開いておらず、起動できませんでした（{code}）。今回の内容は送信されていません。「対象を再指定」でペインを選ぶか、先にそのペインを開いてください。",
+    "scheduler-model-quota": "スケジュール「{name}」は今回完了しませんでした",
+    "scheduler-model-quota-note": "{model} の利用枠を使い切りました。{time} にリセットされます。",
+    "scheduler-model-quota-note-no-reset": "{model} の利用枠を使い切りました。",
     "scheduler-retarget": "対象を再指定",
     "quota": {
       "status": {

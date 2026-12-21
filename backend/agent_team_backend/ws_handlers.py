@@ -9293,21 +9293,37 @@ async def tokens_quota_exhausted(session: "Session", msg_id: str, msg_type: str,
         return
     profile_id = app.pane_account_history.profile_at(pane_id, at)
     updated: list[str] = []
+    window_kind = str(payload.get("window_kind") or "")
+    model_scope = str(payload.get("model_scope") or "")
     # A pane resumed onto a new account repaints the previous account's limit
     # message; the failover already declines to believe it, and the stamp must
     # not land on the new account either (12-14: two accounts sharing a reset).
     # Nor on an account the pane's running process is not on, nor right after
     # a switch or the pane's own restart, when a resume repaints old text
     # (12-14 11:29:50 / 18:25:50).
-    if (at is not None and profile_id != UNKNOWN_PROFILE_ID
-            and not app.quota_failover.cli_text_repaint(agent_key, profile_id, pane_id=pane_id, at=at)):
+    fresh = (at is not None and profile_id != UNKNOWN_PROFILE_ID
+             and not app.quota_failover.cli_text_repaint(agent_key, profile_id, pane_id=pane_id, at=at))
+    if fresh:
         updated = await asyncio.to_thread(
             app.quota_ledger.mark_exhausted, agent_key, profile_id, at, resets_at,
-            window_kind=str(payload.get("window_kind") or "") or None,
-            model_scope=str(payload.get("model_scope") or "") or None,
+            window_kind=window_kind or None,
+            model_scope=model_scope or None,
             reset_precision=str(payload.get("reset_precision") or "unknown"),
         )
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "updated": updated}))
+    # One model's quota ran out (a "-model" window naming that model): a scheduled
+    # run that went to this pane just before is told as failed, naming the model.
+    model = re.sub(r"\s+only$", "", model_scope.strip(), flags=re.IGNORECASE)
+    if fresh and at is not None and window_kind.split(":", 1)[0].endswith("-model") and model \
+            and model.casefold() != "all":
+        from .scheduler import get_service as scheduler_service
+
+        reset_iso = (datetime.fromtimestamp(resets_at, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+                     if resets_at is not None else "")
+        try:
+            await scheduler_service().note_model_quota(pane_id, model, reset_iso, int(at * 1000))
+        except Exception as err:  # noqa: BLE001 — the stamp above stands either way
+            log.warning("scheduler: model quota note for %s failed: %s", pane_id, err)
     for window_kind in updated:
         await app.broadcast(make_event("tokens.quota_cycles_changed", {
             "agent_key": agent_key, "profile_id": profile_id, "window_kind": window_kind,

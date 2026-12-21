@@ -9333,6 +9333,9 @@
     "scheduler-not-sent": "Scheduled job \"{name}\" was not sent this time: its target pane was not found",
     "scheduler-not-sent-note": "Its target pane no longer exists, so this run was not sent. Press \"Retarget\" to pick a pane.",
     "scheduler-not-sent-wake-note": "Its target pane is not open and could not be woken ({code}), so this run was not sent. Press \"Retarget\" to pick a pane, or open that pane first.",
+    "scheduler-model-quota": "Scheduled job \"{name}\" did not finish this time",
+    "scheduler-model-quota-note": "The {model} quota is used up; it resets at {time}.",
+    "scheduler-model-quota-note-no-reset": "The {model} quota is used up.",
     "scheduler-retarget": "Retarget",
     "quota": {
       "status": {

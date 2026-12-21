@@ -9333,6 +9333,9 @@
     "scheduler-not-sent": "La tâche planifiée « {name} » n’a pas été envoyée cette fois : son pane cible est introuvable",
     "scheduler-not-sent-note": "Son pane cible n’existe plus, cette exécution n’a donc pas été envoyée. Appuyez sur « Changer de cible » pour choisir un pane.",
     "scheduler-not-sent-wake-note": "Son pane cible n’est pas ouvert et n’a pas pu être réveillé ({code}), cette exécution n’a donc pas été envoyée. Appuyez sur « Changer de cible » pour choisir un pane, ou ouvrez d’abord ce pane.",
+    "scheduler-model-quota": "La tâche planifiée « {name} » ne s’est pas terminée cette fois",
+    "scheduler-model-quota-note": "Le quota de {model} est épuisé ; réinitialisation le {time}.",
+    "scheduler-model-quota-note-no-reset": "Le quota de {model} est épuisé.",
     "scheduler-retarget": "Changer de cible",
     "quota": {
       "status": {

@@ -74,3 +74,36 @@ def test_every_language_has_the_notice() -> None:
         for key in ("schedule_not_sent", "schedule_reason_gone", "schedule_reason_wake"):
             assert notices.STRINGS[lang][key], (lang, key)
         notices.text(lang, "schedule_not_sent", name="n", reason=notices.text(lang, "schedule_reason_wake", code="c"))
+
+
+async def test_a_spent_model_quota_names_the_model_and_its_reset(monkeypatch) -> None:
+    import time as time_mod
+
+    monkeypatch.setattr(time_mod, "localtime", time_mod.gmtime)
+    sent: list[tuple[str, str]] = []
+    m = _manager(BINDINGS, [], sent)
+    n = await m.notify_schedule_not_sent(name="每週 AI 快報", target_pane_id="owner-1", workspace="/ws",
+                                         owner_pane_id="owner-1", job_id="j1",
+                                         model="Fable", resets_at="2026-12-24T08:00:00Z")
+    assert n == 1
+    zh = notices.STRINGS[notices.DEFAULT_LANGUAGE]
+    assert sent == [("owner-chat", zh["schedule_model_quota"].format(
+        name="每週 AI 快報", model="Fable", reset="12/24 08:00"))]
+
+
+async def test_a_spent_model_quota_without_a_reset_says_only_the_model() -> None:
+    sent: list[tuple[str, str]] = []
+    m = _manager(BINDINGS, [], sent)
+    await m.notify_schedule_not_sent(name="watch", target_pane_id="owner-1", workspace="/ws",
+                                     owner_pane_id="owner-1", model="Opus")
+    zh = notices.STRINGS[notices.DEFAULT_LANGUAGE]
+    assert sent == [("owner-chat", zh["schedule_model_quota_no_reset"].format(name="watch", model="Opus"))]
+
+
+def test_every_language_has_the_model_quota_notice() -> None:
+    assert len(notices.STRINGS) == 11
+    for lang in notices.STRINGS:
+        text = notices.text(lang, "schedule_model_quota", name="N", model="M", reset="R")
+        bare = notices.text(lang, "schedule_model_quota_no_reset", name="N", model="M")
+        assert all(part in text for part in ("N", "M", "R")), lang
+        assert "N" in bare and "M" in bare, lang
