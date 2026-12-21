@@ -232,6 +232,10 @@ final class AppModel {
             }
         case .dispatch(let msgKey, let state, let reason):
             if state == .rejected, reason == e2eStaleKeyReason, resendAfterStaleKey(msgKey: msgKey) { return }
+            if state != .pending, state != .queued, staleWaiting["m:" + msgKey] == nil {
+                dispatchEncKeys[msgKey] = nil
+                staleResent.remove("m:" + msgKey)
+            }
             sent = sent.map { m in
                 guard m.msgKey == msgKey else { return m }
                 var m = m
@@ -249,6 +253,11 @@ final class AppModel {
         case .answer(let promptId, let state, let reason):
             if state == .rejected, reason == e2eStaleKeyReason, resendAfterStaleKey(promptId: promptId) { return }
             answers[promptId] = AnswerStatus(state: state, reason: reason)
+            // A final result, not waiting for a new key: the answer's content is not kept.
+            if state != .pending, staleWaiting["a:" + promptId] == nil {
+                answerRequests[promptId] = nil
+                staleResent.remove("a:" + promptId)
+            }
         case .reply(let reply):
             if reply.plain == true, !plainFrameAllowed(from: pairedDesktop(reply.deviceId)) { return }
             // The reply itself takes the place of a notice that it could not be opened.

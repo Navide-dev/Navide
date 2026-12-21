@@ -258,6 +258,18 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertEqual(model.answers["p1"]?.state, .rejected)
     }
 
+    func testAnAnswerIsForgottenOnceItsResultIsFinal() throws {
+        model.handle(roster(e2e: published()))
+        model.handle(.sealed(.prompt, try sealedPrompt(to: try store.loadOrCreateE2EKey())))
+        model.answer(try XCTUnwrap(model.prompts.first), .option("1"))
+        model.handle(.answer(promptId: "p1", state: .pending, reason: nil))
+        model.handle(.answer(promptId: "p1", state: .delivered, reason: nil))
+        // Nothing of it is left to send again, even on a stale_key and a new key.
+        model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
+        model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
+        XCTAssertEqual(transport.answers.count, 1)
+    }
+
     func testAnOlderComputerIsReachedInTheClearAndSaysSo() throws {
         model.handle(roster(e2e: nil))
         XCTAssertEqual(model.e2eOld, ["desk-1"])
