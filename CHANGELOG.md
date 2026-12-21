@@ -13,7 +13,7 @@ All notable released changes to Navide will be documented in this file. The form
 - A Navide plugin can ask you to confirm what an agent wants it to do on this computer before it does it. The card appears in Navide's window only, never in a chat, and if you don't answer within a minute nothing runs.
 - A Navide plugin with the new **Group chats** permission can create its own group chats and moderate them, and asks you before it adds panes to one.
 - Navide plugin developers: an agent tool call now tells the plugin where the agent's instruction came from (typed on this computer, a chat app, or unknown), so a plugin can treat a request from a chat with more care. The new `agentConfirm` permission lets a plugin's agent tool ask the user to confirm a batch of actions on that card, optionally with the batch's risk and where it acts, and read the answer. The plugin API is now 1.6.0.
-<!-- release-0259: desktop side of the phone end-to-end encryption, add a user-facing line once it merges (or none if nothing shows) -->
+- Prompts sent to a paired phone that supports it are end-to-end encrypted, and the Phones section says when a phone needs to be paired again.
 
 ### Fixed
 
@@ -24,10 +24,11 @@ All notable released changes to Navide will be documented in this file. The form
 - Signing in on the built-in Default account of a CLI no longer changes another account's sign-in, and Claude Code with one sign-in per account no longer follows `~/.claude`.
 - Telegram messages handled before a restart are not handled a second time.
 - Navide tells you when an old Navide Cloud link token stops working, and replaces a pasted token with a new one.
-<!-- release-0259: Telegram messages not reaching panes, add the line once the fix merges -->
-<!-- release-0259: automatic account switching required fixes, add the line once the fix merges -->
-<!-- release-0259: plugin group chat security fixes, add the line once the fix merges -->
-<!-- release-0259: installing an older version (0.2.57 / 0.2.58), add the line once the fix merges -->
+- Messages between chats and panes no longer wait in the queue until a window reload after one message held a broken character.
+- After a restart, panes fixed to spent accounts no longer make automatic account switching move every pane off an account that still has quota.
+- A chat is told a pane is out of quota only while the pane is stopped at the limit, and once per limit.
+- Installing another version skips a project that exists only in the cloud (such as a Google Drive placeholder) and names it in Settings, and offers to go on without a project whose backup fails.
+- Lines a Navide plugin writes in a group chat are labeled with the plugin's name.
 
 ## [0.2.58] — 2026-12-20
 
