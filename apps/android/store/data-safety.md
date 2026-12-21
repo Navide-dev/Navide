@@ -167,11 +167,16 @@ Source: Navide-Server (private), per Server pane 2026-12-21 (Navide-Server main 
   database snapshots taken before each deploy, kept 30 days (OPEN 9).
   Unknown, to ask AWS: database automated-backup retention, S3 versioning,
   container log retention (OPEN 10).
-- What the server keeps while the account exists: relayed commands,
-  confirmation cards and answers mostly only in memory (plaintext to the
-  server, TLS on the wire); pane replies up to 24 h in memory while the
-  phone is offline; event titles in the database in plaintext; widget and
-  sync data end-to-end encrypted. Share links are turned off in production.
+- What the server keeps while the account exists: relayed commands and
+  answers only in memory (plaintext to the server, TLS on the wire);
+  confirmation cards up to 1 day; pane replies up to 24 h in memory while
+  the phone is offline (lost on a server restart); completion-notification
+  titles (pane name and fixed status words, the last 50) and the pane list
+  in the database, deleted with the account; widget and sync data
+  end-to-end encrypted. Share links are turned off in production.
+- Backups (as stated on the website privacy page, navide-web PR #63):
+  automated backups kept up to 7 days; the expiry of pre-deploy snapshots
+  is still to be decided by the user (the Server pane saw 30 days today).
 
 ## Data on the phone (for the privacy policy, not a form item)
 
@@ -236,7 +241,7 @@ policy could say "all encrypted" again.
 ## Push notifications through Google
 
 Push goes through Firebase Cloud Messaging (Google as service provider; not
-"sharing"). The push data is **not end-to-end encrypted**: it carries the
+"sharing"). The Android app has no Expo code; see open question 11. The push data is **not end-to-end encrypted**: it carries the
 computer id, workspace name, pane name and the kind of event in the clear
 (`protocol.md:353-360`), and the notification shows the workspace name as
 its second line (`M/push/FcmPush.kt:118-120`). The pane name and workspace
@@ -294,8 +299,18 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
    are encrypted in transit (TLS) and signed, and the relay can read them.
 8. **Org grant rows survive account deletion** (Server bug, per Server pane
    2026-12-21): fix on Navide-Server before claiming "all data deleted".
-9. **Pre-deploy database snapshots (30 days)** still hold deleted accounts:
-   say so in the privacy policy ("backups are removed within 30 days"), or
-   shorten / scrub them.
-10. **Unknown retention** — database automated backups, S3 versioning,
-   container logs: ask AWS, then state the longest in the policy.
+9. **Pre-deploy database snapshots** still hold deleted accounts (30 days
+   today, per the Server pane); the expiry is the user's decision tonight.
+   The policy and this form must state the same number.
+10. **Retention still unknown** — S3 versioning and container logs: ask
+   AWS. Automated backups: up to 7 days (navide-web PR #63).
+11. **Expo is not involved on Android.** The website page (PR #63) says
+   Android push goes through Expo's push service and Google FCM. The
+   Android app has no Expo code at all: no `expo-notifications`, no
+   `exp.host`, no `ExponentPushToken` (searched `apps/android`; the only
+   hits are comments naming "the removed Expo app"). It registers a raw FCM
+   token from `FirebaseMessaging.getToken()` (`M/push/FcmPush.kt:41-52`) as
+   `pushToken`, `platform:"android"` (`M/widgets/WidgetPush.kt:56-63`). Whether
+   Navide-Server still sends Android pushes through Expo is a Server
+   question; if it does not, the website sentence should name only Google
+   FCM for Android.
