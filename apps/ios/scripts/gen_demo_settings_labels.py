@@ -16,7 +16,10 @@ written. Sources, in order:
   c. zh-TW only: Android's demo-settings-zh-TW.json (written for these strings);
   d. the same English text anywhere in the window's locale files (then
      ignoring case: "Navide Plugins"), then an en-US template there with
-     numeric placeholders ("{count} rules").
+     numeric placeholders ("{count} rules");
+  e. demo_settings_manual.json ({"<lang>": {"<English>": "<label>"}}),
+     hand-written for strings no source above has; --report marks them
+     "manual".
 
 Rows' own labels and values and share choices are the demo's data and stay as
 they are, like on a real computer.
@@ -44,6 +47,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DEMO = ROOT / "apps/ios/Navide/Resources/demoSettings.json"
 OUT = ROOT / "apps/ios/Navide/Resources/demoSettingsLabels.json"
 ANDROID_ZH = ROOT / "apps/android/app/src/main/assets/demo-settings-zh-TW.json"
+MANUAL = Path(__file__).resolve().with_name("demo_settings_manual.json")
 EN = ms.FALLBACK_LANGUAGE
 #: Names and demo data no computer translates.
 KEEP = {"Navide Cloud", "Telegram", "Claude", "Codex", "Claude Code", "Gemini CLI"}
@@ -209,7 +213,7 @@ def by_desktop_text(en: str, lang: str) -> tuple[str, str]:
     return "", ""
 
 
-def translate(key: str, en: str, lang: str, backend: dict, android_zh: dict) -> tuple[str, str]:
+def translate(key: str, en: str, lang: str, backend: dict, android_zh: dict, manual: dict) -> tuple[str, str]:
     if en in KEEP or VERSION.match(en):
         return en, "keep"
     if key in backend:
@@ -218,7 +222,7 @@ def translate(key: str, en: str, lang: str, backend: dict, android_zh: dict) -> 
         if w:
             return w, "id"
     if key.startswith("d:") and " · " in en:
-        parts = [translate("", p, lang, backend, android_zh) for p in en.split(" · ")]
+        parts = [translate("", p, lang, backend, android_zh, manual) for p in en.split(" · ")]
         if all(w for w, _ in parts):
             return " · ".join(w for w, _ in parts), "parts"
     w = by_label_text(en, lang)
@@ -226,13 +230,18 @@ def translate(key: str, en: str, lang: str, backend: dict, android_zh: dict) -> 
         return w, "text"
     if lang == "zh-TW" and en in android_zh:
         return android_zh[en], "android"
-    return by_desktop_text(en, lang)
+    w, how = by_desktop_text(en, lang)
+    if w:
+        return w, how
+    w = manual.get(lang, {}).get(en, "")
+    return (w, "manual") if w else ("", "")
 
 
 def build() -> tuple[dict, dict]:
     catalog = json.loads(DEMO.read_text("utf-8"))
     backend = backend_keys()
     android_zh = json.loads(ANDROID_ZH.read_text("utf-8"))
+    manual = json.loads(MANUAL.read_text("utf-8"))
     strings = demo_strings(catalog)
     overlay: dict[str, dict[str, str]] = {}
     report: dict[str, dict] = {}
@@ -241,18 +250,21 @@ def build() -> tuple[dict, dict]:
         hows: Counter = Counter()
         missing: list[str] = []
         loose: list[str] = []
+        hand: list[str] = []
         for key, en in strings:
-            w, how = translate(key, en, lang, backend, android_zh)
+            w, how = translate(key, en, lang, backend, android_zh, manual)
             if not w:
                 missing.append(f"{key} = {en}")
                 continue
             hows[how.split(":")[0]] += 1
             if how.startswith(("desktop", "template")):
                 loose.append(f"{key} = {en} -> {w} ({how})")
+            if how == "manual":
+                hand.append(f"{key} = {en} -> {w}" + (" (same as English)" if w == en else ""))
             if w != en:
                 table[key] = w
         overlay[lang] = table
-        report[lang] = {"strings": len(strings), "sources": dict(hows), "english": missing, "loose": loose}
+        report[lang] = {"strings": len(strings), "sources": dict(hows), "english": missing, "loose": loose, "manual": hand}
     return overlay, report
 
 
