@@ -110,6 +110,10 @@ final class AppModel {
     @ObservationIgnored private var statusQueries: [String: [String]] = [:]
     /// Messages and answers already sent again after an e2e_stale_key (at most once each: the relay can forge it).
     @ObservationIgnored private var staleResent = Set<String>()
+    /// Messages and answers refused with e2e_stale_key, waiting for a new key from their computer ("m:"/"a:" + id → deviceId).
+    @ObservationIgnored private var staleWaiting: [String: String] = [:]
+    /// The encKey each message this session was sealed to, by msgKey.
+    @ObservationIgnored private var dispatchEncKeys: [String: String] = [:]
     /// The answers sent this session, by promptId, to send one again after an e2e_stale_key.
     @ObservationIgnored private var answerRequests: [String: AnswerRequest] = [:]
     /// Whether each computer's latest roster carried its E2E key, by deviceId (absent: no roster yet).
@@ -215,6 +219,7 @@ final class AppModel {
             previous[from] = desktops
             rosters[from] = desktops
             takeEncKeys(desktops, from: from)
+            resendStaleWaiting()
             roster = mergedRoster()
             widgets.update(widgetSnapshot(roster: roster, paired: !pairings.isEmpty))
             if !fresh.isEmpty {
@@ -900,25 +905,58 @@ final class AppModel {
         }
     }
 
-    /// After e2e_stale_key the message goes once more under the same msgKey, sealed to the key now
-    /// pinned, with a new sentAt (spec 2.6). False when it was sent again already or cannot be.
+    /// After e2e_stale_key the message goes once more under the same msgKey, but only sealed to a new
+    /// key from its computer (spec 2.6): at once when one is pinned already, otherwise when a roster
+    /// brings one. Until then the rejection shows. False when it was not sent again now.
     private func resendAfterStaleKey(msgKey: String) -> Bool {
-        guard !staleResent.contains("m:" + msgKey), let m = sent.first(where: { $0.msgKey == msgKey }) else { return false }
-        let parts = m.paneKey.split(separator: "\u{0}", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3, !e2eBlocked(parts[0]), let encKey = pinnedEncKey(parts[0]), let keys = try? phoneKeys() else { return false }
-        staleResent.insert("m:" + msgKey)
-        link(for: parts[0]).dispatch(DispatchRequest(msgKey: msgKey, deviceId: parts[0], workspace: parts[1], paneName: parts[2],
-                                                     text: m.text, mode: m.mode, encKey: encKey), keys: keys)
-        return true
+        guard !staleResent.contains("m:" + msgKey), let m = sent.first(where: { $0.msgKey == msgKey }), dispatchEncKeys[msgKey] != nil else { return false }
+        staleWaiting["m:" + msgKey] = paneDevice(m.paneKey)
+        return resendStale("m:" + msgKey)
     }
 
     /// The same for an answer: once more under the same promptId.
     private func resendAfterStaleKey(promptId: String) -> Bool {
-        guard !staleResent.contains("a:" + promptId), var r = answerRequests[promptId], !e2eBlocked(r.deviceId), let encKey = pinnedEncKey(r.deviceId),
-              let keys = try? phoneKeys() else { return false }
-        staleResent.insert("a:" + promptId)
-        r.encKey = encKey
-        link(for: r.deviceId).answer(r, keys: keys)
+        guard !staleResent.contains("a:" + promptId), let r = answerRequests[promptId], r.encKey != nil else { return false }
+        staleWaiting["a:" + promptId] = r.deviceId
+        return resendStale("a:" + promptId)
+    }
+
+    /// Sends the waiting ones whose computer now has a new key pinned.
+    private func resendStaleWaiting() {
+        for id in staleWaiting.keys.sorted() { _ = resendStale(id) }
+    }
+
+    /// Sends one waiting message or answer again when its computer's pinned key differs from the one
+    /// it was sealed to. True when sent.
+    private func resendStale(_ id: String) -> Bool {
+        guard let deviceId = staleWaiting[id], !e2eBlocked(deviceId), let encKey = pinnedEncKey(deviceId) else { return false }
+        let key = String(id.dropFirst(2))
+        if id.hasPrefix("m:") {
+            guard let m = sent.first(where: { $0.msgKey == key }) else { staleWaiting[id] = nil; return false }
+            let parts = m.paneKey.split(separator: "\u{0}", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3, encKey != dispatchEncKeys[key], let keys = try? phoneKeys() else { return false }
+            staleWaiting[id] = nil
+            staleResent.insert(id)
+            dispatchEncKeys[key] = encKey
+            sent = sent.map { s in
+                guard s.msgKey == key else { return s }
+                var s = s
+                s.state = .pending
+                s.reason = nil
+                return s
+            }
+            link(for: deviceId).dispatch(DispatchRequest(msgKey: key, deviceId: deviceId, workspace: parts[1], paneName: parts[2],
+                                                         text: m.text, mode: m.mode, encKey: encKey), keys: keys)
+        } else {
+            guard var r = answerRequests[key] else { staleWaiting[id] = nil; return false }
+            guard encKey != r.encKey, let keys = try? phoneKeys() else { return false }
+            staleWaiting[id] = nil
+            staleResent.insert(id)
+            r.encKey = encKey
+            answerRequests[key] = r
+            answers[key] = AnswerStatus(state: .pending, reason: nil)
+            link(for: deviceId).answer(r, keys: keys)
+        }
         return true
     }
 
@@ -938,9 +976,11 @@ final class AppModel {
             handle(.dispatch(msgKey: msgKey, state: .failed, reason: keyUnavailableReason))
             return
         }
+        let encKey = pinnedEncKey(deviceId)
+        dispatchEncKeys[msgKey] = encKey
         link(for: deviceId).dispatch(
             DispatchRequest(msgKey: msgKey, deviceId: deviceId, workspace: pane.workspace, paneName: pane.name, text: text, mode: mode,
-                            encKey: pinnedEncKey(deviceId)),
+                            encKey: encKey),
             keys: keys
         )
     }
