@@ -2,7 +2,13 @@ package dev.navide.mobile.push
 
 import dev.navide.mobile.R
 import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.crypto.hmacSha256
+import dev.navide.mobile.crypto.sha256
+import dev.navide.mobile.crypto.toBase64Url
+import dev.navide.mobile.crypto.utf8
+import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.local.LocalPrefs
+import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.notifications.PaneEventKind
 import dev.navide.mobile.widgets.NoWidgetPush
 import dev.navide.mobile.widgets.WidgetPushTransport
@@ -71,6 +77,79 @@ fun pushRoute(data: Map<String, String>): String {
 
 private val PANE_KINDS = setOf("awaiting", "completed", "dispatch", "reply")
 
+/**
+ * protocol.md "Android (FCM): an opaque ref, no names": the pane a push is about, or
+ * for `confirm` the computer ([workspace] and [paneName] null), named without saying it.
+ * [token] is the `nvm_` pairing token of that computer's pairing; strings are used as they are.
+ */
+fun pushRef(token: String, deviceId: String, workspace: String? = null, paneName: String? = null): String =
+    pushRefWithKey(sha256(utf8(token)), deviceId, workspace, paneName)
+
+private fun pushRefWithKey(key: ByteArray, deviceId: String, workspace: String?, paneName: String?): String {
+    val msg = if (workspace == null || paneName == null) "navide/push-ref/v1\n$deviceId" else "navide/push-ref/v1\n$deviceId\n$workspace\n$paneName"
+    return toBase64Url(hmacSha256(key, utf8(msg)).copyOf(16))
+}
+
+/** A pane a push `ref` names. */
+data class PushTarget(val deviceId: String, val workspace: String, val paneName: String)
+
+/** The refs this phone can look a push up by: panes, and computers (for `confirm`, to their deviceId). */
+class PushRefs(val panes: Map<String, PushTarget>, val computers: Map<String, String>)
+
+/** Every computer of every pairing, with its token, and the panes of those in [roster]; the first of the same ref wins. */
+fun pushRefs(credentials: List<Credential>, roster: List<DesktopRoster>): PushRefs {
+    val panes = LinkedHashMap<String, PushTarget>()
+    val computers = LinkedHashMap<String, String>()
+    for (c in credentials) {
+        val key = sha256(utf8(c.token))
+        for (desktop in c.desktops) {
+            computers.putIfAbsent(pushRefWithKey(key, desktop.deviceId, null, null), desktop.deviceId)
+            for (pane in roster.firstOrNull { it.deviceId == desktop.deviceId }?.panes.orEmpty()) {
+                panes.putIfAbsent(pushRefWithKey(key, desktop.deviceId, pane.workspace, pane.name), PushTarget(desktop.deviceId, pane.workspace, pane.name))
+            }
+        }
+    }
+    return PushRefs(panes, computers)
+}
+
+/** A notification to show: what it says, where a tap leads (null: the app opens as it starts) and its id. */
+data class PushNotice(val message: PushMessage, val route: String?, val id: Int)
+
+private val DISPATCH_SUBS = setOf(DispatchState.Delivered, DispatchState.Queued, DispatchState.Failed, DispatchState.Rejected)
+
+/**
+ * The notification for a push `data`; null for the widget push and anything this app does not show.
+ * A push with `deviceId` is the earlier shape that names the pane (still shown, never its workspace);
+ * any other is `{kind, ref?, sub?}`, looked up in [refs] only then. Not found: the kind alone, no route.
+ */
+fun pushNotice(data: Map<String, String>, refs: () -> PushRefs): PushNotice? {
+    if ("deviceId" in data) return pushMessage(data)?.let { PushNotice(it, pushRoute(data), pushNotificationId(data)) }
+    val kind = data["kind"]
+    val ref = data["ref"]
+    val sub = data["sub"]
+    if (kind == "confirm") {
+        val deviceId = ref?.let { refs().computers[it] }
+        return PushNotice(
+            PushMessage.Confirm(deviceId.orEmpty()),
+            if (deviceId == null) null else NOTIFICATIONS_ROUTE,
+            if (deviceId == null) "confirm\u0000ref\u0000$ref".hashCode() else "confirm\u0000$deviceId".hashCode(),
+        )
+    }
+    if (kind !in PANE_KINDS) return null
+    val t = ref?.let { refs().panes[it] }
+    val name = t?.paneName.orEmpty()
+    val workspace = t?.workspace.orEmpty()
+    val message = when (kind) {
+        "awaiting" -> PushMessage.Pane(if (sub == "question") PaneEventKind.Question else PaneEventKind.Approval, name, workspace)
+        "completed" -> PushMessage.Pane(PaneEventKind.Done, name, workspace)
+        "reply" -> PushMessage.Reply(name, workspace)
+        else -> PushMessage.Dispatch(name, workspace, DISPATCH_SUBS.firstOrNull { it.wire == sub })
+    }
+    if (t == null) return PushNotice(message, null, "ref\u0000$ref".hashCode())
+    val key = listOf(t.deviceId, t.workspace, t.paneName).joinToString("\u0000")
+    return PushNotice(message, agentWidgetRoute(paneRoute(key)) ?: NOTIFICATIONS_ROUTE, key.hashCode())
+}
+
 /** One notification per pane (a newer one replaces it), and one per computer's confirmation cards. */
 fun pushNotificationId(data: Map<String, String>): Int =
     if (data["kind"] == "confirm") "confirm\u0000${data["deviceId"]}".hashCode()
@@ -132,4 +211,8 @@ object PushHub {
     /** Catches the widgets up after a widget push on the app's own connection; null while the app is not running. */
     @Volatile
     var sync: (() -> Unit)? = null
+
+    /** The running app's roster, for naming a push's pane; empty while the app is not running. */
+    @Volatile
+    var roster: List<DesktopRoster> = emptyList()
 }

@@ -492,6 +492,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 // A computer whose connection is down is shown offline, never compared.
                 previous = event.desktops.filterNot { it.deviceId in event.offline }
                 roster = event.desktops
+                PushHub.roster = event.desktops
                 if (fresh.isNotEmpty()) {
                     events = (fresh.reversed() + events).take(MAX_EVENTS)
                     alertFor(fresh, localPrefs)?.let {
@@ -769,6 +770,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             resetAfterPairing = null
             pairingAnother = false
             roster = emptyList()
+            PushHub.roster = emptyList()
             events = emptyList()
             latest = null
             sent = emptyList()
@@ -909,6 +911,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         PushHub.sync = null
+        PushHub.roster = emptyList()
         pushRegistration.stop()
         unsubscribe()
         unsubscribeWidgets()

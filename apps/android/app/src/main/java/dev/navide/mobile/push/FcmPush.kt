@@ -19,6 +19,7 @@ import com.google.firebase.messaging.RemoteMessage
 import dev.navide.mobile.MainActivity
 import dev.navide.mobile.R
 import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.local.LOCAL_PREFS
 import dev.navide.mobile.local.LocalPrefs
 import dev.navide.mobile.local.inPickedLanguage
@@ -65,17 +66,20 @@ class NavideMessagingService : FirebaseMessagingService() {
             runBlocking { handler.onDataMessage(data) }
             return
         }
-        val m = pushMessage(data) ?: return
+        // The pairing tokens are read only to look the push's ref up, and only for a push that carries one.
+        val n = pushNotice(data) { pushRefs(SecureStore(applicationContext).loadCredentials(), PushHub.roster) } ?: return
+        val m = n.message
         val prefs = LocalPrefs.fromMap(getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).all)
         if (!pushNotifies(m, prefs)) return
         // The text is always the app's own, built from data; a notification block, if any, is not used.
         // The switches above apply to one that arrives here too (the app is in the foreground). One that
         // arrives while the app is in the background is shown by the system itself and cannot be filtered.
         val text = inPickedLanguage()
-        showNotification(pushTitle({ id, pane -> if (pane == null) text.getString(id) else text.getString(id, pane) }, m), pushBody(text::getString, m), pushRoute(data), pushNotificationId(data), silent = !prefs.sound && !prefs.vibration)
+        showNotification(pushTitle({ id, pane -> if (pane == null) text.getString(id) else text.getString(id, pane) }, m), pushBody(text::getString, m), n.route, n.id, silent = !prefs.sound && !prefs.vibration)
     }
 
-    private fun showNotification(title: String, body: String?, route: String, id: Int, silent: Boolean) {
+    /** [route] null: the app opens as it starts. */
+    private fun showNotification(title: String, body: String?, route: String?, id: Int, silent: Boolean) {
         // Android 13 and later: not allowed, nothing is shown (the app works without it).
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (needsNotificationPermission(Build.VERSION.SDK_INT, granted)) return
@@ -86,7 +90,7 @@ class NavideMessagingService : FirebaseMessagingService() {
         val open = PendingIntent.getActivity(
             this,
             id,
-            Intent(Intent.ACTION_VIEW, Uri.parse(route), this, MainActivity::class.java),
+            if (route == null) Intent(this, MainActivity::class.java) else Intent(Intent.ACTION_VIEW, Uri.parse(route), this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(this, CHANNEL)
