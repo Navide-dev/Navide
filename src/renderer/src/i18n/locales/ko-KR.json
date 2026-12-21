@@ -14750,5 +14750,9 @@
       "appUpdate": "업데이트 다운로드 중",
       "appUpdateVersion": "v{version} 다운로드 중"
     }
+  },
+  "windowName": {
+    "tooltip": "더블클릭하여 이 창의 이름 지정",
+    "placeholder": "창 이름"
   }
 }

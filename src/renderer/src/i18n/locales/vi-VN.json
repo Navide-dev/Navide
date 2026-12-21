@@ -14750,5 +14750,9 @@
       "appUpdate": "Đang tải bản cập nhật",
       "appUpdateVersion": "Đang tải v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Nhấp đúp để đặt tên cho cửa sổ này",
+    "placeholder": "Tên cửa sổ"
   }
 }

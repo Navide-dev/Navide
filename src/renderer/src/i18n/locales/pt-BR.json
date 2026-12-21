@@ -14750,5 +14750,9 @@
       "appUpdate": "Baixando atualização",
       "appUpdateVersion": "Baixando v{version}"
     }
+  },
+  "windowName": {
+    "tooltip": "Clique duas vezes para dar um nome a esta janela",
+    "placeholder": "Nome da janela"
   }
 }

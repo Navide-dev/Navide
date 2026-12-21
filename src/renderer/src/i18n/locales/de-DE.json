@@ -14750,5 +14750,9 @@
       "appUpdate": "Update wird heruntergeladen",
       "appUpdateVersion": "v{version} wird heruntergeladen"
     }
+  },
+  "windowName": {
+    "tooltip": "Doppelklicken, um dieses Fenster zu benennen",
+    "placeholder": "Fenstername"
   }
 }
