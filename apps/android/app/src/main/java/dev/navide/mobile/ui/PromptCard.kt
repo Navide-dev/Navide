@@ -121,13 +121,15 @@ fun PromptCard(prompt: Prompt, answer: AnswerStatus?, locked: Boolean = false, o
     var typed by rememberSaveable(prompt.promptId) { mutableStateOf("") }
     val disabled = locked || answer?.state == AnswerState.Pending || answer?.state == AnswerState.Delivered
     val attention = c.attention
+    val choices = cardChoices(prompt)
+    // The plain-words card keeps a neutral frame: its level shows only in the warning box and the main button.
+    val frame = if (prompt.card != null && choices != null) BorderStroke(1.dp, c.border) else BorderStroke(2.dp, attention)
 
     Column(
-        Modifier.fillMaxWidth().card(c, BorderStroke(2.dp, attention)).padding(14.dp),
+        Modifier.fillMaxWidth().card(c, frame).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(kindLabel(prompt.kind), color = attention, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        val choices = cardChoices(prompt)
         if (prompt.card != null && choices != null) {
             PermissionBody(prompt, prompt.card, choices, disabled, text, { text = it }, keys, { keys = it }, typed, { typed = it }, onAnswer)
             if (answer != null) AnswerLine(answer)
