@@ -198,18 +198,28 @@ interface PermissionCard {
   reject_label?: string
   /** Deletes or overwrites what can't be brought back. */
   destructive?: boolean
-  /** The prompt text the card was written for: it is shown only on that prompt. */
+  /** The CLI's whole command block the card was written for, shown in full. */
   subject?: string
 }
 
-/** Text compared without its spacing (the screen rewraps it). */
-const normalized = (text: string): string => withoutInvisible(text).split(/\s+/).filter(Boolean).join(' ')
+/** Text compared without box lines, invisible characters or spacing (the
+ *  screen rewraps it and frames it). */
+const normalized = (text: string): string =>
+  withoutInvisible(text)
+    .split('\n')
+    .map((line) => line.replace(/[\u2500-\u257f]/g, ' ').trim())
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
 
-/** Whether `card` was written for the prompt `p`: same text above the menu. */
+/** Whether `card` was written for the prompt `p`: the text above its menu is
+ *  part of the command block the card describes. */
 function cardFits(card: PermissionCard | null, p: Prompt | null): card is PermissionCard {
   if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string') return false
   const heading = normalized(p.heading)
-  return !!heading && normalized(card.subject) === heading
+  const subject = normalized(card.subject)
+  return !!heading && !!subject && subject.includes(heading)
 }
 
 /** A tool approval menu the way the chat relay tells one from a question
@@ -246,13 +256,18 @@ async function loadCard(): Promise<void> {
   }
   if (ask !== cardAsk || !permissionMenu.value) return
   loadedCard.value = card
-  // A step that could do harm, or one the card can't fully read, opens with its whole command.
-  const warning = card?.warning
-  commandOpen.value = warning?.tone === 'danger' ||
-    ((card?.action === 'command' || card?.action === 'other') && (warning?.key === 'unknown' || warning?.key === 'cut'))
 }
-/** The CLI's own text above the menu: its first line always under the card. */
-const headingLines = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.heading.split('\n').filter((l) => l.trim()) : []))
+/** The prompt's own lines that are not part of the card's command block,
+ *  behind "Show full command" (the block itself is always shown whole). */
+const outsideLines = computed(() => {
+  const card = permissionCard.value
+  if (!card || prompt.value?.kind !== 'menu') return []
+  const subject = normalized(card.subject ?? '')
+  return prompt.value.heading.split('\n').filter((line) => {
+    const text = normalized(line)
+    return !!text && !subject.includes(text)
+  })
+})
 watch(() => (permissionMenu.value ? identity.value : ''), () => void loadCard(), { immediate: true })
 
 const lastRow = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.rows.length - 1 : -1))
@@ -422,9 +437,10 @@ function onKeydown(e: KeyboardEvent): void {
           <span class="rpc-dest-key">{{ destinationLabel }}</span>
           <span class="rpc-dest-value">{{ permissionCard.destination }}</span>
         </div>
-        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ commandOpen ? headingLines.join('\n') : headingLines[0] }}</pre>
+        <pre class="rpc-text rpc-command" data-testid="rich-prompt-command">{{ permissionCard.subject }}</pre>
+        <pre v-if="commandOpen && outsideLines.length" class="rpc-text" data-testid="rich-prompt-outside">{{ outsideLines.join('\n') }}</pre>
         <button
-          v-if="headingLines.length > 1"
+          v-if="outsideLines.length"
           type="button"
           class="rpc-more rpc-command-toggle"
           data-testid="rich-prompt-show-command"

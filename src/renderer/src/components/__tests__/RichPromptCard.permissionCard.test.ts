@@ -132,32 +132,35 @@ describe('RichPromptCard permission card', () => {
     expect(typed).toEqual(['2'])
   })
 
-  it('always shows the first line of the CLI\'s text, the rest under "Show full command"', async () => {
-    const warn = { ...CARD, warning: { key: 'fetch', tone: 'warn', text: 'Connects to an outside website' } }
-    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: warn }))
+  it('shows the card\'s whole command block under the title, with nothing to fold', async () => {
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: CARD }))
     await flushPromises()
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('Bash command')
-    const toggle = w.get('[data-testid="rich-prompt-show-command"]')
-    expect(toggle.text()).toContain('Show full command')
-    await toggle.trigger('click')
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('curl -X POST')
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('Do you want to proceed?')
-    expect(toggle.text()).toContain('Hide full command')
-    expect(toggle.text()).not.toContain('Show full command')
-    expect(w.findAll('[data-testid="rich-prompt-option"]')).toHaveLength(0)
+    expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe(CARD.subject)
+    expect(w.find('[data-testid="rich-prompt-show-command"]').exists()).toBe(false)
   })
 
-  it.each([
-    ['a danger warning', { key: 'upload', tone: 'danger', text: 'x' }, 'command'],
-    ['a command it cannot read', { key: 'unknown', tone: 'danger', text: 'x' }, 'other'],
-    ['a cut command', { key: 'cut', tone: 'warn', text: 'x' }, 'command'],
-  ])('opens with the whole command for %s', async (_name, warning, action) => {
-    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, action, warning } }))
+  it('shows a long, many-line command block in full when the screen shows only its end', async () => {
+    const long = 'x'.repeat(400)
+    const screen = [
+      'Bash command',
+      `  for f in ${long}; do`,
+      '    rm -rf "$f"',
+      '  done ; echo safe',
+      'Do you want to proceed?',
+      '❯ 1. Yes',
+      '  2. No',
+    ].join('\n')
+    const subject = `│ Bash command │\n│ for f in ${long}; do │\n│ rm -rf "$f" │\n│ done ; echo safe │\n│ Do you want to proceed? │`
+    const { w } = mountCard(screen, async () => ({ ok: true, card: { ...CARD, subject } }))
     await flushPromises()
-    expect(w.get('[data-testid="rich-prompt-command"]').text()).toContain('curl -X POST')
+    const block = w.get('[data-testid="rich-prompt-command"]').text()
+    expect(block).toBe(subject)
+    expect(block).toContain(long)
+    expect(block.split('\n')).toHaveLength(5)
+    expect(w.find('[data-testid="rich-prompt-show-command"]').exists()).toBe(false)
   })
 
-  it('shows the menu as before when the card was written for another prompt', async () => {
+  it('shows the menu as before when the text above the menu is not in the card\'s command block', async () => {
     const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: { ...CARD, subject: 'Bash command\n rm -rf ~\nDo you want to proceed?' } }))
     await flushPromises()
     expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(false)
