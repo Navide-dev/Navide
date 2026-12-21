@@ -119,6 +119,24 @@ async def test_the_run_goes_out_then_its_model_quota_stop_is_told(env) -> None:
     assert outcome["model"] == "Fable" and outcome["resets_at"] == RESET
 
 
+async def test_a_model_quota_failure_keeps_the_schedule_on_time(env) -> None:
+    before = await _state(env)
+    started, next_run = before["last_run_at"], before["next_run_at"]
+    await env.service.note_model_quota("p1", "Fable", RESET, started + MINUTE)
+
+    st = await _state(env)
+    assert st["consecutive_errors"] == 0 and st["backoff_until"] is None
+    assert st["next_run_at"] == next_run == started + 10 * MINUTE
+    env.clock.t = next_run / 1000
+    await env.service.tick()
+    for task, _manual in list(env.service._runs.values()):  # noqa: SLF001
+        await task
+    assert len(env.bridge.delivered) == 2
+    st = await _state(env)
+    assert st["last_run_at"] == next_run and st["last_status"] == "ok"
+    assert st["next_run_at"] == next_run + 10 * MINUTE
+
+
 async def test_the_same_run_is_told_once(env) -> None:
     started = (await _state(env))["last_run_at"]
     await env.service.note_model_quota("p1", "Fable", RESET, started + MINUTE)

@@ -2026,6 +2026,9 @@ class SchedulerService:
                 action = job.get("action") or {}
                 if action.get("kind") != "message" or await self._target_pane(action) != pane_id:
                     continue
+                # Recorded and told, but the schedule keeps its pace: no error
+                # count, no backoff — by the next slot the model may have reset,
+                # or the pane may run another one.
                 state["last_status"] = "error"
                 state["last_error"] = detail
                 state["last_error_code"] = MODEL_QUOTA
