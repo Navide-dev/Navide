@@ -35,6 +35,8 @@ RECORDERS = {
         DEVICE, pinned_key="a" * 64, offered_key="b" * 64, member_id="m1"),
     "note_policy_unverified": lambda: trust_store.note_policy_unverified("bad signature"),
     "note_plaintext_refused": lambda: trust_store.note_plaintext_refused(DEVICE, msg_key="k1"),
+    "note_plaintext_sent": lambda: trust_store.note_plaintext_sent(DEVICE, device_name="TKM5"),
+    "note_plaintext_received": lambda: trust_store.note_plaintext_received(DEVICE, device_name="TKM5"),
 }
 
 

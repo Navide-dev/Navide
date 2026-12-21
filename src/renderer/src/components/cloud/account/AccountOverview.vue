@@ -485,6 +485,24 @@ const localDeviceName = computed(() => {
             <p class="hint">{{ t('settings.p2p.trust.plaintext-refused-what-to-do') }}</p>
           </template>
 
+          <template v-else-if="n.kind === 'plaintext-sent'">
+            <div class="req-head">
+              <span class="dev-name" v-truncate>
+                {{ t('settings.p2p.trust.plaintext-sent', { device: n.deviceName || n.deviceId }) }}
+              </span>
+            </div>
+            <p class="req-what">{{ t('settings.p2p.trust.plaintext-sent-body') }}</p>
+          </template>
+
+          <template v-else-if="n.kind === 'plaintext-received'">
+            <div class="req-head">
+              <span class="dev-name" v-truncate>
+                {{ t('settings.p2p.trust.plaintext-received', { device: n.deviceName || n.deviceId }) }}
+              </span>
+            </div>
+            <p class="req-what">{{ t('settings.p2p.trust.plaintext-received-body') }}</p>
+          </template>
+
           <template v-else-if="n.kind === 'member-changed'">
             <div class="req-head">
               <span class="dev-name danger-text" v-truncate>

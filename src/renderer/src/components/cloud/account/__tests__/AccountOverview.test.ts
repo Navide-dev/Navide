@@ -142,3 +142,30 @@ describe('the overview page', () => {
     expect(wrapper!.emitted('rebuild-trust')).toBeUndefined()
   })
 })
+
+describe('messages that were not encrypted', () => {
+  const notices = [
+    { key: 's', kind: 'plaintext-sent', deviceId: 'dev-old', deviceName: 'Old Mac', at: 1 },
+    { key: 'r', kind: 'plaintext-received', deviceId: 'dev-older', at: 2 },
+  ] as const
+
+  it('names the other computer on each line, without the alert style', () => {
+    mountPage({ standingNotices: [...notices], alertKinds: ['plaintext-refused'] })
+    const rows = wrapper!.findAll('.net-card .req')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain(t('settings.p2p.trust.plaintext-sent', { device: 'Old Mac' }))
+    expect(rows[0].text()).toContain(t('settings.p2p.trust.plaintext-sent-body'))
+    // No name from the directory: the id is what is left to show.
+    expect(rows[1].text()).toContain(t('settings.p2p.trust.plaintext-received', { device: 'dev-older' }))
+    expect(rows[1].text()).toContain(t('settings.p2p.trust.plaintext-received-body'))
+    expect(rows.every((r) => !r.classes().includes('req-alert'))).toBe(true)
+  })
+
+  it('reads in Chinese', () => {
+    i18n.global.locale.value = 'zh-TW'
+    mountPage({ standingNotices: [...notices] })
+    const text = wrapper!.find('.net-card').text()
+    expect(text).toContain('傳給 Old Mac 的訊息沒有加密')
+    expect(text).toContain('收到 dev-older 的未加密訊息')
+  })
+})

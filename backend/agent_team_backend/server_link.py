@@ -3874,15 +3874,24 @@ class ServerLink:
             # record that did not survive a restart made that refusal a promise
             # the relay only had to wait out.
             try:
-                await asyncio.to_thread(trust_store.note_encrypted_peer, to_device)
+                cleared = await asyncio.to_thread(trust_store.note_encrypted_peer, to_device)
             except Exception as err:  # noqa: BLE001
                 raise device_crypto.CryptoError(
                     f"this device could not record that {to_device} is encrypted ({err})"
                 ) from err
+            if cleared:
+                await self._announce_trust_notices()
             return sealed
         if trust_store.is_encrypted_peer(to_device):
             raise device_crypto.CryptoError("this device published a key before and none is known now")
         # Never seen a key: an un-upgraded peer, which can only read plaintext.
+        # Still sent — refusing would cut off every machine not yet updated —
+        # but no longer silently.
+        log.warning("sending to %s unencrypted: it has not offered an encryption key", to_device)
+        if await asyncio.to_thread(
+            trust_store.note_plaintext_sent, to_device, device_name=self._device_name_for(to_device)
+        ):
+            await self._announce_trust_notices()
         return {"text": text}
 
     async def send_message(
@@ -6405,6 +6414,13 @@ class ServerLink:
                 await self._ack(msg_key, "rejected", reason="plaintext-downgrade")
                 return
             text = str(data.get("text") or "")
+            # Delivered as before; the person here is told it arrived unsealed.
+            if sender_device and await asyncio.to_thread(
+                trust_store.note_plaintext_received,
+                sender_device,
+                device_name=self._device_name_for(sender_device),
+            ):
+                await self._announce_trust_notices()
 
         self._inbound[msg_key]["pane_id"] = result.pane.pane_id
         await self._deliver(msg_key, result.pane, source, text)

@@ -153,6 +153,13 @@ NOTICE_MEMBER_CHANGED = "member-changed"
 #: relay that wants cleartext only has to ask the far end for it, because the
 #: far end had no rule against accepting.
 NOTICE_PLAINTEXT_REFUSED = "plaintext-refused"
+#: A message to a peer that has never offered an encryption key went out in
+#: the clear. Delivered, so not a refusal: one line per peer, gone once that
+#: peer is sealed to.
+NOTICE_PLAINTEXT_SENT = "plaintext-sent"
+#: A message from a peer that has never encrypted arrived in the clear and was
+#: delivered. One line per peer, gone once that peer is sealed to.
+NOTICE_PLAINTEXT_RECEIVED = "plaintext-received"
 
 #: What happened to a pairing: it completed, the other side refused, or the
 #: other side later revoked it. All three are things the person at *this*
@@ -187,6 +194,8 @@ ALL_NOTICE_KINDS = frozenset({
     NOTICE_POLICY_UNVERIFIED,
     NOTICE_MEMBER_CHANGED,
     NOTICE_PLAINTEXT_REFUSED,
+    NOTICE_PLAINTEXT_SENT,
+    NOTICE_PLAINTEXT_RECEIVED,
 })
 
 
@@ -2152,8 +2161,11 @@ def is_encrypted_peer(device_id: str) -> bool:
         return device_id in set(_state_for_read().get("encryptedPeers") or [])
 
 
-def note_encrypted_peer(device_id: str) -> None:
+def note_encrypted_peer(device_id: str) -> bool:
     """Remember that this machine has sealed a message for *device_id*.
+
+    Returns whether a "sent/received in the clear" notice for that peer was
+    cleared, so the caller knows the windows need telling.
 
     Across restarts, deliberately. Held only in memory this was a promise that
     expired every time the backend came back up, and a backend restart is a
@@ -2162,14 +2174,25 @@ def note_encrypted_peer(device_id: str) -> None:
     with _lock:
         state = _load_locked()
         peers = state["encryptedPeers"]
+        # The "in the clear" lines no longer describe this peer.
+        keep = [
+            n for n in state["notices"]
+            if not (n.get("kind") in _PLAINTEXT_KINDS and n.get("deviceId") == device_id)
+        ]
+        cleared = len(keep) != len(state["notices"])
+        if cleared:
+            state["notices"] = keep
         if device_id in peers:
-            return
+            if cleared:
+                _save_locked(state)
+            return cleared
         if len(peers) >= MAX_DEVICES:
             # Refusing to record is what keeps the promise honest: an unrecorded
             # peer would be eligible for a plaintext fallback on the next send.
             raise TrustStoreFull(f"this machine already tracks {len(peers)} encrypted peers")
         peers.append(device_id)
         _save_locked(state)
+        return cleared
 
 
 # ---- notices -----------------------------------------------------------------
@@ -2225,6 +2248,39 @@ def note_plaintext_refused(device_id: str, *, msg_key: str) -> None:
         _record_locked(state, NOTICE_PLAINTEXT_REFUSED,
                        device_id=device_id, detail={"msgKey": msg_key})
         _save_record_locked(state, "a plaintext-refused notice")
+
+
+_PLAINTEXT_KINDS = frozenset({NOTICE_PLAINTEXT_SENT, NOTICE_PLAINTEXT_RECEIVED})
+
+
+def _note_plaintext(kind: str, device_id: str, device_name: str) -> bool:
+    """Record one plaintext exchange with *device_id*, once per peer. Returns
+    whether a notice was added. Never raises."""
+    with _lock:
+        state = _try_load()
+        if state is None:
+            return False
+        if any(
+            n.get("kind") == kind and n.get("deviceId") == _bounded(device_id)
+            for n in state["notices"]
+        ):
+            return False
+        _record_locked(state, kind, device_id=device_id, detail={"deviceName": device_name})
+        _save_record_locked(state, f"a {kind} notice")
+        return True
+
+
+def note_plaintext_sent(device_id: str, *, device_name: str = "") -> bool:
+    """Record that a message to *device_id* went out unencrypted because that
+    peer has never offered a key. Once per peer; cleared by
+    ``note_encrypted_peer``."""
+    return _note_plaintext(NOTICE_PLAINTEXT_SENT, device_id, device_name)
+
+
+def note_plaintext_received(device_id: str, *, device_name: str = "") -> bool:
+    """Record that an unencrypted message from *device_id* was delivered. Once
+    per peer; cleared by ``note_encrypted_peer``."""
+    return _note_plaintext(NOTICE_PLAINTEXT_RECEIVED, device_id, device_name)
 
 
 # ---- messages already delivered ----------------------------------------------

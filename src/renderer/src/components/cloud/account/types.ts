@@ -91,6 +91,8 @@ export interface TrustNotice {
     | 'policy-unverified'
     | 'member-changed'
     | 'plaintext-refused'
+    | 'plaintext-sent'
+    | 'plaintext-received'
   deviceId: string
   at: number
   memberId?: string
@@ -100,7 +102,7 @@ export interface TrustNotice {
   pairing?: string
   /** device-pairing: sig2-refused-clock-ahead | sig2-refused-clock-behind */
   minutes?: number
-  /** device-pairing, remote-command */
+  /** device-pairing, remote-command, plaintext-sent, plaintext-received */
   deviceName?: string
   /** remote-command */
   workspace?: string
