@@ -32,6 +32,7 @@ import dev.navide.mobile.connection.createTransport
 import dev.navide.mobile.crypto.newNonce
 import dev.navide.mobile.dispatch.AnswerChoice
 import dev.navide.mobile.dispatch.DispatchMode
+import dev.navide.mobile.e2e.PhoneE2e
 import dev.navide.mobile.i18n.StatusLabels
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
@@ -423,6 +424,8 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.syncNow() } }
         }
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
+        val phoneE2e = PhoneE2e(store::loadOrCreateKeys, store::loadOrCreateE2eKey)
+        (transport as? ServerTransport)?.e2eHello = phoneE2e::hello
         // The app is open: a background catch-up still queued or running gives way before the first sync.
         WorkManager.getInstance(app).cancelUniqueWork(WIDGET_CATCH_UP_WORK)
         reloadAgentWidgets()

@@ -8,6 +8,7 @@ import dev.navide.mobile.cloud.CloudCredential
 import dev.navide.mobile.cloud.CloudStore
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
+import dev.navide.mobile.e2e.E2eKeyPair
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairStore
 import dev.navide.mobile.unpair.decodePendingUnpairs
@@ -19,6 +20,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 
@@ -94,6 +96,23 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         val priv = X25519PrivateKeyParameters(random).encoded
         write(WIDGET_EXCHANGE_KEY, priv)
         return priv
+    }
+
+    /**
+     * The phone's X25519 E2E key (plan 0-2-59_56ea32, 1.1): made once, shared by every pairing,
+     * kept until the app data goes. A separate entry from the widget key; only the main app's
+     * E2E module ([dev.navide.mobile.e2e.PhoneE2e]) reads it, never widget code.
+     */
+    fun loadOrCreateE2eKey(now: () -> Long = System::currentTimeMillis): E2eKeyPair {
+        read(E2E_KEY)?.let { raw ->
+            runCatching { Json.decodeFromString<StoredE2eKey>(raw.toString(Charsets.UTF_8)) }.getOrNull()?.let { k ->
+                val priv = runCatching { fromBase64Url(k.priv) }.getOrNull()
+                if (priv != null && priv.size == 32 && k.at > 0) return E2eKeyPair(priv, k.at)
+            }
+        }
+        val pair = E2eKeyPair.generate(now(), random)
+        write(E2E_KEY, Json.encodeToString(StoredE2eKey(toBase64Url(pair.privateKey), pair.createdAt)).toByteArray(Charsets.UTF_8))
+        return pair
     }
 
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
@@ -214,5 +233,10 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         const val WIDGET_REMOVED = "navide.phone.widgetRemoved"
         const val CLOUD = "navide.phone.cloud"
         const val CLOUD_LOGOUT = "navide.phone.cloudLogout"
+        const val E2E_KEY = "navide.phone.e2eKey"
     }
 }
+
+/** [at]: when the key was made, epoch ms (`encKeyAt`). */
+@Serializable
+private class StoredE2eKey(val priv: String, val at: Long)

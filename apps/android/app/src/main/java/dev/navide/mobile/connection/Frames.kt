@@ -2,6 +2,7 @@ package dev.navide.mobile.connection
 
 import dev.navide.mobile.BuildConfig
 import dev.navide.mobile.dispatch.AnswerChoice
+import dev.navide.mobile.e2e.E2eHello
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.PaneReply
@@ -252,8 +253,16 @@ fun helloLocale(locale: Locale): String {
 /**
  * [accountToken]: the phone's Navide Cloud sign-in, sent again on every connection.
  * [appVersion] and `mobileProtocol` tell the computers which app this is.
+ * [e2e]: this pairing's E2E key registration (`e2e: 1`, `encKey`, `encKeyAt`, `encKeySig`).
  */
-fun helloFrame(phoneId: String, token: String, locale: String, accountToken: String? = null, appVersion: String = BuildConfig.VERSION_NAME): String = buildJsonObject {
+fun helloFrame(
+    phoneId: String,
+    token: String,
+    locale: String,
+    accountToken: String? = null,
+    appVersion: String = BuildConfig.VERSION_NAME,
+    e2e: E2eHello? = null,
+): String = buildJsonObject {
     put("type", "mobile.hello")
     put("phoneId", phoneId)
     put("token", token)
@@ -261,6 +270,12 @@ fun helloFrame(phoneId: String, token: String, locale: String, accountToken: Str
     if (accountToken != null) put("accountToken", accountToken)
     put("appVersion", appVersion)
     put("mobileProtocol", MIN_MOBILE_PROTOCOL)
+    if (e2e != null) {
+        put("e2e", 1)
+        put("encKey", e2e.encKey)
+        put("encKeyAt", e2e.encKeyAt)
+        put("encKeySig", e2e.encKeySig)
+    }
 }.toString()
 
 /** A phone that is not paired: a session for its account frames only. */

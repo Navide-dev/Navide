@@ -5,6 +5,7 @@ import dev.navide.mobile.dispatch.AnswerFields
 import dev.navide.mobile.dispatch.DispatchFields
 import dev.navide.mobile.dispatch.answerMessage
 import dev.navide.mobile.dispatch.dispatchMessage
+import dev.navide.mobile.e2e.E2eHello
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.model.AnswerState
@@ -135,6 +136,10 @@ class ServerTransport(
     /** The Navide Cloud token `mobile.hello` carries, read at every connection. */
     @Volatile
     var accountToken: () -> String? = { null }
+
+    /** A pairing's E2E key registration for its `mobile.hello`; set by the app only, so widget work sends none. */
+    @Volatile
+    var e2eHello: (Credential) -> E2eHello? = { null }
 
     private val widgetListeners = CopyOnWriteArraySet<(WidgetRelayEvent) -> Unit>()
 
@@ -549,7 +554,8 @@ class ServerTransport(
                     s.lastFrameAt = System.currentTimeMillis()
                     // Only the connection that carries the widget sync says who is signed in.
                     val token = if (c != null && c.phoneId == carrier) accountToken() else null
-                    ws.send(if (c != null) helloFrame(c.phoneId, c.token, locale, token) else accountHelloFrame(s.accountOnly!!))
+                    val e2e = if (c != null) runCatching { e2eHello(c) }.getOrNull() else null
+                    ws.send(if (c != null) helloFrame(c.phoneId, c.token, locale, token, e2e = e2e) else accountHelloFrame(s.accountOnly!!))
                     s.heartbeat = exec.scheduleWithFixedDelay(
                         {
                             if (s.socket === ws) {
