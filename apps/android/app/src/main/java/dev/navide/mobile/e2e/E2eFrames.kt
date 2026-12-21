@@ -34,12 +34,14 @@ sealed class E2eIncoming {
     /** Plaintext from a computer never pinned: as before E2E. */
     object Plain : E2eIncoming()
 
-    /** Refused without showing anything (plaintext_downgrade, or not for this pairing). */
-    object Dropped : E2eIncoming()
+    /** Refused without showing anything: plaintext_downgrade, or not for this pairing. */
+    class Dropped(val reason: String) : E2eIncoming()
 
     /** The frame to parse as before: opened, or with the fixed text when it could not be. */
     class Frame(val frame: JsonObject, val result: E2eOpenResult) : E2eIncoming()
 }
+
+private const val DOWNGRADE = "plaintext_downgrade"
 
 /** Inner size limits before sealing (5.1). */
 const val MAX_DISPATCH_INNER = 65_792
@@ -52,8 +54,9 @@ const val MAX_ANSWER_INNER = 9_216
  */
 fun openIncoming(kind: E2eKind, f: JsonObject, receiver: E2eReceiver?): E2eIncoming {
     val sealed = f["e2e"]
-    if (sealed == null) return if (receiver?.pinned == true) E2eIncoming.Dropped else E2eIncoming.Plain
-    if (receiver == null || carriesPlaintext(kind, f) || f.text("deviceId") != receiver.deviceId) return E2eIncoming.Dropped
+    if (sealed == null) return if (receiver?.pinned == true) E2eIncoming.Dropped(DOWNGRADE) else E2eIncoming.Plain
+    if (carriesPlaintext(kind, f)) return E2eIncoming.Dropped(DOWNGRADE)
+    if (receiver == null || f.text("deviceId") != receiver.deviceId) return E2eIncoming.Dropped("not_for_pairing")
     val e = sealed as? JsonObject
     val envelope = e?.let { E2eEnvelope(it["v"].wireLong()?.toInt() ?: 0, it.text("kid"), it.text("epk"), it.text("nonce"), it.text("ct")) }
     val result = if (envelope == null) {

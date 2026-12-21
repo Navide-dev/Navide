@@ -73,6 +73,7 @@ private const val STALE_KEY_WAIT_MS = 60_000L
 private const val RESEND_KEEP = 256
 
 private const val STALE_KEY = "e2e_stale_key"
+private const val DOWNGRADE = "plaintext_downgrade"
 
 /** Back in the foreground, the connections reopen this far apart, so they do not all say hello at once. */
 private const val RESUME_STAGGER_MS = 300L
@@ -122,6 +123,9 @@ class ServerTransport(
         /** The computer's verified E2E key (1.4), read from the store on first use. */
         var pin: E2ePin? = null
         var pinLoaded = false
+
+        /** The last roster listed the computer without an E2E key: a pinned one then gets nothing (never plaintext). */
+        var e2eMissing = false
         val phoneId: String? get() = credential?.phoneId
     }
 
@@ -440,6 +444,11 @@ class ServerTransport(
         }
         val sentAt = System.currentTimeMillis()
         val pin = pinOf(s)
+        if (pin != null && s.e2eMissing) {
+            // Encryption only turns on: a pinned computer that stops publishing its key gets nothing.
+            emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, DOWNGRADE))
+            return
+        }
         if (pin != null) {
             val frame = runCatching { sealedDispatchFrame(request, c.phoneId, sentAt, pin, keys) }.getOrNull()
             if (frame == null) {
@@ -475,6 +484,11 @@ class ServerTransport(
         }
         val sentAt = System.currentTimeMillis()
         val pin = pinOf(s)
+        if (pin != null && s.e2eMissing) {
+            // Encryption only turns on: a pinned computer that stops publishing its key gets nothing.
+            emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Failed, DOWNGRADE))
+            return
+        }
         if (pin != null) {
             val frame = runCatching { sealedAnswerFrame(request, c.phoneId, sentAt, pin, keys) }.getOrNull()
             if (frame == null) {
@@ -550,7 +564,9 @@ class ServerTransport(
     private fun notePin(s: Session, desktops: List<DesktopRoster>) {
         val e2e = e2e ?: return
         val desk = s.credential?.desktops?.singleOrNull() ?: return
-        val published = desktops.firstOrNull { it.deviceId == desk.deviceId }?.e2e ?: return
+        val listed = desktops.firstOrNull { it.deviceId == desk.deviceId } ?: return
+        s.e2eMissing = listed.e2e?.encKey == null
+        val published = listed.e2e ?: return
         val next = acceptDesktopEncKey(pinOf(s), desk.deviceId, desk.signingKey, published) ?: return
         s.pin = next
         runCatching { e2e.savePin(s.phoneId!!, next) }
@@ -567,7 +583,7 @@ class ServerTransport(
         }
         return when (val r = openIncoming(kind, f, receiver)) {
             E2eIncoming.Plain -> f
-            E2eIncoming.Dropped -> null
+            is E2eIncoming.Dropped -> null
             is E2eIncoming.Frame -> r.frame
         }
     }

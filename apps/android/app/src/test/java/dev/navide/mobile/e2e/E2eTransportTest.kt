@@ -14,6 +14,8 @@ import dev.navide.mobile.dispatch.DispatchMode
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
+import dev.navide.mobile.identity.pinsOfPairings
+import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.parsePrompt
 import dev.navide.mobile.model.str
 import java.security.SecureRandom
@@ -92,6 +94,8 @@ class E2eTransportTest {
         return parseFrame(text)!!
     }
 
+    private fun assertDropped(r: E2eIncoming) = assertEquals("plaintext_downgrade", (r as E2eIncoming.Dropped).reason)
+
     private val promptInner = """{"title":"Run tests?","body":"npm test","options":[{"id":"y","label":"Yes"},{"id":"n","label":"No"}],"allowText":false,"multiSelect":false,"allowKeys":false}"""
 
     @Test
@@ -159,7 +163,7 @@ class E2eTransportTest {
         // Clear card or moreOptions next to e2e is a downgrade.
         for (field in listOf("card", "moreOptions")) {
             val mixed = JsonObject(d2pFrame(E2eKind.PROMPT, "p-2", promptInner) + (field to JsonObject(emptyMap())))
-            assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, mixed, receiver(true)))
+            assertDropped(openIncoming(E2eKind.PROMPT, mixed, receiver(true)))
         }
     }
 
@@ -180,14 +184,14 @@ class E2eTransportTest {
     @Test
     fun plaintextFromAPinnedComputerIsRefusedAndFromAnUnpinnedOneAccepted() {
         val plain = parseFrame("""{"type":"mobile.prompt","deviceId":"dev-a","paneName":"p","promptId":"p-1","title":"t","body":"b","options":[]}""")!!
-        assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, plain, receiver(pinned = true)))
+        assertDropped(openIncoming(E2eKind.PROMPT, plain, receiver(pinned = true)))
         assertSame(E2eIncoming.Plain, openIncoming(E2eKind.PROMPT, plain, receiver(pinned = false)))
         // An e2e frame that also carries plaintext fields is a downgrade.
         val mixed = JsonObject(d2pFrame(E2eKind.PROMPT, "p-1", promptInner) + ("title" to JsonPrimitive("t")))
-        assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, mixed, receiver(pinned = true)))
+        assertDropped(openIncoming(E2eKind.PROMPT, mixed, receiver(pinned = true)))
         // For another computer than the pairing's.
         val other = JsonObject(d2pFrame(E2eKind.PROMPT, "p-1", promptInner) + ("deviceId" to JsonPrimitive("dev-b")))
-        assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, other, receiver(pinned = true)))
+        assertEquals("not_for_pairing", (openIncoming(E2eKind.PROMPT, other, receiver(pinned = true)) as E2eIncoming.Dropped).reason)
     }
 
     @Test
@@ -319,10 +323,6 @@ class E2eTransportTest {
     fun aPinnedComputerGetsSealedDispatchesAndPlaintextFromItIsDropped() {
         val s = online(published(deskEnc))
         assertEquals(E2ePin(deskEnc.encKey, deskEnc.createdAt), pins["phone-a"])
-        // A roster without e2e keeps the pin.
-        val before = rosters()
-        s.frame(rosterFrame(null))
-        await("roster") { rosters() > before }
         transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
         await("dispatch") { s.frames("mobile.dispatch").isNotEmpty() }
         val f = s.frames("mobile.dispatch").single()
@@ -334,6 +334,49 @@ class E2eTransportTest {
         s.frame(d2pFrame(E2eKind.PROMPT, "p-2", promptInner).toString())
         await("sealed prompt") { events.any { it is TransportEvent.PromptOpened } }
         assertEquals(listOf("p-2"), events.filterIsInstance<TransportEvent.PromptOpened>().map { it.prompt.promptId })
+    }
+
+    @Test
+    fun aPinnedComputerWhoseRosterLosesItsKeyGetsNothing() {
+        val s = online(published(deskEnc))
+        val before = rosters()
+        s.frame(rosterFrame(null))
+        await("roster") { rosters() > before }
+        // The pin stays; nothing at all goes out, plaintext or sealed.
+        assertEquals(E2ePin(deskEnc.encKey, deskEnc.createdAt), pins["phone-a"])
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        transport.answer(AnswerRequest("dev-a", "p-1", AnswerChoice.Text("yes"), "d", "w", "p"), phoneSign)
+        await("refused") {
+            events.any { it is TransportEvent.Dispatch && it.msgKey == "m-1" && it.state == DispatchState.Failed && it.reason == "plaintext_downgrade" } &&
+                events.any { it is TransportEvent.Answer && it.promptId == "p-1" && it.state == AnswerState.Failed && it.reason == "plaintext_downgrade" }
+        }
+        assertTrue(s.frames("mobile.dispatch").isEmpty())
+        assertTrue(s.frames("mobile.prompt.answer").isEmpty())
+        // The key published again: sealed sends resume.
+        val again = rosters()
+        s.frame(rosterFrame(published(deskEnc)))
+        await("roster") { rosters() > again }
+        transport.dispatch(DispatchRequest("m-2", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("dispatch") { s.frames("mobile.dispatch").isNotEmpty() }
+        assertNull(s.frames("mobile.dispatch").single()["text"])
+    }
+
+    @Test
+    fun unpairingDropsThePinAndPairingAgainStartsWithNone() {
+        val pin = E2ePin(deskEnc.encKey, deskEnc.createdAt)
+        val other = Credential("phone-b", "t-" + UUID.randomUUID(), listOf(PairedDesktop("dev-b", "Home", deskSign.publicKey)))
+        val pins = mapOf("phone-a" to pin, "phone-b" to pin)
+        assertEquals(mapOf("phone-b" to pin), pinsOfPairings(pins, listOf(other)))
+        assertTrue(pinsOfPairings(pins, emptyList()).isEmpty())
+        // Pairing the same computer again gives a new phoneId, which has no pin.
+        assertTrue(pinsOfPairings(pins, listOf(credential.copy(phoneId = "phone-a2"))).isEmpty())
+        // Every way a pairing leaves the store takes its pin along.
+        val store = java.io.File("src/main/java/dev/navide/mobile/identity/SecureStore.kt").readText()
+        fun body(name: String) = store.substringAfter("fun $name(").substringBefore("\n    }")
+        assertTrue(body("clearCredential").contains("remove(E2E_PINS)"))
+        assertTrue(body("replacePairing").contains("remove(E2E_PINS)"))
+        assertTrue(body("saveCredentials").contains("keepE2ePins(credentials)"))
+        assertTrue(body("keepPairings").contains("keepE2ePins(credentials)"))
     }
 
     @Test

@@ -30,9 +30,9 @@ title = "Agent-Team gitleaks config"
   paths = [
     '''backend/tests/''',
     '''backend/scripts/''',
-    # Cross-platform test vectors: only test values derived from fixed seed
-    # labels (gen_mobile_e2e_vectors.py fails on any value that is not).
-    '''apps/docs/mobile/vectors/''',
+    # Copied unchanged from fd58c95a0 (sha256 pinned in MobileE2eVectorsTest);
+    # its private values are fixed test seeds produced by the desktop generator.
+    '''^apps/docs/mobile/vectors/mobile-e2e-v1\.json$''',
     '''__tests__/''',
     '''\.test\.[jt]sx?$''',
     '''defaults\.ts$''',

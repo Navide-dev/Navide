@@ -288,7 +288,7 @@ fun verifyStrict(publicKey: ByteArray, message: ByteArray, signature: ByteArray)
 }
 
 /** X25519; null when the shared secret is all zero. */
-private fun agree(priv: X25519PrivateKeyParameters, pub: ByteArray): ByteArray? {
+internal fun agree(priv: X25519PrivateKeyParameters, pub: ByteArray): ByteArray? {
     val shared = ByteArray(KEY_BYTES)
     return try {
         X25519Agreement().apply { init(priv) }.calculateAgreement(X25519PublicKeyParameters(pub, 0), shared, 0)
@@ -299,7 +299,7 @@ private fun agree(priv: X25519PrivateKeyParameters, pub: ByteArray): ByteArray? 
 }
 
 /** HKDF-SHA256(ikm = shared, salt = epk ‖ recipient encKey, info, 32). */
-private fun e2eKey(shared: ByteArray, epk: ByteArray, recipientEncKey: ByteArray, info: ByteArray): ByteArray {
+internal fun e2eKey(shared: ByteArray, epk: ByteArray, recipientEncKey: ByteArray, info: ByteArray): ByteArray {
     val gen = HKDFBytesGenerator(SHA256Digest())
     gen.init(HKDFParameters(shared, concatBytes(epk, recipientEncKey), info))
     return ByteArray(32).also { gen.generateBytes(it, 0, 32) }

@@ -37,6 +37,12 @@ fun decodePairings(raw: String): List<Credential> = runCatching { pairingsJson.d
 
 fun encodePairings(stored: StoredPairings): String = pairingsJson.encodeToString(stored)
 
+/** A pin goes with its pairing: unpairing drops it, pairing again starts with a new phoneId and none. */
+fun pinsOfPairings(pins: Map<String, E2ePin>, credentials: List<Credential>): Map<String, E2ePin> {
+    val ids = credentials.map { it.phoneId }.toSet()
+    return pins.filterKeys { it in ids }
+}
+
 class SecureStore(context: Context) : UnpairStore, CloudStore {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val random = SecureRandom()
@@ -135,11 +141,10 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         if (pins.isEmpty()) prefs.edit().remove(E2E_PINS).commit() else write(E2E_PINS, Json.encodeToString(pins).toByteArray(Charsets.UTF_8))
     }
 
-    /** A pin goes with its pairing. */
     private fun keepE2ePins(credentials: List<Credential>) = synchronized(pinLock) {
-        val ids = credentials.map { it.phoneId }.toSet()
         val pins = loadE2ePins()
-        if (pins.keys.any { it !in ids }) writeE2ePins(pins.filterKeys { it in ids })
+        val kept = pinsOfPairings(pins, credentials)
+        if (kept != pins) writeE2ePins(kept)
     }
 
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
