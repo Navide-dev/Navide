@@ -923,7 +923,7 @@
         "default-is": "Predeterminado ({model})",
         "switching": "Cambiando…",
         "title": "Cambiar de modelo",
-        "wait": "Espera a que termine este turno para cambiar",
+        "wait": "Ocupado: el modelo que elijas se cambia al terminar este turno",
         "used": "Modelos usados en este espacio de trabajo",
         "available": "Modelos disponibles",
         "none": "Aún no se ha usado ningún modelo",
@@ -934,7 +934,16 @@
         "restart": "Cambiar el modelo reinicia el panel; la conversación continúa.",
         "error": "No se cambió a {model}",
         "error-busy": "El panel está ocupado; cambia cuando termine este turno",
-        "error-unsupported": "Esta CLI no puede usar {model}"
+        "error-unsupported": "Esta CLI no puede usar {model}",
+        "queued-title": "Cambia a {model} al terminar este turno; ábrelo para cancelar",
+        "queued-row": "tras este turno",
+        "cancel-queued": "Cancelar y mantener el modelo actual",
+        "queue-switched": "{pane} cambió a {model}",
+        "queue-failed": "{pane} no cambió a {model}",
+        "queue-cleared-gone": "{pane} se cerró o se reconstruyó; se canceló su cambio en cola a {model}",
+        "queue-cleared-cli-changed": "{pane} cambió de CLI; se canceló su cambio en cola a {model}",
+        "queue-cleared-ended": "{pane} se detuvo; se canceló su cambio en cola a {model}",
+        "queue-cancelled-chat": "El cambio en cola de {pane} a {model} se canceló desde el chat"
       },
       "process": {
         "title": "Proceso",

@@ -923,7 +923,7 @@
         "default-is": "Padrão ({model})",
         "switching": "Trocando…",
         "title": "Trocar modelo",
-        "wait": "Espere este turno terminar para trocar",
+        "wait": "Ocupado: o modelo escolhido entra quando este turno terminar",
         "used": "Modelos usados neste espaço de trabalho",
         "available": "Modelos disponíveis",
         "none": "Nenhum modelo usado ainda",
@@ -934,7 +934,16 @@
         "restart": "Mudar o modelo reinicia o painel; a conversa continua.",
         "error": "Não trocou para {model}",
         "error-busy": "O painel está ocupado; troque depois deste turno",
-        "error-unsupported": "Esta CLI não pode usar {model}"
+        "error-unsupported": "Esta CLI não pode usar {model}",
+        "queued-title": "Troca para {model} quando este turno terminar; abra para cancelar",
+        "queued-row": "após este turno",
+        "cancel-queued": "Cancelar e manter o modelo atual",
+        "queue-switched": "{pane} trocou para {model}",
+        "queue-failed": "{pane} não trocou para {model}",
+        "queue-cleared-gone": "{pane} foi fechado ou reconstruído; a troca na fila para {model} foi cancelada",
+        "queue-cleared-cli-changed": "{pane} trocou de CLI; a troca na fila para {model} foi cancelada",
+        "queue-cleared-ended": "{pane} parou; a troca na fila para {model} foi cancelada",
+        "queue-cancelled-chat": "A troca na fila de {pane} para {model} foi cancelada pelo chat"
       },
       "process": {
         "title": "Processo",

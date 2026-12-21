@@ -1,6 +1,8 @@
 """The window's model chip under a Formatted pane's input box: what the pane
 can switch to, and the switch itself. Main windows only; the switch is
-cli_set_model's (pane_model_tool.switch_pane_model), audited as from the user."""
+cli_set_model's (pane_model_tool.switch_pane_model), audited as from the user.
+A switch asked for while the pane is busy waits for the turn to end
+(pane_model_queue) and can be cancelled until then."""
 
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ async def pane_model_options(session: Any, msg_id: str, msg_type: str, payload: 
     takes a typed name) followed by the ones the CLI lists itself (`offered`
     true then). `label` is "" on the default, which `default_label` then
     names after the model the pane answered on ("" when it has not yet)."""
-    from . import agent_messaging
+    from . import agent_messaging, pane_model_queue
     from .channels import model_menu
     from .cli_vendors import registry
     from .commander_ws import _refuse_unless_main
@@ -55,13 +57,16 @@ async def pane_model_options(session: Any, msg_id: str, msg_type: str, payload: 
         "offered": bool(offered) and agent != "claude",
         # A switch restarts the pane: the menu says so (VendorSpec.live_model_switch).
         "restarts": not (spec := registry.VENDORS.get(agent)) or not spec.live_model_switch,
+        # A switch waiting for this turn to end, or null.
+        "queued": (pending.public() if (pending := pane_model_queue.get(pane_id)) else None),
     }))
 
 
 async def pane_set_model(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """Switch one pane's model. A refusal is an answer ({ok: false, error,
-    error_code, hold?}), not an error."""
-    from . import agent_messaging
+    error_code, hold?}), not an error. With `when_idle`, a busy pane is not
+    refused: the switch is held until its turn ends ({ok: true, queued: true})."""
+    from . import agent_messaging, pane_model_queue
     from .commander_ws import _refuse_unless_main
     from .mcp_server import pane_model_tool
 
@@ -82,10 +87,26 @@ async def pane_set_model(session: Any, msg_id: str, msg_type: str, payload: dict
         result = await pane_model_tool.switch_pane_model(
             pane, model, effort, caller=None, who="user", source="user",
         )
+        if bool(payload.get("when_idle")) and result.get("error_code") in pane_model_queue.RETRY_CODES:
+            result = await pane_model_tool.queue_pane_model(
+                pane, model, effort, caller=None, who="user", source="user", origin="window",
+            )
     await session.send_json(make_response(msg_id, msg_type, result))
+
+
+async def pane_cancel_model_switch(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """Drop the switch a pane is waiting to make: {ok, cancelled}."""
+    from . import pane_model_queue
+    from .commander_ws import _refuse_unless_main
+
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    entry = await pane_model_queue.cancel(str(payload.get("pane_id") or ""), by="window")
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "cancelled": entry is not None}))
 
 
 HANDLERS = {
     "pane.model_options": pane_model_options,
     "pane.set_model": pane_set_model,
+    "pane.cancel_model_switch": pane_cancel_model_switch,
 }

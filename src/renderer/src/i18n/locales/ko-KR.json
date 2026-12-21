@@ -923,7 +923,7 @@
         "default-is": "기본 ({model})",
         "switching": "전환 중…",
         "title": "모델 전환",
-        "wait": "이번 턴이 끝난 뒤 전환하세요",
+        "wait": "작업 중: 고른 모델은 이번 턴이 끝나면 전환돼요",
         "used": "이 워크스페이스에서 사용한 모델",
         "available": "사용 가능한 모델",
         "none": "아직 사용한 모델이 없습니다",
@@ -934,7 +934,16 @@
         "restart": "모델을 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
         "error": "{model}(으)로 전환하지 못했습니다",
         "error-busy": "패널이 작업 중입니다. 이번 턴이 끝난 뒤 전환하세요",
-        "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다"
+        "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다",
+        "queued-title": "이번 턴이 끝나면 {model}(으)로 전환해요. 열어서 취소할 수 있어요",
+        "queued-row": "이번 턴 후",
+        "cancel-queued": "취소하고 지금 모델 유지",
+        "queue-switched": "{pane}을(를) {model}(으)로 전환했어요",
+        "queue-failed": "{pane}을(를) {model}(으)로 전환하지 못했어요",
+        "queue-cleared-gone": "{pane}이(가) 닫히거나 다시 만들어져 {model}(으)로의 대기 전환을 취소했어요",
+        "queue-cleared-cli-changed": "{pane}의 CLI가 바뀌어 {model}(으)로의 대기 전환을 취소했어요",
+        "queue-cleared-ended": "{pane}이(가) 종료되어 {model}(으)로의 대기 전환을 취소했어요",
+        "queue-cancelled-chat": "{pane}을(를) {model}(으)로 바꾸려던 대기 요청이 채팅에서 취소됐어요"
       },
       "process": {
         "title": "처리 과정",

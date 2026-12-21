@@ -923,7 +923,7 @@
         "default-is": "Default ({model})",
         "switching": "Switching…",
         "title": "Switch model",
-        "wait": "Wait for this turn to finish to switch",
+        "wait": "Busy: the model you pick switches in when this turn ends",
         "used": "Models used in this workspace",
         "available": "Available models",
         "none": "No models used yet",
@@ -934,7 +934,16 @@
         "restart": "Changing the model restarts the pane; the conversation continues.",
         "error": "Didn't switch to {model}",
         "error-busy": "The pane is busy; switch after this turn",
-        "error-unsupported": "This CLI can't use {model}"
+        "error-unsupported": "This CLI can't use {model}",
+        "queued-title": "Switches to {model} when this turn ends; open to cancel",
+        "queued-row": "after this turn",
+        "cancel-queued": "Cancel, keep the current model",
+        "queue-switched": "{pane} switched to {model}",
+        "queue-failed": "{pane} did not switch to {model}",
+        "queue-cleared-gone": "{pane} was closed or rebuilt; its queued switch to {model} was cancelled",
+        "queue-cleared-cli-changed": "{pane} changed CLI; its queued switch to {model} was cancelled",
+        "queue-cleared-ended": "{pane} stopped; its queued switch to {model} was cancelled",
+        "queue-cancelled-chat": "The queued switch of {pane} to {model} was cancelled from chat"
       },
       "process": {
         "title": "Process",
