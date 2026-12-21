@@ -110,4 +110,52 @@ describe('the computers page', () => {
     await review!.trigger('click')
     expect(wrapper!.emitted('review-pending')).toHaveLength(1)
   })
+
+  describe('computers not seen for over 30 days', () => {
+    const DAY = 24 * 60 * 60 * 1000
+    const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString()
+    const offline = (id: string, days: number, trustState: NetworkDevice['trustState'] = 'pending'): NetworkDevice =>
+      ({ deviceId: id, deviceName: id, isLocal: false, online: false, paneCount: 0, panes: [], trustState, lastSeenAt: ago(days) })
+
+    it('marks them and says when they were last seen', () => {
+      const devices = [DEVICES[0], offline('old', 92), offline('recent', 29)]
+      mountPage({ devices, network: { ...NETWORK, devices }, canRemoveComputer: true })
+      const heads = wrapper!.findAll('.dev-head')
+      expect(heads[1].find('[data-stale-tag]').text()).toBe(t('account.stale.tag'))
+      expect(heads[1].find('.dev-meta').text()).toMatch(new RegExp('^' + t('account.stale.last-seen', { ago: '' }).trim()))
+      // A not-paired row shows the mark instead of "not paired".
+      expect(heads[1].find('.ts-pending').exists()).toBe(false)
+      expect(heads[2].find('[data-stale-tag]').exists()).toBe(false)
+      expect(wrapper!.find('[data-stale-note]').text()).toBe(t('account.stale.note'))
+    })
+
+    it('keeps the paired tag beside the mark, and never marks this machine or an online one', () => {
+      const devices = [
+        { ...DEVICES[0], lastSeenAt: ago(90) },
+        offline('paired', 60, 'trusted'),
+        { ...offline('online', 90), online: true },
+      ]
+      mountPage({ devices, network: { ...NETWORK, devices } })
+      const heads = wrapper!.findAll('.dev-head')
+      expect(heads[0].find('[data-stale-tag]').exists()).toBe(false)
+      expect(heads[1].find('[data-stale-tag]').exists()).toBe(true)
+      expect(heads[1].find('.ts-trusted').exists()).toBe(true)
+      expect(heads[2].find('[data-stale-tag]').exists()).toBe(false)
+    })
+
+    it('keeps the note about removing them hidden while the remove button is', () => {
+      const devices = [DEVICES[0], offline('old', 92)]
+      mountPage({ devices, network: { ...NETWORK, devices }, canRemoveComputer: false })
+      expect(wrapper!.find('[data-stale-tag]').exists()).toBe(true)
+      expect(wrapper!.find('.dev-remove').exists()).toBe(false)
+      expect(wrapper!.find('[data-stale-note]').exists()).toBe(false)
+    })
+
+    it('says nothing when no computer is that old, or the last visit is unknown', () => {
+      const devices = [DEVICES[0], offline('recent', 3), { ...offline('unknown', 0), lastSeenAt: undefined }]
+      mountPage({ devices, network: { ...NETWORK, devices }, canRemoveComputer: true })
+      expect(wrapper!.find('[data-stale-tag]').exists()).toBe(false)
+      expect(wrapper!.find('[data-stale-note]').exists()).toBe(false)
+    })
+  })
 })

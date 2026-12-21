@@ -10950,6 +10950,11 @@
       "off-note": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt.",
       "off-note-count": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Das Widget auf deinem Smartphone bleibt und zeigt seinen letzten Inhalt. | Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Die {count} Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt."
     },
+    "stale": {
+      "tag": "Lange nicht verbunden",
+      "last-seen": "Zuletzt {ago}",
+      "note": "Lange nicht verbundene Computer zählen weiter zu deinem Kontingent. Wenn du einen nicht mehr nutzt, entferne ihn."
+    },
     "logout-pending": {
       "title": "Dieser Computer ist noch mit dem Konto verbunden",
       "body": "Öffne auf einem anderen Computer im Kontofenster die Seite „Computer“ und entferne „{device}“.",

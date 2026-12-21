@@ -1580,6 +1580,11 @@ onUnmounted(() => {
 .acct-modal .lp-dot { width: 8px; height: 8px; flex: none; margin-top: 18px; border-radius: 50%; background: var(--attention-fg); }
 .acct-modal .lp-title { margin: 0; font-weight: 600; color: var(--text-bright); }
 .acct-modal .lp-body { margin: 2px 0 0; color: var(--text-secondary); line-height: 1.5; }
+/* The stale mark gives way before the device name does in long languages. */
+.acct-modal .dev-tag.ts-stale {
+  background: var(--attention-subtle); color: var(--attention-fg);
+  flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .acct-modal .dev-tag.ts-blocked { color: var(--danger-fg); }
 .acct-modal .dev-tag.ts-revoked { color: var(--danger-fg); }
 /* Another organization's machine, on the pairing and knock cards. */

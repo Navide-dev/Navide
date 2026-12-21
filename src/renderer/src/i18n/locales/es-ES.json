@@ -10950,6 +10950,11 @@
       "off-note": "Desactivado: los agents no pueden añadir ni actualizar widgets. Los que ya están en tu teléfono se mantienen y muestran su último contenido.",
       "off-note-count": "Desactivado: los agents no pueden añadir ni actualizar widgets. El widget que ya está en tu teléfono se mantiene y muestra su último contenido. | Desactivado: los agents no pueden añadir ni actualizar widgets. Los {count} widgets que ya están en tu teléfono se mantienen y muestran su último contenido."
     },
+    "stale": {
+      "tag": "Sin conexión hace tiempo",
+      "last-seen": "Última vez {ago}",
+      "note": "Los equipos sin conexión desde hace tiempo siguen ocupando una plaza. Si ya no usas alguno, quítalo."
+    },
     "logout-pending": {
       "title": "Este equipo sigue en la cuenta",
       "body": "En otro equipo, abre la página Equipos de la ventana de cuenta y quita «{device}».",

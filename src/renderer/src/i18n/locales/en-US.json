@@ -10950,6 +10950,11 @@
       "off-note": "Off: agents can't add or update widgets. Widgets already on your phone stay and show their last content.",
       "off-note-count": "Off: agents can't add or update widgets. The widget already on your phone stays and shows its last content. | Off: agents can't add or update widgets. The {count} already on your phone stay and show their last content."
     },
+    "stale": {
+      "tag": "Inactive for a long time",
+      "last-seen": "Last seen {ago}",
+      "note": "Computers that have been inactive for a long time still count toward your limit. If you no longer use one, remove it."
+    },
     "logout-pending": {
       "title": "This computer is still on your account",
       "body": "On another computer, open the account window's Computers page and remove “{device}”.",

@@ -10950,6 +10950,11 @@
       "off-note": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. Các tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng.",
       "off-note-count": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. {count} tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng."
     },
+    "stale": {
+      "tag": "Lâu không kết nối",
+      "last-seen": "Lần cuối {ago}",
+      "note": "Máy tính lâu không kết nối vẫn chiếm chỗ trong giới hạn. Nếu không dùng nữa, hãy gỡ nó."
+    },
     "logout-pending": {
       "title": "Máy tính này vẫn còn trong tài khoản",
       "body": "Trên một máy tính khác, mở trang Máy tính trong cửa sổ tài khoản và gỡ “{device}”.",
