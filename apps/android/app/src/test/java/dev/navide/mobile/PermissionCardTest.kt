@@ -198,6 +198,14 @@ class PermissionCardTest {
     }
 
     @Test
+    fun aLineHoldingTheSubjectIsShownWhole() {
+        // The subject is only part of a body line: the whole line is command and never folds.
+        val p = commandPreview("rm -rf ~ ; echo safe\nClean up temp files", "echo safe")
+        assertEquals("rm -rf ~ ; echo safe", p.first)
+        assertEquals("Clean up temp files", p.rest)
+    }
+
+    @Test
     fun bodyThatIsOnlyTheSubjectHasNoExpandRow() {
         val p = commandPreview("npm run build\n", "npm run build")
         assertEquals("npm run build", p.first)

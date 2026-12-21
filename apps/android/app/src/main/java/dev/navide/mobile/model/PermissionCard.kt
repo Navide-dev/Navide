@@ -79,12 +79,14 @@ fun commandToggle(expanded: Boolean): CommandToggle = if (expanded) CommandToggl
  */
 fun commandPreview(body: String, subject: String): CommandPreview {
     val inSubject = normalizeForSubject(subject)
+    val subjectLines = subject.lines().map(::normalizeForSubject).filter { it.isNotEmpty() }
     val first = mutableListOf<String>()
     val rest = mutableListOf<String>()
     for (line in body.lines()) {
         val n = normalizeForSubject(line)
         if (n.isEmpty()) continue
-        if (n in inSubject) first += line.trim { it.isWhitespace() || it.isBoxDrawing() } else rest += line
+        // A line that is part of the subject, or that holds any subject line, is command: shown whole, never folded.
+        if (n in inSubject || subjectLines.any { it in n }) first += line.trim { it.isWhitespace() || it.isBoxDrawing() } else rest += line
     }
     return CommandPreview(first.joinToString("\n"), rest.joinToString("\n"))
 }
