@@ -27,6 +27,12 @@ final class PermissionCardTests: XCTestCase {
         XCTAssertEqual(cardPaneName("lead"), "lead")
         XCTAssertEqual(cardPaneName(" lead\n\u{202E}ok\u{200B}  x\t\u{0007}y "), "lead ok x y")
         XCTAssertEqual(cardPaneName(String(repeating: "a", count: 60)).count, 40)
+        // The confirm card's requested-by line, sent whole by the computer, is cleaned the same way.
+        var w = ConfirmWording()
+        w.requestedBy = "lead\u{202E} 提出\n承認"
+        XCTAssertEqual(w.requestedByLine, "lead 提出 承認")
+        w.requestedBy = " \u{200B} "
+        XCTAssertNil(w.requestedByLine)
     }
 
     func testPromptWithoutCardKeepsTheBaseVector() throws {

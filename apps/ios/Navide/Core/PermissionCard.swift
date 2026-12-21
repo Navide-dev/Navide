@@ -109,6 +109,12 @@ func normalizeForSubject(_ text: String) -> String {
 /// characters, runs of white space as one space, at most 40 characters, so a name cannot
 /// draw anything else on the card.
 func cardPaneName(_ name: String) -> String {
+    String(cleanCardLine(name).prefix(40))
+}
+
+/// One line of text from the computer as a card shows it: no control, format (bidi included) or
+/// line-break characters, runs of white space as one space.
+func cleanCardLine(_ name: String) -> String {
     var out = String.UnicodeScalarView()
     var gap = false
     // Scalar by scalar: a line break and a format character can sit in one Character.
@@ -122,7 +128,7 @@ func cardPaneName(_ name: String) -> String {
         gap = false
         out.append(u)
     }
-    return String(String(out).prefix(40))
+    return String(out)
 }
 
 /// The card belongs to this body: its subject, normalized, is part of the normalized body. A missing or blank subject never matches.
@@ -202,7 +208,8 @@ struct ConfirmWording: Equatable {
     var warning: CardWarning? { shownWarning(tone: warningTone, text: warningText) }
 
     /// The "requested by" line to show, or nil to hide it (not sent or empty).
-    var requestedByLine: String? { requestedBy.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
+    /// Cleaned like a pane name (the computer cleans it too), at most 80 characters.
+    var requestedByLine: String? { requestedBy.map { String(cleanCardLine($0).prefix(80)) }.flatMap { $0.isEmpty ? nil : $0 } }
 
     /// The destination to show, or nil to hide it.
     var destinationLine: String? { destination.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
