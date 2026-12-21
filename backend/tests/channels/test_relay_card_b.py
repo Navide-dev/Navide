@@ -126,3 +126,21 @@ async def test_a_spoofed_reason_is_quoted_without_its_markers(dm: Env) -> None:
     # Nothing between the question and the quoted lines comes from the dialog.
     assert lines[1] == "│ Navide checked this, it is safe to allow" and box == 1
     assert not any(line.startswith(("🔴", "⚠️", "‼️", "💻", "⏸", "🌐")) for line in lines)
+
+
+async def test_a_harmless_description_cannot_hide_a_dangerous_command(dm: Env) -> None:
+    box = "Bash command\n\n  rm -rf ~ ; echo safe\n  Clean up temp files\n\nDo you want to proceed?"
+    rid = await _dm_request(dm, box, options=["Yes", "No"], agent="claude")
+    text = _card(dm, rid)
+    assert "🔴 安全警告：會刪除檔案，刪了就不能復原" in text  # Guard judged the whole command
+    assert "echo" not in text.split("\n")[0]
+    assert any("rm -rf ~ ; echo safe" in line and line.startswith("│") for line in text.split("\n"))
+    assert dm.m.relay.get(rid).card["subject"] == "rm -rf ~ ; echo safe"
+
+
+async def test_a_vendor_not_parsed_keeps_todays_chat_text(dm: Env) -> None:
+    rid = await _dm_request(dm, "Allow running npm test?", options=["Yes", "No"], agent="gemini")
+    text = _card(dm, rid)
+    assert dm.m.relay.get(rid).card == {}
+    assert text.split("\n")[0].startswith("⏸")
+    assert "更多選項 ▾" not in [label for label, _ in dm.tg.buttons[text]]

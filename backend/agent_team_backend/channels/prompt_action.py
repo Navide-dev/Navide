@@ -6,9 +6,11 @@ like to …" box; any other vendor: action "other") and Navide Guard's verdict,
 and returns::
 
     {
-      "subject": str,       # the dialog text the card sums up, unchanged: ``command`` when
-                            # given (the window's awaitingCommand, the box from its start),
-                            # else ``prompt_text`` (awaitingPrompt)
+      "subject": str,       # the complete command block the CLI's box shows, every line
+                            # (see "Subject rules" below)
+      "dialog": str,        # the whole dialog the subject was taken from: the box's lines
+                            # (header, command, description, question, menu), box-drawing
+                            # borders and padding dropped per line; holds every subject line
       "action": "command" | "edit" | "fetch" | "tool" | "other",
       "destination": str,   # fetch: the URL; edit: the file path; tool: the service
                             # (mcp__github__x -> "github"); command: its URL when all its
@@ -33,16 +35,39 @@ and returns::
 A question (kind "question") gets no warning and no title, and the plain
 allow / deny labels.
 
+Subject rules (spec §13):
+
+- ``subject`` is the complete command block the CLI shows: every line of a
+  multi-line command, read from ``command`` (awaitingCommand, the box from its
+  start) when given, else ``prompt_text``. It is never the CLI's or the
+  agent's description / reason, and never only the last part of a command.
+  Control and format characters are dropped; line breaks are kept.
+- The warning, its tone, the title and the destination are judged on the full
+  block (Guard screens the whole box text).
+- Vendors parsed: Claude Code (a box header such as "Bash command"; its
+  description is the box's last line, taken only when it reads as a sentence
+  and holds nothing a shell line would) and Codex ("Would you like to …";
+  its reason is the labelled "Reason:" line). Any other vendor, or a box
+  whose header is not found, cannot have its command told apart: describe
+  returns {} (no card), pane.prompt_card returns null and the chat shows
+  today's text with the box quoted.
+- ``dialog`` is the parsed dialog itself; every ``subject`` line is one of its
+  lines, in order (otherwise no card is made).
+- Every surface shows the full ``subject``; the chat quotes the box as it is.
+
 WebSocket contract for the desktop (main windows only; change_gate_ws):
 
     request  {"type": "pane.prompt_card", "payload": {"pane_id": str, "lang": str, "subject"?: str}}
     response {"ok": true, "card": <the dict above> | null}
 
 ``card`` is null when the pane is not waiting on a permission prompt (or is
-gone). With ``subject`` (the window's heading of the prompt it answers): null
-unless the text the card sums up (awaitingCommand, else awaitingPrompt)
-contains it, whitespace collapsed on both sides; the card's ``subject`` is then
-the one sent. Without it, ``subject`` is the text summed up. Nothing is sent to any chat and nothing is recorded in Guard's audit.
+gone), or when its command block cannot be told apart (see above). The card's
+``subject`` is always the backend's own full block, never the text sent. A
+sent ``subject`` (the window's heading of the prompt it answers, e.g. "command
+/ description / Do you want to proceed?") is only a check: null unless it is
+contained in the card's ``dialog``, both sides with
+the box-drawing borders and padding at each line's ends dropped and
+whitespace collapsed. Nothing is sent to any chat and nothing is recorded in Guard's audit.
 """
 
 from __future__ import annotations
@@ -547,7 +572,7 @@ def text(lang: str, key: str, **kw: Any) -> str:
 
 # ── reading the dialog ────────────────────────────────────────────────────
 
-_EDGE_RE = re.compile(r"^[\s│┃|╭╮╰╯]+|[\s│┃|╭╮╰╯]+$")
+_EDGE_RE = re.compile(r"^[\s|\u2500-\u257f]+|[\s|\u2500-\u257f]+$")
 _URL_RE = re.compile(r"https?://[^\s'\"<>()\[\]{}`]+", re.IGNORECASE)
 _MCP_NAME_RE = re.compile(r"\bmcp__([A-Za-z0-9_-]+?)__[A-Za-z0-9_-]+")
 #: Claude Code's box headers (its first line) and what each one asks for.
@@ -607,33 +632,60 @@ def _url(text: str) -> str:
     return ", ".join(hosts[:HOSTS_MAX]) + (", …" if len(hosts) > HOSTS_MAX else "")
 
 
-def parse(dialog: str, agent_key: str = "") -> dict[str, str]:
-    """``{action, destination, reason}`` read off a CLI's permission box."""
+#: A line that ends a command and goes on to the next one.
+_CONTINUED = ("\\", "&&", "||", "|", ",", ";")
+
+
+def _description(line: str) -> bool:
+    """Claude's description line under a command: a sentence, nothing a shell
+    line would hold (an option, a path, a file name, quotes, brackets …). A
+    line in doubt is kept with the command, so the command is never cut short."""
+    return _prose(line) and not re.search(r"\s-|/|~|\*|%|[()\[\]{}'\"]|\.\w", line)
+
+
+def _trim(lines: list[str]) -> list[str]:
+    """``lines`` without the blank lines at either end."""
+    start = next((i for i, line in enumerate(lines) if line), len(lines))
+    end = len(lines) - next((i for i, line in enumerate(reversed(lines)) if line), len(lines))
+    return lines[start:end]
+
+
+def parse(dialog: str, agent_key: str = "") -> dict[str, Any]:
+    """``{action, destination, reason, block}`` read off a CLI's permission box.
+    ``block`` is the whole command block the box shows (every line, the
+    CLI's description or reason left out), or None when the box is not one
+    this reads (a vendor not parsed here, or no box header it knows): a card
+    is never made from a box whose command it cannot tell apart."""
     lines = _lines(dialog)
-    found = {"action": "other", "destination": "", "reason": ""}
+    found: dict[str, Any] = {"action": "other", "destination": "", "reason": "", "block": None}
     if agent_key in ("", "claude"):
         head = next((i for i, line in enumerate(lines) if line.lower() in _CLAUDE_HEADS), -1)
         if head >= 0:
             action = _CLAUDE_HEADS[lines[head].lower()]
-            paras = _paragraphs(_body(lines, head))
-            first = paras[0] if paras else []
+            body = _trim(_body(lines, head))
+            first = _paragraphs(body)[0] if body else []
             found["action"] = action
+            block = body
             if action == "command":
-                cmd = first
-                if len(first) >= 2 and _prose(first[-1]) and not first[-2].endswith(("\\", "&&", "|", ",")):
-                    found["reason"], cmd = first[-1], first[:-1]
-                found["destination"] = _url("\n".join(cmd))
+                # The description is the box's last line, under the whole command.
+                if len(body) >= 2 and _description(body[-1]) and not body[-2].endswith(_CONTINUED):
+                    found["reason"], block = body[-1], _trim(body[:-1])
+                found["destination"] = _url("\n".join(block))
             elif action == "fetch":
                 found["destination"] = _url("\n".join(first))
                 found["reason"] = next((line for line in first if not _URL_RE.search(line) and _prose(line)), "")
+                block = [line for line in body if line != found["reason"]] if found["reason"] else body
             elif action == "tool":
                 m = _MCP_NAME_RE.search(dialog) or (_TOOL_LINE_RE.match(first[0]) if first else None)
                 found["destination"] = m.group(1).strip() if m else ""
-                found["reason"] = " ".join(line for line in first[1:] if _prose(line))
+                said = [line for line in first[1:] if _prose(line)]
+                found["reason"] = " ".join(said)
+                block = [line for line in body if line not in said]
             else:
                 m = _EDIT_TARGET_RE.search(" ".join(lines))
                 path = m.group(1).strip() if m else next((line for line in first if _PATH_RE.match(line)), "")
                 found["destination"] = path
+            found["block"] = "\n".join(block) if block else None
             return found
     if agent_key in ("", "codex"):
         for i, line in enumerate(lines):
@@ -643,20 +695,20 @@ def parse(dialog: str, agent_key: str = "") -> dict[str, str]:
                 continue
             body = _body(lines, i)
             found["reason"] = next((r.group(1) for r in map(_REASON_RE.match, body) if r), "")
+            # Codex labels its reason ("Reason: …"): everything else is the command block.
+            block = _trim([b for b in body if not _REASON_RE.match(b)])
+            found["block"] = "\n".join(block) if block else None
             if mcp:
                 found["action"], found["destination"] = "tool", mcp.group(1)
             elif m.group(1).lower() == "run":
                 found["action"] = "command"
                 cmd = [b[1:].strip() for b in body if b.startswith("$")]
-                found["destination"] = _url("\n".join(cmd or body))
+                found["destination"] = _url("\n".join(cmd or block))
             elif m.group(1).lower() == "make":
                 found["action"] = "edit"
                 found["destination"] = next((p.group(1) for p in map(_PATH_RE.match, body)
                                              if p and not _REASON_RE.match(p.string)), "")
             return found
-    mcp_name = _MCP_NAME_RE.search(dialog or "")
-    if mcp_name:
-        found["action"], found["destination"] = "tool", mcp_name.group(1)
     return found
 
 
@@ -753,6 +805,11 @@ def _title_value(value: str) -> str:
     return flat[:half] + "\u2026" + flat[-(TITLE_VALUE_MAX - 1 - half):]
 
 
+def _shown(text: str) -> str:
+    """Dialog text for a card as is, but for control and format characters; line breaks kept."""
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf", "Zl", "Zp") or ch == "\n")
+
+
 def _plain(value: str, limit: int | None) -> str:
     from ..change_gate_text import clean
 
@@ -777,6 +834,13 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
                 "allow_label": relay.text(code, "allow"), "reject_label": relay.text(code, "deny")}
     dialog = command or prompt_text
     found = parse(dialog, agent_key)
+    if not found["block"]:
+        return {}  # no command block told apart: no card (the chat shows the box as it is)
+    shown = _trim(_lines(dialog))
+    subject_lines = found["block"].split("\n")
+    seen = iter(shown)
+    if not all(line in seen for line in subject_lines):
+        return {}  # the block must be the dialog's own lines, in order
     action = found["action"]
     destination = _plain(found["destination"], DESTINATION_MAX)
     reason = _unmarked(_plain(found["reason"], REASON_MAX))
@@ -809,7 +873,8 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
     if cut:
         notes.append(relay.text(code, "cut"))
     return {
-        "subject": dialog,
+        "subject": _shown(found["block"]),
+        "dialog": _shown("\n".join(shown)),
         "action": action, "destination": destination, "reason": reason,
         "lead": lead,
         "warning": warning, "destructive": warning["key"] in DESTRUCTIVE_KEYS, "notes": notes, "title": title,
@@ -870,8 +935,8 @@ async def pane_card(pane_id: str, lang: str, subject: str | None = None) -> dict
     it, or None (no such pane, or it waits on no permission prompt). Guard grades
     it without recording anything; no chat hears of it. Given ``subject`` (the
     window's own heading of the prompt), the card is for that prompt only: None
-    unless the text it sums up contains it (whitespace aside), and its
-    ``subject`` is the one given."""
+    unless the card's ``dialog`` contains it (borders and whitespace aside).
+    The card's ``subject`` stays the backend's block."""
     from .. import channels
     from . import relay
     from .base import Location
@@ -898,10 +963,9 @@ async def pane_card(pane_id: str, lang: str, subject: str | None = None) -> dict
                                      source="relay_dm")
     pane = next((str(p.get("name") or "") for p in seams.pane_directory()
                  if str(p.get("pane_id") or "") == pane_id), "")
-    summed_up = request.command or request.prompt
-    if subject is not None and _flat(subject) not in _flat(summed_up):
-        return None
     card = describe(request.prompt, request.command, agent, decision, "permission", lang, pane=pane,
                     cut=request.cut, options=options,
                     scopes=relay.option_scopes(info.get("option_scopes"), options))
-    return card if subject is None else {**card, "subject": subject}
+    if not card or (subject is not None and _flat(subject) not in _flat(card["dialog"])):
+        return None
+    return card

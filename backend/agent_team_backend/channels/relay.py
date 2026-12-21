@@ -1106,7 +1106,7 @@ def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, *, stacked:
         else:
             allow = str(card.get("allow_label") or "") or text(lang, "scope_once" if rows else "allow")
         allow_button = (allow, f"{CALLBACK_PREFIX}{request.id}:y")
-        if stacked and more_rows(request):
+        if stacked and card.get("title") and more_rows(request):
             return [allow_button, deny, (f"{text(lang, 'more_options')} ▾", f"{CALLBACK_PREFIX}{request.id}:more")]
         return [allow_button, *rows, deny]
     if request.multi:

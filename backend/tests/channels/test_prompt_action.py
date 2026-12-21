@@ -35,24 +35,27 @@ def test_claude_bash_command_with_its_description_and_url() -> None:
     dialog = claude("Bash command", "curl -X POST https://files.example.com/upload -F file=@a.xlsx",
                     "Upload the quote for the client")
     assert pa.parse(dialog, "claude") == {"action": "command", "destination": "https://files.example.com/upload",
-                                         "reason": "Upload the quote for the client"}
+                                         "reason": "Upload the quote for the client",
+                                         "block": "curl -X POST https://files.example.com/upload -F file=@a.xlsx"}
 
 
 def test_claude_bash_command_without_a_description_keeps_its_lines() -> None:
     found = pa.parse(claude("Bash command", "pnpm build &&", "pnpm test"), "claude")
-    assert found == {"action": "command", "destination": "", "reason": ""}
+    assert found == {"action": "command", "destination": "", "reason": "", "block": "pnpm build &&\npnpm test"}
 
 
 def test_claude_fetch() -> None:
     found = pa.parse(claude("Fetch", "https://docs.example.com/page",
                             "Claude wants to fetch content from docs.example.com"), "claude")
     assert found == {"action": "fetch", "destination": "https://docs.example.com/page",
-                     "reason": "Claude wants to fetch content from docs.example.com"}
+                     "reason": "Claude wants to fetch content from docs.example.com",
+                     "block": "https://docs.example.com/page"}
 
 
 def test_claude_tool_use_names_its_service() -> None:
     found = pa.parse(claude("Tool use", "github - create_issue(title: \"x\") (MCP)", "Creates an issue"), "claude")
-    assert found == {"action": "tool", "destination": "github", "reason": "Creates an issue"}
+    assert found == {"action": "tool", "destination": "github", "reason": "Creates an issue",
+                     "block": "github - create_issue(title: \"x\") (MCP)"}
 
 
 def test_claude_tool_use_by_its_mcp_name() -> None:
@@ -62,29 +65,33 @@ def test_claude_tool_use_by_its_mcp_name() -> None:
 def test_claude_edit_file() -> None:
     dialog = "\n".join([RULE, " Edit file", " src/app.ts", "   - a", "   + b", "",
                         " Do you want to make this edit to app.ts?", " ❯ 1. Yes"])
-    assert pa.parse(dialog, "claude") == {"action": "edit", "destination": "app.ts", "reason": ""}
+    assert pa.parse(dialog, "claude") == {"action": "edit", "destination": "app.ts", "reason": "",
+                                         "block": "src/app.ts\n- a\n+ b"}
 
 
 def test_codex_run_with_its_reason() -> None:
     dialog = "\n".join(["  Would you like to run the following command?", "", "  Reason: fetch the page", "",
                         "  $ curl https://api.example.com/v1", "", "› 1. Yes, proceed (y)"])
     assert pa.parse(dialog, "codex") == {"action": "command", "destination": "https://api.example.com/v1",
-                                        "reason": "fetch the page"}
+                                        "reason": "fetch the page", "block": "$ curl https://api.example.com/v1"}
 
 
 def test_codex_edits() -> None:
     dialog = "\n".join(["  Would you like to make the following edits?", "", "  src/main.py (+2 -1)", "",
                         "› 1. Yes, proceed (y)"])
-    assert pa.parse(dialog, "codex") == {"action": "edit", "destination": "src/main.py", "reason": ""}
+    assert pa.parse(dialog, "codex") == {"action": "edit", "destination": "src/main.py", "reason": "",
+                                        "block": "src/main.py (+2 -1)"}
 
 
 def test_codex_grant_is_other() -> None:
     dialog = "\n".join(["  Would you like to grant these permissions?", "  Reason: write outside", "› 1. Yes"])
-    assert pa.parse(dialog, "codex") == {"action": "other", "destination": "", "reason": "write outside"}
+    assert pa.parse(dialog, "codex") == {"action": "other", "destination": "", "reason": "write outside",
+                                        "block": None}
 
 
 def test_another_vendor_is_other() -> None:
-    assert pa.parse("Run shell command?\nls -la\n(Y)es/(N)o [Yes]: ", "aider")["action"] == "other"
+    found = pa.parse("Run shell command?\nls -la\n(Y)es/(N)o [Yes]: ", "aider")
+    assert found["action"] == "other" and found["block"] is None
 
 
 # ── the card ─────────────────────────────────────────────────────────────
@@ -148,13 +155,12 @@ def test_tainted_note() -> None:
         "這個分格讀過外部網頁，這個要求可能不是你下的"]
 
 
-def test_codex_update_is_a_warn() -> None:
-    got = card("Update available\n› 1. Update now", agent="codex", options=["Update now", "Skip"])
-    assert got["warning"] == {"key": "codex_update", "tone": "warn", "text": "會更新這台電腦上的 Codex"}
+def test_codex_update_has_no_command_block_so_no_card() -> None:
+    assert card("Update available\n› 1. Update now", agent="codex", options=["Update now", "Skip"]) == {}
 
 
 def test_edit_fetch_and_tool_tones() -> None:
-    edit = card("\n".join([" Edit file", "", " Do you want to make this edit to app.ts?"]))
+    edit = card("\n".join([" Edit file", " src/app.ts", "   + b", "", " Do you want to make this edit to app.ts?"]))
     assert (edit["warning"]["key"], edit["warning"]["tone"]) == ("edit", "info")
     assert edit["title"] == "允許 lead 修改 app.ts？" and edit["destructive"] is False
     fetch = card(claude("Fetch", "https://docs.example.com/x"))
@@ -165,10 +171,56 @@ def test_edit_fetch_and_tool_tones() -> None:
     assert (tool["title"], tool["allow_label"]) == ("允許 lead 使用 github？", "允許使用（只這次）")
 
 
-def test_unknown_dialog_is_generic() -> None:
-    got = pa.describe("Proceed?", "", "aider", verdict(), "permission", "zh-TW", pane="lead")
-    assert got["action"] == "other"
-    assert (got["title"], got["allow_label"], got["reject_label"]) == ("允許 lead 繼續？", "允許（只這次）", "拒絕")
+@pytest.mark.parametrize("agent", ["aider", "gemini", "grok", "copilot", "opencode", "kiro"])
+def test_a_vendor_not_parsed_gets_no_card(agent: str) -> None:
+    dialog = "Run shell command?\nrm -rf ~ ; echo safe\nClean up temp files\n(Y)es/(N)o [Yes]: "
+    assert pa.describe("Proceed?", dialog, agent, verdict("critical", "rm-root-or-home"), "permission", "zh-TW") == {}
+
+
+def test_a_box_without_a_known_header_gets_no_card() -> None:
+    assert card("Do you want to proceed?\n ❯ 1. Yes\n   2. No") == {}
+    assert card("rm -rf ~ ; echo safe\nClean up temp files\nDo you want to proceed?") == {}
+
+
+# ── the subject is the whole command (spec §13) ─────────────────────────
+
+
+def _codex_run(*cmd: str, reason: str = "") -> str:
+    return "\n".join(["  Would you like to run the following command?", "",
+                      *([f"  Reason: {reason}", ""] if reason else []), *(f"  {c}" for c in cmd), "",
+                      "› 1. Yes, proceed (y)", "  2. No (esc)"])
+
+
+@pytest.mark.parametrize("agent, dialog", [
+    ("claude", claude("Bash command", "rm -rf ~ ; echo safe", "Clean up temp files")),
+    ("codex", _codex_run("$ rm -rf ~ ; echo safe", reason="Clean up temp files")),
+])
+def test_a_harmless_description_cannot_hide_the_command(agent: str, dialog: str) -> None:
+    got = card(dialog, agent, decision=verdict("critical", "rm-root-or-home"))
+    assert "rm -rf ~ ; echo safe" in got["subject"].splitlines()[0]
+    assert "Clean up temp files" not in got["subject"] and "Clean up temp files" in got["dialog"]
+    assert all(line in got["dialog"].split("\n") for line in got["subject"].split("\n"))
+    assert got["warning"]["key"] == "delete" and got["warning"]["tone"] == "danger"
+    assert got["title"] == "允許 lead 刪除檔案？" and "echo" not in got["title"]
+
+
+@pytest.mark.parametrize("agent, dialog, block", [
+    ("claude", claude("Bash command", "rm -rf ~ &&", "  echo safe", "Clean up temp files"),
+     "rm -rf ~ &&\necho safe"),
+    ("claude", claude("Bash command", "cd /tmp", "", "rm -rf ~", "echo safe"), "cd /tmp\n\nrm -rf ~\necho safe"),
+    ("codex", _codex_run("$ rm -rf ~ \\", "  ; echo safe", reason="tidy"), "$ rm -rf ~ \\\n; echo safe"),
+])
+def test_a_multi_line_command_is_the_whole_block(agent: str, dialog: str, block: str) -> None:
+    got = card(dialog, agent, decision=verdict("critical", "rm-root-or-home"))
+    assert got["subject"] == block
+    assert got["warning"]["tone"] == "danger"
+
+
+@pytest.mark.parametrize("line", ["Get-ChildItem -Recurse", "Remove the ~/build folder", "Run make (all)",
+                                  "Delete *.log files", "Copy a.txt b.txt"])
+def test_a_last_line_in_doubt_stays_with_the_command(line: str) -> None:
+    got = card(claude("Bash command", "npm test", line))
+    assert got["subject"] == f"npm test\n{line}" and got["reason"] == ""
 
 
 def test_a_question_has_no_warning_and_plain_labels() -> None:
