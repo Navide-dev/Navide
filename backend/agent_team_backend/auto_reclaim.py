@@ -196,6 +196,16 @@ class Windows(Protocol):
         """One main window, or None when none is open."""
         ...
 
+    async def now_candidates(self) -> list[dict[str, Any]]:
+        """Every main window's panes that are not working right now, however
+        long they have been idle (the "reclaim now" rule)."""
+        ...
+
+    async def reclaim_now(self, window: Any, pane_ids: list[str]) -> list[str]:
+        """Have one window reclaim these panes now (judged again, no notice);
+        the names of the ones it did."""
+        ...
+
 
 class LiveWindows:
     """The real windows, asked one by one over the UI action bus."""
@@ -225,6 +235,33 @@ class LiveWindows:
                     rows.append({**row, "window": session})
         return rows
 
+    async def now_candidates(self) -> list[dict[str, Any]]:
+        from . import app
+        from .mcp_server import server as mcp
+
+        sessions = app.main_window_sessions()
+        answers = await asyncio.gather(*(
+            mcp._window_request(s, "ui.pane.reclaimNowCandidates", {}, mcp._Caller(kind="host"))
+            for s in sessions
+        ))
+        rows: list[dict[str, Any]] = []
+        for session, answer in zip(sessions, answers):
+            result = (answer or {}).get("result") if (answer or {}).get("ok") else None
+            panes = result.get("panes") if isinstance(result, dict) else None
+            for row in panes or []:
+                if isinstance(row, dict) and row.get("paneId"):
+                    rows.append({**row, "window": session})
+        return rows
+
+    async def reclaim_now(self, window: Any, pane_ids: list[str]) -> list[str]:
+        from .mcp_server import server as mcp
+
+        answer = await mcp._window_request(
+            window, "ui.pane.reclaimNow", {"paneId": pane_ids}, mcp._Caller(kind="host"), timeout=60.0,
+        )
+        result = (answer or {}).get("result") if (answer or {}).get("ok") else None
+        return [str(n) for n in (result or {}).get("reclaimed") or []] if isinstance(result, dict) else []
+
     async def reclaim(self, window: Any, pane_ids: list[str], idle_minutes: int, reason: str) -> list[str]:
         from .mcp_server import server as mcp
 
@@ -235,6 +272,21 @@ class LiveWindows:
         )
         result = (answer or {}).get("result") if (answer or {}).get("ok") else None
         return [str(n) for n in (result or {}).get("reclaimed") or []] if isinstance(result, dict) else []
+
+
+#: Why "reclaim now" left a pane: a schedule sends to it, its CLI still runs
+#: work it started, or it started working before its window got to it.
+SKIP_SCHEDULED = "scheduled"
+SKIP_BACKGROUND = "background"
+SKIP_CHANGED = "changed"
+
+
+def _from_chat(source: str) -> bool:
+    return source.startswith("chat:")
+
+
+def _skipped_rows(skipped: dict[str, int]) -> list[dict[str, Any]]:
+    return [{"reason": reason, "count": count} for reason, count in skipped.items() if count > 0]
 
 
 def live_cli_count() -> int:
@@ -399,6 +451,28 @@ class AutoReclaimer:
             return None
         return await self.run(need, reason, cfg.idle_minutes)
 
+    async def _now_plan(self) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        """The panes "reclaim now" takes, and how many it leaves and why:
+        every pane not working right now, however long idle, except one a
+        schedule sends to or one still running work it started."""
+        candidates = await self.windows.now_candidates()
+        scheduled = await self._scheduled()
+        rest = [c for c in candidates if str(c["paneId"]) not in scheduled]
+        window_ids = {str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in rest}
+        busy = await self._live_work([str(c["paneId"]) for c in rest], windows=window_ids)
+        chosen = [c for c in rest if str(c["paneId"]) not in busy]
+        skipped = {SKIP_SCHEDULED: len(candidates) - len(rest), SKIP_BACKGROUND: len(rest) - len(chosen)}
+        return chosen, skipped
+
+    async def count_now(self, source: str = "") -> dict[str, Any]:
+        """What "reclaim now" would take: the count every button shows. A
+        chat's button keeps its own rule (see reclaim_now)."""
+        if _from_chat(source):
+            _candidates, chosen = await self._choose(None, config_of(self._settings()).idle_minutes)
+            return {"ok": True, "count": len(chosen), "skipped": []}
+        chosen, skipped = await self._now_plan()
+        return {"ok": True, "count": len(chosen), "skipped": _skipped_rows(skipped)}
+
     async def _choose(self, need: int | None, idle_minutes: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """The candidates, and the ones a round for ``need`` would take."""
         candidates = await self.windows.candidates(idle_minutes)
@@ -410,15 +484,36 @@ class AutoReclaimer:
         protected |= await self._live_work(open_ids, windows=window_ids)
         return candidates, pick(candidates, protected, need)
 
-    async def count_now(self) -> dict[str, Any]:
-        """How many panes reclaim_now would take: its confirmation names it."""
-        _candidates, chosen = await self._choose(None, config_of(self._settings()).idle_minutes)
-        return {"ok": True, "count": len(chosen), "skipped": []}
-
     async def reclaim_now(self, source: str) -> dict[str, Any]:
-        """Every idle, done pane, now: the chat notice's button."""
-        cfg = config_of(self._settings())
-        return await self.run(None, source, cfg.idle_minutes)
+        """Reclaim now: the window's button, the phone and the chat notice's
+        button. No idle minutes and no notice; the window judges each pane
+        again, and one that started working meanwhile is left (``changed``).
+        Returns {ok, reclaimed: n, names, skipped: [{reason, count}]}.
+
+        A chat's button (source ``chat:<platform>``) keeps the rule it had
+        before: every pane idle the configured minutes and done, through the
+        auto-reclaim round (run)."""
+        if _from_chat(source):
+            result = await self.run(None, source, config_of(self._settings()).idle_minutes)
+            names = [str(n) for n in result.get("reclaimed") or []]
+            return {**result, "reclaimed": len(names), "names": names, "skipped": []}
+        if self._busy.locked():
+            return {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "busy"}
+        async with self._busy:
+            chosen, skipped = await self._now_plan()
+            by_window: dict[int, tuple[Any, list[str]]] = {}
+            for row in chosen:
+                window = row.get("window")
+                by_window.setdefault(id(window), (window, []))[1].append(str(row["paneId"]))
+            names: list[str] = []
+            for window, ids in by_window.values():
+                try:
+                    names += await self.windows.reclaim_now(window, ids)
+                except Exception as err:  # noqa: BLE001 — one window must not stop the rest
+                    log.warning("reclaim now: a window failed to reclaim %s: %s", ids, err)
+            skipped[SKIP_CHANGED] = len(chosen) - len(names)
+            log.info("reclaim now (%s): reclaimed %d pane(s)", source, len(names))
+            return {"ok": True, "reclaimed": len(names), "names": names, "skipped": _skipped_rows(skipped)}
 
     async def run(self, need: int | None, reason: str, idle_minutes: int) -> dict[str, Any]:
         if self._busy.locked():

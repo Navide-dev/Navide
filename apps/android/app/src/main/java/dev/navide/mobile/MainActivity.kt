@@ -1,0 +1,122 @@
+package dev.navide.mobile
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import dev.navide.mobile.connection.MIN_MOBILE_PROTOCOL
+import dev.navide.mobile.local.inPickedLanguage
+import dev.navide.mobile.ui.AppRoot
+import dev.navide.mobile.ui.Appearance
+import dev.navide.mobile.ui.NavideTheme
+import dev.navide.mobile.ui.applyNightMode
+
+class MainActivity : ComponentActivity() {
+    private val vm: NavideViewModel by viewModels()
+
+    /** Android 12 and earlier: the language picked in the app. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.inPickedLanguage())
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("debugInAppLanguage", false) == true) vm.debugInAppLanguage = true
+        // Debug builds, for screenshots with the stand-in Navide Cloud: start signed in or out, on one of its pages.
+        if (BuildConfig.DEBUG && savedInstanceState == null) {
+            intent?.getStringExtra("cloudSignedIn")?.let { if (vm.cloud == null) vm.cloudSignIn(it, "demo") {} }
+            if (intent?.getBooleanExtra("cloudSignedOut", false) == true) vm.cloudSignOut()
+            vm.debugCloudScreen = intent?.getStringExtra("cloudScreen")
+            vm.debugWidgetSpace = intent?.getStringExtra("demoWidgetSpace")
+            vm.debugNoKey = intent?.getBooleanExtra("demoNoKey", false) == true
+            vm.debugHideDemo = intent?.getBooleanExtra("demoHideRows", false) == true
+        }
+        debugDemoDesktop(intent)
+        // Before the first frame: the window behind the UI takes the app's
+        // theme, not the system's, and the system learns it for next launch.
+        vm.appearance.applyNightMode(this)
+        if (vm.appearance != Appearance.System) {
+            window.setBackgroundDrawable(ColorDrawable(if (vm.appearance == Appearance.Dark) DARK_BG else LIGHT_BG))
+        }
+        enableEdgeToEdge()
+        setContent {
+            val dark = when (vm.appearance) {
+                Appearance.System -> isSystemInDarkTheme()
+                Appearance.Light -> false
+                Appearance.Dark -> true
+            }
+            // System bar icons follow the app's theme, not only the system's.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+                )
+                onDispose {}
+            }
+            NavideTheme(dark) {
+                // The text size picked on this phone replaces the phone's own font scale.
+                val density = LocalDensity.current
+                val scale = vm.localPrefs.textSize.scale
+                CompositionLocalProvider(LocalDensity provides if (scale == null) density else Density(density.density, scale)) {
+                    AppRoot(vm)
+                }
+            }
+        }
+        if (savedInstanceState == null) {
+            vm.offerLink(intent?.dataString)
+            vm.openLink(intent?.dataString)
+        }
+    }
+
+    /** A navide://pair link, or a widget's route, opened while the app is running (launchMode singleTop). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        debugDemoDesktop(intent)
+        vm.offerLink(intent.dataString)
+        vm.openLink(intent.dataString)
+    }
+
+    /**
+     * Debug builds, for screenshots: `demoDesktopOld` true makes the demo computer
+     * report no mobileProtocol (Navide too old), false the current one again.
+     * `demoNeedsAnotherComputer` true puts the demo's widgets in "needs to pair
+     * another computer" (signed in to Navide Cloud, the sync running), false out.
+     */
+    private fun debugDemoDesktop(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent == null) return
+        if (intent.hasExtra("demoNeedsAnotherComputer")) vm.debugNeedsAnotherComputer(intent.getBooleanExtra("demoNeedsAnotherComputer", false))
+        intent.getStringExtra("demoSecondComputer")?.let(vm::debugSecondComputer)
+        intent.getStringExtra("demoRemovedComputer")?.let(vm::debugRemovedComputer)
+        if (intent.getBooleanExtra("demoPairAnother", false)) vm.pairAnotherComputer()
+        if (!intent.hasExtra("demoDesktopOld")) return
+        vm.demo?.desktopProtocol = if (intent.getBooleanExtra("demoDesktopOld", false)) null else MIN_MOBILE_PROTOCOL
+    }
+
+    private companion object {
+        /** The scrims enableEdgeToEdge() uses by default. */
+        val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
+        /** res/values(-night)/colors.xml `bg`. */
+        val LIGHT_BG = Color.rgb(0xF6, 0xF6, 0xF4)
+        val DARK_BG = Color.rgb(0x11, 0x11, 0x13)
+    }
+
+    /** Back in the foreground: reconnect now instead of waiting out the backoff. */
+    override fun onStart() {
+        super.onStart()
+        vm.resume()
+    }
+}

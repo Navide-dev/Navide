@@ -1337,7 +1337,12 @@
    "agentTeam.resumeConcurrency": "同時に再開する数の上限",
    "agentTeam.quotaResetResume": "クォータが戻ったら続行",
    "agentTeam.paneRescue.auto": "停止したペインを自動で復帰",
-   "channels.share_open_notify": "共有リンクが開かれたときの通知"
+   "channels.share_open_notify": "共有リンクが開かれたときの通知",
+   "quota_failover.policy": "利用枠を使い切ったときのアカウント切り替え",
+   "agentTeam.loopFailoverResume": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
+   "agentTeam.accounts.followSwitch": "Claude アカウントの切り替え時に、固定したペインも一緒に切り替える",
+   "agentTeam.autoResumeOnReconnect": "Navide のバックグラウンドサービスの再起動後にセッションを再開",
+   "agentTeam.resources.liveCliCap": "同時に動かす CLI の上限"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1359,6 +1364,11 @@
     "tab": "選択中のタブ",
     "all": "すべての CLI",
     "auto": "自動"
+   },
+   "quota_failover.policy": {
+    "off": "無効",
+    "notify": "通知する",
+    "auto": "自動で切り替える"
    }
   },
   "WORDS": {

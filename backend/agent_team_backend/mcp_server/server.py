@@ -3262,6 +3262,22 @@ async def _send(
                 "error_code": "no-group",
             }
         return await _send_to_group(caller, me, text, reply_to, send_kind)
+    if not target_id and to.strip().startswith("mobile:"):
+        # A paired phone that sent this pane text: the answer goes back to
+        # that phone through the server link, never to a chat.
+        from agent_team_backend import server_link
+
+        if not me:
+            return {"ok": False, "error": "only a pane can answer a phone", "error_code": "no-pane"}
+        sent = await server_link.publish_mobile_reply(me, to.strip(), text)
+        if sent is None:
+            return {"ok": False, "error": "this machine is not linked to Navide-Server",
+                    "error_code": "no-link"}
+        if not sent.get("ok"):
+            error = sent.get("error") if isinstance(sent.get("error"), dict) else {}
+            return {"ok": False, "error": str(error.get("message") or "not sent"),
+                    "error_code": str(error.get("code") or "not-sent")}
+        return {"ok": True, "target": to.strip(), "sent_to_phone": True}
     if not target_id and _is_chat_target(to):
         # Same as the window's isChannelTarget: a chat sender is not a pane, and
         # the reply goes out from the turn itself when it ends

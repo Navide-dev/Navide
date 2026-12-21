@@ -157,25 +157,33 @@ def _create_schema(cur: Any) -> None:
     cur.execute("CREATE INDEX change_audit_ts ON change_audit (ts)")
 
 
+def _add_decided_by(cur: Any) -> None:
+    # Who answered a request: "desktop", "<chat channel>:<chat id>", "mobile:<phone id>"; NULL when not known.
+    cur.execute("ALTER TABLE change_audit ADD COLUMN decided_by TEXT")
+
+
 class ChangeAudit:
     def __init__(self, db: Any) -> None:
         self._db = db
         db.migrate(_COMPONENT, 1, _create_schema)
+        db.migrate(_COMPONENT, 2, _add_decided_by)
 
     def add(self, *, kind: str, target_id: str, label: str, before: Any, after: Any,
             actor: dict[str, Any], instruction: dict[str, Any], status: str,
-            request_id: str | None = None) -> dict[str, Any]:
+            request_id: str | None = None, decided_by: str | None = None) -> dict[str, Any]:
         row = {
             "id": uuid.uuid4().hex[:12], "ts": time.time(), "kind": kind, "target_id": target_id,
             "label": label, "before": before, "after": after, "actor": dict(actor),
             "instruction": dict(instruction), "status": status, "request_id": request_id,
         }
+        if decided_by:
+            row["decided_by"] = decided_by
         with self._db.transaction() as cur:
             cur.execute(
                 "INSERT INTO change_audit (id, ts, kind, target_id, label, before_json, after_json,"
-                " actor_json, instruction_json, status, request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                " actor_json, instruction_json, status, request_id, decided_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (row["id"], row["ts"], kind, target_id, label, _dump(before), _dump(after),
-                 _dump(row["actor"]), _dump(row["instruction"]), status, request_id),
+                 _dump(row["actor"]), _dump(row["instruction"]), status, request_id, decided_by or None),
             )
             cur.execute(
                 "DELETE FROM change_audit WHERE id NOT IN"
@@ -203,7 +211,8 @@ def _row(r: Any) -> dict[str, Any]:
     return {"id": r["id"], "ts": r["ts"], "kind": r["kind"], "target_id": r["target_id"],
             "label": r["label"], "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]),
             "actor": json.loads(r["actor_json"]), "instruction": json.loads(r["instruction_json"]),
-            "status": r["status"], "request_id": r["request_id"]}
+            "status": r["status"], "request_id": r["request_id"],
+            **({"decided_by": r["decided_by"]} if r["decided_by"] else {})}
 
 
 def settled(request_id: str, pane_id: str) -> dict[str, Any] | None:
@@ -289,6 +298,8 @@ class _Request:
     #: Approved in its chat while the computer, deciding it first, was still
     #: carrying it out: that chat hears how it went once it is settled.
     awaiting_outcome: bool = False
+    #: Who answered it (decide's ``decided_by``), written to its audit rows.
+    decided_by: str | None = None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -389,6 +400,10 @@ notify_requester: Callable[[str, str], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
 #: chat asked for (the pane's own or one above's; none: the window only).
 find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
+#: async (request_public) -> None, each time a request the window shows is
+#: filed or settled, beside announce_request: the paired phones' cards
+#: (server_link). A listener must not wait on anything slow: decide awaits it.
+request_listeners: list[Callable[[dict[str, Any]], Awaitable[None]]] = []
 
 
 # ── deciding ────────────────────────────────────────────────────────────────
@@ -571,7 +586,7 @@ async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict
 
 async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any]], apply: Apply,
                      receipt: user_commands.Receipt | None, request_id: str | None,
-                     why: str = "") -> list[dict[str, Any]]:
+                     why: str = "", decided_by: str | None = None) -> list[dict[str, Any]]:
     first = kind in NOTICE_FIRST
     if first:
         key = _queue_summary(kind, actor, receipt, [_shown(i) for i in items])
@@ -611,13 +626,13 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             await run_in_db_thread(lambda item=item, res=res: audit().add(
                 kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
                 after={"error": str(res.get("error") or "")}, actor=actor, instruction=instruction,
-                status="failed", request_id=request_id,
+                status="failed", request_id=request_id, decided_by=decided_by,
             ))
             continue
         await run_in_db_thread(lambda item=item, res=res: audit().add(
             kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
             after=res.get("after"), actor=actor, instruction=instruction,
-            status="confirmed" if request_id else "executed", request_id=request_id,
+            status="confirmed" if request_id else "executed", request_id=request_id, decided_by=decided_by,
         ))
         if res.get("deferred"):
             # Carried out elsewhere (a main window installs a plugin): the
@@ -825,14 +840,18 @@ async def flush_all_summaries() -> None:
 # ── the user's answer ───────────────────────────────────────────────────────
 
 
-async def decide(request_id: str, approve: bool, selected: list[str] | None = None) -> dict[str, Any]:
-    """The user approves (the ticked items, or all) or turns a request down."""
+async def decide(request_id: str, approve: bool, selected: list[str] | None = None,
+                 decided_by: str | None = None) -> dict[str, Any]:
+    """The user approves (the ticked items, or all) or turns a request down.
+    ``decided_by`` says where ("desktop", "telegram:<chat id>",
+    "mobile:<phone id>"); it goes into the audit rows the decision writes."""
     rec = requests.claim(request_id)
     if rec is None:
         known = requests.get(request_id)
         if known is None:
             return {"ok": False, "error_code": "unknown-request", "error": "no such request"}
         return {"ok": False, "error_code": "not-pending", "error": f"the request is {known.status}"}
+    rec.decided_by = decided_by or None
     from .db_executor import run_in_db_thread
 
     if not approve:
@@ -870,7 +889,7 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         return {"ok": False, "error_code": "no-apply", "error": rec.error}
     try:
         results = await _carry_out(rec.kind, rec.actor, [dict(i) for i in chosen], rec.apply, rec.receipt,
-                                   rec.request_id, rec.why)
+                                   rec.request_id, rec.why, rec.decided_by)
     except Exception as err:  # noqa: BLE001
         rec.status, rec.error = "failed", str(err)
         await run_in_db_thread(_audit_items, rec, "failed", chosen)
@@ -1012,7 +1031,8 @@ async def decide_by_button(token: str, presser_is_allowed: bool, *,
         if decision is not None:
             if not (rec.chat_ref and pressed_in and same_chat(rec.chat_ref, pressed_in)):
                 return {"ok": False, "error_code": "wrong-chat", "error": "this card is not in this chat"}
-            return await decide(rec.request_id, decision == "approve")
+            chat = f"{rec.chat_ref.get('channel') or ''}:{rec.chat_ref.get('chat_id') or ''}"
+            return await decide(rec.request_id, decision == "approve", decided_by=chat)
     return {"ok": False, "error_code": "spent", "error": "this button was already used or has expired"}
 
 
@@ -1040,7 +1060,7 @@ def _audit_items(rec: _Request, status: str, items: list[dict[str, Any]] | None 
         for item in rec.items if items is None else items:
             audit().add(kind=rec.kind, target_id=item["id"], label=item.get("label", ""), before=None,
                         after=None, actor=rec.actor, instruction=rec.instruction, status=status,
-                        request_id=rec.request_id)
+                        request_id=rec.request_id, decided_by=rec.decided_by)
     except Exception as err:  # noqa: BLE001 — the decision stands either way
         log.warning("change_gate: could not audit %s request %s: %s", status, rec.request_id, err)
 
@@ -1061,12 +1081,18 @@ async def _audit_refused(kind: str, actor: dict[str, Any], targets: list[dict[st
 
 
 async def _announce(rec: _Request) -> None:
-    if announce_request is None or not rec.window:
+    if not rec.window:
         return
-    try:
-        await announce_request(rec.public())
-    except Exception as err:  # noqa: BLE001
-        log.warning("change_gate: announce failed: %s", err)
+    if announce_request is not None:
+        try:
+            await announce_request(rec.public())
+        except Exception as err:  # noqa: BLE001
+            log.warning("change_gate: announce failed: %s", err)
+    for listener in list(request_listeners):
+        try:
+            await listener(rec.public())
+        except Exception as err:  # noqa: BLE001 — the window has it either way
+            log.warning("change_gate: a request listener failed: %s", err)
 
 
 #: request id -> the task that writes its expiry to the audit when it lapses.

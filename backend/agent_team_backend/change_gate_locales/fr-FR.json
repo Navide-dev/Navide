@@ -1799,7 +1799,12 @@
    "agentTeam.resumeConcurrency": "Limite de reprises simultanées",
    "agentTeam.quotaResetResume": "Continuer quand le quota revient",
    "agentTeam.paneRescue.auto": "Ramener automatiquement les panes arrêtés",
-   "channels.share_open_notify": "Avis d’ouverture des liens de partage"
+   "channels.share_open_notify": "Avis d’ouverture des liens de partage",
+   "quota_failover.policy": "Changement de compte à l’épuisement du quota",
+   "agentTeam.loopFailoverResume": "Reprendre une boucle juste après le changement à l’épuisement du quota",
+   "agentTeam.accounts.followSwitch": "Déplacer les panes épinglés lors d’un changement de compte Claude",
+   "agentTeam.autoResumeOnReconnect": "Reprendre les sessions après un redémarrage du service d’arrière-plan de Navide",
+   "agentTeam.resources.liveCliCap": "Nombre maximal de CLI en même temps"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1821,6 +1826,11 @@
     "tab": "Onglet actif",
     "all": "Toutes les CLI",
     "auto": "Automatique"
+   },
+   "quota_failover.policy": {
+    "off": "Désactivé",
+    "notify": "M’avertir",
+    "auto": "Basculer automatiquement"
    }
   },
   "WORDS": {

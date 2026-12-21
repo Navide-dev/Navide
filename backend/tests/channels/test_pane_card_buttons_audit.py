@@ -414,9 +414,9 @@ async def test_account_needs_login_card_has_no_button(dm: Env) -> None:
 @pytest.fixture
 def reclaimer(monkeypatch):
     fake: dict[str, Any] = {"count": {"ok": True, "count": 2, "skipped": []}, "idle": [],
-                            "result": {"ok": True, "reclaimed": ["api", "docs"]}}
+                            "result": {"ok": True, "reclaimed": 2, "names": ["api", "docs"], "skipped": []}}
 
-    async def count() -> dict[str, Any]:
+    async def count(_source: str = "") -> dict[str, Any]:
         return fake["count"]
 
     async def idle(source: str) -> dict[str, Any]:

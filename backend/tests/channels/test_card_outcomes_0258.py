@@ -73,9 +73,9 @@ def reclaimer(monkeypatch):
     """resource_monitor's reclaim hooks: the count the question names and each press's answer."""
     from agent_team_backend import resource_monitor as rm
 
-    fake: dict[str, Any] = {"pressed": 0, "answer": {"ok": True, "reclaimed": ["甲", "乙"]}}
+    fake: dict[str, Any] = {"pressed": 0, "answer": {"ok": True, "reclaimed": 2, "names": ["甲", "乙"], "skipped": []}}
 
-    async def count_now() -> dict[str, Any]:
+    async def count_now(_source: str = "") -> dict[str, Any]:
         return {"ok": True, "count": 2, "skipped": []}
 
     async def reclaim(source: str) -> dict[str, Any]:
@@ -109,12 +109,12 @@ async def test_after_a_reclaim_the_memory_card_says_so_and_offers_it_no_more(dm:
 
 
 async def test_a_reclaim_that_could_not_run_says_why_in_plain_words(dm: Env, reclaimer) -> None:
-    reclaimer["answer"] = {"ok": False, "reclaimed": [], "error": "busy"}
+    reclaimer["answer"] = {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "busy"}
     await _critical_then_ok(dm)
     assert last(dm) == _qm("resource_reclaim_busy")
     assert not any("busy" in t for t in dm.tg.texts())
     assert dm.tg.menu_edits[-1][2] == [[(_qm("resource_reclaim_button"), mgr_mod.RESOURCE_RECLAIM_CALLBACK)]]
-    reclaimer["answer"] = {"ok": False, "reclaimed": [], "error": "Traceback: KeyError 'x'"}
+    reclaimer["answer"] = {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "Traceback: KeyError 'x'"}
     await press(dm, mgr_mod.RESOURCE_RECLAIM_YES_CALLBACK)
     assert last(dm) == _qm("resource_reclaim_failed") and "KeyError" not in last(dm)
 

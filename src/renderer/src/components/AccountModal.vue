@@ -22,6 +22,7 @@ import type { LegalRoute } from '../../../shared/legalLinks'
 import { linkErrorKey } from '../lib/linkStatus'
 import { usePairingState } from '../composables/usePairingState'
 import NavideCloudMark from './NavideCloudMark.vue'
+import MobileAppSection from './MobileAppSection.vue'
 import type { useBackend } from '../composables/useBackend'
 import { announceCloudSignIn } from '../composables/useCloudSignInFollow'
 import AccountSidebar from './cloud/account/AccountSidebar.vue'
@@ -214,6 +215,22 @@ async function loadWidgets(): Promise<void> {
   const count = (resp.payload as { count?: unknown } | undefined)?.count
   widgetCount.value = resp.ok && typeof count === 'number' ? count : null
 }
+
+/** Trusted phones on this machine, for the sidebar and the overview; null
+ *  until read, and when the read fails. Not on the timer: the read can ask the
+ *  server, so it runs on open and again on every `p2p.mobile.changed`. */
+const phoneCount = ref<number | null>(null)
+async function loadPhones(): Promise<void> {
+  try {
+    const resp = await props.backend.send<{ phones?: unknown }>('p2p.mobile.state', {})
+    const phones = resp.payload?.phones
+    phoneCount.value = resp.ok && Array.isArray(phones) ? phones.length : null
+  } catch {
+    phoneCount.value = null
+  }
+}
+const shownPhoneCount = computed(() => (signedIn.value ? phoneCount.value : null))
+let offPhones: (() => void) | null = null
 
 /** Everything the modal shows, on one tick of the one timer. */
 async function refresh(): Promise<void> {
@@ -948,16 +965,18 @@ function stopPolling(): void {
 }
 
 watch(() => props.open, (open) => {
-  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); needsOpen.value = false; startPolling() } else stopPolling()
+  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); needsOpen.value = false; startPolling(); void loadPhones() } else stopPolling()
 })
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
-  if (props.open) startPolling()
+  if (props.open) { startPolling(); void loadPhones() }
+  offPhones = props.backend.on('p2p.mobile.changed', () => { if (props.open) void loadPhones() })
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
   stopPolling()
+  offPhones?.()
 })
 </script>
 
@@ -989,7 +1008,7 @@ onUnmounted(() => {
           :busy="busy"
           :overview-count="overviewCount"
           :computers-count="network ? devices.length : null"
-          :phones-count="null"
+          :phones-count="shownPhoneCount"
           :security-attention="securityAttention"
           @sign-out="signOut"
           @open-legal="openLegal"
@@ -998,6 +1017,7 @@ onUnmounted(() => {
           <div ref="scrollEl" class="acct-scroll">
             <AccountOverview
               v-if="section === 'overview'"
+              :phone-count="shownPhoneCount"
               v-model:rebuild-armed="rebuildArmed"
               v-model:needs-open="needsOpen"
               :signed-in="signedIn"
@@ -1071,9 +1091,11 @@ onUnmounted(() => {
               @unblock="unblock"
               @open-rules="emit('open-rules')"
             />
-            <!-- The phone app's own section is passed in here once it is part
-                 of this window; the widget switch below it is the page's own. -->
-            <AccountPhones v-else-if="section === 'phones'" :widget-count="widgetCount" />
+            <!-- The phone app's own section is passed in here; the widget
+                 switch below it is the page's own. -->
+            <AccountPhones v-else-if="section === 'phones'" :widget-count="widgetCount">
+              <MobileAppSection v-if="signedIn" :backend="backend" />
+            </AccountPhones>
             <AccountSecurity
               v-else
               :signed-in="signedIn"

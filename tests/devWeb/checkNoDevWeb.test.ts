@@ -29,6 +29,11 @@ describe('check-no-dev-web', () => {
     }
   })
 
+  it('finds the backend file vault by the module name a PyInstaller archive keeps in the clear', () => {
+    const dir = fixture({ agent_team_backend: 'PYZ\0agent_team_backend.dev_web_vault\0', '_internal/x.so': 'ok' })
+    expect(findDevWebMarkers(dir)).toEqual([{ file: join(dir, 'agent_team_backend'), marker: 'dev_web_vault' }])
+  })
+
   it('passes a clean tree', () => {
     const dir = fixture({ 'renderer/index.html': '<html></html>', 'preload/index.js': 'ok' })
     expect(findDevWebMarkers(dir)).toEqual([])

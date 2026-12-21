@@ -7,6 +7,7 @@ import {
   SPAWN_START,
   SPAWN_END,
   isQualifiedTarget,
+  isChannelTarget,
   isTurnInFlight,
   TURN_SILENCE_MS,
   TURN_STALE_MS,
@@ -988,5 +989,13 @@ describe('quietTurnInFlight', () => {
 
   it('leaves a CLI whose turn end is inferred from silence to its badge', () => {
     expect(quietTurnInFlight({ trustsTurnEnd: false, lastActiveAt: NOW - 1_000, lastTurnEndAt: 0, now: NOW })).toBe(false)
+  })
+})
+
+describe('isChannelTarget', () => {
+  it('treats a paired phone as an outside sender, not a pane', () => {
+    expect(isChannelTarget('mobile:Pixel 8')).toBe(true)
+    expect(isChannelTarget('mobileapp')).toBe(false)
+    expect(isChannelTarget('Agent-Team/mobile')).toBe(false)
   })
 })

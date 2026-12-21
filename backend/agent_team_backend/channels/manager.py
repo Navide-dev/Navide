@@ -3884,29 +3884,34 @@ class ChannelManager:
         # A "don't ask again" row is the user's to press, as at the computer: in their
         # private chat only.
         direct = self._direct_answer(msg, request)
-        if relay.refuses_permanent(request, answer.choice, permanent_ok=direct):
+        # A private chat's allowlisted sender may allow it at any level (the card warned),
+        # short of a block rule the user set. The text typed into a free-text row goes
+        # into the pane too: Guard screens it with the box.
+        screened: dict[str, Any] = {}
+
+        def vetoes(typed: str) -> bool:
+            screened["decision"] = self._screen(request, direct=direct, typed=typed)
+            return screened["decision"].action != "allow"
+
+        payload, refused = relay.decide_answer(
+            request, answer.choice, answer.text, direct=direct, plugin_blocked=_plugin_cannot_approve(request),
+            vetoes=vetoes)
+        if refused == "permanent":
             await self._reply(msg, notices.text(lang, "relay_permanent"))
             return
-        payload = relay.answer_payload(request, answer.choice, answer.text)
-        if payload is not None and relay.presses_permanent(request, answer.choice):
-            payload = {**payload, "permanent": True}
-        if payload is None:
+        if refused == "invalid":
             await self._reply(msg, f"⚠️ {relay.answer_hint(request, lang)}" if request.kind == "permission"
                               else relay.invalid_reply(request, lang))
             return
-        # A private chat's allowlisted sender may allow it at any level (the card warned),
-        # short of a block rule the user set, which the chat is told about.
-        if not relay.is_deny(request, payload) and _plugin_cannot_approve(request):
+        if refused == "plugin":
             await self._reply(msg, notices.text(lang, "relay_plugin_no_allow"))
             return
-        # The text typed into a free-text row goes into the pane too: Guard screens it with the box.
-        if not relay.is_deny(request, payload):
-            decision = self._screen(request, direct=direct, typed=str(payload.get("text") or ""))
-            if decision.action != "allow":
-                rule = _block_rule(decision) if direct else ""
-                await self._reply(msg, notices.text(lang, "relay_dm_user_deny", rule=rule) if rule
-                                  else notices.text(lang, "relay_needs_local"))
-                return
+        if refused == "guard":
+            # Short of a block rule the user set, which the private chat is told about.
+            rule = _block_rule(screened["decision"]) if direct else ""
+            await self._reply(msg, notices.text(lang, "relay_dm_user_deny", rule=rule) if rule
+                              else notices.text(lang, "relay_needs_local"))
+            return
         # Bind the answer to the prompt it was requested for: the screen may
         # have moved on to a different prompt since the chat saw it.
         try:
@@ -4096,8 +4101,7 @@ class ChannelManager:
             workspace = self._seams.pane_workspace(request.pane_id)
         except Exception:  # noqa: BLE001
             workspace = ""
-        return relay.screen_approval(request.pane_id, relay.screened_text(request, typed), workspace,
-                                     record=record, source="relay_dm" if direct else "relay")
+        return relay.screen_request(request, workspace, record=record, direct=direct, typed=typed)
 
     async def _link_chat(self, msg: InboundMessage, code: str, target: str = "") -> None:
         """An invite code arrived. An allowed sender's chat is linked now; anyone else gets
@@ -6957,7 +6961,7 @@ class ChannelManager:
         from .. import resource_monitor
 
         lang = await self._lang()
-        out = await resource_monitor.reclaim_now_count()
+        out = await resource_monitor.reclaim_now_count(f"chat:{msg.platform}")
         if not out.get("ok"):
             if out.get("error") == "unavailable":
                 await self._reply(msg, quick_menu.text(lang, "resource_reclaim_unavailable"))
@@ -6999,7 +7003,10 @@ class ChannelManager:
 
         lang = await self._lang()
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
-        names = [str(n) for n in result.get("reclaimed") or []]
+        names = [str(n) for n in result.get("names") or []]
+        if result.get("skipped"):
+            # Kept out of the chat's reply until its wording is settled.
+            log.info("channels: reclaim from %s left %s", msg.platform, result["skipped"])
         if result.get("ok") and names:
             return quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), True
         if result.get("ok"):
@@ -8123,6 +8130,16 @@ def _size(n: Any) -> str:
     if n >= 1 << 30:
         return f"{n / (1 << 30):.1f} GB"
     return f"{n / (1 << 20):.0f} MB"
+
+
+def _reclaim_skipped_text(lang: str, skipped: list[dict[str, Any]]) -> str:
+    """'Skipped 3: 2 used by a schedule, 1 still running something'; "" for none."""
+    rows = [r for r in skipped if isinstance(r, dict) and r.get("count")]
+    if not rows:
+        return ""
+    reasons = quick_menu.text(lang, "reclaim_skip_separator").join(
+        quick_menu.text(lang, f"reclaim_skip_{r['reason']}", count=r["count"]) for r in rows)
+    return quick_menu.text(lang, "resource_reclaim_skipped", count=sum(r["count"] for r in rows), reasons=reasons)
 
 
 def _pane_lines(rows: list[dict[str, Any]]) -> str:

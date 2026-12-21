@@ -43,10 +43,20 @@ PINNED = {
     # VM-verified Security.framework replacement). Code unchanged.
     "CredentialVault._keychain_write": "fa208665369696c7d1a0192f0a477ca833eebdaab8c4674072d2098143feeee3",
     "CredentialVault._keychain_delete": "b288dc4e76b41871a5c7fd9166b26dd5908c94279f693a100889c510dc925264",
-    "CredentialVault.app_secret_path": "5202557703ddd1f9bebae65a6aeef4964616c976129ec6a21269568704fda799",
+    # Re-pinned 2026-12-20 for feat/mobile-app a5b46baa3 (dev web file vault),
+    # on the commander's ruling (re 40a4c5e6:f1672515d85bca3a): only Navide's
+    # own app secrets move, and only when dev_web_vault.secrets_dir() is on
+    # (NAVIDE_DEV_WEB=1 plus a secrets dir inside NAVIDE_DEV_WEB_DIR; the
+    # module is excluded from release builds). Dropping that branch and putting
+    # `_is_macos` back for `_app_secrets_in_keychain` gives the old fingerprints
+    # exactly, so every other run takes the unchanged Keychain/file paths; no
+    # CLI credential function changed. The user approved this re-pin on
+    # 2026-12-21 02:32 (Q24=a) after the review found the files stay 0600 in a
+    # 0700 dir under the OS temp dir, outside the repo, and never in a release.
+    "CredentialVault.app_secret_path": "4361c049d3bd217abf8ab6a5dfff03c1e8479d9b7e1ca5befeb6c89d802bd995",
     "CredentialVault.app_secret_service": "010a5bb31525a00691deb93dd60d4e33323a87278fb026528b2adaef0e20058e",
-    "CredentialVault.read_app_secret": "2d5f0d88e0916f91c627a42d26dc396de35730bf03fe40661e54fdd141976c18",
-    "CredentialVault.write_app_secret": "683cc37bd887ecd07b5129d4cfcd61fe43b89c6de2fa3e3d06688e11b974b8fa",
+    "CredentialVault.read_app_secret": "ca0b83f4829dd9a4ec4ccbcf8f8dd3deaf9993acf49e421499b62fcb47420ab0",
+    "CredentialVault.write_app_secret": "b7fe09fffbe971186b2829a9106f6162e8e74161f9a25efa4bc779540da66aca",
     # Review KC-7: the names the items are stored under, and the live/slot
     # read-write methods built on the functions above.
     "CLAUDE_LIVE_KEYCHAIN_SERVICE": "33cbe407a0a3ca48a9a5419ddf09d4c9825fc0d38e48afcdd6fffb2fec04b4b1",
