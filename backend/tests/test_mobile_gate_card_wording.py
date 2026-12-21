@@ -98,3 +98,47 @@ async def test_a_resend_keeps_what_the_phone_last_received(gate, link, phone_key
         first.get("destructive") is True)
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, first, "approve"))
     assert _result(link)["state"] == "approved" and applied == ["job-1"]
+
+
+async def test_a_phone_the_relay_does_not_know_loses_only_its_own_card(gate, link, phone_key) -> None:
+    _trust(OTHER, "iPad")
+    mobile_settings.set_phone_locale(PHONE, "zh-Hant-TW")
+    mobile_settings.set_phone_locale(OTHER, "en-US")
+    carry = link._mobile_settings._carry
+    gone: set[str] = {OTHER}
+
+    async def relay(verb: str, payload: dict) -> dict:
+        reply = await carry(verb, payload)
+        if verb == "mobile.confirm" and payload.get("phoneId") in gone:
+            return {"ok": False, "error": {"code": "NOT_FOUND", "message": "no such phone paired with this computer"}}
+        return reply
+
+    link._mobile_settings._carry = relay
+    await _request([])
+    held = {c.phone_id for c in link._mobile_settings.cards.values()}
+    assert held == {PHONE}
+    tries = [c for c in _gate_cards(link) if c.get("phoneId") == OTHER]
+    assert len(tries) == 1  # not retried
+    # On a resend, a phone the relay stopped knowing loses its card too.
+    gone.add(PHONE)
+    await link._mobile_settings.resend_open()
+    await link._mobile_settings.drain()
+    assert link._mobile_settings.cards == {}
+
+
+async def test_the_window_cards_destructive_mark_counts_too(gate, link, phone_key) -> None:
+    from agent_team_backend import mobile_gate_cards
+
+    # No destructive phone action behind it, but the window card's button is red.
+    assert mobile_gate_cards.destructive({"kind": "scheduler.delete"}) is False
+    assert change_gate_text.destructive("scheduler.delete") is True
+    applied: list = []
+    await _request(applied, kind="scheduler.delete")
+    [card] = _gate_cards(link)
+    assert card["destructive"] is True
+    held = link._mobile_settings.cards[card["confirmId"]]
+    assert held.digest() == mobile_pairing.confirm_digest(
+        card["title"], card["body"], card["items"], card["expiresAt"], _wording(card), True)
+    assert mobile_pairing.confirm_wording_suffix(_wording(card), True).endswith("1")
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _result(link)["state"] == "approved" and applied == ["job-1"]

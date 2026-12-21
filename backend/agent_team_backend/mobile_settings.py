@@ -1568,9 +1568,13 @@ class MobileSettings:
             return False
         reply = await self._send_retrying("mobile.confirm", card.payload())
         if not reply.get("ok"):
-            # NOT_FOUND (no phone) included: never retried.
+            # NOT_FOUND (no phone; for a card with phoneId, that phone is not
+            # paired with this computer any more) included: never retried, and
+            # never held, so the other phones' cards are left as they are.
             error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
             card.error = str(error.get("code") or "refused").lower()[:32]
+            if card.phone_id and card.error == "not_found":
+                log.info("a phone's own card was not taken: the relay knows no such phone")
             return False
         self.cards[card.confirm_id] = card
         card.timer = asyncio.ensure_future(self._expire_later(card))
@@ -1703,7 +1707,7 @@ class MobileSettings:
         shared language; when the phones reported different languages, one
         card per phone (its own confirmId and phoneId) in that phone's. Each
         card keeps the words it was sent with: answers and resends use them."""
-        from . import mobile_gate_cards
+        from . import change_gate_text, mobile_gate_cards
 
         request_id = str(request.get("request_id") or "")
         try:
@@ -1715,13 +1719,17 @@ class MobileSettings:
                 targets = [(p, phone_language(p)) for p in trusted]
             else:
                 targets = [("", prompt_language(trusted, desktop_language()))]
+            # Never fewer red buttons than either says: the phone action's mark
+            # or the window card's (deletes or cannot be undone).
+            destructive = mobile_gate_cards.destructive(request) or change_gate_text.destructive(
+                str(request.get("kind") or ""))
             card = None
             for phone_id, lang in targets:
                 title, body, items, ids, wording = mobile_gate_cards.card_words(request, lang)
                 card = Card(confirm_id=mobile_gate_cards.new_confirm_id(), title=title, body=body, items=items,
                             expires_at=int(float(request.get("expires_at") or time.time()) * 1000),
                             gate_id=request_id, gate_items=ids, phone_id=phone_id,
-                            destructive=mobile_gate_cards.destructive(request), wording=wording)
+                            destructive=destructive, wording=wording)
                 await self._publish(card)
             return card
         finally:
@@ -1859,8 +1867,16 @@ class MobileSettings:
                 record = settings_changes.requests.get(card.approval_id)
                 if record is None or record.get("status") != "pending":
                     continue
-            await self._send_retrying("mobile.confirm", card.payload(),
-                                      still_current=lambda card=card: self.cards.get(card.confirm_id) is card)
+            reply = await self._send_retrying("mobile.confirm", card.payload(),
+                                              still_current=lambda card=card: self.cards.get(card.confirm_id) is card)
+            error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+            if card.phone_id and error.get("code") == "NOT_FOUND" and self.cards.get(card.confirm_id) is card:
+                # That phone is no longer paired with this computer: its card
+                # goes; the other phones' stay.
+                log.info("dropping a phone's own card: the relay knows no such phone")
+                del self.cards[card.confirm_id]
+                if card.timer is not None:
+                    card.timer.cancel()
         for rec in change_gate.requests.pending():
             if rec.window:
                 await self.on_gate_event(rec.public())

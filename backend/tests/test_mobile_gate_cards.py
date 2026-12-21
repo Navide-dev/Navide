@@ -410,7 +410,7 @@ def test_the_gate_kinds_map_to_destructive_catalog_actions() -> None:
 
 
 async def test_a_gate_card_is_destructive_only_for_a_destructive_kind(gate, link, phone_key) -> None:
-    await _request([])
+    await _request([], kind="scheduler.disable")
     assert "destructive" not in _gate_cards(link)[-1]
     await _request([], [{"id": "a", "label": "Plan A"}, {"id": "b", "label": "Plan B"}], kind="share.revoke")
     card = _gate_cards(link)[-1]
