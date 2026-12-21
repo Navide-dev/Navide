@@ -210,6 +210,8 @@ final class ServerTransport: Transport {
 
     /// The Navide Cloud token for every `mobile.hello`.
     var accountToken: () -> String? = { nil }
+    /// The E2E fields for this pairing's `mobile.hello`; nil (none sent) when a key cannot be read now.
+    var e2eHello: (Credential) -> JSONObject? = { phoneE2EHello($0, store: SecureStore()) }
     /// Requests waiting for the frame with their reqId (on `queue`).
     private var waiting: [String: CheckedContinuation<JSONObject, Error>] = [:]
 
@@ -243,7 +245,7 @@ final class ServerTransport: Transport {
         ws.resume()
         // Not on a credential of another account: that connection carries no widget sync.
         let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: appHelloLocale(),
-                               accountToken: c.sameAccount == false ? nil : accountToken())
+                               accountToken: c.sameAccount == false ? nil : accountToken(), e2e: e2eHello(c))
         ws.send(.string(hello)) { [weak self] error in
             guard let self else { return }
             self.queue.async {
@@ -344,6 +346,14 @@ final class ServerTransport: Transport {
         waiting = [:]
         ws?.cancel(with: .normalClosure, reason: nil)
     }
+}
+
+/// The E2E key signed with the phone key for the computer of this pairing. Nil when either key
+/// cannot be read now (a locked phone): the hello goes without, and the computer keeps what it pinned.
+func phoneE2EHello(_ c: Credential, store: SecureStore) -> JSONObject? {
+    guard let deviceId = c.desktops.first?.deviceId, let key = try? store.loadOrCreateE2EKey(),
+          let keys = try? store.loadOrCreateKeys() else { return nil }
+    return e2eHelloFields(key: key, deviceId: deviceId, phoneId: c.phoneId) { keys.sign($0) }
 }
 
 /// Whether a closed session means the credential is void: only 4401. Any other close, whatever its

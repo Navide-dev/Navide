@@ -1,0 +1,79 @@
+import Security
+import XCTest
+@testable import Navide
+
+/// The phone's E2E key: its own X25519 key, only in the app's Keychain (never the App Group),
+/// AfterFirstUnlockThisDeviceOnly, and registered on every hello signed with the phone key.
+final class MobileE2EKeyTests: XCTestCase {
+    private let store = SecureStore(service: "dev.navide.mobile.tests.\(UUID().uuidString)")
+
+    override func tearDown() {
+        store.clearAll()
+        super.tearDown()
+    }
+
+    func testTheKeyIsMadeOnceKeptOnThisDeviceAndNotInTheAppGroup() throws {
+        let first = try store.loadOrCreateE2EKey(now: { 1_766_300_000_000 })
+        let again = try store.loadOrCreateE2EKey(now: { 1 })
+        XCTAssertEqual(again.encKey, first.encKey)
+        XCTAssertEqual(again.createdAt, 1_766_300_000_000)
+        let attrs = try XCTUnwrap(store.e2eKeyAttributes())
+        XCTAssertEqual(attrs[kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        XCTAssertNotEqual(attrs[kSecAttrAccessGroup as String] as? String, WidgetSnapshot.appGroup)
+        XCTAssertFalse((attrs[kSecAttrAccessGroup as String] as? String ?? "").hasPrefix("group."))
+        XCTAssertNotEqual((attrs[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue, true)
+    }
+
+    func testTheKeyIsNotTheWidgetExchangeKey() throws {
+        let e2e = try store.loadOrCreateE2EKey()
+        let exchange = store.loadOrCreateWidgetExchangeKey()
+        XCTAssertNotEqual(e2e.encKey, toBase64Url(Array(exchange.publicKey.rawRepresentation)))
+        store.clearWidgetExchangeKey()
+        XCTAssertEqual(try store.loadOrCreateE2EKey().encKey, e2e.encKey)
+    }
+
+    func testTheStoredFormRoundTrips() throws {
+        let key = try PhoneE2EKey(raw: Array(repeating: 7, count: 32), createdAt: 1_766_300_000_123)
+        let back = try XCTUnwrap(PhoneE2EKey(stored: key.stored))
+        XCTAssertEqual(back.encKey, key.encKey)
+        XCTAssertEqual(back.createdAt, 1_766_300_000_123)
+        XCTAssertEqual(key.kid.count, 11)
+        XCTAssertNil(PhoneE2EKey(stored: Array(key.stored.dropLast())))
+    }
+
+    func testALockedKeychainThrowsAndMakesNoNewKey() {
+        let locked = SecureStore(service: "s", keychain: FailingKeychain(status: errSecInteractionNotAllowed))
+        XCTAssertThrowsError(try locked.loadOrCreateE2EKey())
+        let c = Credential(phoneId: "phone-" + "1", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d", deviceName: "D", signingKey: "k")])
+        XCTAssertNil(phoneE2EHello(c, store: locked))
+    }
+
+    func testEveryHelloRegistersTheKeySignedForThisPairing() throws {
+        let c = Credential(phoneId: "phone-" + "1", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "desk-1", deviceName: "D", signingKey: "k")])
+        let fields = try XCTUnwrap(phoneE2EHello(c, store: store))
+        let key = try store.loadOrCreateE2EKey()
+        let phoneKey = try store.loadOrCreateKeys().publicKey
+        XCTAssertEqual(fields["e2e"] as? Int, 1)
+        XCTAssertEqual(fields["encKey"] as? String, key.encKey)
+        XCTAssertEqual((fields["encKey"] as? String)?.count, 43)
+        XCTAssertEqual(fields["encKeyAt"] as? Int64, key.createdAt)
+        let sig = try XCTUnwrap(fields["encKeySig"] as? String)
+        XCTAssertTrue(verifySignature(publicKey: phoneKey, message: phoneEncKeyMessage(deviceId: "desk-1", phoneId: "phone-1", encKey: key.encKey, encKeyAt: key.createdAt), signature: sig))
+        // Bound to the phoneId: the registration of another pairing does not verify.
+        XCTAssertFalse(verifySignature(publicKey: phoneKey, message: phoneEncKeyMessage(deviceId: "desk-1", phoneId: "phone-2", encKey: key.encKey, encKeyAt: key.createdAt), signature: sig))
+        let hello = try XCTUnwrap(parseFrame(helloFrame(phoneId: c.phoneId, token: c.token, locale: nil, e2e: fields)))
+        XCTAssertEqual(hello["encKey"] as? String, key.encKey)
+        XCTAssertEqual(hello["e2e"] as? Int, 1)
+        XCTAssertEqual(
+            String(decoding: utf8(["navide/mobile-e2e/v1/enc-key/phone", "desk-1", "phone-1", key.encKey, String(key.createdAt)].joined(separator: "\n")), as: UTF8.self),
+            String(decoding: phoneEncKeyMessage(deviceId: "desk-1", phoneId: "phone-1", encKey: key.encKey, encKeyAt: key.createdAt), as: UTF8.self))
+    }
+
+    private struct FailingKeychain: KeychainBackend {
+        let status: OSStatus
+        func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus { status }
+        func add(_ attributes: [String: Any]) -> OSStatus { status }
+        func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus { status }
+        func delete(_ query: [String: Any]) -> OSStatus { status }
+    }
+}

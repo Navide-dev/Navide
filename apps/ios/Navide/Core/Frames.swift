@@ -233,8 +233,10 @@ func replyAckFrame(for f: JSONObject) -> String? {
 }
 
 /// `accountToken`: the phone's own Navide Cloud sign-in (or a token still to be logged out).
-func helloFrame(phoneId: String, token: String, locale: String?, accountToken: String? = nil) -> String {
+/// `e2e`: the E2E capability and key for this pairing (`e2eHelloFields`), on every hello.
+func helloFrame(phoneId: String, token: String, locale: String?, accountToken: String? = nil, e2e: JSONObject? = nil) -> String {
     var f: JSONObject = ["type": "mobile.hello", "phoneId": phoneId, "token": token, "mobileProtocol": phoneMobileProtocol]
+    for (k, v) in e2e ?? [:] { f[k] = v }
     if let phoneAppVersion { f["appVersion"] = phoneAppVersion }
     if let locale { f["locale"] = locale }
     if let accountToken { f["accountToken"] = accountToken }
