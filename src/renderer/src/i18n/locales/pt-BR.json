@@ -7907,6 +7907,7 @@
         "unencrypted": "Sem criptografia",
         "unencrypted-hint": "Atualize o app Navide neste celular",
         "e2e-paused": "Este celular está criptografado e o servidor conectado não oferece criptografia, então o envio para ele está pausado",
+        "needs-repair": "Este celular precisa ser pareado novamente.",
         "pairing-rebuilt": "Não foi possível ler os dados de pareamento dos celulares, então eles foram recriados. Se um celular parar de receber conteúdo, pareie-o novamente.",
         "pairing-rebuilt-dismiss": "Entendi",
         "not-configured": "Nenhum servidor Navide Cloud está configurado neste computador, então ainda não é possível parear um celular.",

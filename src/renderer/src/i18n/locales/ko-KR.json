@@ -7907,6 +7907,7 @@
         "unencrypted": "암호화 안 됨",
         "unencrypted-hint": "이 휴대폰에서 Navide 앱을 업데이트하세요",
         "e2e-paused": "이 휴대폰은 암호화되어 있지만 연결된 서버가 암호화를 지원하지 않아 전송을 일시 중지했습니다",
+        "needs-repair": "이 휴대폰은 다시 페어링해야 합니다.",
         "pairing-rebuilt": "휴대폰 페어링 정보를 읽을 수 없어 새로 만들었습니다. 휴대폰에 내용이 오지 않으면 다시 페어링하세요.",
         "pairing-rebuilt-dismiss": "확인",
         "not-configured": "이 컴퓨터에 Navide Cloud 서버가 설정되어 있지 않아 아직 휴대폰을 페어링할 수 없습니다.",

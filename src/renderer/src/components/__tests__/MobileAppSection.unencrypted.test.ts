@@ -68,6 +68,13 @@ describe('MobileAppSection unencrypted phones', () => {
     expect(w.find('[data-mobile-unencrypted]').exists()).toBe(false)
   })
 
+  it('says a phone whose key is not usable needs pairing again', async () => {
+    const w = await mountWith({ e2eAvailable: true, phones: [{ ...PHONES[0], needsRepair: true }] })
+    expect(w.find('[data-mobile-needs-repair]').text()).toBe(t('settings.p2p.mobile.needs-repair'))
+    const ok = await mountWith({ e2eAvailable: true, phones: [PHONES[0]] })
+    expect(ok.find('[data-mobile-needs-repair]').exists()).toBe(false)
+  })
+
   it('says nothing when the server does not encrypt for phones', async () => {
     const w = await mountWith({ e2eAvailable: false, phones: PHONES })
     expect(w.find('[data-mobile-unencrypted-banner]').exists()).toBe(false)

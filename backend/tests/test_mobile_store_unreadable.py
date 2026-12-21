@@ -103,3 +103,58 @@ def test_a_missing_device_key_file_is_not_said_to_be_kept_aside(caplog) -> None:
     device_crypto._reset_for_test()
     device_crypto.public_key()
     assert "aside" not in caplog.text and _aside(device_crypto.keys_path()) == []
+
+
+def _dpapi_error(code: int) -> OSError:
+    exc = OSError(22, "DPAPI failed")
+    exc.winerror = code  # type: ignore[attr-defined]  # as ctypes.WinError sets it
+    return exc
+
+
+def test_a_dpapi_blob_that_will_not_decrypt_is_broken_content(monkeypatch) -> None:
+    from agent_team_backend import osplat
+
+    assert osplat.is_content_error(_dpapi_error(13))
+    assert osplat.is_content_error(_dpapi_error(0x80090005))
+    assert osplat.is_content_error(_dpapi_error(0x80090005 - (1 << 32)))
+    assert not osplat.is_content_error(_dpapi_error(5))  # ERROR_ACCESS_DENIED
+    assert not osplat.is_content_error(OSError(24, "Too many open files"))
+
+    path = mobile_pairing.trusted_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"NAVIDE-DPAPI-1\nbroken")
+    real = mobile_pairing.secret_files.read_private
+
+    def undecryptable(p, *a, **k):
+        if p == path:
+            raise _dpapi_error(13)
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(mobile_pairing.secret_files, "read_private", undecryptable)
+    mobile_pairing.add_trusted("ph-2", "Pixel", "A" * 43)
+    [aside] = _aside(path)
+    assert aside.read_bytes() == b"NAVIDE-DPAPI-1\nbroken"
+    assert mobile_pairing.trust_rebuilt() is True
+
+
+def test_an_undecryptable_device_key_file_is_kept_aside_and_rebuilt(monkeypatch) -> None:
+    from agent_team_backend import stat_cache
+
+    device_crypto.public_key()
+    path = device_crypto.keys_path()
+    on_disk = path.read_bytes()
+    stat_cache.clear()
+    real = device_crypto.secret_files.read_private
+    calls = []
+
+    def undecryptable(p, *a, **k):
+        if p == path and not calls:
+            calls.append(p)
+            raise _dpapi_error(0x80090005)
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(device_crypto.secret_files, "read_private", undecryptable)
+    assert device_crypto.is_public_key(device_crypto.public_key())
+    [aside] = _aside(path)
+    assert aside.read_bytes() == on_disk
+

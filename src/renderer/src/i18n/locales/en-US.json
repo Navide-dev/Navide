@@ -7907,6 +7907,7 @@
         "unencrypted": "Not encrypted",
         "unencrypted-hint": "Update the Navide app on this phone",
         "e2e-paused": "This phone is encrypted and the connected server can't carry encrypted messages, so nothing is sent to it for now",
+        "needs-repair": "This phone needs to be paired again.",
         "pairing-rebuilt": "Your phone pairing data couldn't be read and has been rebuilt. If a phone stops receiving anything, pair it again.",
         "pairing-rebuilt-dismiss": "Got it",
         "not-configured": "No Navide Cloud server is set up on this machine, so a phone cannot be paired yet.",

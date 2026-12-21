@@ -7907,6 +7907,7 @@
         "unencrypted": "Sin cifrar",
         "unencrypted-hint": "Actualiza la app de Navide en este teléfono",
         "e2e-paused": "Este teléfono está cifrado y el servidor conectado no admite cifrado, así que el envío a este teléfono está en pausa",
+        "needs-repair": "Hay que volver a vincular este teléfono.",
         "pairing-rebuilt": "No se pudieron leer los datos de vinculación de los teléfonos y se han vuelto a crear. Si un teléfono deja de recibir contenido, vincúlalo de nuevo.",
         "pairing-rebuilt-dismiss": "Entendido",
         "not-configured": "Este equipo no tiene configurado un servidor de Navide Cloud, así que todavía no se puede vincular un teléfono.",

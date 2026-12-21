@@ -6894,7 +6894,7 @@ async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, paylo
     them while the link is down; ``lastSeenAt`` is filled in only when the server
     answered, and ``reachable`` says whether it did.
     """
-    from . import mobile_pairing
+    from . import mobile_e2e_state, mobile_pairing
 
     offer = mobile_pairing.active_offer()
     requests = [r.to_dict() for r in mobile_pairing.pending_requests()]
@@ -6943,6 +6943,9 @@ async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, paylo
                         "encrypted": p.get("e2ePinned") is True,
                         # Encrypted, and this server cannot carry it: nothing is sent to it.
                         "paused": p.get("e2ePinned") is True and not server_link.mobile_e2e_available(),
+                        # Encrypted, but its stored key is not usable: nothing is sent
+                        # to it until it registers a good key again (re-pairing does).
+                        "needsRepair": p.get("e2ePinned") is True and mobile_e2e_state.phone_enc_key(p) is None,
                     }
                     for p in phones
                 ],

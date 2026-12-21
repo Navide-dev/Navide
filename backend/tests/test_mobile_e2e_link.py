@@ -569,13 +569,29 @@ async def test_beside_an_old_phone_the_unusable_pinned_one_is_left_out(link, pho
     assert set(published["e2e"]) == {"ph-2"} and published["plainFor"] == ["ph-old"]
 
 
-async def test_with_no_copy_sealed_the_plaintext_format_is_not_sent(link, phone) -> None:
-    # The plaintext format reaches every phone, the pinned one included.
+async def test_with_no_copy_sealed_only_the_old_phone_gets_plaintext(link, phone) -> None:
     await _register(link, phone)
     old = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
     mobile_pairing.add_trusted("ph-old", "Old", mobile_pairing.b64url(old))
     _break_stored_key()
-    await _sync_withheld(link)
+    published = await _open_prompt(link)
+    # Not the plaintext format (it would reach every phone): e2e is empty and
+    # plainFor names the old phone only.
+    assert published["e2e"] == {} and published["plainFor"] == ["ph-old"]
+    assert published["plain"]["title"] == "Which test suite?" and "title" not in published
+
+
+async def test_a_connect_and_a_pass_publish_the_key_once(link) -> None:
+    link._server_mobile_e2e, link._mobile_e2e_server = True, None
+    link._enc_key_publishing = True  # as set on connect, before its task runs
+    _awaiting()
+    link._mobile_seams.info["p1"] = QUESTION
+    await link._sync_mobile_prompts()
+    assert [t for t, _ in link.sent if t == "mobile.desktop.encKey.publish"] == []
+    await link._publish_desktop_enc_key()
+    assert link._enc_key_publishing is False
+    await link._sync_mobile_prompts()
+    assert len([t for t, _ in link.sent if t == "mobile.desktop.encKey.publish"]) == 1
 
 
 async def test_without_the_flag_a_phone_key_is_not_taken(link, phone) -> None:

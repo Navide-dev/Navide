@@ -487,6 +487,24 @@ async def test_state_marks_phones_that_are_not_encrypted(link) -> None:
     assert body["phones"][0]["paused"] is False
 
 
+async def test_state_marks_a_pinned_phone_whose_key_is_not_usable(link) -> None:
+    mobile_pairing.add_trusted("ph-1", "Pixel", _phone_key())
+    link.replies["mobile.devices.list"] = {"ok": True, "payload": {"devices": [{"phoneId": "ph-1"}]}}
+    with mobile_pairing.trusted_lock():
+        phones = mobile_pairing.load_trusted()
+        phones[0].update(e2ePinned=True, encKey="not-a-key", encKeyAt=1)
+        mobile_pairing.save_trusted(phones)
+    body = (await _call("p2p.mobile.state", {}))["payload"]
+    assert body["phones"][0]["needsRepair"] is True
+    # A good key registered again: the line goes away.
+    with mobile_pairing.trusted_lock():
+        phones = mobile_pairing.load_trusted()
+        phones[0]["encKey"] = mobile_pairing.b64url(bytes(range(1, 33)))
+        mobile_pairing.save_trusted(phones)
+    body = (await _call("p2p.mobile.state", {}))["payload"]
+    assert body["phones"][0]["needsRepair"] is False
+
+
 async def test_state_without_a_server_says_so(monkeypatch) -> None:
     monkeypatch.setattr(server_link, "_link", None)
     reply = await _call("p2p.mobile.state", {})

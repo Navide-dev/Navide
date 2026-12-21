@@ -61,7 +61,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from agent_team_backend import stat_cache
 from agent_team_backend.applog import app_data_dir
-from agent_team_backend.osplat import secret_files
+from agent_team_backend.osplat import is_content_error, secret_files
 
 log = logging.getLogger(__name__)
 
@@ -113,9 +113,12 @@ def _load_private() -> X25519PrivateKey:
         return X25519PrivateKey.from_private_bytes(material)
     except FileNotFoundError:
         pass
-    except (ValueError, KeyError, TypeError) as exc:
-        # Only broken content is rebuilt. A read that failed (EMFILE, EACCES)
-        # raises: this attempt does not sign in, the next one reads again.
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        # Only broken content (a DPAPI blob that will not decrypt included) is
+        # rebuilt. A read that failed (EMFILE, EACCES) raises: this attempt
+        # does not sign in, the next one reads again.
+        if not is_content_error(exc):
+            raise
         log.warning("device key file %s is unusable (%s); generating a new one", path, exc)
         # Kept aside, never overwritten: the old key may still be recovered.
         aside = path.with_name(f"{path.name}.unreadable-{int(time.time() * 1000)}")

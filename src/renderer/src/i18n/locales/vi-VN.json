@@ -7907,6 +7907,7 @@
         "unencrypted": "Chưa mã hóa",
         "unencrypted-hint": "Hãy cập nhật ứng dụng Navide trên điện thoại này",
         "e2e-paused": "Điện thoại này đã được mã hóa nhưng máy chủ đang kết nối không hỗ trợ mã hóa, nên tạm dừng gửi đến điện thoại này",
+        "needs-repair": "Điện thoại này cần được ghép nối lại.",
         "pairing-rebuilt": "Không đọc được dữ liệu ghép nối điện thoại nên đã tạo lại. Nếu điện thoại không nhận được nội dung, hãy ghép nối lại.",
         "pairing-rebuilt-dismiss": "Đã hiểu",
         "not-configured": "Máy này chưa thiết lập máy chủ Navide Cloud nên chưa thể ghép nối điện thoại.",

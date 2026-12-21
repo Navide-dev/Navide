@@ -7907,6 +7907,7 @@
         "unencrypted": "Non chiffré",
         "unencrypted-hint": "Mettez à jour l’app Navide sur ce téléphone",
         "e2e-paused": "Ce téléphone est chiffré et le serveur connecté ne prend pas en charge le chiffrement : l’envoi vers ce téléphone est suspendu",
+        "needs-repair": "Ce téléphone doit être associé à nouveau.",
         "pairing-rebuilt": "Les données d’association des téléphones étaient illisibles et ont été recréées. Si un téléphone ne reçoit plus rien, associez-le à nouveau.",
         "pairing-rebuilt-dismiss": "Compris",
         "not-configured": "Aucun serveur Navide Cloud n’est configuré sur cette machine, il n’est donc pas encore possible d’associer un téléphone.",

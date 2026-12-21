@@ -1471,6 +1471,7 @@ class ServerLink:
                 self._published_enc_key = None
                 if self._server_mobile_e2e:
                     self._mobile_e2e_server = None
+                    self._enc_key_publishing = True  # before the task runs: one publish at a time
                     self._spawn(self._publish_desktop_enc_key())
                 else:
                     self._mobile_e2e_server = False
@@ -5351,22 +5352,27 @@ class ServerLink:
         keeps getting sealed copies only."""
         if not self._server_mobile_e2e or self._mobile_e2e_server is False or self._enc_key_publishing:
             return
+        self._enc_key_publishing = True  # before any await: one publish at a time
         try:
-            current = await asyncio.to_thread(mobile_e2e_state.current_enc_key)
-        except Exception:  # noqa: BLE001 - the next pass reads it again
-            return
-        if current != self._published_enc_key:
-            # Not yet taken on this connection, changed, or a publish that
-            # failed: tried again on every pass until the server takes it.
-            if self._published_enc_key is not None:
-                log.warning("this computer's E2E key changed; publishing it again")
-            await self._publish_desktop_enc_key()
+            try:
+                current = await asyncio.to_thread(mobile_e2e_state.current_enc_key)
+            except Exception:  # noqa: BLE001 - the next pass reads it again
+                return
+            if current != self._published_enc_key:
+                # Not yet taken on this connection, changed, or a publish that
+                # failed: tried again on every pass until the server takes it.
+                if self._published_enc_key is not None:
+                    log.warning("this computer's E2E key changed; publishing it again")
+                await self._publish_desktop_enc_key()
+        finally:
+            self._enc_key_publishing = False
 
     async def _publish_desktop_enc_key(self) -> None:
         """Publish this computer's E2E key on every connection (1.2); sending
         it again changes nothing. A server that has no such verb is noted
         once and left alone: it is a server without phones' encryption."""
-        self._enc_key_publishing = True
+        # The caller set _enc_key_publishing (on connect, or the pass that found
+        # the key unpublished); it is cleared once this publish is done.
         try:
             try:
                 payload = await asyncio.to_thread(mobile_e2e_state.desktop_publication, self._device_id)
@@ -5652,11 +5658,12 @@ class ServerLink:
                 sealed[phone_id] = mobile_e2e.seal(header, inner_text, key, mobile_e2e_state.sign).e2e
             except (ValueError, device_signing.SigningError) as err:
                 log.warning("could not seal prompt %s for phone %s: %s", prompt.prompt_id, phone_id, type(err).__name__)
-        if not sealed:
-            # No pinned phone: the plaintext format as before. A pinned phone
-            # whose copy could not be sealed never falls back to plaintext;
-            # the prompt is withheld and the next pass tries again.
-            return None if len(plain_for) < len(trusted) else payload
+        if not sealed and len(plain_for) == len(trusted):
+            return payload  # no pinned phone: the plaintext format as before
+        if not sealed and not plain_for:
+            return None  # every phone is pinned and none could be sealed: the next pass tries again
+        # A pinned phone whose copy could not be sealed gets nothing, never the
+        # plaintext: that goes only to the phones plainFor names (e2e may be {}).
         frame: dict[str, Any] = {
             "promptId": prompt.prompt_id, "workspace": payload["workspace"], "paneName": payload["paneName"],
             "kind": payload["kind"], "at": prompt.at, "e2e": sealed,

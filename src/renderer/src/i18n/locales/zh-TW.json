@@ -7907,6 +7907,7 @@
         "unencrypted": "未加密",
         "unencrypted-hint": "請在這支手機上更新 Navide App",
         "e2e-paused": "這支手機已加密，目前連線的伺服器不支援加密，暫停傳送到這支手機",
+        "needs-repair": "這支手機需要重新配對。",
         "pairing-rebuilt": "手機配對資料無法讀取，已重新建立。如果手機收不到內容，請重新配對。",
         "pairing-rebuilt-dismiss": "知道了",
         "not-configured": "這台電腦還沒有設定 Navide Cloud 伺服器，所以還不能配對手機。",

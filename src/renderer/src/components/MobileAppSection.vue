@@ -34,6 +34,8 @@ interface TrustedPhone {
   encrypted?: boolean
   /** Encrypted, on a server that cannot carry it: nothing is sent to it. */
   paused?: boolean
+  /** Encrypted, but its stored key is not usable: it needs pairing again. */
+  needsRepair?: boolean
 }
 interface MobileState {
   configured: boolean
@@ -289,7 +291,8 @@ onUnmounted(() => {
           <span class="dev-count">{{ lastSeen(phone) }}</span>
         </div>
         <p v-if="unencrypted(phone)" class="req-what">{{ t('settings.p2p.mobile.unencrypted-hint') }}</p>
-        <p v-if="phone.paused" class="req-what" data-mobile-e2e-paused>{{ t('settings.p2p.mobile.e2e-paused') }}</p>
+        <p v-if="phone.needsRepair" class="req-what" data-mobile-needs-repair>{{ t('settings.p2p.mobile.needs-repair') }}</p>
+        <p v-else-if="phone.paused" class="req-what" data-mobile-e2e-paused>{{ t('settings.p2p.mobile.e2e-paused') }}</p>
         <div class="req-acts">
           <button
             class="btn ghost small danger"

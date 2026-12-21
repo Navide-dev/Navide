@@ -40,7 +40,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from agent_team_backend import device_signing, mobile_e2e
 from agent_team_backend.applog import app_data_dir
-from agent_team_backend.osplat import secret_files
+from agent_team_backend.osplat import is_content_error, secret_files
 
 log = logging.getLogger(__name__)
 
@@ -477,7 +477,7 @@ def load_trusted(strict: bool = False) -> list[dict[str, Any]]:
     except (OSError, ValueError) as exc:
         log.warning("trusted phone list %s is unreadable (%s)", path, exc)
         if strict:
-            raise TrustStoreUnreadable(str(path), corrupt=isinstance(exc, ValueError)) from exc
+            raise TrustStoreUnreadable(str(path), corrupt=is_content_error(exc)) from exc
         return []
     phones = raw.get("phones") if isinstance(raw, dict) else None
     if strict and not isinstance(phones, list):
