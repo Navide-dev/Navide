@@ -41,6 +41,16 @@ FINAL = ("completed", "failed", "rejected", "expired")
 _COMPONENT = "settings_audit"
 #: The name gate_bridge links this registry's requests under.
 AREA = "settings"
+#: Tier b changes the user's instruction does not carry: they lower this
+#: machine's protection (Guard off), so only the main window decides them.
+MAIN_WINDOW_ONLY = ("guard.enabled",)
+#: Actor kind of a paired phone (mobile_settings): decided like the user's own
+#: private chat, so its tier b changes are confirmed on a card on the phone and
+#: need no main window.
+PHONE_ACTOR = "phone"
+#: Called with (event, record) after every applied change (CHANGED_EVENT) and
+#: every request announcement (REQUEST_EVENT); paired phones listen here.
+listeners: list[Any] = []
 #: Settings never switched from a chat, on or off: an instruction from any
 #: chat is refused, one the user typed into the pane on this computer applies
 #: at once, and with none the card is the main window's only.
@@ -237,6 +247,17 @@ async def _announce_change(row: dict[str, Any], spec: reg.Spec) -> None:
     from . import app
 
     await app.broadcast_main_windows(make_event(CHANGED_EVENT, {**row, "setting": _label(spec)}))
+    await _notify(CHANGED_EVENT, row)
+
+
+async def _notify(event: str, record: dict[str, Any]) -> None:
+    import logging
+
+    for listener in list(listeners):
+        try:
+            await listener(event, copy.deepcopy(record))
+        except Exception:  # noqa: BLE001 - a listener never stops the change
+            logging.getLogger(__name__).exception("settings listener failed on %s", event)
 
 
 async def _announce_request(record: dict[str, Any]) -> None:
@@ -246,6 +267,7 @@ async def _announce_request(record: dict[str, Any]) -> None:
     await app.broadcast_main_windows(
         make_event(REQUEST_EVENT, {**record, "setting": _label(spec) if spec else None})
     )
+    await _notify(REQUEST_EVENT, record)
     if record["status"] in FINAL:
         from . import gate_bridge
 
@@ -309,7 +331,7 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
     spec = reg.lookup(key)
     if spec is None:
         return _refusal("unknown-setting", f"no setting {key!r}; settings_list shows them")
-    if spec.tier == "c":
+    if spec.tier == "c" or (actor.get("kind") == PHONE_ACTOR and spec.key in MAIN_WINDOW_ONLY):
         return human_only(spec)
     if spec.key in NEVER_FROM_A_CHAT:
         local = _local_instruction(user_instruction, gate_actor)
@@ -339,7 +361,8 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
                               user_instruction=user_instruction, gate_actor=gate_actor)
         if routed.answer is not None:
             return routed.answer
-    if not app.has_main_window() and not (routed is not None and routed.in_chat):
+    on_phone = actor.get("kind") == PHONE_ACTOR
+    if not app.has_main_window() and not on_phone and not (routed is not None and routed.in_chat):
         if routed is not None:
             await routed.abandon("no main window")
         return _refusal("no-main-window", "no Navide main window is open for the user to confirm this change")
@@ -378,7 +401,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
         return [{"id": spec.key, "ok": True, "before": current, "after": new, "change_id": row["id"]}]
 
     async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        out = await decide(approval_id, True)
+        out = await decide(approval_id, True, decider=DECIDER_CHAT)
         if out.get("error_code") == "not-pending":
             # Decided elsewhere first: the chat hears how that went, once it has.
             record = await wait(approval_id, REQUEST_WAIT_MAX_S)
@@ -398,7 +421,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
 
     async def reject_area(approval_id: str) -> bool:
         # False: another decider is applying it, so this turning down did not take.
-        return (await decide(approval_id, False)).get("error_code") != "not-pending"
+        return (await decide(approval_id, False, decider=DECIDER_CHAT)).get("error_code") != "not-pending"
 
     from .change_gate_text import REJECTED_ELSEWHERE, STILL_WORKING, discloses
 
@@ -466,10 +489,24 @@ async def revert_by_user(change_id: str) -> dict[str, Any]:
     return {"ok": True, "change_id": undo["id"], "value": row["old"]}
 
 
-async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
-    """A main window approves or turns down a tier b request. The request is
-    claimed before anything is awaited: of two deciders the first wins and the
-    other is answered not-pending."""
+#: Who decides a tier b request: a main window (the default), the user's own
+#: chat through the change gate, or a paired phone's card.
+DECIDER_WINDOW = "window"
+DECIDER_CHAT = "chat"
+DECIDER_PHONE = "phone"
+
+
+async def decide(approval_id: str, approve: bool, *, decider: str = DECIDER_WINDOW) -> dict[str, Any]:
+    """A main window approves or turns down a tier b request; a chat or a phone
+    may too, except for a MAIN_WINDOW_ONLY setting, which only a main window
+    decides (the request stays pending). The request is claimed before anything
+    is awaited: of two deciders the first wins and the other is answered
+    not-pending."""
+    known = requests.get(approval_id)
+    if known is None:
+        return _refusal("unknown-request", "no such request (a restart forgets them)")
+    if decider != DECIDER_WINDOW and known["key"] in MAIN_WINDOW_ONLY:
+        return _refusal("main-window-only", "only the Navide main window decides this change")
     record = requests.claim(approval_id)
     if record is None:
         known = requests.get(approval_id)
@@ -516,6 +553,19 @@ async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
     settled = requests.settle(approval_id, "completed", change_id=row["id"])
     await _announce_request(settled or record)
     return {"ok": True, "status": "completed", "change_id": row["id"]}
+
+
+async def withdraw(approval_id: str, error: str) -> bool:
+    """Settle a pending request as failed without applying it (its requester
+    could not be shown the card); every window drops it. Only while it is
+    still pending: one a decider has claimed is left to that decider."""
+    if requests.claim(approval_id) is None:
+        return False
+    settled = requests.settle(approval_id, "failed", error=error)
+    if settled is None:
+        return False
+    await _announce_request(settled)
+    return True
 
 
 def public_request(record: dict[str, Any]) -> dict[str, Any]:

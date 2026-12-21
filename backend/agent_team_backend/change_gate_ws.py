@@ -99,7 +99,7 @@ async def ws_request_decide(session: Any, msg_id: str, msg_type: str, payload: d
     selected = payload.get("selected")
     result = await change_gate.decide(
         str(payload.get("request_id") or ""), payload.get("approve") is True,
-        [str(i) for i in selected] if isinstance(selected, list) else None,
+        [str(i) for i in selected] if isinstance(selected, list) else None, decided_by="desktop",
     )
     await session.send_json(make_response(msg_id, msg_type, result))
 

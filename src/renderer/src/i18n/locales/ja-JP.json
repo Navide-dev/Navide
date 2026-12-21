@@ -1866,6 +1866,7 @@
         "endFailed": "セッションを終了できませんでした：{error}"
       },
       "permissionDetails": "権限と付与",
+      "permissionCounts": "インストール済み {installed} 件・権限あり {granted} 件・完全なシェルアクセス {shellFull} 件",
       "permissionDetailsWithActivity": "権限・付与・アクティビティ",
       "plansRiskNote": "この Navide プラグインは独自のバックエンドプログラムを持ち、あなたのユーザー権限で動作し、サンドボックスはありません。現在のプロジェクトのプランドキュメントを扱います：上方向に見つかった Git リポジトリのルート（その中のネストされたリポジトリを含む）から、任意の深さにある .agent-team・.claude・.cursor・docs 配下の plans／reports 系フォルダー、ルートの .plans、およびそれらの .history（読み取り専用）です。プランドキュメントの読み取りと書き込みはどちらもこの Navide プラグインのバックエンドが直接行い、削除と名前変更は引き続き Navide を経由します。",
       "browserRiskNote": "この Navide プラグインは独自のバックエンドプログラムを持ち、あなたのユーザー権限で動作し、サンドボックスはありません。任意のウェブサイトを開いて閲覧できます。サイトのログイン情報はこのコンピューターに保存されます。agent はこの Navide プラグインが開いたすべてのページの内容とログイン状態を読み取れます。",
@@ -7885,6 +7886,35 @@
         "paused": "オフ",
         "paused-body": "このデバイスはネットワークと通信していません。アカウントと設定は保持されます。",
         "server": "サーバー"
+      },
+      "mobile": {
+        "title": "モバイルアプリ",
+        "intro": "スマートフォンをこのマシンとペアリングすると、Navide アプリでペインの様子を確認できます。",
+        "sees-title": "このスマートフォンに見えるもの",
+        "sees": "ペイン名、各ペインで動く CLI、状態、あなたの対応待ちかどうか（許可または質問）、ワークスペース名。ターミナル出力、ファイルパス、認証情報、API キーは含まれません。",
+        "add": "スマートフォンを追加",
+        "scan": "スマートフォンで Navide アプリを開き、このコードを読み取ってください。",
+        "expires-in": "あと {time} で期限切れ",
+        "expired": "このコードは期限切れです。新しいコードを作成してペアリングしてください。",
+        "new-code": "新しいコード",
+        "qr-label": "ペアリング用 QR コード",
+        "request-title": "{device} が接続を求めています",
+        "unnamed-phone": "スマートフォン",
+        "code-label": "ペアリングコード",
+        "compare": "スマートフォンに同じ 6 桁の数字が表示されていることを確認してください。",
+        "trust": "このスマートフォンを信頼",
+        "decline": "断る",
+        "trusted-title": "信頼済みのスマートフォン",
+        "none": "まだありません。",
+        "last-seen": "最終接続 {time}",
+        "never-seen": "まだ接続していません",
+        "remove": "このスマートフォンを削除",
+        "remove-hint": "削除したスマートフォンからは、すぐにこのマシンが見えなくなります。いつでも再ペアリングできます。",
+        "not-configured": "このマシンには Navide Cloud サーバーが設定されていないため、まだスマートフォンをペアリングできません。",
+        "unreachable": "現在 Navide Cloud に接続できないため、スマートフォンのペアリングや接続ができません。{reason}",
+        "err-generic": "完了できませんでした。",
+        "save-failed": "Navide Cloud はこのスマートフォンを信頼しましたが、このマシンに保存できませんでした。もう一度保存するか、「断る」で信頼を取り消してください。",
+        "retry-save": "もう一度保存"
       }
     },
     "cliAgents": {
@@ -10727,6 +10757,7 @@
     "reclaim-blocked": "まだ処理中のため、休止をスキップしました。",
     "pane-gone": "そのペインはすでに閉じられています。",
     "disk-free": "{total} 中 {free} の空き",
+    "reclaim-confirm-title": "アイドル中のペインを今すぐ閉じますか？",
     "disk-scanning": "スキャン中…",
     "disk-failed": "スキャンを実行できませんでした。",
     "reclaimable-hint": "{count} 個を休止可能",
@@ -10899,7 +10930,63 @@
     "err-offline": "現在サーバーに接続できません。接続を確認してから再試行してください。",
     "err-generic": "問題が発生しました。もう一度お試しください。",
     "token-stored": "このデバイスにトークンが保存されています",
-    "token-linked": "トークンで接続済み"
+    "token-linked": "トークンで接続済み",
+    "nav": {
+      "overview": "概要",
+      "computers": "コンピューター",
+      "phones": "スマートフォン",
+      "security": "アカウントとセキュリティ",
+      "attention": "確認が必要な項目があります"
+    },
+    "overview": {
+      "subtitle": "ひとつのアカウントで、すべてのデバイスをつなぐ。",
+      "computers-count": "{count} 台",
+      "computers-online": "コンピューター · {count} 台オンライン",
+      "panes-count": "{count} 個",
+      "panes-running": "CLI ペインが実行中",
+      "phones-count": "{count} 台",
+      "phones-label": "スマートフォン",
+      "needs-count": "対応が必要な項目：{count} 件",
+      "needs-pair": "{device} があなたとのペアリングを求めています",
+      "needs-access": "{device} があなたの pane への接続を求めています"
+    },
+    "recovery": {
+      "title": "新しい復元コードを保存",
+      "body": "新しいコンピューターでスマートフォンのウィジェットを引き続き見るために必要です。保存を確認すると、このコードは二度と表示されません。",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "download": "テキストファイルをダウンロード",
+      "print": "印刷",
+      "confirm-label": "確認：復元コードの最後の 4 文字を入力",
+      "placeholder": "例：AB12",
+      "confirm": "保存しました",
+      "mismatch": "復元コードの最後の 4 文字と一致しません。もう一度確認してください。",
+      "file-heading": "Navide Cloud 復元コード"
+    },
+    "remove": {
+      "row": "削除",
+      "title": "{device} を削除しますか？",
+      "effect-signout": "このコンピューターは Navide Cloud からサインアウトされ、再び参加するにはサインインし直す必要があります。",
+      "effect-widgets": "スマートフォンのウィジェットや同期した内容は見られなくなります。",
+      "effect-new-code": "完了すると新しい復元コードが作られます。忘れずに保存してください。",
+      "lost-note": "コンピューターを紛失したり盗まれたりした場合も、この方法で削除してください。",
+      "cancel": "キャンセル",
+      "confirm": "削除",
+      "progress-title": "{device} を削除しています",
+      "step-signout": "{device} をサインアウト",
+      "step-update": "ほかのコンピューターとスマートフォンを更新",
+      "step-new-code": "新しい復元コードを作成",
+      "keep-open": "Navide を開いたままにしてください。1 分ほどかかります。",
+      "removing": "削除中…"
+    },
+    "widgets": {
+      "title": "Agent ウィジェット",
+      "toggle": "agent にスマートフォンのウィジェットを作らせる",
+      "toggle-body": "agent がスマートフォンのホーム画面用ウィジェットを作れます。スマートフォンの「ウィジェットを追加」から配置できます。",
+      "count": "現在のウィジェット：{count} 個",
+      "off-note": "オフ：agent はウィジェットを追加・更新できません。スマートフォンに置いたものは残り、最後の内容を表示します。",
+      "off-note-count": "オフ：agent はウィジェットを追加・更新できません。スマートフォンに置いた {count} 個は残り、最後の内容を表示します。"
+    }
   },
   "channels": {
     "model-switched": "{who} がチャットから {pane} を {model} に切り替えました（{method}）",

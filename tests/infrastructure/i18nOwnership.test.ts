@@ -113,6 +113,8 @@ describe('i18n catalog ownership', () => {
     const folders = execFileSync('git', ['ls-files', '--', '*/locales/en-US.json'], { encoding: 'utf8' })
       .split('\n').filter(Boolean).map((file) => file.replace(/\/en-US\.json$/, ''))
       .filter((dir) => readdirSync(resolve(dir)).length > 1)
+      // apps/ holds standalone packages (the mobile app) with their own catalogs.
+      .filter((dir) => !dir.startsWith('apps/'))
     expect(folders.filter((dir) => !ALL_CATALOGS.includes(dir))).toEqual([])
   })
 })

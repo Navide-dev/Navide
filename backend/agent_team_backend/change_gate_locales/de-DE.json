@@ -1806,7 +1806,12 @@
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
    "agentTeam.quotaResetResume": "Weitermachen, wenn das Kontingent zurück ist",
    "agentTeam.paneRescue.auto": "Angehaltene Bereiche automatisch zurückholen",
-   "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks"
+   "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks",
+   "quota_failover.policy": "Kontowechsel, wenn das Kontingent aufgebraucht ist",
+   "agentTeam.loopFailoverResume": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",
+   "agentTeam.accounts.followSwitch": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
+   "agentTeam.autoResumeOnReconnect": "Sessions nach einem Neustart des Navide-Hintergrunddienstes fortsetzen",
+   "agentTeam.resources.liveCliCap": "Höchstens gleichzeitig laufende CLIs"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1828,6 +1833,11 @@
     "tab": "Aktiver Tab",
     "all": "Alle CLIs",
     "auto": "Automatisch"
+   },
+   "quota_failover.policy": {
+    "off": "Aus",
+    "notify": "Benachrichtigen",
+    "auto": "Automatisch wechseln"
    }
   },
   "WORDS": {

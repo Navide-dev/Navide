@@ -1866,6 +1866,7 @@
         "endFailed": "Die Sitzung konnte nicht beendet werden: {error}"
       },
       "permissionDetails": "Berechtigungen und Gewährungen",
+      "permissionCounts": "{installed} installiert · {granted} mit Berechtigungen · {shellFull} mit vollem Shell-Zugriff",
       "permissionDetailsWithActivity": "Berechtigungen, Gewährungen und Aktivität",
       "plansRiskNote": "Dieses Navide-Plug-in hat ein eigenes Backend-Programm, das mit Ihren Benutzerrechten und ohne Sandbox läuft. Es arbeitet mit Plan-Dokumenten im aktuellen Projekt, ausgehend vom darüber gefundenen Stammverzeichnis des Git-Repositorys (einschließlich darin verschachtelter Repositorys): die Plan- und Berichtsordner unter .agent-team, .claude, .cursor und docs in beliebiger Tiefe, .plans im Stammverzeichnis sowie deren .history (nur lesend). Sein Backend liest und schreibt sie direkt; Löschen und Umbenennen laufen weiterhin über Navide.",
       "browserRiskNote": "Dieses Navide-Plug-in hat ein eigenes Backend-Programm, das mit Ihren Benutzerrechten und ohne Sandbox läuft. Es kann jede Website öffnen und darin navigieren. Anmeldungen bei Websites bleiben auf diesem Computer gespeichert. Agents können jede Seite lesen, die dieses Navide-Plug-in öffnet, samt ihrem Anmeldestatus.",
@@ -7885,6 +7886,35 @@
         "paused": "Aus",
         "paused-body": "Dieses Gerät kommuniziert nicht mit dem Netzwerk. Ihr Konto und Ihre Einstellungen bleiben erhalten.",
         "server": "Server"
+      },
+      "mobile": {
+        "title": "Smartphone-App",
+        "intro": "Koppeln Sie ein Smartphone mit diesem Rechner, um Ihre Bereiche in der Navide-App zu verfolgen.",
+        "sees-title": "Was dieses Smartphone sieht",
+        "sees": "Bereichsnamen, welche CLI in jedem Bereich läuft, ihren Status, ob sie auf Sie wartet (Freigabe oder Frage) und den Namen des Arbeitsbereichs. Niemals Terminalausgaben, Dateipfade, Zugangsdaten oder API-Schlüssel.",
+        "add": "Smartphone hinzufügen",
+        "scan": "Öffnen Sie die Navide-App auf Ihrem Smartphone und scannen Sie diesen Code.",
+        "expires-in": "Läuft ab in {time}",
+        "expired": "Dieser Code ist abgelaufen. Erstellen Sie einen neuen, um ein Smartphone zu koppeln.",
+        "new-code": "Neuer Code",
+        "qr-label": "QR-Code zum Koppeln",
+        "request-title": "{device} möchte sich verbinden",
+        "unnamed-phone": "Ein Smartphone",
+        "code-label": "Kopplungscode",
+        "compare": "Prüfen Sie, ob das Smartphone dieselben sechs Ziffern zeigt.",
+        "trust": "Diesem Smartphone vertrauen",
+        "decline": "Ablehnen",
+        "trusted-title": "Vertrauenswürdige Smartphones",
+        "none": "Noch keine Smartphones.",
+        "last-seen": "Zuletzt verbunden {time}",
+        "never-seen": "Noch nicht verbunden",
+        "remove": "Dieses Smartphone entfernen",
+        "remove-hint": "Ein entferntes Smartphone sieht diesen Rechner sofort nicht mehr. Sie können es jederzeit erneut koppeln.",
+        "not-configured": "Auf diesem Rechner ist kein Navide-Cloud-Server eingerichtet, daher kann noch kein Smartphone gekoppelt werden.",
+        "unreachable": "Navide Cloud ist gerade nicht erreichbar, daher können Smartphones weder koppeln noch sich verbinden. {reason}",
+        "err-generic": "Das hat nicht geklappt.",
+        "save-failed": "Navide Cloud vertraut diesem Smartphone, aber es konnte auf diesem Rechner nicht gespeichert werden. Speichern Sie erneut oder lehnen Sie ab, um die Freigabe zurückzunehmen.",
+        "retry-save": "Erneut speichern"
       }
     },
     "cliAgents": {
@@ -10727,6 +10757,7 @@
     "reclaim-blocked": "Noch beschäftigt – Freigabe übersprungen.",
     "pane-gone": "Dieser Bereich ist nicht mehr geöffnet.",
     "disk-free": "{free} von {total} frei",
+    "reclaim-confirm-title": "Bereiche im Leerlauf jetzt schließen?",
     "disk-scanning": "Wird gescannt …",
     "disk-failed": "Der Scan konnte nicht ausgeführt werden.",
     "reclaimable-hint": "{count} freigebbar",
@@ -10899,7 +10930,63 @@
     "err-offline": "Der Server ist gerade nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     "err-generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
     "token-stored": "Auf diesem Gerät ist ein Token gespeichert",
-    "token-linked": "Mit einem Token verknüpft"
+    "token-linked": "Mit einem Token verknüpft",
+    "nav": {
+      "overview": "Übersicht",
+      "computers": "Computer",
+      "phones": "Smartphones",
+      "security": "Konto und Sicherheit",
+      "attention": "Braucht deine Aufmerksamkeit"
+    },
+    "overview": {
+      "subtitle": "Ein Konto für alle Geräte.",
+      "computers-count": "{count} Computer | {count} Computer",
+      "computers-online": "davon {count} online",
+      "panes-count": "{count} CLI-Bereich | {count} CLI-Bereiche",
+      "panes-running": "laufen",
+      "phones-count": "{count} Smartphone | {count} Smartphones",
+      "phones-label": "vertraut",
+      "needs-count": "{count} Punkt braucht dich | {count} Punkte brauchen dich",
+      "needs-pair": "{device} möchte sich mit dir koppeln",
+      "needs-access": "{device} möchte auf eines deiner Panes zugreifen"
+    },
+    "recovery": {
+      "title": "Neuen Wiederherstellungscode speichern",
+      "body": "Du brauchst ihn auf einem neuen Computer, um deine Smartphone-Widgets weiter zu sehen. Sobald du das Speichern bestätigst, wird dieser Code nicht mehr angezeigt.",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "download": "Als Textdatei laden",
+      "print": "Drucken",
+      "confirm-label": "Zur Bestätigung die letzten 4 Zeichen des Codes eingeben",
+      "placeholder": "z. B. AB12",
+      "confirm": "Ich habe ihn gespeichert",
+      "mismatch": "Das passt nicht zu den letzten 4 Zeichen. Prüfe den Code und versuche es erneut.",
+      "file-heading": "Navide Cloud Wiederherstellungscode"
+    },
+    "remove": {
+      "row": "Entfernen",
+      "title": "{device} entfernen?",
+      "effect-signout": "Dieser Computer wird von Navide Cloud abgemeldet und muss sich neu anmelden, um wieder dabei zu sein.",
+      "effect-widgets": "Er sieht deine Smartphone-Widgets und synchronisierten Inhalte nicht mehr.",
+      "effect-new-code": "Danach wird ein neuer Wiederherstellungscode erstellt. Denk daran, ihn zu speichern.",
+      "lost-note": "Nutze das auch, wenn der Computer verloren oder gestohlen wurde.",
+      "cancel": "Abbrechen",
+      "confirm": "Entfernen",
+      "progress-title": "{device} wird entfernt",
+      "step-signout": "{device} abmelden",
+      "step-update": "Andere Computer und Smartphones aktualisieren",
+      "step-new-code": "Neuen Wiederherstellungscode erstellen",
+      "keep-open": "Lass Navide geöffnet. Das dauert etwa eine Minute.",
+      "removing": "Wird entfernt…"
+    },
+    "widgets": {
+      "title": "Agent-Widgets",
+      "toggle": "Agents Smartphone-Widgets erstellen lassen",
+      "toggle-body": "Agents können Widgets für den Startbildschirm deines Smartphones erstellen. Füge sie dort über „Widget hinzufügen“ hinzu.",
+      "count": "Du hast {count} Widget | Du hast {count} Widgets",
+      "off-note": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt.",
+      "off-note-count": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Das Widget auf deinem Smartphone bleibt und zeigt seinen letzten Inhalt. | Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Die {count} Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt."
+    }
   },
   "channels": {
     "model-switched": "{who} hat {pane} aus einem Chat auf {model} umgestellt ({method})",

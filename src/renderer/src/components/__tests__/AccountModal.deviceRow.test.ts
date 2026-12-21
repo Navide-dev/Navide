@@ -10,20 +10,20 @@
 // component, so what holds that is a source assertion at the bottom, labelled
 // as one.
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import { i18n } from '@navide/plugin-ui/foundation'
+import { ACCOUNT_WINDOW_SOURCE } from './accountWindowSource'
 
 import AccountModal from '../AccountModal.vue'
 import { createMockBackend } from '../../composables/__tests__/mockBackend'
 import { usePairingState, _resetForTest } from '../../composables/usePairingState'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const MODAL = readFileSync(resolve(here, '../AccountModal.vue'), 'utf8')
+// The whole account window: AccountModal.vue and its pages.
+const MODAL = ACCOUNT_WINDOW_SOURCE
 
 const NAME = 'MacBook Pro 16 吋'
 const THIRTY_EIGHT_MINUTES = 38 * 60_000
@@ -75,6 +75,9 @@ async function mountModal(locale: 'en-US' | 'zh-TW' = 'en-US', overrides: object
     props: { open: true, backend: mock.backend as never },
     global: { plugins: [i18n] },
   })
+  await flushPromises()
+  // The device list is on the computers page now.
+  await wrapper.find('[data-nav="computers"]').trigger('click')
   await flushPromises()
   return mock
 }
@@ -254,6 +257,9 @@ describe('the three actions on a row are one size', () => {
       props: { open: true, backend: mock.backend as never },
       global: { plugins: [i18n] },
     })
+    await flushPromises()
+    // The device list is on the computers page now.
+    await wrapper.find('[data-nav="computers"]').trigger('click')
     await flushPromises()
     return wrapper.findAll('.dev')[1]
   }
@@ -474,6 +480,9 @@ describe('pressing Pair', () => {
       global: { plugins: [i18n] },
     })
     await flushPromises()
+    // The device list is on the computers page now.
+    await wrapper.find('[data-nav="computers"]').trigger('click')
+    await flushPromises()
     return mock
   }
 
@@ -540,6 +549,9 @@ describe('a device reached through an organization', () => {
       ],
     })
     wrapper = mount(AccountModal, { props: { open: true, backend: mock.backend as never }, global: { plugins: [i18n] } })
+    await flushPromises()
+    // The device list is on the computers page now.
+    await wrapper.find('[data-nav="computers"]').trigger('click')
     await flushPromises()
   }
 

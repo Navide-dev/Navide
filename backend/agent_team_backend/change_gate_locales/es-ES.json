@@ -1806,7 +1806,12 @@
    "agentTeam.resumeConcurrency": "Límite de reanudaciones simultáneas",
    "agentTeam.quotaResetResume": "Continuar cuando se restablezca la cuota",
    "agentTeam.paneRescue.auto": "Recuperar automáticamente los paneles detenidos",
-   "channels.share_open_notify": "Avisos de apertura de enlaces compartidos"
+   "channels.share_open_notify": "Avisos de apertura de enlaces compartidos",
+   "quota_failover.policy": "Cambio de cuenta cuando se agota la cuota",
+   "agentTeam.loopFailoverResume": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
+   "agentTeam.accounts.followSwitch": "Mover los panes fijados al cambiar de cuenta de Claude",
+   "agentTeam.autoResumeOnReconnect": "Reanudar las sessions tras reiniciarse el servicio en segundo plano de Navide",
+   "agentTeam.resources.liveCliCap": "Máximo de CLI en marcha a la vez"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1828,6 +1833,11 @@
     "tab": "Pestaña activa",
     "all": "Todas las CLI",
     "auto": "Automático"
+   },
+   "quota_failover.policy": {
+    "off": "Desactivado",
+    "notify": "Avisarme",
+    "auto": "Cambiar automáticamente"
    }
   },
   "WORDS": {

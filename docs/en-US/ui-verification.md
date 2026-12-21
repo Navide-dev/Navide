@@ -15,8 +15,9 @@ before/after pair for a PR, or a design review loop.
   browser against an **isolated** backend. It covers the main window, Settings
   included. Plugin windows (Git, Plans) are out of scope; hand the user manual
   steps for those.
-- Dev web mode is dev-only. `node scripts/check-no-dev-web.mjs out` (also run
-  by `release.sh` after `pnpm dist`) proves release builds contain none of it.
+- Dev web mode is dev-only. `node scripts/check-no-dev-web.mjs out` and
+  `node scripts/check-no-dev-web.mjs backend/dist/agent_team_backend` (both run
+  by `release.sh` after `pnpm dist`) prove release builds contain none of it.
 
 ## 1. Prepare a worktree
 
@@ -53,7 +54,12 @@ NAVIDE_DEV_WEB=1 NAVIDE_DEV_WEB_DIR=<scratch>/devweb \
   Its HOME, TMPDIR and data dir live under `NAVIDE_DEV_WEB_DIR`. A fake
   `security` comes first on PATH, and sandbox-exec denies `/usr/bin/security`,
   so keychain reads fail by design. Log lines such as `keychain read failed
-  ... Operation not permitted` are expected.
+  ... Operation not permitted` are expected. App secrets (the Navide-Server
+  device token, channel tokens) go to 0600 files under
+  `<NAVIDE_DEV_WEB_DIR>/secrets` instead.
+- To link that backend to a local relay, set `NAVIDE_DEV_WEB_SERVER_URL`
+  (for example `ws://127.0.0.1:8787/ws`); it becomes the backend's
+  `NAVIDE_SERVER_URL`.
 - The backend dies with the server.
 - The log prints a one-time login URL:
   `[navide-dev-web] one-time login: http://127.0.0.1:5274/__navide_dev_web/login?code=…`.

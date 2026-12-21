@@ -1866,6 +1866,7 @@
         "endFailed": "Could not end the session: {error}"
       },
       "permissionDetails": "Permissions and grants",
+      "permissionCounts": "{installed} installed · {granted} with permissions · {shellFull} with full shell access",
       "permissionDetailsWithActivity": "Permissions, grants and activity",
       "plansRiskNote": "This Navide plugin has its own backend program, which runs with your user permissions and has no sandbox. It works on plan documents in the current project, starting from the Git repository root found above it (including repositories nested inside): the plan and report folders under .agent-team, .claude, .cursor and docs at any depth, .plans at the root, and their .history (read only). Its backend reads and writes them directly; deletes and renames still go through Navide.",
       "browserRiskNote": "This Navide plugin has its own backend program, which runs with your user permissions and has no sandbox. It can open and browse any website; site sign-ins are kept on this computer; agents can read every page this Navide plugin opens and its sign-in state.",
@@ -7885,6 +7886,35 @@
         "paused": "Off",
         "paused-body": "This device is not talking to the network. Your account and settings are kept.",
         "server": "Server"
+      },
+      "mobile": {
+        "title": "Mobile App",
+        "intro": "Pair a phone with this machine to follow your panes from the Navide app.",
+        "sees-title": "What this phone can see",
+        "sees": "Pane names, which CLI runs in each pane, its status, whether it is waiting for you (a permission or a question) and the workspace name. Never terminal output, file paths, credentials or API keys.",
+        "add": "Add Phone",
+        "scan": "Open the Navide app on your phone and scan this code.",
+        "expires-in": "Expires in {time}",
+        "expired": "This code expired. Make a new one to pair a phone.",
+        "new-code": "New Code",
+        "qr-label": "Pairing QR code",
+        "request-title": "{device} wants to connect",
+        "unnamed-phone": "A phone",
+        "code-label": "Pairing code",
+        "compare": "Check that the phone shows these same six digits.",
+        "trust": "Trust This Phone",
+        "decline": "Decline",
+        "trusted-title": "Trusted phones",
+        "none": "No phones yet.",
+        "last-seen": "Last connected {time}",
+        "never-seen": "Not connected yet",
+        "remove": "Remove This Phone",
+        "remove-hint": "A removed phone stops seeing this machine at once. You can pair it again any time.",
+        "not-configured": "No Navide Cloud server is set up on this machine, so a phone cannot be paired yet.",
+        "unreachable": "Navide Cloud cannot be reached right now, so phones cannot pair or connect. {reason}",
+        "err-generic": "That did not go through.",
+        "save-failed": "Navide Cloud trusts this phone, but it could not be saved on this machine. Try saving again, or decline to take the approval back.",
+        "retry-save": "Save Again"
       }
     },
     "cliAgents": {
@@ -10727,6 +10757,7 @@
     "reclaim-blocked": "Still busy — reclaim skipped.",
     "pane-gone": "That pane is no longer open.",
     "disk-free": "{free} free of {total}",
+    "reclaim-confirm-title": "Close idle panes now?",
     "disk-scanning": "Scanning…",
     "disk-failed": "The scan could not run.",
     "reclaimable-hint": "{count} reclaimable",
@@ -10899,7 +10930,63 @@
     "err-offline": "Cannot reach the server right now. Check your connection and try again.",
     "err-generic": "Something went wrong. Please try again.",
     "token-stored": "A token is stored on this device",
-    "token-linked": "Linked with a token"
+    "token-linked": "Linked with a token",
+    "nav": {
+      "overview": "Overview",
+      "computers": "Computers",
+      "phones": "Phones",
+      "security": "Account & security",
+      "attention": "Needs your attention"
+    },
+    "overview": {
+      "subtitle": "One account, every device.",
+      "computers-count": "{count} computer | {count} computers",
+      "computers-online": "{count} online",
+      "panes-count": "{count} CLI pane | {count} CLI panes",
+      "panes-running": "running",
+      "phones-count": "{count} phone | {count} phones",
+      "phones-label": "trusted",
+      "needs-count": "{count} item needs you | {count} items need you",
+      "needs-pair": "{device} wants to pair with you",
+      "needs-access": "{device} wants to reach one of your panes"
+    },
+    "recovery": {
+      "title": "Save your new recovery code",
+      "body": "You'll need it on a new computer to keep seeing your phone widgets. Once you confirm it's saved, this code won't be shown again.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "download": "Download text file",
+      "print": "Print",
+      "confirm-label": "To confirm, type the last 4 characters of the code",
+      "placeholder": "e.g. AB12",
+      "confirm": "I've saved it",
+      "mismatch": "That doesn't match the last 4 characters. Check the code and try again.",
+      "file-heading": "Navide Cloud recovery code"
+    },
+    "remove": {
+      "row": "Remove",
+      "title": "Remove {device}?",
+      "effect-signout": "This computer will be signed out of Navide Cloud and has to sign in again to rejoin.",
+      "effect-widgets": "It will no longer see your phone widgets or synced content.",
+      "effect-new-code": "A new recovery code is created when this finishes. Remember to save it.",
+      "lost-note": "Use this too if the computer is lost or stolen.",
+      "cancel": "Cancel",
+      "confirm": "Remove",
+      "progress-title": "Removing {device}",
+      "step-signout": "Sign out {device}",
+      "step-update": "Update your other computers and phones",
+      "step-new-code": "Create a new recovery code",
+      "keep-open": "Keep Navide open. This takes about a minute.",
+      "removing": "Removing…"
+    },
+    "widgets": {
+      "title": "Agent widgets",
+      "toggle": "Let agents make phone widgets",
+      "toggle-body": "Agents can make widgets for your phone's home screen. Add them from \"Add widget\" on your phone.",
+      "count": "You have {count} widget | You have {count} widgets",
+      "off-note": "Off: agents can't add or update widgets. Widgets already on your phone stay and show their last content.",
+      "off-note-count": "Off: agents can't add or update widgets. The widget already on your phone stays and shows its last content. | Off: agents can't add or update widgets. The {count} already on your phone stay and show their last content."
+    }
   },
   "channels": {
     "model-switched": "{who} switched {pane} to {model} from a chat ({method})",

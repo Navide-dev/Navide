@@ -1344,7 +1344,12 @@
    "agentTeam.resumeConcurrency": "동시 재개 한도",
    "agentTeam.quotaResetResume": "할당량이 회복되면 계속하기",
    "agentTeam.paneRescue.auto": "멈춘 pane 자동 복구",
-   "channels.share_open_notify": "공유 링크 열람 알림"
+   "channels.share_open_notify": "공유 링크 열람 알림",
+   "quota_failover.policy": "할당량 소진 시 계정 전환",
+   "agentTeam.loopFailoverResume": "할당량 소진 시 전환 직후 Loop 재개",
+   "agentTeam.accounts.followSwitch": "Claude 계정 전환 시 고정된 pane도 함께 이동",
+   "agentTeam.autoResumeOnReconnect": "Navide 백그라운드 서비스가 다시 시작된 뒤 session 재개",
+   "agentTeam.resources.liveCliCap": "동시에 실행할 CLI 상한"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1366,6 +1371,11 @@
     "tab": "활성 탭",
     "all": "모든 CLI",
     "auto": "자동"
+   },
+   "quota_failover.policy": {
+    "off": "끔",
+    "notify": "알림만",
+    "auto": "자동 전환"
    }
   },
   "WORDS": {

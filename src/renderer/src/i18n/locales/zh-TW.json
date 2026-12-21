@@ -1866,6 +1866,7 @@
         "endFailed": "無法結束工作階段：{error}"
       },
       "permissionDetails": "權限與授予",
+      "permissionCounts": "已安裝 {installed} 個・{granted} 個有權限・{shellFull} 個有完整 shell 權限",
       "permissionDetailsWithActivity": "權限、授予與活動",
       "plansRiskNote": "此 Navide 外掛有自己的後端程式，以您的使用者權限執行，沒有沙盒。它處理目前專案的計畫文件：從往上找到的 Git 儲存庫根目錄起（含其下的巢狀儲存庫），任何深度的 .agent-team、.claude、.cursor 與 docs 底下的 plans／reports 類資料夾、根目錄的 .plans，以及這些資料夾的 .history（只讀）。讀取與寫入計畫文件都由此 Navide 外掛的後端直接進行；刪除與改名仍經由 Navide 進行。",
       "browserRiskNote": "此 Navide 外掛有自己的後端程式，以您的使用者權限執行，沒有沙盒。它可開啟並瀏覽任何網站；網站登入資料會保存在本機；agent 可讀取此 Navide 外掛開啟的所有網頁內容與登入狀態。",
@@ -7885,6 +7886,35 @@
         "paused": "已關閉",
         "paused-body": "這台裝置沒有在跟網路通訊。帳號與設定都保留著。",
         "server": "伺服器"
+      },
+      "mobile": {
+        "title": "行動 App",
+        "intro": "把手機和這台電腦配對，就能在 Navide App 上關注各個分格。",
+        "sees-title": "這台手機看得到什麼",
+        "sees": "分格名稱、每個分格跑的是哪個 CLI、它的狀態、是否在等你（核准或提問），以及工作區名稱。絕不包含終端機輸出、檔案路徑、憑證或 API 金鑰。",
+        "add": "新增手機",
+        "scan": "在手機上打開 Navide App，掃描這個 QR Code。",
+        "expires-in": "{time} 後失效",
+        "expired": "這個 QR Code 已失效。要配對手機請重新產生一個。",
+        "new-code": "重新產生",
+        "qr-label": "配對 QR Code",
+        "request-title": "{device} 想要連線",
+        "unnamed-phone": "一台手機",
+        "code-label": "配對碼",
+        "compare": "確認手機上顯示的是同樣這六位數字。",
+        "trust": "信任這台手機",
+        "decline": "拒絕",
+        "trusted-title": "已信任的手機",
+        "none": "還沒有手機。",
+        "last-seen": "最後連線：{time}",
+        "never-seen": "尚未連線",
+        "remove": "移除這台手機",
+        "remove-hint": "移除後，這台手機會立刻看不到這台電腦。之後隨時可以再配對。",
+        "not-configured": "這台電腦還沒有設定 Navide Cloud 伺服器，所以還不能配對手機。",
+        "unreachable": "目前連不上 Navide Cloud，手機暫時無法配對或連線。{reason}",
+        "err-generic": "這個動作沒有完成。",
+        "save-failed": "Navide Cloud 已經信任這台手機，但這台電腦沒能存下來。可以再存一次，或按「拒絕」撤回這次信任。",
+        "retry-save": "再存一次"
       }
     },
     "cliAgents": {
@@ -10727,6 +10757,7 @@
     "reclaim-blocked": "還在忙，這次略過回收。",
     "pane-gone": "這個分格已經不在了。",
     "disk-free": "剩餘 {free}，共 {total}",
+    "reclaim-confirm-title": "現在關閉閒置的分格？",
     "disk-scanning": "掃描中…",
     "disk-failed": "掃描沒有成功。",
     "reclaimable-hint": "{count} 個可回收",
@@ -10899,7 +10930,63 @@
     "err-offline": "目前連不上伺服器，請檢查網路後再試一次。",
     "err-generic": "發生錯誤，請再試一次。",
     "token-stored": "這台裝置已儲存權杖",
-    "token-linked": "已用權杖連結"
+    "token-linked": "已用權杖連結",
+    "nav": {
+      "overview": "總覽",
+      "computers": "電腦",
+      "phones": "手機",
+      "security": "帳號與安全",
+      "attention": "有事項需要你確認"
+    },
+    "overview": {
+      "subtitle": "一個帳號，串起所有裝置。",
+      "computers-count": "{count} 台",
+      "computers-online": "電腦 · {count} 台在線",
+      "panes-count": "{count} 個",
+      "panes-running": "分格執行中",
+      "phones-count": "{count} 支",
+      "phones-label": "手機",
+      "needs-count": "需要你處理 {count} 件",
+      "needs-pair": "{device} 想與你配對",
+      "needs-access": "{device} 想要連到你的分格"
+    },
+    "recovery": {
+      "title": "保存新的復原碼",
+      "body": "換新電腦時需要它，才能繼續看到手機小工具。確認保存後，這組碼就不會再顯示。",
+      "copy": "複製",
+      "copied": "已複製",
+      "download": "下載文字檔",
+      "print": "列印",
+      "confirm-label": "確認：輸入復原碼最後 4 個字",
+      "placeholder": "例如 AB12",
+      "confirm": "確認已保存",
+      "mismatch": "和復原碼最後 4 個字不一樣，請再核對一次。",
+      "file-heading": "Navide Cloud 復原碼"
+    },
+    "remove": {
+      "row": "移除",
+      "title": "移除 {device}？",
+      "effect-signout": "這台電腦會登出 Navide Cloud，要重新登入才能再加入。",
+      "effect-widgets": "它不能再看到手機小工具和同步的內容。",
+      "effect-new-code": "完成後會換一組新的復原碼，請記得保存。",
+      "lost-note": "電腦遺失或被偷時，也請用這個方式移除。",
+      "cancel": "取消",
+      "confirm": "移除",
+      "progress-title": "正在移除 {device}",
+      "step-signout": "登出 {device}",
+      "step-update": "更新其他電腦和手機",
+      "step-new-code": "產生新的復原碼",
+      "keep-open": "請讓 Navide 保持開啟，約需一分鐘。",
+      "removing": "移除中…"
+    },
+    "widgets": {
+      "title": "Agent 小工具",
+      "toggle": "讓 agent 做手機小工具",
+      "toggle-body": "agent 可以替你做手機主畫面的小工具。到手機的「新增小工具」就能放上去。",
+      "count": "目前有 {count} 個小工具",
+      "off-note": "已關閉：agent 不能新增或更新小工具。手機上已放的會保留，顯示最後一次的內容。",
+      "off-note-count": "已關閉：agent 不能新增或更新小工具。手機上已放的 {count} 個會保留，顯示最後一次的內容。"
+    }
   },
   "channels": {
     "model-switched": "{who} 從聊天室把 {pane} 切到 {model}（{method}）",

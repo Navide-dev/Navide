@@ -1866,6 +1866,7 @@
         "endFailed": "Không thể kết thúc phiên: {error}"
       },
       "permissionDetails": "Quyền và cấp phép",
+      "permissionCounts": "{installed} đã cài · {granted} có quyền · {shellFull} có toàn quyền shell",
       "permissionDetailsWithActivity": "Quyền, cấp phép và hoạt động",
       "plansRiskNote": "Plugin Navide này có chương trình backend riêng, chạy với quyền người dùng của bạn và không có sandbox. Nó làm việc với tài liệu Plan trong dự án hiện tại, bắt đầu từ thư mục gốc của kho Git tìm thấy phía trên (kể cả các kho lồng bên trong): các thư mục plan và báo cáo trong .agent-team, .claude, .cursor và docs ở mọi cấp, .plans ở thư mục gốc và .history của chúng (chỉ đọc). Backend của nó đọc và ghi trực tiếp các tệp đó; thao tác xóa và đổi tên vẫn đi qua Navide.",
       "browserRiskNote": "Plugin Navide này có chương trình backend riêng, chạy với quyền người dùng của bạn và không có sandbox. Nó có thể mở và duyệt bất kỳ trang web nào. Thông tin đăng nhập trang web được lưu trên máy tính này. Agent có thể đọc mọi trang mà plugin Navide này mở và trạng thái đăng nhập của trang đó.",
@@ -7885,6 +7886,35 @@
         "paused": "Đã tắt",
         "paused-body": "Thiết bị này không giao tiếp với mạng. Tài khoản và cài đặt của bạn được giữ lại.",
         "server": "Máy chủ"
+      },
+      "mobile": {
+        "title": "Ứng dụng di động",
+        "intro": "Ghép nối điện thoại với máy này để theo dõi các pane trong ứng dụng Navide.",
+        "sees-title": "Điện thoại này thấy được gì",
+        "sees": "Tên các pane, CLI đang chạy trong từng pane, trạng thái, pane đó có đang chờ bạn không (phê duyệt hoặc câu hỏi) và tên workspace. Không bao giờ có đầu ra terminal, đường dẫn tệp, thông tin đăng nhập hay khóa API.",
+        "add": "Thêm điện thoại",
+        "scan": "Mở ứng dụng Navide trên điện thoại và quét mã này.",
+        "expires-in": "Hết hạn sau {time}",
+        "expired": "Mã này đã hết hạn. Hãy tạo mã mới để ghép nối điện thoại.",
+        "new-code": "Mã mới",
+        "qr-label": "Mã QR ghép nối",
+        "request-title": "{device} muốn kết nối",
+        "unnamed-phone": "Một điện thoại",
+        "code-label": "Mã ghép nối",
+        "compare": "Kiểm tra điện thoại có hiển thị đúng sáu chữ số này không.",
+        "trust": "Tin cậy điện thoại này",
+        "decline": "Từ chối",
+        "trusted-title": "Điện thoại đã tin cậy",
+        "none": "Chưa có điện thoại nào.",
+        "last-seen": "Kết nối lần cuối {time}",
+        "never-seen": "Chưa kết nối",
+        "remove": "Gỡ điện thoại này",
+        "remove-hint": "Điện thoại bị gỡ sẽ không còn thấy máy này ngay lập tức. Bạn có thể ghép nối lại bất cứ lúc nào.",
+        "not-configured": "Máy này chưa thiết lập máy chủ Navide Cloud nên chưa thể ghép nối điện thoại.",
+        "unreachable": "Hiện không kết nối được Navide Cloud nên điện thoại chưa thể ghép nối hoặc kết nối. {reason}",
+        "err-generic": "Thao tác chưa thành công.",
+        "save-failed": "Navide Cloud đã tin cậy điện thoại này nhưng máy này chưa lưu được. Hãy lưu lại, hoặc từ chối để thu hồi lần tin cậy này.",
+        "retry-save": "Lưu lại"
       }
     },
     "cliAgents": {
@@ -10727,6 +10757,7 @@
     "reclaim-blocked": "Vẫn đang bận — bỏ qua thu hồi.",
     "pane-gone": "Pane đó không còn mở.",
     "disk-free": "Còn trống {free} trên {total}",
+    "reclaim-confirm-title": "Đóng các ô rảnh ngay bây giờ?",
     "disk-scanning": "Đang quét…",
     "disk-failed": "Không chạy được việc quét.",
     "reclaimable-hint": "{count} có thể thu hồi",
@@ -10899,7 +10930,63 @@
     "err-offline": "Hiện không kết nối được tới máy chủ. Hãy kiểm tra kết nối rồi thử lại.",
     "err-generic": "Đã xảy ra lỗi. Hãy thử lại.",
     "token-stored": "Thiết bị này đang lưu một token",
-    "token-linked": "Đã liên kết bằng token"
+    "token-linked": "Đã liên kết bằng token",
+    "nav": {
+      "overview": "Tổng quan",
+      "computers": "Máy tính",
+      "phones": "Điện thoại",
+      "security": "Tài khoản và bảo mật",
+      "attention": "Cần bạn xem"
+    },
+    "overview": {
+      "subtitle": "Một tài khoản cho mọi thiết bị.",
+      "computers-count": "{count} máy tính",
+      "computers-online": "{count} máy đang trực tuyến",
+      "panes-count": "{count} pane CLI",
+      "panes-running": "đang chạy",
+      "phones-count": "{count} điện thoại",
+      "phones-label": "tin cậy",
+      "needs-count": "{count} việc cần bạn xử lý",
+      "needs-pair": "{device} muốn ghép đôi với bạn",
+      "needs-access": "{device} muốn truy cập một pane của bạn"
+    },
+    "recovery": {
+      "title": "Lưu mã khôi phục mới",
+      "body": "Bạn cần mã này trên máy tính mới để tiếp tục xem tiện ích điện thoại. Sau khi xác nhận đã lưu, mã này sẽ không hiện lại.",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép",
+      "download": "Tải tệp văn bản",
+      "print": "In",
+      "confirm-label": "Để xác nhận, nhập 4 ký tự cuối của mã",
+      "placeholder": "ví dụ AB12",
+      "confirm": "Tôi đã lưu",
+      "mismatch": "Không khớp với 4 ký tự cuối. Hãy kiểm tra mã và thử lại.",
+      "file-heading": "Mã khôi phục Navide Cloud"
+    },
+    "remove": {
+      "row": "Gỡ",
+      "title": "Gỡ {device}?",
+      "effect-signout": "Máy tính này sẽ đăng xuất khỏi Navide Cloud và phải đăng nhập lại để tham gia lại.",
+      "effect-widgets": "Máy sẽ không còn thấy tiện ích điện thoại và nội dung đã đồng bộ.",
+      "effect-new-code": "Khi xong sẽ có một mã khôi phục mới. Nhớ lưu lại.",
+      "lost-note": "Cũng dùng cách này khi máy tính bị mất hoặc bị đánh cắp.",
+      "cancel": "Hủy",
+      "confirm": "Gỡ",
+      "progress-title": "Đang gỡ {device}",
+      "step-signout": "Đăng xuất {device}",
+      "step-update": "Cập nhật các máy tính và điện thoại khác",
+      "step-new-code": "Tạo mã khôi phục mới",
+      "keep-open": "Hãy để Navide mở. Mất khoảng một phút.",
+      "removing": "Đang gỡ…"
+    },
+    "widgets": {
+      "title": "Tiện ích Agent",
+      "toggle": "Cho agent tạo tiện ích điện thoại",
+      "toggle-body": "Agent có thể tạo tiện ích cho màn hình chính điện thoại. Thêm chúng từ \"Thêm tiện ích\" trên điện thoại.",
+      "count": "Hiện có {count} tiện ích",
+      "off-note": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. Các tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng.",
+      "off-note-count": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. {count} tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng."
+    }
   },
   "channels": {
     "model-switched": "{who} đã đổi {pane} sang {model} từ cuộc trò chuyện ({method})",

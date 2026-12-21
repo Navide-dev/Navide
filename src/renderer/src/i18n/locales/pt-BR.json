@@ -1866,6 +1866,7 @@
         "endFailed": "Não foi possível encerrar a sessão: {error}"
       },
       "permissionDetails": "Permissões e concessões",
+      "permissionCounts": "{installed} instalados · {granted} com permissões · {shellFull} com acesso total ao shell",
       "permissionDetailsWithActivity": "Permissões, concessões e atividade",
       "plansRiskNote": "Este plug-in do Navide tem o próprio programa de back-end, que é executado com as permissões do seu usuário e sem sandbox. Ele trabalha nos documentos de plano do projeto atual, a partir da raiz do repositório Git encontrada acima dele (incluindo repositórios aninhados): as pastas de planos e relatórios em .agent-team, .claude, .cursor e docs em qualquer profundidade, .plans na raiz e o .history deles (somente leitura). O back-end lê e grava esses arquivos diretamente; exclusões e renomeações continuam passando pelo Navide.",
       "browserRiskNote": "Este plug-in do Navide tem o próprio programa de back-end, que é executado com as permissões do seu usuário e sem sandbox. Ele pode abrir e navegar em qualquer site. Os logins nos sites ficam guardados neste computador. Os agentes podem ler todas as páginas que este plug-in do Navide abre e o estado de login delas.",
@@ -7885,6 +7886,35 @@
         "paused": "Desativado",
         "paused-body": "Este dispositivo não está se comunicando com a rede. Sua conta e suas configurações são mantidas.",
         "server": "Servidor"
+      },
+      "mobile": {
+        "title": "App móvel",
+        "intro": "Pareie um celular com este computador para acompanhar seus panes pelo app Navide.",
+        "sees-title": "O que este celular pode ver",
+        "sees": "Nomes dos panes, qual CLI roda em cada um, o status, se está esperando por você (uma permissão ou uma pergunta) e o nome do workspace. Nunca a saída do terminal, caminhos de arquivos, credenciais ou chaves de API.",
+        "add": "Adicionar celular",
+        "scan": "Abra o app Navide no celular e escaneie este código.",
+        "expires-in": "Expira em {time}",
+        "expired": "Este código expirou. Gere um novo para parear um celular.",
+        "new-code": "Novo código",
+        "qr-label": "QR code de pareamento",
+        "request-title": "{device} quer se conectar",
+        "unnamed-phone": "Um celular",
+        "code-label": "Código de pareamento",
+        "compare": "Confira se o celular mostra os mesmos seis dígitos.",
+        "trust": "Confiar neste celular",
+        "decline": "Recusar",
+        "trusted-title": "Celulares confiáveis",
+        "none": "Nenhum celular ainda.",
+        "last-seen": "Última conexão {time}",
+        "never-seen": "Ainda não conectado",
+        "remove": "Remover este celular",
+        "remove-hint": "Um celular removido deixa de ver este computador na hora. Você pode pareá-lo de novo quando quiser.",
+        "not-configured": "Nenhum servidor Navide Cloud está configurado neste computador, então ainda não é possível parear um celular.",
+        "unreachable": "Não foi possível acessar o Navide Cloud agora, então os celulares não podem parear nem se conectar. {reason}",
+        "err-generic": "Não deu certo.",
+        "save-failed": "O Navide Cloud confia neste celular, mas não foi possível salvá-lo neste computador. Salve de novo ou recuse para desfazer a aprovação.",
+        "retry-save": "Salvar de novo"
       }
     },
     "cliAgents": {
@@ -10727,6 +10757,7 @@
     "reclaim-blocked": "Ainda ocupado – liberação ignorada.",
     "pane-gone": "Esse pane não está mais aberto.",
     "disk-free": "{free} livres de {total}",
+    "reclaim-confirm-title": "Fechar os painéis ociosos agora?",
     "disk-scanning": "Verificando…",
     "disk-failed": "Não foi possível executar a verificação.",
     "reclaimable-hint": "{count} liberáveis",
@@ -10899,7 +10930,63 @@
     "err-offline": "Não é possível acessar o servidor agora. Verifique sua conexão e tente novamente.",
     "err-generic": "Algo deu errado. Tente novamente.",
     "token-stored": "Há um token guardado neste dispositivo",
-    "token-linked": "Vinculado com um token"
+    "token-linked": "Vinculado com um token",
+    "nav": {
+      "overview": "Visão geral",
+      "computers": "Computadores",
+      "phones": "Celulares",
+      "security": "Conta e segurança",
+      "attention": "Precisa da sua atenção"
+    },
+    "overview": {
+      "subtitle": "Uma conta para todos os seus dispositivos.",
+      "computers-count": "{count} computador | {count} computadores",
+      "computers-online": "{count} on-line",
+      "panes-count": "{count} pane de CLI | {count} panes de CLI",
+      "panes-running": "em execução",
+      "phones-count": "{count} celular | {count} celulares",
+      "phones-label": "confiáveis",
+      "needs-count": "{count} item precisa de você | {count} itens precisam de você",
+      "needs-pair": "{device} quer parear com você",
+      "needs-access": "{device} quer acessar um dos seus panes"
+    },
+    "recovery": {
+      "title": "Salve seu novo código de recuperação",
+      "body": "Você vai precisar dele em um computador novo para continuar vendo os widgets do celular. Depois de confirmar que salvou, este código não será mostrado de novo.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "download": "Baixar arquivo de texto",
+      "print": "Imprimir",
+      "confirm-label": "Para confirmar, digite os 4 últimos caracteres do código",
+      "placeholder": "ex.: AB12",
+      "confirm": "Já salvei",
+      "mismatch": "Não confere com os 4 últimos caracteres. Verifique o código e tente de novo.",
+      "file-heading": "Código de recuperação do Navide Cloud"
+    },
+    "remove": {
+      "row": "Remover",
+      "title": "Remover {device}?",
+      "effect-signout": "Este computador vai sair do Navide Cloud e precisará entrar de novo para voltar.",
+      "effect-widgets": "Ele não verá mais os widgets do celular nem o conteúdo sincronizado.",
+      "effect-new-code": "Ao terminar, um novo código de recuperação será criado. Lembre-se de salvá-lo.",
+      "lost-note": "Use isto também se o computador for perdido ou roubado.",
+      "cancel": "Cancelar",
+      "confirm": "Remover",
+      "progress-title": "Removendo {device}",
+      "step-signout": "Desconectar {device}",
+      "step-update": "Atualizar seus outros computadores e celulares",
+      "step-new-code": "Criar um novo código de recuperação",
+      "keep-open": "Mantenha o Navide aberto. Leva cerca de um minuto.",
+      "removing": "Removendo…"
+    },
+    "widgets": {
+      "title": "Widgets de agent",
+      "toggle": "Deixar os agents criarem widgets para o celular",
+      "toggle-body": "Os agents podem criar widgets para a tela inicial do celular. Adicione-os em \"Adicionar widget\" no celular.",
+      "count": "Você tem {count} widget | Você tem {count} widgets",
+      "off-note": "Desativado: os agents não podem adicionar nem atualizar widgets. Os que já estão no celular continuam e mostram o último conteúdo.",
+      "off-note-count": "Desativado: os agents não podem adicionar nem atualizar widgets. O widget que já está no celular continua e mostra o último conteúdo. | Desativado: os agents não podem adicionar nem atualizar widgets. Os {count} widgets que já estão no celular continuam e mostram o último conteúdo."
+    }
   },
   "channels": {
     "model-switched": "{who} trocou {pane} para {model} por um chat ({method})",

@@ -207,6 +207,128 @@ def data_key_notice(r: bytes, ke: int, pub: str) -> dict[str, Any]:
     return {"ke": ke, "pub": pub, "sig": b64url(sig)}
 
 
+def cert_message(ke: int, device_id: str, signing_key: str, xpub: str) -> bytes:
+    """What a computer's ``cert`` signs (v2): ``navide/widget-grant-by/v2``,
+    ``ke``, ``deviceId``, ``signingKey`` and ``xpub``, joined by newlines,
+    UTF-8, no newline at the end."""
+    return f"navide/widget-grant-by/v2\n{_decimal(ke)}\n{device_id}\n{signing_key}\n{xpub}".encode("utf-8")
+
+
+def computer_cert(r: bytes, ke: int, device_id: str, signing_key: str, xpub: str) -> dict[str, Any]:
+    """A computer's ``cert`` (the ``grantBy`` form) ``{deviceId, signingKey,
+    xpub, sig}`` for epoch ``ke``, signed with the account signing key."""
+    sig = account_signing_key(r).sign(cert_message(ke, device_id, signing_key, xpub))
+    return {"deviceId": device_id, "signingKey": signing_key, "xpub": xpub, "sig": b64url(sig)}
+
+
+def check_computer_cert(account_sign_pub: Ed25519PublicKey, ke: int, cert: Any, xpub: Any) -> bool:
+    """Whether ``cert`` is a v2 cert for epoch ``ke`` whose ``xpub`` is the
+    keyring entry's ``xpub``. A v1 cert (no ``xpub``) never is."""
+    try:
+        if not isinstance(cert, dict) or set(cert) != {"deviceId", "signingKey", "xpub", "sig"}:
+            return False
+        if not isinstance(xpub, str) or cert["xpub"] != xpub or len(from_b64url(xpub)) != KEY_LEN:
+            return False
+        account_sign_pub.verify(from_b64url(cert["sig"]),
+                                cert_message(ke, str(cert["deviceId"]), str(cert["signingKey"]), xpub))
+        return True
+    except Exception:  # noqa: BLE001 - any failure is "does not verify"
+        return False
+
+
+# The recovery put's signature format (relay's provisional format, to be
+# settled): both lines below are the only place it is written down.
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _decimal(value: Any) -> str:
+    """An integer field as the signed text has it: decimal digits, never
+    ``65536.0`` (the relay hashes the parsed integer)."""
+    if not _is_int(value):
+        raise ValueError("an integer field is not an integer")
+    return str(value)
+
+
+def check_recovery_frame(frame: Any) -> None:
+    """A recovery put as it may be signed and sent: strict base64url (no
+    padding) for every byte field, a 16-character ``nonce``, integers that
+    are integers (never ``65536.0``), ``alg`` ``argon2id``,
+    ``recoveryBase`` present, either null or a nonce (never ``""``), the
+    relay's limits (``ke`` at least 1, ``base`` and ``recoveryBase`` 1-256
+    characters, ``salt`` 11-256, the blob at most 64 KiB) and the Argon2id
+    parameters a computer opens (``v`` 19, ``m``/``t``/``p`` in range).
+    Raises ValueError otherwise."""
+    if not isinstance(frame, dict) or not {"ke", "base", "recoveryBase", "recovery"} <= set(frame):
+        raise ValueError("malformed recovery put")
+    blob, params = frame["recovery"], (frame["recovery"] or {}).get("params") if isinstance(frame["recovery"], dict) \
+        else None
+    if not isinstance(blob, dict) or set(blob) != {"salt", "params", "nonce", "ct"} \
+            or not isinstance(params, dict) or set(params) != {"alg", "v", "m", "t", "p"}:
+        raise ValueError("malformed recovery blob")
+    for value in (blob["salt"], blob["nonce"], blob["ct"], frame["base"]):
+        from_b64url(value)
+    if not 1 <= len(frame["base"]) <= 256 or not 11 <= len(blob["salt"]) <= 256 \
+            or not blob["ct"] or len(json.dumps(blob, separators=(",", ":")).encode("utf-8")) > 64 * 1024:
+        raise ValueError("a recovery put field is out of range")
+    if len(blob["nonce"]) != 16:
+        raise ValueError("a recovery nonce is 16 characters")
+    if frame["recoveryBase"] is not None:
+        if frame["recoveryBase"] == "":
+            raise ValueError("recoveryBase is null when there is no recovery, never empty")
+        from_b64url(frame["recoveryBase"])
+        if len(frame["recoveryBase"]) > 256:
+            raise ValueError("a recovery put field is out of range")
+    if not all(_is_int(value) for value in (frame["ke"], params["v"], params["m"], params["t"], params["p"])):
+        raise ValueError("an integer field is not an integer")
+    if params["alg"] != "argon2id":
+        raise ValueError("unsupported recovery parameters")
+    if frame["ke"] < 1:
+        raise ValueError("ke is at least 1")
+    from . import recovery  # its limits: a blob no computer would open is never sent
+
+    recovery._checked_params(params)
+
+
+def recovery_digest(blob: dict[str, Any]) -> str:
+    """sha256 (hex) of a ``recovery`` blob: ``salt``, ``nonce``, ``ct``, then
+    ``params`` ``alg``, ``v``, ``m``, ``t``, ``p``, each as stored, joined by
+    newlines, UTF-8. Not of any JSON text, so every end computes the same."""
+    params = blob["params"]
+    return sha256hex("\n".join([str(blob["salt"]), str(blob["nonce"]), str(blob["ct"]), str(params["alg"]),
+                                _decimal(params["v"]), _decimal(params["m"]), _decimal(params["t"]),
+                                _decimal(params["p"])]))
+
+
+def recovery_put_message(device_id: str, ke: int, base: str, recovery_base: str | None,
+                         blob: dict[str, Any]) -> bytes:
+    """What a recovery put's ``sig`` (Ed25519, the sender's cert
+    ``signingKey``) signs: ``navide/widget-recovery-put/v1``, the sender's
+    ``deviceId``, ``ke``, ``base``, ``recoveryBase`` (empty when null) and
+    :func:`recovery_digest` of the blob, joined by newlines, UTF-8."""
+    return "\n".join(["navide/widget-recovery-put/v1", device_id, _decimal(ke), base, recovery_base or "",
+                      recovery_digest(blob)]).encode("utf-8")
+
+
+def sign_recovery_put(signer: Ed25519PrivateKey, device_id: str, frame: dict[str, Any]) -> str:
+    return b64url(signer.sign(recovery_put_message(device_id, frame["ke"], frame["base"], frame["recoveryBase"],
+                                                   frame["recovery"])))
+
+
+def check_recovery_put(signing_key: str, device_id: str, frame: dict[str, Any]) -> bool:
+    """``frame["sig"]`` against a computer's pairing key (its cert's
+    ``signingKey``); ``device_id`` is the one its connection proved."""
+    try:
+        Ed25519PublicKey.from_public_bytes(from_b64url(signing_key)).verify(
+            from_b64url(frame["sig"]),
+            recovery_put_message(device_id, frame["ke"], frame["base"], frame["recoveryBase"], frame["recovery"]))
+        return True
+    except Exception:  # noqa: BLE001 - any failure is "does not verify"
+        return False
+
+
 # ---- handing K to a phone (mobile.widgetKey) ---------------------------------
 
 

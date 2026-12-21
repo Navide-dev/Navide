@@ -1866,6 +1866,7 @@
         "endFailed": "No se pudo terminar la sesión: {error}"
       },
       "permissionDetails": "Permisos y concesiones",
+      "permissionCounts": "{installed} instalados · {granted} con permisos · {shellFull} con acceso completo a la shell",
       "permissionDetailsWithActivity": "Permisos, concesiones y actividad",
       "plansRiskNote": "Este complemento de Navide tiene su propio programa backend, que se ejecuta con tus permisos de usuario y sin entorno aislado. Trabaja con los documentos de plan del proyecto actual, empezando por la raíz del repositorio Git que encuentra por encima (incluidos los repositorios anidados): las carpetas de planes e informes de .agent-team, .claude, .cursor y docs a cualquier profundidad, .plans en la raíz y su .history (solo lectura). Su backend las lee y escribe directamente; las eliminaciones y los cambios de nombre siguen pasando por Navide.",
       "browserRiskNote": "Este complemento de Navide tiene su propio programa backend, que se ejecuta con tus permisos de usuario y sin entorno aislado. Puede abrir y navegar por cualquier sitio web. Los inicios de sesión en los sitios se guardan en este ordenador. Los agentes pueden leer cada página que abre este complemento de Navide y su estado de inicio de sesión.",
@@ -7885,6 +7886,35 @@
         "paused": "Desactivado",
         "paused-body": "Este dispositivo no se comunica con la red. Tu cuenta y tus ajustes se conservan.",
         "server": "Servidor"
+      },
+      "mobile": {
+        "title": "App móvil",
+        "intro": "Vincula un teléfono con este equipo para seguir tus panes desde la app de Navide.",
+        "sees-title": "Qué puede ver este teléfono",
+        "sees": "Nombres de los panes, qué CLI se ejecuta en cada uno, su estado, si está esperándote (un permiso o una pregunta) y el nombre del espacio de trabajo. Nunca la salida del terminal, rutas de archivos, credenciales ni claves de API.",
+        "add": "Añadir teléfono",
+        "scan": "Abre la app de Navide en tu teléfono y escanea este código.",
+        "expires-in": "Caduca en {time}",
+        "expired": "Este código ha caducado. Crea uno nuevo para vincular un teléfono.",
+        "new-code": "Nuevo código",
+        "qr-label": "Código QR de vinculación",
+        "request-title": "{device} quiere conectarse",
+        "unnamed-phone": "Un teléfono",
+        "code-label": "Código de vinculación",
+        "compare": "Comprueba que el teléfono muestra los mismos seis dígitos.",
+        "trust": "Confiar en este teléfono",
+        "decline": "Rechazar",
+        "trusted-title": "Teléfonos de confianza",
+        "none": "Todavía no hay teléfonos.",
+        "last-seen": "Última conexión {time}",
+        "never-seen": "Aún no se ha conectado",
+        "remove": "Quitar este teléfono",
+        "remove-hint": "Un teléfono quitado deja de ver este equipo al instante. Puedes volver a vincularlo cuando quieras.",
+        "not-configured": "Este equipo no tiene configurado un servidor de Navide Cloud, así que todavía no se puede vincular un teléfono.",
+        "unreachable": "No se puede acceder a Navide Cloud en este momento, así que los teléfonos no pueden vincularse ni conectarse. {reason}",
+        "err-generic": "No se pudo completar.",
+        "save-failed": "Navide Cloud confía en este teléfono, pero no se pudo guardar en este equipo. Vuelve a guardarlo o recházalo para retirar la aprobación.",
+        "retry-save": "Guardar de nuevo"
       }
     },
     "cliAgents": {
@@ -10727,6 +10757,7 @@
     "reclaim-blocked": "Sigue ocupado: se omite la liberación.",
     "pane-gone": "Ese pane ya no está abierto.",
     "disk-free": "{free} libres de {total}",
+    "reclaim-confirm-title": "¿Cerrar ahora los paneles inactivos?",
     "disk-scanning": "Escaneando…",
     "disk-failed": "No se pudo ejecutar el escaneo.",
     "reclaimable-hint": "{count} liberables",
@@ -10899,7 +10930,63 @@
     "err-offline": "No se puede conectar con el servidor ahora mismo. Comprueba tu conexión y vuelve a intentarlo.",
     "err-generic": "Algo ha fallado. Inténtalo de nuevo.",
     "token-stored": "Hay un token guardado en este dispositivo",
-    "token-linked": "Vinculado con un token"
+    "token-linked": "Vinculado con un token",
+    "nav": {
+      "overview": "Resumen",
+      "computers": "Equipos",
+      "phones": "Teléfonos",
+      "security": "Cuenta y seguridad",
+      "attention": "Requiere tu atención"
+    },
+    "overview": {
+      "subtitle": "Una cuenta para todos tus dispositivos.",
+      "computers-count": "{count} equipo | {count} equipos",
+      "computers-online": "{count} en línea",
+      "panes-count": "{count} pane de CLI | {count} panes de CLI",
+      "panes-running": "en ejecución",
+      "phones-count": "{count} teléfono | {count} teléfonos",
+      "phones-label": "de confianza",
+      "needs-count": "{count} asunto te espera | {count} asuntos te esperan",
+      "needs-pair": "{device} quiere vincularse contigo",
+      "needs-access": "{device} quiere acceder a uno de tus panes"
+    },
+    "recovery": {
+      "title": "Guarda tu nuevo código de recuperación",
+      "body": "Lo necesitarás en un equipo nuevo para seguir viendo los widgets del teléfono. Cuando confirmes que lo guardaste, este código no se volverá a mostrar.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "download": "Descargar archivo de texto",
+      "print": "Imprimir",
+      "confirm-label": "Para confirmar, escribe los últimos 4 caracteres del código",
+      "placeholder": "p. ej., AB12",
+      "confirm": "Ya lo guardé",
+      "mismatch": "No coincide con los últimos 4 caracteres. Revisa el código e inténtalo de nuevo.",
+      "file-heading": "Código de recuperación de Navide Cloud"
+    },
+    "remove": {
+      "row": "Quitar",
+      "title": "¿Quitar {device}?",
+      "effect-signout": "Este equipo cerrará sesión en Navide Cloud y tendrá que volver a iniciarla para unirse de nuevo.",
+      "effect-widgets": "Ya no verá los widgets del teléfono ni el contenido sincronizado.",
+      "effect-new-code": "Al terminar se creará un nuevo código de recuperación. Recuerda guardarlo.",
+      "lost-note": "Úsalo también si el equipo se perdió o lo robaron.",
+      "cancel": "Cancelar",
+      "confirm": "Quitar",
+      "progress-title": "Quitando {device}",
+      "step-signout": "Cerrar sesión en {device}",
+      "step-update": "Actualizar tus otros equipos y teléfonos",
+      "step-new-code": "Crear un nuevo código de recuperación",
+      "keep-open": "Mantén Navide abierto. Tarda alrededor de un minuto.",
+      "removing": "Quitando…"
+    },
+    "widgets": {
+      "title": "Widgets de agent",
+      "toggle": "Permitir que los agents creen widgets para el teléfono",
+      "toggle-body": "Los agents pueden crear widgets para la pantalla de inicio del teléfono. Añádelos desde «Añadir widget» en el teléfono.",
+      "count": "Tienes {count} widget | Tienes {count} widgets",
+      "off-note": "Desactivado: los agents no pueden añadir ni actualizar widgets. Los que ya están en tu teléfono se mantienen y muestran su último contenido.",
+      "off-note-count": "Desactivado: los agents no pueden añadir ni actualizar widgets. El widget que ya está en tu teléfono se mantiene y muestra su último contenido. | Desactivado: los agents no pueden añadir ni actualizar widgets. Los {count} widgets que ya están en tu teléfono se mantienen y muestran su último contenido."
+    }
   },
   "channels": {
     "model-switched": "{who} cambió {pane} a {model} desde un chat ({method})",

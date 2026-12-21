@@ -224,6 +224,15 @@ describe('isolated backend env', () => {
     const src = readFileSync(new URL('../../scripts/dev-web/devWebPlugin.ts', import.meta.url), 'utf8')
     expect(src).toMatch(/HOME: home,[\s\S]*AGENT_TEAM_ISOLATED_HOME: '1',[\s\S]*spawn\(cmd, argv, \{ cwd: runDir, env: childEnv/)
   })
+
+  // backend/tests/test_dev_web_vault.py covers the backend side.
+  it('keeps the backend\'s app secrets in files under its own run dir and passes a relay URL on', () => {
+    const src = readFileSync(new URL('../../scripts/dev-web/devWebPlugin.ts', import.meta.url), 'utf8')
+    expect(src).toMatch(
+      /const childEnv[\s\S]*NAVIDE_DEV_WEB: '1',\s*NAVIDE_DEV_WEB_DIR: runDir,\s*NAVIDE_DEV_WEB_SECRETS_DIR: join\(runDir, 'secrets'\),[\s\S]*spawn\(cmd, argv, \{ cwd: runDir, env: childEnv/
+    )
+    expect(src).toMatch(/env\.NAVIDE_DEV_WEB_SERVER_URL \? \{ NAVIDE_SERVER_URL: env\.NAVIDE_DEV_WEB_SERVER_URL \}/)
+  })
 })
 
 describe('isolated backend run dir', () => {

@@ -1,0 +1,622 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "navide/mobile/widget/v1",
+  "title": "Navide agent widget definition (v1)",
+  "description": "Structure only. Size, node-count, depth and per-producer checks are in protocol.md, Agent widgets, Limits.",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "title",
+    "layouts"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "layouts": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "small": {
+          "$ref": "#/$defs/node"
+        },
+        "medium": {
+          "$ref": "#/$defs/node"
+        },
+        "lockRect": {
+          "$ref": "#/$defs/node"
+        }
+      },
+      "additionalProperties": false
+    },
+    "data": {
+      "type": "object"
+    },
+    "dataRef": {
+      "type": "string",
+      "pattern": "^kv:[a-z0-9][a-z0-9._/-]{0,63}$"
+    },
+    "timeline": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "data"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "tap": {
+      "type": "object",
+      "required": [
+        "route"
+      ],
+      "properties": {
+        "route": {
+          "type": "string",
+          "pattern": "^navide://(panes|notifications|pane/[^\\s]{1,200}|widget/[a-z0-9][a-z0-9-]{0,39})$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "vstack"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "spacing": {
+              "enum": [
+                "none",
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "align": {
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "hstack"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "spacing": {
+              "enum": [
+                "none",
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "align": {
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "zstack"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "spacing": {
+              "enum": [
+                "none",
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "align": {
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "spacer"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "divider"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u0009\\u000B-\\u001F\\u007F]*$"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^[$@](\\.[A-Za-z_][A-Za-z0-9_]{0,39}|\\[[0-9]{1,2}\\]){0,6}$"
+            },
+            "style": {
+              "enum": [
+                "title",
+                "headline",
+                "body",
+                "caption",
+                "footnote"
+              ]
+            },
+            "color": {
+              "enum": [
+                "default",
+                "secondary",
+                "accent",
+                "success",
+                "warning",
+                "danger"
+              ]
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "align": {
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "bind"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "number"
+            },
+            "value": {
+              "type": "number"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^[$@](\\.[A-Za-z_][A-Za-z0-9_]{0,39}|\\[[0-9]{1,2}\\]){0,6}$"
+            },
+            "format": {
+              "enum": [
+                "plain",
+                "percent",
+                "compact",
+                "duration"
+              ]
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "unit": {
+              "type": "string",
+              "maxLength": 8
+            },
+            "style": {
+              "enum": [
+                "title",
+                "headline",
+                "body",
+                "caption",
+                "footnote"
+              ]
+            },
+            "color": {
+              "enum": [
+                "default",
+                "secondary",
+                "accent",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "value"
+              ]
+            },
+            {
+              "required": [
+                "bind"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "icon"
+            },
+            "name": {
+              "enum": [
+                "check",
+                "cross",
+                "warning",
+                "info",
+                "clock",
+                "calendar",
+                "bolt",
+                "flame",
+                "star",
+                "heart",
+                "bell",
+                "chart",
+                "list",
+                "terminal",
+                "cloud",
+                "download",
+                "upload",
+                "play",
+                "pause",
+                "stop",
+                "person",
+                "folder",
+                "cpu",
+                "battery"
+              ]
+            },
+            "size": {
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ]
+            },
+            "color": {
+              "enum": [
+                "default",
+                "secondary",
+                "accent",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "badge"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u0009\\u000B-\\u001F\\u007F]*$"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^[$@](\\.[A-Za-z_][A-Za-z0-9_]{0,39}|\\[[0-9]{1,2}\\]){0,6}$"
+            },
+            "color": {
+              "enum": [
+                "default",
+                "secondary",
+                "accent",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "bind"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "progress"
+            },
+            "value": {
+              "type": "number"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^[$@](\\.[A-Za-z_][A-Za-z0-9_]{0,39}|\\[[0-9]{1,2}\\]){0,6}$"
+            },
+            "variant": {
+              "enum": [
+                "linear",
+                "circular"
+              ]
+            },
+            "color": {
+              "enum": [
+                "default",
+                "secondary",
+                "accent",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "value"
+              ]
+            },
+            {
+              "required": [
+                "bind"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "gauge"
+            },
+            "value": {
+              "type": "number"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^[$@](\\.[A-Za-z_][A-Za-z0-9_]{0,39}|\\[[0-9]{1,2}\\]){0,6}$"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 8
+            },
+            "color": {
+              "enum": [
+                "default",
+                "secondary",
+                "accent",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "value"
+              ]
+            },
+            {
+              "required": [
+                "bind"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "chart"
+            },
+            "kind": {
+              "enum": [
+                "line",
+                "bar"
+              ]
+            },
+            "values": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 30,
+              "items": {
+                "type": "number"
+              }
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^[$@](\\.[A-Za-z_][A-Za-z0-9_]{0,39}|\\[[0-9]{1,2}\\]){0,6}$"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "color": {
+              "enum": [
+                "default",
+                "secondary",
+                "accent",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "kind"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "values"
+              ]
+            },
+            {
+              "required": [
+                "bind"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "list"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^[$@](\\.[A-Za-z_][A-Za-z0-9_]{0,39}|\\[[0-9]{1,2}\\]){0,6}$"
+            },
+            "item": {
+              "$ref": "#/$defs/node"
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          },
+          "required": [
+            "type",
+            "bind",
+            "item"
+          ]
+        }
+      ]
+    }
+  }
+}

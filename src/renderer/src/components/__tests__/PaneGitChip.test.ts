@@ -1,15 +1,12 @@
 // @vitest-environment happy-dom
 // The git chip on a local pane's network row: `⎇ branch · N dirty · ↑a ↓b`,
 // with "may be stale" once the last fetch is over an hour old.
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
 import { i18n } from '@navide/plugin-ui/foundation'
 import PaneGitChip, { STALE_AFTER_MS, type PaneGit } from '../PaneGitChip.vue'
+import { accountFile } from './accountWindowSource'
 
 const NOW = Date.parse('2026-09-24T12:00:00Z')
 
@@ -94,8 +91,7 @@ describe('PaneGitChip', () => {
 })
 
 describe('PaneGitChip in the network view', () => {
-  const here = dirname(fileURLToPath(import.meta.url))
-  const MODAL = readFileSync(resolve(here, '../AccountModal.vue'), 'utf8')
+  const MODAL = accountFile('cloud/account/AccountComputers.vue')
 
   it('is shown on this machine\'s own rows only', () => {
     expect(MODAL).toContain('<PaneGitChip v-if="device.isLocal && row.pane.git" :git="row.pane.git" />')

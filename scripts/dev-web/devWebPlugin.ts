@@ -14,8 +14,12 @@
 //   proveWindow would return, for the shim in src/renderer/src/devWeb/
 //
 // The backend is an ISOLATED one by default: its own data dir, HOME and port
-// (8931), so it never touches the dev or installed app's data. Set
-// NAVIDE_DEV_WEB_BACKEND=dev to talk to the dev Electron's backend instead.
+// (8931), so it never touches the dev or installed app's data. It keeps app
+// secrets in 0600 files under <run dir>/secrets instead of the Keychain it
+// cannot reach (backend/agent_team_backend/dev_web_vault.py), and
+// NAVIDE_DEV_WEB_SERVER_URL, when set, becomes its NAVIDE_SERVER_URL (a local
+// relay to link to). Set NAVIDE_DEV_WEB_BACKEND=dev to talk to the dev
+// Electron's backend instead.
 import type { Connect, Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -247,6 +251,12 @@ function isolatedBackend(env: NodeJS.ProcessEnv, repoRoot: string): DevWebBacken
       AGENT_TEAM_ISOLATED_HOME: '1',
       AGENT_TEAM_PARENT_PID: String(process.pid),
       PYTHONPATH: join(repoRoot, 'backend'),
+      // App secrets go to owner-only files here; the backend honours these
+      // only together with NAVIDE_DEV_WEB=1, and release builds lack the code.
+      NAVIDE_DEV_WEB: '1',
+      NAVIDE_DEV_WEB_DIR: runDir,
+      NAVIDE_DEV_WEB_SECRETS_DIR: join(runDir, 'secrets'),
+      ...(env.NAVIDE_DEV_WEB_SERVER_URL ? { NAVIDE_SERVER_URL: env.NAVIDE_DEV_WEB_SERVER_URL } : {}),
       PATH: [bin, venvBin, ...(isWin ? [env.PATH ?? ''] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(isWin ? ';' : ':'),
     }
     const args = ['-m', 'agent_team_backend', '--host', '127.0.0.1', '--port', String(port), '--log-level', 'warning']

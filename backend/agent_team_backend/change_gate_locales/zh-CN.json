@@ -1344,7 +1344,12 @@
    "agentTeam.resumeConcurrency": "同时恢复上限",
    "agentTeam.quotaResetResume": "额度恢复后自动继续",
    "agentTeam.paneRescue.auto": "自动接回卡住的分格",
-   "channels.share_open_notify": "分享链接被打开时通知"
+   "channels.share_open_notify": "分享链接被打开时通知",
+   "quota_failover.policy": "额度耗尽时的账号切换",
+   "agentTeam.loopFailoverResume": "循环遇到额度耗尽时，切换后立即继续",
+   "agentTeam.accounts.followSwitch": "切换 Claude 账号时，固定账号的分格一起换",
+   "agentTeam.autoResumeOnReconnect": "Navide 后台服务重启后自动接回工作阶段",
+   "agentTeam.resources.liveCliCap": "同时运行的 CLI 上限"
   },
   "ENUM_WORDS": {
    "agentTeam.idleReclaimMinutes": {
@@ -1366,6 +1371,11 @@
     "tab": "当前标签页",
     "all": "全部 CLI",
     "auto": "自动"
+   },
+   "quota_failover.policy": {
+    "off": "关闭",
+    "notify": "通知我",
+    "auto": "自动切换"
    }
   },
   "WORDS": {

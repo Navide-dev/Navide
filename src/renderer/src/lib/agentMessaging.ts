@@ -352,8 +352,9 @@ const INVISIBLE_FILLERS = new Set(['\u115f', '\u1160', '\u3164', '\uffa0', '\u28
 
 /** Chat platforms whose deliveries arrive as `<platform>:<sender name>`; a
  *  platform a Navide plugin provides is `ext.<plugin id>.<adapter id>` (0.2.53,
- *  the backend's channels/mirror.py). */
-const CHANNEL_SENDER_RE = new RegExp(`^(${CHANNEL_PLATFORM_IDS.join('|')}|ext\\.[a-z0-9][a-z0-9.-]{2,155}):`)
+ *  the backend's channels/mirror.py). A paired phone arrives as
+ *  `mobile:<phone name>`; the backend sends the answer back to that phone. */
+const CHANNEL_SENDER_RE = new RegExp(`^(${CHANNEL_PLATFORM_IDS.join('|')}|mobile|ext\\.[a-z0-9][a-z0-9.-]{2,155}):`)
 
 /** Whether an MSG `to:` names a chat sender (`telegram:alice`) rather than a
  *  pane. Such a block is the pane's answer to its chat, and the backend posts it

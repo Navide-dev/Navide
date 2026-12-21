@@ -6305,6 +6305,12 @@ const TRUST_CONFIRM_ACTIONS = new Set([
   'p2p.trust.unblock',
   'p2p.pair.start',
   'p2p.pair.confirm',
+  // Showing a phone pairing code (no device yet), then trusting, declining or
+  // removing a phone; bound to the request or phone id.
+  'p2p.mobile.offer',
+  'p2p.mobile.trust',
+  'p2p.mobile.reject',
+  'p2p.mobile.remove',
   // Writes an allow rule for a remote sender: a policy edit by another name.
   'p2p.access_requests.approve',
   // Destroys every pairing on this machine, so it is exactly the kind of act
@@ -7201,6 +7207,17 @@ app.whenReady().then(async () => {
     forceInstall: forceInstallUpdate,
   })
   onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
+  // Lock now from a paired phone: lock only, never unlock.
+  frontendPluginManager.setAppLockHost({ lock: () => appLock.lock(), isLocked: () => appLock.isLocked(), status: () => appLock.status() })
+  // A paired phone's read-only rows: browser control by agents, plugin permission counts.
+  frontendPluginManager.setSettingsStateHost({
+    firstPartyAgentTools: () => nativeBackendStore.agentToolSwitches().firstParty !== false,
+    nativeBackendsEnabled: () => nativeBackendStore.isEnabled(),
+    browserInstalled: () => frontendPluginManager.getDescriptor(BROWSER_PLUGIN_ID) !== undefined,
+    browserDisabled: () => frontendPluginManager.isBuiltinPluginDisabled(BROWSER_PLUGIN_ID),
+    installedPackages: () => frontendPluginManager.listInstalledPackages(),
+    grant: (pluginId, packageVersion) => pluginCapabilityGrants.get(pluginId, packageVersion),
+  })
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
   registerVersionSwitchIpc({
