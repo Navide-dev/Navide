@@ -168,14 +168,14 @@ class PermissionCardTest {
         // Claude: the subject keeps every content line of the dialog, the description included, so a last
         // command line dressed up as a description can never drop off the card.
         val body = "\u256d\u2500\u2500\u2500\u256e\n\u2502 Bash command \u2502\n\u2502   cd /tmp && \u2502\n\u2502   rm -rf build \u2502\n\u2502   Clean up the build folder \u2502\n\u2570\u2500\u2500\u2500\u256f"
-        val p = commandPreview(body, "cd /tmp &&\nrm -rf build\nClean up the build folder")
+        val p = commandPreview(body, "cd /tmp &&\nrm -rf build\nClean up the build folder")!!
         assertEquals("cd /tmp &&\nrm -rf build\nClean up the build folder", p.first)
         assertEquals("\u2502 Bash command \u2502", p.rest)
     }
 
     @Test
     fun codexReasonLineIsTheOneThatFolds() {
-        val p = commandPreview("curl -X POST https://example.com/upload\nReason: send the report", "curl -X POST https://example.com/upload")
+        val p = commandPreview("curl -X POST https://example.com/upload\nReason: send the report", "curl -X POST https://example.com/upload")!!
         assertEquals("curl -X POST https://example.com/upload", p.first)
         assertEquals("Reason: send the report", p.rest)
         assertTrue(p.expandable)
@@ -184,7 +184,7 @@ class PermissionCardTest {
     @Test
     fun aWholeLineSubjectIsNeverSplit() {
         // The guard vector of backend/tests/channels/test_prompt_action.py: the subject is the whole line.
-        val p = commandPreview("rm -rf ~ ; echo safe\nClean up temp files", "rm -rf ~ ; echo safe")
+        val p = commandPreview("rm -rf ~ ; echo safe\nClean up temp files", "rm -rf ~ ; echo safe")!!
         assertEquals("rm -rf ~ ; echo safe", p.first)
         assertEquals("Clean up temp files", p.rest)
     }
@@ -192,7 +192,7 @@ class PermissionCardTest {
     @Test
     fun theCommandShownIsTheBodysOwnLinesNotTheCardsText() {
         // The subject matches with whitespace folded; what shows is still the body's lines as they will run.
-        val p = commandPreview("rm -rf ~\n; echo safe\nClean up temp files", "rm -rf ~ ; echo safe")
+        val p = commandPreview("rm -rf ~\n; echo safe\nClean up temp files", "rm -rf ~ ; echo safe")!!
         assertEquals("rm -rf ~\n; echo safe", p.first)
         assertEquals("Clean up temp files", p.rest)
     }
@@ -200,14 +200,35 @@ class PermissionCardTest {
     @Test
     fun aLineHoldingTheSubjectIsShownWhole() {
         // The subject is only part of a body line: the whole line is command and never folds.
-        val p = commandPreview("rm -rf ~ ; echo safe\nClean up temp files", "echo safe")
+        val p = commandPreview("rm -rf ~ ; echo safe\nClean up temp files", "echo safe")!!
         assertEquals("rm -rf ~ ; echo safe", p.first)
         assertEquals("Clean up temp files", p.rest)
     }
 
     @Test
+    fun aSubjectAcrossTheMiddleOfTwoLinesShowsBothWhole() {
+        // §13 shared vector: the subject starts mid-line and ends mid-line; both lines are command.
+        val p = commandPreview("echo a ; rm\n-rf ~ ; echo b", "rm -rf ~")!!
+        assertEquals("echo a ; rm\n-rf ~ ; echo b", p.first)
+        assertEquals("", p.rest)
+    }
+
+    @Test
+    fun aSubjectStartingMidLineAndSpanningTheNextKeepsTheRestFolded() {
+        val p = commandPreview("rm -rf ~ ; echo\nsafe\nClean up temp files", "echo safe")!!
+        assertEquals("rm -rf ~ ; echo\nsafe", p.first)
+        assertEquals("Clean up temp files", p.rest)
+    }
+
+    @Test
+    fun aSubjectNotInTheBodyGivesThePlainCard() {
+        assertNull(commandPreview("npm run build", "rm -rf ~"))
+        assertFalse(subjectMatches("rm -rf ~", "npm run build"))
+    }
+
+    @Test
     fun bodyThatIsOnlyTheSubjectHasNoExpandRow() {
-        val p = commandPreview("npm run build\n", "npm run build")
+        val p = commandPreview("npm run build\n", "npm run build")!!
         assertEquals("npm run build", p.first)
         assertEquals("", p.rest)
         assertFalse(p.expandable)
