@@ -89,7 +89,7 @@ struct SettingsView: View {
             }
             Section {
                 if model.pairingRebuilt {
-                    Text(L("pairing_rebuilt") + "\n" + L("pairing_rebuiltPairAgain"))
+                    Text(L("e2e_rebuilt"))
                         .font(.subheadline)
                         .listRowBackground(NavideColor.accent.opacity(0.12))
                 }
