@@ -67,6 +67,16 @@ data class WidgetSyncStatus(
 /** Runs [block] every [ms] until the returned function is called. */
 fun interface WidgetTicker {
     fun every(ms: Long, block: () -> Unit): () -> Unit
+
+    /** Runs [block] once, [ms] from now, unless the returned function is called first. */
+    fun after(ms: Long, block: () -> Unit): () -> Unit {
+        var stop: () -> Unit = {}
+        stop = every(ms) {
+            stop()
+            block()
+        }
+        return { stop() }
+    }
 }
 
 /**
@@ -109,6 +119,7 @@ class WidgetSyncController(
         sync = s
         needsResync = s.needsResync
         if (connected) begin()
+        scheduleAsk()
         publish()
     }
 
@@ -135,6 +146,8 @@ class WidgetSyncController(
     private fun drop() {
         stopTicking?.invoke()
         stopTicking = null
+        stopAskTimer?.invoke()
+        stopAskTimer = null
         sync?.forgetKey()
         sync = null
         statusReqId = null
@@ -165,8 +178,22 @@ class WidgetSyncController(
     fun tick() {
         val s = sync ?: return
         if (connected) send(s.tick())
+        scheduleAsk()
         checkResync()
         publish()
+    }
+
+    /** The one-shot timer that ends the wait on the pinned computers at exactly 60 seconds connected; none while offline. */
+    private var stopAskTimer: (() -> Unit)? = null
+
+    private fun scheduleAsk() {
+        stopAskTimer?.invoke()
+        stopAskTimer = null
+        val due = (if (connected) sync?.askPinnedDueIn() else null) ?: return
+        stopAskTimer = ticker.after(due) {
+            stopAskTimer = null
+            if (sync?.askPinnedExpired() == true) publish()
+        }
     }
 
     fun onEvent(e: WidgetRelayEvent) {
@@ -185,6 +212,7 @@ class WidgetSyncController(
             }
             is WidgetRelayEvent.Frame -> handle(e.frame)
         }
+        scheduleAsk()
         checkResync()
         publish()
     }

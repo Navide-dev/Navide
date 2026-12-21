@@ -41,7 +41,7 @@ class WidgetKeyringTest {
     private var savedKey: WidgetKeyRecord? = null
     private var removed: List<String> = emptyList()
     private var desktops: List<PairedDesktop> = listOf(a.desktop, b.desktop)
-    private var accountComputers: Set<String> = setOf(a.deviceId, b.deviceId)
+    private var accountComputers: List<PairedDesktop> = listOf(a.desktop, b.desktop)
 
     @After
     fun tearDown() {
@@ -158,7 +158,7 @@ class WidgetKeyringTest {
     @Test
     fun aRemovalGrantIsNotTakenFromAPinnedComputerNotKnownToBeOnTheAccount() {
         // computer-a's pairing is not this sync's credential and its last sameAccount is not true.
-        accountComputers = setOf(b.deviceId)
+        accountComputers = listOf(b.desktop)
         val s = sync()
         assertTrue(s.handle(removalGrant()).isEmpty())
         assertEquals(1L, s.epoch)
@@ -181,10 +181,11 @@ class WidgetKeyringTest {
         val s = sync()
         s.handle(removalGrant())
         assertEquals(2L, s.epoch)
-        // computer-b still holds the old account key: its grant is no pinned computer's, so only computer-a is asked.
+        // computer-b still holds the old account key: a grant it signed is dropped outright, nobody is asked.
         val fromB = FakeComputer(b.deviceId, a.account).follow(a2).rotate()
             .rotationGrant(xpub, "phone-1", signWith = b.signer, certifiedKey = b.signer.publicKey)
-        assertEquals(listOf(a.deviceId), requests(s.handle(fromB)).map { it.s("deviceId") })
+        assertTrue(s.handle(fromB).isEmpty())
+        assertNull(s.askPinnedDueIn())
         assertEquals(2L, s.epoch)
         assertEquals(listOf(b.deviceId), removed)
     }
@@ -319,21 +320,118 @@ class WidgetKeyringTest {
         val s = sync()
         s.start()
         s.handle(stranger())
+        assertEquals(60_000L, s.askPinnedDueIn())
         clock += 30_000
         s.tick()
         // Another grant, for another epoch: the wait goes on.
         assertTrue(requests(s.handle(stranger(ke = 3))).isEmpty())
+        assertEquals(30_000L, s.askPinnedDueIn())
         clock += 20_000
         s.disconnected()
+        assertNull(s.askPinnedDueIn())
         // Ten minutes offline do not count.
         clock += 600_000
         requests(s.start()).also { assertEquals(2, it.size) }
-        clock += 9_000
-        s.tick()
+        assertEquals(10_000L, s.askPinnedDueIn())
+        clock += 9_999
+        assertFalse(s.askPinnedExpired())
         assertFalse(s.needsAnotherComputer)
-        clock += 2_000
-        s.tick()
+        clock += 1
+        assertTrue(s.askPinnedExpired())
         assertTrue(s.needsAnotherComputer)
+    }
+
+    @Test
+    fun theWaitEndsAtExactly60SecondsNotBefore() {
+        val s = sync()
+        s.start()
+        s.handle(stranger())
+        clock += 59_999
+        assertFalse(s.askPinnedExpired())
+        assertEquals(1L, s.askPinnedDueIn())
+        clock += 1
+        assertEquals(0L, s.askPinnedDueIn())
+        assertTrue(s.askPinnedExpired())
+        assertTrue(s.needsAnotherComputer)
+    }
+
+    @Test
+    fun desktopOfflineAndRateLimitedDoNotCountAsAnswers() {
+        val s = sync()
+        s.start()
+        val asked = requests(s.handle(stranger()))
+        val toA = asked.single { it.s("deviceId") == a.deviceId }
+        val toB = asked.single { it.s("deviceId") == b.deviceId }
+        s.handle(error("desktop_offline", toA.s("reqId")))
+        s.handle(error("not_found", toB.s("reqId")))
+        // computer-a has not answered: still waiting, K kept.
+        assertFalse(s.needsAnotherComputer)
+        // rate_limited does not count either.
+        val again = requests(s.start())
+        s.handle(error("rate_limited", again.single { it.s("deviceId") == a.deviceId }.s("reqId")))
+        assertFalse(s.needsAnotherComputer)
+        assertEquals(1L, s.epoch)
+        clock += 60_000
+        assertTrue(s.askPinnedExpired())
+        assertTrue(s.needsAnotherComputer)
+    }
+
+    @Test
+    fun heldEmptyAReplyFromAComputerWhoseSameAccountIsNullIsRefused() {
+        // computer-b's pairing: last sameAccount not known (null); computer-a is this credential's.
+        accountComputers = listOf(a.desktop)
+        removed = listOf(a.deviceId)
+        // computer-a removed: nobody is asked, computer-b is not.
+        assertTrue(requests(sync(null).start()).isEmpty())
+
+        removed = emptyList()
+        val s = sync(null)
+        val request = requests(s.start()).single()
+        assertEquals(a.deviceId, request.s("deviceId"))
+        // computer-b answers computer-a's request: refused, also with the relay filling in computer-a.
+        val fromB = b.grant(request, "phone-1")
+        assertTrue(s.handle(fromB).isEmpty())
+        assertTrue(s.handle(JsonObject(fromB + ("deviceId" to JsonPrimitive(a.deviceId)))).isEmpty())
+        // computer-a's own reply is refused too once its pairing is no longer known to be on the account.
+        accountComputers = emptyList()
+        assertTrue(s.handle(a.grant(request, "phone-1")).isEmpty())
+        assertNull(savedKey)
+        assertEquals(0L, s.epoch)
+        // Known again: taken.
+        accountComputers = listOf(a.desktop)
+        s.handle(a.grant(request, "phone-1"))
+        assertEquals(1L, s.epoch)
+    }
+
+    @Test
+    fun badRequestCountsAsAnAnswerRefusedAndForbiddenDoNot() {
+        val s = sync()
+        s.start()
+        val asked = requests(s.handle(stranger()))
+        val toA = asked.single { it.s("deviceId") == a.deviceId }.s("reqId")
+        val toB = asked.single { it.s("deviceId") == b.deviceId }.s("reqId")
+        s.handle(error("bad_request", toA))
+        s.handle(error("refused", toB))
+        assertFalse(s.needsAnotherComputer)
+        // A new connection asks again: bad_request from computer-a, not_found from computer-b end it.
+        val again = requests(s.start())
+        s.handle(error("forbidden", again.single { it.s("deviceId") == b.deviceId }.s("reqId")))
+        assertFalse(s.needsAnotherComputer)
+        val third = requests(s.start())
+        s.handle(error("bad_request", third.single { it.s("deviceId") == a.deviceId }.s("reqId")))
+        assertFalse(s.needsAnotherComputer)
+        s.handle(error("not_found", third.single { it.s("deviceId") == b.deviceId }.s("reqId")))
+        assertTrue(s.needsAnotherComputer)
+    }
+
+    @Test
+    fun accountComputersMatchTheDeviceIdAndTheKeyPinnedForIt() {
+        // The same deviceId with another signing key is not this pairing.
+        accountComputers = listOf(PairedDesktop(a.deviceId, "Studio Mac", PhoneKeys(randomBytes(32)).publicKey))
+        desktops = listOf(a.desktop)
+        assertTrue(requests(sync(null).start()).isEmpty())
+        accountComputers = listOf(a.desktop)
+        assertEquals(a.deviceId, requests(sync(null).start()).single().s("deviceId"))
     }
 
     @Test
@@ -346,8 +444,10 @@ class WidgetKeyringTest {
         val rotated = FakeComputer(a.deviceId, a.account).follow(a).rotate()
         s.handle(rotated.rotationGrant(xpub, "phone-1", signWith = a.signer, certifiedKey = a.signer.publicKey))
         assertEquals(2L, s.epoch)
+        assertNull(s.askPinnedDueIn())
         // A new grantBy-only grant starts a new wait.
         assertEquals(2, requests(s.handle(stranger(ke = 3))).size)
+        assertEquals(60_000L, s.askPinnedDueIn())
         clock += 50_000
         s.tick()
         assertFalse(s.needsAnotherComputer)

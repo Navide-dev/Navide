@@ -353,6 +353,9 @@ const val WIDGET_KE_AHEAD_MAX = 64L
 /** At most this many computers in this phone's own `removed`, the oldest dropped first. */
 const val WIDGET_REMOVED_MAX = 64
 
+/** The errors to a key request that count as that computer's answer while asking the pinned computers. */
+private val ANSWERED_CODES = setOf("not_found", "bad_request")
+
 /** How long, connected, the pinned computers have to give a grant before this phone needs to pair another computer. */
 const val WIDGET_ASK_PINNED_MS = 60_000L
 
@@ -417,10 +420,11 @@ class AgentWidgetSync(
     private val dropKey: () -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
     /**
-     * The pinned computers a new account signing key may come from: those of
-     * this sync's own credential and of pairings whose last `sameAccount` is true.
+     * The pinned computers (deviceId and signing key) that K and a new account
+     * signing key may come from: those of this sync's own credential and of
+     * pairings whose last `sameAccount` is true.
      */
-    private val accountComputers: () -> Set<String> = { emptySet() },
+    private val accountComputers: () -> List<PairedDesktop> = { emptyList() },
     /** This phone's own `removed`, kept with its pairings. */
     loadRemoved: () -> List<String> = { emptyList() },
     private val saveRemoved: (List<String>) -> Unit = {},
@@ -578,16 +582,25 @@ class AgentWidgetSync(
      * can end without a commit).
      */
     fun tick(): List<JsonObject> {
-        askPinned?.let {
-            if (it.waited + (it.since?.let { t -> now() - t } ?: 0) >= WIDGET_ASK_PINNED_MS) {
-                enterNeedsAnotherComputer()
-                return emptyList()
-            }
-        }
+        if (askPinnedExpired()) return emptyList()
         if (waitingForComputer) return if (now() - waitingAskedAt >= WIDGET_ROTATING_RETRY_MS) askAgain() else emptyList()
         val due = refusedRotating.filterValues { now() - it >= WIDGET_ROTATING_RETRY_MS }.keys.sorted()
         due.forEach(refusedRotating::remove)
         return due.mapNotNull(::removalFrame)
+    }
+
+    /** While connected and asking the pinned computers: how long until the wait is over; null otherwise. */
+    fun askPinnedDueIn(): Long? {
+        val a = askPinned ?: return null
+        val since = a.since ?: return null
+        return maxOf(0, WIDGET_ASK_PINNED_MS - a.waited - (now() - since))
+    }
+
+    /** The wait on the pinned computers is over with no grant taken: this phone needs to pair another computer. */
+    fun askPinnedExpired(): Boolean {
+        if (askPinnedDueIn() != 0L) return false
+        enterNeedsAnotherComputer()
+        return true
     }
 
     /** The connection dropped: the time waiting on the pinned computers stops counting until the next one. */
@@ -748,8 +761,8 @@ class AgentWidgetSync(
             if (code == "not_found") noKeyFromAccount = true
             // The relay passed the request on: this phone is no longer leaving.
             if (code != "signed_out") waitingForComputer = false
-            // That pinned computer gives no grant.
-            pinnedAnswered(asked)
+            // That pinned computer answered with no K to give; any other error leaves the wait running.
+            if (code in ANSWERED_CODES) pinnedAnswered(asked)
         }
         // The relay holds no grant for this phone: ask a paired computer.
         if (reqId != null && reqId == fetchReqId) {
@@ -813,8 +826,14 @@ class AgentWidgetSync(
     /** The pinned computers this phone still trusts: none in its own `removed`. */
     private fun pinned(): List<PairedDesktop> = desktops().filter { it.deviceId !in removed }
 
+    /** [d] is a computer of this credential or of a pairing last said to be on the account, with the key pinned for it. */
+    private fun onAccount(d: PairedDesktop): Boolean = accountComputers().any { it.deviceId == d.deviceId && it.signingKey == d.signingKey }
+
+    /** The pinned computers K may be asked of. */
+    private fun askable(): List<PairedDesktop> = pinned().filter(::onAccount)
+
     private fun keyRequestFrame(deviceId: String? = null): JsonObject? {
-        val desktop = pinned().firstOrNull { deviceId == null || it.deviceId == deviceId } ?: return null
+        val desktop = askable().firstOrNull { deviceId == null || it.deviceId == deviceId } ?: return null
         val xpub = xpub()
         val reqId = newNonce()
         val sentAt = now()
@@ -910,9 +929,11 @@ class AgentWidgetSync(
         val reqId = f["reqId"].s() ?: return emptyList()
         val deviceId = f["deviceId"].s() ?: return emptyList()
         val accountSignPub = f["accountSignPub"].s() ?: return emptyList()
-        if (!signedByPinned(f, ke, accountSignPub)) return beginAskPinned(ke)
+        // Signed by a computer this phone removed: dropped, nothing to ask.
+        if (signedBy(f, ke, accountSignPub, desktops().filter { it.deviceId in removed })) return emptyList()
+        if (!signedBy(f, ke, accountSignPub, pinned())) return beginAskPinned(ke)
         val signer = pinned().firstOrNull { it.deviceId == deviceId } ?: return emptyList()
-        if (deviceId !in accountComputers()) return emptyList()
+        if (!onAccount(signer)) return emptyList()
         if (!own && reqId != "$ROTATION_GRANT_PREFIX$ke") return emptyList()
         val raw = openGrant(f, reqId, deviceId, ke, accountSignPub, signer.signingKey) ?: return emptyList()
         addRemoved(removedOf(f).orEmpty())
@@ -939,7 +960,7 @@ class AgentWidgetSync(
     /** Asks every pinned computer for K; with none to ask, this phone needs to pair another computer. */
     private fun askEveryPinned(): List<JsonObject> {
         val a = askPinned ?: return emptyList()
-        val frames = pinned().mapNotNull { keyRequestFrame(it.deviceId) }
+        val frames = askable().mapNotNull { keyRequestFrame(it.deviceId) }
         if (frames.isEmpty()) {
             enterNeedsAnotherComputer()
             return emptyList()
@@ -996,12 +1017,11 @@ class AgentWidgetSync(
     }
 
     /**
-     * Whether a computer this phone pinned (and has not removed) signed the
-     * grant. Decided by checking `sig` (and `grantBy.sig`) against each pinned
-     * computer's key, never by the `deviceId`s, which the relay fills in or
-     * passes on unchecked.
+     * Whether one of [computers] signed the grant. Decided by checking `sig`
+     * (and `grantBy.sig`) against each computer's key, never by the
+     * `deviceId`s, which the relay fills in or passes on unchecked.
      */
-    private fun signedByPinned(f: JsonObject, ke: Long, accountSignPub: String): Boolean {
+    private fun signedBy(f: JsonObject, ke: Long, accountSignPub: String, computers: List<PairedDesktop>): Boolean {
         val reqId = f["reqId"].s() ?: ""
         val epk = f["epk"].s() ?: ""
         val nonce = f["nonce"].s() ?: ""
@@ -1010,7 +1030,7 @@ class AgentWidgetSync(
         val removed = removedOf(f).orEmpty()
         val grantBy = f["grantBy"] as? JsonObject
         val xpub = xpub()
-        return pinned().any { d ->
+        return computers.any { d ->
             val grantSigned = sig != null &&
                 verify(d.signingKey, widgetKeyGrantMessage(d.deviceId, phoneId, reqId, xpub, epk, ke, nonce, ct, accountSignPub, removed), sig)
             val byDevice = grantBy?.get("deviceId").s()
@@ -1048,6 +1068,8 @@ class AgentWidgetSync(
         // The relay passed the request on: this phone is no longer leaving.
         waitingForComputer = false
         val desktop = pinned().firstOrNull { it.deviceId == deviceId } ?: return emptyList()
+        // The first K comes only from a computer known to be on the account.
+        if (record == null && !onAccount(desktop)) return emptyList()
         val ke = f["ke"].ms() ?: return emptyList()
         val accountSignPub = f["accountSignPub"].s() ?: return emptyList()
         if (ke <= epoch) return emptyList()

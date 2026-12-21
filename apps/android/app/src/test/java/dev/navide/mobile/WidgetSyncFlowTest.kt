@@ -48,13 +48,20 @@ class WidgetSyncFlowTest {
     private var savedKey: WidgetKeyRecord? = null
     private val relay = FakeWidgetRelay { clock }
 
-    /** Runs the sync's tick by hand: what would run every 60 seconds. */
+    /** Runs the sync's tick by hand: what would run every 60 seconds; one-shot timers are kept with their delay. */
     private class ManualTicker : WidgetTicker {
         var block: (() -> Unit)? = null
+        val timers = mutableListOf<Pair<Long, () -> Unit>>()
         override fun every(ms: Long, block: () -> Unit): () -> Unit {
             assertEquals(WIDGET_TICK_MS, ms)
             this.block = block
             return { this.block = null }
+        }
+
+        override fun after(ms: Long, block: () -> Unit): () -> Unit {
+            val t = ms to block
+            timers += t
+            return { timers.removeIf { it === t } }
         }
     }
 
@@ -92,6 +99,7 @@ class WidgetSyncFlowTest {
         saveKey = { savedKey = it },
         exchangeKey = { exchange },
         now = { clock },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     private fun held() = AgentWidgetStore(dir).held().map { it.id }.sorted()
@@ -617,5 +625,30 @@ class WidgetSyncFlowTest {
     private companion object {
         const val EMAIL = "a@example.com"
         const val PASSWORD = "correct horse"
+    }
+
+    @Test
+    fun theWaitOnThePinnedComputersEndsAtExactly60SecondsOfConnectedTime() {
+        control.start(sync())
+        relay.connect()
+        // The pinned computer is offline: the relay answers desktop_offline, which is no answer.
+        relay.computerOnline = false
+        val other = PhoneKeys(randomBytes(32))
+        val stranger = FakeComputer("dev-9", other).follow(computer).rotate()
+        relay.commitRotation(2, emptyList(), emptyList(), stranger.dataKey, stranger.dataKeyNotice(), stranger.rotationGrant(xpub, "phone-1", certifyWith = other))
+        assertEquals(listOf(60_000L), ticker.timers.map { it.first })
+        clock += 50_000
+        relay.disconnect()
+        assertTrue(ticker.timers.isEmpty())
+        // Offline time does not count: the rest of the wait is scheduled on the next connection.
+        clock += 600_000
+        relay.connect()
+        assertEquals(listOf(10_000L), ticker.timers.map { it.first })
+        assertFalse(WidgetSyncProblem.NeedsAnotherComputer in control.status.problems)
+        clock += 10_000
+        // The timer fires once (a one-shot leaves the list as it runs) and nothing is scheduled again.
+        ticker.timers.single().also { ticker.timers.clear() }.second()
+        assertTrue(WidgetSyncProblem.NeedsAnotherComputer in control.status.problems)
+        assertTrue(ticker.timers.isEmpty())
     }
 }

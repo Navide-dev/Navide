@@ -324,6 +324,7 @@ class MultiConnectionTest {
         loadKey = { key },
         saveKey = {},
         exchangeKey = { exchange },
+        accountComputers = desktops,
     )
 
     private fun body(name: String) = fixture("valid", "$name.json").toString(Charsets.UTF_8)
@@ -510,6 +511,7 @@ class MultiConnectionTest {
             loadKey = { saved },
             saveKey = { saved = it },
             exchangeKey = { exchange },
+            accountComputers = { desktops },
         )
         onIo { control.start(sync("phone-a", listOf(ca.desktop, cb.desktop))) }
         val token = signedInWith(a, b)

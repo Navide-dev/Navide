@@ -79,6 +79,7 @@ class WidgetKeyRotationTest {
         saveKey = { savedKey = it },
         exchangeKey = { exchange },
         now = { clock },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     private fun held(s: AgentWidgetSync) = s.store.held().map { it.id }.sorted()

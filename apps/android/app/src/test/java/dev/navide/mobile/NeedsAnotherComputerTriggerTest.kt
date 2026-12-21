@@ -54,6 +54,7 @@ class NeedsAnotherComputerTriggerTest {
         saveKey = {},
         exchangeKey = { exchange },
         dropKey = { keyDropped = true },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     /** A computer this phone never paired with, at epoch 2 under [account]. */

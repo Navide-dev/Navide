@@ -51,6 +51,7 @@ class WidgetKeyGrantFieldsTest {
         saveKey = { savedKey = it },
         exchangeKey = { exchange },
         now = { 1_797_000_000_000L },
+        accountComputers = { listOf(computer.desktop) },
     )
 
     @Test

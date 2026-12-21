@@ -51,6 +51,7 @@ class UnknownComputerWidgetTest {
         loadKey = { first.record },
         saveKey = {},
         exchangeKey = { exchange },
+        accountComputers = desktops,
     )
 
     private val weekly = fixture("valid", "weekly-chart.json").toString(Charsets.UTF_8)

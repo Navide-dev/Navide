@@ -287,7 +287,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The computers a new account signing key may come from (see [runWidgetSync]); read by the sync on [widgetIo]. */
     @Volatile
-    private var widgetAccountComputers: Set<String> = emptySet()
+    private var widgetAccountComputers: List<PairedDesktop> = emptyList()
     private val unsubscribeWidgets = widgetRelay.subscribe { e ->
         viewModelScope.launch(widgetIo) { widgetControl.onEvent(e) }
         // A sign-out the relay did not hear is told now, on the session that carried its token.
@@ -642,7 +642,6 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         widgetDesktops = pairedDesktops(listOfNotNull(c) + pinned)
         // A new account signing key is taken only from these: this credential's computers and those last said to be on the account.
         widgetAccountComputers = pairedDesktops(listOfNotNull(c) + pairings.filter { it.phoneId in choice?.sameAccount.orEmpty() })
-            .map { it.deviceId }.toSet()
         val signedIn = cloud != null
         viewModelScope.launch(widgetIo) {
             (widgetRelay as? FakeWidgetRelay)?.signedIn = signedIn

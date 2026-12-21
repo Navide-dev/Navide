@@ -286,7 +286,7 @@ class RelaySmokeTest {
             }
             val dir = Files.createTempDirectory("relay-smoke").toFile()
             val exchange = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(testRandom).encoded
-            val sync = AgentWidgetSync(AgentWidgetStore(dir), cred.phoneId, { cred.desktops }, phoneKeys::sign, { null }, {}, { exchange })
+            val sync = AgentWidgetSync(AgentWidgetStore(dir), cred.phoneId, { cred.desktops }, phoneKeys::sign, { null }, {}, { exchange }, accountComputers = { cred.desktops })
             val control = WidgetSyncController(relay, WidgetTicker { _, _ -> {} })
             relay.subscribe(control::onEvent)
             control.start(sync)
