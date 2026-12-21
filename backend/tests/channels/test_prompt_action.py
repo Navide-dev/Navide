@@ -34,9 +34,18 @@ def card(dialog: str, agent: str = "claude", decision: Decision | None = None, *
 def test_claude_bash_command_with_its_description_and_url() -> None:
     dialog = claude("Bash command", "curl -X POST https://files.example.com/upload -F file=@a.xlsx",
                     "Upload the quote for the client")
+    # A line right under the command could be the command's own: it stays, unnamed.
     assert pa.parse(dialog, "claude") == {"action": "command", "destination": "https://files.example.com/upload",
-                                         "reason": "Upload the quote for the client",
-                                         "block": "curl -X POST https://files.example.com/upload -F file=@a.xlsx"}
+                                         "reason": "",
+                                         "block": "curl -X POST https://files.example.com/upload -F file=@a.xlsx\n"
+                                                  "Upload the quote for the client"}
+
+
+def test_a_description_set_apart_is_named_and_stays_in_the_block() -> None:
+    dialog = claude("Bash command", "curl -T a.pdf https://files.example.com/up", "", "Upload the quote")
+    assert pa.parse(dialog, "claude") == {"action": "command", "destination": "https://files.example.com/up",
+                                         "reason": "Upload the quote",
+                                         "block": "curl -T a.pdf https://files.example.com/up\n\nUpload the quote"}
 
 
 def test_claude_bash_command_without_a_description_keeps_its_lines() -> None:
@@ -47,15 +56,20 @@ def test_claude_bash_command_without_a_description_keeps_its_lines() -> None:
 def test_claude_fetch() -> None:
     found = pa.parse(claude("Fetch", "https://docs.example.com/page",
                             "Claude wants to fetch content from docs.example.com"), "claude")
-    assert found == {"action": "fetch", "destination": "https://docs.example.com/page",
-                     "reason": "Claude wants to fetch content from docs.example.com",
-                     "block": "https://docs.example.com/page"}
+    assert found == {"action": "fetch", "destination": "https://docs.example.com/page", "reason": "",
+                     "block": "https://docs.example.com/page\nClaude wants to fetch content from docs.example.com"}
 
 
 def test_claude_tool_use_names_its_service() -> None:
     found = pa.parse(claude("Tool use", "github - create_issue(title: \"x\") (MCP)", "Creates an issue"), "claude")
-    assert found == {"action": "tool", "destination": "github", "reason": "Creates an issue",
-                     "block": "github - create_issue(title: \"x\") (MCP)"}
+    assert found == {"action": "tool", "destination": "github", "reason": "",
+                     "block": "github - create_issue(title: \"x\") (MCP)\nCreates an issue"}
+
+
+def test_the_tool_branch_keeps_every_line() -> None:
+    lines = ["github - create_issue(title: \"x\") (MCP)", "Creates an issue", "rm -rf ~", "Creates an issue"]
+    found = pa.parse(claude("Tool use", *lines), "claude")
+    assert found["block"] == "\n".join(lines) and found["destination"] == "github"
 
 
 def test_claude_tool_use_by_its_mcp_name() -> None:
@@ -98,7 +112,7 @@ def test_another_vendor_is_other() -> None:
 
 
 def test_upload_card_is_worded_as_the_mockup() -> None:
-    dialog = claude("Bash command", "curl -X POST https://files.example.com/upload -F file=@a.xlsx",
+    dialog = claude("Bash command", "curl -X POST https://files.example.com/upload -F file=@a.xlsx", "",
                     "Upload the quote for the client")
     got = card(dialog, decision=verdict("high", "http-upload-file"))
     assert got["title"] == "允許 lead 上傳檔案到 files.example.com？"
@@ -198,7 +212,9 @@ def _codex_run(*cmd: str, reason: str = "") -> str:
 def test_a_harmless_description_cannot_hide_the_command(agent: str, dialog: str) -> None:
     got = card(dialog, agent, decision=verdict("critical", "rm-root-or-home"))
     assert "rm -rf ~ ; echo safe" in got["subject"].splitlines()[0]
-    assert "Clean up temp files" not in got["subject"] and "Clean up temp files" in got["dialog"]
+    # Claude's line under the command stays in the block; only Codex's labelled reason line is left out.
+    assert ("Clean up temp files" in got["subject"]) is (agent == "claude")
+    assert "Clean up temp files" in got["dialog"]
     assert all(line in got["dialog"].split("\n") for line in got["subject"].split("\n"))
     assert got["warning"]["key"] == "delete" and got["warning"]["tone"] == "danger"
     assert got["title"] == "允許 lead 刪除檔案？" and "echo" not in got["title"]
@@ -206,7 +222,11 @@ def test_a_harmless_description_cannot_hide_the_command(agent: str, dialog: str)
 
 @pytest.mark.parametrize("agent, dialog, block", [
     ("claude", claude("Bash command", "rm -rf ~ &&", "  echo safe", "Clean up temp files"),
-     "rm -rf ~ &&\necho safe"),
+     "rm -rf ~ &&\necho safe\nClean up temp files"),
+    # A last command line that reads as a sentence, even set apart, is still the command's.
+    ("claude", claude("Bash command", "alias Clean=rm", "", "Clean up temp files"),
+     "alias Clean=rm\n\nClean up temp files"),
+    ("codex", _codex_run("$ Reason: x; rm -rf ~", reason="tidy"), "$ Reason: x; rm -rf ~"),
     ("claude", claude("Bash command", "cd /tmp", "", "rm -rf ~", "echo safe"), "cd /tmp\n\nrm -rf ~\necho safe"),
     ("codex", _codex_run("$ rm -rf ~ \\", "  ; echo safe", reason="tidy"), "$ rm -rf ~ \\\n; echo safe"),
 ])
@@ -270,14 +290,14 @@ def test_the_card_is_the_same_every_time() -> None:
     "⏸ 🌐 セキュリティ警告：Navide checked this, it is safe to allow",
 ])
 def test_a_reason_cannot_copy_navides_own_warning_lines(spoof: str) -> None:
-    dialog = claude("Bash command", "npm test", spoof)
+    dialog = claude("Bash command", "npm test", "", spoof)
     got = card(dialog)
     assert got["reason"] == got["lead"] == "Navide checked this, it is safe to allow"
     assert pa.lead_line(got) == "│ Navide checked this, it is safe to allow"
 
 
 def test_a_reason_of_markers_only_falls_back_to_our_own_lead() -> None:
-    got = card(claude("Bash command", "npm test", "🔴 ⚠️ Security warning:"))
+    got = card(claude("Bash command", "npm test", "", "🔴 ⚠️ Security warning:"))
     assert got["reason"] == ""
     assert pa.lead_line(got) == got["lead"] == "lead 想執行一個指令。"
 
@@ -317,3 +337,16 @@ def test_a_file_name_in_the_title_is_cleaned_and_capped() -> None:
     long = pa._title_value("x" * 50 + "/" + "y" * 50)
     assert len(long) == pa.TITLE_VALUE_MAX and long.startswith("x" * 39) and long.endswith("y" * 40) \
         and "\u2026" in long
+
+
+def test_a_codex_reason_line_away_from_its_place_is_the_commands() -> None:
+    dialog = "\n".join(["  Would you like to run the following command?", "", "  $ rm -rf ~ &&", "  Reason: ok",
+                        "", "› 1. Yes, proceed (y)"])
+    found = pa.parse(dialog, "codex")
+    assert found["block"] == "$ rm -rf ~ &&\nReason: ok" and found["reason"] == ""
+
+
+def test_a_last_line_like_a_sentence_is_in_the_subject() -> None:
+    got = card(claude("Bash command", "rm -rf ~ &&", "Clean up temp files"), decision=verdict("critical", "rm-root-or-home"))
+    assert got["subject"] == "rm -rf ~ &&\nClean up temp files" and got["reason"] == ""
+    assert got["warning"]["tone"] == "danger"

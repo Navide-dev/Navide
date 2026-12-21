@@ -37,17 +37,22 @@ allow / deny labels.
 
 Subject rules (spec §13):
 
-- ``subject`` is the complete command block the CLI shows: every line of a
-  multi-line command, read from ``command`` (awaitingCommand, the box from its
-  start) when given, else ``prompt_text``. It is never the CLI's or the
-  agent's description / reason, and never only the last part of a command.
-  Control and format characters are dropped; line breaks are kept.
+- ``subject`` is the complete command block the CLI shows, read from
+  ``command`` (awaitingCommand, the box from its start) when given, else
+  ``prompt_text``: for Claude Code every line between the box header and its
+  question, for Codex every line of the box but its labelled reason line at
+  the place Codex renders it (the box's first line). No line is ever left out
+  because of how it reads (a command line can look like a sentence), so a
+  description shown in the box stays in ``subject`` too. Never only the last
+  part of a command. Control and format characters are dropped; line breaks
+  are kept.
 - The warning, its tone, the title and the destination are judged on the full
   block (Guard screens the whole box text).
-- Vendors parsed: Claude Code (a box header such as "Bash command"; its
-  description is the box's last line, taken only when it reads as a sentence
-  and holds nothing a shell line would) and Codex ("Would you like to …";
-  its reason is the labelled "Reason:" line). Any other vendor, or a box
+- ``reason`` is for display only. Claude Code: the box's closing line when
+  the layout sets it apart (a single line after a blank line), else ""; it
+  stays in ``subject``. Codex: its labelled "Reason:" first line.
+- Vendors parsed: Claude Code (a box header such as "Bash command") and Codex
+  ("Would you like to …"). Any other vendor, or a box
   whose header is not found, cannot have its command told apart: describe
   returns {} (no card), pane.prompt_card returns null and the chat shows
   today's text with the box quoted.
@@ -632,15 +637,14 @@ def _url(text: str) -> str:
     return ", ".join(hosts[:HOSTS_MAX]) + (", …" if len(hosts) > HOSTS_MAX else "")
 
 
-#: A line that ends a command and goes on to the next one.
-_CONTINUED = ("\\", "&&", "||", "|", ",", ";")
-
-
-def _description(line: str) -> bool:
-    """Claude's description line under a command: a sentence, nothing a shell
-    line would hold (an option, a path, a file name, quotes, brackets …). A
-    line in doubt is kept with the command, so the command is never cut short."""
-    return _prose(line) and not re.search(r"\s-|/|~|\*|%|[()\[\]{}'\"]|\.\w", line)
+def _set_apart(body: list[str]) -> str:
+    """The box's closing sentence when the layout sets it apart: a single
+    line, after a blank line, under the rest. Shown as the reason only; it
+    stays in the command block like every other line ("" if none)."""
+    paras = _paragraphs(body)
+    if len(paras) >= 2 and len(paras[-1]) == 1 and _prose(paras[-1][0]):
+        return paras[-1][0]
+    return ""
 
 
 def _trim(lines: list[str]) -> list[str]:
@@ -652,8 +656,9 @@ def _trim(lines: list[str]) -> list[str]:
 
 def parse(dialog: str, agent_key: str = "") -> dict[str, Any]:
     """``{action, destination, reason, block}`` read off a CLI's permission box.
-    ``block`` is the whole command block the box shows (every line, the
-    CLI's description or reason left out), or None when the box is not one
+    ``block`` is the whole command block the box shows: every line between
+    Claude's header and its question (a description included), every line of
+    Codex's box but its labelled reason line; or None when the box is not one
     this reads (a vendor not parsed here, or no box header it knows): a card
     is never made from a box whose command it cannot tell apart."""
     lines = _lines(dialog)
@@ -665,22 +670,15 @@ def parse(dialog: str, agent_key: str = "") -> dict[str, Any]:
             body = _trim(_body(lines, head))
             first = _paragraphs(body)[0] if body else []
             found["action"] = action
+            # Every line between the header and the question is the command block:
+            # nothing is left out of it by how it reads.
             block = body
-            if action == "command":
-                # The description is the box's last line, under the whole command.
-                if len(body) >= 2 and _description(body[-1]) and not body[-2].endswith(_CONTINUED):
-                    found["reason"], block = body[-1], _trim(body[:-1])
+            found["reason"] = _set_apart(body)
+            if action in ("command", "fetch"):
                 found["destination"] = _url("\n".join(block))
-            elif action == "fetch":
-                found["destination"] = _url("\n".join(first))
-                found["reason"] = next((line for line in first if not _URL_RE.search(line) and _prose(line)), "")
-                block = [line for line in body if line != found["reason"]] if found["reason"] else body
             elif action == "tool":
                 m = _MCP_NAME_RE.search(dialog) or (_TOOL_LINE_RE.match(first[0]) if first else None)
                 found["destination"] = m.group(1).strip() if m else ""
-                said = [line for line in first[1:] if _prose(line)]
-                found["reason"] = " ".join(said)
-                block = [line for line in body if line not in said]
             else:
                 m = _EDIT_TARGET_RE.search(" ".join(lines))
                 path = m.group(1).strip() if m else next((line for line in first if _PATH_RE.match(line)), "")
@@ -693,10 +691,12 @@ def parse(dialog: str, agent_key: str = "") -> dict[str, Any]:
             m = _CODEX_HEAD_RE.match(line)
             if not (m or mcp):
                 continue
-            body = _body(lines, i)
-            found["reason"] = next((r.group(1) for r in map(_REASON_RE.match, body) if r), "")
-            # Codex labels its reason ("Reason: …"): everything else is the command block.
-            block = _trim([b for b in body if not _REASON_RE.match(b)])
+            body = _trim(_body(lines, i))
+            # Codex renders its reason first, on one line labelled "Reason:": only that
+            # line, at that place, is left out; a "Reason:" anywhere else is the command's.
+            said = _REASON_RE.match(body[0]) if body else None
+            found["reason"] = said.group(1) if said else ""
+            block = _trim(body[1:] if said else body)
             found["block"] = "\n".join(block) if block else None
             if mcp:
                 found["action"], found["destination"] = "tool", mcp.group(1)

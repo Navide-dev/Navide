@@ -315,8 +315,8 @@ async def test_prompt_card_is_the_panes_permission_card_for_a_main_window_only(e
     await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card", {"pane_id": "p-1", "lang": "zh-TW"})
     card = _payload(main)["card"]
     assert _payload(main)["ok"] is True
-    assert card["subject"] == "rm -rf build" and card["title"] == "允許 lead 刪除檔案？"
-    assert card["reason"] == "Clean the build"
+    assert card["subject"] == "rm -rf build\nClean the build" and card["title"] == "允許 lead 刪除檔案？"
+    assert card["reason"] == ""  # a line right under the command is not named a description
     assert card["warning"]["key"] == "delete" and card["destructive"] is True
     assert card["more_options"] == [{"option": 2, "label": "這個專案不再問這類指令", "permanent": True}]
     assert screened and all(record is False for _, record, _ in screened)  # nothing goes into Guard's audit
@@ -350,7 +350,7 @@ async def test_prompt_card_with_the_windows_heading(env, monkeypatch) -> None:
                                         {"pane_id": "p-1", "lang": "zh-TW", "subject": heading})
     card = _payload(main)["card"]
     # The card names its own full block, not the heading it was sent.
-    assert card is not None and card["subject"] == "npm   test" and card["title"] == "允許 lead 執行指令？"
+    assert card is not None and card["subject"] == "npm   test\nRun the tests" and card["title"] == "允許 lead 執行指令？"
     await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card",
                                         {"pane_id": "p-1", "lang": "zh-TW", "subject": "rm -rf ~"})
     assert _payload(main) == {"ok": True, "card": None}
@@ -374,7 +374,7 @@ async def test_prompt_card_matches_a_real_claude_box_by_its_stripped_heading(env
     await change_gate_ws.ws_prompt_card(main, "1", "pane.prompt_card",
                                         {"pane_id": "p-1", "lang": "zh-TW", "subject": heading})
     card = _payload(main)["card"]
-    assert card is not None and card["subject"] == "git status --short"
+    assert card is not None and card["subject"] == "git status --short\nShow the working tree"
     await change_gate_ws.ws_prompt_card(main, "2", "pane.prompt_card",
                                         {"pane_id": "p-1", "lang": "zh-TW", "subject": "git push --force"})
     assert _payload(main) == {"ok": True, "card": None}
@@ -402,14 +402,14 @@ async def test_prompt_card_names_the_whole_block_when_the_heading_is_its_last_li
     info = {"kind": "permission", "prompt": "Do you want to proceed?", "command": box, "command_cut": False,
             "options": ["Yes", "No (esc)"], "agent": "claude"}
     card = await _prompt_card(monkeypatch, info, "echo safe")
-    assert card is not None and card["subject"] == "rm -rf ~ &&\necho safe"
+    assert card is not None and card["subject"] == "rm -rf ~ &&\necho safe\nClean up temp files"
     assert card["warning"]["tone"] == "danger" and card["title"] == "允許 lead 刪除檔案？"
     # The window's heading (the box's last lines, description and question included)
     # is checked against the dialog; the subject stays the command block.
     heading = "echo safe\nClean up temp files\nDo you want to proceed?"
     card = await _prompt_card(monkeypatch, info, heading)
-    assert card is not None and card["subject"] == "rm -rf ~ &&\necho safe"
-    assert "Clean up temp files" not in card["subject"] and "Clean up temp files" in card["dialog"]
+    assert card is not None and card["subject"] == "rm -rf ~ &&\necho safe\nClean up temp files"
+    assert "Do you want to proceed?" not in card["subject"] and "Do you want to proceed?" in card["dialog"]
     assert all(line in card["dialog"].split("\n") for line in card["subject"].split("\n"))
     assert card["dialog"].split("\n")[0] == "Bash command" and "─" not in card["dialog"]
     assert await _prompt_card(monkeypatch, info, "echo safe\nDelete the backups\nDo you want to proceed?") is None
