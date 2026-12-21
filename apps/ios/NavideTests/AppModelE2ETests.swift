@@ -508,6 +508,22 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertEqual(transport.statusQueries.count, 1)
     }
 
+    func testAStatusAnswerOfStillPendingStartsTheTimeoutAgain() async throws {
+        let msgKey = try sentMessage(timeout: 0.3)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(model.sent.first?.state, .unsure)
+        model.handle(.state(.offline))
+        model.handle(.state(.online))
+        model.handle(.dispatchStatuses(reqId: "ignored", items: [DispatchStatus(msgKey: msgKey, state: .pending)]))
+        XCTAssertEqual(model.sent.first?.state, .pending)
+        // Not left sending: unsure again once the new timeout passes, and asked about on the next connection.
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(model.sent.first?.state, .unsure)
+        model.handle(.state(.offline))
+        model.handle(.state(.online))
+        XCTAssertEqual(transport.statusQueries, [[msgKey], [msgKey]])
+    }
+
     func testAnOlderComputerIsReachedInTheClearAndSaysSo() throws {
         model.handle(roster(e2e: nil))
         XCTAssertEqual(model.e2eOld, ["desk-1"])

@@ -325,6 +325,8 @@ final class AppModel {
             for item in items {
                 restoredSending.remove(item.msgKey)
                 handle(.dispatch(msgKey: item.msgKey, state: item.state, reason: item.reason))
+                // Still waiting on the computer: timed again, never left sending.
+                if item.state == .pending { startDispatchTimeout(item.msgKey) }
             }
         case .settingsResult(let result) where statusQueries[result.reqId] != nil:
             // An error to a status question: an offline computer leaves them unsure.
