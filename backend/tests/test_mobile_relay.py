@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import asyncio
 
 from agent_team_backend import agent_messaging, app, device_signing, mobile_pairing, server_link
+from agent_team_backend.osplat import secret_files
 from agent_team_backend.channels import relay
 from agent_team_backend.mcp_server import server as mcp
 
@@ -761,7 +762,8 @@ async def test_a_reply_after_a_restart_still_finds_its_phone(link, phone_key, mo
     await link._on_mobile_dispatch(_dispatch(phone_key))
     stored = mobile_pairing.load_senders()
     assert stored == {"mobile:Pixel": {"phoneId": PHONE, "lastMsgKeys": {"p1": "m-1"}}}
-    raw = mobile_pairing.senders_path().read_text()
+    # read_private: on Windows the file is DPAPI-sealed, so its raw bytes are not text.
+    raw = secret_files.read_private(mobile_pairing.senders_path()).decode("utf-8")
     assert "publicKey" not in raw and "token" not in raw
     restarted = _fresh_link(monkeypatch)
     await restarted.publish_mobile_reply("p1", "mobile:Pixel", "done")

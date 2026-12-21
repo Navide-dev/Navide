@@ -188,9 +188,12 @@ async def test_a_permission_prompt_cannot_be_approved_from_a_plugin_chat(penv: E
     await _until(lambda: penv.m.relay._by_id and _relay_posted(penv))
     rid = next(iter(penv.m.relay._by_id))
     assert penv.m.relay.get(rid).local_only
+    before = len(ad.texts())
     await _plugin_in(penv, f"yes {rid}")
     assert penv.fake.answers == []
-    assert ad.texts()[-1] == mgr_mod.MSG_RELAY_PLUGIN_NO_ALLOW
+    # Among the texts since the "yes", not the last one: a probe of the awaiting pane
+    # may post after the refusal on a slow runner.
+    assert mgr_mod.MSG_RELAY_PLUGIN_NO_ALLOW in ad.texts()[before:]
     await _plugin_in(penv, f"no {rid}")
     assert penv.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
 

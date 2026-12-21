@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { capabilitiesV1 } from '../../../packages/plugin-contracts/src/index'
 import { DISCLOSURE_RISK_RULES } from '../../shared/pluginDisclosure'
@@ -242,7 +242,7 @@ describe('removing the plugin', () => {
     opened.add('acme.keep', WS, 'p-9')
     const notify = vi.fn()
     // p-2 was closed by the user meanwhile; the other workspace cannot be read.
-    const listPaneIds = vi.fn(async (workspacePath: string) => workspacePath === WS ? new Set(['p-1', 'p-9']) : null)
+    const listPaneIds = vi.fn(async (workspacePath: string) => workspacePath === resolve(WS) ? new Set(['p-1', 'p-9']) : null)
     await releaseAiCliOpenedPanes({ pluginId: 'acme.rehearsal', store: opened, listPaneIds, notify })
     expect(notify).toHaveBeenCalledWith(2)
     expect(opened.has('acme.rehearsal', WS, 'p-1')).toBe(false)

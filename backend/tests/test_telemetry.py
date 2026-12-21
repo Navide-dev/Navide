@@ -81,8 +81,18 @@ def no_sockets(monkeypatch):
     def refuse(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("a network connection was attempted")
 
-    monkeypatch.setattr(socket.socket, "connect", refuse)
-    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    def loopback_only(original):
+        # On Windows socket.socketpair connects over 127.0.0.1, and the event loop
+        # makes one for its self-pipe: that is not the network.
+        def connect(sock: socket.socket, address: Any) -> Any:
+            if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+                return original(sock, address)
+            refuse()
+
+        return connect
+
+    monkeypatch.setattr(socket.socket, "connect", loopback_only(socket.socket.connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", loopback_only(socket.socket.connect_ex))
     monkeypatch.setattr(socket, "create_connection", refuse)
 
 

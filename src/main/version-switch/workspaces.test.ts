@@ -30,7 +30,9 @@ describe('listKnownWorkspaces', () => {
     const db = new DatabaseSync(join(dataDir, 'navide.db'))
     db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT)')
     const recent = { recent: [{ path: kept }, { path: join(root, 'moved-to-trash') }, { path: kept }] }
-    db.prepare('INSERT INTO kv (key, value) VALUES (?, ?)').run('recent_workspaces', JSON.stringify(recent))
+    // db.exec, not db.prepare: a prepared statement lives until garbage collection and keeps
+    // the file open after close(), so on Windows the temp folder could not be removed.
+    db.exec(`INSERT INTO kv (key, value) VALUES ('recent_workspaces', '${JSON.stringify(recent).replaceAll("'", "''")}')`)
     db.close()
     expect(listKnownWorkspaces(dataDir)).toEqual([kept])
   })
