@@ -172,6 +172,13 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertFalse(isKey32(String(repeating: "A", count: 42) + "B"), "non-canonical trailing bits")
     }
 
+    /// The sync state sits in the widget store's folder, which is kept out of backups.
+    func testTheSyncStateIsExcludedFromBackup() throws {
+        sync().paired([])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("sync.state").path))
+        XCTAssertEqual(try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
     func testTheCertMatchesTheSharedVector() {
         // The v2 cert vector shared with the computer and Android: test-only keys from fixed bytes
         // (the account signing key comes from R on the computer, so only its public half is here);

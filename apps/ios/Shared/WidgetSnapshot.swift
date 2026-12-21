@@ -52,7 +52,18 @@ struct WidgetSnapshot: Codable, Equatable {
     func save(to url: URL? = WidgetSnapshot.fileURL) {
         guard let url, let data = try? JSONEncoder().encode(self) else { return }
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        excludeFromBackup(url)
     }
+}
+
+/// Keeps `url` out of iCloud and computer backups, so it never reaches a new phone.
+/// On a folder it covers everything inside; an atomic write replaces a file, so a
+/// file of its own is marked again after each write.
+func excludeFromBackup(_ url: URL) {
+    var u = url
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? u.setResourceValues(values)
 }
 
 /// `navide://pane/<paneKey>`: what a widget opens.

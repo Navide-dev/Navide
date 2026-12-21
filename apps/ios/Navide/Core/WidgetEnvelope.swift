@@ -996,7 +996,7 @@ final class AgentWidgetSync {
             changed()
         }
         guard let stateURL, let data = try? JSONEncoder().encode(state) else { return }
-        try? FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        store.createDirectory(stateURL.deletingLastPathComponent())
         try? data.write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

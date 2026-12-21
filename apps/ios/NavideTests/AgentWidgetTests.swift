@@ -133,6 +133,29 @@ final class AgentWidgetTests: XCTestCase {
         XCTAssertEqual(store.all().count, AgentWidgetLimits.widgetsPerAccount - 1)
     }
 
+    private func excludedFromBackup(_ url: URL) throws -> Bool {
+        try XCTUnwrap(url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup)
+    }
+
+    /// Widget definitions, their data and the store's other files stay out of backups: the store's folder is excluded.
+    func testTheStoreIsExcludedFromBackupAfterEachSave() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-widgets-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let saves: [(AgentWidgetStore) throws -> Void] = [
+            { XCTAssertTrue($0.save(try Data(contentsOf: self.fixtures.appendingPathComponent("valid/build-status.json")))) },
+            { $0.saveData("build-status", Data("{}".utf8)) },
+            { $0.saveKVValues(["ci": 1]) },
+            { $0.saveResyncSince(1) },
+            { $0.saveNeedsAnotherComputer(true) },
+            { $0.saveUnknownComputerWidgets(["build-status": "dev-9"]) },
+        ]
+        for save in saves {
+            try? FileManager.default.removeItem(at: dir)
+            try save(AgentWidgetStore(directory: dir))
+            XCTAssertTrue(try excludedFromBackup(dir))
+        }
+    }
+
     func testRemovingAWidgetForgetsWhereItCameFrom() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-widgets-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
