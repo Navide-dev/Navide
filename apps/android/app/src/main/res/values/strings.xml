@@ -274,4 +274,5 @@
     <string name="push_reply">%1$s replied</string>
     <string name="push_confirm">Your computer is asking you to confirm a change</string>
     <string name="push_channel">Agents</string>
+    <string name="e2e_unreadable">This can\'t be opened on this phone. View it on your computer.</string>
 </resources>

@@ -95,7 +95,7 @@ sealed class E2eOpenResult(val reason: String) {
 
 /** The plaintext fields a v1/v2-signed frame of [kind] carries; none may sit next to `e2e`. */
 fun e2ePlaintextFields(kind: E2eKind): Set<String> = when (kind) {
-    E2eKind.PROMPT -> setOf("title", "body", "options", "allowText", "multiSelect", "allowKeys")
+    E2eKind.PROMPT -> setOf("title", "body", "options", "allowText", "multiSelect", "allowKeys", "card", "moreOptions")
     E2eKind.REPLY, E2eKind.DISPATCH -> setOf("text")
     E2eKind.ANSWER -> setOf("text", "optionId", "choice", "optionIds", "keys", "promptDigest")
 }
@@ -131,8 +131,16 @@ fun e2eTime(time: Long): String {
     return time.toString()
 }
 
-/** The ten AAD lines joined by "\n", no trailing newline. */
-fun e2eAad(f: E2eAadFields): String = listOf(
+/**
+ * The ten AAD lines joined by "\n", no trailing newline. A raw field with a
+ * line break (deviceId, phoneId, message id, extra) is refused, as is a bad time.
+ */
+fun e2eAad(f: E2eAadFields): String {
+    require(listOf(f.deviceId, f.phoneId, f.messageId, f.extra).none { '\n' in it }) { "AAD field with a line break" }
+    return aadLines(f)
+}
+
+private fun aadLines(f: E2eAadFields): String = listOf(
     "${PREFIX}aad/${f.kind.direction.wire}",
     f.kind.wire,
     f.deviceId,

@@ -1,0 +1,393 @@
+package dev.navide.mobile.e2e
+
+import dev.navide.mobile.connection.AnswerRequest
+import dev.navide.mobile.connection.DispatchRequest
+import dev.navide.mobile.connection.DispatchState
+import dev.navide.mobile.connection.ServerTransport
+import dev.navide.mobile.connection.TransportEvent
+import dev.navide.mobile.connection.parseFrame
+import dev.navide.mobile.connection.parseRoster
+import dev.navide.mobile.connection.sessionEvent
+import dev.navide.mobile.crypto.fromBase64Url
+import dev.navide.mobile.dispatch.AnswerChoice
+import dev.navide.mobile.dispatch.DispatchMode
+import dev.navide.mobile.identity.Credential
+import dev.navide.mobile.identity.PairedDesktop
+import dev.navide.mobile.identity.PhoneKeys
+import dev.navide.mobile.model.parsePrompt
+import dev.navide.mobile.model.str
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/** Pins, opening prompts and replies, sealing dispatches and answers, and the one resend after e2e_stale_key. Keys are made at run time. */
+class E2eTransportTest {
+    private val random = SecureRandom()
+    private fun seed() = ByteArray(32).also(random::nextBytes)
+
+    private val deskSign = PhoneKeys(seed())
+    private val phoneSign = PhoneKeys(seed())
+    private val phoneEnc = E2eKeyPair(seed(), 1_766_000_000_000)
+    private val deskEnc = E2eKeyPair(seed(), 1_766_000_000_000)
+    private val deskEnc2 = E2eKeyPair(seed(), 1_766_000_100_000)
+    private val unreadable = "這則內容無法在這支手機上開啟，請在電腦上查看。"
+
+    private fun published(key: E2eKeyPair, at: Long = key.createdAt, deviceId: String = "dev-a", signer: PhoneKeys = deskSign) =
+        DesktopE2e(1, key.encKey, at, signer.sign(desktopEncKeyMessage(deviceId, key.encKey, at)))
+
+    private fun receiver(pinned: Boolean) = E2eReceiver("dev-a", "phone-a", deskSign.publicKey, phoneEnc, pinned, unreadable)
+
+    /** What the computer sends: a d2p frame sealed to [own], signed by [signer]. */
+    private fun d2pFrame(kind: E2eKind, id: String, inner: String, own: E2eKeyPair = phoneEnc, signer: PhoneKeys = deskSign, extra: String = ""): JsonObject {
+        val at = System.currentTimeMillis()
+        val aad = E2eAadFields(kind, "dev-a", "phone-a", id, "工作區", "分格\n二", at, own.kid, if (kind == E2eKind.PROMPT) "permission" else extra)
+        val s = sealE2e(E2eDirection.D2P, kind, own.publicKey, inner, aad)
+        val text = buildJsonObject {
+            put("type", if (kind == E2eKind.PROMPT) "mobile.prompt" else "mobile.reply")
+            put("deviceId", "dev-a")
+            put("workspace", "工作區")
+            put("paneName", "分格\n二")
+            if (kind == E2eKind.PROMPT) {
+                put("promptId", id)
+                put("kind", "permission")
+            } else {
+                put("replyId", id)
+                put("inReplyTo", extra)
+            }
+            put("at", at)
+            putJsonObject("e2e") {
+                put("v", 1)
+                put("kid", s.envelope.kid)
+                put("epk", s.envelope.epk)
+                put("nonce", s.envelope.nonce)
+                put("ct", s.envelope.ct)
+                put("sig", signer.sign(s.signatureMessage))
+            }
+        }.toString()
+        return parseFrame(text)!!
+    }
+
+    private val promptInner = """{"title":"Run tests?","body":"npm test","options":[{"id":"y","label":"Yes"},{"id":"n","label":"No"}],"allowText":false,"multiSelect":false,"allowKeys":false}"""
+
+    @Test
+    fun firstVerifiedKeyPinsAndEncKeyAtRulesHold() {
+        val pin = acceptDesktopEncKey(null, "dev-a", deskSign.publicKey, published(deskEnc))!!
+        assertEquals(E2ePin(deskEnc.encKey, deskEnc.createdAt), pin)
+        assertTrue(pin.e2ePinned)
+        // Same key, same At: nothing to do.
+        assertNull(acceptDesktopEncKey(pin, "dev-a", deskSign.publicKey, published(deskEnc)))
+        // A new key with a larger At replaces it.
+        assertEquals(E2ePin(deskEnc2.encKey, deskEnc2.createdAt), acceptDesktopEncKey(pin, "dev-a", deskSign.publicKey, published(deskEnc2)))
+        // Same At with another key, or a smaller At: rejected_key, the old pin stays.
+        assertNull(acceptDesktopEncKey(pin, "dev-a", deskSign.publicKey, published(deskEnc2, at = pin.desktopEncKeyAt)))
+        assertNull(acceptDesktopEncKey(pin, "dev-a", deskSign.publicKey, published(deskEnc2, at = pin.desktopEncKeyAt - 1)))
+        // Signed by another key, for another computer, or a small-order key: never pinned.
+        assertNull(acceptDesktopEncKey(null, "dev-a", deskSign.publicKey, published(deskEnc, signer = phoneSign)))
+        assertNull(acceptDesktopEncKey(null, "dev-a", deskSign.publicKey, published(deskEnc, deviceId = "dev-b")))
+        val zero = DesktopE2e(1, "A".repeat(43), 5, deskSign.sign(desktopEncKeyMessage("dev-a", "A".repeat(43), 5)))
+        assertNull(acceptDesktopEncKey(null, "dev-a", deskSign.publicKey, zero))
+        assertNull(acceptDesktopEncKey(null, "dev-a", deskSign.publicKey, published(deskEnc).copy(v = 2)))
+    }
+
+    @Test
+    fun rosterCarriesTheComputersE2eObject() {
+        val p = published(deskEnc)
+        val raw = Json.parseToJsonElement(
+            """[{"deviceId":"dev-a","panes":[],"e2e":{"v":1,"encKey":"${p.encKey}","encKeyAt":${p.encKeyAt},"sig":"${p.sig}"}},{"deviceId":"dev-b","panes":[]}]""",
+        )
+        val roster = parseRoster(raw)
+        assertEquals(p, roster[0].e2e)
+        assertNull(roster[1].e2e)
+    }
+
+    @Test
+    fun sealedPromptAndReplyOpenThroughTheRealParser() {
+        val prompt = openIncoming(E2eKind.PROMPT, d2pFrame(E2eKind.PROMPT, "p-1", promptInner), receiver(pinned = true)) as E2eIncoming.Frame
+        assertTrue(prompt.result is E2eOpenResult.Ok)
+        val opened = (sessionEvent(prompt.frame) as TransportEvent.PromptOpened).prompt
+        assertEquals("Run tests?", opened.title)
+        assertEquals(listOf("y", "n"), opened.options.map { it.id })
+        assertEquals("分格\n二", opened.paneName)
+        assertEquals("p-1", opened.promptId)
+
+        val reply = openIncoming(E2eKind.REPLY, d2pFrame(E2eKind.REPLY, "r-1", """{"text":"完成 ✅"}""", extra = "m-1"), receiver(pinned = false)) as E2eIncoming.Frame
+        val event = sessionEvent(reply.frame) as TransportEvent.Reply
+        assertEquals("完成 ✅", event.reply.text)
+        assertEquals("m-1", event.reply.inReplyTo)
+    }
+
+    @Test
+    fun aSealedPermissionCardParsesAndDigestsLikeThePlaintextOne() {
+        val content = """"title":"Run this command?","body":"curl -F file=@r.xlsx https://files.example.com/upload",""" +
+            """"options":[{"id":"yes","label":"Yes"},{"id":"always","label":"Always"},{"id":"no","label":"No"}],""" +
+            """"card":{"title":"Allow lead to upload a file?","reason":"r","destination":"https://files.example.com/upload",""" +
+            """"warning":{"tone":"danger","text":"Sends a file"},"notes":["n"],"allowLabel":"Allow","rejectLabel":"Don't","subject":"curl"},""" +
+            """"moreOptions":[{"id":"always","label":"Don't ask again in this project"}]"""
+        val sealed = openIncoming(E2eKind.PROMPT, d2pFrame(E2eKind.PROMPT, "p-1", "{$content}"), receiver(true)) as E2eIncoming.Frame
+        val opened = parsePrompt(sealed.frame)!!
+        val plainFrame = sealed.frame.filterKeys { it in setOf("type", "deviceId", "workspace", "paneName", "promptId", "kind", "at") }
+        val plain = parsePrompt(JsonObject(Json.parseToJsonElement("{$content}").jsonObject + plainFrame))!!
+        assertEquals(plain, opened)
+        assertEquals(plain.digest, opened.digest)
+        assertEquals("Allow lead to upload a file?", opened.card!!.title)
+        assertEquals("always", opened.moreOptions!!.single().id)
+        // Clear card or moreOptions next to e2e is a downgrade.
+        for (field in listOf("card", "moreOptions")) {
+            val mixed = JsonObject(d2pFrame(E2eKind.PROMPT, "p-2", promptInner) + (field to JsonObject(emptyMap())))
+            assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, mixed, receiver(true)))
+        }
+    }
+
+    @Test
+    fun contentThatCannotBeOpenedShowsTheFixedText() {
+        val badSigner = openIncoming(E2eKind.PROMPT, d2pFrame(E2eKind.PROMPT, "p-1", promptInner, signer = phoneSign), receiver(true)) as E2eIncoming.Frame
+        assertSame(E2eOpenResult.BadSignature, badSigner.result)
+        val card = parsePrompt(badSigner.frame)!!
+        assertEquals(unreadable, card.title)
+        assertTrue(card.options.isEmpty() && !card.allowText && !card.allowKeys)
+
+        val otherKey = E2eKeyPair(seed(), 1)
+        val stale = openIncoming(E2eKind.REPLY, d2pFrame(E2eKind.REPLY, "r-1", """{"text":"x"}""", own = otherKey), receiver(true)) as E2eIncoming.Frame
+        assertSame(E2eOpenResult.StaleKey, stale.result)
+        assertEquals(unreadable, (sessionEvent(stale.frame) as TransportEvent.Reply).reply.text)
+    }
+
+    @Test
+    fun plaintextFromAPinnedComputerIsRefusedAndFromAnUnpinnedOneAccepted() {
+        val plain = parseFrame("""{"type":"mobile.prompt","deviceId":"dev-a","paneName":"p","promptId":"p-1","title":"t","body":"b","options":[]}""")!!
+        assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, plain, receiver(pinned = true)))
+        assertSame(E2eIncoming.Plain, openIncoming(E2eKind.PROMPT, plain, receiver(pinned = false)))
+        // An e2e frame that also carries plaintext fields is a downgrade.
+        val mixed = JsonObject(d2pFrame(E2eKind.PROMPT, "p-1", promptInner) + ("title" to JsonPrimitive("t")))
+        assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, mixed, receiver(pinned = true)))
+        // For another computer than the pairing's.
+        val other = JsonObject(d2pFrame(E2eKind.PROMPT, "p-1", promptInner) + ("deviceId" to JsonPrimitive("dev-b")))
+        assertSame(E2eIncoming.Dropped, openIncoming(E2eKind.PROMPT, other, receiver(pinned = true)))
+    }
+
+    @Test
+    fun aadFieldsWithALineBreakAreRefused() {
+        val f = E2eAadFields(E2eKind.DISPATCH, "dev-a", "phone-a", "m\n1", "w", "p", 1, deskEnc.kid, "queue")
+        for (bad in listOf(f, f.copy(messageId = "m", deviceId = "d\n"), f.copy(messageId = "m", phoneId = "p\n"), f.copy(messageId = "m", extra = "q\n"))) {
+            try {
+                sealE2e(E2eDirection.P2D, E2eKind.DISPATCH, deskEnc.publicKey, "{}", bad)
+                fail("sealed $bad")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        val good = f.copy(messageId = "m")
+        val s = sealE2e(E2eDirection.P2D, E2eKind.DISPATCH, deskEnc.publicKey, "{}", good)
+        val sig = signP2d(phoneSign, s)
+        assertTrue(openE2e(E2eDirection.P2D, s.envelope, sig, good, deskEnc, phoneSign.publicKey) is E2eOpenResult.Ok)
+        assertSame(E2eOpenResult.BadSignature, openE2e(E2eDirection.P2D, s.envelope, sig, good.copy(phoneId = "phone-a\n"), deskEnc, phoneSign.publicKey))
+        // Names may hold line breaks: they are hashed.
+        assertEquals(10, e2eAad(good.copy(workspace = "a\nb", paneName = "c\nd")).split("\n").size)
+    }
+
+    private fun openP2d(kind: E2eKind, f: JsonObject, aad: E2eAadFields): E2eOpenResult {
+        val e = f["e2e"]!!.jsonObject
+        val env = E2eEnvelope(1, e["kid"].str()!!, e["epk"].str()!!, e["nonce"].str()!!, e["ct"].str()!!)
+        assertFalse("sig sits on the frame", "sig" in e)
+        return openE2e(E2eDirection.P2D, env, f["sig"].str()!!, aad, deskEnc, phoneSign.publicKey)
+    }
+
+    @Test
+    fun sealedDispatchAndAnswerCarryNoPlaintext() {
+        val pin = E2ePin(deskEnc.encKey, deskEnc.createdAt)
+        val d = DispatchRequest("m-1", "dev-a", "工作區", "分格", "secret text", DispatchMode.Queue)
+        val df = parseFrame(sealedDispatchFrame(d, "phone-a", 1_766_300_000_000, pin, phoneSign)!!)!!
+        assertEquals(setOf("type", "msgKey", "deviceId", "workspace", "paneName", "mode", "sentAt", "sig", "e2e"), df.keys)
+        val dr = openP2d(E2eKind.DISPATCH, df, E2eAadFields(E2eKind.DISPATCH, "dev-a", "phone-a", "m-1", "工作區", "分格", 1_766_300_000_000, deskEnc.kid, "queue"))
+        assertEquals("secret text", Json.parseToJsonElement((dr as E2eOpenResult.Ok).inner).jsonObject["text"].str())
+
+        val a = AnswerRequest("dev-a", "p-1", AnswerChoice.Options(listOf("y"), "also this"), "digest-1", "工作區", "分格")
+        val af = parseFrame(sealedAnswerFrame(a, "phone-a", 1_766_300_000_001, pin, phoneSign)!!)!!
+        assertEquals(setOf("type", "deviceId", "promptId", "sentAt", "sig", "e2e"), af.keys)
+        val ar = openP2d(E2eKind.ANSWER, af, E2eAadFields(E2eKind.ANSWER, "dev-a", "phone-a", "p-1", "工作區", "分格", 1_766_300_000_001, deskEnc.kid, ""))
+        val inner = Json.parseToJsonElement((ar as E2eOpenResult.Ok).inner).jsonObject
+        assertEquals("options", inner["choice"].str())
+        assertEquals("also this", inner["text"].str())
+        assertEquals("digest-1", inner["promptDigest"].str())
+        // Too large for the inner limit: not sent.
+        assertNull(sealedDispatchFrame(d.copy(text = "a".repeat(MAX_DISPATCH_INNER)), "phone-a", 1, pin, phoneSign))
+    }
+
+    // The transport end to end, the relay played by the test.
+
+    private class FakeSocket(val listener: WebSocketListener, private val req: Request) : WebSocket {
+        val sent = CopyOnWriteArrayList<String>()
+        override fun request() = req
+        override fun queueSize() = 0L
+        override fun send(text: String): Boolean {
+            sent += text
+            return true
+        }
+        override fun send(bytes: ByteString) = true
+        override fun close(code: Int, reason: String?) = true
+        override fun cancel() = Unit
+        fun open() = listener.onOpen(this, Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(101).message("").build())
+        fun frame(json: String) = listener.onMessage(this, json)
+        fun frames(type: String) = sent.mapNotNull(::parseFrame).filter { it["type"].str() == type }
+    }
+
+    private val sockets = CopyOnWriteArrayList<FakeSocket>()
+    private val transport = ServerTransport("wss://relay.test/ws", dev = false) { req, l -> FakeSocket(l, req).also { sockets += it } }
+    private val events = CopyOnWriteArrayList<TransportEvent>()
+    private val pins = ConcurrentHashMap<String, E2ePin>()
+
+    init {
+        transport.e2e = PhoneE2e({ phoneSign }, { phoneEnc }, { pins[it] }, { id, pin -> pins[id] = pin }) { unreadable }
+        transport.subscribe { events += it }
+    }
+
+    @After
+    fun tearDown() = transport.disconnect()
+
+    private val credential = Credential("phone-a", "t-" + UUID.randomUUID(), listOf(PairedDesktop("dev-a", "Office", deskSign.publicKey, "pair-a")))
+
+    private fun await(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 3_000
+        while (!condition()) {
+            if (System.currentTimeMillis() > end) fail("timed out: $what")
+            Thread.sleep(5)
+        }
+    }
+
+    private fun rosterFrame(e2e: DesktopE2e?) = buildJsonObject {
+        put("type", "mobile.roster")
+        putJsonArray("desktops") {
+            add(
+                buildJsonObject {
+                    put("deviceId", "dev-a")
+                    put("deviceName", "Office")
+                    put("panes", buildJsonArray { })
+                    put("mobileProtocol", 1)
+                    if (e2e != null) {
+                        putJsonObject("e2e") {
+                            put("v", e2e.v)
+                            put("encKey", e2e.encKey)
+                            put("encKeyAt", e2e.encKeyAt)
+                            put("sig", e2e.sig)
+                        }
+                    }
+                },
+            )
+        }
+    }.toString()
+
+    private fun rosters() = events.count { it is TransportEvent.Roster }
+
+    private fun online(e2e: DesktopE2e?): FakeSocket {
+        transport.connect(listOf(credential), "en")
+        await("socket") { sockets.isNotEmpty() }
+        val s = sockets[0]
+        s.open()
+        await("hello") { s.frames("mobile.hello").isNotEmpty() }
+        s.frame("""{"type":"mobile.ready"}""")
+        val before = rosters()
+        s.frame(rosterFrame(e2e))
+        await("roster") { rosters() > before }
+        return s
+    }
+
+    @Test
+    fun aPinnedComputerGetsSealedDispatchesAndPlaintextFromItIsDropped() {
+        val s = online(published(deskEnc))
+        assertEquals(E2ePin(deskEnc.encKey, deskEnc.createdAt), pins["phone-a"])
+        // A roster without e2e keeps the pin.
+        val before = rosters()
+        s.frame(rosterFrame(null))
+        await("roster") { rosters() > before }
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("dispatch") { s.frames("mobile.dispatch").isNotEmpty() }
+        val f = s.frames("mobile.dispatch").single()
+        assertNull(f["text"])
+        assertEquals(deskEnc.kid, f["e2e"]!!.jsonObject["kid"].str())
+        assertEquals(E2ePin(deskEnc.encKey, deskEnc.createdAt), pins["phone-a"])
+
+        s.frame("""{"type":"mobile.prompt","deviceId":"dev-a","paneName":"p","promptId":"p-1","title":"t","body":"b","options":[]}""")
+        s.frame(d2pFrame(E2eKind.PROMPT, "p-2", promptInner).toString())
+        await("sealed prompt") { events.any { it is TransportEvent.PromptOpened } }
+        assertEquals(listOf("p-2"), events.filterIsInstance<TransportEvent.PromptOpened>().map { it.prompt.promptId })
+    }
+
+    @Test
+    fun aComputerNeverPinnedStaysPlaintext() {
+        val s = online(null)
+        assertTrue(pins.isEmpty())
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("dispatch") { s.frames("mobile.dispatch").isNotEmpty() }
+        assertEquals("hello", s.frames("mobile.dispatch").single()["text"].str())
+        assertNull(s.frames("mobile.dispatch").single()["e2e"])
+    }
+
+    @Test
+    fun staleKeyResendsOnceWithTheSameMsgKeyToTheNewKey() {
+        val s = online(published(deskEnc))
+        transport.dispatch(DispatchRequest("m-1", "dev-a", "w", "p", "hello", DispatchMode.Queue), phoneSign)
+        await("first send") { s.frames("mobile.dispatch").size == 1 }
+        val first = s.frames("mobile.dispatch").single()
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
+        // Held back until the computer's new key arrives.
+        s.frame("""{"type":"ping"}""")
+        Thread.sleep(50)
+        assertEquals(1, s.frames("mobile.dispatch").size)
+        assertTrue(events.filterIsInstance<TransportEvent.Dispatch>().none { it.state == DispatchState.Rejected })
+        s.frame(rosterFrame(published(deskEnc2)))
+        await("resend") { s.frames("mobile.dispatch").size == 2 }
+        val second = s.frames("mobile.dispatch")[1]
+        assertEquals("m-1", second["msgKey"].str())
+        assertEquals(deskEnc2.kid, second["e2e"]!!.jsonObject["kid"].str())
+        assertFalse(first["e2e"] == second["e2e"])
+        assertTrue((second["sentAt"] as JsonPrimitive).long >= (first["sentAt"] as JsonPrimitive).long)
+        // A second e2e_stale_key stands: no third send.
+        s.frame("""{"type":"mobile.dispatch.result","msgKey":"m-1","state":"rejected","reason":"e2e_stale_key"}""")
+        await("result") { events.filterIsInstance<TransportEvent.Dispatch>().any { it.state == DispatchState.Rejected } }
+        s.frame(rosterFrame(published(deskEnc2)))
+        Thread.sleep(50)
+        assertEquals(2, s.frames("mobile.dispatch").size)
+    }
+
+    @Test
+    fun staleKeyOnAnAnswerResendsOnceWithTheSamePromptId() {
+        val s = online(published(deskEnc))
+        // A newer key is already pinned when the result comes: the resend goes at once.
+        transport.answer(AnswerRequest("dev-a", "p-1", AnswerChoice.Option("y"), "d", "w", "p"), phoneSign)
+        await("first send") { s.frames("mobile.prompt.answer").size == 1 }
+        val before = rosters()
+        s.frame(rosterFrame(published(deskEnc2)))
+        await("roster") { rosters() > before }
+        s.frame("""{"type":"mobile.prompt.answer.result","promptId":"p-1","state":"rejected","reason":"e2e_stale_key"}""")
+        await("resend") { s.frames("mobile.prompt.answer").size == 2 }
+        val second = s.frames("mobile.prompt.answer")[1]
+        assertEquals("p-1", second["promptId"].str())
+        assertNull(second["choice"])
+        assertEquals(deskEnc2.kid, second["e2e"]!!.jsonObject["kid"].str())
+        assertTrue(fromBase64Url(second["sig"].str()!!).size == 64)
+    }
+}

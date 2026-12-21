@@ -15,12 +15,25 @@ fun e2eHello(keys: PhoneKeys, e2eKey: E2eKeyPair, deviceId: String, phoneId: Str
     E2eHello(e2eKey.encKey, e2eKey.createdAt, keys.sign(encKeyMessage(deviceId, phoneId, e2eKey.encKey, e2eKey.createdAt)))
 
 /**
- * The main app's only handle on the E2E key; widget code never gets one.
- * Both keys are read once, on first use.
+ * The main app's only handle on the E2E key and the pins; widget code never
+ * gets one. Both keys are read once, on first use.
  */
-class PhoneE2e(loadKeys: () -> PhoneKeys, loadE2eKey: () -> E2eKeyPair) {
+class PhoneE2e(
+    loadKeys: () -> PhoneKeys,
+    loadE2eKey: () -> E2eKeyPair,
+    private val loadPin: (phoneId: String) -> E2ePin? = { null },
+    private val storePin: (phoneId: String, pin: E2ePin) -> Unit = { _, _ -> },
+    /** The fixed text shown for content that cannot be opened, in the app's language. */
+    val unreadableText: () -> String = { "" },
+) {
     private val keys by lazy(loadKeys)
     private val e2eKey by lazy(loadE2eKey)
+
+    val ownKey: E2eKeyPair get() = e2eKey
+
+    fun pin(phoneId: String): E2ePin? = loadPin(phoneId)
+
+    fun savePin(phoneId: String, pin: E2ePin) = storePin(phoneId, pin)
 
     /** Null for a credential not bound to exactly one computer. */
     fun hello(c: Credential): E2eHello? {

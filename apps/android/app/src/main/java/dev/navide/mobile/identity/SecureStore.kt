@@ -9,6 +9,7 @@ import dev.navide.mobile.cloud.CloudStore
 import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.e2e.E2eKeyPair
+import dev.navide.mobile.e2e.E2ePin
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairStore
 import dev.navide.mobile.unpair.decodePendingUnpairs
@@ -57,6 +58,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     fun saveCredentials(credentials: List<Credential>) {
         val stored = StoredPairings.of(credentials)
         if (stored == null) prefs.edit().remove(CREDENTIAL).commit() else write(CREDENTIAL, encodePairings(stored).toByteArray(Charsets.UTF_8))
+        keepE2ePins(credentials)
     }
 
     /** The conversations kept on this phone, as JSON; null when none or unreadable. */
@@ -115,9 +117,34 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         return pair
     }
 
+    /** The pairing's E2E pin (1.4), by phoneId; null when never pinned or unreadable. */
+    fun loadE2ePin(phoneId: String): E2ePin? = synchronized(pinLock) { loadE2ePins()[phoneId] }
+
+    fun saveE2ePin(phoneId: String, pin: E2ePin) = synchronized(pinLock) {
+        writeE2ePins(loadE2ePins() + (phoneId to pin))
+    }
+
+    private val pinLock = Any()
+
+    private fun loadE2ePins(): Map<String, E2ePin> {
+        val raw = read(E2E_PINS) ?: return emptyMap()
+        return runCatching { Json.decodeFromString<Map<String, E2ePin>>(raw.toString(Charsets.UTF_8)) }.getOrDefault(emptyMap())
+    }
+
+    private fun writeE2ePins(pins: Map<String, E2ePin>) {
+        if (pins.isEmpty()) prefs.edit().remove(E2E_PINS).commit() else write(E2E_PINS, Json.encodeToString(pins).toByteArray(Charsets.UTF_8))
+    }
+
+    /** A pin goes with its pairing. */
+    private fun keepE2ePins(credentials: List<Credential>) = synchronized(pinLock) {
+        val ids = credentials.map { it.phoneId }.toSet()
+        val pins = loadE2ePins()
+        if (pins.keys.any { it !in ids }) writeE2ePins(pins.filterKeys { it in ids })
+    }
+
     /** Used on unpair and when a desktop removes this phone; the kept conversations and widget keys go too. The phone key stays. */
     fun clearCredential() {
-        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
+        prefs.edit().remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).remove(E2E_PINS).withoutWidgetKeys().commit()
     }
 
     /** Needs to pair another computer: K with its epoch goes; the X25519 widget key stays. */
@@ -163,7 +190,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
     /** In one write: the pending unpair record in, the credential, the kept conversations and the widget keys out. */
     override fun replacePairing(pending: List<PendingUnpair>) {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
-            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).withoutWidgetKeys().commit()
+            .remove(CREDENTIAL).remove(HISTORY).remove(WIDGET_REMOVED).remove(E2E_PINS).withoutWidgetKeys().commit()
     }
 
     /** In one write: the credentials left and the pending unpair records. */
@@ -172,6 +199,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8))).apply {
             if (stored == null) remove(CREDENTIAL) else putString(CREDENTIAL, seal(encodePairings(stored).toByteArray(Charsets.UTF_8)))
         }.commit()
+        keepE2ePins(credentials)
     }
 
     override fun loadPendingUnpairs(): List<PendingUnpair> = decodePendingUnpairs(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
@@ -234,6 +262,7 @@ class SecureStore(context: Context) : UnpairStore, CloudStore {
         const val CLOUD = "navide.phone.cloud"
         const val CLOUD_LOGOUT = "navide.phone.cloudLogout"
         const val E2E_KEY = "navide.phone.e2eKey"
+        const val E2E_PINS = "navide.phone.e2ePins"
     }
 }
 

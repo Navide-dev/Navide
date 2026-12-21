@@ -5,7 +5,15 @@ import dev.navide.mobile.dispatch.AnswerFields
 import dev.navide.mobile.dispatch.DispatchFields
 import dev.navide.mobile.dispatch.answerMessage
 import dev.navide.mobile.dispatch.dispatchMessage
-import dev.navide.mobile.e2e.E2eHello
+import dev.navide.mobile.e2e.E2eIncoming
+import dev.navide.mobile.e2e.E2eKind
+import dev.navide.mobile.e2e.E2ePin
+import dev.navide.mobile.e2e.E2eReceiver
+import dev.navide.mobile.e2e.PhoneE2e
+import dev.navide.mobile.e2e.acceptDesktopEncKey
+import dev.navide.mobile.e2e.openIncoming
+import dev.navide.mobile.e2e.sealedAnswerFrame
+import dev.navide.mobile.e2e.sealedDispatchFrame
 import dev.navide.mobile.identity.Credential
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.model.AnswerState
@@ -58,6 +66,14 @@ private const val STALE_MS = 50_000L
 /** Close code the server uses after this phone was removed on a desktop. */
 private const val CLOSE_REVOKED = 4401
 
+/** After e2e_stale_key, how long a resend waits for the computer's new key before the result stands. */
+private const val STALE_KEY_WAIT_MS = 60_000L
+
+/** Sealed messages kept for one resend after e2e_stale_key. */
+private const val RESEND_KEEP = 256
+
+private const val STALE_KEY = "e2e_stale_key"
+
 /** Back in the foreground, the connections reopen this far apart, so they do not all say hello at once. */
 private const val RESUME_STAGGER_MS = 300L
 
@@ -102,6 +118,10 @@ class ServerTransport(
 
         /** The last `sameAccount` seen for this credential; null while not known. */
         var sameAccount: Boolean? = null
+
+        /** The computer's verified E2E key (1.4), read from the store on first use. */
+        var pin: E2ePin? = null
+        var pinLoaded = false
         val phoneId: String? get() = credential?.phoneId
     }
 
@@ -137,9 +157,24 @@ class ServerTransport(
     @Volatile
     var accountToken: () -> String? = { null }
 
-    /** A pairing's E2E key registration for its `mobile.hello`; set by the app only, so widget work sends none. */
+    /** The E2E key, pins and texts; set by the app only, so widget work neither registers nor seals. */
     @Volatile
-    var e2eHello: (Credential) -> E2eHello? = { null }
+    var e2e: PhoneE2e? = null
+
+    /**
+     * A sealed dispatch or answer, kept for one resend with the same msgKey
+     * (answer: promptId) after e2e_stale_key (2.6). [waiting] while the resend
+     * waits for the computer's next roster.
+     */
+    private class Sealed(val phoneId: String, val pinKey: String, val resend: (Session) -> Unit, val staleResult: TransportEvent) {
+        var resent = false
+        var waiting: ScheduledFuture<*>? = null
+    }
+
+    /** By "d:" + msgKey or "a:" + promptId. */
+    private val sealedSent = object : LinkedHashMap<String, Sealed>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Sealed>) = size > RESEND_KEEP
+    }
 
     private val widgetListeners = CopyOnWriteArraySet<(WidgetRelayEvent) -> Unit>()
 
@@ -391,36 +426,149 @@ class ServerTransport(
     override fun dispatch(request: DispatchRequest, keys: PhoneKeys) {
         exec.execute {
             val s = liveFor(request.deviceId)
-            val ws = s?.socket
-            val c = s?.credential
-            if (ws == null || c == null) {
-                emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Offline))
-                return@execute
+            if (s == null) emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Offline)) else sendDispatch(s, request, keys)
+        }
+    }
+
+    /** Sealed to a pinned computer, plaintext to one never pinned (0.2.59). */
+    private fun sendDispatch(s: Session, request: DispatchRequest, keys: PhoneKeys) {
+        val ws = s.socket
+        val c = s.credential
+        if (ws == null || c == null) {
+            emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Offline))
+            return
+        }
+        val sentAt = System.currentTimeMillis()
+        val pin = pinOf(s)
+        if (pin != null) {
+            val frame = runCatching { sealedDispatchFrame(request, c.phoneId, sentAt, pin, keys) }.getOrNull()
+            if (frame == null) {
+                emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Failed, "too_large"))
+                return
             }
-            val sentAt = System.currentTimeMillis()
+            keepSealed("d:" + request.msgKey, s, pin) { next -> sendDispatch(next, request, keys) }
+            ws.send(frame)
+        } else {
             val sig = keys.sign(
                 dispatchMessage(
                     DispatchFields(request.msgKey, c.phoneId, request.deviceId, request.workspace, request.paneName, request.mode, sentAt, request.text),
                 ),
             )
             ws.send(dispatchFrame(request, sentAt, sig))
-            emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Pending))
         }
+        emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Pending))
     }
 
     override fun answer(request: AnswerRequest, keys: PhoneKeys) {
         exec.execute {
             val s = liveFor(request.deviceId)
-            val ws = s?.socket
-            val c = s?.credential
-            if (ws == null || c == null) {
-                emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Offline))
-                return@execute
+            if (s == null) emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Offline)) else sendAnswer(s, request, keys)
+        }
+    }
+
+    private fun sendAnswer(s: Session, request: AnswerRequest, keys: PhoneKeys) {
+        val ws = s.socket
+        val c = s.credential
+        if (ws == null || c == null) {
+            emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Offline))
+            return
+        }
+        val sentAt = System.currentTimeMillis()
+        val pin = pinOf(s)
+        if (pin != null) {
+            val frame = runCatching { sealedAnswerFrame(request, c.phoneId, sentAt, pin, keys) }.getOrNull()
+            if (frame == null) {
+                emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Failed, "too_large"))
+                return
             }
-            val sentAt = System.currentTimeMillis()
+            keepSealed("a:" + request.promptId, s, pin) { next -> sendAnswer(next, request, keys) }
+            ws.send(frame)
+        } else {
             val sig = keys.sign(answerMessage(AnswerFields(request.promptId, c.phoneId, request.deviceId, sentAt, request.answer, request.digest)))
             ws.send(answerFrame(request, sentAt, sig))
-            emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Pending))
+        }
+        emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Pending))
+    }
+
+    private fun pinOf(s: Session): E2ePin? {
+        if (!s.pinLoaded) {
+            s.pin = runCatching { e2e?.pin(s.phoneId!!) }.getOrNull()
+            s.pinLoaded = e2e != null
+        }
+        return s.pin
+    }
+
+    /** The first send keeps the entry; a resend leaves it as it is, already marked resent. */
+    private fun keepSealed(key: String, s: Session, pin: E2ePin, resend: (Session) -> Unit) {
+        if (sealedSent[key]?.resent == true) return
+        val stale = if (key.startsWith("d:")) {
+            TransportEvent.Dispatch(key.drop(2), DispatchState.Rejected, STALE_KEY)
+        } else {
+            TransportEvent.Answer(key.drop(2), AnswerState.Rejected, STALE_KEY)
+        }
+        sealedSent[key] = Sealed(s.phoneId!!, pin.desktopEncKey, resend, stale)
+    }
+
+    /**
+     * e2e_stale_key on a sealed message not yet resent: resend it once, at
+     * once when a newer key is already pinned, else on the computer's next
+     * roster (or the result stands after [STALE_KEY_WAIT_MS]). True when the
+     * result is held back.
+     */
+    private fun staleKey(key: String): Boolean {
+        val sent = sealedSent[key] ?: return false
+        if (sent.resent) {
+            sealedSent.remove(key)
+            return false
+        }
+        sent.resent = true
+        val s = sessions[sent.phoneId] ?: return false
+        if (pinOf(s)?.desktopEncKey != sent.pinKey) {
+            sent.resend(s)
+        } else {
+            sent.waiting = exec.schedule({
+                if (sealedSent[key] === sent && sent.waiting != null) {
+                    sent.waiting = null
+                    sealedSent.remove(key)
+                    emitter.emit(sent.staleResult)
+                }
+            }, STALE_KEY_WAIT_MS, TimeUnit.MILLISECONDS)
+        }
+        return true
+    }
+
+    /** The computer's roster came: resends waiting on this connection go now. */
+    private fun resendWaiting(s: Session) {
+        for (sent in sealedSent.values.filter { it.phoneId == s.phoneId && it.waiting != null }) {
+            sent.waiting?.cancel(false)
+            sent.waiting = null
+            sent.resend(s)
+        }
+    }
+
+    /** A pinned key is replaced only by a newer, verified one; a roster without one keeps it. */
+    private fun notePin(s: Session, desktops: List<DesktopRoster>) {
+        val e2e = e2e ?: return
+        val desk = s.credential?.desktops?.singleOrNull() ?: return
+        val published = desktops.firstOrNull { it.deviceId == desk.deviceId }?.e2e ?: return
+        val next = acceptDesktopEncKey(pinOf(s), desk.deviceId, desk.signingKey, published) ?: return
+        s.pin = next
+        runCatching { e2e.savePin(s.phoneId!!, next) }
+    }
+
+    /** Null when the frame is refused; otherwise the frame to read as before E2E. */
+    private fun incoming(s: Session, f: JsonObject, kind: E2eKind): JsonObject? {
+        val e2e = e2e
+        val desk = s.credential?.desktops?.singleOrNull()
+        val receiver = if (e2e != null && desk != null) {
+            runCatching { E2eReceiver(desk.deviceId, s.phoneId!!, desk.signingKey, e2e.ownKey, pinOf(s) != null, e2e.unreadableText()) }.getOrNull()
+        } else {
+            null
+        }
+        return when (val r = openIncoming(kind, f, receiver)) {
+            E2eIncoming.Plain -> f
+            E2eIncoming.Dropped -> null
+            is E2eIncoming.Frame -> r.frame
         }
     }
 
@@ -554,8 +702,8 @@ class ServerTransport(
                     s.lastFrameAt = System.currentTimeMillis()
                     // Only the connection that carries the widget sync says who is signed in.
                     val token = if (c != null && c.phoneId == carrier) accountToken() else null
-                    val e2e = if (c != null) runCatching { e2eHello(c) }.getOrNull() else null
-                    ws.send(if (c != null) helloFrame(c.phoneId, c.token, locale, token, e2e = e2e) else accountHelloFrame(s.accountOnly!!))
+                    val e2eHello = if (c != null) runCatching { e2e?.hello(c) }.getOrNull() else null
+                    ws.send(if (c != null) helloFrame(c.phoneId, c.token, locale, token, e2e = e2eHello) else accountHelloFrame(s.accountOnly!!))
                     s.heartbeat = exec.scheduleWithFixedDelay(
                         {
                             if (s.socket === ws) {
@@ -608,7 +756,13 @@ class ServerTransport(
         if (s === account || (s.phoneId != null && s.phoneId == carrier)) forWidgets(s, f)
         // A session without pairing carries account frames only.
         if (s.credential == null) return
-        when (val event = sessionEvent(f)) {
+        val type = f["type"].str()
+        val frame = when (type) {
+            "mobile.prompt" -> incoming(s, f, E2eKind.PROMPT) ?: return
+            "mobile.reply" -> incoming(s, f, E2eKind.REPLY) ?: return
+            else -> f
+        }
+        when (val event = sessionEvent(frame)) {
             null -> Unit
             is TransportEvent.Revoked -> return revoked(s)
             is TransportEvent.State -> {
@@ -617,8 +771,22 @@ class ServerTransport(
                 pushFrame?.let { s.socket?.send(it.toString()) }
             }
             is TransportEvent.Roster -> {
+                notePin(s, event.desktops)
                 s.roster = event.desktops
                 emitRoster()
+                resendWaiting(s)
+            }
+            is TransportEvent.Dispatch -> {
+                val key = "d:" + event.msgKey
+                if (event.reason == STALE_KEY && staleKey(key)) return
+                if (event.state != DispatchState.Pending) sealedSent.remove(key)?.waiting?.cancel(false)
+                emitter.emit(event)
+            }
+            is TransportEvent.Answer -> {
+                val key = "a:" + event.promptId
+                if (event.reason == STALE_KEY && staleKey(key)) return
+                if (event.state != AnswerState.Pending) sealedSent.remove(key)?.waiting?.cancel(false)
+                emitter.emit(event)
             }
             is TransportEvent.Reply -> {
                 replyOn[event.reply.replyId] = s.phoneId!!
@@ -626,7 +794,6 @@ class ServerTransport(
             }
             else -> emitter.emit(event)
         }
-        val type = f["type"].str()
         if (type == "mobile.ready" || type == "mobile.account") noteSameAccount(s, f.sameAccount())
     }
 

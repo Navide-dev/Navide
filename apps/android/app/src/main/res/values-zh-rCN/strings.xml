@@ -272,4 +272,5 @@
     <string name="push_reply">%1$s 已回复</string>
     <string name="push_confirm">电脑请你确认一项更改</string>
     <string name="push_channel">Agent</string>
+    <string name="e2e_unreadable">这条内容无法在这台手机上打开，请在电脑上查看。</string>
 </resources>

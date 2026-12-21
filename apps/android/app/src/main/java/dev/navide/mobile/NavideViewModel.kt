@@ -46,6 +46,7 @@ import dev.navide.mobile.local.LocalPrefs
 import dev.navide.mobile.local.ReplyReader
 import dev.navide.mobile.local.alertFor
 import dev.navide.mobile.local.appLanguageFor
+import dev.navide.mobile.local.inPickedLanguage
 import dev.navide.mobile.local.playAlert
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
@@ -424,8 +425,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch(widgetIo) { WidgetWrites.write { widgetControl.syncNow() } }
         }
         (transport as? ServerTransport)?.accountToken = { cloudAccount.accountToken }
-        val phoneE2e = PhoneE2e(store::loadOrCreateKeys, store::loadOrCreateE2eKey)
-        (transport as? ServerTransport)?.e2eHello = phoneE2e::hello
+        (transport as? ServerTransport)?.e2e = PhoneE2e(
+            store::loadOrCreateKeys,
+            store::loadOrCreateE2eKey,
+            store::loadE2ePin,
+            store::saveE2ePin,
+        ) { app.inPickedLanguage().getString(R.string.e2e_unreadable) }
         // The app is open: a background catch-up still queued or running gives way before the first sync.
         WorkManager.getInstance(app).cancelUniqueWork(WIDGET_CATCH_UP_WORK)
         reloadAgentWidgets()
@@ -808,7 +813,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(prompt: Prompt, choice: AnswerChoice) {
         viewModelScope.launch {
-            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest), keys())
+            gate.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest, prompt.workspace, prompt.paneName), keys())
         }
     }
 

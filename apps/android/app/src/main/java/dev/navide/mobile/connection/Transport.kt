@@ -132,6 +132,9 @@ data class AnswerRequest(
     val answer: AnswerChoice,
     /** promptDigest() of the prompt being answered. */
     val digest: String,
+    /** The prompt's workspace and pane name as received: in a sealed answer's AAD. */
+    val workspace: String = "",
+    val paneName: String = "",
 )
 
 data class DispatchRequest(

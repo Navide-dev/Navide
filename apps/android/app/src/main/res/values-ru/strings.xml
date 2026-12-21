@@ -272,4 +272,5 @@
     <string name="push_reply">%1$s: есть ответ</string>
     <string name="push_confirm">Компьютер просит подтвердить изменение</string>
     <string name="push_channel">Агенты</string>
+    <string name="e2e_unreadable">Это содержимое нельзя открыть на этом телефоне. Посмотрите его на компьютере.</string>
 </resources>

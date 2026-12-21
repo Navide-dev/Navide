@@ -1,5 +1,6 @@
 package dev.navide.mobile.model
 
+import dev.navide.mobile.e2e.DesktopE2e
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,6 +31,8 @@ data class DesktopRoster(
     val panes: List<PaneSummary>,
     val navideVersion: String? = null,
     val mobileProtocol: Int? = null,
+    /** The computer's published E2E key; checked against the pairing before it is used. */
+    val e2e: DesktopE2e? = null,
 )
 
 /** How the app groups the desktop's many status words. */
