@@ -372,6 +372,19 @@ describe('Install another version', () => {
     expect(install).toHaveBeenLastCalledWith({ version: '0.2.54', skipProjects: ['/Users/u/Drive/ssh-tool'] })
   })
 
+  it('offers the skip for a failure reported by another window, but not for a red version not confirmed here', async () => {
+    const { bridge, emit } = makeBridge()
+    const w = await mountSection(bridge)
+    emit({ version: '0.2.54', phase: 'failed', failure: 'project-database-busy', blockedWorkspace: '/Users/u/code/shop-app' })
+    await flushPromises()
+    await w.get('[data-testid="iv-skip-project"]').trigger('click')
+    await flushPromises()
+    expect(bridge.install).toHaveBeenLastCalledWith({ version: '0.2.54', skipProjects: ['/Users/u/code/shop-app'] })
+    emit({ version: '0.2.13', phase: 'failed', failure: 'project-database-busy', blockedWorkspace: '/Users/u/code/shop-app' })
+    await flushPromises()
+    expect(w.find('[data-testid="iv-skip-project"]').exists()).toBe(false)
+  })
+
   it('warns when backups sit in a cloud-synced folder', async () => {
     const { bridge } = makeBridge()
     const base = await bridge.list()

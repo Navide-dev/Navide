@@ -163,12 +163,23 @@ async function confirmInstall(): Promise<void> {
   await runInstall(release, [])
 }
 
-/** Tries the last install again without the project that blocked its backup. */
+/** The failed version, when its backup was blocked by a project the user can skip. */
+const skippable = computed<CatalogRelease | null>(() => {
+  const version = progress.value?.phase === 'failed' ? progress.value.version : null
+  if (failure.value !== 'project-database-busy' || !blockedWorkspace.value || !version) return null
+  const release = releases.value.find((r) => r.version === version) ?? null
+  // A red version needs "I understand" ticked here first.
+  if (release?.grade === 'red' && attempt.value?.release.version !== version) return null
+  return release
+})
+
+/** Tries the install again without the project that blocked its backup. */
 async function skipBlockedProject(): Promise<void> {
-  const last = attempt.value
+  const release = skippable.value
   const project = blockedWorkspace.value
-  if (!last || !project) return
-  await runInstall(last.release, [...last.skipProjects, project])
+  if (!release || !project) return
+  const earlier = attempt.value?.release.version === release.version ? attempt.value.skipProjects : []
+  await runInstall(release, [...earlier, project])
 }
 
 async function runInstall(release: CatalogRelease, skipProjects: string[]): Promise<void> {
@@ -293,9 +304,9 @@ onUnmounted(() => {
             <p class="iv-err" role="alert" data-testid="iv-failure">{{ failureText(failure ?? 'install-failed', blockedWorkspace) }}</p>
             <p class="iv-hint">{{ t('updater.versions.still-usable') }}</p>
             <button
-              v-if="failure === 'project-database-busy' && blockedWorkspace && attempt?.release.version === progress.version"
+              v-if="skippable"
               type="button"
-              class="nv-btn nv-btn--sm"
+              class="nv-btn nv-btn--sm iv-skip-project"
               data-testid="iv-skip-project"
               @click="skipBlockedProject"
             >{{ t('updater.versions.skip-project') }}</button>
@@ -522,6 +533,7 @@ onUnmounted(() => {
 .iv-dialog-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--font-xs); line-height: 1.45; }
 .iv-check { display: flex; align-items: center; gap: 6px; font-size: var(--font-xs); font-weight: 600; }
 .iv-dialog-backups { align-self: flex-start; }
+.iv-skip-project { align-self: flex-start; }
 .iv-dialog-key { font-weight: 600; }
 .iv-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>
