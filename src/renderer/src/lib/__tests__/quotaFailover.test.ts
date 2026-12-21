@@ -27,6 +27,8 @@ import {
   type ExhaustionEvidence,
   type QuotaWindowReading,
   type RankingContext,
+  stuckHeldNotice,
+  stuckPromptPaneName,
 } from '../quotaFailover'
 
 const NOW = Date.parse('2026-09-21T10:00:00.000Z')
@@ -682,5 +684,52 @@ describe('shared quota reading contract', () => {
     const verdict = judgeReading(snap(row.windows, { provider: row.agentKey }), quotaSemanticsFor(row.agentKey), Date.parse(readingContract.now))
     expect(verdict.spent.length > 0).toBe(row.spent)
     expect(verdict.positive).toBe(row.positive)
+  })
+})
+
+// 12-20 (fix/failover-stall-0259): a run stood still for 5 hours on one pane
+// waiting for an answer; the reminder now names that pane.
+describe('stuckPromptPaneName', () => {
+  const blockedPane = { paneId: 'p9', workspacePath: '/w/Agent-Team-wt-mobile', reason: 'permission-pending' }
+
+  it('names the pane by its own name while this window holds it', () => {
+    expect(stuckPromptPaneName({ blockedPane }, [{ id: 'p9', name: 'mobile-ios' }])).toBe('mobile-ios')
+  })
+
+  it('falls back to its folder when the pane is not here', () => {
+    expect(stuckPromptPaneName({ blockedPane }, [])).toBe('Agent-Team-wt-mobile')
+    expect(stuckPromptPaneName({ blockedPane: { ...blockedPane, workspacePath: 'C:\\w\\proj\\' } }, [])).toBe('proj')
+  })
+
+  it('names nothing for another stop, no pane, or the expiry notice', () => {
+    expect(stuckPromptPaneName({ blockedPane: { ...blockedPane, reason: 'not-resumable' } }, [])).toBe('')
+    expect(stuckPromptPaneName({ blockedPane: null }, [])).toBe('')
+    expect(stuckPromptPaneName({}, [])).toBe('')
+    expect(stuckPromptPaneName({ final: true, blockedPane }, [{ id: 'p9', name: 'mobile-ios' }])).toBe('')
+  })
+})
+
+// Design B: a pane left on its account that did not follow is told how it
+// ended in one of three sentences, never a reason code.
+describe('stuckHeldNotice', () => {
+  const heldPane = { paneId: 'p9', workspacePath: '/w/Agent-Team-wt-mobile', end: 'no-account' }
+
+  it.each([
+    ['unanswered', 'announce.quota.held-unanswered'],
+    ['no-account', 'announce.quota.held-no-account'],
+    ['failed', 'announce.quota.held-failed'],
+  ])('maps the %s end to its own sentence', (end, key) => {
+    expect(stuckHeldNotice({ final: true, heldPane: { ...heldPane, end } }, [{ id: 'p9', name: 'mobile-ios' }]))
+      .toEqual({ key, pane: 'mobile-ios' })
+  })
+
+  it('names the pane by its folder when the window does not hold it', () => {
+    expect(stuckHeldNotice({ final: true, heldPane }, [])).toEqual({ key: 'announce.quota.held-no-account', pane: 'Agent-Team-wt-mobile' })
+  })
+
+  it('says nothing for a reminder, an unknown end, or no held pane', () => {
+    expect(stuckHeldNotice({ final: false, heldPane }, [])).toBeNull()
+    expect(stuckHeldNotice({ final: true, heldPane: { ...heldPane, end: 'other' } }, [])).toBeNull()
+    expect(stuckHeldNotice({ final: true, heldPane: null }, [])).toBeNull()
   })
 })

@@ -82,6 +82,8 @@ export interface ChannelAccountDeps {
     signedOut: (agentKey: string, profileId: string | null) => boolean
     /** The signed-in email, when the CLI reports one. */
     email: (agentKey: string, profileId: string | null) => string | null
+    /** False until the window has read its account list (just after a restart). */
+    loaded?: () => boolean
   }
   /** remainingPercent(accountUsageFor(...)) and its stale flag, as the badge reads them, and
    *  channelQuotaWindows of the same reading. */
@@ -96,6 +98,8 @@ export interface ChannelAccountDeps {
 export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelAccountDeps): Record<string, unknown> {
   const agentKey = String(args.agentKey ?? '')
   if (!agentKey) return { status: 'unsupported', agentKey }
+  // An unread list has only the Default row: that is "still loading", never "only one account".
+  if (deps.accounts.loaded && !deps.accounts.loaded()) return { status: 'loading', agentKey }
   const active = deps.accounts.defaultProfileId(agentKey)
   const keys = deps.accounts.profilesForAgent(agentKey).filter((p) => p.authKind === 'api-key')
   const hidden = new Set(keys.filter((p) => p.allowAgents !== true).map((p) => p.id))
