@@ -133,31 +133,48 @@ func subjectMatches(_ subject: String?, body: String) -> Bool {
 }
 
 /// The card's command block and the CLI's other lines, both from the body itself: the subject
-/// only says which lines are the command, so what shows is what runs, line by line. A body line
-/// that holds a line of the subject is part of the command even with more text around it.
-/// Only the other lines fold under "Show full command".
+/// only says where the command is, so what shows is what runs, line by line. The subject is
+/// found in the normalized body (as `subjectMatches` does) and every body line that overlaps
+/// it shows in full, so no part of a line the command touches can fold. Only lines outside it
+/// fold under "Show full command". nil when the subject is not in the body.
 struct CommandSplit: Equatable {
     let shown: String
     let others: [String]
 }
 
-func commandSplit(_ body: String, subject: String) -> CommandSplit {
+func commandSplit(_ body: String, subject: String) -> CommandSplit? {
     let s = normalizeForSubject(subject)
-    let parts = subject.split(whereSeparator: \.isNewline).map { normalizeForSubject(String($0)) }.filter { !$0.isEmpty }
-    var command: [String] = [], others: [String] = []
-    for line in body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init) {
+    guard !s.isEmpty else { return nil }
+    let lines = body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+    // The normalized body is the non-empty normalized lines joined by single spaces; keep
+    // where each line sits in it (UTF-16 offsets).
+    var joined = ""
+    var spans: [(line: Int, start: Int, end: Int)] = []
+    for (i, line) in lines.enumerated() {
         let n = normalizeForSubject(line)
         if n.isEmpty { continue }
-        if s.contains(n) || parts.contains(where: { n.contains($0) }) {
+        if !joined.isEmpty { joined += " " }
+        let start = joined.utf16.count
+        joined += n
+        spans.append((i, start, joined.utf16.count))
+    }
+    guard let r = joined.range(of: s) else { return nil }
+    let lo = joined.utf16.distance(from: joined.startIndex, to: r.lowerBound)
+    let hi = joined.utf16.distance(from: joined.startIndex, to: r.upperBound)
+    let inCommand = Set(spans.filter { $0.start < hi && $0.end > lo }.map(\.line))
+    let strip: (Character) -> Bool = { $0.isWhitespace || isBoxDrawing($0) }
+    var command: [String] = [], others: [String] = []
+    for span in spans {
+        let line = lines[span.line]
+        if inCommand.contains(span.line) {
             // Box characters and the space at either end go; the line's own spacing stays.
-            let strip: (Character) -> Bool = { $0.isWhitespace || isBoxDrawing($0) }
             let t = line.drop(while: strip)
             command.append(String(t[..<(t.lastIndex(where: { !strip($0) }).map { t.index(after: $0) } ?? t.endIndex)]))
         } else {
             others.append(line)
         }
     }
-    return CommandSplit(shown: command.joined(separator: "\n"), others: others)
+    return command.isEmpty ? nil : CommandSplit(shown: command.joined(separator: "\n"), others: others)
 }
 
 /// The extra wording a confirm card may carry, as sent; every field is
@@ -286,7 +303,9 @@ private func nonBlank(_ s: String?) -> String? {
 /// when given. A `moreOptions` row shows its own label; an id the prompt does
 /// not offer is ignored, since it could not be answered.
 func cardChoices(_ prompt: Prompt) -> CardChoices? {
+    // Shown only when the command lines can be found in the body; otherwise today's card.
     guard let card = prompt.card, subjectMatches(card.subject, body: prompt.body),
+          card.subject.flatMap({ commandSplit(prompt.body, subject: $0) }) != nil,
           prompt.kind == .permission, !prompt.multiSelect, !prompt.options.isEmpty else { return nil }
     let moreLabels = Dictionary((prompt.moreOptions ?? []).map { ($0.id, $0.label) }, uniquingKeysWith: { a, _ in a })
     let main = prompt.options.filter { moreLabels[$0.id] == nil }

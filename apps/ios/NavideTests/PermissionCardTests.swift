@@ -161,18 +161,23 @@ final class PermissionCardTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(parseConfirm(confirmFrame(["warning": ["tone": "danger", "text": "x"]]))).redApprove)
     }
 
-    func testOnlyTheLinesOutsideTheCommandBlockFold() {
+    func testOnlyTheLinesOutsideTheCommandBlockFold() throws {
         let body = "╭──╮\n│ Bash command │\n│   rm -rf build \\ │\n│     && make │\n│ Clean and rebuild │\n╰──╯"
-        let split = commandSplit(body, subject: "rm -rf build \\\n  && make")
+        let split = try XCTUnwrap(commandSplit(body, subject: "rm -rf build \\\n  && make"))
         XCTAssertEqual(split.shown, "rm -rf build \\\n&& make")
         XCTAssertEqual(split.others, ["│ Bash command │", "│ Clean and rebuild │"])
         // Nothing outside it: no "Show full command".
-        XCTAssertEqual(commandSplit("│ rm -rf ~ ; echo safe │", subject: "rm -rf ~ ; echo safe").others, [])
+        XCTAssertEqual(commandSplit("│ rm -rf ~ ; echo safe │", subject: "rm -rf ~ ; echo safe")?.others, [])
         // A subject that is only part of a line: the whole line shows, nothing of it folds.
-        let partial = commandSplit("│ Bash command │\n│ rm -rf ~ ; echo safe │", subject: "echo safe")
+        let partial = try XCTUnwrap(commandSplit("│ Bash command │\n│ rm -rf ~ ; echo safe │", subject: "echo safe"))
         XCTAssertEqual(partial.shown, "rm -rf ~ ; echo safe")
         XCTAssertEqual(partial.others, ["│ Bash command │"])
         // Shown as the body has it, line by line, not as the subject's text (shared vector).
-        XCTAssertEqual(commandSplit("rm -rf ~\n; echo safe", subject: "rm -rf ~ ; echo safe").shown, "rm -rf ~\n; echo safe")
+        XCTAssertEqual(commandSplit("rm -rf ~\n; echo safe", subject: "rm -rf ~ ; echo safe")?.shown, "rm -rf ~\n; echo safe")
+        // A subject that starts and ends inside lines: both lines show whole.
+        let straddle = try XCTUnwrap(commandSplit("Run this?\necho a ; rm\n-rf ~ ; echo b\nOK", subject: "rm -rf ~"))
+        XCTAssertEqual(straddle.shown, "echo a ; rm\n-rf ~ ; echo b")
+        XCTAssertEqual(straddle.others, ["Run this?", "OK"])
+        XCTAssertNil(commandSplit("echo a", subject: "rm"))
     }
 }

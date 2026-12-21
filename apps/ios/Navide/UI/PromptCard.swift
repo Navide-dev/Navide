@@ -99,8 +99,7 @@ struct PromptCard: View {
         if !title.isEmpty { Text(title).font(.headline) }
         // What will run is never hidden: the whole command block shows; only the CLI's other
         // lines open in place.
-        if let subject = card.subject {
-            let split = commandSplit(prompt.body, subject: subject)
+        if let split = card.subject.flatMap({ commandSplit(prompt.body, subject: $0) }) {
             Text(split.shown)
                 .font(.system(.subheadline, design: .monospaced))
                 .fixedSize(horizontal: false, vertical: true)
