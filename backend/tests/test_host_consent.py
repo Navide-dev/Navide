@@ -191,6 +191,41 @@ async def test_every_line_reaches_the_card(env) -> None:
     assert "line 0" in text and "line 999" in text
 
 
+async def test_an_open_panes_card_shows_every_task_on_desktop_and_in_chats(env, monkeypatch) -> None:
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({"plugin.open_panes"}))
+    session = _Session(host=True)
+    tasks = ["Read the brief.\nThen argue against it.", "\n".join(f"Step {n}" for n in range(40))]
+    items = [{"id": str(n), "label": f"P{n}", "lines": ["Claude Code", *task.split("\n")]} for n, task in enumerate(tasks)]
+    rid = (await _ask(session, _payload(kind="plugin.open_panes", items=items)))["payload"]["request_id"]
+    card = change_gate.requests.get(rid).public()
+    for lang in ("zh-TW", "en"):
+        text = change_gate_text.card_text(card, lang)
+        window = change_gate_text.window_card(card, lang)
+        for n, task in enumerate(tasks):
+            assert all(line in text for line in task.split("\n"))
+            assert window["items"][n]["lines"] == [f"P{n}", "Claude Code", *task.split("\n")]
+
+
+def test_a_plugin_adding_panes_to_its_group_chat_is_a_host_kind() -> None:
+    assert "plugin.group_members" in host_consent.KINDS
+
+
+@pytest.mark.parametrize(("lang", "title", "note"), [
+    ("zh-TW", "Rehearsal 想把 2 個分格加進群組對話，要執行嗎？", "加入後，外掛會在群組對話裡對這些分格發言"),
+    ("en", "Rehearsal wants to add 2 panes to a group chat. Go ahead?", "Once they join, the plugin talks to these panes"),
+])
+def test_the_group_members_card_lists_each_pane(lang, title, note) -> None:
+    request = {"kind": "plugin.group_members", "requester": {"pane_name": "Rehearsal"}, "items": [
+        {"id": "p1", "label": "critic", "detail": {"text_lines": ["Claude Code", "Group chat: drill"]}},
+        {"id": "p2", "label": "judge", "detail": {"text_lines": ["Codex", "Group chat: drill"]}},
+    ]}
+    text = change_gate_text.card_text(request, lang)
+    assert text.split("\n", 1)[0] == title and note in text
+    assert "critic" in text and "judge" in text and "Codex" in text and "Group chat: drill" in text
+    window = change_gate_text.window_card(request, lang)
+    assert window["title"] == title and [item["lines"][0] for item in window["items"]] == ["critic", "judge"]
+
+
 @pytest.mark.parametrize("kind", sorted(host_consent.KINDS))
 @pytest.mark.parametrize("lang", ["zh-TW", "en"])
 def test_every_host_kind_has_its_own_card_wording(kind, lang) -> None:

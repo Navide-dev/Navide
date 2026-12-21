@@ -311,6 +311,8 @@ export type PermissionStatus = 'granted' | 'denied' | 'unknown' | 'not-applicabl
 
 export interface InstalledPluginSummary {
   id: string
+  /** The manifest's `name`, when the plugin is loaded. */
+  displayName?: string
   requires: string[]
   sensitive: string[]
   packageVersion?: string

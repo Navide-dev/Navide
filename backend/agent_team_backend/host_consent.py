@@ -41,6 +41,11 @@ KINDS: frozenset[str] = frozenset({
     "plugin.issue_dispatch", "plugin.issue_spawn",
     "plugin.share_publish", "plugin.share_chat", "plugin.keybindings",
     "plugin.send_to_pane", "plugin.web_credential_use", "plugin.web_credential_enter",
+    # aiCli.openAgents: one card for the whole batch, a row per pane.
+    "plugin.open_panes",
+    # groupChat.create / setMembers adding panes the plugin did not open: one
+    # card, a row per pane.
+    "plugin.group_members",
     # A high-risk saved sign-in: answered on the main window's card only
     # (change_gate.NOTICE_ONLY_KINDS); chats get a notice without buttons.
     "plugin.web_credential_use_high",

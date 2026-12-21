@@ -1668,6 +1668,7 @@
         "agentMessages": "에이전트 메시지",
         "agentNotify": "에이전트 알림",
         "agentConfirm": "작업 확인",
+        "groupChat": "그룹 채팅",
         "gitAccounts": "Git 계정",
         "share": "Navide Cloud에 공유",
         "secrets": "Navide 플러그인 시크릿"
@@ -2011,6 +2012,7 @@
           "secrets": "자체 API 키를 기기에 암호화해 보관",
           "agentNotify": "허용하면 에이전트 창에 알림 전송",
           "gitAccounts": "저장된 Git 계정을 Navide를 통해 사용하며 토큰은 볼 수 없음",
+          "groupChat": "자체 그룹 채팅을 만들고 진행",
           "share": "계획 문서를 내 Navide Cloud 계정으로 게시하며, 매번 먼저 묻습니다"
         },
         "intro": {
@@ -2175,12 +2177,13 @@
         "cancel": "취소",
         "capability": {
           "fs": "작업 영역의 파일을 읽고 써요.",
-          "aiCli": "Navide에 설정된 AI CLI agent를 시작하고, 입력을 보내고, 출력하는 모든 내용을 읽어요. 창을 닫은 뒤에도 AI CLI를 백그라운드에서 계속 실행할 수 있어요. 메인 창의 agent 창에 작업을 넘길 수도 있어요. 그때마다 Navide가 먼저 확인해요.",
+          "aiCli": "Navide에 설정된 AI CLI agent를 시작하고, 입력을 보내고, 출력하는 모든 내용을 읽어요. 창을 닫은 뒤에도 AI CLI를 백그라운드에서 계속 실행할 수 있어요. 메인 창의 agent 창에 작업을 넘길 수도 있어요. 그때마다 Navide가 먼저 확인해요. AI 창을 열고 닫으며 작업을 맡길 수도 있어요. 열기 전에 Navide가 먼저 확인하고, 직접 연 창만 닫을 수 있어요.",
           "web": "모든 웹사이트를 열고 탐색할 수 있어요. 사이트 로그인은 이 컴퓨터에 보관돼요. agent는 이 Navide 플러그인에서 사용자의 로그인을 사용하며(사용자 대신 웹사이트에 요청을 보낼 수 있어요), 열린 모든 페이지와 로그인 상태를 읽을 수 있어요. 직접 제어로 넘겨받은 뒤에도 페이지에서 이미 실행 중인 agent 스크립트는 페이지를 다시 불러와야 멈춰요. agent에게 맡긴 페이지에서는 이 Navide 플러그인 자체도 스크립트를 실행하고 내용과 로그인 상태를 읽을 수 있어요. 웹 페이지를 동시에 여러 개 열 수 있으며 각각 메모리를 사용해요.",
           "agents": "agent pane, 어떤 pane이 어떤 pane을 열었는지, 서로 언제 메시지를 보냈는지 볼 수 있습니다. 메시지 내용은 볼 수 없습니다.",
           "agentMessages": "agent 간 메시지의 전체 본문을 읽습니다. 본문에는 코드, 파일 내용 또는 비밀 정보가 들어 있을 수 있습니다.",
           "agentNotify": "허용하면 agent pane에 알림을 보냅니다. 알림은 데이터로 전달되며 지시로 취급되지 않습니다.",
           "gitAccounts": "계정마다 허용한 뒤 저장된 Git 계정을 Navide를 통해 사용합니다. 이름, 호스트, 사용자 이름, 마지막 네 글자만 보이고 토큰은 보이지 않습니다.",
+          "groupChat": "그룹 채팅을 만들고 진행합니다: 그 채팅에서 오간 모든 내용을 읽고, 다음 발언자를 정하고, 채팅 안의 AI에게 안내와 알림을 보냅니다. 자신이 만든 채팅만 다룹니다.",
           "share": "이 프로젝트의 계획 문서를 내 Navide Cloud 계정으로 게시하고 링크를 채팅에 올립니다. 게시할 때마다 Navide가 먼저 묻습니다.",
           "secrets": "자체 API 키와 토큰을 이 컴퓨터에 암호화해 보관합니다. Navide는 이를 업로드하거나 표시하지 않습니다.",
           "shell": "컴퓨터에서 명령을 실행해요.",
@@ -12794,12 +12797,13 @@
       "pluginCalls": "다음 Navide 플러그인을 호출합니다: {plugins}",
       "api": "다른 Navide 플러그인이 메서드 {count}개를 호출할 수 있습니다",
       "pipelineNodes": "Pipeline 단계를 {count}개 추가합니다. agent, 예약 작업, 웹훅이 시작한 Pipeline에서도 실행됩니다",
-      "aiCli": "AI CLI session을 시작하고 출력을 읽음",
+      "aiCli": "AI CLI session을 시작하고 출력을 읽음. AI 창을 열고 닫으며 작업을 맡길 수 있음",
       "web": "모든 웹사이트를 열고 탐색할 수 있어요. 사이트 로그인 정보는 이 컴퓨터에 보관돼요. agent는 이 Navide 플러그인에서 내 로그인 정보를 사용하며(나 대신 웹사이트에 요청을 보낼 수 있어요), 여기서 여는 모든 페이지와 로그인 상태를 읽을 수 있어요. 직접 조작을 넘겨받은 뒤에도 페이지에서 이미 실행 중인 agent 스크립트는 페이지를 새로 고쳐야 멈춰요. agent에게 맡긴 페이지에서는 이 Navide 플러그인 자체도 스크립트를 실행하고 내용과 로그인 상태를 읽을 수 있어요. 여러 웹 페이지를 동시에 열 수 있으며 각 페이지가 메모리를 사용해요.",
       "agents": "이 프로젝트의 agent pane, 어떤 pane이 어떤 pane을 열었는지, 메시지 전달 기록(내용 제외), session 목록(대화 내용 제외)을 볼 수 있습니다",
       "agentMessages": "이 프로젝트의 agent 간 메시지 전체 본문을 읽습니다. 본문에는 코드, 파일 내용 또는 비밀 정보가 들어 있을 수 있습니다",
       "agentNotify": "설정에서 켜면 이 프로젝트의 agent pane에 알림을 보낼 수 있습니다. 알림은 데이터로 전달되며 지시로 취급되지 않습니다",
       "agentConfirm": "이 컴퓨터에서 실행하려는 작업을 확인해 달라고 요청할 수 있습니다",
+      "groupChat": "그룹 채팅을 만들고 진행할 수 있습니다: 그 채팅에서 오간 모든 내용을 읽고, 다음 발언자를 정하고, 채팅 안의 AI에게 안내와 알림을 보냅니다. 자신이 만든 채팅만 다룹니다.",
       "gitAccounts": "계정마다 허용하면 Navide에 저장한 Git 계정으로 푸시와 풀을 할 수 있습니다. 요청은 Navide가 보내므로 토큰은 볼 수 없습니다",
       "share": "이 프로젝트의 계획 문서를 내 Navide Cloud 계정으로 게시하고 링크를 채팅에 올릴 수 있습니다. 게시할 때마다 Navide가 먼저 묻고 자격 증명 검사 결과를 보여 줍니다",
       "channelAdapters": "사용자를 대신해 {platforms} 메시지를 주고받습니다. 채팅 메시지를 연결한 에이전트 창에 전달하고, 그 창이 답한 내용도 읽습니다. 이 채팅에서 누가 말했는지는 이 Navide 플러그인이 판단하므로 권한 요청은 이 채팅에서 승인할 수 없습니다. bot 토큰을 보내는 곳: {hosts}",
@@ -14366,19 +14370,27 @@
       "conclusion": "결론",
       "save-plan": "plan으로 저장",
       "saved": "plan으로 저장됨: {path} (Plan 보기에서 열 수 있음)",
-      "round-open": "{round}라운드"
+      "round-open": "{round}라운드",
+      "your-turn": "내 차례",
+      "skip": "건너뛰기",
+      "plugin-offline": "진행을 맡은 Navide 플러그인이 열려 있지 않습니다",
+      "plugin-offline-hint": "이 단계는 끝났고, 진행을 맡은 Navide 플러그인이 정리를 쓰기를 기다리고 있습니다.",
+      "open-plugin": "Navide 플러그인 열기",
+      "end": "이 단계 끝내기"
     },
     "panel": {
       "members": "멤버 {count}명",
       "commander": "지휘: {name}",
-      "close": "닫기"
+      "close": "닫기",
+      "moderated-by": "{name} 진행"
     },
     "member": {
       "focus": "이 패널로 이동",
       "mention-only": "{'@'} 멘션만 받음",
       "mode-all": "모든 메시지",
       "mode-mention": "{'@'} 멘션만",
-      "used": "{tokens} tokens 사용"
+      "used": "{tokens} tokens 사용",
+      "brief": "비공개 메모"
     },
     "settings": {
       "title": "채팅 설정",

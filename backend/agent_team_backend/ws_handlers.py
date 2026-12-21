@@ -16756,3 +16756,19 @@ from . import arena  # noqa: E402
 
 for _arena_type, _arena_fn in arena.MESSAGE_HANDLERS.items():
     handler(_arena_type)(_arena_fn)
+
+# ── Plugin AI CLI panes (plugins.ai_cli.*) ──
+# Host-only: aiCli.openAgents / aiCli.closeAgent after the Host's own checks
+# and the user's confirmation; logic in plugin_ai_cli_panes.
+from . import plugin_ai_cli_panes  # noqa: E402
+
+for _ai_cli_pane_type, _ai_cli_pane_fn in plugin_ai_cli_panes.HANDLERS.items():
+    handler(_ai_cli_pane_type)(_ai_cli_pane_fn)
+
+# ── Plugin group chats (groupChat.public, plugins.group_chat.presence) ──
+# Host-only: the plugin id and workspace come from the Host binding; logic in
+# group_chat_host_api.
+from . import group_chat_host_api  # noqa: E402
+
+for _group_chat_api_type, _group_chat_api_fn in group_chat_host_api.HANDLERS.items():
+    handler(_group_chat_api_type)(_group_chat_api_fn)

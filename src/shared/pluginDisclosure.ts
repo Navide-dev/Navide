@@ -43,6 +43,7 @@ export type DisclosureRiskReasonKey =
   | 'system.gitAccounts'
   | 'system.share'
   | 'system.agentConfirm'
+  | 'system.groupChat'
   | 'channelAdapters'
   | 'shell.allowlist'
   | 'shell.executables'
@@ -65,6 +66,7 @@ export const DISCLOSURE_RISK_RULES: ReadonlyArray<readonly [DisclosureRiskReason
   ['system.gitAccounts', 'high'],
   ['system.share', 'high'],
   ['system.agentConfirm', 'low'],
+  ['system.groupChat', 'high'],
   ['channelAdapters', 'high'],
   ['shell.allowlist', 'high'],
   ['shell.executables', 'high'],
@@ -88,6 +90,7 @@ export type DisclosureSummaryClause =
   | { key: 'gitAccounts'; params: Record<string, never> }
   | { key: 'share'; params: Record<string, never> }
   | { key: 'agentConfirm'; params: Record<string, never> }
+  | { key: 'groupChat'; params: Record<string, never> }
   | { key: 'ui'; params: Record<string, never> }
   | { key: 'agentTools'; params: { read: number; write: number } }
   | { key: 'network'; params: { hosts: string[] } }
@@ -106,7 +109,7 @@ export interface DisclosureSummary {
 }
 
 export interface DisclosurePermissions {
-  system: Array<'aiCli' | 'fs' | 'ui' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts' | 'share' | 'agentConfirm'>
+  system: Array<'aiCli' | 'fs' | 'ui' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts' | 'share' | 'agentConfirm' | 'groupChat'>
   shell: { mode: 'allowlist'; executables: string[] } | { mode: 'full'; executables: null } | null
   scopes: { fs: { root: 'workspace' | 'repository'; read: string[]; write: string[] } } | null
   /** `permissions.network.hosts` sorted; present only when the manifest declares hosts.
@@ -394,6 +397,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('gitAccounts')) present.add('system.gitAccounts')
   if (system.includes('share')) present.add('system.share')
   if (system.includes('agentConfirm')) present.add('system.agentConfirm')
+  if (system.includes('groupChat')) present.add('system.groupChat')
   if (channelAdapters.length > 0) present.add('channelAdapters')
   if (shell?.mode === 'allowlist') present.add('shell.allowlist')
   if (declaredExecutables.length > 0) {
@@ -425,6 +429,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('gitAccounts')) clauses.push({ key: 'gitAccounts', params: {} })
   if (system.includes('share')) clauses.push({ key: 'share', params: {} })
   if (system.includes('agentConfirm')) clauses.push({ key: 'agentConfirm', params: {} })
+  if (system.includes('groupChat')) clauses.push({ key: 'groupChat', params: {} })
   if (channelAdapters.length > 0) {
     clauses.push({
       key: 'channelAdapters',

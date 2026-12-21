@@ -1668,6 +1668,7 @@
         "agentMessages": "Messages entre agents",
         "agentNotify": "Notifications aux agents",
         "agentConfirm": "Confirmation des actions",
+        "groupChat": "Discussions de groupe",
         "gitAccounts": "Comptes Git",
         "share": "Partage via Navide Cloud",
         "secrets": "Secrets du plugin Navide"
@@ -2011,6 +2012,7 @@
           "secrets": "conserve ses propres clés d’API chiffrées sur votre appareil",
           "agentNotify": "envoie des notifications à vos volets d’agent, une fois autorisé",
           "gitAccounts": "utilise vos comptes Git enregistrés via Navide, sans jamais voir le jeton",
+          "groupChat": "crée et anime ses propres discussions de groupe",
           "share": "publie des documents de plan sur votre compte Navide Cloud et vous le demande à chaque fois"
         },
         "intro": {
@@ -2175,12 +2177,13 @@
         "cancel": "Annuler",
         "capability": {
           "fs": "Lire et écrire des fichiers dans votre espace de travail.",
-          "aiCli": "Démarrer les agents CLI d’IA configurés dans Navide, leur envoyer des entrées et lire tout ce qu’ils affichent ; peut aussi garder une CLI d’IA en marche en arrière-plan après la fermeture de sa fenêtre. Il peut aussi confier une tâche à un panneau d’agent dans la fenêtre principale ; Navide vous le demande d’abord, à chaque fois.",
+          "aiCli": "Démarrer les agents CLI d’IA configurés dans Navide, leur envoyer des entrées et lire tout ce qu’ils affichent ; peut aussi garder une CLI d’IA en marche en arrière-plan après la fermeture de sa fenêtre. Il peut aussi confier une tâche à un panneau d’agent dans la fenêtre principale ; Navide vous le demande d’abord, à chaque fois. Il peut aussi ouvrir et fermer des panneaux IA et leur confier des tâches ; Navide vous le demande avant de les ouvrir, et il ne peut fermer que les panneaux qu’il a ouverts.",
           "web": "Peut ouvrir et parcourir n’importe quel site web ; les connexions aux sites sont conservées sur cet ordinateur ; les agents utilisent vos connexions dans ce plugin Navide (ils peuvent envoyer des requêtes sur des sites web en votre nom) et peuvent lire chaque page qu’il ouvre ainsi que son état de connexion ; après votre reprise en main, les scripts d’agent déjà en cours dans une page ne s’arrêtent que lorsque vous la rechargez ; tant que vous laissez les agents piloter une page, ce plugin Navide peut lui aussi y exécuter des scripts et la lire ainsi que son état de connexion ; il peut ouvrir de nombreuses pages web à la fois, et chacune consomme de la mémoire.",
           "agents": "Voit vos panes d’agent, quel pane a ouvert lequel et quand ils se sont envoyé des messages, mais pas ce qu’ils ont dit.",
           "agentMessages": "Lit le texte intégral des messages entre vos agents ; il peut contenir du code, le contenu de fichiers ou des secrets.",
           "agentNotify": "Envoie des notifications à vos volets d’agent une fois que vous l’autorisez ; elles arrivent comme des données, jamais comme des instructions.",
           "gitAccounts": "Utilise vos comptes Git enregistrés via Navide, après que vous avez autorisé chacun d’eux ; il voit le nom, l’hôte, l’utilisateur et les quatre derniers caractères, jamais le jeton.",
+          "groupChat": "Créer des discussions de groupe et les animer : lire tout ce qui s’y dit, choisir qui parle ensuite et envoyer des notes et des rappels aux IA qui y participent. Uniquement les discussions qu’il a créées.",
           "share": "Publier les documents de plan de ce projet via votre compte Navide Cloud et poster leurs liens dans vos discussions ; Navide vous le demande avant chaque publication.",
           "secrets": "Conserve ses propres clés d’API et jetons chiffrés sur cet ordinateur ; Navide ne les envoie jamais et ne les affiche jamais.",
           "shell": "Exécuter des commandes sur votre ordinateur.",
@@ -12794,12 +12797,13 @@
       "pluginCalls": "Appelle ces plugins Navide : {plugins}",
       "api": "Permet à d’autres plugins Navide d’appeler {count} de ses méthodes",
       "pipelineNodes": "Ajoute {count} étape(s) de pipeline ; les pipelines lancées par un agent, une planification ou un webhook les exécutent aussi",
-      "aiCli": "Démarre des sessions de CLI IA et lit leur sortie",
+      "aiCli": "Démarre des sessions de CLI IA et lit leur sortie ; peut ouvrir et fermer des panneaux IA et leur confier des tâches",
       "web": "Peut ouvrir et parcourir n’importe quel site web ; les connexions aux sites sont conservées sur cet ordinateur ; les agents utilisent vos connexions dans ce plugin Navide (ils peuvent envoyer des requêtes sur les sites web en votre nom) et peuvent lire chaque page qu’il ouvre ainsi que son état de connexion ; après une prise de contrôle, les scripts d’agent déjà en cours sur une page ne s’arrêtent que lorsque vous la rechargez ; tant que vous laissez les agents piloter une page, ce plugin Navide peut lui aussi y exécuter des scripts et la lire ainsi que son état de connexion ; il peut ouvrir de nombreuses pages web à la fois, et chacune utilise de la mémoire.",
       "agents": "Voit les panes d’agent de ce projet, quel pane a ouvert lequel, les journaux de remise des messages (sans leur contenu) et la liste des sessions (sans le contenu des conversations)",
       "agentMessages": "Lit le texte intégral des messages entre vos agents dans ce projet, qui peut contenir du code, le contenu de fichiers ou des secrets",
       "agentNotify": "Peut envoyer des notifications aux volets d’agent de ce projet une fois activé dans les réglages ; elles arrivent comme des données, jamais comme des instructions",
       "agentConfirm": "Peut vous demander sur cet ordinateur de confirmer ses actions",
+      "groupChat": "Peut créer des discussions de groupe et les animer : lit tout ce qui s’y dit, choisit qui parle ensuite et envoie des notes et des rappels aux IA qui y participent. Uniquement les discussions qu’il a créées.",
       "gitAccounts": "Peut faire des push et des pull avec les comptes Git enregistrés dans Navide, après que vous avez autorisé chaque compte ; Navide envoie les requêtes, il ne voit donc jamais le jeton",
       "share": "Peut publier les documents de plan de ce projet via votre compte Navide Cloud et poster leurs liens dans vos discussions ; Navide vous le demande avant chaque publication et montre ce que son analyse des identifiants a trouvé",
       "channelAdapters": "Peut envoyer et recevoir des messages {platforms} en votre nom : il transmet les messages du chat aux volets d’agent que vous liez et lit ce que ces volets répondent. C’est lui qui détermine qui parle dans ces chats, donc les demandes d’autorisation ne peuvent pas y être approuvées. Les jetons des bots sont envoyés à : {hosts}",
@@ -14366,19 +14370,27 @@
       "conclusion": "Synthèse finale",
       "save-plan": "Enregistrer comme plan",
       "saved": "Enregistré comme plan : {path} (à ouvrir dans la vue Plan)",
-      "round-open": "Tour {round}"
+      "round-open": "Tour {round}",
+      "your-turn": "À vous",
+      "skip": "Passer",
+      "plugin-offline": "Le plugin Navide qui anime n’est pas ouvert",
+      "plugin-offline-hint": "Cette partie est terminée et attend la conclusion du plugin Navide qui anime.",
+      "open-plugin": "Ouvrir le plugin Navide",
+      "end": "Terminer cette partie"
     },
     "panel": {
       "members": "{count} membres",
       "commander": "Animateur : {name}",
-      "close": "Fermer"
+      "close": "Fermer",
+      "moderated-by": "Animé par {name}"
     },
     "member": {
       "focus": "Aller à ce panneau",
       "mention-only": "Ne reçoit que les mentions {'@'}",
       "mode-all": "Tous les messages",
       "mode-mention": "Mentions {'@'} uniquement",
-      "used": "{tokens} tokens utilisés"
+      "used": "{tokens} tokens utilisés",
+      "brief": "Note privée"
     },
     "settings": {
       "title": "Réglages de la discussion",

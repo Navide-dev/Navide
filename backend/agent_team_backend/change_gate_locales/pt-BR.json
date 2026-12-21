@@ -396,6 +396,20 @@
     "enviar texto a {n} painéis"
    ]
   ],
+  "plugin.open_panes": [
+   "abrir um painel",
+   [
+    "abrir {n} painel",
+    "abrir {n} painéis"
+   ]
+  ],
+  "plugin.group_members": [
+   "adicionar um painel a um chat em grupo",
+   [
+    "adicionar {n} painel a um chat em grupo",
+    "adicionar {n} painéis a um chat em grupo"
+   ]
+  ],
   "plugin.action_confirm": [
    "executar um lote de ações",
    [
@@ -1131,6 +1145,8 @@
   "plugin.share_chat": "Plugin autorizado a postar um link em um chat",
   "plugin.keybindings": "Plugin autorizado a adicionar atalhos",
   "plugin.send_to_pane": "Plugin autorizado a enviar texto a um painel",
+  "plugin.open_panes": "Plugin autorizado a abrir painéis",
+  "plugin.group_members": "Plugin autorizado a adicionar painéis a um chat em grupo",
   "plugin.action_confirm": "Ações do plugin confirmadas",
   "setting.set": "Configuração alterada",
   "pairing.remove": "Removendo da lista de permitidos",
@@ -1185,7 +1201,8 @@
   "plugin.purge": "Ao continuar, o plugin é removido e os dados dele são excluídos. Os segredos do plugin são mantidos.",
   "plugin.rollback": "Ao continuar, você aceita as permissões acima e ele é revertido.",
   "plugin.install_file": "Um arquivo local, não revisado pelo Navide Marketplace. Ao continuar, você aceita as permissões acima e ele é instalado.",
-  "plugin.action_confirm": "Se você não responder em um minuto, nada acontece."
+  "plugin.action_confirm": "Se você não responder em um minuto, nada acontece.",
+  "plugin.group_members": "Depois de entrarem, o plugin fala com esses painéis no chat em grupo e pode dar instruções privadas a eles."
  },
  "_AREA_FAILED": {
   "plugin.install": "Não foi possível instalar o plugin",
@@ -1656,12 +1673,13 @@
   "pluginCalls": "Chama estes plugins do Navide: {plugins}",
   "api": "Permite que outros plugins do Navide chamem {count} dos seus métodos",
   "pipelineNodes": "Adiciona {count} etapa(s) de pipeline; pipelines iniciados por um agent, um agendamento ou um Webhook também as executam",
-  "aiCli": "Inicia sessões de CLI de AI e lê a saída delas",
+  "aiCli": "Inicia sessões de CLI de AI e lê a saída delas; pode abrir e fechar painéis de AI e passar tarefas a eles",
   "web": "Pode abrir e navegar em qualquer site; os logins dos sites ficam neste computador; os agents usam seus logins neste plugin do Navide (podem enviar solicitações em sites por você) e podem ler todas as páginas que ele abre e o estado de login delas; depois que você assume o controle, scripts de agent que já estão rodando em uma página só param quando você a recarrega; enquanto você deixa os agents conduzirem uma página, este plugin do Navide também pode executar scripts nela e ler o conteúdo e o estado de login dela; ele pode abrir muitas páginas ao mesmo tempo, e cada uma usa memória.",
   "agents": "Vê os painéis de agent deste projeto, qual painel abriu qual, os registros de entrega de mensagens (não o que foi dito) e a lista de sessões (sem o conteúdo das conversas)",
   "agentMessages": "Lê o texto completo das mensagens entre seus agents neste projeto, que pode conter código, conteúdo de arquivos ou segredos",
   "agentNotify": "Pode enviar notificações aos painéis de agent deste projeto depois que você ativar isso em Configurações; elas chegam como dados, nunca como instruções",
   "agentConfirm": "Pode pedir que você confirme as ações dele neste computador",
+  "groupChat": "Pode criar chats em grupo e moderá-los: lê tudo o que é dito neles, define quem fala em seguida e envia notas e lembretes às IAs que participam. Somente chats que ele criou.",
   "gitAccounts": "Pode fazer push e pull com as contas do Git que você salvou no Navide, depois que você autorizar cada conta; o Navide envia as solicitações, então o plugin nunca vê o token",
   "share": "Pode publicar documentos de plano deste projeto pela sua conta do Navide Cloud e postar os links nos seus chats; o Navide pergunta a você antes de cada publicação e mostra o que a verificação de credenciais encontrou",
   "channelAdapters": "Pode enviar e receber mensagens do {platforms} em seu nome: entrega as mensagens dos chats aos painéis de agent que você vincular e lê o que esses painéis respondem. Ele decide quem está falando nesses chats, e pedidos de permissão não podem ser aprovados por eles. Os tokens dos bots são enviados para: {hosts}",

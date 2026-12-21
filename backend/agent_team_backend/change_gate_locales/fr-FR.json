@@ -396,6 +396,20 @@
     "envoyer du texte à {n} panes"
    ]
   ],
+  "plugin.open_panes": [
+   "ouvrir un pane",
+   [
+    "ouvrir {n} pane",
+    "ouvrir {n} panes"
+   ]
+  ],
+  "plugin.group_members": [
+   "ajouter un pane à une discussion de groupe",
+   [
+    "ajouter {n} pane à une discussion de groupe",
+    "ajouter {n} panes à une discussion de groupe"
+   ]
+  ],
   "plugin.action_confirm": [
    "exécuter une série d’actions",
    [
@@ -1131,6 +1145,8 @@
   "plugin.share_chat": "Plugin autorisé à publier un lien dans une discussion",
   "plugin.keybindings": "Plugin autorisé à ajouter des raccourcis",
   "plugin.send_to_pane": "Plugin autorisé à envoyer du texte à un pane",
+  "plugin.open_panes": "Plugin autorisé à ouvrir des panes",
+  "plugin.group_members": "Plugin autorisé à ajouter des panes à une discussion de groupe",
   "plugin.action_confirm": "Actions du plugin confirmées",
   "setting.set": "Paramètre modifié",
   "pairing.remove": "Retrait de la liste d’autorisation",
@@ -1185,7 +1201,8 @@
   "plugin.purge": "En continuant, le plugin est supprimé et ses données effacées. Les secrets du plugin sont conservés.",
   "plugin.rollback": "En continuant, vous acceptez les autorisations ci-dessus et il revient à la version précédente.",
   "plugin.install_file": "Un fichier local, non examiné par le Navide Marketplace. En continuant, vous acceptez les autorisations ci-dessus et il est installé.",
-  "plugin.action_confirm": "Sans réponse dans la minute, rien ne se passe."
+  "plugin.action_confirm": "Sans réponse dans la minute, rien ne se passe.",
+  "plugin.group_members": "Une fois ajoutés, le plugin parle à ces panes dans la discussion de groupe et peut leur donner des consignes en privé."
  },
  "_AREA_FAILED": {
   "plugin.install": "Impossible d’installer le plugin",
@@ -1656,12 +1673,13 @@
   "pluginCalls": "Appelle ces plugins Navide : {plugins}",
   "api": "Permet aux autres plugins Navide d’appeler {count} de ses méthodes",
   "pipelineNodes": "Ajoute {count} étape(s) de pipeline ; les pipelines lancés par un agent, une planification ou un webhook les exécutent aussi",
-  "aiCli": "Lance des sessions de CLI d’IA et lit leur sortie",
+  "aiCli": "Lance des sessions de CLI d’IA et lit leur sortie ; peut ouvrir et fermer des panes d’IA et leur confier des tâches",
   "web": "Peut ouvrir et parcourir n’importe quel site web ; les connexions aux sites sont conservées sur cet ordinateur ; les agents utilisent vos connexions dans ce plugin Navide (ils peuvent envoyer des requêtes sur des sites web à votre place) et peuvent lire chaque page qu’il ouvre ainsi que son état de connexion ; après votre reprise en main, les scripts d’agent déjà en cours dans une page ne s’arrêtent qu’au rechargement de celle-ci ; tant que vous laissez les agents piloter une page, ce plugin Navide peut lui-même y exécuter des scripts et lire la page et son état de connexion ; il peut ouvrir de nombreuses pages web à la fois, et chacune utilise de la mémoire.",
   "agents": "Voit vos panes d’agent dans ce projet, quel pane a ouvert lequel, l’historique de remise des messages (pas leur contenu) et la liste des sessions (sans le contenu des conversations)",
   "agentMessages": "Lit le texte intégral des messages échangés entre vos agents dans ce projet, qui peut contenir du code, du contenu de fichiers ou des secrets",
   "agentNotify": "Peut envoyer des notifications aux panes d’agent de ce projet une fois que vous l’activez dans les Paramètres ; elles arrivent comme des données, jamais comme des instructions",
   "agentConfirm": "Peut vous demander sur cet ordinateur de confirmer ses actions",
+  "groupChat": "Peut créer des discussions de groupe et les animer : lit tout ce qui s’y dit, choisit qui parle ensuite et envoie des notes et des rappels aux IA qui y participent. Uniquement les discussions qu’il a créées.",
   "gitAccounts": "Peut pousser et tirer avec les comptes Git enregistrés dans Navide, une fois que vous avez autorisé chaque compte ; Navide envoie les requêtes, il ne voit donc jamais le token",
   "share": "Peut publier les documents de plan de ce projet via votre compte Navide Cloud et publier leurs liens dans vos discussions ; Navide vous demande avant chaque publication et affiche ce qu’a trouvé son analyse des identifiants",
   "channelAdapters": "Peut envoyer et recevoir des messages {platforms} en votre nom : il transmet les messages de discussion aux panes d’agent que vous liez et lit ce que ces panes répondent. Il détermine qui parle dans ces discussions, et les demandes d’autorisation ne peuvent pas y être approuvées. Ses tokens de bot sont envoyés à : {hosts}",

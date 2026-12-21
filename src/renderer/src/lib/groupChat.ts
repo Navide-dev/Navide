@@ -2,7 +2,7 @@
 // events carry (backend/agent_team_backend/group_chat_ws.py).
 
 export type GroupMessageKind = 'message' | 'pass' | 'system' | 'moderation' | 'conclusion' | 'summary'
-export type GroupCommanderKind = '' | 'commander' | 'pane'
+export type GroupCommanderKind = '' | 'commander' | 'pane' | 'plugin'
 export type GroupOfflinePolicy = 'free' | 'ask'
 export type GroupMemberMode = 'all' | 'mention'
 
@@ -19,6 +19,8 @@ export interface GroupMessage {
   text: string
   tokens: number
   segment_id: string
+  /** A moderation note's member, "" when it is for everyone. */
+  to_pane: string
   created_at: number
 }
 
@@ -36,6 +38,8 @@ export interface GroupMemberView {
   /** Working on a packet it has not answered yet. */
   busy: boolean
   used_tokens: number
+  /** The member has a private note only it receives. */
+  has_brief: boolean
 }
 
 export interface GroupSegment {
@@ -72,8 +76,12 @@ export interface GroupChatView {
   summary_seq: number
   created_at: number
   updated_at: number
+  /** The plugin that created the chat, "" for the user's own chats. */
+  owner_plugin: string
   /** The commander's current pane, "" when none. */
   commander_pane: string
+  /** The plugin moderating the chat (commander_kind "plugin"), "" otherwise. */
+  commander_plugin: string
   commander_online: boolean
   members: GroupMemberView[]
   used_last_hour: number
@@ -114,6 +122,12 @@ export interface GroupChatMessages {
   'group_chat.post': { request: { id: string; text: string }; response: { message: GroupMessage } }
   'group_chat.converge': { request: { id: string }; response: { id: string } }
   'group_chat.save_conclusion': { request: { id: string; segment_id: string }; response: { rel_path: string } }
+  /** The user passes their turn in a moderated segment. */
+  'group_chat.pass': { request: { id: string }; response: { message: GroupMessage } }
+  /** The user ends the open segment without a conclusion. */
+  'group_chat.end_segment': { request: { id: string }; response: { message: GroupMessage } }
+  /** A member's private note. */
+  'group_chat.get_brief': { request: { id: string; pane_id: string }; response: { text: string } }
 }
 export type GroupChatMessageType = keyof GroupChatMessages
 
@@ -122,6 +136,8 @@ export interface GroupChatEvents {
   'group_chat.changed': { chat_id: string; chat: GroupChatView | null }
   'group_chat.budget_spent': { chat_id: string }
   'group_chat.commander_offline': { chat_id: string }
+  /** A plugin's groupChat.open: show this chat (one the plugin created). */
+  'group_chat.open_requested': { chat_id: string }
 }
 
 /** budget_per_hour values (group_chat_store.BUDGET_AUTO / BUDGET_UNLIMITED). */

@@ -443,6 +443,8 @@ function bridgeOperationForPort(port: PlansBridgePort): string {
       return 'send'
     case 'agent-confirm':
       return 'request'
+    case 'group-chat':
+      return 'read'
     case 'network':
       return 'fetch'
   }
@@ -936,11 +938,12 @@ describe('PluginBackendSupervisor', () => {
     expect(bridgeDispatcher).not.toHaveBeenCalled()
   })
 
-  // `web`, `agents`, `agent-message-bodies`, `secrets`, `agent-notify` and
-  // `agent-confirm` are mapped to their own policy namespaces, like filesystem
+  // `web`, `agents`, `agent-message-bodies`, `secrets`, `agent-notify`,
+  // `agent-confirm` and `group-chat` are mapped to their own policy namespaces, like filesystem
   // and shell.
   const POLICY_MAPPED_PORTS: readonly PlansBridgePort[] = [
     'filesystem', 'shell', 'web', 'agents', 'agent-message-bodies', 'secrets', 'agent-notify', 'agent-confirm',
+    'group-chat',
   ]
   it.each(PLANS_BRIDGE_PORTS.filter((port) => !POLICY_MAPPED_PORTS.includes(port)))(
     'rejects agent Bridge use of unmapped %s even in full policy',
@@ -1073,6 +1076,11 @@ describe('PluginBackendSupervisor', () => {
     ['agent-confirm', 'request', 'denylist', ['agentConfirm'], false],
     ['agent-confirm', 'request', 'denylist', [], true],
     ['agent-confirm', 'status', 'full', [], true],
+    // 0.2.59: the plugin's own group chats, never admitted by omission.
+    ['group-chat', 'read', 'allowlist', ['groupChat'], true],
+    ['group-chat', 'read', 'allowlist', ['agents'], false],
+    ['group-chat', 'read', 'denylist', [], false],
+    ['group-chat', 'say', 'full', [], true],
   ] as const)(
     'checks agent use of the %s Bridge port (%s) against the agent Execution Policy (%s %j)',
     async (port, operation, mode, system, allowed) => {

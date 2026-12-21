@@ -717,6 +717,8 @@ declare global {
 
   interface InstalledPluginSummary {
     id: string
+    /** The manifest's `name`, when the plugin is loaded. */
+    displayName?: string
     requires: string[]
     sensitive: string[]
     packageVersion?: string
