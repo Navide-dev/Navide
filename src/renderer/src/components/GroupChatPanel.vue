@@ -19,6 +19,7 @@ import { channelsKey } from '../composables/useChannels'
 import LimitField from './LimitField.vue'
 import type { PluginRegionContribution } from './PluginRegionHost.vue'
 import { pluginCommands } from '../lib/pluginCommands'
+import { usePluginInventory } from '../composables/usePluginInventory'
 import {
   USER_SENDER,
   budgetRatio,
@@ -138,15 +139,21 @@ const commanderPlugin = computed(() => {
   const c = chat.value
   return c?.commander_kind === 'plugin' ? c.commander_plugin || c.commander_ref : ''
 })
-/** A Navide plugin's name: its commands', else its view's title, else its id. */
+const inventory = usePluginInventory()
+/** A Navide plugin's name: its manifest's, else its commands', else its view's title, else its id. */
 function pluginName(id: string): string {
-  return pluginCommands.value.find((c) => c.pluginId === id)?.pluginName
+  return inventory.installed.value.find((p) => p.id === id)?.displayName
+    || pluginCommands.value.find((c) => c.pluginId === id)?.pluginName
     || props.pluginContributions?.find((c) => c.pluginId === id)?.title
     || id
 }
 const commanderPluginName = computed(() => (commanderPlugin.value ? pluginName(commanderPlugin.value) : ''))
 /** The plugin the settings may name as commander: the one that created the chat (or moderates it now). */
 const settingsPlugin = computed(() => chat.value?.owner_plugin || commanderPlugin.value)
+// Read the installed list once a plugin not in it is named here; a failed read leaves the fallbacks.
+watch(settingsPlugin, (id) => {
+  if (id && !inventory.installed.value.some((p) => p.id === id)) inventory.refresh().catch(() => {})
+}, { immediate: true })
 /** The segment is done and only the moderating plugin, not open, can conclude it. */
 const pluginAway = computed(() => !!commanderPlugin.value && !chat.value?.commander_online && segment.value?.state === 'closing')
 

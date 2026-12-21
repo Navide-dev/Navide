@@ -10,6 +10,7 @@ import { resetGroupChatsForTest, useGroupChats } from '../../composables/useGrou
 import { fakeBackend } from '../../composables/__tests__/commanderFixtures'
 import { chatView, message, segment } from '../../composables/__tests__/groupChatFixtures'
 import { pluginCommands } from '../../lib/pluginCommands'
+import { usePluginInventory } from '../../composables/usePluginInventory'
 import type { GroupChatView } from '../../lib/groupChat'
 
 const t = i18n.global.t
@@ -48,6 +49,8 @@ describe('GroupChatPanel turns and moderation', () => {
     wrapper?.unmount()
     wrapper = null
     pluginCommands.value = []
+    usePluginInventory().installed.value = []
+    Reflect.deleteProperty(window, 'agentTeam')
     resetGroupChatsForTest()
   })
 
@@ -100,6 +103,25 @@ describe('GroupChatPanel turns and moderation', () => {
     const commander = q('group-chat-commander')!
     expect(commander.textContent).toBe(t('groupChat.panel.moderated-by', { name: '對手排練' }))
     expect(commander.classList.contains('gcp-warn')).toBe(false)
+  })
+
+  it("names the moderating plugin by its manifest's name first, in the header and the settings", async () => {
+    usePluginInventory().installed.value = [{ id: 'acme.rehearsal', displayName: '對手排練', requires: [], sensitive: [] }]
+    pluginCommands.value = [{ commandId: 'acme.rehearsal.go', title: 'Go', pluginId: 'acme.rehearsal', pluginName: 'Other' }]
+    await setup(pluginLed({ commander_online: false }))
+    expect(q('group-chat-commander')?.textContent).toBe(t('groupChat.panel.moderated-by', { name: '對手排練' }))
+    q('group-chat-settings')!.click()
+    await flushPromises()
+    const select = q('group-chat-settings-commander') as HTMLSelectElement
+    expect([...select.options].find((o) => o.value === 'plugin:acme.rehearsal')?.textContent).toBe('對手排練')
+  })
+
+  it('reads the installed list when the moderating plugin is not in it yet', async () => {
+    const listInstalled = async () => [{ id: 'acme.rehearsal', displayName: '對手排練', requires: [], sensitive: [] }]
+    Object.assign(window, { agentTeam: { plugins: { listInstalled, listFactoryPackages: async () => [] } } })
+    await setup(pluginLed())
+    await flushPromises()
+    expect(q('group-chat-commander')?.textContent).toBe(t('groupChat.panel.moderated-by', { name: '對手排練' }))
   })
 
   it("falls back to the plugin's view title, then its id", async () => {
