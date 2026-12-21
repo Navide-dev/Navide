@@ -127,6 +127,8 @@ final class MockTransport: Transport {
     /// whose roster no longer carries its key, "keyChanged" one pinned at launch whose roster offers a key
     /// the pin does not accept.
     var e2eDemo: String?
+    /// Debug builds, for screenshots: answers and messages get no result (as from a computer that restarted).
+    var withholdResults = false
     #endif
 
     func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { emitter.subscribe(listener) }
@@ -283,6 +285,9 @@ final class MockTransport: Transport {
                 answer: request.answer, digest: request.digest
             )))
             self.emitter.emit(.answer(promptId: request.promptId, state: .pending, reason: nil))
+            #if DEBUG
+            if self.withholdResults { return }
+            #endif
             let entry = self.open.values.first { $0.promptId == request.promptId }
             self.after(0.7) {
                 guard let entry, self.open[entry.paneName]?.promptId == entry.promptId else {
@@ -306,6 +311,9 @@ final class MockTransport: Transport {
             )))
             let emit = { (s: DispatchState) in self.emitter.emit(.dispatch(msgKey: request.msgKey, state: s, reason: nil)) }
             emit(.pending)
+            #if DEBUG
+            if self.withholdResults { return }
+            #endif
             let p = scriptAt(max(self.step - 1, 0)).first { $0.name == request.paneName }
             let queued = p?.status == "running" && request.mode == .queue
             let reply = {

@@ -12154,6 +12154,77 @@
         }
       }
     },
+    "prompt_state_uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unklar, ob Ihre Antwort angekommen ist. Prüfen Sie es auf Ihrem Computer."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sure your answer arrived. Check on your computer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sabemos si tu respuesta llegó. Compruébalo en tu ordenador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de savoir si votre réponse est arrivée. Vérifiez sur votre ordinateur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答が届いたか確認できません。コンピューターで確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답변이 도착했는지 확실하지 않아요. 컴퓨터에서 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não sabemos se sua resposta chegou. Confira no seu computador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неясно, дошёл ли ответ. Проверьте на компьютере."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không chắc câu trả lời đã đến. Hãy kiểm tra trên máy tính."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不确定答复有没有送到，请到电脑上确认。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不確定答覆有沒有送到，請到電腦上確認。"
+          }
+        }
+      }
+    },
     "prompt_textPlaceholder": {
       "extractionState": "manual",
       "localizations": {

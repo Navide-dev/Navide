@@ -101,6 +101,8 @@ struct Prompt: Equatable {
 
 enum AnswerState: Equatable {
     case pending, delivered, gone, rejected, offline, failed
+    /// Set on the phone only: no result came in time. It can be answered again (the computer takes one).
+    case uncertain
 }
 
 /// Keeps only well-formed prompt frames; anything else is dropped.
