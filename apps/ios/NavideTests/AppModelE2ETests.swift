@@ -259,32 +259,34 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertEqual(transport.dispatches.count, 1)
         XCTAssertEqual(transport.answers.count, 1)
         XCTAssertEqual(model.sent.first?.state, .rejected)
+        // The failure was shown (the user may have sent it again): a new key now does not send it.
+        model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
+        XCTAssertEqual(transport.dispatches.count, 1)
+        XCTAssertEqual(transport.answers.count, 1)
+        XCTAssertEqual(model.sent.first?.state, .rejected)
+        XCTAssertEqual(model.answers["p1"]?.state, .rejected)
     }
 
-    func testAStaleKeyIsSentOnceMoreUnderTheSameMsgKeyWhenANewKeyArrives() throws {
+    func testAStaleKeyIsSentOnceMoreUnderTheSameMsgKeyWhenANewerKeyIsPinned() throws {
         model.handle(roster(e2e: published()))
         model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
         let msgKey = try XCTUnwrap(transport.dispatches.first?.msgKey)
         model.handle(.sealed(.prompt, try sealedPrompt(to: try store.loadOrCreateE2EKey())))
         model.answer(try XCTUnwrap(model.prompts.first), .option("1"))
+        // The computer's new key arrives before the rejections: each goes once more, sealed to it, under the same id.
+        model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
         model.handle(.dispatch(msgKey: msgKey, state: .rejected, reason: e2eStaleKeyReason))
         model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
-        XCTAssertEqual(transport.dispatches.count, 1)
-        XCTAssertEqual(transport.answers.count, 1)
-
-        // The computer's new key arrives: each goes once more, sealed to it, under the same id.
-        model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
         XCTAssertEqual(transport.dispatches.map(\.msgKey), [msgKey, msgKey])
         XCTAssertEqual(transport.dispatches.last?.encKey, rotatedKey.encKey)
         XCTAssertEqual(model.sent.first?.state, .pending)
         XCTAssertEqual(transport.answers.map(\.promptId), ["p1", "p1"])
         XCTAssertEqual(transport.answers.last?.encKey, rotatedKey.encKey)
-        XCTAssertEqual(model.answers["p1"]?.state, .pending)
 
         // Refused again (the relay can forge it): no third send, even with yet another key.
+        model.handle(roster(e2e: published(desktopKey, at: 1_766_400_000_000)))
         model.handle(.dispatch(msgKey: msgKey, state: .rejected, reason: e2eStaleKeyReason))
         model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
-        model.handle(roster(e2e: published(desktopKey, at: 1_766_400_000_000)))
         XCTAssertEqual(transport.dispatches.count, 2)
         XCTAssertEqual(transport.answers.count, 2)
         XCTAssertEqual(model.sent.first?.state, .rejected)
@@ -297,9 +299,9 @@ final class AppModelE2ETests: XCTestCase {
         model.answer(try XCTUnwrap(model.prompts.first), .option("1"))
         model.handle(.answer(promptId: "p1", state: .pending, reason: nil))
         model.handle(.answer(promptId: "p1", state: .delivered, reason: nil))
-        // Nothing of it is left to send again, even on a stale_key and a new key.
-        model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
+        // Nothing of it is left to send again, even with a new key pinned and a stale_key.
         model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
+        model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
         XCTAssertEqual(transport.answers.count, 1)
     }
 
