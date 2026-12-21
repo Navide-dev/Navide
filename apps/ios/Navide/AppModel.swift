@@ -251,6 +251,8 @@ final class AppModel {
             answers[promptId] = AnswerStatus(state: state, reason: reason)
         case .reply(let reply):
             if reply.plain == true, !plainFrameAllowed(from: pairedDesktop(reply.deviceId)) { return }
+            // The reply itself takes the place of a notice that it could not be opened.
+            if reply.unreadable != true { replies.removeAll { $0.replyId == reply.replyId && $0.unreadable == true } }
             let isNew = !replies.contains { $0.replyId == reply.replyId }
             replies = addReply(replies, reply)
             saveConversation()
@@ -868,8 +870,9 @@ final class AppModel {
         store.savePairings(pairings)
     }
 
-    /// Opens a sealed prompt or reply from this connection's own computer. One that cannot be
-    /// opened here is still listed, as a notice to look on the computer (no way to answer it).
+    /// Opens a sealed prompt or reply from this connection's own computer. One signed by it that still
+    /// cannot be opened here is listed as a notice to look on the computer (no way to answer it), unless
+    /// something with its id is shown already; anything not verified is dropped.
     private func openSealed(_ kind: E2EKind, _ f: JSONObject, from phoneId: String) {
         guard let deviceId = str(f["deviceId"]), let c = pairing(of: deviceId), c.phoneId == phoneId,
               let desktop = c.desktops.first(where: { $0.deviceId == deviceId }) else { return }
@@ -879,13 +882,15 @@ final class AppModel {
             switch openPromptFrame(f, phoneId: c.phoneId, desktop: desktop, keys: keys) {
             case .success(let prompt):
                 handle(.promptOpened(prompt), from: phoneId)
-            case .failure(.plaintextDowngrade):
-                return
-            case .failure:
-                guard let promptId = str(f["promptId"]), !promptId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty else { return }
+            case .failure(.openFailed):
+                guard let promptId = str(f["promptId"]), !promptId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty,
+                      !prompts.contains(where: { $0.promptId == promptId && $0.deviceId == deviceId }) else { return }
                 handle(.promptOpened(Prompt(deviceId: deviceId, workspace: str(f["workspace"]) ?? "", paneName: paneName, promptId: promptId,
                                             kind: str(f["kind"]) == "question" ? .question : .permission, title: "", body: "", options: [],
                                             allowText: false, multiSelect: false, allowKeys: false, unreadable: true)), from: phoneId)
+            case .failure:
+                // Not verified as the computer's (forged, downgraded, or for another key): nothing is shown.
+                return
             }
         case .reply:
             switch openReplyFrame(f, phoneId: c.phoneId, desktop: desktop, keys: keys) {
@@ -893,12 +898,13 @@ final class AppModel {
                 // Over 24 hours old, or taken already (the relay sent it again): dropped.
                 guard replySeen.take(replyId: reply.replyId, at: reply.at) == nil else { return }
                 handle(.reply(reply), from: phoneId)
-            case .failure(.plaintextDowngrade):
-                return
-            case .failure:
-                guard let replyId = str(f["replyId"]), !replyId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty else { return }
+            case .failure(.openFailed):
+                guard let replyId = str(f["replyId"]), !replyId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty,
+                      !replies.contains(where: { $0.replyId == replyId }) else { return }
                 handle(.reply(PaneReply(replyId: replyId, deviceId: deviceId, workspace: str(f["workspace"]) ?? "", paneName: paneName,
                                         inReplyTo: str(f["inReplyTo"]) ?? "", text: "", at: millis(f["at"]) ?? nowMillis(), unreadable: true)), from: phoneId)
+            case .failure:
+                return
             }
         case .dispatch, .answer:
             return

@@ -8,6 +8,7 @@ final class AppModelE2ETests: XCTestCase {
     private var store: SecureStore!
     private var transport: RecordingTransport!
     private var model: AppModel!
+    private let replySeen = ReplySeenStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("reply-seen-\(UUID().uuidString).json"))
     private let conversationStore = ConversationStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("conversation-\(UUID().uuidString).json"))
     private let desktopSeed = sha256(utf8("app-e2e-tests desktop " + String(1)))
     private lazy var desktopKey = try! PhoneE2EKey(raw: sha256(utf8("app-e2e-tests desktop enc " + String(1))), createdAt: 1_766_200_000_000)
@@ -17,7 +18,7 @@ final class AppModelE2ETests: XCTestCase {
         store = SecureStore(service: "dev.navide.mobile.tests.\(UUID().uuidString)")
         transport = RecordingTransport()
         model = AppModel(transport: transport, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore,
-                         makeTransport: { RecordingTransport() })
+                         makeTransport: { RecordingTransport() }, replySeen: replySeen)
         let desk = PairedDesktop(deviceId: "desk-1", deviceName: "Desk", signingKey: toBase64Url(Ed25519.publicKey(seed: desktopSeed)))
         model.paired(Credential(phoneId: "phone-1", token: "fake-" + "token", desktops: [desk]))
         model.handle(.state(.online))
@@ -25,6 +26,7 @@ final class AppModelE2ETests: XCTestCase {
 
     override func tearDown() async throws {
         conversationStore.clear()
+        replySeen.clear()
         store.clearAll()
     }
 
@@ -61,6 +63,25 @@ final class AppModelE2ETests: XCTestCase {
         box.sig = toBase64Url(Ed25519.sign(seed: desktopSeed, message: sealed.signedMessage))
         return encodeFrame(["type": "mobile.prompt", "deviceId": "desk-1", "workspace": "navide", "paneName": "api", "promptId": promptId,
                             "kind": "permission", "at": 1_766_300_000_000, "e2e": box.json])
+    }
+
+    /// A sealed reply from desk-1; `tamperCt` makes one signed by the computer that does not open,
+    /// `forge` one signed by someone else.
+    private func sealedReply(_ replyId: String, text: String, tamperCt: Bool = false, forge: Bool = false) throws -> String {
+        let at = nowMillis()
+        let ctx = E2EContext(kind: .reply, deviceId: "desk-1", phoneId: "phone-1", messageId: replyId, workspace: "navide", paneName: "api",
+                             at: at, kid: try store.loadOrCreateE2EKey().kid, extra: "m1")
+        let sealed = try e2eSeal(utf8(#"{"text":"\#(text)"}"#), to: try store.loadOrCreateE2EKey().encKey, context: ctx)
+        var box = sealed.box
+        if tamperCt {
+            var ct = try XCTUnwrap(strictBase64Url(box.ct))
+            ct[0] ^= 1
+            box.ct = toBase64Url(ct)
+        }
+        let seed = forge ? sha256(utf8("someone else")) : desktopSeed
+        box.sig = toBase64Url(Ed25519.sign(seed: seed, message: e2eSignedMessage(.d2p, aad: sealed.aad, epk: box.epk, nonce: box.nonce, ct: box.ct)))
+        return encodeFrame(["type": "mobile.reply", "deviceId": "desk-1", "workspace": "navide", "paneName": "api", "replyId": replyId,
+                            "inReplyTo": "m1", "at": at, "e2e": box.json])
     }
 
     func testAComputerWithASignedKeyIsPinnedAndEverythingToItIsSealed() throws {
@@ -122,15 +143,59 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertEqual(transport.dispatches.last?.encKey, desktopKey.encKey)
     }
 
-    func testABoxThatCannotBeOpenedShowsANoticeAndCannotBeAnswered() throws {
+    func testABoxSignedByTheComputerThatCannotBeOpenedShowsANoticeAndCannotBeAnswered() throws {
         model.handle(roster(e2e: published()))
-        let other = try PhoneE2EKey(raw: sha256(utf8("another phone")), createdAt: 1)
-        model.handle(.sealed(.prompt, try sealedPrompt(to: other)))
+        var f = try XCTUnwrap(parseFrame(try sealedPrompt(to: try store.loadOrCreateE2EKey())))
+        var box = try XCTUnwrap(E2EBox(json: f["e2e"]))
+        var ct = try XCTUnwrap(strictBase64Url(box.ct))
+        ct[0] ^= 1
+        box.ct = toBase64Url(ct)
+        let aad = e2eAAD(E2EContext(kind: .prompt, deviceId: "desk-1", phoneId: "phone-1", messageId: "p1", workspace: "navide", paneName: "api",
+                                    at: 1_766_300_000_000, kid: box.kid, extra: "permission"))
+        box.sig = toBase64Url(Ed25519.sign(seed: desktopSeed, message: e2eSignedMessage(.d2p, aad: aad, epk: box.epk, nonce: box.nonce, ct: box.ct)))
+        f["e2e"] = box.json
+        model.handle(.sealed(.prompt, encodeFrame(f)))
         let p = try XCTUnwrap(model.prompts.first)
         XCTAssertTrue(p.unreadable)
         XCTAssertEqual(p.title, "")
         model.answer(p, .option("1"))
         XCTAssertTrue(transport.answers.isEmpty)
+    }
+
+    func testAFrameNotVerifiedAsTheComputersShowsNothing() throws {
+        model.handle(roster(e2e: published()))
+        // Sealed to another phone's key: not verified here, so not even a notice.
+        let other = try PhoneE2EKey(raw: sha256(utf8("another phone")), createdAt: 1)
+        model.handle(.sealed(.prompt, try sealedPrompt(to: other)))
+        XCTAssertTrue(model.prompts.isEmpty)
+        model.handle(.sealed(.reply, try sealedReply("r-forged-\(UUID().uuidString)", text: "x", forge: true)))
+        XCTAssertTrue(model.replies.isEmpty)
+    }
+
+    func testAForgedFrameNeitherReplacesAPromptNorBlocksALaterReply() throws {
+        model.handle(roster(e2e: published()))
+        model.handle(.sealed(.prompt, try sealedPrompt(to: try store.loadOrCreateE2EKey())))
+        XCTAssertEqual(model.prompts.map(\.title), ["Secret title"])
+        // The same promptId, signed by someone else and sealed to a key this phone does not hold.
+        var f = try XCTUnwrap(parseFrame(try sealedPrompt(to: try PhoneE2EKey(raw: sha256(utf8("another phone")), createdAt: 1))))
+        var box = try XCTUnwrap(E2EBox(json: f["e2e"]))
+        box.sig = toBase64Url(Ed25519.sign(seed: sha256(utf8("someone else")), message: utf8("x")))
+        f["e2e"] = box.json
+        model.handle(.sealed(.prompt, encodeFrame(f)))
+        XCTAssertEqual(model.prompts.map(\.title), ["Secret title"])
+        XCTAssertFalse(model.prompts[0].unreadable)
+        // Even one the computer did sign does not replace what is already open.
+        let replyId = "r-\(UUID().uuidString)"
+        model.handle(.sealed(.reply, try sealedReply(replyId, text: "Done")))
+        model.handle(.sealed(.reply, try sealedReply(replyId, text: "Done", tamperCt: true)))
+        XCTAssertEqual(model.replies.map(\.text), ["Done"])
+
+        // A forged reply first, then the genuine one with that id: the genuine one shows.
+        let later = "r-\(UUID().uuidString)"
+        model.handle(.sealed(.reply, try sealedReply(later, text: "Forged", forge: true)))
+        XCTAssertNil(replySeen.load()[later], "nothing remembered for a forged reply")
+        model.handle(.sealed(.reply, try sealedReply(later, text: "Real")))
+        XCTAssertEqual(model.replies.first { $0.replyId == later }?.text, "Real")
     }
 
     func testASealedPromptWithPlainFieldsShowsNothing() throws {
