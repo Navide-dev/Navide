@@ -128,11 +128,89 @@ final class SecureStoreTests: XCTestCase {
         XCTAssertEqual(Set(keychain.items.keys), ["navide.phone.credential", "navide.phone.e2eKey"])
     }
 
+    func testWhenTheRebuiltNoticeCannotBeStoredTheOriginalStays() {
+        let keychain = FakeKeychain()
+        keychain.items["navide.phone.credential"] = Data("not pairings".utf8)
+        keychain.failAdds = ["navide.phone.rebuilt"]
+        let store = SecureStore(service: "s", keychain: keychain)
+        XCTAssertEqual(store.loadPairings(), .failed)
+        XCTAssertFalse(store.pairingRebuilt())
+        // Nothing changed: the original is where it was and no copy is left behind.
+        XCTAssertEqual(Set(keychain.items.keys), ["navide.phone.credential"])
+        XCTAssertEqual(keychain.items["navide.phone.credential"], Data("not pairings".utf8))
+    }
+
+    func testTwoCallersReadingTheSameDamagedE2EKeyEndWithOneKey() throws {
+        let keychain = RacingKeychain()
+        keychain.items["navide.phone.e2eKey"] = Data("short".utf8)
+        let store = SecureStore(service: "s", keychain: keychain)
+        let lock = NSLock()
+        var keys: [String] = []
+        DispatchQueue.concurrentPerform(iterations: 2) { _ in
+            let k = try? store.loadOrCreateE2EKey()
+            lock.lock()
+            if let k { keys.append(k.encKey) }
+            lock.unlock()
+        }
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertEqual(Set(keys).count, 1, "both callers get the same key")
+        XCTAssertEqual(try store.loadOrCreateE2EKey().encKey, keys.first, "and it is the key kept")
+        XCTAssertEqual(keychain.items.keys.filter { $0.contains(".unreadable-") }.count, 1, "set aside once")
+    }
+
+    /// A Keychain safe across threads that holds the first read of a damaged item until a second
+    /// caller reads it too (or 0.5 s pass), so two callers that are not kept apart both see it.
+    private final class RacingKeychain: KeychainBackend, @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [String: Data] = [:]
+        private var waiting = 0
+        private let arrived = DispatchSemaphore(value: 0)
+        var items: [String: Data] {
+            get { lock.lock(); defer { lock.unlock() }; return stored }
+            set { lock.lock(); stored = newValue; lock.unlock() }
+        }
+
+        private func account(_ q: [String: Any]) -> String { q[kSecAttrAccount as String] as! String }
+
+        func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus {
+            lock.lock()
+            let data = stored[account(query)]
+            let damaged = data == Data("short".utf8)
+            if damaged { waiting += 1 }
+            let n = waiting
+            lock.unlock()
+            if damaged, n == 1 { _ = arrived.wait(timeout: .now() + 0.5) }
+            if damaged, n == 2 { arrived.signal() }
+            guard let data else { return errSecItemNotFound }
+            result = data as NSData
+            return errSecSuccess
+        }
+        func add(_ attributes: [String: Any]) -> OSStatus {
+            lock.lock(); defer { lock.unlock() }
+            let a = account(attributes)
+            guard stored[a] == nil else { return errSecDuplicateItem }
+            stored[a] = attributes[kSecValueData as String] as? Data
+            return errSecSuccess
+        }
+        func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus {
+            lock.lock(); defer { lock.unlock() }
+            stored[account(query)] = attributes[kSecValueData as String] as? Data
+            return errSecSuccess
+        }
+        func delete(_ query: [String: Any]) -> OSStatus {
+            lock.lock(); defer { lock.unlock() }
+            stored[account(query)] = nil
+            return errSecSuccess
+        }
+    }
+
     /// A Keychain that records calls and can be told to fail.
     private final class FakeKeychain: KeychainBackend {
         var items: [String: Data] = [:]
         var readStatus: OSStatus?
         var addStatus: OSStatus?
+        /// Accounts whose add fails.
+        var failAdds: Set<String> = []
         /// Runs once just before the first add, to let "another call" store its key first.
         var beforeAdd: (() -> Void)?
         var deletes = 0, adds = 0, updates = 0
@@ -151,6 +229,7 @@ final class SecureStoreTests: XCTestCase {
             beforeAdd = nil
             if let addStatus { return addStatus }
             let a = account(attributes)
+            if failAdds.contains(a) { return errSecInteractionNotAllowed }
             guard items[a] == nil else { return errSecDuplicateItem }
             items[a] = attributes[kSecValueData as String] as? Data
             return errSecSuccess

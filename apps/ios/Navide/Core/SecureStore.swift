@@ -199,6 +199,10 @@ struct SecureStore {
     /// in a backup. A new one only when there is none, or when the item read is not a key (it is set
     /// aside first); a Keychain that cannot be read now throws and changes nothing.
     func loadOrCreateE2EKey(now: () -> Int64 = nowMillis) throws -> PhoneE2EKey {
+        // One caller at a time: two reading the same item that is not a key must not each set aside
+        // (and delete) the key the other just made.
+        Self.e2eKeyLock.lock()
+        defer { Self.e2eKeyLock.unlock() }
         switch read(Self.e2eKeyName) {
         case .found(var raw):
             defer { wipe(&raw) }
@@ -214,6 +218,8 @@ struct SecureStore {
             return try makeE2EKey(now: now)
         }
     }
+
+    private static let e2eKeyLock = NSLock()
 
     /// A new E2E key, added only where there is none.
     private func makeE2EKey(now: () -> Int64) throws -> PhoneE2EKey {
@@ -254,9 +260,13 @@ struct SecureStore {
             let added = keychain.add(newItem(name, raw, accessible: accessible))
             if added == errSecDuplicateItem { continue }
             guard added == errSecSuccess else { return false }
+            // The notice first: the original goes only once the user is sure to be told.
+            guard write(Self.rebuiltKey, Array("1".utf8)) == errSecSuccess else {
+                _ = keychain.delete(base(name))
+                return false
+            }
             let deleted = keychain.delete(base(account))
             guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return false }
-            _ = write(Self.rebuiltKey, Array("1".utf8))
             return true
         }
         return false
