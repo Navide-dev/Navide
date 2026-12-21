@@ -116,11 +116,15 @@ def test_console_serves_the_page_script_free(dev) -> None:
 
 
 @pytest.mark.parametrize("path", ["/account/reset", "/account/delete"])
-def test_store_and_legacy_send_the_pages_to_the_console(hosts, path) -> None:
+def test_store_and_legacy_send_the_pages_to_the_console_without_the_email(hosts, path) -> None:
     for name, prefix in (("store", ""), ("legacy", PREFIX)):
-        resp = hosts[name].get(prefix + path, params={"email": "a@example.com"})
-        assert resp.status_code == 301, (name, resp.text)
-        assert resp.headers["location"] == f"{DEV}{path}?email=a%40example.com"
+        for query in ("email=a%40example.com", "Email=a%40example.com&email=b%40example.com"):
+            resp = hosts[name].get(f"{prefix}{path}?{query}")
+            assert resp.status_code == 301, (name, resp.text)
+            assert resp.headers["location"] == f"{DEV}{path}", (name, query)
+        # Only the email goes; whatever else the link carried is kept.
+        resp = hosts[name].get(f"{prefix}{path}?lang=ja&email=a%40example.com&e%6Dail=c")
+        assert resp.headers["location"] == f"{DEV}{path}?lang=ja"
 
 
 def test_email_in_the_query_fills_the_forms(dev) -> None:
