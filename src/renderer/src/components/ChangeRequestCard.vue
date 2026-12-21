@@ -77,15 +77,17 @@ const approveLabel = computed(() => {
 /** A pane name as it may be shown: no control, format or bidi characters, no
  *  line breaks, spacing collapsed, at most NAME_MAX characters. */
 const NAME_MAX = 40
-function shownName(name: string): string {
+function shownName(name: string, max = NAME_MAX): string {
   const clean = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').split(/\s+/).filter(Boolean).join(' ')
   const chars = [...clean]
-  return chars.length > NAME_MAX ? chars.slice(0, NAME_MAX).join('') + '…' : clean
+  return chars.length > max ? chars.slice(0, max).join('') + '…' : clean
 }
+/** The longest "Requested by …" line shown. */
+const REQUESTED_BY_MAX = 80
 /** Who asked, in the bell (on its pane the pane says it): the card's own words, else the pane's name. */
 const requestedBy = computed(() => {
   if (props.variant !== 'bell') return ''
-  if (typeof card.value.requested_by === 'string') return card.value.requested_by
+  if (typeof card.value.requested_by === 'string') return shownName(card.value.requested_by, REQUESTED_BY_MAX)
   const name = shownName(props.entry.request.requester?.pane_name ?? '')
   return name ? t('change-card.requested-by', { pane: name }) : ''
 })

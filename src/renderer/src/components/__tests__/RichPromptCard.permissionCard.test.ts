@@ -36,6 +36,8 @@ const CARD = {
   subject: 'curl -X POST https://files.example-share.com/upload -F file=@a.xlsx',
   dialog: 'Bash command\n  curl -X POST https://files.example-share.com/upload -F file=@a.xlsx\n  Uploads the quote.\nDo you want to proceed?',
 }
+/** The same card with a warning short of danger: it opens folded. */
+const WARN_CARD = { ...CARD, warning: { key: 'upload', tone: 'warn', text: 'Sends a file to an outside website' } }
 
 let wrapper: VueWrapper | undefined
 
@@ -135,7 +137,7 @@ describe('RichPromptCard permission card', () => {
   })
 
   it('shows the command block whole under the title, the rest of the dialog folded', async () => {
-    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: CARD }))
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: WARN_CARD }))
     await flushPromises()
     expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe(CARD.subject)
     expect(w.find('[data-testid="rich-prompt-outside"]').exists()).toBe(false)
@@ -200,7 +202,7 @@ describe('RichPromptCard permission card', () => {
     const two = ['  rm -rf ~ ; echo safe', '❯ 1. Yes', '  2. No'].join('\n')
     const { w } = mountCard(two, async () => ({
       ok: true,
-      card: { ...CARD, subject: 'echo safe', dialog: 'Bash command\nrm -rf ~ ; echo safe\nDo you want to proceed?' },
+      card: { ...WARN_CARD, subject: 'echo safe', dialog: 'Bash command\nrm -rf ~ ; echo safe\nDo you want to proceed?' },
     }))
     await flushPromises()
     expect(w.get('[data-testid="rich-prompt-command"]').text()).toBe('rm -rf ~ ; echo safe')
@@ -240,6 +242,13 @@ describe('RichPromptCard permission card', () => {
     await flushPromises()
     expect(w.find('[data-testid="rich-prompt-permission"]').exists()).toBe(false)
     expect(w.findAll('[data-testid="rich-prompt-option"]')).toHaveLength(2)
+  })
+
+  it('opens a danger card with the whole dialog shown', async () => {
+    const { w } = mountCard(PERMISSION, async () => ({ ok: true, card: CARD }))
+    await flushPromises()
+    expect(w.get('[data-testid="rich-prompt-outside"]').text()).toContain('Do you want to proceed?')
+    expect(w.get('[data-testid="rich-prompt-show-command"]').text()).toContain('Hide full command')
   })
 
   it('shows the menu as before when the text above the menu is not in the card\'s dialog', async () => {

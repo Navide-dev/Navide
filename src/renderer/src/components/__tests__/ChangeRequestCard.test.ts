@@ -238,6 +238,17 @@ describe('ChangeRequestCard', () => {
     expect([...text.replace(' 提出', '')].length).toBe(41)
   })
 
+  it('makes the card\'s own "requested by" line safe to show, at most 80 characters', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry({}, { requested_by: 'le\u202Ead\u200b\n  x' + 'y'.repeat(100) + ' 提出' })
+    const { wrapper } = mountCard(e, actions(), 'bell')
+    const text = wrapper.get('[data-testid="change-request-requested-by"]').text()
+    expect(text).not.toMatch(/[\u202A-\u202E\u200B\n]/)
+    expect(text.startsWith('le ad x')).toBe(true)
+    expect([...text].length).toBe(81)
+    expect(text.endsWith('…')).toBe(true)
+  })
+
   it('uses the card\'s own words for who asked', () => {
     i18n.global.locale.value = 'zh-TW'
     const e = revokeEntry({}, { requested_by: 'lead 提出' })

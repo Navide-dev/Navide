@@ -308,6 +308,8 @@ async function loadCard(): Promise<void> {
   }
   if (ask !== cardAsk || !permissionMenu.value) return
   loadedCard.value = card
+  // A danger card opens with the whole dialog shown.
+  commandOpen.value = card?.warning?.tone === 'danger'
   loadedHeading.value = card ? normalized(subject) : ''
 }
 /** The command lines (always shown whole) and the rest (behind "Show full
