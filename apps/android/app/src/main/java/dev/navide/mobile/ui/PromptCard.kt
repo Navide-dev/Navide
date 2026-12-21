@@ -49,10 +49,13 @@ import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.AwaitingKind
 import dev.navide.mobile.model.CardChoices
 import dev.navide.mobile.model.CardWarning
+import dev.navide.mobile.model.CommandToggle
 import dev.navide.mobile.model.PermissionCard
 import dev.navide.mobile.model.Prompt
 import dev.navide.mobile.model.WarningTone
 import dev.navide.mobile.model.cardChoices
+import dev.navide.mobile.model.commandPreview
+import dev.navide.mobile.model.commandToggle
 import dev.navide.mobile.prompts.addKey
 import dev.navide.mobile.prompts.addTyped
 import dev.navide.mobile.prompts.keysAnswer
@@ -118,13 +121,15 @@ fun PromptCard(prompt: Prompt, answer: AnswerStatus?, locked: Boolean = false, o
     var typed by rememberSaveable(prompt.promptId) { mutableStateOf("") }
     val disabled = locked || answer?.state == AnswerState.Pending || answer?.state == AnswerState.Delivered
     val attention = c.attention
+    val choices = cardChoices(prompt)
+    // The plain-words card keeps a neutral frame: its level shows only in the warning box and the main button.
+    val frame = if (prompt.card != null && choices != null) BorderStroke(1.dp, c.border) else BorderStroke(2.dp, attention)
 
     Column(
-        Modifier.fillMaxWidth().card(c, BorderStroke(2.dp, attention)).padding(14.dp),
+        Modifier.fillMaxWidth().card(c, frame).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(kindLabel(prompt.kind), color = attention, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        val choices = cardChoices(prompt)
         if (prompt.card != null && choices != null) {
             PermissionBody(prompt, prompt.card, choices, disabled, text, { text = it }, keys, { keys = it }, typed, { typed = it }, onAnswer)
             if (answer != null) AnswerLine(answer)
@@ -216,7 +221,7 @@ private fun PermissionBody(
 ) {
     val c = colors
     var more by rememberSaveable(prompt.promptId) { mutableStateOf(false) }
-    var command by rememberSaveable(prompt.promptId) { mutableStateOf(false) }
+    var command by rememberSaveable(prompt.promptId) { mutableStateOf(card.commandStartsExpanded) }
     Text(stringResource(R.string.requested_by, prompt.paneName), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     val title = card.title?.takeIf { it.isNotBlank() } ?: prompt.title
     if (title.isNotEmpty()) Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -226,22 +231,29 @@ private fun PermissionBody(
             Text(card.destination, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         }
     }
-    // What will run, readable before allowing: expands in place.
+    // What will run is never hidden: the whole command block always shows; only the body's other lines expand in place.
     if (prompt.body.isNotEmpty()) {
-        Text(
-            stringResource(R.string.show_full_command),
-            color = c.accent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.fillMaxWidth().clip(BoxShape).clickable(role = Role.Button) { command = !command }.padding(vertical = 6.dp),
-        )
-        if (command) {
+        val preview = commandPreview(prompt.body, card.subject.orEmpty())
+        Box(Modifier.fillMaxWidth().clip(BoxShape).background(c.bg).padding(10.dp)) {
+            Text(preview.first, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+        }
+        // Opened, the whole body as the computer sent it, in order.
+        if (command && preview.expandable) {
             Box(
                 Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
                     .verticalScroll(rememberScrollState()).padding(10.dp),
             ) {
                 Text(prompt.body, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
             }
+        }
+        if (preview.expandable) {
+            Text(
+                stringResource(if (commandToggle(command) == CommandToggle.Hide) R.string.hide_full_command else R.string.show_full_command),
+                color = c.accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().clip(BoxShape).clickable(role = Role.Button) { command = !command }.padding(vertical = 6.dp),
+            )
         }
     }
     card.warning?.let { WarningBox(it) }

@@ -95,6 +95,7 @@
     <string name="prompt_reply">返信</string>
     <string name="prompt_moreOptions">その他のオプション</string>
     <string name="show_full_command">コマンド全文を見る</string>
+    <string name="hide_full_command">コマンドを折りたたむ</string>
     <string name="prompt_state_pending">送信中…</string>
     <string name="prompt_state_delivered">回答しました。ペインは作業を続けます。</string>
     <string name="prompt_state_gone">この質問はもう受け付けていません。コンピューターで回答済みの可能性があります。</string>

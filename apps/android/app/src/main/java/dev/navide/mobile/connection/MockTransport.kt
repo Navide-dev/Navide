@@ -156,7 +156,7 @@ private val DEMO_MESSAGES = mapOf(
 private val WORDED_KEYS = setOf("label", "help", "detail", "confirmText")
 
 /** Debug extras' fields that are ids or names, never words. */
-private val UNWORDED_KEYS = setOf("confirmId", "id", "tone", "paneName", "agent", "workspace")
+private val UNWORDED_KEYS = setOf("confirmId", "id", "tone", "paneName", "agent", "workspace", "subject")
 
 private const val REPLY = "Got it. I will take care of that next."
 

@@ -51,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
@@ -549,9 +550,14 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
         Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.attention)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        card.wording.paneName?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.requested_by, it), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent) }
+        card.wording.requestedByLine?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent) }
         Text(card.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         if (card.body.isNotEmpty()) Text(card.body, fontSize = 14.sp, color = c.text)
+        card.wording.destinationLine?.let {
+            Box(Modifier.fillMaxWidth().clip(ChipShape).background(c.bg).padding(10.dp)) {
+                Text(it, fontSize = 14.sp, color = c.text, fontFamily = FontFamily.Monospace)
+            }
+        }
         val busy = note == RowNote.Sending
         // Every item starts ticked; a card sent again unchanged keeps what the user ticked.
         var ticked by remember(card) { mutableStateOf(card.items.map { it.id }.toSet()) }
@@ -619,7 +625,7 @@ private fun NoticeCard(ctx: Ctx, card: ConfirmCard) {
             color = c.muted,
             modifier = Modifier.clip(ChipShape).background(c.border).padding(horizontal = 8.dp, vertical = 3.dp),
         )
-        card.wording.paneName?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.requested_by, it), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted) }
+        card.wording.requestedByLine?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted) }
         Text(card.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         if (card.body.isNotEmpty()) Text(card.body, fontSize = 14.sp, color = c.text)
         for (i in card.items) Text("• ${i.label}", fontSize = 14.sp, color = c.text)
