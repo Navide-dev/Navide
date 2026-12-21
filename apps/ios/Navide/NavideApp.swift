@@ -16,7 +16,7 @@ struct NavideApp: App {
         let transport = createTransport()
         #if DEBUG
         if LaunchOptions.freshStart { store.clearCredential() }
-        if LaunchOptions.needsAnotherComputer { AgentWidgetStore().saveNeedsAnotherComputer(true) }
+        AgentWidgetStore.debugNeedsAnotherComputer = LaunchOptions.needsAnotherComputer
         if let widgets = LaunchOptions.unknownComputerWidgets { AgentWidgetStore().saveUnknownComputerWidgets(widgets) }
         if LaunchOptions.demoStep > 0, let mock = transport as? MockTransport { mock.stepSeconds = LaunchOptions.demoStep }
         if let p = LaunchOptions.demoDesktopProtocol, let mock = transport as? MockTransport { mock.desktopProtocol = Int(p) }
