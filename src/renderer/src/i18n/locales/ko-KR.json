@@ -7878,7 +7878,8 @@
         "paused": "꺼짐",
         "paused-body": "이 기기는 네트워크와 통신하지 않고 있어요. 계정과 설정은 유지돼요.",
         "server": "서버"
-      }
+      },
+      "token-own-device": "다른 컴퓨터의 토큰을 붙여넣지 마세요."
     },
     "cliAgents": {
       "title": "CLI Agent",

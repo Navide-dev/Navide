@@ -7878,7 +7878,8 @@
         "paused": "Off",
         "paused-body": "This device is not talking to the network. Your account and settings are kept.",
         "server": "Server"
-      }
+      },
+      "token-own-device": "Don't paste a token from another computer."
     },
     "cliAgents": {
       "title": "CLI Agents",

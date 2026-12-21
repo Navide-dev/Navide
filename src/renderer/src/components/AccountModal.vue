@@ -1149,6 +1149,7 @@ onUnmounted(() => {
               @keyup.enter="submit"
             />
             <p class="hint">{{ t('settings.p2p.token-hint') }}</p>
+            <p class="hint" data-token-own-device>{{ t('settings.p2p.token-own-device') }}</p>
           </template>
 
           <template v-else>

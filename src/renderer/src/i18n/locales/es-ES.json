@@ -7878,7 +7878,8 @@
         "paused": "Desactivado",
         "paused-body": "Este dispositivo no se comunica con la red. Tu cuenta y tus ajustes se conservan.",
         "server": "Servidor"
-      }
+      },
+      "token-own-device": "No pegues el token de otro equipo."
     },
     "cliAgents": {
       "title": "Agents de CLI",

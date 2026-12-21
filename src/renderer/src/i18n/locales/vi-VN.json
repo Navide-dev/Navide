@@ -7878,7 +7878,8 @@
         "paused": "Đã tắt",
         "paused-body": "Thiết bị này không giao tiếp với mạng. Tài khoản và cài đặt của bạn được giữ lại.",
         "server": "Máy chủ"
-      }
+      },
+      "token-own-device": "Đừng dán token của máy tính khác."
     },
     "cliAgents": {
       "title": "CLI agent",

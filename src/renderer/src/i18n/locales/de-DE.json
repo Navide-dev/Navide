@@ -7878,7 +7878,8 @@
         "paused": "Aus",
         "paused-body": "Dieses Gerät kommuniziert nicht mit dem Netzwerk. Ihr Konto und Ihre Einstellungen bleiben erhalten.",
         "server": "Server"
-      }
+      },
+      "token-own-device": "Füge kein Token von einem anderen Computer ein."
     },
     "cliAgents": {
       "title": "CLI-Agents",

@@ -7878,7 +7878,8 @@
         "paused": "已關閉",
         "paused-body": "這台裝置沒有在跟網路通訊。帳號與設定都保留著。",
         "server": "伺服器"
-      }
+      },
+      "token-own-device": "不要貼上別台電腦的權杖。"
     },
     "cliAgents": {
       "title": "CLI Agents",

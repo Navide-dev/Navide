@@ -7878,7 +7878,8 @@
         "paused": "已关闭",
         "paused-body": "这台设备没有在跟网络通信。账号与设置都保留着。",
         "server": "服务器"
-      }
+      },
+      "token-own-device": "不要粘贴其他电脑的令牌。"
     },
     "cliAgents": {
       "title": "CLI Agents",

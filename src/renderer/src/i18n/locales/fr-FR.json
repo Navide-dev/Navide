@@ -7878,7 +7878,8 @@
         "paused": "Désactivé",
         "paused-body": "Cet appareil ne communique pas avec le réseau. Votre compte et vos paramètres sont conservés.",
         "server": "Serveur"
-      }
+      },
+      "token-own-device": "Ne collez pas le jeton d’un autre ordinateur."
     },
     "cliAgents": {
       "title": "Agents CLI",
